@@ -34,7 +34,6 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -75,10 +74,10 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
@@ -88,7 +87,6 @@ import kotlin.math.abs
 import kotlinx.coroutines.flow.first
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -205,7 +203,7 @@ private fun scrim(towardsBottom: Boolean): Brush {
     )
 }
 
-/** 顶栏：和聊天页一样的玻璃小顶栏，后面是往下渐渐淡掉的毛玻璃，没有一条分明的边；毛玻璃关着时是渐变压暗。 */
+/** 顶栏：共用的玻璃顶栏（只有返回钮接点按，顶栏后面的图照样能点、能拖），后面是往下渐渐淡掉的毛玻璃，没有一条分明的边；毛玻璃关着时是渐变压暗。 */
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     val backdrop = LocalPageBackdrop.current
@@ -213,22 +211,18 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
         Modifier.fillMaxWidth()
             .then(if (backdrop == null) Modifier.background(scrim(false)) else Modifier),
     ) {
-        GlassTopAppBar(
+        PageTopBar(
             title = title,
             // 毛玻璃关着时返回钮也显出底色（Miuix 只在内容滚离顶部时给按钮垫底）
             isContentScrolled = true,
-            expandable = false,
-            progressiveBlur = backdrop != null,
             backdrop = backdrop,
-            bandBrush = SolidColor(Color.Transparent),
+            band = SolidColor(Color.Transparent),
             navigationIcon = {
-                CompositionLocalProvider(LocalInGlassTopBar provides true) {
-                    IconActionButton(
-                        MiuixSymbolIcons.ChevronBackward,
-                        Strings.chatBack(),
-                        onClick = onBack,
-                    )
-                }
+                IconActionButton(
+                    MiuixSymbolIcons.ChevronBackward,
+                    Strings.chatBack(),
+                    onClick = onBack,
+                )
             },
         )
     }
