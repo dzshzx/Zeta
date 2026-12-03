@@ -123,7 +123,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 |---|---|
 | `ZetaRule()` | 开头把中枢设置 `backend` 定成 `local`（`HubPrefs.baseline`，不记原值、不改回：模拟器上的测试版只给测试用）、备好测试版（见下面「测试之间不冷启动」）、放记号（`FakeLog` 只认比它新的托管日志）；失败时存现场；结束时收回干净状态并核对 |
 | `@ColdStart` | 挂在类或方法上：这个测试自己冷启动测试版（先改设置再 `Zeta.coldStart()`） |
-| `Zeta.newChat()`、`Clean.leftovers()`、`Clean.reset()` | 开空的新对话；列出不干净的东西；收回干净状态（`ZetaRule` 已经在每个测试前后用） |
+| `Zeta.newChat()`、`Clean.leftovers()`、`Clean.reset()` | 开空的新对话（测试版认启动参数 `com.dzshzx.zeta.extra.NEW_CHAT`，不走菜单）；列出不干净的东西；收回干净状态（`ZetaRule` 已经在每个测试前后用） |
 | `Zeta.coldStart()` | force-stop 后在主屏打开测试版，等聊天页的输入框出来 |
 | `Zeta.launch()`、`Zeta.forceStop()` | 打开（已在跑就拉到前台）、结束测试版 |
 | `Zeta.send(文字)` | 在输入框里填好（任意文字，不限 ASCII）、点发送，等输入框清空才算发出 |
@@ -134,14 +134,15 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 | `Device.ui` | 主屏上的 UiAutomator（`UiDevice`），读点 Zeta 自己的界面 |
 | `Device.sh(脚本)`、`Device.run(脚本)` | 以 root 跑一段 shell（可多行），`sh` 失败即断言失败、`run` 返回输出与退出码；脚本里的命令不要读标准输入 |
 | `Device.writeFile(路径, 字节)`、`Device.screenshot(路径)` | 以 root 写设备上的文件、截主屏 |
+| `Zeta.whileStopped(脚本)`、`Zeta.putFile(路径, 字节)` | 停下测试版、跑脚本或改它的数据文件、再停（防系统半路把它拉起来、读到旧数据又写回去）；文件已在时原地写，保住属主与 SELinux 标签 |
 | `ZetaPrefs.set("键" to 值)`、`HubPrefs.set("键" to 值)`、`HubPrefs.get("键")` | 改 Android 设置（`zeta.xml`）、中枢设置（`files/hub/zeta.json`），同 `vd prefs-set`、`vd hub-prefs-set`：改完测试版是停着的，再 `coldStart()` 生效；`ZetaRule` 结束时改回 |
 | `FakeClaude.play(turn(标题, Step.text(…), Step.phone("open_app", "app" to …), Step.wait("标记"), Step.error(…, 529)))`、`FakeClaude.mark("标记")` | 放假 Claude 和剧本（步骤写法见 `tools/fake-claude/fake-claude.sh` 开头）、放下剧本等的标记；剧本写在测试里，不另放 `.jsonl` |
 | `FakeLog().awaitResult(n, 毫秒)`、`.toolResults()`、`.lines(type)` | 这次测试里假 Claude 的托管日志：等第 n 轮结束、取工具结果 |
-| `waitFor(说明, 毫秒) { 值或 null }`、`waitUntil(说明, 毫秒) { 条件 }`、`within(说明, 毫秒) { 条件 }` | 等事件 |
+| `waitFor(说明, 毫秒) { 值或 null }`、`waitUntil(说明, 毫秒, seen = { 现场 }) { 条件 }`、`within(说明, 毫秒) { 条件 }` | 等事件；`seen` 给了时，等不到的失败信息带上当时看到的现场 |
 
-**等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。不写 `Thread.sleep`、`SystemClock.sleep`。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
+**等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。不写 `Thread.sleep`、`SystemClock.sleep`。每次运行开头把模拟器的动画时长定好（窗口、切换动画关掉，其余 1 倍；被调成 10 倍时每次点按要卡 3 秒，动画途中的点按还会丢）。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
 
-**测试之间不冷启动**：一次运行（一次 `am instrument`）里只在第一个测试前冷启动测试版，之后的测试接着用开着的测试版，靠「干净状态」隔离，不靠杀进程。每个测试开跑时测试版已经在主屏前台、停在一个空的新对话上，测试里直接 `Zeta.send(…)`，不用再 `coldStart()`。`ZetaRule` 每个测试结束后收回干净（`Clean.reset`）：撤下假 Claude 并等它退出（它的托管日志不再变，下一个测试的 `FakeLog` 不会认错）、改回改过的设置、移走主屏以外的屏上别的应用的任务（手机工具在后台屏幕上开的）、把测试版拉回前台开一个新对话、等 Zeta 的悬浮窗口（`ZetaCapsule`、`ZetaResultCard`、`ZetaEdgeGlow`、`ZetaGestureIndicator`）收起。然后核对一遍（`Clean.leftovers`），还剩什么就让这个测试失败、说出剩下的是什么，并结束测试版，下一个测试冷启动；开跑前也核对一遍。测试失败时一律结束测试版，下一个测试冷启动。
+**测试之间不冷启动**：一次运行（一次 `am instrument`）里只在第一个测试前冷启动测试版，之后的测试接着用开着的测试版，靠「干净状态」隔离，不靠杀进程。每个测试开跑时测试版已经在主屏前台、停在一个空的新对话上，测试里直接 `Zeta.send(…)`，不用再 `coldStart()`。`ZetaRule` 每个测试结束后收回干净（`Clean.reset`）：撤下假 Claude 并等它退出（它的托管日志不再变，下一个测试的 `FakeLog` 不会认错）、改回改过的设置、移走主屏以外的屏上别的应用的任务（手机工具在后台屏幕上开的）、把测试版拉回前台开一个新对话、等 Zeta 的悬浮窗口（`ZetaCapsule`、`ZetaResultCard`、`ZetaEdgeGlow`、`ZetaGestureIndicator`）收起。只收拾 `Clean.leftovers` 列出来的项，已经干净就直接返回；然后再核对一遍，还剩什么就让这个测试失败、说出剩下的是什么，并结束测试版，下一个测试冷启动；开跑前也核对一遍。测试失败、收尾出错时一律结束测试版，下一个测试冷启动；测试版停着时（系统可能马上把它的进程拉起来，但没有界面）收尾不核对它的界面，开跑时测试版不在前台就冷启动。
 - 要改设置、调短计时器的测试：在类或方法上挂 `@ColdStart`，`ZetaRule` 在它之前只结束测试版、不打开，测试自己先改设置再 `Zeta.coldStart()`。没挂的测试也可以照旧调 `Zeta.coldStart()`，只是白启动一次。改过的设置在测试结束时改回，改回会结束测试版，下一个测试冷启动。
 - 测试自己开的页面、菜单不用自己关：收尾时最多按 3 次返回键退回聊天页再开新对话；退不回去就算收不干净。测试把测试版压到后台、开了别的应用也一样，收尾会把测试版拉回前台。
 - 会串到下一个测试、收尾又收不掉的状态（比如要等很久才收起的悬浮窗口），在测试里自己收掉或调短计时器，不要留给下一个测试。
@@ -154,7 +155,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 | `HubStable` | 30 秒 | zeta-hub 子进程运行满多久算稳定、连续启动失败归零 |
 | `AgentDisplayIdle` | 10 分钟 | 一轮结束后后台屏幕闲置多久睡下 |
 
-写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `TestTimer` 两边（`app` 的 `core/TestTimers.kt` 与 `devicetest` 的 `kit/Prefs.kt`）各加一项，用处改成 `TestTimer.<名字>.ms(默认值)`；`TestTimersTest` 核对两边的键名一致。
+写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `app/src/shared/kotlin/com/dzshzx/zeta/core/TestTimer.kt` 加一项（应用和设备测试两边都编进这一份），用处改成 `TestTimer.<名字>.ms(默认值)`。
 
 **新写一个测试**：失败信息写清楚在等什么、看到的是什么；截图这类只为看现场的步骤不用写，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
 
