@@ -31,10 +31,7 @@ class TextfieldCursorTest {
 
     @Test
     fun cursorFollowsImeInput() {
-        Device.sh(
-            "am start -W --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} " +
-                "--es com.dzshzx.zeta.extra.SETTINGS_PAGE Appearance >/dev/null",
-        )
+        Zeta.launch(Zeta.EXTRA_SETTINGS_PAGE to "Appearance")
         waitFor("外观与主题页的「界面缩放」", 20_000) {
                 Device.ui.findObject(By.pkg(Zeta.PKG).text("界面缩放"))
             }
