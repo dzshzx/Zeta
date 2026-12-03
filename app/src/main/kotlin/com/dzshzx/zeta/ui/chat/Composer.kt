@@ -82,6 +82,7 @@ import com.dzshzx.zeta.ui.components.accentBlue
 import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -95,6 +96,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanel
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -513,6 +515,9 @@ private fun ComposerField(
     // 配色取回答的 Markdown 样式（它按会变的配色值记忆，切深浅色时跟着换）
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
+    // 行内代码的圆角底块：输入框的排版结果里没有注解，照着色的那份画（同回答、用户气泡里的行内代码）；跟着输入框自己的滚动走
+    val backdrop = rememberInlineCodeBackdrop(markdown.styled(state.text.toString()))
+    val scroll = rememberScrollState()
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -539,10 +544,13 @@ private fun ComposerField(
         }
         BasicTextField(
             state = state,
-            modifier = Modifier.fillMaxWidth().focusRequester(focus),
+            modifier =
+                Modifier.fillMaxWidth().focusRequester(focus).inlineCodeBackdrop(backdrop, scroll),
             enabled = enabled,
             textStyle = textStyle,
             outputTransformation = markdown,
+            onTextLayout = { result -> result()?.let { backdrop?.onTextLayout(it) } },
+            scrollState = scroll,
             cursorBrush = SolidColor(colors.primary),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),

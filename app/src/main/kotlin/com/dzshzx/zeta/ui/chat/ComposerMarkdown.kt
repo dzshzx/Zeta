@@ -9,7 +9,9 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.em
-import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.InlineCodeFont
+import com.dzshzx.zeta.ui.components.markInlineCode
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.MarkdownStyle
 import com.dzshzx.zeta.ui.markdown.TexMathDelimiters
 
@@ -181,10 +183,10 @@ private fun closes(line: String, mark: String, j: Int): Boolean {
 /**
  * 把原文 [text] 按输入框里的样子着色：文字还是原文，只加样式。输入框（[ComposerMarkdownStyle]）和用户自己的消息气泡都用它， 发出去以后看到的和打字时一样。
  *
- * 颜色取回答的 Markdown 样式 [answer]：标记符号用它的 secondaryColor，引用也用它，行内代码的底色和列表记号的颜色同回答的行内代码、链接。
+ * 颜色取回答的 Markdown 样式 [answer]：标记符号用它的 secondaryColor，引用也用它，列表记号的颜色同回答的链接。行内代码（连两头的反引号）标成
+ * [markInlineCode]，字形和圆角底块同回答里的行内代码，底块由显示它的地方按排版画（[rememberInlineCodeBackdrop]），反引号就是底块左右的留白。
  */
 fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
-    val code = SpanStyle(fontFamily = MonoFont, fontSize = 0.9.em)
     val styles =
         mapOf(
             ComposerMark.Marker to
@@ -192,9 +194,8 @@ fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
             ComposerMark.Bold to SpanStyle(fontWeight = FontWeight.Bold),
             ComposerMark.Italic to SpanStyle(fontStyle = FontStyle.Italic),
             ComposerMark.Strike to SpanStyle(textDecoration = TextDecoration.LineThrough),
-            ComposerMark.Code to code.copy(background = answer.inline.codeBackground),
             // 代码块按行铺底色会参差不齐，只换等宽字
-            ComposerMark.CodeBlock to code,
+            ComposerMark.CodeBlock to InlineCodeFont,
             ComposerMark.Heading to SpanStyle(fontWeight = FontWeight.Bold, fontSize = 1.1.em),
             ComposerMark.Quote to SpanStyle(color = answer.secondaryColor),
             ComposerMark.Bullet to
@@ -206,21 +207,31 @@ fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
     return buildAnnotatedString {
         append(text)
         for (span in content + markers) {
-            if (span.start < span.end) addStyle(styles.getValue(span.mark), span.start, span.end)
+            when {
+                span.start >= span.end -> Unit
+                span.mark == ComposerMark.Code -> markInlineCode(span.start, span.end)
+                else -> addStyle(styles.getValue(span.mark), span.start, span.end)
+            }
         }
     }
 }
 
-/** 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。样式见 [markdownSourceText]。 */
+/**
+ * 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。样式见 [markdownSourceText]。
+ * 输入框只收得下样式、收不下行内代码的注解， 底块由输入框按 [styled] 另画。
+ */
 class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
     /** 上次着色的文字：只动了光标、选区时文字没变，不重扫（桌面版 `draftMarks.of` 同样）。 */
     private var last: AnnotatedString? = null
 
+    /** [text] 着好色的样子（[markdownSourceText]），输入框画行内代码的底块也用这一份。 */
+    fun styled(text: String): AnnotatedString =
+        last?.takeIf { it.text == text } ?: markdownSourceText(text, answer).also { last = it }
+
     override fun TextFieldBuffer.transformOutput() {
-        val text = originalText.toString()
-        val styled = last?.takeIf { it.text == text } ?: markdownSourceText(text, answer)
-        last = styled
         // 按加的先后叠，后加的压过先加的
-        for (span in styled.spanStyles) addStyle(span.item, span.start, span.end)
+        for (span in styled(originalText.toString()).spanStyles) {
+            addStyle(span.item, span.start, span.end)
+        }
     }
 }

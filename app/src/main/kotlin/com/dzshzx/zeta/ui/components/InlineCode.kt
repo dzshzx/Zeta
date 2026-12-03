@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,6 +15,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -36,6 +39,9 @@ const val INLINE_CODE_TAG = "zeta.inlineCode"
 /** 行内代码相对正文的字号：等宽字的字面比同字号的正文大，缩一点才和正文一样高。 */
 private const val INLINE_CODE_EM = 0.87f
 
+/** 行内代码的字形：等宽、小一号（[INLINE_CODE_EM]）。 */
+internal val InlineCodeFont = SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em)
+
 /** 窄空格（U+2009）：留白够让底块不贴字，又不像整个空格那样把代码和前后文字隔得太开。 */
 private const val INLINE_CODE_PAD = ' '
 
@@ -48,7 +54,7 @@ fun AnnotatedString.Builder.withInlineCode(
     content: AnnotatedString.Builder.() -> Unit,
 ) {
     withInlineBlock(
-        SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, color = color),
+        InlineCodeFont.copy(color = color),
         content = content,
     )
 }
@@ -68,12 +74,27 @@ fun AnnotatedString.Builder.withInlineBlock(
     pop()
 }
 
+/**
+ * 把已经写进去的 [[start], [end]) 标成一段行内代码：字形和底块同 [withInlineCode]，但不另加前后的窄空格，文字一个不变。
+ * 用于原文里两头本来就有字当留白的写法（Markdown 原文的反引号）。
+ */
+fun AnnotatedString.Builder.markInlineCode(start: Int, end: Int) {
+    addStringAnnotation(INLINE_CODE_TAG, "", start, end)
+    addStyle(InlineCodeFont, start, end)
+}
+
 /** 一段文字的行内代码底块。排版结果经 [onTextLayout] 交进来，只在绘制时读取，所以换排版只重画、不重组； 底块的位置按排版结果缓存，同一个排版只算一次。 */
 @Stable
 class InlineCodeBackdrop internal constructor() {
     private var layout by mutableStateOf<TextLayoutResult?>(null)
     internal var color by mutableStateOf(Color.Unspecified)
+
+    /**
+     * 标着哪些是行内代码的文字（[rememberInlineCodeBackdrop] 收到的那份）。底块按它的注解画：输入框的排版结果里只有样式、没有注解， 字和它一样，位置对得上。
+     */
+    internal var source by mutableStateOf(AnnotatedString(""))
     private var measuredFor: TextLayoutResult? = null
+    private var measuredSource: AnnotatedString? = null
     private var blocks: List<Pair<Rect, Color>> = emptyList()
     private var cornerPx = 0f
 
@@ -83,9 +104,11 @@ class InlineCodeBackdrop internal constructor() {
 
     internal fun DrawScope.drawBlocks() {
         val current = layout ?: return
-        if (current !== measuredFor) {
+        val annotated = source
+        if (current !== measuredFor || annotated !== measuredSource) {
             measuredFor = current
-            blocks = current.inlineCodeBlocks()
+            measuredSource = annotated
+            blocks = current.inlineCodeBlocks(annotated)
             cornerPx = ZetaCorner.XS.toPx()
         }
         for ((block, fill) in blocks) {
@@ -107,17 +130,32 @@ fun rememberInlineCodeBackdrop(text: AnnotatedString): InlineCodeBackdrop? {
     if (!hasCode) return null
     val backdrop = remember { InlineCodeBackdrop() }
     backdrop.color = MiuixTheme.colorScheme.fill8
+    backdrop.source = text
     return backdrop
 }
 
-/** 在文字后面画 [backdrop] 的底块；接在文字自己的修饰最后，让逐字显现的裁剪也裁到底块。 */
-fun Modifier.inlineCodeBackdrop(backdrop: InlineCodeBackdrop?): Modifier =
-    if (backdrop == null) this else drawBehind { with(backdrop) { drawBlocks() } }
+/**
+ * 在文字后面画 [backdrop] 的底块；接在文字自己的修饰最后，让逐字显现的裁剪也裁到底块。 [scroll] 是会自己上下滚的输入框的滚动位置：底块跟着字一起滚， 滚出输入框的部分不画。
+ */
+fun Modifier.inlineCodeBackdrop(
+    backdrop: InlineCodeBackdrop?,
+    scroll: ScrollState? = null,
+): Modifier =
+    when {
+        backdrop == null -> this
+        scroll == null -> drawBehind { with(backdrop) { drawBlocks() } }
+        else ->
+            drawBehind {
+                clipRect {
+                    translate(top = -scroll.value.toFloat()) { with(backdrop) { drawBlocks() } }
+                }
+            }
+    }
 
-/** 每段行内代码在每一行上的底块，和它自己的底色（没另给时为 [Color.Unspecified]）。 */
-private fun TextLayoutResult.inlineCodeBlocks(): List<Pair<Rect, Color>> {
+/** 每段行内代码（按 [annotated] 的注解）在每一行上的底块，和它自己的底色（没另给时为 [Color.Unspecified]）。 */
+private fun TextLayoutResult.inlineCodeBlocks(annotated: AnnotatedString): List<Pair<Rect, Color>> {
     val text = layoutInput.text
-    val ranges = text.getStringAnnotations(INLINE_CODE_TAG, 0, text.length)
+    val ranges = annotated.getStringAnnotations(INLINE_CODE_TAG, 0, annotated.length)
     if (ranges.isEmpty()) return emptyList()
     val fontSize = layoutInput.style.fontSize
     val bodyPx =
