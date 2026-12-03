@@ -19,7 +19,7 @@ import kotlinx.serialization.json.JsonObject
  * 远程的再每次经中枢断开连接（[com.dzshzx.zeta.core.ssh.SshBridge.dropAll]）、跑 cold 次（每次重新握手）。跑完关掉连接。
  *
  * 结果写进 logcat（标签 [TAG]）：每次一行 `sample <连法> <warmup|warm|plain|cold> <毫秒> <退出码>`（连法是
- * local、debian、direct）， 用不了的路一行 `skip`，最后一行 `done`。tools/phone-tests/remote-latency.sh 发起并收集。
+ * local、debian、direct）， 用不了的路一行 `skip`，最后一行 `done`。tools/phone-probes/remote-latency.sh 发起并收集。
  * 只在测试版的 manifest 里登记（app/src/debug），不导出，只有 root、system 发得进来： am broadcast -n
  * com.dzshzx.zeta.dev/com.dzshzx.zeta.core.diag.LatencyBench [--ei warm 20] [--ei cold 5]
  */

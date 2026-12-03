@@ -3,28 +3,30 @@
 # 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]
 #   不带参数：只跑这次改动影响得到的项（改动的文件对着下面的规则表挑）；一项都影响不到时不构建、不碰设备，直接通过。
 #     改动为空（在 master 自己的提交上）或算不出改动时跑全部。
+#     另外列出这次改动碰到的、要维护者在手机上手动验的项（manual_rules，步骤在 docs/manual-checks.md）。
 #   --all：全部项目，不看改动。发版前、每晚核对用。
-#   --list：只打印按这次改动会跑哪几项、各因为哪个文件，不构建、不碰设备。
+#   --list：只打印按这次改动会跑哪几项、要手动验哪几项，各因为哪个文件，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
+# 项目就是 tools/phone-tests/ 下的每个脚本（名字以 lib.sh 结尾的是共用函数库，不算），项目名是去掉 .sh 的文件名，
+# 按文件名顺序跑。测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
 # 测试版只构建一次，各项经 tools/phone-run --no-build 排队使用模拟器，占用者名取调用方的 ZETA_PHONE_OWNER。
 # 升级测试先经 tools/tag-apk 准备上一个正式版的测试版包（有缓存就不重编）。
-# 项目对应的脚本不存在时这一项算失败（缺输入不算通过），照样跑后面的。
 # 每项的完整输出在 build/acceptance/<时间>/<项目名>.log，汇总在同目录的 summary.txt。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
-# 项目名、说明、脚本（按这个顺序跑）
-items=(
-  "local-chat|本机 Debian 对话|tools/phone-tests/fake-claude.sh"
-  "remote-host|经 Debian 连远程主机|tools/phone-tests/remote-host.sh"
-  "remote-direct|直连远程主机|tools/phone-tests/remote-direct.sh"
-  "remote-network-change|中途换网络|tools/phone-tests/remote-network-change.sh"
-  "hub-exit|子进程被杀后应用退出并由系统拉起|tools/phone-tests/hub-exit.sh"
-  "upgrade|升级测试|tools/phone-tests/upgrade.sh"
-)
+# 项目名、说明（脚本开头第一句话）、脚本
+items=()
 names=()
-for it in "${items[@]}"; do names+=("${it%%|*}"); done
+for script in tools/phone-tests/*.sh; do
+  [[ $script == *lib.sh ]] && continue
+  name=${script##*/}
+  name=${name%.sh}
+  title=$(sed -n '2{s/^# *//;s/[：，。（].*//;p;q}' "$script")
+  items+=("$name|${title:0:24}|$script")
+  names+=("$name")
+done
 
 # 算这次改动涉及的文件，以及哪些路径进不了测试版（和合入前检查共用）
 # shellcheck source=scripts/changed-files.sh
@@ -33,13 +35,18 @@ source scripts/changed-files.sh
 # 规则表：改了哪些路径会影响哪几项。一行「路径模式|项目名…」，模式里的 * 也匹配 /；从上到下取第一条对得上的。
 # 项目名为空是影响不到任何一项，all 是全部。三种文件在规则表之前判断（见 rule_for）：进不了测试版的路径（outside_app，
 # 文档、别的端、发版工具）影响不到任何一项；成套验收里的设备脚本自己被改时只影响它那一项；假 Claude 的剧本只影响用到它的那几项。
-# 各项都用假 Claude 走一轮对话，区别在各自多验的那一面：远程连接、进程退出、设备上存着的数据。
-# 所以对话主干的改动跑本机对话，再加一条经远程主机的；只动某一面的改动加跑那一面的几项。
+# 对话主干的改动跑本机对话和一条经远程主机的；只动某一面的改动加跑那一面的几项。
 # 没写进来的路径落到最后一条，全部都跑；每条规则都要对得上仓里至少一个文件，对不上时报错（目录改名、删掉以后规则要跟着改）。
+P=app/src/main/kotlin/com/dzshzx/zeta
 main='local-chat remote-host'
-remote='local-chat remote-host remote-direct remote-network-change'
-process='local-chat hub-exit'
+remote='local-chat remote-host remote-direct remote-network-change helper-install'
+process='local-chat hub-exit blank-chat-hub-late release-when-unwatched mode-reattach overlays-cold'
 stored='local-chat upgrade'
+overlay='bridge-capsule capsule-live overlays-cold result-card'
+assistant='assistant assistant-chat-window'
+phone='local-chat phone-bridge phone-gate phone-tool-gaps'
+composer='local-chat composer-camera ime-menu textfield-cursor'
+disk='disk-image-convert disk-image-maintain disk-image-page'
 rules=(
   # 进了仓但影响不到测试版和设备脚本的：其余的说明文件、检查脚本、测试代码
   '*.md|'
@@ -52,9 +59,10 @@ rules=(
   'hub/hubtest/*|'
   'client/sshtest/*|'
   'client/testinput/*|'
-  # 设备脚本与设备工具：各脚本共用的影响全部；不在成套验收里的脚本影响不到
-  'tools/phone-tests/lib.sh|all'
+  # 设备脚本与设备工具：各脚本共用的影响全部；测量、截图工具影响不到
+  'tools/phone-tests/*lib.sh|all'
   'tools/phone-tests/*|'
+  'tools/phone-probes/*|'
   'tools/tag-apk|upgrade'
   'tools/nightly-acceptance|'
   'tools/*|all'
@@ -62,8 +70,9 @@ rules=(
   'helper/agybridge/*|local-chat'
   'helper/agystore/*|local-chat'
   'helper/agyacct/*|local-chat'
-  # 远程连接（设备清单存在设备上，升级测试也看它）
-  "app/src/main/kotlin/com/dzshzx/zeta/core/RemoteHosts.kt|$remote upgrade"
+  # 远程连接与装 zeta-helper（设备清单存在设备上，升级测试也看它）
+  "$P/core/RemoteHosts.kt|$remote upgrade"
+  "$P/core/LinuxShell.kt|$remote"
   "client/sshlink/*|$remote"
   "client/hostlink/*|$remote"
   "hub/host/*|$remote"
@@ -73,19 +82,27 @@ rules=(
   "helper/host/*|$remote"
   "helper/hosts.go|$remote"
   "helper/hostlink.go|$remote"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/ssh/*|$remote"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SshService.kt|$remote"
+  "$P/core/ssh/*|$remote"
+  "$P/core/SshService.kt|$remote"
   # 进程与启动
   "helper/main.go|$process"
   "helper/serve.go|$process"
   "helper/proc.go|$process"
   "hub/cmd/*|$process"
   "hub/androidbridge/*|$process"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt|$process"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubProtocol.kt|$process"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubAssets.kt|$process"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/AgentService.kt|$process"
-  "app/src/main/kotlin/com/dzshzx/zeta/ZetaApp.kt|$process"
+  "$P/core/hub/ZetaHubClient.kt|$process"
+  "$P/core/hub/ZetaHubProtocol.kt|$process"
+  "$P/core/hub/HubAssets.kt|$process"
+  "$P/core/AgentService.kt|$process"
+  "$P/core/SwipedAway.kt|$process"
+  "$P/core/BackgroundStart.kt|$process"
+  "$P/core/schedule/*|$process"
+  "$P/ZetaApp.kt|$process"
+  "$P/phone/ZetaAccessibilityService.kt|$process $overlay"
+  # 磁盘镜像
+  "app/src/main/assets/zeta_image_android.sh|$disk"
+  "$P/core/DiskImage.kt|$disk"
+  "$P/ui/setup/DiskImageScreen.kt|$disk"
   "app/src/main/assets/*|$process"
   # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
   "hub/settings/*|$stored"
@@ -98,16 +115,31 @@ rules=(
   "helper/storage.go|$stored"
   "helper/storage_plans.go|$stored"
   "helper/config.go|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/Settings.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SettingsOf.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/PrefStore.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/PrefsListStore.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SharedPrefStore.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/ComposerDrafts.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SavedPrompts.kt|$stored"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SessionSort.kt|$stored"
+  "$P/core/Settings.kt|$stored"
+  "$P/core/SettingsOf.kt|$stored"
+  "$P/core/PrefStore.kt|$stored"
+  "$P/core/PrefsListStore.kt|$stored"
+  "$P/core/SharedPrefStore.kt|$stored"
+  "$P/core/ComposerDrafts.kt|$stored"
+  "$P/core/SavedPrompts.kt|$stored"
+  "$P/core/SessionSort.kt|$stored"
+  # 悬浮层、结果卡片、胶囊
+  "$P/ui/overlay/*|$overlay"
+  "$P/phone/Overlay.kt|$overlay"
+  "$P/core/BridgeFocus.kt|$overlay"
+  "$P/core/ResultCard.kt|result-card"
+  "$P/core/TurnAlerts.kt|local-chat capsule-live"
+  # 数字助理
+  "$P/assistant/*|$assistant"
+  # 手机工具与外部入口
+  "$P/phone/tools/*|local-chat phone-tool-gaps"
+  "$P/phone/*|$phone"
+  # 输入栏、菜单、输入框
+  "$P/core/CameraPhotos.kt|$composer"
+  "$P/ui/components/miuix/Menus.kt|$composer"
+  "$P/ui/components/miuix/TextFields.kt|$composer"
   # 界面
-  'app/src/main/kotlin/com/dzshzx/zeta/ui/*|local-chat'
+  "$P/ui/*|local-chat"
   # 账号逻辑：起 claude 时带不带中转设置由它定，本机和远程主机上各起一次
   'cli/*|local-chat remote-host'
   # 对话主干：核心、中枢、Android 一侧其余的代码
@@ -118,6 +150,44 @@ rules=(
   '*|all'
 )
 
+# 手动验证的对照表：改了哪些路径要维护者在手机上手动验哪几项（只放查实过澎湃系统和原生 Android 行为不一样的，
+# 规则见 docs/testing.md「测试分层」）。一行「路径模式|标识…」，对得上的每一条都算（不是只取第一条）。
+# 标识是 docs/manual-checks.md 里的三级标题；这里引用的标识那边找不到、那边的标识这里没人引用、或者模式对不上仓里任何文件，
+# 都报错。
+manual_doc=docs/manual-checks.md
+manual_rules=(
+  # 系统结束与拉起进程
+  "$P/core/SwipedAway.kt|swipe-away"
+  "$P/core/AgentService.kt|swipe-away notice-card"
+  "$P/phone/ZetaAccessibilityService.kt|swipe-away"
+  # 通知与超级岛
+  "$P/core/TurnAlerts.kt|island-waiting notice-card island-progress capsule-island"
+  "$P/core/LiveUpdate.kt|notice-card island-progress"
+  "$P/core/FocusParam.kt|island-waiting island-progress"
+  "$P/core/AlertNotice.kt|island-waiting"
+  "$P/core/AlertReplyReceiver.kt|island-waiting"
+  "$P/ui/overlay/StatusCapsule.kt|capsule-island"
+  # 默认助理与语音识别
+  "$P/assistant/AssistantRole.kt|assistant-reboot"
+  "$P/assistant/ZetaVoiceInteraction.kt|assistant-reboot"
+  "$P/assistant/ZetaRecognitionService.kt|assistant-reboot voice-input"
+  "$P/xposed/PowerKey*|assistant-reboot"
+  "$P/core/voice/Speech*|voice-input"
+  # 小米自带应用与数据
+  "$P/phone/tools/AppTool*|app-tools"
+  "$P/xposed/AppToolBindHook.kt|app-tools"
+  "$P/phone/tools/MiuiNote*|notes"
+  "$P/phone/tools/NoteTools.kt|notes"
+  "$P/phone/tools/PhotoContent.kt|photo-content"
+  "$P/phone/tools/PersonalTools.kt|photo-content clipboard-chat-images personal-sources"
+  "$P/phone/tools/Clipboard*|clipboard-chat-images"
+  "$P/phone/tools/ChatImages.kt|clipboard-chat-images"
+  "$P/phone/tools/Wxgf.kt|clipboard-chat-images"
+  "$P/phone/tools/PersonalQueries.kt|personal-sources"
+  "$P/phone/tools/SoundRecorder.kt|personal-sources"
+  "$P/phone/tools/Health*|personal-sources"
+)
+
 usage() {
   echo "用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]；项目名：${names[*]}" >&2
   exit 2
@@ -125,7 +195,7 @@ usage() {
 
 # rule_for <文件>：第一条对得上的规则的序号。三种文件不查规则表，输出「item:<项目名…>」（可以一项都没有）：
 # 进不了测试版的路径一项都没有；成套验收里的设备脚本是它自己那一项；假 Claude 的剧本是脚本里写着它的那几项，
-# 各脚本共用的 lib.sh 里写着它时是全部。
+# 各脚本共用的函数库里写着它时是全部。
 rule_for() {
   local f=$1 i it hit=
   outside_app "$f" && { echo "item:"; return; }
@@ -133,7 +203,7 @@ rule_for() {
     [[ ${it##*|} == "$f" ]] && { echo "item:${it%%|*}"; return; }
   done
   if [[ $f == tools/phone-tests/fake/* ]]; then
-    if grep -qsF "fake/${f##*/}" tools/phone-tests/lib.sh; then
+    if grep -qsF "fake/${f##*/}" tools/phone-tests/*lib.sh; then
       hit=${names[*]}
     else
       for it in "${items[@]}"; do
@@ -149,24 +219,54 @@ rule_for() {
   done
 }
 
+# manual_for <文件>：这个文件对得上的手动验证项标识，空格分隔（可以没有）。
+manual_for() {
+  local f=$1 r hit=
+  for r in "${manual_rules[@]}"; do
+    # shellcheck disable=SC2053  # 右边就是要当模式用
+    [[ $f == ${r%%|*} ]] && hit+="${r#*|} "
+  done
+  echo "$hit"
+}
+
 # check_rules：每条规则都要是仓里某个文件对上的第一条；对不上的（目录没了，或被前面的规则全挡住）列出来并失败。
+# 手动验证的对照表同样核对：每条模式对得上仓里的文件，引用的标识和 docs/manual-checks.md 的三级标题一一对上。
 check_rules() {
-  local -A used=()
-  local f r i bad=0
+  local -A used=() mused=() heads=() refs=()
+  local f r i id bad=0
   while IFS= read -r f; do
     r=$(rule_for "$f")
     [[ $r == item:* ]] || used[$r]=1
+    for i in "${!manual_rules[@]}"; do
+      # shellcheck disable=SC2053  # 右边就是要当模式用
+      [[ $f == ${manual_rules[i]%%|*} ]] && mused[$i]=1
+    done
   done < <(git ls-files)
   for i in "${!rules[@]}"; do
     [[ -n ${used[$i]:-} ]] && continue
     echo "tools/acceptance：规则「${rules[i]%%|*}」对不上仓里任何文件，改掉或删掉这一条" >&2
     bad=1
   done
+  for i in "${!manual_rules[@]}"; do
+    [[ -n ${mused[$i]:-} ]] || {
+      echo "tools/acceptance：手动验证规则「${manual_rules[i]%%|*}」对不上仓里任何文件，改掉或删掉这一条" >&2
+      bad=1
+    }
+    for id in ${manual_rules[i]#*|}; do refs[$id]=1; done
+  done
+  while IFS= read -r id; do heads[$id]=1; done < <(sed -n 's/^### //p' "$manual_doc")
+  for id in "${!refs[@]}"; do
+    [[ -n ${heads[$id]:-} ]] || { echo "tools/acceptance：手动验证项 $id 在 $manual_doc 里没有这一节" >&2; bad=1; }
+  done
+  for id in "${!heads[@]}"; do
+    [[ -n ${refs[$id]:-} ]] || { echo "tools/acceptance：$manual_doc 的 $id 没有手动验证规则引用它，补规则或删掉这一节" >&2; bad=1; }
+  done
   return $bad
 }
 
-# select_by_change：按改动挑项，结果放进 picked（项目名 → 引出它的第一个文件）。改动为空或算不出时返回 1。
-declare -A picked=()
+# select_by_change：按改动挑项，结果放进 picked（项目名 → 引出它的第一个文件），要手动验的项放进 manual（标识 → 第一个文件）。
+# 改动为空或算不出时返回 1。
+declare -A picked=() manual=()
 select_by_change() {
   local files f r hit n
   files=$(changed_files) || return 1
@@ -178,7 +278,20 @@ select_by_change() {
     for n in $hit; do
       [[ -n ${picked[$n]:-} ]] || picked[$n]=$f
     done
+    for n in $(manual_for "$f"); do
+      [[ -n ${manual[$n]:-} ]] || manual[$n]=$f
+    done
   done < <(sort -u <<<"$files")
+}
+
+# print_manual：列出这次改动要维护者在手机上手动验的项。
+print_manual() {
+  local n
+  ((${#manual[@]} > 0)) || return 0
+  echo "要维护者在手机上手动验（步骤见 $manual_doc，写进汇报交给维护者）："
+  for n in $(printf '%s\n' "${!manual[@]}" | sort); do
+    echo "  $n：改了 ${manual[$n]}"
+  done
 }
 
 [[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "成套验收只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
@@ -216,6 +329,7 @@ else
         echo "不跑 $n：这次改动影响不到"
       fi
     done
+    print_manual
   else
     selected=("${items[@]}")
     echo "改动为空或算不出，全部都跑"
