@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
+import com.dzshzx.zeta.phone.titleGap
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -798,7 +799,8 @@ internal object DeviceTools : PhoneToolGroup {
     /** device_state：查看或设置哪一项。 */
     private fun stateTitle(input: JsonObject): String {
         val target = input.str("target") ?: return Strings.phoneTitleViewSwitches()
-        val what = Strings.phoneSwitchName(target)
+        // 「打开 Wi-Fi」「打开蓝牙」：名字是英文时和前面的中文之间空一格
+        val what = Strings.phoneSwitchName(target).let { titleGap(it) + it }
         if (input.str("action") == "set") return setTitle(target, what, anyString(input, "value"))
         return Strings.phoneTitleViewSwitch(what)
     }

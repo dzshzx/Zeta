@@ -51,7 +51,7 @@ class DeviceToolsTest {
             },
         )
         assertEquals(
-            "关闭Wi-Fi",
+            "关闭 Wi-Fi",
             title("device_state") {
                 put("action", "set")
                 put("target", "wifi")

@@ -438,9 +438,9 @@ private fun TaskInfoGroup(
     }
 }
 
-/** 停止一行：叫停后到停下之前写「正在停止…」；任务跑在对话的进程里，进程不在（[processAlive] 为 false）就停不了，变灰并写明原因。 */
+/** 停止一行（后台任务详情、子代理查看页共用）：叫停后到停下之前写「正在停止…」；任务跑在对话的进程里，进程不在（[processAlive] 为 false）就停不了，变灰并写明原因。 */
 @Composable
-private fun StopTaskRow(task: BackgroundTask, processAlive: Boolean, onStop: () -> Unit) {
+internal fun StopTaskRow(task: BackgroundTask, processAlive: Boolean, onStop: () -> Unit) {
     DangerRow(
         title = if (task.stopping) Strings.tasksStoppingEllipsis() else Strings.tasksStopThis(),
         enabled = !task.stopping && processAlive,

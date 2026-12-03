@@ -5,7 +5,6 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.tools.PhoneTool
 import com.dzshzx.zeta.phone.tools.enumProp
 import com.dzshzx.zeta.phone.tools.prop
@@ -60,8 +59,8 @@ internal object ScreenToolDefs {
         val app = scene?.takeIf { it.onAgentDisplay }?.agentDisplayApp
         fun aimed(verb: String) =
             text?.let { Strings.phoneTitleVerbText(verb, it) }
-                ?: app?.let { Strings.phoneTitleInBackground(it) }
-                ?: other?.let { Strings.phoneTitleVerbTarget(verb, gap(it) + it) }
+                ?: app?.let { Strings.phoneTitleInBackground(titleGap(it) + it) }
+                ?: other?.let { Strings.phoneTitleVerbTarget(verb, titleGap(it) + it) }
         return when (name) {
             "screen" ->
                 if (a.bool("screenshot") == true) Strings.phoneTitleScreenWithShot()
@@ -74,7 +73,7 @@ internal object ScreenToolDefs {
                     ScrollDirection.parse(a.str("direction"))?.name?.lowercase().orEmpty()
                 val verb = Strings.phoneTitleScroll(direction)
                 text?.let { Strings.phoneTitleVerbText(verb, it) }
-                    ?: other?.let { Strings.phoneTitleVerbTarget(verb, gap(it) + it) }
+                    ?: other?.let { Strings.phoneTitleVerbTarget(verb, titleGap(it) + it) }
                     ?: verb
             }
             "swipe" -> swipeTitle(a)
@@ -83,7 +82,7 @@ internal object ScreenToolDefs {
             "wait" -> waitTitle(a)
             "open_app" -> openTitle(a)
             "show_to_user" ->
-                scene?.agentDisplayApp?.let { Strings.phoneTitleShowToUser(it) }
+                scene?.agentDisplayApp?.let { Strings.phoneTitleShowToUser(titleSpaced(it)) }
                     ?: Strings.phoneTitleShowToUserAnyApp()
             "screen_record" ->
                 if (a.str("action") == "stop") Strings.phoneTitleRecordStop()
@@ -134,11 +133,11 @@ internal object ScreenToolDefs {
     private fun waitTitle(a: JsonObject): String =
         when (val request = WaitRequest.parse(a).value) {
             is WaitRequest.Control -> {
-                val what = spaced(describe(request.selector))
+                val what = titleSpaced(describe(request.selector))
                 if (request.gone) Strings.phoneTitleWaitGone(what)
                 else Strings.phoneTitleWaitShown(what)
             }
-            is WaitRequest.App -> Strings.phoneTitleWaitApp(spaced(request.app))
+            is WaitRequest.App -> Strings.phoneTitleWaitApp(titleSpaced(request.app))
             is WaitRequest.Time ->
                 Strings.phoneTitleWaitSeconds(
                     "%.1f".format(Locale.ROOT, request.ms / 1000.0).removeSuffix(".0"),
@@ -167,22 +166,10 @@ internal object ScreenToolDefs {
                 Strings.phoneTitleOpenSettings(action.substringAfterLast('.'))
             action != null -> Strings.phoneTitleOpenAction(action.substringAfterLast('.'))
             request?.app != null ->
-                Strings.phoneTitleOpenNamedApp(gap(request.app) + request.app.clipLine(16))
+                Strings.phoneTitleOpenNamedApp(titleGap(request.app) + request.app.clipLine(16))
             else -> Strings.phoneTitleOpenApp()
         }
     }
-
-    /** 中文和紧跟着的英文、数字、括号之间空一格（「点按 id=search」），和中文之间不空（「点按控件 3」）。只在界面是中文时有： 英文的句子里本来就带空格。 */
-    private fun gap(next: String): String =
-        if (
-            UiLanguage.current == UiLanguage.SOURCE &&
-                next.firstOrNull()?.let { it.code < 128 } == true
-        )
-            " "
-        else ""
-
-    /** 夹在两段中文之间：两头是英文、数字时各空一格（「等 com.android.settings 打开」「等微信打开」）。 */
-    private fun spaced(word: String): String = gap(word) + word + gap(word.takeLast(1))
 
     val tools: List<PhoneTool> = buildList {
         add(

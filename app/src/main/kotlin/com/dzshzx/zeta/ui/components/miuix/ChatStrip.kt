@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
@@ -129,6 +133,15 @@ fun ChatStripItem(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable (TextStyle) -> Unit,
 ) {
+    val style = MiuixTheme.textStyles.body2
+    // 正文上下各让出半个「行槽高减一行字高」：一行时字在行槽正中，折成几行时第一行也在行槽正中，和记号、行尾键对齐
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val inset =
+        remember(style, density) {
+            val line = with(density) { measurer.measure("中", style).size.height.toDp() }
+            ((ChatStripLine - line) / 2).coerceAtLeast(0.dp)
+        }
     Row(
         modifier =
             modifier
@@ -154,10 +167,10 @@ fun ChatStripItem(
         }
         Spacer(Modifier.width(8.dp))
         Box(
-            modifier = Modifier.weight(1f).heightIn(min = ChatStripLine),
+            modifier = Modifier.weight(1f).heightIn(min = ChatStripLine).padding(vertical = inset),
             contentAlignment = Alignment.CenterStart,
         ) {
-            content(MiuixTheme.textStyles.body2)
+            content(style)
         }
         if (trailing != null) {
             Box(

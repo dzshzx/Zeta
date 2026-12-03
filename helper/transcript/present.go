@@ -544,9 +544,9 @@ func phoneToolIcon(tool string, in map[string]any) ToolIcon {
 	switch tool {
 	case "shell":
 		return IconTerminal
-	case "tap", "long_press", "swipe":
+	case "tap", "long_press":
 		return IconTap
-	case "scroll":
+	case "swipe", "scroll":
 		return IconSwipe
 	case "wait":
 		return IconTimer
