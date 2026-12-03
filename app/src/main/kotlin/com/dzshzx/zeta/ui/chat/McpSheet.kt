@@ -316,8 +316,8 @@ private fun Steps(lines: List<String>) {
     }
 }
 
-/** 卡片外面的一段说明，和卡片里的文字对齐时往里缩一点。 */
+/** 卡片外面的一段说明：左右留白和卡片里 Miuix 标准行的内边距（16dp）一样，左缘和各行的行首圆点对齐。 */
 @Composable
 private fun Note(text: String, error: Boolean = false) {
-    SmallNote(text, Modifier.padding(horizontal = 4.dp), error = error)
+    SmallNote(text, Modifier.padding(horizontal = 16.dp), error = error)
 }
