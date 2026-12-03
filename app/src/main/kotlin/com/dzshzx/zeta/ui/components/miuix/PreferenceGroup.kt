@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
@@ -12,10 +13,11 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -109,15 +111,23 @@ fun EmptyRow(title: String, summary: String? = null) {
 }
 
 /**
- * 分组卡片里某一块读不出来时的一行（目录列表、配置、日志没取到，页面别的部分照常可用）：行首一个出错色的小圆点，标题 [title] 是出了什么事，[summary] 是补充说明， 行尾是重试
- * [onRetry]。标题和说明用默认字色。整个页面都没内容时用 [PageMessage]。放在 [PreferenceGroup] 的 `item { }` 里。
+ * 分组卡片里某一块读不出来时的一行（目录列表、配置、日志没取到，页面别的部分照常可用）：行首一个出错色的图标（和提示块 NoticeBlock 出错时同一个），标题 [title]
+ * 是出了什么事，[summary] 是补充说明， 行尾是重试 [onRetry]。标题和说明用默认字色。整个页面都没内容时用 [PageMessage]。放在 [PreferenceGroup]
+ * 的 `item { }` 里。
  */
 @Composable
 fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = null) {
     BasicComponent(
         title = title,
         summary = summary,
-        startAction = { StatusDot(StatusTone.Error) },
+        startAction = {
+            Icon(
+                imageVector = MiuixSymbolIcons.Report,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = statusColor(StatusTone.Error),
+            )
+        },
         endActions =
             onRetry?.let { retry ->
                 {
