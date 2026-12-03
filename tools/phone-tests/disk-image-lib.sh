@@ -3,8 +3,11 @@
 [[ ${ZETA_DEVICE:-emu} != phone ]] || { echo "会停掉手机上 Debian 里的全部程序，只在模拟器上跑"; exit 2; }
 
 BB=/data/adb/ksu/bin/busybox
+# 镜像脚本在 $IMG_BASE/image.sh，它管的环境在 $IMG_BASE/debian 下，环境的根目录是 $R。
+# disk-image-convert.sh 在临时环境上验转换时把这两个换到临时目录
+IMG_BASE=/data/local/zeta
 R=$ROOTFS
-image() { android "$BB sh /data/local/zeta/image.sh $BB $*"; }
+image() { android "$BB sh $IMG_BASE/image.sh $BB $*"; }
 status() { STATUS=$(image status); }
 # value <键>：状态里这一项的值
 value() { grep -m1 "^$1=" <<<"$STATUS" | cut -d= -f2- || true; }
@@ -21,7 +24,7 @@ wait_op() {
   done
   if [[ $(value phase) != "$want" ]]; then
     echo "$1 的结果不是 $want：$(value phase) $(value msg)"
-    android "tail -n 20 /data/local/zeta/debian/image.log"
+    android "tail -n 20 $IMG_BASE/debian/image.log"
     exit 1
   fi
   # 界面拿这两个时刻显示已用时间：开始时刻要从 start 传到后台进程，步骤时刻不晚于最后更新
