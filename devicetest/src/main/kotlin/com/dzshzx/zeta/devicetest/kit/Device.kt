@@ -11,6 +11,7 @@ import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /**
  * 设备这一侧：以 root 跑 shell、按事件等、拿 UiAutomator。
@@ -166,6 +167,10 @@ fun UiObject2.tap(what: String) {
     click()
     trace("点", began, what)
 }
+
+/** 文本解成 JSON 对象，空的（文件不在、没有输出）当空对象。 */
+fun jsonOrEmpty(text: String): JSONObject =
+    text.trim().let { if (it.isEmpty()) JSONObject() else JSONObject(it) }
 
 /** 每条 shell 命令、每次等待的用时打到 logcat（标签 ZetaDeviceTest），慢在哪一步看这里：`adb logcat -s ZetaDeviceTest`。 */
 internal fun trace(kind: String, since: Long, what: String) {

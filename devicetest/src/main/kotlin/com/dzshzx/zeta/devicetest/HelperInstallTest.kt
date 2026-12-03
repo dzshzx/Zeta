@@ -31,13 +31,11 @@ class HelperInstallTest {
             "ZetaDeviceTest",
             "Debian 的 CPU：${Device.sh("chroot ${Zeta.ROOTFS} /usr/bin/uname -m").trim()}",
         )
-        // 停着时换掉 bin 目录（被 force-stop 后系统可能马上又把测试版拉起来，所以前后各停一次），再冷启动：读会话列表时才第一次用到 zeta-helper
-        Device.sh(
+        // 停着时换掉 bin 目录，再冷启动：读会话列表时才第一次用到 zeta-helper
+        Zeta.whileStopped(
             """
-            am force-stop ${Zeta.PKG}
             rm -rf $bin && mkdir -m 755 $bin && printf old > $bin/$OLD && chmod 644 $bin/$OLD
             chown -R $(stat -c %u:%g ${Zeta.home}) $bin
-            am force-stop ${Zeta.PKG}
             """
                 .trimIndent(),
         )

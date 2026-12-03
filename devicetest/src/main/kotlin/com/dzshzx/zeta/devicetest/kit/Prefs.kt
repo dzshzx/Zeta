@@ -33,10 +33,12 @@ object ZetaPrefs {
     fun restore() {
         val orig = readOrig()
         if (orig.length() == 0) return
-        var text = read()
+        val now = read()
+        var text = now
         for (key in orig.keys()) text =
             put(text, key, orig.optString(key).takeUnless { orig.isNull(key) })
-        write(text)
+        // 值已经是原样（测试自己改回了）时不写、不停测试版：停了的话下一个测试要冷启动
+        if (text != now) write(text)
         Device.sh("rm -f $origFile")
     }
 
@@ -46,20 +48,9 @@ object ZetaPrefs {
         return text
     }
 
-    private fun readOrig(): JSONObject =
-        Device.run("cat $origFile 2>/dev/null").out.trim().let {
-            if (it.isEmpty()) JSONObject() else JSONObject(it)
-        }
+    private fun readOrig(): JSONObject = jsonOrEmpty(Device.run("cat $origFile 2>/dev/null").out)
 
-    // 测试版被 force-stop 后会马上被系统拉起来（通知监听重新绑定），拉起来的进程要是先读了旧设置，之后自己保存时会把这次写的冲掉；
-    // 所以停、写、再停放在同一条命令里
-    private fun write(text: String) {
-        val tmp = "/data/local/tmp/zeta-devicetest-prefs.xml"
-        Device.writeFile(tmp, text.toByteArray())
-        Device.sh(
-            "am force-stop ${Zeta.PKG}; cat $tmp > $file; rm -f $tmp; am force-stop ${Zeta.PKG}",
-        )
-    }
+    private fun write(text: String) = Zeta.putFile(file, text.toByteArray())
 
     private fun element(key: String, value: Any): String =
         when (value) {
@@ -116,10 +107,7 @@ object HubPrefs {
     private val origFile = "/data/local/tmp/${Zeta.PKG}-hub-prefs-orig.json"
     private val absentFile = "/data/local/tmp/${Zeta.PKG}-hub-prefs-absent"
 
-    private fun read(): JSONObject =
-        Device.run("cat $file 2>/dev/null").out.trim().let {
-            if (it.isEmpty()) JSONObject() else JSONObject(it)
-        }
+    private fun read(): JSONObject = jsonOrEmpty(Device.run("cat $file 2>/dev/null").out)
 
     /** 键 [key] 的值（字符串、数、布尔或字符串列表）；没有时为 null。 */
     fun get(key: String): Any? =
@@ -147,15 +135,14 @@ object HubPrefs {
         write(json.toString().toByteArray())
     }
 
-    /** 还原 [set] 改过的文件（没改过时什么也不做）。改完测试版是停着的。 */
+    /** 还原 [set] 改过的文件（没改过时什么也不做）；内容已经是原样时不写、不停测试版，否则改完测试版是停着的。 */
     fun restore() {
-        val pkg = Zeta.PKG
         Device.sh(
             """
             if [ -f $origFile ]; then
-              am force-stop $pkg; cat $origFile > $file; am force-stop $pkg
-            elif [ -f $absentFile ]; then
-              am force-stop $pkg; rm -f $file; am force-stop $pkg
+              cmp -s $origFile $file || { am force-stop ${Zeta.PKG}; cat $origFile > $file; am force-stop ${Zeta.PKG}; }
+            elif [ -f $absentFile ] && [ -f $file ]; then
+              am force-stop ${Zeta.PKG}; rm -f $file; am force-stop ${Zeta.PKG}
             fi
             rm -f $origFile $absentFile
             """
@@ -175,21 +162,7 @@ object HubPrefs {
         return JSONObject().put("t", t).put("v", v)
     }
 
-    // 文件已在时原地写，保住属主与 SELinux 标签；还没有时经 run-as 以应用的身份建
-    private fun write(data: ByteArray) {
-        val tmp = "/data/local/tmp/zeta-devicetest-hub.json"
-        val pkg = Zeta.PKG
-        Device.writeFile(tmp, data)
-        Device.sh(
-            """
-            am force-stop $pkg
-            if [ -f $file ]; then cat $tmp > $file; else run-as $pkg sh -c 'mkdir -p files/hub && cat > files/hub/zeta.json' < $tmp; fi
-            rm -f $tmp
-            am force-stop $pkg
-            """
-                .trimIndent(),
-        )
-    }
+    private fun write(data: ByteArray) = Zeta.putFile(file, data)
 }
 
 /**

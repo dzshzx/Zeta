@@ -103,16 +103,13 @@ class UpgradeTest {
     // 每次新建：BySelector 会改自己
     private fun anyText() = By.pkg(Zeta.PKG).text(Pattern.compile("(?s).+"))
 
-    /** 测试版停着时（同一条命令里先停）挪开 shared_prefs、files/hub、files/drafts。 */
+    /** 测试版停着时挪开 shared_prefs、files/hub、files/drafts。 */
     private fun moveDataAway() {
         val d = Zeta.DATA
-        Device.sh(
+        Zeta.whileStopped(
             """
-            am force-stop ${Zeta.PKG}
             rm -rf $BACKUP && mkdir -p $BACKUP/files
             for p in $PARTS; do [ -e $d/${'$'}p ] && mv $d/${'$'}p $BACKUP/${'$'}p; done
-            am force-stop ${Zeta.PKG}
-            true
             """
                 .trimIndent(),
         )
@@ -120,16 +117,10 @@ class UpgradeTest {
 
     /** 有备份时：测试版停着时删掉别的版本写的三处，把备份挪回去。 */
     private fun restoreBackup() {
+        if (!Device.run("[ -d $BACKUP ]").ok) return
         val d = Zeta.DATA
-        Device.sh(
-            """
-            [ -d $BACKUP ] || exit 0
-            am force-stop ${Zeta.PKG}
-            for p in $PARTS; do rm -rf $d/${'$'}p; [ -e $BACKUP/${'$'}p ] && mv $BACKUP/${'$'}p $d/${'$'}p; done
-            am force-stop ${Zeta.PKG}
-            rm -rf $BACKUP
-            """
-                .trimIndent(),
+        Zeta.whileStopped(
+            "for p in $PARTS; do rm -rf $d/${'$'}p; [ -e $BACKUP/${'$'}p ] && mv $BACKUP/${'$'}p $d/${'$'}p; done; rm -rf $BACKUP",
         )
     }
 

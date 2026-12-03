@@ -34,6 +34,35 @@ object Zeta {
         Device.sh("am force-stop $PKG")
     }
 
+    /**
+     * 测试版停着时以 root 跑 [script]（改它的数据文件用），返回输出。停、跑、再停放在同一条命令里：被 force-stop 后系统可能马上又把测试版拉起来
+     * （通知监听重新绑定），拉起来的进程要是先读了旧数据，之后自己保存时会把这次改的冲掉。返回时测试版是停着的。
+     */
+    fun whileStopped(script: String): String =
+        Device.sh("am force-stop $PKG\n$script\nam force-stop $PKG")
+
+    /**
+     * 测试版停着时把它的数据文件 [path]（[DATA] 下）写成 [data]，[data] 为 null 时删掉。文件已在时原地写，保住属主与 SELinux 标签； 还没有时经
+     * run-as 以应用的身份建（连同目录）。返回时测试版是停着的。
+     */
+    fun putFile(path: String, data: ByteArray?) {
+        require(path.startsWith("$DATA/")) { "不是测试版的数据文件：$path" }
+        if (data == null) {
+            whileStopped("rm -f $path")
+            return
+        }
+        val tmp = "/data/local/tmp/zeta-devicetest-put"
+        val rel = path.removePrefix("$DATA/")
+        Device.writeFile(tmp, data)
+        whileStopped(
+            """
+            if [ -f $path ]; then cat $tmp > $path; else run-as $PKG sh -c 'mkdir -p ${rel.substringBeforeLast('/')} && cat > $rel' < $tmp; fi
+            rm -f $tmp
+            """
+                .trimIndent(),
+        )
+    }
+
     /** 在主屏上启动测试版（已经在跑就拉到前台），等 Activity 起来才返回。 */
     fun launch() {
         Device.sh("am start -W --user 0 --display 0 -n $PKG/$ACTIVITY >/dev/null")

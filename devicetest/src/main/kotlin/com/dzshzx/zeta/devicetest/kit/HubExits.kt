@@ -19,10 +19,7 @@ object HubExits {
             get() = json.optInt("failures")
     }
 
-    fun read(): JSONObject =
-        Device.run("cat $FILE 2>/dev/null").out.trim().let {
-            if (it.isEmpty()) JSONObject() else JSONObject(it)
-        }
+    fun read(): JSONObject = jsonOrEmpty(Device.run("cat $FILE 2>/dev/null").out)
 
     fun starts(): Int = read().optInt("starts")
 
@@ -34,38 +31,20 @@ object HubExits {
             "starts=${it.optInt("starts")} exits=${it.optInt("exits")} failures=${it.optInt("failures")}"
         }
 
-    /**
-     * 存下现在的记录。[stopFirst] 时先 force-stop 测试版、紧接着在同一条命令里读：之后记录里累计启动次数再变，就是之后起来的进程起的子进程 （force-stop
-     * 后系统可能马上又把测试版拉起来，但它的子进程就绪要几百毫秒，赶不到这次读之前）。
-     */
-    fun save(stopFirst: Boolean = false): Saved =
-        Device.run(
-                "${if (stopFirst) "am force-stop ${Zeta.PKG}; " else ""}[ -f $FILE ] && cat $FILE",
-            )
-            .let {
-                Saved(if (it.ok) it.out.trim() else null)
-            }
+    /** 存下现在的记录。 */
+    fun save(): Saved =
+        Device.run("[ -f $FILE ] && cat $FILE").let { Saved(if (it.ok) it.out.trim() else null) }
 
     /**
-     * 放回 [saved]，返回时测试版是停着的。测试版把记录留在内存里，每起一次子进程都整份写回：停、写、再停放在同一条命令里（被 force-stop 后
-     * 系统可能马上又把它拉起来）；写完读回来核对，对不上（拉起来的进程赶在前面写了）就再来，三次不成失败。写回原文件保住属主与 SELinux 标签， 文件没了时经 run-as
-     * 以应用的身份建；开跑前没有这份文件时删掉。
+     * 放回 [saved]，返回时测试版是停着的。测试版把记录留在内存里，每起一次子进程都整份写回：经 [Zeta.putFile] 停着写，写完读回来核对， 对不上（被 force-stop
+     * 后系统马上又把它拉起来、赶在前面写了）就再来，三次不成失败。开跑前没有这份文件时删掉。
      */
     fun restore(saved: Saved) {
-        val tmp = "/data/local/tmp/zeta-devicetest-hub-exits.json"
-        val pkg = Zeta.PKG
-        val put =
-            if (saved.text == null) "rm -f $FILE"
-            else {
-                Device.writeFile(tmp, saved.text.toByteArray())
-                "if [ -f $FILE ]; then cat $tmp > $FILE; else run-as $pkg sh -c 'mkdir -p files/diag && cat > files/diag/hub-exits.json' < $tmp; fi"
-            }
         val back =
             (1..3).any {
-                Device.sh("am force-stop $pkg; $put; am force-stop $pkg")
+                Zeta.putFile(FILE, saved.text?.toByteArray())
                 save().text == saved.text
             }
-        Device.sh("rm -f $tmp")
         if (!back) throw AssertionError("退出记录放不回开跑前的样子：现在是 ${describe()}")
     }
 }
