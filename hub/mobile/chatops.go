@@ -163,7 +163,6 @@ func init() {
 			})
 		}, nil
 	})
-	awaitingDone("chat.send")
 	inChat("chat.prepare", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil
 	})
