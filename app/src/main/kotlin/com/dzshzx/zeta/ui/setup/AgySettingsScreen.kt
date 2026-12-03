@@ -460,6 +460,7 @@ private fun AgyProxyGroup(
                 else Strings.setupAgyProxyPassUnset(),
             enabled = !working,
             singleLine = true,
+            password = true,
         )
         if (hasPassword) {
             BasicComponent(
