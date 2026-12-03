@@ -168,8 +168,8 @@
   "swarmAlertErrorDetail": "{member} encountered an error: {detail}",
   "swarmAlertStuck": "{member} has made no progress for over 10 minutes",
   "swarmAlertOtherDetail": "{member}: {detail}",
-  "swarmRemoteUnsupported": "This swarm's members run across multiple machines, which isn't supported in the board yet",
-  "swarmRemoteUnsupportedBackend": "This swarm's members run on a remote backend ({backend}), which isn't supported in the board yet",
+  "swarmRemoteUnsupported": "This swarm's members run on several machines; Zeta can only show swarms on this machine for now",
+  "swarmRemoteUnsupportedBackend": "This swarm's members run on the remote backend {backend}; Zeta can only show swarms on this machine for now",
   "swarmReadError": "Couldn't read the swarm board: {detail}",
   "swarmReadErrorStale": "Couldn't read the latest board data; showing the previous snapshot: {detail}"
 }

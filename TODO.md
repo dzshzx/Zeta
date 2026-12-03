@@ -110,6 +110,7 @@
 - [ ] **更新 `README.md` 与公开文档的事实勘误和上手路径。** `README.md` 首屏定位为多端 SSH 远程开发，但「安装」与「第一次使用」只写了 Android APK、root 与本机 Debian，漏掉了 SSH 远程开发主线与 iOS 试验态说明；iOS 工作流指向了不可直接手动触发的 `ios.yml`（入口应为 `ios-build.yml` / `ios-ci.yml`）；权限表及 `CONTRIBUTING.md`/`SECURITY.md` 里「root 方案」未限定仅限 Android；英文区缺顶部跳转和关键提示，截图也仍是早期纯 Android 单工具画面。另外，`docs/i18n.md` 漏写了 iOS 使用 `Localizable.xcstrings` 的事实；仓根 `THIRD_PARTY.md` 由 `ThirdPartyTest` 自动生成且仅涵盖 Android APK，桌面与 iOS 端的许可清单由 `hub/scripts/assets.sh` 在构建时生成并在应用内「设置 › 关于 › 开源许可」展示，README 未作说明。做法：先修正上述事实性勘误，在 README「从源码构建」补齐明确的工具链要求与跳过真 `claude` 契约测试的提示，统一 `GPL-3.0-only` 与 `cli/` MIT 的说明并指向 `hub/scripts/assets.sh`（不手改自动生成的 `THIRD_PARTY.md`，也不在 README 中直接链接构建时才生成的本地文件路径）；README 首屏三端并列叙事与新截图按维护者确认同步调整。
 - [ ] **按职责拆分 `helper/agybridge/bridge.go`。** `helper/agybridge/bridge.go` 单文件已有 1,920 行，主生命周期与会话初始化/配置同步、stdin 控制请求处理、输入队列/轮次调度与 `!` 命令执行混在同一文件，阅读和局部改动成本偏高。做法：按上述三个职责拆分为同包下的多个文件；注意与 `helper/agybridge` 的行为改动（如 SessionStart hook 实时显示）错开修改。
 - [ ] **`zeta_setup_debian.sh` 安装 Node.js 时优先从官方源获取校验和。** `app/src/main/assets/zeta_setup_debian.sh` 安装 Node.js 时优先从第三方镜像 `npmmirror.com` 同源拉取 `SHASUMS256.txt` 与压缩包。做法：参照同文件 `apk` 分支，优先从官方 `nodejs.org` 获取 `SHASUMS256.txt`，大体积压缩包仍保持优先国内镜像下载的可用性策略。
+- [ ] **模型接口的报错要翻成人话。** 聊天页的出错提示和悬浮结果卡都直接显示原文（如 `API Error: 529 {"type":"overloaded_error",…}`），还会在单词中间断行。做法：由核心（`helper` 或 `hub`）识别常见报错（过载、限流、额度用完、鉴权失效、上下文超长），下发提示的种类码，原文放在参数里；三端照种类码出一句人话和出路（稍后再试、重新登录、压缩上下文），原文留在可展开的位置。
 
 ## 延后
 
