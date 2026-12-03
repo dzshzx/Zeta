@@ -154,6 +154,9 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
 
     override fun configHosts(): Result<List<String>> = Result.success(emptyList())
 
+    override fun ensureLocalHelper(): Result<String> =
+        Result.failure(IllegalStateException("假桥接不装 zeta-helper"))
+
     override fun ensureSynced(): Boolean = true
 
     override fun close() = Unit

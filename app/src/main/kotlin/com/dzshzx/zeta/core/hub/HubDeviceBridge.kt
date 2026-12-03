@@ -155,6 +155,11 @@ interface DeviceHubBridge {
     /** 经中枢读取本机 Debian `~/.ssh/config`（含 Include 与 config.local）里能选的主机别名；阻塞，在后台线程调用。 */
     fun configHosts(): Result<List<String>>
 
+    /**
+     * 经中枢确认本机 Debian 里装好了 zeta-helper（没装就装上，`local.ensure_helper`），返回装好的那一份相对家目录的路径； 阻塞，在后台线程调用。
+     */
+    fun ensureLocalHelper(): Result<String>
+
     /** 确保中枢已启动并拉取首份设备快照（供无 UI 入口使用）；阻塞，在后台线程调用。 */
     fun ensureSynced(): Boolean
 

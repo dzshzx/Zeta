@@ -89,8 +89,6 @@ internal constructor(
         }
     }
 
-    override fun asset(name: String): ByteArray = app.assets.open(name).use { it.readBytes() }
-
     override val filesDir: File
         get() = app.filesDir
 

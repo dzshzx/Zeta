@@ -263,7 +263,10 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装（文件浏览、共享文件夹与 `core-takeover`）。 */
-    private val localHelper = LocalHelper(platform::asset, AppVariant.current.linuxName)
+    private val localHelper = LocalHelper {
+        deviceBridge?.ensureLocalHelper()
+            ?: Result.failure(IllegalStateException(Strings.sshNoResponse()))
+    }
 
     /**
      * 侧栏正看着的主机（[Backends]）：新对话默认开在它上面，会话列表列它的（[allHosts] 时列全部主机的）。存着的那台已经删掉时回退到第一台可用主机。 可观察。换主机用

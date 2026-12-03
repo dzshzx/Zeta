@@ -580,17 +580,25 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 	}
 }
 
-// OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上。装不上时的错误是给人看的原因。
-func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
+// EnsureProgram 确认 shell 那台上装好了 program（没装就装上，见 Program.Ensure）。装不上时的错误是给人看的原因。
+func EnsureProgram(shell Shell, program *Program) error {
 	r, err := program.Ensure(shell)
 	if err != nil {
-		return nil, errors.New("连不上「" + shell.DisplayName() + "」：" + err.Error())
+		return errors.New("连不上「" + shell.DisplayName() + "」：" + err.Error())
 	}
 	if problem := shell.LinkProblem(r); problem != "" {
-		return nil, errors.New(problem)
+		return errors.New(problem)
 	}
 	if r.Code != 0 {
-		return nil, errors.New(orDefault(tail(r.Stderr, 300), program.Name+" 没装上"))
+		return errors.New(orDefault(tail(r.Stderr, 300), program.Name+" 没装上"))
+	}
+	return nil
+}
+
+// OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上。装不上时的错误是给人看的原因。
+func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
+	if err := EnsureProgram(shell, program); err != nil {
+		return nil, err
 	}
 	p, err := shell.StartPlain(program.Command(shell.Name, "serve"))
 	if err != nil {

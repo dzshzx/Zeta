@@ -495,6 +495,13 @@ class HubSessionBridge(
         client.call("local.config_hosts").jsonObject.stringList("hosts")
     }
 
+    override fun ensureLocalHelper(): Result<String> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        checkNotNull(client.call("local.ensure_helper").jsonObject.str("path")) {
+            "local.ensure_helper 没给路径"
+        }
+    }
+
     override fun ensureSynced(): Boolean = start()
 
     override fun close() {

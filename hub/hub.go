@@ -67,6 +67,8 @@ type Devices interface {
 	RemoveUploaded(h sshlink.Host, path string)
 	// CheckPath 查设备 h 上的路径是什么。阻塞。
 	CheckPath(h sshlink.Host, path string) (hostlink.PathKind, error)
+	// EnsureLocalHelper 确认手机本机 Debian 里装好了 zeta-helper，返回它相对家目录的路径（见 host.Devices.EnsureLocalHelper）。阻塞。
+	EnsureLocalHelper() (string, error)
 }
 
 // Hub 见包的说明。
@@ -580,6 +582,9 @@ func (h *Hub) ConfigHosts(known []string) ([]string, error) {
 
 // Keys 见 Devices。
 func (h *Hub) Keys() []string { return h.devices.Keys() }
+
+// EnsureLocalHelper 见 Devices。
+func (h *Hub) EnsureLocalHelper() (string, error) { return h.devices.EnsureLocalHelper() }
 
 // AddHost 记下直连探测过的设备（地址 target、私钥 key、查到的 f），返回它。还没有设备时侧栏换到它。
 func (h *Hub) AddHost(target, key string, f host.Found) (sshlink.Host, error) {
