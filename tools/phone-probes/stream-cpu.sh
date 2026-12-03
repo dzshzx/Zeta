@@ -3,7 +3,7 @@
 # 正文每 30 毫秒 4 个字，和真 Claude 一轮的增量数相当），先在界面开着时答一轮，再把界面用系统设置盖住答一轮，
 # 按线程记测试版的 CPU，并数界面开着那轮画了多少帧（dumpsys gfxinfo）。
 # 数字随设备和负载波动，只用来比：改流式显示前后在同一台设备上各跑一次。两种设备都能跑。
-#   ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-tests/stream-cpu.sh
+#   ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-probes/stream-cpu.sh
 # 产物：cpu.txt（两轮的 CPU 合计和按线程名的前几名、界面开着那轮的帧数）。
 # 假 Claude 不写会话记录，没有要删的测试会话；phone-run 收尾的 vd stop 删掉剧本。
 set -euo pipefail
