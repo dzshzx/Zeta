@@ -54,7 +54,7 @@ internal class AgentDisplaySlot(
     /** [destroy] 过了：不再建后台屏幕，免得还没结束的工具调用给已经没人要的会话建出一块没人管的屏。 */
     @Volatile private var destroyed = false
 
-    /** 这次调用前刚把休眠的后台屏幕唤醒：观察结果里提一句（持锁读写，调用方读完清掉）。 */
+    /** 这次调用前刚把休眠的后台屏幕唤醒：观察结果里提一句（持锁读写，[takeWokeNote] 取走时清掉）。 */
     var justWoke = false
 
     /** 后台屏幕上的应用不抢音频焦点（全进程一份）。 */
@@ -65,14 +65,29 @@ internal class AgentDisplaySlot(
         get() = current?.takeIf { it.alive }
 
     /** 后台屏幕在休眠就唤醒它（持锁调用）。返回问题，没有问题返回 null；[gone] 是屏已经没了时的说明。 */
-    fun wakeIfAsleep(screen: VirtualScreen, gone: () -> String?): String? {
-        if (!screen.asleep.value) return null
-        if (!screen.wake())
-            return if (screen.alive) "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用" else gone()
+    fun wakeIfAsleep(screen: VirtualScreen, gone: () -> String?): String? =
+        wakeIfAsleep(screen.asleep.value, screen::wake, { screen.alive }, gone)
+
+    /** [wakeIfAsleep] 的判断：屏在休眠（[asleep]）时用 [wake] 唤醒，唤醒不了时按屏还在不在（[alive]）说原因。 */
+    internal fun wakeIfAsleep(
+        asleep: Boolean,
+        wake: () -> Boolean,
+        alive: () -> Boolean,
+        gone: () -> String?,
+    ): String? {
+        if (!asleep) return null
+        if (!wake()) return if (alive()) "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用" else gone()
         // 第一帧出来了，再稍等让无障碍那边的窗口列表也跟上
         Thread.sleep(200)
         justWoke = true
         return null
+    }
+
+    /** 观察结果开头要说的话：这次调用前刚唤醒过后台屏幕就提一句，说过就清掉（持锁调用）。 */
+    fun takeWokeNote(): List<String> {
+        if (!justWoke) return emptyList()
+        justWoke = false
+        return listOf(WOKE_NOTE)
     }
 
     /** 这个对话的后台屏幕，没有就建一块（和主屏一样大）；在休眠就唤醒（持锁调用）。失败时抛出异常，[gone] 同 [wakeIfAsleep]。 */
@@ -191,7 +206,9 @@ internal class AgentDisplaySlot(
         }
     }
 
-    private companion object {
-        const val IDLE_SLEEP_MS = 10 * 60_000L
+    companion object {
+        private const val IDLE_SLEEP_MS = 10 * 60_000L
+
+        const val WOKE_NOTE = "后台屏幕刚从休眠中唤醒（应用和页面都还在）"
     }
 }
