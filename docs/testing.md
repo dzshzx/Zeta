@@ -120,7 +120,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 
 | 写法 | 做什么 |
 |---|---|
-| `ZetaRule()` | 开头把中枢设置 `backend` 切回 `local`、备好测试版（见下面「测试之间不冷启动」）、放记号（`FakeLog` 只认比它新的托管日志）；失败时存现场；结束时收回干净状态并核对 |
+| `ZetaRule()` | 开头把中枢设置 `backend` 定成 `local`（`HubPrefs.baseline`，不记原值、不改回：模拟器上的测试版只给测试用）、备好测试版（见下面「测试之间不冷启动」）、放记号（`FakeLog` 只认比它新的托管日志）；失败时存现场；结束时收回干净状态并核对 |
 | `@ColdStart` | 挂在类或方法上：这个测试自己冷启动测试版（先改设置再 `Zeta.coldStart()`） |
 | `Zeta.newChat()`、`Clean.leftovers()`、`Clean.reset()` | 开空的新对话；列出不干净的东西；收回干净状态（`ZetaRule` 已经在每个测试前后用） |
 | `Zeta.coldStart()` | force-stop 后在主屏打开测试版，等聊天页的输入框出来 |

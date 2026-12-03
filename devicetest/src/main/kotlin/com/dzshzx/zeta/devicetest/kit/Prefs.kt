@@ -135,6 +135,18 @@ object HubPrefs {
         write(json.toString().toByteArray())
     }
 
+    /**
+     * 把这几项定成测试的基准值，不记原值、不改回（[restore] 和 vd stop 都不管）：给模拟器上的测试版定整次运行都要的状态用，比如主机切到手机本机。
+     * 已经是这个值时什么也不做；改了的话测试版是停着的。
+     */
+    fun baseline(vararg values: Pair<String, Any>) {
+        val json = read()
+        val changed = values.filter { (key, value) -> json.optJSONObject(key)?.opt("v") != value }
+        if (changed.isEmpty()) return
+        for ((key, value) in changed) json.put(key, entry(value))
+        write(json.toString().toByteArray())
+    }
+
     /** 还原 [set] 改过的文件（没改过时什么也不做）。改完测试版是停着的。 */
     fun restore() {
         val pkg = Zeta.PKG
