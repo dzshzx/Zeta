@@ -70,6 +70,9 @@ object Step {
     /** 这一轮出错结束。 */
     fun error(message: String, status: Int): JSONObject =
         JSONObject().put("error", message).put("status", status)
+
+    /** 假 Claude 的进程立即退出（退出码 [code]），测对话的进程意外结束。 */
+    fun exit(code: Int): JSONObject = JSONObject().put("exit", code)
 }
 
 /**
