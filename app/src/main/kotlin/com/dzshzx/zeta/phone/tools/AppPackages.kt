@@ -18,8 +18,13 @@ internal object AppPackages {
     private const val INSTALL_TIMEOUT_MS = 180_000L
     private const val COPY_TIMEOUT_MS = 120_000L
 
-    /** 装 [rawPath] 上的 APK，返回装了什么。 */
-    fun install(context: Context, sh: Shell, rawPath: String): String {
+    /** 装 [rawPath] 上的 APK，返回装了什么。[inspect] 读出抄过来的 APK 是哪个包（单元测试换成假的）。 */
+    fun install(
+        context: Context,
+        sh: Shell,
+        rawPath: String,
+        inspect: (File) -> Apk? = { archive(context, it) },
+    ): String {
         val settings = Settings.of(context)
         val env = settings.env
         val source =
@@ -33,7 +38,7 @@ internal object AppPackages {
         val copy = File.createTempFile("install-", ".apk", dir)
         try {
             copyIn(sh, source, copy, rawPath)
-            val apk = archive(context, copy) ?: throw ToolError("$rawPath 不是能装的 APK（读不出包名）")
+            val apk = inspect(copy) ?: throw ToolError("$rawPath 不是能装的 APK（读不出包名）")
             if (apk.packageName in DeviceApps.PROTECTED)
                 throw ToolError("${apk.packageName} 是系统或 Zeta 自己离不开的包，不覆盖安装")
             val replacing = installed(sh, apk.packageName)
@@ -109,7 +114,7 @@ internal object AppPackages {
     }
 
     /** APK 里的包名、版本和应用名。 */
-    private class Apk(val packageName: String, val version: String?, val label: String?) {
+    class Apk(val packageName: String, val version: String?, val label: String?) {
         fun describe(): String =
             (label?.let { "$it ($packageName)" } ?: packageName) +
                 (version?.let { " version $it" } ?: "")

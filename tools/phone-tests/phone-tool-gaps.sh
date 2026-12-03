@@ -1,6 +1,7 @@
 #!/bin/bash
-# 手机工具的几样：app_control 的 install、clear_data、uninstall（含 PROTECTED 拒绝），tap 的 count（双击），
-# swipe 的 hold_ms（拖动），screen_record（后台屏幕由 Zeta 自己编码，主屏用系统的 screenrecord）。
+# 手机工具里要系统真做的几样：app_control 真的装、清数据、卸载，tap 的 count 被系统认成双击，
+# swipe 的 hold_ms 被认成拖动，screen_record（后台屏幕由 Zeta 自己编码，主屏用系统的 screenrecord）。
+# 不卸载、不清除离不开的包，录不了时、count 超出时的说法由单元测试覆盖（PhoneToolRepliesTest）。
 # 拿现编的探针应用 com.dzshzx.zeta.probe（probe/：整屏一行字，数单击、双击和拖动）试，假 Claude 经 Zeta 真调手机工具：
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/phone-tool-gaps.sh
 # 后台屏幕的录像取回本机：recording.mp4 和从中截的 recording-*.png。最后一段把 Zeta 的「主屏」临时指到 0 号屏
@@ -37,13 +38,16 @@ echo "== 安装、打开"
 fake_turn install 装探针 "$(jq -nc --arg p $PROBE '[
   {phone: "app_control", input: {action: "install", path: "/tmp/zeta-probe.apk"}},
   {phone: "find_apps", input: {query: "Zeta Probe"}},
-  {phone: "open_app", input: {app: $p}}]')" || { echo "安装这一轮没跑完"; exit 1; }
+  {phone: "open_app", input: {app: $p}},
+  {phone: "wait", input: {match: "probe taps", timeout_ms: 15000}}]')" || { echo "安装这一轮没跑完"; exit 1; }
 expect install 1 false "installed Zeta Probe ($PROBE) version 1.0"
 expect install 2 false "$PROBE"
-expect install 3 false "probe taps=0 doubles=0 drags=0"
-size=$(result_text install 3 | grep -o '[0-9]*×[0-9]*（截图坐标）' | head -n 1)
+expect install 3 false "已在后台屏幕上打开 Zeta Probe"
+# 刚装的应用冷启动，open_app 交回时可能还没画出字：等它画出来再看计数
+expect install 4 false "probe taps=0 doubles=0 drags=0"
+size=$(result_text install 4 | grep -o '[0-9]*×[0-9]*（截图坐标）' | head -n 1)
 w=${size%%×*} h=${size#*×} h=${h%%（*}
-[[ -n $w && -n $h ]] || { echo "读不出后台屏幕的大小：$(result_text install 3 | head -n 1)"; exit 1; }
+[[ -n $w && -n $h ]] || { echo "读不出后台屏幕的大小：$(result_text install 4 | head -n 1)"; exit 1; }
 cx=$((w / 2)) cy=$((h / 2))
 echo "  后台屏幕 ${w}×${h}（截图坐标）"
 
@@ -73,34 +77,21 @@ else
   fail "结果里没有录像的路径"
 fi
 
-echo "== 清除数据、主屏是测试屏时录不了"
+echo "== 清除数据"
 before=$(android "ls /data/user/0/$PROBE/files 2>/dev/null" | tr -d '\r')
 [[ $before == *opened.txt* ]] || fail "探针启动后没在 files/ 里留下 opened.txt：$before"
 fake_turn clear 清数据 "$(jq -nc --arg p $PROBE '[
-  {phone: "app_control", input: {action: "clear_data", package: $p}},
-  {phone: "screen", input: {display: "main"}},
-  {phone: "screen_record", input: {action: "start"}},
-  {phone: "screen_record", input: {action: "stop"}}]')" || { echo "清数据这一轮没跑完"; exit 1; }
+  {phone: "app_control", input: {action: "clear_data", package: $p}}]')" || { echo "清数据这一轮没跑完"; exit 1; }
 expect clear 1 false "cleared data of Zeta Probe ($PROBE)"
 after=$(android "ls /data/user/0/$PROBE/files 2>/dev/null" | tr -d '\r')
 [[ $after != *opened.txt* ]] || fail "清除数据后 opened.txt 还在"
-expect clear 3 true "主屏现在指到了 display"
-expect clear 4 true "现在没有在录屏"
 
-echo "== 卸载和拒绝"
-fake_turn remove 卸载 "$(jq -nc --arg p $PROBE --arg self "$PKG" '[
+echo "== 卸载"
+fake_turn remove 卸载 "$(jq -nc --arg p $PROBE '[
   {phone: "app_control", input: {action: "uninstall", package: $p}},
-  {phone: "app_control", input: {action: "uninstall", package: $p}},
-  {phone: "app_control", input: {action: "uninstall", package: $self}},
-  {phone: "app_control", input: {action: "clear_data", package: "com.android.systemui"}},
-  {phone: "app_control", input: {action: "install", path: "/tmp/zeta-nope.apk"}},
-  {phone: "tap", input: {x: 1, y: 1, count: 5}}]')" || { echo "卸载这一轮没跑完"; exit 1; }
+  {phone: "app_control", input: {action: "uninstall", package: $p}}]')" || { echo "卸载这一轮没跑完"; exit 1; }
 expect remove 1 false "uninstalled Zeta Probe ($PROBE)"
 expect remove 2 true "没有安装 $PROBE"
-expect remove 3 true "离不开的包，不卸载"
-expect remove 4 true "离不开的包，不清除数据"
-expect remove 5 true "手机上没有这个文件：/tmp/zeta-nope.apk"
-expect remove 6 true "count 只能是 1 到 3"
 [[ -z $(android "pm list packages $PROBE" | tr -d '\r') ]] || fail "卸载后 $PROBE 还在"
 
 echo "== 主屏录屏（0 号屏，到时限自己停）"
