@@ -19,7 +19,7 @@ func TestParse(t *testing.T) {
 		{"prefs", "a", "b_c"}, {"prefs-set", "cwd=/tmp", "phoneDisplay:int=3"},
 		{"hub-prefs"}, {"hub-prefs", "backend"}, {"--release", "hub-prefs", "dark"},
 		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `remoteClaude:set=["a=1"]`},
-		{"fake", "x.jsonl"}, {"fake", "--off"}, {"fake", "--mark", "paused"},
+		{"fake", "x.jsonl"}, {"fake", "--off"},
 		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"}, {"debian", "--stdin", "cat"},
 		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
 	}
@@ -34,7 +34,7 @@ func TestParse(t *testing.T) {
 		{"hub-prefs", "a", "b"}, {"hub-prefs", "a=b"}, {"hub-prefs-set"}, {"--release", "hub-prefs-set", "backend=local"},
 		{"hub-prefs-set", "dark:b=1"}, {"hub-prefs-set", "n:i=x"}, {"hub-prefs-set", "n:l=x"},
 		{"hub-prefs-set", "x:set=notjson"}, {"hub-prefs-set", "x:set=null"}, {"hub-prefs-set", "x:int=1"},
-		{"--release", "prefs-set", "a=b"}, {"--release", "fake", "x"}, {"fake", "--mark"}, {"fake", "x.jsonl", "y"}, {"fake", "--mark", "a b"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
+		{"--release", "prefs-set", "a=b"}, {"--release", "fake", "x"}, {"fake", "x.jsonl", "y"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
 		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"}, {"main-check", "x"},
 	}
 	for _, argv := range bad {

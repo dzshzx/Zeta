@@ -17,7 +17,7 @@
 #   {"tool":"Bash","input":{…},"result":"输出","is_error":false,"ms":0,"ask":false}
 #                                                 Claude Code 自己的工具：结果照剧本写，不经 Zeta；ms 是工具跑多久
 #   {"pause":1500}                                停顿（毫秒）
-#   {"wait":"标记名","ms":60000}                  等设备脚本用 vd fake --mark 标记名 放下标记（用完删掉），最多 ms 毫秒
+#   {"wait":"标记名","ms":60000}                  等仪器测试用 FakeClaude.mark 放下标记（用完删掉），最多 ms 毫秒
 #                                                 （默认 60000，过了就提前结束这一轮）：剧本按脚本的动作往下走，不和固定的停顿赛跑
 #   {"error":"API Error: 500 …","status":500}     这一轮出错结束（result 的 is_error 为 true）
 #   {"emit":{…}}                                  原样输出一行（没写 session_id 的补上），用来造后台任务之类的事件
@@ -100,7 +100,7 @@ poll() {
   fi
 }
 
-# pause 毫秒 [标记]：停这么久，其间照常处理输入；被打断返回 1。给了标记时改成等剧本旁边 marks/ 下出现这个文件（vd fake --mark 放的，删掉它再往下走），
+# pause 毫秒 [标记]：停这么久，其间照常处理输入；被打断返回 1。给了标记时改成等剧本旁边 marks/ 下出现这个文件（仪器测试的 FakeClaude.mark 放的，删掉它再往下走），
 # 每 200 毫秒看一次，到时间还没出现返回 1
 pause() {
   local mark=${2:+${SCENARIO%/*}/marks/$2} left

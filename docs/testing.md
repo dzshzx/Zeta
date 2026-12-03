@@ -95,7 +95,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 测试先装上一个正式版，覆盖安装当前构建（测试包自己给自己插桩，换装测试版不结束测试进程），核对数据目录里的记号文件内容和所有者不变，uid、通知权限、数字助理角色、无障碍服务都还在，新版本能冷启动。换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
-- **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，仪器测试用 `FakeClaude.play(turn(...))`（见第 5 节），测量脚本用 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`ZetaRule`、`vd stop` 自动清理恢复，正式版永远用真 Claude。测量脚本的剧本在 `tools/phone-probes/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
+- **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，仪器测试用 `FakeClaude.play(turn(...))`（见第 5 节），测量脚本用 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等仪器测试 `FakeClaude.mark` 放下的标记、报错与打断），不写会话记录；`ZetaRule`、`vd stop` 自动清理恢复，正式版永远用真 Claude。测量脚本的剧本在 `tools/phone-probes/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
 - **真 Claude 测试默认用 Haiku 5.5**：测试版启动真 Claude 时，新建且未指定模型的对话会由 `zeta_host.sh` 自动补上 `--model claude-haiku-5-5`（走中转、续接旧会话、分支、对话内显式选模型、数字助理/定时任务指定模型时不补）。正式版不自动补参数，若需在正式版真跑一轮，须先在对话模型菜单中手动选 Haiku。
 
 ## 5. 仪器测试（`devicetest/`）
@@ -117,7 +117,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 - 测试版开在模拟器的主屏（屏号 0）上，不建虚拟屏：模拟器的主屏没人用，UiAutomator、输入法都只认主屏；Zeta 的「主屏」（悬浮层、手机工具）也就是它，不用改 `phoneDisplay`。
 
 ### 怎么写
-测试放在 `devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/`，一个主题一个类，类名以 `Test` 结尾（`tools/acceptance` 的项目名是去掉 `Test` 的短横线写法，比如 `LocalChatTest` 是 `local-chat`）。每个类挂 `@get:Rule val zeta = ZetaRule()`。辅助库在同目录的 `kit/`：
+测试放在 `devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/`，一个主题一个类，类名以 `Test` 结尾（对应的验收项目名见上面「验收测试」）。每个类挂 `@get:Rule val zeta = ZetaRule()`。辅助库在同目录的 `kit/`：
 
 | 写法 | 做什么 |
 |---|---|

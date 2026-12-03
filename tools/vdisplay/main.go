@@ -88,11 +88,10 @@ force-stop 后原地改写；第一次改前备份原文件（或记下原先不
 		help: `在 Debian 里以 Linux 用户跑一条命令（手机经 ssh 登录，模拟器经进入脚本），原样输出；失败时退出码非 0。
 带 --stdin 时把本地的标准输入交给它（比如往 Debian 里写文件：--stdin 'cat > 路径' < 文件）`,
 		run: func(v *vd, c *command) { fmt.Print(v.debian(c.args[0], stdinIf(c.stdin))) }},
-	{name: "fake", params: "剧本.jsonl | --off | --mark 标记名", min: 1, max: 2, check: checkFake, devOnly: true,
+	{name: "fake", params: "剧本.jsonl | --off", min: 1, max: 1, devOnly: true,
 		help: `测试版之后起的对话换用按剧本回话的假 Claude（tools/fake-claude）：把它和剧本放到 Debian 的
-~/.config/zeta-dev/fake-claude/，进度从第一轮算起；fake --off 或 stop 删掉，回到真的 claude。
-fake --mark 标记名：放下剧本里 {"wait":"标记名"} 等的标记`,
-		run: func(v *vd, c *command) { v.fake(c.args[0], c.args[len(c.args)-1]) }},
+~/.config/zeta-dev/fake-claude/，进度从第一轮算起；fake --off 或 stop 删掉，回到真的 claude`,
+		run: func(v *vd, c *command) { v.fake(c.args[0]) }},
 	{name: "main-check", local: true,
 		help: "tools/phone-run 用：核对 ZETA_DEVICE 选的设备上能不能用 --main 开测试版，不能时说明原因、以退出码 1 失败；不碰设备",
 		run: func(v *vd, _ *command) {
@@ -239,13 +238,6 @@ func checkHubPrefsSet(c *command) error {
 		if _, _, err := parseHubAssignment(a); err != nil {
 			return err
 		}
-	}
-	return nil
-}
-
-func checkFake(c *command) error {
-	if (c.args[0] == "--mark") != (len(c.args) == 2) || (len(c.args) == 2 && !keyName.MatchString(c.args[1])) {
-		return fmt.Errorf("用法：vd fake 剧本.jsonl | --off | --mark 标记名（标记名只含字母、数字、下划线）")
 	}
 	return nil
 }

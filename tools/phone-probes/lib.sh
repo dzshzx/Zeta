@@ -64,20 +64,6 @@ send_key_gone() {
   return 1
 }
 
-# mark <名字>：放下剧本里 {"wait":"<名字>"} 等的标记，假 Claude 接着往下走。剧本在要和脚本对上的地方等标记，不用固定的停顿：
-# 设备忙时脚本慢多少都不影响结果
-mark() { vd fake --mark "$1" >/dev/null; }
-
-# wait_text <正则> <最多等几秒>：等测试屏上出现文字或说明对得上的控件（vd nodes）；没等到返回 1（要不要截图、退出由脚本定）
-wait_text() {
-  local i
-  for ((i = 0; i < $2 * 2; i++)); do
-    [[ -n $(vd nodes "$1") ]] && return 0
-    sleep 0.5
-  done
-  return 1
-}
-
 # 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份。还没有时 log 是空的。
 # NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算），
 # 其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
@@ -112,39 +98,8 @@ wait_result() {
   return 1
 }
 
-# pref <键>：测试版设置（zeta.xml）里这一项字符串的值，XML 转义已还原；没有这一项时是空的
-pref() {
-  vd prefs "$1" | sed -n "s#^ *<string name=\"$1\">\(.*\)</string>\$#\1#p" |
-    sed -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
-}
-
-# task：设置里 id 为 $ID 的那个定时任务（一行 JSON）。脚本先设好 ID
-task() {
-  pref scheduledTasks | jq -c --arg id "$ID" '.[] | select(.id == $id)'
-}
-
-# 工具结果的文字：出错时 content 是一段文字，成功时是 [{type: text, text}]
-TEXT_OF='.message.content[0].content | if type == "string" then . else ([.[]? | .text // empty] | join("\n")) end'
-# 一条工具结果投影成 {text, error}
-RESULT_OF="{text: ($TEXT_OF), error: (.message.content[0].is_error // false)}"
-
 # 前台的 Activity（「包名/类名」），不在前台时空
 resumed() { android "dumpsys activity activities | grep -E 'ResumedActivity'" | grep -o "$PKG/[A-Za-z0-9_.]*" | head -1; }
-
-# fake_turn <名字（ASCII）> <标题> <步骤的 JSON 数组>：跑一轮假 Claude（步骤后面补一句「好了。」），等它跑完（最多 FAKE_TURN_WAIT 秒，
-# 默认 120），这一轮的工具结果按顺序一行一个写进 results-<名字>.jsonl（{text, error}）；result_text、result_error 按序号取。
-FAKE_TURNS=0
-fake_turn() {
-  local name=$1 title=$2 steps=$3 before=0
-  jq -nc --arg t "$title" --argjson steps "$steps" '{title: $t, steps: ($steps + [{text: "好了。"}])}' >"turn-$name.jsonl"
-  vd fake "$PWD/turn-$name.jsonl" >/dev/null
-  [[ -n $log ]] && before=$(android "grep -c '\"type\":\"tool_result\"' $log" || true)
-  FAKE_TURNS=$((FAKE_TURNS + 1))
-  send "$name"
-  wait_result $FAKE_TURNS "${FAKE_TURN_WAIT:-120}" || return 1
-  android "grep '\"type\":\"tool_result\"' $log | tail -n +$((${before:-0} + 1))" |
-    jq -c "$RESULT_OF" >"results-$name.jsonl"
-}
 
 # 设备上 Debian 的根目录
 ROOTFS=/data/local/zeta/debian/rootfs
