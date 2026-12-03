@@ -83,7 +83,7 @@ fun SessionStatusLabel(status: SessionStatus) {
 
 /** 状态的记号：同一个圆，在回答的缺口转着，其余的圆里各画一样东西；有新回答是实心的。 */
 @Composable
-private fun StatusMark(activity: Activity, color: Color) {
+internal fun StatusMark(activity: Activity, color: Color) {
     // 转着的角度只在画的时候读：每帧只重画这个记号，不重组
     val clock = if (activity == Activity.Answering) rememberIndicatorClock() else null
     Canvas(Modifier.size(MarkSize)) {
