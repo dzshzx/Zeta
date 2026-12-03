@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 class CapsuleShots : ShotTest() {
     /**
-     * 顶部状态胶囊：上面是收起的（运行中，带思考尾句），下面是展开的（暂停，补充 / 继续 / 停止）。 没有后台屏幕，所以没有右侧的微缩画面和展开后的画面（那些见
+     * 顶部状态胶囊：上面两个是收起的（运行中，带思考尾句的和只有一行的），下面是展开的（暂停，补充 / 继续 / 停止）。 没有后台屏幕，所以没有右侧的微缩画面和展开后的画面（那些见
      * [agentDisplayStage]）。
      */
     @Test
@@ -49,13 +49,18 @@ class CapsuleShots : ShotTest() {
                     )
                 shown = true
             }
+        val singleLine =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "正在思考", thought = "")
+                shown = true
+            }
         val expanded =
             CapsuleState().apply {
                 focus = FakeOverlayFocus(OverlayPhase.PAUSED, step = "已暂停", thought = "")
                 shown = true
                 this.expanded = true
             }
-        shootCapsules("status-capsule", collapsed, expanded)
+        shootCapsules("status-capsule", collapsed, singleLine, expanded)
     }
 
     /**

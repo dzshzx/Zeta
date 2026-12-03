@@ -521,22 +521,31 @@ private fun phaseMark(phase: OverlayPhase): StatusMarkKind =
         OverlayPhase.FINISHED -> StatusMarkKind.Done
     }
 
-/** 思考尾句：单行，从左边裁掉旧内容，最新的字始终看得见。 流式增量只换文字不做逐字动画；这一行出现、消失只淡入淡出，高度不变，胶囊不会上下跳。 */
+/**
+ * 思考尾句：单行，从左边裁掉旧内容，最新的字始终看得见。流式增量只换文字不做逐字动画。 没有尾句时这一行不占位，标题和两侧的状态记号、对话标题按一行垂直居中；
+ * 尾句出现、消失时这一行展开、收起并淡入淡出。
+ */
 @Composable
-private fun ThoughtLine(thought: String) {
+private fun ColumnScope.ThoughtLine(thought: String) {
     val shown = thought.isNotBlank()
-    val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(220), label = "thought_alpha")
+    // 收起的过程中还显示最后一句
     var last by remember { mutableStateOf("") }
     if (shown) last = thought
-    Text(
-        text = last,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        maxLines = 1,
-        overflow = TextOverflow.StartEllipsis,
-        modifier = Modifier.padding(top = 1.dp).graphicsLayer { this.alpha = alpha },
-    )
+    AnimatedVisibility(
+        visible = shown,
+        enter = fadeIn(tween(220)) + expandVertically(tween(220)),
+        exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+    ) {
+        Text(
+            text = last,
+            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            maxLines = 1,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier.padding(top = 1.dp),
+        )
+    }
 }
 
 /** 展开时右上角的对话标题：Zeta 可以同时开好几个对话，点它回到 Zeta 的这个对话。 */
