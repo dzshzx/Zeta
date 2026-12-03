@@ -1,5 +1,5 @@
 #!/bin/bash
-# 成套验收：在模拟器上逐项跑设备脚本，不在第一个失败处停，全部跑完列出每项的结果、用时和产物目录；有失败时退出码是 1。
+# 成套验收：在模拟器上跑仪器测试（devicetest/），不在第一个失败处停，全部跑完列出每项的结果、用时和产物目录；有失败时退出码是 1。
 # 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]
 #   不带参数：只跑这次改动影响得到的项（改动的文件对着下面的规则表挑）；一项都影响不到时不构建、不碰设备，直接通过。
 #     改动为空（在 master 自己的提交上）或算不出改动时跑全部。
@@ -7,35 +7,22 @@
 #   --all：全部项目，不看改动。发版前、每晚核对用。
 #   --list：只打印按这次改动会跑哪几项、要手动验哪几项，各因为哪个文件，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
-# 项目有两种，过渡期里并存（设备脚本移植一个删一个）：tools/phone-tests/ 下的每个脚本（名字以 lib.sh 结尾的是共用函数库，不算），
-# 项目名是去掉 .sh 的文件名；devicetest/ 里的每个仪器测试类（文件名以 Test.kt 结尾），项目名是类名去掉 Test 的短横线写法
-# （LocalChatTest 是 local-chat）。脚本按文件名顺序跑，仪器测试类在它们之后一起交给一次 tools/devicetest。测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
-# 测试版和测试包只构建一次，脚本各经 tools/phone-run --no-build、仪器测试类一起经 tools/devicetest --no-build 排队使用模拟器，
-# 占用者名取调用方的 ZETA_PHONE_OWNER。
-# 升级测试先经 tools/tag-apk 准备上一个正式版的测试版包（有缓存就不重编）。
-# 脚本每项的完整输出在 build/acceptance/<时间>/<项目名>.log，仪器测试类的在同目录的 devicetest.log，汇总在同目录的 summary.txt。
+# 每个仪器测试类（devicetest/ 下文件名以 Test.kt 结尾）是一项，项目名是类名去掉 Test 的短横线写法（LocalChatTest 是 local-chat）。
+# 测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
+# 测试版和测试包只构建一次，选中的类一起交给一次 tools/devicetest --no-build（排队用模拟器，占用者名取调用方的 ZETA_PHONE_OWNER）。
+# 完整输出在 build/acceptance/<时间>/devicetest.log，汇总在同目录的 summary.txt。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 
-# 项目名、说明（脚本开头第一句话）、脚本
+# 项目名、说明（类注释的第一行，到第一个标点）、类文件
 items=()
 names=()
-for script in tools/phone-tests/*.sh; do
-  [[ $script == *lib.sh ]] && continue
-  name=${script##*/}
-  name=${name%.sh}
-  title=$(sed -n '2{s/^# *//;s/[：，。（].*//;p;q}' "$script")
-  items+=("$name|${title:0:24}|$script")
-  names+=("$name")
-done
-# 仪器测试类：说明取类注释的第一行，到第一个标点
 class_items=()
 while IFS= read -r file; do
   cls=${file##*/}
   cls=${cls%.kt}
   name=$(sed -E 's/Test$//; s/([a-z0-9])([A-Z])/\1-\2/g' <<<"$cls" | tr '[:upper:]' '[:lower:]')
-  [[ " ${names[*]} " != *" $name "* ]] || { echo "tools/acceptance：项目 $name 同时有设备脚本和仪器测试类 $cls：移植完删掉脚本" >&2; exit 2; }
   title=$(awk '/^\/\*\*/ { f = 1; next } f && /^ \* / { sub(/^ \* /, ""); sub(/[：，。（].*/, ""); print; exit }' "$file")
   items+=("$name|${title:0:24}|$file")
   names+=("$name")
@@ -73,8 +60,7 @@ rules=(
   'hub/hubtest/*|'
   'client/sshtest/*|'
   'client/testinput/*|'
-  # 设备脚本与设备工具：各脚本共用的影响全部；测量、截图工具影响不到
-  'tools/phone-tests/*lib.sh|all'
+  # 测量、截图脚本和它们的函数库、剧本影响不到；别的设备工具影响全部
   'tools/phone-tests/*|'
   'tools/phone-probes/*|'
   'tools/tag-apk|upgrade'
@@ -208,10 +194,9 @@ usage() {
 }
 
 # rule_for <文件>：第一条对得上的规则的序号。三种文件不查规则表，输出「item:<项目名…>」（可以一项都没有）：
-# 进不了测试版的路径一项都没有；成套验收里的设备脚本是它自己那一项；假 Claude 的剧本是脚本里写着它的那几项，
-# 各脚本共用的函数库里写着它时是全部。
+# 进不了测试版的路径一项都没有；仪器测试类是它自己那一项；devicetest/ 里别的文件（辅助库、构建配置）是全部仪器测试类。
 rule_for() {
-  local f=$1 i it hit=
+  local f=$1 i it
   outside_app "$f" && { echo "item:"; return; }
   for it in "${items[@]}"; do
     [[ ${it##*|} == "$f" ]] && { echo "item:${it%%|*}"; return; }
@@ -219,17 +204,6 @@ rule_for() {
   # 仪器测试的辅助库、构建配置：影响全部仪器测试类（测试类自己在上面已经认成它那一项）
   if [[ $f == devicetest/* ]]; then
     echo "item:${class_items[*]}"
-    return
-  fi
-  if [[ $f == tools/phone-tests/fake/* ]]; then
-    if grep -qsF "fake/${f##*/}" tools/phone-tests/*lib.sh; then
-      hit=${names[*]}
-    else
-      for it in "${items[@]}"; do
-        grep -qsF "fake/${f##*/}" "${it##*|}" && hit+="${it%%|*} "
-      done
-    fi
-    echo "item:$hit"
     return
   fi
   for i in "${!rules[@]}"; do
@@ -411,39 +385,12 @@ run_devicetest() {
 
 devicetest_classes=()
 for it in "${selected[@]}"; do
-  IFS='|' read -r name title script <<<"$it"
-  log=$out/$name.log
-  if [[ $script == *.kt ]]; then
-    [[ -z $build_ok ]] || { devicetest_classes+=("$name"); continue; }
-  fi
-  t0=$SECONDS
-  echo
-  echo "== $name（$title）"
-  if [[ -z $build_ok ]]; then
-    result[$name]="失败：测试版没构建成（见 build.log）"
-  elif [[ ! -f $script ]]; then
-    result[$name]="失败：没有脚本 $script"
-    echo "${result[$name]}" | tee "$log"
-  elif [[ $name == upgrade ]] && ! tools/tag-apk >"$log" 2>&1; then
-    result[$name]="失败：没准备好上一个正式版的测试版包（见 $name.log）"
-    tail -n 20 "$log"
-  else
-    rc=0
-    tools/phone-run --no-build "$script" 2>&1 | tee -a "$log" || rc=${PIPESTATUS[0]}
-    case $rc in
-      0) result[$name]=通过 ;;
-      124) result[$name]="失败：超时" ;;
-      75) result[$name]="失败：排队超时，没拿到模拟器" ;;
-      *) result[$name]="失败：退出码 $rc" ;;
-    esac
-    artifacts[$name]=$(sed -n 's/^产物目录：\([^（]*\).*/\1/p' "$log" | tail -n 1)
-  fi
-  took[$name]=$((SECONDS - t0))
+  devicetest_classes+=("${it%%|*}")
 done
-
-# 仪器测试类一起交给一次 tools/devicetest：每个类的结果按它的 summary.tsv（一个测试一行）算，类里的测试都通过才算通过
-if ((${#devicetest_classes[@]} > 0)); then
+if [[ -n $build_ok ]]; then
   run_devicetest
+else
+  for name in "${devicetest_classes[@]}"; do result[$name]="失败：测试版没构建成（见 build.log）"; took[$name]=0; done
 fi
 
 failed=0
