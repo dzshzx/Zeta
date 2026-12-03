@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.hub.hubBinary
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration.Outcome
@@ -87,7 +88,7 @@ class DebianDirectSwitchTest : ShotTest() {
                 .also(hub::onRemoteHostAdded)
                 .host
         val id = added.id
-        compose.waitUntil(20_000) { storedHosts().any { it.str("id") == id } }
+        awaitMain(20_000) { storedHosts().any { it.str("id") == id } }
         assertEquals("debian", storedHosts().single().str("via"))
 
         // 探通时用的是 Debian 里的私钥：迁移时导入进 Zeta 的密钥库
@@ -155,7 +156,7 @@ class DebianDirectSwitchTest : ShotTest() {
 
         // 1. 指纹不符：停下来问，设备清单不动
         chooseDirect()
-        compose.waitUntil(10_000) {
+        awaitMain(10_000) {
             compose
                 .onAllNodesWithText(Strings.setupRemoteTrustMismatchTitle())
                 .fetchSemanticsNodes()
@@ -171,13 +172,13 @@ class DebianDirectSwitchTest : ShotTest() {
 
         // 2. 再选一次直连，探通了：设备清单里这台改成直连
         chooseDirect()
-        compose.waitUntil(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
+        awaitMain(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
         val stored = storedHosts().single()
         assertEquals(id, stored.str("id"))
         assertEquals(resolved, stored.str("target"))
         assertEquals(hostKey, stored.str("hostKey"))
         assertEquals(imported.id, stored.str("key"))
-        compose.waitUntil(10_000) { hub.remoteHost(id)?.via == RemoteHost.Via.Direct }
+        awaitMain(10_000) { hub.remoteHost(id)?.via == RemoteHost.Via.Direct }
         val shown = hub.remoteHost(id)!!
         assertEquals(resolved, shown.target)
         assertEquals(hostKey, shown.hostKey)
