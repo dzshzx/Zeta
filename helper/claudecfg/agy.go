@@ -19,16 +19,12 @@ import (
 //   - 全局定制：~/.gemini/config/{rules,skills,agents,mcp_config.json,skills.json}
 //   - 工作区定制：<cwd>/AGENTS.md、<cwd>/GEMINI.md、<cwd>/.agents/{rules,skills}
 
-// agyAbs 把 agystore 拼出来的路径归一成绝对路径。家目录是根目录时这里的 home 是空串（New 去掉了末尾的 /），
-// agystore 用 filepath.Join 拼出来的是相对路径，读写会落到当前工作目录下。
-func agyAbs(path string) string { return resolve("/", path) }
-
 func agySettingsPath(home string) string {
-	return agyAbs(filepath.Join(agystore.Dir(home), "settings.json"))
+	return agystore.SettingsPath(agystore.Dir(home))
 }
 
 func agyConfigDir(home string) string {
-	return agyAbs(agystore.ConfigDir(home))
+	return agystore.ConfigDir(home)
 }
 
 func agyRulesDir(home string) string {
@@ -44,7 +40,7 @@ func agyAgentsDir(home string) string {
 }
 
 func agyMcpConfigPath(home string) string {
-	return agyAbs(agystore.MCPConfigPath(home))
+	return agystore.MCPConfigPath(home)
 }
 
 // AgyCommonTools 与 AgyOtherTools 是 Antigravity CLI 的权限资源动作列表（供工具权限页展示）。

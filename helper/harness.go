@@ -180,29 +180,30 @@ func (claudeAccounts) LoginCancel()                       { logins.cancel() }
 func (a claudeAccounts) Logout(ctx context.Context) error { return logoutClaude(ctx, a.e) }
 
 func (claudeHarness) accounts(e *env, lang string) accountHost {
-	return claudeAccounts{&accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate,
+	return claudeAccounts{&accounts.Host{Home: e.tilde(), Lang: lang, Package: e.name, Gate: e.accountGate,
 		EndIdle: func() { endIdleHosted(e) }}, e}
 }
 
 func (h claudeHarness) quota(e *env) quotaBackend {
-	store := accounts.QuotaStore{Home: e.home}
+	home := e.tilde()
+	store := accounts.QuotaStore{Home: home}
 	return quotaBackend{
 		harness:      h.Name(),
 		store:        store,
-		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
-		loginEnded:   func() bool { return claudeLoginEnded(e.home) },
+		currentRelay: func() string { return accounts.CurrentRelay(home) },
+		loginEnded:   func() bool { return claudeLoginEnded(home) },
 		loginStamp:   store.LoginStamp,
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
 			if store.LoginStamp() == "" {
 				return nil, nil // 没登录：没有可问的
 			}
-			return accounts.QueryUsage(ctx, e.home, e.name)
+			return accounts.QueryUsage(ctx, home, e.name)
 		},
 	}
 }
 
 func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
-	return launchArgs(e.home, args), env
+	return launchArgs(e.tilde(), args), env
 }
 
 func (claudeHarness) config(_ context.Context, s *claudecfg.Store) *claudecfg.Store { return s }
@@ -323,7 +324,7 @@ func (claudeHarness) handsOver(status string) bool {
 }
 
 func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
-	runResume(w, id, cwd, accounts.Settings(e.home))
+	runResume(w, id, cwd, accounts.Settings(e.tilde()))
 }
 
 func (claudeHarness) resumeCommand(id string) string { return "claude --resume " + id }
@@ -345,21 +346,22 @@ func (a agyAccounts) LoginSubmit(ctx context.Context, code string) (any, error) 
 func (agyAccounts) LoginCancel() { agyLogins.Cancel() }
 
 func (agyHarness) accounts(e *env, lang string) accountHost {
-	return agyAccounts{&agyacct.Host{Home: e.home, Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}}
+	return agyAccounts{&agyacct.Host{Home: e.tilde(), Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}}
 }
 
 func (h agyHarness) quota(e *env) quotaBackend {
-	store := agyacct.QuotaStore{Home: e.home}
+	home := e.tilde()
+	store := agyacct.QuotaStore{Home: home}
 	return quotaBackend{
 		harness:      h.Name(),
 		store:        store,
-		currentRelay: func() string { return agyacct.CurrentRelay(e.home) },
+		currentRelay: func() string { return agyacct.CurrentRelay(home) },
 		loginStamp:   store.LoginStamp,
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
 			if store.LoginStamp() == "" {
 				return nil, nil // 未登录：没有可问的，与 Claude 一致
 			}
-			return agyacct.QueryUsageJSON(ctx, e.home)
+			return agyacct.QueryUsageJSON(ctx, home)
 		},
 	}
 }
@@ -372,7 +374,7 @@ func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string
 	if exe, err := os.Executable(); err == nil && exe != "" {
 		env["ZETA_HELPER_BIN"] = exe
 	}
-	for k, v := range agyacct.ActiveRelayEnv(e.home) {
+	for k, v := range agyacct.ActiveRelayEnv(e.tilde()) {
 		if env[k] == "" {
 			env[k] = v
 		}
@@ -624,7 +626,7 @@ func (agyHarness) handsOver(status string) bool {
 	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
 }
 
-func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.home, id, cwd) }
+func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.tilde(), id, cwd) }
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
 
