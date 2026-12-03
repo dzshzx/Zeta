@@ -132,6 +132,17 @@ object ScheduleRunner {
         if (isRunning(records, spec.id))
             return skip(app, records, spec.id, Strings.scheduleSkipStillRunning())
         val backend = spec.backend
+        // 冷进程里还没查过 Linux 环境：查完再跑这一次，期间算在跑（同一个任务不会再起一次）
+        if (
+            !hub.usable(backend) &&
+                hub.whenLocalChecked(backend) {
+                    starting.remove(key)
+                    start(app, records, spec, manual)
+                }
+        ) {
+            starting.add(key)
+            return null
+        }
         if (!hub.usable(backend))
             return fail(
                 app,
