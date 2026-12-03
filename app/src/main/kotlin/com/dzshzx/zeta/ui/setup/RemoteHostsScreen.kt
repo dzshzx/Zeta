@@ -8,6 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +33,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
@@ -41,7 +43,10 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.DeviceNameDialog
 import com.dzshzx.zeta.ui.settings.DeviceNameRow
+import com.dzshzx.zeta.ui.settings.OwnKeyDialog
+import com.dzshzx.zeta.ui.settings.OwnKeyGroup
 import com.dzshzx.zeta.ui.settings.ValueRow
+import com.dzshzx.zeta.ui.settings.shortFingerprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -176,16 +181,14 @@ fun RemoteHostsScreen(
                 onDismiss = { typing = false },
             )
             val authorized = key?.getOrNull()?.authorizedKey
-            ConfirmDialog(
+            OwnKeyDialog(
                 show = showingKey,
-                title = Strings.setupRemotePublicKey(),
-                summary = authorized,
-                confirmText = Strings.setupRemoteCopy(),
-                onConfirm = {
+                authorized = authorized,
+                onCopy = {
                     showingKey = false
                     authorized?.let { clipboard.setText(AnnotatedString(it)) }
                 },
-                onDismissRequest = { showingKey = false },
+                onDismiss = { showingKey = false },
             )
             DebianDirectDialogs(directFlow)
             NoticeDialog(
@@ -209,7 +212,7 @@ fun RemoteHostsScreen(
             )
         }
         item(key = "key") {
-            KeyGroup(key, onShow = { showingKey = true }, onOpenKeys = onOpenKeys)
+            OwnKeyGroup(key, onShow = { showingKey = true }, onOpenKeys = onOpenKeys)
         }
     }
     SlideInPage(choosingAlias, onBack = { choosingAlias = false }) {
@@ -307,7 +310,7 @@ private fun AddHostGroup(
     PreferenceGroup(
         title = Strings.setupRemoteAddGroup(),
         footer =
-            if (debian) Strings.setupRemoteAddFooterVia() else Strings.setupRemoteAddFooterDirect(),
+            if (debian) Strings.setupRemoteAddFooter() else Strings.setupRemoteAddFooterDirect(),
     ) {
         if (debian) {
             item {
@@ -336,45 +339,13 @@ private fun connecting(adding: Probing?, fromConfig: Boolean): String? =
         ?.takeIf { it.fromConfig == fromConfig }
         ?.let { Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(it.target)) }
 
-/** 「Zeta 直连用的密钥」一组：公钥的指纹，点开看整行、复制；另可进入独立 SSH 密钥管理页。 */
-@Composable
-private fun KeyGroup(
-    key: Result<SshKey>?,
-    onShow: () -> Unit,
-    onOpenKeys: (() -> Unit)?,
-) {
-    PreferenceGroup(
-        title = Strings.setupRemoteKeyGroup(),
-        footer = Strings.setupRemoteKeyFooter(),
-    ) {
-        item {
-            BasicComponent(
-                title = Strings.setupRemotePublicKey(),
-                summary =
-                    when {
-                        key == null -> Strings.setupRemoteReading()
-                        key.isFailure ->
-                            Strings.setupRemoteKeyError(
-                                key.exceptionOrNull()?.message.orEmpty().take(120),
-                            )
-                        else -> SshKey.ALGORITHM + " · " + key.getOrNull()?.fingerprint
-                    },
-                enabled = key?.isSuccess == true,
-                onClick = onShow,
-            )
-        }
-        if (onOpenKeys != null) {
-            item { ArrowPreference(title = Strings.sshKeyManage(), onClick = onOpenKeys) }
-        }
-    }
-}
-
 /** 手机 Debian 的 ~/.ssh/config 里能选的主机：读之前是 null，读不到时是原因。 */
 @Composable
-private fun rememberConfigHosts(hub: ConversationHub): Result<List<String>>? {
+private fun rememberConfigHosts(hub: ConversationHub, reload: Int): Result<List<String>>? {
     val usable = hub.usable(Backends.LOCAL)
     var hosts by remember { mutableStateOf<Result<List<String>>?>(null) }
-    LaunchedEffect(usable) {
+    LaunchedEffect(usable, reload) {
+        hosts = null
         hosts =
             withContext(Dispatchers.IO) {
                 if (!usable) {
@@ -400,7 +371,8 @@ private fun SshConfigHostsScreen(
     onPick: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val read = rememberConfigHosts(hub)
+    var reload by remember { mutableIntStateOf(0) }
+    val read = rememberConfigHosts(hub, reload)
     MiuixPage(title = Strings.setupRemoteFromConfig(), onBack = onBack) {
         item(key = "aliases") {
             val choices = read?.getOrNull()?.filter { it !in known && it != "localhost" }
@@ -412,9 +384,10 @@ private fun SshConfigHostsScreen(
                         }
                     choices == null ->
                         item {
-                            EmptyRow(
+                            ErrorRow(
                                 Strings.setupRemoteConfigUnreadable(),
-                                read.exceptionOrNull()?.message,
+                                summary = read.exceptionOrNull()?.message,
+                                onRetry = { reload++ },
                             )
                         }
                     choices.isEmpty() ->
@@ -908,7 +881,12 @@ private fun ConnectionGroup(
             }
         }
         host.fingerprint?.let { fingerprint ->
-            item { BasicComponent(title = Strings.setupRemoteFingerprint(), summary = fingerprint) }
+            item {
+                BasicComponent(
+                    title = Strings.setupRemoteFingerprint(),
+                    summary = shortFingerprint(fingerprint),
+                )
+            }
         }
         item { ValueRow(Strings.setupRemoteHome(), host.home) }
         item {

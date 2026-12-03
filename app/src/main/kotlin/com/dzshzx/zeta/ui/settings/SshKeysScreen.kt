@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -30,10 +32,12 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
@@ -196,7 +200,7 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
             )
         },
     ) {
-        item(key = "own") { OwnKeyGroup(ownKey) { showingOwn = true } }
+        item(key = "own") { OwnKeyGroup(ownKey, onShow = { showingOwn = true }) }
         item(key = "imported") {
             ImportedKeysGroup(hub.ssh.keyStore.entries, hub.ssh.keyStore) { inspected = it }
         }
@@ -287,8 +291,9 @@ private fun SshKeysDialogs(
     )
 }
 
+/** 「Zeta 直连密钥」一组：公钥的指纹，点开看整行、复制；[onOpenKeys] 不为 null 时多一行进 SSH 密钥页（添加远程设备页用）。 */
 @Composable
-private fun OwnKeyGroup(key: Result<SshKey>?, onShow: () -> Unit) {
+fun OwnKeyGroup(key: Result<SshKey>?, onShow: () -> Unit, onOpenKeys: (() -> Unit)? = null) {
     PreferenceGroup(
         title = Strings.setupRemoteKeyGroup(),
         footer = Strings.setupRemoteKeyFooter(),
@@ -301,8 +306,24 @@ private fun OwnKeyGroup(key: Result<SshKey>?, onShow: () -> Unit) {
                 onClick = onShow,
             )
         }
+        if (onOpenKeys != null) {
+            item { ArrowPreference(title = Strings.sshKeyManage(), onClick = onOpenKeys) }
+        }
     }
 }
+
+/** 行里显示的指纹：SHA256 指纹整串有 50 个字符，在行的副标题里会折成两三行，所以只留开头和结尾，中间用省略号。要核对整串的地方（认主机指纹的确认框）照旧显示全文。 */
+fun shortFingerprint(fingerprint: String): String {
+    val hash = fingerprint.substringAfter(':')
+    if (hash.length <= SHORT_FINGERPRINT_HEAD + SHORT_FINGERPRINT_TAIL + 1) return fingerprint
+    return fingerprint.dropLast(hash.length) +
+        hash.take(SHORT_FINGERPRINT_HEAD) +
+        "…" +
+        hash.takeLast(SHORT_FINGERPRINT_TAIL)
+}
+
+private const val SHORT_FINGERPRINT_HEAD = 12
+private const val SHORT_FINGERPRINT_TAIL = 6
 
 @Composable
 private fun ImportSourceGroup(
@@ -337,7 +358,7 @@ private fun ownKeySummary(key: Result<SshKey>?): String =
         key == null -> Strings.setupRemoteReading()
         key.isFailure ->
             Strings.setupRemoteKeyError(key.exceptionOrNull()?.message.orEmpty().take(120))
-        else -> SshKey.ALGORITHM + " · " + key.getOrNull()?.fingerprint
+        else -> SshKey.ALGORITHM + " · " + key.getOrNull()?.fingerprint?.let(::shortFingerprint)
     }
 
 @Composable
@@ -362,7 +383,7 @@ private fun ImportedKeysGroup(
                             summary =
                                 listOfNotNull(
                                         entry.algorithm.takeIf { it.isNotEmpty() },
-                                        entry.fingerprint,
+                                        shortFingerprint(entry.fingerprint),
                                     )
                                     .joinToString(" · "),
                             onClick = { onSelect(entry) },
@@ -381,8 +402,9 @@ private fun ImportedKeysGroup(
     }
 }
 
+/** Zeta 的公钥整行（authorized_keys 的写法），放在等宽块里，带复制键。 */
 @Composable
-private fun OwnKeyDialog(
+fun OwnKeyDialog(
     show: Boolean,
     authorized: String?,
     onCopy: () -> Unit,
@@ -391,11 +413,13 @@ private fun OwnKeyDialog(
     ConfirmDialog(
         show = show,
         title = Strings.setupRemotePublicKey(),
-        summary = authorized,
+        summary = null,
         confirmText = Strings.setupRemoteCopy(),
         onConfirm = onCopy,
         onDismissRequest = onDismiss,
-    )
+    ) {
+        MonoBlock(authorized.orEmpty())
+    }
 }
 
 @Composable
@@ -407,17 +431,17 @@ private fun ImportedKeyDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val summary =
-        when {
-            item == null -> null
-            readable -> item.publicKey
-            else -> Strings.sshImportedKeyInvalid() + "\n\n" + item.publicKey
-        }
     PageDialog(
         show = show,
         onDismissRequest = onDismiss,
         title = item?.name,
-        summary = summary,
+        summary = if (readable) null else Strings.sshImportedKeyInvalid(),
+        customContent = {
+            MonoBlock(
+                item?.publicKey.orEmpty(),
+                Modifier.padding(horizontal = DialogContentPadding),
+            )
+        },
     ) {
         ButtonBar(
             ButtonBarAction(
