@@ -39,7 +39,7 @@ enum class StatusTone {
 
 /**
  * [tone] 画图形用的颜色：圆点、圆环、记号、进度条、描边、淡底色。不在组合里（只拿得到配色对象）时用这个。 写字用
- * [statusTextColor]：大多数语义两者相同，只有在白底上当字看不清的颜色 （浅色下的警告）文字另取一个调深的。
+ * [statusTextColor]：大多数语义两者相同，只有在白底上当字看不清的颜色（浅色下的警告和成功）文字另取一个调深的。
  */
 fun statusColor(tone: StatusTone, colors: Colors): Color =
     when (tone) {
@@ -58,6 +58,7 @@ fun statusTextColor(tone: StatusTone, colors: Colors): Color =
     when (tone) {
         StatusTone.Warning,
         StatusTone.AwaitingUser -> if (colors.isDark) WarningBright else WarningTextOnLight
+        StatusTone.Success -> if (colors.isDark) colors.success else SuccessTextOnLight
         else -> statusColor(tone, colors)
     }
 
@@ -81,3 +82,6 @@ fun statusTextColor(tone: StatusTone?, plain: Color): Color =
 // 字换成压暗的琥珀色（白底上约 4.9:1）。
 private val WarningBright = Color(0xFFFF8A00)
 private val WarningTextOnLight = Color(0xFFA36200)
+
+// 成功的绿色当字在白底上只有约 3.1:1，浅色下的字换成压暗的绿（白底上约 4.2:1，和主题蓝、红字相当）。
+private val SuccessTextOnLight = Color(0xFF1E8E3E)
