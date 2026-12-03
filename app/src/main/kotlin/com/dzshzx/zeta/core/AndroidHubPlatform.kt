@@ -41,6 +41,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.phone.ScreenRoom
 import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
@@ -597,13 +598,13 @@ internal constructor(
     private fun makeRoom(phone: PhoneTools) {
         val all = synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
         val others = all.filter { it !== phone && it.slot.alive != null }
-        val excess = others.size - MAX_SCREENS + 1
-        if (excess <= 0) return
-        val watching = hub.current.phoneSession
-        others
-            .filter { !it.slot.busy() }
-            .sortedWith(compareBy<PhoneTools> { it === watching }.thenBy { it.slot.lastUse })
-            .take(excess)
+        ScreenRoom.toFree(
+                others,
+                MAX_SCREENS,
+                busy = { it.slot.busy() },
+                watching = hub.current.phoneSession,
+                lastUse = { it.slot.lastUse },
+            )
             .forEach { it.slot.releaseAsync() }
     }
 
