@@ -54,6 +54,28 @@ object DiskImage {
         if (!r.ok) throw AssertionError("$after 后进不去 Debian 了：$r")
     }
 
+    /**
+     * 模拟维护途中挤进来的入口（Zeta 重连核心时就是这样）：现在就进一个私有挂载命名空间（复制了挂着镜像的全局挂载），等全局卸下镜像后才 chroot 进 Debian。维护开始时它还不在
+     * Debian 里，停程序那一步看不到它；卸下以后它的命名空间里镜像还挂着。返回它的进程号（等它进了命名空间才返回）。
+     */
+    fun sneakIn(): Int {
+        val pid = "/data/local/tmp/zeta-devicetest-late.pid"
+        val r = real.rootfs
+        Device.sh(
+            """
+            rm -f $pid
+            setsid $BB nsenter -t 1 -m -- $BB unshare -m --propagation private $BB sh -c '
+              echo ${'$'}${'$'} > $pid
+              while $BB grep -q " $r " /proc/1/mounts; do $BB usleep 20000; done
+              exec $BB chroot $r /bin/sleep 120' < /dev/null > /dev/null 2>&1 &
+            """
+                .trimIndent(),
+        )
+        return waitFor("挤进来的入口进了自己的命名空间", 5_000, 50) {
+            Device.run("cat $pid").out.trim().toIntOrNull()
+        }
+    }
+
     /** 文件（或目录）[path] 的 SELinux 标签。 */
     fun label(path: String): String = Device.sh("ls -Zd $path").trim().substringBefore(' ')
 
