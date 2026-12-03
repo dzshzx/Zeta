@@ -52,7 +52,7 @@ object Clean {
     /** 测试版停在空的新对话上：主屏前台是它，有开场白，输入框是空的。 */
     fun onEmptyChat(): Boolean =
         Zeta.resumed() &&
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text("有什么可以帮你？")) &&
+            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Zeta.GREETING)) &&
             Device.ui
                 .findObject(By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"))
                 ?.text

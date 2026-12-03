@@ -14,6 +14,9 @@ object Zeta {
     const val ACTIVITY = "com.dzshzx.zeta.ui.MainActivity"
     const val DATA = "/data/user/0/$PKG"
 
+    /** 空的新对话上的开场白。 */
+    const val GREETING = "有什么可以帮你？"
+
     /** 设备 Debian 的根目录、Zeta 用的 Linux 用户（tools/devicetest 按本机配置传进来）和他的家目录。 */
     const val ROOTFS = "/data/local/zeta/debian/rootfs"
     val linuxUser: String by lazy { Device.arg("linuxUser") ?: "zeta" }
@@ -62,7 +65,12 @@ object Zeta {
             }
         if (!opened) throw AssertionError("点了 3 次「更多」，菜单里的「新对话」没出来")
         waitFor("菜单里的「新对话」", 2_000) { newChat() }.tap("新对话")
-        waitUntil("空的新对话（开场白）", 10_000) { Clean.onEmptyChat() }
+        waitUntil("新对话的开场白", 10_000) {
+            Device.ui.hasObject(By.displayId(0).pkg(PKG).text(GREETING))
+        }
+        // 新对话共用一份草稿：上个测试没发出去的字会留在这里，清掉
+        if (!composer().text.isNullOrEmpty()) composer().text = ""
+        waitUntil("空的新对话（开场白、输入框是空的）", 5_000) { Clean.onEmptyChat() }
     }
 
     // 每次新建：BySelector 的 text()、desc() 这些是改它自己再返回自己，共用一个会把条件越叠越多
