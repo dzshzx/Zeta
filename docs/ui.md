@@ -14,7 +14,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 
 - `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是 Miuix 的玻璃顶栏（`GlassTopAppBar`：手机上大标题随上滑折叠，宽屏时是固定的小标题；页面滚离顶部时显出渐进模糊），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
 - `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面、从屏幕底边往上淡掉的毛玻璃用 `rememberBottomBarGlass(backdrop)` 加 `Modifier.bottomBarGlass(glass)`（玻璃顶栏的渐进模糊和压暗倒过来；栏上的玻璃按钮拿 `glass.buttons` 取样，看大图的底栏这么画）；`LocalMiuixBlurEnabled`（截图测试里关掉）。
-- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
+- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色是 `onBackgroundVariant`）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
 - `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
 - `DropdownValuePreference`：右边显示这一行自己的值，点开弹出操作菜单。
@@ -22,6 +22,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size, iconSize)` 是平的小圆钮（查找栏、消息下方、排队条）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`GlassMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassPopup` 和 `GlassPopupItem`，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`、`DialogButtonBar`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框，对话框底部平分整行的按钮栏（`DialogButtonBarAction`：`recommended` 主题色、`destructive` 红色）。
+- `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。
 - `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。
 - `CompactButton`、`TopBarTextButton`、`LinkText`：卡片里、列表行里的小号文字按钮；顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
@@ -94,6 +95,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 开关、勾选、单选、下拉选一个、滑杆 | `SwitchPreference`（加载中 `SwitchLoadingPreference`）、`CheckboxPreference`、`RadioButtonPreference`、`DropdownPreference`（Miuix 的玻璃下拉行，自己带上页面背景）、`SliderPreference` |
 | 列表行带开关、点行进编辑页 | `SwitchWithDividerPreference` |
 | 分组标题、页面底部说明 | `SmallTitle`、`FooterHint` |
+| 卡片、对话框、弹层里的小号说明或报错 | `SmallNote` |
 | 两三个选项切换 | `SegmentedTabs(tabs, selectedIndex, onSelect, modifier, enabled)`；忙着时传 `enabled = false`，要撑满整行传 `Modifier.fillMaxWidth()` |
 | 选时间、日期、数字 | 对话框里放几列 Miuix 的 `NumberPicker`（见 `ui/settings/ScheduleScreen.kt` 的 `WheelColumn`） |
 | 列表上的搜索 | Miuix 的 `SearchBar` 放进 `MiuixPageScaffold` 的 `topBarBottomContent`，搜索中把列表换成结果列表（见 `ui/settings/NotifyTriggerScreen.kt`） |

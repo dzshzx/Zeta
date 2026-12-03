@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -37,6 +36,7 @@ import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.coroutines.launch
@@ -118,7 +118,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
 private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
     val colors = MiuixTheme.colorScheme
     Note(Strings.chatMcpHint())
-    state.error?.let { Note(it, colors.error) }
+    state.error?.let { Note(it, error = true) }
     val servers = state.servers
     when {
         servers == null && state.loading -> LoadingLine()
@@ -286,13 +286,7 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
         enabled = !view.submitting,
         maxLines = 4,
     )
-    view.error?.let {
-        Text(
-            text = it,
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.error,
-        )
-    }
+    view.error?.let { SmallNote(it, error = true) }
     LoginButton(
         Strings.chatMcpLoginSubmit(),
         enabled = !view.submitting && draft.isNotBlank(),
@@ -330,15 +324,10 @@ private fun Steps(lines: List<String>) {
     }
 }
 
-/** 面板里的一段小字说明（出错时红色）。 */
+/** 卡片外面的一段说明，和卡片里的文字对齐时往里缩一点。 */
 @Composable
-private fun Note(text: String, color: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = color,
-        modifier = Modifier.padding(horizontal = 4.dp),
-    )
+private fun Note(text: String, error: Boolean = false) {
+    SmallNote(text, Modifier.padding(horizontal = 4.dp), error = error)
 }
 
 @Composable

@@ -51,11 +51,10 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 用临时 HOME 和假的 API 实测出来的语义（helper/tests/contract/code 固定），页面上照这句话告诉用户：拒绝压过询问、询问压过允许，和规则写得细不细无关（比如允许
@@ -653,18 +652,8 @@ private fun RuleEditorBody(
             hint = ruleExample,
             enabled = !saving,
         )
-        Text(
-            text = Strings.setupToolPermRuleHelp(ruleExample),
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-        )
-        error?.let {
-            Text(
-                text = it,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.error,
-            )
-        }
+        SmallNote(Strings.setupToolPermRuleHelp(ruleExample))
+        error?.let { SmallNote(it, error = true) }
     }
 }
 

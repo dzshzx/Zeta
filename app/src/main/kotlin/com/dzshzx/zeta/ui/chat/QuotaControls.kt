@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
@@ -58,10 +59,10 @@ private const val QUOTA_REREAD_MS = 60_000L
 fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (quota.blocked) {
-            QuotaNote(
+            SmallNote(
                 quota.blockedUntil.ifEmpty { null }?.let { Strings.composerQuotaBlockedUntil(it) }
                     ?: Strings.composerQuotaBlocked(),
-                color = MiuixTheme.colorScheme.error,
+                error = true,
             )
         }
         quota.windows.forEach {
@@ -115,24 +116,9 @@ private fun QuotaLine(
         }
         if (detail != null) {
             Spacer(Modifier.height(3.dp))
-            QuotaNote(detail)
+            SmallNote(detail)
         }
     }
-}
-
-@Composable
-fun QuotaNote(
-    text: String,
-    modifier: Modifier = Modifier,
-    color: Color = Color.Unspecified,
-) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 17.sp),
-        color =
-            if (color == Color.Unspecified) MiuixTheme.colorScheme.onBackgroundVariant else color,
-        modifier = modifier,
-    )
 }
 
 /** 用量弹窗顶上的“订阅额度”：打开时数不够新就去问一次。中枢说不显示额度（还不知道是不是订阅账号）时整节不画。 */
@@ -149,7 +135,7 @@ fun QuotaDialogSection(
     // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note = quota.unavailableNote
     if (note != null) {
-        QuotaNote(note, Modifier.padding(bottom = 8.dp))
+        SmallNote(note, Modifier.padding(bottom = 8.dp))
         return
     }
     val view = quota.view ?: return
@@ -177,5 +163,5 @@ fun QuotaDialogSection(
         }
     }
     if (!view.unavailable) QuotaWindows(view)
-    QuotaNote(view.footnote, Modifier.padding(top = 8.dp))
+    SmallNote(view.footnote, Modifier.padding(top = 8.dp))
 }

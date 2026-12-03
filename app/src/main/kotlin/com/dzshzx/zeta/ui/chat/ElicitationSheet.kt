@@ -25,6 +25,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -96,12 +97,7 @@ fun ElicitationSheet(
 /** 网址模式下要打开的网址，小字显示在说明下面。 */
 @Composable
 private fun UrlLine(url: String) {
-    Text(
-        text = url,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-    )
+    SmallNote(url, Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp))
 }
 
 /** 用浏览器打开 [url]（MCP 表单的网址、MCP 面板的登录页）；没有能打开的应用时不做什么，用户还能复制网址自己去开。 */

@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.pane.exportFileName
 import java.text.SimpleDateFormat
@@ -211,7 +212,6 @@ private fun SettingsBackupDialogs(hub: ConversationHub, state: SettingsBackupSta
 private fun PlanDetails(plan: ImportPlan) {
     val colors = MiuixTheme.colorScheme
     val body = MiuixTheme.textStyles.body2
-    val note = MiuixTheme.textStyles.footnote1
     Column(Modifier.fillMaxWidth()) {
         if (plan.changes.isNotEmpty()) {
             Text(
@@ -236,23 +236,19 @@ private fun PlanDetails(plan: ImportPlan) {
                 modifier = Modifier.padding(top = 12.dp),
             )
             for (item in plan.skipped) {
-                Text(
+                SmallNote(
                     Strings.settingsBackupSkipReason(item.label, item.reason),
-                    style = note,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.padding(top = 4.dp),
+                    Modifier.padding(top = 4.dp),
                 )
             }
         }
         if (plan.unchanged.isNotEmpty()) {
-            Text(
+            SmallNote(
                 Strings.settingsBackupUnchanged(
                     plan.unchanged.size,
                     plan.unchanged.joinToString(Strings.commonListSeparator()),
                 ),
-                style = note,
-                color = colors.onBackgroundVariant,
-                modifier = Modifier.padding(top = 12.dp),
+                Modifier.padding(top = 12.dp),
             )
         }
     }
