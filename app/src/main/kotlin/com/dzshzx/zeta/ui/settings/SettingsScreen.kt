@@ -111,6 +111,13 @@ internal fun SettingsScreen(
             SettingsLink.pending = null
         }
     }
+    LaunchedEffect(SettingsLink.pendingHost) {
+        SettingsLink.pendingHost?.let {
+            subPage = null
+            host = it
+            SettingsLink.pendingHost = null
+        }
+    }
 }
 
 /**

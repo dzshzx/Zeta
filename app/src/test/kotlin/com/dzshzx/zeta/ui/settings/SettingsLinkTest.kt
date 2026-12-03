@@ -17,6 +17,7 @@ class SettingsLinkTest {
     @After
     fun clear() {
         SettingsLink.pending = null
+        SettingsLink.pendingHost = null
     }
 
     private fun link(name: String) = Intent().putExtra(SettingsLink.EXTRA, name)
@@ -49,5 +50,14 @@ class SettingsLinkTest {
     fun unknownNameOpensNothing() {
         SettingsLink.accept(link("NoSuchPage"))
         assertNull(SettingsLink.pending)
+    }
+
+    @Test
+    fun hostLinkOpensThatHostOnly() {
+        val intent = Intent().putExtra(SettingsLink.HOST_EXTRA, "r-1")
+        SettingsLink.accept(intent)
+        assertEquals("r-1", SettingsLink.pendingHost)
+        assertNull(SettingsLink.pending)
+        assertFalse(intent.hasExtra(SettingsLink.HOST_EXTRA))
     }
 }
