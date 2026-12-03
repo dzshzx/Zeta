@@ -104,6 +104,8 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
+import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
@@ -805,7 +807,7 @@ private fun ConversationList(
             }
         }
         items(shown, key = { it.id }, contentType = { it::class }) { item -> ChatRow(item, rows) }
-        if (waiting) item(key = "waiting") { WaitingRow(statusText) }
+        if (waiting) item(key = "waiting") { TypingRow(statusText) }
     }
 }
 
@@ -865,25 +867,6 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
                 NoticeRow(item)
                 TurnActionRow(item.id, turns, conversation, actions)
             }
-    }
-}
-
-/** 列表末尾的等待行：跳动的点，有说明（状态或已等待多久）时跟在后面。 */
-@Composable
-private fun WaitingRow(statusText: String?) {
-    Row(
-        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TypingIndicator()
-        if (statusText != null) {
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = statusText,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
-            )
-        }
     }
 }
 
