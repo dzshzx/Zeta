@@ -61,7 +61,6 @@ fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     WorkCard(
         icon = MiuixSymbolIcons.Image,
-        iconTint = rememberWorkInk().icon,
         title = Strings.chatImageCount(refs.size),
         active = false,
         expanded = expanded,

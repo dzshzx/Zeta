@@ -11,12 +11,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,7 +23,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -56,6 +53,8 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
@@ -66,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
+import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -152,7 +152,7 @@ internal fun FilePathBar(
             CopyIconButton(
                 text = path,
                 size = IconButtonSize.Small,
-                tint = colors.onBackgroundVariant,
+                tint = colors.onSurfaceVariantSummary,
                 contentDescription = Strings.chatCopyFilePath(),
             )
         }
@@ -163,42 +163,20 @@ internal fun FilePathBar(
 @Composable
 fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
-    val colors = MiuixTheme.colorScheme
-    val dark = MiuixTheme.colorScheme.isDark
-    val mutedInk = colors.onBackground.copy(alpha = if (dark) 0.56f else 0.52f)
-    val iconInk = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f)
     Column(modifier = Modifier.fillMaxWidth()) {
         CopyPathMenu(path = step.filePath) {
-            Row(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .heightIn(min = 34.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { open = !open },
-                verticalAlignment = Alignment.CenterVertically,
+            FoldHeaderRow(
+                icon = step.look.iconVector(),
+                title = step.titleSaid(),
+                expanded = open,
+                onClick = { open = !open },
+                level = FoldHeaderLevel.Step,
+                iconTint =
+                    if (step.running) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
+                active = step.running,
             ) {
-                Icon(
-                    imageVector = step.look.iconVector(),
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = if (step.running) colors.primary else iconInk,
-                )
-                Spacer(Modifier.width(10.dp))
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    PulsingText(
-                        text = step.titleSaid(),
-                        active = step.running,
-                        color = mutedInk,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    ChangeCounts(diff)
-                }
+                ChangeCounts(diff, Modifier.padding(start = 8.dp))
                 StepElapsedLabel(step)
-                Chevron(open)
             }
         }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
@@ -222,11 +200,12 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     ) {
         changes.take(CollapsedCards).forEach { diff -> FileChangeCard(diff, header = true) }
         if (changes.size > CollapsedCards) {
+            // 左缘和卡片标题行的图标、上面几张改动卡的边对齐
             LinkText(
                 text = Strings.chatMoreChanges(changes.size - CollapsedCards),
                 onClick = onShowAll,
                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+                modifier = Modifier.padding(vertical = 4.dp),
             )
         }
     }
@@ -234,7 +213,7 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
 
 /** “+3 −1”。 */
 @Composable
-private fun ChangeCounts(diff: FileDiff) {
+private fun ChangeCounts(diff: FileDiff, modifier: Modifier = Modifier) {
     val palette = rememberDiffPalette()
     val style =
         MiuixTheme.textStyles.footnote1.copy(
@@ -242,7 +221,7 @@ private fun ChangeCounts(diff: FileDiff) {
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
         )
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         if (diff.added > 0 || diff.removed == 0)
             Text("+${diff.added}", style = style, color = palette.added)
         if (diff.added > 0 && diff.removed > 0) Spacer(Modifier.width(5.dp))
@@ -326,12 +305,7 @@ private fun TruncatedNote() {
 /** 卡片顶上那一行和对比之间的分隔线。 */
 @Composable
 private fun CardDivider() {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        Modifier.fillMaxWidth()
-            .height(0.5.dp)
-            .background(colors.onBackground.copy(alpha = if (colors.isDark) 0.10f else 0.07f)),
-    )
+    Box(Modifier.fillMaxWidth().height(0.5.dp).background(rememberWorkInk().border))
 }
 
 /** 没有可对比的行时的说明：新建的是空文件，否则是没有改动。 */
@@ -363,7 +337,6 @@ private fun HunkList(
 @Composable
 private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
     CopyPathMenu(path = diff.path) {
         Row(
             modifier =
@@ -376,7 +349,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
                 imageVector = if (diff.created) ZetaIcons.FileAdd else MiuixSymbolIcons.Edit,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
-                tint = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f),
+                tint = rememberWorkInk().icon,
             )
             Spacer(Modifier.width(7.dp))
             Row(

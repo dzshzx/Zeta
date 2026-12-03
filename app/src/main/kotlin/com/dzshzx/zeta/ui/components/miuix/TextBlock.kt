@@ -102,7 +102,7 @@ private fun FoldRow(expanded: Boolean, onToggle: () -> Unit) {
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
-        Chevron(expanded, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+        Chevron(expanded)
     }
 }
 
