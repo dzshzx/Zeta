@@ -56,15 +56,10 @@ func fakeArchive(script []byte, lines []string, mtime time.Time) []byte {
 	return buf.Bytes()
 }
 
-// fake 放上假 Claude 和剧本；--off 删掉。
-// fake 换上剧本 path；--off 撤下，--mark 放下剧本里 {"wait":mark} 等的标记。
-func (v *vd) fake(path, mark string) {
-	switch path {
-	case "--off":
+// fake 换上剧本 path；--off 撤下。剧本里 {"wait":标记} 等的标记由仪器测试的 FakeClaude.mark 放。
+func (v *vd) fake(path string) {
+	if path == "--off" {
 		fmt.Print(v.debian("rm -rf "+fakeDir+" && echo 假 Claude 已撤下", nil))
-		return
-	case "--mark":
-		v.debian(fmt.Sprintf("[ -d %[1]s/marks ] && touch %[1]s/marks/%[2]s", fakeDir, mark), nil)
 		return
 	}
 	data, err := os.ReadFile(path)
