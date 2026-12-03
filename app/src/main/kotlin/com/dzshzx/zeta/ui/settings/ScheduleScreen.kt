@@ -574,14 +574,14 @@ private fun TaskTimeGroup(
         when (kind) {
             RuleKind.Once ->
                 item(key = "date") {
-                    PickerRow(Strings.settingsScheduleDate(), dateText(date)) {
+                    ValuePickerRow(Strings.settingsScheduleDate(), dateText(date)) {
                         onDialog(EditorDialog.Date)
                     }
                 }
             RuleKind.Weekly -> item(key = "days") { WeekdayPicker(days, onDays) }
             RuleKind.Interval -> {
                 item(key = "hours") {
-                    PickerRow(
+                    ValuePickerRow(
                         Strings.settingsScheduleEvery(),
                         Strings.settingsScheduleHours(hours),
                     ) {
@@ -589,7 +589,7 @@ private fun TaskTimeGroup(
                     }
                 }
                 item(key = "start") {
-                    PickerRow(Strings.settingsScheduleStartDate(), dateText(date)) {
+                    ValuePickerRow(Strings.settingsScheduleStartDate(), dateText(date)) {
                         onDialog(EditorDialog.Date)
                     }
                 }
@@ -597,7 +597,7 @@ private fun TaskTimeGroup(
             RuleKind.Daily -> Unit
         }
         item(key = "clock") {
-            PickerRow(
+            ValuePickerRow(
                 if (kind == RuleKind.Interval) Strings.settingsScheduleStartTime()
                 else Strings.settingsScheduleTime(),
                 "%02d:%02d".format(time.hour, time.minute),
@@ -879,7 +879,7 @@ private fun WeekdayPicker(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Un
 
 /** 点了弹出选择对话框（时间、日期、间隔）的一行：右边是当前值，后面一个箭头表示能点（值的颜色和只读的值一样，光靠它看不出能点）。 定时任务和通知触发的编辑页共用。 */
 @Composable
-internal fun PickerRow(title: String, value: String, onClick: () -> Unit) {
+internal fun ValuePickerRow(title: String, value: String, onClick: () -> Unit) {
     ArrowPreference(title = title, endActions = { PreferenceValue(value) }, onClick = onClick)
 }
 

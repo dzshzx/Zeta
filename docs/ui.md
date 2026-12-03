@@ -25,7 +25,8 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 设置页和列表里的行
 
-- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
+- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`）。值的颜色按行的 `enabled` 走，和能不能点无关：只读的值（版本号、已用时长）和能点的值同色，都是 Miuix 的值色 `onSurfaceVariantActions`；只有禁用的行用禁用灰 `disabledOnSecondaryVariant`（`ValueRow` 把行的 `enabled` 传给 `PreferenceValue`）。
+- `DangerRow`（`ui/settings/SettingsRows.kt`）：危险操作的一行（编辑页最下面的「删除…」、停止后台任务），错误色的标题，点了通常弹确认框；不能点时标题变灰，`summary` 写为什么（如「对话的进程已结束」）。
 - `LoadingRow`、`EmptyRow`、`NoticeRow`、`ErrorRow`（`PreferenceGroup.kt`）：分组卡片里的一行「正在读取」（右边转圈）；没有内容的一行（置灰、不可点，说明写原因或下一步）；和别的行在同一张卡片里的一句要留意的话（行首是 `tone` 色的图标 `NoticeIcon`，标题和说明用默认字色）；某一块读不出来的一行（出错的 `NoticeRow`，行尾是重试键）。都放在 `PreferenceGroup` 的 `item { }` 里；整页没有内容用 `PageMessage`。
 - `RowEndIconButton`（`PreferenceGroup.kt`）：行尾的图标按钮（重试、编辑），放进行的 `endActions`。它把按钮外框比图标多的那一圈（`IconButtonSize.inset`）让出去，图标的右缘和别的行行尾的内容对齐；图标用读得清的 `onSurfaceVariantSummary`。
 - `RowArrow()`（`RowArrow.kt`）：行尾「点进去」的箭头，和 Miuix `ArrowPreference` 行尾的同一个。`ArrowPreference` 的标题和说明只收一段文字，内容要自己排、又要点进去的行用 `BasicComponent`，把它放在 `endActions` 的最后。
@@ -33,7 +34,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
-- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。
+- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。`title` 是框上方的字段名，`label` 是框里的占位字（举例、写格式），两者不写成一样的字。字段名和对话框里一组选项的小标题（`DialogSectionTitle`）共用同一个样子 `FieldLabel`（footnote1、`onBackgroundVariant`）。
 - `textBlock`（`TextBlock.kt`）：设置风格的页面里一张卡片放一段能选中的文字（命令、输出、日志、文件预览、许可证全文），卡片上方是分类标题。`mono` 用等宽小字；`chunked` 按换行切段放进列表，用于可能很长的文字；`collapsible` 默认只露几行，末尾一行「展开」。
 - `PickerRow`、`PickerList`（`PickerRow.kt`）：弹层、对话框和输入框上方的列表里「点一项选它」的一行（常用指令、斜杠命令、目录浏览）：可选的行首图标、标题、说明、行尾，字号和颜色同 Miuix 标准行。行里的内容对齐所在内容区的左右缘，按下的高亮往两边各伸出 8dp，所以容器两边要留出比 8dp 大的内边距。要滚动时放进 `PickerList`，高亮才不被列表的裁剪切掉。
 - `FolderBrowserContent`（`FolderPicker.kt`）：目录浏览对话框的内容：路径输入框、系统选择器链接、子文件夹列表（每行是 `PickerRow`），下面接各对话框自己的说明。
@@ -45,15 +46,15 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
 - `TopBarTextButton`、`LinkText`：顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
 - 小胶囊（`Pill.kt`）：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（32dp 高、`fill8` 底、footnote1 字），只在交互和选中色上不同：`SelectPill` 可选中（一排筛选项、开关、多选的星期几），选中时主题色实底加反白字；`ActionPill` 点了做一件事（跳到某个目录、载入更早的消息、行尾的登录和重连），可以有载入态 `loading`，一处里最主要的那个动作加 `primary`（主题色实底）；`LabelPill` 只展示（文件名、图片取不到这类说明），可以点了复制，可带尾部内容。胶囊统一限宽 240dp（`PillMaxWidth`），`SelectPill` 窄一档是 160dp（一排里并列几个，长名字也要给旁边留出位置），字放不下时省略。`TextTag` 是比胶囊小一档的纯文字标签，标在名字旁边说明属性（频道、工具名，`mono` 用等宽字）。
-- `DropdownPill`（`Menus.kt`）：带下拉箭头的入口（设备切换、Agent 和模型切换），显示当前选的值，和同一个 `Box` 里的 `AnchoredMenu` 配着用。至少 38dp 高，底色和小胶囊同一档 `fill8`，最宽也是 240dp（`PillMaxWidth`），名字太长时省略名字、箭头留着；不给 `cornerRadius` 是胶囊（聊天页中间），给了是这一档圆角的超椭圆矩形（侧栏顶部，和旁边的入口块并排）。
+- `DropdownPill`（`Menus.kt`）：带下拉箭头的入口（设备切换、Agent 和模型切换），显示当前选的值，和同一个 `Box` 里的 `AnchoredMenu` 配着用。至少 38dp 高，底色和小胶囊同一档 `fill8`，最宽也是 240dp（`PillMaxWidth`），名字太长时省略名字、箭头留着；不给 `cornerRadius` 是胶囊（聊天页中间），给了是这一档圆角的超椭圆矩形（侧栏顶部，和旁边的入口块并排）。它的菜单写 `AnchoredMenu(…, coverAnchor = true)`：菜单至少和入口一样宽（不超过菜单最宽），盖住整个入口，入口两头不从菜单两边露出来；别的锚不用。
 - `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
-- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。对话框内容左右的留白是 `DialogContentPadding`。
+- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
 
 ### 状态与提示
 
-- 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），取色只有两个入口，警告色也只在这里：画圆点、圆环、记号、进度条、描边、淡底色用 `statusColor(tone)`，写字用 `statusTextColor(tone)`（浅色下警告和成功的字另取调深的一档，其余语义两者相同）。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用带默认色的那个），不直接拿 `primary`、`error`、`success` 给状态上色。圆点加短文字用 `StatusDotLabel`，只要圆点用 `StatusDot`（`StatusDot.kt`），两种颜色由组件自己取。
+- 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），取色只有两个入口，警告色也只在这里：画圆点、圆环、记号、进度条、描边用 `statusColor(tone)`，铺成淡底用 `colors.tintFill(statusColor(tone), 比例)`（比例是主题蓝在这里取的值，别的颜色按自己的明暗换算，一排不同颜色的淡底轻重一致；提示块的底 `noticeSurface` 就这么取），写字用 `statusTextColor(tone)`（浅色下警告和成功的字另取调深的一档，其余语义两者相同）。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用带默认色的那个），不直接拿 `primary`、`error`、`success` 给状态上色。圆点加短文字用 `StatusDotLabel`，只要圆点用 `StatusDot`（`StatusDot.kt`），两种颜色由组件自己取。
 - `StatusMark`（`ui/components/StatusMark.kt`）：圆形状态记号。`StatusMarkKind` 定形状和颜色（进行中、后台还在跑、等用户、用户接管、完成、空闲），除「完成」是实心圆加对勾外都是一圈细环、环里各画一样东西，不靠颜色也分得开；`StatusMarkSize` 只有两档（`Compact` 12dp 跟一两个字的状态词并排，`Regular` 16dp 放列表行首），调用处不给数字。
 - `StatusDot`、`StatusDotLabel`、`StatusDotLabelIndent`（`ui/components/StatusDot.kt`）：圆点后面跟名字（MCP 服务器、成员）时只用圆点；跟一句短的状态字时用 `StatusDotLabel`，字默认和点同色，`mutedText` 时只让点带颜色；下面另起一行要和字对齐时缩进 `StatusDotLabelIndent`。圆点大小、间距、字号都定在零件里。
 - `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色，正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
@@ -77,7 +78,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 颜色、圆角与图标
 
-- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底只有两档，`fill8`（小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底）和 `fill16`（代码块的描边、分隔）；`textHighlight`（文字选中、查找命中）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
+- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底只有两档，`fill8`（小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底）和 `fill16`（代码块的描边、分隔）；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
 - 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
 - `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档（`XS` 4dp、`S` 8dp、`M` 12dp、`L` 16dp、`XL` 20dp、`XXL` 24dp、`XXXXL` 32dp）。圆角正好是某一档时写那一档，不写数字；分组卡的圆角跟 Miuix 的 `Card`（`CardDefaults.CornerRadius`）。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
@@ -147,7 +148,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 | 设置页 | `MiuixPage(title, onBack, dialogs = { 对话框 }) { item { PreferenceGroup(title, footer) { item { 行 } } } }`，首页和子页的分别见上面「设置页」 |
 | 点了进别的页 | `ArrowPreference` |
 | 点了执行操作、开对话框 | `BasicComponent(onClick = …)`（不带箭头），右侧值 `endActions = { PreferenceValue(…) }` |
-| 点了弹出选值的对话框（时间、日期、间隔） | `PickerRow`（`ui/settings/ScheduleScreen.kt`：右侧值加箭头；值的颜色和只读的一样，光靠它看不出能点） |
+| 点了弹出选值的对话框（时间、日期、间隔） | `ValuePickerRow`（`ui/settings/ScheduleScreen.kt`：右侧值加箭头；值的颜色和只读的一样，光靠它看不出能点） |
 | 对话框里的单选、复选、开关 | `DialogOptionRow` |
 | 对话框里一组选项、一个字段的小标题 | `DialogSectionTitle` |
 | 开关、勾选、单选、下拉选一个、滑杆 | `SwitchPreference`（加载中 `SwitchLoadingPreference`）、`CheckboxPreference`、`RadioButtonPreference`、`DropdownPreference`（照 Miuix 玻璃下拉行画的下拉行，自己带上页面背景；带「跟随」项的用 `FollowDropdownPreference`）、`SliderPreference` |

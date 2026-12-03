@@ -89,13 +89,15 @@ class UpdateHttpTest {
     /** 同一个文件在 gh-proxy 上的路径：前面是完整的原地址。 */
     private fun viaProxy(path: String) = "/" + github.base + path.removePrefix("/")
 
-    private fun reason(block: suspend () -> Unit): String =
+    private fun reason(block: suspend () -> Unit): String = failure(block).reason
+
+    private fun failure(block: suspend () -> Unit): UpdateException =
         try {
             runBlocking { block() }
             fail("应当失败")
-            ""
+            throw AssertionError()
         } catch (e: UpdateException) {
-            e.reason
+            e
         }
 
     @Test
@@ -244,5 +246,21 @@ class UpdateHttpTest {
                 .startsWith("从 $g 下载的文件仅 1000 字节，清单记录为 ${apk.size}，已删除"),
         )
         assertEquals(emptyList<String>(), dir.list()!!.toList())
+    }
+
+    @Test
+    fun retryingOnlyHelpsWhenSomeAddressDidNotAnswerWithTheWrongFile() {
+        val m = UpdateManifest.parse(manifestJson(github.base))
+        val dest = File(dir, m.apk)
+        val wrong = apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
+        // 直连给了对不上的文件、镜像 404：镜像下次可能就有了，还能重试
+        github.routes[apkPath] = 200 to wrong
+        assertTrue(failure { http().download(m.apkPackage, dest) {} }.retryable)
+        // 两处给的都对不上清单（一处 sha256 不对，一处比清单大）：再下还是这样
+        proxy.routes[viaProxy(apkPath)] = 200 to apk + ByteArray(10)
+        assertFalse(failure { http().download(m.apkPackage, dest) {} }.retryable)
+        // 比清单小可能是下到一半断了，能重试
+        proxy.routes[viaProxy(apkPath)] = 200 to apk.copyOf(1000)
+        assertTrue(failure { http().download(m.apkPackage, dest) {} }.retryable)
     }
 }

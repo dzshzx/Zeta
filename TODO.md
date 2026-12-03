@@ -67,7 +67,6 @@
 - [ ] **看图页图片没下完时没有加载提示；只含图片或文件的用户消息长按没有菜单；产物页加载失败没有重试。** `ImageViewer.kt`、`ChatItems.kt`、`ArtifactsScreen.kt`。
 - [ ] **协同看板转屏后，当前标签页、筛选和滚动位置都丢了。** `SwarmBoardScreen.kt` 的几处状态用的是 `remember`。
 - [ ] **悬浮结果卡转屏后尺寸和安全区不重算，自动消失的时间没有跟随系统的无障碍超时设置。** `ResultCardHost.kt`、`ResultCard.kt`。
-- [ ] **深色模式下冷启动会先闪一下白屏。** 启动窗口主题没有深色版本，补 `values-night` 下的样式。
 - [ ] **长按菜单、按住说话、会话调序这几个手势没有给读屏用户的替代操作。** `LongPressMenu.kt`、`HoldToTalk.kt`、`SessionReorder.kt` 没有声明 `customActions` 或点击替代；`SegmentedTabs.kt`、`IconActionButton.kt` 禁用时缺 `disabled()` 语义。
 - [ ] **大字号和窄屏下有几处文字被裁掉。** `EarlierHistory.kt`、`SessionSelection.kt`、`ChatFindBar.kt`、`ClaudeConfigScreens.kt` 的文件名标签，以及 `ChatScreen.kt` 横屏时没有避开屏幕挖孔。
 - [ ] **手机页和主机 CPU 弹窗里的称呼写死成「Claude」，用 Antigravity 时也这么显示。** `PhoneScreen`、`HostCpuDialog`。

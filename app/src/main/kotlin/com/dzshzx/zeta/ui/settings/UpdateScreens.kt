@@ -105,9 +105,7 @@ internal fun UpdateScreen(onBack: () -> Unit) {
                 PreferenceGroup(footer = Strings.updateInstallNote()) {
                     item { ReleaseRow(updates, available) }
                     val step = available.step
-                    if (step is UpdateStep.Failed) {
-                        item { NoticeRow(title = step.reason, tone = StatusTone.Error) }
-                    }
+                    if (step is UpdateStep.Failed) item { FailedRow(step) }
                 }
             }
             item(key = "notes") {
@@ -132,7 +130,20 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 新版本一行：标题是版本号，说明随步骤变；失败时说明照常写大小和日期，原因在下面一行出错提示里，胶囊变成「重试」。右边胶囊按钮的字和进度见 [capsule]。 */
+/** 没走下去的原因；重试也没用时下面一句说怎么办（新版本一行的胶囊这时打开发布页）。 */
+@Composable
+private fun FailedRow(step: UpdateStep.Failed) {
+    NoticeRow(
+        title = step.reason,
+        tone = StatusTone.Error,
+        summary = if (step.retryable) null else Strings.updateNoRetry(),
+    )
+}
+
+/**
+ * 新版本一行：标题是版本号，说明随步骤变；失败时说明照常写大小和日期，原因在下面一行出错提示里，胶囊变成「重试」（重试也没用时是「发布页」，打开这个版本的发布页）。右边胶囊按钮的字和进度见
+ * [capsule]。
+ */
 @Composable
 private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val context = LocalContext.current
@@ -162,8 +173,10 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val (label, look, progress) = capsule(step, manifest.size)
     val onCapsuleClick = {
         when (step) {
-            UpdateStep.Ready,
-            is UpdateStep.Failed -> updates.start()
+            UpdateStep.Ready -> updates.start()
+            is UpdateStep.Failed ->
+                if (step.retryable) updates.start()
+                else openLink(context, ZetaInfo.releaseUrl(manifest.versionName))
             is UpdateStep.Downloading,
             UpdateStep.WaitingIdle -> updates.cancel()
             UpdateStep.Downloaded -> updates.installNow()
@@ -194,7 +207,12 @@ private fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, F
         UpdateStep.NeedsPermission -> Triple(Strings.updateActionAllow(), CapsuleLook.Idle, 0f)
         UpdateStep.Downloaded -> Triple(Strings.updateActionInstall(), CapsuleLook.Idle, 0f)
         is UpdateStep.Installing -> Triple(Strings.updateActionInstall(), CapsuleLook.Loading, 1f)
-        is UpdateStep.Failed -> Triple(Strings.commonRetry(), CapsuleLook.Idle, 0f)
+        is UpdateStep.Failed ->
+            Triple(
+                if (step.retryable) Strings.commonRetry() else Strings.updateActionReleasePage(),
+                CapsuleLook.Idle,
+                0f,
+            )
     }
 
 /** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度从左往右填主题色）。 */

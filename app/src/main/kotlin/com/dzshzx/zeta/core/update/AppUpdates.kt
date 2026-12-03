@@ -71,7 +71,11 @@ internal sealed interface UpdateStep {
     /** 正在装：[root] 时经 pm 直接装、装好重新打开，否则在系统的安装界面上等用户确认。 */
     data class Installing(val root: Boolean) : UpdateStep
 
-    data class Failed(val reason: String) : UpdateStep
+    /**
+     * 没走下去，[reason] 是原因。[retryable] 为 false 时重试也还是这样（下好的包没过核对：签名、包名、版本不对，或每个地址给的文件都和清单对不上）：
+     * 界面不给重试，给去发布页手动下载的出路。
+     */
+    data class Failed(val reason: String, val retryable: Boolean = true) : UpdateStep
 }
 
 /** 自动检查更新要看的几项偏好（存在共用中枢）：开没开、上次查的时间、上次通知过的版本号。 */
@@ -268,11 +272,14 @@ internal class AppUpdates private constructor(private val app: Context) {
             val reason = withContext(Dispatchers.IO) { verify(file, manifest) }
             if (reason != null) {
                 file.delete()
-                return setStep(id, UpdateStep.Failed(Strings.updateVerifyFailed(reason)))
+                return setStep(
+                    id,
+                    UpdateStep.Failed(Strings.updateVerifyFailed(reason), retryable = false),
+                )
             }
             install(id, file)
         } catch (e: UpdateException) {
-            setStep(id, UpdateStep.Failed(e.reason))
+            setStep(id, UpdateStep.Failed(e.reason, e.retryable))
         }
     }
 

@@ -222,7 +222,10 @@ fun TextInputDialog(
     }
 }
 
-/** 对话框里的一个输入框：[title] 在框上方说明填什么，框里是占位提示（[hint]，不给就用 [title]），默认单行。其余参数见 [TextField]。 */
+/**
+ * 对话框里的一个输入框：[title] 在框上方说明填什么，框里的占位字是 [hint]（举个例子、写格式；不给就不显示，不拿 [title] 再写一遍），默认单行。其余参数见
+ * [TextField]。
+ */
 @Composable
 fun DialogTextField(
     value: String,
@@ -244,7 +247,7 @@ fun DialogTextField(
         onValueChange = onValueChange,
         modifier = modifier.fillMaxWidth(),
         title = title,
-        label = hint ?: title.orEmpty(),
+        label = hint.orEmpty(),
         enabled = enabled,
         singleLine = singleLine,
         minLines = minLines,

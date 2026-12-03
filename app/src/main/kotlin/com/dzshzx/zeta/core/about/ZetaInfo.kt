@@ -43,4 +43,7 @@ object ZetaInfo {
     /** 这个版本的源码：[sourceRef] 那个 tag 或提交的目录，认不出时是仓库首页。 */
     fun sourceUrl(versionName: String): String =
         sourceRef(versionName)?.let { "$REPO/tree/$it" } ?: REPO
+
+    /** 正式版 [versionName]（0.7.2 这样的）在 GitHub 上的发布页：应用内更新走不通时去那里手动下载安装包。 */
+    fun releaseUrl(versionName: String): String = "$REPO/releases/tag/v$versionName"
 }

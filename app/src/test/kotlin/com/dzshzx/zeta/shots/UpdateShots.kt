@@ -80,8 +80,19 @@ class UpdateShots : ShotTest() {
     /** 下好、核对过了，有手机操作正在执行，等它结束再装。 */
     @Test fun waitingIdle() = page("update-waiting", UpdateStep.WaitingIdle)
 
-    /** 核对失败：签名和已装的不一致，文件已删掉，胶囊是「重试」。 */
+    /** 核对失败：签名和已装的不一致，文件已删掉；重试也没用，胶囊是「发布页」，出错一行下面说怎么办。 */
     @Test
     fun verifyFailed() =
-        page("update-verify-failed", UpdateStep.Failed("核对失败：安装包的签名和已装的 Zeta 不一致，已删掉下载的文件"))
+        page(
+            "update-verify-failed",
+            UpdateStep.Failed(
+                "校验失败：安装包签名与已安装的 Zeta 不一致，已删除下载的文件",
+                retryable = false,
+            ),
+        )
+
+    /** 下载没成：直连和镜像都超时，下次可能就通了，胶囊是「重试」。 */
+    @Test
+    fun downloadFailed() =
+        page("update-download-failed", UpdateStep.Failed("连接 github.com 超时；连接 gh-proxy.com 超时"))
 }

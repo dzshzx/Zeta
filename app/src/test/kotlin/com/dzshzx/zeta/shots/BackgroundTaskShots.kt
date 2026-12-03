@@ -145,6 +145,20 @@ class BackgroundTaskShots : ShotTest() {
         }
     }
 
+    /** 后台对话的进程已经不在（监视器还记着在跑）：停止那一行变灰，下面写原因。 */
+    @Test
+    fun detailProcessGone() {
+        val hub = hubWithTasks()
+        shoot("tasks-detail-process-gone", prepare = { onNodeWithText("构建出错时提醒").performClick() }) {
+            BackgroundTasksScreen(
+                hub = hub,
+                scope = AllConversations,
+                onBack = {},
+                onOpenConversation = {},
+            )
+        }
+    }
+
     @Test
     fun agentDetail() {
         val hub = hubWithTasks()

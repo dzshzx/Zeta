@@ -193,6 +193,26 @@ class AccountsShots : ShotTest() {
         }
     }
 
+    /** 中转编辑页：修改在用的 gw，滚到底：删除那一行变灰，下面写为什么删不了。 */
+    @Test
+    fun relayEditorInUse() {
+        val hub = Fixtures.readyHub(app)
+        val state = accountsState().copy(relays = relays(current = true))
+        shoot(
+            "relay-edit-in-use",
+            prepare = {
+                hub.accounts(Backends.LOCAL).force("state", state)
+                scrollListTo(Strings.relayDelete())
+            },
+        ) {
+            RelayScreen(
+                service = hub.accounts(Backends.LOCAL),
+                original = state.relays[0],
+                onBack = {},
+            )
+        }
+    }
+
     /** 添加中转：空白的草稿。 */
     @Test
     fun relayAdd() {

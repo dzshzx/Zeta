@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui
 import android.Manifest
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -93,8 +94,25 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
+            // 系统画启动窗口（冷启动、Android 12 起的启动画面）时按应用自己选的深浅色，不只看系统的；跟随系统时不覆盖
+            val chosen = hub.darkTheme
+            LaunchedEffect(chosen) { applyNightMode(chosen) }
             ZetaTheme(darkTheme = hub.darkTheme) { ZetaApp(hub, conversationRequests) }
         }
+    }
+
+    /**
+     * 把应用里选的深浅色交给系统（[UiModeManager.setApplicationNightMode]，系统记着，下次冷启动的启动窗口就照它画）。跟随系统传 AUTO： 系统里
+     * AUTO 和 CUSTOM 都换成「不覆盖」，应用跟着系统的深浅色走。
+     */
+    private fun applyNightMode(dark: Boolean?) {
+        val mode =
+            when (dark) {
+                null -> UiModeManager.MODE_NIGHT_AUTO
+                true -> UiModeManager.MODE_NIGHT_YES
+                false -> UiModeManager.MODE_NIGHT_NO
+            }
+        getSystemService(UiModeManager::class.java)?.setApplicationNightMode(mode)
     }
 
     /** 回到前台：今天还没查过新版本就查一次（只有正式版查，见 core/update/AppUpdates.kt）；新版本只在界面在前台时装。 */

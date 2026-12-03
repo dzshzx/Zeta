@@ -2766,6 +2766,13 @@ object Strings {
     fun tasksStopThis(): String = catalog.say("tasksStopThis")
 
     /**
+     * 「对话的进程已结束」
+     *
+     * 任务详情里停止那一行变灰时下面的说明：任务跑在对话的 Claude Code 进程里，进程不在了就没法叫停。
+     */
+    fun tasksStopProcessGone(): String = catalog.say("tasksStopProcessGone")
+
+    /**
      * 「子代理类型」
      *
      * 子代理详情里一行的标题。
@@ -15294,6 +15301,20 @@ object Strings {
      * 胶囊按钮：安装，或正在安装。
      */
     fun updateActionInstall(): String = catalog.say("updateActionInstall")
+
+    /**
+     * 「发布页」
+     *
+     * 胶囊按钮：重试也没用时（下好的包没过核对），去 GitHub 上这个版本的发布页手动下载。
+     */
+    fun updateActionReleasePage(): String = catalog.say("updateActionReleasePage")
+
+    /**
+     * 「重试也不会通过，请到发布页下载安装包」
+     *
+     * 版本更新页出错那一行下面的说明：这种错重试没用，给出路。
+     */
+    fun updateNoRetry(): String = catalog.say("updateNoRetry")
 
     /**
      * 「校验失败：{reason}，已删除下载的文件」

@@ -305,7 +305,7 @@ private fun rememberAssetText(path: String): String? {
 }
 
 /** 用系统浏览器打开链接。 */
-private fun openLink(context: Context, url: String) {
+internal fun openLink(context: Context, url: String) {
     runCatching {
         context.startActivity(
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
