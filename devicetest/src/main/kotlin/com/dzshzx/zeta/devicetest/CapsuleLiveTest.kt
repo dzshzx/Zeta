@@ -27,7 +27,6 @@ class CapsuleLiveTest {
                 Step.text("好了。"),
             ),
         )
-        Zeta.coldStart()
         Zeta.send("capsule-live")
         waitUntil("调过手机工具后胶囊窗口（ZetaCapsule）挂出来", 30_000) { Zeta.hasWindow("ZetaCapsule") }
         FakeClaude.mark("capsule")
