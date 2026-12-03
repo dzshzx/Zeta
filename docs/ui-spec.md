@@ -154,7 +154,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | `ZetaCorner.XXL` | `24.dp` | 3（含 1 别名 `ChatPanelCorner`） | `app/ui/chat/Composer.kt:132,190`、`app/ui/chat/ExternalSessionNotice.kt:125` |
 | `ZetaCorner.XXXXL` | `32.dp` | 0 | 未使用（助理抽屉顶角写死 `32.dp`） |
 
-绕过 `ZetaCorner` 直接写死的圆角（Miuix 常量复用见 `CardListSegment.kt:44-45`、`ResultCard.kt:480`、`CompactButton.kt:57,71`，不计入绕过）：
+绕过 `ZetaCorner` 直接写死的圆角（Miuix 常量复用见 `CardListSegment.kt:44-45`、`ResultCard.kt:480`、`TopBarTextButton.kt`，不计入绕过）：
 
 | 圆角数值 | 出现次数 | 位置与用途 |
 |---|---|---|

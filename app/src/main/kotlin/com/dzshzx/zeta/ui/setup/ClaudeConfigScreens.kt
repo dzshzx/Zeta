@@ -56,7 +56,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
-import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -690,16 +690,17 @@ private fun SaveBar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             UnsavedHint(overLimit, Modifier.weight(1f))
-            CompactButton(
+            ActionPill(
                 text = Strings.setupClaudeDiscard(),
                 enabled = !saving,
                 onClick = onDiscard,
             )
-            CompactButton(
+            ActionPill(
                 text = if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
-                enabled = !saving && !overLimit,
-                onClick = onSave,
+                enabled = !overLimit,
+                loading = saving,
                 primary = true,
+                onClick = onSave,
             )
         }
     }

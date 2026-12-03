@@ -71,7 +71,7 @@ import com.dzshzx.zeta.ui.components.FoldHorizontalEnter
 import com.dzshzx.zeta.ui.components.FoldHorizontalExit
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -386,7 +386,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1f).padding(vertical = 12.dp),
         )
         if (controlling) {
-            CompactButton(
+            ActionPill(
                 text = Strings.browserHandBack(),
                 onClick = { AgentBrowser.handBackByUser() },
                 primary = true,

@@ -28,7 +28,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `ChatStrip`、`ChatStripItem`、`ChatStripAction`、`chatPanel`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里展开的清单的一行，条上的小图标键；`chatPanel` 是输入栏一带面板的表面。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
 - `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。
-- `CompactButton`、`TopBarTextButton`、`LinkText`：卡片里、列表行里的小号文字按钮；顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
+- `TopBarTextButton`、`LinkText`：顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
 - `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
 - 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`、半透明中性底 `fill4`/`fill8`/`fill16`、`textHighlight`、几种强调色 `accentBlue` 等。
@@ -104,7 +104,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 选时间、日期、数字 | 对话框里放几列 Miuix 的 `NumberPicker`（见 `ui/settings/ScheduleScreen.kt` 的 `WheelColumn`） |
 | 列表上的搜索 | Miuix 的 `SearchBar` 放进 `MiuixPageScaffold` 的 `topBarBottomContent`，搜索中把列表换成结果列表（见 `ui/settings/NotifyTriggerScreen.kt`） |
 | 图标按钮、顶栏的文字按钮 | `IconActionButton`（平的小圆钮 `FlatIconButton`，复制键 `CopyIconButton`）、`TopBarTextButton` |
-| 按钮 | `ButtonBar(ButtonBarAction(…), ButtonBarAction(…, role = ButtonRole.Primary))`，不直接用 Miuix 的 `TextButton`；列表行里和文字并排的小按钮用 `CompactButton`；次要操作做成一句 `LinkText` |
+| 按钮 | `ButtonBar(ButtonBarAction(…), ButtonBarAction(…, role = ButtonRole.Primary))`，不直接用 Miuix 的 `TextButton`；列表行里和文字并排的小按钮用 `ActionPill`（最主要的那个动作加 `primary`）；次要操作做成一句 `LinkText` |
 | 输入框 | 编辑页里一项一项填的用 `FieldGroup(title, footer) { TextField(…) }`（照 Eta 的角色编辑页：小标题，输入框直接放在页面上、不套卡片），对话框里带标题的 `DialogTextField`，其他用 Zeta 的 `TextField` |
 | 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；要区分「拒绝」和「随手关掉」给 `onCancel`）、`NoticeDialog`、`TextInputDialog` |
 | 自定义对话框 | `PageDialog(customContent = { 内容，左右留 DialogContentPadding }) { ButtonBar(…) }`，主操作 `ButtonBarAction(…, role = ButtonRole.Primary)` |

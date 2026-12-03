@@ -32,7 +32,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /*
  * 小胶囊：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（同高、同底色、同字号），只在交互和选中色上不同：
  * - [SelectPill] 可选中：一排筛选项、开关、多选的星期几，选中时主题色实底加反白字；
- * - [ActionPill] 点了做一件事：跳到某个目录、载入图片、载入更早的消息，可以有载入态；
+ * - [ActionPill] 点了做一件事：跳到某个目录、载入图片、载入更早的消息、行尾的登录和重连、保存栏的保存，可以有载入态；一处里最主要的那个动作用 primary（主题色实底）；
  * - [LabelPill] 只展示：文件名、图片取不到这类说明，可选地点一下复制，可带尾部内容。
  * 底色和带下拉的入口（[DropdownPill]）同一档；比它矮，是一排里并列多个时用的小号。
  */
@@ -87,7 +87,10 @@ fun SelectPill(
     }
 }
 
-/** 点了做一件事的胶囊。[loading] 时前面换成转圈、不能点，字用说明灰；[enabled] 为 false 时整块置灰。 */
+/**
+ * 点了做一件事的胶囊。[loading] 时前面换成转圈、不能点，字用说明灰；[enabled] 为 false 时整块置灰。[primary] 时是主题色实底加反白字（和选中的
+ * [SelectPill] 同色），给一处里最主要的动作。
+ */
 @Composable
 fun ActionPill(
     text: String,
@@ -96,13 +99,22 @@ fun ActionPill(
     icon: ImageVector? = null,
     enabled: Boolean = true,
     loading: Boolean = false,
+    primary: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     val tint =
         when {
+            primary && enabled && !loading -> colors.onPrimary
+            primary -> colors.onPrimary.copy(alpha = 0.6f)
             !enabled -> colors.disabledOnSecondaryVariant
             loading -> colors.onSurfaceVariantSummary
             else -> null
+        }
+    val background =
+        when {
+            !primary -> colors.fill8
+            enabled && !loading -> colors.primary
+            else -> colors.primary.copy(alpha = 0.4f)
         }
     PillFrame(
         modifier = modifier,
@@ -112,7 +124,7 @@ fun ActionPill(
                 role = Role.Button,
                 onClick = onClick,
             ),
-        background = colors.fill8,
+        background = background,
         hasIcon = icon != null || loading,
         hasTrailing = false,
     ) {
