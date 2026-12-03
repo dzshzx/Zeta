@@ -61,7 +61,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
@@ -103,8 +102,8 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
-import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -455,54 +454,16 @@ fun RemoteChoice(hub: ConversationHub, onOpenRemoteHosts: () -> Unit) {
 /** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
 @Composable
 private fun DisconnectedMessage(hub: ConversationHub, backend: String, padding: PaddingValues) {
-    SetupMessage(
-        padding,
-        Strings.chatDisconnectedTitle(hub.backendName(backend)),
-        Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
+    PageMessage(
+        modifier = Modifier.padding(padding),
+        title = Strings.chatDisconnectedTitle(hub.backendName(backend)),
+        message = Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
     ) {
         ButtonBar(
             ButtonBarAction(Strings.chatConnect(), role = ButtonRole.Primary) {
                 hub.setConnected(backend, true)
             },
         )
-    }
-}
-
-/** 对话用不了时占满聊天页的说明：标题、一段话（null 时是在等的动画），下面放 [actions]。 */
-@Composable
-fun SetupMessage(
-    padding: PaddingValues,
-    title: String,
-    message: String?,
-    actions: (@Composable () -> Unit)? = null,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(bottom = 56.dp),
-        ) {
-            Text(text = title, style = MiuixTheme.textStyles.title3, color = colors.onBackground)
-            if (message != null) {
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = message,
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onBackgroundVariant,
-                    textAlign = TextAlign.Center,
-                )
-            } else {
-                Spacer(Modifier.height(16.dp))
-                TypingIndicator()
-            }
-            if (actions != null) {
-                Spacer(Modifier.height(22.dp))
-                actions()
-            }
-        }
     }
 }
 

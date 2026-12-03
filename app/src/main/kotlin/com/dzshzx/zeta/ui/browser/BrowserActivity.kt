@@ -57,7 +57,6 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -81,6 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -315,7 +315,6 @@ private fun ReloadOrStopButton() {
 /** 放 WebView 的区域：没有页面时的提示，浮在底部的状态条。 */
 @Composable
 private fun BrowserPage(modifier: Modifier) {
-    val colors = MiuixTheme.colorScheme
     Box(modifier) {
         AndroidView(
             factory = { ctx -> TakeOverFrame(ctx).also { AgentBrowser.attach(it, ctx) } },
@@ -323,13 +322,7 @@ private fun BrowserPage(modifier: Modifier) {
             modifier = Modifier.fillMaxSize(),
         )
         if (!AgentBrowser.hasPage() && !AgentBrowser.loading) {
-            Text(
-                text = Strings.browserEmpty(),
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onBackgroundVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.align(Alignment.Center).padding(32.dp),
-            )
+            PageMessage(message = Strings.browserEmpty())
         }
         // 浮在页面上，不挤占 WebView 的高度（挤占会让网页的视口忽大忽小、重新排版）
         StatusPill(

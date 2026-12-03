@@ -10,12 +10,15 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 占位与文字零件的样板：转圈占位、聊天里的跳点，一格一种用法。 */
+/** 占位与文字零件的样板：转圈占位、聊天里的跳点、整页提示，一格一种用法。 */
 class PlaceholderShots : ShotTest() {
     @Test
     fun placeholders() {
@@ -23,6 +26,7 @@ class PlaceholderShots : ShotTest() {
             LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.background)) {
                 loadingSamples()
                 typingSamples()
+                pageMessageSamples()
             }
         }
     }
@@ -43,4 +47,25 @@ private fun LazyListScope.typingSamples() {
     section("聊天里的跳点：只有跳点 / 带说明")
     item { TypingRow() }
     item { TypingRow("已等待 12 秒") }
+}
+
+private fun LazyListScope.pageMessageSamples() {
+    section("整页提示：标题、说明、操作 / 检查中 / 只有说明和小字")
+    item {
+        PageMessage(Modifier.height(260.dp), title = "没有 Linux 环境", message = "装一个，或连远程设备") {
+            TextButton(
+                text = "安装",
+                onClick = {},
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
+        }
+    }
+    item { PageMessage(Modifier.height(160.dp), title = "正在检查环境", loading = true) }
+    item {
+        PageMessage(
+            Modifier.height(180.dp),
+            message = "「工作站」无响应（超时）",
+            hint = "无法浏览时仍可直接输入路径",
+        )
+    }
 }
