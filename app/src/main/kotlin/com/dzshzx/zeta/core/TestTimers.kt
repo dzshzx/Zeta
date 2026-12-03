@@ -8,13 +8,13 @@ fun TestTimer.ms(default: Long): Long = TestTimers.ms(this, default)
 /**
  * [TestTimer] 的调短值。进程起来时读一次设置（[load]，ZetaApp 经 [Settings.stored]），设备测试改设置后冷启动测试版生效。
  *
- * 只有测试版的 [BuildConfig.TEST_TIMERS] 是 true；正式版里它是常量 false，[load] 不读设置、[ms] 总是默认值，读设置的分支被 R8 去掉。
+ * 只有测试版的 [BuildConfig.TEST_BUILD] 是 true；正式版里它是常量 false，[load] 不读设置、[ms] 总是默认值，读设置的分支被 R8 去掉。
  * `enabled` 参数只给单元测试用：测试跑在测试版上，要传 false 才测得到正式版的行为。
  */
 object TestTimers {
     @Volatile private var overrides: Map<TestTimer, Long> = emptyMap()
 
-    fun load(stored: Map<String, *>, enabled: Boolean = BuildConfig.TEST_TIMERS) {
+    fun load(stored: Map<String, *>, enabled: Boolean = BuildConfig.TEST_BUILD) {
         if (!enabled) {
             overrides = emptyMap()
             return
@@ -27,6 +27,6 @@ object TestTimers {
                 .toMap()
     }
 
-    fun ms(timer: TestTimer, default: Long, enabled: Boolean = BuildConfig.TEST_TIMERS): Long =
+    fun ms(timer: TestTimer, default: Long, enabled: Boolean = BuildConfig.TEST_BUILD): Long =
         if (enabled) overrides[timer] ?: default else default
 }
