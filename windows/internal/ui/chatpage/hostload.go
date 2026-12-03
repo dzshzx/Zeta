@@ -54,8 +54,10 @@ func (a *Page) hostLoadChip(c *ui.Context, p *chatPane) {
 }
 
 // pollHostLoad 到点时在后台问一次，下一次排在这次问的时刻之后 hostLoadEvery。
+// 窗口不可见或失焦时暂停轮询，避免后台或被遮挡时持续发请求并触发整窗重建。
 func (a *Page) pollHostLoad(c *ui.Context, p *chatPane) {
-	if !a.shell.Window().Visible() {
+	w := a.shell.Window()
+	if !w.Visible() || !w.Foreground() {
 		return
 	}
 	now := c.Now()

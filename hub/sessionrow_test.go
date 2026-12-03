@@ -61,8 +61,8 @@ func TestSessionRowAndGroupsRules(t *testing.T) {
 	if len(rows) != 2 {
 		t.Fatalf("len(rows) = %d, want 2", len(rows))
 	}
-	// s1 是当前会话：waiting 降级为 answering
-	if rows[0].ID != "s1" || !rows[0].Current || rows[0].Status.Activity != Answering || rows[0].Activity != "answering" || rows[0].Tasks != 1 {
+	// s1 是当前会话：保留 waiting，不降级为持续旋转的 answering
+	if rows[0].ID != "s1" || !rows[0].Current || rows[0].Status.Activity != Waiting || rows[0].Activity != "waiting" || rows[0].Tasks != 1 {
 		t.Fatalf("current row mismatch: %+v", rows[0])
 	}
 	// s2 不是当前会话：保留 waiting 与草稿

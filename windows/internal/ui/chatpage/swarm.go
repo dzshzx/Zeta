@@ -57,7 +57,6 @@ type swarmView struct {
 func newSwarmView() *swarmView {
 	v := &swarmView{followLatest: true}
 	v.msgList.FollowEnd = true
-	v.msgList.FollowAnimation = &ui.Smooth
 	return v
 }
 

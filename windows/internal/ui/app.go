@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/hub"
@@ -35,9 +36,10 @@ type App struct {
 	post func(func()) // 交回主线程跑（窗口的 Update）
 	now  func() time.Time
 
-	page   string
-	device string // pageDevice 时看的那台
-	shown  string // 上一帧画的那一页（离开设备页时把改过的设置交给开着的对话）
+	page     string
+	device   string // pageDevice 时看的那台
+	shown    string // 上一帧画的那一页（离开设备页时把改过的设置交给开着的对话）
+	diagOpen atomic.Bool
 
 	cfg  *claudecfg.Page // 设备页上那台的 Claude Code 配置
 	acct *uiacct.Page    // 账号与额度页
@@ -140,11 +142,19 @@ func (a *App) async(work func() func()) {
 // SetVisible 同步窗口当前是否可见，不可见时暂停所有循环指示动画排帧。
 func (a *App) SetVisible(visible bool) { widget.SetAnimationsPaused(!visible) }
 
+// SetFocused 同步窗口当前是否聚焦，失焦时将循环指示动画切到低频节拍。
+func (a *App) SetFocused(focused bool) { widget.SetAnimationsSlow(!focused) }
+
+// DiagOpen 报告当前是否正显示诊断页，供日志变更回调判断是否需要触发界面重绘（并发安全）。
+func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
+
 // View 是窗口的内容：COUI 的配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
 	widget.SetTranslucent(a.hub.Settings().Translucent())
 	a.SetVisible(a.Window.Visible())
+	a.SetFocused(a.Window.Foreground())
+	a.diagOpen.Store(a.page == pageDiag)
 	a.applyZoom(c)
 	a.chat.Sync()
 	a.chat.SaveDraftsWhenDue(c)
@@ -205,6 +215,7 @@ func (a *App) viewImages(c *ui.Context) {
 // open 换到一页。
 func (a *App) open(page string) {
 	a.page = page
+	a.diagOpen.Store(page == pageDiag)
 	switch page {
 	case pageSettings:
 		a.startSettings()

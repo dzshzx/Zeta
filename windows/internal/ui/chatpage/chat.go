@@ -124,6 +124,7 @@ func (a *Page) Sync() {
 	}
 	u := c.Conv.Take()
 	p.state, p.connected = u.State, u.Connected
+	p.list.WaitingPrompt = len(u.State.Prompts) > 0
 	// 回答里图片的相对路径按对话现在的工作目录解析；还没收到时按会话记录的
 	p.list.Cwd = cmp.Or(u.State.Cwd, c.Session.Cwd)
 	a.trackDraft(p)
@@ -450,7 +451,11 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		}
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		widget.Spinner(c).Size(14, 14)
+		if len(s.Prompts) > 0 {
+			ui.Icon(c, widget.IconWarning).Size(14, 14).TextColor(k.Warning).Shrink(0)
+		} else {
+			widget.Spinner(c).Size(14, 14)
+		}
 		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
 	})
 }
