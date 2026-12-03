@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -23,7 +22,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -32,8 +31,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
@@ -330,22 +327,17 @@ private fun ModelPicker(
         title = Strings.relayPickModel(),
         customContent = {
             Column(Modifier.fillMaxWidth()) {
-                val margin = PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp)
-                RadioButtonPreference(
+                DialogOptionRow(
                     title = Strings.relayModelHint(),
-                    selected = current.isBlank(),
-                    onClick = { onPick("") },
-                    radioButtonLocation = RadioButtonLocation.End,
-                    insideMargin = margin,
+                    checked = current.isBlank(),
+                    onCheckedChange = { onPick("") },
                 )
                 models.orEmpty().forEach { model ->
-                    RadioButtonPreference(
+                    DialogOptionRow(
                         title = model.title,
                         summary = model.id.takeIf { it != model.title },
-                        selected = model.id == current,
-                        onClick = { onPick(model.id) },
-                        radioButtonLocation = RadioButtonLocation.End,
-                        insideMargin = margin,
+                        checked = model.id == current,
+                        onCheckedChange = { onPick(model.id) },
                     )
                 }
             }

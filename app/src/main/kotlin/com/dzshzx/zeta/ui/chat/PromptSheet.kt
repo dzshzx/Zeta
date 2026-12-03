@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -32,6 +31,8 @@ import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -39,9 +40,6 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -109,13 +107,12 @@ private fun ToolSheet(
                     Box(Modifier.padding(horizontal = DialogContentPadding)) { DetailBlock(detail) }
                 }
                 if (always.isNotEmpty()) {
-                    CheckboxPreference(
+                    DialogOptionRow(
                         title = Strings.composerDontAskAgain(),
                         summary = always.joinToString("\n"),
                         checked = remember,
                         onCheckedChange = { remember = it },
-                        insideMargin =
-                            PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp),
+                        kind = DialogOptionKind.Checkbox,
                     )
                 }
                 DialogTextField(
@@ -176,20 +173,15 @@ private fun PlanSheet(
                                 .padding(horizontal = DialogContentPadding, vertical = 4.dp),
                     )
                 }
-                val margin = PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp)
-                RadioButtonPreference(
+                DialogOptionRow(
                     title = Strings.composerPlanAcceptEdits(),
-                    selected = mode == "acceptEdits",
-                    onClick = { mode = "acceptEdits" },
-                    radioButtonLocation = RadioButtonLocation.End,
-                    insideMargin = margin,
+                    checked = mode == "acceptEdits",
+                    onCheckedChange = { mode = "acceptEdits" },
                 )
-                RadioButtonPreference(
+                DialogOptionRow(
                     title = Strings.composerPlanAskEach(),
-                    selected = mode == "default",
-                    onClick = { mode = "default" },
-                    radioButtonLocation = RadioButtonLocation.End,
-                    insideMargin = margin,
+                    checked = mode == "default",
+                    onCheckedChange = { mode = "default" },
                 )
                 DialogTextField(
                     value = feedback,
@@ -245,6 +237,20 @@ private class QuestionAnswer {
     var other by mutableStateOf("")
     var otherOn by mutableStateOf(false)
     var notes by mutableStateOf("")
+
+    /** 点了选项 [label]：单选题换成它（不再自己写），多选题加上或去掉它。 */
+    fun pick(label: String, multi: Boolean) {
+        if (!multi) {
+            chosen = setOf(label)
+            otherOn = false
+        } else if (label in chosen) chosen -= label else chosen += label
+    }
+
+    /** 点了「自己写」：单选题选上它并清掉选中的选项，多选题勾上或去掉它。 */
+    fun pickOther(multi: Boolean) {
+        otherOn = !multi || !otherOn
+        if (!multi) chosen = emptySet()
+    }
 
     /** 交回去的回答：多选题按选项顺序用 ", " 连起来，自己写的排在最后。 */
     fun text(question: Question): String {
@@ -336,28 +342,20 @@ private fun QuestionSheet(
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
     val multi = question.multiSelect
     question.options.forEach { option ->
-        ChoiceRow(
+        DialogOptionRow(
             title = option.label,
             summary = option.description.ifBlank { null },
-            multi = multi,
+            kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
             checked = option.label in answer.chosen && (multi || !answer.otherOn),
-        ) {
-            if (!multi) {
-                answer.chosen = setOf(option.label)
-                answer.otherOn = false
-            } else if (option.label in answer.chosen) answer.chosen -= option.label
-            else answer.chosen += option.label
-        }
+            onCheckedChange = { answer.pick(option.label, multi) },
+        )
     }
-    ChoiceRow(
+    DialogOptionRow(
         title = Strings.composerQuestionOther(),
-        summary = null,
-        multi = multi,
+        kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
         checked = answer.otherOn,
-    ) {
-        answer.otherOn = !multi || !answer.otherOn
-        if (!multi) answer.chosen = emptySet()
-    }
+        onCheckedChange = { answer.pickOther(multi) },
+    )
     if (answer.otherOn) {
         DialogTextField(
             value = answer.other,
@@ -369,36 +367,6 @@ private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
         )
     }
     if (!multi && !answer.otherOn) ChosenExtras(question, answer)
-}
-
-/** 选项的一行：多选是复选行，单选是选项在右边的单选行。 */
-@Composable
-private fun ChoiceRow(
-    title: String,
-    summary: String?,
-    multi: Boolean,
-    checked: Boolean,
-    onToggle: () -> Unit,
-) {
-    val margin = PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp)
-    if (multi) {
-        CheckboxPreference(
-            title = title,
-            summary = summary,
-            checked = checked,
-            onCheckedChange = { onToggle() },
-            insideMargin = margin,
-        )
-    } else {
-        RadioButtonPreference(
-            title = title,
-            summary = summary,
-            selected = checked,
-            onClick = onToggle,
-            radioButtonLocation = RadioButtonLocation.End,
-            insideMargin = margin,
-        )
-    }
 }
 
 /** 单选题选中那项的预览（代码、示意），TUI 在选项旁边显示；带预览的单选题可以给选中的写备注。 */

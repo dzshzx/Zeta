@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +39,8 @@ import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -53,9 +54,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -333,7 +331,7 @@ fun MessageActionDialogs(actions: MessageActions) {
         destructive = last?.regenerate == false,
         onConfirm = actions::confirmed,
         onDismissRequest = actions::dismissConfirm,
-        content = if (last == null || changes == null) null else ({ CodeRestoreChoice(last) }),
+        options = if (last == null || changes == null) null else ({ CodeRestoreChoice(last) }),
     )
 }
 
@@ -362,14 +360,13 @@ private fun confirmSummary(confirm: PendingConfirm): String {
 /** 还原代码的选择：重新生成时勾选；删除时三选一（一起还原、只删对话、只还原代码）。 */
 @Composable
 private fun CodeRestoreChoice(confirm: PendingConfirm) {
-    val margin = PaddingValues(vertical = 10.dp)
     Column {
         if (confirm.regenerate) {
-            CheckboxPreference(
+            DialogOptionRow(
                 title = Strings.composerRestoreCodeToo(),
                 checked = confirm.code,
                 onCheckedChange = { confirm.code = it },
-                insideMargin = margin,
+                kind = DialogOptionKind.Checkbox,
             )
             return@Column
         }
@@ -380,17 +377,15 @@ private fun CodeRestoreChoice(confirm: PendingConfirm) {
                 Triple(Strings.composerRestoreCodeOnly(), true, true),
             )
             .forEach { (title, code, codeOnly) ->
-                RadioButtonPreference(
+                DialogOptionRow(
                     title = title,
-                    selected =
+                    checked =
                         if (codeOnly) confirm.codeOnly
                         else !confirm.codeOnly && confirm.code == code,
-                    onClick = {
+                    onCheckedChange = {
                         confirm.code = code
                         confirm.codeOnly = codeOnly
                     },
-                    radioButtonLocation = RadioButtonLocation.End,
-                    insideMargin = margin,
                 )
             }
     }

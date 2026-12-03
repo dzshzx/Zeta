@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
@@ -22,13 +21,11 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.CheckboxPreference
-import top.yukonga.miuix.kmp.preference.RadioButtonLocation
-import top.yukonga.miuix.kmp.preference.RadioButtonPreference
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -120,45 +117,22 @@ private fun ElicitInput(
     error: String?,
     onChange: (List<String>) -> Unit,
 ) {
-    val margin = PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp)
     val title = field.title + if (field.required) " *" else ""
     val summary =
         listOfNotNull(field.description.ifBlank { null }, error).joinToString("\n").ifBlank { null }
     when (field.kind) {
         ElicitField.Kind.Toggle ->
-            SwitchPreference(
-                checked = value.firstOrNull() == "true",
-                onCheckedChange = { onChange(listOf(it.toString())) },
+            DialogOptionRow(
                 title = title,
                 summary = summary,
-                insideMargin = margin,
+                checked = value.firstOrNull() == "true",
+                onCheckedChange = { onChange(listOf(it.toString())) },
+                kind = DialogOptionKind.Switch,
             )
         ElicitField.Kind.Single,
         ElicitField.Kind.Multi -> {
             Label(title, summary, error != null)
-            field.choices.forEach { choice ->
-                if (field.kind == ElicitField.Kind.Multi) {
-                    CheckboxPreference(
-                        title = choice.label,
-                        checked = choice.value in value,
-                        onCheckedChange = {
-                            onChange(
-                                if (choice.value in value) value - choice.value
-                                else value + choice.value,
-                            )
-                        },
-                        insideMargin = margin,
-                    )
-                } else {
-                    RadioButtonPreference(
-                        title = choice.label,
-                        selected = value.firstOrNull() == choice.value,
-                        onClick = { onChange(listOf(choice.value)) },
-                        radioButtonLocation = RadioButtonLocation.End,
-                        insideMargin = margin,
-                    )
-                }
-            }
+            ChoiceRows(field, value, onChange)
         }
         else -> {
             DialogTextField(
@@ -199,6 +173,29 @@ private fun Label(title: String?, summary: String?, error: Boolean) {
                     else MiuixTheme.colorScheme.onBackgroundVariant,
             )
         }
+    }
+}
+
+/** 单选、多选项的各个选项：多选是复选行，点一下加上或去掉；单选是单选行，点一下就换成它。 */
+@Composable
+private fun ChoiceRows(field: ElicitField, value: List<String>, onChange: (List<String>) -> Unit) {
+    val multi = field.kind == ElicitField.Kind.Multi
+    field.choices.forEach { choice ->
+        val picked = if (multi) choice.value in value else value.firstOrNull() == choice.value
+        DialogOptionRow(
+            title = choice.label,
+            checked = picked,
+            onCheckedChange = {
+                onChange(
+                    when {
+                        !multi -> listOf(choice.value)
+                        picked -> value - choice.value
+                        else -> value + choice.value
+                    },
+                )
+            },
+            kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
+        )
     }
 }
 
