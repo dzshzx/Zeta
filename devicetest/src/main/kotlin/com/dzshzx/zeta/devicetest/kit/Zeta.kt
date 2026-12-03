@@ -1,0 +1,140 @@
+package com.dzshzx.zeta.devicetest.kit
+
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.BySelector
+import androidx.test.uiautomator.UiObject2
+
+/**
+ * 被测的测试版（com.dzshzx.zeta.dev）：启动、冷启动、压后台，在聊天页发消息，读它的进程、窗口和控件。
+ *
+ * 测试版开在模拟器的主屏（屏号 0）上：模拟器的主屏没人用，UiAutomator、输入法都只认主屏；Zeta 的「主屏」（悬浮层、手机工具）也就是它。 不对正式版做任何事。
+ */
+object Zeta {
+    const val PKG = "com.dzshzx.zeta.dev"
+    const val ACTIVITY = "com.dzshzx.zeta.ui.MainActivity"
+    const val DATA = "/data/user/0/$PKG"
+
+    /** 设备 Debian 的根目录、Zeta 用的 Linux 用户（tools/devicetest 按本机配置传进来）和他的家目录。 */
+    const val ROOTFS = "/data/local/zeta/debian/rootfs"
+    val linuxUser: String by lazy { Device.arg("linuxUser") ?: "zeta" }
+    val home: String
+        get() = "$ROOTFS/home/$linuxUser"
+
+    /** 测试版的托管目录：每个对话一个子目录，out.jsonl 是 Claude（或假 Claude）的输出。 */
+    val hosts: String
+        get() = "$home/.cache/zeta-dev/hosts"
+
+    fun forceStop() {
+        Device.sh("am force-stop $PKG")
+    }
+
+    /** 在主屏上启动测试版（已经在跑就拉到前台），等 Activity 起来才返回。 */
+    fun launch() {
+        Device.sh("am start -W --user 0 --display 0 -n $PKG/$ACTIVITY >/dev/null")
+    }
+
+    /** 冷启动：结束测试版再在主屏上打开，等聊天页的输入框出来，返回它。 */
+    fun coldStart(): UiObject2 {
+        forceStop()
+        Device.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
+        launch()
+        return composer()
+    }
+
+    // 每次新建：BySelector 的 text()、desc() 这些是改它自己再返回自己，共用一个会把条件越叠越多
+    private fun inputBox(): BySelector = By.pkg(PKG).clazz("android.widget.EditText")
+
+    /** 等聊天页的输入框出来。 */
+    fun composer(timeoutMs: Long = 20_000): UiObject2 =
+        waitFor("测试版的输入框", timeoutMs) { Device.ui.findObject(inputBox()) }
+
+    private fun sendKey(): UiObject2? = Device.ui.findObject(By.pkg(PKG).desc("发送"))
+
+    /**
+     * 在聊天页的输入框里填 [text] 并发送。冷启动后头几秒中枢还在起，输入框可能被刚恢复的草稿盖掉，所以不信一次填写：输入框的字和要发的完全一样才点
+     * 发送；输入框清空了才算发出。等不到就重来，三轮都不成就失败。
+     */
+    fun send(text: String) {
+        val typed =
+            (1..3).any {
+                composer().text = text
+                within("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
+            }
+        if (!typed) throw AssertionError("输入框里等不到「$text」")
+        val sent =
+            (1..3).any {
+                sendKey()?.click()
+                within("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
+            }
+        if (!sent) throw AssertionError("点了 3 次发送键，输入框还没清空")
+    }
+
+    /** 测试版主进程的进程号；没在跑时为 null。 */
+    fun pid(): Int? = Device.run("pidof $PKG").out.trim().split(' ').firstOrNull()?.toIntOrNull()
+
+    /** 测试版主进程的 zeta-hub 子进程（父进程是它、可执行文件是 libzeta_hub*.so）的进程号；没有时为 null。 */
+    fun hubPid(): Int? {
+        val app = pid() ?: return null
+        return Device.run(
+                """
+                for d in /proc/[0-9]*; do
+                  [ "${'$'}(cut -d' ' -f4 ${'$'}d/stat 2>/dev/null)" = $app ] || continue
+                  case ${'$'}(readlink ${'$'}d/exe 2>/dev/null) in *libzeta_hub*) echo ${'$'}{d#/proc/} ;; esac
+                done
+                """
+                    .trimIndent(),
+            )
+            .out
+            .lines()
+            .firstOrNull { it.isNotBlank() }
+            ?.trim()
+            ?.toIntOrNull()
+    }
+
+    /** 设备上这个进程还在。 */
+    fun alive(pid: Int): Boolean = Device.run("[ -d /proc/$pid ]").ok
+
+    /** 测试版有 Activity 在前台（resumed）。 */
+    fun resumed(): Boolean =
+        Device.sh("dumpsys activity activities | grep -E 'ResumedActivity' || true")
+            .contains("$PKG/")
+
+    /** 测试版的界面停下了（onStop 过）。 */
+    fun uiStopped(): Boolean =
+        Device.sh(
+                "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+' || true",
+            )
+            .contains("STOPPED")
+
+    /**
+     * 把测试版压到后台：主屏上开「系统跟踪」（NEW_TASK | EXCLUDE_FROM_RECENTS，不在最近任务里留记录），等测试版不在前台、界面也停下才返回。
+     * 别的应用盖上来以后系统要等它空闲才停下被盖住的 Activity（最多约 10 秒），停下之前 Zeta 还算在前台。「系统跟踪」要开着开发者选项，否则一启动就退出。
+     */
+    fun background() {
+        Device.sh(
+            "am start -W --display 0 -f 0x10800000 -n com.android.traceur/.MainActivity >/dev/null 2>&1 || true",
+        )
+        waitUntil("测试版退到后台（开发者选项开着吗？）", 10_000) { !resumed() }
+        waitUntil("测试版的界面停下（onStop）", 20_000) { uiStopped() }
+    }
+
+    /** 窗口列表（dumpsys window windows）里有标题是 [title] 的窗口：悬浮层 ZetaCapsule、ZetaResultCard 等。 */
+    fun hasWindow(title: String): Boolean =
+        Device.run("dumpsys window windows | grep -qE 'Window\\{.* $title\\}'").ok
+
+    /** 名字以 [component] 开头的 Activity（比如 "com.android.settings/"）所在的屏号。 */
+    fun displaysWith(component: String): Set<Int> {
+        var display: Int? = null
+        val found = mutableSetOf<Int>()
+        for (line in Device.sh("dumpsys activity activities").lines()) {
+            Regex("""^\s*Display #(\d+)""").find(line)?.let { display = it.groupValues[1].toInt() }
+            val d = display
+            if (d != null && line.contains(component)) found += d
+        }
+        return found
+    }
+
+    /** 测试版运行日志（files/diag/events.jsonl）的末尾 [lines] 行。 */
+    fun events(lines: Int = 50): String =
+        Device.run("tail -n $lines $DATA/files/diag/events.jsonl").out
+}
