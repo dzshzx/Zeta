@@ -205,13 +205,13 @@ private fun SwarmThreadBlock(thread: SwarmPlanThread, taskMap: Map<String, Strin
 @Composable
 private fun SwarmTaskEntries(entries: List<Pair<String, String>>) {
     val colors = MiuixTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         entries.forEach { (name, desc) ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-            ) {
-                if (desc.isNotBlank()) {
+            if (desc.isNotBlank()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
                         text = name,
                         style =
@@ -220,11 +220,7 @@ private fun SwarmTaskEntries(entries: List<Pair<String, String>>) {
                                 fontWeight = FontWeight.SemiBold,
                             ),
                         color = colors.onBackground,
-                        modifier = Modifier.width(64.dp),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = desc,
                         style =
@@ -233,19 +229,18 @@ private fun SwarmTaskEntries(entries: List<Pair<String, String>>) {
                                 lineHeight = 18.sp,
                             ),
                         color = colors.onSurfaceVariantSummary,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Text(
-                        text = "• $name",
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                            ),
-                        color = colors.onSurfaceVariantSummary,
                     )
                 }
+            } else {
+                Text(
+                    text = "• $name",
+                    style =
+                        MiuixTheme.textStyles.footnote1.copy(
+                            fontSize = 13.sp,
+                            lineHeight = 18.sp,
+                        ),
+                    color = colors.onSurfaceVariantSummary,
+                )
             }
         }
     }

@@ -81,11 +81,20 @@ internal fun swarmSubtitle(board: SwarmPage): String {
     return parts.joinToString(" · ")
 }
 
-/** 把 `HH:MM:SS` 或完整时间戳简化为适合移动端展示的时分（保留非时间原文）。 */
+/** 把 `HH:MM:SS` 或 `YYYY-MM-DD[ T]HH:MM[:SS]` 简化为适合移动端展示的短时间（保留非时间原文）。 */
 internal fun formatBoardTime(raw: String): String {
     val trimmed = raw.trim()
     if (trimmed.length == 8 && trimmed[2] == ':' && trimmed[5] == ':') {
         return trimmed.substring(0, 5)
+    }
+    if (
+        trimmed.length >= 16 &&
+            trimmed[4] == '-' &&
+            trimmed[7] == '-' &&
+            (trimmed[10] == ' ' || trimmed[10] == 'T') &&
+            trimmed[13] == ':'
+    ) {
+        return "${trimmed.substring(5, 10)} ${trimmed.substring(11, 16)}"
     }
     return trimmed
 }

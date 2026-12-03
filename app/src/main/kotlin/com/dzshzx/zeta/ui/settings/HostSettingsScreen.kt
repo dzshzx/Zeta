@@ -225,7 +225,9 @@ private fun hostDefaultsGroup(
         if (desc.caps.toolPermission) {
             item { DefaultToolPermissionPreference(hub, backend, harness) }
         }
-        item { CompactWindowPreference(hub, backend, harness) }
+        if (desc.caps.contextWindow) {
+            item { CompactWindowPreference(hub, backend, harness) }
+        }
     }
 }
 

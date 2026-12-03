@@ -16444,7 +16444,7 @@ object Strings {
     fun settingsHostDefaultHarness(): String = catalog.say("settingsHostDefaultHarness")
 
     /**
-     * 「新建对话时默认使用的工具，未发送前仍可在对话页切换」
+     * 「未发送前仍可在对话页切换」
      *
      * 设备设置页“新对话默认工具”下面的说明。
      */

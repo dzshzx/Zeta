@@ -123,7 +123,9 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
 		}
-		p.compactWindowRow(l, *d, disabled || !h.Caps.ContextWindow)
+		if h.Caps.ContextWindow {
+			p.compactWindowRow(l, *d, disabled)
+		}
 	})
 }
 

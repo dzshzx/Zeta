@@ -115,6 +115,8 @@ class SwarmBoardHelpersTest {
         val subtitle = swarmSubtitle(board)
         assertTrue(subtitle.contains("21:53"))
         assertTrue(subtitle.contains("1"))
+        assertEquals("12-03 19:24", formatBoardTime("2026-12-03 19:24:05"))
+        assertEquals("12-03 19:24", formatBoardTime("2026-12-03T19:24:05+08:00"))
 
         val alertWithoutId = SwarmAlertView(id = "a1", kind = "stuck", member = "alpha")
         assertEquals("c-a", resolveAlertConversationId(alertWithoutId, board.members))

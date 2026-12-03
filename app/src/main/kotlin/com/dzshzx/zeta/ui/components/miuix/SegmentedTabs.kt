@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.TabRowDefaults
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -21,12 +22,18 @@ fun SegmentedTabs(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val scheme = MiuixTheme.colorScheme
+    val trackColor = if (scheme.isDark) scheme.surfaceContainer else scheme.secondaryContainer
+    val selectedColor = if (scheme.isDark) scheme.secondaryContainer else scheme.surfaceContainer
     val colors =
         if (enabled) {
-            TabRowDefaults.tabRowColors()
-        } else {
-            val scheme = MiuixTheme.colorScheme
             TabRowDefaults.tabRowColors(
+                backgroundColor = trackColor,
+                selectedBackgroundColor = selectedColor,
+            )
+        } else {
+            TabRowDefaults.tabRowColors(
+                backgroundColor = trackColor,
                 contentColor = scheme.disabledOnSecondaryVariant,
                 selectedBackgroundColor = scheme.disabledSecondaryVariant,
                 selectedContentColor = scheme.disabledOnSecondaryVariant,

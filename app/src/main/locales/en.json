@@ -2348,7 +2348,7 @@
   "setupInstallNowSummary": "Download and run the official installer",
   "chatSwitchHarness": "Switch CLI",
   "settingsHostDefaultHarness": "Default CLI for new chats",
-  "settingsHostDefaultHarnessSummary": "Used when starting a new chat on this device; can still be switched before sending",
+  "settingsHostDefaultHarnessSummary": "Can still be switched before sending",
   "settingsHostRules": "Rules and instructions",
   "relayBaseUrlOptionalHint": "Leave blank for default endpoint",
   "commonFollowDeviceDefault": "Follow device default",
