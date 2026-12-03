@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.LoopbackHost
@@ -19,6 +20,7 @@ import org.junit.Test
  * 对话经 OpenSSH（ControlMaster）答一轮、掐断 ssh 客户端后自动重连、接回同一个托管进程、第二轮答完，由 Go 的 hub/remote_e2e_linux_test.go
  * （TestConversationViaDebianOpenSSH）测。
  */
+@ColdStart
 class RemoteHostTest {
     @get:Rule val zeta = ZetaRule()
 

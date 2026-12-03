@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import android.os.SystemClock
 import com.dzshzx.zeta.devicetest.kit.BridgeClient
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.TestTimer
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -18,6 +19,7 @@ import org.junit.Test
  * 调用结束、停留过后都收起。悬浮窗挂在无障碍服务上，原生 Android 就能代表。停留时长调短到 [LINGER_MS]（正式版 30 秒）。 流光只在主屏动手时亮由
  * EdgeGlowFocusTest 管，停留多久由 BridgeFocusTest 管。
  */
+@ColdStart
 class BridgeCapsuleTest {
     @get:Rule val zeta = ZetaRule()
 
