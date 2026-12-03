@@ -31,7 +31,7 @@ gradle_blind() {
   outside_app "$1" && return 0
   case $1 in
     scripts/gatelib.sh | scripts/format.sh) ;;
-    tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
+    tools/phone-tests/* | tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
     tools/vd | tools/vdisplay/*) ;;
     *) return 1 ;;
   esac

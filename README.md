@@ -32,7 +32,7 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，目前支持 [Clau
 
 ## 截图
 
-截图来自 Android 模拟器上的测试版，回答是按剧本回话的假 Claude 给的（`tools/phone-tests/readme-shots.sh`）。
+截图来自 Android 模拟器上的测试版，回答是按剧本回话的假 Claude 给的（`tools/phone-probes/readme-shots.sh`）。
 
 <p>
   <img src="docs/screenshots/chat.png" width="24%" alt="对话：Markdown 回答和代码块">

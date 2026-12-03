@@ -29,14 +29,15 @@
 - **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、两个 Go 模块（仓根主模块与 `cli/`）、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
-- **设备测试与占用锁**：默认在本机模拟器安装测试版（`com.dzshzx.zeta.dev`）；仅验证 HyperOS 专属功能、真机性能或正式版时加 `ZETA_DEVICE=phone`。设备脚本必须通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取占用锁，子代理不得绕过。细则见 `docs/testing.md`。
-- **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-tests/smoke.sh`（装过 R8 测试版后须装回普通测试版）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务启用状态）。
+- **测试分层**：Zeta 自己的逻辑和界面写 Go 或 Robolectric 测试；原生 Android 就能代表的系统行为写设备脚本，只在本机模拟器上跑测试版（`com.dzshzx.zeta.dev`）；查实过澎湃系统和原生 Android 不一样的由维护者在手机上手动验（`docs/manual-checks.md`），不在手机上跑测试。手机只用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。
+- **设备占用锁**：设备脚本必须通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取占用锁，子代理不得绕过。细则见 `docs/testing.md`。
+- **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`（装过 R8 测试版后须装回普通测试版）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务启用状态）。
 - **签名**：测试版用 `~/.android/zeta-debug.keystore`；正式版由 `release.yml` 经 lineage v3 签名（见 `docs/release.md`）。签名不匹配时严禁卸载重装（会清空用户设置）。
 
 ## 合入与发版
 
 - 待办的工作项在 `TODO.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；分节和 GitHub issue 的分工见该文件开头，完工标准见 `docs/testing.md`「完工标准」。
-- 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过对应 `tools/phone-tests/`。
+- 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过 `tools/acceptance` 按改动挑出的项，它列出的手动验证项写进汇报交维护者。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（默认不跑全量检查，需要时加 `--gate`，见 `docs/release.md`）。仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release`。
 
 ## 操作规范
