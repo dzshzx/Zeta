@@ -33,6 +33,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -302,7 +303,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                 )
             }
         }
-        RowMoreMenu(Strings.composerMoreActions(), entries, iconSize = 20.dp)
+        RowMoreMenu(Strings.composerMoreActions(), entries, size = IconButtonSize.Medium)
     }
 }
 

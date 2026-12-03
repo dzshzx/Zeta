@@ -81,7 +81,8 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -1130,17 +1131,7 @@ fun PaneCircleButton(
     icon: ImageVector,
     description: String,
     onClick: () -> Unit,
-    size: Dp = 40.dp,
-) =
-    IconActionButton(
-        icon,
-        description,
-        minWidth = size,
-        minHeight = size,
-        cornerRadius = size / 2,
-        iconModifier = Modifier.size(22.dp),
-        onClick = onClick,
-    )
+) = FlatIconButton(icon, description, IconButtonSize.Large, onClick = onClick)
 
 /** 底部的搜索框：搜索胶囊，自带搜索图标和清空键。键盘上的“搜索”只收起键盘，结果随打字出来。 */
 @Composable
@@ -1191,7 +1182,7 @@ private fun SectionHeader(
         )
         if (trailing != null) {
             // 按钮比图标每边多出一圈，往外让出这一圈，图标的边才落在会话行文字的缩进上
-            val inset = (SortButtonSize - SortIconSize) / 2
+            val inset = (SortButtonSize.box - SortButtonSize.icon) / 2
             Box(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = PaneHorizontalPadding + RowHorizontalPadding - inset),

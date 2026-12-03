@@ -89,6 +89,7 @@ import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -435,8 +436,7 @@ private fun ComposerAttachments(
                 FlatIconButton(
                     icon = MiuixSymbolIcons.Close1,
                     contentDescription = Strings.composerRemove(),
-                    size = 22.dp,
-                    iconSize = 14.dp,
+                    size = IconButtonSize.Mini,
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
                 ) {
                     onRemoveFile(file)
@@ -529,8 +529,7 @@ private fun RemovableThumbnail(
         FlatIconButton(
             icon = MiuixSymbolIcons.Close1,
             contentDescription = Strings.composerRemove(),
-            size = 20.dp,
-            iconSize = 13.dp,
+            size = IconButtonSize.Mini,
             modifier = Modifier.align(Alignment.TopEnd).padding(3.dp),
             backgroundColor = colors.windowDimming,
             tint = colors.onPrimary,

@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -253,8 +254,7 @@ private fun ActionButton(
     FlatIconButton(
         icon,
         description,
-        size = 30.dp,
-        iconSize = 15.dp,
+        size = IconButtonSize.Small,
         enabled = enabled,
         tint = MiuixTheme.colorScheme.onBackgroundVariant,
         onClick = onClick,

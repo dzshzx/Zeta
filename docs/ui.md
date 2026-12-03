@@ -19,7 +19,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
 - `DropdownValuePreference`：右边显示这一行自己的值，点开弹出操作菜单。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
-- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size, iconSize)` 是平的小圆钮（查找栏、消息下方、排队条）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
+- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`GlassMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassPopup` 和 `GlassPopupItem`，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。
 - `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。

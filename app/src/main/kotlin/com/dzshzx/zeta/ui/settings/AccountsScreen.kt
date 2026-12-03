@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -440,8 +441,7 @@ private fun RelaysGroup(
                         FlatIconButton(
                             icon = MiuixSymbolIcons.Edit,
                             contentDescription = Strings.settingsRelaysEdit(relay.name),
-                            size = 36.dp,
-                            iconSize = 20.dp,
+                            size = IconButtonSize.Medium,
                             enabled = enabled,
                             tint = MiuixTheme.colorScheme.onBackgroundVariant,
                         ) {

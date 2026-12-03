@@ -69,6 +69,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -413,8 +414,7 @@ fun AnswerBlock(
             ) {
                 CopyIconButton(
                     text = item.text,
-                    size = 30.dp,
-                    iconSize = 15.dp,
+                    size = IconButtonSize.Small,
                     tint = MiuixTheme.colorScheme.onBackgroundVariant,
                 )
                 actions?.invoke()
@@ -860,8 +860,7 @@ private fun WorkStepOpener(
             FlatIconButton(
                 icon = MiuixSymbolIcons.Forward,
                 contentDescription = Strings.chatViewSubagentSteps(),
-                size = 26.dp,
-                iconSize = 16.dp,
+                size = IconButtonSize.Small,
                 modifier = Modifier.padding(start = 6.dp),
                 tint = MiuixTheme.colorScheme.primary,
             ) {

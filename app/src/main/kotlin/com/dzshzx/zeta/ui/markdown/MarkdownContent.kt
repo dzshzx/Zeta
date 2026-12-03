@@ -71,6 +71,7 @@ import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
@@ -390,8 +391,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
             )
             CopyIconButton(
                 text = block.text.text,
-                size = 32.dp,
-                iconSize = 14.dp,
+                size = IconButtonSize.Small,
                 tint = style.secondaryColor,
                 contentDescription = Strings.markdownCopyCode(),
             )
@@ -410,18 +410,16 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     }
 }
 
-/** 代码块顶栏的折行开关按钮：开启时高亮为主色与淡主色圆底。 */
+/** 代码块顶栏的折行开关按钮：开启时是开启态的样子。 */
 @Composable
 private fun CodeWrapButton(wrapped: Boolean, tint: Color, onToggle: () -> Unit) {
-    val primary = MiuixTheme.colorScheme.primary
     FlatIconButton(
         icon = ZetaIcons.WrapText,
         contentDescription =
             if (wrapped) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
-        size = 32.dp,
-        iconSize = 14.dp,
-        backgroundColor = if (wrapped) primary.copy(alpha = 0.12f) else Color.Unspecified,
-        tint = if (wrapped) primary else tint,
+        size = IconButtonSize.Small,
+        selected = wrapped,
+        tint = tint,
         onClick = onToggle,
     )
 }

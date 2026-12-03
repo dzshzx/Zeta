@@ -14,9 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.CameraPhotos
 import com.dzshzx.zeta.core.Conversation
@@ -34,6 +32,7 @@ import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.pane.SessionExporter
@@ -156,13 +155,9 @@ private fun PhoneReadAloudButton(answer: AnswerItem) {
     FlatIconButton(
         icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
         contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
-        size = 30.dp,
-        iconSize = if (active) 11.dp else 15.dp,
-        backgroundColor =
-            if (active) MiuixTheme.colorScheme.tertiaryContainer else Color.Unspecified,
-        tint =
-            if (active) MiuixTheme.colorScheme.primary
-            else MiuixTheme.colorScheme.onBackgroundVariant,
+        size = IconButtonSize.Small,
+        selected = active,
+        tint = MiuixTheme.colorScheme.onBackgroundVariant,
     ) {
         ReadAloud.toggle(context, answer.id, answer.text)
     }

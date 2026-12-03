@@ -76,6 +76,7 @@ import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -421,8 +422,7 @@ internal fun BrowserStepButton() {
     FlatIconButton(
         icon = MiuixSymbolIcons.Forward,
         contentDescription = Strings.browserViewInBrowser(),
-        size = 26.dp,
-        iconSize = 16.dp,
+        size = IconButtonSize.Small,
         modifier = Modifier.padding(start = 6.dp),
         tint = MiuixTheme.colorScheme.primary,
     ) {

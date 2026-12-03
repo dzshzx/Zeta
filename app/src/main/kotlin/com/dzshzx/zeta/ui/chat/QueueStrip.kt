@@ -38,6 +38,7 @@ import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -241,8 +242,7 @@ fun ActionIcon(icon: ImageVector, description: String, tint: Color, onClick: () 
     FlatIconButton(
         icon,
         description,
-        size = 32.dp,
-        iconSize = 16.dp,
+        size = IconButtonSize.Small,
         tint = tint,
         onClick = onClick,
     )

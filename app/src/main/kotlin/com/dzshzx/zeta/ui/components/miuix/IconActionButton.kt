@@ -96,32 +96,51 @@ fun IconActionButton(
     }
 }
 
-/** 平的图标按钮（不画成玻璃圆钮）：[size] 见方的圆，图标 [iconSize]。列表行、提示条、查找栏、消息下方的小按钮用它。 */
+/** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */
+enum class IconButtonSize(val box: Dp, val icon: Dp) {
+    /** 附件、缩略图角上的移除键。 */
+    Mini(22.dp, 14.dp),
+
+    /** 消息下方、代码块标题栏、卡片里、提示条上、侧栏分组标题行里的小按钮。 */
+    Small(30.dp, 16.dp),
+
+    /** 查找栏、列表行尾、输入框尾部、悬浮胶囊上的按钮。 */
+    Medium(36.dp, 20.dp),
+
+    /** 侧栏顶部和底部的圆钮、行尾的「更多」、看图底栏。 */
+    Large(40.dp, 24.dp),
+}
+
+/**
+ * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：主题色的浅底（Miuix 的 tertiaryContainer）、主题色图标，
+ * 全应用的「开启态」都是这一种。[backgroundColor] 只给需要常驻底色才看得清的位置（盖在图片上、悬浮胶囊上）。
+ */
 @Composable
 fun FlatIconButton(
     icon: ImageVector,
     contentDescription: String,
-    size: Dp,
-    iconSize: Dp,
+    size: IconButtonSize,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    selected: Boolean = false,
     holdDownState: Boolean = false,
     backgroundColor: Color = Color.Unspecified,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     onClick: () -> Unit,
 ) {
+    val colors = MiuixTheme.colorScheme
     IconActionButton(
         icon = icon,
         contentDescription = contentDescription,
         modifier = modifier,
         enabled = enabled,
         holdDownState = holdDownState,
-        backgroundColor = backgroundColor,
-        minWidth = size,
-        minHeight = size,
-        cornerRadius = size / 2,
-        iconModifier = Modifier.size(iconSize),
-        tint = tint,
+        backgroundColor = if (selected) colors.tertiaryContainer else backgroundColor,
+        minWidth = size.box,
+        minHeight = size.box,
+        cornerRadius = size.box / 2,
+        iconModifier = Modifier.size(size.icon),
+        tint = if (selected) colors.primary else tint,
         glass = false,
         onClick = onClick,
     )
@@ -147,8 +166,7 @@ internal fun rememberCopiedFeedback(key: Any? = Unit): Pair<Boolean, () -> Unit>
 @Composable
 fun CopyIconButton(
     text: String,
-    size: Dp,
-    iconSize: Dp,
+    size: IconButtonSize,
     tint: Color,
     modifier: Modifier = Modifier,
     contentDescription: String = Strings.commonCopy(),
@@ -160,7 +178,6 @@ fun CopyIconButton(
         icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
         contentDescription = if (copied) copiedContentDescription else contentDescription,
         size = size,
-        iconSize = iconSize,
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,
     ) {

@@ -55,6 +55,7 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -149,8 +150,7 @@ internal fun FilePathBar(
             )
             CopyIconButton(
                 text = path,
-                size = 26.dp,
-                iconSize = 14.dp,
+                size = IconButtonSize.Small,
                 tint = colors.onBackgroundVariant,
                 contentDescription = Strings.chatCopyFilePath(),
             )
