@@ -41,10 +41,24 @@ func Body(c *ui.Context, key string, fn func()) ui.Element {
 
 // Group 是一组：分组标题（可以空）、白色圆角卡片里的各行、卡片下面的说明（可以空）。rows 用 l 一行行加。
 func Group(c *ui.Context, title, footer string, rows func(l *List)) {
+	GroupWith(c, title, footer, nil, rows)
+}
+
+// GroupWith 同 Group，headerEnd 不为空时放在分组标题行右侧（如「订阅额度」的刷新按钮）。
+func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(l *List)) {
 	k := Of(c)
 	ui.Column(c).FillWidth().Children(func() {
-		if title != "" {
-			ui.Text(c, title).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Secondary).Padding(8, 32, 8, 32)
+		if title != "" || headerEnd != nil {
+			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
+				if title != "" {
+					ui.Text(c, title).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Secondary).Grow(1).SingleLine()
+				} else {
+					ui.Spacer(c)
+				}
+				if headerEnd != nil {
+					headerEnd()
+				}
+			})
 		}
 		l := &List{c: c}
 		card := Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(2, 0)

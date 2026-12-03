@@ -138,17 +138,7 @@ func (a *App) devicePage(c *ui.Context) {
 	widget.Header(c, x.Name(), nil)
 	widget.Body(c, "device", func() {
 		a.connectionSection(c, x)
-		widget.Group(c, "", clientlocales.Now(a.edit.check), func(l *widget.List) {
-			title := locales.DeviceCheck()
-			if a.edit.checking {
-				title = locales.CommonConnecting()
-			}
-			row := widget.Row{Title: title}
-			if !a.edit.checking && !a.edit.changing {
-				row.OnClick = func() { a.checkHost(x) }
-			}
-			l.Row(row)
-		})
+		a.checkConnectionRow(c, x)
 		a.deviceToolSwitchRow(c, x)
 		a.accountsEntry(c, x)
 		if a.cfg != nil {
@@ -161,10 +151,25 @@ func (a *App) devicePage(c *ui.Context) {
 	a.deviceDialogs(c, x)
 }
 
+func (a *App) checkConnectionRow(c *ui.Context, x sshlink.Host) {
+	k := widget.Of(c)
+	title := locales.DeviceCheck()
+	if a.edit.checking {
+		title = locales.CommonConnecting()
+	}
+	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+		widget.SmallButton(c, title).Disabled(a.edit.checking || a.edit.changing).OnClick(func() { a.checkHost(x) })
+		if note := clientlocales.Now(a.edit.check); note != "" {
+			ui.Text(c, note).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Grow(1)
+		}
+	})
+}
+
 func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	if a.edit.remote == nil {
 		return
 	}
+	k := widget.Of(c)
 	tools := a.hub.Harnesses(x.ID)
 	cur := a.editTool(x.ID)
 	idx := slices.IndexFunc(tools, func(h sessionproto.HarnessInfo) bool { return h.Name == cur })
@@ -172,7 +177,8 @@ func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	for i, h := range tools {
 		labels[i] = h.Names.Title
 	}
-	ui.Row(c).FillWidth().Justify(ui.Start).Padding(4, 16, 0, 16).Children(func() {
+	ui.Box(c).FillWidth().Height(1).Margin(4, 16, 0, 16).Background(k.Divider)
+	ui.Row(c).FillWidth().Justify(ui.Start).Padding(16, 16, 12, 16).Children(func() {
 		if widget.Segmented(c, "device-tool", locales.DeviceToolSwitch(), &idx, labels...) {
 			a.selectDeviceTool(x, tools[idx].Name)
 		}
