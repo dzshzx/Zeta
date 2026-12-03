@@ -132,7 +132,7 @@ object OverlayHost {
                         }
                         .collect(::onFocus)
                 }
-                // 后台屏幕出现、消失时换窗口宽度档（有缩略画面时宽一点）
+                // 后台屏幕出现、消失时换窗口档位（展开时有画面的那档更宽更高）
                 launch { snapshotFlow { state.focus?.screen != null }.collect { applyWindow() } }
                 launch {
                     OverlayBridge.yielded.collect { yielded ->
@@ -184,19 +184,25 @@ object OverlayHost {
         watched = conversation
     }
 
+    /**
+     * 胶囊窗口的初始参数。水平方向只靠 Gravity.CENTER_HORIZONTAL 居中、x 始终是 0，不按量出来的像素偏移摆：
+     * 不避让任何系统栏和挖孔时，系统摆窗口的范围就是整块屏，所以窗口相对屏幕居中（横屏时导航栏、挖孔在一侧也一样），胶囊再在窗口里居中。
+     */
+    internal fun capsuleParams(): WindowManager.LayoutParams =
+        OverlayWindow.params(1, 1, gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply {
+            windowAnimations = 0
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            // 窗口原点就是屏幕原点，y 才正好是状态栏下沿，水平居中的范围也才是整块屏
+            fitInsetsTypes = 0
+            layoutInDisplayCutoutMode =
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            // dumpsys window 里按这个名字认（仪器测试 devicetest 的 CapsuleLiveTest）
+            title = "ZetaCapsule"
+        }
+
     private fun createCapsule() {
         val service = service ?: return
-        val params =
-            OverlayWindow.params(1, 1).apply {
-                windowAnimations = 0
-                softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
-                // 窗口原点就是屏幕原点，y 才正好是状态栏下沿
-                fitInsetsTypes = 0
-                layoutInDisplayCutoutMode =
-                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                // dumpsys window 里按这个名字认（仪器测试 devicetest 的 CapsuleLiveTest）
-                title = "ZetaCapsule"
-            }
+        val params = capsuleParams()
         val window =
             OverlayWindow(service, OverlayWindow.mainDisplay(service), params) {
                 StatusCapsule(state, controls)
@@ -243,12 +249,7 @@ object OverlayHost {
             val canvas = CapsuleLayout.stageCanvas(ratio, screenHeightPx / density, lp.y / density)
             if (state.stageCanvas != canvas) state.stageCanvas = canvas
         }
-        val widthDp =
-            when {
-                windowExpanded -> StageWindowWidthDp
-                hasAgentDisplay -> LensWindowWidthDp
-                else -> WindowWidthDp
-            }
+        val widthDp = CapsuleLayout.windowWidth(windowExpanded, hasAgentDisplay).roundToInt()
         val heightDp =
             when {
                 !windowExpanded -> CollapsedHeightDp
@@ -485,11 +486,8 @@ object OverlayHost {
         else (28 * context.resources.displayMetrics.density).roundToInt()
     }
 
-    // 窗口档位（dp），照 Eta：胶囊本身左右各留 12dp 给阴影。展开时一律用最宽档，标题小签才放得下。
-    private const val WindowWidthDp = 272
-    private const val LensWindowWidthDp = 290
-    private const val StageWindowWidthDp = 324
-    private const val CollapsedHeightDp = 68
+    // 窗口高度档位（dp）：胶囊上下各留 6dp，下方再多留一点给阴影；宽度档位见 CapsuleLayout.windowWidth。
+    private const val CollapsedHeightDp = 60
     private const val ControlsHeightDp = 124
     private const val InputHeightDp = 260
     private const val ContentMarginDp = 4

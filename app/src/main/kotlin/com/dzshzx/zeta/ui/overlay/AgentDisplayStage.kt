@@ -106,7 +106,7 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
     val shape = RoundedCornerShape(LensCorner)
     Box(
         modifier =
-            Modifier.size(width = 18.dp, height = 32.dp)
+            Modifier.size(width = MicroLensWidth, height = 32.dp)
                 .graphicsLayer {
                     val scale = 1f + 0.06f * pulse.value
                     scaleX = scale
@@ -531,5 +531,7 @@ private const val SwipeEffectMs = 420
 /** 放到整屏、开始移交以后定格多久再淡出：给应用在主屏上画出第一帧的时间。 */
 private const val HandoffHoldMs = 450L
 
+/** 微缩画面的宽：收起的胶囊按它算自己多宽。 */
+internal val MicroLensWidth = 18.dp
 private val LensCorner = 6.dp
 private val StageCanvasCorner = 18.dp

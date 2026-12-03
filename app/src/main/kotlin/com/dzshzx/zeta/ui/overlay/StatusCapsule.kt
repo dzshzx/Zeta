@@ -7,9 +7,11 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
@@ -22,7 +24,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -34,12 +35,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,20 +55,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +88,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -101,8 +102,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 
 /**
- * 顶部状态胶囊（照 Eta）：收起时一句当前步骤 + 思考尾句，后台屏幕在用时右侧镶一块 18×32dp 的实时微缩画面；
- * 点一下原地展开：后台屏幕的画廊式展开画面（可以直接点、滑来接管）、“全屏”，以及补充 / 暂停·继续 / 停止。 位置固定在状态栏下方居中，不跟着 Claude
+ * 顶部状态胶囊（照 Eta）：收起时一句当前步骤 + 思考尾句，后台屏幕在用时右侧镶一块 18×32dp 的实时微缩画面，宽度跟着内容走、有上限（照 HyperOS
+ * 超级岛收起时的比例）；点一下原地展开：后台屏幕的画廊式展开画面（可以直接点、滑来接管）、“全屏”，以及补充 / 暂停·继续 / 停止。位置固定在状态栏下方、相对屏幕水平居中，不跟着 Claude
  * 的点按位置走，免得和目标控件重叠。
  */
 @Composable
@@ -153,11 +154,14 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
             .collect { hidden -> if (hidden) controls.onExitSettled() }
     }
 
+    // 收起时的宽度跟着内容走：标题行排版时量出来（见 CapsuleHeader），没量过时是 null
+    val collapsedWidth = remember { mutableStateOf<Dp?>(null) }
     val motion =
         rememberCapsuleMotion(
             yielded = state.yielded,
             expanded = expanded,
             hasScreen = screen != null,
+            collapsedWidth = collapsedWidth.value,
             onCollapsedSettled = controls::onCollapsedSettled,
         )
     val accent = animateColorAsState(phaseAccent(phase), tween(240), label = "capsule_accent")
@@ -175,7 +179,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
         exit = slideOutVertically(tween(160)) { -it } + fadeOut(tween(140)),
     ) {
         val headerSource = remember { MutableInteractionSource() }
-        CapsuleCard(motion, expanded, headerSource, controls) {
+        val toggle = capsuleToggle(expanded, step, headerSource, controls::toggle)
+        CapsuleCard(motion, expanded, headerSource, toggle, controls) {
             CapsuleHeader(
                 focus = focus,
                 step = step,
@@ -184,7 +189,8 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
                 lensScreen = lensScreen,
                 touch = touch,
                 accent = accent,
-                headerSource = headerSource,
+                toggle = toggle,
+                collapsedWidth = collapsedWidth,
                 controls = controls,
             )
             AnimatedVisibility(
@@ -246,13 +252,15 @@ private class CapsuleMotion(
 }
 
 /**
- * 为 Claude 的手势让路时快速上移、收小、淡出，回来时弹簧落回；展开、收起时宽度和圆角跟着变（后台屏幕展开时是画廊的外框圆角）。 收起放完调 [onCollapsedSettled]。
+ * 为 Claude 的手势让路时快速上移、收小、淡出，回来时弹簧落回；展开、收起时宽度和圆角跟着变（后台屏幕展开时是画廊的外框圆角）。收起时的宽度是
+ * [collapsedWidth]，内容变宽变窄时也弹簧过去；第一次量出来时直接就位，不从零长出来。收起放完调 [onCollapsedSettled]。
  */
 @Composable
 private fun rememberCapsuleMotion(
     yielded: Boolean,
     expanded: Boolean,
     hasScreen: Boolean,
+    collapsedWidth: Dp?,
     onCollapsedSettled: () -> Unit,
 ): CapsuleMotion {
     val clearance =
@@ -272,10 +280,8 @@ private fun rememberCapsuleMotion(
             finishedListener = { value -> if (value == 0f) onCollapsedSettled() },
         )
     val width =
-        animateDpAsState(
-            targetValue = capsuleWidthFor(expanded, hasScreen),
-            animationSpec = spring(0.86f, Spring.StiffnessMediumLow),
-            label = "capsule_width",
+        rememberCapsuleWidth(
+            if (expanded) CapsuleLayout.capsuleWidth(true, hasScreen, 0f).dp else collapsedWidth,
         )
     val corner =
         animateDpAsState(
@@ -286,19 +292,44 @@ private fun rememberCapsuleMotion(
     return CapsuleMotion(clearance, expansion, width, corner)
 }
 
-private fun capsuleWidthFor(expanded: Boolean, hasScreen: Boolean): Dp =
-    when {
-        expanded -> StageCapsuleWidth
-        hasScreen -> LensCapsuleWidth
-        else -> CapsuleWidth
+/** 胶囊宽度的弹簧动画；[target] 为 null 时还没量出来，先不动。第一次有宽度时直接就位，不从零长出来。 */
+@Composable
+private fun rememberCapsuleWidth(target: Dp?): State<Dp> {
+    // 0dp 表示还没有过宽度
+    val width = remember { Animatable(0.dp, Dp.VectorConverter) }
+    LaunchedEffect(target) {
+        if (target == null) return@LaunchedEffect
+        if (width.value == 0.dp) width.snapTo(target)
+        else width.animateTo(target, spring(0.86f, Spring.StiffnessMediumLow))
+    }
+    return width.asState()
+}
+
+/**
+ * 点一下展开或收起，读屏念「展开 / 收起」加当前步骤。收起时接在胶囊带阴影边距的外层上（胶囊只有 36dp 高，连同上下透明的边距一起算才够 48dp 的点按区域）， 展开后接在标题行上。
+ */
+private fun capsuleToggle(
+    expanded: Boolean,
+    step: String,
+    source: MutableInteractionSource,
+    onToggle: () -> Unit,
+): Modifier =
+    Modifier.clickable(source, indication = null, onClick = onToggle).semantics {
+        contentDescription =
+            if (expanded) Strings.overlayCapsuleCollapse(step)
+            else Strings.overlayCapsuleExpand(step)
     }
 
-/** 胶囊本身：浮层面板的底色、阴影和描边，宽度和圆角跟着展开变；收起时点标题行整个下沉，让路时上移收小淡出。 */
+/**
+ * 胶囊本身：浮层面板的底色、阴影和描边，宽度和圆角跟着展开变；收起时点按整个下沉，让路时上移收小淡出。胶囊在窗口里水平居中，左右留一样宽的阴影边距（窗口本身在屏幕上居中，见
+ * [CapsuleLayout]）。收起时 [toggle] 接在含阴影边距的外层上。
+ */
 @Composable
 private fun CapsuleCard(
     motion: CapsuleMotion,
     expanded: Boolean,
     headerSource: MutableInteractionSource,
+    toggle: Modifier,
     controls: CapsuleControls,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -313,9 +344,10 @@ private fun CapsuleCard(
     ) {
         Column(
             modifier =
-                Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                (if (expanded) Modifier else toggle)
+                    .padding(horizontal = CapsuleLayout.SIDE_MARGIN_DP.dp, vertical = 6.dp)
                     .width(motion.width)
-                    // 收起时点按标题行，整个胶囊轻轻下沉；展开后点标题行只是收起
+                    // 收起时点按胶囊，整个胶囊轻轻下沉；展开后点标题行只是收起
                     .then(
                         if (!expanded) Modifier.indication(headerSource, CapsulePressFeedback)
                         else Modifier,
@@ -338,7 +370,10 @@ private fun CapsuleCard(
     }
 }
 
-/** 标题行：阶段指示、当前步骤和思考尾句；右侧同一个位置，收起时是微缩画面，展开时换成对话标题。点一下展开或收起。 */
+/**
+ * 标题行：阶段指示、当前步骤和思考尾句；右侧同一个位置，收起时是微缩画面，展开时换成对话标题。展开时 [toggle] 接在这一行上，点它收起。排版时顺带量出收起时胶囊要多宽，写进
+ * [collapsedWidth]。
+ */
 @Composable
 private fun CapsuleHeader(
     focus: OverlayFocus,
@@ -348,30 +383,52 @@ private fun CapsuleHeader(
     lensScreen: VirtualScreen?,
     touch: State<TouchMark?>,
     accent: State<Color>,
-    headerSource: MutableInteractionSource,
+    toggle: Modifier,
+    collapsedWidth: MutableState<Dp?>,
     controls: CapsuleControls,
 ) {
     val phase = focus.phase
+    val lensShown = hasScreen && !expanded
+    val end =
+        when {
+            lensShown -> HeaderEndLens
+            // 对话标题胶囊离右上角的距离和上下一样，和胶囊外框的圆角同心
+            expanded && focus.inZeta -> HeaderPadV
+            else -> HeaderEnd
+        }
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .clickable(headerSource, indication = null, onClick = controls::toggle)
-                .semantics {
-                    contentDescription =
-                        if (expanded) Strings.overlayCapsuleCollapse(step)
-                        else Strings.overlayCapsuleExpand(step)
-                }
-                .padding(
-                    start = 13.dp,
-                    end = if (hasScreen && !expanded) 10.dp else 16.dp,
-                    top = 9.5.dp,
-                    bottom = 9.5.dp,
-                ),
+                .then(if (expanded) toggle else Modifier)
+                .heightIn(min = CollapsedMinHeight)
+                .padding(start = HeaderStart, end = end, top = HeaderPadV, bottom = HeaderPadV),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         StatusMark(phaseMark(phase), StatusMarkSize.Compact)
-        Spacer(Modifier.width(9.dp))
-        Column(Modifier.weight(1f)) {
+        Spacer(Modifier.width(MarkGap))
+        Column(
+            Modifier.weight(1f).layout { measurable, constraints ->
+                // 两行字不受限时有多宽，加上行里别的东西，就是收起时胶囊要的宽（到上限为止，再长的省略）。
+                // 按像素加：和 Row 摆放时取整的方式一样，字刚好放得下，不会差一像素被省略
+                val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
+                val chrome =
+                    HeaderStart.roundToPx() +
+                        StatusMarkSize.Compact.diameter.roundToPx() +
+                        MarkGap.roundToPx() +
+                        if (hasScreen) {
+                            LensGap.roundToPx() +
+                                MicroLensWidth.roundToPx() +
+                                HeaderEndLens.roundToPx()
+                        } else {
+                            HeaderEnd.roundToPx()
+                        }
+                val width =
+                    CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value).dp
+                if (collapsedWidth.value != width) collapsedWidth.value = width
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+            },
+        ) {
             StepText(step)
             ThoughtLine(focus.thought)
         }
@@ -379,13 +436,13 @@ private fun CapsuleHeader(
         Box(contentAlignment = Alignment.CenterEnd) {
             // 在 Row 里面的 Box 中，要用不带作用域的那个版本
             androidx.compose.animation.AnimatedVisibility(
-                visible = hasScreen && !expanded,
+                visible = lensShown,
                 enter = fadeIn(tween(180)),
                 exit = fadeOut(tween(120)),
             ) {
                 lensScreen?.let { lens ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(8.dp))
+                        Spacer(Modifier.width(LensGap))
                         MicroLens(lens, touch.value, accent.value)
                     }
                 }
@@ -444,7 +501,7 @@ private fun CapsulePanel(
     val screen = focus.screen
     Column(
         modifier =
-            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp).graphicsLayer {
+            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).graphicsLayer {
                 translationY = (1f - motion.expansion) * -6.dp.toPx()
             },
     ) {
@@ -547,40 +604,26 @@ private fun ColumnScope.ThoughtLine(thought: String) {
     }
 }
 
-/** 展开时右上角的对话标题：Zeta 可以同时开好几个对话，点它回到 Zeta 的这个对话。 */
+/**
+ * 展开时右上角的对话标题：Zeta 可以同时开好几个对话，点它回到 Zeta 的这个对话。用共用的小胶囊；要在字后面放一个「›」表示点了会跳过去，只有 [LabelPill]
+ * 带尾部内容，[ActionPill] 没有。
+ */
 @Composable
 private fun TitlePill(title: String, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            Modifier.height(24.dp)
-                .widthIn(max = TitlePillMaxWidth)
-                .clip(CircleShape)
-                .background(colors.secondaryVariant)
-                .clickable(
-                    role = Role.Button,
-                    onClickLabel = Strings.overlayOpenInZeta(),
-                    onClick = onClick,
-                )
-                .padding(start = 9.dp, end = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title.ifBlank { Strings.overlayNewConversation() },
-            color = colors.onSurfaceVariantSummary,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Icon(
-            MiuixSymbolIcons.ChevronForward,
-            contentDescription = null,
-            modifier = Modifier.size(13.dp),
-            tint = colors.onSurfaceVariantSummary,
-        )
-    }
+    LabelPill(
+        text = title.ifBlank { Strings.overlayNewConversation() },
+        modifier = Modifier.widthIn(max = TitlePillMaxWidth),
+        onClick = onClick,
+        onClickLabel = Strings.overlayOpenInZeta(),
+        trailing = {
+            Icon(
+                MiuixSymbolIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+        },
+    )
 }
 
 /** 胶囊上的操作键：常驻浅底，胶囊浮在别的应用上面，靠底色认出这是按钮。 */
@@ -658,12 +701,19 @@ private fun SupplementInput(
 /** 订阅前就发生的触摸不补放。 */
 private const val StaleTouchMs = 1_500L
 
+/** 收起时和只有按钮的展开卡片的圆角：收起时不到 45dp 高，等于整圆头。 */
 private val CapsuleCorner = 22.dp
 private val StageOuterCorner = 28.dp
-private val CapsuleWidth = 248.dp
-private val LensCapsuleWidth = 264.dp
-private val StageCapsuleWidth = 296.dp
-private val TitlePillMaxWidth = 112.dp
+private val TitlePillMaxWidth = 128.dp
+
+// 标题行（照 HyperOS 超级岛收起时的比例）：一行字时 36dp 高，状态记号的圆心正好在左边半圆的圆心上；两行字时 45dp
+private val CollapsedMinHeight = 36.dp
+private val HeaderPadV = 6.dp
+private val HeaderStart = 12.dp
+private val HeaderEnd = 14.dp
+private val HeaderEndLens = 10.dp
+private val MarkGap = 8.dp
+private val LensGap = 8.dp
 
 /** 收起的胶囊被点按时下沉的幅度：面积大，比小按钮（SinkFeedback 默认 0.94）沉得少。 */
 private val CapsulePressFeedback = SinkFeedback(sinkAmount = 0.97f)
