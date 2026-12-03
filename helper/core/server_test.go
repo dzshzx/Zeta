@@ -10,6 +10,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -493,7 +495,7 @@ func TestConnectStartsExactlyOneCore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { killHolder(p) })
+	t.Cleanup(func() { endChildCores(t, os.Getenv(DirEnv)) })
 	const n = 4
 	pids := make(chan string, n)
 	errs := make(chan error, n)
@@ -545,23 +547,46 @@ func TestConnectStartsExactlyOneCore(t *testing.T) {
 	}
 }
 
-// killHolder 结束持锁的那个核心（测试拉起的子进程）；锁已经没人持着时不动。
-func killHolder(p Paths) {
-	f, err := os.Open(p.Lock)
-	if err != nil {
-		return
+// endChildCores 结束这个测试拉起的全部假核心（环境变量 DirEnv 是 dir 的进程），等它们都没了。只结束持锁的那个不够：
+// 几个 Connect 同时各拉起一个核心，测试结束时晚起的几个可能还没去抢锁，持锁的一结束它们就抢到锁，在删掉的临时目录里
+// 重建核心目录和锁文件，再空等一分钟才退。Connect 都返回了，拉起的子进程都已 exec，环境变量里认得出来。
+func endChildCores(t *testing.T, dir string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second) // 只防卡死：SIGKILL 以后马上就没了
+	for {
+		pids := childCores(DirEnv + "=" + dir)
+		if len(pids) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Errorf("这些假核心 10 秒内没结束：%v", pids)
+			return
+		}
+		for _, pid := range pids {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
-	defer f.Close()
-	if syscall.Flock(int(f.Fd()), syscall.LOCK_SH|syscall.LOCK_NB) == nil {
-		return
+}
+
+// childCores 是环境变量里有 entry（「名=值」整项）的进程，不含测试进程自己。已退出、没收走的进程读出的环境变量是空的，不算。
+func childCores(entry string) []int {
+	procs, _ := os.ReadDir("/proc")
+	var pids []int
+	for _, d := range procs {
+		pid, err := strconv.Atoi(d.Name())
+		if err != nil || pid == os.Getpid() {
+			continue
+		}
+		env, err := os.ReadFile(filepath.Join("/proc", d.Name(), "environ"))
+		if err != nil {
+			continue
+		}
+		if slices.Contains(strings.Split(string(env), "\x00"), entry) {
+			pids = append(pids, pid)
+		}
 	}
-	data, err := os.ReadFile(p.Lock)
-	if err != nil {
-		return
-	}
-	if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && pid != os.Getpid() {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
+	return pids
 }
 
 // 客户端在 core.client 里报界面语言：给它的 locales.Error 按这个语言出字，带种类码；没报的连接用源语言；换语言再报一次就换。
