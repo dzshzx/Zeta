@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -62,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -70,7 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -497,7 +497,7 @@ private fun LazyListScope.pickerBodyItems(
     when {
         state.loading -> item(key = "loading") { LoadingPlaceholder() }
         state.status == RemoteDirStatus.Unreachable ->
-            item(key = "unreachable") { UnreachableBody(state.unreachable, onRetry) }
+            item(key = "unreachable") { UnreachableGroup(state.unreachable, onRetry) }
         state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp)
         else -> folderListItems(state, onGoUp, onEnter)
     }
@@ -581,24 +581,13 @@ private fun FolderDirRow(entry: RemoteDirEntry, onClick: () -> Unit) {
     )
 }
 
-/** 主机连不上：原因、重试，再提一句不能浏览时也能直接填路径。路径栏和快捷目录在上面，说明在下面剩下的地方居中。 */
+/** 主机连不上：在目录列表的位置放一行出错说明和重试；路径栏还能用，提一句可以直接填路径。 */
 @Composable
-private fun LazyItemScope.UnreachableBody(reason: String, onRetry: () -> Unit) {
-    PageMessage(
-        modifier = Modifier.fillParentMaxHeight(UnreachableHeight),
-        message = reason,
-        hint = Strings.dirPickerUnreachableHint(),
-    ) {
-        TextButton(
-            text = Strings.commonRetry(),
-            onClick = onRetry,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
+private fun UnreachableGroup(reason: String, onRetry: () -> Unit) {
+    PreferenceGroup {
+        item { ErrorRow(reason, summary = Strings.dirPickerUnreachableHint(), onRetry = onRetry) }
     }
 }
-
-/** 连不上时说明占列表可视高度的比例：上面的副标题、路径栏、快捷目录约占四成。 */
-private const val UnreachableHeight = 0.6f
 
 @Composable
 private fun BottomConfirmBar(enabled: Boolean, bottomInset: Dp, onClick: () -> Unit) {

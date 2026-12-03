@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -22,7 +23,9 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 占位与文字零件的样板，一格一种用法：placeholders 是转圈占位、聊天里的跳点、整页提示；steps-and-text 是步骤行和卡片里的整段文字。 */
+/**
+ * 占位、状态行与文字零件的样板，一格一种用法：placeholders 是转圈占位、聊天里的跳点、整页提示；status-rows 是步骤行和出错行；text-blocks 是卡片里的整段文字。
+ */
 class PlaceholderShots : ShotTest() {
     @Test
     fun placeholders() {
@@ -36,10 +39,19 @@ class PlaceholderShots : ShotTest() {
     }
 
     @Test
-    fun stepsAndText() {
-        shoot("steps-and-text") {
+    fun statusRows() {
+        shoot("status-rows") {
             LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                 stepSamples()
+                errorSamples()
+            }
+        }
+    }
+
+    @Test
+    fun textBlocks() {
+        shoot("text-blocks") {
+            LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                 textSamples()
             }
         }
@@ -94,6 +106,21 @@ private fun LazyListScope.stepSamples() {
             }
             item { StepRow("统计大小", StepState.Running, summary = "已用 0:12") }
             item { StepRow("收尾", StepState.Pending) }
+        }
+    }
+}
+
+private fun LazyListScope.errorSamples() {
+    item {
+        PreferenceGroup(title = "出错行：能重试 / 不能重试") {
+            item {
+                ErrorRow(
+                    "「工作站」无响应（超时）",
+                    summary = "无法浏览时仍可直接输入路径",
+                    onRetry = {},
+                )
+            }
+            item { ErrorRow("读不出这个文件", summary = "权限不足") }
         }
     }
 }

@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusTone
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -104,6 +106,31 @@ fun LoadingRow(text: String = Strings.setupClaudeLoading()) {
 @Composable
 fun EmptyRow(title: String, summary: String? = null) {
     BasicComponent(title = title, summary = summary, enabled = false)
+}
+
+/**
+ * 分组卡片里某一块读不出来时的一行（目录列表、配置、日志没取到，页面别的部分照常可用）：行首一个出错色的小圆点，标题 [title] 是出了什么事，[summary] 是补充说明， 行尾是重试
+ * [onRetry]。标题和说明用默认字色。整个页面都没内容时用 [PageMessage]。放在 [PreferenceGroup] 的 `item { }` 里。
+ */
+@Composable
+fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = null) {
+    BasicComponent(
+        title = title,
+        summary = summary,
+        startAction = { StatusDot(StatusTone.Error) },
+        endActions =
+            onRetry?.let { retry ->
+                {
+                    FlatIconButton(
+                        icon = MiuixSymbolIcons.Refresh,
+                        contentDescription = Strings.commonRetry(),
+                        size = 36.dp,
+                        iconSize = 20.dp,
+                        onClick = retry,
+                    )
+                }
+            },
+    )
 }
 
 /**
