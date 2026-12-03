@@ -21,7 +21,9 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -266,5 +268,56 @@ class ScheduleRunnerTest {
         assertEquals("第二次接着同一个对话", conv, second.conv)
         assertEquals("bypassPermissions", second.str("mode"))
         assertEquals(ScheduleTools.unattendedRules, second.params["rules"])
+    }
+
+    /**
+     * 只在有变化时提醒，跑两次：第一次 Claude 上报没有变化，记成没有变化、不发通知；第二次上报有结果，记成完成，通知的正文是上报的摘要。 上报走手机工具
+     * report_scheduled_run 那条路（[ScheduleTools.report]），记在跑它的对话挂着的这次运行上。
+     */
+    @Test
+    fun onlyOnChangeStaysQuietUntilTheReportHasNews() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val records = MemoryRecords()
+        val report = { session: String, json: String ->
+            val run = hub.findConversation(session)!!.unattended as UnattendedRun
+            ScheduleTools.report(Json.parseToJsonElement(json).jsonObject, run)
+        }
+
+        ScheduleRunner.start(
+            app,
+            records,
+            spec(newSession = true, onlyOnChange = true),
+            manual = false,
+        )
+        val first = core.next("conv.open").conv
+        started(core, first, "s1")
+        report("s1", """{"outcome":"no_change","summary":"还是 2999，没有降价"}""")
+        answered(core, first, "没有变化：还是 2999。")
+        val quiet = records.record.lastRun!!
+        assertEquals(RunOutcome.NoChange, quiet.outcome)
+        assertEquals("还是 2999，没有降价", quiet.summary)
+        assertNull("没有变化不发通知", confirmation())
+
+        ScheduleRunner.start(
+            app,
+            records,
+            spec(newSession = true, onlyOnChange = true),
+            manual = false,
+        )
+        val second = core.next("conv.open").conv
+        assertNotEquals("每次开新对话", first, second)
+        started(core, second, "s2")
+        report("s2", """{"outcome":"deliver","summary":"降到 2799 了，比上次便宜 200"}""")
+        answered(core, second, "降价了：2799。")
+        val news = records.record.lastRun!!
+        assertEquals(RunOutcome.Done, news.outcome)
+        assertEquals("降到 2799 了，比上次便宜 200", news.summary)
+        val notified = confirmation()
+        assertNotNull("有结果要发通知", notified)
+        assertEquals(
+            "降到 2799 了，比上次便宜 200",
+            notified!!.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
     }
 }
