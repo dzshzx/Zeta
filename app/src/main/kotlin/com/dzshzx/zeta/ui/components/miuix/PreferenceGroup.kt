@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -135,6 +136,8 @@ fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = nu
                         icon = MiuixSymbolIcons.Refresh,
                         contentDescription = Strings.commonRetry(),
                         size = IconButtonSize.Medium,
+                        // 按钮比图标四周各大 8dp：往右挪回去，图标的右缘和别的行行尾的内容对齐
+                        modifier = Modifier.offset(x = 8.dp),
                         onClick = retry,
                     )
                 }
