@@ -7,11 +7,13 @@
 #   --all：全部项目，不看改动。发版前、每晚核对用。
 #   --list：只打印按这次改动会跑哪几项、要手动验哪几项，各因为哪个文件，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
-# 项目就是 tools/phone-tests/ 下的每个脚本（名字以 lib.sh 结尾的是共用函数库，不算），项目名是去掉 .sh 的文件名，
-# 按文件名顺序跑。测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
-# 测试版只构建一次，各项经 tools/phone-run --no-build 排队使用模拟器，占用者名取调用方的 ZETA_PHONE_OWNER。
+# 项目有两种，过渡期里并存（设备脚本移植一个删一个）：tools/phone-tests/ 下的每个脚本（名字以 lib.sh 结尾的是共用函数库，不算），
+# 项目名是去掉 .sh 的文件名；devicetest/ 里的每个仪器测试类（文件名以 Test.kt 结尾），项目名是类名去掉 Test 的短横线写法
+# （LocalChatTest 是 local-chat）。脚本按文件名顺序跑，仪器测试类在它们之后一起交给一次 tools/devicetest。测量、截图这类不是回归测试的设备脚本放 tools/phone-probes/，不进成套验收。
+# 测试版和测试包只构建一次，脚本各经 tools/phone-run --no-build、仪器测试类一起经 tools/devicetest --no-build 排队使用模拟器，
+# 占用者名取调用方的 ZETA_PHONE_OWNER。
 # 升级测试先经 tools/tag-apk 准备上一个正式版的测试版包（有缓存就不重编）。
-# 每项的完整输出在 build/acceptance/<时间>/<项目名>.log，汇总在同目录的 summary.txt。
+# 脚本每项的完整输出在 build/acceptance/<时间>/<项目名>.log，仪器测试类的在同目录的 devicetest.log，汇总在同目录的 summary.txt。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
@@ -27,6 +29,18 @@ for script in tools/phone-tests/*.sh; do
   items+=("$name|${title:0:24}|$script")
   names+=("$name")
 done
+# 仪器测试类：说明取类注释的第一行，到第一个标点
+class_items=()
+while IFS= read -r file; do
+  cls=${file##*/}
+  cls=${cls%.kt}
+  name=$(sed -E 's/Test$//; s/([a-z0-9])([A-Z])/\1-\2/g' <<<"$cls" | tr '[:upper:]' '[:lower:]')
+  [[ " ${names[*]} " != *" $name "* ]] || { echo "tools/acceptance：项目 $name 同时有设备脚本和仪器测试类 $cls：移植完删掉脚本" >&2; exit 2; }
+  title=$(awk '/^\/\*\*/ { f = 1; next } f && /^ \* / { sub(/^ \* /, ""); sub(/[：，。（].*/, ""); print; exit }' "$file")
+  items+=("$name|${title:0:24}|$file")
+  names+=("$name")
+  class_items+=("$name")
+done < <(find devicetest/src/main/kotlin -name '*Test.kt' | sort)
 
 # 算这次改动涉及的文件，以及哪些路径进不了测试版（和合入前检查共用）
 # shellcheck source=scripts/changed-files.sh
@@ -202,6 +216,11 @@ rule_for() {
   for it in "${items[@]}"; do
     [[ ${it##*|} == "$f" ]] && { echo "item:${it%%|*}"; return; }
   done
+  # 仪器测试的辅助库、构建配置：影响全部仪器测试类（测试类自己在上面已经认成它那一项）
+  if [[ $f == devicetest/* ]]; then
+    echo "item:${class_items[*]}"
+    return
+  fi
   if [[ $f == tools/phone-tests/fake/* ]]; then
     if grep -qsF "fake/${f##*/}" tools/phone-tests/*lib.sh; then
       hit=${names[*]}
@@ -349,14 +368,54 @@ declare -A result=() took=() artifacts=()
 echo "成套验收：${#selected[@]} 项，记录在 $out"
 echo "== 构建测试版（只构建一次）"
 build_ok=1
-if ! tools/gradle -q --console=plain :app:assembleDebug >"$out/build.log" 2>&1; then
+if ! tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebug >"$out/build.log" 2>&1; then
   build_ok=''
   tail -n 30 "$out/build.log"
 fi
 
+# run_devicetest：把 devicetest_classes 里的项一起交给一次 tools/devicetest，按它的 summary.tsv（一个测试一行）填各项的结果、
+# 用时（这个类里各测试的用时之和）和产物目录；类里的测试都通过才算通过
+run_devicetest() {
+  local log=$out/devicetest.log rc=0 dir name it cls rows
+  local -a classes=()
+  local -A cls_of=()
+  for name in "${devicetest_classes[@]}"; do
+    for it in "${selected[@]}"; do
+      [[ ${it%%|*} == "$name" ]] || continue
+      cls=${it##*/}
+      cls_of[$name]=${cls%.kt}
+      classes+=("${cls%.kt}")
+    done
+  done
+  echo
+  echo "== 仪器测试：${devicetest_classes[*]}"
+  tools/devicetest --no-build "${classes[@]}" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
+  dir=$(sed -n 's/^产物目录：\([^（]*\).*/\1/p' "$log" | head -n 1)
+  for name in "${devicetest_classes[@]}"; do
+    rows=$(awk -F'\t' -v c="${cls_of[$name]}" '{ n = $1; sub(/.*\./, "", n) } n == c' "$dir/summary.tsv" 2>/dev/null || true)
+    artifacts[$name]=${dir:-$log}
+    took[$name]=$(awk -F'\t' '{ s += $4 } END { printf "%d", s / 1000 }' <<<"$rows")
+    if [[ -z $rows ]]; then
+      case $rc in
+        124) result[$name]="失败：超时" ;;
+        75) result[$name]="失败：排队超时，没拿到模拟器" ;;
+        *) result[$name]="失败：没跑到（tools/devicetest 退出码 $rc）" ;;
+      esac
+    elif grep -qv $'\t通过\t' <<<"$rows"; then
+      result[$name]="失败：$(grep -vc $'\t通过\t' <<<"$rows") 个测试没过"
+    else
+      result[$name]=通过
+    fi
+  done
+}
+
+devicetest_classes=()
 for it in "${selected[@]}"; do
   IFS='|' read -r name title script <<<"$it"
   log=$out/$name.log
+  if [[ $script == *.kt ]]; then
+    [[ -z $build_ok ]] || { devicetest_classes+=("$name"); continue; }
+  fi
   t0=$SECONDS
   echo
   echo "== $name（$title）"
@@ -381,6 +440,11 @@ for it in "${selected[@]}"; do
   fi
   took[$name]=$((SECONDS - t0))
 done
+
+# 仪器测试类一起交给一次 tools/devicetest：每个类的结果按它的 summary.tsv（一个测试一行）算，类里的测试都通过才算通过
+if ((${#devicetest_classes[@]} > 0)); then
+  run_devicetest
+fi
 
 failed=0
 for it in "${selected[@]}"; do

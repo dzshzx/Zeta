@@ -42,7 +42,7 @@ object Zeta {
     }
 
     // 每次新建：BySelector 的 text()、desc() 这些是改它自己再返回自己，共用一个会把条件越叠越多
-    private fun inputBox(): BySelector = By.pkg(PKG).clazz("android.widget.EditText")
+    private fun inputBox(): BySelector = By.displayId(0).pkg(PKG).clazz("android.widget.EditText")
 
     /** 等聊天页的输入框出来。 */
     fun composer(timeoutMs: Long = 20_000): UiObject2 =
