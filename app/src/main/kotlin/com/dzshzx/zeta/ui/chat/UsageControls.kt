@@ -42,13 +42,13 @@ import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.formatExactTokens
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -112,14 +112,16 @@ val EffortGauges: List<ImageVector> by lazy {
     (0..EffortLevels.size).map { ZetaIcons.gauge(it, EffortLevels.size) }
 }
 
-/** 上下文用了多少的颜色，三档固定：够用绿色，快满是 [StatusWarning]，马上要压缩或发不出去了红色。圆环和用量弹窗里的条共用。 */
+/** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。圆环和用量弹窗里的条共用。 */
 @Composable
 private fun levelColor(level: ContextLevel): Color =
-    when (level) {
-        ContextLevel.Critical -> MiuixTheme.colorScheme.error
-        ContextLevel.Warning -> StatusWarning
-        ContextLevel.Normal -> MiuixTheme.colorScheme.success
-    }
+    statusColor(
+        when (level) {
+            ContextLevel.Critical -> StatusTone.Error
+            ContextLevel.Warning -> StatusTone.Warning
+            ContextLevel.Normal -> StatusTone.Success
+        },
+    )
 
 /**
  * 思考强度后面的用量按钮：上下文圆环，颜色按用了多少分三档（[levelColor]），快满时底色跟着变；百分比在读屏说明和用量弹窗里。点开是用量弹窗（订阅额度、上下文、累计）。

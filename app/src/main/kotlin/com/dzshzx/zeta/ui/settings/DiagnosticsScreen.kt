@@ -42,7 +42,7 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.statusColor
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -329,7 +330,7 @@ private fun PermissionsGroup(snapshot: PermissionSnapshot?, hub: ConversationHub
     PreferenceGroup(title = Strings.diagPermissions(), footer = Strings.diagPermissionsFooter()) {
         PermissionHealth.items(snapshot, hub).forEach { entry ->
             item(key = entry.id) {
-                ValueRow(entry.title, entry.value, color = statusColor(entry.status))
+                ValueRow(entry.title, entry.value, color = permissionStatusColor(entry.status))
             }
         }
     }
@@ -472,11 +473,14 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
 private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
     val colors = MiuixTheme.colorScheme
     val levelColor =
-        when (entry.level) {
-            DiagLevel.Error -> colors.error
-            DiagLevel.Warn -> StatusWarning
-            DiagLevel.Info -> colors.onBackgroundVariant
-        }
+        statusColor(
+            when (entry.level) {
+                DiagLevel.Error -> StatusTone.Error
+                DiagLevel.Warn -> StatusTone.Warning
+                DiagLevel.Info -> null
+            },
+            colors.onBackgroundVariant,
+        )
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(

@@ -4,9 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.accentOrange
-import com.dzshzx.zeta.ui.components.accentPurple
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -21,10 +21,10 @@ internal fun phaseAccent(phase: OverlayPhase): Color = phaseAccent(phase, MiuixT
 
 internal fun phaseAccent(phase: OverlayPhase, colors: Colors): Color =
     when (phase) {
-        OverlayPhase.RUNNING -> colors.primary
+        OverlayPhase.RUNNING -> statusColor(StatusTone.Running, colors)
         OverlayPhase.PAUSED -> colors.accentOrange
-        OverlayPhase.CONTROLLING -> colors.accentPurple
-        OverlayPhase.FINISHED -> colors.success
+        OverlayPhase.CONTROLLING -> statusColor(StatusTone.UserControl, colors)
+        OverlayPhase.FINISHED -> statusColor(StatusTone.Success, colors)
     }
 
 /** 胶囊上没有具体步骤时的那句。 */

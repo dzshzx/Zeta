@@ -41,7 +41,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -53,7 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberNow
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -102,7 +102,7 @@ private fun SwarmEntriesGroup(
                     summary = summary.ifBlank { null },
                     endActions = {
                         if (alertText != null) {
-                            PreferenceValue(alertText, color = StatusWarning)
+                            PreferenceValue(alertText, color = statusColor(StatusTone.Warning))
                         }
                     },
                     onClick = { onOpenSwarm(c) },
@@ -335,12 +335,13 @@ private fun TaskPage(
 /** 列表里的一个任务。 */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
-    val color =
+    val tone =
         when {
-            task.state == TaskState.Failed -> MiuixTheme.colorScheme.error
-            task.running -> MiuixTheme.colorScheme.primary
+            task.state == TaskState.Failed -> StatusTone.Error
+            task.running -> StatusTone.Running
             else -> null
         }
+    val color = tone?.let { statusColor(it) }
     ArrowPreference(
         title = TaskLabels.title(task),
         summary = TaskLabels.summary(task, elapsedNow(task)),
@@ -458,15 +459,19 @@ private fun TaskInfoGroup(
     }
 }
 
-/** 状态的颜色：在跑是主题色，完成绿色，失败红色，别的不另上色；子代理查看页在跑和结局也照它上色（SubagentScreen）。 */
+/** 状态的语义：在跑是进行中，完成是成功，失败是出错，别的不上色；子代理查看页在跑和结局也照它上色（SubagentScreen）。 */
+internal fun taskStateTone(state: TaskState): StatusTone? =
+    when (state) {
+        TaskState.Running -> StatusTone.Running
+        TaskState.Completed -> StatusTone.Success
+        TaskState.Failed -> StatusTone.Error
+        else -> null
+    }
+
+/** [taskStateTone] 的颜色，不上色时是 Unspecified（用所在位置的默认颜色）。 */
 @Composable
 internal fun taskStateColor(state: TaskState): Color =
-    when (state) {
-        TaskState.Running -> MiuixTheme.colorScheme.primary
-        TaskState.Completed -> MiuixTheme.colorScheme.success
-        TaskState.Failed -> MiuixTheme.colorScheme.error
-        else -> Color.Unspecified
-    }
+    statusColor(taskStateTone(state), Color.Unspecified)
 
 /** 子代理才有的几行：类型、工具调用次数、（运行中）在做什么。 */
 private fun PreferenceGroupScope.agentItems(task: BackgroundTask) {
@@ -580,7 +585,8 @@ fun BackgroundTaskStrip(
     val detail = stripDetailText(running, swarm, activeSwarm)
     val colors = MiuixTheme.colorScheme
     val hasAlert = (swarm?.alertCount ?: 0) > 0
-    val accent = if (hasAlert && running.isEmpty()) StatusWarning else colors.primary
+    val accent =
+        statusColor(if (hasAlert && running.isEmpty()) StatusTone.Warning else StatusTone.Running)
     val clock = rememberIndicatorClock()
     Row(
         modifier =
@@ -702,7 +708,7 @@ fun BackgroundTasksEntry(
         Box(
             Modifier.size(7.dp)
                 .clip(CircleShape)
-                .background(if (active) colors.primary else colors.onSurfaceVariantActions),
+                .background(statusColor(if (active) StatusTone.Running else StatusTone.Neutral)),
         )
         Spacer(Modifier.width(10.dp))
         Text(

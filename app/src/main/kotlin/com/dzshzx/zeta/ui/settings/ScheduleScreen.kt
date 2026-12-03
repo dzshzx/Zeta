@@ -46,7 +46,7 @@ import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -62,6 +62,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.statusColor
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -153,7 +154,7 @@ internal fun ScheduleScreen(
                             PermissionId.ExactAlarm,
                             Strings.settingsScheduleExactAlarmMissing(),
                             Strings.settingsScheduleExactAlarmReason(),
-                            StatusWarning,
+                            statusColor(StatusTone.Warning),
                         )
                     }
                 }

@@ -22,7 +22,6 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -33,7 +32,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 输入栏上的负载标识隔多久问一次（Claude Code 状态栏是 15 秒，这里在眼前，快一些）。 */
 private const val HOST_CPU_POLL_MS = 5_000L
 
-/** CPU 使用率到这么高算忙（标识变成 [StatusWarning]），到 [CPU_CRITICAL] 算满（变红）。 */
+/** CPU 使用率到这么高算忙（标识变成警告色），到 [CPU_CRITICAL] 算满（变红）。 */
 private const val CPU_WARNING = 70
 private const val CPU_CRITICAL = 90
 

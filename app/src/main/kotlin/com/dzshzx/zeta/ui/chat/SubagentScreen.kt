@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -46,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.settings.DangerRow
@@ -275,13 +277,13 @@ private fun SubagentSummary(
 
 /**
  * 状态的说法和颜色：核心给的结论（conv.subagent 的 state）换成文案。在跑和结局照后台任务的说法和颜色（[TaskLabels.state]、
- * [taskStateColor]），别的不另上色；协同工作板的成员照看板的说法（工作中、等待、已终止），在干活时用运行中的颜色。 和 Windows 版一样。
+ * [taskStateColor]），别的不另上色；协同工作板的成员照看板的说法（工作中、等待、已终止），在干活时用进行中的颜色。 和 Windows 版一样。
  */
 @Composable
 private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
     if (log.swarmStatusText.isNotBlank()) {
         val color =
-            if (log.state == SubagentState.Running) taskStateColor(TaskState.Running)
+            if (log.state == SubagentState.Running) statusColor(StatusTone.Running)
             else Color.Unspecified
         return log.swarmStatusText to color
     }
