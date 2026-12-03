@@ -218,7 +218,7 @@ func TestRowMoreMenuStaysOpenOffRow(t *testing.T) {
 	open := func() {
 		f.tt.Move(r.X+r.W/2, r.Y+r.H/2)
 		f.tt.Frame()
-		f.click(t, "会话操作")
+		f.click(t, "对话操作")
 		f.tt.Frame()
 	}
 	open()

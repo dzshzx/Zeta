@@ -18,18 +18,18 @@ func TestHandoffText(t *testing.T) {
 		button  string
 		enabled bool
 	}{
-		{nil, false, "", "会话正在别处运行", "正在查询运行状态", "接管会话", false},
+		{nil, false, "", "对话正在别处运行", "正在查询运行状态", "接管对话", false},
 		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true, App: "terminal", Local: true}, false, "",
-			"会话正在本机终端中运行", "当前空闲。接管后对方将退出，会话转至 Zeta 继续。", "接管会话", true},
+			"对话正在本机终端中运行", "当前空闲。接管后对方将退出，对话转至 Zeta 继续。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true, App: "zeta-dev", Device: "Xiaomi 17"}, false, "",
-			"会话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备的对话将结束", "接管会话", true},
+			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备将停止运行", "接管对话", true},
 		{&sessionproto.Occupancy{Status: ptr("waiting"), WaitingFor: ptr("Bash"), HandsOver: true}, false, "",
-			"会话正在别处运行", "正在等待确认：Bash。", "接管会话", true},
+			"对话正在别处运行", "正在等待确认：Bash。", "接管对话", true},
 		{&sessionproto.Occupancy{Status: ptr("busy"), App: "terminal", Device: "work-pc"}, false, "",
-			"会话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲", false},
-		{&sessionproto.Occupancy{Status: ptr("shell"), App: "terminal"}, false, "", "会话正在终端中运行", "! 命令", "等待对方空闲", false},
-		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true}, true, "", "会话正在别处运行", "当前空闲", "正在接管…", false},
-		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true}, false, "接管失败：连不上", "会话正在别处运行", "接管失败：连不上", "接管会话", true},
+			"对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲", false},
+		{&sessionproto.Occupancy{Status: ptr("shell"), App: "terminal"}, false, "", "对话正在终端中运行", "! 命令", "等待对方空闲", false},
+		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true}, true, "", "对话正在别处运行", "当前空闲", "正在接管…", false},
+		{&sessionproto.Occupancy{Status: ptr("idle"), HandsOver: true}, false, "接管失败：连不上", "对话正在别处运行", "接管失败：连不上", "接管对话", true},
 	} {
 		title, summary, button, enabled := handoffText(c.o, c.handing, c.problem)
 		if title != c.title || !strings.Contains(summary, c.summary) || button != c.button || enabled != c.enabled {
@@ -82,25 +82,25 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	session := f.hub.Chat().Conv.Session() // 录的对话报的会话号
 	f.push(`"blocked":true,"occupant":null`)
 	f.tt.Frame()
-	f.see(t, "会话正在别处运行", "正在查询运行状态。")
+	f.see(t, "对话正在别处运行", "正在查询运行状态。")
 	f.push(`"occupant":{"status":"busy","waiting_for":null,"hands_over":false,"app":"terminal","device":"work-pc"}`)
-	f.see(t, "会话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲")
+	f.see(t, "对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲")
 	f.push(`"occupant":{"status":"idle","waiting_for":null,"hands_over":true,"app":"zeta-dev","local":true}`)
-	f.see(t, "会话正在本机的 Zeta 测试版中运行", "当前空闲。接管后原设备的对话将结束，会话转至此设备继续。", "接管会话")
+	f.see(t, "对话正在本机的 Zeta 测试版中运行", "当前空闲。接管后原设备将停止运行，对话转至此设备继续。", "接管对话")
 	if _, ok := f.tt.AccessByRole(ui.RoleTextField, "消息"); ok {
 		t.Error("输入栏还在")
 	}
 	if got := f.devices.SessionCalls(); len(got) != 0 {
 		t.Errorf("卡片显示着时自己发了请求：%q", got)
 	}
-	f.click(t, "接管会话")
+	f.click(t, "接管对话")
 	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.handoff {"session":"`+session+`"}`) {
 		t.Errorf("发出 %q", got)
 	}
 	// 核心解开 blocked：卡片收起
 	f.push(`"blocked":false,"occupant":null`)
 	f.tt.Frame()
-	f.notSee(t, "会话正在别处运行")
+	f.notSee(t, "对话正在别处运行")
 	if _, ok := f.tt.AccessByRole(ui.RoleTextField, "消息"); !ok {
 		t.Error("输入栏没回来")
 	}
@@ -114,7 +114,7 @@ func TestHandoffStuck(t *testing.T) {
 	session := f.hub.Chat().Conv.Session()
 	f.devices.Handoffs = map[string]string{session: `{"handed":false,"status":"stuck"}`}
 	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)
-	f.click(t, "接管会话")
+	f.click(t, "接管对话")
 	f.tt.Frame()
-	f.see(t, "尚未退出", "接管会话")
+	f.see(t, "尚未退出", "接管对话")
 }

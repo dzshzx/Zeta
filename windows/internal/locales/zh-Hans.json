@@ -960,7 +960,7 @@
   "@claudecfgAgentEffort": {
     "description": "Subagent 编辑页模型一组里选思考强度（前言的 effort）的一行和下拉；只有 Claude Code 有。"
   },
-  "claudecfgAgentEffortFollow": "跟随会话",
+  "claudecfgAgentEffortFollow": "跟随对话",
   "@claudecfgAgentEffortFollow": {
     "description": "Subagent 编辑页思考强度的选项：不写 effort，沿用会话的思考强度。"
   },
@@ -2236,7 +2236,7 @@
       }
     }
   },
-  "usageCostEstimated": "带 ≈ 的金额按 token 数与 API 标价估算，会话记录中未包含实际费用。",
+  "usageCostEstimated": "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。",
   "@usageCostEstimated": {
     "description": "用量弹出框累计一节下面的说明：费用是估的。"
   },
@@ -2767,7 +2767,7 @@
   "@sidebarPinned": {
     "description": "会话行尾图钉图标的读屏名字。"
   },
-  "sidebarRowActions": "会话操作",
+  "sidebarRowActions": "对话操作",
   "@sidebarRowActions": {
     "description": "会话行尾「…」按钮的读屏名字和悬停提示：点开是这个对话的操作菜单。"
   },
@@ -2877,7 +2877,7 @@
   "@sessionExport": {
     "description": "会话右键菜单：把这个对话导出成 Markdown 文件。"
   },
-  "sessionCopyLink": "复制会话链接",
+  "sessionCopyLink": "复制对话链接",
   "@sessionCopyLink": {
     "description": "会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。"
   },
@@ -3017,7 +3017,7 @@
   "@sessionDeleteTitle": {
     "description": "删除一个对话前确认框的标题。"
   },
-  "sessionDeleteMessage": "{name}\n会话记录文件会被一并删除，无法恢复。",
+  "sessionDeleteMessage": "{name}\n对话记录文件会被一并删除，无法恢复。",
   "@sessionDeleteMessage": {
     "description": "删除一个对话前确认框的说明；name 是对话的标题或第一句话。",
     "placeholders": {
@@ -3037,7 +3037,7 @@
       }
     }
   },
-  "sessionBatchDeleteMessage": "会话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。",
+  "sessionBatchDeleteMessage": "对话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。",
   "@sessionBatchDeleteMessage": {
     "description": "删除选中的几个对话前确认框的说明。"
   },
@@ -3954,7 +3954,7 @@
       }
     }
   },
-  "deviceRemoveMessage": "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。",
+  "deviceRemoveMessage": "仅从 Zeta 移除连接，不会影响该设备上的对话记录与各工具的配置。",
   "@deviceRemoveMessage": {
     "description": "删除设备确认框的正文。"
   },
@@ -4442,11 +4442,11 @@
       }
     }
   },
-  "handoffTitle": "会话正在别处运行",
+  "handoffTitle": "对话正在别处运行",
   "@handoffTitle": {
     "description": "会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。"
   },
-  "handoffTitleAt": "会话正在{place}运行",
+  "handoffTitleAt": "对话正在{place}运行",
   "@handoffTitleAt": {
     "description": "同上，说得出在哪；place 是 handoffPlace… 那几句。",
     "placeholders": {
@@ -4464,7 +4464,7 @@
   "@handoffTaking": {
     "description": "别处运行卡片的按钮：正在接。"
   },
-  "handoffTakeOver": "接管会话",
+  "handoffTakeOver": "接管对话",
   "@handoffTakeOver": {
     "description": "别处运行卡片的按钮。"
   },
@@ -4558,11 +4558,11 @@
   "@handoffBusy": {
     "description": "别处运行卡片的说明：那边正在回答。"
   },
-  "handoffEffectZeta": "接管后原设备的对话将结束，会话转至此设备继续。",
+  "handoffEffectZeta": "接管后原设备将停止运行，对话转至此设备继续。",
   "@handoffEffectZeta": {
     "description": "接管的后果：占着的是 Zeta。"
   },
-  "handoffEffectOther": "接管后对方将退出，会话转至 Zeta 继续。",
+  "handoffEffectOther": "接管后对方将退出，对话转至 Zeta 继续。",
   "@handoffEffectOther": {
     "description": "接管的后果：占着的是终端等。"
   },
@@ -4592,7 +4592,7 @@
       }
     }
   },
-  "subagentMissing": "未找到该子代理的记录：可能尚未写入，或会话已被删除",
+  "subagentMissing": "未找到该子代理的记录：可能尚未写入，或对话已被删除",
   "@subagentMissing": {
     "description": "子代理页没有步骤时的说明。"
   },
@@ -5234,7 +5234,7 @@
   "@chatCopyAll": {
     "description": "文档页顶栏复制整篇正文按钮（读屏名字和悬停提示）。"
   },
-  "chatFromSession": "来自会话 {peer}",
+  "chatFromSession": "来自对话 {peer}",
   "@chatFromSession": {
     "description": "别的会话发来的消息卡片顶上一行。",
     "placeholders": {
@@ -6202,11 +6202,11 @@
       }
     }
   },
-  "chatArtifactsTitle": "会话产物",
+  "chatArtifactsTitle": "对话产物",
   "@chatArtifactsTitle": {
     "description": "会话产物页标题。"
   },
-  "chatArtifactsEmpty": "这个会话还没有产物",
+  "chatArtifactsEmpty": "这个对话还没有产物",
   "@chatArtifactsEmpty": {
     "description": "会话产物页没有任何产物时的一行。"
   },
@@ -6692,7 +6692,7 @@
   "@claudecfgDefaultsEffortPerModel": {
     "description": "「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的 effort 为 per_model）。"
   },
-  "claudecfgDefaultsContextWindow": "上下文窗口表示会话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
+  "claudecfgDefaultsContextWindow": "上下文窗口表示对话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
   "@claudecfgDefaultsContextWindow": {
     "description": "「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。"
   },

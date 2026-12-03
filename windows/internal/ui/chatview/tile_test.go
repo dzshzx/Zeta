@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 会话产物的格子（Tile）只取缩略图（最长边 TileEdge）；右键另存为、点开看大图时才取原图，存下的是原图。
+// 对话产物的格子（Tile）只取缩略图（最长边 TileEdge）；右键另存为、点开看大图时才取原图，存下的是原图。
 func TestTileShowsThumbnail(t *testing.T) {
 	full, small := testPNG(t, 300, 200), testPNG(t, 30, 20)
 	var mu sync.Mutex
