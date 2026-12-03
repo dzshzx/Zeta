@@ -99,6 +99,9 @@ func init() {
 	blocking("local.config_hosts", func(c *Core, _ none) (any, error) {
 		return c.localConfigHosts()
 	})
+	blocking("local.ensure_helper", func(c *Core, _ none) (any, error) {
+		return c.localEnsureHelper()
+	})
 	blocking("probe.via", func(c *Core, p probeViaParams) (any, error) {
 		return c.probeVia(p)
 	})
@@ -129,6 +132,25 @@ func (c *Core) localConfigHosts() (ConfigHostsReply, error) {
 		hosts = []string{}
 	}
 	return ConfigHostsReply{Hosts: hosts}, nil
+}
+
+// HelperReply 是 local.ensure_helper 的结果：本机 Debian 里装好的 zeta-helper 相对家目录的路径。
+type HelperReply struct {
+	Path string `json:"path"`
+}
+
+// localEnsureHelper 确认本机 Debian 里装好了 zeta-helper（没装就装上，同会话列表、对话起 serve 时装的那一套）。
+func (c *Core) localEnsureHelper() (HelperReply, error) {
+	var ready bool
+	c.Do(func() { ready = c.hub.HasLocal() })
+	if !ready {
+		return HelperReply{}, locales.Err(locales.HubLocalNotReady)
+	}
+	path, err := c.hub.EnsureLocalHelper()
+	if err != nil {
+		return HelperReply{}, err
+	}
+	return HelperReply{Path: path}, nil
 }
 
 func (c *Core) probeVia(p probeViaParams) (Probed, error) {

@@ -208,6 +208,11 @@ func (d *Devices) Probed() []string {
 // ConfigHosts 见 hub.Devices。
 func (d *Devices) ConfigHosts() ([]string, error) { return slices.Clone(d.Config), d.ConfigErr }
 
+// EnsureLocalHelper 见 hub.Devices：假设备不装，答一个固定的路径。
+func (d *Devices) EnsureLocalHelper() (string, error) {
+	return ".cache/zeta-dev/bin/zeta-helper-0000000000000000", nil
+}
+
 // Keys 见 hub.Devices。
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 

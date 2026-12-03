@@ -267,8 +267,9 @@ func TestOpenServeErrorsAreExplained(t *testing.T) {
 	}
 }
 
-func TestProgramVersionMatchesKotlin(t *testing.T) {
-	// 与 app/.../core/LinuxShell.kt 的 LocalHelper.version 一致：两份程序先 arm64 后 amd64 接起来的 SHA-256，取前 16 位
+func TestProgramVersion(t *testing.T) {
+	// 两份程序先 arm64 后 amd64 接起来的 SHA-256，取前 16 位。各版本的客户端都按这个名字认装好的那份：改了算法，新旧客户端
+	// 在同一台上会各装各的
 	p := NewProgram("zeta-helper", map[string][]byte{"arm64": []byte("a"), "amd64": []byte("b")})
 	if p.Version != "fb8e20fc2e4c3f24" || p.RelativePath(testName) != ".cache/"+testName+"/bin/zeta-helper-fb8e20fc2e4c3f24" {
 		t.Errorf("version %s", p.Version)

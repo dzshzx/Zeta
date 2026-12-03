@@ -1,0 +1,97 @@
+package host
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+)
+
+// 手机本机 Debian 里的 zeta-helper 只有一套装法（hostlink.Program.Ensure）：手机端自己跑单次子命令前经
+// EnsureLocalHelper 装，会话列表、对话起 serve 前经 OpenServe 装。不管哪条先装，结果都是留最近装的两份、
+// 不带版本的 zeta-helper 链接指向新装的；后到的那条看到装好了直接用。
+func TestLocalHelperInstallSameWhicheverPathFirst(t *testing.T) {
+	program, err := LoadProgram(hostlink.ZetaHelper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, first := range []string{"单次子命令", "serve"} {
+		t.Run(first, func(t *testing.T) {
+			f := newFakeDebianHost(t)
+			devices := &Devices{Helper: program}
+			devices.SetLocal(f.env)
+			bin := filepath.Join(f.home, ".cache", LinuxName, "bin")
+			if err := os.MkdirAll(bin, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			// 两份旧版本：更早的那份装新版时删掉
+			for i, old := range []string{"zeta-helper-0000000000000000", "zeta-helper-1111111111111111"} {
+				path := filepath.Join(bin, old)
+				if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				at := time.Now().Add(-time.Duration(2-i) * time.Hour)
+				if err := os.Chtimes(path, at, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			viaHelper := func() {
+				t.Helper()
+				path, err := devices.EnsureLocalHelper()
+				if err != nil || path != program.RelativePath(LinuxName) {
+					t.Fatalf("EnsureLocalHelper：%q %v，要 %q", path, err, program.RelativePath(LinuxName))
+				}
+			}
+			viaServe := func() {
+				t.Helper()
+				p, err := hostlink.OpenServe(hostlink.NewLocalShell(f.env, LinuxName), program)
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.Close()
+			}
+			paths := []func(){viaHelper, viaServe}
+			if first == "serve" {
+				slices.Reverse(paths)
+			}
+			paths[0]()
+			checkInstalled(t, bin, program)
+			current := filepath.Join(bin, hostlink.ZetaHelper+"-"+program.Version)
+			before, err := os.Stat(current)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 后到的那条看到装好了直接用，不再装一遍
+			paths[1]()
+			checkInstalled(t, bin, program)
+			if after, err := os.Stat(current); err != nil || !after.ModTime().Equal(before.ModTime()) {
+				t.Errorf("后到的那条又装了一遍：%v", err)
+			}
+		})
+	}
+}
+
+// checkInstalled：bin 里是最近装的两份加不带版本的链接，链接指向 program 这一版。
+func checkInstalled(t *testing.T, bin string, program *hostlink.Program) {
+	t.Helper()
+	entries, err := os.ReadDir(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	current := hostlink.ZetaHelper + "-" + program.Version
+	want := []string{hostlink.ZetaHelper, "zeta-helper-1111111111111111", current}
+	slices.Sort(want)
+	if !slices.Equal(names, want) {
+		t.Errorf("bin 里是 %v，要 %v（最近两份加链接）", names, want)
+	}
+	if link, err := os.Readlink(filepath.Join(bin, hostlink.ZetaHelper)); err != nil || link != current {
+		t.Errorf("链接：%q %v，要指向 %q", link, err, current)
+	}
+}

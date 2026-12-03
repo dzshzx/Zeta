@@ -23,12 +23,13 @@ const KeptVersions = 2
 // Missing 是没装时 Program.Command 的退出码；标准错误里有一行“<程序名>-missing <uname -m>”。
 const Missing = 97
 
-// Arches 是带着的两份程序的 CPU 架构（GOARCH 的写法），先后也是算版本时的先后（同 app/.../core/LinuxShell.kt 的 LocalHelper）。
+// Arches 是带着的两份程序的 CPU 架构（GOARCH 的写法），先后也是算版本时的先后。
 var Arches = []string{"arm64", "amd64"}
 
 // Program 是带到设备上跑的 Go 程序（zeta-helper），带 arm64、amd64 两份。
 // 程序不随每条命令传：第一次用时装到那边的 ~/.cache/<ZETA_NAME>/bin/<程序名>-<版本>，之后直接执行装好的。版本是两份程序内容的哈希，
-// 与手机端本机 Debian 单次命令通道（app/.../core/LinuxShell.kt 的 LocalHelper）算法一致，三端安装到同一路径。
+// 各端都经 Ensure 装（手机端自己跑的单次子命令经中枢的 local.ensure_helper，见 app/.../core/LinuxShell.kt 的 LocalHelper），
+// 装到同一路径、守同一套留几份和链接的规则。
 // 装的时候那边先自己下载（Download 给了地址时），下不动再由这一头传过去，见 Ensure。
 type Program struct {
 	Name    string

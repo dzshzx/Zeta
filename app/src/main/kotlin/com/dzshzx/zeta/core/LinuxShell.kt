@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.diag.DiagEvents
 import com.dzshzx.zeta.i18n.Strings
-import java.security.MessageDigest
 
 /**
  * 以普通用户身份跑命令的本机 Linux 环境：手机里的 Debian（[EnvShell]）。 本机文件浏览、共享文件夹管理与环境检查经它单次进 Debian 执行；远程主机与常驻会话由 Go
@@ -87,76 +86,51 @@ sealed interface HelperResult {
 }
 
 /**
- * 手机本机 Debian 单次执行 `zeta-helper` 子命令（`ls`、`read`、`mounts`、`core-takeover`、`file-image`）： 仅服务本机
- * Debian（[EnvShell]），与 Go `client/hostlink.Program` 共用同一安装路径
- * `~/.cache/<linuxName>/bin/zeta-helper-<hash>`。
+ * 手机本机 Debian 单次执行 `zeta-helper` 子命令（`ls`、`read`、`mounts`、`core-takeover`、`file-image`）：仅服务本机
+ * Debian（[EnvShell]）。程序由中枢装（[ensure]，即 `local.ensure_helper`，和会话列表、对话起 serve 时装的是同一套
+ * `client/hostlink.Program.Ensure`：留最近两份、`zeta-helper` 链接指向新装的），返回装好的那一份相对家目录的路径。
+ * 第一次用时要一次；之后那一份被别的版本的客户端清掉了（跑的时候报没装）再要一次。
  */
-class LocalHelper(
-    private val readAsset: (String) -> ByteArray,
-    private val linuxName: String,
-) {
-    private val binaries: Map<String, ByteArray> by lazy {
-        ARCHES.associateWith { readAsset("zeta-helper/linux-$it") }
-    }
+class LocalHelper(private val ensure: () -> Result<String>) {
+    @Volatile private var path: String? = null
 
-    private val version: String by lazy {
-        val digest = MessageDigest.getInstance("SHA-256")
-        ARCHES.forEach { digest.update(binaries.getValue(it)) }
-        digest.digest().joinToString("") { "%02x".format(it) }.take(16)
-    }
-
-    private val fileExpr: String
-        get() = "\"\$HOME/.cache/$linuxName/bin/zeta-helper-$version\""
-
-    private val dirExpr: String
-        get() = "\"\$HOME/.cache/$linuxName/bin\""
-
-    /** 在本机 Debian [shell] 里跑 [subcommand]，未安装时自动从 APK 资产写入一次再执行。 */
+    /** 在本机 Debian [shell] 里跑 [subcommand]；还没装、或装的那份不在了时先经中枢装上。 */
     fun run(
         shell: LinuxShell,
         subcommand: String,
         arguments: List<String> = emptyList(),
         timeoutMs: Long = 30_000,
     ): CommandResult {
-        val cmd = command(subcommand, arguments)
-        val first = shell.run(cmd, timeoutMs = timeoutMs, plain = true)
-        val machine = missingMachine(first) ?: return first
-        val installed = install(shell, machine, timeoutMs)
-        if (installed.exitCode != 0) return installed
-        return shell.run(cmd, timeoutMs = timeoutMs, plain = true)
+        val known =
+            path
+                ?: install().getOrElse {
+                    return failed(it)
+                }
+        val first =
+            shell.run(command(known, subcommand, arguments), timeoutMs = timeoutMs, plain = true)
+        if (!missing(first)) return first
+        path = null
+        val again =
+            install().getOrElse {
+                return failed(it)
+            }
+        return shell.run(command(again, subcommand, arguments), timeoutMs = timeoutMs, plain = true)
     }
 
-    private fun command(subcommand: String, arguments: List<String>): String =
-        "f=$fileExpr; [ -x \"\$f\" ] || { echo \"$MISSING_MARK \$(uname -m)\" >&2; exit $MISSING_CODE; }; " +
+    private fun install(): Result<String> = ensure().onSuccess { path = it }
+
+    private fun failed(error: Throwable) =
+        CommandResult(MISSING_CODE, "", error.message ?: Strings.coreCantEnterLinuxEnv())
+
+    private fun command(path: String, subcommand: String, arguments: List<String>): String =
+        "f=\"\$HOME\"/${LinuxEnv.quote(path)}; [ -x \"\$f\" ] || { echo $MISSING_MARK >&2; exit $MISSING_CODE; }; " +
             "exec \"\$f\" $subcommand" +
             arguments.joinToString("") { " " + LinuxEnv.quote(it) }
 
-    private fun missingMachine(result: CommandResult): String? {
-        if (result.exitCode != MISSING_CODE) return null
-        val line =
-            result.stderr.lineSequence().firstOrNull { it.startsWith("$MISSING_MARK ") }
-                ?: return null
-        return line.removePrefix("$MISSING_MARK ").trim().ifEmpty { null }
-    }
-
-    private fun install(shell: LinuxShell, machine: String, timeoutMs: Long): CommandResult {
-        val arch =
-            RemoteHosts.archOf(machine)
-                ?: return CommandResult(
-                    MISSING_CODE,
-                    "",
-                    Strings.coreHostUnsupported("Linux $machine"),
-                )
-        val data = binaries.getValue(arch)
-        val script =
-            "d=$dirExpr; f=$fileExpr; mkdir -p \"\$d\" || exit 1; " +
-                "t=\"\$d/.zeta-helper.\$\$.tmp\"; cat > \"\$t\" || { rm -f \"\$t\"; exit 1; }; " +
-                "chmod 755 \"\$t\" && mv -f \"\$t\" \"\$f\""
-        return shell.run(script, data, maxOf(timeoutMs, 60_000L), plain = true)
-    }
+    private fun missing(result: CommandResult): Boolean =
+        result.exitCode == MISSING_CODE && result.stderr.lineSequence().any { it == MISSING_MARK }
 
     companion object {
-        private val ARCHES = listOf("arm64", "amd64")
         private const val MISSING_CODE = 127
         private const val MISSING_MARK = "zeta-helper-missing"
     }

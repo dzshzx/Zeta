@@ -29,7 +29,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"device.listdir", "device.dirshortcuts", "device.checkdir", "device.checkcwd", "device.setcwd",
-		"local.set_env", "local.clear_env", "local.config_hosts",
+		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",

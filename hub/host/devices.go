@@ -348,3 +348,18 @@ func (d *Devices) DropAll(targets ...string) {
 	hostlink.KickAll()
 	log.Printf("host: drop_all done elapsed=%v", time.Since(start).Round(time.Millisecond))
 }
+
+// EnsureLocalHelper 确认手机本机 Debian 里装好了 zeta-helper（没装就装上，留几份、链接怎么换见 hostlink.Program.Ensure），
+// 返回装好的那一份相对家目录的路径。手机端自己跑 zeta-helper 的单次子命令（文件浏览、共享文件夹、图片）也经这里装，
+// 和会话列表、对话起 serve 时装的是同一套。阻塞。
+func (d *Devices) EnsureLocalHelper() (string, error) {
+	local, err := d.requireLocal()
+	if err != nil {
+		return "", err
+	}
+	shell := hostlink.NewLocalShell(local, LinuxName)
+	if err := hostlink.EnsureProgram(shell, d.Helper); err != nil {
+		return "", err
+	}
+	return d.Helper.RelativePath(shell.Name), nil
+}
