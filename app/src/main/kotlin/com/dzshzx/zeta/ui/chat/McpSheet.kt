@@ -26,10 +26,10 @@ import com.dzshzx.zeta.core.conv.McpServerStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
@@ -209,13 +209,9 @@ private fun RowAction(server: McpServer, callbacks: McpRowCallbacks) {
                 onCheckedChange = { callbacks.onToggle(server.name, it) },
             )
         McpRowAction.Login ->
-            CompactButton(
-                Strings.chatMcpLogin(),
-                { callbacks.onLogin(server.name) },
-                primary = true,
-            )
+            ActionPill(Strings.chatMcpLogin(), { callbacks.onLogin(server.name) }, primary = true)
         McpRowAction.Reconnect ->
-            CompactButton(Strings.chatMcpReconnect(), { callbacks.onReconnect(server.name) })
+            ActionPill(Strings.chatMcpReconnect(), { callbacks.onReconnect(server.name) })
         McpRowAction.None -> Unit
     }
 }
