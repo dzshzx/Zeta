@@ -13,6 +13,7 @@ import androidx.compose.runtime.snapshotFlow
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.alerts
 import com.dzshzx.zeta.core.get
+import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -56,11 +57,7 @@ object EdgeGlowHost {
         scope =
             MainScope().also { scope ->
                 scope.launch {
-                    val target = snapshotFlow {
-                        val focus = hub.alerts.overlayFocus
-                        if (focus == null || !focus.actingOnMain) null
-                        else focus.phase.takeIf { it == OverlayPhase.RUNNING || it.held }
-                    }
+                    val target = snapshotFlow { glowPhase(hub.alerts.overlayFocus) }
                     // 锁屏、息屏时也收起（见 ScreenLock）
                     combine(target, ScreenLock.locked) { phase, _ ->
                             phase.takeUnless {
@@ -71,6 +68,11 @@ object EdgeGlowHost {
                 }
             }
     }
+
+    /** 光带亮成哪个阶段：胶囊上的那个（[focus]）最近一次动手在主屏上、阶段是运行、暂停或接管时；否则不亮，为 null。 */
+    internal fun glowPhase(focus: OverlayFocus?): OverlayPhase? =
+        if (focus == null || !focus.actingOnMain) null
+        else focus.phase.takeIf { it == OverlayPhase.RUNNING || it.held }
 
     fun detach() {
         scope?.cancel()
