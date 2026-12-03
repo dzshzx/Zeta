@@ -103,9 +103,9 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 
 ### 怎么跑
 ```bash
-ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
+ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]
 ```
-- 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。
+- 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。`--repeat 3` 在一次排队里连跑 3 遍（每遍一次 `am instrument`），一遍没过也跑完，最后列出各遍的结果；新测试「连跑 3 遍都过」用它，不用排 3 次队。
 - 只在模拟器上跑，设了 `ZETA_DEVICE=phone` 直接拒绝。整次运行限时 `ZETA_DEVICETEST_TIMEOUT`（默认 600 秒），每个测试另限 120 秒（`ZetaRule`）。
 - 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 `trace.txt`（logcat 的 `ZetaDeviceTest` 标签）：每条 shell 命令、每次等待各一行，带毫秒。
 - 收尾照样跑 `tools/vd stop`：测试进程半路没了时，由它照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版。
@@ -120,7 +120,9 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
 
 | 写法 | 做什么 |
 |---|---|
-| `ZetaRule()` | 开头放记号（`FakeLog` 只认比它新的托管日志）、把中枢设置 `backend` 切回 `local`；失败时存现场；结束时撤假 Claude、改回改过的设置、force-stop 测试版 |
+| `ZetaRule()` | 开头把中枢设置 `backend` 切回 `local`、备好测试版（见下面「测试之间不冷启动」）、放记号（`FakeLog` 只认比它新的托管日志）；失败时存现场；结束时收回干净状态并核对 |
+| `@ColdStart` | 挂在类或方法上：这个测试自己冷启动测试版（先改设置再 `Zeta.coldStart()`） |
+| `Zeta.newChat()`、`Clean.leftovers()`、`Clean.reset()` | 开空的新对话；列出不干净的东西；收回干净状态（`ZetaRule` 已经在每个测试前后用） |
 | `Zeta.coldStart()` | force-stop 后在主屏打开测试版，等聊天页的输入框出来 |
 | `Zeta.launch()`、`Zeta.forceStop()` | 打开（已在跑就拉到前台）、结束测试版 |
 | `Zeta.send(文字)` | 在输入框里填好（任意文字，不限 ASCII）、点发送，等输入框清空才算发出 |
@@ -138,6 +140,11 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
 
 **等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。不写 `Thread.sleep`、`SystemClock.sleep`。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
 
+**测试之间不冷启动**：一次运行（一次 `am instrument`）里只在第一个测试前冷启动测试版，之后的测试接着用开着的测试版，靠「干净状态」隔离，不靠杀进程。每个测试开跑时测试版已经在主屏前台、停在一个空的新对话上，测试里直接 `Zeta.send(…)`，不用再 `coldStart()`。`ZetaRule` 每个测试结束后收回干净（`Clean.reset`）：撤下假 Claude 并等它退出（它的托管日志不再变，下一个测试的 `FakeLog` 不会认错）、改回改过的设置、移走主屏以外的屏上别的应用的任务（手机工具在后台屏幕上开的）、把测试版拉回前台开一个新对话、等 Zeta 的悬浮窗口（`ZetaCapsule`、`ZetaResultCard`、`ZetaEdgeGlow`、`ZetaGestureIndicator`）收起。然后核对一遍（`Clean.leftovers`），还剩什么就让这个测试失败、说出剩下的是什么，并结束测试版，下一个测试冷启动；开跑前也核对一遍。测试失败时一律结束测试版，下一个测试冷启动。
+- 要改设置、调短计时器的测试：在类或方法上挂 `@ColdStart`，`ZetaRule` 在它之前只结束测试版、不打开，测试自己先改设置再 `Zeta.coldStart()`。没挂的测试也可以照旧调 `Zeta.coldStart()`，只是白启动一次。改过的设置在测试结束时改回，改回会结束测试版，下一个测试冷启动。
+- 测试自己开的页面、菜单不用自己关：收尾时最多按 3 次返回键退回聊天页再开新对话；退不回去就算收不干净。测试把测试版压到后台、开了别的应用也一样，收尾会把测试版拉回前台。
+- 会串到下一个测试、收尾又收不掉的状态（比如要等很久才收起的悬浮窗口），在测试里自己收掉或调短计时器，不要留给下一个测试。
+
 **计时器调短**：测试里要等的几个产品计时器在测试版里可以调短（`app` 的 `core/TestTimers.kt`；正式版里开关 `BuildConfig.TEST_TIMERS` 是常量 false，不认），测试照样验同一件系统行为，只是不用干等：
 
 | `TestTimer` | 正式版的时长 | 管什么 |
@@ -146,9 +153,9 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
 | `HubStable` | 30 秒 | zeta-hub 子进程运行满多久算稳定、连续启动失败归零 |
 | `AgentDisplayIdle` | 10 分钟 | 一轮结束后后台屏幕闲置多久睡下 |
 
-写法：`shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `TestTimer` 两边（`app` 的 `core/TestTimers.kt` 与 `devicetest` 的 `kit/Prefs.kt`）各加一项，用处改成 `TestTimer.<名字>.ms(默认值)`；`TestTimersTest` 核对两边的键名一致。
+写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `TestTimer` 两边（`app` 的 `core/TestTimers.kt` 与 `devicetest` 的 `kit/Prefs.kt`）各加一项，用处改成 `TestTimer.<名字>.ms(默认值)`；`TestTimersTest` 核对两边的键名一致。
 
-**移植一个设备脚本**：原脚本的每个断言都在新测试里保留（失败信息写清楚在等什么、看到的是什么）；截图这类只为看现场的步骤不用搬，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 次都过（`tools/devicetest 类名` 跑 3 遍）后，删掉旧脚本和只有它用的 `tools/phone-tests/fake/*.jsonl`（先 `git grep` 确认），`tools/acceptance` 的规则表不用改（项目名不变）。
+**移植一个设备脚本**：原脚本的每个断言都在新测试里保留（失败信息写清楚在等什么、看到的是什么）；截图这类只为看现场的步骤不用搬，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）后，删掉旧脚本和只有它用的 `tools/phone-tests/fake/*.jsonl`（先 `git grep` 确认），`tools/acceptance` 的规则表不用改（项目名不变）。
 
 ## 6. 虚拟屏工具（`tools/vd`）
 

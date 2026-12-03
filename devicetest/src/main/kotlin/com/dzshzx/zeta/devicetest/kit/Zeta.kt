@@ -41,6 +41,20 @@ object Zeta {
         return composer()
     }
 
+    /** 在聊天页上开一个空的新对话（顶栏「更多」› 「新对话」），等开场白出来。不在聊天页时（开着设置、菜单等）先按返回键退回聊天页， 最多按 3 次。 */
+    fun newChat() {
+        val more = { Device.ui.findObject(By.displayId(0).pkg(PKG).desc("更多")) }
+        for (i in 1..3) {
+            if (more() != null) break
+            Device.ui.pressBack()
+            within("按返回键后回到聊天页", 2_000) { more() != null }
+        }
+        waitFor("聊天页顶栏的「更多」", 5_000) { more() }.click()
+        waitFor("菜单里的「新对话」", 5_000) { Device.ui.findObject(By.displayId(0).pkg(PKG).text("新对话")) }
+            .click()
+        waitUntil("空的新对话（开场白）", 10_000) { Clean.onEmptyChat() }
+    }
+
     // 每次新建：BySelector 的 text()、desc() 这些是改它自己再返回自己，共用一个会把条件越叠越多
     private fun inputBox(): BySelector = By.displayId(0).pkg(PKG).clazz("android.widget.EditText")
 

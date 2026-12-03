@@ -43,7 +43,6 @@ class LocalChatTest {
                 ),
             ),
         )
-        Zeta.coldStart()
         val log = FakeLog()
 
         Zeta.send("fake-turn-1")
