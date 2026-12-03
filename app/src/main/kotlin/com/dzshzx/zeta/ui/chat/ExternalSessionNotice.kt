@@ -13,9 +13,10 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「别处运行」卡片上的字：标题（在哪）、说明和按钮。 */
@@ -144,10 +145,12 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
             color = colors.onBackgroundVariant,
         )
         Spacer(Modifier.height(12.dp))
-        TextButton(
-            text = text.button,
-            onClick = conversation.handoff::handOver,
-            enabled = text.enabled,
+        ButtonBar(
+            ButtonBarAction(
+                text.button,
+                enabled = text.enabled,
+                onClick = conversation.handoff::handOver,
+            ),
         )
     }
 }

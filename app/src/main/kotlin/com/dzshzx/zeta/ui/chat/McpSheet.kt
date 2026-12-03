@@ -30,12 +30,16 @@ import com.dzshzx.zeta.core.conv.McpServerStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
@@ -45,8 +49,6 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
 import top.yukonga.miuix.kmp.glass.GlassCard
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -90,12 +92,14 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (login != null)
-                McpLoginBody(
-                    view = login,
-                    onOpen = { openUrl(uris, login.authUrl) },
-                    onSubmit = { url -> scope.launch { state.submitCallback(url) } },
-                    onRefresh = { scope.launch { state.finishLogin() } },
-                )
+                OnGlassPanel {
+                    McpLoginBody(
+                        view = login,
+                        onOpen = { openUrl(uris, login.authUrl) },
+                        onSubmit = { url -> scope.launch { state.submitCallback(url) } },
+                        onRefresh = { scope.launch { state.finishLogin() } },
+                    )
+                }
             else
                 McpListBody(
                     state = state,
@@ -251,8 +255,14 @@ private fun McpLoginBody(
             if (view.callbackExpected) CallbackLogin(view, onOpen, onSubmit)
             else {
                 Steps(listOf(Strings.chatMcpLoginNoCallback()))
-                CompactButton(Strings.chatMcpLoginReopen(), onOpen)
-                LoginButton(Strings.chatMcpRefresh(), enabled = true, busy = false, onRefresh)
+                ButtonBar(
+                    ButtonBarAction(Strings.chatMcpLoginReopen(), onClick = onOpen),
+                    ButtonBarAction(
+                        Strings.chatMcpRefresh(),
+                        role = ButtonRole.Primary,
+                        onClick = onRefresh,
+                    ),
+                )
             }
         }
     }
@@ -270,13 +280,12 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
             Strings.chatMcpLoginStep3(),
         ),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CompactButton(Strings.chatMcpLoginReopen(), onOpen)
-        CompactButton(
-            Strings.chatMcpLoginCopy(),
-            { clipboard.setText(AnnotatedString(view.authUrl)) },
-        )
-    }
+    ButtonBar(
+        ButtonBarAction(Strings.chatMcpLoginReopen(), onClick = onOpen),
+        ButtonBarAction(Strings.chatMcpLoginCopy()) {
+            clipboard.setText(AnnotatedString(view.authUrl))
+        },
+    )
     TextField(
         value = draft,
         // 一整段网址：显示时可以折行，回车不换行
@@ -287,27 +296,16 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
         maxLines = 4,
     )
     view.error?.let { SmallNote(it, error = true) }
-    LoginButton(
-        Strings.chatMcpLoginSubmit(),
-        enabled = !view.submitting && draft.isNotBlank(),
-        busy = view.submitting,
-    ) {
-        onSubmit(draft)
-    }
-}
-
-/** 登录视图底部的主按钮；[busy] 时换成转圈。 */
-@Composable
-private fun LoginButton(text: String, enabled: Boolean, busy: Boolean, onClick: () -> Unit) {
-    GlassDialogButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = enabled,
-        role = GlassDialogButtonRole.Primary,
-    ) {
-        if (busy) InfiniteProgressIndicator(size = 20.dp)
-        else Text(text, style = MiuixTheme.textStyles.button)
-    }
+    ButtonBar(
+        ButtonBarAction(
+            Strings.chatMcpLoginSubmit(),
+            enabled = draft.isNotBlank(),
+            role = ButtonRole.Primary,
+            busy = view.submitting,
+        ) {
+            onSubmit(draft)
+        },
+    )
 }
 
 /** 编号的几步说明；只有一步时不编号。 */

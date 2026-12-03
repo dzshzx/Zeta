@@ -18,8 +18,9 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -74,22 +75,20 @@ fun ElicitationSheet(
             }
         },
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    Strings.chatDecline(),
-                    onClick = { onElicit(request, "decline", null) {} },
-                ),
-            positive =
-                DialogButtonBarAction(
-                    if (url != null) Strings.chatOpenWebPage() else Strings.chatSubmit(),
-                    recommended = true,
-                    onClick = {
-                        if (url != null)
-                            openUrl(uris, url).also { onElicit(request, "accept", null) {} }
-                        else onElicit(request, "accept", values.toMap()) { errors = it }
-                    },
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.chatDecline(),
+                onClick = { onElicit(request, "decline", null) {} },
+            ),
+            ButtonBarAction(
+                if (url != null) Strings.chatOpenWebPage() else Strings.chatSubmit(),
+                role = ButtonRole.Primary,
+                onClick = {
+                    if (url != null)
+                        openUrl(uris, url).also { onElicit(request, "accept", null) {} }
+                    else onElicit(request, "accept", values.toMap()) { errors = it }
+                },
+            ),
         )
     }
 }

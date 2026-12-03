@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,11 +14,12 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 侧栏的多选：选几条会话，一起归档或取消归档、导出、结束、删除。做法照 Eta 模型列表的多选：
@@ -196,50 +195,20 @@ fun SelectionActions(
     modifier: Modifier = Modifier,
 ) {
     val enabled = count > 0
-    // 侧栏窄，四个按钮并排时“取消归档”要放得下：不要按钮默认的最小宽度，左右留白也收窄
-    val padding = PaddingValues(horizontal = 8.dp, vertical = 8.dp)
-    val error = MiuixTheme.colorScheme.error
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TextButton(
-            text = if (archive) Strings.sidebarArchive() else Strings.sidebarUnarchive(),
+    ButtonBar(
+        ButtonBarAction(
+            if (archive) Strings.sidebarArchive() else Strings.sidebarUnarchive(),
+            enabled = enabled,
             onClick = onArchive,
+        ),
+        ButtonBarAction(Strings.sidebarExport(), enabled = enabled, onClick = onExport),
+        ButtonBarAction(Strings.sidebarEnd(), enabled = onEnd != null) { onEnd?.invoke() },
+        ButtonBarAction(
+            Strings.sidebarDelete(),
             enabled = enabled,
-            minWidth = 0.dp,
-            insideMargin = padding,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            text = Strings.sidebarExport(),
-            onClick = onExport,
-            enabled = enabled,
-            minWidth = 0.dp,
-            insideMargin = padding,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            text = Strings.sidebarEnd(),
-            onClick = { onEnd?.invoke() },
-            enabled = onEnd != null,
-            minWidth = 0.dp,
-            insideMargin = padding,
-            modifier = Modifier.weight(1f),
-        )
-        TextButton(
-            text = Strings.sidebarDelete(),
+            role = ButtonRole.Destructive,
             onClick = onDelete,
-            enabled = enabled,
-            minWidth = 0.dp,
-            insideMargin = padding,
-            colors =
-                ButtonDefaults.textButtonColorsPrimary(
-                    color = error,
-                    disabledColor = error.copy(alpha = 0.4f),
-                ),
-            modifier = Modifier.weight(1f),
-        )
-    }
+        ),
+        modifier = modifier,
+    )
 }

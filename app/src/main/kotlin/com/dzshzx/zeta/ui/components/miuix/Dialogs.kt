@@ -1,9 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -18,27 +16,24 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
-import top.yukonga.miuix.kmp.glass.GlassDialogButton
-import top.yukonga.miuix.kmp.glass.GlassDialogButtonRole
 import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 页面上的对话框：Miuix 的玻璃对话框（HyperOS 4），模糊的是当前页面录下的背景（见 MiuixBlur.kt）。
 // 要放在 MiuixPage 的 dialogs 里，或 MiuixPageScaffold 内容里和列表并排；不放进列表项，否则列表项滚出屏幕时对话框跟着没了。
-// 自己的内容放 customContent（在说明和按钮栏之间）：面板不够高时说明和它一起滚动，标题和按钮栏始终看得见。content 只放按钮栏（DialogButtonBar）。
+// 自己的内容放 customContent（在说明和按钮栏之间）：面板不够高时说明和它一起滚动，标题和按钮栏始终看得见。content 只放按钮栏（ButtonBar）。
 // 所以内容里不再套 verticalScroll、不各自限高；内容里的 LazyColumn 放在这层滚动里必须给高度上限，否则 Compose 量不出高度会报错。
 // 面板左右不留白，标题、说明、按钮栏和内容各自留 DialogContentPadding：内容里的行（确认弹层的选项）能铺满整宽、按下时整行高亮。
 
 /** 对话框内容的左右留白，和标题、说明对齐（Miuix 对话框的内边距）。 */
 val DialogContentPadding = DialogDefaults.insideMargin.width
 
-/** 带页面毛玻璃的对话框：[customContent] 是自己的内容，[content] 放按钮栏（DialogButtonBar）。标题、说明照 Miuix 对话框的样子居中。 */
+/** 带页面毛玻璃的对话框：[customContent] 是自己的内容，[content] 放按钮栏（ButtonBar）。标题、说明照 Miuix 对话框的样子居中。 */
 @Composable
 fun PageDialog(
     show: Boolean,
@@ -61,11 +56,11 @@ fun PageDialog(
             if (summary != null || customContent != null) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     if (summary != null) DialogHeading(summary, title = false)
-                    customContent?.invoke()
+                    customContent?.let { OnGlassPanel(it) }
                 }
             }
             Box(Modifier.padding(horizontal = DialogContentPadding).padding(top = 12.dp)) {
-                content()
+                OnGlassPanel(content)
             }
         }
     }
@@ -87,46 +82,6 @@ private fun DialogHeading(text: String, title: Boolean) {
         textAlign = TextAlign.Center,
         color = if (title) DialogDefaults.titleColor() else DialogDefaults.summaryColor(),
     )
-}
-
-/** 对话框按钮栏上的一个按钮：[recommended] 是主操作（主题色），[destructive] 是危险操作（红色）。 */
-class DialogButtonBarAction(
-    val text: String,
-    val enabled: Boolean = true,
-    val recommended: Boolean = false,
-    val destructive: Boolean = false,
-    val onClick: () -> Unit,
-)
-
-/** 对话框底部的按钮栏（照 Eta 的 DialogActions）：取消在左、确认在右，平分整行。 */
-@Composable
-fun DialogButtonBar(
-    negative: DialogButtonBarAction?,
-    positive: DialogButtonBarAction?,
-    modifier: Modifier = Modifier,
-) {
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        listOfNotNull(negative, positive).forEach { action ->
-            GlassDialogButton(
-                onClick = action.onClick,
-                modifier = Modifier.weight(1f),
-                enabled = action.enabled,
-                role =
-                    when {
-                        action.destructive -> GlassDialogButtonRole.Destructive
-                        action.recommended -> GlassDialogButtonRole.Primary
-                        else -> GlassDialogButtonRole.Normal
-                    },
-            ) {
-                Text(
-                    text = action.text,
-                    style = MiuixTheme.textStyles.button,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
 }
 
 /**
@@ -157,17 +112,14 @@ fun ConfirmDialog(
         summary = summary,
         customContent = optionsThenPadded(options, content),
     ) {
-        val confirm =
-            DialogButtonBarAction(
+        ButtonBar(
+            ButtonBarAction(cancelText, onClick = onDismissRequest),
+            ButtonBarAction(
                 confirmText,
                 enabled = confirmEnabled,
-                recommended = !destructive,
-                destructive = destructive,
+                role = if (destructive) ButtonRole.Destructive else ButtonRole.Primary,
                 onClick = onConfirm,
-            )
-        DialogButtonBar(
-            negative = DialogButtonBarAction(cancelText, onClick = onDismissRequest),
-            positive = confirm,
+            ),
         )
     }
 }
@@ -191,10 +143,8 @@ fun NoticeDialog(
         summary = summary,
         customContent = padded(content),
     ) {
-        DialogButtonBar(
-            negative = null,
-            positive =
-                DialogButtonBarAction(closeText, recommended = true, onClick = onDismissRequest),
+        ButtonBar(
+            ButtonBarAction(closeText, role = ButtonRole.Primary, onClick = onDismissRequest),
         )
     }
 }

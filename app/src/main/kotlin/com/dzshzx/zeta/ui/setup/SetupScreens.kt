@@ -3,9 +3,6 @@ package com.dzshzx.zeta.ui.setup
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -40,6 +37,9 @@ import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.optionalName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -53,9 +53,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -675,43 +673,52 @@ private fun InstallActions(
     val targetHarness = cli.harness ?: Harnesses.DEFAULT
     val signedIn = hub.environment.account(targetHarness)?.loggedIn == true
     val signInLabel = Strings.chatSignIn(Harnesses.shortTitle(targetHarness))
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        when {
-            installer.running ->
-                TextButton(
-                    text = Strings.setupCancel(),
-                    onClick = installer::cancel,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            complete -> {
-                if (hub.settings.env?.rootfs != LinuxEnv.OWN_ROOTFS) {
-                    PrimaryButton(
-                        text = Strings.setupSwitchToEnv(),
-                        onClick = { hub.environment.redetect(LinuxEnv.OWN_ROOTFS) },
-                        enabled = hub.environment.canSwitchEnvironment,
-                    )
-                } else if (!signedIn) {
-                    PrimaryButton(text = signInLabel, onClick = { onOpenLogin(targetHarness) })
+    val modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+    when {
+        installer.running ->
+            ButtonBar(
+                ButtonBarAction(Strings.setupCancel(), onClick = installer::cancel),
+                modifier = modifier,
+            )
+        complete -> {
+            val next =
+                when {
+                    hub.settings.env?.rootfs != LinuxEnv.OWN_ROOTFS ->
+                        ButtonBarAction(
+                            Strings.setupSwitchToEnv(),
+                            enabled = hub.environment.canSwitchEnvironment,
+                            role = ButtonRole.Primary,
+                        ) {
+                            hub.environment.redetect(LinuxEnv.OWN_ROOTFS)
+                        }
+                    !signedIn ->
+                        ButtonBarAction(signInLabel, role = ButtonRole.Primary) {
+                            onOpenLogin(targetHarness)
+                        }
+                    else -> null
                 }
-                TextButton(
-                    text = Strings.setupFinish(),
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.setupFinish(),
+                    role = if (next == null) ButtonRole.Primary else ButtonRole.Normal,
                     onClick = onBack,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            else ->
-                PrimaryButton(
-                    text =
-                        if (installer.error != null || hub.environment.ownStatus?.base == true)
-                            Strings.setupContinueInstall()
-                        else Strings.setupStartInstall(),
-                    onClick = onStart,
-                    enabled = startEnabled,
-                )
+                ),
+                next,
+                modifier = modifier,
+            )
         }
+        else ->
+            ButtonBar(
+                ButtonBarAction(
+                    if (installer.error != null || hub.environment.ownStatus?.base == true)
+                        Strings.setupContinueInstall()
+                    else Strings.setupStartInstall(),
+                    enabled = startEnabled,
+                    role = ButtonRole.Primary,
+                    onClick = onStart,
+                ),
+                modifier = modifier,
+            )
     }
 }
 
@@ -750,17 +757,16 @@ internal fun LoginScreen(
                         FooterHint(state.message, summaryColor = MiuixTheme.colorScheme.error)
                     }
                 item(key = "start") {
-                    Buttons {
-                        PrimaryButton(
-                            text =
-                                if (account?.loggedIn == true) Strings.setupLoginAnother()
-                                else Strings.setupLoginStart(),
-                            onClick = {
-                                code = ""
-                                flow.start()
-                            },
-                        )
-                    }
+                    ListButtonBar(
+                        ButtonBarAction(
+                            if (account?.loggedIn == true) Strings.setupLoginAnother()
+                            else Strings.setupLoginStart(),
+                            role = ButtonRole.Primary,
+                        ) {
+                            code = ""
+                            flow.start()
+                        },
+                    )
                 }
             }
             LoginState.Starting ->
@@ -783,7 +789,13 @@ internal fun LoginScreen(
             LoginState.Done -> {
                 item(key = "done") { FooterHint(Strings.setupLoginSuccess()) }
                 item(key = "finish") {
-                    Buttons { PrimaryButton(text = Strings.setupFinish(), onClick = leave) }
+                    ListButtonBar(
+                        ButtonBarAction(
+                            Strings.setupFinish(),
+                            role = ButtonRole.Primary,
+                            onClick = leave,
+                        ),
+                    )
                 }
             }
         }
@@ -901,15 +913,17 @@ private fun LazyListScope.loginCodeItems(
         item(key = "notice") { FooterHint(it, summaryColor = MiuixTheme.colorScheme.error) }
     }
     item(key = "submit") {
-        Buttons {
-            PrimaryButton(
-                text =
-                    if (state is LoginState.Verifying) Strings.setupLoginVerifying()
-                    else Strings.setupLoginFinish(),
+        ListButtonBar(
+            ButtonBarAction(
+                // 忙时字隐去、只念给读屏
+                if (state is LoginState.Verifying) Strings.setupLoginVerifying()
+                else Strings.setupLoginFinish(),
+                enabled = code.isNotBlank(),
+                role = ButtonRole.Primary,
+                busy = state is LoginState.Verifying,
                 onClick = onSubmit,
-                enabled = state is LoginState.WaitingCode && code.isNotBlank(),
-            )
-        }
+            ),
+        )
     }
 }
 
@@ -921,23 +935,10 @@ private fun openLoginPage(context: Context, url: String) {
     }
 }
 
+/** 登录列表里的一行按钮，左右和列表的组对齐。 */
 @Composable
-private fun Buttons(content: @Composable () -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        content()
-    }
-}
-
-/** 页面底部的整行主按钮。 */
-@Composable
-private fun PrimaryButton(text: String, onClick: () -> Unit, enabled: Boolean = true) {
-    TextButton(
-        text = text,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        enabled = enabled,
-        colors = ButtonDefaults.textButtonColorsPrimary(),
-    )
+private fun ListButtonBar(action: ButtonBarAction) {
+    ButtonBar(action, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
 }
 
 /** 一样可选工具的一行。没装：点一下安装。Zeta 装的：弹出菜单，可以更新或卸载。 别处装的（环境里原来就有，或者手动装的）：只显示版本，不提供任何操作。 */

@@ -57,6 +57,9 @@ import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.fill4
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -76,10 +79,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -615,15 +616,16 @@ private fun BottomConfirmBar(enabled: Boolean, bottomInset: Dp, onClick: () -> U
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
+                .padding(horizontal = 16.dp)
                 .padding(top = 8.dp, bottom = bottomInset + 12.dp),
     ) {
-        TextButton(
-            text = Strings.dirPickerUseThisDir(),
-            onClick = onClick,
-            enabled = enabled,
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-            modifier = Modifier.fillMaxWidth(),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.dirPickerUseThisDir(),
+                enabled = enabled,
+                role = ButtonRole.Primary,
+                onClick = onClick,
+            ),
         )
     }
 }

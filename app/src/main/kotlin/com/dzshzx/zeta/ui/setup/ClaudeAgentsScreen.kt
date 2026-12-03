@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -29,6 +28,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -45,9 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -280,25 +280,15 @@ private fun AgentDetail(
                 color = colors.onBackgroundVariant,
             )
         }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            TextButton(
-                text = Strings.setupClaudeDelete(),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.setupClaudeDelete(),
+                role = ButtonRole.Destructive,
                 onClick = onDelete,
-                modifier = Modifier.weight(1f),
-                minWidth = 0.dp,
-                colors = ButtonDefaults.textButtonColors(textColor = colors.error),
-            )
-            TextButton(
-                text = Strings.setupClaudeEdit(),
-                onClick = onEdit,
-                modifier = Modifier.weight(1f),
-                minWidth = 0.dp,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-            )
-        }
+            ),
+            ButtonBarAction(Strings.setupClaudeEdit(), role = ButtonRole.Primary, onClick = onEdit),
+            modifier = Modifier.padding(top = 6.dp),
+        )
     }
 }
 

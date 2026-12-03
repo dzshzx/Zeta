@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -44,12 +43,13 @@ import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.drawFrame
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片上方的“后台屏幕”条：这个对话的后台屏幕在用时出现，带实时缩略图和上面的应用名。 休眠时缩略图是休眠前那一帧，调暗显示。点它打开全屏查看（会唤醒）；右边是“移到主屏”和“关闭”。 */
@@ -165,27 +165,16 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                             ),
                 )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(
-                    text = Strings.chatCloseAgentDisplay(),
-                    onClick = {
-                        phone.closeAgentDisplayByUser()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors =
-                        ButtonDefaults.textButtonColors(textColor = MiuixTheme.colorScheme.error),
-                )
-                TextButton(
-                    text = Strings.chatMoveToMain(),
-                    onClick = {
-                        phone.moveToMainByUser()
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                )
-            }
+            ButtonBar(
+                ButtonBarAction(Strings.chatCloseAgentDisplay(), role = ButtonRole.Destructive) {
+                    phone.closeAgentDisplayByUser()
+                    onDismiss()
+                },
+                ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
+                    phone.moveToMainByUser()
+                    onDismiss()
+                },
+            )
         }
     }
 }

@@ -8,8 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -84,9 +85,9 @@ private fun SampleDialog() {
             }
         },
     ) {
-        DialogButtonBar(
-            negative = DialogButtonBarAction("取消", onClick = {}),
-            positive = DialogButtonBarAction("确定", recommended = true, onClick = {}),
+        ButtonBar(
+            ButtonBarAction("取消", onClick = {}),
+            ButtonBarAction("确定", role = ButtonRole.Primary, onClick = {}),
         )
     }
 }

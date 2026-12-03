@@ -20,7 +20,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,6 +80,9 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -93,10 +95,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -383,20 +383,21 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState, panel: Col
 /** 最下面的“完成”和“回到对话”。 */
 @Composable
 private fun ResultButtons(onDone: () -> Unit, onOpen: () -> Unit) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(start = ContentPadding, end = ContentPadding, top = 4.dp, bottom = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        TextButton(text = Strings.commonDone(), onClick = onDone, modifier = Modifier.weight(1f))
-        TextButton(
-            text = Strings.overlayBackToConversation(),
+    ButtonBar(
+        ButtonBarAction(Strings.commonDone(), onClick = onDone),
+        ButtonBarAction(
+            Strings.overlayBackToConversation(),
+            role = ButtonRole.Primary,
             onClick = onOpen,
-            modifier = Modifier.weight(1f),
-            colors = ButtonDefaults.textButtonColorsPrimary(),
-        )
-    }
+        ),
+        modifier =
+            Modifier.padding(
+                start = ContentPadding,
+                end = ContentPadding,
+                top = 4.dp,
+                bottom = 20.dp,
+            ),
+    )
 }
 
 /** 面板的抓手（照 Miuix 的底部面板）：24dp 高的一条，正中一根 45×4dp、2dp 圆角的短条。 */
