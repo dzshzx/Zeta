@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
 // chatFixture 是一台假设备「box」上的窗口：侧栏列着一个会话，对话连接是 hubtest 的假 serve（uitest.ServeChats），
@@ -64,6 +65,7 @@ func (f *chatFixture) menu(t *testing.T, row, item string) {
 // newTestApp 是测试用的 App：碰系统的都换成 uitest.System（testSystem 取它），图片的临时文件写进测试的临时目录。
 func newTestApp(t *testing.T, h *hub.Hub, run, post func(func())) *App {
 	t.Helper()
+	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
 	return newApp(h, run, post, &uitest.System{}, t.TempDir())
 }
 

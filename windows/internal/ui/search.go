@@ -3,7 +3,6 @@ package ui
 import (
 	"math"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -174,7 +173,7 @@ func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
 		p.FillPath(new(ui.Path).Circle(cx, cy, radius+markStroke/2), color)
 	case hub.Answering:
 		ring(color.Alpha(0.25))
-		phase, next := widget.Step(p.Now(), time.Second, markSteps)
+		phase := widget.PaintStep(p, markSteps)
 		start := float64(phase)*2*math.Pi - math.Pi/2
 		arc := new(ui.Path)
 		const steps = 24
@@ -188,9 +187,6 @@ func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
 			}
 		}
 		p.StrokePath(arc, markStroke, color)
-		if next > 0 {
-			p.After(next)
-		}
 	case hub.Waiting:
 		ring(color)
 		bar(0, -2.6, 0, 0.4)

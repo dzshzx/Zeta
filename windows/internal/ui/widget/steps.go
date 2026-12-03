@@ -12,18 +12,15 @@ import (
 // 同一窗口里同时有多个进行中指示时合并在一次绘制里。
 const StepTick = 100 * time.Millisecond
 
-// animationsPaused 报告窗口当前是否不可见（藏在托盘或已最小化），由顶层视图与托盘切显隐时更新。
+// animationsPaused 报告窗口当前是否不可见（藏在托盘或已最小化），由顶层应用更新。
 var animationsPaused atomic.Bool
 
-// SetAnimationsPaused 设循环指示动画是否暂停排下一帧（窗口最小化或藏到托盘时为 true）。
+// SetAnimationsPaused 设循环指示动画是否暂停排下一帧（窗口最小化、藏到托盘或锁屏时为 true）。
+// 本开关是桌面单主窗共享的进程级状态，测试里改动后须通过 t.Cleanup 复原，勿在并发测试中修改。
 func SetAnimationsPaused(paused bool) { animationsPaused.Store(paused) }
 
-// AnimationsPaused 报告循环指示动画当前是否暂停排下一帧。
-func AnimationsPaused() bool { return animationsPaused.Load() }
-
 // Step 把一段周期 period 的循环动画分成 steps 步（同手机版 rememberIndicatorClock 的分步）：now 这一刻在第几步时的相位
-// （0 到 1，取这一步的起点），和离下一步还有多久。按墙上时钟分步，所有以 StepTick 为步长的动画落在同一帧；
-// 窗口不可见（AnimationsPaused）时 next 返回 0，调用方不排下一帧。
+// （0 到 1，取这一步的起点），和离下一步还有多久。按墙上时钟分步，所有以 StepTick 为步长的动画落在同一帧。
 func Step(now time.Time, period time.Duration, steps int) (phase float32, next time.Duration) {
 	per := period / time.Duration(steps)
 	in := time.Duration(now.UnixNano() % int64(period))
@@ -31,34 +28,48 @@ func Step(now time.Time, period time.Duration, steps int) (phase float32, next t
 		in += period
 	}
 	step := in / per
-	if animationsPaused.Load() {
-		return float32(step) / float32(steps), 0
-	}
 	return float32(step) / float32(steps), per - in%per
 }
 
-// Spinner 画 12 辐条转圈指示器（外观与无障碍角色同 mygo 的 ui.Spinner），但按 StepTick（10 FPS）对齐墙上时钟
-// 分步重画，与侧栏和聊天里的其余指示器合并在同一帧，且在窗口不可见时暂停重画。
+// PaintStep 返回绘制层循环动画在当前时刻的相位（一圈 steps 步、每步 StepTick），并在窗口可见时预约下一帧重画。
+func PaintStep(p *ui.Painter, steps int) float32 {
+	phase, next := Step(p.Now(), time.Duration(steps)*StepTick, steps)
+	if !animationsPaused.Load() {
+		p.After(next)
+	}
+	return phase
+}
+
+const spinnerSpokeCount = 12
+
+// spinnerSpokes 是 Spinner 12 条辐条的预计算单位方向表（sin, cos），避免每次重绘重复算三角函数。
+var spinnerSpokes = func() (dirs [spinnerSpokeCount][2]float32) {
+	for i := range dirs {
+		ang := float64(i) * 2 * math.Pi / spinnerSpokeCount
+		dirs[i] = [2]float32{float32(math.Sin(ang)), float32(math.Cos(ang))}
+	}
+	return dirs
+}()
+
+// Spinner 画 12 辐条转圈指示器（外观与无障碍不定进度契约同 mygo 的 ui.Spinner，颜色固定取 Theme.TextMuted、
+// 不响应链式 .TextColor），按 StepTick（10 FPS）对齐墙上时钟分步重画，与侧栏和聊天里的其余指示器合并在同一帧，
+// 且在窗口不可见时暂停重画。
 func Spinner(c *ui.Context) ui.Element {
 	t := c.Theme()
 	size := t.FontSize * 1.25
 	color := t.TextMuted
-	return ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Draw(func(p *ui.Painter, r ui.Rect) {
-		const spokes = 12
-		phase, next := Step(p.Now(), spokes*StepTick, spokes)
-		if next > 0 {
-			p.After(next)
-		}
-		lead := int(phase * spokes)
+	return ui.Box(c).Size(size, size).Shrink(0).Role(ui.RoleProgress).Range(0, 1, -1).Draw(func(p *ui.Painter, r ui.Rect) {
+		const spokes = spinnerSpokeCount
+		lead := int(math.Round(float64(PaintStep(p, spokes)*spokes))) % spokes
 		cx, cy := r.X+r.W/2, r.Y+r.H/2
 		in, out, w := r.W*0.22, r.W*0.46, r.W*0.09
-		for i := range spokes {
-			ang := float64(i) * 2 * math.Pi / spokes
-			sin, cos := float32(math.Sin(ang)), float32(math.Cos(ang))
+		var seg [2][2]float32
+		for i, d := range spinnerSpokes {
 			age := (lead - i + spokes) % spokes
 			alpha := 1 - float32(age)/spokes*0.85
-			path := new(ui.Path).MoveTo(cx+in*sin, cy-in*cos).LineTo(cx+out*sin, cy-out*cos)
-			p.StrokePath(path, w, color.Alpha(alpha))
+			seg[0] = [2]float32{cx + in*d[0], cy - in*d[1]}
+			seg[1] = [2]float32{cx + out*d[0], cy - out*d[1]}
+			p.StrokePolyline(seg[:], w, color.Alpha(alpha))
 		}
 	})
 }

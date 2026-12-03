@@ -6,7 +6,6 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 )
 
@@ -30,6 +29,8 @@ type background struct {
 	tray *mygo.Tray
 	// quitting：正在退出（托盘的退出、更新前的退出、关机注销都先经 mygo 的 OnBeforeQuit），这时关窗口就是关。
 	quitting bool
+	// onVisible 通知界面层窗口显隐变化，用来同步暂停或恢复循环指示动画。
+	onVisible func(bool)
 }
 
 // start 起托盘图标，并在退出开始时记下（之后关窗口不再拦）。在 mygo 就绪后、主线程上调。
@@ -61,7 +62,9 @@ func (b *background) hideOnClose() bool { return b.tray != nil && !b.quitting }
 
 // show 把窗口叫回来：藏着的显示出来，最小化的还原，再拿到焦点。
 func (b *background) show() {
-	widget.SetAnimationsPaused(false)
+	if b.onVisible != nil {
+		b.onVisible(true)
+	}
 	if !b.win.IsVisible() {
 		b.win.Show()
 	}

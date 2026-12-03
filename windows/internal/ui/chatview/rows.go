@@ -130,16 +130,13 @@ func copyButton(c *ui.Context, text string) {
 func typingDots(c *ui.Context) {
 	muted := c.Theme().TextMuted
 	ui.Box(c).Size(26, 6).Margin(8, 0).Label(locales.ChatAnswering()).Draw(func(p *ui.Painter, r ui.Rect) {
-		phase, next := widget.Step(p.Now(), 12*widget.StepTick, 12)
+		phase := widget.PaintStep(p, 12)
 		for k := range 3 {
 			at := phase - float32(k)*0.15
 			if at < 0 {
 				at++
 			}
 			p.FillPath(new(ui.Path).Circle(r.X+3+float32(k)*10, r.Y+3, 3), muted.Alpha(0.3+0.7*triangle(at)))
-		}
-		if next > 0 {
-			p.After(next)
 		}
 	})
 }

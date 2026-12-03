@@ -137,11 +137,14 @@ func (a *App) async(work func() func()) {
 	})
 }
 
+// SetVisible 同步窗口当前是否可见，不可见时暂停所有循环指示动画排帧。
+func (a *App) SetVisible(visible bool) { widget.SetAnimationsPaused(!visible) }
+
 // View 是窗口的内容：COUI 的配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
 	widget.SetTranslucent(a.hub.Settings().Translucent())
-	widget.SetAnimationsPaused(!a.Window.Visible())
+	a.SetVisible(a.Window.Visible())
 	a.applyZoom(c)
 	a.chat.Sync()
 	a.chat.SaveDraftsWhenDue(c)
