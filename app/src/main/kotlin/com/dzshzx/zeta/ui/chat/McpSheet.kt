@@ -2,8 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,12 +16,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
@@ -47,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
@@ -180,33 +177,25 @@ private fun McpServerRow(
                 ),
             )
         else emptyList()
+    // Miuix 标准行：名字是标题，核心给的一行是说明（连不上的原因也在这里，出错由红色圆点表示）；刚才的操作失败时在说明下面加一行出错的小字
     LongPressMenu(entries = logout) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        BasicComponent(
+            startAction = { StatusDot(statusTone(server.status)) },
+            endActions = {
+                if (busy) InfiniteProgressIndicator() else RowAction(server, callbacks)
+            },
         ) {
-            StatusDot(statusTone(server.status))
-            Spacer(Modifier.size(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = server.name,
-                    style = MiuixTheme.textStyles.body1,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onSurface,
-                )
-                Text(
-                    text = server.summary,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color =
-                        if (server.status == McpServerStatus.Failed && !server.builtin) colors.error
-                        else colors.onSurfaceVariantSummary,
-                )
-                error?.let {
-                    Text(text = it, style = MiuixTheme.textStyles.footnote1, color = colors.error)
-                }
-            }
-            Spacer(Modifier.size(12.dp))
-            if (busy) InfiniteProgressIndicator() else RowAction(server, callbacks)
+            Text(
+                text = server.name,
+                style = MiuixTheme.textStyles.body1,
+                color = colors.onBackground,
+            )
+            Text(
+                text = server.summary,
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onSurfaceVariantSummary,
+            )
+            error?.let { SmallNote(it, Modifier.padding(top = 2.dp), error = true) }
         }
     }
 }
