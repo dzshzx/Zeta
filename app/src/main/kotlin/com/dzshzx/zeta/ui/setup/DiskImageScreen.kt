@@ -10,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiskImageController
 import com.dzshzx.zeta.core.DiskImageOp
@@ -342,7 +341,7 @@ private fun OpStepRow(op: DiskImageOp, step: String, index: Int, now: Long) {
                 fraction != null -> ({
                         PreferenceValue("${(fraction * 100).toInt()}%", clickable = false)
                     })
-                current -> ({ InfiniteProgressIndicator(size = 20.dp) })
+                current -> ({ InfiniteProgressIndicator() })
                 else -> null
             },
         bottomAction =

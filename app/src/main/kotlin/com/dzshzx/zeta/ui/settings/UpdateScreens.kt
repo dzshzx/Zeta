@@ -57,7 +57,7 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
         endActions = {
             when (state) {
                 UpdateState.Idle -> PreferenceValue(Strings.updateCheck())
-                UpdateState.Checking -> InfiniteProgressIndicator(size = 20.dp)
+                UpdateState.Checking -> InfiniteProgressIndicator()
                 UpdateState.UpToDate -> PreferenceValue(Strings.updateUpToDate())
                 is UpdateState.CheckFailed ->
                     PreferenceValue(

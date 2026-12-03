@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -258,7 +257,7 @@ private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit
                 summary =
                     if (importing) Strings.setupSkillsImporting()
                     else Strings.setupSkillsImportHint(),
-                endActions = if (importing) ({ InfiniteProgressIndicator(size = 20.dp) }) else null,
+                endActions = if (importing) ({ InfiniteProgressIndicator() }) else null,
                 enabled = enabled,
                 onClick = onPick,
             )
@@ -409,7 +408,7 @@ private fun SkillRow(
             title = title,
             summary = description,
             endActions = {
-                if (working) InfiniteProgressIndicator(size = 20.dp)
+                if (working) InfiniteProgressIndicator()
                 menu()
             },
             onClick = onDescribe,

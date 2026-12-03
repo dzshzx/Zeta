@@ -38,7 +38,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
@@ -58,6 +57,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -75,7 +75,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -403,7 +402,7 @@ private fun LazyListScope.browserItems(
         }
     }
     when (listing) {
-        null -> item(key = "loading") { Loading() }
+        null -> item(key = "loading") { LoadingPlaceholder() }
         is LinuxListing.Failed ->
             item(key = "error") {
                 FooterHint(listing.message, summaryColor = MiuixTheme.colorScheme.error)
@@ -469,7 +468,7 @@ private fun LazyListScope.previewItems(
         return
     }
     when (content) {
-        null -> item(key = "loading") { Loading() }
+        null -> item(key = "loading") { LoadingPlaceholder() }
         is LinuxPreview.Failed ->
             item(key = "error") {
                 FooterHint(content.message, summaryColor = MiuixTheme.colorScheme.error)
@@ -671,14 +670,4 @@ private fun transferTitle(state: TransferState): String {
         if (state.count > 1) Strings.setupLinuxFilesNthOf(name, state.index, state.count) else name
     return if (state.export) Strings.setupLinuxFilesExporting(shown)
     else Strings.setupLinuxFilesImporting(shown)
-}
-
-@Composable
-internal fun Loading(verticalPadding: Dp = 32.dp) {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = verticalPadding),
-        contentAlignment = Alignment.Center,
-    ) {
-        InfiniteProgressIndicator(size = 24.dp)
-    }
 }

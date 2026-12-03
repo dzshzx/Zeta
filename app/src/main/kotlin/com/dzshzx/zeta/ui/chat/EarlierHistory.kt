@@ -1,14 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,8 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import kotlinx.coroutines.flow.distinctUntilChanged
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -84,18 +80,7 @@ fun EarlierHistoryRow(
                     color = colors.primary,
                 )
             EarlierState.Loading ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                ) {
-                    InfiniteProgressIndicator(size = 16.dp)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = Strings.chatLoadingEarlier(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = colors.onBackgroundVariant,
-                    )
-                }
+                LoadingPlaceholder(text = Strings.chatLoadingEarlier(), fill = true)
             is EarlierState.Failed ->
                 Text(
                     text =
