@@ -5041,7 +5041,7 @@ object Strings {
     fun coreCwdNoticeLocal(cwd: String): String = catalog.say("coreCwdNoticeLocal", mapOf("cwd" to cwd))
 
     /**
-     * 「Claude Code 未启动：「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
+     * 「Claude Code 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 远程设备上的工作目录进不去时聊天页上的提示。
      */
