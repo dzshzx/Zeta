@@ -330,13 +330,7 @@ private fun TaskPage(
 /** 列表里的一个任务。 */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
-    val tone =
-        when {
-            task.state == TaskState.Failed -> StatusTone.Error
-            task.running -> StatusTone.Running
-            else -> null
-        }
-    val color = tone?.let { statusColor(it) }
+    val color = taskStateTone(task.state)?.let { statusColor(it) }
     ArrowPreference(
         title = TaskLabels.title(task),
         summary = TaskLabels.summary(task, elapsedNow(task)),
@@ -454,11 +448,10 @@ private fun TaskInfoGroup(
     }
 }
 
-/** 状态的语义：在跑是进行中，完成是成功，失败是出错，别的不上色；子代理查看页在跑和结局也照它上色（SubagentScreen）。 */
+/** 状态的语义：在跑是进行中，失败是出错，完成和别的不上色；列表、详情和子代理查看页（SubagentScreen）都照它上色。 */
 internal fun taskStateTone(state: TaskState): StatusTone? =
     when (state) {
         TaskState.Running -> StatusTone.Running
-        TaskState.Completed -> StatusTone.Success
         TaskState.Failed -> StatusTone.Error
         else -> null
     }
