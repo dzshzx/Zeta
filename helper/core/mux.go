@@ -2,7 +2,11 @@ package core
 
 import (
 	"errors"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"strings"
+	"sync"
 )
 
 // Mux 按方法名的前缀（比如 "conv."、"config."）把请求分给各处理器，自己也是一个 Handler：核心上挂的就是它。
@@ -24,17 +28,41 @@ func (m *Mux) Handle(prefix string, h Handler) {
 // HandleAsync 同 Handle，只是这些请求各在自己的 goroutine 里跑、做完再答，不挡同一个客户端后面的请求（要等外部程序的慢请求用）。
 // 应答的先后因此不一定和请求一样。
 func (m *Mux) HandleAsync(prefix string, h Handler) {
-	m.Handle(prefix, async{h})
+	m.Handle(prefix, &async{Handler: h})
 }
 
-type async struct{ Handler }
+type async struct {
+	Handler
+	mu       sync.Mutex
+	draining bool
+	wg       sync.WaitGroup
+}
 
-func (a async) Request(c *Client, r Request) (any, error) {
+func (a *async) Request(c *Client, r Request) (any, error) {
+	a.mu.Lock()
+	if a.draining {
+		a.mu.Unlock()
+		return a.call(c, r)
+	}
+	a.wg.Add(1)
+	a.mu.Unlock()
 	go func() {
-		result, err := a.Handler.Request(c, r)
+		defer a.wg.Done()
+		result, err := a.call(c, r)
 		c.Reply(r.ID, result, err)
 	}()
 	return Later, nil
+}
+
+// call 兜住处理中的 panic：写进日志带上调用栈、答一句出错，不让整个核心进程退出。
+func (a *async) call(c *Client, r Request) (result any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("%s panic: %v\n%s", r.Method, p, debug.Stack())
+			result, err = nil, fmt.Errorf("核心处理 %s 时出错：%v", r.Method, p)
+		}
+	}()
+	return a.Handler.Request(c, r)
 }
 
 func (m *Mux) Request(c *Client, r Request) (any, error) {
@@ -83,13 +111,18 @@ func (m *Mux) Drain() {
 	}
 }
 
-func (a async) Drain() {
+// Drain：不再为新请求另起 goroutine，先让底层处理器收尾，再等所有在途异步请求做完。
+func (a *async) Drain() {
+	a.mu.Lock()
+	a.draining = true
+	a.mu.Unlock()
 	if d, ok := a.Handler.(Drainer); ok {
 		d.Drain()
 	}
+	a.wg.Wait()
 }
 
-func (a async) Release() {
+func (a *async) Release() {
 	if r, ok := a.Handler.(Releaser); ok {
 		r.Release()
 	}
