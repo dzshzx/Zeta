@@ -17,9 +17,9 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.turn
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
@@ -41,20 +41,24 @@ fun statusText(status: SessionStatus): String =
         Activity.Idle -> Strings.sidebarStatusIdle()
     }
 
-@Composable
-private fun statusColor(activity: Activity): Color =
+/** 会话状态的语义：等你确认、回答中和后台在跑、有新回答各一种；空闲不上色，用灰字。 */
+private fun activityTone(activity: Activity): StatusTone? =
     when (activity) {
-        Activity.Waiting -> StatusWarning
+        Activity.Waiting -> StatusTone.AwaitingUser
         Activity.Answering,
-        Activity.Background -> MiuixTheme.colorScheme.primary
-        Activity.Unread -> MiuixTheme.colorScheme.success
-        Activity.Idle -> MiuixTheme.colorScheme.onSurfaceVariantSummary
+        Activity.Background -> StatusTone.Running
+        Activity.Unread -> StatusTone.Success
+        Activity.Idle -> null
     }
+
+@Composable
+private fun activityColor(activity: Activity): Color =
+    statusColor(activityTone(activity), MiuixTheme.colorScheme.onSurfaceVariantSummary)
 
 /** 会话列表行尾的状态：一个记号加两三个字，颜色跟着状态走。记号的圆心对着文字字形的中线。 */
 @Composable
 fun SessionStatusLabel(status: SessionStatus) {
-    val color = statusColor(status.activity)
+    val color = activityColor(status.activity)
     // 字重用常规：中文、英文和数字在各种字体下都是同一个粗细
     val style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Normal)
     Layout(

@@ -16,17 +16,17 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.statusColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** “权限健康”：Zeta 需要或能用到的权限和状态，每项点一下就去修；有 root 时可以一键授予。 */
 @Composable
@@ -138,7 +138,7 @@ private fun PermissionRow(
     val value: @Composable () -> Unit = {
         PreferenceValue(
             if (busy) Strings.settingsPermWorking() else entry.value,
-            color = if (busy) Color.Unspecified else statusColor(entry.status),
+            color = if (busy) Color.Unspecified else permissionStatusColor(entry.status),
             clickable = clickable,
         )
     }
@@ -233,11 +233,14 @@ private fun opensPage(item: PermissionItem): Boolean =
         else -> !item.rootFixable
     }
 
-/** 状态的颜色：缺了是错误色，要注意是警告色，其余 Unspecified（用设置行值的默认颜色）。 */
-@Composable
-internal fun statusColor(status: PermissionStatus): Color =
+/** 状态的语义：缺了是出错，要注意是警告，其余不上色（用设置行值的默认颜色）。 */
+private fun statusTone(status: PermissionStatus): StatusTone? =
     when (status) {
-        PermissionStatus.Missing -> MiuixTheme.colorScheme.error
-        PermissionStatus.Attention -> StatusWarning
-        else -> Color.Unspecified
+        PermissionStatus.Missing -> StatusTone.Error
+        PermissionStatus.Attention -> StatusTone.Warning
+        else -> null
     }
+
+@Composable
+internal fun permissionStatusColor(status: PermissionStatus): Color =
+    statusColor(statusTone(status), Color.Unspecified)

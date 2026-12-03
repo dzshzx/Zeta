@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -75,7 +76,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberNow
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -845,14 +846,14 @@ private fun ToolStatusTrail(step: WorkStep) {
         ToolStatus.Success -> {
             val elapsed = rememberStepElapsed(tool)
             StatusDot(
-                MiuixTheme.colorScheme.success,
+                statusColor(StatusTone.Success),
                 if (elapsed != null) "${Strings.chatDone()} · $elapsed" else Strings.chatDone(),
             )
         }
         ToolStatus.Failed -> {
             val elapsed = rememberStepElapsed(tool)
             StatusDot(
-                MiuixTheme.colorScheme.error,
+                statusColor(StatusTone.Error),
                 if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
             )
         }

@@ -46,10 +46,11 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -112,7 +113,7 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                     ),
-                color = if (list.allDone) colors.success else colors.primary,
+                color = statusColor(if (list.allDone) StatusTone.Success else StatusTone.Running),
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -201,7 +202,7 @@ private fun StatusMark(status: TodoStatus) {
     when (status) {
         TodoStatus.Completed ->
             Box(
-                Modifier.size(15.dp).clip(CircleShape).background(colors.success),
+                Modifier.size(15.dp).clip(CircleShape).background(statusColor(StatusTone.Success)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -213,13 +214,17 @@ private fun StatusMark(status: TodoStatus) {
             }
         TodoStatus.InProgress ->
             Box(
-                Modifier.size(15.dp).border(1.5.dp, colors.primary, CircleShape),
+                Modifier.size(15.dp).border(1.5.dp, statusColor(StatusTone.Running), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(colors.primary))
+                Box(
+                    Modifier.size(6.dp)
+                        .clip(CircleShape)
+                        .background(statusColor(StatusTone.Running)),
+                )
             }
         TodoStatus.Pending ->
-            Box(Modifier.size(15.dp).border(1.2.dp, colors.onSurfaceVariantActions, CircleShape))
+            Box(Modifier.size(15.dp).border(1.2.dp, statusColor(StatusTone.Neutral), CircleShape))
     }
 }
 
@@ -228,7 +233,7 @@ private fun StatusMark(status: TodoStatus) {
 private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
     if (allDone) {
         Box(
-            Modifier.size(16.dp).clip(CircleShape).background(MiuixTheme.colorScheme.success),
+            Modifier.size(16.dp).clip(CircleShape).background(statusColor(StatusTone.Success)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(

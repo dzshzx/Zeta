@@ -80,10 +80,11 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import kotlinx.coroutines.CoroutineScope
@@ -419,7 +420,7 @@ private fun DragHandle() {
 @Composable
 private fun Header(title: String, failed: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val accent = if (failed) colors.error else colors.success
+    val accent = statusColor(if (failed) StatusTone.Error else StatusTone.Success)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = ContentPadding),
         verticalAlignment = Alignment.CenterVertically,

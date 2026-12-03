@@ -43,7 +43,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.statusColor
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalTime
@@ -231,7 +232,7 @@ private fun ListenerMissing(hub: ConversationHub, rules: List<NotifyRule>) {
                 PermissionId.NotificationListener,
                 Strings.notifyListenerMissing(),
                 Strings.notifyListenerMissingSummary(),
-                if (rules.any { it.enabled }) MiuixTheme.colorScheme.error else StatusWarning,
+                statusColor(if (rules.any { it.enabled }) StatusTone.Error else StatusTone.Warning),
             )
         }
     }
@@ -611,7 +612,10 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
                     BasicComponent(
                         title = Strings.notifyRiskyTitle(),
                         summary = Strings.notifyRiskySummary(),
-                        titleColor = BasicComponentDefaults.titleColor(color = StatusWarning),
+                        titleColor =
+                            BasicComponentDefaults.titleColor(
+                                color = statusColor(StatusTone.Warning),
+                            ),
                     )
                 }
             }
@@ -756,7 +760,7 @@ private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
     BasicComponent(
         title = Strings.notifyModeRisk(riskLabel),
         summary = riskSummary,
-        titleColor = BasicComponentDefaults.titleColor(color = StatusWarning),
+        titleColor = BasicComponentDefaults.titleColor(color = statusColor(StatusTone.Warning)),
     )
 }
 

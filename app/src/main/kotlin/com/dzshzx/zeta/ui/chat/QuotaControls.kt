@@ -20,19 +20,24 @@ import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.statusColor
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 额度严重程度的颜色：严重红色，警告是 [StatusWarning]，平时用 [normal]。额度窗口、各台设备页的账号摘要共用。 */
+/** 额度严重程度的语义：严重是出错，警告是警告，平时不上色。 */
+fun severityTone(severity: QuotaSeverity): StatusTone? =
+    when (severity) {
+        QuotaSeverity.Critical -> StatusTone.Error
+        QuotaSeverity.Warning -> StatusTone.Warning
+        QuotaSeverity.Normal -> null
+    }
+
+/** 额度严重程度的颜色，平时用 [normal]。额度窗口、各台设备页的账号摘要、远端负载共用。 */
 @Composable
 fun severityColor(severity: QuotaSeverity, normal: Color): Color =
-    when (severity) {
-        QuotaSeverity.Critical -> MiuixTheme.colorScheme.error
-        QuotaSeverity.Warning -> StatusWarning
-        QuotaSeverity.Normal -> normal
-    }
+    statusColor(severityTone(severity), normal)
 
 /** 额度里「几分钟后重置」「几分钟前更新」是中枢按读的那一刻写的：显示着额度时每分钟向中枢重读一次，跟上时间。 */
 @Composable

@@ -28,7 +28,7 @@ import com.dzshzx.zeta.core.claude.McpTool
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -40,7 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -63,17 +63,19 @@ private fun stateLabel(state: McpState?): String =
         else -> Strings.setupMcpStateUnknown()
     }
 
-/** 服务器状态在设置行右边的颜色：连上、连不上、要登录各有颜色，其余是普通值的颜色。 */
-@Composable
-private fun stateColor(state: McpState?): Color =
+/** 服务器状态的语义：连上、连不上各一种，部分连上、要登录、连接中算警告；其余不上色（用设置行值的默认颜色）。 */
+private fun stateTone(state: McpState?): StatusTone? =
     when (state?.state) {
-        "connected" -> MiuixTheme.colorScheme.success
-        "failed" -> MiuixTheme.colorScheme.error
+        "connected" -> StatusTone.Success
+        "failed" -> StatusTone.Error
         "partial",
         "auth",
-        "pending" -> StatusWarning
-        else -> Color.Unspecified
+        "pending" -> StatusTone.Warning
+        else -> null
     }
+
+@Composable
+private fun stateColor(state: McpState?): Color = statusColor(stateTone(state), Color.Unspecified)
 
 private fun typeLabel(type: String): String =
     when (type) {

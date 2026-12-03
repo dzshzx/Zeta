@@ -78,6 +78,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -91,7 +92,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -1505,7 +1506,7 @@ private fun SessionHarnessMark(
                         .size(8.dp)
                         .background(ringColor, CircleShape)
                         .padding(1.25.dp)
-                        .background(colors.success, CircleShape),
+                        .background(statusColor(StatusTone.Success), CircleShape),
             )
         }
     }

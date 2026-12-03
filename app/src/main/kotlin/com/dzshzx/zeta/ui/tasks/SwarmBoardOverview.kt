@@ -18,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,13 +28,13 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -95,7 +94,7 @@ private fun SwarmAlertsList(
 
 @Composable
 private fun SwarmAlertBanner(text: String, clickable: Boolean, onClick: () -> Unit) {
-    val warning = StatusWarning
+    val warning = statusColor(StatusTone.Warning)
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -308,7 +307,8 @@ private fun SwarmMemberRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val working = member.status.equals("working", ignoreCase = true)
-    val metaColor = if (hasAlert) StatusWarning else colors.onSurfaceVariantSummary
+    val metaColor =
+        if (hasAlert) statusColor(StatusTone.Warning) else colors.onSurfaceVariantSummary
 
     Row(
         modifier =
@@ -381,13 +381,13 @@ private fun MemberStatusEnd(
 ) {
     val colors = MiuixTheme.colorScheme
     val statusLabel = member.statusText.ifBlank { member.status }
-    val statusColor = memberStatusColor(member.status, hasAlert)
+    val textColor = statusColor(memberTextTone(member.status, hasAlert))
     val weight = if (working || hasAlert) FontWeight.Medium else FontWeight.Normal
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = statusLabel,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, fontWeight = weight),
-            color = statusColor,
+            color = textColor,
             maxLines = 1,
         )
         if (clickable) {
@@ -404,33 +404,30 @@ private fun MemberStatusEnd(
 
 @Composable
 private fun MemberStatusDot(status: String, hasAlert: Boolean) {
-    val colors = MiuixTheme.colorScheme
-    when {
-        hasAlert -> Box(Modifier.size(8.dp).clip(CircleShape).background(colors.error))
-        status.equals("working", ignoreCase = true) ->
-            Box(Modifier.size(8.dp).clip(CircleShape).background(colors.success))
-        status.equals("waiting", ignoreCase = true) ->
-            Box(
-                Modifier.size(8.dp)
-                    .clip(CircleShape)
-                    .border(1.5.dp, colors.onSurfaceVariantActions, CircleShape),
-            )
-        else ->
-            Box(
-                Modifier.size(8.dp).clip(CircleShape).background(colors.disabledOnSecondaryVariant),
-            )
+    val color = statusColor(memberDotTone(status, hasAlert))
+    if (!hasAlert && status.equals("waiting", ignoreCase = true)) {
+        Box(Modifier.size(8.dp).clip(CircleShape).border(1.5.dp, color, CircleShape))
+    } else {
+        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
     }
 }
 
-@Composable
-private fun memberStatusColor(status: String, hasAlert: Boolean): Color {
-    val colors = MiuixTheme.colorScheme
-    return when {
-        hasAlert -> StatusWarning
-        status.equals("working", ignoreCase = true) -> colors.success
-        else -> colors.onSurfaceVariantActions
+/** 成员状态点的语义：有告警出错，工作中成功，等待中性（空心环），其余停用。 */
+private fun memberDotTone(status: String, hasAlert: Boolean): StatusTone =
+    when {
+        hasAlert -> StatusTone.Error
+        status.equals("working", ignoreCase = true) -> StatusTone.Success
+        status.equals("waiting", ignoreCase = true) -> StatusTone.Neutral
+        else -> StatusTone.Disabled
     }
-}
+
+/** 成员状态文字的语义：有告警警告，工作中成功，其余中性。 */
+private fun memberTextTone(status: String, hasAlert: Boolean): StatusTone =
+    when {
+        hasAlert -> StatusTone.Warning
+        status.equals("working", ignoreCase = true) -> StatusTone.Success
+        else -> StatusTone.Neutral
+    }
 
 @Composable
 private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () -> Unit) {
@@ -459,7 +456,9 @@ private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () 
 /** 独立的状态提示卡片（多机不支持或读盘出错），保持 Miuix 无边框圆角风格。 */
 @Composable
 internal fun SwarmNoticeCard(text: String, isWarning: Boolean = true) {
-    val accent = if (isWarning) StatusWarning else MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val accent =
+        if (isWarning) statusColor(StatusTone.Warning)
+        else MiuixTheme.colorScheme.onSurfaceVariantSummary
     val container =
         if (isWarning) accent.copy(alpha = 0.12f) else MiuixTheme.colorScheme.surfaceContainer
     Box(

@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
@@ -41,7 +41,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
-import com.dzshzx.zeta.ui.components.success
+import com.dzshzx.zeta.ui.components.statusColor
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Switch
@@ -179,7 +179,7 @@ private fun McpServerRow(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(Modifier.size(8.dp).background(statusColor(server.status), CircleShape))
+            Box(Modifier.size(8.dp).background(statusColor(statusTone(server.status)), CircleShape))
             Spacer(Modifier.size(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -225,17 +225,14 @@ private fun RowAction(server: McpServer, callbacks: McpRowCallbacks) {
     }
 }
 
-/** 状态点：已连接绿、需要登录橙、出错红，已关闭、连接中和别的灰。 */
-@Composable
-private fun statusColor(status: McpServerStatus): Color {
-    val colors = MiuixTheme.colorScheme
-    return when (status) {
-        McpServerStatus.Connected -> colors.success
-        McpServerStatus.NeedsAuth -> StatusWarning
-        McpServerStatus.Failed -> colors.error
-        else -> colors.disabledOnSecondaryVariant
+/** 状态点的语义：已连接成功、需要登录警告、出错，已关闭、连接中和别的算停用。 */
+private fun statusTone(status: McpServerStatus): StatusTone =
+    when (status) {
+        McpServerStatus.Connected -> StatusTone.Success
+        McpServerStatus.NeedsAuth -> StatusTone.Warning
+        McpServerStatus.Failed -> StatusTone.Error
+        else -> StatusTone.Disabled
     }
-}
 
 /**
  * 登录视图：浏览器已经打开登录页（[McpPanelState.startLogin] 之后）。要粘回网址的说三步、给「再次打开」「复制网址」和输入框； 不用粘贴的（claude.ai
