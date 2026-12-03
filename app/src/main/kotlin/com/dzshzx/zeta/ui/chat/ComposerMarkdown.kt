@@ -178,14 +178,14 @@ private fun closes(line: String, mark: String, j: Int): Boolean {
 
 /**
  * 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。颜色取回答的 Markdown 样式 [answer]： 标记符号用它的
- * markerColor，引用用次要色，行内代码的底色和列表记号的颜色同回答的行内代码、链接。
+ * secondaryColor，引用也用它，行内代码的底色和列表记号的颜色同回答的行内代码、链接。
  */
 class ComposerMarkdownStyle(answer: MarkdownStyle) : OutputTransformation {
     private val code = SpanStyle(fontFamily = MonoFont, fontSize = 0.9.em)
     private val styles =
         mapOf(
             ComposerMark.Marker to
-                SpanStyle(color = answer.markerColor, fontWeight = FontWeight.Normal),
+                SpanStyle(color = answer.secondaryColor, fontWeight = FontWeight.Normal),
             ComposerMark.Bold to SpanStyle(fontWeight = FontWeight.Bold),
             ComposerMark.Italic to SpanStyle(fontStyle = FontStyle.Italic),
             ComposerMark.Strike to SpanStyle(textDecoration = TextDecoration.LineThrough),

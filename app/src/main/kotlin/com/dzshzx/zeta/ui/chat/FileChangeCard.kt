@@ -141,7 +141,7 @@ internal fun FilePathBar(
             Text(
                 text = label,
                 style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
             )
         }
@@ -150,7 +150,7 @@ internal fun FilePathBar(
                 text = path,
                 style =
                     MiuixTheme.textStyles.footnote2.copy(fontFamily = MonoFont, fontSize = 11.sp),
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
                 modifier = Modifier.weight(1f),
@@ -378,7 +378,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
                     Text(
                         label,
                         style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-                        color = colors.onBackgroundVariant,
+                        color = colors.onSurfaceVariantSummary,
                         maxLines = 1,
                     )
                 }

@@ -370,7 +370,7 @@ fun AnswerBlock(
                 CopyIconButton(
                     text = item.text,
                     size = IconButtonSize.Small,
-                    tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 actions?.invoke()
             }
@@ -434,7 +434,7 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
             Text(
                 text = item.said(),
                 style = MiuixTheme.textStyles.footnote1,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
             )
         }
     }

@@ -541,7 +541,7 @@ private fun DocumentCardHeader(
             Text(
                 text = if (overLimit) Strings.setupClaudeOverLimit(sizeLine) else sizeLine,
                 style = MiuixTheme.textStyles.footnote2,
-                color = if (overLimit) colors.error else colors.onBackgroundVariant,
+                color = if (overLimit) colors.error else colors.onSurfaceVariantSummary,
             )
         }
         SegmentedTabs(
@@ -608,7 +608,7 @@ private fun DocumentPreview(
             Text(
                 text = placeholder,
                 style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
         return

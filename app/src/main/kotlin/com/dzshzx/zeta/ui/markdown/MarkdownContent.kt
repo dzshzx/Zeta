@@ -221,7 +221,7 @@ private class MarkdownRenderScope(
     val reveal: SmoothTextRevealCoordinator?,
     val inQuote: Boolean = false,
 ) {
-    fun quoted() = MarkdownRenderScope(style.quoted(), reveal, inQuote = true)
+    fun quoted() = MarkdownRenderScope(style, reveal, inQuote = true)
 }
 
 /** 代码块默认折行状态，仅由 [MarkdownCodeBlock] 订阅，避免切换时触发非代码块重组。 */
@@ -666,13 +666,13 @@ private fun RowScope.ListMarker(
                 checked = item.checked,
                 modifier = markerModifier.padding(top = topInset),
                 lineHeightSp = firstLineHeightSp,
-                uncheckedTint = style.markerColor,
+                uncheckedTint = style.secondaryColor,
             )
         ordered ->
             Text(
                 text = "${item.number}.",
                 style = style.body.copy(fontWeight = FontWeight.Medium),
-                color = style.markerColor,
+                color = style.secondaryColor,
                 textAlign = TextAlign.Start,
                 modifier = markerModifier.alignByBaseline(),
             )
@@ -680,7 +680,7 @@ private fun RowScope.ListMarker(
             BulletMarker(
                 depth = depth,
                 answer = style.tone == MarkdownTone.Answer,
-                color = style.markerColor,
+                color = style.secondaryColor,
                 modifier = markerModifier.padding(top = topInset),
                 lineHeightSp = firstLineHeightSp,
             )

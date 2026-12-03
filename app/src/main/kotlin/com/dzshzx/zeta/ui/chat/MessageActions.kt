@@ -255,7 +255,7 @@ private fun ActionButton(
         description,
         size = IconButtonSize.Small,
         enabled = enabled,
-        tint = MiuixTheme.colorScheme.onBackgroundVariant,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         onClick = onClick,
     )
 

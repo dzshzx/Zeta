@@ -444,12 +444,12 @@ private fun LazyListScope.previewItems(
             Text(
                 text = shown.path,
                 style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
             Text(
                 text = entrySummary(context, shown.entry),
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
@@ -561,7 +561,7 @@ private fun EntryRow(
     val startAction: @Composable () -> Unit = {
         SettingsIcon(
             icon,
-            tint = if (entry.directory) colors.primary else colors.onBackgroundVariant,
+            tint = if (entry.directory) colors.primary else colors.onSurfaceVariantSummary,
         )
     }
     LongPressMenu(entries = listOf(MenuEntry(items = actions))) {

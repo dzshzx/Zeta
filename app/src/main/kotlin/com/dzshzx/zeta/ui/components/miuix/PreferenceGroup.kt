@@ -83,7 +83,8 @@ internal fun GroupFrame(
 
 /**
  * 直接放在页面底板上的一段说明：卡片下面、列表末尾、页顶副标题（照 Eta 的 FooterHint）。成句的说明要读得清，颜色用 onSurfaceVariantSummary；偏淡的
- * onBackgroundVariant 只留给分组小标题这类短标签。卡片、对话框、面板里的小号说明用 [SmallNote]。出错或告警不用它染色，用提示块 ListNotice。
+ * onBackgroundVariant 只留给分组小标题、字段名这类短标签和占位的字、图标。卡片、对话框、面板里的小号说明用 [SmallNote]。出错或告警不用它染色，用提示块
+ * ListNotice。
  */
 @Composable
 fun FooterHint(summary: String, modifier: Modifier = Modifier) {

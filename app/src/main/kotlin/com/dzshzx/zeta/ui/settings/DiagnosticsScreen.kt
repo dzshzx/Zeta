@@ -481,14 +481,14 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
                 DiagLevel.Warn -> StatusTone.Warning
                 DiagLevel.Info -> null
             },
-            colors.onBackgroundVariant,
+            colors.onSurfaceVariantSummary,
         )
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = DiagEntries.shortTime(entry.at, zone) + " · " + entry.topic.label,
                 style = MiuixTheme.textStyles.footnote1,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
                 modifier = Modifier.weight(1f),
             )
             Text(
@@ -532,7 +532,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
                 Text(
                     text = file.path,
                     style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
                 Text(
                     text =
@@ -546,7 +546,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
                                 " · " + Strings.diagTailOnly(DiagScripts.TAIL_BYTES / 1024)
                             else "",
                     style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
             }
         }

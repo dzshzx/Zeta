@@ -270,7 +270,7 @@ private fun StageControls(
         val app = focus.appName
         Text(
             text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            color = if (held) ink else MiuixTheme.colorScheme.onBackgroundVariant,
+            color = if (held) ink else MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

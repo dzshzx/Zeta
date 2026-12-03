@@ -157,7 +157,7 @@ private fun PhoneReadAloudButton(answer: AnswerItem) {
         contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
         size = IconButtonSize.Small,
         selected = active,
-        tint = MiuixTheme.colorScheme.onBackgroundVariant,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     ) {
         ReadAloud.toggle(context, answer.id, answer.text)
     }

@@ -146,7 +146,7 @@ private fun QueuedRow(
                 text = "${index + 1}",
                 style = MiuixTheme.textStyles.footnote2,
                 fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         },
         onClick = { onRecall(message) },
@@ -202,7 +202,7 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
             Text(
                 "+$extra",
                 style = MiuixTheme.textStyles.footnote2,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }

@@ -537,7 +537,7 @@ private fun ColumnScope.ThoughtLine(thought: String) {
     ) {
         Text(
             text = last,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.sp,
             lineHeight = 14.sp,
             maxLines = 1,
@@ -567,7 +567,7 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
     ) {
         Text(
             text = title.ifBlank { Strings.overlayNewConversation() },
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -578,7 +578,7 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
             MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(13.dp),
-            tint = colors.onBackgroundVariant,
+            tint = colors.onSurfaceVariantSummary,
         )
     }
 }

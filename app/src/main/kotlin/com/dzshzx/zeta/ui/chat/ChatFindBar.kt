@@ -213,7 +213,7 @@ fun ChatFindBar(
                     style = MiuixTheme.textStyles.footnote1,
                     color =
                         if (count == 0) colors.onSurfaceVariantActions
-                        else colors.onBackgroundVariant,
+                        else colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     modifier = Modifier.padding(start = 8.dp, end = 2.dp),
                 )
@@ -246,7 +246,7 @@ fun ChatFindBar(
                     else -> Strings.chatFindHint()
                 },
             style = MiuixTheme.textStyles.footnote2,
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),
         )
     }
@@ -278,6 +278,6 @@ private fun BarButton(
         description,
         size = IconButtonSize.Medium,
         enabled = enabled,
-        tint = MiuixTheme.colorScheme.onBackgroundVariant,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         onClick = onClick,
     )

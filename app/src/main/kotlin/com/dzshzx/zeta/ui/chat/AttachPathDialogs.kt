@@ -573,7 +573,7 @@ private fun PathDialogContent(
                             color =
                                 when (current) {
                                     is Resolution.Ready -> colors.primary
-                                    Resolution.Checking -> colors.onBackgroundVariant
+                                    Resolution.Checking -> colors.onSurfaceVariantSummary
                                     else -> colors.error
                                 },
                             maxLines = 1,
