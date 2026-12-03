@@ -52,6 +52,7 @@ import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.withInlineBlock
 import com.dzshzx.zeta.ui.components.withInlineCode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -254,6 +255,7 @@ private fun SwarmPostCard(
     val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor()
     val containerColor by animateColorAsState(targetBg, label = "swarm-post-bg")
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
+    // 左侧色条标出成员自己发的帖子，协调者的交办和频道变更不带。色条画在内容左边的留白里，带不带色条的卡片内容左缘一样
     val showAccentBar = !isBrief && msg.control == null
     val barColor = colors.primary
 
@@ -270,7 +272,7 @@ private fun SwarmPostCard(
                             val inset = 12.dp.toPx()
                             drawRoundRect(
                                 color = barColor,
-                                topLeft = Offset(10.dp.toPx(), inset),
+                                topLeft = Offset(6.dp.toPx(), inset),
                                 size = Size(strokeW, (size.height - inset * 2).coerceAtLeast(0f)),
                                 cornerRadius = CornerRadius(strokeW, strokeW),
                             )
@@ -279,12 +281,7 @@ private fun SwarmPostCard(
                         Modifier
                     },
                 )
-                .padding(
-                    start = if (showAccentBar) 22.dp else 16.dp,
-                    end = 16.dp,
-                    top = 13.dp,
-                    bottom = 14.dp,
-                ),
+                .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             SwarmPostHeader(msg, isBrief)
@@ -391,21 +388,13 @@ private fun buildSwarmBodyText(
 ): AnnotatedString {
     val tokens = tokenizeSwarmBody(text, seqRefs)
     val mentionStyle = SpanStyle(color = primary, fontWeight = FontWeight.Medium)
+    // 编号引用和行内代码同一种圆角底块，底色用主题色的淡底表示能点；按下时字变淡
     val seqStyles =
         TextLinkStyles(
-            style =
-                SpanStyle(
-                    color = primary,
-                    background = primary.copy(alpha = 0.12f),
-                    fontWeight = FontWeight.Medium,
-                ),
-            pressedStyle =
-                SpanStyle(
-                    color = primary,
-                    background = primary.copy(alpha = 0.24f),
-                    fontWeight = FontWeight.SemiBold,
-                ),
+            style = SpanStyle(color = primary, fontWeight = FontWeight.Medium),
+            pressedStyle = SpanStyle(color = primary.copy(alpha = 0.6f)),
         )
+    val seqFill = primary.copy(alpha = 0.12f)
     return buildAnnotatedString {
         tokens.forEach { token ->
             when (token) {
@@ -420,7 +409,7 @@ private fun buildSwarmBodyText(
                             linkInteractionListener = { onLocateSeq(token.seq) },
                         ),
                     ) {
-                        append(" ${token.label} ")
+                        withInlineBlock(SpanStyle(), fill = seqFill) { append(token.label) }
                     }
             }
         }
