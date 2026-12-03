@@ -12,7 +12,8 @@ import org.junit.Test
 /**
  * 测试里不直接用这几个 Compose 测试函数：
  * - performScrollTo / performScrollToNode（截图测试）：时钟不自动前进时会死循环，用 [ShotTest.scrollIntoView]；
- * - Compose 测试规则的 waitUntil（所有测试）：不执行主线程排队的消息，等后台线程投回来的结果会偶尔等不到，用 core 的 awaitMain。
+ * - Compose 测试规则的 waitUntil（所有测试）：不执行主线程排队的消息，等后台线程投回来的结果会偶尔等不到，用 core 的
+ *   awaitMain；等页面协程（rememberCoroutineScope）的结果用 [ShotTest.awaitUi]。
  */
 class ShotSourcesTest {
     /** [dir] 下有一行匹配 [pattern] 的源文件，ShotTest 自己和这个检查除外。 */
@@ -33,7 +34,7 @@ class ShotSourcesTest {
     @Test
     fun noComposeWaitUntil() =
         assertEquals(
-            "改用 awaitMain()",
+            "改用 awaitMain() 或 ShotTest.awaitUi()",
             emptyList<String>(),
             offenders("src/test/kotlin", Regex("""compose\.waitUntil\(""")),
         )

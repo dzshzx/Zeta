@@ -3,6 +3,7 @@ package com.dzshzx.zeta.shots
 import android.animation.ValueAnimator
 import android.app.Application
 import android.content.ComponentName
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import org.junit.rules.RuleChain
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -166,6 +168,23 @@ abstract class ShotTest {
             compose.mainClock.advanceTimeByFrame()
         }
         compose.waitForIdle()
+    }
+
+    /**
+     * 等界面上的异步结果：每轮推一帧 Compose 时钟、执行主线程排队的消息，再看 [condition]，[timeoutMs] 毫秒内等不到就失败。页面里
+     * rememberCoroutineScope 启动的协程跑在 Compose 测试的调度器上，只有推 Compose 时钟才往下走；core 的 awaitMain
+     * 只执行主线程到点的消息， 后台活儿（探测、读文件）慢于上一次推钟时，接续的协程就一直不跑，等这类结果要用这个。
+     */
+    fun awaitUi(timeoutMs: Long = 20_000, condition: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            compose.mainClock.advanceTimeByFrame()
+            shadowOf(Looper.getMainLooper()).idle()
+            if (condition()) return
+            if (System.currentTimeMillis() > deadline)
+                throw AssertionError("等了 ${timeoutMs / 1000} 秒还没等到")
+            Thread.sleep(10)
+        }
     }
 
     /**
