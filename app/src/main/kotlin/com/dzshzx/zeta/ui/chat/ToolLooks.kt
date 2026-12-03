@@ -34,7 +34,8 @@ fun ToolLook.iconVector(): ImageVector =
         "checklist" -> MiuixSymbolIcons.SelectAll
         "question" -> MiuixSymbolIcons.ReplyAll
         "sparkle" -> ZetaIcons.Sparkle
-        "timer" -> MiuixSymbolIcons.Timer
+        // Miuix 的沙漏是实心的，和旁边的线条图标放在一起太重；用线条的钟
+        "timer" -> ZetaIcons.Clock
         "puzzle" -> ZetaIcons.Puzzle
         "phone" -> ZetaIcons.Phone
         "tap" -> ZetaIcons.Tap

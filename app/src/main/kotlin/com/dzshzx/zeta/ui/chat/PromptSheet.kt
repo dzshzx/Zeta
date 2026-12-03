@@ -32,6 +32,7 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -60,6 +61,20 @@ fun PromptSheet(
     }
 }
 
+/**
+ * 对话框里一段可能折成好几行的说明：字号、颜色和 Miuix 对话框居中的说明一样，只是左对齐（居中的多行字每行起点不齐，难读）。 放在 customContent 里，左右边距由
+ * [modifier] 给（DialogContentPadding）。
+ */
+@Composable
+internal fun DialogBodyText(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier.fillMaxWidth(),
+        fontSize = MiuixTheme.textStyles.body1.fontSize,
+        color = DialogDefaults.summaryColor(),
+    )
+}
+
 /** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
 private fun denyHintFor(harness: String): String =
     Strings.composerDenyHint(Harnesses.shortTitle(harness))
@@ -86,13 +101,11 @@ private fun ToolSheet(
         show = visible,
         onDismissRequest = {},
         title = Strings.composerAllowTitle(),
+        // 居中的说明只放一两句短的（做什么、哪个子代理发起）；要执行的命令排在最前，理由再长也不把它挤出首屏
         summary =
-            listOfNotNull(
-                    request.titleSaid(),
-                    agent?.let { Strings.composerFromSubagent(it) },
-                    request.reason,
-                )
-                .joinToString("\n"),
+            listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
+                .joinToString("\n")
+                .ifEmpty { null },
         customContent = {
             Column(Modifier.fillMaxWidth()) {
                 if (detail.isNotBlank()) {
@@ -101,6 +114,14 @@ private fun ToolSheet(
                         Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
                     )
                 }
+                request.reason
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let {
+                        DialogBodyText(
+                            it,
+                            Modifier.padding(horizontal = DialogContentPadding, vertical = 8.dp),
+                        )
+                    }
                 if (always.isNotEmpty()) {
                     DialogOptionRow(
                         title = Strings.composerDontAskAgain(),
@@ -303,13 +324,16 @@ private fun QuestionSheet(
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
     val multi = question.multiSelect
     question.options.forEach { option ->
+        val checked = option.label in answer.chosen && (multi || !answer.otherOn)
         DialogOptionRow(
             title = option.label,
             summary = option.description.ifBlank { null },
             kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
-            checked = option.label in answer.chosen && (multi || !answer.otherOn),
+            checked = checked,
             onCheckedChange = { answer.pick(option.label, multi) },
         )
+        // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
+        if (!multi && checked) ChosenExtras(question, option.preview, answer)
     }
     DialogOptionRow(
         title = Strings.composerQuestionOther(),
@@ -327,13 +351,11 @@ private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
             maxLines = 4,
         )
     }
-    if (!multi && !answer.otherOn) ChosenExtras(question, answer)
 }
 
-/** 单选题选中那项的预览（代码、示意），TUI 在选项旁边显示；带预览的单选题可以给选中的写备注。 */
+/** 单选题选中那项的预览 [preview]（代码、示意），TUI 在选项旁边显示；带预览的单选题可以给选中的写备注。 */
 @Composable
-private fun ChosenExtras(question: Question, answer: QuestionAnswer) {
-    val preview = question.options.firstOrNull { it.label in answer.chosen }?.preview
+private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
     if (preview != null) {
         MonoBlock(preview, Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp))
     }

@@ -61,7 +61,6 @@ internal fun AgentDisplayStrip(
 ) {
     val screen = phone.agentDisplay ?: return
     val asleep by screen.asleep.collectAsState()
-    val colors = MiuixTheme.colorScheme
     ChatStrip(
         modifier = modifier,
         onClick = onOpen,
@@ -85,7 +84,8 @@ internal fun AgentDisplayStrip(
             detail = AnnotatedString(phone.agentDisplayApp ?: Strings.chatNoAppOpen()),
             modifier = Modifier.weight(1f),
         )
-        ChatStripAction(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain(), colors.primary) {
+        // 两个图标键同色：颜色只给状态（前面的圆点），不给操作
+        ChatStripAction(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain()) {
             phone.moveToMainByUser()
         }
         ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatCloseAgentDisplay()) {

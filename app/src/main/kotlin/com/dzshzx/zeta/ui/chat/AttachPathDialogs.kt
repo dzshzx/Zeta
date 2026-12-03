@@ -209,7 +209,10 @@ private fun FolderAttachDialog(
         show = visible,
         title = Strings.composerAttachFolderTitle(),
         summary = null,
-        confirmText = folderConfirmText(resolution),
+        // 目录打不开时只报这一条：不再说怎么共享它，按钮也不提共享（返回上一层或换个目录再看）
+        confirmText =
+            if (browser.browseError != null) Strings.composerAttachRef()
+            else folderConfirmText(resolution),
         confirmEnabled =
             !browser.working &&
                 browser.browseError == null &&
@@ -341,13 +344,15 @@ private fun FolderDialogContent(
         onNavigate = browser::navigate,
         onSystemPicker = onPickTree,
     ) {
-        val status = folderStatus(resolution, idle, conversation.isProcessAlive)
-        SmallNote(
-            status.first,
-            Modifier.padding(top = 8.dp),
-            error = status.second,
-            mono = resolution is Resolution.Ready,
-        )
+        if (browser.browseError == null) {
+            val status = folderStatus(resolution, idle, conversation.isProcessAlive)
+            SmallNote(
+                status.first,
+                Modifier.padding(top = 8.dp),
+                error = status.second,
+                mono = resolution is Resolution.Ready,
+            )
+        }
         browser.error?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
     }
 }
@@ -492,9 +497,8 @@ private fun PathAttachDialog(
         title =
             if (remote) Strings.composerAttachPathOnTitle(hub.backendName(conversation.backend))
             else Strings.composerAttachLinuxPathTitle(),
-        summary =
-            if (remote) Strings.composerAttachPathRemoteSummary()
-            else Strings.composerAttachPathLocalSummary(SharedFolders.LINUX_ROOT),
+        // 说明有三四行，放进内容里左对齐（居中的多行字每行起点不齐）
+        summary = null,
         confirmText =
             if (current is Resolution.NeedsRestart) Strings.composerRestartAndAttach()
             else Strings.composerAttachRef(),
@@ -508,9 +512,17 @@ private fun PathAttachDialog(
         },
         onDismissRequest = onDismiss,
     ) {
-        PathDialogContent(current, input, { input = it }, home, idle, conversation.cwd)
+        Column {
+            DialogBodyText(pathDialogSummary(remote), Modifier.padding(bottom = 12.dp))
+            PathDialogContent(current, input, { input = it }, home, idle, conversation.cwd)
+        }
     }
 }
+
+/** 引用路径对话框的说明：远程设备上直接写路径，手机本机还要说手机上的目录怎么进 Linux。 */
+private fun pathDialogSummary(remote: Boolean): String =
+    if (remote) Strings.composerAttachPathRemoteSummary()
+    else Strings.composerAttachPathLocalSummary(SharedFolders.LINUX_ROOT)
 
 /**
  * 按下引用路径的确认键：看得到的直接引用；要重启的先结束进程、换核心（[restartAndAttach]），期间 [setWorking] 为真，没成时把原因交给 [onFailed]；
@@ -571,11 +583,8 @@ private fun PathDialogContent(
                             text = text,
                             style = MiuixTheme.textStyles.footnote1,
                             color =
-                                when (current) {
-                                    is Resolution.Ready -> colors.primary
-                                    Resolution.Checking -> colors.onSurfaceVariantSummary
-                                    else -> colors.error
-                                },
+                                if (current is Resolution.Ready) colors.primary
+                                else colors.onSurfaceVariantSummary,
                             maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp),
                         )
@@ -588,13 +597,11 @@ private fun PathDialogContent(
     }
 }
 
-/** 跟在路径输入框末尾的查询结果；还没输入时没有。 */
+/** 跟在路径输入框末尾的查询结果：是文件还是文件夹、正在查。用不了时不写，原因只在框下面说一遍。 */
 private fun pathKindLabel(current: Resolution?): String? =
     when (current) {
         is Resolution.Ready ->
             if (current.folder) Strings.composerKindFolder() else Strings.composerKindFile()
-        is Resolution.NeedsRestart -> Strings.composerKindNotVisible()
-        is Resolution.Problem -> Strings.composerKindUnavailable()
         Resolution.Checking -> Strings.composerKindChecking()
         else -> null
     }

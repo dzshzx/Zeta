@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -89,12 +90,13 @@ private fun GalleryPager(refs: List<ImageRef>, modifier: Modifier) {
             key = { page -> latest[page].key },
         ) { page ->
             val ref = latest[page]
-            GalleryPage(ref, onRatio = { ratios[ref.key] = it }, onOpen = { viewing = page })
+            GalleryPage(
+                ref,
+                counter = "${page + 1} / ${latest.size}",
+                onRatio = { ratios[ref.key] = it },
+                onOpen = { viewing = page },
+            )
         }
-        PageCounter(
-            "${pager.currentPage + 1} / ${refs.size}",
-            Modifier.align(Alignment.BottomEnd).padding(8.dp),
-        )
     }
     viewing?.let { start ->
         ImageViewer(refs, start) { last ->
@@ -126,38 +128,55 @@ private fun Modifier.galleryHeight(pager: PagerState, ratioOf: (Int) -> Float?):
         layout(width, height) { placeable.place(0, 0) }
     }
 
-/** 图片组的一页：图按比例放进这一页、居中，点了全屏看；网络图没开自动加载时是「加载图片」，取不到时是一行说明。 */
+/**
+ * 图片组的一页：图按比例放进这一页、居中，点了全屏看；网络图没开自动加载时是「加载图片」，取不到时是一行说明。 页码 [counter] 压在图的右下角，跟着图走
+ * （竖图比翻页区窄，标在翻页区角上会落到图外）；还没有图时标在这一页的右下角。
+ */
 @Composable
-private fun GalleryPage(ref: ImageRef, onRatio: (Float) -> Unit, onOpen: () -> Unit) {
+private fun GalleryPage(
+    ref: ImageRef,
+    counter: String,
+    onRatio: (Float) -> Unit,
+    onOpen: () -> Unit,
+) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (ref is RemoteImage && waitsForTap(ref)) {
             RemoteImagePrompt(ref)
+            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
         } else {
-            LoadedPage(ref, onRatio, onOpen)
+            LoadedPage(ref, counter, onRatio, onOpen)
         }
     }
 }
 
 @Composable
-private fun LoadedPage(ref: ImageRef, onRatio: (Float) -> Unit, onOpen: () -> Unit) {
+private fun BoxScope.LoadedPage(
+    ref: ImageRef,
+    counter: String,
+    onRatio: (Float) -> Unit,
+    onOpen: () -> Unit,
+) {
     val loaded = rememberChatImage(ref)
     val bitmap = loaded?.bitmap
     when {
         bitmap != null -> {
             val ratio = bitmap.width.toFloat() / bitmap.height.coerceAtLeast(1)
             LaunchedEffect(ratio) { onRatio(ratio) }
-            Image(
-                bitmap = bitmap,
-                contentDescription = Strings.chatImage(),
-                contentScale = ContentScale.Fit,
-                modifier =
-                    Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true)
-                        .clip(ChatImageShape)
-                        .clickable(onClick = onOpen),
-            )
+            Box(Modifier.aspectRatio(ratio, matchHeightConstraintsFirst = true)) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = Strings.chatImage(),
+                    contentScale = ContentScale.Fit,
+                    modifier =
+                        Modifier.fillMaxSize().clip(ChatImageShape).clickable(onClick = onOpen),
+                )
+                PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+            }
         }
-        loaded == null -> ImageLoading(Modifier.fillMaxSize())
-        else -> ImageUnavailable(ref)
+        else -> {
+            if (loaded == null) ImageLoading(Modifier.fillMaxSize()) else ImageUnavailable(ref)
+            PageCounter(counter, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+        }
     }
 }
 

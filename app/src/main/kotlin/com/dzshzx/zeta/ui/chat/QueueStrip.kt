@@ -58,7 +58,6 @@ fun QueueStrip(
     modifier: Modifier = Modifier,
 ) {
     if (queued.isEmpty()) return
-    val colors = MiuixTheme.colorScheme
     var expanded by rememberSaveable { mutableStateOf(false) }
     val multiple = queued.size > 1
     LaunchedEffect(multiple) { if (!multiple) expanded = false }
@@ -100,7 +99,7 @@ fun QueueStrip(
             Spacer(Modifier.weight(1f))
             // 插话会让排队的消息依次开始，所以只放在标题行上，不分条
             if (!steering)
-                ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), colors.primary, onSteer)
+                ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
         }
     }
 }
@@ -215,13 +214,7 @@ private fun PreviewText(message: ConvMessage, style: TextStyle) {
 @Composable
 private fun Actions(steering: Boolean, onSteer: () -> Unit, onRemove: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (!steering)
-            ChatStripAction(
-                ZetaIcons.Bolt,
-                Strings.chatSteerNow(),
-                MiuixTheme.colorScheme.primary,
-                onSteer,
-            )
+        if (!steering) ChatStripAction(ZetaIcons.Bolt, Strings.chatSteerNow(), onClick = onSteer)
         ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatRemoveQueued(), onClick = onRemove)
     }
 }

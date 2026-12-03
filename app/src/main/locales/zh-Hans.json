@@ -16,7 +16,7 @@
   "@chatEnd": {
     "description": "结束对话确认框的确认按钮。"
   },
-  "chatEndSummaryAt": "该会话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。",
+  "chatEndSummaryAt": "该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。",
   "@chatEndSummaryAt": {
     "description": "结束确认框的说明：会话正在别处运行。place 是 chatPlace* 那几句说的在哪，或 chatPlaceElsewhere。",
     "placeholders": {
@@ -26,7 +26,7 @@
       }
     }
   },
-  "chatEndSummaryActive": "该会话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。",
+  "chatEndSummaryActive": "该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。",
   "@chatEndSummaryActive": {
     "description": "结束确认框的说明：对话还在这里进行。"
   },
@@ -88,7 +88,7 @@
   "@chatAppClaudeDesktop": {
     "description": "占着会话的应用：Claude 桌面应用。放进 chatPlace* 的 app。"
   },
-  "chatSessionRunningAt": "会话正在{place}运行",
+  "chatSessionRunningAt": "对话正在{place}运行",
   "@chatSessionRunningAt": {
     "description": "「别处运行」卡片的标题。place 是 chatPlace* 那几句或 chatPlaceElsewhere。",
     "placeholders": {
@@ -102,11 +102,11 @@
   "@chatOccupantChecking": {
     "description": "「别处运行」卡片的说明：还没查到那边的样子。"
   },
-  "chatOccupantIdleZeta": "当前空闲。接管后对方端的对话会结束，会话将转至此处继续。",
+  "chatOccupantIdleZeta": "当前空闲。接管后对方那边停下，对话在这里继续。",
   "@chatOccupantIdleZeta": {
     "description": "「别处运行」卡片的说明：占着的是另一个 Zeta，闲着。"
   },
-  "chatOccupantIdleOther": "当前空闲。接管后对方进程会退出，会话将转至 Zeta 继续。",
+  "chatOccupantIdleOther": "当前空闲。接管后对方进程退出，对话在 Zeta 继续。",
   "@chatOccupantIdleOther": {
     "description": "「别处运行」卡片的说明：占着的是终端等，闲着。"
   },
@@ -140,7 +140,7 @@
   "@chatTakingOver": {
     "description": "「别处运行」卡片的按钮：正在接管。"
   },
-  "chatTakeOver": "接管会话",
+  "chatTakeOver": "接管对话",
   "@chatTakeOver": {
     "description": "「别处运行」卡片的按钮：把会话接到这里。"
   },
@@ -254,7 +254,7 @@
   "@chatExpand": {
     "description": "可折叠的条目展开（按钮或读屏说明）。"
   },
-  "chatFromSession": "来自会话 {peer}",
+  "chatFromSession": "来自对话 {peer}",
   "@chatFromSession": {
     "description": "别的会话发来的消息上方的标签。",
     "placeholders": {
@@ -513,15 +513,6 @@
       }
     }
   },
-  "chatFindHintEarlierLoading": "搜索提问和回答，不含工具步骤与思考过程；正在载入更早的 {count} 条…",
-  "@chatFindHintEarlierLoading": {
-    "description": "查找栏下面的说明：正在载入更早的记录来查。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatFinding": "查找中",
   "@chatFinding": {
     "description": "查找栏的命中计数处：还在载入更早的记录来查。"
@@ -681,7 +672,7 @@
   "@chatSubagentReadFailed": {
     "description": "子代理查看页步骤区：记录读不出来时出错行的标题，下面是原因原文，行尾是重试。"
   },
-  "chatSubagentMissing": "未找到该子代理的记录：尚未写入，或会话已被删除",
+  "chatSubagentMissing": "未找到该子代理的记录：尚未写入，或对话已被删除",
   "@chatSubagentMissing": {
     "description": "子代理查看页：没有步骤、也找不到记录时的说明。"
   },
@@ -1514,7 +1505,7 @@
   "@composerCost": {
     "description": "用量对话框的一行：按 API 标价算的费用。"
   },
-  "composerCostEstimatedNote": "带 ≈ 的金额按 token 数与 API 标价估算（会话记录中未包含费用）。",
+  "composerCostEstimatedNote": "带 ≈ 的金额按 token 数与 API 标价估算（对话记录里没有费用）。",
   "@composerCostEstimatedNote": {
     "description": "用量对话框累计一节下的注：费用是估的。"
   },
@@ -1538,7 +1529,7 @@
   "@composerContext": {
     "description": "用量对话框的一节：上下文窗口用了多少。"
   },
-  "composerContextEmpty": "发出第一条消息后显示。",
+  "composerContextEmpty": "完成一轮回答后显示，之后可以压缩。",
   "@composerContextEmpty": {
     "description": "上下文一节的说明：还没有数。"
   },
@@ -1596,9 +1587,19 @@
       }
     }
   },
-  "composerEffortMeta": "思考 {level}",
+  "composerUsageModel": "模型：{model}。",
+  "@composerUsageModel": {
+    "description": "上下文一节最后一句：这个对话用的模型（显示名）。",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "Opus 5.5"
+      }
+    }
+  },
+  "composerEffortMeta": "思考强度：{level}。",
   "@composerEffortMeta": {
-    "description": "上下文一节最后一行，模型名后面：用的思考强度。",
+    "description": "上下文一节最后一句，接在模型后面：用的思考强度。",
     "placeholders": {
       "level": {
         "type": "String",
@@ -1708,11 +1709,11 @@
   "@composerAttachFolderTitle": {
     "description": "引用文件夹对话框的标题。"
   },
-  "composerShareAndAttach": "加为共享文件夹并引用",
+  "composerShareAndAttach": "共享并引用",
   "@composerShareAndAttach": {
     "description": "引用文件夹的确认按钮：先把它加为共享文件夹。"
   },
-  "composerRestartAndAttach": "重启 Claude 并引用",
+  "composerRestartAndAttach": "重启并引用",
   "@composerRestartAndAttach": {
     "description": "引用路径的确认按钮：对话进程要重启才看得到它。"
   },
@@ -1720,7 +1721,7 @@
   "@composerAttachRef": {
     "description": "引用文件夹、路径对话框的确认按钮。"
   },
-  "composerBrowseFailed": "无法打开该目录",
+  "composerBrowseFailed": "打不开这个目录（它不存在，或拿不到 root 权限）。返回上一层，或用系统文件选择器选。",
   "@composerBrowseFailed": {
     "description": "引用文件夹：列不出这个目录的子文件夹。"
   },
@@ -1862,7 +1863,7 @@
   "@composerAttachPathRemoteSummary": {
     "description": "引用路径对话框的说明：远程设备。"
   },
-  "composerAttachPathLocalSummary": "输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录需先设为共享文件夹（{root}/<名称>）。",
+  "composerAttachPathLocalSummary": "输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。",
   "@composerAttachPathLocalSummary": {
     "description": "引用路径对话框的说明：手机上的 Linux 环境。",
     "placeholders": {
@@ -1879,14 +1880,6 @@
   "composerKindFile": "文件",
   "@composerKindFile": {
     "description": "引用路径输入框末尾：查到的是文件。"
-  },
-  "composerKindNotVisible": "进程暂不可见",
-  "@composerKindNotVisible": {
-    "description": "引用路径输入框末尾：对话进程要重启才看得到。"
-  },
-  "composerKindUnavailable": "不可用",
-  "@composerKindUnavailable": {
-    "description": "引用路径输入框末尾：不能引用。"
   },
   "composerKindChecking": "检查中…",
   "@composerKindChecking": {
@@ -12527,11 +12520,11 @@
       }
     }
   },
-  "chatArtifactsTitle": "会话产物",
+  "chatArtifactsTitle": "对话产物",
   "@chatArtifactsTitle": {
     "description": "会话产物页标题。"
   },
-  "chatArtifactsEmpty": "这个会话还没有产物",
+  "chatArtifactsEmpty": "这个对话还没有产物",
   "@chatArtifactsEmpty": {
     "description": "会话产物页没有任何产物时的一行。"
   },
@@ -12576,7 +12569,7 @@
   "@chatMcpServers": {
     "description": "聊天页「更多」菜单的一项，也是 MCP 服务器面板的标题（只在 Claude Code 对话里）。"
   },
-  "chatCopySessionLink": "复制会话链接",
+  "chatCopySessionLink": "复制对话链接",
   "@chatCopySessionLink": {
     "description": "聊天页「更多」菜单的一项：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。"
   },
@@ -12584,7 +12577,7 @@
   "@chatMcpRefresh": {
     "description": "MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
   },
-  "chatMcpHint": "只对这个对话生效；要长期增删服务器，去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。",
+  "chatMcpHint": "只对这个对话生效。要长期增删服务器，去设置里这台设备的「Claude Code 配置 › MCP 服务器」。",
   "@chatMcpHint": {
     "description": "MCP 服务器面板标题下的说明。"
   },

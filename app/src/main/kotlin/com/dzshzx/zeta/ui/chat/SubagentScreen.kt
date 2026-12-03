@@ -367,6 +367,7 @@ private fun SubagentStep(
                 modifier = Modifier.padding(vertical = 4.dp),
                 expandedByDefault = true,
                 onOpenSubagent = onOpenSubagent,
+                inset = 12.dp,
             )
         // 之后续派给它的消息
         is UserItem -> UserBubble(item)
