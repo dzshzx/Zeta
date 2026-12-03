@@ -222,12 +222,13 @@ private fun RowAction(server: McpServer, callbacks: McpRowCallbacks) {
     }
 }
 
-/** 状态点的语义：已连接成功、需要登录警告、出错，已关闭、连接中和别的算停用。 */
+/** 状态点的语义：已连接成功、需要登录警告、出错、连接中进行中，已关闭和别的算停用。 */
 private fun statusTone(status: McpServerStatus): StatusTone =
     when (status) {
         McpServerStatus.Connected -> StatusTone.Success
         McpServerStatus.NeedsAuth -> StatusTone.Warning
         McpServerStatus.Failed -> StatusTone.Error
+        McpServerStatus.Pending -> StatusTone.Running
         else -> StatusTone.Disabled
     }
 

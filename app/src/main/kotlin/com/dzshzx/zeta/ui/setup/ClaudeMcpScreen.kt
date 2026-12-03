@@ -63,14 +63,14 @@ private fun stateLabel(state: McpState?): String =
         else -> Strings.setupMcpStateUnknown()
     }
 
-/** 服务器状态的语义：连上、连不上各一种，部分连上、要登录、连接中算警告；其余不上色（用设置行值的默认颜色）。 */
+/** 服务器状态的语义：连上、连不上各一种，部分连上、要登录算警告，连接中算进行中；其余不上色（用设置行值的默认颜色）。 */
 private fun stateTone(state: McpState?): StatusTone? =
     when (state?.state) {
         "connected" -> StatusTone.Success
         "failed" -> StatusTone.Error
         "partial",
-        "auth",
-        "pending" -> StatusTone.Warning
+        "auth" -> StatusTone.Warning
+        "pending" -> StatusTone.Running
         else -> null
     }
 
