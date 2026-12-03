@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core.hub
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
@@ -14,25 +14,24 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.settings.SettingsScreen
 import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
  * 从上一个正式版（v0.7.35）升上来：它的测试版在手机上存下的数据（hub/settings/testdata/upgrade-v0.7.35，来历见那里 Go 测试的
  * UpgradeFixture）照原样放进应用的数据目录，现在的应用和真的 `zeta-hub` 读得出 Android 自己的设置（zeta.xml：Linux 环境、
- * 屏幕常亮）、设备清单、归中枢的设置、常用指令和草稿。置顶记在 Debian 里核心的文件中，由 helper 的 Go 测试读。
+ * 屏幕常亮）、设备清单、本机的自定义名称、归中枢的设置、常用指令和草稿，设置首页上的设备列表和外观照着画。置顶记在 Debian 里 核心的文件中，由 helper 的 Go 测试读。借截图测试的
+ * Robolectric 环境，不出图。
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
-class UpgradeFixtureTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
+class UpgradeFixtureTest : ShotTest() {
     private val fixture = File("../hub/settings/testdata/upgrade-v0.7.35")
     private val platforms = mutableListOf<AndroidHubPlatform>()
 
@@ -79,6 +78,10 @@ class UpgradeFixtureTest {
         assertEquals(RemoteHost.Via.Debian, host.via)
         assertFalse("连接开关关着", host.connected)
 
+        // 本机的自定义名称
+        awaitMain { hub.customName(Backends.LOCAL) == "升级测试手机" }
+        assertEquals("升级测试手机", hub.backendName(Backends.LOCAL))
+
         // 归中枢的设置
         awaitMain { hub.darkTheme == true }
         assertEquals(Backends.LOCAL, hub.backend)
@@ -120,5 +123,18 @@ class UpgradeFixtureTest {
         // 草稿里的图片在后台从中枢读出来再补上
         awaitMain { draft.attachments.size == 1 }
         assertEquals("upgrade-image-1", draft.attachments.single().id)
+
+        // 界面上：设置首页的设备列表里是本机的自定义名称和那台远程主机，外观写着深色
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                SettingsScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            }
+        }
+        awaitMain {
+            compose.onAllNodesWithText("升级测试手机").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("升级测试主机").assertExists()
+        compose.onNodeWithText(Strings.settingsTitleAppearance()).scrollIntoView()
+        compose.onNodeWithText(Strings.commonThemeDark()).assertExists()
     }
 }
