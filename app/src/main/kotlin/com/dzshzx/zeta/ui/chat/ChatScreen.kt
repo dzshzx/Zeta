@@ -291,12 +291,11 @@ fun ChatScreen(
                         onElicit = conversation::answerElicitation,
                         harness = conversation.harness,
                     )
-                    // 说明有三行，放进内容里左对齐
                     val shownEndSummary = rememberRetained(endSummary)
                     ConfirmDialog(
                         show = endSummary != null,
                         title = Strings.chatEndTitle(),
-                        summary = null,
+                        summary = shownEndSummary,
                         confirmText = Strings.chatEnd(),
                         destructive = true,
                         onConfirm = {
@@ -304,9 +303,7 @@ fun ChatScreen(
                             if (hub.current === conversation) hub.endCurrent()
                         },
                         onDismissRequest = { endSummary = null },
-                    ) {
-                        DialogBodyText(shownEndSummary.orEmpty())
-                    }
+                    )
                     McpSheet(
                         show = viewingMcp && mcpAvailable,
                         state = mcp,

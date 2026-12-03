@@ -184,18 +184,20 @@ private fun GlassMenu(
                 )
             else MenuSizing
         // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
-        // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样
+        // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样。
+        // 不传 stacked：它把一级菜单朝锚那一角缩小 5%，二级菜单按一级原来的大小摆，两层的左缘、文字起点就错开了，缩小后
+        // 一级的角上还露出被盖住的入口。蒙层由 StackedMask 照样画（和下拉行的菜单一样），二级菜单开着时点一级的地方由二级的点外面收起接住
         GlassTransformPopup(
             show = visible,
             onDismissRequest = onDismiss,
             anchor = glass,
             backdrop = backdrop,
             anchorContent = {},
-            stacked = stacked,
             sizing = sizing,
             horizontalAlignment = alignment,
-            content = content,
-        )
+        ) {
+            StackedMask(stacked, content)
+        }
     }
 }
 
@@ -218,16 +220,6 @@ internal fun GlassDropdownMenu(
         backdrop,
         stacked,
         content ->
-        // Miuix 的 GlassDropdownPopup 没有 GlassTransformPopup 的 stacked：二级菜单打开时一级菜单照样亮着，分不出哪层在上面。
-        // 这里照 stacked 的蒙层（同一个颜色、同一条弹簧）盖在行上；超出行的部分由面板自己的圆角裁掉，正好盖满面板。
-        // stacked 另把面板缩小 5%，那要改面板外面的图层，Miuix 没开口子，不做
-        val mask = GlassPopupDefaults.maskColor()
-        val maskAlpha by
-            animateFloatAsState(
-                targetValue = if (stacked) 1f else 0f,
-                animationSpec = GlassMotion.secondaryPopup(stacked),
-                label = "menuStackedMask",
-            )
         GlassDropdownPopup(
             show = visible,
             onDismissRequest = onDismiss,
@@ -236,22 +228,37 @@ internal fun GlassDropdownMenu(
             anchor = glass,
             sizing = MenuSizing,
         ) {
-            Column(
-                Modifier.fillMaxWidth().drawWithContent {
-                    drawContent()
-                    if (maskAlpha > 0f) {
-                        drawRect(
-                            mask.copy(alpha = mask.alpha * maskAlpha.coerceIn(0f, 1f)),
-                            topLeft = Offset(-size.width, -size.height),
-                            size = Size(size.width * 3, size.height * 3),
-                        )
-                    }
-                },
-            ) {
-                content()
-            }
+            StackedMask(stacked, content)
         }
     }
+}
+
+/**
+ * 二级菜单打开时盖在一级菜单行上的蒙层，照 Miuix GlassTransformPopup 的 stacked（同一个颜色、同一条弹簧），分得出哪层在上面；超出行的部分由面板
+ * 自己的圆角裁掉，正好盖满面板。两种一级菜单都用它、不用 stacked 本身：那会把一级面板缩小 5%，和二级菜单对不齐（GlassDropdownPopup 也没有 stacked）。
+ */
+@Composable
+private fun StackedMask(stacked: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val mask = GlassPopupDefaults.maskColor()
+    val maskAlpha by
+        animateFloatAsState(
+            targetValue = if (stacked) 1f else 0f,
+            animationSpec = GlassMotion.secondaryPopup(stacked),
+            label = "menuStackedMask",
+        )
+    Column(
+        Modifier.fillMaxWidth().drawWithContent {
+            drawContent()
+            if (maskAlpha > 0f) {
+                drawRect(
+                    mask.copy(alpha = mask.alpha * maskAlpha.coerceIn(0f, 1f)),
+                    topLeft = Offset(-size.width, -size.height),
+                    size = Size(size.width * 3, size.height * 3),
+                )
+            }
+        },
+        content = content,
+    )
 }
 
 /**

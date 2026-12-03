@@ -497,8 +497,7 @@ private fun PathAttachDialog(
         title =
             if (remote) Strings.composerAttachPathOnTitle(hub.backendName(conversation.backend))
             else Strings.composerAttachLinuxPathTitle(),
-        // 说明有三四行，放进内容里左对齐（居中的多行字每行起点不齐）
-        summary = null,
+        summary = pathDialogSummary(remote),
         confirmText =
             if (current is Resolution.NeedsRestart) Strings.composerRestartAndAttach()
             else Strings.composerAttachRef(),
@@ -512,10 +511,7 @@ private fun PathAttachDialog(
         },
         onDismissRequest = onDismiss,
     ) {
-        Column {
-            DialogBodyText(pathDialogSummary(remote), Modifier.padding(bottom = 12.dp))
-            PathDialogContent(current, input, { input = it }, home, idle, conversation.cwd)
-        }
+        PathDialogContent(current, input, { input = it }, home, idle, conversation.cwd)
     }
 }
 

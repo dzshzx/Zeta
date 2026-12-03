@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.text.format.DateFormat
 import android.webkit.WebView
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.Backends
@@ -57,10 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设置首页的入口：顺带显示手机剩余空间。 */
 @Composable
@@ -367,23 +362,13 @@ private fun CleanConfirmDialog(
     ConfirmDialog(
         show = view.confirming != null,
         title = shown?.let { Strings.settingsStorageCleanConfirm(it.title) },
-        summary = null,
+        summary =
+            shown?.let { kind -> view.usageOf(kind)?.let { Storage.confirmMessage(kind, it) } },
         confirmText = Strings.settingsStorageClean(),
         destructive = true,
         onConfirm = { view.confirming?.let(onConfirm) },
         onDismissRequest = onDismiss,
-    ) {
-        shown
-            ?.let { kind -> view.usageOf(kind)?.let { Storage.confirmMessage(kind, it) } }
-            ?.let { message ->
-                Text(
-                    text = message,
-                    modifier = Modifier.fillMaxWidth(),
-                    fontSize = MiuixTheme.textStyles.body1.fontSize,
-                    color = DialogDefaults.summaryColor(),
-                )
-            }
-    }
+    )
 }
 
 /** 手机剩余空间（内部存储，Debian 环境也在这里）和整个 rootfs 占的空间。 */

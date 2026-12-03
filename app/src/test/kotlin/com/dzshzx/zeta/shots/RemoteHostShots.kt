@@ -178,6 +178,8 @@ class RemoteHostShots : ShotTest() {
             "remote-host-via-menu",
             prepare = {
                 toBottom()
+                // 按键滚动后先让时钟走一段再点：紧接着点下去时行收不到点击，菜单不开
+                settle()
                 onNodeWithText(Strings.setupRemoteVia()).performClick()
             },
         ) {

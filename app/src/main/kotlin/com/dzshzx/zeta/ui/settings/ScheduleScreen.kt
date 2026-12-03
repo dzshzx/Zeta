@@ -719,6 +719,7 @@ internal fun PermissionFixNotice(
     ListNotice(
         text = title,
         tone = tone,
+        permission = true,
         summary =
             when {
                 granting -> Strings.commonGranting()
