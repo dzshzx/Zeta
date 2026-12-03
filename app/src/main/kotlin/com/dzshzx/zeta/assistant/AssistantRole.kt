@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -87,16 +88,19 @@ object AssistantRole {
     /**
      * 把系统默认语音识别服务换成本包的 [ZetaRecognitionService]（它转给手机原有的识别服务），开机后默认助理才保得住； 为什么、为什么不直接写小米的，见
      * docs/assistant.md「开机保持默认助理」。普通应用写不了 secure 设置，用 root； 已经是本服务就不动。在
-     * [ZetaVoiceInteractionService.onReady] 里调（不在主线程）。
+     * [ZetaVoiceInteractionService.onReady] 里调（不在主线程）。[root] 以 root 执行一条命令（单元测试换成假的）。
      */
-    fun claimRecognizer(context: Context) {
+    fun claimRecognizer(
+        context: Context,
+        root: (String) -> CommandResult = { rootShell(it) },
+    ) {
         val ours = ComponentName(context, ZetaRecognitionService::class.java).flattenToShortString()
         val current = runCatching {
             Settings.Secure.getString(context.contentResolver, SpeechBackend.SETTING)
         }
             .getOrNull()
         val command = recognizerCommand(current, ours) ?: return
-        val result = rootShell(command)
+        val result = root(command)
         if (result.exitCode == 0) {
             DiagLog.info(DiagTopic.App, "系统默认语音识别换成 Zeta（原来是 ${current ?: "空"}），开机后默认助理保得住")
         } else {
