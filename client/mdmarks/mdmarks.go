@@ -1,5 +1,5 @@
 // Package mdmarks 扫出输入框里的 Markdown 写法，给输入框加显示样式用：标记符号原样留在文字里、颜色调淡，
-// 标记包住的内容按 Markdown 显示。只管显示，发出去的还是原文。认的是常用的一小部分，按行扫描，
+// 标记包住的内容按 Markdown 显示。只管显示，发出去的还是原文；用户自己的消息气泡也照这个样子显示原文。认的是常用的一小部分，按行扫描，
 // 不求和回答里的 Markdown 渲染完全一致。
 //
 // 手机版在 Kotlin 里有同一套算法（app/.../ui/chat/ComposerMarkdown.kt），两边都跑 testdata/cases.json，

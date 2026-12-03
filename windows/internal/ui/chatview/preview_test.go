@@ -16,6 +16,15 @@ type previewScene struct {
 	items   func(t *testing.T) []items.Item
 	earlier Earlier
 	prepare func(t *testing.T, tt *ui.Tester)
+	// find 不空时在对话里查它（查找栏在聊天页上，这里只画命中的高亮）。
+	find string
+}
+
+// userMarkdownItems：用户消息里写了 Markdown，气泡照输入框的样子着色。
+func userMarkdownItems(t *testing.T) []items.Item {
+	user := "README 里还是 `./gradlew`，统一换成 `tools/gradle`，**别动** CLAUDE.md\n- 改完跑一遍 `tools/shots Chat`\n- 顺便看看 *docs/* 要不要同步"
+	answer := "改好了：`README.md` 第 12 行换成了 `tools/gradle :app:assembleDebug`，CLAUDE.md 没动。"
+	return decodeItems(t, `[{"kind":"user","id":"u1","text":`+quote(user)+`},{"kind":"answer","id":"a1","text":`+quote(answer)+`}]`)
 }
 
 func previewScenes(t *testing.T) []previewScene {
@@ -31,6 +40,8 @@ func previewScenes(t *testing.T) []previewScene {
 		{name: "answer-images", items: answerImageItems},
 		{name: "math", items: mathItems},
 		{name: "peer", items: peerItems},
+		{name: "user-markdown", items: userMarkdownItems},
+		{name: "user-markdown-find", items: userMarkdownItems, find: "gradle"},
 		{name: "earlier", items: func(*testing.T) []items.Item { return longConversation("", 2) }, earlier: Earlier{Skipped: 120}},
 		{name: "earlier-loading", items: func(*testing.T) []items.Item { return longConversation("", 2) }, earlier: Earlier{Skipped: 120, Loading: true}},
 	}
@@ -63,6 +74,7 @@ func TestPreviews(t *testing.T) {
 			ch.LoadEarlier = func() {}
 			ch.Earlier = scene.earlier
 			ch.SetItems(scene.items(t))
+			ch.SetFind(scene.find)
 			tt := newTester(ch, 960, 1500, look.Dark)
 			settleImages(ch, tt)
 			if scene.prepare != nil {
