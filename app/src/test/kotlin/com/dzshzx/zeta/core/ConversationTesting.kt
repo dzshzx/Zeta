@@ -457,7 +457,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         op(conversation, "conv.interrupt")
     }
 
-    override fun leaveBackground(conversation: Conversation) {
+    override fun leaveBackground(conversation: Conversation, force: Boolean) {
         val id = synchronized(ids) { ids[conversation] } ?: return
         runCatching { dispatch("conv.close", buildJsonObject { put("conv", id) }) }
     }

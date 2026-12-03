@@ -940,10 +940,9 @@ func queued(list []comp.QueuedItem) []Queued {
 	return out
 }
 
-// fillComposer 给 state 的聊天页填上输入栏（state 里调）。
-func (c *Core) fillComposer(out *Chat, locale string) {
+// fillComposer 给 state 的聊天页填上输入栏（state 里调，复用已同步的 ch）。
+func (c *Core) fillComposer(out *Chat, ch *hub.Chat, locale string) {
 	m := c.comp()
-	ch := m.sync()
 	if out == nil || ch == nil || ch.Conv == nil {
 		return
 	}

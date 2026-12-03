@@ -354,6 +354,19 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	if gainedSession || unnamedStopped {
 		h.retryPendingActivity(backend)
 	}
+	h.reapLeftBackgroundIfIdle(convID)
+}
+
+func (h *Hub) reapLeftBackgroundIfIdle(convID string) {
+	if convID == "" {
+		return
+	}
+	bg := h.bg[convID]
+	if bg == nil || !bg.closeWhenIdle || isConvActive(bg.Conv) {
+		return
+	}
+	delete(h.bg, convID)
+	h.closeConv(bg.Conv, nil)
 }
 
 func (h *Hub) syncBackgroundMeta(convID string, next chat.State) {
@@ -414,6 +427,7 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	if conv.Session() == "" && !isConvActive(conv) {
 		h.retryPendingActivity(backend)
 	}
+	h.reapLeftBackgroundIfIdle(convID)
 }
 
 // handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。

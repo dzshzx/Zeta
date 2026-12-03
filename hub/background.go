@@ -41,11 +41,12 @@ type BackgroundOpenSpec struct {
 
 // BackgroundSession 表示由中枢在后台追踪的活跃对话（不影响界面当前正在看的 Hub.Chat()）。
 type BackgroundSession struct {
-	ConvID     string
-	Backend    string
-	Session    hostlink.Session
-	Conv       *chat.Conversation
-	Unattended *Unattended
+	ConvID        string
+	Backend       string
+	Session       hostlink.Session
+	Conv          *chat.Conversation
+	Unattended    *Unattended
+	closeWhenIdle bool
 }
 
 // BackgroundSessions 返回当前所有在后台追踪的活跃对话列表（按 ConvID 排序）。主线程上调用。
@@ -155,6 +156,9 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 				finish("", err)
 				return
 			}
+			if bg := h.bg[convID]; bg != nil {
+				bg.closeWhenIdle = false
+			}
 			h.sendOnConv(conv, convID, spec, finish)
 		},
 	})
@@ -244,11 +248,14 @@ func (h *Hub) BackgroundSend(convID, text, mode string, allowAll bool, rules jso
 		}
 		return
 	}
-	if u != nil {
-		h.trackConv(backend, conv, u)
-		if bg := h.bg[convID]; bg != nil {
+	if bg := h.bg[convID]; bg != nil {
+		bg.closeWhenIdle = false
+		if u != nil {
 			bg.setUnattended(u)
 		}
+	}
+	if u != nil {
+		h.trackConv(backend, conv, u)
 	}
 	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error {
 		return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, AllowAll: allowAll, Rules: rules})
@@ -268,9 +275,18 @@ func (h *Hub) BackgroundStop(convID string, done func(error)) {
 }
 
 // BackgroundLeave 放开并关闭编号为 convID 的活跃对话（conv.close）；开启 trackRunning 且对话仍在进行时，
-// 参照 leaveChat/parkChat 保留在后台并维持原对象与原编号，不发送 conv.close。
+// 参照 leaveChat/parkChat 保留在后台并维持原对象与原编号，等对话变为空闲后自动关闭回收。
 // convID 为空或没开着时只清理记录与在途后台打开，绝不为关它去打开或碰聊天窗格。主线程上调用。
 func (h *Hub) BackgroundLeave(convID string, done func(error)) {
+	h.backgroundLeave(convID, false, done)
+}
+
+// BackgroundClose 强制关闭编号为 convID 的活跃对话（用于显式结束或删除会话），即使开启 trackRunning 且对话仍在进行也立即关闭。主线程上调用。
+func (h *Hub) BackgroundClose(convID string, done func(error)) {
+	h.backgroundLeave(convID, true, done)
+}
+
+func (h *Hub) backgroundLeave(convID string, force bool, done func(error)) {
 	if done == nil {
 		done = func(error) {}
 	}
@@ -286,11 +302,21 @@ func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 		return
 	}
 	if h.chat != nil && h.chat.Conv == conv {
-		h.leaveChat()
+		if force {
+			h.CloseChat()
+		} else {
+			h.leaveChat()
+			if bg := h.bg[convID]; bg != nil && bg.Conv == conv {
+				bg.closeWhenIdle = true
+			}
+		}
 		done(nil)
 		return
 	}
-	if h.trackRunning && isConvActive(conv) {
+	if !force && h.trackRunning && isConvActive(conv) {
+		if bg := h.bg[convID]; bg != nil {
+			bg.closeWhenIdle = true
+		}
 		done(nil)
 		return
 	}

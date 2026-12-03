@@ -780,7 +780,7 @@ internal object PermissionHealth {
     }
 }
 
-/** 页面显示期间每秒重新读一次本地权限状态：首帧同步读一次，避免延迟插行把列表往下顶； 回到前台（比如从系统设置返回）时立即在后台线程刷新。都是本地查询，不经 root。 */
+/** 页面显示期间每秒重新读一次本地权限状态：首帧同步读一次，避免延迟插行把列表往下顶； 回到前台（比如从系统设置返回）时立即在后台线程刷新。仅用于单个轻量本地查询，不经 root。 */
 @Composable
 internal fun <T> rememberPermissionState(read: (Context) -> T): T {
     val app = LocalContext.current.applicationContext
@@ -803,8 +803,22 @@ internal fun <T> rememberPermissionState(read: (Context) -> T): T {
     return state
 }
 
-/** 页面显示期间每秒重新读一次完整权限快照；首帧同步读，回到前台时立即刷新。 */
+/** 页面显示期间在后台线程每秒重新读一次完整权限快照（避免主线程首帧执行多项跨进程系统查询）；回到前台时立即刷新。 */
 @Composable
-internal fun rememberPermissionSnapshot(): PermissionSnapshot? = rememberPermissionState { app ->
-    runCatching { PermissionHealth.snapshot(app) }.getOrNull()
+internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
+    val app = LocalContext.current.applicationContext
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var snapshot by remember(app) { mutableStateOf<PermissionSnapshot?>(null) }
+    LaunchedEffect(lifecycle, app) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                snapshot =
+                    withContext(Dispatchers.IO) {
+                        runCatching { PermissionHealth.snapshot(app) }.getOrNull()
+                    }
+                delay(1_000)
+            }
+        }
+    }
+    return snapshot
 }

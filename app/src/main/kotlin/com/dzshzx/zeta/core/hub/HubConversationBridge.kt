@@ -96,7 +96,7 @@ interface ConversationHubBridge {
 
     fun interrupt(conversation: Conversation)
 
-    fun leaveBackground(conversation: Conversation)
+    fun leaveBackground(conversation: Conversation, force: Boolean = false)
 
     fun steer(conversation: Conversation)
 
@@ -523,12 +523,21 @@ class HubConversationBridge(
         }
     }
 
-    override fun leaveBackground(conversation: Conversation) {
+    override fun leaveBackground(conversation: Conversation, force: Boolean) {
         submitRpc { client ->
             if (isForeground(conversation)) return@submitRpc
             val convId =
                 unregisterConv(conversation)?.takeIf { it.isNotEmpty() } ?: return@submitRpc
-            client.call("bg.leave", HubConvParams.refParams(convId))
+            val params =
+                if (force) {
+                    buildJsonObject {
+                        put("conv_id", convId)
+                        put("force", true)
+                    }
+                } else {
+                    HubConvParams.refParams(convId)
+                }
+            client.call("bg.leave", params)
         }
     }
 
