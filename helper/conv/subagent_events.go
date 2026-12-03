@@ -40,7 +40,7 @@ func (c *Conversation) observeSubagents(e event, line []byte) {
 		// 直接输入的命令的子代理挂在 forked-command-<命令名> 下，查看页认的是补出来的调用
 		l := c.subagents.logs[cmp.Or(c.subagents.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
 		if l != nil && len(l.watchers) > 0 &&
-			l.t.observeLive(subagentEvent{Type: e.Type, Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
+			l.t.observeLive(subagentEvent{Type: e.Type, Timestamp: c.deps.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
 			c.publishSubagent(l)
 			c.followSubagent(l)
 		}
@@ -72,7 +72,7 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 				return
 			}
 			toolUse = transcript.ForkedCommandID(s.TaskID)
-			c.r.ApplyAssistant(transcript.ForkedCommandCall(s.TaskID, name), false)
+			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(s.TaskID, name), false, c.deps.now())
 			// 键只有命令名：这种命令在前台跑、占着这一轮，同名的下一次要等它结束，不会同时有两个
 			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
@@ -97,6 +97,7 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
 		// 用户停下的不补，这一轮结束时和别的调用一样标成已中断
 		m, opts := transcript.ForkedCommandResult(s.TaskID, s.Status == "failed")
+		opts.At = c.deps.now()
 		c.r.ApplyUser(m, false, opts)
 		c.changed()
 	}

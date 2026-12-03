@@ -264,12 +264,7 @@ func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 		return
 	}
 	if s.Running() {
-		if s.StartedAt > 0 {
-			c.After(time.Second)
-			if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
-				stepElapsedLabel(c, elapsed)
-			}
-		}
+		ch.runningStepElapsed(c, &s)
 		return
 	}
 	t := c.Theme()
@@ -296,10 +291,12 @@ func (ch *Chat) runningStepElapsed(c *ui.Context, running *items.Step) {
 	if running == nil || running.Kind != items.Tool || running.StartedAt <= 0 {
 		return
 	}
-	c.After(time.Second)
-	if elapsed := ch.stepElapsedText(c, *running); elapsed != "" {
-		stepElapsedLabel(c, elapsed)
+	ms, ok := running.ElapsedMs(ch.nowMs())
+	if !ok {
+		return
 	}
+	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
+	stepElapsedLabel(c, tasks.FormatElapsedIn(c.Locale(), ms))
 }
 
 func (ch *Chat) nowMs() int64 {

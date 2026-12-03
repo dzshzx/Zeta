@@ -71,8 +71,9 @@ func (h *subagentHead) meta() *subagentMeta {
 // subagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的（格式同 history），或输出流里的。
 type subagentEvent struct {
 	Type          string                    `json:"type"`
-	Prompt        bool                      `json:"prompt"` // 交给它的指令（记录的第一行）
-	Effort        string                    `json:"effort"` // assistant：这次回答实际用的思考强度（模型在 message 里）
+	Prompt        bool                      `json:"prompt"`    // 交给它的指令（记录的第一行）
+	Effort        string                    `json:"effort"`    // assistant：这次回答实际用的思考强度（模型在 message 里）
+	Timestamp     int64                     `json:"timestamp"` // 时刻（Unix 毫秒，0 表示未知）
 	Message       transcript.Message        `json:"message"`
 	ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
 }
@@ -278,9 +279,9 @@ func (t *subagentTranscript) items(running bool) []*transcript.Item {
 func (e subagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 	switch e.Type {
 	case "assistant":
-		r.ApplyAssistant(e.Message, false)
+		r.ApplyAssistantAt(e.Message, false, e.Timestamp)
 	case "user":
-		r.ApplyUser(e.Message, sessionFile != "", transcript.UserOptions{SessionFile: sessionFile, Result: e.ToolUseResult})
+		r.ApplyUser(e.Message, sessionFile != "", transcript.UserOptions{SessionFile: sessionFile, Result: e.ToolUseResult, At: e.Timestamp})
 	}
 }
 

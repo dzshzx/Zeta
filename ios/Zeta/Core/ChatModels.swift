@@ -129,14 +129,14 @@ struct Step: Decodable, Sendable, Identifiable {
     var isRunning: Bool { isThinking ? running : status == "running" }
     var failed: Bool { status == "failed" }
 
-    /// 工具调用的已执行或总耗时；还在跑时算到 now，已完成且满 1 秒时算到 endedAt，其余为 nil。
+    /// 工具调用的已执行或总耗时；还在跑时算到 now，已完成时算到 endedAt，缺少起止时刻时为 nil。
     func elapsed(now: Date) -> Duration? {
         guard !isThinking, let start = startedAt, start > 0 else { return nil }
         if isRunning {
             let nowMs = Int64(now.timeIntervalSince1970 * 1000)
             return .milliseconds(max(nowMs - start, 0))
         }
-        guard let end = endedAt, end >= start, end - start >= 1000 else { return nil }
+        guard let end = endedAt, end >= start else { return nil }
         return .milliseconds(end - start)
     }
 

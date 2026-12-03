@@ -134,6 +134,11 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 			stepTitleText(c, look.title)
 			changeCounts(c, v)
 		})
+		if s.Running() {
+			ch.runningStepElapsed(c, &s)
+		} else if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
+			stepElapsedLabel(c, elapsed)
+		}
 		chevron(c, p.Progress())
 	})
 	panel := p.Panel(func() { ch.changeCard(c, s.ID, v, false) })
