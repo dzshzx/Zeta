@@ -635,24 +635,31 @@ class HubConversationBridgeTest {
                 listOf(
                     """{"title":"待确认后台","steps":[{"tool":"Bash","input":{"command":"echo ok"},"result":"ok","ask":true},{"wait":"never-arrives","ms":60000}]}""",
                 ),
-                // 不按忙闲自动接回：离开后台时这个会话还在跑（等 60 秒），开着的话，核心那次「在回答」的忙闲晚于离开到达时
-                // 中枢会照设计换个编号把它接回后台，bg.list 就不会变空
-                trackRunning = false,
             )
         val hub = env.hub
         hub.startNew()
         val permConv = hub.current
         permConv.send("触发确认")
-        awaitMain(20_000L) { permConv.pending is PermissionRequest && permConv.sessionId != null }
+        awaitMain(20_000L) {
+            permConv.pending is PermissionRequest &&
+                permConv.sessionId != null &&
+                env.bridge.convIdOf(permConv) != null
+        }
+        val origConvId = env.bridge.convIdOf(permConv)!!
         val req = permConv.pending as PermissionRequest
         val sid = permConv.sessionId!!
         val cwd = permConv.cwd
 
         hub.startNew()
         env.bridge.leaveBackground(permConv)
-        awaitMain(20_000L) {
-            (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).isEmpty()
-        }
+        env.bridge.flush()
+        assertEquals(null, env.bridge.convIdOf(permConv))
+        val bgAfterFirstLeave = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
+        assertEquals(1, bgAfterFirstLeave.size)
+        assertEquals(
+            origConvId,
+            (bgAfterFirstLeave.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
+        )
 
         val bgAnswer =
             Conversation(
@@ -668,13 +675,18 @@ class HubConversationBridgeTest {
         assertEquals(null, env.bridge.convIdOf(bgAnswer))
         env.bridge.answer(bgAnswer, req.requestId, PermissionReply.Allow)
         awaitMain(20_000L) {
-            env.bridge.convIdOf(bgAnswer) != null && bgAnswer.pending == null && bgAnswer.busy
+            env.bridge.convIdOf(bgAnswer) == origConvId && bgAnswer.pending == null && bgAnswer.busy
         }
 
         env.bridge.leaveBackground(bgAnswer)
-        awaitMain(20_000L) {
-            (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).isEmpty()
-        }
+        env.bridge.flush()
+        assertEquals(null, env.bridge.convIdOf(bgAnswer))
+        val bgAfterSecondLeave = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
+        assertEquals(1, bgAfterSecondLeave.size)
+        assertEquals(
+            origConvId,
+            (bgAfterSecondLeave.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
+        )
 
         val bgStop =
             Conversation(
@@ -690,7 +702,7 @@ class HubConversationBridgeTest {
         assertEquals(null, env.bridge.convIdOf(bgStop))
         env.bridge.interrupt(bgStop)
         awaitMain(20_000L) {
-            env.bridge.convIdOf(bgStop) != null &&
+            env.bridge.convIdOf(bgStop) == origConvId &&
                 !bgStop.busy &&
                 env.alerts.events.any {
                     it.kind == "finished" && it.conversation === bgStop && it.stopped

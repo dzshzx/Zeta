@@ -200,6 +200,131 @@ func TestBackgroundLeaveWithUnknownOrEmptyIDIsNoop(t *testing.T) {
 	}
 }
 
+// 开启按运行状态自动接回时，BackgroundLeave 对仍在进行中的对话保留原对象与原编号（与 parkChat 一致）；
+// 对话不再活跃或关闭该开关时正常关闭。
+func TestBackgroundLeaveWithTrackRunningKeepsActiveConv(t *testing.T) {
+	t.Run("active_background_kept_until_idle", testBackgroundLeaveActiveBackgroundKeptUntilIdle)
+	t.Run("active_foreground_parks_with_same_id", testBackgroundLeaveActiveForegroundParksWithSameID)
+	t.Run("track_running_disabled_closes_active_bg", testBackgroundLeaveTrackRunningDisabledClosesActiveBg)
+}
+
+func testBackgroundLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	var closedIDs []string
+	h.OnConvEvent(func(ev ConvEvent) {
+		if ev.Type == EventConvClosed {
+			closedIDs = append(closedIDs, ev.ConvID)
+		}
+	})
+
+	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "s-bg"})
+	bg, ok := h.BackgroundSession(bgID)
+	if !ok || bg.Conv == nil {
+		t.Fatalf("background session %q missing", bgID)
+	}
+	origConv := bg.Conv
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"session":"s-bg","busy":true}`)
+	link.Took()
+
+	var leaveErr error
+	h.BackgroundLeave(bgID, func(err error) { leaveErr = err })
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-bg": {State: "answering"}})
+
+	if leaveErr != nil {
+		t.Fatalf("BackgroundLeave active bg: %v", leaveErr)
+	}
+	assertNoCloseOrReopen(t, link.Took(), origConv.Name(), "session", "s-bg")
+	if len(closedIDs) != 0 {
+		t.Fatalf("BackgroundLeave active bg emitted conv_closed for %v", closedIDs)
+	}
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Conv != origConv || bgs[0].ConvID != bgID || bgs[0].Session.ID != "s-bg" {
+		t.Fatalf("BackgroundSessions = %+v, want Conv=%p ConvID=%q Session=s-bg", bgs, origConv, bgID)
+	}
+
+	// 有待确认请求即使不再 busy 也仍属活跃，继续保留
+	link.Push(`{"type":"conv.turn","conv":"` + origConv.Name() + `","phase":"finished","outcome":"done"}`)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":false,"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
+	if origConv.Busy() {
+		t.Fatal("expected origConv.Busy() == false after turn finished")
+	}
+	link.Took()
+	h.BackgroundLeave(bgID, func(err error) { leaveErr = err })
+	if leaveErr != nil || findCall(link.Took(), "conv.close") != nil || len(h.BackgroundSessions()) != 1 {
+		t.Fatalf("BackgroundLeave with pending prompt: err=%v bg=%+v", leaveErr, h.BackgroundSessions())
+	}
+
+	// 变为空闲后再离开，正常关闭
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":false,"prompts":[]}`)
+	link.Took()
+	h.BackgroundLeave(bgID, func(err error) { leaveErr = err })
+	if leaveErr != nil || len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
+		t.Fatalf("BackgroundLeave idle bg: err=%v bg=%+v", leaveErr, h.BackgroundSessions())
+	}
+}
+
+func testBackgroundLeaveActiveForegroundParksWithSameID(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	var closedIDs []string
+	h.OnConvEvent(func(ev ConvEvent) {
+		if ev.Type == EventConvClosed {
+			closedIDs = append(closedIDs, ev.ConvID)
+		}
+	})
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s-fg"})
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"session":"s-fg","busy":true}`)
+	link.Took()
+
+	var leaveErr error
+	h.BackgroundLeave(origID, func(err error) { leaveErr = err })
+	if leaveErr != nil {
+		t.Fatalf("BackgroundLeave active fg: %v", leaveErr)
+	}
+	assertNoCloseOrReopen(t, link.Took(), origConv.Name(), "session", "s-fg")
+	if len(closedIDs) != 0 {
+		t.Fatalf("BackgroundLeave active fg emitted conv_closed for %v", closedIDs)
+	}
+	if h.Chat() != nil {
+		t.Fatalf("expected nil foreground chat, got %+v", h.Chat())
+	}
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Conv != origConv || bgs[0].ConvID != origID || bgs[0].Session.ID != "s-fg" {
+		t.Fatalf("BackgroundSessions = %+v, want Conv=%p ConvID=%q Session=s-fg", bgs, origConv, origID)
+	}
+}
+
+func testBackgroundLeaveTrackRunningDisabledClosesActiveBg(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(false)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "s-bg"})
+	bg, _ := h.BackgroundSession(bgID)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + bg.Conv.Name() + `","full":true,"session":"s-bg","busy":true}`)
+	link.Took()
+
+	var leaveErr error
+	h.BackgroundLeave(bgID, func(err error) { leaveErr = err })
+	if leaveErr != nil || len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
+		t.Fatalf("BackgroundLeave with trackRunning=false: err=%v bg=%+v", leaveErr, h.BackgroundSessions())
+	}
+}
+
 // 后台还没有会话号的对话也只认编号：假编号不按 key 回退，真编号送到后台对话，conv.mcp_reply 空编号送到聊天窗格。
 func TestUnnamedBackgroundConversationRequiresConvID(t *testing.T) {
 	h, d := newSyncHub(t)
