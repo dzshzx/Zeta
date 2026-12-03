@@ -51,6 +51,7 @@ fun HostSwitcher(
             show = open,
             entries = hostMenu(hub, forList, all, onSelected),
             onDismiss = { open = false },
+            coverAnchor = true,
         )
     }
 }

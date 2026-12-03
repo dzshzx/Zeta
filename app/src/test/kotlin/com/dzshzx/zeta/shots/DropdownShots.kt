@@ -97,6 +97,7 @@ private fun PillsPage() {
                                 ),
                             ),
                         onDismiss = { open = false },
+                        coverAnchor = true,
                     )
                 }
             }
@@ -176,7 +177,12 @@ private val PermissionEntries =
         ),
         MenuEntry(
             listOf(
-                MenuItem("本对话全部放行（设置里已是全部放行）", enabled = false, selected = true),
+                MenuItem(
+                    "本对话全部放行",
+                    summary = "设置里已是全部放行",
+                    enabled = false,
+                    selected = true,
+                ),
                 MenuItem("清除本对话设置", alert = true, onClick = {}),
             ),
         ),

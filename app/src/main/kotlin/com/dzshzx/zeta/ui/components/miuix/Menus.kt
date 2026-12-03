@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -32,16 +33,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -51,7 +59,10 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
+import top.yukonga.miuix.kmp.glass.GlassMotion
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -91,10 +102,17 @@ data class MenuItem(
 /**
  * 挂在旁边元素（胶囊、按钮、标题、设置行）上的下拉菜单，点一项就收起。和那个元素放进同一个 Box：`Box { 元素; AnchoredMenu(show, entries,
  * onDismiss) }`，菜单以那个 Box 为锚弹出。项可以带二级菜单（[MenuItem.children]），点那一项在旁边弹出下一层。 对齐由锚定（MenuPopup）：调用方不选。
+ *
+ * [coverAnchor] 给带下拉箭头的入口（[DropdownPill]）用：菜单至少和入口一样宽（不超过菜单最宽），盖住整个入口，入口两头不从菜单两边露出来。
+ * 长按的内容（对话行、气泡）不用：菜单只是从它旁边长出来，不必和它一样宽。
  */
 @Composable
-fun BoxScope.AnchoredMenu(show: Boolean, entries: List<MenuEntry>, onDismiss: () -> Unit) =
-    anchoredMenu(show, entries, onDismiss, alignEnd = false)
+fun BoxScope.AnchoredMenu(
+    show: Boolean,
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    coverAnchor: Boolean = false,
+) = anchoredMenu(show, entries, onDismiss, alignEnd = false, coverAnchor = coverAnchor)
 
 /** [AnchoredMenu] 本身；[alignEnd] 只给本文件的图标按钮（[IconMenuButton]）用：它们在行尾，菜单向左展开，居中会伸出所在的面板。 */
 @Composable
@@ -103,9 +121,10 @@ private fun BoxScope.anchoredMenu(
     entries: List<MenuEntry>,
     onDismiss: () -> Unit,
     alignEnd: Boolean,
+    coverAnchor: Boolean = false,
 ) {
     val anchor = menuAnchorLayer()
-    GlassMenu(show, entries, anchor, onDismiss, alignEnd = alignEnd)
+    GlassMenu(show, entries, anchor, onDismiss, alignEnd = alignEnd, coverAnchor = coverAnchor)
 }
 
 /**
@@ -142,25 +161,38 @@ private fun GlassMenu(
     anchor: MenuAnchor,
     onDismiss: () -> Unit,
     alignEnd: Boolean = false,
+    coverAnchor: Boolean = false,
 ) {
-    MenuPopup(show, entries, onDismiss, onDismissFinished = {}) { visible, backdrop, content ->
+    val glass = checkNotNull(anchor.glass)
+    MenuPopup(show, entries, onDismiss, onDismissFinished = {}, materialAnchor = glass) {
+        visible,
+        backdrop,
+        stacked,
+        content ->
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
+        val anchorWidth = with(density) { anchorBounds.width.toDp() }
         // 图标按钮（alignEnd）和比菜单还宽的锚（整行、整段内容）和它的右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；
         // 贴着屏幕边的由 Miuix 收回窗口里
         val alignment =
-            if (alignEnd || anchorBounds.width > with(density) { MenuSizing.maxWidth.toPx() })
-                Alignment.End
+            if (alignEnd || anchorWidth > MenuSizing.maxWidth) Alignment.End
             else Alignment.CenterHorizontally
+        val sizing =
+            if (coverAnchor)
+                MenuSizing.copy(
+                    minWidth = anchorWidth.coerceIn(MenuSizing.minWidth, MenuSizing.maxWidth),
+                )
+            else MenuSizing
         // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
         // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样
         GlassTransformPopup(
             show = visible,
             onDismissRequest = onDismiss,
-            anchor = checkNotNull(anchor.glass),
+            anchor = glass,
             backdrop = backdrop,
             anchorContent = {},
-            sizing = MenuSizing,
+            stacked = stacked,
+            sizing = sizing,
             horizontalAlignment = alignment,
             content = content,
         )
@@ -181,7 +213,21 @@ internal fun GlassDropdownMenu(
     onDismissFinished: () -> Unit,
     onPicked: () -> Unit,
 ) {
-    MenuPopup(show, entries, onDismiss, onDismissFinished, onPicked) { visible, backdrop, content ->
+    MenuPopup(show, entries, onDismiss, onDismissFinished, onPicked, materialAnchor = glass) {
+        visible,
+        backdrop,
+        stacked,
+        content ->
+        // Miuix 的 GlassDropdownPopup 没有 GlassTransformPopup 的 stacked：二级菜单打开时一级菜单照样亮着，分不出哪层在上面。
+        // 这里照 stacked 的蒙层（同一个颜色、同一条弹簧）盖在行上；超出行的部分由面板自己的圆角裁掉，正好盖满面板。
+        // stacked 另把面板缩小 5%，那要改面板外面的图层，Miuix 没开口子，不做
+        val mask = GlassPopupDefaults.maskColor()
+        val maskAlpha by
+            animateFloatAsState(
+                targetValue = if (stacked) 1f else 0f,
+                animationSpec = GlassMotion.secondaryPopup(stacked),
+                label = "menuStackedMask",
+            )
         GlassDropdownPopup(
             show = visible,
             onDismissRequest = onDismiss,
@@ -189,14 +235,29 @@ internal fun GlassDropdownMenu(
             backdrop = backdrop,
             anchor = glass,
             sizing = MenuSizing,
-            content = content,
-        )
+        ) {
+            Column(
+                Modifier.fillMaxWidth().drawWithContent {
+                    drawContent()
+                    if (maskAlpha > 0f) {
+                        drawRect(
+                            mask.copy(alpha = mask.alpha * maskAlpha.coerceIn(0f, 1f)),
+                            topLeft = Offset(-size.width, -size.height),
+                            size = Size(size.width * 3, size.height * 3),
+                        )
+                    }
+                },
+            ) {
+                content()
+            }
+        }
     }
 }
 
 /**
- * 弹层本身：挂在最外层的 Miuix Scaffold 上，一级菜单由 [primary] 用给它的显隐和内容画出来，二级菜单在这里画。没打开过时什么都不建；收起动画放完 撤下弹层、调
- * [onDismissFinished]。
+ * 弹层本身：挂在最外层的 Miuix Scaffold 上，一级菜单由 [primary] 用给它的显隐、二级菜单是否叠在上面（stacked）和内容画出来，二级菜单在这里画。 叠法照 Miuix
+ * 的 GlassIconDropdownMenu：二级菜单从那一行的位置长出来，至少和一级菜单一样宽，毛玻璃里透出一级菜单；
+ * 一级菜单退到后面、盖一层蒙层。没打开过时什么都不建；收起动画放完撤下弹层、调 [onDismissFinished]。
  */
 @Composable
 private fun MenuPopup(
@@ -205,11 +266,13 @@ private fun MenuPopup(
     onDismiss: () -> Unit,
     onDismissFinished: () -> Unit,
     onPicked: () -> Unit = {},
+    materialAnchor: GlassPopupAnchor,
     primary:
         @Composable
         BoxScope.(
             visible: Boolean,
             backdrop: Backdrop?,
+            stacked: Boolean,
             content: @Composable ColumnScope.() -> Unit,
         ) -> Unit,
 ) {
@@ -222,6 +285,8 @@ private fun MenuPopup(
     var child by remember { mutableStateOf<MenuItem?>(null) }
     var childOpen by remember { mutableStateOf(false) }
     var childBounds by remember { mutableStateOf(Rect.Zero) }
+    // 一级菜单的宽（量的是撑满面板的那一列）：二级菜单至少这么宽，不比一级窄、让一级的边角从旁边露出来
+    var primaryWidth by remember { mutableStateOf(0.dp) }
     LaunchedEffect(show) {
         if (!show) {
             childOpen = false
@@ -260,20 +325,41 @@ private fun MenuPopup(
         // GlassPopup 的进度改成从 0 起步、或首次组合就打开也有弹出动画后，删掉 entered
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
+        val density = LocalDensity.current
+        val primaryBackdrop = rememberLayerBackdrop()
+        val layeredBackdrop =
+            remember(backdrop, primaryBackdrop) {
+                backdrop?.let { StackedBackdrop(it, primaryBackdrop) }
+            }
         Box(Modifier.fillMaxSize().imePadding()) {
-            primary(show && entered, backdrop) {
-                MenuRows(groups, onPick = pick) { item, rowBounds ->
-                    child = item
-                    childBounds = rowBounds
-                    childOpen = true
+            // 二级菜单在的时候才把一级菜单录下来给它做毛玻璃；录进二级菜单自己就成了自己采自己
+            Box(
+                if (child != null) Modifier.matchParentSize().layerBackdrop(primaryBackdrop)
+                else Modifier.matchParentSize(),
+            ) {
+                primary(show && entered, backdrop, show && childOpen) {
+                    MenuRows(
+                        groups,
+                        onPick = pick,
+                        modifier =
+                            Modifier.onSizeChanged {
+                                primaryWidth = with(density) { it.width.toDp() }
+                            },
+                    ) { item, rowBounds ->
+                        // 行的位置在一级菜单退到后面之前取，二级菜单从这里长出来
+                        child = item
+                        childBounds = rowBounds
+                        childOpen = true
+                    }
                 }
             }
             GlassSecondaryPopup(
                 show = show && childOpen,
                 onDismissRequest = { childOpen = false },
                 anchorBounds = childBounds,
-                backdrop = backdrop,
-                sizing = MenuSizing,
+                backdrop = layeredBackdrop,
+                materialAnchor = materialAnchor,
+                sizing = MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth)),
                 onDismissFinished = { if (!childOpen) child = null },
             ) {
                 child?.let { parent ->
@@ -308,9 +394,42 @@ private fun SecondaryMenuItems(
     if (groups.isNotEmpty()) MenuDivider()
     groups.forEachIndexed { index, entry ->
         if (index > 0) MenuDivider()
-        entry.items.forEach { item -> MenuRow(item, entry.enabled) { onPick(item) } }
+        val iconSlot = entry.hasIcon()
+        entry.items.forEach { item -> MenuRow(item, entry.enabled, iconSlot) { onPick(item) } }
     }
 }
+
+/** 二级菜单毛玻璃里看到的东西：页面背景上叠着一级菜单（照 Miuix 的 GlassIconDropdownMenu）。不叠的话二级菜单只采页面， 一级菜单在它下面的那部分整个看不见。 */
+private class StackedBackdrop(private val page: Backdrop, private val primary: Backdrop) :
+    Backdrop {
+    override val isCoordinatesDependent = true
+    override val offsetResidualX: Float
+        get() = page.offsetResidualX
+
+    override val offsetResidualY: Float
+        get() = page.offsetResidualY
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        with(page) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+        with(primary) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+    }
+}
+
+/** 占图标位置的空图标，大小和 Miuix 菜单项的图标一样。 */
+private val BlankMenuIcon =
+    ImageVector.Builder(
+            name = "BlankMenuIcon",
+            defaultWidth = GlassPopupDefaults.ItemIconSize,
+            defaultHeight = GlassPopupDefaults.ItemIconSize,
+            viewportWidth = 1f,
+            viewportHeight = 1f,
+        )
+        .build()
 
 private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.items.isNotEmpty() }
 
@@ -322,20 +441,28 @@ private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.item
 private fun MenuRows(
     groups: List<MenuEntry>,
     onPick: (MenuItem) -> Unit,
+    modifier: Modifier = Modifier,
     onOpenChild: (MenuItem, Rect) -> Unit,
 ) {
-    Column(Modifier.fillMaxWidth()) {
+    Column(modifier.fillMaxWidth()) {
         groups.forEachIndexed { index, entry ->
             if (index > 0) MenuDivider()
-            entry.items.forEach { item -> MenuGroupRow(item, entry.enabled, onPick, onOpenChild) }
+            val iconSlot = entry.hasIcon()
+            entry.items.forEach { item ->
+                MenuGroupRow(item, entry.enabled, iconSlot, onPick, onOpenChild)
+            }
         }
     }
 }
+
+/** 这一组里有没有带图标的项：有就整组都留出图标的位置，没图标的项文字和带图标的对齐。 */
+private fun MenuEntry.hasIcon(): Boolean = items.any { it.icon != null }
 
 @Composable
 private fun MenuGroupRow(
     item: MenuItem,
     groupEnabled: Boolean,
+    iconSlot: Boolean,
     onPick: (MenuItem) -> Unit,
     onOpenChild: (MenuItem, Rect) -> Unit,
 ) {
@@ -344,6 +471,7 @@ private fun MenuGroupRow(
     MenuRow(
         item,
         groupEnabled,
+        iconSlot,
         if (hasChildren) Modifier.onPlaced { anchor.coordinates = it } else Modifier,
     ) {
         if (hasChildren) onOpenChild(item, anchor.bounds()) else onPick(item)
@@ -354,6 +482,7 @@ private fun MenuGroupRow(
 private fun MenuRow(
     item: MenuItem,
     groupEnabled: Boolean,
+    iconSlot: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -364,7 +493,8 @@ private fun MenuRow(
         text = item.text,
         onClick = onClick,
         modifier = modifier,
-        icon = item.icon,
+        // Miuix 只在给了图标时画图标位；组里别的项有图标时，给一个空图标占住同样的位置
+        icon = item.icon ?: BlankMenuIcon.takeIf { iconSlot },
         summary = item.summary,
         enabled = enabled,
         selected = item.selected,
