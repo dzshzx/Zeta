@@ -42,6 +42,3 @@ val Colors.accentCyan: Color
 
 val Colors.accentPurple: Color
     get() = Color(0xFF8C5CF5)
-
-val Colors.accentOrange: Color
-    get() = Color(0xFFFF8A00)
