@@ -15,6 +15,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -39,6 +40,7 @@ class PlaceholderShots : ShotTest() {
         shoot("steps-and-text") {
             LazyColumn(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                 stepSamples()
+                textSamples()
             }
         }
     }
@@ -94,4 +96,16 @@ private fun LazyListScope.stepSamples() {
             item { StepRow("收尾", StepState.Pending) }
         }
     }
+}
+
+private fun LazyListScope.textSamples() {
+    textBlock("plain", "整理一下这个仓的提交记录，按模块列出改动，长的段落照常折行。", title = "整段文字")
+    textBlock("mono", "git log --oneline -5\nd2393446 style(ui): 深色下更暗", title = "等宽", mono = true)
+    textBlock(
+        "chunked",
+        (1..6).joinToString("\n") { "12-03 10:0$it hub: 第 $it 行日志" },
+        title = "等宽、切段",
+        mono = true,
+        chunked = true,
+    )
 }

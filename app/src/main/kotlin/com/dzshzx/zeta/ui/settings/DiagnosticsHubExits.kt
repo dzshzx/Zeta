@@ -1,14 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.diag.DiagEntries
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitKind
@@ -17,17 +10,14 @@ import com.dzshzx.zeta.core.diag.HubExitState
 import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.diag.Redact
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 诊断页上列几条最近的退出。 */
 private const val SHOWN_EXITS = 10
@@ -68,8 +58,6 @@ internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
 internal fun HubExitPage(exit: HubExit, onBack: () -> Unit) {
     val zone = ZoneId.systemDefault()
     val stderr = remember(exit) { Redact.text(exit.stderr) }
-    val parts =
-        remember(stderr) { stderr.lines().chunked(STDERR_CHUNK_LINES) { it.joinToString("\n") } }
     MiuixPage(title = Strings.diagHubExitTitle(), onBack = onBack) {
         item(key = "facts") {
             PreferenceGroup {
@@ -100,31 +88,16 @@ internal fun HubExitPage(exit: HubExit, onBack: () -> Unit) {
         if (stderr.isBlank()) {
             item(key = "no-stderr") { FooterHint(summary = Strings.diagHubExitNoStderr()) }
         } else {
-            item(key = "stderr-title") { FooterHint(summary = Strings.diagHubExitStderr()) }
-            itemsIndexed(parts, key = { index, _ -> "s:$index" }) { index, part ->
-                CardListSegment(index, parts.size) {
-                    SelectionContainer {
-                        Text(
-                            text = part,
-                            style =
-                                MiuixTheme.textStyles.footnote1.copy(
-                                    fontFamily = MonoFont,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                ),
-                            color = MiuixTheme.colorScheme.onBackground,
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
+            textBlock(
+                "stderr",
+                stderr,
+                title = Strings.diagHubExitStderr(),
+                mono = true,
+                chunked = true,
+            )
         }
     }
 }
-
-private const val STDERR_CHUNK_LINES = 60
 
 /** 怎么结束的（含退出码或信号），按界面语言。 */
 internal fun hubExitCause(exit: HubExit): String {

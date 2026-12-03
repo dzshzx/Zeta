@@ -12,7 +12,6 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +23,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FileImage
@@ -69,6 +66,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -135,22 +133,6 @@ private fun entrySummary(context: Context, entry: LinuxEntry): String =
             timeText(entry.mtime).ifEmpty { null },
         )
         .joinToString(" · ")
-
-/** 预览的文本按段切开放进列表：一整段几百 KB 的文字一次排版很卡。尽量在换行处切。 */
-private fun chunks(text: String): List<String> {
-    val out = ArrayList<String>()
-    var start = 0
-    while (start < text.length) {
-        var end = minOf(text.length, start + 4000)
-        if (end < text.length) {
-            val newline = text.lastIndexOf('\n', end - 1)
-            if (newline >= start) end = newline + 1
-        }
-        out += text.substring(start, end).removeSuffix("\n")
-        start = end
-    }
-    return out
-}
 
 private class Previewing(val path: String, val entry: LinuxEntry)
 
@@ -482,39 +464,9 @@ private fun LazyListScope.previewItems(
                         Strings.setupLinuxFilesPreviewTruncated(LinuxFiles.PREVIEW_BYTES / 1024),
                     )
                 }
-            val parts = chunks(content.text)
-            if (parts.isEmpty())
+            if (content.text.isEmpty())
                 item(key = "blank") { FooterHint(Strings.setupLinuxFilesEmptyFile()) }
-            itemsIndexed(parts, key = { index, _ -> "t:$index" }) { index, part ->
-                // 几段连成一张卡片，中间不画分隔线
-                CardListSegment(index = index, count = parts.size) {
-                    TextSlice(part, isFirst = index == 0, isLast = index == parts.lastIndex)
-                }
-            }
-        }
-    }
-}
-
-/** 预览文本的一段。 */
-@Composable
-private fun TextSlice(text: String, isFirst: Boolean, isLast: Boolean) {
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(top = if (isFirst) 14.dp else 0.dp, bottom = if (isLast) 14.dp else 0.dp),
-    ) {
-        SelectionContainer {
-            Text(
-                text = text,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontFamily = MonoFont,
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                    ),
-                color = MiuixTheme.colorScheme.onBackground,
-            )
+            textBlock("text", content.text, mono = true, chunked = true)
         }
     }
 }

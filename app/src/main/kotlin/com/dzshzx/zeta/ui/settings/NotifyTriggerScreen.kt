@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.text.Collator
 import java.time.Instant
@@ -407,7 +408,11 @@ private fun RuleEditor(
             RulePromptField(draft.prompt) { text -> update { copy(prompt = text) } }
         }
         if (draft.prompt.isNotBlank()) {
-            item(key = "preview") { RulePromptPreview(draft, now, nonce) }
+            textBlock(
+                "preview",
+                rulePromptPreview(draft, now, nonce),
+                title = Strings.notifyPreviewHeader(),
+            )
         }
         item(key = "limits") { RuleLimitsGroup(draft, update) }
         item(key = "run") {
@@ -626,8 +631,7 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
 }
 
 /** 用一条示例通知预览发给 Claude 的样子；分隔符里的随机串每次运行都不一样。 */
-@Composable
-private fun RulePromptPreview(draft: RuleDraft, now: Long, nonce: String) {
+private fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): String {
     val sample =
         PostedNotification(
             key = "",
@@ -636,23 +640,12 @@ private fun RulePromptPreview(draft: RuleDraft, now: Long, nonce: String) {
             title = Strings.notifySampleTitle(),
             text = Strings.notifySampleText(),
         )
-    PreferenceGroup(title = Strings.notifyPreviewHeader()) {
-        item {
-            FieldBox {
-                Text(
-                    text =
-                        NotifyRules.render(
-                            draft.prompt,
-                            sample,
-                            draft.appLabel.ifBlank { Strings.notifySampleApp() },
-                            nonce,
-                        ),
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.onBackgroundVariant,
-                )
-            }
-        }
-    }
+    return NotifyRules.render(
+        draft.prompt,
+        sample,
+        draft.appLabel.ifBlank { Strings.notifySampleApp() },
+        nonce,
+    )
 }
 
 /** 防止失控：冷却时间和每天最多几次（每天的次数第二天重新计数；同一条通知只触发一次）。 */
