@@ -29,10 +29,9 @@ import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
-import com.dzshzx.zeta.ui.components.miuix.FolderPickerNote
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -343,18 +342,13 @@ private fun FolderDialogContent(
         onSystemPicker = onPickTree,
     ) {
         val status = folderStatus(resolution, idle, conversation.isProcessAlive)
-        Text(
-            text = status.first,
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontFamily = if (resolution is Resolution.Ready) MonoFont else null,
-                ),
-            color =
-                if (status.second) MiuixTheme.colorScheme.error
-                else MiuixTheme.colorScheme.onBackgroundVariant,
-            modifier = Modifier.padding(top = 8.dp),
+        SmallNote(
+            status.first,
+            Modifier.padding(top = 8.dp),
+            error = status.second,
+            mono = resolution is Resolution.Ready,
         )
-        browser.error?.let { FolderPickerNote(it, error = true) }
+        browser.error?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
     }
 }
 
@@ -589,7 +583,7 @@ private fun PathDialogContent(
                 },
         )
         pathNote(current, input, home, idle)?.let {
-            FolderPickerNote(it, error = current !is Resolution.Ready)
+            SmallNote(it, Modifier.padding(vertical = 8.dp), error = current !is Resolution.Ready)
         }
     }
 }

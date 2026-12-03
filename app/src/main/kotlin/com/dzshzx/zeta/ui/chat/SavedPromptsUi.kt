@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.Text
@@ -344,12 +345,7 @@ private fun PromptEditorDialog(ui: PromptsUi) {
             )
             // 空着时不报错，“保存”变灰就够了
             if (problem != null && text.isNotEmpty()) {
-                Text(
-                    text = problem,
-                    style = MiuixTheme.textStyles.body2,
-                    color = MiuixTheme.colorScheme.error,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                SmallNote(problem, Modifier.padding(top = 8.dp), error = true)
             }
         }
     }

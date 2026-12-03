@@ -62,6 +62,7 @@ import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
@@ -327,11 +328,9 @@ private fun ChangeBody(diff: FileDiff) {
 /** 记录里的内容被截断时的说明。 */
 @Composable
 private fun TruncatedNote() {
-    Text(
-        text = Strings.chatDiffClipped(),
-        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 7.dp),
+    SmallNote(
+        Strings.chatDiffClipped(),
+        Modifier.padding(horizontal = 10.dp).padding(bottom = 8.dp),
     )
 }
 
@@ -349,11 +348,9 @@ private fun CardDivider() {
 /** 没有可对比的行时的说明：新建的是空文件，否则是没有改动。 */
 @Composable
 private fun NoLinesNote(diff: FileDiff) {
-    Text(
-        text = if (diff.created) Strings.chatEmptyFile() else Strings.chatNoChanges(),
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+    SmallNote(
+        if (diff.created) Strings.chatEmptyFile() else Strings.chatNoChanges(),
+        Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
     )
 }
 

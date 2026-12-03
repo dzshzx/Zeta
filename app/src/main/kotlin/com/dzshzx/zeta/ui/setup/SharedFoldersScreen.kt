@@ -26,23 +26,21 @@ import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
-import com.dzshzx.zeta.ui.components.miuix.FolderPickerNote
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -339,11 +337,10 @@ private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Uni
         onNavigate = current::navigate,
         onSystemPicker = onSystemPicker,
     ) {
-        Text(
-            text = Strings.setupSharedMountSource(current.path),
-            style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
-            color = colors.onBackgroundVariant,
-            modifier = Modifier.padding(top = 8.dp),
+        SmallNote(
+            Strings.setupSharedMountSource(current.path),
+            Modifier.padding(top = 8.dp),
+            mono = true,
         )
         DialogTextField(
             value = current.name,
@@ -355,6 +352,6 @@ private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Uni
             title = Strings.setupSharedMountName(),
             modifier = Modifier.padding(top = 8.dp),
         )
-        current.formError?.let { FolderPickerNote(it, error = true) }
+        current.formError?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
     }
 }

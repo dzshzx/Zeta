@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
@@ -248,7 +249,7 @@ private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
         if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
     }
     if (notes.isNotEmpty())
-        Note(notes.joinToString(Strings.composerSentenceGap()), Modifier.padding(top = 8.dp))
+        SmallNote(notes.joinToString(Strings.composerSentenceGap()), Modifier.padding(top = 8.dp))
 }
 
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
@@ -311,7 +312,7 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
                 .joinToString(" · ")
         if (meta.isNotEmpty()) add(meta)
     }
-    Note(detail.joinToString("\n"))
+    SmallNote(detail.joinToString("\n"))
 }
 
 /** 6dp 高的用量条：底槽上按 [fraction] 填一段 [color]，为 0 时只画空槽。上下文和订阅额度共用。 */
@@ -441,16 +442,6 @@ private fun TurnRow(number: Int, turn: TurnUsage) {
             color = colors.onBackgroundVariant,
         )
     }
-}
-
-@Composable
-private fun Note(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp, lineHeight = 17.sp),
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = modifier,
-    )
 }
 
 /** 上下文圆环的线宽（见 [ContextRing]）。 */

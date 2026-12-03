@@ -18,8 +18,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 
 /** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
 fun launchOptionsSet(
@@ -121,17 +120,14 @@ internal fun LaunchDialog(
                 maxLines = 6,
             )
             if (!sandboxable)
-                Text(
-                    text =
-                        Strings.composerLaunchSandboxNote(
-                            Harnesses.ALL.filter { Harnesses.desc(it).caps.sandbox }
-                                .joinToString(
-                                    Strings.setupListSeparator(),
-                                    transform = Harnesses::title,
-                                ),
-                        ),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                SmallNote(
+                    Strings.composerLaunchSandboxNote(
+                        Harnesses.ALL.filter { Harnesses.desc(it).caps.sandbox }
+                            .joinToString(
+                                Strings.setupListSeparator(),
+                                transform = Harnesses::title,
+                            ),
+                    ),
                 )
         }
     }

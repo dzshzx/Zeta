@@ -74,12 +74,15 @@ internal fun GroupFrame(
     }
 }
 
-/** 卡片下面、列表末尾的一段说明（照 Eta 的 FooterHint）；出错时给 [summaryColor]。 */
+/**
+ * 直接放在页面底板上的一段说明：卡片下面、列表末尾、页顶副标题（照 Eta 的 FooterHint）。颜色和分组小标题一样用 onBackgroundVariant
+ * （底板上的灰）；卡片、对话框、面板里的小号说明用 [SmallNote]。出错时给 [summaryColor]。
+ */
 @Composable
 fun FooterHint(
     summary: String,
     modifier: Modifier = Modifier,
-    summaryColor: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    summaryColor: Color = MiuixTheme.colorScheme.onBackgroundVariant,
 ) {
     Text(
         text = summary,

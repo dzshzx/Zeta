@@ -282,7 +282,7 @@ private fun PickerScaffoldBody(
                 modifier = Modifier.fillMaxSize().miuixPageScroll(pageScope),
                 contentPadding = listPadding,
             ) {
-                item(key = "subtitle") { PickerSubtitle(subtitle) }
+                item(key = "subtitle") { FooterHint(subtitle) }
                 item(key = "path_bar") {
                     PathInputBar(
                         value = state.input,
@@ -387,16 +387,6 @@ private fun PickerMenu(
                     ),
             ),
         ),
-    )
-}
-
-@Composable
-private fun PickerSubtitle(text: String) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.body2,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp),
     )
 }
 

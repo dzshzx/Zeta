@@ -69,7 +69,7 @@ fun FolderBrowserContent(
             style = MiuixTheme.textStyles.footnote1,
             modifier = Modifier.padding(vertical = 8.dp),
         )
-        browseError?.let { FolderPickerNote(it, error = true) }
+        browseError?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
         LazyColumn(
             modifier =
                 Modifier.fillMaxWidth().heightIn(max = FolderListMaxHeight).padding(top = 8.dp),
@@ -103,7 +103,9 @@ private fun LazyListScope.folderEntries(
                 }
             }
         entries.isEmpty() && browseError == null ->
-            item(key = "empty") { FolderPickerNote(Strings.setupSharedNoSubfolders()) }
+            item(key = "empty") {
+                SmallNote(Strings.setupSharedNoSubfolders(), Modifier.padding(vertical = 8.dp))
+            }
         else ->
             items(entries, key = { it }) { entry ->
                 FolderPickerRow(entry) { onNavigate(path.trimEnd('/') + "/" + entry) }
@@ -137,16 +139,4 @@ private fun FolderPickerRow(label: String, onClick: () -> Unit) {
             overflow = TextOverflow.Ellipsis,
         )
     }
-}
-
-/** 目录列表上下的一句小字：没有子目录、读不出来、填得不对；[error] 时是错误色。 */
-@Composable
-fun FolderPickerNote(text: String, error: Boolean = false) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote1,
-        color =
-            if (error) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.padding(vertical = 8.dp),
-    )
 }
