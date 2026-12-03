@@ -2487,8 +2487,6 @@
   "swarmMemberPosts": "{count, plural, one {# post} other {# posts}}",
   "swarmMemberUnread": "{count} unread",
   "swarmTerminatedGroup": "Terminated ({count})",
-  "swarmExpand": "Show",
-  "swarmCollapse": "Hide",
   "swarmFilterAll": "All",
   "swarmFollowLatest": "Follow latest",
   "swarmLoadEarlier": "Load earlier ({count} omitted)",
