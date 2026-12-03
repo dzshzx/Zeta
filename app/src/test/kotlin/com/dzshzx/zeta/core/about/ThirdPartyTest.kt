@@ -53,6 +53,10 @@ class ThirdPartyTest {
             "ThirdParty.MAVEN_NOTES 的 $key 已经不在依赖里了",
             key in coordinates,
         )
+        for (group in ThirdParty.MAVEN_PROJECTS.keys) assertTrue(
+            "ThirdParty.MAVEN_PROJECTS 的 $group 已经不在依赖里了",
+            coordinates.any { it.startsWith("$group:") },
+        )
     }
 
     /** 每一项的许可证都在允许名单里（GPL 类的只许点名的组件用），要附版权行的都附了。 */
