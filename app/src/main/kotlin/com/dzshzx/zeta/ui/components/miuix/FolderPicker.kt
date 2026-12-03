@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
@@ -57,7 +56,7 @@ fun FolderBrowserContent(
             modifier = Modifier.padding(vertical = 8.dp),
         )
         browseError?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
-        LazyColumn(
+        PickerList(
             modifier =
                 Modifier.fillMaxWidth().heightIn(max = FolderListMaxHeight).padding(top = 8.dp),
         ) {

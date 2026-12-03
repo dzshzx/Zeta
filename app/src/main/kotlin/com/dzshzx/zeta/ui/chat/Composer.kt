@@ -25,11 +25,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -91,6 +89,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
@@ -337,8 +336,12 @@ private fun slashSuggestions(slash: String, commands: List<SlashCommand>): List<
 @Composable
 private fun SlashSuggestions(suggestions: List<SlashCommand>, onPick: (String) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 232.dp).padding(bottom = 4.dp),
+    // 左右和输入框里的文字、下面的分隔线同一条线；按下的高亮由 PickerRow 往两边伸出去
+    PickerList(
+        modifier =
+            Modifier.fillMaxWidth()
+                .heightIn(max = 232.dp)
+                .padding(start = 6.dp, end = 6.dp, bottom = 4.dp),
     ) {
         items(suggestions, key = { it.name }) { command ->
             SlashSuggestionRow(command) { onPick(command.name) }
