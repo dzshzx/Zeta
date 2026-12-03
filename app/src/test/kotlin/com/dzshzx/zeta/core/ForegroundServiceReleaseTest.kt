@@ -18,8 +18,8 @@ import org.robolectric.annotation.Config
 
 /**
  * Zeta 离开屏幕、没有对话在忙时，前台服务 [AgentService] 在 15 秒内停下：闲着的 Claude Code 进程不用它保着（托管的进程不在本应用的进程组里），
- * 当前对话随后也放开（IdleRetireTest）。原先由设备脚本 release-when-unwatched.sh 在模拟器上看 dumpsys 的 isForeground 核对；
- * 进程的去留由 Go 的 helper/conv TestReleaseWhenIdle 与 helper/hosttest 管，强行停掉测试版后托管进程还在留在那个脚本里。
+ * 当前对话随后也放开（IdleRetireTest）。 进程的去留由 Go 的 helper/conv TestReleaseWhenIdle 与 helper/hosttest
+ * 管，强行停掉测试版后托管进程还在由设备测试 ReleaseWhenUnwatchedTest 核对。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
