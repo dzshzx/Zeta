@@ -663,7 +663,7 @@ fun BackgroundTasksEntry(
         Text(
             text = text,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
