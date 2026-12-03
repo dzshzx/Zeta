@@ -45,7 +45,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.fill4
+import com.dzshzx.zeta.ui.components.fill8
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -495,9 +495,9 @@ fun DropdownPill(
                 .heightIn(min = 38.dp)
                 .clip(shape)
                 .then(
-                    if (cornerRadius == null) Modifier.background(colors.fill4, CircleShape)
+                    if (cornerRadius == null) Modifier.background(colors.fill8, CircleShape)
                     // 半透明的底在超椭圆上用 squircleSurface 画
-                    else Modifier.squircleSurface(colors.fill4, cornerRadius),
+                    else Modifier.squircleSurface(colors.fill8, cornerRadius),
                 )
                 .then(clickModifier)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),

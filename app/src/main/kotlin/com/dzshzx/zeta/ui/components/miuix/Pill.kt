@@ -22,7 +22,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.fill8
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -66,7 +65,7 @@ fun SelectPill(
         }
     val background =
         when {
-            !selected -> colors.fill4
+            !selected -> colors.fill8
             enabled -> colors.primary
             else -> colors.primary.copy(alpha = 0.4f)
         }
@@ -113,7 +112,7 @@ fun ActionPill(
                 role = Role.Button,
                 onClick = onClick,
             ),
-        background = colors.fill4,
+        background = colors.fill8,
         hasIcon = icon != null || loading,
         hasTrailing = false,
     ) {
@@ -141,7 +140,7 @@ fun LabelPill(
         interaction =
             if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
             else Modifier,
-        background = MiuixTheme.colorScheme.fill4,
+        background = MiuixTheme.colorScheme.fill8,
         hasIcon = icon != null,
         hasTrailing = trailing != null,
     ) {
