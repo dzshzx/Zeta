@@ -24,7 +24,6 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -62,7 +61,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -93,7 +91,6 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -315,8 +312,6 @@ private fun CapsuleCard(
     controls: CapsuleControls,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
     val shape = SquircleShape(motion.corner)
     Box(
         modifier =
@@ -347,16 +342,7 @@ private fun CapsuleCard(
                         alpha = 1f - clearance
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
-                    .shadow(
-                        elevation = 12.dp,
-                        shape = shape,
-                        ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
-                        spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
-                    )
-                    .clip(shape)
-                    // 浮层面板底色，留一点点透明；描边用最淡的一档中性色
-                    .background(colors.surface.copy(alpha = if (dark) 0.96f else 0.99f), shape)
-                    .border(0.6.dp, colors.disabledOnSecondaryVariant, shape),
+                    .overlayPanel(shape, elevation = 12.dp),
             content = content,
         )
     }
