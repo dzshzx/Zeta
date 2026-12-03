@@ -33,6 +33,10 @@ androidComponents {
     // 只测测试版（debug）：正式版不装到模拟器上
     beforeVariants(selector().withBuildType("release")) { it.enable = false }
     onVariants { variant ->
+        // 和应用共用的源码：测试版才认的计时器调短的键名（com.dzshzx.zeta.core.TestTimer），只此一份
+        variant.sources.kotlin?.addStaticSourceDirectory(
+            rootProject.layout.projectDirectory.dir("app/src/shared/kotlin").asFile.path,
+        )
         // 假 Claude 的脚本放进测试包的 assets，测试把它和剧本写进设备 Debian（FakeClaude）
         variant.sources.assets?.addStaticSourceDirectory(
             rootProject.layout.projectDirectory.dir("tools/fake-claude").asFile.path,

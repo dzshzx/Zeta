@@ -1,9 +1,9 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.HubExits
-import com.dzshzx.zeta.devicetest.kit.TestTimer
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaAccessibility
 import com.dzshzx.zeta.devicetest.kit.ZetaRule

@@ -4,7 +4,6 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.BuildConfig
-import java.io.File
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -52,18 +51,5 @@ class TestTimersTest {
             BridgeFocus.LINGER_MS,
             TestTimers.ms(TestTimer.BridgeLinger, BridgeFocus.LINGER_MS, enabled = false),
         )
-    }
-
-    /** 设备测试（devicetest/ 的 kit/Prefs.kt）照同样的键名写调短值：键名改了两边一起改。 */
-    @Test
-    fun deviceTestsUseTheSameKeys() {
-        val kit =
-            File("../devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/kit/Prefs.kt").readText()
-        for (timer in TestTimer.entries) {
-            assertTrue(
-                "devicetest 里没有 ${timer.name}(\"${timer.key}\")",
-                kit.contains("${timer.name}(\"${timer.key}\")"),
-            )
-        }
     }
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest.kit
 
+import com.dzshzx.zeta.core.TestTimer
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -166,21 +167,9 @@ object HubPrefs {
 }
 
 /**
- * 测试版才认的计时器调短（app 的 core/TestTimers.kt）：设置里的整数项，毫秒。经 [ZetaPrefs] 写，测试结束时随 [ZetaPrefs.restore] 改回；
- * 设完冷启动测试版才生效。名字和 app 的 TestTimer 一一对应。
+ * 调短这几个测试版才认的计时器（毫秒，[TestTimer]，和应用共用一份键名）：写进设置里的整数项，经 [ZetaPrefs] 写，测试结束时随 [ZetaPrefs.restore]
+ * 改回；设完冷启动测试版才生效。
  */
-enum class TestTimer(val key: String) {
-    /** 外部入口的胶囊在最后一个调用结束后停留多久（正式版 30 秒）。 */
-    BridgeLinger("testTimerBridgeLingerMs"),
-
-    /** zeta-hub 子进程运行满多久算稳定、连续启动失败归零（正式版 30 秒）。 */
-    HubStable("testTimerHubStableMs"),
-
-    /** 一轮结束后后台屏幕闲置多久睡下（正式版 10 分钟）。 */
-    AgentDisplayIdle("testTimerAgentDisplayIdleMs"),
-}
-
-/** 调短这几个计时器（毫秒），见 [TestTimer]。 */
 fun shortenTimers(vararg timers: Pair<TestTimer, Int>) {
     ZetaPrefs.set(*timers.map { (timer, ms) -> timer.key to ms }.toTypedArray())
 }

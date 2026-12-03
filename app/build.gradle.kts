@@ -412,11 +412,6 @@ tasks.withType<Test>().configureEach {
             )
         },
     )
-    // TestTimersTest 核对设备测试的辅助库和应用用同样的计时器键名
-    inputs
-        .file("../devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/kit/Prefs.kt")
-        .withPropertyName("deviceTestTimers")
-        .withPathSensitivity(PathSensitivity.NONE)
     // 真机测试用的假 Claude 也一样（FakeClaudeContractTest、HubConversationBridgeTest 直接跑它）
     inputs
         .dir("../tools/fake-claude")
@@ -486,6 +481,8 @@ tasks.withType<Test>().configureEach {
 
 androidComponents {
     onVariants { variant ->
+        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
+        variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         goPrograms.values.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
         }
@@ -598,6 +595,8 @@ val assetFiles: List<TaskProvider<AssetFileTask>> =
 
 androidComponents {
     onVariants { variant ->
+        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
+        variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         assetFiles.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, AssetFileTask::outputDir)
         }
@@ -649,6 +648,8 @@ val catalogResources =
 
 androidComponents {
     onVariants { variant ->
+        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
+        variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         variant.sources.resources?.addGeneratedSourceDirectory(
             catalogResources,
             CatalogResourcesTask::outputDir,

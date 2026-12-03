@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.TestTimer
+import com.dzshzx.zeta.core.ms
 import kotlin.concurrent.thread
 
 /**
