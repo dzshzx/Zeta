@@ -5,7 +5,7 @@
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-probes/real-claude.sh
 # 测试会话带记号（zeta-local-one-<随机>），开头和收尾都按记号收掉：结束接着它的托管进程，删会话记录和托管目录。
 set -euo pipefail
-. "$ZETA_ROOT/tools/phone-tests/lib.sh"
+. "$ZETA_ROOT/tools/phone-probes/lib.sh"
 
 NONCE=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 ONE=zeta-local-one-$NONCE TWO=zeta-local-two-$NONCE
