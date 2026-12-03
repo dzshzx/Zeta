@@ -356,7 +356,7 @@ private fun SwarmSubtitleRow(subtitle: String) {
     Text(
         text = subtitle,
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
     )
 }
