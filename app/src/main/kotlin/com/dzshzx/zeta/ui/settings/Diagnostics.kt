@@ -3,12 +3,12 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.net.Uri
 import android.os.Build
-import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.diag.DiagBundle
 import com.dzshzx.zeta.core.diag.DiagCore
 import com.dzshzx.zeta.core.diag.DiagEntries
@@ -113,8 +113,8 @@ internal object Diagnostics {
             InfoLine(
                 Strings.diagEnvZetaVersion(),
                 Strings.diagEnvVersionValue(
-                    BuildConfig.VERSION_NAME,
-                    BuildConfig.VERSION_CODE.toString(),
+                    ZetaInfo.versionName,
+                    ZetaInfo.versionCode.toString(),
                 ),
             ),
             InfoLine(

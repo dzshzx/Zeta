@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -29,7 +28,7 @@ import org.junit.Test
  * Debian 环境时：只能直连，聊天页让人去连远程主机，直连的主机照常能用。 单元测试里进不了 Linux 环境，「从 ~/.ssh/config 选」那页显示读不到和原因。
  */
 class RemoteHostShots : ShotTest() {
-    private val hostKey = RemoteHosts.encodeKey(SshKey.generate().blob)
+    private val hostKey = RemoteHosts.encodeKey(Fixtures.hostKey.blob)
     private val hosts =
         listOf(
             Fixtures.workstation,
@@ -311,7 +310,7 @@ class RemoteHostShots : ShotTest() {
                 "/home/user/workspace/Zeta",
                 "Zeta 多后端",
                 "",
-                System.currentTimeMillis(),
+                ShotNow,
                 backend = "r-00000001",
             ),
             SessionSummary(
@@ -320,7 +319,7 @@ class RemoteHostShots : ShotTest() {
                 "/home/user/workspace/ops",
                 "排查 web-01 磁盘告警",
                 "",
-                System.currentTimeMillis() - 86_400_000L * 3,
+                ShotNow - 86_400_000L * 3,
                 backend = "r-00000001",
             ),
         )
@@ -365,7 +364,7 @@ class RemoteHostShots : ShotTest() {
                 "/workspace/claude",
                 "整理相册",
                 "",
-                System.currentTimeMillis() - 3_600_000L,
+                ShotNow - 3_600_000L,
             )
         shoot("remote-pane-all") { PaneShot(sessions + local) }
     }

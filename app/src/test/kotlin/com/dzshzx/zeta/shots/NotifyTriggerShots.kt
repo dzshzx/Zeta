@@ -25,7 +25,7 @@ import org.junit.Test
 /** 通知触发：规则列表（JVM 上没有通知使用权，顶上是授予的提示）、编辑页的上半和下半。 */
 class NotifyTriggerShots : ShotTest() {
     private fun seed() {
-        val now = System.currentTimeMillis()
+        val now = ShotNow
         val express =
             NotifyRules.recordFire(
                     NotifyRule(
@@ -155,7 +155,7 @@ class NotifyTriggerShots : ShotTest() {
                 onlyOnChange = true,
                 lastRun =
                     TaskRun(
-                        System.currentTimeMillis() - 60_000,
+                        ShotNow - 60_000,
                         RunOutcome.NoChange,
                         "s-1",
                         "不是取件通知，是广告",

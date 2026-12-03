@@ -21,7 +21,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.Component
 import com.dzshzx.zeta.core.about.Licenses
@@ -63,9 +62,9 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
                 title = Strings.aboutSource(),
                 startAction = { SettingsIcon(ZetaIcons.Branch) },
                 endActions = {
-                    PreferenceValue(ZetaInfo.sourceRef(BuildConfig.VERSION_NAME) ?: "GitHub")
+                    PreferenceValue(ZetaInfo.sourceRef(ZetaInfo.versionName) ?: "GitHub")
                 },
-                onClick = { openLink(context, ZetaInfo.sourceUrl(BuildConfig.VERSION_NAME)) },
+                onClick = { openLink(context, ZetaInfo.sourceUrl(ZetaInfo.versionName)) },
             )
         }
         item {

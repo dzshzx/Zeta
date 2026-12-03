@@ -22,6 +22,9 @@ import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.ui.components.ProcessHub
+import java.security.KeyFactory
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 
 /**
  * 截图用的假数据。界面读的是真的 [ConversationHub]：先把设置写成“环境已装好”的样子再建 hub， 只有 root
@@ -103,7 +106,32 @@ object Fixtures {
     }
 
     /** Zeta 直连用的密钥：单元测试里没有 Android Keystore，换成内存里的。 */
-    val sshKey: SshKey by lazy { SshKey.generate("zeta@shots") }
+    val sshKey: SshKey by lazy { fixedSshKey(RFC8032_TEST1, "zeta@shots") }
+
+    /** 远程主机的主机公钥。 */
+    val hostKey: SshKey by lazy { fixedSshKey(RFC8032_TEST2) }
+
+    /**
+     * 用固定的一对 Ed25519 私钥、公钥（各 32 字节，十六进制写在 [pair] 里，取自 RFC 8032 第 7.1 节的测试向量）做密钥：
+     * 每次运行都是同一把，图上的公钥和指纹不变。
+     */
+    private fun fixedSshKey(pair: Pair<String, String>, comment: String = "zeta-test"): SshKey {
+        val factory = KeyFactory.getInstance("Ed25519")
+        val private = factory.generatePrivate(PKCS8EncodedKeySpec(PKCS8_PREFIX + hex(pair.first)))
+        val public = factory.generatePublic(X509EncodedKeySpec(SPKI_PREFIX + hex(pair.second)))
+        return SshKey(private, public, comment)
+    }
+
+    private fun hex(text: String) = text.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+
+    private val PKCS8_PREFIX = hex("302e020100300506032b657004220420")
+    private val SPKI_PREFIX = hex("302a300506032b6570032100")
+    private val RFC8032_TEST1 =
+        "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60" to
+            "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+    private val RFC8032_TEST2 =
+        "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb" to
+            "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c"
 
     /** 系统设置里的设备名（Robolectric 里没有，图上手机就叫型号「robolectric」）：写成真机上的样子。 */
     private fun nameThePhone(app: Application) {

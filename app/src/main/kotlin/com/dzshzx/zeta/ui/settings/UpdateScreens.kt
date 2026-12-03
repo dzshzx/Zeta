@@ -18,8 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.update.AppUpdates
 import com.dzshzx.zeta.core.update.UpdateInstaller
@@ -43,7 +43,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 「关于」里的版本一行：正式版点它检查更新，右边写结果；有新版本时点它进「版本更新」页。 不检查更新的包（测试版、别人自己编的）只显示版本。 */
 @Composable
 internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
-    val version = BuildConfig.VERSION_NAME
+    val version = ZetaInfo.versionName
     val icon = @Composable { SettingsIcon(MiuixSymbolIcons.Info) }
     if (!updates.enabled) {
         BasicComponent(title = Strings.commonVersion(), summary = version, startAction = icon)
@@ -118,7 +118,7 @@ internal fun UpdateScreen(onBack: () -> Unit) {
             }
             item(key = "current") {
                 PreferenceGroup {
-                    item { ValueRow(Strings.updateCurrentVersion(), BuildConfig.VERSION_NAME) }
+                    item { ValueRow(Strings.updateCurrentVersion(), ZetaInfo.versionName) }
                 }
             }
         }

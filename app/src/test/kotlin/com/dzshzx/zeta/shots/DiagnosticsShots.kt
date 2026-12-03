@@ -22,7 +22,7 @@ import com.dzshzx.zeta.ui.settings.PhoneScreen
 import org.junit.Test
 
 class DiagnosticsShots : ShotTest() {
-    private val now = System.currentTimeMillis()
+    private val now = ShotNow
 
     private val probe = LinuxProbe(claude = "2.1.330", node = "22.11.0", debian = "13.1")
 

@@ -142,7 +142,7 @@ class SubagentShots : ShotTest() {
                 null,
                 "general-purpose",
                 "toolu_A",
-                startedAt = System.currentTimeMillis() - 48_000,
+                startedAt = ShotNow - 48_000,
             )
         shoot("subagent-running-task") {
             SubagentPage(

@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.repeatOnLifecycle
+import com.dzshzx.zeta.core.WallClock
 import kotlinx.coroutines.delay
 
 /** 记住最后一个非空值：对话框、页面退场动画期间内容还在，不会先变空再消失。 */
@@ -25,13 +26,13 @@ fun <T> rememberRetained(value: T?): T? {
 @Composable
 fun rememberNow(periodMs: Long = 30_000): Long {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember { mutableLongStateOf(WallClock.millis()) }
     LaunchedEffect(lifecycle, periodMs) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            now = System.currentTimeMillis()
+            now = WallClock.millis()
             while (true) {
                 delay(periodMs)
-                now = System.currentTimeMillis()
+                now = WallClock.millis()
             }
         }
     }

@@ -24,12 +24,19 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.about.ZetaInfo
+import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.settings.rulePreviewNonce
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.RoborazziTaskType
 import com.github.takahirom.roborazzi.captureRoboImage
 import java.io.File
+import java.time.ZoneId
+import java.util.TimeZone
 import org.junit.Rule
 import org.junit.rules.ExternalResource
 import org.junit.rules.RuleChain
@@ -41,6 +48,12 @@ import org.robolectric.annotation.GraphicsMode
 
 /** 和手机（Xiaomi 17：1220×2656 像素，520 dpi）一样大的屏，出的图和真机截图同尺寸，可以并排对照。 */
 const val PhoneQualifiers = "w375dp-h817dp-port-520dpi"
+
+/** 截图里的“现在”：2026-11-19（星期四）21:39，北京时间。界面上的钟点、今天、已用多久都从它算，测试数据里的时刻也拿它当基准。 */
+const val ShotNow = 1_795_095_540_000L
+
+/** 截图用的时区：钟点和“今天”不随跑测试的机器所在时区变。 */
+val ShotZone: ZoneId = ZoneId.of("Asia/Shanghai")
 
 /**
  * 截图测试的基类：在 JVM 上用 Robolectric（原生图形）把 Compose 界面画出来，Roborazzi 存成 PNG。 图写到 app/build/shots/（构建参数
@@ -55,6 +68,8 @@ const val PhoneQualifiers = "w375dp-h817dp-port-520dpi"
 abstract class ShotTest {
     private val setup =
         object : ExternalResource() {
+            private var defaultZone: TimeZone? = null
+
             override fun before() {
                 // View 一侧的动画（Miuix 对话框和玻璃效果用的 ValueAnimator）也直接跳到终点：
                 // 它们每一帧都要在 CPU 上重画整屏的模糊，放完一个对话框的进场动画要十几秒
@@ -68,6 +83,21 @@ abstract class ShotTest {
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
                 // tools/shots --lang：整批按这种界面语言画（Application 起来时定成了简体中文）
                 lang?.let { UiLanguage.current = it }
+                // 每次运行都会变的内容换成固定值：现在的时刻和时区、版本名里的提交号、通知规则预览的随机标记
+                defaultZone = TimeZone.getDefault()
+                TimeZone.setDefault(TimeZone.getTimeZone(ShotZone))
+                WallClock.source = { ShotNow }
+                ZetaInfo.versionName = "0.7.36-dev.12+g1a2b3c4"
+                ZetaInfo.versionCode = 1700
+                rulePreviewNonce = { "k7m2p9qx" }
+            }
+
+            override fun after() {
+                TimeZone.setDefault(defaultZone)
+                WallClock.source = System::currentTimeMillis
+                ZetaInfo.versionName = BuildConfig.VERSION_NAME
+                ZetaInfo.versionCode = BuildConfig.VERSION_CODE
+                rulePreviewNonce = NotifyRules::nonce
             }
         }
 

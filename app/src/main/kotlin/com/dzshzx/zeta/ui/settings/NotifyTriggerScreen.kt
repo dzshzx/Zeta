@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.notify.NotifyRecords
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -84,6 +85,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 列表页的说明。没写进去的：跑完的通知是规则名加回答的开头，点它打开那次的对话； 冷却、每天上限、不触发的通知在编辑页“防止失控”下面；上一次还没跑完时跳过这一次（编辑页的“跳过了 N
  * 次”会列出来）。
  */
+/** 编辑页「发送给 Claude 的内容预览」里分隔符带的标记：平时每打开一次随机取一个；截图测试换成固定的。 */
+internal var rulePreviewNonce: () -> String = NotifyRules::nonce
+
 private fun listFooter() = Strings.notifyListFooter()
 
 /**
@@ -179,7 +183,7 @@ internal fun NotifyTriggerScreen(
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var editing by remember { mutableStateOf<RuleTarget?>(null) }
-    val now = System.currentTimeMillis()
+    val now = WallClock.millis()
     val zone = ZoneId.systemDefault()
 
     MiuixPage(
@@ -332,11 +336,11 @@ private fun RuleEditor(
     }
     var dialog by remember { mutableStateOf<RuleDialog?>(null) }
     var picking by remember { mutableStateOf(false) }
-    val nonce = remember { NotifyRules.nonce() }
+    val nonce = remember { rulePreviewNonce() }
 
     val problem = NotifyRules.problem(draft)
     val defaultCwd = hub.defaultCwd(backend)
-    val now = System.currentTimeMillis()
+    val now = WallClock.millis()
 
     fun save() {
         if (problem != null) return

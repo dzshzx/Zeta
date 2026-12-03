@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.settings.ScheduleScreen
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import org.junit.Test
@@ -21,7 +22,7 @@ import org.junit.Test
 /** 定时任务：列表（JVM 上没有精确闹钟权限，顶上是授予的提示）、编辑页的上半和下半、选时间的对话框， 以及只在有变化时提醒、上次没有变化的那个任务的编辑页下半。 */
 class ScheduleShots : ShotTest() {
     private fun seed() {
-        val now = System.currentTimeMillis()
+        val now = ShotNow
         val brief =
             ScheduledTask(
                 id = "t1",
@@ -55,7 +56,11 @@ class ScheduleShots : ShotTest() {
                 rule =
                     ScheduleRule.Interval(
                         3,
-                        LocalDateTime.now().withHour(9).withMinute(0).withSecond(0).withNano(0),
+                        LocalDateTime.ofInstant(Instant.ofEpochMilli(ShotNow), ShotZone)
+                            .withHour(9)
+                            .withMinute(0)
+                            .withSecond(0)
+                            .withNano(0),
                     ),
                 onlyOnChange = true,
                 created = now - 3 * 86_400_000,

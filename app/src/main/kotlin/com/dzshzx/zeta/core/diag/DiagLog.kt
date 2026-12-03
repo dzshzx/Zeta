@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.diag
 
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.time.Instant
@@ -120,7 +121,7 @@ object DiagEntries {
     }
 
     /** 诊断页上显示的时间：今天的只显示时分秒，别的天带上日期。 */
-    fun shortTime(at: Long, zone: ZoneId, today: LocalDate = LocalDate.now(zone)): String {
+    fun shortTime(at: Long, zone: ZoneId, today: LocalDate = WallClock.today(zone)): String {
         val time = Instant.ofEpochMilli(at).atZone(zone)
         return if (time.toLocalDate() == today) CLOCK.format(time) else DAY.format(time)
     }
@@ -196,7 +197,7 @@ object DiagLog {
     fun error(topic: DiagTopic, message: String) = log(DiagLevel.Error, topic, message)
 
     fun log(level: DiagLevel, topic: DiagTopic, message: String) {
-        val entry = DiagEntry(System.currentTimeMillis(), level, topic, DiagEntries.clean(message))
+        val entry = DiagEntry(WallClock.millis(), level, topic, DiagEntries.clean(message))
         val ready =
             synchronized(lock) {
                 ring.addLast(entry)
