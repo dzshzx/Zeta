@@ -4,6 +4,9 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
 
+/** 系统设置的包名：手机工具测试在后台屏幕上开的应用。 */
+const val SETTINGS_APP = "com.android.settings"
+
 /**
  * 被测的测试版（com.dzshzx.zeta.dev）：启动、冷启动、压后台，在聊天页发消息，读它的进程、窗口和控件。
  *
@@ -13,6 +16,9 @@ object Zeta {
     const val PKG = "com.dzshzx.zeta.dev"
     const val ACTIVITY = "com.dzshzx.zeta.ui.MainActivity"
     const val DATA = "/data/user/0/$PKG"
+
+    /** shell 里展开成测试版安装包（base.apk）的路径；装了别的版本以后也跟着变，所以每次现查。 */
+    const val APK = "\$(pm path $PKG | sed -n 's/^package://p' | grep -m1 'base.apk\$')"
 
     /** 带上它（布尔 true）打开测试版：开一个空的新对话（MainActivity.acceptNewChat）。 */
     private const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
@@ -142,17 +148,29 @@ object Zeta {
     /** 设备上这个进程还在。 */
     fun alive(pid: Int): Boolean = Device.run("[ -d /proc/$pid ]").ok
 
+    /**
+     * 前台（resumed）的测试版 Activity，写成「包名/类名」（比如
+     * `com.dzshzx.zeta.dev/com.dzshzx.zeta.ui.MainActivity`）；不在前台时为 null。
+     */
+    fun resumedActivity(): String? =
+        Regex("""${Regex.escape(PKG)}/[A-Za-z0-9_.]+""")
+            .find(Device.sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"))
+            ?.value
+
     /** 测试版有 Activity 在前台（resumed）。 */
-    fun resumed(): Boolean =
-        Device.sh("dumpsys activity activities | grep -E 'ResumedActivity' || true")
-            .contains("$PKG/")
+    fun resumed(): Boolean = resumedActivity() != null
+
+    /** 名字以 [component] 开头的 Activity（比如 "com.android.settings/"）的状态（RESUMED、STOPPED 等）；没有时为 null。 */
+    fun activityState(component: String): String? =
+        Device.sh(
+                "dumpsys activity activities | grep -A40 'Hist.*$component' | grep -m1 -oE ' state=[A-Z_]+' || true",
+            )
+            .trim()
+            .removePrefix("state=")
+            .ifEmpty { null }
 
     /** 测试版的界面停下了（onStop 过）。 */
-    fun uiStopped(): Boolean =
-        Device.sh(
-                "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+' || true",
-            )
-            .contains("STOPPED")
+    fun uiStopped(): Boolean = activityState("$PKG/") == "STOPPED"
 
     /**
      * 把测试版压到后台：主屏上开「系统跟踪」（NEW_TASK | EXCLUDE_FROM_RECENTS，不在最近任务里留记录），等测试版不在前台、界面也停下才返回。
@@ -166,9 +184,8 @@ object Zeta {
         waitUntil("测试版的界面停下（onStop）", 20_000) { uiStopped() }
     }
 
-    /** 窗口列表（dumpsys window windows）里有标题是 [title] 的窗口：悬浮层 ZetaCapsule、ZetaResultCard 等。 */
-    fun hasWindow(title: String): Boolean =
-        Device.run("dumpsys window windows | grep -qE 'Window\\{.* $title\\}'").ok
+    /** 窗口列表里挂着 Zeta 的悬浮窗口 [title]（ZetaCapsule、ZetaResultCard 等，读法见 [ZetaWindows]）。 */
+    fun hasWindow(title: String): Boolean = title in ZetaWindows.now().overlays
 
     /** 名字以 [component] 开头的 Activity（比如 "com.android.settings/"）所在的屏号。 */
     fun displaysWith(component: String): Set<Int> {

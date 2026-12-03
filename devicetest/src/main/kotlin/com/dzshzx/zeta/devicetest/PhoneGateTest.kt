@@ -3,6 +3,7 @@ package com.dzshzx.zeta.devicetest
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.Nodes
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.ToolResults
 import com.dzshzx.zeta.devicetest.kit.Zeta
@@ -61,7 +62,9 @@ class PhoneGateTest {
             Nodes.matching("休眠中").isNotEmpty()
         }
         // 系统那边：虚拟屏摘下画面后变成 OFF，上面的应用像熄屏一样停到 STOPPED，任务和页面都留着
-        waitUntil("后台屏幕睡下后，上面的设置停下（STOPPED）", 10_000) { settingsState() == "STOPPED" }
+        waitUntil("后台屏幕睡下后，上面的设置停下（STOPPED）", 10_000) {
+            Zeta.activityState("$SETTINGS/") == "STOPPED"
+        }
 
         Zeta.send("gate-wake")
         val woke = results.await(2, 30_000)
@@ -70,20 +73,11 @@ class PhoneGateTest {
             !woke.error && woke.text.contains("刚从休眠中唤醒"),
         )
         waitUntil("唤醒后后台屏幕上的设置回到 RESUMED", 5_000) {
-            settingsState() == "RESUMED"
+            Zeta.activityState("$SETTINGS/") == "RESUMED"
         }
     }
 
-    /** 系统设置那个 Activity 的状态（RESUMED、STOPPED 等）；没有时为 null。 */
-    private fun settingsState(): String? =
-        Device.sh(
-                "dumpsys activity activities | grep -A40 'Hist.*$SETTINGS/' | grep -m1 -oE ' state=[A-Z_]+' || true",
-            )
-            .trim()
-            .removePrefix("state=")
-            .ifEmpty { null }
-
     private companion object {
-        const val SETTINGS = "com.android.settings"
+        const val SETTINGS = SETTINGS_APP
     }
 }

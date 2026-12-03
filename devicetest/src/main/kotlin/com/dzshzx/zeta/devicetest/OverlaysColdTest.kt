@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaPrefs
@@ -38,9 +39,9 @@ class OverlaysColdTest {
             turn(
                 "假 Claude · 冷启动的悬浮层",
                 Step.text("先在主屏上打开设置。"),
-                Step.phone("open_app", "app" to "com.android.settings", "display" to "main"),
+                Step.phone("open_app", "app" to SETTINGS_APP, "display" to "main"),
                 Step.wait("glow"),
-                Step.phone("open_app", "app" to "com.android.settings", "display" to "background"),
+                Step.phone("open_app", "app" to SETTINGS_APP, "display" to "background"),
                 Step.text("设置开在后台屏幕上了。"),
                 Step.wait("capsule"),
                 Step.text("好了。"),
@@ -69,7 +70,7 @@ class OverlaysColdTest {
         waitUntil("结果卡片拿到输入焦点", 10_000) { Zeta.focusedWindow() == "ZetaResultCard" }
         Device.sh("input keyevent KEYCODE_BACK")
         waitUntil("按返回键后结果卡片收起", 10_000) { !Zeta.hasWindow("ZetaResultCard") }
-        Device.sh("am force-stop com.android.settings")
+        Device.sh("am force-stop $SETTINGS_APP")
     }
 
     /** 每看一次记下出现过的悬浮窗口和 Zeta 的界面窗口最多有几个；边缘流光、胶囊第一次看到时放标记，剧本才往下走。 */

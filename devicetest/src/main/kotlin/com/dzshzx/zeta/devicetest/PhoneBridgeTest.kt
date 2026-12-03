@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.TestTimer
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -37,7 +38,7 @@ class PhoneBridgeTest {
             waitUntil("最后一个调用结束、停留过后胶囊收起", 10_000) { !Zeta.hasWindow("ZetaCapsule") }
         } finally {
             Device.run(
-                "am force-stop com.android.settings; rm -f $HELPER $REQUEST $REPLY $EXITED ${Zeta.ROOTFS}$DEBIAN_HELPER",
+                "am force-stop $SETTINGS_APP; rm -f $HELPER $REQUEST $REPLY $EXITED ${Zeta.ROOTFS}$DEBIAN_HELPER",
             )
         }
     }
@@ -46,7 +47,7 @@ class PhoneBridgeTest {
     private fun usesBackgroundScreen() {
         installHelper()
 
-        val first = talk(listTools(2), call(3, "open_app", """{"app":"com.android.settings"}"""))
+        val first = talk(listTools(2), call(3, "open_app", """{"app":"$SETTINGS_APP"}"""))
         val server = first[1]?.optJSONObject("result")?.optJSONObject("serverInfo")
         assertTrue(
             "initialize 答的不是 Zeta 的手机工具：${first[1]}",
@@ -58,7 +59,7 @@ class PhoneBridgeTest {
         assertTrue("tools/list 里没有读屏和点按：$names", "screen" in names && "tap" in names)
         val opened = first[3]?.optJSONObject("result")
         assertTrue("在后台屏幕打开设置失败：${first[3]}", opened != null && !opened.optBoolean("isError"))
-        val displays = Zeta.displaysWith("com.android.settings/")
+        val displays = Zeta.displaysWith("$SETTINGS_APP/")
         assertTrue("设置没开在后台屏幕上：开在屏 $displays", displays.isNotEmpty() && 0 !in displays)
 
         // 断开再连、同一个标识：后台屏幕还是那块，设置还开着
@@ -71,7 +72,7 @@ class PhoneBridgeTest {
                 ?.optString("text")
         assertTrue(
             "重连后读屏读到的不是后台屏幕上的设置：${second[4]}",
-            screen.orEmpty().contains("com.android.settings"),
+            screen.orEmpty().contains(SETTINGS_APP),
         )
     }
 
@@ -99,7 +100,7 @@ class PhoneBridgeTest {
         Device.sh(
             """
             case ${'$'}(uname -m) in aarch64) arch=arm64 ;; x86_64) arch=amd64 ;; *) echo "不认识的架构"; exit 1 ;; esac
-            apk=${'$'}(pm path ${Zeta.PKG} | sed -n 's/^package://p' | head -n 1)
+            apk=${Zeta.APK}
             unzip -p "${'$'}apk" assets/zeta-helper/linux-${'$'}arch > $HELPER
             chmod 755 $HELPER
             [ -s $HELPER ]

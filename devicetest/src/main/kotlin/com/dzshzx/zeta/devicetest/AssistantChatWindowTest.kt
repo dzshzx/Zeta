@@ -4,7 +4,6 @@ import com.dzshzx.zeta.devicetest.AssistantTest.Companion.backFromPanel
 import com.dzshzx.zeta.devicetest.AssistantTest.Companion.openAssistant
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
-import com.dzshzx.zeta.devicetest.kit.resumedActivity
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
 import org.junit.Rule

@@ -20,7 +20,7 @@ object BridgeClient {
         Device.sh(
             """
             case ${'$'}(uname -m) in aarch64) a=arm64 ;; x86_64) a=amd64 ;; *) echo "不认识的架构 ${'$'}(uname -m)" >&2; exit 1 ;; esac
-            apk=${'$'}(pm path ${Zeta.PKG} | sed -n 's/^package://p' | head -n 1)
+            apk=${Zeta.APK}
             [ -n "${'$'}apk" ] || { echo "测试版没装" >&2; exit 1; }
             [ $BIN -nt "${'$'}apk" ] && exit 0
             unzip -p "${'$'}apk" assets/zeta-helper/linux-${'$'}a > $BIN.tmp && chmod 755 $BIN.tmp && mv $BIN.tmp $BIN

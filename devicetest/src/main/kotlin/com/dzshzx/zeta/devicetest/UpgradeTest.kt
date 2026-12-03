@@ -52,7 +52,7 @@ class UpgradeTest {
         Zeta.forceStop()
         ZetaAccessibility.enable()
         val before = envState()
-        Device.sh("cp $(pm path ${Zeta.PKG} | sed -n 's/^package://p' | head -n 1) $CURRENT_APK")
+        Device.sh("cp ${Zeta.APK} $CURRENT_APK")
         val current = sha256(CURRENT_APK)
         try {
             upgrade(oldApk, before, current)
@@ -131,9 +131,7 @@ class UpgradeTest {
 
     private fun sha256(path: String): String = Device.sh("sha256sum $path").substringBefore(' ')
 
-    private fun installedSha(): String =
-        Device.sh("sha256sum $(pm path ${Zeta.PKG} | sed -n 's/^package://p' | head -n 1)")
-            .substringBefore(' ')
+    private fun installedSha(): String = Device.sh("sha256sum ${Zeta.APK}").substringBefore(' ')
 
     private fun installedVersion(): String =
         Device.sh("dumpsys package ${Zeta.PKG} | grep -m1 versionName=").trim()

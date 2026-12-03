@@ -20,8 +20,7 @@ object DiskImage {
     fun global(cmd: String) = "$BB nsenter -t 1 -m -- $cmd"
 
     /** 测试版安装包里的文件 assets/[name] 输出到标准输出的命令。 */
-    fun apkAsset(name: String) =
-        "unzip -p \"$(pm path ${Zeta.PKG} | sed -n 's/^package://p' | grep -m1 'base.apk$')\" assets/$name"
+    fun apkAsset(name: String) = "unzip -p \"${Zeta.APK}\" assets/$name"
 
     /** 测试版里这一份镜像脚本的 sha256（读不出时失败）。 */
     fun bundledSha(): String {
