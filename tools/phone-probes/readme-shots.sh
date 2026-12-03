@@ -1,7 +1,7 @@
 #!/bin/bash
 # README 的截图：测试版换用假 Claude（剧本 fake/readme.jsonl），在新对话里走两轮，点开第一轮的步骤，再看设置首页，每一步截一张。
 # 用户消息经分享 Intent 送进输入栏（vd text 只能输 ASCII），所以界面上是中文。画面里只有剧本里的假内容和测试设备自己的信息。
-#   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/readme-shots.sh
+#   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-probes/readme-shots.sh
 # 产物在 phone-run 的产物目录：01-chat.png、02-steps.png、03-phone-tool.png、04-settings.png，缩到一半（610×1328）存进 docs/screenshots/
 # （去掉编号）之前逐张看一遍，确认画面里没有设备上的真实数据。
 set -euo pipefail

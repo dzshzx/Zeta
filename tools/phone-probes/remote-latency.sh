@@ -10,7 +10,7 @@
 # 手机上测完再用手机 Debian 里的 tailscale ping 量一组网络往返，记下走的路径（直连的地址或中继），和命令的耗时对照。
 # NETWORK=cellular（只在手机上）：先关掉 Wi-Fi，走蜂窝到通了再测，测完开回。关之前在手机上起一个兜底进程，
 # 10 分钟后开回 Wi-Fi（工作站和手机失联时也恢复）；正常收尾时删掉它认的标记，它到点就不动。
-#   [LATENCY_ALIAS=<别名>] [NETWORK=cellular] ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-tests/remote-latency.sh
+#   [LATENCY_ALIAS=<别名>] [NETWORK=cellular] ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-probes/remote-latency.sh
 # 产物：latency.txt（每条路的次数、中位数、平均、最少、最多，毫秒；网络往返），samples.txt（LatencyBench 的原始输出）。
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"

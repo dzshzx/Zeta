@@ -1,71 +1,39 @@
 #!/bin/bash
-# 本机 Debian 对话：测试版在手机本机的 Debian 上开新对话，真 Claude（测试版新对话默认补 Haiku，见 docs/testing.md）答两轮，
-# 核对两轮都正常结束、回答里有这次要它说的记号，第二轮接着的还是同一个托管进程，模型是 Haiku。
-# 截图 first.png、second.png。
+# 假 Claude 的回归，也是写假 Claude 测试的样例。测试版换用按剧本回话的假 Claude（tools/fake-claude），
+# 在一个对话里连发三条消息，每条换一份剧本：纯文字（fake/text.jsonl）、调一次手机工具在后台屏幕上开系统设置
+# （fake/phone-tool.jsonl，走 Zeta 真的 phone 服务器）、出错结束（fake/error.jsonl）。每轮从托管日志核对这一轮的结局，
+# 截一张图（turn-1.png…），记下用了几秒。不等真模型，整段几十秒：
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/local-chat.sh
-# 测试会话带记号（zeta-local-one-<随机>），开头和收尾都按记号收掉：结束接着它的托管进程，删会话记录和托管目录。
+# 假 Claude 不写会话记录，没有要删的测试会话；phone-run 收尾的 vd stop 删掉剧本，测试版回到真的 claude。
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
 
-NONCE=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
-ONE=zeta-local-one-$NONCE TWO=zeta-local-two-$NONCE
-MARK=/data/local/tmp/zeta-local-chat.mark
-# 上次被打断时留下的测试会话也按记号的样子收掉
-reap_marked 'zeta-local-(one|two)-[0-9a-f]{8}'
-android "touch $MARK"
-trap 'reap_marked "zeta-local-(one|two)-[0-9a-f]{8}"; android "rm -f $MARK" >/dev/null 2>&1 || true' EXIT
+# 悬浮层的“主屏”phone-run 已经指到测试屏（phoneDisplay），胶囊、卡片都画在测试屏上，不碰真屏
 
-# real_log：这次的托管日志（比 MARK 新、不是假 Claude 起的、最新的那份；设备由 phone-run 独占，这期间只有这个测试起对话）；
-# 只看已经答完过一轮的（中枢查模型清单时另起的 claude 不答话）；不按记号找：Claude 出错时回答里没有记号，要靠它把错报出来。
-# 还没有时是空的
-real_log() {
-  android "set -- \$(find $HOSTS -mindepth 2 -maxdepth 2 -name out.jsonl -newer $MARK 2>/dev/null); [ \$# -gt 0 ] || exit 0; for f in \$(ls -t \"\$@\"); do \\
-grep -q '\"fake_claude\":true' \$f || ! grep -q '\"type\":\"result\"' \$f || { echo \$f; break; }; done; true" | tr -d '\r'
+turn() {
+  local n=$1 scenario=$2 start=$SECONDS
+  vd fake "$HERE/fake/$scenario"
+  send "fake-turn-$n"
+  wait_result "$n" 20 || { vd shot "turn-$n-timeout.png"; exit 1; }
+  sleep 1.5 # 等界面跟上
+  vd shot "turn-$n.png" >/dev/null
+  echo "第 $n 轮（$scenario）：$((SECONDS - start)) 秒，$(jq -r '"subtype=\(.subtype) is_error=\(.is_error) terminal_reason=\(.terminal_reason)"' <<<"$RESULT")"
 }
 
-# wait_real <第几轮> <最多等几秒>：等日志里有第 n 个 result，放进 RESULT
-wait_real() {
-  local n=$1 i count
-  for ((i = 0; i < $2; i++)); do
-    [[ -n $log ]] || log=$(real_log)
-    if [[ -n $log ]]; then
-      count=$(android "grep -c '\"type\":\"result\"' $log" | tr -d '\r' || true)
-      if ((${count:-0} >= n)); then
-        RESULT=$(android "grep '\"type\":\"result\"' $log | sed -n '${n}p'")
-        return 0
-      fi
-    fi
-    sleep 1
-  done
-  echo "第 $n 轮 $2 秒没等到回答（日志：${log:-还没找到带记号的托管日志}）"
-  return 1
-}
+turn 1 text.jsonl
+[[ $(jq -r .is_error <<<"$RESULT") == false && $(jq -r .result <<<"$RESULT") == *"假 Claude 照剧本"* ]] || { echo "纯文字这一轮不对：$RESULT"; exit 1; }
 
-# check_turn <第几轮> <记号>：这一轮正常结束、回答里有记号
-check_turn() {
-  [[ $(jq -r '.is_error' <<<"$RESULT") == false ]] ||
-    { echo "第 $1 轮出错结束：$(jq -r '.result // .subtype' <<<"$RESULT" | head -c 200)"; return 1; }
-  [[ $(jq -r '.result' <<<"$RESULT") == *"$2"* ]] || { echo "第 $1 轮的回答里没有 $2"; return 1; }
-}
+turn 2 phone-tool.jsonl
+# 手机工具真经 Zeta 执行：tool_result 是 Zeta 的 phone 服务器答的，不是出错；系统设置开在后台屏幕上，不在真屏（0）；手机和模拟器上都有它
+tool=$(android "grep '\"type\":\"tool_result\"' $log | tail -n 1")
+jq -e '.message.content[0] | .is_error != true and (.content | type) == "array"' <<<"$tool" >/dev/null ||
+  { echo "手机工具这一轮的结果不对：$tool"; exit 1; }
+echo "open_app 的结果：$(jq -r '[.message.content[0].content[] | .text // empty] | join(" ") | .[:160]' <<<"$tool")"
+# dumpsys 按屏列任务（“Display #<屏号>”开头），看设置落在哪几块屏上
+displays=$(android "dumpsys activity activities" | awk '/^ *Display #[0-9]+/ { d = $2 } /com\.android\.settings\// && d != "" { print d }' | sort -u | tr '\n' ' ')
+echo "设置所在的屏：${displays:-没查到}（测试屏是 #$DISPLAY_ID）"
+[[ -n $displays && " $displays" != *" #0 "* ]] || { echo "设置没开在后台屏幕上"; exit 1; }
 
-log=''
-new_chat
-send "Reply with exactly $ONE and nothing else. Do not use any tools."
-wait_real 1 150 || { vd shot first-timeout.png >/dev/null; exit 1; }
-check_turn 1 "$ONE"
-host_dir=${log%/out.jsonl}
-pid=$(android "cat $host_dir/pid" | tr -d '\r')
-model=$(android "grep -m1 '\"subtype\":\"init\"' $log" | jq -r '.model')
-echo "第一轮答完（模型 $model）"
-[[ $model == *haiku* ]] || { echo "测试版新对话没默认用 Haiku：$model"; exit 1; }
-sleep 1.5
-vd shot first.png >/dev/null
-
-send "Now reply with exactly $TWO and nothing else."
-wait_real 2 150 || { vd shot second-timeout.png >/dev/null; exit 1; }
-check_turn 2 "$TWO"
-after=$(android "cat $host_dir/pid" | tr -d '\r')
-[[ $after == "$pid" ]] || { echo "第二轮换了托管进程（$pid → $after）"; exit 1; }
-sleep 1.5
-vd shot second.png >/dev/null
-echo "本机 Debian 上真 Claude 答完两轮，接着的是同一个进程"
+turn 3 error.jsonl
+[[ $(jq -r .is_error <<<"$RESULT") == true && $(jq -r .terminal_reason <<<"$RESULT") == api_error ]] || { echo "出错这一轮不对：$RESULT"; exit 1; }
+echo "三轮都照剧本走完"
