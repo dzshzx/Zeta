@@ -12,7 +12,8 @@ import org.junit.Test
 
 /**
  * 「磁盘镜像」页：环境在镜像里时显示挂没挂上和镜像上限（按 GB 整数），还是普通目录时给转换的入口。 借截图测试的 Robolectric 环境，不出图；状态要 root
- * 才查得到，这里直接摆上去。真的转换、检查、调整大小在模拟器上验（tools/phone-tests/disk-image-*.sh）。
+ * 才查得到，这里直接摆上去。真的转换、检查、调整大小在模拟器上验（devicetest 的
+ * DiskImageConvertTest、DiskImageMaintainTest、DiskImagePageTest）。
  */
 class DiskImagePageTest : ShotTest() {
     private fun status(image: Boolean, sizeGb: Long) =
