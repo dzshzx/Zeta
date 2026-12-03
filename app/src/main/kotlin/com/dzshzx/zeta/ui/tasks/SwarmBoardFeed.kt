@@ -43,13 +43,15 @@ import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.withInlineCode
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -435,23 +437,23 @@ private fun PostMetaTag(label: String) {
 @Composable
 private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val codeBg = colors.fill8
     val annotated =
-        remember(msg.text, msg.seqRefs, colors.primary, codeBg, onLocateSeq) {
+        remember(msg.text, msg.seqRefs, colors.primary, onLocateSeq) {
             buildSwarmBodyText(
                 text = msg.text,
                 seqRefs = msg.seqRefs.toSet(),
                 primary = colors.primary,
-                codeBg = codeBg,
                 onLocateSeq = onLocateSeq,
             )
         }
+    val backdrop = rememberInlineCodeBackdrop(annotated)
     SelectionContainer {
         Text(
             text = annotated,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp),
             color = colors.onBackground,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().inlineCodeBackdrop(backdrop),
+            onTextLayout = { backdrop?.onTextLayout(it) },
         )
     }
 }
@@ -460,12 +462,10 @@ private fun buildSwarmBodyText(
     text: String,
     seqRefs: Set<Int>,
     primary: Color,
-    codeBg: Color,
     onLocateSeq: (Int) -> Unit,
 ): AnnotatedString {
     val tokens = tokenizeSwarmBody(text, seqRefs)
     val mentionStyle = SpanStyle(color = primary, fontWeight = FontWeight.Medium)
-    val codeStyle = SpanStyle(fontFamily = MonoFont, fontSize = 13.sp, background = codeBg)
     val seqStyles =
         TextLinkStyles(
             style =
@@ -485,7 +485,7 @@ private fun buildSwarmBodyText(
         tokens.forEach { token ->
             when (token) {
                 is SwarmTextToken.Plain -> append(token.text)
-                is SwarmTextToken.InlineCode -> withStyle(codeStyle) { append(" ${token.code} ") }
+                is SwarmTextToken.InlineCode -> withInlineCode { append(token.code) }
                 is SwarmTextToken.Mention -> withStyle(mentionStyle) { append(token.text) }
                 is SwarmTextToken.SeqRef ->
                     withLink(

@@ -12,9 +12,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
-import androidx.compose.ui.unit.em
 import com.dzshzx.zeta.core.fileUrlPath
-import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.withInlineCode
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
@@ -180,10 +179,12 @@ class MarkdownInlineBuilder(
         while (index < nodes.size) {
             val pair = pairs[index]
             if (pair != null) {
-                withStyle(pair.style) {
-                    if (pair.padSpaces) appendTracked(' ')
-                    appendNodes(nodes.subList(pair.contentStart, pair.contentEnd), parent, state)
-                    if (pair.padSpaces) appendTracked(' ')
+                val content = nodes.subList(pair.contentStart, pair.contentEnd)
+                if (pair.style == null) {
+                    withInlineCode(style.codeColor) { appendNodes(content, parent, state) }
+                    lastAppendedChar = ' '
+                } else {
+                    withStyle(pair.style) { appendNodes(content, parent, state) }
                 }
                 index = pair.nextIndex
             } else {
@@ -198,9 +199,8 @@ class MarkdownInlineBuilder(
         val contentStart: Int,
         val contentEnd: Int,
         val nextIndex: Int,
-        val style: SpanStyle,
-        /** 行内代码风格的底色需要前后空格撑开，不贴着字形。 */
-        val padSpaces: Boolean = false,
+        /** 为 null 时按行内代码显示（`<kbd>`）。 */
+        val style: SpanStyle?,
     )
 
     private fun pairLooseInline(nodes: List<ASTNode>): Map<Int, PairedInline> =
@@ -298,14 +298,7 @@ class MarkdownInlineBuilder(
                                 contentStart = start + 1,
                                 contentEnd = index,
                                 nextIndex = index + 1,
-                                style =
-                                    SpanStyle(
-                                        fontFamily = MonoFont,
-                                        fontSize = 0.87.em,
-                                        color = style.codeColor,
-                                        background = style.codeBackground,
-                                    ),
-                                padSpaces = true,
+                                style = null,
                             )
                     }
                 }
@@ -315,19 +308,8 @@ class MarkdownInlineBuilder(
     }
 
     private fun AnnotatedString.Builder.appendCode(code: String) {
-        withStyle(
-            SpanStyle(
-                fontFamily = MonoFont,
-                fontSize = 0.87.em,
-                color = style.codeColor,
-                background = style.codeBackground,
-            ),
-        ) {
-            // 前后窄空格让底色不紧贴字形边缘，读起来像独立的代码标记。
-            appendTracked(' ')
-            appendTracked(code)
-            appendTracked(' ')
-        }
+        withInlineCode(style.codeColor) { append(code) }
+        lastAppendedChar = ' '
     }
 
     private fun AnnotatedString.Builder.appendMath(node: ASTNode) {

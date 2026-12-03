@@ -16,7 +16,9 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.textHighlight
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -104,13 +106,15 @@ fun FindableText(
 ) {
     val finder = LocalTextFinder.current
     val query = finder?.query.orEmpty()
+    val backdrop = rememberInlineCodeBackdrop(text)
     if (finder == null || itemId == null || query.isEmpty()) {
         Text(
             text = text,
-            modifier = modifier,
+            modifier = modifier.inlineCodeBackdrop(backdrop),
             color = color,
             softWrap = softWrap,
             inlineContent = inlineContent,
+            onTextLayout = { backdrop?.onTextLayout(it) },
             style = style,
         )
         return
@@ -133,15 +137,18 @@ fun FindableText(
     Text(
         text = shown,
         modifier =
-            modifier.onGloballyPositioned {
-                place[1] = it
-                report()
-            },
+            modifier
+                .onGloballyPositioned {
+                    place[1] = it
+                    report()
+                }
+                .inlineCodeBackdrop(backdrop),
         color = color,
         softWrap = softWrap,
         inlineContent = inlineContent,
         onTextLayout = {
             place[0] = it
+            backdrop?.onTextLayout(it)
             report()
         },
         style = style,

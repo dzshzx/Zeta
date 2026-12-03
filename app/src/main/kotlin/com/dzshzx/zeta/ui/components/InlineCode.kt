@@ -1,0 +1,174 @@
+package com.dzshzx.zeta.ui.components
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.isSpecified
+import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 行内代码：一句话里夹的一段等宽字，背后是一块圆角浅底。
+ *
+ * 底块不用 [SpanStyle.background]：那样画出来是顶满行高的直角块，折行或上下两行都有代码时会连成一片。 这里在文字里只给代码段标注
+ * [INLINE_CODE_TAG]，排好版后由 [inlineCodeBackdrop] 按每一行各画一块比行高矮的圆角底，上下行之间留出缝。
+ */
+const val INLINE_CODE_TAG = "zeta.inlineCode"
+
+/** 行内代码相对正文的字号：等宽字的字面比同字号的正文大，缩一点才和正文一样高。 */
+private const val INLINE_CODE_EM = 0.87f
+
+/** 窄空格（U+2009）：留白够让底块不贴字，又不像整个空格那样把代码和前后文字隔得太开。 */
+private const val INLINE_CODE_PAD = ' '
+
+/**
+ * 写入一段行内代码：等宽小一号字，前后各一个窄空格撑出底块左右的留白，整段带上 [INLINE_CODE_TAG] 注解。 [color] 为 [Color.Unspecified]
+ * 时跟正文同色。
+ */
+fun AnnotatedString.Builder.withInlineCode(
+    color: Color = Color.Unspecified,
+    content: AnnotatedString.Builder.() -> Unit,
+) {
+    pushStringAnnotation(INLINE_CODE_TAG, "")
+    withStyle(SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, color = color)) {
+        append(INLINE_CODE_PAD)
+        content()
+        append(INLINE_CODE_PAD)
+    }
+    pop()
+}
+
+/** 一段文字的行内代码底块。排版结果经 [onTextLayout] 交进来，只在绘制时读取，所以换排版只重画、不重组； 底块的位置按排版结果缓存，同一个排版只算一次。 */
+@Stable
+class InlineCodeBackdrop internal constructor() {
+    private var layout by mutableStateOf<TextLayoutResult?>(null)
+    internal var color by mutableStateOf(Color.Unspecified)
+    private var measuredFor: TextLayoutResult? = null
+    private var blocks: List<Rect> = emptyList()
+    private var cornerPx = 0f
+
+    fun onTextLayout(result: TextLayoutResult) {
+        layout = result
+    }
+
+    internal fun DrawScope.drawBlocks() {
+        val current = layout ?: return
+        if (current !== measuredFor) {
+            measuredFor = current
+            blocks = current.inlineCodeBlocks()
+            cornerPx = ZetaCorner.XS.toPx()
+        }
+        for (block in blocks) {
+            val radius = minOf(cornerPx, block.height / 2)
+            drawRoundRect(
+                color = color,
+                topLeft = block.topLeft,
+                size = Size(block.width, block.height),
+                cornerRadius = CornerRadius(radius),
+            )
+        }
+    }
+}
+
+/** [text] 里有行内代码时给它备一个底块，没有时为 null（不加任何开销）。 */
+@Composable
+fun rememberInlineCodeBackdrop(text: AnnotatedString): InlineCodeBackdrop? {
+    val hasCode = remember(text) { text.hasStringAnnotations(INLINE_CODE_TAG, 0, text.length) }
+    if (!hasCode) return null
+    val backdrop = remember { InlineCodeBackdrop() }
+    backdrop.color = MiuixTheme.colorScheme.fill8
+    return backdrop
+}
+
+/** 在文字后面画 [backdrop] 的底块；接在文字自己的修饰最后，让逐字显现的裁剪也裁到底块。 */
+fun Modifier.inlineCodeBackdrop(backdrop: InlineCodeBackdrop?): Modifier =
+    if (backdrop == null) this else drawBehind { with(backdrop) { drawBlocks() } }
+
+/** 每段行内代码在每一行上的底块。 */
+private fun TextLayoutResult.inlineCodeBlocks(): List<Rect> {
+    val text = layoutInput.text
+    val ranges = text.getStringAnnotations(INLINE_CODE_TAG, 0, text.length)
+    if (ranges.isEmpty()) return emptyList()
+    val fontSize = layoutInput.style.fontSize
+    val bodyPx =
+        with(layoutInput.density) {
+            if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
+        }
+    val codePx = bodyPx * INLINE_CODE_EM
+    val out = ArrayList<Rect>()
+    for (range in ranges) {
+        val end = minOf(range.end, text.length)
+        var start = range.start
+        while (start < end) {
+            val line = getLineForOffset(start)
+            val segmentEnd = minOf(end, getLineEnd(line))
+            if (segmentEnd <= start) break
+            segmentBlock(text.text, line, start, segmentEnd, range.start, end, codePx)
+                ?.let(out::add)
+            start = segmentEnd
+        }
+    }
+    return out
+}
+
+/**
+ * 一段行内代码落在第 [line] 行的那一截 [[start], [end]) 的底块。左右：两头是这段代码自己的首尾时，前后那个空格就是留白；在折行处断开的一头，
+ * 底块越过字形大约一个空格宽（不出文字边界）。上下：以基线为准，比行高矮一截，上下两行之间留缝。
+ */
+private fun TextLayoutResult.segmentBlock(
+    text: String,
+    line: Int,
+    start: Int,
+    end: Int,
+    codeStart: Int,
+    codeEnd: Int,
+    codePx: Float,
+): Rect? {
+    var first = start
+    while (first < end && text[first].isWhitespace()) first++
+    var last = end - 1
+    while (last >= first && text[last].isWhitespace()) last--
+    // 只剩空格的一截（折到上一行末尾的那个前置空格）不画
+    if (first > last) return null
+    val pad = codePx * PAD_EM
+    // 留白不越出文字的左右边界：折到行首的那一截底块和段落左缘对齐，不探进左边的缩进或列表记号
+    val left =
+        if (start == codeStart) getBoundingBox(start).left
+        else (getBoundingBox(first).left - pad).coerceAtLeast(0f)
+    // 收尾的空格若恰好落在行尾，排版会把它挂在行外，宽度不可信，同样改用字形右缘加留白
+    val visibleLineEnd = getLineEnd(line, visibleEnd = true)
+    val right =
+        if (end == codeEnd && end <= visibleLineEnd) getBoundingBox(end - 1).right
+        else (getBoundingBox(last).right + pad).coerceAtMost(size.width.toFloat())
+    val baseline = getLineBaseline(line)
+    return Rect(
+        offset = Offset(left, baseline - codePx * ASCENT_EM),
+        size = Size(right - left, codePx * (ASCENT_EM + DESCENT_EM)),
+    )
+}
+
+/** 底块在基线以上、以下各占代码字号的多少：略高于等宽字的字面，比正文行高矮。 */
+private const val ASCENT_EM = 1.0f
+private const val DESCENT_EM = 0.38f
+
+/** 折行处断开的一头留出的宽度，和行内代码前后那个空格差不多宽。 */
+private const val PAD_EM = 0.3f
+
+private const val FALLBACK_FONT_SP = 14f
