@@ -802,7 +802,7 @@ private fun SendFaceIcon(shown: SendFace, talking: Boolean, canSend: Boolean) {
         tint =
             when {
                 shown == SendFace.Mic && talking -> colors.onPrimary
-                shown == SendFace.Mic -> colors.onBackgroundVariant
+                shown == SendFace.Mic -> colors.onSurfaceVariantSummary
                 shown == SendFace.Stop -> colors.background
                 canSend -> colors.onPrimary
                 else -> colors.onSurfaceVariantActions

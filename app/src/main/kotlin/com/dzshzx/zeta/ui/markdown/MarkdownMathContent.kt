@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.markdown
 
 import android.graphics.Typeface
 import android.text.TextPaint
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.overflowFade
 import io.ratex.DisplayList
 import io.ratex.RaTeXRenderer
 import kotlin.math.ceil
@@ -279,7 +281,7 @@ private fun InlineMathBox(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .mathHorizontalOverflowFade(inlineScroll)
+                    .overflowFade(inlineScroll, Orientation.Horizontal)
                     .horizontalScroll(inlineScroll),
         ) {
             Spacer(
@@ -396,7 +398,7 @@ internal fun RaTeXDisplayMath(
         modifier =
             modifier
                 .fillMaxWidth()
-                .mathHorizontalOverflowFade(scrollState)
+                .overflowFade(scrollState, Orientation.Horizontal)
                 .horizontalScroll(scrollState)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,

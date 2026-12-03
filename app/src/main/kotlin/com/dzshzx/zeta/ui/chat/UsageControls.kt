@@ -354,7 +354,7 @@ private fun StatRow(label: String, value: String) {
         Text(
             text = label,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
@@ -418,7 +418,7 @@ private fun TurnRow(number: Int, turn: TurnUsage) {
                     lineHeight = 16.sp,
                     fontFeatureSettings = "tnum",
                 ),
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
         )
     }
 }

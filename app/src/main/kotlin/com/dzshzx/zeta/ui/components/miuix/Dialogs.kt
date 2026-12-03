@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -54,7 +56,12 @@ fun PageDialog(
         Column(Modifier.fillMaxWidth()) {
             if (title != null) DialogHeading(title, title = true)
             if (summary != null || customContent != null) {
-                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                val scroll = rememberScrollState()
+                Column(
+                    Modifier.weight(1f, fill = false)
+                        .overflowFade(scroll, Orientation.Vertical)
+                        .verticalScroll(scroll),
+                ) {
                     if (summary != null) DialogHeading(summary, title = false)
                     customContent?.let { OnGlassPanel(it) }
                 }

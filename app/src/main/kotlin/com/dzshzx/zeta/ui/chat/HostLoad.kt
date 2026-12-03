@@ -97,7 +97,10 @@ fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
                         letterSpacing = 0.sp,
                     ),
                 color =
-                    severityColor(severityOf(percent), MiuixTheme.colorScheme.onBackgroundVariant),
+                    severityColor(
+                        severityOf(percent),
+                        MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                    ),
                 maxLines = 1,
                 softWrap = false,
             )

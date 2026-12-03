@@ -18,7 +18,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.conv.SwarmMessage
@@ -30,14 +29,13 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * Antigravity `/swarm` 只读协同工作板页面。 页面打开时经中枢 `watch {kind: "swarm", on: true}` 订阅实时看板，通过
@@ -300,7 +298,7 @@ private fun LazyListScope.swarmPageItems(
 ) {
     val subtitle = swarmSubtitle(board)
     if (subtitle.isNotEmpty()) {
-        item(key = "swarm-subtitle") { SwarmSubtitleRow(subtitle) }
+        item(key = "swarm-subtitle") { FooterHint(subtitle) }
     }
     if (board.remoteUnsupported) {
         item(key = "swarm-remote-unsupported") {
@@ -349,16 +347,6 @@ private fun LazyListScope.swarmPageItems(
                 callbacks = feedCallbacks,
             )
     }
-}
-
-@Composable
-private fun SwarmSubtitleRow(subtitle: String) {
-    Text(
-        text = subtitle,
-        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
-    )
 }
 
 private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
