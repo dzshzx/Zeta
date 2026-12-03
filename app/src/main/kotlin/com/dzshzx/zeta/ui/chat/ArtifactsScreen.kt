@@ -81,6 +81,8 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
@@ -264,7 +266,7 @@ private fun ArtifactImageCard(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .clip(SquircleShape(ZetaCorner.XL))
+                    .clip(SquircleShape(ZetaCorner.L))
                     .background(colors.onBackground.copy(alpha = 0.06f))
                     .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
@@ -335,8 +337,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
-                    .clip(SquircleShape(ZetaCorner.XL))
-                    .background(colors.surfaceContainer)
+                    .cardSurface()
                     .clickable(
                         interactionSource = interaction,
                         indication = LocalIndication.current,
@@ -346,7 +347,7 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
             if (item.preview.isNotBlank()) {
                 ArtifactPreview(
                     item,
-                    fade = colors.surfaceContainer,
+                    fade = cardSurfaceColor(),
                     interactionSource = interaction,
                     onOpen = onOpen,
                 )

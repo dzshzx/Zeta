@@ -102,6 +102,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.menuAnchorLayer
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
@@ -195,7 +196,7 @@ fun ChatScreen(
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
-            containerColor = colors.background,
+            containerColor = baseSurfaceColor(),
             contentWindowInsets =
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             topBar = {
@@ -233,7 +234,7 @@ fun ChatScreen(
             },
         ) { padding ->
             Box(
-                Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(colors.background),
+                Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor()),
             ) {
                 PageBlurHost(pageBackdrop) {
                     when {

@@ -40,7 +40,6 @@ import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -205,14 +204,11 @@ fun SubagentPage(
             key = { _, item -> item.id },
             contentType = { _, item -> item::class },
         ) { index, item ->
-            CardListSegment(index, count) {
-                SubagentStep(index, count, item, markdownCache, imagesOf, onOpenSubagent)
-            }
+            // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
+            SubagentStep(index, count, item, markdownCache, imagesOf, onOpenSubagent)
         }
         if (tail) {
-            item(key = "working") {
-                CardListSegment(items.size, count) { WorkingRow() }
-            }
+            item(key = "working") { WorkingRow() }
         }
     }
 }
@@ -312,7 +308,7 @@ private fun noStepsText(log: ConvSubagent): String =
         else -> Strings.chatNoStepsYet()
     }
 
-/** 步骤卡片里的一条（和聊天里的条目一样）；卡片的头尾和里面的条目留开一点。 */
+/** 步骤里的一条（和聊天里的条目一样）；头尾和上下的内容留开一点。 */
 @Composable
 private fun SubagentStep(
     index: Int,
@@ -340,7 +336,7 @@ private fun SubagentStep(
     if (index == count - 1) Spacer(Modifier.height(10.dp))
 }
 
-/** 运行中步骤卡片的最后一行。 */
+/** 运行中步骤的最后一行。 */
 @Composable
 private fun WorkingRow() {
     Row(
