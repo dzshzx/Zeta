@@ -7,12 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/debiantest"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"golang.org/x/crypto/ssh"
@@ -31,164 +31,29 @@ type fakeDebianFixture struct {
 
 func newFakeDebian(t *testing.T) *fakeDebianFixture {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("fake su/busybox requires POSIX shell")
-	}
-	dir, err := os.MkdirTemp("", "zd-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	rootfs := filepath.Join(dir, "rootfs")
-	home := filepath.Join(dir, "home")
-	binDir := filepath.Join(dir, "bin")
-	for _, p := range []string{filepath.Join(rootfs, "bin"), home, binDir} {
-		if err := os.MkdirAll(p, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	// MOUNT_AND_CHROOT 检查 $R/bin/sh 可执行
-	if err := os.WriteFile(filepath.Join(rootfs, "bin", "sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	mountLog := filepath.Join(dir, "mounts.log")
-	awkLog := filepath.Join(dir, "awk.log")
-	suLog := filepath.Join(dir, "su.log")
-	suPath := filepath.Join(dir, "fake-su")
-	bbPath := filepath.Join(dir, "fake-busybox")
-	fakePath := binDir + ":" + os.Getenv("PATH")
-
-	suScript := "#!/bin/sh\n" +
-		"printf 'su\\n' >> " + Quote(suLog) + "\n" +
-		"export FAKE_ROOTFS=" + Quote(rootfs) + "\n" +
-		"export FAKE_MOUNT_LOG=" + Quote(mountLog) + "\n" +
-		"export FAKE_AWK_LOG=" + Quote(awkLog) + "\n" +
-		"export FAKE_PATH=" + Quote(fakePath) + "\n" +
-		"if [ \"$1\" = \"-c\" ]; then shift; fi\n" +
-		"exec /bin/sh -c \"$1\"\n"
-	if err := os.WriteFile(suPath, []byte(suScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	bbScript := `#!/bin/sh
-cmd="$1"; shift
-case "$cmd" in
-  nsenter)
-    while [ $# -gt 0 ]; do
-      if [ "$1" = "--" ]; then shift; break; fi
-      shift
-    done
-    exec "$@"
-    ;;
-  unshare)
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        -m) shift ;;
-        --propagation) shift 2 ;;
-        *) break ;;
-      esac
-    done
-    exec "$@"
-    ;;
-  sh)
-    exec /bin/sh "$@"
-    ;;
-  grep)
-    exec grep "$@"
-    ;;
-  mount)
-    [ -n "$FAKE_MOUNT_LOG" ] && printf '%s\n' "$*" >> "$FAKE_MOUNT_LOG"
-    exit 0
-    ;;
-  mkdir)
-    for a in "$@"; do
-      case "$a" in
-        "$FAKE_ROOTFS"*) mkdir -p "$a" 2>/dev/null || true ;;
-      esac
-    done
-    exit 0
-    ;;
-  chown)
-    exit 0
-    ;;
-  ps)
-    exec ps -e -o pid,ppid
-    ;;
-  awk)
-    [ -n "$FAKE_AWK_LOG" ] && printf 'awk\n' >> "$FAKE_AWK_LOG"
-    exec awk "$@"
-    ;;
-  usleep)
-    exec sleep 0.05
-    ;;
-  chroot)
-    shift # rootfs
-    if [ "$1" = "/usr/bin/env" ]; then shift; fi
-    if [ "$1" = "-i" ]; then shift; fi
-    set -- "$@"
-    # 收集环境变量并跳过 setpriv
-    env_home=""; env_user=""; env_tz=""; env_zeta=""; env_lang="C.UTF-8"; env_term="dumb"
-    while [ $# -gt 0 ]; do
-      case "$1" in
-        HOME=*) env_home="${1#HOME=}"; shift ;;
-        USER=*) env_user="${1#USER=}"; shift ;;
-        TZ=*) env_tz="${1#TZ=}"; shift ;;
-        ZETA_NAME=*) env_zeta="${1#ZETA_NAME=}"; shift ;;
-        LANG=*) env_lang="${1#LANG=}"; shift ;;
-        TERM=*) env_term="${1#TERM=}"; shift ;;
-        *=*) shift ;;
-        /usr/bin/setpriv)
-          shift
-          while [ $# -gt 0 ]; do
-            case "$1" in
-              --*) shift ;;
-              *) break ;;
-            esac
-          done
-          break
-          ;;
-        *) break ;;
-      esac
-    done
-    # 此时剩下 /bin/bash -lc "$3"
-    if [ "$1" = "/bin/bash" ] && [ "$2" = "-lc" ]; then
-      shift 2
-      exec env PATH="$FAKE_PATH" HOME="$env_home" USER="$env_user" LOGNAME="$env_user" \
-        LANG="$env_lang" TERM="$env_term" TZ="$env_tz" ZETA_NAME="$env_zeta" /bin/bash -c "$1"
-    fi
-    exec "$@"
-    ;;
-  *)
-    exec "$cmd" "$@"
-    ;;
-esac
-`
-	if err := os.WriteFile(bbPath, []byte(bbScript), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
+	f := debiantest.New(t)
 	env := NewDebianEnv(DebianConfig{
-		Rootfs:      rootfs,
+		Rootfs:      f.Rootfs,
 		User:        "zeta",
 		UID:         1000,
 		GID:         1000,
-		Home:        home,
-		DefaultCwd:  home,
-		BusyBox:     bbPath,
+		Home:        f.Home,
+		DefaultCwd:  f.Home,
+		BusyBox:     f.BusyBox,
 		LinuxName:   testName,
 		DisplayName: "测试手机",
 	})
-	env.SetSuBinary(suPath)
+	env.SetSuBinary(f.Su)
 	env.SetTimeZone("Asia/Shanghai")
 	return &fakeDebianFixture{
 		env:      env,
-		dir:      dir,
-		rootfs:   rootfs,
-		home:     home,
-		binDir:   binDir,
-		mountLog: mountLog,
-		awkLog:   awkLog,
-		suLog:    suLog,
+		dir:      f.Dir,
+		rootfs:   f.Rootfs,
+		home:     f.Home,
+		binDir:   f.Bin,
+		mountLog: f.MountLog,
+		awkLog:   f.AwkLog,
+		suLog:    f.SuLog,
 	}
 }
 
