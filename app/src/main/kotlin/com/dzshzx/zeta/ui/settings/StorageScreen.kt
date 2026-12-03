@@ -32,7 +32,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -403,12 +405,14 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
         when {
             !view.ready ->
                 item {
-                    BasicComponent(title = Strings.settingsStorageNeedsLinux(), enabled = false)
+                    EmptyRow(Strings.settingsStorageNeedsLinux())
                 }
-            report == null -> item { ScanStateRow(view.scanFailed) }
+            report == null && view.scanFailed ->
+                item { EmptyRow(Strings.settingsStorageCountFailed()) }
+            report == null -> item { LoadingRow(Strings.settingsStorageCountingNow()) }
             report.projects.isEmpty() ->
                 item {
-                    BasicComponent(title = Strings.settingsStorageNoSessions(), enabled = false)
+                    EmptyRow(Strings.settingsStorageNoSessions())
                 }
             else ->
                 report.projects.forEach { entry ->
@@ -423,17 +427,6 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                 }
         }
     }
-}
-
-/** 还没有统计结果时的一行：正在统计（转圈），或没统计成。 */
-@Composable
-private fun ScanStateRow(failed: Boolean) {
-    BasicComponent(
-        title =
-            if (failed) Strings.settingsStorageCountFailed()
-            else Strings.settingsStorageCountingNow(),
-        endActions = if (failed) null else ({ InfiniteProgressIndicator(size = 20.dp) }),
-    )
 }
 
 private fun StorageGroup.kinds(): List<StorageKind> =
@@ -517,24 +510,15 @@ internal fun ProjectSessionsPage(
                 when {
                     failed ->
                         item {
-                            BasicComponent(
-                                title = Strings.settingsStorageCountFailed(),
-                                enabled = false,
-                            )
+                            EmptyRow(Strings.settingsStorageCountFailed())
                         }
                     sessions == null ->
                         item {
-                            BasicComponent(
-                                title = Strings.settingsStorageCountingNow(),
-                                endActions = { InfiniteProgressIndicator(size = 20.dp) },
-                            )
+                            LoadingRow(Strings.settingsStorageCountingNow())
                         }
                     sessions.isEmpty() ->
                         item {
-                            BasicComponent(
-                                title = Strings.settingsStorageProjectEmpty(),
-                                enabled = false,
-                            )
+                            EmptyRow(Strings.settingsStorageProjectEmpty())
                         }
                     else ->
                         sessions.forEach { usage ->

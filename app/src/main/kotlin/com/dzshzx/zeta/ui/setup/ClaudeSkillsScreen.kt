@@ -25,6 +25,8 @@ import com.dzshzx.zeta.core.claude.SyncedSkill
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -286,10 +288,10 @@ private fun UserSkillsGroup(
             ),
     ) {
         when {
-            !loaded -> item { ConfigLoadingRow() }
+            !loaded -> item { LoadingRow() }
             skills.isEmpty() ->
                 item {
-                    ConfigEmptyRow(
+                    EmptyRow(
                         Strings.setupSkillsNone(),
                         Strings.setupSkillsNoneSummary(desc.short),
                     )

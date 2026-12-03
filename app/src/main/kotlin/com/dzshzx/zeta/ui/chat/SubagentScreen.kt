@@ -41,6 +41,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -79,7 +80,7 @@ fun SubagentScreen(
         MiuixPage(title = Strings.chatSubagent(), onBack = onBack) {
             item(key = "gone") {
                 PreferenceGroup {
-                    item { BasicComponent(title = Strings.chatChatClosed(), enabled = false) }
+                    item { EmptyRow(Strings.chatChatClosed()) }
                 }
             }
         }

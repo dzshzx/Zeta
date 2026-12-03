@@ -31,9 +31,11 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -160,10 +162,10 @@ internal fun ClaudeAgentsScreen(
                 footer = Strings.setupAgentsCustomFooter(desc.agentsDir, desc.short),
             ) {
                 when {
-                    list == null -> item { ConfigLoadingRow() }
+                    list == null -> item { LoadingRow() }
                     list.isEmpty() ->
                         item {
-                            ConfigEmptyRow(
+                            EmptyRow(
                                 Strings.setupAgentsNone(),
                                 Strings.setupAgentsNoneSummary(desc.short),
                             )

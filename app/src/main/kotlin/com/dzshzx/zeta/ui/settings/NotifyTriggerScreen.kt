@@ -46,9 +46,11 @@ import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -244,11 +246,7 @@ private fun RulesGroup(
     PreferenceGroup(title = Strings.notifyRulesHeader(rules.size), footer = listFooter()) {
         if (rules.isEmpty()) {
             item {
-                BasicComponent(
-                    title = Strings.notifyNoRules(),
-                    summary = Strings.settingsScheduleEmptyHint(),
-                    enabled = false,
-                )
+                EmptyRow(Strings.notifyNoRules(), Strings.settingsScheduleEmptyHint())
             }
         }
         rules.forEach { rule ->
@@ -984,7 +982,7 @@ private fun LazyListScope.appListItems(
     if (apps == null) {
         item(key = "loading") {
             PreferenceGroup {
-                item { BasicComponent(title = Strings.notifyLoadingApps(), enabled = false) }
+                item { LoadingRow(Strings.notifyLoadingApps()) }
             }
         }
         return

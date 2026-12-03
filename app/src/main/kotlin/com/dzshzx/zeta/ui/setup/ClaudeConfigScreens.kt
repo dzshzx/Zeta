@@ -73,7 +73,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -161,18 +160,6 @@ internal fun sizeText(bytes: Long): String =
         bytes < 1024 * 1024 -> "%.1f KiB".format(bytes / 1024.0)
         else -> "%.2f MiB".format(bytes / (1024.0 * 1024.0))
     }
-
-/** 列表里的一行空状态：没有可点的东西时也让分组有内容。放在 PreferenceGroup 的 item 里。 */
-@Composable
-internal fun ConfigEmptyRow(title: String, summary: String? = null) {
-    BasicComponent(title = title, summary = summary, enabled = false)
-}
-
-/** 列表里的一行“正在读取”，右边转圈。放在 PreferenceGroup 的 item 里。 */
-@Composable
-internal fun ConfigLoadingRow(text: String = Strings.setupClaudeLoading()) {
-    BasicComponent(title = text, endActions = { InfiniteProgressIndicator(size = 20.dp) })
-}
 
 /** 正文前面的 --- 前言块：预览时不显示（Markdown 会把它渲染成标题线）。 */
 internal fun stripFrontmatter(text: String): String {

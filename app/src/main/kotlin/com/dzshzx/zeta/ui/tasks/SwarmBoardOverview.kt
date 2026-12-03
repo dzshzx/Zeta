@@ -30,10 +30,11 @@ import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusWarning
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.success
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -260,9 +261,8 @@ private fun SwarmMembersGroup(
     PreferenceGroup(title = Strings.swarmMembersTitle(), footer = footer) {
         if (board.members.isEmpty()) {
             item(key = "empty") {
-                val label =
-                    if (board.loaded) Strings.swarmMembersEmpty() else Strings.swarmLoading()
-                BasicComponent(title = label, enabled = false)
+                if (board.loaded) EmptyRow(Strings.swarmMembersEmpty())
+                else LoadingRow(Strings.swarmLoading())
             }
             return@PreferenceGroup
         }
