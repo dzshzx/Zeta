@@ -1,5 +1,5 @@
 #!/bin/bash
-# 假的“别处的 Claude Code”（终端、tmux 里开着的那种），给 end-external.sh、handoff-external.sh 用：
+# 假的“别处的 Claude Code”（终端、tmux 里开着的那种），给 handoff-external.sh 用：
 # external-claude.sh <会话 id> [忙闲，默认 idle]。
 # 像 Claude Code 那样在 ~/.claude/sessions/<pid>.json 登记自己占着这个会话（带启动时刻，zeta-helper 据此认人；entrypoint 同终端里的
 # Claude Code 2.1.330 登记的 cli，「别处运行」卡片据此说是终端；status 是忙闲，
