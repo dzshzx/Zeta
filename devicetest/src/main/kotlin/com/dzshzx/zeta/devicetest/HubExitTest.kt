@@ -18,7 +18,7 @@ import org.junit.Test
 /**
  * zeta-hub 子进程意外退出时应用跟着退出、由系统拉起（进程被杀、系统按绑着的无障碍服务重新拉起应用，原生 Android 就能代表）。 子进程「稳定运行」的门槛
  * （[TestTimer.HubStable]，正式版 30 秒）调短到 [STABLE_MS]，冷启动后只往启用列表里追加测试版的无障碍服务，等子进程就绪并运行过门槛， 经 root 按进程号
- * kill -9 子进程（只杀它，不 force-stop），核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用。结束时把退出记录放回开跑前的样子。
+ * kill -9 子进程（只杀它，不 force-stop），核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用。结束时把退出记录放回开跑前的样子，再冷启动核对中枢照常起来。
  *
  * 退出记录怎么算（先落盘再结束应用、很快退出算连续启动失败、到上限不再跟着退出）由 ZetaHubClientTest 管，运行日志里那一条由 HubExitLogLinesTest 管，
  * 诊断页「zeta-hub 子进程」一组和退出详情由 HubExitsPageTest 管。不开对话，没有要删的测试会话。
@@ -61,7 +61,7 @@ class HubExitTest {
                 ZetaAccessibility.enabled()
             }
         } finally {
-            HubExits.restore(saved)
+            HubExits.restoreAndRelaunch(saved)
         }
     }
 

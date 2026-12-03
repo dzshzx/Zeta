@@ -13,7 +13,7 @@ import org.junit.Test
 
 /**
  * 中枢起不来时应用照样起来：经 root 去掉测试版 zeta-hub 可执行文件的执行权限，结束应用进程（kill -9，不 force-stop）再打开应用， 核对中枢启动失败记进退出记录
- * （连续启动失败往上加）、子进程没起来、测试版的无障碍服务照样连上。结束时执行权限和退出记录都放回原样。
+ * （连续启动失败往上加）、子进程没起来、测试版的无障碍服务照样连上。结束时执行权限和退出记录都放回原样，再冷启动核对中枢照常起来。
  *
  * 中枢晚起来以后空白新对话自己开成、模型菜单里有中枢下发的 Sonnet 由 BlankChatHubLateScreenTest、BlankChatModelMenuTest 管。
  * 不发消息，不建会话。
@@ -46,7 +46,7 @@ class BlankChatHubLateTest {
             assertNull("去掉执行权限后中枢还是起来了", Zeta.hubPid())
         } finally {
             Device.sh("chmod $mode $bin")
-            HubExits.restore(saved)
+            HubExits.restoreAndRelaunch(saved)
         }
     }
 }

@@ -47,6 +47,18 @@ object HubExits {
             }
         if (!back) throw AssertionError("退出记录放不回开跑前的样子：现在是 ${describe()}")
     }
+
+    /**
+     * 故意弄崩子进程的测试收尾用：[restore] 之后冷启动测试版，等新的 zeta-hub 子进程起来，核对收尾后中枢照常能起， 不把起不来的环境（执行权限没放回、连续启动失败到了上限）
+     * 留给后面的测试。这次正常启动会让累计启动加一，和别的测试冷启动一样，不算这个测试留下的记录。
+     */
+    fun restoreAndRelaunch(saved: Saved) {
+        restore(saved)
+        Zeta.coldStart()
+        waitFor("收尾后测试版的 zeta-hub 子进程重新起来", 30_000, seen = { "退出记录 ${describe()}" }) {
+            Zeta.hubPid()
+        }
+    }
 }
 
 /** 设备上进程 [pid] 已经起来了多少毫秒（/proc/uptime 减去 /proc/<pid>/stat 第 22 项的启动时刻）；进程不在时为 null。 */
