@@ -3,23 +3,8 @@ package com.dzshzx.zeta.core
 import android.content.SharedPreferences
 import com.dzshzx.zeta.BuildConfig
 
-/**
- * 设备测试（devicetest/）要等的产品计时器。测试版里可以经设置（zeta.xml）的整数项 [key]（毫秒）调短，测试照样验同一件系统行为，只是不用干等； 怎么设见
- * docs/testing.md「仪器测试」。
- */
-enum class TestTimer(val key: String) {
-    /** 外部入口的胶囊在最后一个调用结束后停留多久（[BridgeFocus.LINGER_MS]）。 */
-    BridgeLinger("testTimerBridgeLingerMs"),
-
-    /** zeta-hub 子进程运行满多久算稳定，连续启动失败归零（[com.dzshzx.zeta.core.hub.ZetaHubClient.STABLE_UPTIME_MS]）。 */
-    HubStable("testTimerHubStableMs"),
-
-    /** 一轮结束后后台屏幕闲置多久睡下（[com.dzshzx.zeta.phone.AgentDisplaySlot]）。 */
-    AgentDisplayIdle("testTimerAgentDisplayIdleMs");
-
-    /** 这个计时器在本包里的时长：测试版设了调短时是设的值，否则是 [default]。 */
-    fun ms(default: Long): Long = TestTimers.ms(this, default)
-}
+/** 这个计时器在本包里的时长：测试版设了调短时是设的值，否则是 [default]（计时器的名字见 [TestTimer]）。 */
+fun TestTimer.ms(default: Long): Long = TestTimers.ms(this, default)
 
 /**
  * [TestTimer] 的调短值。进程起来时读一次设置（[load]，ZetaApp），设备测试改设置后冷启动测试版生效。

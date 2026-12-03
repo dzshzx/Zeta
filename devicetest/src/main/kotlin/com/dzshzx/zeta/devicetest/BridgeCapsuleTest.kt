@@ -1,9 +1,9 @@
 package com.dzshzx.zeta.devicetest
 
 import android.os.SystemClock
+import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.devicetest.kit.BridgeClient
 import com.dzshzx.zeta.devicetest.kit.ColdStart
-import com.dzshzx.zeta.devicetest.kit.TestTimer
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.ZetaWindows
