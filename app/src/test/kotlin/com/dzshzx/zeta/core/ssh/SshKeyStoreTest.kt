@@ -1,14 +1,18 @@
 package com.dzshzx.zeta.core.ssh
 
+import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +20,8 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class SshKeyStoreTest {
+    @get:Rule val debianHomeRule = TestDir("zeta-ssh-keys-home")
+
     @Test
     fun deleteImportedKeyResetsAffectedHostsToAuto() {
         val app = RuntimeEnvironment.getApplication()
@@ -74,5 +80,31 @@ class SshKeyStoreTest {
             DebianSshKeys.parseList("id_rsa\n id_ed25519 \nid_rsa\n../bad\n"),
         )
         assertEquals("my_key", DebianSshKeys.defaultName("/home/me/.ssh/my_key"))
+    }
+
+    @Test
+    fun debianKeyReadQuotesSpecialFileNames() {
+        val home = debianHomeRule.file
+        val sshDir = File(home, ".ssh").apply { mkdirs() }
+        val sentinel = File(home, "pwned")
+        val shell = BashShell(home.path)
+        val cases =
+            listOf(
+                "id_\$(cd && touch pwned)",
+                "id_`cd && touch pwned`",
+                "id_\"quote\"_\$(cd && touch pwned)",
+                "id\"; cd && touch pwned; #",
+                "id with spaces",
+                "id_'single'_quote",
+            )
+        for ((index, name) in cases.withIndex()) {
+            val expected = "key-content-$index\n"
+            File(sshDir, name).writeText(expected)
+            assertEquals(expected, DebianSshKeys.read(shell, name))
+            assertFalse("shell injection triggered by $name", sentinel.exists())
+        }
+        for (bad in listOf("", ".", "..", "../id_rsa", "sub/id_rsa")) {
+            assertThrows(IllegalArgumentException::class.java) { DebianSshKeys.read(shell, bad) }
+        }
     }
 }

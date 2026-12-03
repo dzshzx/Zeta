@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
@@ -203,7 +204,7 @@ object DebianSshKeys {
         require(fileName.isNotEmpty() && '/' !in fileName && fileName != "." && fileName != "..") {
             "invalid key file name"
         }
-        val result = readCapped(local, "\"\$HOME/.ssh/$fileName\"")
+        val result = readCapped(local, "\"\$HOME/.ssh/\"${LinuxEnv.quote(fileName)}")
         if (result.exitCode == 3) error(Strings.sshKeyImportTooLarge())
         check(result.exitCode == 0) { result.debianProblem() }
         return result.stdout
