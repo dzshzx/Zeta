@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import android.util.Log
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -18,6 +19,8 @@ import org.junit.Test
  *
  * 装法的细节（留几份、删哪份、链接怎么换）由 Go 的 TestInstallKeepsLatestVersions 等测试管，这里只看设备上真的走了这条路、装出来的能跑。
  */
+// 验的就是冷启动后中枢第一次用 zeta-helper 时装上它：要先停着换掉 bin 目录再冷启动
+@ColdStart
 class HelperInstallTest {
     @get:Rule val zeta = ZetaRule()
 

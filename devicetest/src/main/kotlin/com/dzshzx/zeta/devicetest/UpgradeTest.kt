@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import androidx.test.uiautomator.By
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaAccessibility
@@ -33,6 +34,8 @@ import org.junit.Test
  *
  * 读界面用 UiAutomator，不经测试版自己的无障碍服务：换装后它要等系统重新绑上，读控件不该等它。
  */
+// 要停着挪开数据、换装旧版本，规则先打开测试版是白开
+@ColdStart
 class UpgradeTest {
     @get:Rule val zeta = ZetaRule(timeoutSec = 240)
 

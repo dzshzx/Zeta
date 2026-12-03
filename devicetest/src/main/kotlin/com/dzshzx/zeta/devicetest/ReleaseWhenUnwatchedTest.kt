@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
@@ -11,6 +12,7 @@ import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import java.time.Instant
 import java.util.UUID
+import java.util.regex.Pattern
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -85,14 +87,14 @@ class ReleaseWhenUnwatchedTest {
         )
     }
 
-    /** 冷启动测试版，按会话号打开这份会话，等输入框出来。 */
+    /** 在开着的测试版里按会话号打开这份会话（同从胶囊打开），等聊天页换成它（看得到摆好的回答）。 */
     private fun openConversation(id: String) {
-        Zeta.forceStop()
-        Device.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
         Device.sh(
             "am start -W --user 0 --display 0 --activity-single-top -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.CONVERSATION $id >/dev/null",
         )
-        Zeta.composer()
+        waitUntil("聊天页换成摆好的测试会话", 15_000) {
+            Device.ui.hasObject(By.pkg(Zeta.PKG).text(Pattern.compile("(?s).*probe reply.*")))
+        }
     }
 
     /** 收掉测试会话：结束托管的进程和还登记着这份会话的进程，删掉登记、会话记录和工作目录。 */
