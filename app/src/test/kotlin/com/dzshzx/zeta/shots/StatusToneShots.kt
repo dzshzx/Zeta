@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionStatus.Activity
+import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusColor
@@ -69,6 +70,23 @@ class StatusToneShots : ShotTest() {
                     "完成 · 3 秒（文字用中性灰）",
                     mutedText = true,
                 )
+            }
+        }
+    }
+
+    /** 提示块样板：出错、警告、中性三种，各有可点和不可点；最后一条是折行的长句。 */
+    @Test
+    fun noticeBlocks() {
+        shoot("notice-blocks") {
+            Column(
+                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                NoticeBlock("beta 最后一步执行出错（已停留 68 秒）", StatusTone.Error, onClick = {})
+                NoticeBlock("alpha 额度快用完了", StatusTone.Warning, onClick = {})
+                NoticeBlock("读取协同工作板失败：文件损坏", StatusTone.Error)
+                NoticeBlock("该协同工作板成员分布在远端环境（remote-box），暂不支持查看看板", StatusTone.Warning)
+                NoticeBlock("消息板已暂停更新，回到底部后继续", StatusTone.Neutral)
             }
         }
     }

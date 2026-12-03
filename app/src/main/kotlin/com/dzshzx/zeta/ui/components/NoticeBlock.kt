@@ -1,0 +1,96 @@
+package com.dzshzx.zeta.ui.components
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.squircle.squircleBorder
+import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 提示块的表面：[accent] 的极淡底色加一圈同色细边。页面上的 [NoticeBlock] 和聊天里的 Markdown 提示块共用， 颜色只出现在底色、细边和图标上，正文用默认字色。
+ */
+@Composable
+fun Modifier.noticeSurface(accent: Color, isDark: Boolean, cornerRadius: Dp): Modifier =
+    squircleSurface(
+            color = accent.copy(alpha = if (isDark) 0.10f else 0.055f),
+            cornerRadius = cornerRadius,
+        )
+        .squircleBorder(
+            width = 0.5.dp,
+            color = accent.copy(alpha = 0.20f),
+            cornerRadius = cornerRadius,
+        )
+
+/**
+ * 提示块：页面上一句要留意的话（告警、出错、功能用不了）。[tone] 决定图标和底色，正文始终用默认字色，保证读得清。 [onClick] 不为空时整块可点，行尾带箭头。
+ * 中性和停用没有要强调的颜色，底用普通的分组卡。
+ */
+@Composable
+fun NoticeBlock(
+    text: String,
+    tone: StatusTone,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MiuixTheme.colorScheme
+    val plain = tone == StatusTone.Neutral || tone == StatusTone.Disabled
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(
+                    if (plain) Modifier.squircleSurface(colors.surfaceContainer, 16.dp)
+                    else Modifier.noticeSurface(statusColor(tone), colors.isDark, 16.dp),
+                )
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = noticeIcon(tone),
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = statusColor(tone),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+        if (onClick != null) {
+            Spacer(Modifier.width(8.dp))
+            Icon(
+                imageVector = MiuixSymbolIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = colors.onSurfaceVariantActions,
+            )
+        }
+    }
+}
+
+private fun noticeIcon(tone: StatusTone): ImageVector =
+    when (tone) {
+        StatusTone.Error -> MiuixSymbolIcons.Report
+        StatusTone.Warning,
+        StatusTone.AwaitingUser -> ZetaIcons.Warning
+        else -> MiuixSymbolIcons.Info
+    }
