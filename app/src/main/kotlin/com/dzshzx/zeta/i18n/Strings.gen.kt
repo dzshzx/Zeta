@@ -6483,13 +6483,6 @@ object Strings {
     fun setupStepDone(): String = catalog.say("setupStepDone")
 
     /**
-     * 「进行中」
-     *
-     * 安装向导一步的状态值：正在做，没有进度。
-     */
-    fun setupStepRunning(): String = catalog.say("setupStepRunning")
-
-    /**
      * 「失败」
      *
      * 安装向导一步的状态值：失败了。

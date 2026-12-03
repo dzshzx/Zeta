@@ -925,7 +925,6 @@
   "setupInstallPrepareFooter": "Downloads a base system of about 35 MB, then installs common tools and Claude Code online, about 1 GB in total. Takes a few minutes; you can switch to other apps meanwhile.",
   "setupInstallSteps": "Steps",
   "setupStepDone": "Done",
-  "setupStepRunning": "In progress",
   "setupStepFailed": "Failed",
   "setupCancel": "Cancel",
   "setupSwitchToEnv": "Switch to this environment",

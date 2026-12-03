@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -8,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiskImageController
@@ -23,12 +21,12 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.StepRow
+import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 
 /** 磁盘镜像页上要先确认的操作。 */
 private enum class ImageAsk {
@@ -323,31 +321,21 @@ private fun OpProgressGroup(op: DiskImageOp) {
 @Composable
 private fun OpStepRow(op: DiskImageOp, step: String, index: Int, now: Long) {
     val current = index == op.stepIndex
-    val done = index < op.stepIndex
-    val fraction = if (current) op.fraction else null
-    BasicComponent(
+    StepRow(
         title = stepTitle(step),
-        // 还没做到的步骤灰着
-        enabled = current || done,
+        state =
+            when {
+                current -> StepState.Running
+                index < op.stepIndex -> StepState.Done
+                else -> StepState.Pending
+            },
         summary =
             when {
                 current -> runningStepText(op, now)
                 step == "finish" -> Strings.setupImageStepFinishSummary()
                 else -> null
             },
-        endActions =
-            when {
-                done -> ({ PreferenceValue(Strings.setupStepDone(), clickable = false) })
-                fraction != null -> ({
-                        PreferenceValue("${(fraction * 100).toInt()}%", clickable = false)
-                    })
-                current -> ({ InfiniteProgressIndicator() })
-                else -> null
-            },
-        bottomAction =
-            fraction?.let { f ->
-                { LinearProgressIndicator(progress = f, modifier = Modifier.fillMaxWidth()) }
-            },
+        fraction = op.fraction,
     )
 }
 
