@@ -22,7 +22,7 @@ object LoopbackHost {
         val path = "/data/local/tmp/zeta-enter.sh"
         Device.sh(
             """
-            apk=${'$'}(pm path ${Zeta.PKG} | sed -n 's/^package://p' | head -n 1)
+            apk=${Zeta.APK}
             unzip -p "${'$'}apk" assets/zeta_enter.sh > $path.new && [ -s $path.new ] && mv $path.new $path
             """
                 .trimIndent(),

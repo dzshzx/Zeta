@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -21,7 +22,7 @@ class CapsuleLiveTest {
         FakeClaude.play(
             turn(
                 "假 Claude · 胶囊",
-                Step.phone("open_app", "app" to "com.android.settings", "display" to "background"),
+                Step.phone("open_app", "app" to SETTINGS_APP, "display" to "background"),
                 Step.text("设置开在后台屏幕上了。"),
                 Step.wait("capsule"),
                 Step.text("好了。"),

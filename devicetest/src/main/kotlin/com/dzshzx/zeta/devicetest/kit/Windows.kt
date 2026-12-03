@@ -1,15 +1,6 @@
 package com.dzshzx.zeta.devicetest.kit
 
 /**
- * 前台（resumed）的 Activity，写成「包名/类名」（比如
- * `com.dzshzx.zeta.dev/com.dzshzx.zeta.ui.MainActivity`）；测试版没有在前台的时为 null。
- */
-fun Zeta.resumedActivity(): String? =
-    Regex("""${Regex.escape(PKG)}/[A-Za-z0-9_.]+""")
-        .find(Device.sh("dumpsys activity activities | grep -E 'ResumedActivity' || true"))
-        ?.value
-
-/**
  * Zeta 悬浮层的窗口（标题以 Zeta 开头的：ZetaCapsule、ZetaEdgeGlow、ZetaResultCard 等）和测试版自己的 Activity 窗口，一次 dumpsys
  * 读出来。
  */

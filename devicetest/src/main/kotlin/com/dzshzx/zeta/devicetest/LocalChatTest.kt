@@ -2,6 +2,7 @@ package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
@@ -31,7 +32,7 @@ class LocalChatTest {
             turn(
                 "假 Claude · 手机工具",
                 Step.text("我在后台屏幕上打开系统设置。"),
-                Step.phone("open_app", "app" to "com.android.settings", "display" to "background"),
+                Step.phone("open_app", "app" to SETTINGS_APP, "display" to "background"),
                 Step.text("打开了，设置在后台屏幕上。"),
             ),
             turn(
@@ -64,7 +65,7 @@ class LocalChatTest {
             tool.optBoolean("is_error") != true && tool.opt("content") is JSONArray,
         )
         // 系统设置开在后台屏幕上，不在主屏（0）
-        val displays = Zeta.displaysWith("com.android.settings/")
+        val displays = Zeta.displaysWith("$SETTINGS_APP/")
         assertTrue("设置没开在后台屏幕上：开在屏 $displays", displays.isNotEmpty() && 0 !in displays)
 
         Zeta.send("fake-turn-3")

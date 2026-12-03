@@ -3,11 +3,11 @@ package com.dzshzx.zeta.devicetest
 import androidx.test.uiautomator.By
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
-import com.dzshzx.zeta.devicetest.kit.resumedActivity
 import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
@@ -49,7 +49,7 @@ class AssistantTest {
             val extra = query?.let { " --es query ${Device.q(it)}" }.orEmpty()
             Device.sh(
                 "am start --display 0 -f 0x18800000 -a android.intent.action.ASSIST -n $PANEL " +
-                    "--es android.intent.extra.ASSIST_PACKAGE com.android.settings$extra >/dev/null",
+                    "--es android.intent.extra.ASSIST_PACKAGE $SETTINGS_APP$extra >/dev/null",
             )
             waitUntil("数字助理的浮窗到前台", 10_000) { Zeta.resumedActivity() == PANEL }
         }
