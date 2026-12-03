@@ -154,7 +154,7 @@ private class McpRowCallbacks(
     val onLogin: (String) -> Unit,
 )
 
-/** 一台服务器：状态点、名字、核心给的一行小字，右侧照核心给的一个操作；在等结果时换成转圈。能退出登录的长按可退出登录。 */
+/** 一台服务器：状态点、名字、核心给的一行小字，右侧照核心给的一个操作；在等结果或正在连接时换成转圈。能退出登录的长按可退出登录。 */
 @Composable
 private fun McpServerRow(
     server: McpServer,
@@ -182,7 +182,9 @@ private fun McpServerRow(
         BasicComponent(
             startAction = { StatusDot(statusTone(server.status)) },
             endActions = {
-                if (busy) InfiniteProgressIndicator() else RowAction(server, callbacks)
+                // 在等操作结果、或服务器自己正在连接时转圈，和全应用的读取中行一样
+                if (busy || server.status == McpServerStatus.Pending) InfiniteProgressIndicator()
+                else RowAction(server, callbacks)
             },
         ) {
             Text(
