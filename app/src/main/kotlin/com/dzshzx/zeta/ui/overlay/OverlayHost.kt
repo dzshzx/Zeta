@@ -194,7 +194,7 @@ object OverlayHost {
                 fitInsetsTypes = 0
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-                // dumpsys window 里按这个名字认（设备脚本 tools/phone-tests/capsule-live.sh）
+                // dumpsys window 里按这个名字认（仪器测试 devicetest 的 CapsuleLiveTest）
                 title = "ZetaCapsule"
             }
         val window =
