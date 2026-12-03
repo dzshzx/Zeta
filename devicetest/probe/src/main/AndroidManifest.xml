@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- phone-tool-gaps.sh 用的探针应用：装、清数据、卸载都拿它试，数双击和拖动。不进 Zeta 的包，测试时现编。 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="com.dzshzx.zeta.probe" android:versionCode="1" android:versionName="1.0">
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+<!-- PhoneToolGapsTest 用的探针应用：装、清数据、卸载都拿它试，数双击和拖动。不进 Zeta 的包，打进测试包的 assets（probe.apk）。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <application android:label="Zeta Probe">
         <activity android:name=".ProbeActivity" android:exported="true">
             <intent-filter>

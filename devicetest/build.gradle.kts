@@ -45,3 +45,42 @@ dependencies {
     implementation(libs.androidx.test.uiautomator)
     implementation(libs.junit)
 }
+
+// 探针应用（:devicetest:probe）的 APK 放进测试包的 assets，名字是 probe.apk（PhoneToolGapsTest 读它）
+val probeApk: Configuration =
+    configurations.create("probeApk") {
+        isCanBeConsumed = false
+        isCanBeResolved = true
+    }
+
+dependencies { probeApk(project(":devicetest:probe", configuration = "probeApk")) }
+
+/** 从探针应用的 APK 输出目录（里面还有 output-metadata.json）里取出那一个 APK，拷成 [outputDir]/probe.apk。 */
+abstract class ProbeAssetTask : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val apkDirs: ConfigurableFileCollection
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val apks = apkDirs.asFileTree.matching { include("*.apk") }.files
+        require(apks.size == 1) { "探针应用应当正好编出一个 APK：$apks" }
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        apks.single().copyTo(File(out, "probe.apk"))
+    }
+}
+
+val probeAsset =
+    tasks.register<ProbeAssetTask>("probeAsset") {
+        apkDirs.from(probeApk)
+        outputDir.set(layout.buildDirectory.dir("generated/probe-asset"))
+    }
+
+androidComponents {
+    onVariants { variant ->
+        variant.sources.assets?.addGeneratedSourceDirectory(probeAsset, ProbeAssetTask::outputDir)
+    }
+}

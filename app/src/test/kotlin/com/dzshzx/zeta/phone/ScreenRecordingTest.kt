@@ -6,7 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** screen_record 的参数、放哪、拼的 root 命令和编码尺寸。真的录要上设备（tools/phone-tests/phone-tool-gaps.sh）。 */
+/** screen_record 的参数、放哪、拼的 root 命令和编码尺寸。真的录要上设备（devicetest 的 PhoneToolGapsTest）。 */
 class ScreenRecordingTest {
     private val env =
         LinuxEnvConfig("/data/local/zeta/debian/rootfs/", "zeta", 5000, 5000, "/home/zeta", "/")

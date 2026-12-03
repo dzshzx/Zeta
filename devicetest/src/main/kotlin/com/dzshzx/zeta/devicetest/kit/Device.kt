@@ -95,6 +95,18 @@ object Device {
         )
     }
 
+    /** 以 root 读设备上的文件 [path]（按字节，适合录像这类二进制文件）。路径里不能有空白：命令行按空白切分。 */
+    fun readFile(path: String): ByteArray {
+        require(path.none { it.isWhitespace() }) { "路径里有空白：$path" }
+        val began = SystemClock.uptimeMillis()
+        val out = automation.executeShellCommand("cat $path")
+        return ParcelFileDescriptor.AutoCloseInputStream(out)
+            .use { it.readBytes() }
+            .also {
+                trace("读文件", began, "$path（${it.size} 字节）")
+            }
+    }
+
     /** shell 里的单引号字符串。 */
     fun q(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
 

@@ -29,7 +29,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 几个手机工具交给 Claude 的话：app_control 不卸载、不清除 Zeta 自己和系统离不开的包，装好后说装了什么；screen_record 主屏
- * 被指到别的屏、没在录时怎么说；tap 的 count 超出时怎么说。真的装卸、手势识别、编码与系统录屏在模拟器上验 （tools/phone-tests/phone-tool-gaps.sh）。
+ * 被指到别的屏、没在录时怎么说；tap 的 count 超出时怎么说。真的装卸、手势识别、编码与系统录屏在模拟器上验 （devicetest 的 PhoneToolGapsTest）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
