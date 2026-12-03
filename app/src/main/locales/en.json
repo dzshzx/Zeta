@@ -320,8 +320,6 @@
   "composerAttachRef": "Attach",
   "composerBrowseFailed": "Can't open this folder",
   "composerPhoneFolderLabel": "Folder on the phone",
-  "composerUseSystemPicker": "Choose with the system file picker",
-  "composerNoSubfolders": "No subfolders here",
   "composerLinuxChecking": "Checking whether Linux can see it…",
   "composerLinuxPathIs": "In Linux: {path}",
   "composerLinuxPathNeedsRestart": "In Linux: {path}, but this conversation's Claude Code started before the shared folder was added; {hint}",
