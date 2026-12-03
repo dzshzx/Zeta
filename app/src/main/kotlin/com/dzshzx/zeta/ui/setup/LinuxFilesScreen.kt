@@ -37,8 +37,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,6 +63,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import java.time.Instant
@@ -74,7 +73,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -402,7 +400,7 @@ private fun LazyListScope.browserItems(
                 ArrowPreference(
                     title = Strings.setupLinuxFilesParent(),
                     summary = parent,
-                    startAction = { RowIcon(ZetaIcons.FolderOpen, MiuixTheme.colorScheme.primary) },
+                    startAction = { SettingsIcon(ZetaIcons.FolderOpen) },
                     onClick = { onNavigate(parent) },
                 )
             }
@@ -570,20 +568,6 @@ private fun Crumb(label: String, current: Boolean, onClick: () -> Unit) {
     )
 }
 
-/** 行首图标的大小。 */
-private val RowIconSize = 24.dp
-
-/** 行首的图标。 */
-@Composable
-internal fun RowIcon(icon: ImageVector, tint: Color) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(RowIconSize),
-        tint = tint,
-    )
-}
-
 /** 一项文件或目录：点一下打开，长按弹出菜单。 */
 @Composable
 private fun EntryRow(
@@ -615,7 +599,10 @@ private fun EntryRow(
             },
         )
     val startAction: @Composable () -> Unit = {
-        RowIcon(icon, if (entry.directory) colors.primary else colors.onBackgroundVariant)
+        SettingsIcon(
+            icon,
+            tint = if (entry.directory) colors.primary else colors.onBackgroundVariant,
+        )
     }
     LongPressMenu(entries = listOf(MenuEntry(items = actions))) {
         // 目录点进去是下一层，带箭头；文件点开是预览
