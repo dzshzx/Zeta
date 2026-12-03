@@ -29,7 +29,7 @@ tap_row() {
   exit 1
 }
 
-# 「磁盘镜像」页：设置首页最上面的「手机」› Linux 环境 › 磁盘镜像（深链开手机操作页、返回到设置首页，坐标同 settings-pages.sh）
+# 「磁盘镜像」页：设置首页最上面的「手机」› Linux 环境 › 磁盘镜像（深链开手机操作页、返回到设置首页）
 android "am start --display $DISPLAY_ID --activity-single-top -n $PKG/com.dzshzx.zeta.ui.MainActivity --es com.dzshzx.zeta.extra.SETTINGS_PAGE Phone >/dev/null"
 sleep 2
 vd key 4 >/dev/null
