@@ -359,16 +359,7 @@ internal object PersonalTools : PhoneToolGroup {
                 return ChatImages.view(it, id, edge, ZoneId.systemDefault())
             }
         val uri = (if (video) PersonalQueries.VIDEOS else PersonalQueries.IMAGES) + "/" + id
-        val request =
-            SearchRequest(
-                if (video) PersonalSource.Videos else PersonalSource.Photos,
-                null,
-                null,
-                null,
-                id,
-                1,
-                0,
-            )
+        val request = mediaRequest(id, video)
         val (meta, image) =
             RootProvider.run(
                 context,
@@ -383,14 +374,41 @@ internal object PersonalTools : PhoneToolGroup {
                 ),
                 timeoutMs = 45_000,
             )
+        return viewed(id, request, meta, image, ZoneId.systemDefault(), System.currentTimeMillis())
+    }
+
+    /** view_media 查编号 [id] 这一张照片（[video] 时是视频）用的那次查询。 */
+    internal fun mediaRequest(id: Long, video: Boolean) =
+        SearchRequest(
+            if (video) PersonalSource.Videos else PersonalSource.Photos,
+            null,
+            null,
+            null,
+            id,
+            1,
+            0,
+        )
+
+    /**
+     * view_media 按编号看照片、视频的结果：辅助进程交回的这一条（[meta]，[request] 那一次查询）和取到的画面（[image]）拼成一行说明加一张图。
+     * 查不到这个编号、画面没取到时抛出。
+     */
+    internal fun viewed(
+        id: Long,
+        request: SearchRequest,
+        meta: JsonObject,
+        image: JsonObject,
+        zone: ZoneId,
+        now: Long,
+    ): JsonObject {
+        val video = request.source == PersonalSource.Videos
         if (meta.bool("ok") != true) throw IllegalStateException(meta.str("error"))
         val rows = RootProvider.rows(meta)
         if (rows.isEmpty())
             throw BadInput("没有编号为 $id 的" + (if (video) "视频" else "照片") + "：先用 search_personal 查")
         if (image.bool("ok") != true) throw IllegalStateException("画面没取到：" + image.str("error"))
-        val zone = ZoneId.systemDefault()
         val line =
-            PersonalQueries.formatMedia(rows, false, request, zone, System.currentTimeMillis())
+            PersonalQueries.formatMedia(rows, false, request, zone, now)
                 .lines()
                 .drop(1)
                 .joinToString("\n") +
