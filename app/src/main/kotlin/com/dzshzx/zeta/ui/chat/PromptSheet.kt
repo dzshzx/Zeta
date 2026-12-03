@@ -1,14 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +18,6 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -32,8 +26,8 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
-import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -102,7 +96,10 @@ private fun ToolSheet(
         customContent = {
             Column(Modifier.fillMaxWidth()) {
                 if (detail.isNotBlank()) {
-                    Box(Modifier.padding(horizontal = DialogContentPadding)) { DetailBlock(detail) }
+                    MonoBlock(
+                        detail,
+                        Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
+                    )
                 }
                 if (always.isNotEmpty()) {
                     DialogOptionRow(
@@ -203,24 +200,6 @@ private fun PlanSheet(
             ),
         )
     }
-}
-
-@Composable
-fun DetailBlock(text: String) {
-    val colors = MiuixTheme.colorScheme
-    Text(
-        text = if (text.length > 4000) text.take(4000) + "\n…" else text,
-        style = MiuixTheme.textStyles.footnote2.copy(fontFamily = MonoFont),
-        color = colors.onBackground,
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(vertical = 4.dp)
-                .heightIn(max = 260.dp)
-                .nestedBlock()
-                .verticalScroll(rememberScrollState())
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-    )
 }
 
 /** 一个问题的作答：选中的选项标签，加上自己写的（TUI 的“Type something”）和备注。 */
@@ -356,7 +335,7 @@ private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
 private fun ChosenExtras(question: Question, answer: QuestionAnswer) {
     val preview = question.options.firstOrNull { it.label in answer.chosen }?.preview
     if (preview != null) {
-        Box(Modifier.padding(horizontal = DialogContentPadding)) { DetailBlock(preview) }
+        MonoBlock(preview, Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp))
     }
     if (question.takesNotes && answer.chosen.isNotEmpty()) {
         DialogTextField(
