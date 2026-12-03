@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -50,7 +49,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -82,11 +80,11 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -237,13 +235,21 @@ private fun BrowserToolbar(
         ) {
             BackForwardButtons(onExit)
         }
-        AddressField(
+        TextField(
             value = address,
             onValueChange = onAddressChange,
-            secure = secure,
-            onFocusChange = onFocusChange,
-            onGo = onGo,
-            modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            modifier =
+                Modifier.weight(1f).padding(horizontal = 4.dp).onFocusChanged {
+                    onFocusChange(it.isFocused)
+                },
+            label = Strings.browserAddressHint(),
+            compact = true,
+            leadingIcon = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
+            showClearButton = editing,
+            singleLine = true,
+            keyboardOptions =
+                KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(onGo = { onGo() }),
         )
         AnimatedVisibility(
             visible = !editing,
@@ -403,56 +409,6 @@ private fun LoadingLine(visible: Boolean, progress: Int) {
                 Modifier.fillMaxHeight()
                     .fillMaxWidth(progress.coerceIn(5, 100) / 100f)
                     .background(MiuixTheme.colorScheme.primary),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AddressField(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    secure: Boolean,
-    onFocusChange: (Boolean) -> Unit,
-    onGo: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            modifier
-                .height(40.dp)
-                .clip(CircleShape)
-                .background(colors.secondaryContainer)
-                .padding(start = 12.dp, end = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = colors.onBackgroundVariant,
-        )
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.text.isEmpty()) {
-                Text(
-                    Strings.browserAddressHint(),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 1,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                singleLine = true,
-                textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onBackground),
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions =
-                    KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = { onGo() }),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { onFocusChange(it.isFocused) },
             )
         }
     }

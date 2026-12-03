@@ -35,16 +35,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +62,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -94,6 +89,7 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -655,7 +651,6 @@ private fun SupplementInput(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val colors = MiuixTheme.colorScheme
     val cancel by rememberUpdatedState(onCancel)
 
     LaunchedEffect(Unit) {
@@ -684,33 +679,15 @@ private fun SupplementInput(
     }
 
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 44.dp, max = 112.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.secondaryContainer)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-            contentAlignment = Alignment.TopStart,
-        ) {
-            val textStyle = MiuixTheme.textStyles.body2.copy(lineHeight = 18.sp)
-            if (value.isEmpty()) {
-                Text(
-                    text = Strings.overlaySupplementHint(),
-                    color = colors.onSecondaryContainer,
-                    style = textStyle,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-                textStyle = textStyle.copy(color = colors.onBackground),
-                keyboardOptions = KeyboardOptions.Default,
-                cursorBrush = SolidColor(colors.primary),
-                maxLines = 4,
-            )
-        }
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
+            label = Strings.overlaySupplementHint(),
+            compact = true,
+            showClearButton = true,
+            maxLines = 4,
+        )
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
