@@ -28,6 +28,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -38,8 +39,6 @@ import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「总览与成员」页的列表项：告警条、目标与任务进度、成员名册（含默认折叠的已终止分组）。 */
@@ -84,46 +83,10 @@ private fun SwarmAlertsList(
     ) {
         alerts.forEach { alert ->
             val convId = resolveAlertConversationId(alert, members)
-            SwarmAlertBanner(
+            NoticeBlock(
                 text = alert.text.ifBlank { alert.detail.ifBlank { alert.member } },
                 tone = alertKindTone(alert.kind) ?: StatusTone.Warning,
-                clickable = convId.isNotBlank(),
-                onClick = { if (convId.isNotBlank()) onOpenMember(convId) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun SwarmAlertBanner(
-    text: String,
-    tone: StatusTone,
-    clickable: Boolean,
-    onClick: () -> Unit,
-) {
-    val ink = statusTextColor(tone)
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .squircleClip(16.dp)
-                .squircleBackground(statusColor(tone).copy(alpha = 0.12f), 16.dp)
-                .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
-            color = ink,
-            modifier = Modifier.weight(1f),
-        )
-        if (clickable) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = MiuixSymbolIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-                tint = ink,
+                onClick = if (convId.isNotBlank()) ({ onOpenMember(convId) }) else null,
             )
         }
     }
@@ -331,7 +294,6 @@ private fun SwarmMemberRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val working = member.status.equals("working", ignoreCase = true)
-    val metaColor = statusTextColor(alert, colors.onSurfaceVariantSummary)
 
     Row(
         modifier =
@@ -354,7 +316,7 @@ private fun SwarmMemberRow(
             Text(
                 text = memberMetaLine(member),
                 style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-                color = metaColor,
+                color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -470,32 +432,6 @@ private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () 
             text = if (expanded) "${Strings.swarmCollapse()} ▴" else "${Strings.swarmExpand()} ▾",
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
             color = colors.onSurfaceVariantActions,
-        )
-    }
-}
-
-/** 独立的状态提示卡片（多机不支持或读盘出错），保持 Miuix 无边框圆角风格。 */
-@Composable
-internal fun SwarmNoticeCard(text: String, isWarning: Boolean = true) {
-    val accent =
-        if (isWarning) statusTextColor(StatusTone.Warning)
-        else MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val container =
-        if (isWarning) statusColor(StatusTone.Warning).copy(alpha = 0.12f)
-        else MiuixTheme.colorScheme.surfaceContainer
-    Box(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(bottom = 12.dp)
-                .squircleClip(16.dp)
-                .squircleBackground(container, 16.dp)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
-            color = accent,
         )
     }
 }

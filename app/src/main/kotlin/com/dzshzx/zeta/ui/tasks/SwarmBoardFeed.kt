@@ -44,6 +44,8 @@ import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.NoticeBlock
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import top.yukonga.miuix.kmp.basic.Text
@@ -87,7 +89,11 @@ internal fun LazyListScope.swarmFeedItems(
     }
     if (!callbacks.statusHint.isNullOrBlank()) {
         item(key = "feed-hint") {
-            SwarmNoticeCard(text = callbacks.statusHint, isWarning = false)
+            NoticeBlock(
+                text = callbacks.statusHint,
+                tone = StatusTone.Neutral,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+            )
         }
     }
     if (board.omitted > 0) {

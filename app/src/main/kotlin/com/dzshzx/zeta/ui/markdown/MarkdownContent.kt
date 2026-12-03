@@ -73,6 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.noticeSurface
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
@@ -486,16 +487,10 @@ private fun MarkdownQuoteBlock(block: MarkdownQuote, scope: MarkdownRenderScope)
 @Composable
 private fun MarkdownAlertBlock(block: MarkdownAlert, scope: MarkdownRenderScope) {
     val accent = block.kind.accentColor()
-    val fillAlpha = if (scope.style.isDark) 0.10f else 0.055f
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .squircleSurface(color = accent.copy(alpha = fillAlpha), cornerRadius = 12.dp)
-                .squircleBorder(
-                    width = 0.5.dp,
-                    color = accent.copy(alpha = 0.20f),
-                    cornerRadius = 12.dp,
-                )
+                .noticeSurface(accent, scope.style.isDark, 12.dp)
                 .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
