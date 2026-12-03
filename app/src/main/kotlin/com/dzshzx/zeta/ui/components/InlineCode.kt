@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
@@ -46,8 +47,20 @@ fun AnnotatedString.Builder.withInlineCode(
     color: Color = Color.Unspecified,
     content: AnnotatedString.Builder.() -> Unit,
 ) {
-    pushStringAnnotation(INLINE_CODE_TAG, "")
-    withStyle(SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, color = color)) {
+    withInlineBlock(
+        SpanStyle(fontFamily = MonoFont, fontSize = INLINE_CODE_EM.em, color = color),
+        content = content,
+    )
+}
+
+/** 写入一段和行内代码同样画法的底块文字（如可点的编号引用），字形由 [style] 定。[fill] 是底块颜色，为 [Color.Unspecified] 时用行内代码的浅灰底。 */
+fun AnnotatedString.Builder.withInlineBlock(
+    style: SpanStyle,
+    fill: Color = Color.Unspecified,
+    content: AnnotatedString.Builder.() -> Unit,
+) {
+    pushStringAnnotation(INLINE_CODE_TAG, if (fill.isSpecified) fill.value.toString() else "")
+    withStyle(style) {
         append(INLINE_CODE_PAD)
         content()
         append(INLINE_CODE_PAD)
@@ -61,7 +74,7 @@ class InlineCodeBackdrop internal constructor() {
     private var layout by mutableStateOf<TextLayoutResult?>(null)
     internal var color by mutableStateOf(Color.Unspecified)
     private var measuredFor: TextLayoutResult? = null
-    private var blocks: List<Rect> = emptyList()
+    private var blocks: List<Pair<Rect, Color>> = emptyList()
     private var cornerPx = 0f
 
     fun onTextLayout(result: TextLayoutResult) {
@@ -75,10 +88,10 @@ class InlineCodeBackdrop internal constructor() {
             blocks = current.inlineCodeBlocks()
             cornerPx = ZetaCorner.XS.toPx()
         }
-        for (block in blocks) {
+        for ((block, fill) in blocks) {
             val radius = minOf(cornerPx, block.height / 2)
             drawRoundRect(
-                color = color,
+                color = if (fill.isSpecified) fill else color,
                 topLeft = block.topLeft,
                 size = Size(block.width, block.height),
                 cornerRadius = CornerRadius(radius),
@@ -101,8 +114,8 @@ fun rememberInlineCodeBackdrop(text: AnnotatedString): InlineCodeBackdrop? {
 fun Modifier.inlineCodeBackdrop(backdrop: InlineCodeBackdrop?): Modifier =
     if (backdrop == null) this else drawBehind { with(backdrop) { drawBlocks() } }
 
-/** 每段行内代码在每一行上的底块。 */
-private fun TextLayoutResult.inlineCodeBlocks(): List<Rect> {
+/** 每段行内代码在每一行上的底块，和它自己的底色（没另给时为 [Color.Unspecified]）。 */
+private fun TextLayoutResult.inlineCodeBlocks(): List<Pair<Rect, Color>> {
     val text = layoutInput.text
     val ranges = text.getStringAnnotations(INLINE_CODE_TAG, 0, text.length)
     if (ranges.isEmpty()) return emptyList()
@@ -112,16 +125,18 @@ private fun TextLayoutResult.inlineCodeBlocks(): List<Rect> {
             if (fontSize.isSpecified) fontSize.toPx() else FALLBACK_FONT_SP.sp.toPx()
         }
     val codePx = bodyPx * INLINE_CODE_EM
-    val out = ArrayList<Rect>()
+    val out = ArrayList<Pair<Rect, Color>>()
     for (range in ranges) {
+        val fill = range.item.toULongOrNull()?.let(::Color) ?: Color.Unspecified
         val end = minOf(range.end, text.length)
         var start = range.start
         while (start < end) {
             val line = getLineForOffset(start)
             val segmentEnd = minOf(end, getLineEnd(line))
             if (segmentEnd <= start) break
-            segmentBlock(text.text, line, start, segmentEnd, range.start, end, codePx)
-                ?.let(out::add)
+            segmentBlock(text.text, line, start, segmentEnd, range.start, end, codePx)?.let {
+                out += it to fill
+            }
             start = segmentEnd
         }
     }
