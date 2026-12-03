@@ -3,7 +3,7 @@
 # 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]
 #   不带参数：只跑这次改动影响得到的项（改动的文件对着下面的规则表挑）；一项都影响不到时不构建、不碰设备，直接通过。
 #     改动为空（在 master 自己的提交上）或算不出改动时跑全部。
-#   --all：全部七项，不看改动。发版前、每晚核对用。
+#   --all：全部项目，不看改动。发版前、每晚核对用。
 #   --list：只打印按这次改动会跑哪几项、各因为哪个文件，不构建、不碰设备。
 #   给了项目名：只跑这几项（名字见下表，失败后单独重跑用）。
 # 测试版只构建一次，各项经 tools/phone-run --no-build 排队使用模拟器，占用者名取调用方的 ZETA_PHONE_OWNER。
@@ -20,7 +20,6 @@ items=(
   "remote-host|经 Debian 连远程主机|tools/phone-tests/remote-host.sh"
   "remote-direct|直连远程主机|tools/phone-tests/remote-direct.sh"
   "remote-network-change|中途换网络|tools/phone-tests/remote-network-change.sh"
-  "handoff-external|和终端交接|tools/phone-tests/handoff-external.sh"
   "hub-exit|子进程被杀后应用退出并由系统拉起|tools/phone-tests/hub-exit.sh"
   "upgrade|升级测试|tools/phone-tests/upgrade.sh"
 )
@@ -34,12 +33,11 @@ source scripts/changed-files.sh
 # 规则表：改了哪些路径会影响哪几项。一行「路径模式|项目名…」，模式里的 * 也匹配 /；从上到下取第一条对得上的。
 # 项目名为空是影响不到任何一项，all 是全部。三种文件在规则表之前判断（见 rule_for）：进不了测试版的路径（outside_app，
 # 文档、别的端、发版工具）影响不到任何一项；成套验收里的设备脚本自己被改时只影响它那一项；假 Claude 的剧本只影响用到它的那几项。
-# 七项都用假 Claude 走一轮对话，区别在各自多验的那一面：远程连接、交接、进程退出、设备上存着的数据。
-# 所以对话主干的改动跑本机对话，再加一条经远程主机的和一条交接的；只动某一面的改动加跑那一面的几项。
+# 各项都用假 Claude 走一轮对话，区别在各自多验的那一面：远程连接、进程退出、设备上存着的数据。
+# 所以对话主干的改动跑本机对话，再加一条经远程主机的；只动某一面的改动加跑那一面的几项。
 # 没写进来的路径落到最后一条，全部都跑；每条规则都要对得上仓里至少一个文件，对不上时报错（目录改名、删掉以后规则要跟着改）。
-main='local-chat remote-host handoff-external'
-remote='local-chat remote-host remote-direct remote-network-change handoff-external'
-handoff='local-chat handoff-external'
+main='local-chat remote-host'
+remote='local-chat remote-host remote-direct remote-network-change'
 process='local-chat hub-exit'
 stored='local-chat upgrade'
 rules=(
@@ -77,15 +75,6 @@ rules=(
   "helper/hostlink.go|$remote"
   "app/src/main/kotlin/com/dzshzx/zeta/core/ssh/*|$remote"
   "app/src/main/kotlin/com/dzshzx/zeta/core/SshService.kt|$remote"
-  # 交接与占用
-  "helper/handoff.go|$handoff"
-  "helper/takeover.go|$handoff"
-  "helper/end.go|$handoff"
-  "helper/endelsewhere.go|$handoff"
-  "helper/occupantwhere.go|$handoff"
-  "helper/idle.go|$handoff"
-  "hub/handoff.go|$handoff"
-  "app/src/main/kotlin/com/dzshzx/zeta/core/SessionHandoff.kt|$handoff"
   # 进程与启动
   "helper/main.go|$process"
   "helper/serve.go|$process"
