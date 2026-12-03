@@ -1,0 +1,154 @@
+package com.dzshzx.zeta.devicetest.kit
+
+/**
+ * Debian 的磁盘镜像（测试版 assets 里的 zeta_image_android.sh，Zeta 把它写到
+ * /data/local/zeta/image.sh）：调它、读状态、等后台的维护做完。 维护要停掉 Debian 里的全部程序，只在模拟器上跑。
+ *
+ * [DiskImage] 管的是模拟器上真的环境；[DiskImage.Env] 也能指向一个临时目录（镜像脚本把写死的路径换过去），在那里验转换，真的环境不动。
+ */
+object DiskImage {
+    const val BB = "/data/adb/ksu/bin/busybox"
+    const val GIB = 1L shl 30
+    const val SCRIPT = "/data/local/zeta/image.sh"
+    const val WORKSPACE = "/data/local/zeta/workspace"
+    const val BOOT = "/data/adb/service.d/89-zeta-image.sh"
+
+    /** 模拟器上真的环境。 */
+    val real = Env("/data/local/zeta")
+
+    /** 在全局挂载命名空间里执行（镜像都挂在那里）。 */
+    fun global(cmd: String) = "$BB nsenter -t 1 -m -- $cmd"
+
+    /** 测试版安装包里的文件 assets/[name] 输出到标准输出的命令。 */
+    fun apkAsset(name: String) =
+        "unzip -p \"$(pm path ${Zeta.PKG} | sed -n 's/^package://p' | grep -m1 'base.apk$')\" assets/$name"
+
+    /** 测试版里这一份镜像脚本的 sha256（读不出时失败）。 */
+    fun bundledSha(): String {
+        val sha = Device.sh("${apkAsset("zeta_image_android.sh")} | sha256sum").substringBefore(' ')
+        if (sha.isBlank() || sha == EMPTY_SHA)
+            throw AssertionError("从测试版的安装包里读不出 zeta_image_android.sh")
+        return sha
+    }
+
+    /** 磁盘上的镜像脚本换成测试版里的这一份，同 Zeta 每次调它之前做的（内容没变就不动）。 */
+    fun installScript() {
+        Device.sh(
+            "${apkAsset("zeta_image_android.sh")} > $SCRIPT.new && " +
+                "{ cmp -s $SCRIPT.new $SCRIPT && rm $SCRIPT.new || { chmod 755 $SCRIPT.new && mv $SCRIPT.new $SCRIPT; }; }",
+        )
+    }
+
+    /** 经进入脚本（zeta_enter.sh：镜像没挂上时它先挂上）还能以 Linux 用户进 Debian，家目录还在。 */
+    fun debianOk(after: String) {
+        val enter = "/data/local/tmp/zeta-devicetest-enter.sh"
+        val r =
+            Device.run(
+                """
+                ${apkAsset("zeta_enter.sh")} > $enter || exit 1
+                sh $enter /usr/sbin/runuser -l ${Zeta.linuxUser} -c 'test -x /bin/bash && test -d "${'$'}HOME"'
+                rc=${'$'}?; rm -f $enter; exit ${'$'}rc
+                """
+                    .trimIndent(),
+            )
+        if (!r.ok) throw AssertionError("$after 后进不去 Debian 了：$r")
+    }
+
+    /** 文件（或目录）[path] 的 SELinux 标签。 */
+    fun label(path: String): String = Device.sh("ls -Zd $path").trim().substringBefore(' ')
+
+    /** 目录 [dir] 下同一个文件系统里的文件数。 */
+    fun files(dir: String): Int = Device.sh("find $dir -xdev | wc -l").trim().toInt()
+
+    /** 镜像脚本在 [base]/image.sh，它管的环境在 [base]/debian 下。 */
+    class Env(val base: String) {
+        val debian = "$base/debian"
+        val rootfs = "$debian/rootfs"
+        val boot: String
+            get() = if (this === real) BOOT else "$base/89-zeta-image.sh"
+
+        /** 以 root 调镜像脚本，失败即断言失败；返回标准输出。 */
+        fun image(vararg args: String): String =
+            Device.sh("$BB sh $base/image.sh $BB ${args.joinToString(" ")}")
+
+        /** 状态（每行 键=值，同一个键只取第一行）。 */
+        fun status(): Map<String, String> {
+            val map = LinkedHashMap<String, String>()
+            for (line in image("status").lines()) {
+                val at = line.indexOf('=')
+                if (at > 0) map.putIfAbsent(line.substring(0, at), line.substring(at + 1).trim())
+            }
+            return map
+        }
+
+        /** 状态，并核对环境已经是挂着的镜像。 */
+        fun requireImage(): Map<String, String> {
+            val s = status()
+            if (s["image"] != "1" || s["mounted"] != "1") {
+                throw AssertionError("模拟器上的 Debian 还不是挂着的磁盘镜像，先在测试版的「设置 → Linux 环境 → 磁盘镜像」里转换一次：$s")
+            }
+            return s
+        }
+
+        /** 在后台开始一项维护，等它做完（[await]）。 */
+        fun maintain(vararg op: String, want: String = "ok"): Map<String, String> {
+            image("start", *op)
+            return await(op[0], want)
+        }
+
+        /**
+         * 等后台的维护 [op] 做完，结果要是 [want]；返回做完时的状态。界面拿 started、step 显示已用时间：开始时刻要从 start 传到后台进程，步骤时刻
+         * 不晚于最后更新。
+         */
+        fun await(op: String, want: String = "ok"): Map<String, String> {
+            val s =
+                waitFor("$op 做完", OP_MS, 300) {
+                    val s = status()
+                    if (s["op"] != op) throw AssertionError("状态里的操作不是 $op：$s")
+                    s.takeIf { it["phase"] != "running" || it["interrupted"] != null }
+                }
+            if (s["phase"] != want) {
+                val log = Device.run("tail -n 20 $debian/image.log").out
+                throw AssertionError("$op 的结果不是 $want：${s["phase"]} ${s["msg"]}\n$log")
+            }
+            val started = s["started"]?.toLongOrNull()
+            val step = s["step"]?.toLongOrNull()
+            val time = s["time"]?.toLongOrNull()
+            if (started == null || step == null || time == null)
+                throw AssertionError("状态里没有开始时刻：$s")
+            if (started > step || step > time)
+                throw AssertionError("时刻不对：started=$started step=$step time=$time")
+            return s
+        }
+    }
+
+    /** 跑 [body]，之后把真的环境改回原样：镜像上限、挂载、状态文件（「磁盘镜像」页显示的上一项维护）。改回时出的错附在 [body] 的失败上，[body] 成功时照常失败。 */
+    fun restoringReal(body: (Map<String, String>) -> Unit) {
+        val orig = real.requireImage()
+        val state = "${real.debian}/image.state"
+        val saved = "/data/local/tmp/zeta-devicetest-image.state"
+        Device.sh("rm -f $saved; [ ! -f $state ] || cp $state $saved")
+        val size = orig.getValue("size")
+        try {
+            body(orig)
+        } catch (failure: Throwable) {
+            runCatching { restore(size, state, saved) }
+                .exceptionOrNull()
+                ?.let(failure::addSuppressed)
+            throw failure
+        }
+        restore(size, state, saved)
+    }
+
+    private fun restore(size: String, state: String, saved: String) {
+        waitUntil("手上的维护做完", OP_MS, 300) {
+            real.status().let { it["phase"] != "running" || it["interrupted"] != null }
+        }
+        if (real.status()["size"] != size) real.maintain("resize", (size.toLong() / GIB).toString())
+        real.image("mount")
+        Device.sh("if [ -f $saved ]; then cp $saved $state && rm $saved; else rm -f $state; fi")
+    }
+
+    private const val OP_MS = 90_000L
+    private const val EMPTY_SHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}
