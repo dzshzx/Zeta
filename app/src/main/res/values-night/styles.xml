@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      系统是深色时的窗口主题：Compose 画出第一帧之前系统先用它铺窗口（冷启动、Android 12 起的启动画面），
+      浅色的父主题会先闪一下白底。底色用纯黑，和 Miuix 深色配色的页面底色一样；状态栏、导航栏图标用浅色。
+      数字助理的 Theme.Zeta.Assistant 继承这里，本身是透明窗口，不用另写深色版。
+      只跟系统的深浅色走：应用里单独选了和系统相反的深浅色时，冷启动仍按系统的来，进到界面后由 MainActivity 换系统栏。
+    -->
+    <style name="Theme.Zeta" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionBar">false</item>
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

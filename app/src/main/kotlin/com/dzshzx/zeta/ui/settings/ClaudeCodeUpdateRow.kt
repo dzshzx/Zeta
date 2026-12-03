@@ -57,7 +57,7 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
         summary = cliRowSummary(busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
-            PreferenceValue(cliVersionLabel(loaded, version), clickable = usable)
+            PreferenceValue(cliVersionLabel(loaded, version), enabled = usable)
         },
         enabled = usable,
         onClick = {

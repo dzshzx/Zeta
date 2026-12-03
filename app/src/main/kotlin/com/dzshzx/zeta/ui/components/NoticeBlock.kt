@@ -28,18 +28,21 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 提示块的表面：[accent] 的极淡底色加一圈同色细边。页面上的 [NoticeBlock] 和聊天里的 Markdown 提示块共用， 颜色只出现在底色、细边和图标上，正文用默认字色。
+ * 底和边按 [tintFill] 换算，出错的红和警告的橙轻重一样。
  */
 @Composable
-fun Modifier.noticeSurface(accent: Color, isDark: Boolean, cornerRadius: Dp): Modifier =
-    squircleSurface(
-            color = accent.copy(alpha = if (isDark) 0.10f else 0.055f),
+fun Modifier.noticeSurface(accent: Color, isDark: Boolean, cornerRadius: Dp): Modifier {
+    val colors = MiuixTheme.colorScheme
+    return squircleSurface(
+            color = colors.tintFill(accent, if (isDark) 0.10f else 0.055f),
             cornerRadius = cornerRadius,
         )
         .squircleBorder(
             width = 0.5.dp,
-            color = accent.copy(alpha = 0.20f),
+            color = colors.tintFill(accent, 0.20f),
             cornerRadius = cornerRadius,
         )
+}
 
 /**
  * 提示块：页面上一句要留意的话（告警、出错、功能用不了）。[tone] 决定图标和底色，正文始终用默认字色，保证读得清；[summary] 是下面小一号的补充说明
@@ -118,10 +121,13 @@ fun ListNotice(
     )
 }
 
-/** 各种语气的提示用的图标：提示块和分组卡片里的提示行共用。 */
+/**
+ * 各种语气的提示用的图标：提示块和分组卡片里的提示行共用。出错是圆圈里的感叹号，和「提示」的圆圈 i 同一套线条；盾牌形的图标
+ * 只表示权限、安全，超时、读不出、连不上这类普通出错用了它会被读成安全问题。
+ */
 fun noticeIcon(tone: StatusTone): ImageVector =
     when (tone) {
-        StatusTone.Error -> MiuixSymbolIcons.Report
+        StatusTone.Error -> MiuixSymbolIcons.Error2
         StatusTone.Warning,
         StatusTone.AwaitingUser -> ZetaIcons.Warning
         else -> MiuixSymbolIcons.Info

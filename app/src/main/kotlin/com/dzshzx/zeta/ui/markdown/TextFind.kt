@@ -17,7 +17,6 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.textHighlight
 import top.yukonga.miuix.kmp.basic.Text
@@ -77,15 +76,18 @@ private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<
     }
 }
 
-/** 命中处的底色：其余几处用选中文字的底色（textHighlight），当前那一处是更深的主题色。 */
+/**
+ * 命中处的样子：其余几处只铺选中文字的淡底（textHighlight），当前那一处是实色的主题色底、字换成主题色上的字色（onPrimary），
+ * 和浏览器查找一样一眼看出在哪一处。只把淡底加深一档时，深色下两种底都是暗蓝，几乎分不出来。
+ */
 @Composable
-private fun findColors(): Pair<Color, Color> {
+private fun findStyles(): Pair<SpanStyle, SpanStyle> {
     val colors = MiuixTheme.colorScheme
     val soft = colors.textHighlight
     val primary = colors.primary
-    val dark = colors.isDark
-    return remember(soft, primary, dark) {
-        soft to primary.copy(alpha = if (dark) 0.62f else 0.42f)
+    val onPrimary = colors.onPrimary
+    return remember(soft, primary, onPrimary) {
+        SpanStyle(background = soft) to SpanStyle(color = onPrimary, background = primary)
     }
 }
 
@@ -121,7 +123,7 @@ fun FindableText(
     }
     val ranges = remember(text, query) { findOccurrences(text.text, query) }
     val current = ranges.firstOrNull { finder.isCurrent(itemId, block, it.first) }
-    val (soft, strong) = findColors()
+    val (soft, strong) = findStyles()
     val shown =
         remember(text, ranges, current, soft, strong) {
             highlightOccurrences(text, ranges, current, soft, strong)
@@ -155,19 +157,19 @@ fun FindableText(
     )
 }
 
-/** 给每处匹配加底色，当前那处用 [strong]，其余用 [soft]；没有匹配时原样返回。 */
+/** 给每处匹配加上样式，当前那处用 [strong]，其余用 [soft]；没有匹配时原样返回。 */
 private fun highlightOccurrences(
     text: AnnotatedString,
     ranges: List<IntRange>,
     current: IntRange?,
-    soft: Color,
-    strong: Color,
+    soft: SpanStyle,
+    strong: SpanStyle,
 ): AnnotatedString {
     if (ranges.isEmpty()) return text
     return buildAnnotatedString {
         append(text)
         for (range in ranges) addStyle(
-            SpanStyle(background = if (range == current) strong else soft),
+            if (range == current) strong else soft,
             range.first,
             range.last + 1,
         )

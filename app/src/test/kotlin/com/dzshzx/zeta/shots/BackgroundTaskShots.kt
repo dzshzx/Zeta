@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
@@ -22,6 +23,7 @@ import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.tasks.AllConversations
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
 import org.junit.Test
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 后台任务：聊天页的任务条、侧栏入口、全部对话的面板、一个任务的详情。 */
 class BackgroundTaskShots : ShotTest() {
@@ -174,7 +176,8 @@ class BackgroundTaskShots : ShotTest() {
     fun paneEntry() {
         val hub = hubWithTasks()
         shoot("tasks-pane-entry") {
-            Box(Modifier.fillMaxSize()) {
+            // 侧栏右边露出的是页面：铺上页面底色，深色下不露出白底
+            Box(Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface)) {
                 SessionPane(
                     width = 330.dp,
                     sessions = emptyList(),

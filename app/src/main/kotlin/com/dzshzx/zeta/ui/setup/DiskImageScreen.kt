@@ -306,7 +306,6 @@ private fun OpProgressGroup(op: DiskImageOp) {
                             {
                                 PreferenceValue(
                                     Strings.setupImageElapsed(clockText(now - started)),
-                                    clickable = false,
                                 )
                             }
                         },
