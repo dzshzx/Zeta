@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -76,7 +77,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberNow
-import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -845,16 +845,20 @@ private fun ToolStatusTrail(step: WorkStep) {
         ToolStatus.Running -> StepElapsedLabel(tool)
         ToolStatus.Success -> {
             val elapsed = rememberStepElapsed(tool)
-            StatusDot(
-                statusColor(StatusTone.Success),
+            StatusDotLabel(
+                StatusTone.Success,
                 if (elapsed != null) "${Strings.chatDone()} · $elapsed" else Strings.chatDone(),
+                Modifier.padding(start = 8.dp),
+                mutedText = true,
             )
         }
         ToolStatus.Failed -> {
             val elapsed = rememberStepElapsed(tool)
-            StatusDot(
-                statusColor(StatusTone.Error),
+            StatusDotLabel(
+                StatusTone.Error,
                 if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
+                Modifier.padding(start = 8.dp),
+                mutedText = true,
             )
         }
     }
@@ -916,19 +920,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
                     )
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-        )
-    }
-}
-
-@Composable
-private fun StatusDot(color: Color, label: String) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
-        Box(Modifier.size(6.dp).background(color, CircleShape))
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
-            color = MiuixTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
     }
 }

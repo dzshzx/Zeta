@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -22,9 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -41,6 +36,8 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -50,8 +47,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
-import com.dzshzx.zeta.ui.components.pingPong
-import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.settings.DangerRow
@@ -585,9 +580,6 @@ fun BackgroundTaskStrip(
     val detail = stripDetailText(running, swarm, activeSwarm)
     val colors = MiuixTheme.colorScheme
     val hasAlert = (swarm?.alertCount ?: 0) > 0
-    val accent =
-        statusColor(if (hasAlert && running.isEmpty()) StatusTone.Warning else StatusTone.Running)
-    val clock = rememberIndicatorClock()
     Row(
         modifier =
             modifier
@@ -599,26 +591,11 @@ fun BackgroundTaskStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier.size(6.dp)
-                        .graphicsLayer { alpha = pingPong(clock.value, 900, 0.35f, 1f) }
-                        .clip(CircleShape)
-                        .background(accent),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(
-                    text = header,
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        ),
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            StatusDotLabel(
+                if (hasAlert && running.isEmpty()) StatusTone.Warning else StatusTone.Running,
+                header,
+                breathing = true,
+            )
             Text(
                 text = detail,
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
@@ -705,11 +682,7 @@ fun BackgroundTasksEntry(
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier.size(7.dp)
-                .clip(CircleShape)
-                .background(statusColor(if (active) StatusTone.Running else StatusTone.Neutral)),
-        )
+        StatusDot(if (active) StatusTone.Running else StatusTone.Neutral)
         Spacer(Modifier.width(10.dp))
         Text(
             text = Strings.tasksEntry(),
