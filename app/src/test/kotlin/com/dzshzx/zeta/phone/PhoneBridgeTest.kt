@@ -17,7 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
-/** 外部入口一行一条的 MCP 转发（[PhoneBridge.serve]）：真套接字和 root 身份要在设备上验（tools/phone-tests/phone-bridge.sh）。 */
+/** 外部入口一行一条的 MCP 转发（[PhoneBridge.serve]）：真套接字和 root 身份要在设备上验（devicetest 的 PhoneBridgeTest）。 */
 @RunWith(RobolectricTestRunner::class)
 class PhoneBridgeTest {
     private fun reply(message: JsonObject): JsonObject = buildJsonObject {
