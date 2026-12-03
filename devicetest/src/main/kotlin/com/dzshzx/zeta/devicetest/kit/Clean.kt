@@ -107,9 +107,10 @@ object Clean {
     /**
      * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
      * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
-     * 时不碰测试版的界面（测试失败后、运行开头）。
+     * 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
+     * 测试版停着时系统随时可能把它的进程拉起来（无障碍服务、通知监听重新绑定），起来的只有进程、没有界面。
      */
-    fun reset(ui: Boolean = true) {
+    fun reset(ui: Boolean = true): Boolean {
         val s = state()
         if (s.scenario || s.fakeRunning) FakeClaude.off()
         if (s.fakeRunning) within("假 Claude 退出", 5_000) { !fakeClaudeRunning() }
@@ -123,8 +124,9 @@ object Clean {
         }
         // 移走是异步的：任务里的 Activity 要等退场做完才从列表里消失
         if (s.tasks.isNotEmpty()) within("主屏以外的任务移走", 5_000) { foreignTasks().isEmpty() }
-        if (!ui || Zeta.pid() == null) return
+        if (!ui || Zeta.pid() == null) return false
         if (!(s.resumed && emptyChatShown())) Zeta.newChat()
         if (s.overlays.isNotEmpty()) within("悬浮窗口收起", 5_000) { overlays().isEmpty() }
+        return true
     }
 }
