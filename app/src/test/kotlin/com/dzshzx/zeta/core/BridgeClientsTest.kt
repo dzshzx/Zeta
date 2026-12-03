@@ -13,8 +13,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 手机工具的外部入口按客户端标识各给一份手机工具（[openBridged]）：工作站上的命令一次调用连一次， 同一个标识重连拿回原来那份（后台屏幕上的应用、上次读屏的控件编号都在里面，
- * 所以能按上次的编号点按）；换一个标识是另一份，用不到别人的编号。 真套接字、root
- * 身份（普通用户连上被拒）和真的开应用在模拟器上验（tools/phone-tests/phone-bridge.sh）。
+ * 所以能按上次的编号点按）；换一个标识是另一份，用不到别人的编号。 真套接字、root 身份（普通用户连上被拒）和真的开应用在模拟器上验（devicetest 的
+ * PhoneBridgeTest）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
