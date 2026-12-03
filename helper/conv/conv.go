@@ -241,7 +241,8 @@ func (c *Conversation) changed() {
 	}
 }
 
-// flush 把攒下的变化推出去：先状态、再条目。
+// flush 把攒下的变化推出去：先状态、再条目。忙闲先记进对话表再推：客户端看到回答就可能马上发 sessions.delete，
+// 核心拿对话表判断这一轮还在不在跑，表里得已经是回答中。
 func (c *Conversation) flush() {
 	if c.flushTimer != nil {
 		c.flushTimer.Stop()
@@ -252,6 +253,7 @@ func (c *Conversation) flush() {
 	c.keepAllowAll()
 	c.keepDevice()
 	c.markRounds()
+	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {
 		fields["type"] = raw("conv.state")
 		c.broadcast(func(name string) any { fields["conv"] = raw(name); return fields }, false)
@@ -260,7 +262,6 @@ func (c *Conversation) flush() {
 		d.Type = "conv.items"
 		c.broadcastItems(d)
 	}
-	c.reportActivity()
 }
 
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后它和别人收到一样的增量。
