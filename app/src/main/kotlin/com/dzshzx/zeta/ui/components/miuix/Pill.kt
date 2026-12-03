@@ -42,7 +42,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val PillHeight = 32.dp
 
 /** 胶囊最宽多少：胶囊是短标签，名字、路径、文件名再长也只占这么宽，字在里面省略。横向滚动的一排里父级不限宽，靠它才不会一个胶囊撑满一整排；放在窄处时照样被父级压得更窄。 */
-private val PillMaxWidth = 240.dp
+internal val PillMaxWidth = 240.dp
 
 /** 可选中的胶囊更窄一档：它总是一排里并列几个（筛选项、星期几），一个长名字也要给旁边的选项留出位置，手机宽度下一排至少露出两三个。 */
 private val SelectPillMaxWidth = 160.dp

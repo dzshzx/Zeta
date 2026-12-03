@@ -293,7 +293,6 @@ struct SessionRowView: View {
                 HStack(spacing: 4) {
                     Text(row.title)
                         .lineLimit(1)
-                        .foregroundStyle(row.ended ? .secondary : .primary)
                     if row.external {
                         Image(systemName: "terminal")
                             .font(.caption)

@@ -227,19 +227,17 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if snippet != "" {
 		row.Padding(6, 6, 6, 10)
 	}
-	// 活跃会话用正文色、选中的加字重，行首图标配绿色活态点；已结束（没有活着的托管进程）的统一降为弱化灰、去掉绿点，
-	// 浅深色下都能一眼看出哪些还占着机器。
+	// 标题一律正文色，选中的加字重；活跃会话行首图标配绿色活态点。已结束（没有活着的托管进程）只由行首图标变灰、
+	// 去掉绿点来表示，字照常：已结束的会话照样能点开、接着聊，整行发灰会看着像点不了。
 	hovered := row.Hovered()
 	chosen := a.ops.selected[key]
 	emphasized := current || chosen
-	titleInk := k.Text
 	titleWeight := 0
-	switch {
-	case s.Ended:
-		titleInk = k.EndedText
-		row.Description(locales.SidebarEnded())
-	case emphasized:
+	if emphasized {
 		titleWeight = widget.Medium
+	}
+	if s.Ended {
+		row.Description(locales.SidebarEnded())
 	}
 	rowBg := k.Sidebar
 	switch {
@@ -259,18 +257,14 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	row.Children(func() {
 		harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended, emphasized, rowBg)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, titleInk).SingleLine().Ellipsis("…")
+			highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, k.Text).SingleLine().Ellipsis("…")
 			if snippet != "" {
 				highlighted(c, snippet, needle, widget.SizeBodyXS, 0, k.Secondary).MaxLines(2).Ellipsis("…")
 			}
 		})
 		// 行尾只放设备名（全部设备时）和动态状态图标：读屏和测试照旧读到它们的字，说明在悬停卡片里
 		if a.hub.AllHosts() {
-			hostInk := k.Tertiary
-			if s.Ended {
-				hostInk = k.EndedIcon
-			}
-			ui.Text(c, a.hub.Name(s.Backend)).FontSize(widget.SizeBodyXS).TextColor(hostInk).SingleLine().Shrink(0)
+			ui.Text(c, a.hub.Name(s.Backend)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
 		}
 		if s.External {
 			ui.Icon(c, widget.IconTerminal).Size(14, 14).TextColor(k.Tertiary).Shrink(0).Label(locales.SidebarRunningElsewhere())
