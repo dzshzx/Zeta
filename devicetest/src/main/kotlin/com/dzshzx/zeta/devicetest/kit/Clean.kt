@@ -82,10 +82,13 @@ object Clean {
         within("假 Claude 退出", 5_000) { !fakeClaudeRunning() }
         ZetaPrefs.restore()
         HubPrefs.restore()
-        for (task in foreignTasks()) {
+        val tasks = foreignTasks()
+        for (task in tasks) {
             trace("移走", android.os.SystemClock.uptimeMillis(), "主屏以外的任务 $task")
             Device.run("am stack remove ${task.split(' ')[1]}")
         }
+        // 移走是异步的：任务里的 Activity 要等退场做完才从列表里消失
+        if (tasks.isNotEmpty()) within("主屏以外的任务移走", 5_000) { foreignTasks().isEmpty() }
         if (!ui || Zeta.pid() == null) return
         Zeta.launch()
         Zeta.newChat()
