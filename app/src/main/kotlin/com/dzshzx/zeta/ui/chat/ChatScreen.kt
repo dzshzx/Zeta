@@ -97,6 +97,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.GlassMenu
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -696,13 +697,7 @@ private fun ChatContent(
     onPickRemoteCwd: () -> Unit,
 ) {
     when {
-        conversation.loadingHistory ->
-            Box(
-                Modifier.fillMaxSize().padding(padding),
-                contentAlignment = Alignment.Center,
-            ) {
-                TypingIndicator()
-            }
+        conversation.loadingHistory -> LoadingPlaceholder(Modifier.padding(padding), fill = true)
         items.isEmpty() ->
             EmptyState(
                 hub = hub,

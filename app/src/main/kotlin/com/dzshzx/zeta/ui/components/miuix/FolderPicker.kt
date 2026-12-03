@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -93,15 +91,7 @@ private fun LazyListScope.folderEntries(
         }
     }
     when {
-        entries == null ->
-            item(key = "loading") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator(size = 20.dp)
-                }
-            }
+        entries == null -> item(key = "loading") { LoadingPlaceholder() }
         entries.isEmpty() && browseError == null ->
             item(key = "empty") {
                 SmallNote(Strings.setupSharedNoSubfolders(), Modifier.padding(vertical = 8.dp))

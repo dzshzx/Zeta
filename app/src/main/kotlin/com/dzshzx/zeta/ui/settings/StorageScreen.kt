@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CleanOutcome
@@ -342,7 +341,7 @@ private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -
         summary =
             if (unavailable) Strings.settingsStorageNeedsLinux() else Storage.summary(kind, usage),
         endActions = {
-            if (view.cleaning == kind) InfiniteProgressIndicator(size = 20.dp)
+            if (view.cleaning == kind) InfiniteProgressIndicator()
             if (value != null) PreferenceValue(value, clickable = usable)
         },
         enabled = usable,

@@ -64,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
@@ -493,7 +494,7 @@ private fun LazyListScope.pickerBodyItems(
     onRetry: () -> Unit,
 ) {
     when {
-        state.loading -> item(key = "loading") { Loading(verticalPadding = 36.dp) }
+        state.loading -> item(key = "loading") { LoadingPlaceholder() }
         state.status == RemoteDirStatus.Unreachable ->
             item(key = "unreachable") { UnreachableBody(state.unreachable, onRetry) }
         state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp)

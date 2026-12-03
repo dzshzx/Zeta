@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -129,7 +130,7 @@ private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
     state.error?.let { Note(it, error = true) }
     val servers = state.servers
     when {
-        servers == null && state.loading -> LoadingLine()
+        servers == null && state.loading -> LoadingPlaceholder(text = Strings.chatMcpLoading())
         servers?.isEmpty() == true -> Note(Strings.chatMcpEmpty())
     }
     listOf(state.configured, state.builtin)
@@ -205,7 +206,7 @@ private fun McpServerRow(
                 }
             }
             Spacer(Modifier.size(12.dp))
-            if (busy) InfiniteProgressIndicator(size = 20.dp) else RowAction(server, callbacks)
+            if (busy) InfiniteProgressIndicator() else RowAction(server, callbacks)
         }
     }
 }
@@ -330,21 +331,4 @@ private fun Steps(lines: List<String>) {
 @Composable
 private fun Note(text: String, error: Boolean = false) {
     SmallNote(text, Modifier.padding(horizontal = 4.dp), error = error)
-}
-
-@Composable
-private fun LoadingLine() {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        InfiniteProgressIndicator(size = 20.dp)
-        Spacer(Modifier.size(8.dp))
-        Text(
-            text = Strings.chatMcpLoading(),
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-    }
 }
