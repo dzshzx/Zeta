@@ -10,7 +10,7 @@ import org.junit.runners.model.Statement
 /**
  * 每个设备测试都挂的规则（`@get:Rule val zeta = ZetaRule()`）。测试之间不杀测试版，靠干净状态隔离（什么算干净见 [Clean]）：
  * - 开跑前：中枢设置 backend 定成
- *   local（[HubPrefs.baseline]，已经是就不动，不改回：模拟器上的测试版只给测试用）；一次运行里的第一个测试（或测试版没在跑时）冷启动测试版，之后的测试接着用；
+ *   local（[HubPrefs.baseline]，已经是就不动，不改回：模拟器上的测试版只给测试用）；一次运行里的第一个测试（或测试版没在前台时）冷启动测试版，之后的测试接着用；
  *   测试版停在主屏前台的空新对话上。再核对一遍干净，不干净就失败并说出上个测试留下了什么。最后放记号（[MARK]，[FakeLog] 只认比它新的托管日志）。 挂了 [ColdStart]
  *   的测试，规则只结束测试版，由测试自己改好设置再 [Zeta.coldStart]。
  * - 失败时把现场存进产物目录：主屏截图、界面树、窗口列表、Zeta 自己读到的控件（含悬浮层）、测试版的运行日志与 logcat；然后结束测试版， 下一个测试冷启动。
@@ -51,7 +51,8 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
         HubPrefs.baseline("backend" to "local")
         when {
             cold != null -> Zeta.forceStop()
-            !started || Zeta.pid() == null -> {
+            // 测试版没在前台也冷启动：上个测试停下它以后，系统可能只把进程拉了起来（无障碍服务重新绑定），没有界面
+            !started || !Zeta.resumed() -> {
                 Zeta.coldStart()
                 if (!Clean.onEmptyChat()) Zeta.newChat()
             }
@@ -73,8 +74,7 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
         // 收尾本身失败（比如开不了新对话）也和收不干净一样：留现场、结束测试版，下一个测试冷启动，不把半截状态留给它
         val left =
             try {
-                Clean.reset()
-                Clean.leftovers(chat = Zeta.pid() != null)
+                Clean.leftovers(chat = Clean.reset())
             } catch (e: Throwable) {
                 listOf("收尾时出错：${e.message}")
             }
