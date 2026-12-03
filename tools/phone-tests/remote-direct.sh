@@ -76,21 +76,29 @@ vd hub-prefs-set \
   "backend=local"
 vd launch
 wait_text '.' 30 || { echo "冷启动后一直没有控件"; vd shot migrate-launch-missing.png >/dev/null; exit 1; }
+# shown <在的控件> <不在的控件> <最多等几秒>：读得到前一个、读不到后一个（无障碍服务连着、新页面滑进来盖住了旧页面）。
+# 滑入动画没放完时，旧页面的控件还读得到，这时滑屏会落到底下那一页、或被当成点按
+on_page() { [[ -n $(vd nodes "$1") && -z $(vd nodes "$2") ]]; }
+shown() { until_ok "$3" on_page "$1" "$2"; }
+# scroll_to <控件>：往下滑到读得到它。每次滑之前先等读得到控件（无障碍服务连上），读不到时不盲滑
+scroll_to() {
+  local _
+  for _ in 1 2 3 4 5 6 7 8; do
+    wait_text '.' 15 || { echo "读不到控件：测试版的无障碍服务没连上"; return 1; }
+    [[ -n $(vd nodes "$1") ]] && return 0
+    vd swipe 600 2000 600 800 400 >/dev/null
+  done
+  wait_text "$1" 5
+}
+
 # 进入设置首页 → 迁移测试主机页 → 滚到连接方式
 android "am start --display $DISPLAY_ID --activity-single-top -n $PKG/com.dzshzx.zeta.ui.MainActivity --es com.dzshzx.zeta.extra.SETTINGS_PAGE Permissions >/dev/null"
 wait_text '^权限与状态$' 30 || { echo "没打开权限健康页"; vd shot migrate-permissions-missing.png >/dev/null; exit 1; }
-sleep 0.5
 vd key 4 >/dev/null
-wait_text '^迁移测试$' 15 || { echo "设置页找不到「迁移测试」"; vd shot migrate-settings-missing.png >/dev/null; exit 1; }
+shown '^迁移测试$' '^权限与状态$' 15 || { echo "设置页找不到「迁移测试」"; vd shot migrate-settings-missing.png >/dev/null; exit 1; }
 vd tap-text '^迁移测试$' >/dev/null
-sleep 1.5
-vd shot migrate-host.png >/dev/null
-for _ in 1 2 3 4 5 6; do
-  vd nodes '^连接方式$' | grep -q . && break
-  vd swipe 600 2000 600 500 300 >/dev/null
-  sleep 1
-done
-wait_text '^连接方式$' 10 || { echo "主机页找不到「连接方式」"; vd shot migrate-via-missing.png >/dev/null; exit 1; }
+shown '^新对话默认工具$' '^添加远程设备$' 15 || { echo "没进到「迁移测试」的主机页"; vd shot migrate-host.png >/dev/null; exit 1; }
+scroll_to '^连接方式$' || { echo "主机页找不到「连接方式」"; vd shot migrate-via-missing.png >/dev/null; exit 1; }
 
 vd tap-text '^连接方式$' >/dev/null
 sleep 1
