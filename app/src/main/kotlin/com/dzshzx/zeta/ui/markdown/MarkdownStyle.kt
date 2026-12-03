@@ -11,7 +11,6 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.fill16
-import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.theme.Colors
@@ -47,7 +46,6 @@ class MarkdownStyle(
     val ruleColor: Color,
     val quoteBackground: Color,
     val quoteBarColor: Color,
-    val codeBackground: Color,
     val codeHeaderBackground: Color,
     val tableHeaderBackground: Color,
     val inline: MarkdownInlineStyle,
@@ -72,7 +70,6 @@ class MarkdownStyle(
             ruleColor = ruleColor,
             quoteBackground = quoteBackground,
             quoteBarColor = quoteBarColor,
-            codeBackground = codeBackground,
             codeHeaderBackground = codeHeaderBackground,
             tableHeaderBackground = tableHeaderBackground,
             inline = inline,
@@ -129,7 +126,6 @@ private fun buildMarkdownStyle(
         ruleColor = colors.dividerLine,
         quoteBackground = colors.secondaryContainer,
         quoteBarColor = colors.fill16,
-        codeBackground = colors.fill4,
         codeHeaderBackground = colors.secondaryContainer,
         tableHeaderBackground = colors.secondaryContainer,
         inline =

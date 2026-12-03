@@ -74,6 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.noticeSurface
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
@@ -360,14 +361,7 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     val defaultWrap = LocalWrapCode.current
     var codeWrap by remember(defaultWrap) { mutableStateOf(defaultWrap) }
     Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .squircleSurface(color = style.codeBackground, cornerRadius = 12.dp)
-                .squircleBorder(
-                    width = 0.5.dp,
-                    color = style.subtleBorderColor,
-                    cornerRadius = 12.dp,
-                ),
+        modifier = Modifier.fillMaxWidth().nestedBlock(),
     ) {
         Row(
             modifier =

@@ -74,6 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.rememberNow
@@ -86,14 +87,13 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val UserBubbleShape =
     RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 4.dp, bottomStart = 22.dp)
-/** 折叠卡片（思考与工具调用的一组、回答里的图片组）的外形。 */
-val WorkCardShape = RoundedCornerShape(16.dp)
 
 /**
  * 长按菜单：复制，能改写时还有编辑和删除（照 Eta）。[editing] 时描一圈主题色边，表示正在编辑它。 菜单是 [LongPressMenu]（从气泡边上弹出，带长按震动），要在
@@ -118,9 +118,8 @@ fun UserBubble(
 private const val PeerCollapsedLines = 4
 
 /**
- * 另一个 Claude Code 会话发来的消息（会话互通）：和用户消息一样是 Claude 要回应的输入，所以靠右；但不是用户亲手写的，不用用户的气泡，用工作组那样的细边框卡片
- * （[WorkCardShape]）：顶上一行图标和「来自会话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。
- * 长按复制正文。
+ * 另一个 Claude Code 会话发来的消息（会话互通）：和用户消息一样是 Claude 要回应的输入，所以靠右；但不是用户亲手写的，不用用户的气泡，用工作组那样的分组卡（Miuix
+ * [Card]）：顶上一行图标和「来自会话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。 长按复制正文。
  */
 @Composable
 private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
@@ -148,12 +147,10 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
         horizontalAlignment = Alignment.End,
     ) {
         LongPressMenu(entries = menu) {
-            Column(
+            Card(
                 modifier =
                     Modifier.widthIn(max = 316.dp)
                         .width(IntrinsicSize.Max)
-                        .clip(WorkCardShape)
-                        .border(0.5.dp, ink.border, WorkCardShape)
                         .animateContentSize(FoldResize),
             ) {
                 PeerHeader(peer, ink, foldable = long, open = open) { expanded = !expanded }
@@ -535,8 +532,8 @@ fun rememberWorkInk(): WorkInk {
 }
 
 /**
- * 思考与工具调用一组（[WorkGroup]）的卡片：圆角细边框，最小 42dp 高的标题行（图标、标题、展开箭头），点标题行收起或展开，高度变化有动画。[content] 是标题行下面的部分，按
- * [expanded] 自己决定画什么。图片组（[ImageGallery]）也是这张卡片。
+ * 思考与工具调用一组（[WorkGroup]）的卡片：分组卡（Miuix [Card]），最小 42dp 高的标题行（图标、标题、展开箭头），点标题行收起或展开，高度变化有动画。[content]
+ * 是标题行下面的部分，按 [expanded] 自己决定画什么。图片组（[ImageGallery]）也是这张卡片。
  */
 @Composable
 fun WorkCard(
@@ -551,14 +548,7 @@ fun WorkCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = rememberWorkInk()
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(WorkCardShape)
-                .border(0.5.dp, ink.border, WorkCardShape)
-                .animateContentSize(FoldResize),
-    ) {
+    Card(modifier = modifier.fillMaxWidth().animateContentSize(FoldResize)) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
@@ -888,7 +878,7 @@ private fun WorkStepOpener(
     }
 }
 
-/** 一步展开后的详情：思考按 Markdown 排，工具调用是等宽字的灰底块，太宽时横向滚动。 */
+/** 一步展开后的详情：思考按 Markdown 排，工具调用是等宽字的内嵌块，太宽时横向滚动。 */
 @Composable
 private fun WorkStepDetail(step: WorkStep, detail: String) {
     if (step is ThinkingStep) {
@@ -899,8 +889,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
         )
     } else {
         val colors = MiuixTheme.colorScheme
-        val dark = colors.isDark
-        val shape = RoundedCornerShape(10.dp)
         Text(
             text = detail,
             style =
@@ -913,11 +901,7 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(start = 25.dp, bottom = 8.dp)
-                    .clip(shape)
-                    .background(
-                        colors.onBackground.copy(alpha = if (dark) 0.06f else 0.035f),
-                        shape,
-                    )
+                    .nestedBlock()
                     .horizontalScroll(rememberScrollState())
                     .padding(horizontal = 10.dp, vertical = 8.dp),
         )

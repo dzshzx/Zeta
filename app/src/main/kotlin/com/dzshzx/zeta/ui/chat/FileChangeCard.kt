@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -64,6 +63,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -255,24 +255,12 @@ private fun ChangeCounts(diff: FileDiff) {
  */
 @Composable
 fun FileChangeCard(diff: FileDiff, header: Boolean, modifier: Modifier = Modifier) {
-    val colors = MiuixTheme.colorScheme
-    val dark = MiuixTheme.colorScheme.isDark
-    val shape = RoundedCornerShape(10.dp)
     var open by
         rememberSaveable(diff.path, diff.lineCount, diff.added, header) {
             mutableStateOf(!header)
         }
     Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clip(shape)
-                .background(colors.onBackground.copy(alpha = if (dark) 0.05f else 0.028f), shape)
-                .border(
-                    0.5.dp,
-                    colors.onBackground.copy(alpha = if (dark) 0.10f else 0.07f),
-                    shape,
-                ),
+        modifier = modifier.fillMaxWidth().nestedBlock(),
     ) {
         FileChangeCardTop(diff, header, open) { open = !open }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
