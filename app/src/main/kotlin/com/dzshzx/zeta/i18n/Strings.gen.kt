@@ -8695,21 +8695,21 @@ object Strings {
     fun setupToolPermNoToolsWarning(): String = catalog.say("setupToolPermNoToolsWarning")
 
     /**
-     * 「支持两种连接方式：Zeta 直连不依赖 root 与 Debian，开销更小（默认连接方式），使用已导入私钥或将下方公钥添加到远程设备即可连接；经手机 Debian 连接时，使用 Debian 中 ~/.ssh 的密钥与配置（支持别名和跳板机），但每条命令会增加约 50 毫秒延迟，手机上也会多出两个 ssh 进程。添加后可在设备页修改连接方式。远程设备须为 arm64 或 x86-64 的 Linux 并已安装 Claude Code。对话由远程设备托管，手机断网或 Zeta 关闭时仍会继续运行完成，重新连接后可继续查看。」
+     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
-     * 添加远程设备页「加设备」一组下面的说明（手机上有 Debian 时）：两种连法各要什么，那台设备要什么。
+     * 添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。
      */
-    fun setupRemoteAddFooterVia(): String = catalog.say("setupRemoteAddFooterVia")
+    fun setupRemoteAddFooter(): String = catalog.say("setupRemoteAddFooter")
 
     /**
-     * 「手机上没有可用的 Debian，仅支持 Zeta 直连：请先将下方公钥添加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux 并已安装 Claude Code。对话由远程设备托管，手机断网或 Zeta 关闭时仍会继续运行完成，重新连接后可继续查看。」
+     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
-     * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时）。
+     * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。
      */
     fun setupRemoteAddFooterDirect(): String = catalog.say("setupRemoteAddFooterDirect")
 
     /**
-     * 「Zeta 直连时使用此密钥登录：复制下方公钥并添加到远程设备的 ~/.ssh/authorized_keys。私钥保存在手机密钥库中，无法导出。添加设备时会记录对方的主机指纹，此后仅信任该指纹。」
+     * 「Zeta 直连时用这把密钥登录：点「Zeta 的公钥」复制，加到远程设备的 ~/.ssh/authorized_keys。私钥存在手机密钥库里，导不出来。添加设备时会记下对方的主机指纹，之后只认这个指纹。」
      *
      * 添加远程设备页「Zeta 直连用的密钥」一组下面的说明。
      */
@@ -8793,14 +8793,14 @@ object Strings {
     fun setupRemoteTypeAddress(): String = catalog.say("setupRemoteTypeAddress")
 
     /**
-     * 「经手机 Debian 的 OpenSSH 连接，使用 Debian 中 ~/.ssh 的密钥。{hint}」
+     * 「经手机 Debian 的 OpenSSH 连接，能用那里 ~/.ssh 的密钥、别名和跳板机；每条命令慢约 50 毫秒。{hint}」
      *
      * 输入地址对话框的说明（经 Debian 连）；hint 是地址写法的提示。
      */
     fun setupRemoteTypeViaDebian(hint: String): String = catalog.say("setupRemoteTypeViaDebian", mapOf("hint" to hint))
 
     /**
-     * 「由 Zeta 使用自身密钥直连，需先将公钥添加到远程设备。{hint}」
+     * 「Zeta 用自己的密钥直连，不依赖 root 和 Debian，开销小；需先把公钥加到远程设备。{hint}」
      *
      * 输入地址对话框的说明（Zeta 直连）；hint 是地址写法的提示。
      */
