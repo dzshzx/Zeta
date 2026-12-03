@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -53,6 +51,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusDotLabel
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
@@ -711,20 +711,11 @@ private fun SaveBar(
 /** 保存条左边的提示：未保存的更改，超过上限时标红并提示删减。 */
 @Composable
 private fun UnsavedHint(overLimit: Boolean, modifier: Modifier) {
-    val colors = MiuixTheme.colorScheme
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier =
-                Modifier.size(6.dp)
-                    .background(if (overLimit) colors.error else colors.primary, CircleShape),
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text =
-                if (overLimit) Strings.setupClaudeOverLimitHint() else Strings.setupClaudeUnsaved(),
-            style = MiuixTheme.textStyles.footnote1,
-            color = if (overLimit) colors.error else colors.onBackgroundVariant,
-            maxLines = 2,
-        )
-    }
+    StatusDotLabel(
+        if (overLimit) StatusTone.Error else StatusTone.Running,
+        if (overLimit) Strings.setupClaudeOverLimitHint() else Strings.setupClaudeUnsaved(),
+        modifier,
+        mutedText = !overLimit,
+        maxLines = 2,
+    )
 }

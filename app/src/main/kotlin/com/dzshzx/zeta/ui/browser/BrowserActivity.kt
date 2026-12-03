@@ -72,6 +72,8 @@ import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.FoldHorizontalEnter
 import com.dzshzx.zeta.ui.components.FoldHorizontalExit
+import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -371,7 +373,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(6.dp).clip(CircleShape).background(colors.primary))
+        StatusDot(StatusTone.Running)
         Spacer(Modifier.width(8.dp))
         Text(
             text =
