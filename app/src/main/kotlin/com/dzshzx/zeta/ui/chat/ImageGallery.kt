@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,8 +36,6 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -67,9 +64,7 @@ fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
         onToggle = { expanded = !expanded },
         modifier = modifier,
     ) {
-        AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
-            GalleryPager(refs, Modifier.padding(start = 10.dp, end = 10.dp, bottom = 10.dp))
-        }
+        GalleryPager(refs, Modifier)
     }
 }
 

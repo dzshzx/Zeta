@@ -37,6 +37,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DiffHunk
@@ -53,6 +54,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -116,18 +118,22 @@ internal fun CopyPathMenu(
     LongPressMenu(entries = entries, modifier = modifier, content = content)
 }
 
-/** 文件路径栏：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）；两者都空时不画。 */
+/**
+ * 文件路径栏：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）；两者都空时不画。[inset] 是左边留白： 放在改动卡里时和卡里的对比行对齐，直接放在展开内容里时是
+ * 0。
+ */
 @Composable
 internal fun FilePathBar(
     path: String,
     modifier: Modifier = Modifier,
     label: String? = null,
+    inset: Dp = 10.dp,
 ) {
     if (path.isBlank() && label.isNullOrBlank()) return
     val colors = MiuixTheme.colorScheme
     Row(
         modifier =
-            modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 2.dp),
+            modifier.fillMaxWidth().padding(start = inset, end = 4.dp, top = 4.dp, bottom = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -163,29 +169,28 @@ internal fun FilePathBar(
 @Composable
 fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        CopyPathMenu(path = step.filePath) {
-            FoldHeaderRow(
-                icon = step.look.iconVector(),
-                title = step.titleSaid(),
-                expanded = open,
-                onClick = { open = !open },
-                level = FoldHeaderLevel.Step,
-                iconTint =
-                    if (step.running) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
-                active = step.running,
-            ) {
-                ChangeCounts(diff, Modifier.padding(start = 8.dp))
-                StepElapsedLabel(step)
+    FoldBlock(
+        open = open,
+        header = {
+            CopyPathMenu(path = step.filePath) {
+                FoldHeaderRow(
+                    icon = step.look.iconVector(),
+                    title = step.titleSaid(),
+                    expanded = open,
+                    onClick = { open = !open },
+                    level = FoldHeaderLevel.Step,
+                    iconTint =
+                        if (step.running) MiuixTheme.colorScheme.primary
+                        else rememberWorkInk().icon,
+                    active = step.running,
+                ) {
+                    ChangeCounts(diff, Modifier.padding(start = 8.dp))
+                    StepElapsedLabel(step)
+                }
             }
-        }
-        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
-            FileChangeCard(
-                diff,
-                header = false,
-                modifier = Modifier.padding(start = 25.dp, bottom = 8.dp),
-            )
-        }
+        },
+    ) {
+        FileChangeCard(diff, header = false)
     }
 }
 

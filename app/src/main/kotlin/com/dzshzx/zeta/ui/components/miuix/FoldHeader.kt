@@ -1,6 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -22,6 +26,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FoldEnter
+import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -47,12 +53,42 @@ fun rememberWorkInk(): WorkInk {
 }
 
 /** 可折叠块标题行的层级。 */
-enum class FoldHeaderLevel(internal val minHeight: Dp, internal val inset: Dp) {
-    /** 卡片顶上那一行：最小 42dp 高，左右留 14，按下时整行（随卡片裁切）变色。 */
-    Card(42.dp, 14.dp),
+enum class FoldHeaderLevel(
+    internal val minHeight: Dp,
+    internal val inset: Dp,
+    internal val bodyBottom: Dp,
+) {
+    /** 卡片顶上那一行：最小 42dp 高，左右留 14，按下时整行（随卡片裁切）变色。展开的内容离卡片底边 10。 */
+    Card(42.dp, 14.dp, 10.dp),
 
-    /** 卡片里的一步：最小 34dp 高，左右由卡片给，按下时是一块 8dp 超椭圆。 */
-    Step(34.dp, 0.dp),
+    /** 卡片里的一步：最小 34dp 高，左右由卡片给，按下时是一块 8dp 超椭圆。展开的内容和下一步隔 8。 */
+    Step(34.dp, 0.dp, 8.dp),
+}
+
+/**
+ * 一个可折叠块：[header] 是同一 [level] 的 [FoldHeaderRow]（外面可以再套长按菜单），[open] 时下面用折叠动画展开 [content]。
+ * 展开的内容和标题行同宽：左缘对着行首图标的左缘，右缘对着行尾箭头的右缘，上下留白也在这里定；调用处只给内容，不写缩进。 [content] 里的几块之间隔 8。
+ */
+@Composable
+fun FoldBlock(
+    open: Boolean,
+    header: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    level: FoldHeaderLevel = FoldHeaderLevel.Step,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        header()
+        AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(start = level.inset, end = level.inset, bottom = level.bodyBottom),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                content = content,
+            )
+        }
+    }
 }
 
 /**

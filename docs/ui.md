@@ -24,6 +24,8 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。
 - `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
 - `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
+- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。
+- `ChatStrip`、`ChatStripItem`、`ChatStripAction`、`chatPanel`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里展开的清单的一行，条上的小图标键；`chatPanel` 是输入栏一带面板的表面。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
 - `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。
 - `CompactButton`、`TopBarTextButton`、`LinkText`：卡片里、列表行里的小号文字按钮；顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。

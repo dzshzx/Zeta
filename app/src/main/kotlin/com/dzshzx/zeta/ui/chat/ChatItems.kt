@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -51,8 +50,6 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
@@ -60,6 +57,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -443,8 +441,8 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
 }
 
 /**
- * 思考与工具调用一组（[WorkGroup]）的卡片：分组卡（Miuix [Card]），最小 42dp 高的标题行（图标、标题、展开箭头），点标题行收起或展开，高度变化有动画。[content]
- * 是标题行下面的部分，按 [expanded] 自己决定画什么。图片组（[ImageGallery]）也是这张卡片。
+ * 思考与工具调用一组（[WorkGroup]）的卡片：分组卡（Miuix [Card]）里一个卡片头一级的可折叠块（[FoldBlock]），点标题行收起或展开，高度变化有动画。
+ * [content] 是展开后的内容，[collapsed] 是收着时标题行下面露出的部分。图片组（[ImageGallery]）也是这张卡片。
  */
 @Composable
 fun WorkCard(
@@ -456,19 +454,27 @@ fun WorkCard(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
     trailing: (@Composable () -> Unit)? = null,
+    collapsed: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(modifier = modifier.fillMaxWidth().animateContentSize(FoldResize)) {
-        FoldHeaderRow(
-            icon = icon,
-            title = title,
-            expanded = expanded,
-            onClick = onToggle,
-            iconTint = iconTint,
-            active = active,
-            trailing = trailing?.let { { it() } },
+        FoldBlock(
+            open = expanded,
+            level = FoldHeaderLevel.Card,
+            header = {
+                FoldHeaderRow(
+                    icon = icon,
+                    title = title,
+                    expanded = expanded,
+                    onClick = onToggle,
+                    iconTint = iconTint,
+                    active = active,
+                    trailing = trailing?.let { { it() } },
+                )
+            },
+            content = content,
         )
-        content()
+        if (!expanded) collapsed?.invoke(this)
     }
 }
 
@@ -505,22 +511,17 @@ fun WorkGroup(
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
         trailing = runningTool?.let { { StepElapsedLabel(it) } },
-    ) {
         // 折叠着也直接露出改了哪些文件
-        if (!expanded) CollapsedFileChanges(item.steps, onShowAll = { expanded = true })
-        AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 8.dp),
-            ) {
-                Box(
-                    Modifier.fillMaxWidth()
-                        .padding(bottom = 4.dp)
-                        .height(0.5.dp)
-                        .background(ink.border),
-                )
-                item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
-            }
+        collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
+    ) {
+        Column {
+            Box(
+                Modifier.fillMaxWidth()
+                    .padding(bottom = 4.dp)
+                    .height(0.5.dp)
+                    .background(ink.border),
+            )
+            item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
         }
     }
 }
@@ -547,25 +548,17 @@ fun WorkStepRow(
     val detail = rememberWorkStepDetail(step, expanded)
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
-    Column(modifier = Modifier.fillMaxWidth()) {
-        WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, subagent) {
-            expanded = !expanded
-        }
-        AnimatedVisibility(
-            expanded && (detail.isNotBlank() || filePath.isNotBlank()),
-            enter = FoldEnter,
-            exit = FoldExit,
-        ) {
-            WorkStepExpandedBody(step, filePath, detail)
-        }
-        AnimatedVisibility(expanded && images.isNotEmpty(), enter = FoldEnter, exit = FoldExit) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(start = 25.dp, bottom = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                images.forEach { image -> ChatImage(image) }
+    FoldBlock(
+        open = expanded && (detail.isNotBlank() || filePath.isNotBlank() || images.isNotEmpty()),
+        header = {
+            WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, subagent) {
+                expanded = !expanded
             }
-        }
+        },
+    ) {
+        if (filePath.isNotBlank()) FilePathBar(path = filePath, inset = 0.dp)
+        if (detail.isNotBlank()) SelectionContainer { WorkStepDetail(step, detail) }
+        images.forEach { image -> ChatImage(image) }
     }
 }
 
@@ -580,18 +573,6 @@ private fun rememberWorkStepDetail(step: WorkStep, expanded: Boolean): String =
             else ""
         }
     }
-
-@Composable
-private fun WorkStepExpandedBody(step: WorkStep, filePath: String, detail: String) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (filePath.isNotBlank()) {
-            FilePathBar(path = filePath, modifier = Modifier.padding(start = 15.dp))
-        }
-        if (detail.isNotBlank()) {
-            SelectionContainer { WorkStepDetail(step, detail) }
-        }
-    }
-}
 
 /** 一步在时间线里的样子：图标、标题、能不能展开，工具调用还有结果状态（思考没有）。工具调用的详情展开时才取，有参数或结果就能展开。 */
 private class StepSummary(
@@ -753,9 +734,9 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
         StaticMarkdown(
             content = detail,
             tone = MarkdownTone.Thinking,
-            modifier = Modifier.fillMaxWidth().padding(start = 25.dp, bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     } else {
-        MonoBlock(detail, Modifier.padding(start = 25.dp, bottom = 8.dp))
+        MonoBlock(detail)
     }
 }
