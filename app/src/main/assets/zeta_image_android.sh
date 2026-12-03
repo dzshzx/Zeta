@@ -119,6 +119,8 @@ check_log_size() {
 do_mount() {
   mounted "$R" && return 0
   [ -f "$IMG" ] || fail "没有磁盘镜像 $IMG"
+  # 全局没挂、loop 设备却还接着：别的命名空间里还挂着它（见 unmount_image）。这时再检查、再挂一份，两份挂载各写各的会写坏文件系统
+  attached && fail "磁盘镜像还被别处挂着，重启手机后再试"
   check_log_size
   log "检查 $IMG"
   /system/bin/e2fsck -p "$IMG" >> "$LOG" 2>&1
@@ -195,16 +197,34 @@ stop_debian() {
   wait_no_debian 20 || fail "Debian 里有程序停不下来"
 }
 
-# 卸下镜像，并等 loop 设备放开：放开了才说明没有别的挂载命名空间还挂着它，这时才能动镜像文件
+# 卸下镜像，并等 loop 设备放开：放开了才说明没有别的挂载命名空间还挂着它，这时才能动镜像文件。
+# 进 Debian 的入口（Zeta 重连核心、debian.sh）看到镜像挂着就不拿锁、直接复制一份挂载进自己的命名空间，所以 stop_debian
+# 之后、卸下之前还可能有程序挤进来：它们的命名空间里镜像还挂着，loop 设备就放不开。等的时候接着停 Debian 里的程序；
+# 卸下以后再来的入口看到没挂上，会去拿锁挂载，碰到正在维护就不进了
 unmount_image() {
   if mounted "$R"; then
     g "$BB" umount "$R" 9>&- || fail "卸不下磁盘镜像：Android 一侧还有程序在用 $R 里的文件"
   fi
   n=0
-  while "$BB" losetup -a 2>/dev/null | "$BB" grep -qF "$IMG"; do
+  while attached; do
     n=$((n + 1))
-    [ $n -lt 40 ] || fail "磁盘镜像还被别处挂着"
+    [ $n -lt 40 ] || {
+      log_holders
+      fail "磁盘镜像还被别处挂着"
+    }
+    stop_debian
     "$BB" usleep 250000
+  done
+}
+
+# 镜像文件还接在某个 loop 设备上（哪个挂载命名空间里还挂着它）
+attached() { "$BB" losetup -a 2>/dev/null | "$BB" grep -qF "$IMG"; }
+
+# 把还开着 $R 里的文件的进程记进日志，查是谁拖着镜像不放
+log_holders() {
+  for p in /proc/[0-9]*; do
+    "$BB" ls -l "$p/fd" 2>/dev/null | "$BB" grep -qF " $R/" || continue
+    log "还开着镜像里的文件：进程 ${p#/proc/} $("$BB" cat "$p/comm" 2>/dev/null)，根目录 $("$BB" readlink "$p/root" 2>/dev/null)"
   done
 }
 

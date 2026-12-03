@@ -4,8 +4,10 @@ import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.DiskImage
 import com.dzshzx.zeta.devicetest.kit.DiskImage.GIB
 import com.dzshzx.zeta.devicetest.kit.DiskImage.real
+import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -26,7 +28,14 @@ class DiskImageMaintainTest {
             assertEquals("检查后没挂回去：$s", "1", s["mounted"])
             DiskImage.debianOk("检查并修复")
 
-            assertSize("没放大到 ${gb + 4} GB", gb + 4, real.maintain("resize", "${gb + 4}"))
+            // 维护停掉 Debian 里的程序之后、卸下镜像之前挤进来一个入口（像 Zeta 重连核心）：它的命名空间里镜像还挂着，维护要把它也停掉
+            val late = DiskImage.sneakIn()
+            try {
+                assertSize("没放大到 ${gb + 4} GB", gb + 4, real.maintain("resize", "${gb + 4}"))
+                assertFalse("维护卸下镜像后才进 Debian 的程序没被停掉", Zeta.alive(late))
+            } finally {
+                Device.run("kill -9 $late")
+            }
             assertSize("没缩回 $gb GB", gb, real.maintain("resize", "$gb"))
             DiskImage.debianOk("调整大小")
 
