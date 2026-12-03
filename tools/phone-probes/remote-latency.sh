@@ -13,7 +13,7 @@
 #   [LATENCY_ALIAS=<别名>] [NETWORK=cellular] ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run tools/phone-probes/remote-latency.sh
 # 产物：latency.txt（每条路的次数、中位数、平均、最少、最多，毫秒；网络往返），samples.txt（LatencyBench 的原始输出）。
 set -euo pipefail
-. "$ZETA_ROOT/tools/phone-tests/lib.sh"
+. "$ZETA_ROOT/tools/phone-probes/lib.sh"
 WARM=${WARM:-20} COLD=${COLD:-5} NETWORK=${NETWORK:-}
 [[ -z $NETWORK || ($NETWORK == cellular && $ZETA_DEVICE == phone) ]] || { echo "NETWORK 只能是 cellular，且只在手机上"; exit 1; }
 

@@ -6,7 +6,7 @@
 # 产物：cpu.txt（这一轮的 CPU 合计、按线程名的前几名和帧数）。
 # 假 Claude 不写会话记录，没有要删的测试会话；phone-run 收尾的 vd stop 删掉剧本。
 set -euo pipefail
-. "$ZETA_ROOT/tools/phone-tests/lib.sh"
+. "$ZETA_ROOT/tools/phone-probes/lib.sh"
 cpu_warm_up "$HERE/fake/tool-wait.jsonl"
 send tool
 echo "$(measure_cpu 2 等工具)画了 $(frames) 帧" | tee cpu.txt

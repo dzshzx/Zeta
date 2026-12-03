@@ -71,7 +71,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 在排队外完成测试版构建与启动模拟器，随后排队拿锁；轮到后装包、在后台虚拟屏冷启动 Zeta、将 Zeta 的「主屏」指向测试屏并等待 10 秒，然后限时执行脚本（`ZETA_PHONE_RUN_TIMEOUT`，默认 300 秒）。
 - 需弹出系统输入法的测试在脚本中写一行 `# phone-run: --main`，改在设备主屏冷启动（输入法只服务全局焦点所在的屏）。模拟器上直接跑；手机的主屏是用户在用的，须先经维护者同意占用主屏，再加 `ZETA_ALLOW_PHONE_MAIN=1`（只认 `1`），不加时 `phone-run` 开跑前就拒绝。这个开关经环境变量传给脚本里调用的 `vd`，脚本不用改。
 - 结束时自动截 `final.png`、收集崩溃日志 `crash.txt`、执行 `vd stop` 清理测试版并释放占用锁。退出码 `124` 为脚本超时，`75` 为排队超时。
-- 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。测量、截图脚本放 `tools/phone-probes/`，可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数。设备脚本只验第 2 层的系统接线（见「测试分层」），能在 Go 或 Robolectric 里测的断言不写进脚本。
+- 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。测量、截图脚本放 `tools/phone-probes/`，可先 `source tools/phone-probes/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数，假 Claude 的剧本放 `tools/phone-probes/fake/`。
 
 ### 几个专项脚本
 - **远程主机**：仪器测试 `RemoteHostTest`（经 Debian 的 OpenSSH 连 `127.0.0.1:8022`，验应用经 su 在 chroot 里起 ssh）、`RemoteDirectTest`（直连，验密钥存进 AndroidKeyStore、冷启动后解密直连）、`RemoteNetworkChangeTest`（模拟器开关飞行模式，验系统的网络回调让 Zeta 关掉主连接）。重连、同一托管进程这些由 `hub/remote_e2e_linux_test.go` 等 Go 端到端测试管。把设备自己的回环 sshd 当远程主机只在模拟器上做（仪器测试只在模拟器上跑）：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。

@@ -1,9 +1,9 @@
 # shellcheck shell=bash disable=SC2034 # 这里的变量给 source 它的脚本用
-# 设备脚本的公用部分。脚本开头 source 它：
-#   . "$ZETA_ROOT/tools/phone-tests/lib.sh"
+# 测量、截图脚本（tools/phone-probes/）的公用部分。脚本开头 source 它：
+#   . "$ZETA_ROOT/tools/phone-probes/lib.sh"
 # 用的是 tools/phone-run 给的 vd、android、$ZETA_ROOT；函数在 set -euo pipefail 下也能用。
 
-HERE=$ZETA_ROOT/tools/phone-tests
+HERE=$ZETA_ROOT/tools/phone-probes
 
 # 测试版的托管目录：每个对话一个子目录，out.jsonl 是 Claude（或假 Claude）的输出
 HOSTS=/data/local/zeta/debian/rootfs/home/$ZETA_LINUX_USER/.cache/zeta-dev/hosts
@@ -23,16 +23,6 @@ menu_item() {
 new_chat() {
   menu_item $NEW_X $NEW_Y
   sleep 1.5
-}
-
-# gone <托管目录>：10 秒内目录没了（zeta_host.sh stop 收掉进程后删掉它）；还在时说一声、返回 1
-gone() {
-  for _ in $(seq 20); do
-    android "[ -d $1 ]" || return 0
-    sleep 0.5
-  done
-  echo "托管目录还在：$1"
-  return 1
 }
 
 # send <文字>：在聊天页的输入框里输入并发送（vd text 只能输 ASCII，%s 输成空格）。冷启动后头几秒的点按和输入会整个丢掉，
@@ -128,11 +118,6 @@ pref() {
     sed -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
 
-# hub_pref <键>：中枢设置（files/hub/zeta.json）里这一项解码后的值；没有文件或这一项时是空的
-hub_pref() {
-  vd hub-prefs "$1"
-}
-
 # task：设置里 id 为 $ID 的那个定时任务（一行 JSON）。脚本先设好 ID
 task() {
   pref scheduledTasks | jq -c --arg id "$ID" '.[] | select(.id == $id)'
@@ -161,10 +146,6 @@ fake_turn() {
     jq -c "$RESULT_OF" >"results-$name.jsonl"
 }
 
-# result_text <名字> <第几个，从 1 起>、result_error <名字> <第几个>：fake_turn 那一轮第 n 个工具结果的文字、是否出错
-result_text() { sed -n "${2}p" "results-$1.jsonl" | jq -r .text; }
-result_error() { sed -n "${2}p" "results-$1.jsonl" | jq -r .error; }
-
 # 设备上 Debian 的根目录
 ROOTFS=/data/local/zeta/debian/rootfs
 
@@ -183,91 +164,6 @@ reap_marked() {
       fi
       rm -rf \$d; echo \"结束托管进程 \${d##*/}\"; done
     rm -rf \"\$f\" \"\${f%.jsonl}\"; echo \"删掉测试会话 \$id\"; done; true"
-}
-
-# alive <进程号>：设备上这个进程还在（Android 一侧看 /proc，Debian 里的进程也看得到）
-alive() { android "[ -d /proc/$1 ]"; }
-
-# pid_gone <进程号>：设备上这个进程不在了
-pid_gone() { ! alive "$1"; }
-
-# until_ok <最多等几秒> <命令…>：每半秒试一次命令，成了返回 0；到点还不成返回 1
-until_ok() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 0.5
-  done
-}
-
-# ---- 测试版的 zeta-hub 子进程和它的退出记录 ----
-# 退出记录与诊断事件所在的目录
-DIAG=/data/user/0/$PKG/files/diag
-# 子进程正常运行过的门槛，对应 ZetaHubClient.STABLE_UPTIME_MS
-STABLE_SEC=30
-# 测试版的无障碍服务
-SVC=$PKG/com.dzshzx.zeta.phone.ZetaAccessibilityService
-
-# app_pid：测试版主进程的进程号；没在跑时为空
-app_pid() { android "pidof $PKG || true" | tr -d '\r' | cut -d' ' -f1; }
-
-# hub_of <应用进程号>：父进程是它、可执行文件是 libzeta_hub*.so 的那个进程的进程号；没有时为空
-hub_of() {
-  android "for d in /proc/[0-9]*; do [ \"\$(cut -d' ' -f4 \$d/stat 2>/dev/null)\" = $1 ] || continue; \
-case \$(readlink \$d/exe 2>/dev/null) in *libzeta_hub*) echo \${d#/proc/} ;; esac; done; true" | tr -d '\r' | head -n 1
-}
-
-# hub_pid：测试版主进程的 zeta-hub 子进程的进程号；没有时为空
-hub_pid() {
-  local app
-  app=$(app_pid)
-  [[ -n $app ]] || return 0
-  hub_of "$app"
-}
-hub_up() { [[ -n $(hub_pid) ]]; }
-
-# exits_json：子进程的退出记录（hub-exits.json），没有这份文件时是 {}；failures_at <次数>：连续启动失败正好是这么多次
-exits_json() { android "cat $DIAG/hub-exits.json 2>/dev/null || echo '{}'" | tr -d '\r'; }
-failures_at() { (($(exits_json | jq '.failures // 0') == $1)); }
-# exits_at <次数>：累计退出正好是这么多次
-exits_at() { (($(exits_json | jq '.exits // 0') == $1)); }
-
-# 故意弄崩子进程的测试不给诊断页留下退出记录：开跑前 before=$(save_hub_exits) 记下（打印存下那份里的累计退出次数），
-# 收尾调 restart_restoring_exits "$before"。测试半路失败时不放回，留着的记录正好用来查。
-HUB_EXITS_SAVED=/data/local/tmp/zeta-test-hub-exits.json
-save_hub_exits() {
-  android "if [ -f $DIAG/hub-exits.json ]; then cat $DIAG/hub-exits.json > $HUB_EXITS_SAVED; else rm -f $HUB_EXITS_SAVED; fi"
-  android "cat $HUB_EXITS_SAVED 2>/dev/null || echo '{}'" | tr -d '\r' | jq '.exits // 0'
-}
-
-# restart_restoring_exits <开跑前的累计退出次数>：结束应用进程（root kill -9，不 force-stop），放回开跑前的退出记录再打开应用，
-# 等新的子进程稳定运行满门槛、连续启动失败归零，核对累计退出次数回到开跑前。应用把记录留在内存里，放回时它若已被系统
-# 拉起（无障碍服务绑着），可能带着测试记录写回去：放回后应用在跑就再结束、再放回。写回原文件保住属主与 SELinux 标签；
-# 开跑前没有这份文件时删掉。
-restart_restoring_exits() {
-  local before=$1 app
-  for _ in 1 2 3; do
-    app=$(app_pid)
-    if [[ -n $app ]]; then
-      android "kill -9 $app"
-      until_ok 15 pid_gone "$app" || { echo "收尾时应用进程 $app 没结束"; return 1; }
-    fi
-    android "if [ -f $HUB_EXITS_SAVED ]; then cat $HUB_EXITS_SAVED > $DIAG/hub-exits.json; else rm -f $DIAG/hub-exits.json; fi"
-    [[ -z $(app_pid) ]] && break
-  done
-  [[ -z $(app_pid) ]] || { echo "收尾时应用一直被系统拉起，退出记录放不回去"; return 1; }
-  android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity >/dev/null"
-  until_ok 30 hub_up || { echo "收尾时没等到新的 zeta-hub 子进程"; return 1; }
-  until_ok $((STABLE_SEC + 30)) failures_at 0 || { echo "收尾时连续启动失败没归零：$(exits_json | jq -c '{failures}')"; return 1; }
-  exits_at "$before" || { echo "收尾时退出记录没放回：累计退出 $(exits_json | jq '.exits // 0') 次，开跑前 $before 次"; return 1; }
-  android "rm -f $HUB_EXITS_SAVED"
-}
-
-# a11y_on：测试版的无障碍服务在启用列表里，且无障碍总开关开着
-a11y_on() {
-  [[ $(android "settings get secure enabled_accessibility_services" | tr -d '\r') == *"$SVC"* &&
-    $(android "settings get secure accessibility_enabled" | tr -d '\r') == 1 ]]
 }
 
 # end_pids <进程号…>：结束设备上的这些进程，等它们都不在了才返回；5 秒后还有在的就失败，并列出是哪几个。
@@ -297,29 +193,6 @@ ensure_loopback_sshd() {
   loopback_sshd_listening || { echo "设备上 127.0.0.1:8022 没有 sshd：在测试版的设置 › Linux 环境 › SSH 服务里装上"; return 1; }
 }
 
-# use_loopback_host <id> [连法]：起好回环的 sshd，把测试版的远程主机设成只有这一台“回环”（ssh://<Linux 用户>@127.0.0.1:8022，
-# 经手机 Debian 的 OpenSSH；连法给了就写进 via），侧栏切到它。hub-prefs-set 会先 force-stop 测试版，之后要 vd launch。
-# vd stop（phone-run 收尾）改回 remoteHosts、backend。
-use_loopback_host() {
-  local via=${2:+",\"via\":\"$2\""}
-  ensure_loopback_sshd
-  vd hub-prefs-set "remoteHosts=[{\"id\":\"$1\",\"name\":\"回环\",\"target\":\"ssh://$ZETA_LINUX_USER@127.0.0.1:8022\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\"$via}]" "backend=$1" >/dev/null
-}
-
-# 测试版底下名字是 ssh 的子孙进程（经手机 Debian 的 OpenSSH 连远程主机时才有）
-app_ssh_pids() {
-  local app
-  app=$(android "pidof $PKG" | tr -d '\r')
-  android "ps -A -o PID,PPID,NAME" | awk -v root="$app" '
-    NR > 1 { parent[$1] = $2; name[$1] = $3 }
-    END {
-      for (p in parent) {
-        if (name[p] != "ssh") continue
-        for (q = parent[p]; q != "" && q != 0 && q != 1; q = parent[q]) if (q == root) { print p; break }
-      }
-    }'
-}
-
 # 重启设备 Debian 里的 sshd：OpenSSH 会记下认证失败过的来源，一阵子不让它连（PerSourcePenalties），重启就清掉
 restart_loopback_sshd() {
   local listeners
@@ -344,110 +217,6 @@ authorize_test_key() {
     { grep -v \" \$c\\\$\" \$f > \$f.new; echo \"\$k\" >> \$f.new; cat \$f.new > \$f; rm -f \$f.new; }"
   restart_loopback_sshd
 }
-
-# keep_evidence <前缀>：等超时的时候把设备上的现场留在产物目录，回头看卡在哪一步。只收测试版自己的东西：
-#   <前缀>-events.jsonl  测试版运行日志（files/diag/events.jsonl）的末尾
-#   <前缀>-hub.log       中枢运行日志（files/hub/diag/zeta.log）的末尾
-#   <前缀>-logcat.txt    测试版各进程最近的 logcat
-#   <前缀>-state.txt     此刻的默认网络、回环 sshd 在不在听、Debian 里的 ssh 进程、这次对话的托管目录
-# 哪一样取不到就留空，不让它盖过原来的失败。
-keep_evidence() {
-  local name=$1 pids p
-  android "tail -n 300 /data/user/0/$PKG/files/diag/events.jsonl" >"$name-events.jsonl" 2>&1 || true
-  android "tail -n 300 /data/user/0/$PKG/files/hub/diag/zeta.log" >"$name-hub.log" 2>&1 || true
-  pids=$(android "pidof $PKG" | tr -d '\r' || true)
-  : >"$name-logcat.txt"
-  for p in $pids; do android "logcat -d -t 400 --pid=$p" >>"$name-logcat.txt" 2>&1 || true; done
-  {
-    echo "== 时间"
-    android "date '+%F %T'" || true
-    echo "== 测试版进程：${pids:-没有}"
-    echo "== 默认网络"
-    android "dumpsys connectivity | grep 'Active default network'; cmd connectivity airplane-mode" || true
-    echo "== 回环 sshd"
-    loopback_sshd_listening && echo 在听 || echo 没在听
-    echo "== Debian 里的 ssh 进程"
-    android "for d in /proc/[0-9]*; do c=\$(cat \$d/cmdline 2>/dev/null | tr '\\0' ' '); case \"\$c\" in ssh*|sshd*|*/ssh\\ *) echo \"\${d#/proc/} \$c\";; esac; done; true" || true
-    if [[ -n $log ]]; then
-      echo "== 托管目录 ${log%/out.jsonl}"
-      android "ls -l ${log%/out.jsonl}; echo; tail -n 5 $log" || true
-    fi
-  } >"$name-state.txt" 2>&1
-  echo "现场留在 $name-events.jsonl、$name-hub.log、$name-logcat.txt、$name-state.txt"
-}
-
-# ui_stopped：测试版的界面真的停下了（onStop 过）。
-ui_stopped() {
-  android "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+'" | grep -q STOPPED
-}
-
-# 把测试版压到后台：测试屏上开另一个应用（NEW_TASK | EXCLUDE_FROM_RECENTS，不在「最近任务」里留记录），等测试版不在前台、
-# 界面也停下了才返回。别的应用盖上来以后，系统要等它空闲下来才停下被盖住的 activity（最多约 10 秒），停下之前 Zeta 还算在前台
-# （比如这时结束的一轮不弹结果卡片），所以要等到停下。「系统跟踪」要开着开发者选项，否则一启动就退出，压不住
-background() {
-  local i
-  for i in 1 2 3; do
-    android "am start --display $DISPLAY_ID -f 0x10800000 -n com.android.traceur/.MainActivity >/dev/null 2>&1"
-    sleep 1
-    [[ -z $(resumed) ]] && break
-  done
-  [[ -z $(resumed) ]] || { echo "测试版退不到后台：$(resumed)（开发者选项开着吗？）"; return 1; }
-  until_ok 20 ui_stopped || { echo "压到后台 20 秒了测试版的界面还没停下"; return 1; }
-}
-
-# seed_session <会话号> <工作目录> <问> <答>：在 Debian 里摆一份一问一答的测试会话（工作目录和 ~/.claude/projects 下对应的目录都建好）
-seed_session() {
-  local project=.claude/projects/${2//\//-}
-  jq -nc --arg id "$1" --arg cwd "$2" --arg q "$3" --arg a "$4" --arg ts "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)" '
-    {type: "user", cwd: $cwd, sessionId: $id, uuid: "u1", timestamp: $ts, message: {role: "user", content: $q}},
-    {type: "assistant", cwd: $cwd, sessionId: $id, uuid: "a1", timestamp: $ts,
-     message: {role: "assistant", model: "claude-sonnet-5-5", content: [{type: "text", text: $a}]}}' |
-    vd debian --stdin "mkdir -p $2 ~/$project && cat > ~/$project/$1.jsonl" >/dev/null
-}
-
-# drop_session <会话号> <工作目录>：收掉 seed_session 摆的会话，连同还登记着它的进程和登记（脚本退出时用）
-drop_session() {
-  vd debian "for f in ~/.claude/sessions/*.json; do grep -qs $1 \$f || continue; kill \$(basename \$f .json) 2>/dev/null; rm -f \$f; done; \
-rm -rf ~/.claude/projects/${2//\//-} $2" >/dev/null 2>&1 || true
-}
-
-# open_conversation <会话号> [等几秒，默认 6]：在测试屏上按会话号打开对话（没开着就冷启动），等界面起来
-open_conversation() {
-  android "am start --user 0 --display $DISPLAY_ID --activity-single-top -n $PKG/com.dzshzx.zeta.ui.MainActivity \
---es com.dzshzx.zeta.extra.CONVERSATION $1 >/dev/null"
-  sleep "${2:-6}"
-}
-
-# ---- 外部入口（phone/PhoneBridge.kt）：像工作站上的 `phone ui` 那样，以 root 跑这棵树编出的 zeta-helper phone-mcp，一次调用连一次 ----
-BRIDGE_BIN=/data/local/tmp/zeta-bridge-helper
-# bridge_helper：把这棵树编出的、设备架构的 zeta-helper 推到 $BRIDGE_BIN（本机上那份的路径记在 BRIDGE_HELPER），清掉上次留下的请求和应答
-bridge_helper() {
-  local arch
-  case $(android 'uname -m' | tr -d '\r') in
-    aarch64) arch=arm64 ;;
-    x86_64) arch=amd64 ;;
-    *) echo "不认识的架构" >&2; return 1 ;;
-  esac
-  BRIDGE_HELPER=$ZETA_ROOT/app/build/generated/zeta-helper/zeta-helper/linux-$arch
-  vd sh --stdin "cat > $BRIDGE_BIN && chmod 755 $BRIDGE_BIN" <"$BRIDGE_HELPER"
-  vd sh "rm -f $BRIDGE_BIN.*.req $BRIDGE_BIN.*.out $BRIDGE_BIN.*.err"
-}
-BRIDGE_INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"phone-tests","version":"1"}}}'
-# bridge_talk <客户端标识> <名字> <请求…>：一次连接，发 initialize 和这些请求，收齐应答再关输入，应答存到 <名字>.jsonl。
-# 每个名字用设备上自己的一组文件，可以放后台和别的调用、截图同时跑。请求先放进设备上的文件：模拟器的 adb shell 读到输入结束会把远端命令整个结束掉
-bridge_talk() {
-  local key=$1 tag=$2
-  shift 2
-  local req=$BRIDGE_BIN.$tag.req res=$BRIDGE_BIN.$tag.out want=$(($# + 1))
-  printf '%s\n' "$BRIDGE_INIT" '{"jsonrpc":"2.0","method":"notifications/initialized"}' "$@" | vd sh --stdin "cat > $req"
-  vd sh ": > $res; (cat $req; i=0; while [ \$(wc -l < $res) -lt $want ] && [ \$i -lt 200 ]; do sleep 0.3; i=\$((i+1)); done) | timeout 90 $BRIDGE_BIN phone-mcp $PKG $key > $res 2>$res.err; cat $res" >"$tag.jsonl" || true
-}
-# bridge_answered <名字>：等放在后台的 bridge_talk 答完 initialize（请求是一起发出的，之后的调用随即开始处理），最多 10 秒
-bridge_answered() { vd sh "i=0; until [ -s $BRIDGE_BIN.$1.out ] || [ \$i -ge 50 ]; do sleep 0.2; i=\$((i+1)); done"; }
-bridge_call() { printf '{"jsonrpc":"2.0","id":%s,"method":"tools/call","params":{"name":"%s","arguments":%s}}' "$1" "$2" "$3"; }
-# bridge_reply <应答文件> <id>：那个请求的应答；bridge_ok：它成功了（有 result、不是工具出错）
-bridge_reply() { jq -c "select(.id == $2)" "$1"; }
-bridge_ok() { test "$(bridge_reply "$1" "$2" | jq '.result != null and .result.isError != true')" = true; }
 
 # cpu_warm_up <剧本>：量 CPU 的脚本的开头：用假 Claude 的 <剧本> 开个新对话、记下测试版的进程号 pid，
 # 答完第一轮（预热）再清零帧数，之后发的第二轮由脚本用 measure_cpu 量

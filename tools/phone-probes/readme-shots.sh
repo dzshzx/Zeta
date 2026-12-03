@@ -5,7 +5,7 @@
 # 产物在 phone-run 的产物目录：01-chat.png、02-steps.png、03-phone-tool.png、04-settings.png，缩到一半（610×1328）存进 docs/screenshots/
 # （去掉编号）之前逐张看一遍，确认画面里没有设备上的真实数据。
 set -euo pipefail
-. "$ZETA_ROOT/tools/phone-tests/lib.sh"
+. "$ZETA_ROOT/tools/phone-probes/lib.sh"
 
 COMPONENT=$PKG/com.dzshzx.zeta.ui.MainActivity
 
