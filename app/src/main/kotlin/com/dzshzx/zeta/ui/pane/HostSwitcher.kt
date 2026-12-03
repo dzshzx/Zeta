@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
@@ -44,7 +43,6 @@ fun HostSwitcher(
             chevronDescription = Strings.sidebarSwitchDevice(),
             onClick = { open = true },
             leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
-            textMaxWidth = 180.dp,
             // 侧栏顶部和下面的「后台运行」入口（BackgroundTasksEntry）同一个形状
             cornerRadius = if (forList) SidebarEntryCorner else null,
         )

@@ -32,7 +32,7 @@ type Colors struct {
 	Divider ui.Color
 
 	// Text、Secondary、Tertiary、Quaternary 是四档文字（labelPrimary、labelSecondary、labelTertiary、labelQuaternary）：
-	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。EndedText、EndedIcon 是侧栏已结束会话的弱化标题与图标色。
+	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏已结束会话的行首图标色。
 	Text, Secondary, Tertiary, Quaternary, EndedText, EndedIcon ui.Color
 	// Primary 是主题蓝（primary）：主按钮、开着的开关；PrimaryText 是主题色的字和图标（primaryText）；
 	// OnPrimary 是蓝底上的字；Halftone 是主题色淡底（containerThemeHalftone）。

@@ -464,8 +464,9 @@ fun IconMenuButton(
 }
 
 /**
- * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。至少 38dp 高。 [cornerRadius] 为
- * null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取 [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
+ * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。至少 38dp
+ * 高，最宽和别的胶囊一样（[PillMaxWidth]），名字太长时省略名字、箭头留着。 [cornerRadius] 为 null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取
+ * [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
  */
 @Composable
 fun DropdownPill(
@@ -474,7 +475,6 @@ fun DropdownPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
-    textMaxWidth: Dp = Dp.Unspecified,
     showIndication: Boolean = true,
     cornerRadius: Dp? = null,
 ) {
@@ -493,6 +493,7 @@ fun DropdownPill(
         modifier =
             modifier
                 .heightIn(min = 38.dp)
+                .widthIn(max = PillMaxWidth)
                 .clip(shape)
                 .then(
                     if (cornerRadius == null) Modifier.background(colors.fill8, CircleShape)
@@ -517,9 +518,7 @@ fun DropdownPill(
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier =
-                if (textMaxWidth != Dp.Unspecified) Modifier.widthIn(max = textMaxWidth)
-                else Modifier,
+            modifier = Modifier.weight(1f, fill = false),
         )
         Spacer(Modifier.width(4.dp))
         Icon(

@@ -1457,12 +1457,11 @@ private fun RowScope.SessionRowText(
 ) {
     val colors = MiuixTheme.colorScheme
     val title = session.title.ifBlank { session.shownPreview }.ifBlank { Strings.sidebarUntitled() }
-    // 已结束（没有活着的 Claude Code 进程）的会话灰着显示：一眼看出哪些还占着机器
-    val ended = !session.live
+    // 已结束（没有活着的进程）只由行首图标变灰、没有活态点来表示；字照常，已结束的对话照样能点开、接着聊
     Column(
         modifier =
             Modifier.weight(1f).semantics {
-                if (ended) stateDescription = Strings.sidebarEnded()
+                if (!session.live) stateDescription = Strings.sidebarEnded()
             },
     ) {
         Text(
@@ -1473,7 +1472,7 @@ private fun RowScope.SessionRowText(
                 MiuixTheme.textStyles.body1.copy(
                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 ),
-            color = if (ended) colors.onSurfaceVariantActions else colors.onBackground,
+            color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1527,9 +1526,7 @@ private fun SessionSubtitle(
 ) {
     val colors = MiuixTheme.colorScheme
     val subtitleStyle = MiuixTheme.textStyles.footnote2
-    // 已结束的会话这一行也灰着（草稿的红字照旧：没发出的东西要显眼）
-    val subtitleColor =
-        if (!session.live) colors.onSurfaceVariantActions else colors.onSurfaceVariantSummary
+    val subtitleColor = colors.onSurfaceVariantSummary
     when {
         snippet != null ->
             Text(

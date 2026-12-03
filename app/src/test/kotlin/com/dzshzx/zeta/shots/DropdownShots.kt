@@ -73,8 +73,8 @@ private fun PillsPage() {
                     "换设备",
                     {},
                     leadIcon = ZetaIcons.Globe,
-                    textMaxWidth = 180.dp,
                 )
+                DropdownPill("Claude Code · claude-sonnet-4-5-20250929-very-long-model", "换模型", {})
                 SmallTitle("超椭圆矩形（侧栏顶部）")
                 Box {
                     var open by remember { mutableStateOf(false) }

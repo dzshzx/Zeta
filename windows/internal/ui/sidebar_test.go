@@ -143,38 +143,42 @@ func (f *chatFixture) listSample() {
 	f.tt.Frame()
 }
 
-// 已结束（核心报 live 为假）的会话标题和小字灰着，读屏说「已结束」；还有进程的照常是次要色（侧栏标题照 ChatGPT 客户端用次要色）。
-func TestEndedSessionsAreDimmed(t *testing.T) {
+// 已结束（核心报 live 为假）的会话读屏说「已结束」，画面上只有行首图标变灰；标题字和还开着的一样深：
+// 已结束的对话照样能点开、接着聊，整行发灰会看着像点不了。
+func TestEndedSessionsKeepTitleInk(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12), Ended: true},
 		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "还开着的对话", Cwd: "/srv/live", Updated: at(11)},
 	}})
 	f.tt.Frame()
+	ended := func(title string) bool {
+		t.Helper()
+		a, ok := f.tt.AccessByRole(ui.RoleButton, title)
+		if !ok {
+			t.Fatalf("no row %q in %q", title, f.tt.Texts())
+		}
+		return strings.HasSuffix(a.Description, "已结束")
+	}
 	for _, c := range []struct {
 		title string
 		ended bool
 	}{{"跑完的对话", true}, {"还开着的对话", false}, {"修登录页", false}} {
-		a, ok := f.tt.AccessByRole(ui.RoleButton, c.title)
-		if !ok {
-			t.Fatalf("no row %q in %q", c.title, f.tt.Texts())
-		}
-		if got := strings.HasSuffix(a.Description, "已结束"); got != c.ended {
-			t.Errorf("%s: description %q", c.title, a.Description)
+		if got := ended(c.title); got != c.ended {
+			t.Errorf("%s: ended %v, want %v", c.title, got, c.ended)
 		}
 	}
-	// 画面上：已结束那行的标题字最深处也比还开着的浅得多（次要色 #5D5D5D 约 93，三级色 #8F8F8F 约 143）
-	ended, live := f.darkestInk(t, "跑完的对话"), f.darkestInk(t, "还开着的对话")
-	if live > 100 || ended < 140 {
-		t.Errorf("darkest ink: ended %d, live %d", ended, live)
+	// 标题字最深处一样深（正文色）
+	if e, l := f.darkestInk(t, "跑完的对话"), f.darkestInk(t, "还开着的对话"); e != l {
+		t.Errorf("darkest ink: ended %d, live %d", e, l)
 	}
-	// 进程又起来了（live 为真推来）：恢复次要色
+	// 进程又起来了（live 为真推来）：读屏不再说已结束
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "跑完的对话", Cwd: "/srv/done", Updated: at(12)},
 	}})
 	f.tt.Frame()
-	if got := f.darkestInk(t, "跑完的对话"); got > 100 {
-		t.Errorf("revived row still dim: %d", got)
+	if ended("跑完的对话") {
+		t.Error("revived row still described as ended")
 	}
 }
 
