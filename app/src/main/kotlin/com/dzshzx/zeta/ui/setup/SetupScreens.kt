@@ -48,12 +48,15 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.StepRow
+import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -621,42 +624,27 @@ private fun InstallPrepareGroup(
 @Composable
 private fun InstallStepRow(step: InstallStep, installer: EnvInstaller, complete: Boolean) {
     val current = installer.running && installer.step == step
-    val value = installStepValue(step, installer, complete, current)
-    // 建磁盘镜像这一步做得久：写清在做哪一小步、用了多久，复制时加进度条
+    // 建磁盘镜像这一步做得久：写清在做哪一小步、用了多久
     val imageOp = installer.imageOp?.takeIf { current && step == InstallStep.Image }
     val now = if (imageOp != null) nowSeconds() else 0L
-    val fraction = if (current) installer.progress else null
-    BasicComponent(
+    StepRow(
         title = step.title,
+        state =
+            when {
+                step in installer.done || complete -> StepState.Done
+                current -> StepState.Running
+                installer.error != null && installer.step == step -> StepState.Failed
+                else -> StepState.Pending
+            },
         summary =
             when {
                 imageOp != null -> installImageText(imageOp, now)
                 current -> installer.detail.ifBlank { null }
                 else -> null
             },
-        endActions = if (value.isEmpty()) null else ({ PreferenceValue(value, clickable = false) }),
-        bottomAction =
-            fraction
-                ?.takeIf { imageOp != null }
-                ?.let { f ->
-                    { LinearProgressIndicator(progress = f, modifier = Modifier.fillMaxWidth()) }
-                },
+        fraction = installer.progress,
     )
 }
-
-private fun installStepValue(
-    step: InstallStep,
-    installer: EnvInstaller,
-    complete: Boolean,
-    current: Boolean,
-): String =
-    when {
-        step in installer.done || complete -> Strings.setupStepDone()
-        current ->
-            installer.progress?.let { "${(it * 100).toInt()}%" } ?: Strings.setupStepRunning()
-        installer.error != null && installer.step == step -> Strings.setupStepFailed()
-        else -> ""
-    }
 
 /** 安装页底部的按钮：安装中是取消；装完是切换环境或登录，再加完成；其余是开始或继续安装。 */
 @Composable

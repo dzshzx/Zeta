@@ -64,8 +64,9 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.StepRow
+import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import java.time.Instant
@@ -75,7 +76,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -646,21 +646,17 @@ private fun TransferGroup(state: TransferState) {
     }
 }
 
-/** 进行中的那一行：哪个文件（多个时第几个）、传了多少、进度条。 */
+/** 进行中的那一行：哪个文件（多个时第几个）、传了多少；知道总大小时有百分比和进度条，不知道时转圈。 */
 @Composable
 private fun TransferProgressRow(state: TransferState, context: Context) {
-    val fraction =
-        state.total?.takeIf { it > 0 }?.let { (state.done.toFloat() / it).coerceIn(0f, 1f) }
-    BasicComponent(
+    StepRow(
         title = transferTitle(state),
+        state = StepState.Running,
         summary =
             Formatter.formatShortFileSize(context, state.done) +
                 (state.total?.let { " / " + Formatter.formatShortFileSize(context, it) } ?: ""),
-        endActions =
-            fraction?.let { f -> { PreferenceValue("${(f * 100).toInt()}%", clickable = false) } },
-        bottomAction = {
-            LinearProgressIndicator(progress = fraction, modifier = Modifier.fillMaxWidth())
-        },
+        fraction =
+            state.total?.takeIf { it > 0 }?.let { (state.done.toFloat() / it).coerceIn(0f, 1f) },
     )
 }
 

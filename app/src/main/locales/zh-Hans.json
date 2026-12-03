@@ -5170,10 +5170,6 @@
   "@setupStepDone": {
     "description": "安装向导一步的状态值：做完了。"
   },
-  "setupStepRunning": "进行中",
-  "@setupStepRunning": {
-    "description": "安装向导一步的状态值：正在做，没有进度。"
-  },
   "setupStepFailed": "失败",
   "@setupStepFailed": {
     "description": "安装向导一步的状态值：失败了。"
