@@ -110,7 +110,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 internal val PaneHorizontalPadding = 16.dp
 
 /** 侧栏里的圆形图标按钮比图标每边多出的一圈：放在行尾时往外让出这一圈，图标的右缘才落在外沿线上。 */
-private val PaneButtonInset = (IconButtonSize.Large.box - IconButtonSize.Large.icon) / 2
+private val PaneButtonInset = IconButtonSize.Large.inset
 
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
 private val RowHorizontalPadding = 16.dp
@@ -1193,7 +1193,7 @@ private fun SectionHeader(
         )
         if (trailing != null) {
             // 按钮比图标每边多出一圈，往外让出这一圈，图标的边才落在会话行文字的缩进上
-            val inset = (SortButtonSize.box - SortButtonSize.icon) / 2
+            val inset = SortButtonSize.inset
             Box(
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = PaneHorizontalPadding + RowHorizontalPadding - inset),

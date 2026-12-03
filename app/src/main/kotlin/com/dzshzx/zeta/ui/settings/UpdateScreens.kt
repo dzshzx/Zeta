@@ -26,15 +26,16 @@ import com.dzshzx.zeta.core.update.UpdateInstaller
 import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.NoticeIcon
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -125,7 +126,7 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 新版本一行：标题是版本号，说明随步骤变（失败时红字写原因），右边胶囊按钮的字和进度见 [capsule]。 */
+/** 新版本一行：标题是版本号，说明随步骤变；失败时行首多一个出错图标、说明写原因、胶囊变成「重试」，右边胶囊按钮的字和进度见 [capsule]。 */
 @Composable
 private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val context = LocalContext.current
@@ -170,10 +171,7 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     BasicComponent(
         title = "Zeta ${manifest.versionName}",
         summary = summary,
-        summaryColor =
-            if (step is UpdateStep.Failed)
-                BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
-            else BasicComponentDefaults.summaryColor(),
+        startAction = if (step is UpdateStep.Failed) ({ NoticeIcon(StatusTone.Error) }) else null,
         endActions = { ProgressCapsule(label, look, progress, onCapsuleClick) },
     )
 }
@@ -191,15 +189,14 @@ private fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, F
         UpdateStep.NeedsPermission -> Triple(Strings.updateActionAllow(), CapsuleLook.Idle, 0f)
         UpdateStep.Downloaded -> Triple(Strings.updateActionInstall(), CapsuleLook.Idle, 0f)
         is UpdateStep.Installing -> Triple(Strings.updateActionInstall(), CapsuleLook.Loading, 1f)
-        is UpdateStep.Failed -> Triple(Strings.commonRetry(), CapsuleLook.Failed, 0f)
+        is UpdateStep.Failed -> Triple(Strings.commonRetry(), CapsuleLook.Idle, 0f)
     }
 
-/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度填主题色）、暂停（满格但变淡）、失败（红字）。 */
+/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度填主题色）、暂停（满格但变淡）。 */
 private enum class CapsuleLook {
     Idle,
     Loading,
     Paused,
-    Failed,
 }
 
 /** 新版本一行右边的胶囊按钮：两个字或百分比，进行中时从左往右按 [progress] 填主题色。 */
@@ -214,7 +211,6 @@ private fun ProgressCapsule(text: String, look: CapsuleLook, progress: Float, on
         }
     val textColor =
         when (look) {
-            CapsuleLook.Failed -> colors.error
             CapsuleLook.Idle -> colors.primary
             else -> if (progress >= 0.5f) colors.onPrimary else colors.primary
         }

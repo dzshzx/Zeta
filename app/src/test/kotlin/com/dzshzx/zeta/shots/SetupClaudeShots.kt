@@ -163,11 +163,11 @@ class SetupClaudeShots : ShotTest() {
         }
     }
 
-    /** 读不出规则时：说明里带着读取失败的原因，下拉都是灰的。 */
+    /** 读不出规则时：卡片里一行带重试的出错行，写着读取失败的原因；下面各组不显示。 */
     @Test
     fun permissions() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-permissions", prepare = { awaitText(Strings.setupClaudeLoadFailed()) }) {
+        shoot("claude-permissions", prepare = { awaitText(Strings.setupToolPermCantRead()) }) {
             ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
         }
     }

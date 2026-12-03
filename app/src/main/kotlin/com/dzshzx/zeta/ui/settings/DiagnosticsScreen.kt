@@ -47,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -553,10 +554,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         when {
             failed ->
                 item(key = "error") {
-                    FooterHint(
-                        summary = Strings.diagFileUnreadable(),
-                        summaryColor = MiuixTheme.colorScheme.error,
-                    )
+                    PreferenceGroup { item { ErrorRow(Strings.diagFileUnreadable()) } }
                 }
             loaded == null -> item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             loaded.isBlank() ->

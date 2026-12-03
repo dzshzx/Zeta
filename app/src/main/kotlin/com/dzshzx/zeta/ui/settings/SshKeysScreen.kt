@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -34,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -43,9 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 等待输入私钥口令的待导入内容（仅驻留内存，不持久化）。 */
 private class PendingKeyImport(val name: String, val rawText: String)
@@ -356,26 +356,25 @@ private fun ImportedKeysGroup(
             keys.forEach { entry ->
                 val ok = store.isReadable(entry.id)
                 item(key = entry.id) {
-                    BasicComponent(
-                        title = entry.name,
-                        summary =
-                            if (ok) {
+                    if (ok) {
+                        BasicComponent(
+                            title = entry.name,
+                            summary =
                                 listOfNotNull(
                                         entry.algorithm.takeIf { it.isNotEmpty() },
                                         entry.fingerprint,
                                     )
-                                    .joinToString(" · ")
-                            } else {
-                                Strings.sshImportedKeyInvalid()
-                            },
-                        summaryColor =
-                            if (ok) BasicComponentDefaults.summaryColor()
-                            else
-                                BasicComponentDefaults.summaryColor(
-                                    color = MiuixTheme.colorScheme.error,
-                                ),
-                        onClick = { onSelect(entry) },
-                    )
+                                    .joinToString(" · "),
+                            onClick = { onSelect(entry) },
+                        )
+                    } else {
+                        NoticeRow(
+                            title = entry.name,
+                            tone = StatusTone.Error,
+                            summary = Strings.sshImportedKeyInvalid(),
+                            onClick = { onSelect(entry) },
+                        )
+                    }
                 }
             }
         }

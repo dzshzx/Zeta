@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.claude.McpStatus
 import com.dzshzx.zeta.core.claude.McpTool
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -210,8 +211,13 @@ internal fun ClaudeMcpScreen(
         },
     ) {
         val list = servers
+        statusError?.let { error ->
+            item(key = "status-error") {
+                ListNotice(Strings.setupMcpStatusFailed(error), StatusTone.Error)
+            }
+        }
         item(key = "servers") {
-            ServersGroup(list, status, statusError, onOpen = { detail = it })
+            ServersGroup(list, status, statusError != null, onOpen = { detail = it })
         }
         val connectors = status?.connectors.orEmpty()
         if (connectors.isNotEmpty()) {
@@ -236,19 +242,17 @@ internal fun ClaudeMcpScreen(
     }
 }
 
-/** 「服务器」一组：配置里的每个服务器和它的状态；检查状态失败时在说明里写原因。 */
+/** 「服务器」一组：配置里的每个服务器和它的状态。 */
 @Composable
 private fun ServersGroup(
     list: List<McpServer>?,
     status: McpStatus?,
-    statusError: String?,
+    statusFailed: Boolean,
     onOpen: (McpServer) -> Unit,
 ) {
     PreferenceGroup(
         title = Strings.setupMcpServers(list?.size ?: 0),
-        footer =
-            Strings.setupMcpServersFooter() +
-                (statusError?.let { "\n\n" + Strings.setupMcpStatusFailed(it) } ?: ""),
+        footer = Strings.setupMcpServersFooter(),
     ) {
         when {
             list == null -> item { LoadingRow() }
@@ -257,7 +261,7 @@ private fun ServersGroup(
             else ->
                 list.forEach { server ->
                     item(key = server.scope + "/" + server.name) {
-                        val state = status.of(server, statusError != null)
+                        val state = status.of(server, statusFailed)
                         // 摘要只放地址或命令；类型和被谁盖住在详情里看
                         ArrowPreference(
                             title = server.name,

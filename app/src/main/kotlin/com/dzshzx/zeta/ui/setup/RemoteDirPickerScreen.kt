@@ -39,7 +39,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -484,21 +483,17 @@ private fun LazyListScope.pickerBodyItems(
 }
 
 private fun LazyListScope.problemItems(parent: String?, problem: String, onGoUp: () -> Unit) {
+    // 读不出的原因是卡片里上级目录下面的一行
+    val offset = if (parent != null) 1 else 0
     if (parent != null) {
         item(key = "..") {
-            CardListSegment(index = 0, count = 1) {
+            CardListSegment(index = 0, count = offset + 1) {
                 ParentDirRow(parent = parent, onClick = onGoUp)
             }
         }
     }
     item(key = "problem") {
-        Text(
-            text = problem,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.error,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 14.dp),
-        )
+        CardListSegment(index = offset, count = offset + 1) { ErrorRow(problem) }
     }
 }
 
@@ -574,7 +569,7 @@ private fun BottomConfirmBar(enabled: Boolean, bottomInset: Dp, onClick: () -> U
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 16.dp)
+                .padding(horizontal = 12.dp)
                 .padding(top = 8.dp, bottom = bottomInset + 12.dp),
     ) {
         ButtonBar(

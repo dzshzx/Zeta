@@ -25,7 +25,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.chat.scrollToEnd
-import com.dzshzx.zeta.ui.components.NoticeBlock
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -302,10 +302,9 @@ private fun LazyListScope.swarmPageItems(
     }
     if (board.remoteUnsupported) {
         item(key = "swarm-remote-unsupported") {
-            NoticeBlock(
+            ListNotice(
                 text = board.remoteNotice.ifBlank { Strings.swarmRemoteFallback() },
                 tone = StatusTone.Warning,
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
             )
         }
         return
@@ -325,10 +324,9 @@ private fun LazyListScope.swarmPageItems(
     }
     if (board.readError.isNotBlank()) {
         item(key = "swarm-read-error") {
-            NoticeBlock(
+            ListNotice(
                 text = board.readNotice.ifBlank { board.readError },
                 tone = StatusTone.Error,
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
             )
         }
     }

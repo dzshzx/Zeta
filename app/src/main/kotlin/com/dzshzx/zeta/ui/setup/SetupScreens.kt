@@ -35,6 +35,8 @@ import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.optionalName
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -54,7 +56,6 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private fun locationName(rootfs: String?): String =
     when (rootfs) {
@@ -567,7 +568,7 @@ internal fun EnvInstallScreen(
             }
         }
         installer.error?.let { message ->
-            item(key = "error") { FooterHint(message, summaryColor = MiuixTheme.colorScheme.error) }
+            item(key = "error") { ListNotice(message, StatusTone.Error) }
         }
         item(key = "actions") {
             InstallActions(
@@ -738,7 +739,7 @@ internal fun LoginScreen(
             is LoginState.Failed -> {
                 if (state is LoginState.Failed)
                     item(key = "failed") {
-                        FooterHint(state.message, summaryColor = MiuixTheme.colorScheme.error)
+                        ListNotice(state.message, StatusTone.Error)
                     }
                 item(key = "start") {
                     ListButtonBar(
@@ -894,7 +895,7 @@ private fun LazyListScope.loginCodeItems(
         }
     }
     (state as? LoginState.WaitingCode)?.notice?.let {
-        item(key = "notice") { FooterHint(it, summaryColor = MiuixTheme.colorScheme.error) }
+        item(key = "notice") { ListNotice(it, StatusTone.Error) }
     }
     item(key = "submit") {
         ListButtonBar(
@@ -922,7 +923,7 @@ private fun openLoginPage(context: Context, url: String) {
 /** 登录列表里的一行按钮，左右和列表的组对齐。 */
 @Composable
 private fun ListButtonBar(action: ButtonBarAction) {
-    ButtonBar(action, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+    ButtonBar(action, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
 }
 
 /** 一样可选工具的一行。没装：点一下安装。Zeta 装的：弹出菜单，可以更新或卸载。 别处装的（环境里原来就有，或者手动装的）：只显示版本，不提供任何操作。 */

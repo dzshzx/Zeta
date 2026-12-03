@@ -32,6 +32,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -406,7 +407,7 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                     EmptyRow(Strings.settingsStorageNeedsLinux())
                 }
             report == null && view.scanFailed ->
-                item { EmptyRow(Strings.settingsStorageCountFailed()) }
+                item { ErrorRow(Strings.settingsStorageCountFailed()) }
             report == null -> item { LoadingRow(Strings.settingsStorageCountingNow()) }
             report.projects.isEmpty() ->
                 item {
@@ -508,7 +509,7 @@ internal fun ProjectSessionsPage(
                 when {
                     failed ->
                         item {
-                            EmptyRow(Strings.settingsStorageCountFailed())
+                            ErrorRow(Strings.settingsStorageCountFailed())
                         }
                     sessions == null ->
                         item {

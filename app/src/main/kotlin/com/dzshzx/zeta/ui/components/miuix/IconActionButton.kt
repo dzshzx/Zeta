@@ -108,7 +108,11 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
     Medium(36.dp, 20.dp),
 
     /** 侧栏顶部和底部的圆钮、行尾的「更多」、看图底栏。 */
-    Large(40.dp, 24.dp),
+    Large(40.dp, 24.dp);
+
+    /** 外框比图标每边多出的一圈。按钮贴着一列内容的边放时把这一圈让出去，图标的边才和那一列对齐。 */
+    val inset: Dp
+        get() = (box - icon) / 2
 }
 
 /**

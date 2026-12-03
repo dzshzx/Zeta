@@ -41,7 +41,7 @@ import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.NoticeBlock
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -93,10 +93,9 @@ internal fun LazyListScope.swarmFeedItems(
     }
     if (!callbacks.statusHint.isNullOrBlank()) {
         item(key = "feed-hint") {
-            NoticeBlock(
+            ListNotice(
                 text = callbacks.statusHint,
                 tone = StatusTone.Neutral,
-                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
             )
         }
     }
