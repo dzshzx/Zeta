@@ -412,20 +412,20 @@ private fun MemberStatusDot(status: String, hasAlert: Boolean) {
     }
 }
 
-/** 成员状态点的语义：有告警出错，工作中成功，等待中性（空心环），其余停用。 */
+/** 成员状态点的语义：有告警出错，工作中进行中，等待中性（空心环），其余停用。 */
 private fun memberDotTone(status: String, hasAlert: Boolean): StatusTone =
     when {
         hasAlert -> StatusTone.Error
-        status.equals("working", ignoreCase = true) -> StatusTone.Success
+        status.equals("working", ignoreCase = true) -> StatusTone.Running
         status.equals("waiting", ignoreCase = true) -> StatusTone.Neutral
         else -> StatusTone.Disabled
     }
 
-/** 成员状态文字的语义：有告警警告，工作中成功，其余中性。 */
+/** 成员状态文字的语义：有告警警告，工作中进行中，其余中性。 */
 private fun memberTextTone(status: String, hasAlert: Boolean): StatusTone =
     when {
         hasAlert -> StatusTone.Warning
-        status.equals("working", ignoreCase = true) -> StatusTone.Success
+        status.equals("working", ignoreCase = true) -> StatusTone.Running
         else -> StatusTone.Neutral
     }
 
