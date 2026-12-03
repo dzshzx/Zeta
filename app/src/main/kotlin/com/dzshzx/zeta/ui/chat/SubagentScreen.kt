@@ -176,7 +176,14 @@ fun SubagentPage(
         task?.task?.error?.let { error ->
             textBlock("error", error, title = Strings.tasksError())
         }
-        prompt?.let { textBlock("prompt", it, title = Strings.chatInstructions()) }
+        prompt?.let {
+            textBlock(
+                "prompt",
+                it,
+                title = Strings.chatInstructions(),
+                collapsible = true,
+            )
+        }
         item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
         if (log.skipped > 0)
             item(key = "skipped") {

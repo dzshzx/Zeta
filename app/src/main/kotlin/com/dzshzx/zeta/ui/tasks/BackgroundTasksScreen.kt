@@ -490,6 +490,8 @@ private fun LazyListScope.taskTextItems(task: BackgroundTask) {
             command,
             title = if (agent) Strings.tasksAgentPrompt() else Strings.tasksCommand(),
             mono = !agent,
+            // 交给子代理的指令常有几十行，和子代理页一样先收起
+            collapsible = agent,
         )
     }
     task.summary?.let { summary ->

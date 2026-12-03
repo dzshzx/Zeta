@@ -105,7 +105,7 @@ class SubagentShots : ShotTest() {
                     background = true,
                 ),
             state = state,
-            prompt = "看看后台任务面板的排版，列出不对齐和文字溢出的地方。只读代码，不要改。",
+            prompt = LongPrompt,
             toolUses = 3,
             file = "/home/u/.claude/projects/p/s/subagents/agent-a1.jsonl",
             items = items,
@@ -258,3 +258,16 @@ class SubagentShots : ShotTest() {
         }
     }
 }
+
+/** 几十行的指令只露前几行：查看页默认收起，点「展开」看全。 */
+internal val LongPrompt =
+    listOf(
+            "看看后台任务面板的排版，列出不对齐和文字溢出的地方。只读代码，不要改。",
+            "1. 先读 BackgroundTasksScreen.kt，弄清每一行由哪个零件画。",
+            "2. 对照截图，记下标题、数值、行尾图标没对齐的地方。",
+            "3. 英文界面下再看一遍，找出被截断或挤到第二行的文字。",
+            "4. 窄屏（360dp）下再看一遍。",
+            "5. 每一处写清文件、行号和看到的现象。",
+            "6. 最后按严重程度排个序，最多列十条。",
+        )
+        .joinToString("\n")

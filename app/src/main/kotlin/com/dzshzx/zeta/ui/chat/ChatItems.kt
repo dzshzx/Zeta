@@ -2,8 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -66,6 +64,7 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -877,26 +876,6 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
                     .padding(horizontal = 10.dp, vertical = 8.dp),
         )
     }
-}
-
-private val ChevronRotationSpec = tween<Float>(180)
-
-/** 展开箭头：收着朝右，展开时转到朝下（图标朝下，收着时转 -90 度）。默认是聊天页的大小和颜色，[modifier] 默认在左边留 6dp。 */
-@Composable
-fun Chevron(
-    expanded: Boolean,
-    modifier: Modifier = Modifier.padding(start = 6.dp),
-    size: Dp = 17.dp,
-    tint: Color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.7f),
-) {
-    val rotation =
-        animateFloatAsState(if (expanded) 0f else -90f, ChevronRotationSpec, label = "chevron")
-    Icon(
-        imageVector = ZetaIcons.ChevronDown,
-        contentDescription = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-        modifier = modifier.size(size).graphicsLayer { rotationZ = rotation.value },
-        tint = tint,
-    )
 }
 
 /** 进行中的那一行轻微呼吸，提示还在跑。 */
