@@ -136,7 +136,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		if _, known := r.tools[id]; known {
 			return
 		}
-		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name)}
+		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name), StartedAt: now}
 		s.derive()
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s}
 		r.tools[id] = stepRef{lb.item, s}
@@ -195,6 +195,11 @@ func (r *Reducer) stopBlock(e StreamEvent, now int64) {
 // ApplyAssistant 处理一条完整的 assistant 消息（实时会话里每个内容块各来一条）。history 表示来自会话记录：
 // 之后实时送来的同一块内容会被认出来丢掉。
 func (r *Reducer) ApplyAssistant(m Message, history bool) {
+	r.ApplyAssistantAt(m, history, 0)
+}
+
+// ApplyAssistantAt 同 ApplyAssistant，另带这条消息的时刻 at（Unix 毫秒，0 表示未知），用来记没有先经流式创建的工具调用开始时刻。
+func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 	id := m.ID
 	if id == "" {
 		id = r.nextID("m")
@@ -208,7 +213,7 @@ func (r *Reducer) ApplyAssistant(m Message, history bool) {
 		case "thinking":
 			r.finalizeThinking(id, b, lb)
 		case "tool_use":
-			r.finalizeToolUse(id, b, lb)
+			r.finalizeToolUse(id, b, lb, at)
 		}
 	}
 }
@@ -295,11 +300,14 @@ func (r *Reducer) toThought(lb *liveBlock) {
 	lb.item, lb.step = it, nil
 }
 
-func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
+func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
 	input := b.input()
 	if lb != nil {
 		if b.Name != "" {
 			lb.step.Name = b.Name
+		}
+		if lb.step.StartedAt == 0 && at > 0 {
+			lb.step.StartedAt = at
 		}
 		lb.step.Input, lb.step.Clipped = input, b.Clipped
 		lb.step.derive()
@@ -314,13 +322,16 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 	switch {
 	case !known:
 		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning,
-			Subagent: launchesSubagent(b.Name)}
+			Subagent: launchesSubagent(b.Name), StartedAt: max(at, 0)}
 		s.derive()
 		r.tools[stepID] = stepRef{r.appendStep(s), s}
 	case ref.step.Input == nil:
 		if b.Name != "" {
 			ref.step.Name = b.Name
 			ref.step.Subagent = ref.step.Subagent || launchesSubagent(b.Name)
+		}
+		if ref.step.StartedAt == 0 && at > 0 {
+			ref.step.StartedAt = at
 		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
 		ref.step.derive()
@@ -334,6 +345,7 @@ type UserOptions struct {
 	UUID        string         // 这条消息在记录里的 uuid
 	Peer        string         // 另一个会话发来的（会话互通）时，发信会话的名字
 	Result      *ToolUseResult // 事件上的 tool_use_result
+	At          int64          // 这条消息的时刻（Unix 毫秒，0 表示未知），用来记工具调用结束时刻
 }
 
 // ApplyUser 处理一条 user 消息：工具结果回填到对应的那一步；replay（会话记录里的）时文字内容是用户当时的输入。
@@ -370,6 +382,9 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 			s.Subagent, s.agent = true, agent
 		}
 		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
+		if opts.At > 0 && s.StartedAt > 0 {
+			s.EndedAt = opts.At
+		}
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed
@@ -470,6 +485,11 @@ func (r *Reducer) image(b Block, sessionFile, liveKey string) *Image {
 // FinishTurn：一轮结束（或进程退出），把还显示为进行中的内容收口，去掉空的回答。keepRunningTools 用于载入历史后
 // 还要接着跟读进程的情况：最后那几步其实还在跑。
 func (r *Reducer) FinishTurn(keepRunningTools bool) {
+	r.FinishTurnAt(keepRunningTools, 0)
+}
+
+// FinishTurnAt 同 FinishTurn，另带收口时刻 at（Unix 毫秒，0 表示未知），用来记被中断的工具调用结束时刻。
+func (r *Reducer) FinishTurnAt(keepRunningTools bool, at int64) {
 	kept := r.Items[:0]
 	for _, it := range r.Items {
 		switch {
@@ -478,7 +498,7 @@ func (r *Reducer) FinishTurn(keepRunningTools bool) {
 			touch(it)
 		case it.Kind == KindWork && it.Running():
 			for _, s := range it.Steps {
-				finishStep(s, keepRunningTools)
+				finishStep(s, keepRunningTools, at)
 			}
 			touch(it)
 		}
@@ -492,10 +512,13 @@ func (r *Reducer) FinishTurn(keepRunningTools bool) {
 }
 
 // finishStep 收口一步：思考停下；还在跑的工具算中断（keepRunningTools 时不动）。
-func finishStep(s *Step, keepRunningTools bool) {
+func finishStep(s *Step, keepRunningTools bool, at int64) {
 	s.Running = false
 	if s.Status == ToolRunning && !keepRunningTools {
 		s.Status = ToolFailed
+		if at > 0 && s.StartedAt > 0 && s.EndedAt == 0 {
+			s.EndedAt = at
+		}
 		if s.Result == "" {
 			s.setResult(locales.M("stepInterrupted"))
 		}

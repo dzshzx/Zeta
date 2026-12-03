@@ -200,6 +200,28 @@ class ChatItemJsonTest {
         assertEquals(null, (chatItemOf(dropZero(chatItemJson(own)) as JsonObject) as UserItem).peer)
     }
 
+    /** 工具步骤的起止时刻读出来、写回去不丢，并能按运行中/已完成正确算耗时。 */
+    @Test
+    fun toolStepsKeepTimestampsAndComputeElapsed() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w","steps":[""" +
+                        """{"kind":"tool","id":"t1","name":"Bash","status":"running","started_at":10000},""" +
+                        """{"kind":"tool","id":"t2","name":"Bash","status":"success","started_at":20000,"ended_at":25300},""" +
+                        """{"kind":"tool","id":"t3","name":"Read","status":"success"}]}""",
+                )
+                .jsonObject
+        val work = chatItemOf(o) as WorkItem
+        val (running, done, legacy) = work.steps.map { it as ToolStep }
+        assertEquals(10_000L, running.startedAt)
+        assertEquals(0L, running.endedAt)
+        assertEquals(5_200L, running.elapsedMs(15_200L))
+        assertEquals(0L, running.elapsedMs(8_000L))
+        assertEquals(5_300L, done.elapsedMs(99_000L))
+        assertEquals(null, legacy.elapsedMs(99_000L))
+        assertEquals(dropZero(o), dropZero(chatItemJson(work)))
+    }
+
     @Test
     fun unknownKindsKeepTheirPlace() {
         val items =

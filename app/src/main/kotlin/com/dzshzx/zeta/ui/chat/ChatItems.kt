@@ -58,6 +58,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
+import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -72,6 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
+import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
@@ -550,6 +552,7 @@ fun WorkCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = rememberWorkInk()
@@ -582,6 +585,9 @@ fun WorkCard(
                 color = ink.muted,
                 modifier = Modifier.weight(1f),
             )
+            if (!trailing.isNullOrEmpty()) {
+                StepElapsedText(trailing)
+            }
             Chevron(expanded)
         }
         content()
@@ -612,6 +618,7 @@ fun WorkGroup(
             else ->
                 if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
         }
+    val runningElapsed = runningTool?.let { rememberStepElapsed(it) }
     WorkCard(
         icon = workIcon(running),
         iconTint = if (running != null) colors.primary else ink.icon,
@@ -620,6 +627,7 @@ fun WorkGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        trailing = runningElapsed,
     ) {
         // 折叠着也直接露出改了哪些文件
         if (!expanded) CollapsedFileChanges(item.steps, onShowAll = { expanded = true })
@@ -808,18 +816,51 @@ private fun WorkStepHeaderRow(
             color = ink.muted,
             modifier = Modifier.weight(1f),
         )
-        ToolStatusDot(summary.status)
+        ToolStatusTrail(step)
         if (step is ToolStep) ChatPlatform.current.ToolStepAction(step)
         WorkStepOpener(step, subagent, expandable, expanded)
     }
 }
 
 @Composable
-private fun ToolStatusDot(status: ToolStatus?) {
-    when (status) {
-        ToolStatus.Success -> StatusDot(MiuixTheme.colorScheme.success, Strings.chatDone())
-        ToolStatus.Failed -> StatusDot(MiuixTheme.colorScheme.error, Strings.chatFailed())
-        else -> Unit
+private fun rememberStepElapsed(step: ToolStep): String? {
+    val now = if (step.running && step.startedAt > 0L) rememberNow(1_000) else 0L
+    val ms = step.elapsedMs(now) ?: return null
+    if (!step.running && ms < 1_000L) return null
+    return formatElapsed(ms)
+}
+
+@Composable
+private fun StepElapsedText(text: String) {
+    Text(
+        text = text,
+        style =
+            MiuixTheme.textStyles.footnote1.copy(
+                fontSize = 12.sp,
+                fontFeatureSettings = "tnum",
+            ),
+        color = rememberWorkInk().muted,
+        maxLines = 1,
+        modifier = Modifier.padding(start = 8.dp),
+    )
+}
+
+@Composable
+private fun ToolStatusTrail(step: WorkStep) {
+    val tool = step as? ToolStep ?: return
+    val elapsed = rememberStepElapsed(tool)
+    when (tool.status) {
+        ToolStatus.Running -> if (elapsed != null) StepElapsedText(elapsed)
+        ToolStatus.Success ->
+            StatusDot(
+                MiuixTheme.colorScheme.success,
+                if (elapsed != null) "${Strings.chatDone()} · $elapsed" else Strings.chatDone(),
+            )
+        ToolStatus.Failed ->
+            StatusDot(
+                MiuixTheme.colorScheme.error,
+                if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
+            )
     }
 }
 

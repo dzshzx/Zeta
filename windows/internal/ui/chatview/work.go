@@ -2,7 +2,9 @@ package chatview
 
 import (
 	"strings"
+	"time"
 
+	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -47,6 +49,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			}
 			stepLeadIcon(c, ic, running != nil)
 			stepTitleText(c, workTitle(it.Steps, running)).Grow(1)
+			ch.runningStepElapsed(c, running)
 			if *open {
 				ui.Box(c).Size(17, 17).Shrink(0) // 给同一位置的整组收起按钮留空
 			} else {
@@ -150,7 +153,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	header := func(progress float32, expandable bool) {
 		stepLeadIcon(c, stepIcon(s), s.Running())
 		stepTitleText(c, title).Grow(1)
-		statusMark(c, s)
+		ch.statusMark(c, s)
 		if expandable {
 			chevron(c, progress)
 		}
@@ -254,25 +257,73 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 		FillWidth().Padding(8, 10).Radius(10).Background(bg)
 }
 
-// statusMark 是工具调用标题行末尾的结果：绿点「已完成」或红点「失败」；思考和还在跑的没有。
-func statusMark(c *ui.Context, s items.Step) {
+// statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；
+// 已完成或失败的显示绿点/红点标签，耗时满 1 秒时附带总耗时；思考步骤没有。
+func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
+	if s.Kind != items.Tool {
+		return
+	}
+	if s.Running() {
+		if s.StartedAt > 0 {
+			c.After(time.Second)
+			if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
+				stepElapsedLabel(c, elapsed)
+			}
+		}
+		return
+	}
 	t := c.Theme()
 	var dot ui.Color
 	var label string
-	switch {
-	case s.Kind != items.Tool:
-		return
-	case s.Status == items.ToolSuccess:
+	switch s.Status {
+	case items.ToolSuccess:
 		dot, label = t.Success, locales.ChatStepDone()
-	case s.Status == items.ToolFailed:
+	case items.ToolFailed:
 		dot, label = t.Danger, locales.ChatStepFailed()
 	default:
 		return
+	}
+	if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
+		label += " · " + elapsed
 	}
 	ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
 		ui.Text(c, label).FontSize(12).TextColor(t.Text.Alpha(0.7)).SingleLine()
 	})
+}
+
+func (ch *Chat) runningStepElapsed(c *ui.Context, running *items.Step) {
+	if running == nil || running.Kind != items.Tool || running.StartedAt <= 0 {
+		return
+	}
+	c.After(time.Second)
+	if elapsed := ch.stepElapsedText(c, *running); elapsed != "" {
+		stepElapsedLabel(c, elapsed)
+	}
+}
+
+func (ch *Chat) nowMs() int64 {
+	if ch.Now != nil {
+		return ch.Now().UnixMilli()
+	}
+	return time.Now().UnixMilli()
+}
+
+// stepElapsedText 返回工具步骤的耗时文字（按界面语言）：进行中时始终返回已执行时间，
+// 已完成时耗时满 1 秒才返回，其余情况返回空串。
+func (ch *Chat) stepElapsedText(c *ui.Context, s items.Step) string {
+	ms, ok := s.ElapsedMs(ch.nowMs())
+	if !ok {
+		return ""
+	}
+	if !s.Running() && ms < 1000 {
+		return ""
+	}
+	return tasks.FormatElapsedIn(c.Locale(), ms)
+}
+
+func stepElapsedLabel(c *ui.Context, text string) {
+	ui.Text(c, text).FontSize(12).TextColor(inkOf(c.Theme()).muted).SingleLine().Shrink(0)
 }
 
 // chevron 是展开箭头：收着朝右，展开时转到朝下；progress 是展开到了哪（0 到 1）。

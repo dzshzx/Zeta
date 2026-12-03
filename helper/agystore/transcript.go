@@ -318,7 +318,11 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if call, ok := tb.pendingCalls.pop(st); ok {
-		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media)), owner)
+		ev := genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media))
+		if ts := parseISOMillis(st.CreatedAt); ts > 0 {
+			ev["timestamp"] = ts
+		}
+		tb.tl.add(ev, owner)
 	}
 }
 
@@ -438,7 +442,11 @@ func plannerEventFor(st rawStep, sessionID string) map[string]any {
 	if usage != nil {
 		msg["usage"] = usage
 	}
-	return map[string]any{"type": "assistant", "message": msg}
+	ev := map[string]any{"type": "assistant", "message": msg}
+	if ts := parseISOMillis(st.CreatedAt); ts > 0 {
+		ev["timestamp"] = ts
+	}
+	return ev
 }
 
 // NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
