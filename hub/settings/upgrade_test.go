@@ -5,9 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
+	"reflect"
 	"testing"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -56,61 +55,43 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	// 设备清单
-	want := []sshlink.Host{{ID: "r-upgrade", CustomName: "升级测试主机", Target: "ssh://zeta-upgrade@127.0.0.1:1",
-		Home: "/home/zeta-upgrade", DefaultCwd: "/home/zeta-upgrade", Via: sshlink.ViaDebian, Off: true}}
-	if got := s.Hosts(); !slices.Equal(got, want) {
-		t.Errorf("设备清单：%+v，要 %+v", got, want)
-	}
-
-	// 设置：都和默认不同，读出来是默认值就是没读到
-	if got := s.Backend(); got != settings.Local {
-		t.Errorf("backend：%q", got)
-	}
-	if !s.PaneAll() {
-		t.Error("paneAll 没读到")
-	}
-	if dark, set := s.Dark(); !dark || !set {
-		t.Errorf("dark：%v %v", dark, set)
-	}
-	if got := s.SessionSort(); got != settings.SortCreated {
-		t.Errorf("desktopSessionSort：%q", got)
-	}
-	if !s.AutoLoadRemoteImages() {
-		t.Error("autoLoadRemoteImages 没读到")
-	}
-	if s.AutoUpdateCheck() {
-		t.Error("autoUpdateCheck 应是关的")
-	}
-	if got := s.UpdateCheckedAt(); !got.Equal(time.UnixMilli(1767225600000)) {
-		t.Errorf("updateCheckedAt：%v", got)
-	}
-	if got := s.UpdateNotified(); got != 990 {
-		t.Errorf("updateNotified：%d", got)
-	}
-	if got := s.LocalCwd(); got != "/tmp" {
-		t.Errorf("localCwd：%q", got)
-	}
-	if got := s.LocalName(); got != "升级测试手机" {
-		t.Errorf("localName（本机自定义名称）：%q", got)
-	}
+	dark, darkSet := s.Dark()
 	local := claudecfg.DeviceSettings(s.Store(), settings.Local)
-	if local.AutoTitle() || local.CompactPercent() != 42 || local.DefaultHarness() != "agy" {
-		t.Errorf("本机的 remoteClaude：autoTitle %v，压缩时机 %d，默认工具 %q", local.AutoTitle(), local.CompactPercent(),
-			local.DefaultHarness())
+	// 设置都和默认不同，读出来是默认值就是没读到
+	for _, c := range []struct {
+		what      string
+		got, want any
+	}{
+		{"设备清单", s.Hosts(), []sshlink.Host{{ID: "r-upgrade", CustomName: "升级测试主机",
+			Target: "ssh://zeta-upgrade@127.0.0.1:1", Home: "/home/zeta-upgrade", DefaultCwd: "/home/zeta-upgrade",
+			Via: sshlink.ViaDebian, Off: true}}},
+		{"backend", s.Backend(), settings.Local},
+		{"paneAll", s.PaneAll(), true},
+		{"dark", [2]bool{dark, darkSet}, [2]bool{true, true}},
+		{"desktopSessionSort", s.SessionSort(), settings.SortCreated},
+		{"autoLoadRemoteImages", s.AutoLoadRemoteImages(), true},
+		{"autoUpdateCheck", s.AutoUpdateCheck(), false},
+		{"updateCheckedAt", s.UpdateCheckedAt().UnixMilli(), int64(1767225600000)},
+		{"updateNotified", s.UpdateNotified(), 990},
+		{"localCwd", s.LocalCwd(), "/tmp"},
+		{"localName（本机自定义名称）", s.LocalName(), "升级测试手机"},
+		{"本机的 autoTitle", local.AutoTitle(), false},
+		{"本机的压缩时机", local.CompactPercent(), 42},
+		{"本机的默认工具", local.DefaultHarness(), "agy"},
+		{"r-upgrade 的 autoTitle", claudecfg.DeviceSettings(s.Store(), "r-upgrade").AutoTitle(), false},
+		{"常用指令", s.Prompts(), []settings.SavedPrompt{{ID: "upgrade-prompt-1", Name: "升级测试指令",
+			Text: "upgrade test prompt"}}},
+	} {
+		if !reflect.DeepEqual(c.got, c.want) {
+			t.Errorf("%s：%+v，要 %+v", c.what, c.got, c.want)
+		}
 	}
-	if claudecfg.DeviceSettings(s.Store(), "r-upgrade").AutoTitle() {
-		t.Error("r-upgrade 的 autoTitle 应是关的")
-	}
+	checkDrafts(t, hub)
+}
 
-	// 常用指令
-	prompts := []settings.SavedPrompt{{ID: "upgrade-prompt-1", Name: "升级测试指令", Text: "upgrade test prompt"}}
-	if got := s.Prompts(); !slices.Equal(got, prompts) {
-		t.Errorf("常用指令：%+v", got)
-	}
-
-	// 草稿和草稿里的图片
+// checkDrafts：新对话的草稿和会话里带图的草稿都在，图片读得出来。
+func checkDrafts(t *testing.T, hub string) {
+	t.Helper()
 	d, err := settings.OpenDrafts(hub)
 	if err != nil {
 		t.Fatal(err)
