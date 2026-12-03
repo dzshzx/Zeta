@@ -374,8 +374,12 @@ for it in "${selected[@]}"; do
       75) result[$name]="失败：排队超时，没拿到模拟器" ;;
       *) result[$name]="失败：没跑到（tools/devicetest 退出码 $rc）" ;;
     esac
-  elif grep -qv $'\t通过\t' <<<"$rows"; then
-    result[$name]="失败：$(grep -vc $'\t通过\t' <<<"$rows") 个测试没过"
+  elif grep -q $'\t失败\t' <<<"$rows"; then
+    result[$name]="失败：$(grep -c $'\t失败\t' <<<"$rows") 个测试没过"
+  elif ((rc != 0)) && ! grep -qs $'\t失败\t' "$dir/summary.tsv"; then
+    # tools/devicetest 没过、却没有哪个测试报失败：测试进程半路崩了或整次超时，正在跑的那个测试没有结果行，
+    # 分不出是哪个类，选中的类都不算过（跳过、假设不成立的测试不算失败）
+    result[$name]="失败：tools/devicetest 退出码 $rc，没有测试报失败（测试进程可能半路崩了，见 devicetest.log）"
   else
     result[$name]=通过
   fi
