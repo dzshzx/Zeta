@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration
@@ -33,10 +34,7 @@ internal class DebianDirectFlow(
     private val onFallbackDebian: ((String) -> Unit)? = null,
     private val onNotice: (title: String, message: String) -> Unit,
     /** 探测一次（在 IO 线程上调用）：目标、已确认的主机公钥、各候选私钥的口令。 */
-    private val probe: (String, String?, Map<String, String>) -> DebianDirectMigration.Outcome =
-        { target, accept, secrets ->
-            DebianDirectMigration.probe(hub, target, accept, secrets)
-        },
+    private val probe: (String, String?, Map<String, String>) -> DebianDirectMigration.Outcome,
 ) {
     var activeTarget by mutableStateOf<String?>(null)
         private set
@@ -175,6 +173,19 @@ internal class DebianDirectFlow(
     }
 }
 
+/**
+ * 从 Debian SSH 配置建立直连时探测一次的做法（在 IO 线程上调用）：主机、目标、已确认的主机公钥、各候选私钥的口令。界面上用真的； 单元测试里进不了
+ * Debian，换成假的，走的还是设置页同一套流程。
+ */
+internal val LocalDebianDirectProbe =
+    staticCompositionLocalOf<
+        (ConversationHub, String, String?, Map<String, String>) -> DebianDirectMigration.Outcome,
+    > {
+        { hub, target, accept, secrets ->
+            DebianDirectMigration.probe(hub, target, accept, secrets)
+        }
+    }
+
 @Composable
 internal fun rememberDebianDirectFlow(
     hub: ConversationHub,
@@ -183,8 +194,9 @@ internal fun rememberDebianDirectFlow(
     onReady: (DebianDirectMigration.Outcome.Ready) -> Unit,
     onFallbackDebian: ((String) -> Unit)? = null,
     onNotice: (title: String, message: String) -> Unit,
-): DebianDirectFlow =
-    remember(hub, allowDebianFallback) {
+): DebianDirectFlow {
+    val probe = LocalDebianDirectProbe.current
+    return remember(hub, allowDebianFallback) {
         DebianDirectFlow(
             hub = hub,
             scope = scope,
@@ -192,8 +204,10 @@ internal fun rememberDebianDirectFlow(
             onReady = onReady,
             onFallbackDebian = onFallbackDebian,
             onNotice = onNotice,
+            probe = { target, accept, secrets -> probe(hub, target, accept, secrets) },
         )
     }
+}
 
 /** 渲染 [DebianDirectFlow] 的指纹信任确认框、口令输入框与改走 Debian 确认框。 */
 @Composable
