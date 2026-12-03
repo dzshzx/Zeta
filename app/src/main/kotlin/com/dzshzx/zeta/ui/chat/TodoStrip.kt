@@ -4,10 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,7 +24,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -46,11 +41,13 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.StatusMark
+import com.dzshzx.zeta.ui.components.StatusMarkKind
+import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -169,9 +166,13 @@ private fun TodoRow(entry: TodoEntry) {
             Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(Modifier.padding(top = 2.dp).size(16.dp), contentAlignment = Alignment.Center) {
-            StatusMark(entry.status)
-        }
+        StatusMark(
+            todoMark(entry.status),
+            StatusMarkSize.Regular,
+            Modifier.padding(top = 2.dp).semantics {
+                if (entry.status == TodoStatus.Completed) contentDescription = Strings.chatDone()
+            },
+        )
         Spacer(Modifier.width(9.dp))
         Text(
             text =
@@ -197,54 +198,19 @@ private fun TodoRow(entry: TodoEntry) {
     }
 }
 
-/** 完成：绿底对勾；进行中：主题色圆圈里一个实心点；待做：空心圆圈。 */
-@Composable
-private fun StatusMark(status: TodoStatus) {
-    val colors = MiuixTheme.colorScheme
+/** 待办一项的状态对应的记号：完成、进行中、待做。 */
+private fun todoMark(status: TodoStatus): StatusMarkKind =
     when (status) {
-        TodoStatus.Completed ->
-            Box(
-                Modifier.size(15.dp).clip(CircleShape).background(statusColor(StatusTone.Success)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    MiuixSymbolIcons.Ok,
-                    contentDescription = Strings.chatDone(),
-                    modifier = Modifier.size(11.dp),
-                    tint = colors.onPrimary,
-                )
-            }
-        TodoStatus.InProgress ->
-            Box(
-                Modifier.size(15.dp).border(1.5.dp, statusColor(StatusTone.Running), CircleShape),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    Modifier.size(6.dp)
-                        .clip(CircleShape)
-                        .background(statusColor(StatusTone.Running)),
-                )
-            }
-        TodoStatus.Pending ->
-            Box(Modifier.size(15.dp).border(1.2.dp, statusColor(StatusTone.Neutral), CircleShape))
+        TodoStatus.Completed -> StatusMarkKind.Done
+        TodoStatus.InProgress -> StatusMarkKind.Running
+        TodoStatus.Pending -> StatusMarkKind.Idle
     }
-}
 
-/** 完成比例的小圆环；全部完成时是绿色对勾。 */
+/** 完成比例的小圆环；全部完成时是完成记号。 */
 @Composable
 private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
     if (allDone) {
-        Box(
-            Modifier.size(16.dp).clip(CircleShape).background(statusColor(StatusTone.Success)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                MiuixSymbolIcons.Ok,
-                contentDescription = null,
-                modifier = Modifier.size(11.dp),
-                tint = MiuixTheme.colorScheme.onPrimary,
-            )
-        }
+        StatusMark(StatusMarkKind.Done, StatusMarkSize.Regular)
         return
     }
     val track = MiuixTheme.colorScheme.secondaryContainer

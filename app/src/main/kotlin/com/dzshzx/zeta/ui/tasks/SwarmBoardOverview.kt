@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,11 +11,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,13 +25,16 @@ import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
+import com.dzshzx.zeta.ui.components.StatusDot
+import com.dzshzx.zeta.ui.components.StatusMark
+import com.dzshzx.zeta.ui.components.StatusMarkKind
+import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -387,23 +386,21 @@ private fun MemberStatusEnd(
     }
 }
 
+/** 成员名前的状态：等待分配是空闲记号，其余是状态圆点。占一个紧凑记号的宽，各行的名字对齐。 */
 @Composable
 private fun MemberStatusDot(status: String, alert: StatusTone?) {
-    val color = statusColor(alert ?: memberDotTone(status))
-    if (alert == null && status.equals("waiting", ignoreCase = true)) {
-        Box(Modifier.size(8.dp).clip(CircleShape).border(1.5.dp, color, CircleShape))
-    } else {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+    Box(Modifier.size(StatusMarkSize.Compact.diameter), contentAlignment = Alignment.Center) {
+        if (alert == null && status.equals("waiting", ignoreCase = true)) {
+            StatusMark(StatusMarkKind.Idle, StatusMarkSize.Compact)
+        } else {
+            StatusDot(alert ?: memberDotTone(status))
+        }
     }
 }
 
-/** 没有告警时成员状态点的语义：工作中进行中，等待中性（空心环），其余停用。有告警时点和状态文字都用告警的语义。 */
+/** 没有告警时成员状态点的语义：工作中进行中，其余停用。有告警时点和状态文字都用告警的语义。 */
 private fun memberDotTone(status: String): StatusTone =
-    when {
-        status.equals("working", ignoreCase = true) -> StatusTone.Running
-        status.equals("waiting", ignoreCase = true) -> StatusTone.Neutral
-        else -> StatusTone.Disabled
-    }
+    if (status.equals("working", ignoreCase = true)) StatusTone.Running else StatusTone.Disabled
 
 /** 没有告警时成员状态文字的语义：工作中进行中，其余中性。 */
 private fun memberTextTone(status: String): StatusTone =
