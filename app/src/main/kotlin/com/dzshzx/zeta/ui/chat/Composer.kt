@@ -93,7 +93,6 @@ import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanel
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
