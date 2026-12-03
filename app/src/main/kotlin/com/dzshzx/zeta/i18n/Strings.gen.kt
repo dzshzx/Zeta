@@ -6842,7 +6842,7 @@ object Strings {
     /**
      * 「刷新」
      *
-     * 文件浏览页右上角菜单项。
+     * 文件浏览页、远程目录选择页顶栏的刷新键（读屏念的名字）。
      */
     fun setupLinuxFilesRefresh(): String = catalog.say("setupLinuxFilesRefresh")
 
@@ -14302,16 +14302,9 @@ object Strings {
     fun settingsAccountsQuota(): String = catalog.say("settingsAccountsQuota")
 
     /**
-     * 「正在刷新…」
-     *
-     * 额度一组的刷新行：正在刷新。
-     */
-    fun settingsAccountsRefreshing(): String = catalog.say("settingsAccountsRefreshing")
-
-    /**
      * 「刷新」
      *
-     * 额度一组的一行，点了重新取额度。
+     * 账号与额度页顶栏的刷新键（读屏念的名字），点了重新取额度。
      */
     fun settingsAccountsRefresh(): String = catalog.say("settingsAccountsRefresh")
 
@@ -16880,7 +16873,7 @@ object Strings {
     /**
      * 「刷新」
      *
-     * MCP 服务器面板右上的按钮，以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。
+     * MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。
      */
     fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
 

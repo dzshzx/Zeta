@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -160,6 +161,16 @@ internal fun AccountsScreen(
                 if (backend == Backends.LOCAL) Strings.settingsAccountsTitle()
                 else Strings.settingsAccountsTitleOnDevice(hub.backendName(backend)),
             onBack = onBack,
+            actions = {
+                if (quota.unavailableNote == null && quota.view != null)
+                    IconActionButton(
+                        MiuixSymbolIcons.Refresh,
+                        Strings.settingsAccountsRefresh(),
+                        enabled = !quota.refreshing,
+                    ) {
+                        quota.refresh(force = true)
+                    }
+            },
             dialogs = {
                 AccountDialogs(
                     confirming = confirming,
@@ -265,7 +276,7 @@ private fun AccountDialogs(
 }
 
 /**
- * 订阅额度：各个时间窗的用量（有的话）和刷新。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；在用账号登录已失效
+ * 订阅额度：各个时间窗的用量（刷新在顶栏）。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；在用账号登录已失效
  * （[QuotaService.loginEnded]）时也只说一句。
  */
 @Composable
@@ -280,25 +291,20 @@ private fun QuotaGroup(quota: QuotaService) {
     }
     // 中枢说不显示额度（还不知道是不是订阅账号）时这一组不画
     val view = quota.view ?: return
-    PreferenceGroup(title = Strings.settingsAccountsQuota(), footer = view.footnote) {
-        if (!view.unavailable && (view.windows.isNotEmpty() || view.extra != null)) {
-            item(key = "windows") {
-                Column(
-                    modifier =
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                ) {
-                    QuotaWindows(view)
-                }
-            }
+    // 没有时间窗可画时，说明（取不到的原因）当作组里唯一的一行
+    if (view.unavailable || (view.windows.isEmpty() && view.extra == null)) {
+        PreferenceGroup(title = Strings.settingsAccountsQuota()) {
+            item(key = "note") { BasicComponent(title = view.footnote) }
         }
-        item(key = "refresh") {
-            BasicComponent(
-                title =
-                    if (quota.refreshing) Strings.settingsAccountsRefreshing()
-                    else Strings.settingsAccountsRefresh(),
-                enabled = !quota.refreshing,
-                onClick = { quota.refresh(force = true) },
-            )
+        return
+    }
+    PreferenceGroup(title = Strings.settingsAccountsQuota(), footer = view.footnote) {
+        item(key = "windows") {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                QuotaWindows(view)
+            }
         }
     }
 }

@@ -5417,7 +5417,7 @@
   },
   "setupLinuxFilesRefresh": "刷新",
   "@setupLinuxFilesRefresh": {
-    "description": "文件浏览页右上角菜单项。"
+    "description": "文件浏览页、远程目录选择页顶栏的刷新键（读屏念的名字）。"
   },
   "setupLinuxFilesWorkDir": "工作目录",
   "@setupLinuxFilesWorkDir": {
@@ -10883,13 +10883,9 @@
   "@settingsAccountsQuota": {
     "description": "账号与额度页上额度一组的标题。"
   },
-  "settingsAccountsRefreshing": "正在刷新…",
-  "@settingsAccountsRefreshing": {
-    "description": "额度一组的刷新行：正在刷新。"
-  },
   "settingsAccountsRefresh": "刷新",
   "@settingsAccountsRefresh": {
-    "description": "额度一组的一行，点了重新取额度。"
+    "description": "账号与额度页顶栏的刷新键（读屏念的名字），点了重新取额度。"
   },
   "settingsAccountsGroup": "账号",
   "@settingsAccountsGroup": {
@@ -12506,7 +12502,7 @@
   },
   "chatMcpRefresh": "刷新",
   "@chatMcpRefresh": {
-    "description": "MCP 服务器面板右上的按钮，以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
+    "description": "MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
   },
   "chatMcpHint": "只对这个对话生效；要长期增删服务器，去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。",
   "@chatMcpHint": {
