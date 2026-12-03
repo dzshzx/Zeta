@@ -3,6 +3,8 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +24,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 // 手机上聊天页的两块：手机本机的 Debian 用不了时的说明，输入栏上方的后台屏幕条。经 AndroidChatPlatform 交给共用的聊天页。
 
@@ -35,7 +40,12 @@ internal fun PhoneUnavailable(
     onOpenSettings: () -> Unit,
 ) {
     when (hub.environment.setup) {
-        SetupState.Checking -> SetupMessage(padding, Strings.chatCheckingEnv(), null)
+        SetupState.Checking ->
+            PageMessage(
+                Modifier.padding(padding),
+                title = Strings.chatCheckingEnv(),
+                loading = true,
+            )
         SetupState.NoRoot -> NoRootMessage(hub, padding, onOpenRemoteHosts)
         else -> NoEnvironmentMessage(hub, padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
     }
@@ -62,10 +72,10 @@ private fun NoRootMessage(
     padding: PaddingValues,
     onOpenRemoteHosts: () -> Unit,
 ) {
-    SetupMessage(
-        padding,
-        Strings.chatNeedRoot(),
-        Strings.chatNeedRootBody(),
+    PageMessage(
+        modifier = Modifier.padding(padding),
+        title = Strings.chatNeedRoot(),
+        message = Strings.chatNeedRootBody(),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -86,10 +96,10 @@ private fun NoEnvironmentMessage(
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    SetupMessage(
-        padding,
-        Strings.chatNoLinuxEnv(),
-        Strings.chatNoLinuxEnvBody(),
+    PageMessage(
+        modifier = Modifier.padding(padding),
+        title = Strings.chatNoLinuxEnv(),
+        message = Strings.chatNoLinuxEnvBody(),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,

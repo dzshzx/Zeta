@@ -78,6 +78,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -133,7 +134,12 @@ internal fun ArtifactsPage(
 
     MiuixPage(title = Strings.chatArtifactsTitle(), onBack = onBack) {
         if (artifacts.isEmpty()) {
-            item(key = "empty") { ArtifactsEmpty() }
+            item(key = "empty") {
+                PageMessage(
+                    Modifier.fillParentMaxHeight(0.8f),
+                    message = Strings.chatArtifactsEmpty(),
+                )
+            }
         }
         if (groups.images.isNotEmpty()) {
             item(key = "images") {
@@ -197,17 +203,6 @@ private fun artifactMeta(item: ArtifactInfo): String {
 
 /** 页面两侧的留白，和设置页的卡片对齐。 */
 private val PageInset = 12.dp
-
-@Composable
-private fun ArtifactsEmpty() {
-    Text(
-        text = Strings.chatArtifactsEmpty(),
-        style = MiuixTheme.textStyles.body2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PageInset + 16.dp, vertical = 24.dp),
-    )
-}
 
 /** 图片卡片的高；宽按图的比例定，限在 [ImageMinRatio]、[ImageMaxRatio] 之间，超出的裁掉（竖长的图露出顶上那一段）。 */
 private val ImageCardHeight = 232.dp
@@ -581,14 +576,7 @@ internal fun ArtifactDocumentPage(
     ) { scope ->
         when (val current = state) {
             DocumentState.Loading -> LoadingPlaceholder(fill = true)
-            DocumentState.Failed ->
-                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = Strings.chatArtifactLoadFailed(),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onBackgroundVariant,
-                    )
-                }
+            DocumentState.Failed -> PageMessage(message = Strings.chatArtifactLoadFailed())
             is DocumentState.Ready -> ArtifactDocumentBody(current, scope, wrapLines)
         }
     }
