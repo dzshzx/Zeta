@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -9,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -17,7 +15,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
@@ -27,7 +24,6 @@ import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
@@ -36,7 +32,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -214,7 +210,6 @@ private fun PlanSheet(
 
 @Composable
 fun DetailBlock(text: String) {
-    val shape = RoundedCornerShape(ZetaCorner.M)
     val colors = MiuixTheme.colorScheme
     Text(
         text = if (text.length > 4000) text.take(4000) + "\n…" else text,
@@ -224,8 +219,7 @@ fun DetailBlock(text: String) {
             Modifier.fillMaxWidth()
                 .padding(vertical = 4.dp)
                 .heightIn(max = 260.dp)
-                .clip(shape)
-                .background(colors.fill4, shape)
+                .nestedBlock()
                 .verticalScroll(rememberScrollState())
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 12.dp, vertical = 10.dp),
