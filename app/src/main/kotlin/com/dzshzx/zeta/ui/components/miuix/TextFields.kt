@@ -16,8 +16,6 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Clear
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -56,7 +54,7 @@ fun TextField(
         if (showClearButton && enabled && value.isNotEmpty()) {
             {
                 FlatIconButton(
-                    icon = MiuixIcons.Clear,
+                    icon = MiuixSymbolIcons.Clear,
                     contentDescription = Strings.commonClear(),
                     size = 40.dp,
                     iconSize = 20.dp,

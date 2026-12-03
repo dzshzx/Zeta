@@ -61,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -76,16 +77,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.GridView
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Import
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -325,11 +316,15 @@ private fun BrowserMenu(
                     listOf(
                         MenuItem(
                             Strings.setupLinuxFilesImportHere(),
-                            MiuixIcons.Import,
+                            MiuixSymbolIcons.Import,
                             onImport,
                             enabled = !LinuxTransfers.running,
                         ),
-                        MenuItem(Strings.setupLinuxFilesRefresh(), MiuixIcons.Refresh, onRefresh),
+                        MenuItem(
+                            Strings.setupLinuxFilesRefresh(),
+                            MiuixSymbolIcons.Refresh,
+                            onRefresh,
+                        ),
                     ),
             ),
             MenuEntry(
@@ -341,7 +336,7 @@ private fun BrowserMenu(
                             { onGo(start) },
                         ),
                         MenuItem(Strings.setupLinuxFilesHome(), ZetaIcons.Home, { onGo(home) }),
-                        MenuItem("/workspace", MiuixIcons.GridView, { onGo("/workspace") }),
+                        MenuItem("/workspace", MiuixSymbolIcons.GridView, { onGo("/workspace") }),
                         MenuItem(Strings.setupLinuxFilesRoot(), ZetaIcons.Storage, { onGo("/") }),
                     ),
             ),
@@ -350,7 +345,7 @@ private fun BrowserMenu(
                     listOf(
                         MenuItem(
                             Strings.setupLinuxFilesCopyCurrentPath(),
-                            MiuixIcons.Copy,
+                            MiuixSymbolIcons.Copy,
                             onCopyPath,
                         ),
                     ),
@@ -369,12 +364,16 @@ private fun PreviewMenu(exportable: Boolean, onExport: () -> Unit, onCopyPath: (
                     listOfNotNull(
                         MenuItem(
                                 Strings.setupLinuxFilesExport(),
-                                MiuixIcons.Download,
+                                MiuixSymbolIcons.Download,
                                 onExport,
                                 enabled = !LinuxTransfers.running,
                             )
                             .takeIf { exportable },
-                        MenuItem(Strings.setupLinuxFilesCopyPath(), MiuixIcons.Copy, onCopyPath),
+                        MenuItem(
+                            Strings.setupLinuxFilesCopyPath(),
+                            MiuixSymbolIcons.Copy,
+                            onCopyPath,
+                        ),
                     ),
             ),
         ),
@@ -580,19 +579,19 @@ private fun EntryRow(
     val colors = MiuixTheme.colorScheme
     val icon =
         when {
-            entry.directory -> MiuixIcons.Folder
+            entry.directory -> MiuixSymbolIcons.Folder
             entry.broken -> ZetaIcons.LinkOff
-            entry.link != null && !entry.regular -> MiuixIcons.Link
-            LinuxFiles.isImage(entry.name) -> MiuixIcons.Image
-            else -> MiuixIcons.File
+            entry.link != null && !entry.regular -> MiuixSymbolIcons.Link
+            LinuxFiles.isImage(entry.name) -> MiuixSymbolIcons.Image
+            else -> MiuixSymbolIcons.File
         }
     val actions =
         listOfNotNull(
-            MenuItem(Strings.setupLinuxFilesCopyPath(), MiuixIcons.Copy, onCopyPath),
+            MenuItem(Strings.setupLinuxFilesCopyPath(), MiuixSymbolIcons.Copy, onCopyPath),
             onExport?.let {
                 MenuItem(
                     Strings.setupLinuxFilesExport(),
-                    MiuixIcons.Download,
+                    MiuixSymbolIcons.Download,
                     it,
                     enabled = !LinuxTransfers.running,
                 )

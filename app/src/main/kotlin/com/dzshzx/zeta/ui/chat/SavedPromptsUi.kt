@@ -34,14 +34,12 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -236,7 +234,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                         listOf(
                             MenuItem(
                                 Strings.composerEdit(),
-                                MiuixIcons.Edit,
+                                MiuixSymbolIcons.Edit,
                                 { ui.startEdit(current) },
                             ),
                             MenuItem(
@@ -258,7 +256,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                         listOf(
                             MenuItem(
                                 Strings.composerDelete(),
-                                MiuixIcons.Delete,
+                                MiuixSymbolIcons.Delete,
                                 { ui.askDelete(current) },
                                 alert = true,
                             ),

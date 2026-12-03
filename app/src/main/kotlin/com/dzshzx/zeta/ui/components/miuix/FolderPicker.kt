@@ -29,8 +29,6 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 对话框里一层层点选目录（添加共享文件夹、引用手机上的文件夹）：Miuix 没有对话框里的目录列表，自己排。
@@ -126,7 +124,7 @@ private fun FolderPickerRow(label: String, onClick: () -> Unit) {
                 .padding(vertical = 10.dp, horizontal = 6.dp),
     ) {
         Icon(
-            imageVector = MiuixIcons.Folder,
+            imageVector = MiuixSymbolIcons.Folder,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = MiuixTheme.colorScheme.primary,

@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -59,8 +60,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -623,7 +622,7 @@ fun BackgroundTaskStrip(
             )
         }
         Icon(
-            imageVector = MiuixIcons.ChevronForward,
+            imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = colors.onSurfaceVariantActions,
@@ -725,7 +724,7 @@ fun BackgroundTasksEntry(
             modifier = Modifier.weight(1f),
         )
         Icon(
-            imageVector = MiuixIcons.ChevronForward,
+            imageVector = MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = colors.onSurfaceVariantActions,

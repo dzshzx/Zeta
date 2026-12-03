@@ -68,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -85,9 +86,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -387,7 +385,7 @@ private fun PickerMenu(
                         ),
                         MenuItem(
                             text = Strings.setupLinuxFilesRefresh(),
-                            icon = MiuixIcons.Refresh,
+                            icon = MiuixSymbolIcons.Refresh,
                             onClick = { if (!checking) onRefresh() },
                         ),
                     ),
@@ -609,7 +607,7 @@ private fun FolderDirRow(entry: RemoteDirEntry, onClick: () -> Unit) {
     ArrowPreference(
         title = entry.name,
         summary = entry.target.takeIf { it.isNotEmpty() }?.let { "→ $it" },
-        startAction = { SettingsIcon(MiuixIcons.Folder) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.Folder) },
         onClick = onClick,
     )
 }

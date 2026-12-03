@@ -70,6 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
@@ -86,14 +87,6 @@ import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Forward
-import top.yukonga.miuix.kmp.icon.extended.MindMap
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val UserBubbleShape =
@@ -191,7 +184,7 @@ private fun PeerHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = MiuixIcons.MindMap,
+            imageVector = MiuixSymbolIcons.MindMap,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = ink.icon,
@@ -345,13 +338,14 @@ private fun userMenuEntries(
     onDelete: (() -> Unit)?,
 ): List<MenuEntry> {
     val main = buildList {
-        add(MenuItem(Strings.chatCopy(), MiuixIcons.Copy, onCopy))
-        if (onSave != null) add(MenuItem(Strings.chatSaveAsPrompt(), MiuixIcons.Favorites, onSave))
-        if (onEdit != null) add(MenuItem(Strings.chatEdit(), MiuixIcons.Edit, onEdit))
+        add(MenuItem(Strings.chatCopy(), MiuixSymbolIcons.Copy, onCopy))
+        if (onSave != null)
+            add(MenuItem(Strings.chatSaveAsPrompt(), MiuixSymbolIcons.Favorites, onSave))
+        if (onEdit != null) add(MenuItem(Strings.chatEdit(), MiuixSymbolIcons.Edit, onEdit))
     }
     val danger =
         if (onDelete != null) {
-            listOf(MenuItem(Strings.chatDelete(), MiuixIcons.Delete, onDelete, alert = true))
+            listOf(MenuItem(Strings.chatDelete(), MiuixSymbolIcons.Delete, onDelete, alert = true))
         } else {
             emptyList()
         }
@@ -649,7 +643,7 @@ fun WorkGroup(
 fun workIcon(running: WorkStep?): ImageVector =
     when (running) {
         is ToolStep -> running.look.iconVector()
-        null -> MiuixIcons.SelectAll
+        null -> MiuixSymbolIcons.SelectAll
         else -> ZetaIcons.Lightbulb
     }
 
@@ -876,7 +870,7 @@ private fun WorkStepOpener(
     when {
         subagent != null ->
             FlatIconButton(
-                icon = MiuixIcons.Forward,
+                icon = MiuixSymbolIcons.Forward,
                 contentDescription = Strings.chatViewSubagentSteps(),
                 size = 26.dp,
                 iconSize = 16.dp,

@@ -39,12 +39,11 @@ import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片组里一页最高多高：更高的图等比缩进去。 */
@@ -61,7 +60,7 @@ private val GalleryPlaceholderHeight = 120.dp
 fun ImageGallery(refs: List<ImageRef>, modifier: Modifier = Modifier) {
     var expanded by rememberSaveable { mutableStateOf(true) }
     WorkCard(
-        icon = MiuixIcons.Image,
+        icon = MiuixSymbolIcons.Image,
         iconTint = rememberWorkInk().icon,
         title = Strings.chatImageCount(refs.size),
         active = false,

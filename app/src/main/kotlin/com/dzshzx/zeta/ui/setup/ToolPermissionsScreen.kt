@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -53,9 +54,6 @@ import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -187,13 +185,13 @@ internal fun ToolPermissionsScreen(
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Refresh,
+                MiuixSymbolIcons.Refresh,
                 Strings.setupToolPermReload(),
                 enabled = !working,
                 onClick = { reloads++ },
             )
             IconActionButton(
-                MiuixIcons.Add,
+                MiuixSymbolIcons.Add,
                 Strings.setupToolPermAddRule(),
                 enabled = editable,
                 onClick = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
@@ -726,7 +724,7 @@ private fun McpPermissionDetail(
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Refresh,
+                MiuixSymbolIcons.Refresh,
                 Strings.setupMcpRefreshTools(),
                 enabled = !loading,
                 onClick = ::load,

@@ -71,15 +71,11 @@ import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Community
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Report
-import top.yukonga.miuix.kmp.icon.extended.Tasks
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.squircle.squircleSurface
@@ -528,11 +524,11 @@ private fun MarkdownAlertBlock(block: MarkdownAlert, scope: MarkdownRenderScope)
 private val MarkdownAlertKind.icon: ImageVector
     get() =
         when (this) {
-            MarkdownAlertKind.Note -> MiuixIcons.Info
+            MarkdownAlertKind.Note -> MiuixSymbolIcons.Info
             MarkdownAlertKind.Tip -> ZetaIcons.Lightbulb
-            MarkdownAlertKind.Important -> MiuixIcons.Community
+            MarkdownAlertKind.Important -> MiuixSymbolIcons.Community
             MarkdownAlertKind.Warning -> ZetaIcons.Warning
-            MarkdownAlertKind.Caution -> MiuixIcons.Report
+            MarkdownAlertKind.Caution -> MiuixSymbolIcons.Report
         }
 
 private val MarkdownAlertKind.label: String
@@ -706,7 +702,7 @@ private fun TaskMarker(
         contentAlignment = Alignment.CenterStart,
     ) {
         Icon(
-            imageVector = if (checked) MiuixIcons.Tasks else ZetaIcons.CheckboxBlank,
+            imageVector = if (checked) MiuixSymbolIcons.Tasks else ZetaIcons.CheckboxBlank,
             contentDescription = null,
             modifier = Modifier.size(17.dp),
             tint = if (checked) MiuixTheme.colorScheme.primary else uncheckedTint,

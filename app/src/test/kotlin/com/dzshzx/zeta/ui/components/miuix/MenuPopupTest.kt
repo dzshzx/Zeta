@@ -24,8 +24,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Sort
 
 /**
  * 挂在元素上的玻璃菜单放在哪：元素比菜单窄时和它水平居中，宽时、挂在图标按钮上时和它右边对齐。借截图测试的 Robolectric 环境，不出图。弹出动画这里验不了： Robolectric
@@ -93,7 +91,7 @@ class MenuPopupTest : ShotTest() {
                     Box(Modifier.fillMaxSize()) {
                         Box(Modifier.align(Alignment.TopCenter).padding(top = 200.dp)) {
                             IconMenuButton(
-                                MiuixIcons.Sort,
+                                MiuixSymbolIcons.Sort1,
                                 "排序",
                                 listOf(MenuEntry(listOf(MenuItem("复制", onClick = {})))),
                             )

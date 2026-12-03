@@ -75,6 +75,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
@@ -95,9 +96,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -522,7 +520,7 @@ private fun ArtifactOtherChipRow(
 private fun CopyStatusIcon(copied: Boolean) {
     val colors = MiuixTheme.colorScheme
     Icon(
-        imageVector = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
+        imageVector = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
         contentDescription =
             if (copied) Strings.chatFilePathCopied() else Strings.chatCopyFilePath(),
         modifier = Modifier.size(13.dp),
@@ -711,7 +709,7 @@ private fun ArtifactDocumentTopBarMenu(
             add(
                 MenuItem(
                     text = Strings.markdownCopyAll(),
-                    icon = MiuixIcons.Copy,
+                    icon = MiuixSymbolIcons.Copy,
                     onClick = { copyText(context, "document", content) },
                 ),
             )
@@ -720,7 +718,7 @@ private fun ArtifactDocumentTopBarMenu(
             add(
                 MenuItem(
                     text = Strings.chatCopyFilePath(),
-                    icon = MiuixIcons.Copy,
+                    icon = MiuixSymbolIcons.Copy,
                     onClick = { copyText(context, "path", docPath) },
                 ),
             )

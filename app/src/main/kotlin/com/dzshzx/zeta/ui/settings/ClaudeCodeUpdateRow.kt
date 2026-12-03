@@ -15,14 +15,13 @@ import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.installCli
 import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
 import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Update
 
 /**
  * 远程主机页上命令行工具 [harness] 的一行（标题是工具描述里的全名）：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑更新 （docs/core.md「主机」的
@@ -56,7 +55,7 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
     BasicComponent(
         title = title,
         summary = cliRowSummary(busyAction, note, notInstalled),
-        startAction = { SettingsIcon(MiuixIcons.Update, enabled = usable) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
             PreferenceValue(cliVersionLabel(loaded, version), clickable = usable)
         },

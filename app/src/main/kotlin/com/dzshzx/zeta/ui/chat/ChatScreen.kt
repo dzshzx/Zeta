@@ -96,6 +96,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -126,15 +127,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -408,7 +400,11 @@ private fun ChatTopBar(
                 backdrop = backdrop,
                 navigationIcon = {
                     onOpenPane?.let {
-                        IconActionButton(MiuixIcons.Sidebar, Strings.chatHistory(), onClick = it)
+                        IconActionButton(
+                            MiuixSymbolIcons.Sidebar,
+                            Strings.chatHistory(),
+                            onClick = it,
+                        )
                     }
                 },
                 actions = {
@@ -1293,7 +1289,7 @@ private fun OverflowMenu(
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconActionButton(
-            icon = MiuixIcons.More,
+            icon = MiuixSymbolIcons.More,
             contentDescription = Strings.componentsMore(),
             holdDownState = expanded,
             onClick = { expanded = true },
@@ -1349,7 +1345,7 @@ private fun overflowEntries(
                     ),
                     MenuItem(
                         Strings.chatFindInChat(),
-                        MiuixIcons.Search,
+                        MiuixSymbolIcons.Search,
                         { onFind?.invoke() },
                         enabled = onFind != null,
                     ),
@@ -1358,21 +1354,21 @@ private fun overflowEntries(
                             text =
                                 if (launchActive) "${Strings.composerLaunch()} ●"
                                 else Strings.composerLaunch(),
-                            icon = MiuixIcons.Tune,
+                            icon = MiuixSymbolIcons.Tune,
                             onClick = it,
                         )
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     MenuItem(
                             Strings.chatArtifactsCount(artifactCount),
-                            MiuixIcons.Folder,
+                            MiuixSymbolIcons.Folder,
                             onArtifacts,
                         )
                         .takeIf { artifactCount > 0 },
                     onCopyLink?.let {
-                        MenuItem(Strings.chatCopySessionLink(), MiuixIcons.Link, it)
+                        MenuItem(Strings.chatCopySessionLink(), MiuixSymbolIcons.Link, it)
                     },
-                    MenuItem(Strings.chatSettings(), MiuixIcons.Settings, onOpenSettings),
+                    MenuItem(Strings.chatSettings(), MiuixSymbolIcons.Settings, onOpenSettings),
                 ),
         ),
     )
@@ -1458,7 +1454,7 @@ private fun EmptyState(
                 )
                 Spacer(Modifier.width(4.dp))
                 Icon(
-                    MiuixIcons.Edit,
+                    MiuixSymbolIcons.Edit,
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.65f),

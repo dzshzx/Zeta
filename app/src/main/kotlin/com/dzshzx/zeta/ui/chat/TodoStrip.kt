@@ -46,15 +46,13 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -131,7 +129,11 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
                 modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(chevron),
                 tint = colors.onBackgroundVariant,
             )
-            ActionIcon(MiuixIcons.Close, Strings.chatTodoDismiss(), colors.onBackgroundVariant) {
+            ActionIcon(
+                MiuixSymbolIcons.Close1,
+                Strings.chatTodoDismiss(),
+                colors.onBackgroundVariant,
+            ) {
                 dismissed = signature
             }
         }
@@ -203,7 +205,7 @@ private fun StatusMark(status: TodoStatus) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    MiuixIcons.Ok,
+                    MiuixSymbolIcons.Ok,
                     contentDescription = Strings.chatDone(),
                     modifier = Modifier.size(11.dp),
                     tint = colors.onPrimary,
@@ -230,7 +232,7 @@ private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                MiuixIcons.Ok,
+                MiuixSymbolIcons.Ok,
                 contentDescription = null,
                 modifier = Modifier.size(11.dp),
                 tint = MiuixTheme.colorScheme.onPrimary,

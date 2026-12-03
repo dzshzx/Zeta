@@ -44,14 +44,12 @@ import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.drawFrame
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片上方的“后台屏幕”条：这个对话的后台屏幕在用时出现，带实时缩略图和上面的应用名。 休眠时缩略图是休眠前那一帧，调暗显示。点它打开全屏查看（会唤醒）；右边是“移到主屏”和“关闭”。 */
@@ -106,10 +104,14 @@ internal fun AgentDisplayStrip(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ActionIcon(MiuixIcons.ExpandMore, Strings.chatMoveToMain(), colors.primary) {
+        ActionIcon(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain(), colors.primary) {
             phone.moveToMainByUser()
         }
-        ActionIcon(MiuixIcons.Close, Strings.chatCloseAgentDisplay(), colors.onBackgroundVariant) {
+        ActionIcon(
+            MiuixSymbolIcons.Close1,
+            Strings.chatCloseAgentDisplay(),
+            colors.onBackgroundVariant,
+        ) {
             phone.closeAgentDisplayByUser()
         }
     }
@@ -152,7 +154,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ActionIcon(MiuixIcons.Close, Strings.chatCloseView(), Color.White, onDismiss)
+                ActionIcon(MiuixSymbolIcons.Close1, Strings.chatCloseView(), Color.White, onDismiss)
             }
             Box(
                 Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),

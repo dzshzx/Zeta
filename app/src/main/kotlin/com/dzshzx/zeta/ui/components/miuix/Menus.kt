@@ -58,8 +58,6 @@ import top.yukonga.miuix.kmp.glass.GlassSecondaryPopup
 import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
@@ -361,7 +359,7 @@ fun TopBarMoreMenu(entries: List<MenuEntry>) {
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconActionButton(
-            icon = MiuixIcons.More,
+            icon = MiuixSymbolIcons.More,
             contentDescription = Strings.componentsMore(),
             holdDownState = expanded,
             onClick = { expanded = true },
@@ -378,7 +376,13 @@ fun RowMoreMenu(
     modifier: Modifier = Modifier,
     iconSize: Dp = 24.dp,
 ) {
-    IconMenuButton(MiuixIcons.More, contentDescription, entries, modifier, iconSize = iconSize)
+    IconMenuButton(
+        MiuixSymbolIcons.More,
+        contentDescription,
+        entries,
+        modifier,
+        iconSize = iconSize,
+    )
 }
 
 /**

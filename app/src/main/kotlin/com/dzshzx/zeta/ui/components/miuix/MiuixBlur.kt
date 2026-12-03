@@ -16,8 +16,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurDefaults
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
@@ -61,32 +59,37 @@ class BottomBarGlass internal constructor(internal val page: Backdrop) {
 @Composable
 fun rememberBottomBarGlass(page: Backdrop): BottomBarGlass {
     val glass = remember(page) { BottomBarGlass(page) }
-    glass.buttons = rememberLayerBackdrop {
-        with(glass.page) {
-            drawBackdrop(this@rememberLayerBackdrop, glass.coordinates?.takeIf { it.isAttached })
-        }
-        drawContent()
-    }
+    // 栏只录一遍：屏幕上画这一份，按钮取样的图是「页面背景 + 这一份」，页面背景只垫在录下的图里。
+    glass.buttons =
+        rememberLayerBackdrop(
+            onDrawUnderlay = {
+                with(glass.page) {
+                    drawBackdrop(
+                        this@rememberLayerBackdrop,
+                        glass.coordinates?.takeIf { it.isAttached },
+                    )
+                }
+            },
+        )
     return glass
 }
 
 /**
- * 从屏幕底边往上渐渐淡掉的毛玻璃，没有分明的边，是玻璃顶栏那条渐进模糊倒过来：同样的模糊半径和曲线、同样掺两成底色、同样一层往中间淡掉的 压暗（顶栏的数值见 Miuix 的
+ * 从屏幕底边往上渐渐淡掉的毛玻璃，没有分明的边，是玻璃顶栏那条渐进模糊倒过来：同样的模糊半径和曲线、不掺底色、同样一层往中间淡掉的压暗（顶栏的数值见 Miuix 的
  * GlassTopAppBar）。铺在录制范围之外的栏后面（铺在里面会模糊到自己）。
  */
 @Composable
 fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
     val surface = MiuixTheme.colorScheme.surface
-    val blend = remember(surface) { listOf(BlendColorEntry(surface.copy(alpha = 0.2f))) }
     val scrim =
         remember(surface) {
             Brush.verticalGradient(
                 0f to Color.Transparent,
                 0.1f to surface.copy(alpha = 0.05f),
                 0.25f to surface.copy(alpha = 0.16f),
-                0.5f to surface.copy(alpha = 0.32f),
-                0.75f to surface.copy(alpha = 0.44f),
-                1f to surface.copy(alpha = 0.50f),
+                0.5f to surface.copy(alpha = 0.34f),
+                0.75f to surface.copy(alpha = 0.48f),
+                1f to surface.copy(alpha = 0.56f),
             )
         }
     return onGloballyPositioned { glass.coordinates = it }
@@ -96,7 +99,6 @@ fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
             shape = RectangleShape,
             gradient = BottomBarGradient,
             blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
-            colors = BlurDefaults.blurColors(blendColors = blend),
         )
         .drawWithContent {
             drawContent()
@@ -105,10 +107,12 @@ fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
 }
 
 /** 和玻璃顶栏同一条曲线，方向朝上。 */
-private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.25f)
+private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
 
 /**
- * 一页的毛玻璃：把页面录在窗口底色上的背景图，玻璃顶栏和页面上弹出的东西都用它；毛玻璃关掉或系统不支持运行时着色器时为 null。页面骨架这样接：
+ * 一页的毛玻璃：把页面录在窗口底色上的背景图，玻璃顶栏和页面上弹出的东西都用它；毛玻璃关掉或系统不支持运行时着色器时为 null。
+ *
+ * 录制范围只录一遍，屏幕上显示的就是录下的这一层，底色也会先涂在屏幕上；各调用方的录制范围下面本来就是不透明的同一底色，所以看不出区别。页面骨架这样接：
  *
  * ```
  * val pageBackdrop = rememberPageBackdrop()
@@ -121,8 +125,5 @@ private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.25f)
 fun rememberPageBackdrop(): LayerBackdrop? {
     if (!LocalMiuixBlurEnabled.current || !isRuntimeShaderSupported()) return null
     val background = MiuixTheme.colorScheme.surface
-    return rememberLayerBackdrop {
-        drawRect(background)
-        drawContent()
-    }
+    return rememberLayerBackdrop(backgroundColor = background)
 }

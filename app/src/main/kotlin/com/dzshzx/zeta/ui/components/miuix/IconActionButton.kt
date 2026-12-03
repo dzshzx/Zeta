@@ -25,9 +25,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.glass.GlassIconButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
@@ -160,7 +157,7 @@ fun CopyIconButton(
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val (copied, markCopied) = rememberCopiedFeedback(text)
     FlatIconButton(
-        icon = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
+        icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
         contentDescription = if (copied) copiedContentDescription else contentDescription,
         size = size,
         iconSize = iconSize,

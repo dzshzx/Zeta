@@ -68,6 +68,8 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         show = show,
         onDismissRequest = onDismissRequest,
         backdrop = LocalPageBackdrop.current,
+        // 内容滚动时从标题栏下面穿过、带渐进模糊；内容按 padding 让出标题栏。
+        progressiveBlur = true,
         title = login?.let { Strings.chatMcpLoginTitle(it.name) } ?: Strings.chatMcpServers(),
         endAction = {
             CompositionLocalProvider(LocalInGlassTopBar provides true) {

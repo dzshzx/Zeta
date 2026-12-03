@@ -34,6 +34,7 @@ import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -43,10 +44,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Layers
-import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -74,7 +71,7 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
         item {
             ArrowPreference(
                 title = Strings.aboutLicense(),
-                startAction = { SettingsIcon(MiuixIcons.Notes) },
+                startAction = { SettingsIcon(MiuixSymbolIcons.Notes) },
                 endActions = { PreferenceValue("GPL-3.0") },
                 onClick = { onOpenSubPage(SettingsSubPage.License) },
             )
@@ -82,14 +79,14 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
         item {
             ArrowPreference(
                 title = Strings.aboutOpenSource(),
-                startAction = { SettingsIcon(MiuixIcons.Layers) },
+                startAction = { SettingsIcon(MiuixSymbolIcons.Layers) },
                 onClick = { onOpenSubPage(SettingsSubPage.OpenSource) },
             )
         }
         item {
             ArrowPreference(
                 title = Strings.aboutCredits(),
-                startAction = { SettingsIcon(MiuixIcons.Favorites) },
+                startAction = { SettingsIcon(MiuixSymbolIcons.Favorites) },
                 onClick = { onOpenSubPage(SettingsSubPage.Credits) },
             )
         }

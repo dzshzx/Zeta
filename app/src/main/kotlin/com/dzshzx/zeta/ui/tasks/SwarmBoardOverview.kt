@@ -32,13 +32,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -115,7 +114,7 @@ private fun SwarmAlertBanner(text: String, clickable: Boolean, onClick: () -> Un
         if (clickable) {
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = warning,
@@ -394,7 +393,7 @@ private fun MemberStatusEnd(
         if (clickable) {
             Spacer(Modifier.width(4.dp))
             Icon(
-                imageVector = MiuixIcons.ChevronForward,
+                imageVector = MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = colors.onSurfaceVariantActions,

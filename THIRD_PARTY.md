@@ -249,27 +249,23 @@ Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附�
 | Lifecycle Kotlin Extensions | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-ktx`<br>`androidx.lifecycle:lifecycle-runtime-ktx-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle LiveData Core | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-livedata-core` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle Process | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-process` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle Runtime | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime`<br>`androidx.lifecycle:lifecycle-runtime-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle Runtime | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime` | https://github.com/JetBrains/compose-jb |
-| Lifecycle Runtime Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-compose`<br>`androidx.lifecycle:lifecycle-runtime-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle Runtime Compose | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | https://github.com/JetBrains/compose-jb |
+| Lifecycle Runtime | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime`<br>`androidx.lifecycle:lifecycle-runtime-android`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-android` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle Runtime Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-compose`<br>`androidx.lifecycle:lifecycle-runtime-compose-android`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel`<br>`androidx.lifecycle:lifecycle-viewmodel-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-compose`<br>`androidx.lifecycle:lifecycle-viewmodel-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel Kotlin Extensions | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-ktx` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel with SavedState | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-savedstate`<br>`androidx.lifecycle:lifecycle-viewmodel-savedstate-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle-Common | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-common`<br>`androidx.lifecycle:lifecycle-common-jvm` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle-Common | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-common` | https://github.com/JetBrains/compose-jb |
+| Lifecycle-Common | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-common`<br>`androidx.lifecycle:lifecycle-common-jvm`<br>`org.jetbrains.androidx.lifecycle:lifecycle-common`<br>`org.jetbrains.androidx.lifecycle:lifecycle-common-jvm` | https://cs.android.com/androidx/platform/frameworks/support |
 | markdown | 0.7.18 | Apache-2.0 | `org.jetbrains:markdown`<br>`org.jetbrains:markdown-jvm` | https://github.com/JetBrains/markdown |
-| MaterialKolor | 6.0.0 | Apache-2.0 OR MIT | `com.materialkolor:material-color-utilities`<br>`com.materialkolor:material-color-utilities-android` | https://github.com/jordond/materialkolor |
-| miuix-blur | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-blur`<br>`top.yukonga.miuix.kmp:miuix-blur-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-core | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-core`<br>`top.yukonga.miuix.kmp:miuix-core-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-glass | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-glass-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-icons-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-icons-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-material | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-material`<br>`top.yukonga.miuix.kmp:miuix-material-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-preference | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-preference-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-squircle | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-squircle`<br>`top.yukonga.miuix.kmp:miuix-squircle-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-ui | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-ui`<br>`top.yukonga.miuix.kmp:miuix-ui-android` | https://github.com/compose-miuix-ui/miuix |
+| MaterialKolor | 6.1.0 | Apache-2.0 OR MIT | `com.materialkolor:material-color-utilities`<br>`com.materialkolor:material-color-utilities-android` | https://github.com/jordond/materialkolor |
+| miuix-blur | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-blur`<br>`top.yukonga.miuix.kmp:miuix-blur-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-core | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-core`<br>`top.yukonga.miuix.kmp:miuix-core-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-glass | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-icons-symbol | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-icons-symbol`<br>`top.yukonga.miuix.kmp:miuix-icons-symbol-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-material | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-material`<br>`top.yukonga.miuix.kmp:miuix-material-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-preference | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-preference-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-squircle | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-squircle`<br>`top.yukonga.miuix.kmp:miuix-squircle-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-ui | 0.9.5-rc03 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-ui`<br>`top.yukonga.miuix.kmp:miuix-ui-android` | https://github.com/compose-miuix-ui/miuix |
 | Navigation Event | 1.2.0 | Apache-2.0 | `androidx.navigationevent:navigationevent`<br>`androidx.navigationevent:navigationevent-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | NavigationEvent Compose | 1.2.0 | Apache-2.0 | `androidx.navigationevent:navigationevent-compose`<br>`androidx.navigationevent:navigationevent-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Poko Annotations | 0.23.2 | Apache-2.0 | `dev.drewhamilton.poko:poko-annotations`<br>`dev.drewhamilton.poko:poko-annotations-jvm` | https://github.com/drewhamilton/Poko/tree/main |

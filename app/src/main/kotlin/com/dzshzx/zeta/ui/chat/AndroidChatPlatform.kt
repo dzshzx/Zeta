@@ -34,12 +34,11 @@ import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.tools.BrowserTools
 import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.pane.SessionExporter
 import com.dzshzx.zeta.ui.pane.rememberAndroidSessionExporter
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 手机上聊天页的平台部分：手机工具的标题、浏览器那步的钮、按住说话。 */
@@ -155,7 +154,7 @@ private fun PhoneReadAloudButton(answer: AnswerItem) {
     val reading by ReadAloud.state.collectAsState()
     val active = reading.id == answer.id
     FlatIconButton(
-        icon = if (active) ZetaIcons.Stop else MiuixIcons.VolumeUp,
+        icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
         contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
         size = 30.dp,
         iconSize = if (active) 11.dp else 15.dp,

@@ -5,11 +5,9 @@ import com.dzshzx.zeta.core.AutoCompact
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Backup
-import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 internal fun compactPercentLabel(percent: Int?): String =
@@ -25,7 +23,7 @@ internal fun AutoCompactSwitch(hub: ConversationHub, backend: String) {
     val claude = hub.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAuto(),
-        startAction = { SettingsIcon(MiuixIcons.Backup) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.Backup) },
         checked = claude.autoCompact,
         onCheckedChange = { on -> hub.setLocalClaude(backend, autoCompact = on) },
     )
@@ -56,7 +54,7 @@ internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
     DropdownPreference(
         title = Strings.settingsCompactTiming(),
         startAction = {
-            SettingsIcon(MiuixIcons.Tune, enabled = claude.autoCompact)
+            SettingsIcon(MiuixSymbolIcons.Tune, enabled = claude.autoCompact)
         },
         items = choices.map(::compactPercentLabel),
         selectedIndex = choices.indexOf(percent),

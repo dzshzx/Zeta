@@ -78,6 +78,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -86,12 +87,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Forward
-import top.yukonga.miuix.kmp.icon.extended.Lock
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -276,7 +271,7 @@ private fun BrowserToolbar(
 private fun BackForwardButtons(onExit: () -> Unit) {
     Row {
         IconActionButton(
-            icon = MiuixIcons.Back,
+            icon = MiuixSymbolIcons.Back,
             contentDescription =
                 if (AgentBrowser.canGoBack) Strings.browserBack() else Strings.browserClose(),
             onClick = {
@@ -285,7 +280,7 @@ private fun BackForwardButtons(onExit: () -> Unit) {
         )
         // Miuix 的 Forward 是转发图标，不是前进箭头：用后退箭头左右翻过来，两个箭头一个样式
         IconActionButton(
-            MiuixIcons.Back,
+            MiuixSymbolIcons.Back,
             Strings.browserForward(),
             iconModifier = Modifier.graphicsLayer { scaleX = -1f },
             enabled = AgentBrowser.canGoForward,
@@ -299,7 +294,7 @@ private fun BackForwardButtons(onExit: () -> Unit) {
 @Composable
 private fun ReloadOrStopButton() {
     IconActionButton(
-        icon = if (AgentBrowser.loading) MiuixIcons.Close else MiuixIcons.Refresh,
+        icon = if (AgentBrowser.loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
         contentDescription =
             if (AgentBrowser.loading) Strings.browserStop() else Strings.browserReload(),
         enabled = AgentBrowser.hasPage(),
@@ -431,7 +426,7 @@ private fun AddressField(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (secure) MiuixIcons.Lock else ZetaIcons.Globe,
+            imageVector = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = colors.onBackgroundVariant,
@@ -466,7 +461,7 @@ private fun AddressField(
 internal fun BrowserStepButton() {
     val context = LocalContext.current
     FlatIconButton(
-        icon = MiuixIcons.Forward,
+        icon = MiuixSymbolIcons.Forward,
         contentDescription = Strings.browserViewInBrowser(),
         size = 26.dp,
         iconSize = 16.dp,

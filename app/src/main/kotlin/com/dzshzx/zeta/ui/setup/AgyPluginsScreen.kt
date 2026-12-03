@@ -18,12 +18,11 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.rememberRetained
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
 
 @Composable
 internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
@@ -44,7 +43,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
         title = Strings.setupAgyPluginsTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(MiuixIcons.Add, Strings.setupAgyPluginInstall()) {
+            IconActionButton(MiuixSymbolIcons.Add, Strings.setupAgyPluginInstall()) {
                 target = ""
                 showInstall = true
             }

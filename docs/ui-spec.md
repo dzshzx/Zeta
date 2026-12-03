@@ -135,7 +135,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | 界面缩放（DisplayScale） | `0.8f`–`1.1f`（步进由设置页提供） | 仅作用于 Activity 内 `ZetaTheme`；悬浮窗读取 `LocalPlatformDensity` 不受缩放影响 | `app/ui/app/Appearance.kt:3-8`、`app/ui/app/ZetaTheme.kt:35-91`、`app/ui/app/ZetaTheme.kt:69-72` |
 | 宽屏断点 / 内容最大宽度 | `600.dp` / `800.dp` | 大屏居中限宽 | `app/ui/layout/AdaptivePageLayout.kt:17-18` |
-| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 共用无状态触发件 `DropdownPill`，按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `app/ui/components/miuix/Menus.kt`、`app/ui/chat/ChatScreen.kt`、`app/ui/pane/HostSwitcher.kt` |
+| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 共用无状态触发件 `DropdownPill`，按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixSymbolIcons.Edit`） | `app/ui/components/miuix/Menus.kt`、`app/ui/chat/ChatScreen.kt`、`app/ui/pane/HostSwitcher.kt` |
 | 底栏渐进毛玻璃（`bottomBarGlass`） | 混合强度 `20%`、曲线 `0.25f`、渐变遮罩 `0% / 5% / 16% / 32% / 44% / 50%` | **需真机确认**；未开毛玻璃时回退半透明底色 | `app/ui/components/miuix/MiuixBlur.kt:80-108` |
 | 图片查看器底栏回退透明度 | `0.7f`（`70%`） | 无毛玻璃时使用 | `app/ui/chat/ImageViewer.kt:101` |
 | 悬浮窗特性开关 | 强制关闭 `LocalSquircleEnabled` 与 `LocalMiuixBlurEnabled` | 规避无障碍浮窗层渲染与性能问题（**需真机确认**） | `app/ui/overlay/OverlayWindow.kt:65-68` |
@@ -416,7 +416,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | `LinkOff` | `ZetaIcons.kt:203` | 1 | 失效符号链接（`LinuxFilesScreen.kt:593`） | 合规 |
 | `SearchText` | `ZetaIcons.kt:212` | 1 | Grep/搜索工具（`ToolLooks.kt:35`） | 合规 |
 | `NewChat` / `Exit` | `ZetaIcons.kt:221,230` | 2 / 2 | 新建会话、关闭/退出会话（`ChatScreen.kt:1204,1207`、`SessionPane.kt:813,1268`） | 合规 |
-| `Plus` | `ZetaIcons.kt:239` | 1 | 输入框加号（`Composer.kt:246`） | 绘制跨度 `4.5–19.5`，经真机实拍确认与底栏圆钮视觉重量匹配，刻意保留（不换 `MiuixIcons.Add`） |
+| `Plus` | `ZetaIcons.kt:239` | 1 | 输入框加号（`Composer.kt:246`） | 绘制跨度 `4.5–19.5`，经真机实拍确认与底栏圆钮视觉重量匹配，刻意保留（不换 `MiuixSymbolIcons.Add`） |
 | `FileAdd` | `ZetaIcons.kt:242` | 1 | 新增文件（`FileChangeCard.kt:312`） | 合规 |
 | `ShieldA` / `ShieldP` / `ShieldM` / `ShieldE` / `ShieldAlert` / `ShieldCheck` | `ZetaIcons.kt:251-266` | 1/1/1/1/2/1 | 权限模式切换、权限健康、助理审批（`Composer.kt:810-814`、`SettingsScreen.kt:284`、`AssistantReply.kt:352`） | 合规 |
 | `Phone` | `ZetaIcons.kt:276` | 4 | 手机控制设置与工具（`SettingsScreen.kt:145`、`ToolLooks.kt:43`、`SettingsIcon.kt:12`） | 合规 |
@@ -429,13 +429,13 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 另有一处脱离 `ZetaIcons` 的手绘图标：`AssistantComposer.kt:256` 的独立 `Canvas` 绘制 `SendArrow`（照 `38.dp` 圆键比例故意画短画粗，经真机实拍确认醒目协调，刻意保留）。
 
-### 5.2 所用 `MiuixIcons` 清单（53 项）
+### 5.2 所用 Miuix 符号图标清单（`MiuixSymbolIcons`，53 项）
 
 | 类别 | 图标与主要用途 |
 |---|---|
-| 导航与通用操作 | `Glass.ChevronBackward`（返回，`MiuixPage.kt:204`、`ImageViewer.kt:231`）、`Back`（侧栏返回、`BrowserActivity.kt:281`，且在 `BrowserActivity.kt:290` 经 `scaleX = -1f` 镜像充当前进）、`Forward`（跳转/打开：`BrowserActivity.kt:471`、`ChatItems.kt:784`）、`ChevronForward`（胶囊/任务行右箭头）、`ExpandMore`（收起虚拟屏）、`Close`（12 处关闭）、`More`（3 处更多）、`Add`（8 处新增）、`Clear`（输入框清空）、`Sidebar`（侧栏开关）、`Sort`（排序）、`Search`（查找）、`Settings`（设置） |
-| 内容与文件操作 | `Copy`（5 处）、`Edit`（9 处）、`Delete`（6 处）、`Rename`（重命名）、`Share`（2 处）、`Download`（4 处）、`Import`（导入）、`Refresh`（9 处）、`Pin` / `Unpin`（置顶）、`Favorites`（3 处收藏/常用语）、`File` / `Folder` / `Image` / `GridView` / `Link` / `Notes` |
-| 媒体、语音与状态 | `Mic`（语音输入）、`VolumeUp`（朗读）、`Play` / `Pause`（胶囊控制）、`Ok`（4 处完成）、`Info` / `Report` / `Community` / `Tasks`（Markdown 提示框与勾选框）、`Show` / `Hide`（密钥显隐） |
+| 导航与通用操作 | `ChevronBackward`（返回，`MiuixPage.kt:224`、`ImageViewer.kt:228`）、`Back`（侧栏返回、`BrowserActivity.kt:274`，且在 `BrowserActivity.kt:283` 经 `scaleX = -1f` 镜像充当前进）、`Forward`（跳转/打开：`BrowserActivity.kt:464`、`ChatItems.kt:872`）、`ChevronForward`（胶囊/任务行右箭头）、`ExpandMore1`（收起虚拟屏）、`Close1`（12 处关闭）、`More`（4 处更多）、`Add`（8 处新增）、`Clear`（输入框清空）、`Sidebar`（侧栏开关）、`Sort1`（排序）、`Search`（查找）、`Settings`（设置） |
+| 内容与文件操作 | `Copy`（10 处）、`Edit`（9 处）、`Delete`（6 处）、`Rename`（重命名）、`Share`（2 处）、`Download`（4 处）、`Import`（导入）、`Refresh`（10 处）、`Pin` / `Unpin`（置顶）、`Favorites`（3 处收藏/常用语）、`File` / `Folder` / `Image` / `GridView` / `Link` / `Notes` |
+| 媒体、语音与状态 | `Mic`（语音输入）、`VolumeUp`（朗读）、`Play` / `Pause`（胶囊控制）、`Ok`（6 处完成）、`Info` / `Report` / `Community` / `Tasks`（Markdown 提示框与勾选框）、`Show` / `Hide`（密钥显隐） |
 | 设置与工具类 | `Theme`、`Translate`、`Tune`、`Backup`、`Update`、`Timer`、`ContactsBook`、`Layers`、`Lock`、`MindMap`、`ReplyAll`、`SelectAll` |
 
 ---
