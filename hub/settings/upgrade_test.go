@@ -18,7 +18,7 @@ import (
 // UpgradeFixture 是上一个正式版（v0.7.35）的测试版在手机上存下的数据，照手机上的目录摆：files/hub 下是中枢的设置
 // （zeta.json：设备清单、设置、常用指令）和草稿（zeta_drafts.json、drafts/<图片号>），home/.config/zeta-dev/pinned 是核心的置顶，
 // shared_prefs/zeta.xml 是 Android 自己的设置。中枢那几份是用 v0.7.35 的 hub/settings 代码按它的存法写出来的（在那个 tag 的
-// worktree 里调 Settings 的 SetHosts、SetPrompts、Drafts.Save 等），设置都取和默认不同的值；
+// worktree 里调 Settings 的 SetHosts、SetLocalName、SetPrompts、Drafts.Save 等），设置都取和默认不同的值；
 // 设备清单里那台经 Debian 连（直连的没有主机指纹，读的时候当坏条目跳过，旧版也是）。置顶和 zeta.xml 照 v0.7.35 的读法
 // （helper 的 readMarks、Settings.kt）手写。核心（helper）和 Robolectric（UpgradeFixtureTest）也读它。
 // 发了新的正式版、存法变了时，在新 tag 的 worktree 里照样写一份新的样例放在旁边（目录名带版本），旧的留着。
@@ -91,6 +91,9 @@ func TestReadsDataFromPreviousRelease(t *testing.T) {
 	}
 	if got := s.LocalCwd(); got != "/tmp" {
 		t.Errorf("localCwd：%q", got)
+	}
+	if got := s.LocalName(); got != "升级测试手机" {
+		t.Errorf("localName（本机自定义名称）：%q", got)
 	}
 	local := claudecfg.DeviceSettings(s.Store(), settings.Local)
 	if local.AutoTitle() || local.CompactPercent() != 42 || local.DefaultHarness() != "agy" {
