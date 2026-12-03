@@ -104,11 +104,7 @@ private fun ToolSheet(
                 )
                 .joinToString("\n"),
         customContent = {
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 460.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 if (detail.isNotBlank()) {
                     Box(Modifier.padding(horizontal = DialogContentPadding)) { DetailBlock(detail) }
                 }
@@ -170,11 +166,7 @@ private fun PlanSheet(
         onDismissRequest = {},
         title = Strings.composerPlanTitle(),
         customContent = {
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 if (plan.isNotBlank()) {
                     StaticMarkdown(
                         content = plan,
@@ -291,11 +283,7 @@ private fun QuestionSheet(
         onDismissRequest = {},
         title = single?.question ?: Strings.composerQuestionTitle(),
         customContent = {
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 request.questions.forEachIndexed { index, question ->
                     if (single == null) {
                         Text(

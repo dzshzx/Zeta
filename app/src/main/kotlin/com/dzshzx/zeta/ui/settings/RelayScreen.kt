@@ -3,10 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -343,11 +340,7 @@ private fun ModelPicker(
         onDismissRequest = onDismiss,
         title = Strings.relayPickModel(),
         customContent = {
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .verticalScroll(rememberScrollState()),
-            ) {
+            Column(Modifier.fillMaxWidth()) {
                 val margin = PaddingValues(horizontal = DialogContentPadding, vertical = 10.dp)
                 RadioButtonPreference(
                     title = Strings.relayModelHint(),
