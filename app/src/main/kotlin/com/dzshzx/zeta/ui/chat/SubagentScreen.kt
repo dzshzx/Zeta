@@ -47,7 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.settings.DangerRow
@@ -283,7 +283,7 @@ private fun SubagentSummary(
 private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
     if (log.swarmStatusText.isNotBlank()) {
         val color =
-            if (log.state == SubagentState.Running) statusColor(StatusTone.Running)
+            if (log.state == SubagentState.Running) statusTextColor(StatusTone.Running)
             else Color.Unspecified
         return log.swarmStatusText to color
     }

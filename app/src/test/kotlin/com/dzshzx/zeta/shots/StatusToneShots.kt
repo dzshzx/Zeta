@@ -18,13 +18,14 @@ import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.StatusMark
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 状态样板：每种语义（[StatusTone]）一行，并排画出三种呈现——圆点加文字（[StatusDotLabel]）、会话列表的圆形记号、只给文字上色。
+ * 状态样板：每种语义（[StatusTone]）一行，并排画出三种呈现——圆点加文字（[StatusDotLabel]）、会话列表的圆形记号、只给文字上色（写字用的颜色）。
  * 圆形记号按会话状态的画法出图：语义没有对应的会话状态时用实心圆。用来一眼对比各语义的颜色。
  */
 class StatusToneShots : ShotTest() {
@@ -59,7 +60,7 @@ class StatusToneShots : ShotTest() {
                         Text(
                             SampleText.getValue(tone),
                             style = MiuixTheme.textStyles.body2,
-                            color = statusColor(tone),
+                            color = statusTextColor(tone),
                         )
                     }
                 }

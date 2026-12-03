@@ -20,7 +20,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -243,4 +243,4 @@ private fun statusTone(status: PermissionStatus): StatusTone? =
 
 @Composable
 internal fun permissionStatusColor(status: PermissionStatus): Color =
-    statusColor(statusTone(status), Color.Unspecified)
+    statusTextColor(statusTone(status), Color.Unspecified)

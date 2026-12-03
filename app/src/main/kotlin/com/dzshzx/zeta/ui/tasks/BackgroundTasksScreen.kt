@@ -48,7 +48,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.rememberNow
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -97,7 +97,7 @@ private fun SwarmEntriesGroup(
                     summary = summary.ifBlank { null },
                     endActions = {
                         if (alertText != null) {
-                            PreferenceValue(alertText, color = statusColor(StatusTone.Warning))
+                            PreferenceValue(alertText, color = statusTextColor(StatusTone.Warning))
                         }
                     },
                     onClick = { onOpenSwarm(c) },
@@ -330,7 +330,7 @@ private fun TaskPage(
 /** 列表里的一个任务。 */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
-    val color = taskStateTone(task.state)?.let { statusColor(it) }
+    val color = taskStateTone(task.state)?.let { statusTextColor(it) }
     ArrowPreference(
         title = TaskLabels.title(task),
         summary = TaskLabels.summary(task, elapsedNow(task)),
@@ -459,7 +459,7 @@ internal fun taskStateTone(state: TaskState): StatusTone? =
 /** [taskStateTone] 的颜色，不上色时是 Unspecified（用所在位置的默认颜色）。 */
 @Composable
 internal fun taskStateColor(state: TaskState): Color =
-    statusColor(taskStateTone(state), Color.Unspecified)
+    statusTextColor(taskStateTone(state), Color.Unspecified)
 
 /** 子代理才有的几行：类型、工具调用次数、（运行中）在做什么。 */
 private fun PreferenceGroupScope.agentItems(task: BackgroundTask) {

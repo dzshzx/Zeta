@@ -62,7 +62,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -154,7 +154,7 @@ internal fun ScheduleScreen(
                             PermissionId.ExactAlarm,
                             Strings.settingsScheduleExactAlarmMissing(),
                             Strings.settingsScheduleExactAlarmReason(),
-                            statusColor(StatusTone.Warning),
+                            statusTextColor(StatusTone.Warning),
                         )
                     }
                 }

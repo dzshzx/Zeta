@@ -37,29 +37,47 @@ enum class StatusTone {
     UserControl,
 }
 
-/** [tone] 的颜色。不在组合里（只拿得到配色对象）时用这个。 */
+/**
+ * [tone] 画图形用的颜色：圆点、圆环、记号、进度条、描边、淡底色。不在组合里（只拿得到配色对象）时用这个。 写字用
+ * [statusTextColor]：大多数语义两者相同，只有在白底上当字看不清的颜色 （浅色下的警告）文字另取一个调深的。
+ */
 fun statusColor(tone: StatusTone, colors: Colors): Color =
     when (tone) {
         StatusTone.Running -> colors.primary
         StatusTone.Success -> colors.success
         StatusTone.Error -> colors.error
         StatusTone.Warning,
-        StatusTone.AwaitingUser -> warningColor(colors)
+        StatusTone.AwaitingUser -> WarningBright
         StatusTone.Neutral -> colors.onSurfaceVariantActions
         StatusTone.Disabled -> colors.disabledOnSecondaryVariant
         StatusTone.UserControl -> colors.accentPurple
     }
 
-/** [tone] 在当前配色下的颜色。 */
+/** [tone] 写字用的颜色：状态文字、设置行右侧的值、标题。 */
+fun statusTextColor(tone: StatusTone, colors: Colors): Color =
+    when (tone) {
+        StatusTone.Warning,
+        StatusTone.AwaitingUser -> if (colors.isDark) WarningBright else WarningTextOnLight
+        else -> statusColor(tone, colors)
+    }
+
+/** [tone] 在当前配色下画图形用的颜色。 */
 @Composable fun statusColor(tone: StatusTone): Color = statusColor(tone, MiuixTheme.colorScheme)
 
-/** [tone] 的颜色；[tone] 为 null（这个状态不上色）时用 [plain]。 */
+/** [tone] 在当前配色下写字用的颜色。 */
+@Composable
+fun statusTextColor(tone: StatusTone): Color = statusTextColor(tone, MiuixTheme.colorScheme)
+
+/** [tone] 画图形用的颜色；[tone] 为 null（这个状态不上色）时用 [plain]。 */
 @Composable
 fun statusColor(tone: StatusTone?, plain: Color): Color = tone?.let { statusColor(it) } ?: plain
 
-/** 警告色。Miuix 的配色里没有「警告」这一槽：深色下用 Eta 的琥珀黄，浅色下黄色在白底上字读不清，换成压暗的琥珀色（白底上约 4.9:1）。 文字、图标、圆环、淡底都用这一个。 */
-private fun warningColor(colors: Colors): Color =
-    if (colors.isDark) WarningOnDark else WarningOnLight
+/** [tone] 写字用的颜色；[tone] 为 null（这个状态不上色）时用 [plain]。 */
+@Composable
+fun statusTextColor(tone: StatusTone?, plain: Color): Color =
+    tone?.let { statusTextColor(it) } ?: plain
 
-private val WarningOnDark = Color(0xFFF9AB00)
-private val WarningOnLight = Color(0xFFA36200)
+// 警告色：Miuix 的配色里没有「警告」这一槽。图形和深色下的字用亮橙；浅色下亮橙当字在白底上读不清（约 2.4:1），
+// 字换成压暗的琥珀色（白底上约 4.9:1）。
+private val WarningBright = Color(0xFFFF8A00)
+private val WarningTextOnLight = Color(0xFFA36200)

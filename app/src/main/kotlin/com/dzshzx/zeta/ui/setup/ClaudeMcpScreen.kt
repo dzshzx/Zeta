@@ -40,7 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -75,7 +75,8 @@ private fun stateTone(state: McpState?): StatusTone? =
     }
 
 @Composable
-private fun stateColor(state: McpState?): Color = statusColor(stateTone(state), Color.Unspecified)
+private fun stateColor(state: McpState?): Color =
+    statusTextColor(stateTone(state), Color.Unspecified)
 
 private fun typeLabel(type: String): String =
     when (type) {

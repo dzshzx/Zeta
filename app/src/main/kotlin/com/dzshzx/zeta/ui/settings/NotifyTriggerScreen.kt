@@ -64,7 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalTime
@@ -232,7 +232,9 @@ private fun ListenerMissing(hub: ConversationHub, rules: List<NotifyRule>) {
                 PermissionId.NotificationListener,
                 Strings.notifyListenerMissing(),
                 Strings.notifyListenerMissingSummary(),
-                statusColor(if (rules.any { it.enabled }) StatusTone.Error else StatusTone.Warning),
+                statusTextColor(
+                    if (rules.any { it.enabled }) StatusTone.Error else StatusTone.Warning,
+                ),
             )
         }
     }
@@ -614,7 +616,7 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
                         summary = Strings.notifyRiskySummary(),
                         titleColor =
                             BasicComponentDefaults.titleColor(
-                                color = statusColor(StatusTone.Warning),
+                                color = statusTextColor(StatusTone.Warning),
                             ),
                     )
                 }
@@ -760,7 +762,7 @@ private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
     BasicComponent(
         title = Strings.notifyModeRisk(riskLabel),
         summary = riskSummary,
-        titleColor = BasicComponentDefaults.titleColor(color = statusColor(StatusTone.Warning)),
+        titleColor = BasicComponentDefaults.titleColor(color = statusTextColor(StatusTone.Warning)),
     )
 }
 

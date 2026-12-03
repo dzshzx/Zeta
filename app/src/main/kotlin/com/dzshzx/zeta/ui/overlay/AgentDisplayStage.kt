@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.overlay
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -259,6 +260,8 @@ private fun StageControls(
 ) {
     val phase = focus.phase
     val held = phase.held
+    // 字的颜色和胶囊上的指示一样随阶段渐变
+    val ink by animateColorAsState(phaseTextAccent(phase), tween(240), label = "stage_text_accent")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -267,7 +270,7 @@ private fun StageControls(
         val app = focus.appName
         Text(
             text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            color = if (held) accent else MiuixTheme.colorScheme.onBackgroundVariant,
+            color = if (held) ink else MiuixTheme.colorScheme.onBackgroundVariant,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -279,6 +282,7 @@ private fun StageControls(
             label = if (held) Strings.overlayResume() else Strings.overlayTakeOver(),
             highlighted = held,
             accent = accent,
+            ink = ink,
         ) {
             when (phase) {
                 OverlayPhase.CONTROLLING -> focus.resumeAuto()
@@ -291,6 +295,7 @@ private fun StageControls(
             label = Strings.overlayFullscreen(),
             highlighted = false,
             accent = accent,
+            ink = ink,
             onClick = onFullscreen,
         )
     }
@@ -369,7 +374,13 @@ private suspend fun AwaitPointerEventScope.followStroke(
 }
 
 @Composable
-private fun StagePill(label: String, highlighted: Boolean, accent: Color, onClick: () -> Unit) {
+private fun StagePill(
+    label: String,
+    highlighted: Boolean,
+    accent: Color,
+    ink: Color,
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     Box(
         modifier =
@@ -384,7 +395,7 @@ private fun StagePill(label: String, highlighted: Boolean, accent: Color, onClic
     ) {
         Text(
             text = label,
-            color = if (highlighted) accent else colors.onBackground,
+            color = if (highlighted) ink else colors.onBackground,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
