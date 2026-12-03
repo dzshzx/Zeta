@@ -17,7 +17,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
 - `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
-- `DropdownValuePreference`：右边显示这一行自己的值，点开弹出操作菜单。
+- `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
 - `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`GlassMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassPopup` 和 `GlassPopupItem`，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
@@ -94,7 +94,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 点了执行操作、开对话框 | `BasicComponent(onClick = …)`（不带箭头），右侧值 `endActions = { PreferenceValue(…) }` |
 | 对话框里的单选、复选、开关 | `DialogOptionRow` |
 | 对话框里一组选项、一个字段的小标题 | `DialogSectionTitle` |
-| 开关、勾选、单选、下拉选一个、滑杆 | `SwitchPreference`（加载中 `SwitchLoadingPreference`）、`CheckboxPreference`、`RadioButtonPreference`、`DropdownPreference`（Miuix 的玻璃下拉行，自己带上页面背景）、`SliderPreference` |
+| 开关、勾选、单选、下拉选一个、滑杆 | `SwitchPreference`（加载中 `SwitchLoadingPreference`）、`CheckboxPreference`、`RadioButtonPreference`、`DropdownPreference`（照 Miuix 玻璃下拉行画的下拉行，自己带上页面背景；带「跟随」项的用 `FollowDropdownPreference`）、`SliderPreference` |
 | 列表行带开关、点行进编辑页 | `SwitchWithDividerPreference` |
 | 分组标题、页面底部说明 | `SmallTitle`、`FooterHint` |
 | 卡片、对话框、弹层里的小号说明或报错 | `SmallNote` |

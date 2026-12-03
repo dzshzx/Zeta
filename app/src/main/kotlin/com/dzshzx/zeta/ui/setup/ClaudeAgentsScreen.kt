@@ -32,7 +32,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -46,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
@@ -487,18 +487,17 @@ private fun OptionDropdown(
     ignoreCase: Boolean = true,
     enabled: Boolean,
     onChange: (String) -> Unit,
-) {
-    val options =
-        if (baseOptions.any { it.first.equals(value, ignoreCase) }) baseOptions
-        else baseOptions + (value to value)
-    DropdownPreference(
-        items = options.map { it.second },
-        selectedIndex = options.indexOfFirst { it.first.equals(value, ignoreCase) },
+) =
+    FollowDropdownPreference(
         title = title,
+        choices = baseOptions,
+        value = value,
+        followLabel = null,
         enabled = enabled,
-        onSelectedIndexChange = { index -> options.getOrNull(index)?.let { onChange(it.first) } },
-    )
-}
+        ignoreCase = ignoreCase,
+    ) {
+        it?.let(onChange)
+    }
 
 /** 「工具」一组：全部工具，或者勾选常用工具再补写其他工具。 */
 @Composable

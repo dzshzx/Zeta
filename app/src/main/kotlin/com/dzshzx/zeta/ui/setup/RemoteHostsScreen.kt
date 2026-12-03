@@ -855,12 +855,11 @@ private fun LoginKeyChoice(
         imported.forEach { add(it.name) }
         if (missingSelected) add(Strings.sshKeyMissingLabel())
     }
-    val selectedIndex = values.indexOf(current).coerceAtLeast(0)
     DropdownPreference(
         title = Strings.sshKeyLoginKey(),
         summary = if (selectedInvalid) Strings.sshImportedKeyInvalid() else null,
         items = labels,
-        selectedIndex = selectedIndex,
+        selectedIndex = values.indexOf(current),
         enabled = enabled,
         onSelectedIndexChange = { index ->
             if (index in values.indices) onSelect(values[index])

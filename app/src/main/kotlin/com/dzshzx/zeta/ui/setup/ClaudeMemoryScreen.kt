@@ -17,7 +17,7 @@ import com.dzshzx.zeta.core.claude.MemoryOverview
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -278,7 +278,7 @@ private fun PreferenceGroupScope.memoryLocationRows(
     } else if (o.projects.isNotEmpty()) {
         item {
             val current = o.projects.firstOrNull { it.key == o.selected }
-            DropdownValuePreference(
+            DropdownPreference(
                 title = Strings.setupMemoryProject(),
                 summary =
                     current?.let {

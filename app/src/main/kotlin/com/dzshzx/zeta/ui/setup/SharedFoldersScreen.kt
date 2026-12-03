@@ -28,7 +28,7 @@ import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -280,7 +280,7 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                 }
                 folders.forEach { folder ->
                     item(key = folder.name) {
-                        DropdownValuePreference(
+                        DropdownPreference(
                             title = folder.name,
                             // 挂载点是 /mnt/shared/<名字>，说明里写了，菜单里也能复制
                             summary = folder.source,

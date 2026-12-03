@@ -8,6 +8,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,7 +23,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -49,6 +50,8 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassDropdownPopup
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -141,28 +144,82 @@ internal fun GlassMenu(
     alignEnd: Boolean = false,
     gapBelow: Dp? = null,
 ) {
+    MenuPopup(show, entries, onDismiss, onDismissFinished) { visible, backdrop, content ->
+        val density = LocalDensity.current
+        val anchorBounds = remember(show) { anchor.bounds() }
+        // 图标按钮（alignEnd）和比菜单还宽的锚（整行、整段内容）和它的右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；
+        // 贴着屏幕边的由 Miuix 收回窗口里
+        val alignment =
+            if (alignEnd || anchorBounds.width > with(density) { MenuSizing.maxWidth.toPx() })
+                Alignment.End
+            else Alignment.CenterHorizontally
+        // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
+        // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样
+        GlassTransformPopup(
+            show = visible,
+            onDismissRequest = onDismiss,
+            anchor = checkNotNull(anchor.glass),
+            backdrop = backdrop,
+            anchorContent = {},
+            sizing = MenuSizing,
+            horizontalAlignment = alignment,
+            gap = gapBelow?.let { it + with(density) { anchorBounds.height.toDp() } } ?: 0.dp,
+            content = content,
+        )
+    }
+}
+
+/**
+ * 下拉选择行（[DropdownPreference]）的玻璃菜单：照 Miuix 的玻璃下拉行（GlassDropdownPopup），从行右边的值长出来、收起时缩回值上。[glass]
+ * 挂在值上（glassPopupAnchorValue），[valueBounds] 是值在窗口里的位置；选了一项调 [onPicked]。
+ */
+@Composable
+internal fun GlassDropdownMenu(
+    show: Boolean,
+    entries: List<MenuEntry>,
+    glass: GlassPopupAnchor,
+    valueBounds: () -> Rect,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    onPicked: () -> Unit,
+) {
+    MenuPopup(show, entries, onDismiss, onDismissFinished, onPicked) { visible, backdrop, content ->
+        GlassDropdownPopup(
+            show = visible,
+            onDismissRequest = onDismiss,
+            anchorBounds = remember(show) { valueBounds() },
+            backdrop = backdrop,
+            anchor = glass,
+            sizing = MenuSizing,
+            content = content,
+        )
+    }
+}
+
+/**
+ * 弹层本身：挂在最外层的 Miuix Scaffold 上，一级菜单由 [primary] 用给它的显隐和内容画出来，二级菜单在这里画。没打开过时什么都不建；收起动画放完 撤下弹层、调
+ * [onDismissFinished]。
+ */
+@Composable
+private fun MenuPopup(
+    show: Boolean,
+    entries: List<MenuEntry>,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    onPicked: () -> Unit = {},
+    primary:
+        @Composable
+        BoxScope.(
+            visible: Boolean,
+            backdrop: Backdrop?,
+            content: @Composable ColumnScope.() -> Unit,
+        ) -> Unit,
+) {
     val mounted = remember { mutableStateOf(show) }
     if (show) mounted.value = true
     if (!mounted.value) return
     val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
-    val finished by rememberUpdatedState(onDismissFinished)
-    MenuPopup(show, groups, mounted, anchor, alignEnd, gapBelow, onDismiss) {
-        finished()
-    }
-}
-
-/** 弹层本身：挂在最外层的 Miuix Scaffold 上，收起动画放完把 [mounted] 清掉、调 [onClosed]。 */
-@Composable
-private fun MenuPopup(
-    show: Boolean,
-    groups: List<MenuEntry>,
-    mounted: MutableState<Boolean>,
-    anchor: MenuAnchor,
-    alignEnd: Boolean,
-    gapBelow: Dp?,
-    onDismiss: () -> Unit,
-    onClosed: () -> Unit,
-) {
+    val onClosed by rememberUpdatedState(onDismissFinished)
     // 二级菜单：childOpen 管弹出收起，child 留到收起动画放完，收起时内容不跟着先没了
     var child by remember { mutableStateOf<MenuItem?>(null) }
     var childOpen by remember { mutableStateOf(false) }
@@ -170,7 +227,11 @@ private fun MenuPopup(
     LaunchedEffect(show) {
         if (!show) {
             childOpen = false
-            delay(MENU_EXIT_MILLIS)
+            // 等的是收起动画，跟动画一样按动画时长缩放（系统的动画速度设置；截图测试里是 0）：撤下之前这一层盖在页面和随后弹出的对话框上面，挡着点按
+            delay(
+                (MENU_EXIT_MILLIS * (coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f))
+                    .toLong(),
+            )
             child = null
             mounted.value = false
             onClosed()
@@ -181,6 +242,7 @@ private fun MenuPopup(
     // 二级菜单的头一行（回到上一层）箭头转向和 Miuix 的级联菜单一样
     val headerArrow = CascadingPopupDefaults.arrowRotation(LocalLayoutDirection.current)
     val pick: (MenuItem) -> Unit = { item ->
+        onPicked()
         item.onClick?.invoke()
         onDismiss()
     }
@@ -195,32 +257,13 @@ private fun MenuPopup(
         // Miuix 的弹层只避开状态栏和导航栏，不避开输入法，但会把菜单收在宿主里：
         // 宿主底下让出键盘的高度，键盘升起时菜单就往上弹，不被盖住（MenuPopupImeTest）。
         // 用 imePadding 不手算：设置类页面的最外层 Scaffold 已经让出过键盘（MiuixPage），这里只补还没让出的那部分
-        val density = LocalDensity.current
-        val anchorBounds = remember(show) { anchor.bounds() }
-        // 图标按钮（alignEnd）和比菜单还宽的锚（整行、整段内容）和它的右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；
-        // 贴着屏幕边的由 Miuix 收回窗口里
-        val alignment =
-            if (alignEnd || anchorBounds.width > with(density) { MenuSizing.maxWidth.toPx() })
-                Alignment.End
-            else Alignment.CenterHorizontally
         // 弹出动画要看到 show 从假变真：Miuix 的 GlassPopup 用 animateFloatAsState，初值就是它第一次组合时的目标值，而这块内容由最外层
         // Scaffold 在打开之后才组合，直接传 show 就没有弹出动画（收起时有）。所以先按收着组合，下一帧再打开。
         // GlassPopup 的进度改成从 0 起步、或首次组合就打开也有弹出动画后，删掉 entered
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         Box(Modifier.fillMaxSize().imePadding()) {
-            // 用 GlassTransformPopup 不用 GlassPopup：GlassPopup 的弹出、收起以菜单停下后那个框的对齐边为起点，不看锚，菜单被收进屏幕里时
-            // 就从控件旁边长出来；这个从锚的中心、按锚的大小长到停下的位置，收起时缩回锚上。停下的位置两者一样
-            GlassTransformPopup(
-                show = show && entered,
-                onDismissRequest = onDismiss,
-                anchor = checkNotNull(anchor.glass),
-                backdrop = backdrop,
-                anchorContent = {},
-                sizing = MenuSizing,
-                horizontalAlignment = alignment,
-                gap = gapBelow?.let { it + with(density) { anchorBounds.height.toDp() } } ?: 0.dp,
-            ) {
+            primary(show && entered, backdrop) {
                 MenuRows(groups, onPick = pick) { item, rowBounds ->
                     child = item
                     childBounds = rowBounds

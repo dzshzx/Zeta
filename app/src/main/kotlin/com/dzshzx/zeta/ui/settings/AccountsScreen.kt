@@ -31,7 +31,7 @@ import com.dzshzx.zeta.ui.chat.QuotaWindows
 import com.dzshzx.zeta.ui.chat.severityColor
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -391,7 +391,7 @@ private fun AccountRow(
         else ValueRow(account.title, Strings.commonCurrent(), summary = summary)
         return
     }
-    DropdownValuePreference(
+    DropdownPreference(
         entries =
             listOf(
                 MenuEntry(

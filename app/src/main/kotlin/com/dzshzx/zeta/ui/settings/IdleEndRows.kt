@@ -48,7 +48,9 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
             SettingsIcon(MiuixSymbolIcons.Timer, enabled = current != null)
         },
         items = choices.map(::idleLabel),
-        selectedIndex = choices.indexOf(current).coerceAtLeast(0),
+        selectedIndex = choices.indexOf(current),
+        // 还没读到、读不到时灰着，不显示值
+        unknownValue = "",
         enabled = current != null,
         onSelectedIndexChange = { index ->
             val pick = choices[index]

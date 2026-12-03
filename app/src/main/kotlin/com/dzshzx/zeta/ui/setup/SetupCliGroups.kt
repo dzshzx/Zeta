@@ -8,7 +8,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InstallCli
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -26,7 +26,7 @@ internal fun InstallCliRow(
     enabled: Boolean,
     onSelect: (InstallCli) -> Unit,
 ) {
-    DropdownValuePreference(
+    DropdownPreference(
         title = Strings.setupInstallCli(),
         summary = Strings.setupInstallCliSummary(),
         value = installCliLabel(cli),

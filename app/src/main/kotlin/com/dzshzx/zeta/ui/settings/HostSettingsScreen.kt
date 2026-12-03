@@ -23,7 +23,6 @@ import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -145,14 +144,14 @@ private fun DefaultHarnessPreference(
     backend: String,
     onSelected: (String) -> Unit,
 ) {
-    val current = hub.defaultHarness(backend)
-    DropdownPreference(
+    FollowDropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
         summary = Strings.settingsHostDefaultHarnessSummary(),
-        items = Harnesses.ALL.map(Harnesses::shortTitle),
-        selectedIndex = Harnesses.ALL.indexOf(current).coerceAtLeast(0),
-        onSelectedIndexChange = { index ->
-            val next = Harnesses.ALL.getOrNull(index) ?: return@DropdownPreference
+        choices = Harnesses.ALL.map { it to Harnesses.shortTitle(it) },
+        value = hub.defaultHarness(backend),
+        followLabel = null,
+        onChange = { picked ->
+            val next = picked ?: return@FollowDropdownPreference
             hub.setDefaultHarness(backend, next)
             onSelected(next)
             val conv = hub.current

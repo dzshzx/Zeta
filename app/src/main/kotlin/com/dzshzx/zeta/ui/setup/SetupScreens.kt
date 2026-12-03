@@ -40,7 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -262,7 +262,7 @@ private fun EnvGroup(
             val choose: (String) -> Unit = { target ->
                 if (target != env?.rootfs) hub.environment.redetect(target)
             }
-            DropdownValuePreference(
+            DropdownPreference(
                 title = Strings.setupLocation(),
                 value = locationName(current),
                 // 有对话正在进行时不能切换
@@ -954,7 +954,7 @@ private fun OptionalToolRow(
                 onClick = onInstall,
             )
         name in health.zetaOwned ->
-            DropdownValuePreference(
+            DropdownPreference(
                 title = title,
                 summary = Strings.setupOptionalZetaOwned(label),
                 value = Strings.setupOptionalManage(),
