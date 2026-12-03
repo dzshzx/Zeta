@@ -3,6 +3,7 @@ package com.dzshzx.zeta
 import android.app.Application
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestTimers
+import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.i18n.AppLanguage
 
 /**
@@ -12,7 +13,6 @@ open class ZetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLanguage.install(this)
-        if (BuildConfig.TEST_TIMERS)
-            TestTimers.load(getSharedPreferences(Settings.FILE, MODE_PRIVATE))
+        if (BuildConfig.TEST_TIMERS) TestTimers.load(Settings.of(this).stored)
     }
 }

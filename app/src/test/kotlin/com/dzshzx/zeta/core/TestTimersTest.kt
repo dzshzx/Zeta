@@ -20,7 +20,7 @@ class TestTimersTest {
         ApplicationProvider.getApplicationContext<Application>()
             .getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
 
-    @After fun reset() = TestTimers.load(prefs.apply { edit().clear().commit() })
+    @After fun reset() = TestTimers.load(prefs.apply { edit().clear().commit() }.all)
 
     @Test
     fun testBuildUsesTheShortenedTimers() {
@@ -30,7 +30,7 @@ class TestTimersTest {
             .putInt(TestTimer.HubStable.key, 0) // 不是正数：照默认
             .commit()
         assertTrue(BuildConfig.TEST_TIMERS)
-        TestTimers.load(prefs)
+        TestTimers.load(prefs.all)
         assertEquals(1_500L, TestTimer.BridgeLinger.ms(BridgeFocus.LINGER_MS))
         assertEquals(30_000L, TestTimer.HubStable.ms(30_000L))
         assertEquals(600_000L, TestTimer.AgentDisplayIdle.ms(600_000L))
@@ -40,13 +40,13 @@ class TestTimersTest {
     fun releaseBuildIgnoresTheSetting() {
         prefs.edit().putInt(TestTimer.BridgeLinger.key, 1_500).commit()
         // 正式版读设置时什么也不记下
-        TestTimers.load(prefs, enabled = false)
+        TestTimers.load(prefs.all, enabled = false)
         assertEquals(
             BridgeFocus.LINGER_MS,
             TestTimers.ms(TestTimer.BridgeLinger, BridgeFocus.LINGER_MS),
         )
         // 测试版记下的调短值，正式版的读法也不用
-        TestTimers.load(prefs)
+        TestTimers.load(prefs.all)
         assertEquals(
             BridgeFocus.LINGER_MS,
             TestTimers.ms(TestTimer.BridgeLinger, BridgeFocus.LINGER_MS, enabled = false),
