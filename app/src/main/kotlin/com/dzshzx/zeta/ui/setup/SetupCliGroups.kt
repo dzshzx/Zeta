@@ -19,18 +19,24 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 private fun installCliLabel(cli: InstallCli): String =
     cli.harness?.let(Harnesses::cliName) ?: Strings.setupInstallCliBoth()
 
-/** 安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装。 */
+/** 安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装。正在装（[installing]）、装好了（[installed]）时不能再选，副标题说为什么。 */
 @Composable
 internal fun InstallCliRow(
     cli: InstallCli,
-    enabled: Boolean,
+    installing: Boolean,
+    installed: Boolean,
     onSelect: (InstallCli) -> Unit,
 ) {
     DropdownPreference(
         title = Strings.setupInstallCli(),
-        summary = Strings.setupInstallCliSummary(),
+        summary =
+            when {
+                installing -> Strings.setupInstallCliInstalling()
+                installed -> Strings.setupInstallCliInstalled()
+                else -> Strings.setupInstallCliSummary()
+            },
         value = installCliLabel(cli),
-        enabled = enabled,
+        enabled = !installing && !installed,
         entries =
             listOf(
                 MenuEntry(
@@ -132,7 +138,7 @@ internal fun AgyGroup(
 
 internal fun cliAccountSummary(account: AccountStatus?): String =
     when {
-        account == null -> Strings.setupQuerying()
+        account == null -> Strings.commonReading()
         account.relay != null -> Strings.settingsAccountsRelayEntry(account.relay)
         !account.loggedIn -> Strings.setupNotLoggedIn()
         else ->

@@ -105,6 +105,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 首页每行行首一个 `SettingsIcon`。
 - 首页的行只写当前状态：右侧值（`PreferenceValue`，出错时红字）或一行状态摘要（账号、下次运行时间），不写这一项是干什么的；也不加组下说明，只有「关于」组下留一行非官方声明（Claude 是 Anthropic 的商标，Zeta 不是 Anthropic 的产品，`ZetaInfo.unofficial`）。
 - 子页的行不放图标。摘要最多一行，说这一项是什么或当前状态；要讲清楚的放组下说明（`PreferenceGroup(footer = …)`），一段两三句。
+- 设备页下的配置子页（记忆、Skills、MCP、Subagent、工具权限、Antigravity 的几页）读不出来时用 `loadPendingItem` / `ConfigLoadErrorRow`（`ui/setup/ClaudeConfigScreens.kt`）：那台用得了时行尾重试；用不了（没有 Linux 环境、没连上）时设备页经 `LocalHostSetup` 给出路，行尾是「去设置」。出错行在时顶栏不放刷新，读不出列表也不放添加。
 - 首页上的开关、下拉直接改；要配几项的东西做成子页（`SettingsSubPage` 加一项，在 `SettingsScreen` 子页的 `when` 里加一个分支），首页只留一个带状态的入口。
 
 ## 侧栏的会话列表

@@ -44,16 +44,12 @@ object TaskLabels {
             TaskState.Ended -> Strings.tasksStateEnded()
         }
 
-    /** 列表里的说明行：“后台命令 · 已运行 2 分 05 秒”“子代理 · 已完成 · 用时 6 秒”。 */
+    /** 列表里的说明行：“后台命令 · 已运行 2 分 05 秒”“子代理 · 用时 6 秒”。状态（运行中、已完成）在行尾，带状态色（[state]）。 */
     fun summary(task: BackgroundTask, now: Long): String {
         val time = formatElapsed(task.elapsedMs(now))
         return kind(task) +
             " · " +
-            when {
-                task.stopping -> Strings.tasksSummaryStopping(time)
-                task.running -> Strings.tasksSummaryRunning(time)
-                else -> Strings.tasksSummaryEnded(state(task), time)
-            }
+            if (task.running) Strings.tasksSummaryRunning(time) else Strings.tasksSummaryTook(time)
     }
 
     /** 侧栏入口和后台对话一行的状态：在回答、等确认、后台任务在跑，都没有就是快要收起了。 */

@@ -85,7 +85,7 @@ private fun entrySummary(backend: String, ready: Boolean, account: EntryAccount?
         !ready ->
             if (backend == Backends.LOCAL) Strings.settingsAccountsLinuxNotReady()
             else Strings.settingsAccountsDeviceUnavailable()
-        account == null -> Strings.commonQuerying()
+        account == null -> Strings.commonReading()
         account.relay != null -> Strings.settingsAccountsRelayEntry(account.relay)
         !account.loggedIn -> Strings.settingsAccountsSignedOut()
         else -> account.email ?: Strings.settingsAccountsSignedIn()

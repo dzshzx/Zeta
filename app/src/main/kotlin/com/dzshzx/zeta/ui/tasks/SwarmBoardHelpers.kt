@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusTone
 
 /** 协同工作板的页签。 */
 enum class SwarmTab {
@@ -60,28 +61,70 @@ internal fun groupAndSortMembers(members: List<SwarmBoardMember>): SwarmRosterGr
     return SwarmRosterGroups(active = active, terminated = terminated)
 }
 
-/** 大标题下方的副摘要行：「1 工作中 · 2 等待 · 1 已终止 · 最新发帖 21:53」。 */
+/**
+ * 大标题下方的副摘要行：「1 工作中 · 1 等待 · 1 出错 · 1 已终止 · 最新消息
+ * 21:53」。成员按名册里显示的状态词归类（[memberAlertTone]：有告警的算出错或额度用完， 不再按原始状态算进工作中、等待），页顶和名册说的是同一件事。
+ */
 internal fun swarmSubtitle(board: SwarmPage): String {
     if (!board.loaded && board.members.isEmpty() && !board.remoteUnsupported) {
         return Strings.swarmLoading()
     }
-    val working =
-        if (board.members.isNotEmpty()) {
-            board.members.count { it.status.equals("working", ignoreCase = true) }
-        } else {
-            board.workingCount
-        }
-    val waiting = board.members.count { it.status.equals("waiting", ignoreCase = true) }
-    val terminated = board.members.count { isTerminatedStatus(it.status) }
+    val counts = swarmCounts(board)
     val parts = buildList {
-        if (working > 0) add(Strings.swarmSummaryWorking(working))
-        if (waiting > 0) add(Strings.swarmSummaryWaiting(waiting))
-        if (terminated > 0) add(Strings.swarmSummaryTerminated(terminated))
+        if (counts.working > 0) add(Strings.swarmSummaryWorking(counts.working))
+        if (counts.waiting > 0) add(Strings.swarmSummaryWaiting(counts.waiting))
+        if (counts.errored > 0) add(Strings.swarmSummaryErrored(counts.errored))
+        if (counts.outOfQuota > 0) add(Strings.swarmSummaryOutOfQuota(counts.outOfQuota))
+        if (counts.terminated > 0) add(Strings.swarmSummaryTerminated(counts.terminated))
         if (board.lastPostTime.isNotBlank()) {
             add(Strings.swarmSummaryLastPost(formatBoardTime(board.lastPostTime)))
         }
     }
     return parts.joinToString(" · ")
+}
+
+private data class SwarmCounts(
+    val working: Int,
+    val waiting: Int,
+    val errored: Int,
+    val outOfQuota: Int,
+    val terminated: Int,
+)
+
+/** 副摘要里各种状态的成员数：有告警的只算进出错或额度用完；还没有成员名单时工作中用工作板给的数。 */
+private fun swarmCounts(board: SwarmPage): SwarmCounts {
+    val kinds = alertKindsByMember(board.alerts)
+    val alerts = board.members.map { memberAlertTone(it, kinds[it.name.lowercase()].orEmpty()) }
+    val plain = board.members.filterIndexed { index, _ -> alerts[index] == null }
+    return SwarmCounts(
+        working =
+            if (board.members.isEmpty()) board.workingCount
+            else plain.count { it.status.equals("working", ignoreCase = true) },
+        waiting = plain.count { it.status.equals("waiting", ignoreCase = true) },
+        errored = alerts.count { it == StatusTone.Error },
+        outOfQuota = alerts.count { it == StatusTone.Warning },
+        terminated = plain.count { isTerminatedStatus(it.status) },
+    )
+}
+
+/** 每个成员身上的告警类型（成员名不分大小写）。 */
+internal fun alertKindsByMember(alerts: List<SwarmAlertView>): Map<String, Set<String>> =
+    alerts.groupBy({ it.member.lowercase() }, { it.kind }).mapValues { (_, kinds) -> kinds.toSet() }
+
+/** 告警类型的语义：出错类是出错，额度类是警告；别的类型（卡住）不算成员告警，是 null。顶部告警横幅、成员行和副摘要共用。 */
+internal fun alertKindTone(kind: String): StatusTone? =
+    when (kind) {
+        "error" -> StatusTone.Error
+        "quota" -> StatusTone.Warning
+        else -> null
+    }
+
+/** 成员告警的语义：身上的告警和最后一步出错里最重的一种（出错重于额度），没有告警是 null。归不了类的最后一步出错算出错。 */
+internal fun memberAlertTone(member: SwarmBoardMember, kinds: Set<String>): StatusTone? {
+    val tones =
+        kinds.mapNotNull(::alertKindTone) +
+            listOfNotNull(member.failure?.let { alertKindTone(it.kind) ?: StatusTone.Error })
+    return if (StatusTone.Error in tones) StatusTone.Error else tones.firstOrNull()
 }
 
 /** 把 `HH:MM:SS` 或 `YYYY-MM-DD[ T]HH:MM[:SS]` 简化为适合移动端展示的短时间（保留非时间原文）。 */
@@ -102,7 +145,7 @@ internal fun formatBoardTime(raw: String): String {
     return trimmed
 }
 
-/** 成员行底部的元信息：「模型 · N 步 · M 帖 · U 未读」。 */
+/** 成员行底部的元信息：「模型 · N 步 · M 条消息 · U 未读」。 */
 internal fun memberMetaLine(member: SwarmBoardMember): String = buildList {
     if (member.model.isNotBlank()) add(member.model)
     add(Strings.swarmMemberSteps(member.steps))

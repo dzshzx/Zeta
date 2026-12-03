@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
@@ -389,7 +390,7 @@ private fun rootfsText(view: StorageView): String =
     when {
         view.rootfs != null -> Storage.size(view.rootfs)
         !view.ready || view.rootfsDone -> "—"
-        else -> Strings.coreStorageCounting()
+        else -> Strings.commonReading()
     }
 
 /** 会话记录（~/.claude/projects），按项目分。点进项目看各会话的占用，点一个会话会回到侧栏并定位到它。 */
@@ -409,7 +410,7 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                 }
             report == null && view.scanFailed ->
                 item { ErrorRow(Strings.settingsStorageCountFailed()) }
-            report == null -> item { LoadingRow(Strings.coreStorageCounting()) }
+            report == null -> item { LoadingRow(Strings.commonReading()) }
             report.projects.isEmpty() ->
                 item {
                     EmptyRow(Strings.settingsStorageNoSessions())
@@ -514,7 +515,7 @@ internal fun ProjectSessionsPage(
                         }
                     sessions == null ->
                         item {
-                            LoadingRow(Strings.coreStorageCounting())
+                            LoadingRow(Strings.commonReading())
                         }
                     sessions.isEmpty() ->
                         item {
@@ -548,13 +549,20 @@ private fun SessionUsageRow(
     dateFormat: SimpleDateFormat,
     onClick: () -> Unit,
 ) {
-    val title =
-        summary?.let { it.title.ifBlank { it.shownPreview.take(40) } }
-            ?: Strings.settingsStorageNoContent()
+    val named = summary?.let { it.title.ifBlank { it.shownPreview.take(40) } }?.ifBlank { null }
+    val title = named ?: Strings.settingsStorageNoContent()
+    // 没有标题时的占位用说明灰，不和真叫这个名字的对话混在一起
+    val titleColor =
+        if (named != null) BasicComponentDefaults.titleColor()
+        else
+            BasicComponentDefaults.titleColor(
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
     val detail = sessionUsageDetail(usage, summary, dateFormat)
     if (summary != null) {
         ArrowPreference(
             title = title,
+            titleColor = titleColor,
             summary = detail,
             endActions = { PreferenceValue(Storage.size(usage.bytes)) },
             onClick = onClick,
@@ -562,6 +570,7 @@ private fun SessionUsageRow(
     } else {
         BasicComponent(
             title = title,
+            titleColor = titleColor,
             summary = detail,
             endActions = { PreferenceValue(Storage.size(usage.bytes)) },
             onClick = onClick,

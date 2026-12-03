@@ -32,18 +32,18 @@ class TaskLabelsTest {
     fun rowText() {
         assertEquals("后台命令 · 已运行 2 分 05 秒", TaskLabels.summary(task(TaskKind.Command), 125_000))
         assertEquals(
-            "子代理 · general-purpose · 已完成 · 用时 6 秒",
+            "子代理 · general-purpose · 用时 6 秒",
             TaskLabels.summary(
                 task(TaskKind.Agent, state = TaskState.Completed, agent = "general-purpose"),
                 99_000,
             ),
         )
         assertEquals(
-            "监视器 · 正在停止 · 已运行 1 秒",
+            "监视器 · 已运行 1 秒",
             TaskLabels.summary(task(TaskKind.Monitor).copy(stopping = true), 1_000),
         )
         assertEquals(
-            "后台命令 · 已停止 · 用时 6 秒",
+            "后台命令 · 用时 6 秒",
             TaskLabels.summary(task(TaskKind.Command, state = TaskState.Stopped), 99_000),
         )
         // 没有说明就用命令的第一行

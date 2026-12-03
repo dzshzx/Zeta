@@ -21,15 +21,16 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 默认数字助理现在是谁；每次回到页面（从系统设置回来）重新查。 */
 @Composable
@@ -60,7 +61,7 @@ internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
         startAction = { SettingsIcon(MiuixSymbolIcons.Mic) },
         endActions = {
             // 和助理页、诊断页「默认数字助理」那一行同一种说法：是谁，或者未设置（默认是别的应用时不说「未设置」）
-            PreferenceValue(current?.summary ?: Strings.commonQuerying())
+            PreferenceValue(current?.summary ?: Strings.commonReading())
         },
         onClick = onOpen,
     )
@@ -179,7 +180,7 @@ private fun DefaultAssistantPreference(current: AssistantOwner?) {
         summary = Strings.settingsAssistantDefaultSummary(),
         endActions = {
             PreferenceValue(
-                text = current?.summary ?: Strings.commonQuerying(),
+                text = current?.summary ?: Strings.commonReading(),
             )
         },
         onClick = {
@@ -211,8 +212,6 @@ internal fun AssistantDiagnosticsGroup(
     val recent = log?.recent.orEmpty()
     // HyperOS 长按电源键默认直接拉起小爱，要交给本包得在 LSPosed 里启用本包的模块（作用域「系统框架」）并重启；
     // 正式版、测试版的模块各管各的。记录取自 LSPosed 的模块日志和 logcat，标签 AppVariant.powerKeyTag
-    // HyperOS 长按电源键默认直接拉起小爱，要交给本包得在 LSPosed 里启用本包的模块（作用域「系统框架」）并重启；
-    // 正式版、测试版的模块各管各的。记录取自 LSPosed 的模块日志和 logcat，标签 AppVariant.powerKeyTag
     PreferenceGroup(
         title = Strings.settingsAssistantTitle(),
         footer = assistantFootnote(reading, log, recent),
@@ -238,16 +237,28 @@ private fun assistantFootnote(
 
 /**
  * 系统语音识别：默认助理是 Zeta 时，系统默认语音识别也要是本包自己的识别服务（测试版就要是测试版的），开机时系统才不会把默认助理换掉
- * （docs/assistant.md「开机保持默认助理」）。 别家的识别服务显示的是包名，太长，出问题时右边只写「不是 Zeta」。
+ * （docs/assistant.md「开机保持默认助理」）。别家的识别服务显示的是包名，太长，出问题时右边只写「不是 Zeta」（短状态词，用出错色），
+ * 这一行可点：去系统的默认助理设置重新选一次 Zeta，Zeta 的助理服务连上时会把识别服务换回本包。
  */
 @Composable
 private fun RecognizerPreference(current: AssistantOwner?) {
     val row = recognizerRow(current)
-    ValueRow(
+    if (row.warning == null) {
+        ValueRow(title = Strings.settingsAssistantRecognizer(), value = row.value)
+        return
+    }
+    val context = LocalContext.current
+    ArrowPreference(
         title = Strings.settingsAssistantRecognizer(),
-        value = row.value,
         summary = row.warning,
-        color = if (row.warning != null) MiuixTheme.colorScheme.error else Color.Unspecified,
+        endActions = {
+            PreferenceValue(row.value, color = statusTextColor(StatusTone.Error))
+        },
+        onClick = {
+            if (!AssistantRole.openSettings(context)) {
+                context.showToast(Strings.settingsAssistantCantOpenSettings(), long = true)
+            }
+        },
     )
 }
 
@@ -258,7 +269,7 @@ internal fun recognizerRow(current: AssistantOwner?): RecognizerRow {
     val broken = current?.keepsOnBoot == false
     return RecognizerRow(
         if (broken) Strings.settingsAssistantNotZeta()
-        else current?.recognizerSummary ?: Strings.commonQuerying(),
+        else current?.recognizerSummary ?: Strings.commonReading(),
         Strings.settingsAssistantRecognizerBroken().takeIf { broken },
     )
 }
@@ -270,13 +281,14 @@ private fun PowerKeyPreference(log: PowerKeyStatus?, reading: Boolean) {
         title = Strings.settingsAssistantPowerKey(),
         value = powerKeyValue(log, reading),
         summary = log?.installNote?.takeIf { log.installed == false },
-        color = if (log?.installed == false) MiuixTheme.colorScheme.error else Color.Unspecified,
+        color =
+            if (log?.installed == false) statusTextColor(StatusTone.Error) else Color.Unspecified,
     )
 }
 
 private fun powerKeyValue(log: PowerKeyStatus?, reading: Boolean): String =
     when {
         log != null -> log.summary
-        reading -> Strings.commonQuerying()
+        reading -> Strings.commonReading()
         else -> Strings.commonUnknown()
     }

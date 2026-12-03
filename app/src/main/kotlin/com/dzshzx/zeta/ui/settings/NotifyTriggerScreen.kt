@@ -1016,7 +1016,14 @@ private fun LazyListScope.appSearchItems(
     if (recent.isEmpty() && rest.isEmpty()) {
         item(key = "found-none") {
             PreferenceGroup {
-                item { EmptyRow(Strings.notifyNoAppFound(typed), Strings.notifyNoAppFoundHint()) }
+                // 搜不到是一句提示（正常字色），不是一行禁用项；下一行就是出路
+                item {
+                    NoticeRow(
+                        Strings.notifyNoAppFound(typed),
+                        StatusTone.Neutral,
+                        Strings.notifyNoAppFoundHint(),
+                    )
+                }
                 item { ManualRow(cards, typed) }
             }
         }

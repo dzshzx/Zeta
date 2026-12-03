@@ -195,7 +195,7 @@ class SessionHandoffTest {
         externalNoticeText(null, handing = false, problem = null).let {
             assertFalse(it.enabled)
             assertEquals("对话正在别处运行", it.title)
-            assertEquals("正在查询对方状态。", it.summary)
+            assertEquals("正在读取对方的状态…", it.summary)
         }
         externalNoticeText(Occupant(Occupant.IDLE), handing = false, problem = null).let {
             assertTrue(it.enabled)

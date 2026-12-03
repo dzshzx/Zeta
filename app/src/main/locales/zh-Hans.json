@@ -98,7 +98,7 @@
       }
     }
   },
-  "chatOccupantChecking": "正在查询对方状态。",
+  "chatOccupantChecking": "正在读取对方的状态…",
   "@chatOccupantChecking": {
     "description": "「别处运行」卡片的说明：还没查到那边的样子。"
   },
@@ -463,7 +463,7 @@
       }
     }
   },
-  "chatLoadEarlier": "载入更早的 {count} 条记录",
+  "chatLoadEarlier": "读取更早的 {count} 条记录",
   "@chatLoadEarlier": {
     "description": "聊天列表最上面：点了载入更早的记录。",
     "placeholders": {
@@ -472,7 +472,7 @@
       }
     }
   },
-  "chatLoadingEarlier": "正在载入更早的记录",
+  "chatLoadingEarlier": "正在读取更早的记录…",
   "@chatLoadingEarlier": {
     "description": "聊天列表最上面：正在载入更早的记录。"
   },
@@ -614,7 +614,7 @@
   "@chatSteps": {
     "description": "子代理查看页的分组标题。"
   },
-  "chatEarlierNotLoaded": "更早的 {count} 条记录未载入",
+  "chatEarlierNotLoaded": "更早的 {count} 条记录未读取",
   "@chatEarlierNotLoaded": {
     "description": "子代理查看页：前面有几条记录没载入。",
     "placeholders": {
@@ -652,10 +652,6 @@
       }
     }
   },
-  "chatReading": "正在读取",
-  "@chatReading": {
-    "description": "子代理状态：正在读它的记录。"
-  },
   "chatReadFailed": "读取失败",
   "@chatReadFailed": {
     "description": "子代理状态：记录读不出来。"
@@ -675,10 +671,6 @@
   "chatSubagentMissing": "未找到该子代理的记录：尚未写入，或对话已被删除",
   "@chatSubagentMissing": {
     "description": "子代理查看页：没有步骤、也找不到记录时的说明。"
-  },
-  "chatReadingEllipsis": "正在读取…",
-  "@chatReadingEllipsis": {
-    "description": "子代理查看页：正在读步骤。"
   },
   "chatNoStepsYet": "还没有步骤",
   "@chatNoStepsYet": {
@@ -1517,7 +1509,7 @@
   "@composerCostPartialNote": {
     "description": "用量对话框累计一节下的注：有的模型不知道价钱。"
   },
-  "composerSkippedHistoryNote": "更早的记录尚未载入，暂未计入统计。",
+  "composerSkippedHistoryNote": "更早的记录尚未读取，暂未计入统计。",
   "@composerSkippedHistoryNote": {
     "description": "用量对话框累计一节下的注：更早的记录没载入。"
   },
@@ -1968,31 +1960,19 @@
   "@tasksStateEnded": {
     "description": "后台任务的状态：结束了，不知道结局。"
   },
-  "tasksSummaryStopping": "正在停止 · 已运行 {time}",
-  "@tasksSummaryStopping": {
-    "description": "后台任务列表里一行的说明（接在种类后面）：正在停止，time 是已经跑了多久。",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "tasksSummaryRunning": "已运行 {time}",
   "@tasksSummaryRunning": {
-    "description": "后台任务列表里一行的说明（接在种类后面）：在跑，time 是已经跑了多久。",
+    "description": "后台任务列表里一行的说明（接在种类后面）：在跑或正在停止，time 是已经跑了多久；状态写在行尾。",
     "placeholders": {
       "time": {
         "type": "String"
       }
     }
   },
-  "tasksSummaryEnded": "{state} · 用时 {time}",
-  "@tasksSummaryEnded": {
-    "description": "后台任务列表里一行的说明（接在种类后面）：结束了，state 是状态，time 是一共跑了多久。",
+  "tasksSummaryTook": "用时 {time}",
+  "@tasksSummaryTook": {
+    "description": "后台任务列表里一行的说明（接在种类后面）：结束了，time 是一共跑了多久；结局（已完成、失败）写在行尾。",
     "placeholders": {
-      "state": {
-        "type": "String"
-      },
       "time": {
         "type": "String"
       }
@@ -2472,6 +2452,10 @@
   "sidebarEmpty": "还没有对话",
   "@sidebarEmpty": {
     "description": "侧栏会话列表是空的时。"
+  },
+  "sidebarTapToRetry": "点按重试",
+  "@sidebarTapToRetry": {
+    "description": "侧栏列不出对话时出错提醒下面的一句：点它重读。"
   },
   "sidebarPinned": "置顶",
   "@sidebarPinned": {
@@ -3034,7 +3018,7 @@
   "@coreStorageImageMemoryWhat": {
     "description": "存储页确认框「删除：」后面：图片缓存删什么。不带句号。"
   },
-  "coreStorageImageMemoryKept": "无（正在显示的图片之后会重新载入）",
+  "coreStorageImageMemoryKept": "无（正在显示的图片之后会重新读取）",
   "@coreStorageImageMemoryKept": {
     "description": "存储页确认框「不删：」后面：图片缓存全删，正在显示的会重新载入。不带句号。"
   },
@@ -3189,10 +3173,6 @@
   "coreStoragePartOther": "其他",
   "@coreStoragePartOther": {
     "description": "存储页确认框「其中：」列的一个来源：别的。"
-  },
-  "coreStorageCounting": "正在统计…",
-  "@coreStorageCounting": {
-    "description": "存储页正在统计占用：一类下面的说明、Debian 环境一行右边的值、会话记录还没统计完时的一行。"
   },
   "coreStorageCountFailed": "统计失败",
   "@coreStorageCountFailed": {
@@ -3392,7 +3372,7 @@
   "@coreStatusWorking": {
     "description": "常驻通知的标题：有对话在跑。"
   },
-  "coreStatusHolding": "Claude 会话保持中",
+  "coreStatusHolding": "Claude 对话保持中",
   "@coreStatusHolding": {
     "description": "常驻通知的标题：没有对话在跑，但会话还开着。"
   },
@@ -4174,7 +4154,7 @@
   "@coreHostNoClaude": {
     "description": "检查远程设备时没找到 claude。 ¦"
   },
-  "coreHostUnsupported": "Zeta 读取会话记录的程序仅支持 arm64 和 x86-64 架构的 Linux，该设备为 {system}",
+  "coreHostUnsupported": "Zeta 读取对话记录的程序仅支持 arm64 和 x86-64 架构的 Linux，该设备为 {system}",
   "@coreHostUnsupported": {
     "description": "检查远程设备时，它的系统跑不了 zeta-helper。",
     "placeholders": {
@@ -4590,7 +4570,7 @@
       }
     }
   },
-  "coreSessionsReadFailed": "读取会话列表失败：{error}",
+  "coreSessionsReadFailed": "读取对话列表失败：{error}",
   "@coreSessionsReadFailed": {
     "description": "侧栏：读会话列表失败。",
     "placeholders": {
@@ -5127,10 +5107,6 @@
   "@setupAccount": {
     "description": "Linux 环境页 Claude Code 一组的一行：进登录页。"
   },
-  "setupQuerying": "正在查询…",
-  "@setupQuerying": {
-    "description": "账号状态还没查到时。"
-  },
   "setupNotLoggedIn": "未登录",
   "@setupNotLoggedIn": {
     "description": "Claude 账号的状态。"
@@ -5322,7 +5298,7 @@
   "@setupSshService": {
     "description": "SSH 服务页一组的标题。"
   },
-  "setupSshServiceFooter": "停止后不再接受新连接，已连上的会话不受影响。",
+  "setupSshServiceFooter": "停止后不再接受新连接，已建立的连接不受影响。",
   "@setupSshServiceFooter": {
     "description": "SSH 服务页「服务」一组下面的说明。"
   },
@@ -5432,10 +5408,6 @@
   "@setupLinuxFilesHome": {
     "description": "文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。"
   },
-  "setupLinuxFilesWorkspace": "工作区",
-  "@setupLinuxFilesWorkspace": {
-    "description": "Linux 文件页右上角菜单项：跳到 /workspace（Zeta 挂进 Linux 环境、重装环境也保留的目录）。"
-  },
   "setupLinuxFilesRoot": "根目录",
   "@setupLinuxFilesRoot": {
     "description": "文件浏览页右上角菜单项：跳到 /。"
@@ -5460,11 +5432,11 @@
   "@setupLinuxFilesEmpty": {
     "description": "文件浏览：目录里没东西。"
   },
-  "setupLinuxFilesListFailed": "无法读取这个目录",
+  "setupLinuxFilesListFailed": "读取目录失败",
   "@setupLinuxFilesListFailed": {
     "description": "Linux 文件页列不出目录时出错行的标题，说明里是原因，行尾重试。"
   },
-  "setupLinuxFilesPreviewFailed": "无法读取这个文件",
+  "setupLinuxFilesPreviewFailed": "读取文件失败",
   "@setupLinuxFilesPreviewFailed": {
     "description": "Linux 文件页预览文件读不出时出错行的标题，说明里是原因。"
   },
@@ -5542,7 +5514,7 @@
       }
     }
   },
-  "setupSharedFooter": "挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 连接的会话不会自动挂载。",
+  "setupSharedFooter": "挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 登录的终端不会自动挂载。",
   "@setupSharedFooter": {
     "description": "共享文件夹页列表下面的说明。"
   },
@@ -5658,6 +5630,10 @@
   "setupClaudeLoading": "正在读取…",
   "@setupClaudeLoading": {
     "description": "Claude Code 配置页列表里正在读取的一行。"
+  },
+  "setupGoToSetup": "去设置",
+  "@setupGoToSetup": {
+    "description": "配置页读不出来、原因是这台设备用不了（没有 Linux 环境、没连上）时出错行尾的按钮：手机去 Linux 环境页，远程设备回到设备页。要短。"
   },
   "setupClaudeLoadFailed": "读取失败",
   "@setupClaudeLoadFailed": {
@@ -6847,7 +6823,7 @@
       }
     }
   },
-  "setupRemoteAddedHint": "在侧栏顶部切换到该设备，即可查看其会话或发起新对话；默认模型等选项可在设置首页的对应设备中调整。",
+  "setupRemoteAddedHint": "在侧栏顶部切换到该设备，即可查看其对话或发起新对话；默认模型等选项可在设置首页的对应设备中调整。",
   "@setupRemoteAddedHint": {
     "description": "加好远程设备后的提示框最后一段：怎么用它。"
   },
@@ -6981,7 +6957,7 @@
       }
     }
   },
-  "setupRemoteRemoveSummary": "仅使 Zeta 停止连接此设备，远程设备上的会话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。",
+  "setupRemoteRemoveSummary": "仅使 Zeta 停止连接此设备，远程设备上的对话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。",
   "@setupRemoteRemoveSummary": {
     "description": "删掉远程设备的确认框说明。"
   },
@@ -8474,9 +8450,9 @@
   "@commonChecking": {
     "description": "一行设置右边的状态：还在检查。"
   },
-  "commonQuerying": "查询中",
-  "@commonQuerying": {
-    "description": "一行设置右边的状态：还在查询。"
+  "commonReading": "正在读取…",
+  "@commonReading": {
+    "description": "还在读取时的统一说法：一行设置右边的值、副标题或一行「正在读取」。"
   },
   "commonNone": "无",
   "@commonNone": {
@@ -8906,7 +8882,7 @@
   },
   "settingsAssistantRecognizerBroken": "重启后默认助理会被系统重置",
   "@settingsAssistantRecognizerBroken": {
-    "description": "「系统语音识别」一行的说明：识别服务不是 Zeta 的时。"
+    "description": "「系统语音识别」一行的说明：识别服务不是 Zeta 的时。这一行这时可点，行尾箭头，点了去系统设置重新选默认助理。"
   },
   "settingsAssistantNotZeta": "不是 Zeta",
   "@settingsAssistantNotZeta": {
@@ -9232,7 +9208,7 @@
       }
     }
   },
-  "settingsBackupBadPinnedList": "应为会话 ID 列表",
+  "settingsBackupBadPinnedList": "应为对话 ID 列表",
   "@settingsBackupBadPinnedList": {
     "description": "导入设置时置顶的对话被跳过的原因。"
   },
@@ -9240,7 +9216,7 @@
   "@settingsBackupTooMany": {
     "description": "导入设置时一项被跳过的原因。"
   },
-  "settingsBackupBadSessionId": "包含无效的会话 ID",
+  "settingsBackupBadSessionId": "包含无效的对话 ID",
   "@settingsBackupBadSessionId": {
     "description": "导入设置时置顶的对话被跳过的原因。"
   },
@@ -10409,7 +10385,7 @@
   "@diagHubTitle": {
     "description": "诊断页「zeta-hub 子进程」一组的标题。"
   },
-  "diagHubFooter": "{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}",
+  "diagHubFooter": "{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}",
   "@diagHubFooter": {
     "description": "「zeta-hub 子进程」一组下面的说明（还没有记录时）。",
     "placeholders": {
@@ -10418,7 +10394,7 @@
       }
     }
   },
-  "diagHubFooterSince": "{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}",
+  "diagHubFooterSince": "{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}",
   "@diagHubFooterSince": {
     "description": "「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。",
     "placeholders": {
@@ -11214,9 +11190,9 @@
   "@settingsIdleTimeout": {
     "description": "设备页的一行：没人看着又闲着的 Claude Code 进程过多久结束。"
   },
-  "settingsIdleReadFailed": "读取失败：{problem}",
-  "@settingsIdleReadFailed": {
-    "description": "「闲置超时」读不到时灰着那一行的副标题；problem 是原因。"
+  "settingsIdleLoadFailed": "读取闲置超时失败",
+  "@settingsIdleLoadFailed": {
+    "description": "设备页「闲置超时」读不出来时出错行的标题，说明是原因，行尾重试。"
   },
   "settingsClaudeUpdateVersionFailed": "无法读取版本：{error}",
   "@settingsClaudeUpdateVersionFailed": {
@@ -12255,6 +12231,14 @@
   "@setupInstallCliSummary": {
     "description": "安装向导命令行工具选择行下面的小字说明。"
   },
+  "setupInstallCliInstalling": "正在安装，暂不能更改",
+  "@setupInstallCliInstalling": {
+    "description": "安装向导命令行工具选择行在安装进行中、不能再选时的说明。"
+  },
+  "setupInstallCliInstalled": "已安装，可在「Linux 环境」中补装另一个",
+  "@setupInstallCliInstalled": {
+    "description": "安装向导命令行工具选择行在装好后、不能再选时的说明。"
+  },
   "setupInstallCliBoth": "两者都装",
   "@setupInstallCliBoth": {
     "description": "安装向导同时安装 Claude Code 与 Antigravity CLI 的选项。"
@@ -12963,6 +12947,24 @@
       }
     }
   },
+  "swarmSummaryErrored": "{count} 出错",
+  "@swarmSummaryErrored": {
+    "description": "协同工作板顶部副摘要里有出错告警的成员数（名册里状态词是「出错」的那些）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmSummaryOutOfQuota": "{count} 额度用完",
+  "@swarmSummaryOutOfQuota": {
+    "description": "协同工作板顶部副摘要里额度用完的成员数（名册里状态词是「额度用完」的那些）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "swarmSummaryTerminated": "{count} 已终止",
   "@swarmSummaryTerminated": {
     "description": "协同工作板顶部副摘要里的已终止成员数。",
@@ -12972,7 +12974,7 @@
       }
     }
   },
-  "swarmSummaryLastPost": "最新发帖 {time}",
+  "swarmSummaryLastPost": "最新消息 {time}",
   "@swarmSummaryLastPost": {
     "description": "协同工作板顶部副摘要里的最新发帖时间。",
     "placeholders": {
@@ -13010,9 +13012,9 @@
       }
     }
   },
-  "swarmMemberPosts": "{count} 帖",
+  "swarmMemberPosts": "{count} 条消息",
   "@swarmMemberPosts": {
-    "description": "协同工作板成员行里已发布的帖子数。",
+    "description": "协同工作板成员行里发到工作板上的消息数。",
     "placeholders": {
       "count": {
         "type": "int"
@@ -13053,7 +13055,7 @@
   "@swarmFollowLatest": {
     "description": "协同工作板消息页筛选条右边「跟随最新」开关图标的读屏说明和长按提示：开着时有新消息自动滚到底部。"
   },
-  "swarmLoadEarlier": "加载更早消息（已省略 {count} 条）",
+  "swarmLoadEarlier": "读取更早的消息（已省略 {count} 条）",
   "@swarmLoadEarlier": {
     "description": "消息板顶部加载更早帖子的按钮文字。",
     "placeholders": {
@@ -13062,7 +13064,7 @@
       }
     }
   },
-  "swarmLoadingEarlier": "正在加载更早消息…",
+  "swarmLoadingEarlier": "正在读取更早的消息…",
   "@swarmLoadingEarlier": {
     "description": "消息板顶部正在拉取更早帖子时的提示。"
   },
@@ -13087,7 +13089,7 @@
       }
     }
   },
-  "swarmEarlierFailed": "加载更早消息失败：{reason}",
+  "swarmEarlierFailed": "读取更早的消息失败：{reason}",
   "@swarmEarlierFailed": {
     "description": "拉取更早帖子失败时的提示。",
     "placeholders": {

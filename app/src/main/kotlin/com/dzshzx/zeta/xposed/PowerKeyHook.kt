@@ -110,10 +110,10 @@ internal object PowerKeyHook {
                 val failure = showSession(source)
                 if (failure == null) {
                     gate.shown(now)
-                    log.info("$source：已显示 $who 的助理会话，不再继续派发")
+                    log.info("$source：已显示 $who 的助理浮窗，不再继续派发")
                     true
                 } else {
-                    log.info("$source：显示 $who 的会话失败（$failure），走原逻辑")
+                    log.info("$source：显示 $who 的助理浮窗失败（$failure），走原逻辑")
                     chain.proceed()
                 }
             }

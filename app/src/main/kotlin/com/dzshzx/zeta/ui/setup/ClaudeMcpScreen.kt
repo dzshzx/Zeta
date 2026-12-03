@@ -190,17 +190,20 @@ internal fun ClaudeMcpScreen(
         title = Strings.setupMcpTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Refresh,
-                Strings.setupMcpRecheck(),
-                enabled = status != null || statusError != null,
-                onClick = reload,
-            )
-            IconActionButton(
-                MiuixSymbolIcons.Add,
-                Strings.setupMcpAdd(),
-                onClick = { showAdd = true },
-            )
+            // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出配置也加不了，不放添加
+            if (servers != null || loadError == null) {
+                IconActionButton(
+                    MiuixSymbolIcons.Refresh,
+                    Strings.setupMcpRecheck(),
+                    enabled = status != null || statusError != null,
+                    onClick = reload,
+                )
+                IconActionButton(
+                    MiuixSymbolIcons.Add,
+                    Strings.setupMcpAdd(),
+                    onClick = { showAdd = true },
+                )
+            }
         },
         dialogs = {
             ConfigNoticeDialog(notice) { notice = null }

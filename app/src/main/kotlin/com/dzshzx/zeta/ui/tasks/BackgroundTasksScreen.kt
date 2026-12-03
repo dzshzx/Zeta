@@ -329,12 +329,18 @@ private fun TaskPage(
 /** 算“已运行”用的现在：没结束的任务每秒走一次，结束了的用不到（用时按结束时刻算）。 只在显示用时的那一行里调用，免得整页每秒重组。 */
 @Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow(1_000)
 
-/** 列表里的一个任务。说明行是种类和用时的一整句，用默认的说明灰：状态已经写在句子里（已运行、失败），不再给整句上状态色。 */
+/**
+ * 列表里的一个任务。说明行是种类和用时，用默认的说明灰；状态是行尾的短状态词（运行中、已完成、失败），按状态上色
+ * （[taskStateColor]，和详情页「状态」一行一样），扫一眼分得出哪些还在跑。
+ */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
     ArrowPreference(
         title = TaskLabels.title(task),
         summary = TaskLabels.summary(task, elapsedNow(task)),
+        endActions = {
+            PreferenceValue(TaskLabels.state(task), color = taskStateColor(task.state))
+        },
         onClick = onClick,
     )
 }

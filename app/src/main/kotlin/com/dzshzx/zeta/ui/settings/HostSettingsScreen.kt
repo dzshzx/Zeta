@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
 import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
+import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.RemoteHostScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -95,8 +97,19 @@ internal fun HostSettingsScreen(
     Box(Modifier.fillMaxSize()) {
         if (backend == Backends.LOCAL) LocalHostScreen(hub, onBack, onOpenLinux, items)
         else RemoteHostScreen(hub, backend, onBack, items)
+        // 子页读不出来、原因是这台用不了时，出错行上的「去设置」：手机去 Linux 环境页，远程设备回到这台的设备页（连接在这一页上）
+        val setup: (() -> Unit)? =
+            if (ready) null
+            else {
+                {
+                    close()
+                    if (backend == Backends.LOCAL) onOpenLinux()
+                }
+            }
         SlideInPage(page, onBack = close) { shown ->
-            HostSubPage(hub, backend, harness, shown, close, onShowChat)
+            CompositionLocalProvider(LocalHostSetup provides setup) {
+                HostSubPage(hub, backend, harness, shown, close, onShowChat)
+            }
         }
     }
 }

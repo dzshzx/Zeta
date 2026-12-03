@@ -198,10 +198,9 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
         listState = if (shown != null) previewState else listState,
         actions = {
             if (shown == null) {
-                IconActionButton(MiuixSymbolIcons.Refresh, Strings.setupLinuxFilesRefresh()) {
-                    reload++
-                }
-                BrowserMenu(
+                BrowserActions(
+                    // 列不出来时卡片里的出错行自带重试，顶栏不再放一个同样的
+                    onRefresh = { reload += 1 }.takeIf { listing !is LinuxListing.Failed },
                     onImport = { runCatching { importLauncher.launch(arrayOf("*/*")) } },
                     onGo = { path = it },
                     start = start,
@@ -289,15 +288,22 @@ private suspend fun loadPreview(hub: ConversationHub, target: Previewing): Linux
     }
 }
 
-/** 浏览时右上角的菜单：导入，跳到常用目录，复制当前路径。[home] 已经规整过。 */
+/** 两端共用的工作区在 Linux 里的路径。 */
+private const val WORKSPACE = "/workspace"
+
+/** 浏览时顶栏右边：刷新（[onRefresh] 为 null 时不放），和菜单（导入，跳到常用目录，复制当前路径）。[home] 已经规整过。 */
 @Composable
-private fun BrowserMenu(
+private fun BrowserActions(
+    onRefresh: (() -> Unit)?,
     onImport: () -> Unit,
     onGo: (String) -> Unit,
     start: String,
     home: String,
     onCopyPath: () -> Unit,
 ) {
+    onRefresh?.let {
+        IconActionButton(MiuixSymbolIcons.Refresh, Strings.setupLinuxFilesRefresh(), onClick = it)
+    }
     TopBarMoreMenu(
         listOf(
             MenuEntry(
@@ -320,11 +326,8 @@ private fun BrowserMenu(
                             { onGo(start) },
                         ),
                         MenuItem(Strings.setupLinuxFilesHome(), ZetaIcons.Home, { onGo(home) }),
-                        MenuItem(
-                            Strings.setupLinuxFilesWorkspace(),
-                            MiuixSymbolIcons.Folder,
-                            { onGo("/workspace") },
-                        ),
+                        // 写路径本身：叫「工作区」会和上面的「工作目录」分不清
+                        MenuItem(WORKSPACE, MiuixSymbolIcons.Folder, { onGo(WORKSPACE) }),
                         MenuItem(Strings.setupLinuxFilesRoot(), ZetaIcons.Storage, { onGo("/") }),
                     ),
             ),

@@ -246,7 +246,7 @@ class AssistantShots : ShotTest() {
                 recent =
                     listOf(
                         "09:01:02 装上了：ShortCutActionsUtils.triggerFunction(String, String, Bundle, boolean, String)",
-                        "10:11:12 imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理会话，不再继续派发",
+                        "10:11:12 imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理浮窗，不再继续派发",
                         "10:11:12 long_press_power_key：同一次按键的重复派发，已忽略",
                     ),
             )

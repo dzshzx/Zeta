@@ -146,7 +146,7 @@ class StorageTest {
 
     @Test
     fun summariesAndOutcomes() {
-        assertEquals("正在统计…", Storage.summary(StorageKind.Tmp, null))
+        assertEquals("正在读取…", Storage.summary(StorageKind.Tmp, null))
         assertEquals(
             "npm 正在运行，请稍后清理",
             Storage.summary(StorageKind.Npm, StorageUsage(1, 1, 1, busy = "npm")),

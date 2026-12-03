@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
@@ -19,6 +20,7 @@ import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
 import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
 import com.dzshzx.zeta.ui.setup.ConfigDocumentEditor
+import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import org.junit.Test
 
@@ -33,6 +35,14 @@ class SetupClaudeShots : ShotTest() {
             mainClock.advanceTimeByFrame()
             onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
+
+    /** 等列表读完（「正在读取…」那一行没了）。 */
+    private val awaitLoaded: AndroidComposeTestRule<*, *>.() -> Unit = {
+        awaitMain(10_000) {
+            mainClock.advanceTimeByFrame()
+            onAllNodesWithText(Strings.setupClaudeLoading()).fetchSemanticsNodes().isEmpty()
+        }
+    }
 
     /** 等读取失败的出错行出现：行尾的重试键在，说明不再是「正在读取…」。 */
     private val awaitLoadError: AndroidComposeTestRule<*, *>.() -> Unit = {
@@ -68,14 +78,27 @@ class SetupClaudeShots : ShotTest() {
         }
     }
 
+    /** 主机用不了（设备页给了去设置的出路）时读不出来：出错行尾是「去设置」，不是重试；顶栏不放刷新和添加。 */
+    @Test
+    fun mcpNoEnv() {
+        val hub = Fixtures.readyHub(app)
+        shoot("claude-mcp-no-env", prepare = { awaitText(Strings.setupGoToSetup()) }) {
+            CompositionLocalProvider(LocalHostSetup provides {}) {
+                ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            }
+        }
+    }
+
     /** 右上角 + 弹出的添加服务器对话框。 */
     @Test
     fun mcpAdd() {
         val hub = Fixtures.readyHub(app)
+        // 假核心让列表读成空的（不是出错），顶栏才有添加
+        FakeCore().install(hub)
         shoot(
             "claude-mcp-add",
             prepare = {
-                awaitLoadError()
+                awaitLoaded()
                 onNodeWithContentDescription(Strings.setupMcpAdd()).performClick()
             },
         ) {
@@ -95,10 +118,11 @@ class SetupClaudeShots : ShotTest() {
     @Test
     fun agentEditor() {
         val hub = Fixtures.readyHub(app)
+        FakeCore().install(hub)
         shoot(
             "claude-agent-editor",
             prepare = {
-                awaitLoadError()
+                awaitLoaded()
                 onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
                 mainClock.advanceTimeBy(600)
                 onNodeWithText(Strings.setupAgentsEffort()).assertExists()
@@ -112,10 +136,11 @@ class SetupClaudeShots : ShotTest() {
     @Test
     fun agentEditorEffort() {
         val hub = Fixtures.readyHub(app)
+        FakeCore().install(hub)
         shoot(
             "claude-agent-editor-effort",
             prepare = {
-                awaitLoadError()
+                awaitLoaded()
                 onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
                 mainClock.advanceTimeBy(600)
                 onNodeWithText(Strings.setupAgentsEffort()).scrollIntoView()

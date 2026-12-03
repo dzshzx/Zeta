@@ -18,6 +18,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -49,6 +50,7 @@ import com.dzshzx.zeta.ui.settings.SettingsScreen
 import com.dzshzx.zeta.ui.setup.DiskImageScreen
 import com.dzshzx.zeta.ui.setup.EnvInstallScreen
 import com.dzshzx.zeta.ui.setup.LinuxScreen
+import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import com.dzshzx.zeta.ui.setup.SshScreen
@@ -430,7 +432,26 @@ private fun ClaudeConfigPage(
     val close = { pages.close(page) }
     val cwd = page.permissionsCwd
     if (cwd != null) {
-        ToolPermissionsScreen(hub, page.backend, onBack = close, cwd = cwd, harness = page.harness)
+        // 从对话里打开的工具权限：那台用不了时出错行上的「去设置」打开那台的 Linux 环境页或设备页
+        val setup: (() -> Unit)? =
+            if (hub.usable(page.backend)) null
+            else {
+                {
+                    pages.open(
+                        if (page.backend == Backends.LOCAL) AppPage.Linux
+                        else AppPage.ClaudeConfig(page.backend, harness = page.harness),
+                    )
+                }
+            }
+        CompositionLocalProvider(LocalHostSetup provides setup) {
+            ToolPermissionsScreen(
+                hub,
+                page.backend,
+                onBack = close,
+                cwd = cwd,
+                harness = page.harness,
+            )
+        }
     } else {
         HostSettingsScreen(
             hub = hub,

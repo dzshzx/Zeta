@@ -314,7 +314,7 @@ object Storage {
     /** 列表里一类的说明：能清多少，或者为什么现在不能清。 */
     fun summary(kind: StorageKind, usage: StorageUsage?): String =
         when {
-            usage == null -> Strings.coreStorageCounting()
+            usage == null -> Strings.commonReading()
             usage.failed -> Strings.coreStorageCountFailed()
             usage.busy != null -> Strings.coreStorageBusyLater(usage.busy)
             usage.freeable <= 0 -> Strings.coreStorageNothing()

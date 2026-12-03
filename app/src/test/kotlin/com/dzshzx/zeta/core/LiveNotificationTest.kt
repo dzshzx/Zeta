@@ -105,7 +105,7 @@ class LiveNotificationTest {
         val idle =
             service().notification(StatusNotice(active = true, busy = false, running = emptyList()))
         assertEquals(
-            AppVariant.current.notificationTitle("Claude 会话保持中"),
+            AppVariant.current.notificationTitle("Claude 对话保持中"),
             idle.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertEquals(

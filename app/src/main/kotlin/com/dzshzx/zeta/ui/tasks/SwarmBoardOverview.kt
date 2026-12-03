@@ -248,25 +248,6 @@ private fun SwarmMembersGroup(
 }
 
 /** 每个成员（名字小写）身上有哪几类告警。 */
-private fun alertKindsByMember(alerts: List<SwarmAlertView>): Map<String, Set<String>> =
-    alerts.groupBy({ it.member.lowercase() }, { it.kind }).mapValues { (_, kinds) -> kinds.toSet() }
-
-/** 告警类型的语义：出错类是出错，额度类是警告；别的类型（卡住）不算成员告警，是 null。顶部告警横幅和成员行共用。 */
-private fun alertKindTone(kind: String): StatusTone? =
-    when (kind) {
-        "error" -> StatusTone.Error
-        "quota" -> StatusTone.Warning
-        else -> null
-    }
-
-/** 成员告警的语义：身上的告警和最后一步出错里最重的一种（出错重于额度），没有告警是 null。归不了类的最后一步出错算出错。 */
-private fun memberAlertTone(member: SwarmBoardMember, kinds: Set<String>): StatusTone? {
-    val tones =
-        kinds.mapNotNull(::alertKindTone) +
-            listOfNotNull(member.failure?.let { alertKindTone(it.kind) ?: StatusTone.Error })
-    return if (StatusTone.Error in tones) StatusTone.Error else tones.firstOrNull()
-}
-
 private fun PreferenceGroupScope.swarmMemberRows(
     keyPrefix: String,
     members: List<SwarmBoardMember>,
