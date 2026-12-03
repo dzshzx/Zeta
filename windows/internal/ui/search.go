@@ -10,14 +10,35 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// searchField 是侧栏底下的搜索框（同 Compose 的 SearchCapsule）：框里的字一变就交给中枢去搜。
+// searchField 是侧栏的搜索入口与搜索框：平时与「新对话」「后台任务」保持同款入口行（右侧标 Ctrl+K），
+// 点击、按 Ctrl+K 或有搜索词时原地展开为输入框；清空并失焦或按 Esc 后收回。
 func (a *App) searchField(c *ui.Context) {
-	in := widget.SearchField(c, &a.query, locales.SearchPlaceholder())
+	if !a.layout.searchOpen && a.query == "" {
+		if a.hub.Query() != "" {
+			a.hub.SetQuery("")
+		}
+		widget.NavItem(c, widget.IconSearch, locales.ShortcutSearch(), "Ctrl+K", false).OnClick(func() {
+			a.layout.searchOpen = true
+			a.layout.searchFocus = true
+		})
+		return
+	}
+	var in ui.Element
+	ui.Row(c).FillWidth().Children(func() {
+		in = widget.SearchField(c, &a.query, locales.ShortcutSearch())
+	})
 	if a.layout.searchFocus {
 		in.Focus()
 		a.layout.searchFocus = false
+	} else if !in.Focused() && a.query == "" {
+		a.layout.searchOpen = false
 	}
 	in.OnSubmit(func() {}) // 回车不换行、不做别的，结果已经在出了
+	in.OnShortcut(0, ui.KeyEscape, func() {
+		a.query = ""
+		a.layout.searchOpen = false
+		a.hub.SetQuery("")
+	})
 	if a.query != a.hub.Query() {
 		a.hub.SetQuery(a.query)
 	}

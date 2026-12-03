@@ -595,10 +595,10 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 		widget.MenuButton(c, func(t ui.Element) {
 			widget.FlatButtonOf(c, t, widget.IconMore, locales.ChatActions(), chatMenuSize, 18)
 		}, func(m *widget.Menu) {
-			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat()}) {
+			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
 			}
-			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind()}) {
+			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
 			}
 			if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {

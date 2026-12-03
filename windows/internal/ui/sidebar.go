@@ -27,11 +27,13 @@ func (a *App) sidebar(c *ui.Context) {
 	pane.Children(func() {
 		a.sidebarTop(c)
 		if hosts {
-			ui.Column(c).Padding(0, 10, 8, 10).Gap(6).Shrink(0).Children(func() {
+			ui.Column(c).Padding(0, 10, 8, 10).Gap(2).Shrink(0).Children(func() {
 				widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(a.newChat)
 				a.chat.TasksEntry(c)
-				ui.Row(c).FillWidth().Children(func() { a.searchField(c) })
-				ui.Row(c).FillWidth().Padding(2, 0, 0, 0).Children(func() { a.hostSwitcher(c) })
+				a.searchField(c)
+			})
+			ui.Row(c).FillWidth().Padding(8, 10, 4, 10).Shrink(0).BorderWidth(1, 0, 0, 0).BorderColor(k.Divider).Children(func() {
+				a.hostSwitcher(c)
 			})
 		}
 		// 焦点在会话列表上（点过、Tab 到某一行）时 Ctrl+A 全选眼前列着的；在输入框里时归输入框（sessionops.go）

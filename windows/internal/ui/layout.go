@@ -23,7 +23,8 @@ type layout struct {
 	width  float32 // 侧栏宽度
 	hidden bool    // 侧栏收起来了
 	dirty  bool    // 拖过，还没存
-	// searchFocus：下一帧把焦点放进侧栏的搜索框（Ctrl+K）。
+	// searchOpen：侧栏搜索栏正展开为输入框；searchFocus：下一帧把焦点放进搜索框（Ctrl+K 或点击入口）。
+	searchOpen  bool
 	searchFocus bool
 }
 
@@ -169,6 +170,7 @@ func (a *App) focusSearch() {
 	if a.layout.hidden {
 		a.toggleSidebar()
 	}
+	a.layout.searchOpen = true
 	a.layout.searchFocus = true
 }
 
@@ -190,6 +192,7 @@ func shortcutsSection(c *ui.Context) {
 func (a *App) openSession(s hostlink.Session) {
 	a.page = pageHome
 	a.query = ""
+	a.layout.searchOpen = false
 	a.hub.OpenSession(s)
 }
 
