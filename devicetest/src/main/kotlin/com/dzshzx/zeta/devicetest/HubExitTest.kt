@@ -11,9 +11,7 @@ import com.dzshzx.zeta.devicetest.kit.processAgeMs
 import com.dzshzx.zeta.devicetest.kit.shortenTimers
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
-import com.dzshzx.zeta.devicetest.kit.within
 import org.junit.Assert.assertTrue
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 
@@ -41,10 +39,13 @@ class HubExitTest {
             Zeta.composer()
             ZetaAccessibility.enable()
             waitUntil("测试版的无障碍服务启用", 20_000) { ZetaAccessibility.enabled() }
-            if (!within("zeta-hub 子进程就绪", 60_000) { HubExits.starts() > saved.starts })
-                fail(
-                    "60 秒没等到 zeta-hub 子进程就绪：退出记录 ${HubExits.describe()}，开跑前 starts=${saved.starts}",
-                )
+            waitUntil(
+                "zeta-hub 子进程就绪（开跑前 starts=${saved.starts}）",
+                60_000,
+                seen = { "退出记录 ${HubExits.describe()}" },
+            ) {
+                HubExits.starts() > saved.starts
+            }
             val app = waitFor("测试版的进程", 10_000) { Zeta.pid() }
             val hub = waitFor("测试版的 zeta-hub 子进程", 10_000) { Zeta.hubPid() }
             waitUntil("zeta-hub（pid $hub）运行满 $STABLE_MS 毫秒", STABLE_MS + 30_000, 100) {
@@ -55,8 +56,9 @@ class HubExitTest {
             Device.sh("kill -9 $hub")
             waitUntil("kill -9 zeta-hub 后应用进程 $app 跟着退出", 15_000, 100) { !Zeta.alive(app) }
             waitFor("系统把应用重新拉起来（新的进程）", 60_000) { Zeta.pid()?.takeIf { it != app } }
-            if (!within("应用被拉起后无障碍服务仍启用", 20_000) { ZetaAccessibility.enabled() })
-                fail("应用被拉起后无障碍服务不在启用状态：${ZetaAccessibility.describe()}")
+            waitUntil("应用被拉起后无障碍服务仍启用", 20_000, seen = ZetaAccessibility::describe) {
+                ZetaAccessibility.enabled()
+            }
         } finally {
             HubExits.restore(saved)
         }

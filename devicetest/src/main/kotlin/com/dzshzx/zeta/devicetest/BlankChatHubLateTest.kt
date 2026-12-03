@@ -7,9 +7,7 @@ import com.dzshzx.zeta.devicetest.kit.ZetaAccessibility
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
-import com.dzshzx.zeta.devicetest.kit.within
 import org.junit.Assert.assertNull
-import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 
@@ -37,8 +35,13 @@ class BlankChatHubLateTest {
             waitUntil("应用进程 $app 结束", 15_000, 100) { !Zeta.alive(app) }
             // 无障碍服务绑着，系统可能已经把应用拉起来了；launch 对已在跑的进程只是把界面拉到前台
             Zeta.launch()
-            if (!within("中枢启动失败记进退出记录", 20_000) { HubExits.failures() > saved.failures })
-                fail("20 秒内中枢没有启动失败：退出记录 ${HubExits.describe()}，开跑前 failures=${saved.failures}")
+            waitUntil(
+                "中枢启动失败记进退出记录（开跑前 failures=${saved.failures}）",
+                20_000,
+                seen = { "退出记录 ${HubExits.describe()}" },
+            ) {
+                HubExits.failures() > saved.failures
+            }
             waitUntil("应用重新打开后测试版的无障碍服务连上", 30_000, 300) { ZetaAccessibility.connected() }
             assertNull("去掉执行权限后中枢还是起来了", Zeta.hubPid())
         } finally {

@@ -125,10 +125,16 @@ object Device {
 }
 
 /**
- * 等一件事发生：每 [pollMs] 毫秒看一次 [probe]，不为 null 就返回它；[timeoutMs] 毫秒还没有就以「等了几秒没等到 [what]」失败。
- * 用它等界面、窗口、进程、日志里的事件，不写固定的 sleep：设备忙时慢多少都不影响结果，事件一到马上往下走。
+ * 等一件事发生：每 [pollMs] 毫秒看一次 [probe]，不为 null 就返回它；[timeoutMs] 毫秒还没有就以「等了几秒没等到 [what]」失败， 给了 [seen]
+ * 时再带上它说的现场（等不到时看到的是什么）。用它等界面、窗口、进程、日志里的事件，不写固定的 sleep：设备忙时慢多少都不影响结果， 事件一到马上往下走。
  */
-fun <T : Any> waitFor(what: String, timeoutMs: Long, pollMs: Long = 200, probe: () -> T?): T {
+fun <T : Any> waitFor(
+    what: String,
+    timeoutMs: Long,
+    pollMs: Long = 200,
+    seen: (() -> String)? = null,
+    probe: () -> T?,
+): T {
     val deadline = SystemClock.uptimeMillis() + timeoutMs
     while (true) {
         probe()?.let {
@@ -136,15 +142,22 @@ fun <T : Any> waitFor(what: String, timeoutMs: Long, pollMs: Long = 200, probe: 
             return it
         }
         if (SystemClock.uptimeMillis() >= deadline) {
-            throw AssertionError("等了 ${timeoutMs / 1000.0} 秒没等到：$what")
+            val now = seen?.let { "（现在：${runCatching(it).getOrElse { e -> "读不到：$e" }}）" }.orEmpty()
+            throw AssertionError("等了 ${timeoutMs / 1000.0} 秒没等到：$what$now")
         }
         SystemClock.sleep(pollMs)
     }
 }
 
 /** 等 [condition] 成立，见 [waitFor]。 */
-fun waitUntil(what: String, timeoutMs: Long, pollMs: Long = 200, condition: () -> Boolean) {
-    waitFor(what, timeoutMs, pollMs) { if (condition()) Unit else null }
+fun waitUntil(
+    what: String,
+    timeoutMs: Long,
+    pollMs: Long = 200,
+    seen: (() -> String)? = null,
+    condition: () -> Boolean,
+) {
+    waitFor(what, timeoutMs, pollMs, seen) { if (condition()) Unit else null }
 }
 
 /** 点这个控件（UiObject2.click，同步注入），[what] 写进 trace。 */
@@ -162,7 +175,7 @@ internal fun trace(kind: String, since: Long, what: String) {
 /** 和 [waitUntil] 一样等，到点没等到时返回 false 而不是失败：等不到还要重试的地方用。 */
 fun within(what: String, timeoutMs: Long, pollMs: Long = 200, condition: () -> Boolean): Boolean =
     try {
-        waitUntil(what, timeoutMs, pollMs, condition)
+        waitUntil(what, timeoutMs, pollMs, condition = condition)
         true
     } catch (_: AssertionError) {
         trace("没等到", SystemClock.uptimeMillis() - timeoutMs, what)
