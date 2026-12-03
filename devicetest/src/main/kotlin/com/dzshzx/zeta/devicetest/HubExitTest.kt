@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.HubExits
 import com.dzshzx.zeta.devicetest.kit.TestTimer
@@ -24,6 +25,8 @@ import org.junit.Test
  * 退出记录怎么算（先落盘再结束应用、很快退出算连续启动失败、到上限不再跟着退出）由 ZetaHubClientTest 管，运行日志里那一条由 HubExitLogLinesTest 管，
  * 诊断页「zeta-hub 子进程」一组和退出详情由 HubExitsPageTest 管。不开对话，没有要删的测试会话。
  */
+// 调短了只在进程起来时读的计时器
+@ColdStart
 class HubExitTest {
     @get:Rule val zeta = ZetaRule()
 

@@ -29,7 +29,6 @@ class ModeReattachTest {
         FakeClaude.play(
             turn("假接回", Step.text("开始回答。"), Step.wait("relaunched"), Step.text("答完了。")),
         )
-        Zeta.coldStart()
         val log = FakeLog()
         Zeta.send("fake-reattach-1")
         // 假 Claude 先说一句，再等标记

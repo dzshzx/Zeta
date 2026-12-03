@@ -25,7 +25,6 @@ class BlankChatHubLateTest {
 
     @Test
     fun appComesUpWhileTheHubCannotStart() {
-        Zeta.coldStart()
         ZetaAccessibility.enable()
         val hub = waitFor("测试版的 zeta-hub 子进程", 60_000) { Zeta.hubPid() }
         val bin = Device.sh("readlink /proc/$hub/exe").trim()
