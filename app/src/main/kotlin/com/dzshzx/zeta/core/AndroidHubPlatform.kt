@@ -173,6 +173,7 @@ internal constructor(
                 ownKey = keyFactory,
                 keyStore = keyStore,
                 initConfig = ::buildHubInitConfig,
+                stableUptimeMs = TestTimer.HubStable.ms(ZetaHubClient.STABLE_UPTIME_MS),
                 program = hubProgram,
             )
             .also { client ->

@@ -54,6 +54,8 @@ android {
         // 应用内更新的调试覆盖（清单地址、信任的证书，tools/vd prefs-set 设）只在测试版里打开；正式版里这是常量 false，
         // 读覆盖的分支连同设置键一起被 R8 去掉
         buildConfigField("boolean", "UPDATE_DEV_OVERRIDE", "false")
+        // 设备测试要等的计时器（core/TestTimers.kt）只在测试版里能经设置调短；正式版里这是常量 false，读设置的分支被 R8 去掉
+        buildConfigField("boolean", "TEST_TIMERS", "false")
         buildConfigField("String", "APP_NAME", "\"Zeta\"")
     }
 
@@ -92,6 +94,7 @@ android {
             buildConfigField("String", "APP_NAME", "\"Zeta 测试\"")
             resValue("string", "capture_tile", "截屏给 Zeta 测试")
             buildConfigField("boolean", "UPDATE_DEV_OVERRIDE", "true")
+            buildConfigField("boolean", "TEST_TIMERS", "true")
             if (providers.environmentVariable("ZETA_R8").isPresent) {
                 isDebuggable = false
                 isMinifyEnabled = true
@@ -409,6 +412,11 @@ tasks.withType<Test>().configureEach {
             )
         },
     )
+    // TestTimersTest 核对设备测试的辅助库和应用用同样的计时器键名
+    inputs
+        .file("../devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/kit/Prefs.kt")
+        .withPropertyName("deviceTestTimers")
+        .withPathSensitivity(PathSensitivity.NONE)
     // 真机测试用的假 Claude 也一样（FakeClaudeContractTest、HubConversationBridgeTest 直接跑它）
     inputs
         .dir("../tools/fake-claude")

@@ -97,7 +97,60 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
 - **真 Claude 测试默认用 Haiku 5.5**：测试版启动真 Claude 时，新建且未指定模型的对话会由 `zeta_host.sh` 自动补上 `--model claude-haiku-5-5`（走中转、续接旧会话、分支、对话内显式选模型、数字助理/定时任务指定模型时不补）。正式版不自动补参数，若需在正式版真跑一轮，须先在对话模型菜单中手动选 Haiku。
 
-## 5. 虚拟屏工具（`tools/vd`）
+## 5. 仪器测试（`devicetest/`）
+
+设备脚本正在改写成 Android 仪器测试（instrumented tests）：一次运行只构建、安装一次，各测试在同一次 `am instrument` 里依次跑，不再每项都装包、建虚拟屏、冷启动后干等 10 秒。过渡期里两种并存，移植一个就删掉对应的设备脚本。
+
+### 怎么跑
+```bash
+ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
+```
+- 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。
+- 只在模拟器上跑，设了 `ZETA_DEVICE=phone` 直接拒绝。整次运行限时 `ZETA_DEVICETEST_TIMEOUT`（默认 600 秒），每个测试另限 120 秒（`ZetaRule`）。
+- 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 logcat 的 `ZetaDeviceTest` 标签：每条 shell 命令、每次等待各一行，带毫秒。
+- 收尾照样跑 `tools/vd stop`：测试进程半路没了时，由它照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版。
+
+### 怎么做到的
+- 测试包 `com.dzshzx.zeta.devicetest`（`com.android.test` 模块，`targetProjectPath = ":app"`）自己给自己插桩、跑在自己的进程里：测试版是另一个进程，测试可以 force-stop、冷启动它而不把自己杀掉（Macrobenchmark 的做法）。测试代码不链接测试版的类，只经 shell、界面和文件跟它打交道。
+- root：`tools/devicetest` 经 adb 以 root 跑 `am instrument`（模拟器的 adbd 是 root），`am instrument` 那个进程持有 UiAutomation 的连接，`UiAutomation.executeShellCommandRwe` 的命令在它里面执行，所以也是 root（`u:r:su:s0`）。测试包不用在 SukiSU 里授权，测试版里也没有为测试加的入口（计时器调短除外，见下）。
+- 测试版开在模拟器的主屏（屏号 0）上，不建虚拟屏：模拟器的主屏没人用，UiAutomator、输入法都只认主屏；Zeta 的「主屏」（悬浮层、手机工具）也就是它，不用改 `phoneDisplay`。
+
+### 怎么写
+测试放在 `devicetest/src/main/kotlin/com/dzshzx/zeta/devicetest/`，一个主题一个类，类名以 `Test` 结尾（`tools/acceptance` 的项目名是去掉 `Test` 的短横线写法，比如 `LocalChatTest` 是 `local-chat`）。每个类挂 `@get:Rule val zeta = ZetaRule()`。辅助库在同目录的 `kit/`：
+
+| 写法 | 做什么 |
+|---|---|
+| `ZetaRule()` | 开头放记号（`FakeLog` 只认比它新的托管日志）、把中枢设置 `backend` 切回 `local`；失败时存现场；结束时撤假 Claude、改回改过的设置、force-stop 测试版 |
+| `Zeta.coldStart()` | force-stop 后在主屏打开测试版，等聊天页的输入框出来 |
+| `Zeta.launch()`、`Zeta.forceStop()` | 打开（已在跑就拉到前台）、结束测试版 |
+| `Zeta.send(文字)` | 在输入框里填好（任意文字，不限 ASCII）、点发送，等输入框清空才算发出 |
+| `Zeta.background()` | 主屏上盖一个「系统跟踪」，等测试版不在前台、界面也停下 |
+| `Zeta.hasWindow(标题)` | 窗口列表里有这个标题的窗口（悬浮层 `ZetaCapsule`、`ZetaResultCard` 等） |
+| `Zeta.displaysWith("包名/")`、`Zeta.pid()`、`Zeta.hubPid()`、`Zeta.alive(进程号)`、`Zeta.resumed()`、`Zeta.uiStopped()`、`Zeta.events()` | Activity 在哪几块屏、进程、zeta-hub 子进程、前台与否、运行日志 |
+| `Nodes.on(屏号)`、`Nodes.matching(正则)`、`node.tap()` | 测试版自己的无障碍服务读到的控件（`core/diag/UiNodes`，含悬浮层；UiAutomator 读不到悬浮层） |
+| `Device.ui` | 主屏上的 UiAutomator（`UiDevice`），读点 Zeta 自己的界面 |
+| `Device.sh(脚本)`、`Device.run(脚本)` | 以 root 跑一段 shell（可多行），`sh` 失败即断言失败、`run` 返回输出与退出码；脚本里的命令不要读标准输入 |
+| `Device.writeFile(路径, 字节)`、`Device.screenshot(路径)` | 以 root 写设备上的文件、截主屏 |
+| `ZetaPrefs.set("键" to 值)`、`HubPrefs.set("键" to 值)`、`HubPrefs.get("键")` | 改 Android 设置（`zeta.xml`）、中枢设置（`files/hub/zeta.json`），同 `vd prefs-set`、`vd hub-prefs-set`：改完测试版是停着的，再 `coldStart()` 生效；`ZetaRule` 结束时改回 |
+| `FakeClaude.play(turn(标题, Step.text(…), Step.phone("open_app", "app" to …), Step.wait("标记"), Step.error(…, 529)))`、`FakeClaude.mark("标记")` | 放假 Claude 和剧本（步骤写法见 `tools/fake-claude/fake-claude.sh` 开头）、放下剧本等的标记；剧本写在测试里，不另放 `.jsonl` |
+| `FakeLog().awaitResult(n, 毫秒)`、`.toolResults()`、`.lines(type)` | 这次测试里假 Claude 的托管日志：等第 n 轮结束、取工具结果 |
+| `waitFor(说明, 毫秒) { 值或 null }`、`waitUntil(说明, 毫秒) { 条件 }`、`within(说明, 毫秒) { 条件 }` | 等事件 |
+
+**等事件，不等秒数**：要等的东西（控件出来、窗口挂上或收起、进程起来或没了、日志里出现某一行）一律写成 `waitUntil("说明", 上限) { 条件 }`，条件成立马上往下走，上限只是失败的兜底；等不到还要重试的用 `within`（返回 false 不失败）。不写 `Thread.sleep`、`SystemClock.sleep`。UiAutomator 已设成不等界面空闲（Zeta 流式出字、转圈时界面一直不闲，默认每一步白等 10 秒），要等的明着等。`By…` 选择器每次新建：它的 `text()`、`desc()` 是改自己再返回自己，存成字段共用会把条件越叠越多。
+
+**计时器调短**：测试里要等的几个产品计时器在测试版里可以调短（`app` 的 `core/TestTimers.kt`；正式版里开关 `BuildConfig.TEST_TIMERS` 是常量 false，不认），测试照样验同一件系统行为，只是不用干等：
+
+| `TestTimer` | 正式版的时长 | 管什么 |
+|---|---|---|
+| `BridgeLinger` | 30 秒 | 外部入口的胶囊在最后一个调用结束后停留多久 |
+| `HubStable` | 30 秒 | zeta-hub 子进程运行满多久算稳定、连续启动失败归零 |
+| `AgentDisplayIdle` | 10 分钟 | 一轮结束后后台屏幕闲置多久睡下 |
+
+写法：`shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `TestTimer` 两边（`app` 的 `core/TestTimers.kt` 与 `devicetest` 的 `kit/Prefs.kt`）各加一项，用处改成 `TestTimer.<名字>.ms(默认值)`；`TestTimersTest` 核对两边的键名一致。
+
+**移植一个设备脚本**：原脚本的每个断言都在新测试里保留（失败信息写清楚在等什么、看到的是什么）；截图这类只为看现场的步骤不用搬，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 次都过（`tools/devicetest 类名` 跑 3 遍）后，删掉旧脚本和只有它用的 `tools/phone-tests/fake/*.jsonl`（先 `git grep` 确认），`tools/acceptance` 的规则表不用改（项目名不变）。
+
+## 6. 虚拟屏工具（`tools/vd`）
 
 `tools/vd` 是 `tools/vdisplay` 下的 Go 工具（不带参数运行打印全部子命令），用于在后台虚拟屏（`1220×2656`）上驱动测试版，不打扰用户主屏。
 
@@ -111,7 +164,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
   - 通过 Intent 传入文件：`am start --display <屏号> -n <包名>/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t <mime> --eu android.intent.extra.STREAM file:///data/user/0/<包名>/files/<名字>`。
   - 触发通知栏停止：`am startservice -n <包名>/com.dzshzx.zeta.core.AgentService -a <包名>.action.STOP`。
 
-## 6. 完工标准
+## 7. 完工标准
 
 每一个工作项都按下面几条验收提交：
 
