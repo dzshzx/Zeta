@@ -152,6 +152,7 @@ struct Step: Decodable, Sendable, Identifiable {
     private static let symbols: [String: String] = [
         "terminal": "terminal",
         "file": "doc.text",
+        "image": "photo",
         "edit": "pencil",
         "search": "magnifyingglass",
         "globe": "globe",

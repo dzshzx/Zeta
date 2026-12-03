@@ -47,7 +47,7 @@
             "read_from": "/work/x.png"
           }
         ],
-        "icon": "file",
+        "icon": "image",
         "title": "读取 x.png",
         "title_code": "chatToolRead",
         "title_args": {

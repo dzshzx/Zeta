@@ -30,7 +30,7 @@ class ChatShots : ShotTest() {
     fun conversation() {
         val hub = Fixtures.readyHub(app)
         hub.showChat("改 README 的构建命令", oneTurn)
-        shoot("chat", prepare = { onNodeWithText(Strings.chatStepsDone(3)).performClick() }) {
+        shoot("chat", prepare = { onNodeWithText(Strings.chatStepsDone(4)).performClick() }) {
             ChatScreen(
                 hub = hub,
                 onOpenPane = {},
@@ -214,6 +214,14 @@ class ChatShots : ShotTest() {
                         ToolStatus.Success,
                         "（README.md 的内容）",
                         look = ToolLook("file", "读取 README.md"),
+                    ),
+                    ToolStep(
+                        "s2-image",
+                        "Read",
+                        buildJsonObject { put("file_path", "/workspace/demo/docs/build.png") },
+                        ToolStatus.Success,
+                        "",
+                        look = ToolLook("image", "读取 build.png"),
                     ),
                     ToolStep(
                         "s3",
