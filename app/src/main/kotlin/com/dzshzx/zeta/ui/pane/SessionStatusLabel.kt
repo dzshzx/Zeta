@@ -41,19 +41,18 @@ fun statusText(status: SessionStatus): String =
         Activity.Idle -> Strings.sidebarStatusIdle()
     }
 
-/** 会话状态的语义：等你确认、回答中和后台在跑、有新回答各一种；空闲不上色，用灰字。 */
-private fun activityTone(activity: Activity): StatusTone? =
+/** 会话状态的语义：等你确认、回答中和后台在跑、有新回答、空闲各一种。 */
+private fun activityTone(activity: Activity): StatusTone =
     when (activity) {
         Activity.Waiting -> StatusTone.AwaitingUser
         Activity.Answering,
         Activity.Background -> StatusTone.Running
         Activity.Unread -> StatusTone.Success
-        Activity.Idle -> null
+        Activity.Idle -> StatusTone.Neutral
     }
 
 @Composable
-private fun activityColor(activity: Activity): Color =
-    statusColor(activityTone(activity), MiuixTheme.colorScheme.onSurfaceVariantSummary)
+private fun activityColor(activity: Activity): Color = statusColor(activityTone(activity))
 
 /** 会话列表行尾的状态：一个记号加两三个字，颜色跟着状态走。记号的圆心对着文字字形的中线。 */
 @Composable
