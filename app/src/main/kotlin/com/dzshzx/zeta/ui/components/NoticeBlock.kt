@@ -18,6 +18,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
@@ -58,8 +60,13 @@ fun NoticeBlock(
             modifier
                 .fillMaxWidth()
                 .then(
-                    if (plain) Modifier.squircleSurface(colors.surfaceContainer, 16.dp)
-                    else Modifier.noticeSurface(statusColor(tone), colors.isDark, 16.dp),
+                    if (plain) Modifier.cardSurface()
+                    else
+                        Modifier.noticeSurface(
+                            statusColor(tone),
+                            colors.isDark,
+                            CardDefaults.CornerRadius,
+                        ),
                 )
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 12.dp),

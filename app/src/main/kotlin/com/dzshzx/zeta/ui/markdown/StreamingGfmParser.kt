@@ -18,7 +18,7 @@ class StreamingGfmParserSession(
     fun parse(
         source: String,
         isComplete: Boolean,
-        style: MarkdownInlineStyle = MarkdownInlineStyle.Default,
+        style: MarkdownInlineStyle,
     ): StreamingGfmSnapshot {
         val normalizedSource = TexMathDelimiters.normalize(source)
         val renderedSource =

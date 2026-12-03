@@ -396,10 +396,10 @@ private fun MenuDivider() {
 /** 菜单最高 600dp（Miuix 默认 416dp）：Zeta 最长的菜单（会话的九项、模型清单）放得下就整个展开，不用滚；屏幕不够时弹层自己收在窗口里。 */
 private val MenuSizing = GlassPopupSizing(maxHeight = 600.dp)
 
-/** 收起动画的时长（照 Eta 的 GlassSpinnerPreference），放完才把弹层从 Scaffold 上撤下。 */
 /** 菜单收回锚上时的圆角。 */
-private val MenuAnchorCorner = 16.dp
+private val MenuAnchorCorner = ZetaCorner.L
 
+/** 收起动画的时长（照 Eta 的 GlassSpinnerPreference），放完才把弹层从 Scaffold 上撤下。 */
 private const val MENU_EXIT_MILLIS = 420L
 
 /** 顶栏右边的“更多”：在玻璃顶栏里是玻璃圆钮，[entries] 每组之间有分隔线，点一项就收起。 */

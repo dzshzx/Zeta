@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.ui.graphics.Color
+
 /** 测试用的公式排版：认得的都排成一个只记着原文的假版面，[refuse] 里的写法排不了。 */
 internal class FakeMathEngine(private val refuse: Set<String> = emptySet()) : MathLayoutEngine {
     data class Layout(val latex: String, val displayMode: Boolean) : MathLayout
@@ -8,13 +10,18 @@ internal class FakeMathEngine(private val refuse: Set<String> = emptySet()) : Ma
         if (latex in refuse) null else Layout(latex, displayMode)
 }
 
+/** 测试用的行内样式：颜色随便给两种看得出的，实际界面按主题取（见 MarkdownStyle）。 */
+internal val TestInlineStyle =
+    MarkdownInlineStyle(linkColor = Color(0xFF3482FF), codeBackground = Color(0x1F808080))
+
 /** 用假的公式排版解析一段 Markdown，[complete] 为 false 时是流式输出的中途。 */
 internal fun parseMarkdown(
     source: String,
     complete: Boolean = true,
     engine: MathLayoutEngine = FakeMathEngine(),
 ): StreamingGfmSnapshot =
-    StreamingGfmParserSession(MarkdownMathLayoutCache(engine)).parse(source, isComplete = complete)
+    StreamingGfmParserSession(MarkdownMathLayoutCache(engine))
+        .parse(source, isComplete = complete, style = TestInlineStyle)
 
 /** 块的结构写成一行字，表驱动的用例拿它比：类型、层级、正文，行内公式另列 LaTeX。 */
 internal fun describe(blocks: List<MarkdownBlock>): List<String> = blocks.map(::describe)

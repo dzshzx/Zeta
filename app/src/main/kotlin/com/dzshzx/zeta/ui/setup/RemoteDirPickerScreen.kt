@@ -71,6 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -421,7 +422,7 @@ private fun PathInputBar(
                         color = MiuixTheme.colorScheme.primary,
                         maxLines = 1,
                         modifier =
-                            Modifier.clip(RoundedCornerShape(8.dp))
+                            Modifier.clip(RoundedCornerShape(ZetaCorner.S))
                                 .clickable(enabled = enabled, onClick = onSubmit)
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                     )

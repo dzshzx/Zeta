@@ -75,6 +75,7 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.noticeSurface
@@ -802,9 +803,9 @@ private fun MarkdownTableBlock(block: MarkdownTable, scope: MarkdownRenderScope)
                     Modifier.squircleBorder(
                             width = 0.5.dp,
                             color = borderColor,
-                            cornerRadius = 12.dp,
+                            cornerRadius = ZetaCorner.M,
                         )
-                        .squircleClip(cornerRadius = 12.dp)
+                        .squircleClip(cornerRadius = ZetaCorner.M)
                         .drawBehind {
                             drawTableGrid(grid, headerColor, rowLineColor, columnLineColor)
                         },

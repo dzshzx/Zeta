@@ -5,8 +5,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.overflowFade
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -55,11 +54,7 @@ internal fun AssistantSuggestionRow(
         visible = visible,
         modifier = modifier,
         enter = EnterTransition.None,
-        exit =
-            shrinkVertically(
-                shrinkTowards = Alignment.Bottom,
-                animationSpec = tween(160, easing = FastOutSlowInEasing),
-            ) + fadeOut(tween(120)),
+        exit = FoldExit,
     ) {
         val scroll = rememberScrollState()
         Row(

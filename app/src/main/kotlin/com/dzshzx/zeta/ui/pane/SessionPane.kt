@@ -90,6 +90,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
@@ -879,7 +880,7 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
                     ),
                 )
             }
-        val badgeShape = remember { SquircleShape(8.dp) }
+        val badgeShape = remember { SquircleShape(ZetaCorner.S) }
         Box(
             Modifier.size(28.dp).clip(badgeShape).background(badge, badgeShape),
             contentAlignment = Alignment.Center,
@@ -1320,7 +1321,7 @@ internal fun SessionRowSurface(
     elevation: Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = remember { SquircleShape(16.dp) }
+    val shape = remember { SquircleShape(ZetaCorner.L) }
     Row(
         modifier =
             Modifier.fillMaxWidth()

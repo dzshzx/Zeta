@@ -10,30 +10,82 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ## Zeta 的补充件
 
-Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份；要加新的共用件就加在这里。
+这一节是全部共用零件的清单。共用零件放在 `ui/components/`，照 Miuix 的样子画、补 Miuix 没有的组件放在其下 `ui/components/miuix/`；每种零件只有一个实现，页面文件里不各写一份。要加新的共用件就加在这里，并在这一节登记。下面没写目录的文件都在 `ui/components/miuix/`。
+
+### 页面骨架与表面
 
 - `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是 Miuix 的玻璃顶栏（`GlassTopAppBar`：手机上大标题随上滑折叠，宽屏时是固定的小标题；页面滚离顶部时显出渐进模糊），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
 - `PageTopBar`（`PageTopBar.kt`）：页面骨架和聊天页共用的玻璃顶栏，看图页也用它，只用 `band` 把底换成透明；不在页面里直接用 `GlassTopAppBar`。毛玻璃用不了时，页面滚离顶部后铺一条不透明的页面底色，只在下缘外淡掉，标题不和滚上来的字叠在一起；只有按钮槽和 `bottomContent` 接触摸，空白处和标题透给下面的页面（Miuix 的顶栏整条接点按，这里用只露出按钮槽的裁切图层挡住它，`TopBarTouchTest` 验）。
 - `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面、从屏幕底边往上淡掉的毛玻璃用 `rememberBottomBarGlass(backdrop)` 加 `Modifier.bottomBarGlass(glass)`（玻璃顶栏的渐进模糊和压暗倒过来；栏上的玻璃按钮拿 `glass.buttons` 取样，看大图的底栏这么画）；`LocalMiuixBlurEnabled`（截图测试里关掉）。
-- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
-- `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
+- `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
+- `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
+- `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移和停靠的算法在同目录的 `ConversationPaneMotion.kt`、`ConversationPaneState.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
+- 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 `NestedBlockCorner`、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底和侧栏里的卡片用 `paneBaseColor()`、`paneCardColor()`（深色下各提一档，和聊天页推在一起分得开）。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
+
+### 设置页和列表里的行
+
+- `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`），值的颜色跟着行能不能点走，规则见 `PreferenceValue` 的注释。
+- `LoadingRow`、`EmptyRow`、`NoticeRow`、`ErrorRow`（`PreferenceGroup.kt`）：分组卡片里的一行「正在读取」（右边转圈）；没有内容的一行（置灰、不可点，说明写原因或下一步）；和别的行在同一张卡片里的一句要留意的话（行首是 `tone` 色的图标 `NoticeIcon`，标题和说明用默认字色）；某一块读不出来的一行（出错的 `NoticeRow`，行尾是重试键）。都放在 `PreferenceGroup` 的 `item { }` 里；整页没有内容用 `PageMessage`。
+- `RowEndIconButton`（`PreferenceGroup.kt`）：行尾的图标按钮（重试、编辑），放进行的 `endActions`。它把按钮外框比图标多的那一圈（`IconButtonSize.inset`）让出去，图标的右缘和别的行行尾的内容对齐；图标用读得清的 `onSurfaceVariantSummary`。
+- `RowArrow()`（`RowArrow.kt`）：行尾「点进去」的箭头，和 Miuix `ArrowPreference` 行尾的同一个。`ArrowPreference` 的标题和说明只收一段文字，内容要自己排、又要点进去的行用 `BasicComponent`，把它放在 `endActions` 的最后。
+- `StepRow`、`StepState`（`StepRow.kt`）：设置卡片里长操作的一步（装环境、维护镜像、导入导出），行尾按状态写「完成」「失败」、百分比或转圈。
+- `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
-- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
-- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
-- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。
-- `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
-- `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
-- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。
-- `ChatStrip`、`ChatStripItem`、`ChatStripAction`、`chatPanel`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里展开的清单的一行，条上的小图标键；`chatPanel` 是输入栏一带面板的表面。
-- `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
 - `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。
+- `textBlock`（`TextBlock.kt`）：设置风格的页面里一张卡片放一段能选中的文字（命令、输出、日志、文件预览、许可证全文），卡片上方是分类标题。`mono` 用等宽小字；`chunked` 按换行切段放进列表，用于可能很长的文字；`collapsible` 默认只露几行，末尾一行「展开」。
+- `PickerRow`、`PickerList`（`PickerRow.kt`）：弹层、对话框和输入框上方的列表里「点一项选它」的一行（常用指令、斜杠命令、目录浏览）：可选的行首图标、标题、说明、行尾，字号和颜色同 Miuix 标准行。行里的内容对齐所在内容区的左右缘，按下的高亮往两边各伸出 8dp，所以容器两边要留出比 8dp 大的内边距。要滚动时放进 `PickerList`，高亮才不被列表的裁剪切掉。
+- `FolderBrowserContent`（`FolderPicker.kt`）：目录浏览对话框的内容：路径输入框、系统选择器链接、子文件夹列表（每行是 `PickerRow`），下面接各对话框自己的说明。
+- `StatLine`（`StatLine.kt`）：面板里「名称加数值」的一行（用量弹窗里的 token、费用、额度窗口）：名称用 `onSurfaceVariantSummary` 靠左、太长时省略，数值用默认字色、等宽数字靠右；`valueColor` 只在数值本身要表示状态时换（额度快用完）。
+
+### 按钮、胶囊、菜单与对话框
+
+- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；按钮贴着一列内容的边放时，用这一档的 `inset`（外框比图标每边多出的一圈）让出去，图标的边才和那一列对齐；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
+- `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
 - `TopBarTextButton`、`LinkText`：顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
-- `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档。
-- `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
-- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`、半透明中性底 `fill4`/`fill8`/`fill16`、`textHighlight`、几种强调色 `accentBlue` 等。
+- 小胶囊（`Pill.kt`）：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（32dp 高、`fill8` 底、footnote1 字），只在交互和选中色上不同：`SelectPill` 可选中（一排筛选项、开关、多选的星期几），选中时主题色实底加反白字；`ActionPill` 点了做一件事（跳到某个目录、载入更早的消息、行尾的登录和重连），可以有载入态 `loading`，一处里最主要的那个动作加 `primary`（主题色实底）；`LabelPill` 只展示（文件名、图片取不到这类说明），可以点了复制，可带尾部内容。胶囊统一限宽 240dp（`PillMaxWidth`），`SelectPill` 窄一档是 160dp（一排里并列几个，长名字也要给旁边留出位置），字放不下时省略。`TextTag` 是比胶囊小一档的纯文字标签，标在名字旁边说明属性（频道、工具名，`mono` 用等宽字）。
+- `DropdownPill`（`Menus.kt`）：带下拉箭头的入口（设备切换、Agent 和模型切换），显示当前选的值，和同一个 `Box` 里的 `AnchoredMenu` 配着用。至少 38dp 高，底色和小胶囊同一档 `fill8`，最宽也是 240dp（`PillMaxWidth`），名字太长时省略名字、箭头留着；不给 `cornerRadius` 是胶囊（聊天页中间），给了是这一档圆角的超椭圆矩形（侧栏顶部，和旁边的入口块并排）。
+- `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
+- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
+- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。对话框内容左右的留白是 `DialogContentPadding`。
+- `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
+
+### 状态与提示
+
 - 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），取色只有两个入口，警告色也只在这里：画圆点、圆环、记号、进度条、描边、淡底色用 `statusColor(tone)`，写字用 `statusTextColor(tone)`（浅色下警告和成功的字另取调深的一档，其余语义两者相同）。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用带默认色的那个），不直接拿 `primary`、`error`、`success` 给状态上色。圆点加短文字用 `StatusDotLabel`，只要圆点用 `StatusDot`（`StatusDot.kt`），两种颜色由组件自己取。
+- `StatusMark`（`ui/components/StatusMark.kt`）：圆形状态记号。`StatusMarkKind` 定形状和颜色（进行中、后台还在跑、等用户、用户接管、完成、空闲），除「完成」是实心圆加对勾外都是一圈细环、环里各画一样东西，不靠颜色也分得开；`StatusMarkSize` 只有两档（`Compact` 12dp 跟一两个字的状态词并排，`Regular` 16dp 放列表行首），调用处不给数字。
+- `StatusDot`、`StatusDotLabel`、`StatusDotLabelIndent`（`ui/components/StatusDot.kt`）：圆点后面跟名字（MCP 服务器、成员）时只用圆点；跟一句短的状态字时用 `StatusDotLabel`，字默认和点同色，`mutedText` 时只让点带颜色；下面另起一行要和字对齐时缩进 `StatusDotLabelIndent`。圆点大小、间距、字号都定在零件里。
+- `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色，正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
+- `PageMessage`（`PageMessage.kt`）：整页或整块用不了、没有内容时居中放的说明：标题、一段话、还在检查时的转圈、操作、最底下一句小字，各项都可以没有。
+- `LoadingPlaceholder`、`TypingIndicator`、`TypingRow`（`Loading.kt`）：内容还在取时放在内容位置上的转圈（后面可跟一句说明）；模型在回答、子代理在干活时的三个跳点（只在聊天里表示「在等它」，取数据的等待用转圈）；聊天列表或步骤卡片末尾的等待行（跳点后面跟状态）。
+- `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
+
+### 可折叠块、滚动与动画
+
+- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。进行中的标题轻微呼吸用 `PulsingText`；时间线里弱化的字和图标的颜色取 `rememberWorkInk()`（数字助理浮窗的工作过程那一行也用）。
+- 展开收起的动画（`ui/components/Fold.kt`）：竖向展开收起用 `FoldEnter`、`FoldExit`（从顶上展开、往顶上收起用 `foldEnter(Alignment.Top)`、`foldExit(Alignment.Top)`），横向用 `FoldHorizontalEnter`、`FoldHorizontalExit`，`animateContentSize` 用 `FoldResize`。时长固定（Compose 默认的弹簧内容越高收得越慢），展开收起一段内容都用这几个，不另写时长。
+- `Modifier.overflowFade(scrollState, orientation)`（`ui/components/OverflowFade.kt`）：能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让字被边缘齐刷刷切掉一半。有边界的滚动区（等宽块、横排的胶囊、弹层里的列表、表格）都加，紧挨着写在 `horizontalScroll`、`verticalScroll` 的前面；整页滚动的页面不加。内容没超出时什么都不加。
+- `rememberIndicatorClock()`、`turn`、`pingPong`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」。
+
+### 文字、代码与图片
+
+- `MonoBlock`（`MonoBlock.kt`）：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（`nestedBlock`），不折行，太宽时左右滚，高过 `MonoBlockMaxHeight`（260dp）时上下滚，还有内容的那一头渐隐；能选中。
+- 行内代码（`ui/components/InlineCode.kt`）：一句话里夹的一段等宽字，背后按每一行各画一块比行高矮的圆角 `fill8` 底，上下行之间留缝。写字时用 `withInlineCode { }`（前后自动加窄空格撑出留白）；原文两头本来就有字当留白（Markdown 原文的反引号）时用 `markInlineCode(start, end)`，文字一个不变；同样画法、别的字形的底块文字（可点的编号引用）用 `withInlineBlock`。画的时候用 `rememberInlineCodeBackdrop(text)` 加 `Modifier.inlineCodeBackdrop(…)`。
+- `MonoFont`（`ui/components/MonoFont.kt`）：随包的等宽字体（JetBrains Mono 无连字版），代码、命令、路径、日志都用它，不用 `FontFamily.Monospace`。
+- `Thumbnail`（`Thumbnail.kt`）：固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图），圆角 `ThumbnailCorner`。还在取时只有淡底，取不到（`failed`）时中间放「图片坏了」的图标；`onClick` 一般是看大图，`onRemove` 时右上角有移除键。
+
+### 颜色、圆角与图标
+
+- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底只有两档，`fill8`（小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底）和 `fill16`（代码块的描边、分隔）；`textHighlight`（文字选中、查找命中）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
+- 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
+- `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档（`XS` 4dp、`S` 8dp、`M` 12dp、`L` 16dp、`XL` 20dp、`XXL` 24dp、`XXXXL` 32dp）。圆角正好是某一档时写那一档，不写数字；分组卡的圆角跟 Miuix 的 `Card`（`CardDefaults.CornerRadius`）。
+- `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
+
+### 聊天页输入栏一带
+
+- `ChatStrip`、`ChatStripItem`、`ChatStripAction`、`ChatStripDivider`、`chatPanel`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里展开的清单的一行，条上的小图标键，条里的分隔线；`chatPanel` 是输入栏一带面板的表面（输入卡片的圆角是 `ChatPanelCorner`）。
+- `ChatStripStatusLines`（`ChatStrip.kt`）：条里「圆点加两行」的那块（后台任务与协同工作板、后台屏幕）：第一行是 `StatusDotLabel`，第二行是正文大小的内容，缩进 `StatusDotLabelIndent` 和第一行的字对齐，圆点挂在字的左边。
 
 聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：只放图标的定宽按钮，一句说明同时当读屏说明和长按提示，配色取 `barChipColors`。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。
 
@@ -50,7 +102,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
   - 手机与工具（手机操作、数字助理、浏览器、权限健康）、通用（外观、屏幕常亮、网络图片、朗读、存储、备份）、关于：Zeta 自己的设置，哪台主机都一样。
   - 新入口按管什么归进这几组，不为一两行另开一组。同一个设置项只放一处，别的页面用得到时在说明里指过去，不再放一份能改的。
 - 首页每行行首一个 `SettingsIcon`。
-- 首页的行只写当前状态：右侧值（`PreferenceValue`，出错时红字）或一行状态摘要（账号、下次运行时间），不写这一项是干什么的；也不加组下说明，只有「关于」组下留一行非官方声明（Claude 是 Anthropic 的商标，Zeta 不是 Anthropic 的产品，`ZetaInfo.UNOFFICIAL`）。
+- 首页的行只写当前状态：右侧值（`PreferenceValue`，出错时红字）或一行状态摘要（账号、下次运行时间），不写这一项是干什么的；也不加组下说明，只有「关于」组下留一行非官方声明（Claude 是 Anthropic 的商标，Zeta 不是 Anthropic 的产品，`ZetaInfo.unofficial`）。
 - 子页的行不放图标。摘要最多一行，说这一项是什么或当前状态；要讲清楚的放组下说明（`PreferenceGroup(footer = …)`），一段两三句。
 - 首页上的开关、下拉直接改；要配几项的东西做成子页（`SettingsSubPage` 加一项，在 `SettingsScreen` 子页的 `when` 里加一个分支），首页只留一个带状态的入口。
 
@@ -101,6 +153,9 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 列表行带开关、点行进编辑页 | `SwitchWithDividerPreference` |
 | 分组标题、页面底部说明 | `SmallTitle`、`FooterHint` |
 | 卡片、对话框、弹层里的小号说明或报错 | `SmallNote` |
+| 页面上单独一句告警、出错；卡片里一块读不出来 | `ListNotice`；`ErrorRow`（卡片里别的要留意的话用 `NoticeRow`） |
+| 一排可选的标签、行里的小按钮、只展示的文件名 | `SelectPill`、`ActionPill`、`LabelPill` |
+| 有边界的滚动区（等宽块、横排的胶囊、弹层里的列表） | 滚动修饰前紧挨着加 `Modifier.overflowFade`；原样显示的等宽文字直接用 `MonoBlock` |
 | 两三个选项切换 | `SegmentedTabs(tabs, selectedIndex, onSelect, modifier, enabled)`；忙着时传 `enabled = false`，要撑满整行传 `Modifier.fillMaxWidth()` |
 | 选时间、日期、数字 | 对话框里放几列 Miuix 的 `NumberPicker`（见 `ui/settings/ScheduleScreen.kt` 的 `WheelColumn`） |
 | 列表上的搜索 | Miuix 的 `SearchBar` 放进 `MiuixPageScaffold` 的 `topBarBottomContent`，搜索中把列表换成结果列表（见 `ui/settings/NotifyTriggerScreen.kt`） |
