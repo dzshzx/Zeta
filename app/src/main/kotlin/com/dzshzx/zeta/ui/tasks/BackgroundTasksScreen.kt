@@ -1,11 +1,11 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,13 +31,12 @@ import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.ChatStripCorner
 import com.dzshzx.zeta.ui.chat.SubagentScreen
-import com.dzshzx.zeta.ui.chat.chatPanel
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -45,7 +44,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
@@ -546,17 +544,9 @@ fun BackgroundTaskStrip(
     val detail = stripDetailText(running, swarm, activeSwarm)
     val colors = MiuixTheme.colorScheme
     val hasAlert = (swarm?.alertCount ?: 0) > 0
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .chatPanel(SquircleShape(ChatStripCorner))
-                .clickable(onClickLabel = Strings.tasksOpen(), onClick = clickAction)
-                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
+    ChatStrip(modifier = modifier, onClick = clickAction, onClickLabel = Strings.tasksOpen()) {
+        // 两行的内容上下各多留 3dp，和后台屏幕条的缩略图一样离边 6dp
+        Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
             StatusDotLabel(
                 if (hasAlert && running.isEmpty()) StatusTone.Warning else StatusTone.Running,
                 header,
@@ -570,12 +560,15 @@ fun BackgroundTaskStrip(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            imageVector = MiuixSymbolIcons.ChevronForward,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = colors.onSurfaceVariantActions,
-        )
+        // 跳转箭头放在和别的条行尾图标键同样大的格子里，右缘和它们的图标对齐
+        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = MiuixSymbolIcons.ChevronForward,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.onSurfaceVariantSummary,
+            )
+        }
     }
 }
 

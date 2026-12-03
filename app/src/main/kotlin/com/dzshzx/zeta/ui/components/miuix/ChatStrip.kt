@@ -1,0 +1,155 @@
+package com.dzshzx.zeta.ui.components.miuix
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 输入卡片和取代它的说明卡（“会话在别处运行”）的圆角。 */
+val ChatPanelCorner = ZetaCorner.XXL
+
+/** 输入卡片上方那一叠条的形状：比输入卡片小一档。 */
+private val ChatStripShape = SquircleShape(ZetaCorner.XL)
+
+/** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
+private val ChatStripStart = 14.dp
+
+/** 条的右边留白：行尾的 32dp 图标键自带 8dp 空，图标右缘落在离边 12dp 处。 */
+private val ChatStripEnd = 4.dp
+
+/** 条和条内一行的最小高：一个 32dp 图标键上下各留 2 到 3dp。 */
+private val ChatStripLine = 32.dp
+
+/**
+ * 输入栏一带的面板：浮在时间线上面，是浮层这一档（[floatSurface]，不透明，阴影不会透出来），平滑圆角。输入卡片、它上方的条（[ChatStrip]）、
+ * “会话在别处运行”的说明卡都用它。
+ */
+@Composable fun Modifier.chatPanel(shape: Shape): Modifier = floatSurface(shape)
+
+/**
+ * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点；[below] 是这一行下面的内容
+ * （展开的清单）。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。
+ */
+@Composable
+fun ChatStrip(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    headerModifier: Modifier = Modifier,
+    below: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Column(modifier = modifier.fillMaxWidth().chatPanel(ChatStripShape)) {
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .then(
+                        if (onClick != null)
+                            Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                        else Modifier,
+                    )
+                    .then(headerModifier)
+                    .heightIn(min = ChatStripLine + 6.dp)
+                    .padding(start = ChatStripStart, end = ChatStripEnd, top = 3.dp, bottom = 3.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+        below?.invoke(this)
+    }
+}
+
+/** 条里标题行和下面清单之间、清单各行之间的分隔线，左右和条里的内容对齐。 */
+@Composable
+fun ChatStripDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = ChatStripStart),
+        color = MiuixTheme.colorScheme.dividerLine,
+    )
+}
+
+/**
+ * 条里展开的清单的一行（待办的一项、排队的一条）：行首 16dp 宽的记号槽 [leading]，正文 [content]（拿到的字号是 body2，排不下时折行，记号对着第一行）， 行尾
+ * [trailing]（图标键）。给了 [onClick] 时整行可点。
+ */
+@Composable
+fun ChatStripItem(
+    leading: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    onClickLabel: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    content: @Composable (TextStyle) -> Unit,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .then(
+                    if (onClick != null)
+                        Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
+                    else Modifier,
+                )
+                .padding(
+                    start = ChatStripStart,
+                    end = if (trailing != null) ChatStripEnd else ChatStripStart,
+                    top = 2.dp,
+                    bottom = 2.dp,
+                ),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier.width(16.dp).heightIn(min = ChatStripLine),
+            contentAlignment = Alignment.Center,
+        ) {
+            leading()
+        }
+        Spacer(Modifier.width(8.dp))
+        Box(
+            modifier = Modifier.weight(1f).heightIn(min = ChatStripLine),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            content(MiuixTheme.textStyles.body2)
+        }
+        if (trailing != null) {
+            Box(
+                modifier = Modifier.heightIn(min = ChatStripLine),
+                contentAlignment = Alignment.Center,
+            ) {
+                trailing()
+            }
+        }
+    }
+}
+
+/** 条上的小图标键：32dp 的平按钮，16dp 图标；默认是读得清的灰。 */
+@Composable
+fun ChatStripAction(
+    icon: ImageVector,
+    description: String,
+    tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    onClick: () -> Unit,
+) =
+    FlatIconButton(
+        icon,
+        description,
+        size = IconButtonSize.Small,
+        tint = tint,
+        onClick = onClick,
+    )

@@ -3,14 +3,11 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -20,9 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -39,13 +34,14 @@ import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ChatStrip
+import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
+import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
+import com.dzshzx.zeta.ui.components.miuix.ChatStripItem
+import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -66,10 +62,7 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
     if (dismissed == signature || (list.allDone && !busy)) return
 
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatStripCorner) }
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val chevron by
-        animateFloatAsState(if (expanded) 180f else 0f, tween(180), label = "todo-chevron")
     val current = list.current
     val position = minOf(list.done + if (current != null) 1 else 0, list.total)
     val summary =
@@ -81,100 +74,77 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
                     ?: Strings.chatTodoAllDone()
         }
 
-    Column(modifier = modifier.fillMaxWidth().chatPanel(shape)) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .clickable(
-                        onClickLabel =
-                            if (expanded) Strings.chatTodoCollapse() else Strings.chatTodoExpand(),
-                    ) {
-                        expanded = !expanded
-                    }
-                    .padding(start = 12.dp, end = 4.dp, top = 3.dp, bottom = 3.dp)
-                    .semantics {
-                        contentDescription = Strings.chatTodoA11y(list.done, list.total, summary)
-                    },
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ProgressRing(done = list.done, total = list.total, allDone = list.allDone)
-            Spacer(Modifier.width(7.dp))
-            Text(
-                text = "$position/${list.total}",
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color =
-                    statusTextColor(if (list.allDone) StatusTone.Success else StatusTone.Running),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = summary,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).padding(vertical = 5.dp),
-            )
-            Icon(
-                ZetaIcons.ChevronDown,
-                contentDescription = null,
-                modifier = Modifier.padding(start = 4.dp).size(16.dp).rotate(chevron),
-                tint = colors.onBackgroundVariant,
-            )
-            ActionIcon(
-                MiuixSymbolIcons.Close1,
-                Strings.chatTodoDismiss(),
-                colors.onBackgroundVariant,
-            ) {
-                dismissed = signature
+    ChatStrip(
+        modifier = modifier,
+        onClick = { expanded = !expanded },
+        onClickLabel = if (expanded) Strings.chatTodoCollapse() else Strings.chatTodoExpand(),
+        headerModifier =
+            Modifier.semantics {
+                contentDescription = Strings.chatTodoA11y(list.done, list.total, summary)
+            },
+        below = {
+            AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .heightIn(max = 232.dp)
+                        .verticalScroll(rememberScrollState())
+                        .padding(bottom = 4.dp),
+                ) {
+                    ChatStripDivider()
+                    list.entries.forEach { entry -> TodoRow(entry) }
+                }
             }
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = FoldEnter,
-            exit = FoldExit,
-        ) {
-            Column(
-                Modifier.fillMaxWidth()
-                    .heightIn(max = 232.dp)
-                    .verticalScroll(rememberScrollState())
-                    .padding(bottom = 6.dp),
-            ) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 12.dp),
-                    color = colors.dividerLine,
-                )
-                list.entries.forEach { entry -> TodoRow(entry) }
-            }
+        },
+    ) {
+        ProgressRing(done = list.done, total = list.total, allDone = list.allDone)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "$position/${list.total}",
+            style =
+                MiuixTheme.textStyles.footnote1.copy(
+                    fontWeight = FontWeight.Medium,
+                    fontFeatureSettings = "tnum",
+                ),
+            color = statusTextColor(if (list.allDone) StatusTone.Success else StatusTone.Running),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = summary,
+            style = MiuixTheme.textStyles.body2,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(vertical = 5.dp),
+        )
+        Chevron(expanded)
+        ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatTodoDismiss()) {
+            dismissed = signature
         }
     }
 }
 
+/** 展开的清单里的一项：状态记号和这一项；进行中的加粗，做完的划掉、改用灰色。 */
 @Composable
 private fun TodoRow(entry: TodoEntry) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 2.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        StatusMark(
-            todoMark(entry.status),
-            StatusMarkSize.Regular,
-            Modifier.padding(top = 2.dp).semantics {
-                if (entry.status == TodoStatus.Completed) contentDescription = Strings.chatDone()
-            },
-        )
-        Spacer(Modifier.width(9.dp))
+    ChatStripItem(
+        leading = {
+            StatusMark(
+                todoMark(entry.status),
+                StatusMarkSize.Regular,
+                Modifier.semantics {
+                    if (entry.status == TodoStatus.Completed)
+                        contentDescription = Strings.chatDone()
+                },
+            )
+        },
+    ) { style ->
         Text(
             text =
                 if (entry.status == TodoStatus.InProgress) entry.activeFormSaid()
                 else entry.contentSaid(),
             style =
-                MiuixTheme.textStyles.footnote1.copy(
+                style.copy(
                     fontWeight =
                         if (entry.status == TodoStatus.InProgress) FontWeight.Medium
                         else FontWeight.Normal,
@@ -183,12 +153,8 @@ private fun TodoRow(entry: TodoEntry) {
                         else null,
                 ),
             color =
-                when (entry.status) {
-                    TodoStatus.Completed -> colors.onSurfaceVariantActions
-                    TodoStatus.InProgress -> colors.onBackground
-                    TodoStatus.Pending -> colors.onBackground
-                },
-            modifier = Modifier.weight(1f),
+                if (entry.status == TodoStatus.Completed) colors.onSurfaceVariantSummary
+                else colors.onBackground,
         )
     }
 }

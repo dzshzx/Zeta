@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +44,9 @@ import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ChatStrip
+import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -62,22 +61,19 @@ internal fun AgentDisplayStrip(
     val screen = phone.agentDisplay ?: return
     val asleep by screen.asleep.collectAsState()
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatStripCorner) }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanel(shape)
-                .clickable(onClickLabel = Strings.chatViewAgentDisplay(), onClick = onOpen)
-                .padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    ChatStrip(
+        modifier = modifier,
+        onClick = onOpen,
+        onClickLabel = Strings.chatViewAgentDisplay(),
     ) {
+        // 缩略图上下各多留 3dp，离条的上下边 6dp
         LiveScreen(
             screen = screen,
             rate = FrameRate.Thumbnail,
             dim = asleep,
             modifier =
-                Modifier.height(40.dp)
+                Modifier.padding(vertical = 3.dp)
+                    .height(40.dp)
                     .aspectRatio(screen.width / screen.height.toFloat())
                     .clip(RoundedCornerShape(ZetaCorner.XS)),
         )
@@ -95,14 +91,10 @@ internal fun AgentDisplayStrip(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        ActionIcon(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain(), colors.primary) {
+        ChatStripAction(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain(), colors.primary) {
             phone.moveToMainByUser()
         }
-        ActionIcon(
-            MiuixSymbolIcons.Close1,
-            Strings.chatCloseAgentDisplay(),
-            colors.onBackgroundVariant,
-        ) {
+        ChatStripAction(MiuixSymbolIcons.Close1, Strings.chatCloseAgentDisplay()) {
             phone.closeAgentDisplayByUser()
         }
     }
@@ -145,7 +137,12 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                ActionIcon(MiuixSymbolIcons.Close1, Strings.chatCloseView(), Color.White, onDismiss)
+                ChatStripAction(
+                    MiuixSymbolIcons.Close1,
+                    Strings.chatCloseView(),
+                    Color.White,
+                    onDismiss,
+                )
             }
             Box(
                 Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),

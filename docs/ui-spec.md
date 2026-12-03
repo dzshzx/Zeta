@@ -150,7 +150,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | `ZetaCorner.S` | `8.dp` | 0 | 未使用（同类场景多写死 `8.dp`） |
 | `ZetaCorner.M` | `12.dp` | 4 | `app/ui/chat/ChatScreen.kt:1040`、`app/ui/chat/Composer.kt:353,509`、`app/ui/chat/PromptSheet.kt:229` |
 | `ZetaCorner.L` | `16.dp` | 2 | `app/ui/chat/AgentDisplayView.kt:167,171` |
-| `ZetaCorner.XL` | `20.dp` | 5（含 1 别名 `ChatStripCorner`） | `app/ui/chat/Composer.kt:135`、`app/ui/chat/AgentDisplayView.kt:67`、`app/ui/chat/MessageActions.kt:275`、`app/ui/chat/QueueStrip.kt:65`、`app/ui/chat/TodoStrip.kt:80` |
+| `ZetaCorner.XL` | `20.dp` | 1（输入栏上方的条） | `app/ui/components/miuix/ChatStrip.kt` |
 | `ZetaCorner.XXL` | `24.dp` | 3（含 1 别名 `ChatPanelCorner`） | `app/ui/chat/Composer.kt:132,190`、`app/ui/chat/ExternalSessionNotice.kt:125` |
 | `ZetaCorner.XXXXL` | `32.dp` | 0 | 未使用（助理抽屉顶角写死 `32.dp`） |
 
@@ -235,7 +235,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 组件 | 时钟机制 | 帧率/周期 | 绘制阶段读取 | 位置 |
 |---|---|---|---|---|
 | `TypingIndicator` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是（`drawWithCache`/`Canvas`） | `app/ui/chat/ChatItems.kt:465,476` |
-| `PulsingText` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/chat/ChatItems.kt:871,880` |
+| `PulsingText` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/components/miuix/FoldHeader.kt` |
 | `SessionStatusLabel.StatusMark` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/pane/SessionStatusLabel.kt:85,106` |
 | `BackgroundTaskStrip` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/tasks/BackgroundTasksScreen.kt:529,544` |
 | `StatusCapsule.PhaseIndicator` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/overlay/StatusCapsule.kt:561,564,577` |
