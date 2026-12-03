@@ -6,7 +6,8 @@ import (
 	"testing"
 )
 
-// 请求和应答的样子照 Claude Code 2.1.330 实测，用例和 Kotlin 版的 PromptsTest 一一对应，按值相同。
+// 请求和应答的样子照 Claude Code 2.1.330 实测；真的 Claude Code 怎么理解这些应答由
+// helper/tests/contract/interaction/interaction_test.go（TestToolPrompts 等）核对。
 
 const bashLine = `{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"touch a"},
 	"decision_reason":"需要写文件","agent_id":"a7","tool_use_id":"t1",
