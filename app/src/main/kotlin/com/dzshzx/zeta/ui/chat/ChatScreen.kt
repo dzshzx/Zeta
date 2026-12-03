@@ -94,7 +94,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
-import com.dzshzx.zeta.ui.components.miuix.GlassMenu
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
@@ -105,6 +104,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
@@ -1212,7 +1212,7 @@ internal fun buildAgentModelEntries(
 }
 
 /**
- * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code
+ * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前，设过时打勾）、MCP 服务器（只在 Claude Code
  * 对话里）、会话产物（有产物时）、复制会话链接（有会话号时）、设置。
  */
 @Composable
@@ -1228,39 +1228,21 @@ private fun OverflowMenu(
     onArtifacts: () -> Unit,
     onCopyLink: (() -> Unit)?,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        IconActionButton(
-            icon = MiuixSymbolIcons.More,
-            contentDescription = Strings.componentsMore(),
-            holdDownState = expanded,
-            onClick = { expanded = true },
-        )
-        // 菜单放在按钮下边，不盖住顶栏的标题（Miuix 的玻璃菜单默认从按钮的顶边往下展开）
-        GlassMenu(
-            show = expanded,
-            entries =
-                overflowEntries(
-                    onNewChat = onNewChat,
-                    onEnd = onEnd,
-                    onOpenSettings = onOpenSettings,
-                    onFind = onFind,
-                    onLaunch = onLaunch,
-                    launchActive = launchActive,
-                    onMcp = onMcp,
-                    artifactCount = artifactCount,
-                    onArtifacts = onArtifacts,
-                    onCopyLink = onCopyLink,
-                ),
-            anchor = menuAnchorLayer(),
-            onDismiss = { expanded = false },
-            gapBelow = OverflowMenuGap,
-        )
-    }
+    TopBarMoreMenu(
+        overflowEntries(
+            onNewChat = onNewChat,
+            onEnd = onEnd,
+            onOpenSettings = onOpenSettings,
+            onFind = onFind,
+            onLaunch = onLaunch,
+            launchActive = launchActive,
+            onMcp = onMcp,
+            artifactCount = artifactCount,
+            onArtifacts = onArtifacts,
+            onCopyLink = onCopyLink,
+        ),
+    )
 }
-
-/** 会话首页「更多」菜单和顶栏按钮之间的缝。 */
-private val OverflowMenuGap = 6.dp
 
 private fun overflowEntries(
     onNewChat: () -> Unit,
@@ -1293,11 +1275,10 @@ private fun overflowEntries(
                     ),
                     onLaunch?.let {
                         MenuItem(
-                            text =
-                                if (launchActive) "${Strings.composerLaunch()} ●"
-                                else Strings.composerLaunch(),
+                            text = Strings.composerLaunch(),
                             icon = MiuixSymbolIcons.Tune,
                             onClick = it,
+                            selected = launchActive,
                         )
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },

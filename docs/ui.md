@@ -20,7 +20,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
 - `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
-- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`GlassMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassPopup` 和 `GlassPopupItem`，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
+- `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；长按内容弹出的菜单（不吃掉普通点按）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框。
 - `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
 - `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
@@ -109,7 +109,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 底部弹层（如聊天页的 MCP 服务器面板 `ui/chat/McpSheet.kt`） | Miuix 的 `GlassBottomSheet(backdrop = LocalPageBackdrop.current, title, endAction)`，放在页面的 Scaffold 里（和对话框一样）；组内的行装进 `GlassCard`，标题右边的按钮用 `IconActionButton` 或 `TopBarTextButton`（外面给 `LocalInGlassTopBar provides true`），内容里的按钮排包在 `OnGlassPanel` 里画成玻璃按钮。毛玻璃关着时（截图测试）弹层是不透明底，浅色下 `GlassCard` 几乎看不出边 |
 | 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单（如侧栏的排序）用 `IconMenuButton(图标, 说明, entries)` |
 | 长按菜单 | `LongPressMenu(entries) { 内容 }` |
-| 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；锚是整行、拿不到 `Box` 时用 `GlassMenu(show, entries, anchorBounds, onDismiss)` |
+| 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中 |
 | 二级菜单（如模型菜单的「更多模型」） | 那一项写 `MenuItem(文字, summary = 选中的子项, children = 子项)`，点它在旁边弹出下一层（`GlassSecondaryPopup`，头一行点了回到上一层）；两层的选择菜单用 `choiceEntries` |
 
 ## 坑
