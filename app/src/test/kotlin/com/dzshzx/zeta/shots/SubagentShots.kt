@@ -13,6 +13,8 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
+import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -27,6 +29,13 @@ import org.junit.Test
 
 /** 子代理：聊天里发起它的那一步（点了进查看页），查看页本身在核心给的各个 state 下的样子。 */
 class SubagentShots : ShotTest() {
+    /** 设备的模型清单：概要里的模型照它说显示名。 */
+    private val models =
+        HubModelChoices(
+            HubModelChoices.SOURCE_HARNESS,
+            listOf(HubModelChoice("opus", "Opus", id = "claude-opus-5-5", idName = "Opus 5.5")),
+        )
+
     private val call =
         ToolStep(
             "toolu_A",
@@ -126,7 +135,7 @@ class SubagentShots : ShotTest() {
     @Test
     fun running() {
         val log = log(SubagentState.Running)
-        shoot("subagent-running") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-running") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     /** 它在后台任务清单里、从后台任务面板进来：概要里另有用时、所属对话，在跑时最后是停止。 */
@@ -157,26 +166,26 @@ class SubagentShots : ShotTest() {
     @Test
     fun finished() {
         val log = log(SubagentState.Completed)
-        shoot("subagent-done") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-done") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     @Test
     fun failed() {
         val log = log(SubagentState.Failed)
-        shoot("subagent-failed") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-failed") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     @Test
     fun stopped() {
         val log = log(SubagentState.Stopped)
-        shoot("subagent-stopped") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-stopped") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     /** 不在跑又不知道结局：进程没等它做完就没了。 */
     @Test
     fun unfinished() {
         val log = log(SubagentState.Unfinished)
-        shoot("subagent-unfinished") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-unfinished") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     /** 协同工作板的成员等着被唤醒：状态照看板说「等待」，指令是消息板上交给它的那一帖。 */
@@ -190,16 +199,16 @@ class SubagentShots : ShotTest() {
                     prompt = "给看板加一个按成员筛选帖子的入口，做完在消息板上 @coordinator 报告。",
                     swarmStatusText = "等待",
                 )
-        shoot("subagent-swarm-waiting") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-swarm-waiting") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     @Test
     fun loading() {
         val log = unread(SubagentState.Loading)
-        shoot("subagent-loading") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-loading") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
-    /** 读失败：状态说读取失败，步骤处显示核心给的原因。 */
+    /** 读失败：状态说读取失败（出错色），步骤处是出错行：一句说明、核心给的原因原文和重试。 */
     @Test
     fun readFailed() {
         val log =
@@ -207,13 +216,13 @@ class SubagentShots : ShotTest() {
                 SubagentState.ReadFailed,
                 failure = "open agent-a1.jsonl: permission denied",
             )
-        shoot("subagent-read-failed") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-read-failed") { SubagentPage(log, onBack = {}, onRetry = {}) }
     }
 
     @Test
     fun missing() {
         val log = unread(SubagentState.Missing)
-        shoot("subagent-missing") { SubagentPage(log, onBack = {}) }
+        shoot("subagent-missing") { SubagentPage(log, onBack = {}, modelName = models::idName) }
     }
 
     /** 聊天里发起子代理的那一步：右边是进入的箭头，不在原地展开。 */

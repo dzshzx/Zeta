@@ -260,7 +260,7 @@ private fun StageControls(
 ) {
     val phase = focus.phase
     val held = phase.held
-    // 字的颜色和胶囊上的指示一样随阶段渐变
+    // 「继续」的字色和胶囊上的指示一样随阶段渐变
     val ink by animateColorAsState(phaseTextAccent(phase), tween(240), label = "stage_text_accent")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -270,7 +270,8 @@ private fun StageControls(
         val app = focus.appName
         Text(
             text = if (!app.isNullOrBlank()) "$app · $mode" else mode,
-            color = if (held) ink else MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            // 状态色只在卡片头的接管图标和「继续」上，这一句是应用名和模式的说明，用说明灰
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

@@ -58,7 +58,6 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -330,16 +329,12 @@ private fun TaskPage(
 /** 算“已运行”用的现在：没结束的任务每秒走一次，结束了的用不到（用时按结束时刻算）。 只在显示用时的那一行里调用，免得整页每秒重组。 */
 @Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow(1_000)
 
-/** 列表里的一个任务。 */
+/** 列表里的一个任务。说明行是种类和用时的一整句，用默认的说明灰：状态已经写在句子里（已运行、失败），不再给整句上状态色。 */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
-    val color = taskStateTone(task.state)?.let { statusTextColor(it) }
     ArrowPreference(
         title = TaskLabels.title(task),
         summary = TaskLabels.summary(task, elapsedNow(task)),
-        summaryColor =
-            if (color != null) BasicComponentDefaults.summaryColor(color = color)
-            else BasicComponentDefaults.summaryColor(),
         onClick = onClick,
     )
 }
@@ -584,31 +579,40 @@ private fun stripHeader(running: List<BackgroundTask>, showSwarm: Boolean): Stri
     }
 
 /**
- * 只有协同工作板时条的第一行：最要紧的一种状态和它的语义。有告警说告警（警告），否则有人在做说几个在做（进行中），都没有时说几位成员（中性）；
- * 多机看不了时说明这一点。点和字一个颜色，所以只放一种状态，不把在做的人数也染成告警色。
+ * 只有协同工作板时条的第一行：和后台任务条一样是「种类 · 状态」，状态只放最要紧的一种，圆点取它的语义。有告警说告警（警告），否则有人在做说几个在做（进行中），
+ * 都没有时说几位成员（中性）；多机看不了时说明这一点。
  */
-private fun swarmStripStatus(swarm: SwarmState): Pair<StatusTone, String> =
-    when {
-        swarm.remoteUnsupported -> StatusTone.Neutral to Strings.tasksSwarmRemoteShort()
-        swarm.alertCount > 0 ->
-            StatusTone.Warning to Strings.tasksStripSwarmAlerts(swarm.alertCount)
-        swarm.activeWorkingCount > 0 ->
-            StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.activeWorkingCount)
-        else -> StatusTone.Neutral to Strings.tasksStripSwarmCount(swarm.members.size)
-    }
+private fun swarmStripStatus(swarm: SwarmState): Pair<StatusTone, String> {
+    val (tone, status) =
+        when {
+            swarm.remoteUnsupported -> StatusTone.Neutral to Strings.tasksSwarmRemoteShort()
+            swarm.alertCount > 0 ->
+                StatusTone.Warning to Strings.tasksStripSwarmAlerts(swarm.alertCount)
+            swarm.activeWorkingCount > 0 ->
+                StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.activeWorkingCount)
+            else -> StatusTone.Neutral to Strings.tasksStripSwarmCount(swarm.members.size)
+        }
+    return tone to "${Strings.tasksSwarmTitle()} · $status"
+}
 
-/** 只有协同工作板时条的第二行：看板标题（默认字色），后面是没终止的成员名（说明灰）。 */
+/** 只有协同工作板时条的第二行，和后台任务条第二行的任务名对应：协同工作板的标题（默认字色），后面是没终止的成员名（说明灰）。没有标题时只列成员名。 */
 private fun swarmStripDetail(
     swarm: SwarmState?,
     activeSwarm: List<SwarmMember>,
     namesColor: Color,
 ): AnnotatedString = buildAnnotatedString {
-    append(swarm?.title?.ifBlank { null } ?: Strings.tasksSwarmTitle())
+    val title = swarm?.title?.takeIf { it.isNotBlank() }
+    title?.let(::append)
     if (swarm?.remoteUnsupported != true && activeSwarm.isNotEmpty()) {
         withStyle(SpanStyle(color = namesColor)) {
-            append(activeSwarm.joinToString(" · ", prefix = " · ") { it.name })
+            append(
+                activeSwarm.joinToString(" · ", prefix = if (title != null) " · " else "") {
+                    it.name
+                },
+            )
         }
     }
+    if (length == 0) append(Strings.tasksSwarmTitle())
 }
 
 private fun stripDetail(task: BackgroundTask): String {

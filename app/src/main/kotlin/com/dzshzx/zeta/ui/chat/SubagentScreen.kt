@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -87,6 +89,11 @@ fun SubagentScreen(
             it.kind == TaskKind.Agent && it.toolUseId == toolUseId
         }
     val home = hub.home(conversation.backend)
+    // 模型按设备的模型清单说显示名（和设置页一样），清单还没读到时先显示原始 ID
+    LaunchedEffect(conversation.backend, conversation.harness) {
+        hub.ensureModelChoices(conversation.backend, conversation.harness)
+    }
+    val models = hub.modelChoices(conversation.backend, conversation.harness)
     val imagesOf =
         remember(conversation.cwd, home) {
             { text: String -> answerImages(text, conversation.cwd, home) }
@@ -104,6 +111,12 @@ fun SubagentScreen(
             onBack,
             imagesOf,
             onOpenSubagent = { nested = it },
+            modelName = models::idName,
+            onRetry = {
+                // 重新订阅：中枢收到开始看就重读一遍记录，页面先回到「正在读取」
+                conversation.watchSubagent(toolUseId, false)
+                conversation.watchSubagent(toolUseId, true)
+            },
             task =
                 task?.let {
                     SubagentTask(
@@ -142,6 +155,10 @@ fun SubagentPage(
     onOpenSubagent: ((String) -> Unit)? = null,
     task: SubagentTask? = null,
     owner: SubagentOwner? = null,
+    /** 完整模型 ID 给人看的名字。 */
+    modelName: (String) -> String = { it },
+    /** 记录读不出来时重读一遍。 */
+    onRetry: (() -> Unit)? = null,
 ) {
     var confirmStop by remember { mutableStateOf(false) }
     // 核心的第一份还没推到时，指令先用任务清单里的那份
@@ -172,7 +189,7 @@ fun SubagentPage(
                 )
         },
     ) {
-        item(key = "info") { SubagentSummary(log, task, owner) { confirmStop = true } }
+        item(key = "info") { SubagentSummary(log, task, owner, modelName) { confirmStop = true } }
         task?.task?.error?.let { error ->
             textBlock("error", error, title = Strings.tasksError())
         }
@@ -194,7 +211,7 @@ fun SubagentPage(
         val tail = log.state == SubagentState.Running
         val count = items.size + if (tail) 1 else 0
         if (count == 0) {
-            item(key = "empty") { FooterHint(summary = noStepsText(log)) }
+            item(key = "empty") { NoSteps(log, onRetry) }
         }
         itemsIndexed(
             items,
@@ -216,6 +233,7 @@ private fun SubagentSummary(
     log: ConvSubagent,
     task: SubagentTask?,
     owner: SubagentOwner?,
+    modelName: (String) -> String,
     onStop: () -> Unit,
 ) {
     val meta = log.meta
@@ -237,7 +255,9 @@ private fun SubagentSummary(
         (meta?.agentType ?: entry?.agentType)?.let { value ->
             item(key = "type") { ValueRow(Strings.chatSubagentType(), value) }
         }
-        meta?.model?.let { value -> item(key = "model") { ValueRow(Strings.chatModel(), value) } }
+        meta?.model?.let { value ->
+            item(key = "model") { ValueRow(Strings.chatModel(), modelName(value)) }
+        }
         effortLabel(meta?.effort)?.let { value ->
             item(key = "effort") { ValueRow(Strings.chatEffort(), value) }
         }
@@ -286,7 +306,7 @@ private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
         SubagentState.Failed -> taskLabel(TaskState.Failed)
         SubagentState.Stopped -> taskLabel(TaskState.Stopped)
         SubagentState.Loading -> Strings.chatReading() to Color.Unspecified
-        SubagentState.ReadFailed -> Strings.chatReadFailed() to Color.Unspecified
+        SubagentState.ReadFailed -> Strings.chatReadFailed() to statusTextColor(StatusTone.Error)
         SubagentState.Missing -> Strings.chatNoRecord() to Color.Unspecified
         SubagentState.Waiting,
         SubagentState.Unfinished -> Strings.chatUnfinished() to Color.Unspecified
@@ -296,14 +316,34 @@ private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
 @Composable
 private fun taskLabel(state: TaskState) = TaskLabels.state(state) to taskStateColor(state)
 
-/** 一步都还没有、又不在跑时的说明：读失败时是原因。 */
+/** 一步都还没有、又不在跑时：读不出来是出错行（给人看的一句、原因原文和重试，和别处一块内容读不出来时一样），别的是一句说明。 */
+@Composable
+private fun NoSteps(log: ConvSubagent, onRetry: (() -> Unit)?) {
+    if (log.state == SubagentState.ReadFailed) {
+        PreferenceGroup {
+            item {
+                ErrorRow(
+                    title = Strings.chatSubagentReadFailed(),
+                    summary = log.failure,
+                    onRetry = onRetry,
+                )
+            }
+        }
+    } else {
+        FooterHint(summary = noStepsText(log))
+    }
+}
+
+/** 一步都还没有、又不在跑时的说明（读失败另有出错行）。 */
 private fun noStepsText(log: ConvSubagent): String =
     when (log.state) {
         SubagentState.Missing -> Strings.chatSubagentMissing()
-        SubagentState.ReadFailed -> log.failure ?: Strings.chatReadFailed()
         SubagentState.Loading -> Strings.chatReadingEllipsis()
         else -> Strings.chatNoStepsYet()
     }
+
+/** 步骤里的回答、说明左右留的白：卡片离屏边 12 加卡片里的 16，和本页卡片里的字、分组小标题的左缘对齐。 */
+private val StepTextInset = 28.dp
 
 /** 步骤里的一条（和聊天里的条目一样）；头尾和上下的内容留开一点。 */
 @Composable
@@ -317,8 +357,10 @@ private fun SubagentStep(
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
-        is AnswerItem -> AnswerBlock(item, markdownCache, imagesOf = imagesOf)
-        is ThoughtItem -> ThoughtBlock(item, markdownCache, imagesOf = imagesOf)
+        is AnswerItem ->
+            AnswerBlock(item, markdownCache, imagesOf = imagesOf, inset = StepTextInset)
+        is ThoughtItem ->
+            ThoughtBlock(item, markdownCache, imagesOf = imagesOf, inset = StepTextInset)
         is WorkItem ->
             WorkGroup(
                 item,

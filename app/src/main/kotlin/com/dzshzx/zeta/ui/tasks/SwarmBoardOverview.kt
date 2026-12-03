@@ -58,7 +58,7 @@ internal fun LazyListScope.swarmOverviewItems(
     }
     val plan = board.plan
     if (plan != null && plan.hasContent) {
-        item(key = "swarm-plan") { SwarmPlanGroup(plan, board.members) }
+        item(key = "swarm-plan") { SwarmPlanGroup(plan, board.members, board.alerts) }
     }
     item(key = "swarm-members") {
         SwarmMembersGroup(
@@ -104,11 +104,17 @@ private fun planSections(plan: SwarmPlan): List<SwarmPlanSection> {
 
 /**
  * 「目标与任务进度」卡片：总目标是卡片头（标题、说明），下面每条任务线一个卡片里的小标题，任务一行一个 Miuix 标准行（任务名、要做的事），
- * 行尾是负责它的成员的状态词，和名册里同一个词同一个颜色。计划里任务按成员名记（`tasks: {成员: 任务}`），状态取同名成员的；对不上成员的任务不写状态。
+ * 行尾是负责它的成员的状态词，和名册里同一个词同一个颜色（[MemberStatusValue]）。计划里任务按成员名记（`tasks: {成员:
+ * 任务}`），状态取同名成员的；对不上成员的任务不写状态。
  */
 @Composable
-private fun SwarmPlanGroup(plan: SwarmPlan, members: List<SwarmBoardMember>) {
+private fun SwarmPlanGroup(
+    plan: SwarmPlan,
+    members: List<SwarmBoardMember>,
+    alerts: List<SwarmAlertView>,
+) {
     val byName = members.associateBy { it.name.lowercase() }
+    val alertKinds = alertKindsByMember(alerts)
     val sections = planSections(plan)
     val goal = plan.goal ?: SwarmPlanGoal()
     PreferenceGroup(title = Strings.swarmPlanTitle()) {
@@ -122,7 +128,11 @@ private fun SwarmPlanGroup(plan: SwarmPlan, members: List<SwarmBoardMember>) {
             }
             section.tasks.forEach { name ->
                 item(key = "task:$index:$name") {
-                    SwarmTaskRow(name, plan.tasks[name].orEmpty(), byName[name.lowercase()])
+                    val member = byName[name.lowercase()]
+                    val alert = member?.let {
+                        memberAlertTone(it, alertKinds[name.lowercase()].orEmpty())
+                    }
+                    SwarmTaskRow(name, plan.tasks[name].orEmpty(), member, alert)
                 }
             }
         }
@@ -168,19 +178,37 @@ private fun SwarmThreadLabel(thread: SwarmPlanThread) {
 }
 
 @Composable
-private fun SwarmTaskRow(name: String, task: String, member: SwarmBoardMember?) {
-    val status = member?.let { it.statusText.ifBlank { it.status } }.orEmpty()
+private fun SwarmTaskRow(
+    name: String,
+    task: String,
+    member: SwarmBoardMember?,
+    alert: StatusTone?,
+) {
     BasicComponent(
         title = name,
         summary = task.ifBlank { null },
         endActions =
-            if (member != null && status.isNotBlank()) {
-                {
-                    PreferenceValue(status, color = statusTextColor(memberTextTone(member.status)))
-                }
+            if (member != null && memberStatusWord(member, alert).isNotBlank()) {
+                { MemberStatusValue(member, alert) }
             } else {
                 null
             },
+    )
+}
+
+/** 成员的状态词：有告警时说告警（出错、额度用完）并取告警的颜色，和名字前的圆点、页顶的提示块说的是同一件事；没有告警时是成员自己的状态（工作中是进行中的颜色，其余中性）。 */
+private fun memberStatusWord(member: SwarmBoardMember, alert: StatusTone?): String =
+    when (alert) {
+        StatusTone.Error -> Strings.swarmMemberErrored()
+        StatusTone.Warning -> Strings.swarmMemberOutOfQuota()
+        else -> member.statusText.ifBlank { member.status }
+    }
+
+@Composable
+private fun MemberStatusValue(member: SwarmBoardMember, alert: StatusTone?) {
+    PreferenceValue(
+        memberStatusWord(member, alert),
+        color = statusTextColor(alert ?: memberTextTone(member.status)),
     )
 }
 
@@ -270,11 +298,7 @@ private fun SwarmMemberRow(
     val working = member.status.equals("working", ignoreCase = true)
     BasicComponent(
         endActions = {
-            // 状态词只说成员自己的状态；有告警由名字前的圆点和页顶的提示块说，不把「等待」染成告警色
-            PreferenceValue(
-                member.statusText.ifBlank { member.status },
-                color = statusTextColor(memberTextTone(member.status)),
-            )
+            MemberStatusValue(member, alert)
             if (onOpen != null) RowArrow()
         },
         onClick = onOpen,
