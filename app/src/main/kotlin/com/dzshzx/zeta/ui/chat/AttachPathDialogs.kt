@@ -362,7 +362,7 @@ private fun FolderDialogContent(
         )
         browser.browseError?.let { FolderPickerNote(it, error = true) }
         LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).padding(top = 4.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(top = 4.dp),
         ) {
             folderEntries(browser)
         }

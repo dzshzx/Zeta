@@ -33,6 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 页面上的对话框：Miuix 的玻璃对话框（HyperOS 4），模糊的是当前页面录下的背景（见 MiuixBlur.kt）。
 // 要放在 MiuixPage 的 dialogs 里，或 MiuixPageScaffold 内容里和列表并排；不放进列表项，否则列表项滚出屏幕时对话框跟着没了。
 // 自己的内容放 customContent（在说明和按钮栏之间）：面板不够高时说明和它一起滚动，标题和按钮栏始终看得见。content 只放按钮栏（DialogButtonBar）。
+// 所以内容里不再套 verticalScroll、不各自限高；内容里的 LazyColumn 放在这层滚动里必须给高度上限，否则 Compose 量不出高度会报错。
 // 面板左右不留白，标题、说明、按钮栏和内容各自留 DialogContentPadding：内容里的行（确认弹层的选项）能铺满整宽、按下时整行高亮。
 
 /** 对话框内容的左右留白，和标题、说明对齐（Miuix 对话框的内边距）。 */

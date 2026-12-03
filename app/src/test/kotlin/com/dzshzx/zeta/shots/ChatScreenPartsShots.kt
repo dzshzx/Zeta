@@ -297,6 +297,38 @@ class ChatScreenPartsShots : ShotTest() {
         }
     }
 
+    /** 命令和说明都很长：命令块自己限高、双向滚动，整块内容交给对话框滚动，按钮栏仍在屏幕里。 */
+    @Test
+    fun permissionLongCommand() {
+        val hub = chatHub().withToolDetail()
+        hub.current.showPrompts(
+            listOf(
+                PermissionRequest(
+                    "r1",
+                    "Bash",
+                    buildJsonObject {
+                        put(
+                            "command",
+                            (1..80).joinToString("\n") {
+                                "echo \"第 $it 行：" + "很长的参数".repeat(8) + "\""
+                            },
+                        )
+                        put("description", "跑一段很长的脚本")
+                    },
+                    reason = (1..20).joinToString("\n") { "第 $it 条理由" },
+                    suggestionLines = (1..6).map { "允许 Bash(echo $it:*)" },
+                    look = ToolLook("terminal", "跑一段很长的脚本"),
+                ),
+            ),
+        )
+        shoot(
+            "chat-permission-long-command",
+            prepare = { onNodeWithText(Strings.composerAllow()).assertIsDisplayed() },
+        ) {
+            Chat(hub)
+        }
+    }
+
     /** 计划审批：计划正文，批准后用哪种模式，不批准时写要改什么。 */
     @Test
     fun plan() {
