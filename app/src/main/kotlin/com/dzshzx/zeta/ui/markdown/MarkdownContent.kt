@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -77,6 +78,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.noticeSurface
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -406,9 +408,13 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
             modifier = Modifier.fillMaxWidth().height(0.5.dp).background(style.subtleBorderColor),
         )
         // 默认不折行、块内横向滚动，保留缩进与对齐；开启折行后按代码块宽度自动折行。
+        val scroll = rememberScrollState()
         val bodyModifier =
             Modifier.fillMaxWidth()
-                .let { if (codeWrap) it else it.horizontalScroll(rememberScrollState()) }
+                .let {
+                    if (codeWrap) it
+                    else it.overflowFade(scroll, Orientation.Horizontal).horizontalScroll(scroll)
+                }
                 .padding(horizontal = 14.dp, vertical = 11.dp)
         Box(modifier = bodyModifier) {
             MarkdownText(block, style.code, scope, softWrap = codeWrap)
@@ -784,8 +790,12 @@ private fun MarkdownTableBlock(block: MarkdownTable, scope: MarkdownRenderScope)
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val availableWidth = constraints.maxWidth
+        val scroll = rememberScrollState()
         Box(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .overflowFade(scroll, Orientation.Horizontal)
+                    .horizontalScroll(scroll),
         ) {
             Layout(
                 modifier =

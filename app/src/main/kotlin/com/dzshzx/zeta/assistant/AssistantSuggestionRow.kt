@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -30,6 +31,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.ui.components.overflowFade
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -59,10 +61,12 @@ internal fun AssistantSuggestionRow(
                 animationSpec = tween(160, easing = FastOutSlowInEasing),
             ) + fadeOut(tween(120)),
     ) {
+        val scroll = rememberScrollState()
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
+                    .overflowFade(scroll, Orientation.Horizontal)
+                    .horizontalScroll(scroll)
                     // 阴影与按压回弹留在横向滚动裁剪框内部，避免上下边缘被水平视口截平。
                     .padding(top = 6.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

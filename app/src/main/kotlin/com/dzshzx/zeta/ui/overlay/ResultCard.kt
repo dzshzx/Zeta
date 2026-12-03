@@ -58,7 +58,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -88,6 +87,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -361,6 +361,7 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState, panel: Col
             tone = MarkdownTone.Answer,
             modifier =
                 Modifier.fillMaxWidth()
+                    .overflowFade(scroll, Orientation.Vertical)
                     .verticalScroll(scroll)
                     .padding(
                         start = ContentPadding,
@@ -369,14 +370,6 @@ private fun ColumnScope.ResultText(text: String, scroll: ScrollState, panel: Col
                         bottom = 12.dp,
                     ),
         )
-        if (scroll.canScrollForward) {
-            Box(
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .height(28.dp)
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, panel))),
-            )
-        }
     }
 }
 

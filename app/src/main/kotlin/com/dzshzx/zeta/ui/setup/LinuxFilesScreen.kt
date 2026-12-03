@@ -11,6 +11,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.components.overflowFade
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -494,6 +496,7 @@ private fun Breadcrumb(path: String, onNavigate: (String) -> Unit) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
+                .overflowFade(scroll, Orientation.Horizontal)
                 .horizontalScroll(scroll)
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 6.dp),

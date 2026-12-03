@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -68,6 +69,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -475,7 +477,13 @@ private fun HunkText(
             softWrap = false,
             modifier = Modifier.padding(start = 8.dp, end = 6.dp),
         )
-        Box(modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+        val scroll = rememberScrollState()
+        Box(
+            modifier =
+                Modifier.weight(1f)
+                    .overflowFade(scroll, Orientation.Horizontal)
+                    .horizontalScroll(scroll),
+        ) {
             Text(
                 text = body,
                 style = style,

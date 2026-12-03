@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,6 +41,7 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
 import com.dzshzx.zeta.ui.components.miuix.ChatStripItem
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -84,10 +86,12 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
             },
         below = {
             AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
+                val scroll = rememberScrollState()
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 232.dp)
-                        .verticalScroll(rememberScrollState())
+                        .overflowFade(scroll, Orientation.Vertical)
+                        .verticalScroll(scroll)
                         .padding(bottom = 4.dp),
                 ) {
                     ChatStripDivider()
