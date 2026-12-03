@@ -39,7 +39,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
+import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -289,9 +290,9 @@ private class ReorderRowLook(
 private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook {
     val colors = MiuixTheme.colorScheme
     return when {
-        dragging -> ReorderRowLook(6.dp, 1f, colors.surface, colors.surface)
-        selected -> ReorderRowLook(0.dp, 0f, colors.surfaceContainer, colors.surfaceContainer)
-        else -> ReorderRowLook(0.dp, 0f, Color.Transparent, conversationPaneContainerColor())
+        dragging -> ReorderRowLook(6.dp, 1f, paneBaseColor(), paneBaseColor())
+        selected -> ReorderRowLook(0.dp, 0f, paneCardColor(), paneCardColor())
+        else -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneBaseColor())
     }
 }
 

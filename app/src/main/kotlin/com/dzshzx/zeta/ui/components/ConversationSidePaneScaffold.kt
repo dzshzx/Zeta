@@ -53,13 +53,14 @@ import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private object ConversationPaneMetrics {
     val PaneMaxWidth = 340.dp
@@ -128,7 +129,7 @@ fun ConversationSidePaneScaffold(
                 modifier =
                     Modifier.fillMaxSize()
                         .clipToBounds()
-                        .background(conversationPaneContainerColor())
+                        .background(paneBaseColor())
                         // 手势由共同容器拥有，侧栏和聊天舞台均可拖动；子级先处理滚动与选择。
                         .anchoredDraggable(
                             state = pushed.drag,
@@ -311,7 +312,7 @@ private fun ChatSlot(pushed: PushedPane, paneWidthPx: Float, content: @Composabl
                     val progress = conversationPaneMotion(pushed.drag.offset, paneWidthPx).progress
                     drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
                 }
-                .background(MiuixTheme.colorScheme.surface),
+                .background(baseSurfaceColor()),
     ) {
         Box(modifier = Modifier.pushedSlot { pushed.isRevealed }) { content() }
         if (pushed.isRevealed) {
@@ -345,6 +346,3 @@ private fun sidePaneMeasure(
         page.placeWithLayer(offset, 0)
     }
 }
-
-/** 侧栏与外层推移容器共用的背景色：Miuix 的浮层底色，深色下和纯黑的聊天页分得开。 */
-@Composable fun conversationPaneContainerColor(): Color = MiuixTheme.colorScheme.surface
