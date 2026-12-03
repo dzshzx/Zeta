@@ -77,6 +77,12 @@ internal object ThirdParty {
                 MavenNote(url = "https://github.com/google/j2objc"),
         )
 
+    /**
+     * 拆成多个构件发布、构件名又只是模块名（miuix-ui、miuix-blur）的项目：整个 group 用项目名显示，同版本、同许可证的并成一项， 清单里才认得出是它。键是
+     * groupId。
+     */
+    val MAVEN_PROJECTS: Map<String, String> = mapOf("top.yukonga.miuix.kmp" to "Miuix")
+
     @Immutable
     data class MavenNote(
         val license: String? = null,
@@ -330,13 +336,17 @@ internal object ThirdParty {
     }
         .getOrDefault(emptyList())
 
-    /** licensee 的清单（[REPORT]）换成组件：同名、同版本、同许可证的构件并成一项，按名字排。 */
+    /** licensee 的清单（[REPORT]）换成组件：同名（[MAVEN_PROJECTS] 里的 group 用项目名）、同版本、同许可证的构件并成一项，按名字排。 */
     fun maven(report: String): List<Component> {
         val artifacts = json.decodeFromString<List<LicenseeArtifact>>(report)
         return artifacts
             .map { it to resolve(it) }
             .groupBy { (artifact, resolved) ->
-                Triple(artifact.name ?: artifact.artifactId, artifact.version, resolved.license)
+                Triple(
+                    MAVEN_PROJECTS[artifact.groupId] ?: artifact.name ?: artifact.artifactId,
+                    artifact.version,
+                    resolved.license,
+                )
             }
             .map { (key, group) ->
                 val coordinates = group.map { (artifact, _) ->
