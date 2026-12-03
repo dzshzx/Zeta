@@ -141,7 +141,7 @@ class ApkCheckTest {
             BuildConfig.RELEASE_CERT_SHA256,
             UpdateTrust.trustedCert(settings, devOverride = false),
         )
-        assertTrue(BuildConfig.UPDATE_DEV_OVERRIDE)
+        assertTrue(BuildConfig.TEST_BUILD)
         assertEquals("http://10.0.2.2:8765/update.json", UpdateTrust.manifestUrl(settings))
         assertEquals(debug, UpdateTrust.trustedCert(settings))
     }
