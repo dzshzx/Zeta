@@ -74,6 +74,7 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -512,7 +513,7 @@ private fun MarkdownAlertBlock(block: MarkdownAlert, scope: MarkdownRenderScope)
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                     ),
-                color = accent,
+                color = block.kind.labelColor(),
             )
         }
         if (block.blocks.isNotEmpty()) {
@@ -541,6 +542,11 @@ private val MarkdownAlertKind.label: String
             MarkdownAlertKind.Warning -> Strings.markdownAlertWarning()
             MarkdownAlertKind.Caution -> Strings.markdownAlertCaution()
         }
+
+/** 提示块标题字的颜色：警告取状态警告的写字色（浅色下调深），其余和 [accentColor] 相同。 */
+@Composable
+private fun MarkdownAlertKind.labelColor(): Color =
+    if (this == MarkdownAlertKind.Warning) statusTextColor(StatusTone.Warning) else accentColor()
 
 @Composable
 private fun MarkdownAlertKind.accentColor(): Color {

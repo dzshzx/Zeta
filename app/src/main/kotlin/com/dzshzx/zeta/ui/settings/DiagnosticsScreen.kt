@@ -54,7 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -473,7 +473,7 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
 private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
     val colors = MiuixTheme.colorScheme
     val levelColor =
-        statusColor(
+        statusTextColor(
             when (entry.level) {
                 DiagLevel.Error -> StatusTone.Error
                 DiagLevel.Warn -> StatusTone.Warning

@@ -51,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -113,7 +114,8 @@ fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                     ),
-                color = statusColor(if (list.allDone) StatusTone.Success else StatusTone.Running),
+                color =
+                    statusTextColor(if (list.allDone) StatusTone.Success else StatusTone.Running),
             )
             Spacer(Modifier.width(8.dp))
             Text(

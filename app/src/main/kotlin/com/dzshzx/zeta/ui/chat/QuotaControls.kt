@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -34,10 +35,10 @@ fun severityTone(severity: QuotaSeverity): StatusTone? =
         QuotaSeverity.Normal -> null
     }
 
-/** 额度严重程度的颜色，平时用 [normal]。额度窗口、各台设备页的账号摘要、远端负载共用。 */
+/** 额度严重程度写字用的颜色，平时用 [normal]。额度窗口、各台设备页的账号摘要、远端负载的数字共用；画条用 [severityTone] 取图形色。 */
 @Composable
 fun severityColor(severity: QuotaSeverity, normal: Color): Color =
-    statusColor(severityTone(severity), normal)
+    statusTextColor(severityTone(severity), normal)
 
 /** 额度里「几分钟后重置」「几分钟前更新」是中枢按读的那一刻写的：显示着额度时每分钟向中枢重读一次，跟上时间。 */
 @Composable
@@ -110,7 +111,7 @@ private fun QuotaLine(
         }
         if (fraction != null) {
             Spacer(Modifier.height(5.dp))
-            UsageBar(fraction.toFloat(), severityColor(severity, colors.primary))
+            UsageBar(fraction.toFloat(), statusColor(severityTone(severity), colors.primary))
         }
         if (detail != null) {
             Spacer(Modifier.height(3.dp))

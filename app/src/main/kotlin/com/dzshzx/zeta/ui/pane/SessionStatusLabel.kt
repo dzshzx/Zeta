@@ -20,6 +20,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.turn
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
@@ -51,19 +52,21 @@ private fun activityTone(activity: Activity): StatusTone =
         Activity.Idle -> StatusTone.Neutral
     }
 
-@Composable
-private fun activityColor(activity: Activity): Color = statusColor(activityTone(activity))
-
 /** 会话列表行尾的状态：一个记号加两三个字，颜色跟着状态走。记号的圆心对着文字字形的中线。 */
 @Composable
 fun SessionStatusLabel(status: SessionStatus) {
-    val color = activityColor(status.activity)
+    val tone = activityTone(status.activity)
     // 字重用常规：中文、英文和数字在各种字体下都是同一个粗细
     val style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Normal)
     Layout(
         content = {
-            StatusMark(status.activity, color)
-            Text(text = statusText(status), style = style, color = color, maxLines = 1)
+            StatusMark(status.activity, statusColor(tone))
+            Text(
+                text = statusText(status),
+                style = style,
+                color = statusTextColor(tone),
+                maxLines = 1,
+            )
         },
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)

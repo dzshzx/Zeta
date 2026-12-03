@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
@@ -94,12 +95,13 @@ private fun SwarmAlertsList(
 
 @Composable
 private fun SwarmAlertBanner(text: String, clickable: Boolean, onClick: () -> Unit) {
-    val warning = statusColor(StatusTone.Warning)
+    val tone = StatusTone.Warning
+    val ink = statusTextColor(tone)
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .squircleClip(16.dp)
-                .squircleBackground(warning.copy(alpha = 0.12f), 16.dp)
+                .squircleBackground(statusColor(tone).copy(alpha = 0.12f), 16.dp)
                 .then(if (clickable) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -107,7 +109,7 @@ private fun SwarmAlertBanner(text: String, clickable: Boolean, onClick: () -> Un
         Text(
             text = text,
             style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 20.sp),
-            color = warning,
+            color = ink,
             modifier = Modifier.weight(1f),
         )
         if (clickable) {
@@ -116,7 +118,7 @@ private fun SwarmAlertBanner(text: String, clickable: Boolean, onClick: () -> Un
                 imageVector = MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
-                tint = warning,
+                tint = ink,
             )
         }
     }
@@ -319,7 +321,7 @@ private fun SwarmMemberRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val working = member.status.equals("working", ignoreCase = true)
-    val metaColor = statusColor(alert, colors.onSurfaceVariantSummary)
+    val metaColor = statusTextColor(alert, colors.onSurfaceVariantSummary)
 
     Row(
         modifier =
@@ -392,7 +394,7 @@ private fun MemberStatusEnd(
 ) {
     val colors = MiuixTheme.colorScheme
     val statusLabel = member.statusText.ifBlank { member.status }
-    val textColor = statusColor(alert ?: memberTextTone(member.status))
+    val textColor = statusTextColor(alert ?: memberTextTone(member.status))
     val weight = if (working || alert != null) FontWeight.Medium else FontWeight.Normal
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -466,10 +468,11 @@ private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () 
 @Composable
 internal fun SwarmNoticeCard(text: String, isWarning: Boolean = true) {
     val accent =
-        if (isWarning) statusColor(StatusTone.Warning)
+        if (isWarning) statusTextColor(StatusTone.Warning)
         else MiuixTheme.colorScheme.onSurfaceVariantSummary
     val container =
-        if (isWarning) accent.copy(alpha = 0.12f) else MiuixTheme.colorScheme.surfaceContainer
+        if (isWarning) statusColor(StatusTone.Warning).copy(alpha = 0.12f)
+        else MiuixTheme.colorScheme.surfaceContainer
     Box(
         modifier =
             Modifier.fillMaxWidth()

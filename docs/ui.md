@@ -27,7 +27,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 - `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
 - 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`、半透明中性底 `fill4`/`fill8`/`fill16`、`textHighlight`、几种强调色 `accentBlue` 等。
-- 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），`statusColor(tone)` 是唯一的取色处，警告色也只在这里。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用 `statusColor(tone, 默认色)`），不直接拿 `primary`、`error`、`success` 给状态上色。
+- 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），取色只有两个入口，警告色也只在这里：画圆点、圆环、记号、进度条、描边、淡底色用 `statusColor(tone)`，写字用 `statusTextColor(tone)`（浅色下警告的字另取调深的一档，其余语义两者相同）。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用带默认色的那个），不直接拿 `primary`、`error`、`success` 给状态上色。圆点加短文字用 `StatusDotLabel`，只要圆点用 `StatusDot`（`StatusDot.kt`），两种颜色由组件自己取。
 
 聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：只放图标的定宽按钮，一句说明同时当读屏说明和长按提示，配色取 `barChipColors`。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。
 
