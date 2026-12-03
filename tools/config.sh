@@ -23,3 +23,9 @@ zeta_phone_ssh() {
 zeta_aapt2() {
   find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
 }
+
+# 本机模拟器的 adb：SDK 里的 adb 加上模拟器的序列号（tools/emu 在 5554 端口开它）。tools/emu、tools/devicetest、tools/install.sh 共用。
+# shellcheck disable=SC2034 # 由 source 本文件的脚本使用
+EMU_SERIAL=emulator-5554
+# shellcheck disable=SC2034
+ADB=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb

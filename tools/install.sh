@@ -65,7 +65,7 @@ if [[ -n $on_phone ]]; then
 elif [[ $device == emu ]]; then
   tools/phone-lock "$lease" # 先构建，装之前才拿租约：构建的几分钟不占设备；拿到再开模拟器
   tools/emu start
-  "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 shell -T "timeout 300 $cmd" <"$APK"
+  "$ADB" -s "$EMU_SERIAL" shell -T "timeout 300 $cmd" <"$APK"
 else
   tools/phone-lock "$lease"
   ssh "$phone" "${root[*]@Q}" <"$APK"

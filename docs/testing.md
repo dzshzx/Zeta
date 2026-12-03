@@ -85,9 +85,8 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 同时列出这次改动碰到的手动验证项（规则表 `manual_rules`，步骤在 `docs/manual-checks.md`）。这几项交维护者在手机上验，不自动跑；规则里的标识和清单的三级标题对不上时 `tools/acceptance` 报错。
 - `--all` 不看改动跑全部各项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
 - 每晚核对：`tools/nightly-acceptance` 在专用的 worktree（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
-- 测试版和测试包只构建一次，脚本各经 `tools/phone-run --no-build` 排队，仪器测试类在脚本之后一起交给一次 `tools/devicetest --no-build`（一个类里的测试都过才算这一项通过，用时是这些测试之和，完整输出在 `devicetest.log`）；不在第一个失败处停，脚本不存在的项记为失败。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，各项完整输出在同目录的 `<项目名>.log`），有失败时退出码为 1。
+- 测试版和测试包只构建一次，选中的类一起交给一次 `tools/devicetest --no-build`（一个类里的测试都过才算这一项通过，用时是这些测试之和），不在第一个失败处停。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，完整输出在同目录的 `devicetest.log`），有失败时退出码为 1。
 - 验收测试的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-probes/real-claude.sh`（真机出口核对用它）。
-- 各项之间不串：`phone-run` 在脚本开跑前在设备上放一个记号（`ZETA_RUN_MARK`），`lib.sh` 的 `find_log` 默认只认比它新的托管日志。托管目录不随 `vd stop` 删掉，前面各项留下的、已经答过的日志不会被后面的脚本当成自己的。
 
 ### 升级测试
 - 数据能不能被新版本读出来，由固定样例测：`hub/settings/testdata/upgrade-v0.7.35/` 是上一个正式版写出的 `zeta.json`、`zeta_drafts.json`、`pinned` 与 `zeta.xml`，Go 的 `TestReadsDataFromPreviousRelease`、`TestReadsPinsFromPreviousRelease` 和 Robolectric 的 `UpgradeFixtureTest` 读它核对五类数据。动了存在设备上的数据的格式时，在样例里补上对应的字段和断言；发了新的正式版、旧格式不再需要兼容时，换成新版本写出的样例。
@@ -96,12 +95,12 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 测试先装上一个正式版，覆盖安装当前构建（测试包自己给自己插桩，换装测试版不结束测试进程），核对数据目录里的记号文件内容和所有者不变，uid、通知权限、数字助理角色、无障碍服务都还在，新版本能冷启动。换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
-- **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
+- **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，仪器测试用 `FakeClaude.play(turn(...))`（见第 5 节），测量脚本用 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`ZetaRule`、`vd stop` 自动清理恢复，正式版永远用真 Claude。测量脚本的剧本在 `tools/phone-probes/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
 - **真 Claude 测试默认用 Haiku 5.5**：测试版启动真 Claude 时，新建且未指定模型的对话会由 `zeta_host.sh` 自动补上 `--model claude-haiku-5-5`（走中转、续接旧会话、分支、对话内显式选模型、数字助理/定时任务指定模型时不补）。正式版不自动补参数，若需在正式版真跑一轮，须先在对话模型菜单中手动选 Haiku。
 
 ## 5. 仪器测试（`devicetest/`）
 
-模拟器上的回归测试都是 Android 仪器测试（instrumented tests）：一次运行只构建、安装一次，各测试在同一次 `am instrument` 里依次跑，测试之间不冷启动（见下文「测试之间不冷启动」）。原先的 shell 设备脚本每项都要装包、建虚拟屏、冷启动后干等 10 秒，整套 1146 秒；改成仪器测试后整套约 6 分钟。
+模拟器上的回归测试都是 Android 仪器测试（instrumented tests）：一次运行只构建、安装一次，各测试在同一次 `am instrument` 里依次跑，测试之间不冷启动（见下文「测试之间不冷启动」）。
 
 ### 怎么跑
 ```bash
