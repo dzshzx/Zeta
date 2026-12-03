@@ -1145,7 +1145,12 @@ private fun AgentModelMenuBox(
     val entries = rememberAgentModelEntries(conversation, menu, showMenu)
     Box(modifier) {
         content { expanded = true }
-        AnchoredMenu(show = showMenu, entries = entries, onDismiss = { expanded = false })
+        AnchoredMenu(
+            show = showMenu,
+            entries = entries,
+            onDismiss = { expanded = false },
+            coverAnchor = true,
+        )
     }
 }
 
