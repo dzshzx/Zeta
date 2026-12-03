@@ -66,13 +66,14 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.accentOrange
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -548,7 +549,7 @@ private fun MarkdownAlertKind.accentColor(): Color {
         MarkdownAlertKind.Note -> colors.primary
         MarkdownAlertKind.Tip -> colors.success
         MarkdownAlertKind.Important -> colors.accentPurple
-        MarkdownAlertKind.Warning -> colors.accentOrange
+        MarkdownAlertKind.Warning -> statusColor(StatusTone.Warning)
         MarkdownAlertKind.Caution -> colors.error
     }
 }
