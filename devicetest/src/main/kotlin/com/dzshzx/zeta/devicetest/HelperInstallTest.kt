@@ -1,0 +1,75 @@
+package com.dzshzx.zeta.devicetest
+
+import android.util.Log
+import com.dzshzx.zeta.devicetest.kit.Device
+import com.dzshzx.zeta.devicetest.kit.Zeta
+import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.waitFor
+import com.dzshzx.zeta.devicetest.kit.waitUntil
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+
+/**
+ * zeta-helper 装进设备的 Debian：删掉测试版已装的、放一个旧版本的假文件，冷启动后中枢第一次用它（订阅会话列表）时经 su 进 Debian、按那边的 uname -m
+ * 把对应的一份经标准输入传进去装上（client/hostlink 的 Program.Ensure）。核对：装上了新版本、能执行；按现在的设计留最近装的两份 （旧的那份还在）、不带版本的
+ * zeta-helper 链接指向新装的；装好的程序在 Debian 里以 Linux 用户直接跑 ls（列家目录）退出码是 0。
+ *
+ * 装法的细节（留几份、删哪份、链接怎么换）由 Go 的 TestInstallKeepsLatestVersions 等测试管，这里只看设备上真的走了这条路、装出来的能跑。
+ */
+class HelperInstallTest {
+    @get:Rule val zeta = ZetaRule()
+
+    @Test
+    fun hubInstallsARunnableHelperIntoDebian() {
+        val bin = "${Zeta.home}/.cache/zeta-dev/bin"
+        Log.i(
+            "ZetaDeviceTest",
+            "Debian 的 CPU：${Device.sh("chroot ${Zeta.ROOTFS} /usr/bin/uname -m").trim()}",
+        )
+        // 停着时换掉 bin 目录（被 force-stop 后系统可能马上又把测试版拉起来，所以前后各停一次），再冷启动：读会话列表时才第一次用到 zeta-helper
+        Device.sh(
+            """
+            am force-stop ${Zeta.PKG}
+            rm -rf $bin && mkdir -m 755 $bin && printf old > $bin/$OLD && chmod 644 $bin/$OLD
+            chown -R $(stat -c %u:%g ${Zeta.home}) $bin
+            am force-stop ${Zeta.PKG}
+            """
+                .trimIndent(),
+        )
+        Zeta.coldStart()
+
+        val installed =
+            waitFor("冷启动后装上 zeta-helper（$bin 里多出 zeta-helper-<16 位十六进制>）", 30_000, 300) {
+                Device.run("ls $bin")
+                    .out
+                    .lines()
+                    .map { it.trim() }
+                    .firstOrNull {
+                        it != OLD && it.matches(Regex("zeta-helper-[0-9a-f]{16}"))
+                    }
+            }
+        // 装的那条命令删旧版本、换链接在改名之后，等链接指过来再看
+        waitUntil("链接 zeta-helper 指向 $installed", 10_000) {
+            Device.run("readlink $bin/zeta-helper").out.trim() == installed
+        }
+        val left =
+            Device.sh("ls -A $bin").lines().map { it.trim() }.filter { it.isNotEmpty() }.sorted()
+        assertEquals("$bin 里应是最近两份加链接", listOf("zeta-helper", OLD, installed).sorted(), left)
+        assertTrue("$installed 没有执行权限", Device.run("test -x $bin/$installed").ok)
+
+        val user = Zeta.linuxUser
+        val ran =
+            Device.run(
+                "chroot ${Zeta.ROOTFS} /usr/bin/setpriv --reuid=$(stat -c %u ${Zeta.home}) --regid=$(stat -c %g ${Zeta.home}) --init-groups " +
+                    "/usr/bin/env -i HOME=/home/$user ZETA_NAME=zeta-dev ${bin.removePrefix(Zeta.ROOTFS)}/$installed ls /home/$user >/dev/null",
+            )
+        assertTrue("在 Debian 里以 $user 直接跑 $installed ls 失败：$ran", ran.ok)
+    }
+
+    private companion object {
+        /** 冒充旧版本的假文件。 */
+        const val OLD = "zeta-helper-0000000000000000"
+    }
+}
