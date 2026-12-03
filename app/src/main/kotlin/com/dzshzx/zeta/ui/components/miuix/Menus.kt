@@ -61,6 +61,7 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.layout.CascadingPopupDefaults
+import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.MiuixPopupUtils.Companion.PopupLayout
 
@@ -462,7 +463,10 @@ fun IconMenuButton(
     }
 }
 
-/** 38.dp 圆角下拉胶囊（设备切换、Agent/模型切换共用），与同 Box 内的 [AnchoredMenu] 配合使用。 */
+/**
+ * 带下拉箭头的入口（设备切换、Agent/模型切换共用），显示当前选的值，与同 Box 内的 [AnchoredMenu] 配合使用。至少 38dp 高。 [cornerRadius] 为
+ * null 时是胶囊（聊天页中间的那些）；给了就是这一档圆角（取 [ZetaCorner]）的超椭圆矩形，和旁边同一形状的入口块并排时用（侧栏顶部）。
+ */
 @Composable
 fun DropdownPill(
     text: String,
@@ -472,8 +476,10 @@ fun DropdownPill(
     leadIcon: ImageVector? = null,
     textMaxWidth: Dp = Dp.Unspecified,
     showIndication: Boolean = true,
+    cornerRadius: Dp? = null,
 ) {
     val colors = MiuixTheme.colorScheme
+    val shape = cornerRadius?.let(::SquircleShape) ?: CircleShape
     val clickModifier =
         if (showIndication) Modifier.clickable(onClick = onClick)
         else
@@ -487,8 +493,12 @@ fun DropdownPill(
         modifier =
             modifier
                 .heightIn(min = 38.dp)
-                .clip(CircleShape)
-                .background(colors.fill4, CircleShape)
+                .clip(shape)
+                .then(
+                    if (cornerRadius == null) Modifier.background(colors.fill4, CircleShape)
+                    // 半透明的底在超椭圆上用 squircleSurface 画
+                    else Modifier.squircleSurface(colors.fill4, cornerRadius),
+                )
                 .then(clickModifier)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {

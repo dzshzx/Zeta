@@ -99,7 +99,7 @@ fun EffortChip(
         description = Strings.composerEffortDescription(effortLabel(effort) ?: defaultText),
         entries = entries,
         enabled = enabled,
-        colors = if (effort == null) barChipColors(null) else barChipThemeColors(),
+        colors = barChipColors(if (effort == null) null else MiuixTheme.colorScheme.primary),
     ) {
         Icon(imageVector = EffortGauges[level], contentDescription = null)
     }

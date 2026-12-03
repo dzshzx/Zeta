@@ -1,6 +1,18 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
+import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -8,11 +20,14 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.pane.SidebarEntryCorner
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.SmallTitle
 
 /**
  * 下拉选择行（[DropdownPreference]）样板：能点的、灰着的、认不出的值、值和菜单不一一对应的各一行；另两张是菜单展开的样子（分组、二级菜单、警示项、
- * 灰着但选中的项），以及认不出的值展开后哪项都不打勾。
+ * 灰着但选中的项），以及认不出的值展开后哪项都不打勾。带下拉的入口（[DropdownPill]）另有两张。
  */
 class DropdownShots : ShotTest() {
     @Test
@@ -28,6 +43,64 @@ class DropdownShots : ShotTest() {
     @Test
     fun openUnknown() {
         shoot("dropdown-open-unknown", prepare = { tap("认不出的值") }) { RowsPage() }
+    }
+
+    /** 带下拉的入口（[DropdownPill]）：胶囊和超椭圆矩形两种形状，带不带图标、文字太长截断。 */
+    @Test
+    fun pills() {
+        shoot("dropdown-pills") { PillsPage() }
+    }
+
+    @Test
+    fun pillOpen() {
+        shoot("dropdown-pill-open", prepare = { tap("样板设备") }) { PillsPage() }
+    }
+}
+
+@Composable
+private fun PillsPage() {
+    MiuixPage(title = "带下拉的入口") {
+        item {
+            Column(
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SmallTitle("胶囊")
+                DropdownPill("Opus 5.5", "换模型", {}, leadIcon = ZetaIcons.Sparkle)
+                DropdownPill("Claude Code · Opus 5.5", "换模型", {}, showIndication = false)
+                DropdownPill(
+                    "名字很长很长很长很长很长很长很长的一台远程设备",
+                    "换设备",
+                    {},
+                    leadIcon = ZetaIcons.Globe,
+                    textMaxWidth = 180.dp,
+                )
+                SmallTitle("超椭圆矩形（侧栏顶部）")
+                Box {
+                    var open by remember { mutableStateOf(false) }
+                    DropdownPill(
+                        "样板设备",
+                        "换设备",
+                        { open = true },
+                        leadIcon = ZetaIcons.Globe,
+                        cornerRadius = SidebarEntryCorner,
+                    )
+                    AnchoredMenu(
+                        show = open,
+                        entries =
+                            listOf(
+                                MenuEntry(
+                                    listOf(
+                                        MenuItem("样板设备", ZetaIcons.Globe, {}, selected = true),
+                                        MenuItem("这台手机", summary = "本机", onClick = {}),
+                                    ),
+                                ),
+                            ),
+                        onDismiss = { open = false },
+                    )
+                }
+            }
+        }
     }
 }
 
