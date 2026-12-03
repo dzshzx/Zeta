@@ -49,7 +49,7 @@ fun PageMessage(
                 Text(
                     text = message,
                     style = MiuixTheme.textStyles.body2,
-                    color = colors.onBackgroundVariant,
+                    color = colors.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
                 )
             }

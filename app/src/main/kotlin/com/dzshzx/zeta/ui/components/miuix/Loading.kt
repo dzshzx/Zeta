@@ -84,7 +84,7 @@ fun TypingRow(text: String? = null) {
             Text(
                 text = text,
                 style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }
