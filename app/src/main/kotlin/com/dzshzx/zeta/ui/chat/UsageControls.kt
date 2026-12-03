@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,11 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +45,9 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -130,9 +127,6 @@ private fun levelColor(level: ContextLevel): Color =
  */
 @Composable
 fun UsageButton(usage: ChatUsage, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
-    val ink = colors.onBackground
     val level = usage.level
     val color = levelColor(level)
     val percent = usage.fraction?.let { (it * 100).toInt() }
@@ -145,45 +139,30 @@ fun UsageButton(usage: ChatUsage, onClick: () -> Unit) {
         onClick = onClick,
         colors = barChipColors(if (loud) color else null),
     ) {
-        ContextRing(
-            fraction = usage.fraction ?: 0f,
-            color = color,
-            track = ink.copy(alpha = if (dark) 0.14f else 0.09f),
-        )
+        ContextRing(usage.fraction, color)
     }
 }
 
 /**
- * 上下文圆环：画在底栏图标位（[BarIconSize]）正中，外径按 [ZetaIcons.ROUND_OUTER] 折算，和思考强度的刻度表一样大、一样和按钮同心； 线宽
- * [RING_STROKE]，比图标的线（1.7/24，约 1.1dp）略粗，颜色才看得清。
+ * 上下文圆环：Miuix 的定量圆环，画在底栏图标位（[BarIconSize]）正中，外径按 [ZetaIcons.ROUND_OUTER] 折算，和思考强度的刻度表一样大、一样和按钮同心；
+ * 线宽 [RING_STROKE]，比图标的线（1.7/24，约 1.1dp）略粗，颜色才看得清。[fraction] 不知道时只画轨道。 轨道用半透明的字色，不用 Miuix 默认的
+ * secondaryContainer：圆环压在有底色的按钮上，实色轨道在灰底上发白、在深色下看不见， 半透明字色在哪种底色上都比底色深一档。
  */
 @Composable
-private fun ContextRing(fraction: Float, color: Color, track: Color) {
-    Canvas(Modifier.size(BarIconSize)) {
-        val stroke = RING_STROKE.toPx()
-        val outer = size.width * ZetaIcons.ROUND_OUTER / 24f
-        val inset = (size.width - outer) / 2 + stroke / 2
-        val arcSize = Size(outer - stroke, outer - stroke)
-        drawArc(
-            track,
-            0f,
-            360f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = arcSize,
-            style = Stroke(stroke),
+private fun ContextRing(fraction: Float?, color: Color) {
+    val colors = MiuixTheme.colorScheme
+    Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator(
+            progress = fraction ?: 0f,
+            colors =
+                ProgressIndicatorDefaults.progressIndicatorColors(
+                    foregroundColor = if (fraction == null) Color.Transparent else color,
+                    backgroundColor =
+                        colors.onBackground.copy(alpha = if (colors.isDark) 0.14f else 0.09f),
+                ),
+            strokeWidth = RING_STROKE,
+            size = BarIconSize * ZetaIcons.ROUND_OUTER / 24f,
         )
-        if (fraction > 0f) {
-            drawArc(
-                color,
-                -90f,
-                360f * fraction.coerceAtLeast(0.03f),
-                useCenter = false,
-                topLeft = Offset(inset, inset),
-                size = arcSize,
-                style = Stroke(stroke, cap = StrokeCap.Round),
-            )
-        }
     }
 }
 
