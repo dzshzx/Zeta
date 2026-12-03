@@ -26,6 +26,7 @@ fun ToolLook.iconVector(): ImageVector =
     when (icon) {
         "terminal" -> ZetaIcons.Terminal
         "file" -> MiuixSymbolIcons.File
+        "image" -> MiuixSymbolIcons.Image
         "edit" -> MiuixSymbolIcons.Edit
         "search" -> ZetaIcons.SearchText
         "globe" -> ZetaIcons.Globe

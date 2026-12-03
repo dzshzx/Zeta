@@ -55,6 +55,7 @@ func TestPresentClaudeTools(t *testing.T) {
 		{"bash-empty-en", "Bash", `{}`, "en", IconTerminal, "Run command", "", "", ""},
 		{"read-zh", "Read", `{"file_path":"/workspace/app/Main.kt"}`, "zh-Hans", IconFile, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
 		{"read-dir-en", "Read", `{"file_path":"/workspace/dir/"}`, "en", IconFile, "Read dir", "/workspace/dir/", "", ""},
+		{"read-image", "Read", `{"file_path":"/workspace/shots/Chat-Light.PNG"}`, "zh-Hans", IconImage, "读取 Chat-Light.PNG", "/workspace/shots/Chat-Light.PNG", "", ""},
 		{"write-en", "Write", `{"file_path":"/a/b.go","content":"package a"}`, "en", IconEdit, "Write b.go", "/a/b.go\n\npackage a", "", ""},
 		{"edit-zh", "Edit", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "zh-Hans", IconEdit, "编辑 b.go", "/a/b.go\n\n- old\n+ new", "", ""},
 		{"notebook-en", "NotebookEdit", `{"notebook_path":"/w/demo.ipynb"}`, "en", IconEdit, "Edit demo.ipynb", "/w/demo.ipynb", "", ""},
@@ -112,6 +113,7 @@ func TestPresentAntigravityTools(t *testing.T) {
 	runPresentCases(t, []presentCase{
 		{"run_command", "run_command", `{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}`, "zh-Hans", IconTerminal, "Run unit tests", "go test ./...", "", ""},
 		{"read_file", "read_file", `{"Path":"/workspace/app/Main.kt"}`, "zh-Hans", IconFile, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
+		{"view_file-image", "read_file", `{"Path":"/workspace/shots/a.webp"}`, "en", IconImage, "Read a.webp", "/workspace/shots/a.webp", "", ""},
 		{"list_dir", "list_dir", `{"DirectoryPath":"/workspace/helper"}`, "en", IconFile, "Read helper", "/workspace/helper", "", ""},
 		{"write_file", "write_file", `{"Path":"/workspace/New.kt","Content":"package app\n"}`, "zh-Hans", IconEdit, "写入 New.kt", "/workspace/New.kt\n\npackage app\n", "", ""},
 		{"edit_file", "edit_file", `{"Path":"/workspace/Main.kt","Target":"val a = 1","Replacement":"val a = 2"}`, "zh-Hans", IconEdit, "编辑 Main.kt", "/workspace/Main.kt\n\n- val a = 1\n+ val a = 2", "", ""},

@@ -169,12 +169,17 @@ func parsePatch(result *ToolUseResult) *Patch {
 	return ParsePatch(result)
 }
 
-// imageSuffixes 是附件里当作图片文件的扩展名（同客户端认图片的那份）。
+// imageSuffixes 是当作图片文件的扩展名（同客户端认图片的那份）。
 var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".avif": true}
 
 // IsImageFile：附件说明 entry 是复制进来的图片文件（引用的路径不算：客户端只给复制进来的图片做缩小图）。
 func IsImageFile(entry string) bool {
-	return !strings.HasPrefix(entry, "@") && imageSuffixes[strings.ToLower(path.Ext(entry))]
+	return !strings.HasPrefix(entry, "@") && hasImageSuffix(entry)
+}
+
+// hasImageSuffix：文件名 name 的扩展名是图片的。
+func hasImageSuffix(name string) bool {
+	return imageSuffixes[strings.ToLower(path.Ext(name))]
 }
 
 // PairOriginals 给会话记录里的一条用户消息补上图和原文件的对应（Image.Original）：发的时候核心把图片文件的缩小图

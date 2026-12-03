@@ -44,6 +44,7 @@ func ToolDetail(name string, input map[string]any) string {
 var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconTerminal:  iconTerminal,
 	transcript.IconFile:      iconFile,
+	transcript.IconImage:     widget.IconImage,
 	transcript.IconEdit:      iconEdit,
 	transcript.IconSearch:    iconSearch,
 	transcript.IconGlobe:     iconGlobe,
