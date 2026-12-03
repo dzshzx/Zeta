@@ -23,6 +23,7 @@
         },
         "status": "success",
         "result": "a\nb",
+        "started_at": 4000,
         "icon": "terminal",
         "title": "ls"
       }

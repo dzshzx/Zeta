@@ -71,23 +71,26 @@ private fun workStepJson(step: WorkStep): JsonObject =
                 put("running", step.running)
                 put("seconds", step.seconds)
             }
-        is ToolStep ->
-            buildJsonObject {
-                put("kind", "tool")
-                put("id", step.id)
-                put("name", step.name)
-                put("input", step.input ?: JsonNull)
-                put("status", step.status.name.lowercase())
-                put("result", step.result)
-                put("images", JsonArray(step.images.map(::imageRefJson)))
-                put("diff", step.diff?.let(::fileDiffJson) ?: JsonNull)
-                if (step.clipped) put("clipped", true)
-                if (step.subagent) put("subagent", true)
-                if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
-                step.resultArgs?.let { put("result_args", it) }
-                putLook(step.look)
-            }
+        is ToolStep -> toolStepJson(step)
     }
+
+private fun toolStepJson(step: ToolStep): JsonObject = buildJsonObject {
+    put("kind", "tool")
+    put("id", step.id)
+    put("name", step.name)
+    put("input", step.input ?: JsonNull)
+    put("status", step.status.name.lowercase())
+    put("result", step.result)
+    put("images", JsonArray(step.images.map(::imageRefJson)))
+    put("diff", step.diff?.let(::fileDiffJson) ?: JsonNull)
+    if (step.clipped) put("clipped", true)
+    if (step.subagent) put("subagent", true)
+    if (step.startedAt > 0L) put("started_at", step.startedAt)
+    if (step.endedAt > 0L) put("ended_at", step.endedAt)
+    if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
+    step.resultArgs?.let { put("result_args", it) }
+    putLook(step.look)
+}
 
 /** 图片：Go 核心只出 inline（带数据）和 session（会话记录里的位置）两种；file、remote 是界面里 Markdown 引用的，写出来只为读得回。 */
 private fun imageRefJson(image: ImageRef): JsonObject {
@@ -212,6 +215,8 @@ private fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 resultCode = o.str("result_code").orEmpty(),
                 resultArgs = o["result_args"] as? JsonObject,
                 subagent = o.bool("subagent") == true,
+                startedAt = o.long("started_at") ?: 0L,
+                endedAt = o.long("ended_at") ?: 0L,
                 look = ToolLook.of(o),
             )
         else -> null

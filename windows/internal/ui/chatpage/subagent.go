@@ -32,6 +32,7 @@ type subagentView struct {
 // openSubagent 打开子代理页（聊天里点了发起子代理的那一步、后台任务列表里点了子代理）：开始看着它。
 func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	v := &subagentView{toolUseID: toolUseID, list: chatview.New()}
+	v.list.Now = a.now
 	v.list.LoadImage, v.list.LoadInlineImage, v.list.LoadMarkdownImage = p.list.LoadImage, p.list.LoadInlineImage, p.list.LoadMarkdownImage
 	v.list.OpenLink = p.list.OpenLink
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote

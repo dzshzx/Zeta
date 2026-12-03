@@ -213,6 +213,9 @@ data class ToolStep(
     val resultArgs: JsonObject? = null,
     /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
     val subagent: Boolean = false,
+    /** 工具调用开始与结束的时刻（Unix 毫秒），0 表示未知或尚未结束。 */
+    val startedAt: Long = 0L,
+    val endedAt: Long = 0L,
     /** 核心算好的样子：图标、标题、手机工具名。 */
     val look: ToolLook = ToolLook(),
 ) : WorkStep {
@@ -223,6 +226,14 @@ data class ToolStep(
     /** 这一步关联的文件路径：优先核心 Look 下发的路径，旧核心没带时回退到改动里的路径。 */
     val filePath: String
         get() = look.path.ifEmpty { diff?.path.orEmpty() }
+
+    /** 工具调用的已执行或总耗时（毫秒）：还在跑时算到 [now]，已完成时算到 [endedAt]；缺少起止时刻时为 null。 */
+    fun elapsedMs(now: Long): Long? {
+        if (startedAt <= 0L) return null
+        if (running) return (now - startedAt).coerceAtLeast(0L)
+        if (endedAt <= 0L || endedAt < startedAt) return null
+        return endedAt - startedAt
+    }
 
     override val running: Boolean
         get() = status == ToolStatus.Running

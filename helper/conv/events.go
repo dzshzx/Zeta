@@ -120,7 +120,7 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		if fromSubagent {
 			return false
 		}
-		c.r.ApplyAssistant(*e.Message, false)
+		c.r.ApplyAssistantAt(*e.Message, false, c.deps.now())
 		c.observeSwarmAssistant(e.Message)
 		return true
 	case "user":
@@ -253,7 +253,7 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 		}
 		return true
 	}
-	opts := transcript.UserOptions{Result: e.ToolUseResult}
+	opts := transcript.UserOptions{Result: e.ToolUseResult, At: c.deps.now()}
 	if c.deps.SessionFile != nil && hasImageRef(e.Message) {
 		// 工具结果里落盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
 		opts.SessionFile = c.deps.SessionFile(c.session)
@@ -352,7 +352,7 @@ func (c *Conversation) finishShell() {
 		return
 	}
 	c.busy = false
-	c.r.FinishTurn(false)
+	c.r.FinishTurnAt(false, c.deps.now())
 	c.changed()
 }
 
@@ -365,7 +365,7 @@ func (c *Conversation) handleResult(e event) bool {
 	if notes {
 		return false
 	}
-	c.r.FinishTurn(false)
+	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"
 	switch {
 	case c.interruptRequested && c.steering:

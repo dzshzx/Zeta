@@ -102,6 +102,7 @@ func (a *Page) Sync() {
 	if a.pane == nil || a.pane.src != c {
 		a.leaveDraft(a.pane)
 		p := newChatPane(c, a.hub.ImageLoader(c.Backend), a.hub.LinkedImageLoader(c.Backend))
+		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }

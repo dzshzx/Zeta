@@ -196,6 +196,9 @@ func (r *historyReader) record(o obj, number int) {
 		return
 	}
 	e := obj{"type": "assistant", "message": obj{"id": message["id"], "model": message["model"], "usage": usage, "content": blocks}}
+	if ts, ok := epochMillis(o["timestamp"]); ok && ts > 0 {
+		e["timestamp"] = ts
+	}
 	if truthy(o["effort"]) {
 		e["effort"] = o["effort"]
 	}
@@ -361,6 +364,9 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 		return
 	}
 	e := obj{"type": "user", "message": obj{"content": blocks}}
+	if ts, ok := epochMillis(o["timestamp"]); ok && ts > 0 {
+		e["timestamp"] = ts
+	}
 	// 改写、分支时要用它告诉 Claude Code 剪哪条（插话并进来的附件行不算一轮的开头，不给）
 	if o["type"] == "user" && truthy(row) {
 		e["uuid"] = row
@@ -427,6 +433,9 @@ func toolResultEvent(o obj, content []any, number int) obj {
 			"content": resultContent(m["content"], fmt.Sprintf("%d.%d", number, index))})
 	}
 	e := obj{"type": "user", "message": obj{"content": blocks}}
+	if ts, ok := epochMillis(o["timestamp"]); ok && ts > 0 {
+		e["timestamp"] = ts
+	}
 	if patch := editPatch(o["toolUseResult"]); patch != nil {
 		e["tool_use_result"] = patch
 	} else if result, ok := o["toolUseResult"].(obj); ok && truthy(result["agentId"]) {

@@ -108,6 +108,9 @@ struct Step: Decodable, Sendable, Identifiable {
     let clipped: Bool?
     /// 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理页。核心定的。
     let subagent: Bool?
+    /// 工具调用开始和结束的时刻（Unix 毫秒），没记录或尚未结束时为 nil。
+    let startedAt: Int64?
+    let endedAt: Int64?
     /// 工具调用的样子，核心按工具名和参数算好、中枢按界面语言出好字的（docs/core.md「工具调用的样子」）：
     /// 图标类别和一行标题。展开后的详情另经 tool.detail 取（ToolDetailBlock）。
     let icon: String?
@@ -115,9 +118,27 @@ struct Step: Decodable, Sendable, Identifiable {
     /// 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。
     let path: String?
 
+    enum CodingKeys: String, CodingKey {
+        case kind, id, text, running, seconds, name, input, status, result, images, diff, clipped, subagent
+        case startedAt = "started_at"
+        case endedAt = "ended_at"
+        case icon, title, path
+    }
+
     var isThinking: Bool { kind == "thinking" }
     var isRunning: Bool { isThinking ? running : status == "running" }
     var failed: Bool { status == "failed" }
+
+    /// 工具调用的已执行或总耗时；还在跑时算到 now，已完成且满 1 秒时算到 endedAt，其余为 nil。
+    func elapsed(now: Date) -> Duration? {
+        guard !isThinking, let start = startedAt, start > 0 else { return nil }
+        if isRunning {
+            let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+            return .milliseconds(max(nowMs - start, 0))
+        }
+        guard let end = endedAt, end >= start, end - start >= 1000 else { return nil }
+        return .milliseconds(end - start)
+    }
 
     /// 这一步关联的文件路径：优先核心 Look 下发的路径，旧核心没带时回退到改动里的路径。
     var filePath: String? { path.nonEmpty ?? diff?.path.nonEmpty }

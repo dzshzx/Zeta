@@ -39,6 +39,7 @@ type historyLine struct {
 	Text          string                    `json:"text"`
 	UUID          string                    `json:"uuid"`
 	Peer          string                    `json:"peer"`
+	Timestamp     int64                     `json:"timestamp"`
 	Message       *transcript.Message       `json:"message"`
 	ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
 }
@@ -70,9 +71,9 @@ func readHistory(out []byte, file, prefix string, keepRunningTools bool) history
 		case h.Type == "system" && h.Subtype == "hook_context":
 			addHookContext(r, h.HookEvent, h.Text)
 		case h.Type == "assistant" && h.Message != nil:
-			r.ApplyAssistant(*h.Message, true)
+			r.ApplyAssistantAt(*h.Message, true, h.Timestamp)
 		case h.Type == "user" && h.Message != nil:
-			r.ApplyUser(*h.Message, true, transcript.UserOptions{SessionFile: file, UUID: h.UUID, Peer: h.Peer, Result: h.ToolUseResult})
+			r.ApplyUser(*h.Message, true, transcript.UserOptions{SessionFile: file, UUID: h.UUID, Peer: h.Peer, Result: h.ToolUseResult, At: h.Timestamp})
 		}
 	}
 	r.FinishTurn(keepRunningTools)

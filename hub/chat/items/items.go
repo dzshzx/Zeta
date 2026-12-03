@@ -104,6 +104,9 @@ type Step struct {
 	Clipped bool `json:"clipped"`
 	// Subagent：这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的，界面不看工具名。
 	Subagent bool `json:"subagent"`
+	// StartedAt、EndedAt：工具调用开始和结束的时刻（Unix 毫秒），0 表示未知或还没结束。
+	StartedAt int64 `json:"started_at"`
+	EndedAt   int64 `json:"ended_at"`
 	// ResultCode、ResultArgs：结果是核心自己写的（已中断、! 命令没有输出或退出码不为 0）时它的种类码和参数，
 	// 按界面语言出字（ResultSaid）；Result 是源语言
 	ResultCode string         `json:"result_code"`
@@ -148,6 +151,20 @@ func (s Step) Running() bool {
 		return s.Thinking
 	}
 	return s.Status == ToolRunning
+}
+
+// ElapsedMs 返回工具调用的已执行或总耗时（毫秒）：还在跑时算到 now，已完成时算到 EndedAt；没有起止时刻时 ok 为假。
+func (s Step) ElapsedMs(now int64) (int64, bool) {
+	if s.Kind != Tool || s.StartedAt <= 0 {
+		return 0, false
+	}
+	if s.Running() {
+		return max(now-s.StartedAt, 0), true
+	}
+	if s.EndedAt <= 0 || s.EndedAt < s.StartedAt {
+		return 0, false
+	}
+	return s.EndedAt - s.StartedAt, true
 }
 
 // Str 取参数里的一个字符串；没有或不是字符串时返回空串。

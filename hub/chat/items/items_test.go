@@ -119,6 +119,28 @@ func TestDecodeMissingFields(t *testing.T) {
 	}
 }
 
+func TestStepElapsedMs(t *testing.T) {
+	running := Step{Kind: Tool, Status: ToolRunning, StartedAt: 10_000}
+	if ms, ok := running.ElapsedMs(15_200); !ok || ms != 5_200 {
+		t.Fatalf("运行中耗时应为 5200，得到 %d, %v", ms, ok)
+	}
+	if ms, ok := running.ElapsedMs(8_000); !ok || ms != 0 {
+		t.Fatalf("时钟倒退时运行中耗时应兜底为 0，得到 %d, %v", ms, ok)
+	}
+	done := Step{Kind: Tool, Status: ToolSuccess, StartedAt: 10_000, EndedAt: 18_500}
+	if ms, ok := done.ElapsedMs(99_000); !ok || ms != 8_500 {
+		t.Fatalf("已完成耗时应为 8500，得到 %d, %v", ms, ok)
+	}
+	noEnd := Step{Kind: Tool, Status: ToolSuccess, StartedAt: 10_000}
+	if _, ok := noEnd.ElapsedMs(99_000); ok {
+		t.Fatal("缺少结束时刻的已完成步骤不应返回耗时")
+	}
+	thinking := Step{Kind: Thinking, Thinking: true, StartedAt: 10_000}
+	if _, ok := thinking.ElapsedMs(15_000); ok {
+		t.Fatal("思考步骤不应走工具耗时")
+	}
+}
+
 func TestDecodeError(t *testing.T) {
 	if _, err := Decode([]byte(`{"kind":"user"}`)); err == nil {
 		t.Error("不是数组也解码成功了")

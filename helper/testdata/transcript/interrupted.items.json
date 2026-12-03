@@ -139,6 +139,7 @@
         "name": "Bash",
         "status": "success",
         "result": "晚到的结果",
+        "started_at": 200,
         "icon": "terminal",
         "title": "执行命令",
         "title_code": "chatToolRunCommand"
