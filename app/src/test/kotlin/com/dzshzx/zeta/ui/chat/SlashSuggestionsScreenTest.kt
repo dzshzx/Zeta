@@ -79,7 +79,8 @@ class SlashSuggestionsScreenTest : ShotTest() {
         show()
         field.performTextInput("帮我 /co")
         compose.onAllNodesWithText("/review").assertCountEquals(0)
-        compose.onNodeWithText("/compact").performClick()
+        // 命令名和参数提示在同一段标题里
+        compose.onNodeWithText("/compact", substring = true).performClick()
         field.assertTextEquals("帮我 /compact ")
 
         // 紧挨着别的字不出

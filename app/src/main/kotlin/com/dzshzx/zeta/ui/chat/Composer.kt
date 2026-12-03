@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -61,8 +60,10 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AttachedPaths
@@ -90,6 +91,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -349,45 +351,24 @@ private fun SlashSuggestions(suggestions: List<SlashCommand>, onPick: (String) -
     Spacer(Modifier.height(4.dp))
 }
 
-/** 一条斜杠命令提示：命令名和参数提示一行，说明在下一行。 */
+/** 一条斜杠命令提示：主题色的命令名，后面跟灰色的参数提示，说明在下一行。 */
 @Composable
 private fun SlashSuggestionRow(command: SlashCommand, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(ZetaCorner.M))
-                .clickable(onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "/${command.name}",
-                style = MiuixTheme.textStyles.button,
-                color = colors.primary,
-                maxLines = 1,
-            )
-            if (command.argumentHint.isNotBlank()) {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = command.argumentHint,
-                    style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (command.description.isNotBlank()) {
-            Text(
-                text = command.description,
-                style = MiuixTheme.textStyles.footnote2,
-                color = colors.onBackgroundVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
+    val hintStyle =
+        MiuixTheme.textStyles.body2.toSpanStyle().copy(color = colors.onSurfaceVariantSummary)
+    PickerRow(
+        title =
+            buildAnnotatedString {
+                append("/${command.name}")
+                if (command.argumentHint.isNotBlank()) {
+                    withStyle(hintStyle) { append("  ${command.argumentHint}") }
+                }
+            },
+        onClick = onClick,
+        subtitle = command.description.ifBlank { null },
+        titleColor = colors.primary,
+    )
 }
 
 /** 输入框上方一排待发的附件：文件（复制中、复制失败的注明）和图片缩略图（图片文件只画一张缩略图，复制中时淡一些，点一下看大图），各带移除键，横向滚动。 */

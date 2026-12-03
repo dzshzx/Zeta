@@ -1,13 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -17,14 +14,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.PromptList
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
@@ -37,12 +29,11 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
  * 常用指令：用户存下来的提问，点一下填进输入框，改一改再发。入口在输入框的“+”菜单里；
@@ -206,10 +197,7 @@ private fun PromptListDialog(ui: PromptsUi) {
                 null
             } else {
                 {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         prompts.forEachIndexed { index, prompt ->
                             PromptRow(
                                 prompt,
@@ -226,7 +214,6 @@ private fun PromptListDialog(ui: PromptsUi) {
 
 @Composable
 private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: PromptsUi) {
-    val colors = MiuixTheme.colorScheme
     val current by rememberUpdatedState(prompt)
     val entries =
         remember(first, last, ui) {
@@ -266,44 +253,21 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
                 ),
             )
         }
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .clickable { ui.pick(prompt) }
-                .padding(start = 8.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    // 起了名字的：名字加两行内容；没起名字的直接显示内容，不把开头重复一遍
+    val named = prompt.name.isNotBlank()
+    PickerRow(
+        title = if (named) prompt.name.trim() else prompt.text.trim(),
+        onClick = { ui.pick(prompt) },
+        subtitle = if (named) prompt.text.trim() else null,
+        titleMaxLines = if (named) 1 else 2,
     ) {
-        // 起了名字的：名字加两行内容；没起名字的直接显示内容，不把开头重复一遍
-        val named = prompt.name.isNotBlank()
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = if (named) prompt.name.trim() else prompt.text.trim(),
-                style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.5.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                color = colors.onBackground,
-                maxLines = if (named) 1 else 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (named) {
-                Text(
-                    text = prompt.text.trim(),
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 12.5.sp,
-                            lineHeight = 17.sp,
-                        ),
-                    color = colors.onBackgroundVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        RowMoreMenu(Strings.composerMoreActions(), entries, size = IconButtonSize.Medium)
+        // 按钮比图标四周各大一圈：往右挪回去，图标的右缘和行里文字的右缘对齐
+        RowMoreMenu(
+            Strings.composerMoreActions(),
+            entries,
+            modifier = Modifier.offset(x = 8.dp),
+            size = IconButtonSize.Medium,
+        )
     }
 }
 
