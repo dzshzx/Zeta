@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 进程里还没有任何界面时（定时任务、通知触发把被杀的 Zeta 拉起来在后台跑一轮），悬浮层的 snapshotFlow 靠 [SnapshotNotifier] 收到 hub
- * 状态的变化：在组合之外写的状态，挂上以后在主线程上发出通知，一阵写入只发一次也都带上。悬浮窗口在冷进程里真的挂出来由设备脚本 overlays-cold.sh 在模拟器上核对。
+ * 状态的变化：在组合之外写的状态，挂上以后在主线程上发出通知，一阵写入只发一次也都带上。悬浮窗口在冷进程里真的挂出来由 devicetest 的 OverlaysColdTest 在模拟器上核对。
  *
  * 同一个测试进程里别的用例画过界面时 Compose 自己的 GlobalSnapshotManager 也在发通知，这个用例单独跑才分得出是不是靠它（变异检查这样跑）。
  */

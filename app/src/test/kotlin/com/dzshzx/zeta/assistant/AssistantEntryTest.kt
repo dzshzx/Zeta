@@ -38,13 +38,14 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 数字助理的入口和浮窗，原先由设备脚本 assistant.sh、assistant-chat-window.sh 在模拟器上点着核对：
+ * 数字助理的入口和浮窗，原先由设备脚本 assistant.sh、assistant-chat-window.sh 在模拟器上点着核对（现为 devicetest 的
+ * AssistantTest、AssistantChatWindowTest）：
  * - 清单里注册了语音交互服务（带 BIND_VOICE_INTERACTION 和 voice_interaction 元数据）、它的会话服务、识别服务、ASSIST 入口；
  * - ASSIST 带来的问题预填进输入框，发出去新开对话，设置里单独定的模型和思考强度随这个对话一起交给核心；
  * - 面板跟着对话的条目流式出字、显示工具步骤，回答中点停止键打断的是这个对话；
  * - 点「在 Zeta 中继续」打开 MainActivity 并带上这个对话。
  *
- * 系统真的把 ASSIST 交给 Zeta、长按电源键唤起由 assistant.sh 在模拟器上和手动核对管。
+ * 系统真的把 ASSIST 交给 Zeta、长按电源键唤起由 devicetest 的 AssistantTest 在模拟器上和手动核对管。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

@@ -75,4 +75,4 @@ HyperOS 长按电源键由 system_server 直接拉起小爱，不看默认数字
 
 不用设备的部分在 `AssistantEntryTest`：清单里注册了语音交互服务、识别服务和 ASSIST 入口；ASSIST 带来的问题预填进输入框，发出去新开对话，设置里单独定的模型和思考强度随它交给核心；面板跟着条目流式出字、显示工具步骤，停止键打断的是这个对话；点「在 Zeta 中继续」打开 Zeta 切到这个对话。
 
-模拟器上的系统接线用假 Claude：`tools/phone-tests/assistant.sh` 核对 ASSIST 在测试屏上打开浮窗、发出去等到回答；`tools/phone-tests/assistant-chat-window.sh` 核对关掉浮窗回到 Zeta 的聊天页。默认助理、长按电源键唤起和重启后还是不是 Zeta，要用户先做完上面几步，在手机上手动核对。
+模拟器上的系统接线用假 Claude：设备测试 `AssistantTest`（`devicetest/`）核对 ASSIST 在主屏上打开浮窗、发出去等到回答；`AssistantChatWindowTest` 核对关掉浮窗回到 Zeta 的聊天页。默认助理、长按电源键唤起和重启后还是不是 Zeta，要用户先做完上面几步，在手机上手动核对。

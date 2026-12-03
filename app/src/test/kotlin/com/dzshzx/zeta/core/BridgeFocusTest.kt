@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 外部客户端在顶部胶囊上（[BridgeFocus]）：有调用在处理时显示，最后一个结束后停留 [BridgeFocus.LINGER_MS] 再收起，停留期间又有调用就重新计时；
- * 暂停着一直显示；停止随即收起；和对话一起在用手机时照胶囊的规则挑。真的悬浮窗口在设备上验（tools/phone-tests/bridge-capsule.sh）。
+ * 暂停着一直显示；停止随即收起；和对话一起在用手机时照胶囊的规则挑。真的悬浮窗口在设备上验（devicetest 的 BridgeCapsuleTest）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
