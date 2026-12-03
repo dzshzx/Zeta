@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -88,6 +89,8 @@ private fun DialogHeading(text: String, title: Boolean) {
         fontWeight = if (title) FontWeight.Medium else null,
         textAlign = TextAlign.Center,
         color = if (title) DialogDefaults.titleColor() else DialogDefaults.summaryColor(),
+        // 居中的字折行时各行排得一样长，不让最后一行只剩一两个字（「吗？」）
+        style = MiuixTheme.textStyles.main.copy(lineBreak = LineBreak.Heading),
     )
 }
 

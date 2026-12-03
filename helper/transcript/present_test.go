@@ -169,7 +169,7 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 		{"phone-shell-en", "mcp__phone__shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
 		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
 		{"phone-long-press", "mcp__phone__long_press", `{"node":2}`, "en", IconTap, "Phone · long_press", "", `"node"`, "long_press"},
-		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconTap, "手机 · swipe", "", "", "swipe"},
+		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconSwipe, "手机 · swipe", "", "", "swipe"},
 		{"phone-scroll", "mcp__phone__scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · scroll", "", `"direction"`, "scroll"},
 		{"phone-wait", "mcp__phone__wait", `{"seconds":2}`, "en", IconTimer, "Phone · wait", "", `"seconds"`, "wait"},
 		{"phone-open-app", "mcp__phone__open_app", `{"package":"com.demo"}`, "zh-Hans", IconPhone, "手机 · open_app", "", `"package"`, "open_app"},

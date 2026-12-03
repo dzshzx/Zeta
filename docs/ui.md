@@ -49,7 +49,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `DropdownPill`（`Menus.kt`）：带下拉箭头的入口（设备切换、Agent 和模型切换），显示当前选的值，和同一个 `Box` 里的 `AnchoredMenu` 配着用。至少 38dp 高，底色和小胶囊同一档 `fill8`，最宽也是 240dp（`PillMaxWidth`），名字太长时省略名字、箭头留着；不给 `cornerRadius` 是胶囊（聊天页中间），给了是这一档圆角的超椭圆矩形（侧栏顶部，和旁边的入口块并排）。它的菜单写 `AnchoredMenu(…, coverAnchor = true)`：菜单至少和入口一样宽（不超过菜单最宽），盖住整个入口，入口两头不从菜单两边露出来；别的锚不用。
 - `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
-- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
+- `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`（`Dialogs.kt`）：玻璃对话框（模糊页面背景；居中的标题和说明折行时各行排得一样长，不让末行只剩一两个字），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
 - `DialogOptionRow`（`DialogRows.kt`）：对话框里的单选、复选、开关行（`kind`），边距固定在零件里，按下高亮铺满面板整宽；放在 `PageDialog` 的 `customContent` 或 `ConfirmDialog` 的 `options` 里。`DialogSectionTitle(title, summary, error)`：对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节），下面可接说明或报错。
 
 ### 状态与提示

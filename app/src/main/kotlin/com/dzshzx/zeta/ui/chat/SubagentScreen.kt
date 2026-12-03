@@ -44,9 +44,9 @@ import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
+import com.dzshzx.zeta.ui.tasks.StopTaskRow
 import com.dzshzx.zeta.ui.tasks.TaskLabels
 import com.dzshzx.zeta.ui.tasks.label
 import com.dzshzx.zeta.ui.tasks.stopSummary
@@ -275,15 +275,7 @@ private fun SubagentSummary(
             }
         }
         if (entry?.running == true) {
-            item(key = "stop") {
-                DangerRow(
-                    title =
-                        if (entry.stopping) Strings.tasksStoppingEllipsis()
-                        else Strings.tasksStopThis(),
-                    enabled = !entry.stopping && task.canStop,
-                    onClick = onStop,
-                )
-            }
+            item(key = "stop") { StopTaskRow(entry, task.canStop, onStop) }
         }
     }
 }

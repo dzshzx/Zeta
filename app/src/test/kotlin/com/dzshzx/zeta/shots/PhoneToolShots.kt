@@ -64,7 +64,7 @@ class PhoneToolShots : ShotTest() {
                 put("y", 640)
             },
             step("p7", "scroll", "swipe") { put("direction", "down") },
-            step("p8", "swipe", "tap") {
+            step("p8", "swipe", "swipe") {
                 put("x1", 300)
                 put("y1", 900)
                 put("x2", 300)
