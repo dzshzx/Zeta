@@ -51,10 +51,11 @@ class ButtonBarAction(
 )
 
 /**
- * 一排平分整行的按钮（页面、卡片、对话框底部都用它）：次要在左、主操作在右，按传入顺序排；为 null 的不画。 只有一个时就是整行宽的按钮。
+ * 一排撑满整行的按钮（页面、卡片、对话框底部都用它）：次要在左、主操作在右，按传入顺序排；为 null 的不画。只有一个时就是整行宽的按钮，两个时平分。
+ * 三个及以上并排时（窄栏里四个）按字数加上内边距的份额分宽度（字数至少按两个字算），间距收窄到 8dp：平分时长的那个（「取消归档」）放不下会被截断。
  *
  * 在玻璃面板上（[LocalOnGlassPanel]）画 Miuix 的玻璃按钮，否则画 Miuix 的普通文字按钮：普通是浅灰底，主操作是主题色底， 危险操作和普通一样的底、红色的字（照
- * Miuix 玻璃对话框按钮的危险角色），红色取自状态语义的「出错」。 多于两个按钮时（窄栏里四个并排）按钮间距收窄到 8dp，让字放得下。
+ * Miuix 玻璃对话框按钮的危险角色），红色取自状态语义的「出错」。
  */
 @Composable
 fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
@@ -65,7 +66,12 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(if (shown.size > 2) 8.dp else 12.dp),
     ) {
         shown.forEach { action ->
-            val buttonModifier = Modifier.weight(1f)
+            val buttonModifier =
+                Modifier.weight(
+                    if (shown.size > 2)
+                        (maxOf(action.text.length, MinWeightChars) + PaddingWeightChars).toFloat()
+                    else 1f,
+                )
             if (glass) GlassBarButton(action, buttonModifier)
             else PageBarButton(action, buttonModifier)
         }
@@ -152,6 +158,12 @@ private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
 }
 
 private val BusyIndicatorSize = 20.dp
+
+/** 三个及以上按钮按字数分宽度时，每个按钮至少按这么多字算，短的不至于窄成一条。 */
+private const val MinWeightChars = 2
+
+/** 按字数分宽度时每个按钮另加的份数：左右内边距合计 16dp，约等于按钮字号下一个汉字宽，每个按钮都有一份，不随字数变。 */
+private const val PaddingWeightChars = 1
 
 /**
  * 按钮的内边距：上下照 Miuix 默认，左右收窄到 8dp。按钮都按权重平分整行，宽度不由字撑开，左右内边距只决定字在什么宽度上开始省略，
