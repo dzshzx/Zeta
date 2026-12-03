@@ -17,9 +17,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.StatusDotLabel
+import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
+import com.dzshzx.zeta.ui.components.StatusTone
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片和取代它的说明卡（“会话在别处运行”）的圆角。 */
@@ -72,6 +78,31 @@ fun ChatStrip(
             content = content,
         )
         below?.invoke(this)
+    }
+}
+
+/**
+ * 条里「圆点 + 两行」的那块（后台任务与协同工作板、后台屏幕）：第一行是状态圆点加状态字（[StatusDotLabel]），第二行 [detail] 是正文大小的内容，
+ * 和第一行的字左缘对齐，圆点挂在字的左边。放进 [ChatStrip] 的行里，[modifier] 给它占的宽度。
+ */
+@Composable
+fun ChatStripStatusLines(
+    tone: StatusTone,
+    status: String,
+    detail: AnnotatedString,
+    modifier: Modifier = Modifier,
+    breathing: Boolean = false,
+) {
+    Column(modifier) {
+        StatusDotLabel(tone, status, breathing = breathing)
+        Text(
+            text = detail,
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = StatusDotLabelIndent),
+        )
     }
 }
 

@@ -20,6 +20,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val DotSize = 6.dp
 private val DotGap = 6.dp
 
+/** [StatusDotLabel] 里字的左缘离圆点左缘多远：下面另起一行要和字对齐时（圆点挂在字的左边）缩进这么多。 */
+val StatusDotLabelIndent = DotSize + DotGap
+
 /**
  * 状态圆点：一个 [tone] 色的实心小圆。[breathing] 时透明度来回变，提示还在进行。 点后面跟的是名字（MCP 服务器、成员）而不是状态字时单独用它；跟状态字时用
  * [StatusDotLabel]。纯展示，不加底色。

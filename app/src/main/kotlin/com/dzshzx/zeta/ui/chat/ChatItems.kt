@@ -229,7 +229,7 @@ private fun OwnUserBubble(
             FileChip(
                 name = AttachedPaths.label(path),
                 folder = AttachedPaths.isFolder(path),
-                modifier = Modifier.padding(bottom = 6.dp).widthIn(max = 280.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             )
         }
         if (item.text.isNotEmpty()) {

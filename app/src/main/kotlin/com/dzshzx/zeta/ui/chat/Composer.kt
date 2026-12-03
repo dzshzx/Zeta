@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -405,7 +404,6 @@ private fun ComposerAttachments(
             }
             FileChip(
                 name = uploadLabel(file),
-                modifier = Modifier.widthIn(max = 220.dp),
                 folder = AttachedPaths.isFolder(file.path.orEmpty()),
             ) {
                 FlatIconButton(
