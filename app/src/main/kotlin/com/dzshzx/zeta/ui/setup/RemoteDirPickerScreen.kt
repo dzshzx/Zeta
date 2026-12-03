@@ -63,6 +63,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
@@ -159,11 +160,17 @@ internal fun RemoteDirPickerScreen(
         onBack = close,
         isContentScrolled = scrolled,
         actions = {
+            IconActionButton(
+                MiuixSymbolIcons.Refresh,
+                Strings.setupLinuxFilesRefresh(),
+                enabled = !state.checking,
+            ) {
+                load(state.reload())
+            }
             PickerMenu(
                 showHidden = state.showHidden,
                 checking = state.checking,
                 onToggleHidden = state::toggleShowHidden,
-                onRefresh = { load(state.reload()) },
             )
         },
     ) { pageScope ->
@@ -368,7 +375,6 @@ private fun PickerMenu(
     showHidden: Boolean,
     checking: Boolean,
     onToggleHidden: () -> Unit,
-    onRefresh: () -> Unit,
 ) {
     TopBarMoreMenu(
         listOf(
@@ -379,11 +385,6 @@ private fun PickerMenu(
                             text = Strings.dirPickerShowHidden(),
                             selected = showHidden,
                             onClick = { if (!checking) onToggleHidden() },
-                        ),
-                        MenuItem(
-                            text = Strings.setupLinuxFilesRefresh(),
-                            icon = MiuixSymbolIcons.Refresh,
-                            onClick = { if (!checking) onRefresh() },
                         ),
                     ),
             ),

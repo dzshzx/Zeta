@@ -34,11 +34,13 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -74,11 +76,13 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
             CompositionLocalProvider(LocalInGlassTopBar provides true) {
                 if (login != null) TopBarTextButton(Strings.commonCancel(), state::closeLogin)
                 else
-                    TopBarTextButton(
+                    IconActionButton(
+                        MiuixSymbolIcons.Refresh,
                         Strings.chatMcpRefresh(),
-                        { scope.launch { state.refresh() } },
                         enabled = !state.loading,
-                    )
+                    ) {
+                        scope.launch { state.refresh() }
+                    }
             }
         },
     ) { padding ->

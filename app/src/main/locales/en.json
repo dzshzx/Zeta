@@ -2042,7 +2042,6 @@
   "settingsAccountsRemoveSummary": "Deletes only the sign-in and records stored on this device; the sign-in on the server stays. You'll need to sign in again to use it.",
   "settingsAccountsRemove": "Remove",
   "settingsAccountsQuota": "Plan usage",
-  "settingsAccountsRefreshing": "Refreshing…",
   "settingsAccountsRefresh": "Refresh",
   "settingsAccountsGroup": "Accounts",
   "settingsAccountsFooter": "Zeta and {command} in a terminal on this device share the same sign-in (stored in {dir}); you can't switch while a conversation is running.",

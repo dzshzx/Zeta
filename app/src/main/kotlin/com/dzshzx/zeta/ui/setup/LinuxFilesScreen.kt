@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -211,9 +212,11 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
         listState = if (shown != null) previewState else listState,
         actions = {
             if (shown == null) {
+                IconActionButton(MiuixSymbolIcons.Refresh, Strings.setupLinuxFilesRefresh()) {
+                    reload++
+                }
                 BrowserMenu(
                     onImport = { runCatching { importLauncher.launch(arrayOf("*/*")) } },
-                    onRefresh = { reload++ },
                     onGo = { path = it },
                     start = start,
                     home = LinuxFiles.normalize(env?.home ?: "/root"),
@@ -299,11 +302,10 @@ private suspend fun loadPreview(hub: ConversationHub, target: Previewing): Linux
     }
 }
 
-/** 浏览时右上角的菜单：导入、刷新，跳到常用目录，复制当前路径。[home] 已经规整过。 */
+/** 浏览时右上角的菜单：导入，跳到常用目录，复制当前路径。[home] 已经规整过。 */
 @Composable
 private fun BrowserMenu(
     onImport: () -> Unit,
-    onRefresh: () -> Unit,
     onGo: (String) -> Unit,
     start: String,
     home: String,
@@ -319,11 +321,6 @@ private fun BrowserMenu(
                             MiuixSymbolIcons.Import,
                             onImport,
                             enabled = !LinuxTransfers.running,
-                        ),
-                        MenuItem(
-                            Strings.setupLinuxFilesRefresh(),
-                            MiuixSymbolIcons.Refresh,
-                            onRefresh,
                         ),
                     ),
             ),
