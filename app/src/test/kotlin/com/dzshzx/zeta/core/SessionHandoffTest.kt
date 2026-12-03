@@ -111,18 +111,18 @@ class SessionHandoffTest {
                     Occupant("idle", app = "terminal", device = "work-pc"),
                     busy = false,
                 )
-                .startsWith("该会话正在 work-pc 的终端里运行，结束会停止对应进程"),
+                .startsWith("该对话正在 work-pc 的终端里运行，结束会停止对应进程"),
         )
         assertTrue(
             endConfirmSummary(true, Occupant("idle", app = "zeta", local = true), busy = false)
-                .startsWith("该会话正在本机的 Zeta 里运行，"),
+                .startsWith("该对话正在本机的 Zeta 里运行，"),
         )
-        assertTrue(endConfirmSummary(true, null, busy = false).startsWith("该会话正在别处运行，"))
+        assertTrue(endConfirmSummary(true, null, busy = false).startsWith("该对话正在别处运行，"))
         assertTrue(
             endConfirmSummary(true, Occupant("idle", app = "sdk-py"), busy = false)
-                .startsWith("该会话正在别处运行，"),
+                .startsWith("该对话正在别处运行，"),
         )
-        assertTrue(endConfirmSummary(false, null, busy = true).startsWith("该会话仍在进行"))
+        assertTrue(endConfirmSummary(false, null, busy = true).startsWith("该对话仍在进行"))
         assertTrue(endConfirmSummary(false, null, busy = false).startsWith("结束会停止对应的"))
     }
 
@@ -194,14 +194,14 @@ class SessionHandoffTest {
         // 还没查到：不能点，标题只说在别处
         externalNoticeText(null, handing = false, problem = null).let {
             assertFalse(it.enabled)
-            assertEquals("会话正在别处运行", it.title)
+            assertEquals("对话正在别处运行", it.title)
             assertEquals("正在查询对方状态。", it.summary)
         }
         externalNoticeText(Occupant(Occupant.IDLE), handing = false, problem = null).let {
             assertTrue(it.enabled)
-            assertEquals("接管会话", it.button)
-            assertEquals("会话正在别处运行", it.title)
-            assertEquals("当前空闲。接管后对方进程会退出，会话将转至 Zeta 继续。", it.summary)
+            assertEquals("接管对话", it.button)
+            assertEquals("对话正在别处运行", it.title)
+            assertEquals("当前空闲。接管后对方进程退出，对话在 Zeta 继续。", it.summary)
         }
         // 标题说在哪，正文只说状态；Zeta 托管的那边是结束它的对话
         externalNoticeText(
@@ -210,8 +210,8 @@ class SessionHandoffTest {
                 problem = null,
             )
             .let {
-                assertEquals("会话正在 Xiaomi 17 的 Zeta 测试版里运行", it.title)
-                assertEquals("当前空闲。接管后对方端的对话会结束，会话将转至此处继续。", it.summary)
+                assertEquals("对话正在 Xiaomi 17 的 Zeta 测试版里运行", it.title)
+                assertEquals("当前空闲。接管后对方那边停下，对话在这里继续。", it.summary)
             }
         externalNoticeText(
                 Occupant("busy", handsOver = false, app = "terminal", device = "work-pc"),
@@ -219,21 +219,21 @@ class SessionHandoffTest {
                 problem = null,
             )
             .let {
-                assertEquals("会话正在 work-pc 的终端里运行", it.title)
+                assertEquals("对话正在 work-pc 的终端里运行", it.title)
                 assertEquals("正在回答，本轮结束后可以接管。", it.summary)
             }
         assertEquals(
-            "会话正在本机终端里运行",
+            "对话正在本机终端里运行",
             externalNoticeText(Occupant(Occupant.IDLE, app = "terminal", local = true), false, null)
                 .title,
         )
         assertEquals(
-            "会话正在本机的 Zeta 测试版里运行",
+            "对话正在本机的 Zeta 测试版里运行",
             externalNoticeText(Occupant(Occupant.IDLE, app = "zeta-dev", local = true), false, null)
                 .title,
         )
         assertEquals(
-            "会话正在终端里运行",
+            "对话正在终端里运行",
             externalNoticeText(Occupant(Occupant.IDLE, app = "terminal"), false, null).title,
         )
         externalNoticeText(
