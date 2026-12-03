@@ -83,20 +83,30 @@ func (p *Page) quota(c *ui.Context) {
 		widget.Group(c, locales.AccountsQuotaTitle(), "", func(l *widget.List) { l.Message(q.Footnote(c.Now())) })
 		return
 	}
-	widget.Group(c, locales.AccountsQuotaTitle(), q.Footnote(c.Now()), func(l *widget.List) {
-		if s, ok := q.Snapshot(); ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)) {
+	s, ok := q.Snapshot()
+	hasWindows := ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled))
+	note := q.Footnote(c.Now())
+	footer := note
+	if !hasWindows {
+		footer = ""
+	}
+	refresh := func() {
+		label := locales.CommonRefresh()
+		if q.Refreshing() {
+			label = locales.AccountsRefreshing()
+		}
+		widget.SmallButton(c, label).Disabled(q.Refreshing()).OnClick(func() { q.Refresh(true) })
+	}
+	widget.GroupWith(c, locales.AccountsQuotaTitle(), footer, refresh, func(l *widget.List) {
+		if hasWindows {
 			l.Custom(func() {
 				ui.Column(c).Grow(1).Padding(4, 0).Children(func() { Windows(c, s, c.Now()) })
 			})
+			return
 		}
-		l.Custom(func() {
-			ui.Spacer(c)
-			label := locales.CommonRefresh()
-			if q.Refreshing() {
-				label = locales.AccountsRefreshing()
-			}
-			widget.SmallButton(c, label).Disabled(q.Refreshing()).OnClick(func() { q.Refresh(true) })
-		})
+		if note != "" {
+			l.Message(note)
+		}
 	})
 }
 
