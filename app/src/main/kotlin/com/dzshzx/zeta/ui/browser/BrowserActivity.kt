@@ -373,7 +373,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        StatusDot(StatusTone.Running)
+        StatusDot(if (controlling) StatusTone.UserControl else StatusTone.Running)
         Spacer(Modifier.width(8.dp))
         Text(
             text =
