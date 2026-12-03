@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
-import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,20 +10,13 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlin.math.min
+import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 排好版的一个公式。共用代码只存着它，交回排出它的那个 [MathEngine] 去画（手机上包着 RaTeX 的 DisplayList）。 */
@@ -85,7 +78,7 @@ fun MarkdownDisplayMathBlock(
         modifier =
             modifier
                 .fillMaxWidth()
-                .mathHorizontalOverflowFade(scrollState)
+                .overflowFade(scrollState, Orientation.Horizontal)
                 .horizontalScroll(scrollState)
                 .padding(vertical = 2.dp),
     ) {
@@ -117,48 +110,3 @@ private fun MarkdownMathFallbackText(
         onTextLayout = { layout -> revealState.onTextLayout(block.text.text, layout) },
     )
 }
-
-/** 仅在公式实际超出视口可横向滚动时启用离屏图层与边缘渐隐提示，常态短公式保持零离屏开销。 滚动偏移只在绘制期读取，拖动中不触发组合重组。 */
-fun Modifier.mathHorizontalOverflowFade(scrollState: ScrollState): Modifier =
-    this.graphicsLayer {
-            compositingStrategy =
-                if (scrollState.maxValue > 0) {
-                    CompositingStrategy.Offscreen
-                } else {
-                    CompositingStrategy.Auto
-                }
-        }
-        .drawWithContent {
-            drawContent()
-            val maxScroll = scrollState.maxValue
-            if (maxScroll <= 0 || size.width <= 0f) return@drawWithContent
-            val maxFadePx = min(16.dp.toPx(), size.width * 0.12f)
-            val leftFadePx = min(scrollState.value.toFloat(), maxFadePx)
-            if (leftFadePx > 0.5f) {
-                drawRect(
-                    brush =
-                        Brush.horizontalGradient(
-                            colors = listOf(Color.Transparent, Color.Black),
-                            startX = 0f,
-                            endX = leftFadePx,
-                        ),
-                    size = Size(leftFadePx, size.height),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-            val rightFadePx = min((maxScroll - scrollState.value).toFloat(), maxFadePx)
-            if (rightFadePx > 0.5f) {
-                val startX = size.width - rightFadePx
-                drawRect(
-                    brush =
-                        Brush.horizontalGradient(
-                            colors = listOf(Color.Black, Color.Transparent),
-                            startX = startX,
-                            endX = size.width,
-                        ),
-                    topLeft = Offset(startX, 0f),
-                    size = Size(rightFadePx, size.height),
-                    blendMode = BlendMode.DstIn,
-                )
-            }
-        }

@@ -158,7 +158,7 @@ fun QuotaDialogSection(
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
                     ),
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
         }
     }

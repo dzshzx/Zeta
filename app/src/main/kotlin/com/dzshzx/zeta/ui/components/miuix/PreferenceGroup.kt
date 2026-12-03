@@ -88,7 +88,7 @@ fun FooterHint(
         text = summary,
         style = MiuixTheme.textStyles.body2,
         color = summaryColor,
-        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 12.dp),
     )
 }
 
