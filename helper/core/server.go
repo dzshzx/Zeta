@@ -313,8 +313,8 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 				r.Release()
 			}
 			return nil
-		case now := <-tick.C:
-			if s.idleSince(h, now) >= idle {
+		case <-tick.C:
+			if s.idleSince(h) >= idle {
 				return nil
 			}
 		}
@@ -323,11 +323,14 @@ func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error
 
 // idleSince 是没有客户端、处理器也闲着已经多久了：从第一次看到这样算起，有客户端或处理器不闲时清零、返回 0。
 // 所以退出总在真正闲下来之后满 idle，不会因为查得稀早退一个间隔。问处理器时不持着 s.mu，免得和处理器自己的锁绕在一起。
-func (s *Server) idleSince(h Handler, now time.Time) time.Duration {
+// 时刻在问过处理器之后才取：不用 ticker 送来的时刻，负载高时那一拍可能在通道里等了一阵，处理器在这期间才闲下来，
+// 拿它当起点会早退出这么久。
+func (s *Server) idleSince(h Handler) time.Duration {
 	s.mu.Lock()
 	connected := len(s.clients) > 0
 	s.mu.Unlock()
 	idle := !connected && h.Idle()
+	now := time.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !idle || len(s.clients) > 0 { // 问的时候刚连上一个也算不闲
