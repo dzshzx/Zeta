@@ -48,6 +48,28 @@
 - [ ] **`new` 请求返回成功但缺少对话 ID 时，空白新对话的「正在打开」标记不会复位。** 仅通过读代码发现：在 Android 与中枢对设备列表状态不一致的边界下，若 `new` 返回成功但缺少对话 ID，`Conversation` 的 `blankOpening` 会一直保持为 `true`，直到首份设备快照换上新的空白对话才被清除。先核实实际触发边界，并确定由中枢保证返回 ID 还是在客户端复位 `blankOpening`（可与「排队」中的 `new` 协议单处状态维护一并考虑）。
 - [ ] **读取配置失败后不会自动重试。** 仅通过读代码发现，尚未在设备上验证：聊天页的 `refreshClaudeDefaults` 在本机 Debian 上读取失败后，必须等到可用状态、设备或引擎发生变化才会重读（首份设备快照只为不依赖 Debian 的直连设备补读一次）；设置里的几个页面（如 `HostSettingsScreen`）读取失败后，需要退出并重新进入页面才会重读。先在设备上确认失败时的实际表现，再确定重试时机或交互方案。
 
+### Android 界面审查读代码发现的功能缺陷
+
+下面几条来自一次 Android 界面审查，都是读代码和看截图得出的，还没逐条在设备上复现。动手前先在当前代码上确认问题还在，再定改法。
+
+- [ ] **Agy 设置页切换开关会清空没保存的文字草稿，界面直接显示命令行的枚举值。** `AgySettingsScreen.kt` 里开关是即时保存、文本框是攒着保存，切换开关触发的重读会把没保存的草稿冲掉；几个下拉项显示的是 `agy` 的原始枚举字符串。做法：两种保存方式并成一种，枚举值换成界面文案。
+- [ ] **Agy 的插件、钩子、附属程序三页，一行在操作时整张表都进加载态；钩子弹窗全是英文。** `AgyPluginsScreen.kt`、`AgyHooksScreen.kt`、`AgySidecarsScreen.kt` 共用一个 `working` 标记。钩子弹窗的字段名没进文字表，事件名是手输的文本框，数字项没有数字键盘。做法：加载态拆到行；弹窗文案进文字表，事件改成下拉，数字项用数字键盘。
+- [ ] **从远程主机页进 SSH 密钥页后按返回，会退到设置首页。** `SettingsScreen.kt` 的子页只有一个 `subPage` 槽，进第二层时覆盖了第一层。
+- [ ] **设置首页有图标重复，权限健康有待处理项时没有警示。** 「SSH 密钥」和「权限健康」、设备名和「手机操作」各用了同一个图标；权限健康存在需要处理的项时，入口行和平时一样。
+- [ ] **更新进度胶囊在 35% 到 65% 之间文字和底色同色，看不见字。** `UpdateScreens.kt` 的 `ProgressCapsule`。做法：按进度宽度裁成两层文字。同一处不可点时仍带按钮语义，`size <= 0` 时没有防护。
+- [ ] **通知触发的应用选择页：搜索时按返回直接退出页面，搜不到时没有提示；英文界面的通知预览里混进中文模板。** `NotifyTriggerScreen.kt` 的 `AppPicker`。
+- [ ] **定时任务、通知触发、中转、子代理几个编辑页：校验报错放在灰色页脚里不显眼，转屏丢输入，改了没保存就退出不提示。** `ScheduleScreen.kt`、`NotifyTriggerScreen.kt`、`RelayScreen.kt`、`ClaudeAgentsScreen.kt`。做法：报错用出错色的小号说明，输入用 `rememberSaveable`，退出前确认。
+- [ ] **SSH 密钥口令输错后，待导入的密钥状态被丢掉，要重新选文件。** `SshKeysScreen.kt` 的 `PassphraseDialog`。同一文件的 `ImportedKeyDialog` 把红色「删除」放在平时「取消」的位置，公钥不能选中复制。
+- [ ] **用量弹窗里「压缩」是默认主按钮，容易误触。** `UsageControls.kt`。做法：移出主按钮位置，或加一次确认。
+- [ ] **模型切换弹窗盖在顶栏上，内容多时伸到底栏下面。** 做法：锚在触发控件下方并限高。
+- [ ] **看图页图片没下完时没有加载提示；只含图片或文件的用户消息长按没有菜单；产物页加载失败没有重试。** `ImageViewer.kt`、`ChatItems.kt`、`ArtifactsScreen.kt`。
+- [ ] **协同看板转屏后，当前标签页、筛选和滚动位置都丢了。** `SwarmBoardScreen.kt` 的几处状态用的是 `remember`。
+- [ ] **悬浮结果卡转屏后尺寸和安全区不重算，自动消失的时间没有跟随系统的无障碍超时设置。** `ResultCardHost.kt`、`ResultCard.kt`。
+- [ ] **深色模式下冷启动会先闪一下白屏。** 启动窗口主题没有深色版本，补 `values-night` 下的样式。
+- [ ] **长按菜单、按住说话、会话调序这几个手势没有给读屏用户的替代操作。** `LongPressMenu.kt`、`HoldToTalk.kt`、`SessionReorder.kt` 没有声明 `customActions` 或点击替代；`SegmentedTabs.kt`、`IconActionButton.kt` 禁用时缺 `disabled()` 语义。
+- [ ] **大字号和窄屏下有几处文字被裁掉。** `EarlierHistory.kt`、`SessionSelection.kt`、`ChatFindBar.kt`、`ClaudeConfigScreens.kt` 的文件名标签，以及 `ChatScreen.kt` 横屏时没有避开屏幕挖孔。
+- [ ] **手机页和主机 CPU 弹窗里的称呼写死成「Claude」，用 Antigravity 时也这么显示。** `PhoneScreen`、`HostCpuDialog`。
+
 ## 排队
 
 下面前三条涉及核心取图协议（`sessions.image` / `images.file`）、`ArtifactsScreen.kt` 与三端图片缓存，按顺序依次做，不要并行修改（「先核实」中的产物页长条缩略图模糊项核实后也应与本组错开）。
