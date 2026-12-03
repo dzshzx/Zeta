@@ -1,13 +1,12 @@
 package com.dzshzx.zeta.ui.tasks
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -26,13 +25,15 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.statusTextColor
-import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -281,6 +282,11 @@ private fun PreferenceGroupScope.swarmMemberRows(
     }
 }
 
+/**
+ * 一个成员：Miuix
+ * 标准行，内容自己排三行。第一行状态圆点、名字和角色；工作中时第二行是在做什么（默认字色）；最后一行是模型和计数（成句说明的灰，小一档，和行尾的状态词并排时放得下一行）。行尾是成员自己的状态词，
+ * 能打开时再跟一个箭头。
+ */
 @Composable
 private fun SwarmMemberRow(
     member: SwarmBoardMember,
@@ -289,35 +295,34 @@ private fun SwarmMemberRow(
 ) {
     val colors = MiuixTheme.colorScheme
     val working = member.status.equals("working", ignoreCase = true)
-
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(if (onOpen != null) Modifier.clickable(onClick = onOpen) else Modifier)
-                .padding(horizontal = 16.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
+    BasicComponent(
+        endActions = {
+            // 状态词只说成员自己的状态；有告警由名字前的圆点和页顶的提示块说，不把「等待」染成告警色
+            PreferenceValue(
+                member.statusText.ifBlank { member.status },
+                color = statusTextColor(memberTextTone(member.status)),
+            )
+            if (onOpen != null) RowArrow()
+        },
+        onClick = onOpen,
     ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MemberTitleRow(member, alert)
-            if (working && member.activity.isNotBlank()) {
-                Text(
-                    text = member.activity,
-                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-                    color = colors.onSurface,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+        MemberTitleRow(member, alert)
+        if (working && member.activity.isNotBlank()) {
             Text(
-                text = memberMetaLine(member),
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
+                text = member.activity,
+                style = MiuixTheme.textStyles.body2,
+                color = colors.onBackground,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(10.dp))
-        MemberStatusEnd(member, working, clickable = onOpen != null)
+        Text(
+            text = memberMetaLine(member),
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -330,11 +335,7 @@ private fun MemberTitleRow(member: SwarmBoardMember, alert: StatusTone?) {
         Spacer(Modifier.width(8.dp))
         Text(
             text = member.name,
-            style =
-                MiuixTheme.textStyles.body1.copy(
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                ),
+            style = MiuixTheme.textStyles.body1,
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -343,40 +344,10 @@ private fun MemberTitleRow(member: SwarmBoardMember, alert: StatusTone?) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = roleLabel,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
+                style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MemberStatusEnd(
-    member: SwarmBoardMember,
-    working: Boolean,
-    clickable: Boolean,
-) {
-    val colors = MiuixTheme.colorScheme
-    val statusLabel = member.statusText.ifBlank { member.status }
-    // 状态词只说成员自己的状态；有告警由名字前的圆点和页顶的提示块说，不把「等待」染成告警色
-    val textColor = statusTextColor(memberTextTone(member.status))
-    val weight = if (working) FontWeight.Medium else FontWeight.Normal
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = statusLabel,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, fontWeight = weight),
-            color = textColor,
-            maxLines = 1,
-        )
-        if (clickable) {
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = MiuixSymbolIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colors.onSurfaceVariantActions,
             )
         }
     }
@@ -403,26 +374,19 @@ private fun memberTextTone(status: String): StatusTone =
         else -> StatusTone.Neutral
     }
 
+/** 「已终止成员」分组的开关行：标题写人数，行尾是折叠箭头（收着朝右、展开朝下）。 */
 @Composable
 private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clickable(onClick = onClick)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = Strings.swarmTerminatedGroup(count),
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
-            color = colors.onSurfaceVariantSummary,
-            modifier = Modifier.weight(1f),
-        )
-        Text(
-            text = if (expanded) "${Strings.swarmCollapse()} ▴" else "${Strings.swarmExpand()} ▾",
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-            color = colors.onSurfaceVariantActions,
-        )
-    }
+    BasicComponent(
+        title = Strings.swarmTerminatedGroup(count),
+        endActions = {
+            // 箭头图标四周比 Miuix 行尾箭头多留了约 4dp：往右挪回去，和上面成员行的箭头右缘对齐
+            Chevron(
+                expanded = expanded,
+                modifier = Modifier.offset(x = 4.dp),
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+            )
+        },
+        onClick = onClick,
+    )
 }

@@ -17417,20 +17417,6 @@ object Strings {
     fun swarmTerminatedGroup(count: Int): String = catalog.say("swarmTerminatedGroup", mapOf("count" to count))
 
     /**
-     * 「展开」
-     *
-     * 展开已终止成员列表的按钮文字。
-     */
-    fun swarmExpand(): String = catalog.say("swarmExpand")
-
-    /**
-     * 「收起」
-     *
-     * 收起已终止成员列表的按钮文字。
-     */
-    fun swarmCollapse(): String = catalog.say("swarmCollapse")
-
-    /**
      * 「全部」
      *
      * 消息板成员筛选条里表示全部成员的选项。

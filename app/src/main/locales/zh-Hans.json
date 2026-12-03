@@ -12948,14 +12948,6 @@
       }
     }
   },
-  "swarmExpand": "展开",
-  "@swarmExpand": {
-    "description": "展开已终止成员列表的按钮文字。"
-  },
-  "swarmCollapse": "收起",
-  "@swarmCollapse": {
-    "description": "收起已终止成员列表的按钮文字。"
-  },
   "swarmFilterAll": "全部",
   "@swarmFilterAll": {
     "description": "消息板成员筛选条里表示全部成员的选项。"
