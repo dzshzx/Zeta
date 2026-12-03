@@ -30,68 +30,101 @@ object Clean {
     fun fakeClaudeRunning(): Boolean = Device.run("pgrep -f $FAKE >/dev/null").ok
 
     /** 还挂着的 Zeta 悬浮窗口。 */
-    fun overlays(): List<String> {
-        val windows =
-            Device.sh("dumpsys window windows | grep -oE 'Window\\{[^}]* Zeta[A-Za-z]*\\}' || true")
-        return OVERLAYS.filter { windows.contains(" $it}") }
+    fun overlays(): List<String> = OVERLAYS.filter { it in ZetaWindows.now().overlays }
+
+    /** 干净与否要看的设备一侧的状态，一条 shell 读完（每个测试前后各读一次）。 */
+    private class State(
+        val fakeRunning: Boolean,
+        val scenario: Boolean,
+        val prefs: List<String>,
+        val overlays: List<String>,
+        val tasks: List<String>,
+        val resumed: Boolean,
+    )
+
+    private fun state(): State {
+        val lines =
+            Device.sh(
+                    """
+                    pgrep -f $FAKE >/dev/null && echo fake
+                    [ -e ${FakeClaude.dir} ] && echo scenario
+                    for f in /data/local/tmp/${Zeta.PKG}-prefs-orig.json /data/local/tmp/${Zeta.PKG}-hub-prefs-*; do [ -e "${'$'}f" ] && echo "prefs ${'$'}f"; done
+                    dumpsys window windows | grep -E 'Window\{' | sed 's/^/window /'
+                    ${TASKS.replace("print d", "print \"task\", d")}
+                    dumpsys activity activities | grep -E 'ResumedActivity' | grep -q '${Zeta.PKG}/' && echo resumed
+                    true
+                    """
+                        .trimIndent(),
+                )
+                .lines()
+        fun tagged(tag: String) =
+            lines.filter { it.startsWith("$tag ") }.map { it.substring(tag.length + 1) }
+        val windows = ZetaWindows.parse(tagged("window"))
+        return State(
+            fakeRunning = "fake" in lines,
+            scenario = "scenario" in lines,
+            prefs = tagged("prefs"),
+            overlays = OVERLAYS.filter { it in windows.overlays },
+            tasks = tagged("task"),
+            resumed = "resumed" in lines,
+        )
     }
 
     /** 主屏以外的屏上的任务：「屏号 任务号 包名/类名」。 */
-    fun foreignTasks(): List<String> =
-        Device.sh(
-                """
-                am stack list | awk '
-                  /^RootTask id=/ { d = ""; for (i = 1; i <= NF; i++) if (${'$'}i ~ /^displayId=/) { d = ${'$'}i; sub(/displayId=/, "", d) } }
-                  /^ +taskId=/ && d != "" && d != "0" { t = $1; sub(/taskId=/, "", t); sub(/:${'$'}/, "", t); print d, t, $2 }'
-                """
-                    .trimIndent(),
-            )
-            .lines()
-            .filter { it.isNotBlank() }
+    fun foreignTasks(): List<String> = Device.sh(TASKS).lines().filter { it.isNotBlank() }
 
-    /** 测试版停在空的新对话上：主屏前台是它，有开场白，输入框是空的。 */
-    fun onEmptyChat(): Boolean =
-        Zeta.resumed() &&
-            Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Zeta.GREETING)) &&
+    private val TASKS =
+        """
+        am stack list | awk '
+          /^RootTask id=/ { d = ""; for (i = 1; i <= NF; i++) if (${'$'}i ~ /^displayId=/) { d = ${'$'}i; sub(/displayId=/, "", d) } }
+          /^ +taskId=/ && d != "" && d != "0" { t = ${'$'}1; sub(/taskId=/, "", t); sub(/:${'$'}/, "", t); print d, t, ${'$'}2 }'
+        """
+            .trimIndent()
+
+    /** 主屏上的聊天页是空的新对话：有开场白，输入框是空的（不看前台是谁）。 */
+    private fun emptyChatShown(): Boolean =
+        Device.ui.hasObject(By.displayId(0).pkg(Zeta.PKG).text(Zeta.GREETING)) &&
             Device.ui
                 .findObject(By.displayId(0).pkg(Zeta.PKG).clazz("android.widget.EditText"))
                 ?.text
                 .isNullOrEmpty()
 
+    /** 测试版停在空的新对话上：主屏前台是它，有开场白，输入框是空的。 */
+    fun onEmptyChat(): Boolean = Zeta.resumed() && emptyChatShown()
+
     /** 剩下的、不干净的东西，一样一行；干净时为空。[chat] 为 false 时不看测试版的界面（它没在跑时）。 */
-    fun leftovers(chat: Boolean = true): List<String> = buildList {
-        if (fakeClaudeRunning()) add("还有在跑的假 Claude（上个对话没结束）")
-        val prefs =
-            Device.sh(
-                "ls /data/local/tmp/${Zeta.PKG}-prefs-orig.json /data/local/tmp/${Zeta.PKG}-hub-prefs-* 2>/dev/null || true",
-            )
-        if (prefs.isNotBlank()) add("改过的设置没改回：${prefs.trim().lines().joinToString()}")
-        overlays().takeIf { it.isNotEmpty() }?.let { add("悬浮窗口还挂着：${it.joinToString()}") }
-        foreignTasks()
-            .takeIf { it.isNotEmpty() }
-            ?.let { add("主屏以外还有任务（屏号 任务号 Activity）：${it.joinToString("；")}") }
-        if (chat && !onEmptyChat()) add("测试版没停在主屏前台的空新对话上")
+    fun leftovers(chat: Boolean = true): List<String> {
+        val s = state()
+        return buildList {
+            if (s.fakeRunning) add("还有在跑的假 Claude（上个对话没结束）")
+            if (s.prefs.isNotEmpty()) add("改过的设置没改回：${s.prefs.joinToString()}")
+            if (s.overlays.isNotEmpty()) add("悬浮窗口还挂着：${s.overlays.joinToString()}")
+            if (s.tasks.isNotEmpty()) add("主屏以外还有任务（屏号 任务号 Activity）：${s.tasks.joinToString("；")}")
+            if (chat && !(s.resumed && emptyChatShown())) add("测试版没停在主屏前台的空新对话上")
+        }
     }
 
     /**
-     * 把状态收回干净：撤下假 Claude 并等它退出，改回设置，移走主屏以外的任务，测试版在跑时把它拉回前台、开一个新对话，等悬浮窗口收起。
-     * 改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。[ui] 为 false 时不碰测试版的界面（测试失败后、运行开头）。
+     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
+     * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
+     * 时不碰测试版的界面（测试失败后、运行开头）。
      */
     fun reset(ui: Boolean = true) {
-        FakeClaude.off()
-        within("假 Claude 退出", 5_000) { !fakeClaudeRunning() }
-        ZetaPrefs.restore()
-        HubPrefs.restore()
-        val tasks = foreignTasks()
-        for (task in tasks) {
+        val s = state()
+        if (s.scenario || s.fakeRunning) FakeClaude.off()
+        if (s.fakeRunning) within("假 Claude 退出", 5_000) { !fakeClaudeRunning() }
+        if (s.prefs.isNotEmpty()) {
+            ZetaPrefs.restore()
+            HubPrefs.restore()
+        }
+        for (task in s.tasks) {
             trace("移走", android.os.SystemClock.uptimeMillis(), "主屏以外的任务 $task")
             Device.run("am stack remove ${task.split(' ')[1]}")
         }
         // 移走是异步的：任务里的 Activity 要等退场做完才从列表里消失
-        if (tasks.isNotEmpty()) within("主屏以外的任务移走", 5_000) { foreignTasks().isEmpty() }
+        if (s.tasks.isNotEmpty()) within("主屏以外的任务移走", 5_000) { foreignTasks().isEmpty() }
         if (!ui || Zeta.pid() == null) return
-        Zeta.launch()
-        Zeta.newChat()
-        within("悬浮窗口收起", 5_000) { overlays().isEmpty() }
+        if (!(s.resumed && emptyChatShown())) Zeta.newChat()
+        if (s.overlays.isNotEmpty()) within("悬浮窗口收起", 5_000) { overlays().isEmpty() }
     }
 }

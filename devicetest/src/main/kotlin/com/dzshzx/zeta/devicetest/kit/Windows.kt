@@ -23,8 +23,11 @@ class ZetaWindows(
 
     companion object {
         /** 读一次窗口列表（`dumpsys window windows`）。 */
-        fun now(): ZetaWindows {
-            val lines = Device.sh("dumpsys window windows | grep -E 'Window\\{' || true").lines()
+        fun now(): ZetaWindows =
+            parse(Device.sh("dumpsys window windows | grep -E 'Window\\{' || true").lines())
+
+        /** 从窗口列表里带 `Window{` 的那些行读出来。 */
+        fun parse(lines: List<String>): ZetaWindows {
             val overlays =
                 lines
                     .mapNotNull {
