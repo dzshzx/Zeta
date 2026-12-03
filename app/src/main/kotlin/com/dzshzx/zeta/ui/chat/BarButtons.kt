@@ -34,6 +34,7 @@ import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.tintFill
 import top.yukonga.miuix.kmp.basic.PlainTooltip
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
@@ -115,7 +116,10 @@ fun BarMenuButton(
     }
 }
 
-/** 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标（浅色 15%，深色 25%），主题色也一样。 */
+/**
+ * 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标：淡底和主题色浅色 15%、深色 25% 一样轻重（tintFill
+ * 按各色明暗换算，深色下橙色不比别的亮）。
+ */
 @Composable
 fun barChipColors(tone: Color?): BarChipColors {
     val colors = MiuixTheme.colorScheme
@@ -123,7 +127,7 @@ fun barChipColors(tone: Color?): BarChipColors {
         BarChipColors(containerColor = colors.fill8, contentColor = colors.onSurfaceVariantSummary)
     } else {
         BarChipColors(
-            containerColor = tone.copy(alpha = if (colors.isDark) 0.25f else 0.15f),
+            containerColor = colors.tintFill(tone, if (colors.isDark) 0.25f else 0.15f),
             contentColor = tone,
         )
     }
