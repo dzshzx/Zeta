@@ -48,9 +48,10 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「消息板」页所需的交互状态与回调，封装成值对象避免参数过多。 */
@@ -305,7 +306,7 @@ private fun SwarmPostCard(
     onLocateSeq: (Int) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainer
+    val targetBg = if (highlighted) colors.primary.copy(alpha = 0.14f) else cardSurfaceColor()
     val containerColor by animateColorAsState(targetBg, label = "swarm-post-bg")
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
     val showAccentBar = !isBrief && msg.control == null
@@ -315,9 +316,8 @@ private fun SwarmPostCard(
         modifier =
             Modifier.fillMaxWidth()
                 .padding(horizontal = 12.dp)
-                .padding(bottom = 10.dp)
-                .squircleClip(16.dp)
-                .squircleBackground(containerColor, 16.dp)
+                .padding(bottom = 12.dp)
+                .cardSurface(containerColor)
                 .then(
                     if (showAccentBar) {
                         Modifier.drawBehind {

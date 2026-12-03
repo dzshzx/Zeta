@@ -22,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.BackgroundTask
@@ -33,7 +32,9 @@ import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.ChatStripCorner
 import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.chatPanel
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
@@ -46,7 +47,10 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
@@ -56,9 +60,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.squircle.squircleBackground
-import top.yukonga.miuix.kmp.squircle.squircleBorder
-import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 面板看全部对话时 scope 用的值。 */
@@ -578,7 +579,7 @@ fun BackgroundTaskStrip(
             modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
-                .entryPanel(18.dp, MiuixTheme.colorScheme.secondaryContainer)
+                .chatPanel(SquircleShape(ChatStripCorner))
                 .clickable(onClickLabel = Strings.tasksOpen(), onClick = clickAction)
                 .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -670,7 +671,7 @@ fun BackgroundTasksEntry(
         modifier =
             modifier
                 .fillMaxWidth()
-                .entryPanel(14.dp, MiuixTheme.colorScheme.surfaceContainer)
+                .cardSurface(paneCardColor())
                 .clickable(onClickLabel = Strings.tasksEntryOpen(), onClick = onOpen)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -703,10 +704,3 @@ fun BackgroundTasksEntry(
         )
     }
 }
-
-/** 任务条和侧栏入口的底：一块填充色加细描边，平滑圆角。任务条在白底的聊天页上，用淡的填充色； 侧栏入口在灰底的侧栏里，用卡片色。 */
-@Composable
-private fun Modifier.entryPanel(radius: Dp, color: Color): Modifier =
-    this.squircleClip(radius)
-        .squircleBackground(color, radius)
-        .squircleBorder(0.5.dp, MiuixTheme.colorScheme.dividerLine, radius)
