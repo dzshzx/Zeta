@@ -11,31 +11,18 @@ HOSTS=/data/local/zeta/debian/rootfs/home/$ZETA_LINUX_USER/.cache/zeta-dev/hosts
 # 聊天页的输入框、发送键（整屏 1220×2656 的坐标，冷启动后的新对话页）
 INPUT_X=320 INPUT_Y=2418 SEND_X=1091 SEND_Y=2548
 
-# 顶栏右边的“更多”和它弹出的菜单：第一项“新对话”，第二项“结束对话”
-MORE_X=1102 MORE_Y=84 NEW_X=863 NEW_Y=268 END_X=863 END_Y=398
+# 顶栏右边的“更多”和它弹出的菜单的第一项“新对话”
+MORE_X=1102 MORE_Y=84 NEW_X=863 NEW_Y=268
 # menu_item <x> <y>：打开“更多”，点菜单里的一项
 menu_item() {
   vd tap $MORE_X $MORE_Y >/dev/null
   sleep 1
   vd tap "$1" "$2" >/dev/null
 }
-# “结束对话”弹出的确认框里右边的“结束”
-CONFIRM_X=866 CONFIRM_Y=2430
 # 冷启动可能停在别的对话上（还可能正在跑）：开一个空的新对话
 new_chat() {
   menu_item $NEW_X $NEW_Y
   sleep 1.5
-}
-
-# 顶栏左边的侧栏按钮；open_pane：点它直到侧栏真打开（冷启动后头几秒的点按会丢），看到“新对话”这一项为止，点 10 次还没开就截图退出
-PANE_X=116 PANE_Y=84
-open_pane() {
-  local tries=0
-  until vd nodes '^新对话$' | grep -q .; do
-    ((++tries <= 10)) || { echo "点了 10 次侧栏按钮，侧栏没打开"; vd shot pane-closed.png >/dev/null; exit 1; }
-    vd tap $PANE_X $PANE_Y >/dev/null
-    sleep 1
-  done
 }
 
 # gone <托管目录>：10 秒内目录没了（zeta_host.sh stop 收掉进程后删掉它）；还在时说一声、返回 1
@@ -46,38 +33,6 @@ gone() {
   done
   echo "托管目录还在：$1"
   return 1
-}
-
-# exited <托管目录>：10 秒内托管的进程退出了（目录没了，或目录里 pid 文件记的进程不在了）；还在时说一声、返回 1。
-# 结束一个这边没开着的对话（sessions.end）时进程马上退出，目录要等最后一个接着的一方离开、或核心下次扫描时才删，所以不等目录
-exited() {
-  for _ in $(seq 20); do
-    android "[ -d $1 ] && [ -d /proc/\$(cat $1/pid 2>/dev/null || echo 0) ]" || return 0
-    sleep 0.5
-  done
-  echo "托管的进程还在：$1"
-  return 1
-}
-
-# 输入栏的权限模式按钮（第二个圆钮）和它往上弹的菜单；choose_mode <模式> 只改当前这个对话
-MODE_X=228 MODE_Y=2542
-choose_mode() {
-  local y
-  case $1 in
-    default) y=1863 ;; acceptEdits) y=1993 ;; plan) y=2123 ;; auto) y=2252 ;; bypassPermissions) y=2382 ;;
-    *) echo "choose_mode：不认识的模式 $1" >&2; return 1 ;;
-  esac
-  vd tap $MODE_X $MODE_Y >/dev/null
-  sleep 1
-  vd tap 220 $y >/dev/null
-  sleep 1
-}
-
-# 手机上 Claude Code 设置里的默认权限模式（settings.json 的 permissions.defaultMode，没设是 default）；只取这一个键
-claude_default_mode() {
-  local m
-  m=$(android "grep -o '\"defaultMode\" *: *\"[A-Za-z]*\"' ${HOSTS%/.cache/*}/.claude/settings.json" | head -1 | grep -o '"[A-Za-z]*"$' | tr -d '"' || true)
-  echo "${m:-default}"
 }
 
 # send <文字>：在聊天页的输入框里输入并发送（vd text 只能输 ASCII，%s 输成空格）。冷启动后头几秒的点按和输入会整个丢掉，
@@ -181,27 +136,6 @@ hub_pref() {
 # task：设置里 id 为 $ID 的那个定时任务（一行 JSON）。脚本先设好 ID
 task() {
   pref scheduledTasks | jq -c --arg id "$ID" '.[] | select(.id == $id)'
-}
-
-# wait_run <第几次>：等测试任务的下一次运行跑完（lastRun 不再是 running、at 比上一次新），放进 RUN；60 秒没等到就截图、退出
-RUN='' last_at=0
-wait_run() {
-  for _ in $(seq 60); do
-    RUN=$(task | jq -c '.lastRun // empty')
-    if [[ -n $RUN ]] && (($(jq -r .at <<<"$RUN") > last_at)) && [[ $(jq -r .outcome <<<"$RUN") != running ]]; then
-      last_at=$(jq -r .at <<<"$RUN")
-      return
-    fi
-    sleep 1
-  done
-  echo "第 $1 次运行 60 秒没跑完：$(task)"
-  vd shot "run-$1-timeout.png" >/dev/null
-  exit 1
-}
-
-# control_errors <日志>：假 Claude 的托管日志里控制请求答的错，一行一条（假 Claude 不查订阅额度，那条不算）
-control_errors() {
-  jq -c 'select(.type == "control_response" and .response.subtype == "error" and .response.error != "假 Claude 不查订阅额度") | .response.error' "$1"
 }
 
 # 工具结果的文字：出错时 content 是一段文字，成功时是 [{type: text, text}]
@@ -442,70 +376,23 @@ keep_evidence() {
   echo "现场留在 $name-events.jsonl、$name-hub.log、$name-logcat.txt、$name-state.txt"
 }
 
-# 远程主机上的对话断线重连（剧本 fake/remote.jsonl）：发一轮、截 first.png，调 $1 掐断 Zeta 的连接，再发一轮、截 reconnected.png；
-# 核对托管的还是同一个进程、两轮都答完。$2 是两轮答完时各查一次的检查（可省）。结果留在 run.jsonl；哪一轮没等到就 keep_evidence 留现场。
-two_turns_across_drop() {
-  local cut=$1 check=${2:-true} host_dir pid after results
-  send "remote-1"
-  wait_result 1 40 || { vd shot first-timeout.png >/dev/null; keep_evidence first-timeout; return 1; }
-  sleep 1.5
-  vd shot first.png >/dev/null
-  host_dir=${log%/out.jsonl}
-  pid=$(android "cat $host_dir/pid" | tr -d '\r')
-  "$check" || return 1
-  "$cut" || return 1
-  sleep 3 # 重连第一次在 1 秒后
-  send "remote-2"
-  wait_result 2 60 || { vd shot second-timeout.png >/dev/null; keep_evidence second-timeout; return 1; }
-  sleep 1.5
-  vd shot reconnected.png >/dev/null
-  after=$(android "cat $host_dir/pid" | tr -d '\r')
-  [[ $after == "$pid" ]] || { echo "托管进程换了（$pid → $after）：不是接回原来的那个"; return 1; }
-  "$check" || return 1
-  android "cat $log" >run.jsonl
-  results=$(jq -r 'select(.type == "result") | .result' run.jsonl | paste -sd '|')
-  echo "两轮的回答：$results"
-  [[ $results == *"第一轮"*"|"*"第二轮"* ]] || { echo "两轮回答不对"; return 1; }
+# ui_stopped：测试版的界面真的停下了（onStop 过）。
+ui_stopped() {
+  android "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+'" | grep -q STOPPED
 }
 
-# ours：dumpsys 里本包的通知记录（一条记录连同它下面缩进的几行）；别的应用的通知内容不落盘
-# 系统替几条通知自动建的组摘要（tag 里带 g:Aggregate_，id 也可能和本包的撞上）不算：没有测试要看它
-ours() {
-  android "dumpsys notification --noredact" | awk -v p="pkg=$PKG " '
-    /NotificationRecord\(/ { keep = index($0, p) > 0 && index($0, "g:Aggregate_") == 0; ind = match($0, /[^ ]/); if (keep) print; next }
-    keep { if (match($0, /[^ ]/) <= ind) keep = 0; else print }'
-}
-
-# pick <id>：从标准输入的 ours 输出里取 id 为 <id> 的记录（1 是前台服务保活的那条，2 是对话那条；几个对话时各一条）。
-# 同一条（同一个 tag）连着更新时，已发出的那份后面还列着排队中的几份，越往后越新：每个 tag 只留最后一份。
-# 一次 ours 要取几种记录时先存成文件再各取一次，不多跑 dumpsys
-pick() {
-  awk -v id=" id=$1 " '
-    /NotificationRecord\(/ {
-      keep = index($0, id) > 0
-      if (!keep) next
-      match($0, / tag=[^ ]*/); tag = substr($0, RSTART, RLENGTH)
-      if (!(tag in rec)) order[++n] = tag
-      rec[tag] = $0 "\n"; next
-    }
-    keep { rec[tag] = rec[tag] $0 "\n" }
-    END { for (i = 1; i <= n; i++) printf "%s", rec[order[i]] }'
-}
-
-# notice <id>：本包 id 为 <id> 的通知记录，没有时是空的
-notice() { ours | pick "$1"; }
-
-# 把测试版压到后台：测试屏上开另一个应用（NEW_TASK | EXCLUDE_FROM_RECENTS，不在「最近任务」里留记录），确认测试版不在前台了。
-# 「系统跟踪」要开着开发者选项，否则一启动就退出，压不住
+# 把测试版压到后台：测试屏上开另一个应用（NEW_TASK | EXCLUDE_FROM_RECENTS，不在「最近任务」里留记录），等测试版不在前台、
+# 界面也停下了才返回。别的应用盖上来以后，系统要等它空闲下来才停下被盖住的 activity（最多约 10 秒），停下之前 Zeta 还算在前台
+# （比如这时结束的一轮不弹结果卡片），所以要等到停下。「系统跟踪」要开着开发者选项，否则一启动就退出，压不住
 background() {
   local i
   for i in 1 2 3; do
     android "am start --display $DISPLAY_ID -f 0x10800000 -n com.android.traceur/.MainActivity >/dev/null 2>&1"
     sleep 1
-    [[ -z $(resumed) ]] && return 0
+    [[ -z $(resumed) ]] && break
   done
-  echo "测试版退不到后台：$(resumed)（开发者选项开着吗？）"
-  return 1
+  [[ -z $(resumed) ]] || { echo "测试版退不到后台：$(resumed)（开发者选项开着吗？）"; return 1; }
+  until_ok 20 ui_stopped || { echo "压到后台 20 秒了测试版的界面还没停下"; return 1; }
 }
 
 # seed_session <会话号> <工作目录> <问> <答>：在 Debian 里摆一份一问一答的测试会话（工作目录和 ~/.claude/projects 下对应的目录都建好）

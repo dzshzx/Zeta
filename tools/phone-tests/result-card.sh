@@ -10,16 +10,10 @@ set -euo pipefail
 
 card() { [[ $(android "dumpsys window windows | grep -c 'Window{.*ZetaResultCard'; true" | tr -d '\r') -gt 0 ]]; }
 no_card() { ! card; }
-# 测试版的界面真的停下了（onStop 过）：别的应用盖上来以后，系统要等它空闲下来才停下被盖住的 activity，最多约 10 秒；
-# 停下之前 Zeta 还算在前台，这时结束的一轮不弹卡片
-ui_stopped() {
-  android "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+'" | grep -q STOPPED
-}
 
 vd fake "$HERE/fake/result-card.jsonl" >/dev/null
 send result-card
 background
-until_ok 20 ui_stopped || { echo "压到后台 20 秒了测试版的界面还没停下"; exit 1; }
 mark away
 until_ok 30 card || {
   vd shot no-card.png >/dev/null
