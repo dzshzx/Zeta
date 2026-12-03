@@ -29,6 +29,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 
 /**
  * 回应一个 MCP 表单：请求、action（accept、decline、cancel）、各项输入框里的字（网址模式和拒绝时为 null），
@@ -143,10 +144,13 @@ private fun ElicitInput(
                 hint = field.description.ifBlank { null },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(field)),
             )
+            // 报错和上面的字段名一样对齐框里的字（框的内边距），不对齐框的外缘
             if (error != null)
                 SmallNote(
                     error,
-                    Modifier.padding(horizontal = DialogContentPadding).padding(bottom = 4.dp),
+                    Modifier.padding(horizontal = DialogContentPadding)
+                        .padding(horizontal = TextFieldDefaults.InsideMargin.width)
+                        .padding(bottom = 4.dp),
                     error = true,
                 )
         }
