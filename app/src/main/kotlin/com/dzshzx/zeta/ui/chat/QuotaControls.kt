@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
@@ -89,27 +90,8 @@ private fun QuotaLine(
     detail: String?,
 ) {
     val colors = MiuixTheme.colorScheme
-    val ink = colors.onBackground
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp, lineHeight = 18.sp),
-                color = ink.copy(alpha = 0.88f),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = value,
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 13.sp,
-                        lineHeight = 18.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = severityColor(severity, ink.copy(alpha = 0.88f)),
-            )
-        }
+        StatLine(label, value, valueColor = severityColor(severity, colors.onBackground))
         if (fraction != null) {
             Spacer(Modifier.height(5.dp))
             UsageBar(fraction.toFloat(), statusColor(severityTone(severity), colors.primary))

@@ -17,15 +17,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
+import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.components.statusTextColor
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 文字和小图零件的样板：等宽块（MonoBlock.kt）、缩略图（Thumbnail.kt）。 */
+/** 文字和小图零件的样板：等宽块（MonoBlock.kt）、缩略图（Thumbnail.kt）、「名称加数值」行（StatLine.kt）。 */
 class TextPartsShots : ShotTest() {
     @Test
     fun monoBlocks() {
@@ -68,6 +71,35 @@ class TextPartsShots : ShotTest() {
                 }
                 Label("用户消息里的单张大图")
                 Thumbnail(image, "", 148.dp)
+            }
+        }
+    }
+
+    @Test
+    fun statLines() {
+        shoot("parts-stat-line") {
+            Page {
+                Label("名称加数值；数值表示状态时才换色")
+                Card(Modifier.fillMaxWidth()) {
+                    Column(
+                        Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatLine("输入（未缓存）", "12,345 tok")
+                        StatLine("缓存读取", "1,234,567 tok")
+                        StatLine("费用", "≈$0.42")
+                        StatLine("第 3 轮 · 1 分 12 秒", "$0.08")
+                        StatLine(
+                            "5 小时",
+                            "92%",
+                            valueColor = statusTextColor(StatusTone.Error),
+                        )
+                        StatLine(
+                            "一个很长很长很长很长很长很长很长很长很长很长的名称会在末尾省略",
+                            "100%",
+                        )
+                    }
+                }
             }
         }
     }
