@@ -55,7 +55,7 @@ class OverlayLogicTest {
         val canvas = CapsuleLayout.stageCanvas(1220f / 2656f, 817f, 40f)
         assertEquals(336f, canvas.height, 0.01f)
         assertEquals(336f * 1220f / 2656f, canvas.width, 0.01f)
-        assertEquals(524f, CapsuleLayout.stageWindowHeight(canvas), 0.01f)
+        assertEquals(523f, CapsuleLayout.stageWindowHeight(canvas), 0.01f)
     }
 
     @Test

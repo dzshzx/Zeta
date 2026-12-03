@@ -1,7 +1,20 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.view.Gravity
+import android.view.WindowManager
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpRect
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.shots.FakeOverlayFocus
@@ -9,9 +22,12 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.NoCapsuleControls
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import kotlin.math.abs
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 展开的状态胶囊上有哪些按钮。借截图测试的 Robolectric 环境，不出图；胶囊的样子和外部入口那种见 CapsuleShots。 */
+/** 展开的状态胶囊上有哪些按钮、胶囊摆在哪。借截图测试的 Robolectric 环境，不出图；胶囊的样子和外部入口那种见 CapsuleShots。 */
 class StatusCapsuleTest : ShotTest() {
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题（外部入口操作手机时两样都没有，见 CapsuleShots.bridgeClient）。 */
     @Test
@@ -28,5 +44,95 @@ class StatusCapsuleTest : ShotTest() {
         }
         compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
         compose.onNodeWithText("整理相册里的截图").assertExists()
+    }
+
+    /**
+     * 窗口相对屏幕居中靠系统：只给 Gravity.CENTER_HORIZONTAL、x 为 0，不避让系统栏和挖孔（系统摆窗口的范围就是整块屏），
+     * 不按量出来的像素偏移摆。这几项改了，胶囊就不再是相对屏幕居中。
+     */
+    @Test
+    fun windowCentersOnWholeScreen() {
+        val params = OverlayHost.capsuleParams()
+        assertEquals(Gravity.CENTER_HORIZONTAL, params.gravity and Gravity.HORIZONTAL_GRAVITY_MASK)
+        assertEquals(0, params.x)
+        assertEquals(0f, params.horizontalMargin)
+        assertEquals(0, params.fitInsetsTypes)
+        assertEquals(
+            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS,
+            params.layoutInDisplayCutoutMode,
+        )
+    }
+
+    /** 胶囊在窗口里左右留白一样：收起时窄的（一行字）、到上限的（长尾句）、展开的都居中。收起时宽度跟着内容走、不超过上限，点按区域（含上下透明边距）不矮于 48dp。 */
+    @Test
+    fun capsuleCentersInWindowAndFollowsContent() {
+        Fixtures.readyHub(app)
+        fun capsule(phase: OverlayPhase, step: String, thought: String, open: Boolean) =
+            CapsuleState().apply {
+                focus = FakeOverlayFocus(phase, step = step, thought = thought)
+                shown = true
+                expanded = open
+            }
+        val narrow = capsule(OverlayPhase.RUNNING, "正在思考", "", open = false)
+        val wide =
+            capsule(OverlayPhase.RUNNING, "在后台操作相册", "先找到截图文件夹，再按月份归档，最后把重复的删掉", open = false)
+        val expanded = capsule(OverlayPhase.PAUSED, "已暂停", "", open = true)
+        val collapsedWindow = CapsuleLayout.windowWidth(expanded = false, hasScreen = false).dp
+        val expandedWindow = CapsuleLayout.windowWidth(expanded = true, hasScreen = false).dp
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Column {
+                    for ((tag, state, width) in
+                        listOf(
+                            Triple("narrow", narrow, collapsedWindow),
+                            Triple("wide", wide, collapsedWindow),
+                            Triple("expanded", expanded, expandedWindow),
+                        )) {
+                        Box(Modifier.testTag(tag).width(width)) {
+                            StatusCapsule(state, NoCapsuleControls)
+                        }
+                    }
+                }
+            }
+        }
+        settle()
+        val margin = CapsuleLayout.SIDE_MARGIN_DP.dp
+
+        // 收起时点按区域是胶囊加两侧阴影边距
+        val narrowTouch =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("正在思考")))
+        assertCentered(bounds(compose.onNodeWithTag("narrow")), narrowTouch)
+        val narrowWidth = narrowTouch.right - narrowTouch.left - margin * 2
+        assertTrue(
+            "一行短字时比上限窄：$narrowWidth",
+            narrowWidth < CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp - 60.dp,
+        )
+        assertTrue("点按区域不矮于 48dp", narrowTouch.bottom - narrowTouch.top >= 48.dp)
+
+        val wideTouch =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleExpand("在后台操作相册")))
+        assertCentered(bounds(compose.onNodeWithTag("wide")), wideTouch)
+        assertClose(
+            CapsuleLayout.COLLAPSED_MAX_WIDTH_DP.dp,
+            wideTouch.right - wideTouch.left - margin * 2,
+        )
+
+        // 展开时标题行和胶囊一样宽
+        val header =
+            bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleCollapse("已暂停")))
+        assertCentered(bounds(compose.onNodeWithTag("expanded")), header)
+        assertClose(CapsuleLayout.CONTROLS_WIDTH_DP.dp, header.right - header.left)
+    }
+
+    private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()
+
+    private fun assertCentered(window: DpRect, capsule: DpRect) {
+        val left = capsule.left - window.left
+        val right = window.right - capsule.right
+        assertTrue("左边 $left、右边 $right 应一样宽", abs((left - right).value) <= 0.5f)
+    }
+
+    private fun assertClose(expected: Dp, actual: Dp) {
+        assertTrue("应是 $expected，实际 $actual", abs((expected - actual).value) <= 0.5f)
     }
 }
