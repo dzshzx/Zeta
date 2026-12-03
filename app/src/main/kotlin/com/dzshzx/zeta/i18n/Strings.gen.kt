@@ -2248,20 +2248,6 @@ object Strings {
     fun composerPhoneFolderLabel(): String = catalog.say("composerPhoneFolderLabel")
 
     /**
-     * 「用系统文件选择器选择」
-     *
-     * 引用文件夹对话框里的链接：打开系统的文件夹选择器。
-     */
-    fun composerUseSystemPicker(): String = catalog.say("composerUseSystemPicker")
-
-    /**
-     * 「此处没有子文件夹」
-     *
-     * 引用文件夹：这个目录下没有子文件夹。
-     */
-    fun composerNoSubfolders(): String = catalog.say("composerNoSubfolders")
-
-    /**
      * 「正在检查 Linux 环境是否可访问该目录…」
      *
      * 引用文件夹：正在查选中的目录在 Linux 里看不看得到。
@@ -7115,14 +7101,14 @@ object Strings {
     /**
      * 「用系统文件选择器选择」
      *
-     * 添加共享文件夹对话框里的链接。
+     * 目录浏览对话框（添加共享文件夹、引用手机上的文件夹）里的链接：打开系统的文件夹选择器。
      */
     fun setupSharedSystemPicker(): String = catalog.say("setupSharedSystemPicker")
 
     /**
      * 「此处没有子文件夹」
      *
-     * 添加共享文件夹对话框：当前目录没有子文件夹。
+     * 目录浏览对话框（添加共享文件夹、引用手机上的文件夹）：当前目录没有子文件夹。
      */
     fun setupSharedNoSubfolders(): String = catalog.say("setupSharedNoSubfolders")
 

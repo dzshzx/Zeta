@@ -5,15 +5,7 @@ import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -22,10 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -41,9 +31,8 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.FolderPickerNote
-import com.dzshzx.zeta.ui.components.miuix.FolderPickerRow
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -53,7 +42,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -341,51 +329,16 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
 @Composable
 private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        DialogTextField(
-            value = current.input,
-            onValueChange = { current.input = it },
-            title = Strings.setupSharedFolder(),
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { current.navigate(current.input) }),
-        )
-        // 次要操作做成链接，不在按钮栏上放第三个按钮：三个按钮挤在一行放不下字
-        LinkText(
-            text = Strings.setupSharedSystemPicker(),
-            onClick = onSystemPicker,
-            style = MiuixTheme.textStyles.footnote1,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        current.browseError?.let { FolderPickerNote(it, error = true) }
-        LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(top = 8.dp)) {
-            if (current.path != "/") {
-                item(key = "..") {
-                    FolderPickerRow("../") {
-                        current.navigate(current.path.substringBeforeLast('/').ifEmpty { "/" })
-                    }
-                }
-            }
-            val entries = current.entries
-            when {
-                entries == null ->
-                    item(key = "loading") {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            InfiniteProgressIndicator(size = 20.dp)
-                        }
-                    }
-                entries.isEmpty() && current.browseError == null ->
-                    item(key = "empty") { FolderPickerNote(Strings.setupSharedNoSubfolders()) }
-                else ->
-                    items(entries, key = { it }) { entry ->
-                        FolderPickerRow(entry) {
-                            current.navigate(current.path.trimEnd('/') + "/" + entry)
-                        }
-                    }
-            }
-        }
+    FolderBrowserContent(
+        path = current.path,
+        input = current.input,
+        onInputChange = { current.input = it },
+        entries = current.entries,
+        browseError = current.browseError,
+        pathLabel = Strings.setupSharedFolder(),
+        onNavigate = current::navigate,
+        onSystemPicker = onSystemPicker,
+    ) {
         Text(
             text = Strings.setupSharedMountSource(current.path),
             style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),

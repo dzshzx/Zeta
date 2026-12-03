@@ -1,14 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -38,9 +31,8 @@ import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.FolderPickerNote
-import com.dzshzx.zeta.ui.components.miuix.FolderPickerRow
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +41,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -338,34 +329,19 @@ private fun FolderDialogContent(
         browser.browseError = if (found == null) Strings.composerBrowseFailed() else null
         browser.resolution = resolving.await()
     }
-    Column(modifier = Modifier.fillMaxWidth()) {
-        TextField(
-            value = browser.input,
-            onValueChange = {
-                browser.input = it
-                browser.error = null
-            },
-            label = Strings.composerPhoneFolderLabel(),
-            // 框里一开始就有路径：标题浮在上面，不当占位提示
-            useLabelAsPlaceholder = false,
-            singleLine = true,
-            showClearButton = true,
-            keyboardOptions =
-                KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { browser.navigate(browser.input) }),
-        )
-        LinkText(
-            text = Strings.composerUseSystemPicker(),
-            onClick = onPickTree,
-            style = MiuixTheme.textStyles.footnote1,
-            modifier = Modifier.padding(vertical = 8.dp),
-        )
-        browser.browseError?.let { FolderPickerNote(it, error = true) }
-        LazyColumn(
-            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(top = 4.dp),
-        ) {
-            folderEntries(browser)
-        }
+    FolderBrowserContent(
+        path = browser.path,
+        input = browser.input,
+        onInputChange = {
+            browser.input = it
+            browser.error = null
+        },
+        entries = browser.entries,
+        browseError = browser.browseError,
+        pathLabel = Strings.composerPhoneFolderLabel(),
+        onNavigate = browser::navigate,
+        onSystemPicker = onPickTree,
+    ) {
         val status = folderStatus(resolution, idle, conversation.isProcessAlive)
         Text(
             text = status.first,
@@ -379,35 +355,6 @@ private fun FolderDialogContent(
             modifier = Modifier.padding(top = 8.dp),
         )
         browser.error?.let { FolderPickerNote(it, error = true) }
-    }
-}
-
-/** 子文件夹列表：不在根目录时先是返回上一层，然后是载入中、空目录的说明或各个子文件夹。 */
-private fun LazyListScope.folderEntries(browser: AndroidFolderBrowser) {
-    if (browser.path != "/") {
-        item(key = "..") {
-            FolderPickerRow("../") {
-                browser.navigate(browser.path.substringBeforeLast('/').ifEmpty { "/" })
-            }
-        }
-    }
-    val entries = browser.entries
-    when {
-        entries == null ->
-            item(key = "loading") {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    InfiniteProgressIndicator(size = 20.dp)
-                }
-            }
-        entries.isEmpty() && browser.browseError == null ->
-            item(key = "empty") { FolderPickerNote(Strings.composerNoSubfolders()) }
-        else ->
-            items(entries, key = { it }) { entry ->
-                FolderPickerRow(entry) { browser.navigate(browser.path.trimEnd('/') + "/" + entry) }
-            }
     }
 }
 

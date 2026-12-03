@@ -1724,14 +1724,6 @@
   "@composerPhoneFolderLabel": {
     "description": "引用文件夹对话框里路径输入框的标题。"
   },
-  "composerUseSystemPicker": "用系统文件选择器选择",
-  "@composerUseSystemPicker": {
-    "description": "引用文件夹对话框里的链接：打开系统的文件夹选择器。"
-  },
-  "composerNoSubfolders": "此处没有子文件夹",
-  "@composerNoSubfolders": {
-    "description": "引用文件夹：这个目录下没有子文件夹。"
-  },
   "composerLinuxChecking": "正在检查 Linux 环境是否可访问该目录…",
   "@composerLinuxChecking": {
     "description": "引用文件夹：正在查选中的目录在 Linux 里看不看得到。"
@@ -5615,11 +5607,11 @@
   },
   "setupSharedSystemPicker": "用系统文件选择器选择",
   "@setupSharedSystemPicker": {
-    "description": "添加共享文件夹对话框里的链接。"
+    "description": "目录浏览对话框（添加共享文件夹、引用手机上的文件夹）里的链接：打开系统的文件夹选择器。"
   },
   "setupSharedNoSubfolders": "此处没有子文件夹",
   "@setupSharedNoSubfolders": {
-    "description": "添加共享文件夹对话框：当前目录没有子文件夹。"
+    "description": "目录浏览对话框（添加共享文件夹、引用手机上的文件夹）：当前目录没有子文件夹。"
   },
   "setupSharedMountSource": "挂载目录：{path}",
   "@setupSharedMountSource": {
