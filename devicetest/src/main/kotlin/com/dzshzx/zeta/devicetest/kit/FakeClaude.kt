@@ -126,4 +126,17 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
 
     /** 这次对话的全部工具结果（tool_result），按先后。 */
     fun toolResults(): List<JSONObject> = lines("tool_result")
+
+    /** 等日志里出现第一行带 `"type":"<type>"` 的（比如一轮还没答完时的 assistant），返回那一行。还没找到日志时每次都重新找。 */
+    fun awaitLine(type: String, timeoutMs: Long): JSONObject =
+        waitFor("假 Claude 日志里的 $type（日志：${path ?: "还没找到"}）", timeoutMs, 300) {
+            path = find() ?: path
+            lines(type).firstOrNull()
+        }
+
+    /** 托管这次对话的进程（假 Claude）的进程号，记在日志所在目录的 pid 文件里；还没找到日志或没有这个文件时为 null。 */
+    fun hostPid(): Int? {
+        val dir = path?.substringBeforeLast('/') ?: return null
+        return Device.run("cat $dir/pid").out.trim().toIntOrNull()
+    }
 }
