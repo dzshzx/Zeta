@@ -110,7 +110,7 @@ private struct DefaultsSection: View {
                 // 各句只在这个工具有对应的那一行时说
                 if info.caps.effort == HarnessInfo.effortFixed { Text("思考强度按模型分别保存。") }
                 if info.caps.contextWindow {
-                    Text("上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。")
+                    Text("上下文窗口指单次对话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。")
                 }
             }
         }

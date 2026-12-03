@@ -142,14 +142,14 @@ func (msgs Messages) StepShellNoOutputExit(code string) string {
 	return Catalog.Format(msgs.locale, "stepShellNoOutputExit", map[string]any{"code": code})
 }
 
-// NoticeContextCleared says "上下文已清空，下面是新的会话"
+// NoticeContextCleared says "上下文已清空，下面是新的对话"
 // in the language the app shows.
 //
 // 对话里的灰色提示：/clear 之后 Claude Code
 // 换了一个新会话。
 func NoticeContextCleared() string { return In(i18n.Locale()).NoticeContextCleared() }
 
-// NoticeContextCleared says "上下文已清空，下面是新的会话"
+// NoticeContextCleared says "上下文已清空，下面是新的对话"
 // in the language of msgs.
 //
 // 对话里的灰色提示：/clear 之后 Claude Code
@@ -464,14 +464,14 @@ func (msgs Messages) NoticeClaudeExitedDetail(tool string, code string, detail s
 	return Catalog.Format(msgs.locale, "noticeClaudeExitedDetail", map[string]any{"tool": tool, "code": code, "detail": detail})
 }
 
-// NoticeHandedToTerminal says "会话已转到电脑终端继续"
+// NoticeHandedToTerminal says "对话已转到电脑终端继续"
 // in the language the app shows.
 //
 // 对话里的灰色提示：用户在终端里用 claude --resume
 // 把会话接过去了。
 func NoticeHandedToTerminal() string { return In(i18n.Locale()).NoticeHandedToTerminal() }
 
-// NoticeHandedToTerminal says "会话已转到电脑终端继续"
+// NoticeHandedToTerminal says "对话已转到电脑终端继续"
 // in the language of msgs.
 //
 // 对话里的灰色提示：用户在终端里用 claude --resume
@@ -712,13 +712,13 @@ func (msgs Messages) RewindTurnRunning() string {
 	return Catalog.Format(msgs.locale, "rewindTurnRunning", nil)
 }
 
-// RewindTargetNotFound says "会话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
+// RewindTargetNotFound says "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
 // in the language the app shows.
 //
 // 剪会话没成的原因：会话记录里没有这条消息。
 func RewindTargetNotFound() string { return In(i18n.Locale()).RewindTargetNotFound() }
 
-// RewindTargetNotFound says "会话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
+// RewindTargetNotFound says "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"
 // in the language of msgs.
 //
 // 剪会话没成的原因：会话记录里没有这条消息。
@@ -726,13 +726,13 @@ func (msgs Messages) RewindTargetNotFound() string {
 	return Catalog.Format(msgs.locale, "rewindTargetNotFound", nil)
 }
 
-// RewindStale says "该会话在其他位置有新内容，请重新打开后再试"
+// RewindStale says "该对话在其他位置有新内容，请重新打开后再试"
 // in the language the app shows.
 //
 // 剪会话没成的原因：别处给会话加了新内容。
 func RewindStale() string { return In(i18n.Locale()).RewindStale() }
 
-// RewindStale says "该会话在其他位置有新内容，请重新打开后再试"
+// RewindStale says "该对话在其他位置有新内容，请重新打开后再试"
 // in the language of msgs.
 //
 // 剪会话没成的原因：别处给会话加了新内容。
@@ -754,13 +754,13 @@ func (msgs Messages) RewindSplitsToolCall() string {
 	return Catalog.Format(msgs.locale, "rewindSplitsToolCall", nil)
 }
 
-// RewindPersistFailed says "无法写入会话记录"
+// RewindPersistFailed says "无法写入对话记录"
 // in the language the app shows.
 //
 // 剪会话没成的原因：Claude Code 写不进会话记录。
 func RewindPersistFailed() string { return In(i18n.Locale()).RewindPersistFailed() }
 
-// RewindPersistFailed says "无法写入会话记录"
+// RewindPersistFailed says "无法写入对话记录"
 // in the language of msgs.
 //
 // 剪会话没成的原因：Claude Code 写不进会话记录。
@@ -1148,13 +1148,13 @@ func (msgs Messages) ErrConvNotOpen() string {
 	return Catalog.Format(msgs.locale, "errConvNotOpen", nil)
 }
 
-// ErrConvBlocked says "该会话正被其他位置的 Claude Code 占用，请先接管会话"
+// ErrConvBlocked says "该对话正被其他位置的 Claude Code 占用，请先接管对话"
 // in the language the app shows.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
 func ErrConvBlocked() string { return In(i18n.Locale()).ErrConvBlocked() }
 
-// ErrConvBlocked says "该会话正被其他位置的 Claude Code 占用，请先接管会话"
+// ErrConvBlocked says "该对话正被其他位置的 Claude Code 占用，请先接管对话"
 // in the language of msgs.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
@@ -1466,13 +1466,13 @@ func (msgs Messages) ErrAllowAllAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errAllowAllAgyOnly", nil)
 }
 
-// ErrRewinding says "正在等待 Claude Code 回退会话，请完成后再发送"
+// ErrRewinding says "正在等待 Claude Code 回退对话，请完成后再发送"
 // in the language the app shows.
 //
 // 出错应答：正在剪会话时发了消息。
 func ErrRewinding() string { return In(i18n.Locale()).ErrRewinding() }
 
-// ErrRewinding says "正在等待 Claude Code 回退会话，请完成后再发送"
+// ErrRewinding says "正在等待 Claude Code 回退对话，请完成后再发送"
 // in the language of msgs.
 //
 // 出错应答：正在剪会话时发了消息。
@@ -1522,13 +1522,13 @@ func (msgs Messages) ErrRewindUnknownMessage() string {
 	return Catalog.Format(msgs.locale, "errRewindUnknownMessage", nil)
 }
 
-// ErrForkNoSession says "该对话尚无会话记录，无法创建分支"
+// ErrForkNoSession says "该对话尚无记录，无法创建分支"
 // in the language the app shows.
 //
 // 出错应答：还没有会话记录的对话不能分支。
 func ErrForkNoSession() string { return In(i18n.Locale()).ErrForkNoSession() }
 
-// ErrForkNoSession says "该对话尚无会话记录，无法创建分支"
+// ErrForkNoSession says "该对话尚无记录，无法创建分支"
 // in the language of msgs.
 //
 // 出错应答：还没有会话记录的对话不能分支。
@@ -1578,13 +1578,13 @@ func (msgs Messages) ErrEarlierBusy() string {
 	return Catalog.Format(msgs.locale, "errEarlierBusy", nil)
 }
 
-// ErrEarlierStale says "会话记录已在其他位置被修改，请重新打开该对话后再查看更早内容"
+// ErrEarlierStale says "对话记录已在其他位置被修改，请重新打开该对话后再查看更早内容"
 // in the language the app shows.
 //
 // 出错应答：载入更早的一页时会话记录对不上了。
 func ErrEarlierStale() string { return In(i18n.Locale()).ErrEarlierStale() }
 
-// ErrEarlierStale says "会话记录已在其他位置被修改，请重新打开该对话后再查看更早内容"
+// ErrEarlierStale says "对话记录已在其他位置被修改，请重新打开该对话后再查看更早内容"
 // in the language of msgs.
 //
 // 出错应答：载入更早的一页时会话记录对不上了。
@@ -1650,13 +1650,13 @@ func (msgs Messages) ErrResendEmpty() string {
 	return Catalog.Format(msgs.locale, "errResendEmpty", nil)
 }
 
-// ErrSessionImageUnsupported says "当前主机不支持获取会话记录中的图片"
+// ErrSessionImageUnsupported says "当前主机不支持获取对话记录中的图片"
 // in the language the app shows.
 //
 // 取不回图的原因：没有取会话记录里的图的办法。
 func ErrSessionImageUnsupported() string { return In(i18n.Locale()).ErrSessionImageUnsupported() }
 
-// ErrSessionImageUnsupported says "当前主机不支持获取会话记录中的图片"
+// ErrSessionImageUnsupported says "当前主机不支持获取对话记录中的图片"
 // in the language of msgs.
 //
 // 取不回图的原因：没有取会话记录里的图的办法。
@@ -1720,13 +1720,13 @@ func (msgs Messages) ErrRenameNoSession() string {
 	return Catalog.Format(msgs.locale, "errRenameNoSession", nil)
 }
 
-// ErrRenameNoFile says "未找到该会话的记录文件，无法重命名"
+// ErrRenameNoFile says "未找到该对话的记录文件，无法重命名"
 // in the language the app shows.
 //
 // 出错应答：改名时找不到会话记录。
 func ErrRenameNoFile() string { return In(i18n.Locale()).ErrRenameNoFile() }
 
-// ErrRenameNoFile says "未找到该会话的记录文件，无法重命名"
+// ErrRenameNoFile says "未找到该对话的记录文件，无法重命名"
 // in the language of msgs.
 //
 // 出错应答：改名时找不到会话记录。
@@ -1750,7 +1750,7 @@ func (msgs Messages) PreviewImage() string {
 	return Catalog.Format(msgs.locale, "previewImage", nil)
 }
 
-// SearchPeerMessage says "来自会话 {name}：{body}"
+// SearchPeerMessage says "来自对话 {name}：{body}"
 // in the language the app shows.
 //
 // 搜索结果的片段：另一个会话发来的消息，name
@@ -1759,7 +1759,7 @@ func SearchPeerMessage(name string, body string) string {
 	return In(i18n.Locale()).SearchPeerMessage(name, body)
 }
 
-// SearchPeerMessage says "来自会话 {name}：{body}"
+// SearchPeerMessage says "来自对话 {name}：{body}"
 // in the language of msgs.
 //
 // 搜索结果的片段：另一个会话发来的消息，name
@@ -1812,14 +1812,14 @@ func (msgs Messages) ExportCombinedTitle(count int) string {
 	return Catalog.Format(msgs.locale, "exportCombinedTitle", map[string]any{"count": count})
 }
 
-// ExportPeer says "来自会话 {name}"
+// ExportPeer says "来自对话 {name}"
 // in the language the app shows.
 //
 // 导出里另一个会话发来的消息的小标题，name
 // 是发信会话的名字。
 func ExportPeer(name string) string { return In(i18n.Locale()).ExportPeer(name) }
 
-// ExportPeer says "来自会话 {name}"
+// ExportPeer says "来自对话 {name}"
 // in the language of msgs.
 //
 // 导出里另一个会话发来的消息的小标题，name
@@ -2830,13 +2830,13 @@ func (msgs Messages) ErrIdleMinutes(max string) string {
 	return Catalog.Format(msgs.locale, "errIdleMinutes", map[string]any{"max": max})
 }
 
-// ErrNoSession says "该会话的记录已不存在"
+// ErrNoSession says "该对话的记录已不存在"
 // in the language the app shows.
 //
 // 出错应答（code 是 no_session）：会话记录不在了。
 func ErrNoSession() string { return In(i18n.Locale()).ErrNoSession() }
 
-// ErrNoSession says "该会话的记录已不存在"
+// ErrNoSession says "该对话的记录已不存在"
 // in the language of msgs.
 //
 // 出错应答（code 是 no_session）：会话记录不在了。
@@ -3852,13 +3852,13 @@ func (msgs Messages) CfgAgentNoDescription(tool string) string {
 	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
-// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话"
+// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话"
 // in the language the app shows.
 //
 // Subagent 页出错：effort 不是认得的档位。
 func CfgAgentBadEffort(value string) string { return In(i18n.Locale()).CfgAgentBadEffort(value) }
 
-// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话"
+// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话"
 // in the language of msgs.
 //
 // Subagent 页出错：effort 不是认得的档位。
@@ -4202,13 +4202,13 @@ func (msgs Messages) ToolScheduleWakeup() string {
 	return Catalog.Format(msgs.locale, "toolScheduleWakeup", nil)
 }
 
-// ToolSendMessage says "向 Subagent 或其他会话发送消息"
+// ToolSendMessage says "向 Subagent 或其他对话发送消息"
 // in the language the app shows.
 //
 // 工具权限页 SendMessage 一行的说明。
 func ToolSendMessage() string { return In(i18n.Locale()).ToolSendMessage() }
 
-// ToolSendMessage says "向 Subagent 或其他会话发送消息"
+// ToolSendMessage says "向 Subagent 或其他对话发送消息"
 // in the language of msgs.
 //
 // 工具权限页 SendMessage 一行的说明。
@@ -4216,13 +4216,13 @@ func (msgs Messages) ToolSendMessage() string {
 	return Catalog.Format(msgs.locale, "toolSendMessage", nil)
 }
 
-// ToolListAgents says "列出可发送消息的 Subagent 和会话"
+// ToolListAgents says "列出可发送消息的 Subagent 和对话"
 // in the language the app shows.
 //
 // 工具权限页 ListAgents 一行的说明。
 func ToolListAgents() string { return In(i18n.Locale()).ToolListAgents() }
 
-// ToolListAgents says "列出可发送消息的 Subagent 和会话"
+// ToolListAgents says "列出可发送消息的 Subagent 和对话"
 // in the language of msgs.
 //
 // 工具权限页 ListAgents 一行的说明。
@@ -4652,14 +4652,14 @@ func (msgs Messages) ErrHarnessLocked() string {
 	return Catalog.Format(msgs.locale, "errHarnessLocked", nil)
 }
 
-// ErrAgyNoRewind says "Antigravity 会话不支持编辑、撤回、还原代码或分支"
+// ErrAgyNoRewind says "Antigravity 对话不支持编辑、撤回、还原代码或分支"
 // in the language the app shows.
 //
 // 出错应答：对 agy 会话调用
 // conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
 func ErrAgyNoRewind() string { return In(i18n.Locale()).ErrAgyNoRewind() }
 
-// ErrAgyNoRewind says "Antigravity 会话不支持编辑、撤回、还原代码或分支"
+// ErrAgyNoRewind says "Antigravity 对话不支持编辑、撤回、还原代码或分支"
 // in the language of msgs.
 //
 // 出错应答：对 agy 会话调用

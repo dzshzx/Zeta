@@ -157,7 +157,7 @@ func (msgs Messages) HostProbeUnknownSystem() string {
 	return Catalog.Format(msgs.locale, "hostProbeUnknownSystem", nil)
 }
 
-// HostProbeUnsupported says "Zeta 读取会话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}"
+// HostProbeUnsupported says "Zeta 读取对话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}"
 // in the language the app shows.
 //
 // 添加设备、检查连接时的结果：那台的系统或 CPU
@@ -166,7 +166,7 @@ func HostProbeUnsupported(system string) string {
 	return In(i18n.Locale()).HostProbeUnsupported(system)
 }
 
-// HostProbeUnsupported says "Zeta 读取会话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}"
+// HostProbeUnsupported says "Zeta 读取对话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}"
 // in the language of msgs.
 //
 // 添加设备、检查连接时的结果：那台的系统或 CPU
@@ -517,13 +517,13 @@ func (msgs Messages) HubDeletedDevice() string {
 	return Catalog.Format(msgs.locale, "hubDeletedDevice", nil)
 }
 
-// HubListFailed says "无法读取会话列表：{reason}"
+// HubListFailed says "无法读取对话列表：{reason}"
 // in the language the app shows.
 //
 // 侧栏会话列表的问题那一行：读不到这台的会话列表，后面是原因。
 func HubListFailed(reason string) string { return In(i18n.Locale()).HubListFailed(reason) }
 
-// HubListFailed says "无法读取会话列表：{reason}"
+// HubListFailed says "无法读取对话列表：{reason}"
 // in the language of msgs.
 //
 // 侧栏会话列表的问题那一行：读不到这台的会话列表，后面是原因。
@@ -673,13 +673,13 @@ func (msgs Messages) HandoffFailed(error string) string {
 	return Catalog.Format(msgs.locale, "handoffFailed", map[string]any{"error": error})
 }
 
-// HandoffStuck says "另一端的会话进程尚未退出，可以在终端中结束该进程后再试。"
+// HandoffStuck says "另一端的对话进程尚未退出，可以在终端中结束该进程后再试。"
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边的会话进程卡住没退出。
 func HandoffStuck() string { return In(i18n.Locale()).HandoffStuck() }
 
-// HandoffStuck says "另一端的会话进程尚未退出，可以在终端中结束该进程后再试。"
+// HandoffStuck says "另一端的对话进程尚未退出，可以在终端中结束该进程后再试。"
 // in the language of msgs.
 //
 // 别处运行卡片的说明：那边的会话进程卡住没退出。
@@ -1445,13 +1445,13 @@ func (msgs Messages) MobileKeyRejected() string {
 	return Catalog.Format(msgs.locale, "mobileKeyRejected", nil)
 }
 
-// MobileSessionGone says "该会话已不在列表中"
+// MobileSessionGone says "该对话已不在列表中"
 // in the language the app shows.
 //
 // iOS 版：点开的会话在会话列表里找不到了。
 func MobileSessionGone() string { return In(i18n.Locale()).MobileSessionGone() }
 
-// MobileSessionGone says "该会话已不在列表中"
+// MobileSessionGone says "该对话已不在列表中"
 // in the language of msgs.
 //
 // iOS 版：点开的会话在会话列表里找不到了。

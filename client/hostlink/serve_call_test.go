@@ -103,14 +103,14 @@ func TestServeCallKeepsTheReplyCode(t *testing.T) {
 func TestServeCallGivesUpWhenItNeverConnected(t *testing.T) {
 	ev := newEvents()
 	s := StartServe(ServeOptions{
-		Open:    func() (*sshlink.Process, error) { return nil, errors.New("连不上「测试机」：拒绝连接") },
+		Open:    func() (*sshlink.Process, error) { return nil, errors.New("连不上 测试机：拒绝连接") },
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
 	})
 	defer s.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := s.Call(ctx, "good", nil); err == nil || err.Error() != "连不上「测试机」：拒绝连接" {
+	if _, err := s.Call(ctx, "good", nil); err == nil || err.Error() != "连不上 测试机：拒绝连接" {
 		t.Fatalf("%v", err)
 	}
 }

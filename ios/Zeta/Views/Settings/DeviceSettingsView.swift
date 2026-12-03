@@ -44,7 +44,7 @@ struct DeviceSettingsView: View {
                 dismiss()
             }
         } message: {
-            Text("仅停止 Zeta 与此设备的连接，不会删除设备上的会话记录。")
+            Text("仅停止 Zeta 与此设备的连接，不会删除设备上的对话记录。")
         }
     }
 

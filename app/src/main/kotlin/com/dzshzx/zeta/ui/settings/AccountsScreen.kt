@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowEndIconButton
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -415,6 +416,7 @@ private fun AccountRow(
         value = Strings.settingsAccountsLoginEnded().takeIf { account.expired },
         summary = summary,
         enabled = enabled,
+        valueColor = statusTextColor(StatusTone.Error),
     )
 }
 

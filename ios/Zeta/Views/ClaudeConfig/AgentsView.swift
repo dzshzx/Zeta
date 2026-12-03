@@ -131,7 +131,7 @@ struct AgentDraft: Equatable {
 
     /// 思考强度的说法：空是「跟随会话」，不认得的照原值。
     static func effortLabel(_ effort: String) -> String {
-        effort.isEmpty ? String(localized: "跟随会话") : ConfigLabels.effort(effort)
+        effort.isEmpty ? String(localized: "跟随对话") : ConfigLabels.effort(effort)
     }
 }
 

@@ -122,12 +122,12 @@
         }
       }
     },
-    "上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。": {
+    "上下文窗口指单次对话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The context window is the most tokens a session uses; auto-compact goes by it, or by the model's own window if that is smaller."
+            "value": "The context window is the most tokens a conversation uses; auto-compact goes by it, or by the model's own window if that is smaller."
           }
         }
       }
@@ -842,12 +842,12 @@
         }
       }
     },
-    "仅停止 Zeta 与此设备的连接，不会删除设备上的会话记录。": {
+    "仅停止 Zeta 与此设备的连接，不会删除设备上的对话记录。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeta just stops connecting to it. Session history there stays untouched."
+            "value": "Zeta just stops connecting to it. Conversation history there stays untouched."
           }
         }
       }
@@ -1494,12 +1494,12 @@
         }
       }
     },
-    "跟随会话": {
+    "跟随对话": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Same as session"
+            "value": "Same as conversation"
           }
         }
       }
@@ -4026,32 +4026,32 @@
         }
       }
     },
-    "将一并删除会话记录及 Claude Code 保存的相关数据，且无法恢复。进行中的对话无法删除。": {
+    "将一并删除对话记录及对话工具保存的相关数据，且无法恢复。进行中的对话无法删除。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The session record and everything Claude Code stored for it will be deleted. This can’t be undone. Conversations in progress can’t be deleted."
+            "value": "The conversation record and everything the tool stored for it will be deleted. This can’t be undone. Conversations in progress can’t be deleted."
           }
         }
       }
     },
-    "结束 Claude Code 进程，保留对话内容并在下次发送消息时恢复。其他位置运行的会话也会被一并结束，无论其是否空闲。": {
+    "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ends the Claude Code process. The conversation is kept and resumes when you send the next message. Sessions running elsewhere are ended too, busy or not."
+            "value": "Ends the conversation's process. The conversation is kept and resumes when you send the next message. Conversations running elsewhere are ended too, busy or not."
           }
         }
       }
     },
-    "结束 Claude Code 进程，保留对话内容并在下次发送消息时恢复。": {
+    "结束对话进程，保留对话内容并在下次发送消息时恢复。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ends the Claude Code process. The conversation is kept and resumes when you send the next message."
+            "value": "Ends the conversation's process. The conversation is kept and resumes when you send the next message."
           }
         }
       }
@@ -5416,42 +5416,42 @@
         }
       }
     },
-    "会话正在别处运行": {
+    "对话正在别处运行": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Session is running elsewhere"
+            "value": "Conversation is running elsewhere"
           }
         }
       }
     },
-    "会话正在设备本机的%@中运行": {
+    "对话正在设备本机的%@中运行": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Session is running in %@ on the device itself"
+            "value": "Conversation is running in %@ on the device itself"
           }
         }
       }
     },
-    "会话正在 %@ 的%@中运行": {
+    "对话正在 %@ 的%@中运行": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Session is running in %2$@ on %1$@"
+            "value": "Conversation is running in %2$@ on %1$@"
           }
         }
       }
     },
-    "会话正在%@中运行": {
+    "对话正在%@中运行": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Session is running in %@"
+            "value": "Conversation is running in %@"
           }
         }
       }
@@ -5486,12 +5486,12 @@
         }
       }
     },
-    "来自会话「%@」": {
+    "来自对话「%@」": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "From session “%@”"
+            "value": "From conversation “%@”"
           }
         }
       }
@@ -5516,17 +5516,17 @@
         }
       }
     },
-    "当前处于空闲状态。接管后另一端的 Zeta 将释放此会话，并由本机继续。": {
+    "当前处于空闲状态。接管后另一端的 Zeta 将释放此对话，并由本机继续。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "It's idle. Taking over makes the other Zeta let go of the session so you continue here."
+            "value": "It's idle. Taking over makes the other Zeta let go of the conversation so you continue here."
           }
         }
       }
     },
-    "当前处于空闲状态。接管后另一端进程将自动退出（等同于执行 /exit），会话转由本机继续。": {
+    "当前处于空闲状态。接管后另一端进程将自动退出（等同于执行 /exit），对话转由本机继续。": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7710,8 +7710,8 @@
     "附加目录 (--add-dir)": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Extra directories (--add-dir)" } } }
     },
-    "会话产物": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Session Artifacts" } } }
+    "对话产物": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Conversation Artifacts" } } }
     },
     "产物 (%lld)": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Artifacts (%lld)" } } }
@@ -7722,8 +7722,8 @@
     "读不到这份产物：%@": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn't read this artifact: %@" } } }
     },
-    "这个会话还没有产物": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No artifacts in this session yet" } } }
+    "这个对话还没有产物": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No artifacts in this conversation yet" } } }
     },
     "不能在这里预览的文件": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Files that can't be previewed here" } } }
@@ -7770,8 +7770,8 @@
     "复制登录网址": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Sign-In Link" } } }
     },
-    "复制会话链接": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Session Link" } } }
+    "复制对话链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Conversation Link" } } }
     },
     "复制路径": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Path" } } }

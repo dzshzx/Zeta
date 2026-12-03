@@ -64,7 +64,7 @@
   "@hostProbeUnknownSystem": {
     "description": "添加设备时查不到系统，填进 hostProbeUnsupported 的 system。"
   },
-  "hostProbeUnsupported": "Zeta 读取会话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}",
+  "hostProbeUnsupported": "Zeta 读取对话记录的程序仅支持 arm64 与 x86-64 架构的 Linux，当前设备为 {system}",
   "@hostProbeUnsupported": {
     "description": "添加设备、检查连接时的结果：那台的系统或 CPU 不支持。",
     "placeholders": {
@@ -208,13 +208,13 @@
   "@hubDeletedDevice": {
     "description": "设备已经删掉时界面上代替它名字的说法。"
   },
-  "hubListFailed": "无法读取会话列表：{reason}",
+  "hubListFailed": "无法读取对话列表：{reason}",
   "@hubListFailed": {
     "description": "侧栏会话列表的问题那一行：读不到这台的会话列表，后面是原因。",
     "placeholders": {
       "reason": {
         "type": "String",
-        "example": "连不上「lab」：网络不通"
+        "example": "连不上 lab：网络不通"
       }
     }
   },
@@ -228,7 +228,7 @@
       },
       "problem": {
         "type": "String",
-        "example": "没读到会话列表：网络不通"
+        "example": "没读到对话列表：网络不通"
       }
     }
   },
@@ -286,7 +286,7 @@
       }
     }
   },
-  "handoffStuck": "另一端的会话进程尚未退出，可以在终端中结束该进程后再试。",
+  "handoffStuck": "另一端的对话进程尚未退出，可以在终端中结束该进程后再试。",
   "@handoffStuck": {
     "description": "别处运行卡片的说明：那边的会话进程卡住没退出。"
   },
@@ -638,7 +638,7 @@
   "@mobileKeyRejected": {
     "description": "iOS 版：SSH 登录被拒时设备页和聊天页说的原因。"
   },
-  "mobileSessionGone": "该会话已不在列表中",
+  "mobileSessionGone": "该对话已不在列表中",
   "@mobileSessionGone": {
     "description": "iOS 版：点开的会话在会话列表里找不到了。"
   },

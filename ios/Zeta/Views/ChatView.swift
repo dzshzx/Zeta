@@ -15,7 +15,7 @@ struct ChatView: View {
                 .toolbar {
                     let artifacts = chat.artifacts ?? []
                     let link = chat.sessionLink ?? ""
-                    // MCP 服务器面板只有描述里有 mcp_panel 的工具有；会话产物有了才列出来；复制会话链接要有会话号，空白新对话没有
+                    // MCP 服务器面板只有描述里有 mcp_panel 的工具有；会话产物有了才列出来；复制对话链接要有会话号，空白新对话没有
                     let mcpPanel = model.harness(chat.harness, on: chat.backend).caps.mcpPanel
                     if mcpPanel || !artifacts.isEmpty || !link.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
@@ -28,7 +28,7 @@ struct ChatView: View {
                                     Button("产物 (\(artifacts.count))", systemImage: "folder") { artifactsShown = true }
                                 }
                                 if !link.isEmpty {
-                                    Button("复制会话链接", systemImage: "link") { UIPasteboard.general.string = link }
+                                    Button("复制对话链接", systemImage: "link") { UIPasteboard.general.string = link }
                                 }
                             }
                         }

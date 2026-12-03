@@ -262,7 +262,7 @@ func TestOpenServeErrorsAreExplained(t *testing.T) {
 		t.Errorf("arch: %v", err)
 	}
 	b.server.Close()
-	if _, err := OpenServe(b.shell, testHelper()); err == nil || !strings.HasPrefix(err.Error(), "连不上「zeta@127.0.0.1:") {
+	if _, err := OpenServe(b.shell, testHelper()); err == nil || !strings.HasPrefix(err.Error(), "连不上 zeta@127.0.0.1:") {
 		t.Errorf("offline: %v", err)
 	}
 }
@@ -367,7 +367,7 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	})
 	ev.waitFor(t, "the problem", func() bool { return len(ev.problems) == 1 })
 	<-s.loopDone // 停了：不会再连
-	if opens != 1 || !strings.HasPrefix(ev.problems[0], "连不上「") {
+	if opens != 1 || !strings.HasPrefix(ev.problems[0], "连不上 ") {
 		t.Errorf("opens %d, problems %q", opens, ev.problems)
 	}
 }

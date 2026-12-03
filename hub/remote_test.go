@@ -89,7 +89,7 @@ func TestRemoteDropsDeadConnection(t *testing.T) {
 	if h.Remote(x.ID) != r || link.Closed() {
 		t.Fatal("serve 答的出错不该丢掉连接")
 	}
-	link.OnCall(func(hubtest.Call) (json.RawMessage, error) { return nil, errors.New("连不上「box」") })
+	link.OnCall(func(hubtest.Call) (json.RawMessage, error) { return nil, errors.New("连不上 box") })
 	if _, err := r.Core.Defaults(context.Background()); err == nil {
 		t.Fatal("出错没有交回来")
 	}

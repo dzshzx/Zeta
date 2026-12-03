@@ -309,7 +309,7 @@ func TestUploadLinkDropIsALinkProblem(t *testing.T) {
 	}}
 	shell := NewShellWithTransport(host, testName)
 	r, err := p.Ensure(shell)
-	if err != nil || shell.LinkProblem(r) != "连不上「脚本主机」：连接断了" {
+	if err != nil || shell.LinkProblem(r) != "连不上 脚本主机：连接断了" {
 		t.Errorf("%v %+v → %q", err, r, shell.LinkProblem(r))
 	}
 }

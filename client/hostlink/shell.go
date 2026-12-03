@@ -98,7 +98,7 @@ func remoteLinkProblem(hostName string, r sshlink.Result) string {
 	if why == "" {
 		why = "连接断了"
 	}
-	return "连不上「" + hostName + "」：" + why
+	return "连不上 " + hostName + "：" + why
 }
 
 // Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件，命令都经 Transport 执行。
@@ -140,7 +140,7 @@ func (s Shell) Run(command string, stdin []byte, timeout time.Duration, plain bo
 	return s.Transport.Run(command, stdin, timeout, plain)
 }
 
-// LinkProblem：命令以 r 结束时是连接断了的话给一句话（「连不上「名字」：原因」），别的情况是空。
+// LinkProblem：命令以 r 结束时是连接断了的话给一句话（形如 `连不上 名字：原因`；名字不加「」，全角引号和前后的全角冒号挨着会空出一大截），别的情况是空。
 func (s Shell) LinkProblem(r sshlink.Result) string { return s.Transport.LinkProblem(r) }
 
 // LocalTimeZone 是交给那边的时区：TZ 环境变量，或系统时区的 IANA 名字；Windows 上 Go 拿不到 IANA 名字，

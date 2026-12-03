@@ -584,7 +584,7 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 func EnsureProgram(shell Shell, program *Program) error {
 	r, err := program.Ensure(shell)
 	if err != nil {
-		return errors.New("连不上「" + shell.DisplayName() + "」：" + err.Error())
+		return errors.New("连不上 " + shell.DisplayName() + "：" + err.Error())
 	}
 	if problem := shell.LinkProblem(r); problem != "" {
 		return errors.New(problem)
@@ -602,7 +602,7 @@ func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
 	}
 	p, err := shell.StartPlain(program.Command(shell.Name, "serve"))
 	if err != nil {
-		return nil, errors.New("连不上「" + shell.DisplayName() + "」：" + err.Error())
+		return nil, errors.New("连不上 " + shell.DisplayName() + "：" + err.Error())
 	}
 	return p, nil
 }

@@ -198,7 +198,7 @@ func TestSessionsExportInClientLanguage(t *testing.T) {
 		t.Fatalf("英文的导出：%v %q %v", got["title"], got["markdown"], got["file_name"])
 	}
 	gone := "cccccccc-0000-0000-0000-000000000003"
-	if r := c.call("sessions.export", `"session":"`+gone+`"`); r["error"] != "This session's transcript no longer exists" || r["code"] != "no_session" {
+	if r := c.call("sessions.export", `"session":"`+gone+`"`); r["error"] != "This conversation's transcript no longer exists" || r["code"] != "no_session" {
 		t.Fatalf("英文的出错：%v", r)
 	}
 }

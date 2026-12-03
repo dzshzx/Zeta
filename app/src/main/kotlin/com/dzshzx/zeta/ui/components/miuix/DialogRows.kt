@@ -77,8 +77,8 @@ fun DialogOptionRow(
 
 /**
  * 对话框里一组选项或一个字段的小标题（问题、表单项、清单的一节）：和输入框上方的字段名同一个样子（[FieldLabel]），下面可接一句
- * [summary]（[SmallNote]，[error] 时是报错色）。上下边距固定在这里；左右由所在位置给 [modifier]：PageDialog 的 customContent 里给
- * DialogContentPadding（和选项行的字对齐），ConfirmDialog 的 content 里已经留好。
+ * [summary]（[SmallNote]，[error] 时行首带出错图标）。上下边距固定在这里；左右由所在位置给 [modifier]：PageDialog 的 customContent
+ * 里给 DialogContentPadding（和选项行的字对齐），ConfirmDialog 的 content 里已经留好。
  */
 @Composable
 fun DialogSectionTitle(

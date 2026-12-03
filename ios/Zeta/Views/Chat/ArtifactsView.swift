@@ -17,7 +17,7 @@ struct ArtifactsSheet: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if artifacts.isEmpty {
-                        Text("这个会话还没有产物").foregroundStyle(.secondary).padding(.horizontal, 16)
+                        Text("这个对话还没有产物").foregroundStyle(.secondary).padding(.horizontal, 16)
                     }
                     if !images.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
@@ -39,7 +39,7 @@ struct ArtifactsSheet: View {
                 .padding(.vertical, 12)
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("会话产物")
+            .navigationTitle("对话产物")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ArtifactInfo.self) { item in ArtifactDocumentView(item: item) }
             .toolbar {

@@ -57,7 +57,7 @@ object CoreStrings {
     fun stepShellNoOutputExit(code: String): String = catalog.say("stepShellNoOutputExit", mapOf("code" to code))
 
     /**
-     * 「上下文已清空，下面是新的会话」
+     * 「上下文已清空，下面是新的对话」
      *
      * 对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。
      */
@@ -197,7 +197,7 @@ object CoreStrings {
     fun noticeClaudeExitedDetail(tool: String, code: String, detail: String): String = catalog.say("noticeClaudeExitedDetail", mapOf("tool" to tool, "code" to code, "detail" to detail))
 
     /**
-     * 「会话已转到电脑终端继续」
+     * 「对话已转到电脑终端继续」
      *
      * 对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。
      */
@@ -309,14 +309,14 @@ object CoreStrings {
     fun rewindTurnRunning(): String = catalog.say("rewindTurnRunning")
 
     /**
-     * 「会话记录中未找到这条消息（上下文压缩之前的消息无法修改）」
+     * 「对话记录中未找到这条消息（上下文压缩之前的消息无法修改）」
      *
      * 剪会话没成的原因：会话记录里没有这条消息。
      */
     fun rewindTargetNotFound(): String = catalog.say("rewindTargetNotFound")
 
     /**
-     * 「该会话在其他位置有新内容，请重新打开后再试」
+     * 「该对话在其他位置有新内容，请重新打开后再试」
      *
      * 剪会话没成的原因：别处给会话加了新内容。
      */
@@ -330,7 +330,7 @@ object CoreStrings {
     fun rewindSplitsToolCall(): String = catalog.say("rewindSplitsToolCall")
 
     /**
-     * 「无法写入会话记录」
+     * 「无法写入对话记录」
      *
      * 剪会话没成的原因：Claude Code 写不进会话记录。
      */
@@ -512,7 +512,7 @@ object CoreStrings {
     fun errConvNotOpen(): String = catalog.say("errConvNotOpen")
 
     /**
-     * 「该会话正被其他位置的 Claude Code 占用，请先接管会话」
+     * 「该对话正被其他位置的 Claude Code 占用，请先接管对话」
      *
      * 出错应答：发消息时会话正被别处的 Claude Code 占着。
      */
@@ -659,7 +659,7 @@ object CoreStrings {
     fun errAllowAllAgyOnly(): String = catalog.say("errAllowAllAgyOnly")
 
     /**
-     * 「正在等待 Claude Code 回退会话，请完成后再发送」
+     * 「正在等待 Claude Code 回退对话，请完成后再发送」
      *
      * 出错应答：正在剪会话时发了消息。
      */
@@ -687,7 +687,7 @@ object CoreStrings {
     fun errRewindUnknownMessage(): String = catalog.say("errRewindUnknownMessage")
 
     /**
-     * 「该对话尚无会话记录，无法创建分支」
+     * 「该对话尚无记录，无法创建分支」
      *
      * 出错应答：还没有会话记录的对话不能分支。
      */
@@ -715,7 +715,7 @@ object CoreStrings {
     fun errEarlierBusy(): String = catalog.say("errEarlierBusy")
 
     /**
-     * 「会话记录已在其他位置被修改，请重新打开该对话后再查看更早内容」
+     * 「对话记录已在其他位置被修改，请重新打开该对话后再查看更早内容」
      *
      * 出错应答：载入更早的一页时会话记录对不上了。
      */
@@ -750,7 +750,7 @@ object CoreStrings {
     fun errResendEmpty(): String = catalog.say("errResendEmpty")
 
     /**
-     * 「当前主机不支持获取会话记录中的图片」
+     * 「当前主机不支持获取对话记录中的图片」
      *
      * 取不回图的原因：没有取会话记录里的图的办法。
      */
@@ -785,7 +785,7 @@ object CoreStrings {
     fun errRenameNoSession(): String = catalog.say("errRenameNoSession")
 
     /**
-     * 「未找到该会话的记录文件，无法重命名」
+     * 「未找到该对话的记录文件，无法重命名」
      *
      * 出错应答：改名时找不到会话记录。
      */
@@ -799,7 +799,7 @@ object CoreStrings {
     fun previewImage(): String = catalog.say("previewImage")
 
     /**
-     * 「来自会话 {name}：{body}」
+     * 「来自对话 {name}：{body}」
      *
      * 搜索结果的片段：另一个会话发来的消息，name 是发信会话的名字，body 是原文。
      */
@@ -827,7 +827,7 @@ object CoreStrings {
     fun exportCombinedTitle(count: Int): String = catalog.say("exportCombinedTitle", mapOf("count" to count))
 
     /**
-     * 「来自会话 {name}」
+     * 「来自对话 {name}」
      *
      * 导出里另一个会话发来的消息的小标题，name 是发信会话的名字。
      */
@@ -1303,7 +1303,7 @@ object CoreStrings {
     fun errIdleMinutes(max: String): String = catalog.say("errIdleMinutes", mapOf("max" to max))
 
     /**
-     * 「该会话的记录已不存在」
+     * 「该对话的记录已不存在」
      *
      * 出错应答（code 是 no_session）：会话记录不在了。
      */
@@ -1807,7 +1807,7 @@ object CoreStrings {
     fun cfgAgentNoDescription(tool: String): String = catalog.say("cfgAgentNoDescription", mapOf("tool" to tool))
 
     /**
-     * 「思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话」
+     * 「思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话」
      *
      * Subagent 页出错：effort 不是认得的档位。
      */
@@ -1982,14 +1982,14 @@ object CoreStrings {
     fun toolScheduleWakeup(): String = catalog.say("toolScheduleWakeup")
 
     /**
-     * 「向 Subagent 或其他会话发送消息」
+     * 「向 Subagent 或其他对话发送消息」
      *
      * 工具权限页 SendMessage 一行的说明。
      */
     fun toolSendMessage(): String = catalog.say("toolSendMessage")
 
     /**
-     * 「列出可发送消息的 Subagent 和会话」
+     * 「列出可发送消息的 Subagent 和对话」
      *
      * 工具权限页 ListAgents 一行的说明。
      */
@@ -2199,7 +2199,7 @@ object CoreStrings {
     fun errHarnessLocked(): String = catalog.say("errHarnessLocked")
 
     /**
-     * 「Antigravity 会话不支持编辑、撤回、还原代码或分支」
+     * 「Antigravity 对话不支持编辑、撤回、还原代码或分支」
      *
      * 出错应答：对 agy 会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
      */

@@ -40,7 +40,7 @@ func TestHistoryPeerMessages(t *testing.T) {
 	}
 }
 
-// 搜索按正文搜，正文前加「来自会话 名字：」（片段围着命中处截，开头可能截掉），没有外壳；导出写成「来自会话」一节
+// 搜索按正文搜，正文前加「来自对话 名字：」（片段围着命中处截，开头可能截掉），没有外壳；导出写成「来自对话」一节
 func TestPeerMessageSearchAndExport(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-4777-8777-777777777777"
@@ -56,14 +56,14 @@ func TestPeerMessageSearchAndExport(t *testing.T) {
 			snippet = asString(m["snippet"])
 		}
 	}
-	if !strings.Contains(snippet, "会话 home-repo-e8：") || !strings.Contains(snippet, "needle") || strings.Contains(snippet, "cross-session") {
+	if !strings.Contains(snippet, "对话 home-repo-e8：") || !strings.Contains(snippet, "needle") || strings.Contains(snippet, "cross-session") {
 		t.Errorf("片段 %q", snippet)
 	}
 	markdown, _, err := exportSession(file, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(markdown, "## 来自会话 home-repo-e8\n\n场馆图 needle 已补进仓") || strings.Contains(markdown, "cross-session") {
+	if !strings.Contains(markdown, "## 来自对话 home-repo-e8\n\n场馆图 needle 已补进仓") || strings.Contains(markdown, "cross-session") {
 		t.Errorf("导出：%s", markdown)
 	}
 }
