@@ -1,97 +1,40 @@
 #!/bin/bash
-# 结果卡片：Claude 在后台屏上用过手机工具、一轮结束时 Zeta 不在前台，测试屏底部弹出结果卡片，完成通知归进不提醒的组；
-# 再按 CLOSE 关掉它：open（默认，点“回到对话”，Zeta 回到前台、停在这个对话上）、swipe（从标题行往下拖）、back（返回键）。
-# 悬浮层画在测试屏上（phoneDisplay 指到 $DISPLAY_ID），不碰真屏。Claude 真跑一轮，约 1–3 分钟：
-#   ZETA_PHONE_OWNER=<任务名> ZETA_PHONE_RUN_TIMEOUT=300 [CLOSE=swipe] tools/phone-run tools/phone-tests/result-card.sh
-# 截图（sent.png、card.png、after-*.png、back.png）在产物目录里，看卡片的位置、样子和回到的是不是这个对话。
-# 测试建的会话按标记找出来，收尾时删掉。手机工具要已在 Claude Code 的设置里放行，否则这一轮会停在“需要你确认”上。
+# 结果卡片的窗口真的挂上、按返回键收起：假 Claude 剧本 fake/result-card.jsonl 经 Zeta 调一次 open_app（在后台屏幕上开设置），
+# 脚本把测试版压到后台再放标记让这一轮结束，测试屏上应出现标题 ZetaResultCard 的窗口；按返回键后它收起。悬浮窗挂在无障碍服务上，
+# 原生 Android 就能代表，只在模拟器上跑。发出去就压到后台：这一轮整个在 Zeta 不在前台时跑完，和用户发完就切走一样。弹不弹、卡片上的按钮、往下拖收起由 ResultCardTest、ResultCardPolicyTest 管，样子见 ResultCardShots。
+# 不等真模型，几十秒：
+#   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/result-card.sh
+# 假 Claude 不写会话记录，没有要删的测试会话；phone-run 收尾的 vd stop 删掉剧本。截图 card.png、after-back.png 在产物目录里。
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
 
-MARK="zeta-result-card-test-$(date +%s)"
-CLOSE=${CLOSE:-open}
-
-cleanup() {
-  set +e
-  android "am force-stop $PKG"
-  reap_marked "$MARK"
-}
-trap cleanup EXIT
-
-# 悬浮层的“主屏”phone-run 已经指到测试屏（phoneDisplay）
-
-W=1220
-H=2656
-
-card_frame() {
-  # 卡片窗口的范围：l t r b（没有就空）。awk 读完全部输入再退出：提前 exit 会写断 vd 的管道（退出码 120）
-  android "dumpsys window windows" | awk '/Window\{.*ZetaResultCard/ { found = 1 } found && !done && /frame=\[/ { match($0, /frame=\[[-0-9]+,[-0-9]+\]\[[-0-9]+,[-0-9]+\]/); f = substr($0, RSTART + 6, RLENGTH - 6); gsub(/[\[\]]/, " ", f); gsub(/,/, " ", f); print f; done = 1 }'
+card() { [[ $(android "dumpsys window windows | grep -c 'Window{.*ZetaResultCard'; true" | tr -d '\r') -gt 0 ]]; }
+no_card() { ! card; }
+# 测试版的界面真的停下了（onStop 过）：别的应用盖上来以后，系统要等它空闲下来才停下被盖住的 activity，最多约 10 秒；
+# 停下之前 Zeta 还算在前台，这时结束的一轮不弹卡片
+ui_stopped() {
+  android "dumpsys activity activities | grep -A40 'Hist.*$PKG/' | grep -m1 -oE ' state=[A-Z_]+'" | grep -q STOPPED
 }
 
-send_turn() {
-  send "$1"
-  sleep 2
-  vd shot sent.png
-  background
+vd fake "$HERE/fake/result-card.jsonl" >/dev/null
+send result-card
+background
+until_ok 20 ui_stopped || { echo "压到后台 20 秒了测试版的界面还没停下"; exit 1; }
+mark away
+until_ok 30 card || {
+  vd shot no-card.png >/dev/null
+  echo "这一轮结束后 30 秒没等到结果卡片的窗口；前台：$(resumed)"
+  find_log
+  echo "假 Claude 的日志：${log:-没有}"
+  [[ -z $log ]] || android "tail -c 600 $log"
+  echo "运行日志末尾："
+  android "tail -n 8 /data/user/0/$PKG/files/diag/events.jsonl" || true
+  exit 1
 }
-
-wait_card() {
-  local frame=''
-  for _ in $(seq 1 60); do
-    frame=$(card_frame)
-    [[ -n $frame ]] && break
-    sleep 2
-  done
-  if [[ -z $frame ]]; then
-    echo "等了约 3 分钟没等到结果卡片"
-    vd shot no-card.png
-    # 进程、无障碍服务还在不在，系统有没有杀掉或冻结它；再把 Zeta 拉回来看这一轮停在哪
-    echo "进程：$(android "pidof $PKG" || echo 不在)"
-    echo "无障碍服务启用着：$(android "settings get secure enabled_accessibility_services" | tr ':' '\n' | grep -c "$PKG/" || true)"
-    android "logcat -d -t 3000 | grep -E '$PKG' | grep -iE 'kill|died|freez|greeze|frozen|anr|unbind|disconnect' | tail -20" || true
-    vd launch
-    sleep 3
-    vd shot no-card-chat.png
-    exit 1
-  fi
-  sleep 1.5
-  vd shot card.png
-  echo "卡片的窗口：$frame"
-  FRAME=($frame)
-}
-
-gone() {
-  sleep 1.5
-  [[ -z $(card_frame) ]] || { echo "卡片没收起（$1）"; vd shot "after-$1.png"; exit 1; }
-  vd shot "after-$1.png"
-  echo "卡片已收起（$1）"
-}
-
-silent_notice() {
-  # 完成通知（id 2）还在通知栏里，但归在不提醒的组里（弹了卡片就不响铃）。只看键、组这几项，不看通知内容
-  echo "完成通知的记录："
-  notice 2 | grep -E "NotificationRecord|groupKey|mGroup|group=|gr[ou]*pAlert|flags=" | head -12 || true
-}
-
-# 一轮：在后台屏上开计算器
-send_turn "$MARK:%sUse%sthe%sphone%stools%sto%sopen%sthe%sCalculator%sapp%son%sthe%sbackground%sscreen,%sthen%sreply%swith%sone%sshort%ssentence." x
-wait_card x
-silent_notice
-case $CLOSE in
-  swipe)
-    vd swipe $((W / 2)) $((FRAME[1] + 150)) $((W / 2)) $((H - 20)) 250
-    gone swipe
-    ;;
-  back)
-    vd key 4
-    gone back
-    ;;
-  *)
-    # 按钮行：卡片下沿往上 12dp 边距 + 20dp 留白 + 半个按钮（22dp），520dpi 下 1dp = 3.25px；“回到对话”在右半边
-    vd tap $((W * 3 / 4)) $((FRAME[3] - 176))
-    gone open
-    sleep 2
-    vd shot back.png
-    echo "前台：$(resumed)"
-    ;;
-esac
+sleep 1.5 # 等进场动画放完再截图
+vd shot card.png >/dev/null
+echo "结果卡片的窗口挂上了"
+vd key 4 >/dev/null
+until_ok 10 no_card || { vd shot after-back.png >/dev/null; echo "按返回键后 10 秒卡片还在"; exit 1; }
+vd shot after-back.png >/dev/null
+echo "按返回键后卡片收起了"
