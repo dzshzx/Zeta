@@ -207,7 +207,7 @@ class MainActivity : ComponentActivity() {
 
 /** [conversationRequests] 变了：外面要求切到某个对话（对话已经切好），关掉盖在聊天页上的页面和侧栏。 */
 @Composable
-private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
+internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     val pages = rememberPageStack()
     /** 回到聊天页：收起侧栏和盖在上面的页面。[keepSetup] 时进行中的安装、登录不打断。 */

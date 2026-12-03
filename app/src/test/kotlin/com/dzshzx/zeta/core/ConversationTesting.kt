@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.convTurnOf
 import com.dzshzx.zeta.core.conv.replyJson
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
@@ -601,7 +602,10 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         main.post { conversation.handoff.applyHubState(handing = false, problem = problem) }
     }
 
-    override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? = null
+    /** 和中枢一样发 `chat.artifact_read`，按 [respond] 的应答读出正文；默认答 null（读不到）。 */
+    override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? =
+        (op(conversation, "chat.artifact_read") { put("name", name) }.getOrNull() as? JsonObject)
+            ?.let(::artifactContentOf)
 
     override fun syncPhoneConfig() = Unit
 
