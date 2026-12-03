@@ -79,7 +79,6 @@ import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -91,6 +90,8 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
+import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
@@ -299,7 +300,7 @@ fun SessionPane(
             modifier
                 .width(width)
                 .fillMaxSize()
-                .background(conversationPaneContainerColor())
+                .background(paneBaseColor())
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Vertical + WindowInsetsSides.Start,
@@ -1162,6 +1163,10 @@ private fun SearchCapsule(
         onExpandedChange = { expanded = it },
         modifier = modifier,
         label = Strings.sidebarSearch(),
+        // 输入框默认取 surfaceContainerHigh；深色下它和提了一档的侧栏同色，改取侧栏里卡片的颜色
+        color =
+            if (MiuixTheme.colorScheme.isDark) paneCardColor()
+            else MiuixTheme.colorScheme.surfaceContainerHigh,
     )
 }
 
@@ -1269,7 +1274,7 @@ private fun SessionRow(
         // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单
         LongPressMenu(entries = menu, enabled = !selecting) {
             SessionRowSurface(
-                background = if (selected) colors.surfaceContainer else Color.Transparent,
+                background = if (selected) paneCardColor() else Color.Transparent,
                 modifier =
                     Modifier.combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -1338,8 +1343,7 @@ private fun RowScope.SessionRowContent(
     showPin: Boolean,
     snippet: String?,
     highlight: String,
-    ringColor: Color =
-        if (selected) MiuixTheme.colorScheme.surfaceContainer else conversationPaneContainerColor(),
+    ringColor: Color = if (selected) paneCardColor() else paneBaseColor(),
 ) {
     SessionHarnessMark(
         harness = session.harness,
@@ -1481,8 +1485,7 @@ private fun SessionHarnessMark(
     harness: String,
     live: Boolean,
     selected: Boolean,
-    ringColor: Color =
-        if (selected) MiuixTheme.colorScheme.surfaceContainer else conversationPaneContainerColor(),
+    ringColor: Color = if (selected) paneCardColor() else paneBaseColor(),
 ) {
     val colors = MiuixTheme.colorScheme
     val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
