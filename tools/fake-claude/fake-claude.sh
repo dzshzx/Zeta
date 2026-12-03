@@ -263,7 +263,7 @@ await_zeta() {
       unset "AWAIT[$ASKED]"
       return 1
     fi
-    poll 1000
+    poll 200
   done
   ANSWER=${RESP[$ASKED]}
   unset "AWAIT[$ASKED]" "RESP[$ASKED]"
@@ -663,7 +663,8 @@ while :; do
   elif [ -n "$EOF" ]; then
     exit 0
   else
-    poll 1000
+    # 闲着时每 200 毫秒看一眼剧本：测试收尾删掉剧本后要等它退出，看得勤一点收尾就快
+    poll 200
     # 剧本删了（vd stop）：闲着的假 Claude 自己退出，之后再起的就是真的 claude
     [ -f "$SCENARIO" ] || [ ${#QUEUE[@]} -gt 0 ] || exit 0
   fi
