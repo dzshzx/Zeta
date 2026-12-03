@@ -49,7 +49,7 @@ class StreamingMarkdownState {
 data class StreamingMarkdownTarget(
     val content: String,
     val isStreaming: Boolean,
-    val style: MarkdownInlineStyle = MarkdownInlineStyle.Default,
+    val style: MarkdownInlineStyle,
 )
 
 suspend fun consumeStreamingMarkdownTargets(

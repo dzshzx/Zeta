@@ -26,7 +26,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val PickerRowShape = SquircleShape(12.dp)
+private val PickerRowShape = SquircleShape(ZetaCorner.M)
 
 /** 按下的高亮往左右各伸出所在内容区多少：行里的图标和文字仍对齐内容区的左右缘。 */
 private val PickerRowBleed = 8.dp

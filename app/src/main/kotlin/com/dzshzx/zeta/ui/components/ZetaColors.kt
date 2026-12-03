@@ -38,3 +38,14 @@ val Colors.accentCyan: Color
 
 val Colors.accentPurple: Color
     get() = Color(0xFF8C5CF5)
+
+/** 用户消息的气泡：浅淡的蓝灰，和回答的白底分开。Miuix 没有对应的槽（聊天气泡是 Zeta 自己画的）。 */
+val Colors.userBubble: Color
+    get() = if (isDark) Color(0xFF202634) else Color(0xFFEEF2FA)
+
+/** 文件改动里新增行的字：浅色下和成功的字同一档深绿，深色下比 [success] 亮一点，铺在绿色淡底上也读得清。 */
+val Colors.diffAdded: Color
+    get() = if (isDark) Color(0xFF5BC27A) else Color(0xFF1E8E3E)
+
+/** 模拟点按、滑动的指示色（照 Eta 偏科技感的蓝）：盖在别的应用上、由原生 View 画，不随 Zeta 的主题变。 */
+val GestureIndicatorColor = Color(0xFF2879FB)

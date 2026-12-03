@@ -78,7 +78,7 @@ class MarkdownDocumentBuilderTest {
     @Test
     fun unchangedBlocksAreReusedUntilTheStyleChanges() {
         val builder = MarkdownDocumentBuilder(MarkdownMathLayoutCache(FakeMathEngine()))
-        fun build(source: String, style: MarkdownInlineStyle = MarkdownInlineStyle.Default) =
+        fun build(source: String, style: MarkdownInlineStyle = TestInlineStyle) =
             builder.build(
                 root = MarkdownParser(GFMFlavourDescriptor()).buildMarkdownTreeFromString(source),
                 renderedSource = source,
@@ -91,8 +91,7 @@ class MarkdownDocumentBuilderTest {
         assertNotSame(first.blocks[1], second.blocks[1])
         assertEquals(listOf("P:第一段", "P:第二段写完了"), describe(second.blocks))
 
-        val restyled =
-            build("第一段\n\n第二段写完了", MarkdownInlineStyle.Default.copy(linkColor = Color.Red))
+        val restyled = build("第一段\n\n第二段写完了", TestInlineStyle.copy(linkColor = Color.Red))
         assertNotSame(second.blocks[0], restyled.blocks[0])
     }
 }

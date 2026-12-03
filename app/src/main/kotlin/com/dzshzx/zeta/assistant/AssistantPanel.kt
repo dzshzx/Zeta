@@ -92,6 +92,7 @@ import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -115,7 +116,7 @@ private val OpenDistance = 56.dp
 /** 回答面板顶上离状态栏至少留出的高度：再高就在回答区里滚动（照 Eta 的 maxHeight - 88dp）。 */
 private val SheetTopGap = 88.dp
 
-private val SheetCornerRadius = 32.dp
+private val SheetCornerRadius = ZetaCorner.XXXXL
 
 /** 浮窗这一次的动画状态。 */
 @Stable
@@ -792,7 +793,7 @@ private fun ProblemNote(text: String, colors: AssistantColors) {
                 Modifier.miuixAssistantCapsule(
                         colors = colors,
                         elevation = AssistantCapsuleElevation.Chip,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(ZetaCorner.L),
                     )
                     .padding(horizontal = 14.dp, vertical = 10.dp),
         )

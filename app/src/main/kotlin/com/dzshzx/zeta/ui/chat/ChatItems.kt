@@ -54,7 +54,6 @@ import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
@@ -70,6 +69,7 @@ import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
+import com.dzshzx.zeta.ui.components.userBubble
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
 import com.dzshzx.zeta.ui.markdown.LocalTextFinder
@@ -258,18 +258,13 @@ private fun UserImages(item: UserItem, last: Boolean) {
 @Composable
 private fun UserTextBubble(item: UserItem, editing: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val text = remember(item.text, answer) { markdownSourceText(item.text, answer) }
     Column(
         modifier =
             Modifier.widthIn(max = 316.dp)
                 .clip(UserBubbleShape)
-                // 气泡是聊天页自己画的，Miuix 没有对应的配色：浅淡的蓝灰，和回答的白底分开
-                .background(
-                    if (dark) Color(0xFF202634) else Color(0xFFEEF2FA),
-                    UserBubbleShape,
-                )
+                .background(colors.userBubble, UserBubbleShape)
                 .then(
                     if (editing) Modifier.border(1.dp, colors.primary, UserBubbleShape)
                     else Modifier,

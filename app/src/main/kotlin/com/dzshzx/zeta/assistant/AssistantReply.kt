@@ -50,6 +50,7 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
@@ -273,7 +274,7 @@ private fun QuestionBubble(entry: ReplyEntry.Question) {
 /** 问题上面的小附件：带上的屏幕截图缩略图和应用名。 */
 @Composable
 private fun ScreenAttachment(screen: ScreenChip, colors: AssistantColors) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(ZetaCorner.M)
     Row(
         modifier =
             Modifier.widthIn(max = 260.dp)

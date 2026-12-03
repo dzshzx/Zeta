@@ -80,6 +80,8 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
+import com.dzshzx.zeta.ui.components.FoldEnter
+import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusMark
 import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
@@ -589,8 +591,8 @@ private fun ColumnScope.ThoughtLine(thought: String) {
     if (shown) last = thought
     AnimatedVisibility(
         visible = shown,
-        enter = fadeIn(tween(220)) + expandVertically(tween(220)),
-        exit = fadeOut(tween(220)) + shrinkVertically(tween(220)),
+        enter = FoldEnter,
+        exit = FoldExit,
     ) {
         Text(
             text = last,

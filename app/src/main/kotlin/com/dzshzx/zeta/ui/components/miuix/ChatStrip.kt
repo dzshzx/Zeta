@@ -37,10 +37,10 @@ private val ChatStripShape = SquircleShape(ZetaCorner.XL)
 /** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp
 
-/** 条的右边留白：行尾的 32dp 图标键自带 8dp 空，图标右缘落在离边 12dp 处。 */
+/** 条的右边留白：行尾的图标键（`IconButtonSize.Small`，30dp）自带 7dp 空，图标右缘落在离边 11dp 处。 */
 private val ChatStripEnd = 4.dp
 
-/** 条和条内一行的最小高：一个 32dp 图标键上下各留 2 到 3dp。 */
+/** 条和条内一行的最小高：一个 30dp 图标键上下各留 1dp。 */
 private val ChatStripLine = 32.dp
 
 /**
@@ -169,7 +169,7 @@ fun ChatStripItem(
     }
 }
 
-/** 条上的小图标键：32dp 的平按钮，16dp 图标；默认是读得清的灰。 */
+/** 条上的小图标键：`IconButtonSize.Small` 的平按钮（30dp），16dp 图标；默认是读得清的灰。 */
 @Composable
 fun ChatStripAction(
     icon: ImageVector,

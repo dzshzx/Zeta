@@ -290,7 +290,7 @@ private fun trailingContainerColor(busy: Boolean, canSubmit: Boolean, colors: As
 private fun trailingIconTint(busy: Boolean, canSubmit: Boolean, colors: AssistantColors) =
     when {
         canSubmit -> colors.onAccent
-        busy -> if (colors.dark) Color(0xFF17191E) else Color.White
+        busy -> if (colors.dark) colors.content else Color.White
         else -> colors.inputTertiary.copy(alpha = 0.42f)
     }
 

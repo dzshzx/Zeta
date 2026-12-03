@@ -52,6 +52,7 @@ import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.diffAdded
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -584,12 +585,21 @@ private fun rememberDiffPalette(): DiffPalette {
     val ink = MiuixTheme.colorScheme.onBackground
     val error = MiuixTheme.colorScheme.error
     val success = MiuixTheme.colorScheme.success
-    return remember(dark, ink, error, success) { diffPalette(dark, ink, error, success) }
+    val added = MiuixTheme.colorScheme.diffAdded
+    return remember(dark, ink, error, success, added) {
+        diffPalette(dark, ink, error, success, added)
+    }
 }
 
-private fun diffPalette(dark: Boolean, ink: Color, error: Color, success: Color): DiffPalette =
+private fun diffPalette(
+    dark: Boolean,
+    ink: Color,
+    error: Color,
+    success: Color,
+    added: Color,
+): DiffPalette =
     DiffPalette(
-        added = if (dark) Color(0xFF5BC27A) else Color(0xFF1E8E3E),
+        added = added,
         removed = if (dark) error.copy(alpha = 0.95f) else error,
         addedBackground = success.copy(alpha = if (dark) 0.17f else 0.12f),
         removedBackground = error.copy(alpha = if (dark) 0.18f else 0.10f),

@@ -29,15 +29,7 @@ data class MarkdownInlineStyle(
     val codeBackground: Color,
     val strongColor: Color = Color.Unspecified,
     val codeColor: Color = Color.Unspecified,
-) {
-    companion object {
-        val Default =
-            MarkdownInlineStyle(
-                linkColor = Color(0xFF3482FF),
-                codeBackground = Color(0x1F808080),
-            )
-    }
-}
+)
 
 data class MarkdownInlineContent(
     val text: AnnotatedString,

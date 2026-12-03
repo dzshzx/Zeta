@@ -2,8 +2,8 @@ package com.dzshzx.zeta.ui.chat
 
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.StreamingGfmParserSession
+import com.dzshzx.zeta.ui.markdown.TestInlineStyle
 import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.findSegments
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
@@ -99,7 +99,7 @@ class ChatFindTest {
             "# 标题\n\n**粗体** 和 [链接](https://example.com/zeta) 文字\n\n- 第一项\n- 第二项\n\n> 引用 zeta\n\n```\ncode zeta\n```\n\n| a | b |\n|---|---|\n| 1 | zeta |\n"
         val document =
             StreamingGfmParserSession()
-                .parse(source, isComplete = true, style = MarkdownInlineStyle.Default)
+                .parse(source, isComplete = true, style = TestInlineStyle)
                 .document
         val texts = document.findSegments().map { it.second }
         assertEquals(
@@ -145,7 +145,7 @@ class ChatFindTest {
     /** 查找的可查文字按消息记下：同一段回答不重解析，也不进回答显示共用的缓存；改了的重算，不在列表里的丢掉。 */
     @Test
     fun answerSegmentsAreKeptPerMessage() {
-        val segments = FindSegments(MarkdownInlineStyle.Default)
+        val segments = FindSegments(TestInlineStyle)
         val answer = AnswerItem("a1", "**粗体** findme 段落", streaming = false)
         val items =
             listOf(
@@ -156,7 +156,7 @@ class ChatFindTest {
         val first = segments.of(items) { it }
         assertEquals(listOf("u1", "a1"), first.map { it.itemId })
         assertEquals("粗体 findme 段落", first[1].text)
-        assertNull(staticMarkdownDocumentCache.get(answer.text, MarkdownInlineStyle.Default))
+        assertNull(staticMarkdownDocumentCache.get(answer.text, TestInlineStyle))
         // 再算一遍：同一段回答拿的是记下的那份
         assertSame(first[1], segments.of(items) { it }[1])
         // 改了的（编辑后同一项换了内容）重算

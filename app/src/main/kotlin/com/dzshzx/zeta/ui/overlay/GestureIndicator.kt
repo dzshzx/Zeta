@@ -21,6 +21,8 @@ import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
+import androidx.compose.ui.graphics.toArgb
+import com.dzshzx.zeta.ui.components.GestureIndicatorColor
 import kotlin.math.min
 
 /**
@@ -155,9 +157,6 @@ internal object GestureIndicator {
     private const val SWIPE_FADE_MS = 160L
 }
 
-/** Eta 的指示色（偏科技感的蓝）。 */
-private const val IndicatorColor = 0xFF2879FB.toInt()
-
 private abstract class IndicatorView(context: Context) : View(context) {
     abstract fun start(onFinished: () -> Unit)
 
@@ -170,7 +169,8 @@ private class PressIndicatorView(
     private val longPress: Boolean,
     private val holdMs: Long,
 ) : IndicatorView(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = IndicatorColor }
+    private val paint =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = GestureIndicatorColor.toArgb() }
     private val density = resources.displayMetrics.density
 
     override fun start(onFinished: () -> Unit) {
@@ -234,7 +234,7 @@ private class SwipeIndicatorView(
 ) : IndicatorView(context) {
     private val paint =
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = IndicatorColor
+            color = GestureIndicatorColor.toArgb()
             strokeCap = Paint.Cap.ROUND
             strokeJoin = Paint.Join.ROUND
         }
