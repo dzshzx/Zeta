@@ -1,20 +1,15 @@
 package com.dzshzx.zeta.assistant
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -28,8 +23,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,12 +45,11 @@ import com.dzshzx.zeta.ui.chat.ThoughtBlock
 import com.dzshzx.zeta.ui.chat.WorkStepRow
 import com.dzshzx.zeta.ui.chat.titleSaid
 import com.dzshzx.zeta.ui.chat.workIcon
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
-import com.dzshzx.zeta.ui.components.miuix.Chevron
+import com.dzshzx.zeta.ui.components.miuix.FoldBlock
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.PulsingText
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
@@ -65,8 +59,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 回答面板里的几样照 Eta 浮窗里的对话（GPL-3.0）：用户气泡的外形和配色拷自 ui/components/ChatMessageItem.kt
-// 的 UserMessageBubble（assistantOverlay），工作过程那一行拷自 ui/components/AgentWorkProcess.kt 的
-// AgentWorkHeader；回答正文和复制键用 Zeta 聊天页的 AnswerBlock（它本来就照 Eta 的 AgentMessageBlock）。
+// 的 UserMessageBubble（assistantOverlay），工作过程那一行的文字照 ui/components/AgentWorkProcess.kt 的
+// AgentWorkHeader；那一行的样子和回答正文、复制键用 Zeta 聊天页的零件（FoldHeaderRow、AnswerBlock，后者本来就照 Eta 的
+// AgentMessageBlock）。
 
 /** 浮窗上带上的屏幕：哪个应用、截图缩略图。 */
 @Immutable
@@ -327,88 +322,53 @@ internal fun ScreenThumbnail(thumbnail: ImageBitmap?, colors: AssistantColors) {
     }
 }
 
-/** 时间线标题行与节点槽位共用的几何尺寸（照 Eta），保证图标中心与首行文字中线对齐。 */
-private val WorkRowHeight = 30.dp
-private val WorkGutterWidth = 18.dp
-private val WorkGutterGap = 8.dp
-
-/** 一组思考和工具调用：折叠成一行（照 Eta 的 AgentWorkHeader，浮窗里默认不展开），点开是逐步的时间线。 */
+/**
+ * 一组思考和工具调用：折叠成一行（浮窗里默认不展开），点开是逐步的时间线。浮窗里没有卡片，标题行和下面的每一步同是卡片里一步那一级 （[FoldHeaderLevel.Step]），左右由这里的
+ * 16 给，和回答正文对齐。
+ */
 @Composable
 private fun WorkRow(item: WorkItem) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-        WorkHeader(
-            text = WorkSummary.text(item),
-            working = item.running,
-            icon = workIcon(item.steps.lastOrNull { it.running }),
-            expanded = expanded,
-            onClick = { expanded = !expanded },
-        )
-        AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
-            // 悬浮窗没有 Miuix Scaffold，不能挂长按弹层；展开后仍可经路径条复制。
-            CompositionLocalProvider(LocalLongPressMenuEnabled provides false) {
-                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                    item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) }
-                }
-            }
+    FoldBlock(
+        open = expanded,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        header = {
+            FoldHeaderRow(
+                icon = workIcon(item.steps.lastOrNull { it.running }),
+                title = WorkSummary.text(item),
+                expanded = expanded,
+                onClick = { expanded = !expanded },
+                level = FoldHeaderLevel.Step,
+                iconTint = workTint(item.running),
+                active = item.running,
+            )
+        },
+    ) {
+        // 悬浮窗没有 Miuix Scaffold，不能挂长按弹层；展开后仍可经路径条复制。
+        CompositionLocalProvider(LocalLongPressMenuEnabled provides false) {
+            // 每一步自己是一个可折叠块，步与步之间不再隔开
+            Column { item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) } }
         }
     }
 }
 
-/** 这一轮的状态：「正在分析任务」（图标主色、文字呼吸）、等用户处理、没有回答。 */
+/** 这一轮的状态：「正在分析任务」（图标主色、文字呼吸）、等用户处理、没有回答。和工作过程那一行同一种标题行，只是不能点、没有箭头。 */
 @Composable
 private fun StatusRow(entry: ReplyEntry.Status) {
-    Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
-        WorkHeader(
-            text = entry.text,
-            working = entry.active || entry.attention,
-            icon = if (entry.attention) ZetaIcons.ShieldAlert else ZetaIcons.Lightbulb,
-            expanded = null,
-            onClick = null,
-        )
-    }
+    val working = entry.active || entry.attention
+    FoldHeaderRow(
+        icon = if (entry.attention) ZetaIcons.ShieldAlert else ZetaIcons.Lightbulb,
+        title = entry.text,
+        expanded = null,
+        onClick = null,
+        modifier = Modifier.padding(horizontal = 16.dp),
+        level = FoldHeaderLevel.Step,
+        iconTint = workTint(working),
+        active = working,
+    )
 }
 
-/** 工作过程那一行：左边图标槽，中间一句话，右边展开箭头（[expanded] 为 null 时没有箭头）。 */
+/** 标题行图标的颜色：在跑或等用户处理时是主色，否则是时间线里弱化的灰。 */
 @Composable
-private fun WorkHeader(
-    text: String,
-    working: Boolean,
-    icon: ImageVector,
-    expanded: Boolean?,
-    onClick: (() -> Unit)?,
-) {
-    val ink = rememberWorkInk()
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = WorkRowHeight)
-                .clip(RoundedCornerShape(8.dp))
-                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(modifier = Modifier.width(WorkGutterWidth), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(14.5.dp),
-                tint = if (working) MiuixTheme.colorScheme.primary else ink.icon,
-            )
-        }
-        Spacer(modifier = Modifier.width(WorkGutterGap))
-        PulsingText(
-            text = text,
-            active = working,
-            color = ink.muted,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        if (expanded != null) {
-            Chevron(
-                expanded,
-                modifier = Modifier.padding(horizontal = 4.dp),
-                size = 13.dp,
-                tint = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.5f),
-            )
-        }
-    }
-}
+private fun workTint(working: Boolean): Color =
+    if (working) MiuixTheme.colorScheme.primary else rememberWorkInk().icon

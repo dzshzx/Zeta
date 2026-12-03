@@ -10,6 +10,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Clear
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import top.yukonga.miuix.kmp.icon.symbol.ContactsBook
 import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
@@ -75,6 +76,7 @@ object MiuixSymbolIcons {
     /** 单笔画的 X。 */
     val Close1 by symbol { MiuixIcons.Symbol.Close1 }
     val Community by symbol { MiuixIcons.Symbol.Community }
+    val Contacts by symbol { MiuixIcons.Symbol.Contacts }
     val ContactsBook by symbol { MiuixIcons.Symbol.ContactsBook }
     val Copy by symbol { MiuixIcons.Symbol.Copy }
     val Delete by symbol { MiuixIcons.Symbol.Delete }

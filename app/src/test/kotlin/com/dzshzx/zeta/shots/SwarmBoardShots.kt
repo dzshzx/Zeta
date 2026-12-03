@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.tasks.AllConversations
@@ -21,7 +22,7 @@ import com.dzshzx.zeta.ui.tasks.SwarmBoardPage
 import com.dzshzx.zeta.ui.tasks.SwarmTab
 import org.junit.Test
 
-/** 协同工作板（`/swarm`）看板截图：总览与成员页、消息板页、多机不支持态、后台任务入口与聊天任务条。 */
+/** 协同工作板（`/swarm`）看板截图：总览与成员页（含展开的已终止成员）、消息板页、多机不支持态、后台任务入口与聊天任务条。 */
 class SwarmBoardShots : ShotTest() {
     private fun sampleBoard(): SwarmPage =
         SwarmPage(
@@ -166,6 +167,22 @@ class SwarmBoardShots : ShotTest() {
     @Test
     fun overview() {
         shoot("swarm-overview") {
+            SwarmBoardPage(board = sampleBoard(), onBack = {}, initialTab = SwarmTab.Overview)
+        }
+    }
+
+    /** 点开名册底部的「已终止成员」：开关行的箭头朝下，下面列出已终止的成员。 */
+    @Test
+    fun terminatedOpen() {
+        val toggle = Strings.swarmTerminatedGroup(1)
+        shoot(
+            "swarm-terminated-open",
+            prepare = {
+                scrollListTo(toggle)
+                tap(toggle)
+                scrollListTo("scout")
+            },
+        ) {
             SwarmBoardPage(board = sampleBoard(), onBack = {}, initialTab = SwarmTab.Overview)
         }
     }
