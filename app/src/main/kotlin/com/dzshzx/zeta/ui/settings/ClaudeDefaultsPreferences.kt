@@ -165,7 +165,7 @@ internal fun CompactWindowPreference(
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsContextWindowModel(),
         summary = notReadFor(harness).takeIf { defaults == null },
-        enabled = defaults != null && Harnesses.desc(harness).caps.contextWindow,
+        enabled = defaults != null,
     ) { value ->
         write { setCompactWindow(value?.toLong()) }
     }
