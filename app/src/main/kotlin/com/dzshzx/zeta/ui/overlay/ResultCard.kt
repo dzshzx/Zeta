@@ -84,6 +84,8 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -309,14 +311,14 @@ private fun ResultPanel(
 ) {
     val shape = SquircleShape(CardCorner)
     // 正文底部的渐隐和面板底色接上
-    val panel = overlayPanelColor()
+    val panel = floatSurfaceColor()
     Column(
         modifier =
             Modifier.widthIn(max = BottomSheetDefaults.maxWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .graphicsLayer { translationY = card.offset }
-                .overlayPanel(shape, elevation = 16.dp)
+                .floatSurface(shape, elevation = 16.dp)
                 .semantics {
                     paneTitle =
                         if (failed) Strings.overlayResultFailed()

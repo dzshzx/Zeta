@@ -1,0 +1,109 @@
+package com.dzshzx.zeta.ui.components.miuix
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.isDark
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+// 全应用的表面只有三档，照 HyperOS 设置页的样子（浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：
+//
+// 底板：页面、侧栏、弹层的底，取 Miuix 的 surface。聊天页、设置页、协同看板都是底板。
+// 分组卡：放内容的卡片，直接用 Miuix 的 Card（16dp 超椭圆、surfaceContainer 底、不描边）。放不进 Card 的
+//   （要随内容改高度的折叠卡、整张可点的列表项）用 [cardSurface]，取值和 Card 一样。
+//   卡片里还要再圈一块（等宽块、文件改动、代码块）时用 [nestedBlock]：小一档的超椭圆，半透明的中性底，不描边。
+//   最多就这两层，内嵌块里不再圈块。
+// 浮层：浮在别的东西上面的面板（悬浮窗的胶囊和结果卡、输入栏一带的面板），用 [floatSurface]：分组卡的底色加一圈细描边，
+//   悬浮窗另加阴影。
+//
+// 弹层（Miuix 的玻璃底部面板和对话框）的底板是 Miuix 自己画的玻璃，里面的分组卡用 Miuix 的 GlassCard。
+// 侧栏在深色下比聊天页亮一档（见 [paneBaseColor]），两边推开时分得清。
+
+/** 底板的颜色：浅色极浅灰，深色纯黑。 */
+@Composable @ReadOnlyComposable fun baseSurfaceColor(): Color = MiuixTheme.colorScheme.surface
+
+/** 分组卡的颜色（和 Miuix Card 一样）：浅色纯白，深色深灰。 */
+@Composable
+@ReadOnlyComposable
+fun cardSurfaceColor(): Color = MiuixTheme.colorScheme.surfaceContainer
+
+/**
+ * 分组卡的表面，给用不了 Card 的地方：16dp 超椭圆，裁切并铺上 [color]（默认 [cardSurfaceColor]）。只在要标出状态时才换
+ * [color]（比如协同看板定位到的那条留言）。 用 squircleSurface 而不是 squircleClip 加 squircleBackground：后者铺半透明颜色时画不对。
+ */
+@Composable
+fun Modifier.cardSurface(color: Color = cardSurfaceColor()): Modifier =
+    squircleSurface(color, CardDefaults.CornerRadius)
+
+/** 内嵌块的圆角：比分组卡小一档。 */
+val NestedBlockCorner = ZetaCorner.M
+
+/** 内嵌块的底色：正文色的淡底，放在分组卡上和直接放在底板上都看得出。 */
+@Composable
+@ReadOnlyComposable
+fun nestedBlockColor(): Color {
+    val colors = MiuixTheme.colorScheme
+    return colors.onBackground.copy(alpha = if (colors.isDark) 0.06f else 0.04f)
+}
+
+/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆、[color] 的底，不描边。 */
+@Composable
+fun Modifier.nestedBlock(color: Color = nestedBlockColor()): Modifier =
+    squircleSurface(color, NestedBlockCorner)
+
+/** 浮层的底色：和分组卡同色。面板里要和底色接上的渐隐也用它。 */
+@Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()
+
+/**
+ * 浮层的表面：裁成 [shape]，铺上 [floatSurfaceColor]，描一圈最淡的中性色细边。[elevation] 大于 0 时先画阴影（悬浮窗上的面板， 要和底下别的应用分开）。
+ */
+@Composable
+fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
+    val colors = MiuixTheme.colorScheme
+    val dark = colors.isDark
+    val shadowed =
+        if (elevation > 0.dp)
+            shadow(
+                elevation = elevation,
+                shape = shape,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
+            )
+        else this
+    return shadowed
+        .clip(shape)
+        .background(floatSurfaceColor(), shape)
+        .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
+}
+
+/** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
+@Composable
+@ReadOnlyComposable
+fun paneBaseColor(): Color {
+    val colors = MiuixTheme.colorScheme
+    return if (colors.isDark) colors.surfaceContainer else colors.surface
+}
+
+/**
+ * 侧栏里分组卡的颜色：比 [paneBaseColor] 亮一档。深色下 Miuix 没有比 surfaceContainer 更亮的实色（surfaceContainerHigh 同色），
+ * 在它上面叠一层 fill8 的正文色，不透明。
+ */
+@Composable
+@ReadOnlyComposable
+fun paneCardColor(): Color {
+    val colors = MiuixTheme.colorScheme
+    return if (colors.isDark) colors.fill8.compositeOver(colors.surfaceContainer)
+    else colors.surfaceContainer
+}
