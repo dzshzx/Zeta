@@ -73,8 +73,8 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.noticeSurface
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
+import com.dzshzx.zeta.ui.components.noticeSurface
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.success
@@ -82,7 +82,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
-import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
