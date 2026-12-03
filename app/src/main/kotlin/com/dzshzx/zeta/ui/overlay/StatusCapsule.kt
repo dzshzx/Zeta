@@ -90,6 +90,10 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.StatusMark
+import com.dzshzx.zeta.ui.components.StatusMarkKind
+import com.dzshzx.zeta.ui.components.StatusMarkSize
+import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -516,26 +520,19 @@ private fun ActionRow(focus: OverlayFocus, phase: OverlayPhase, onSupplement: ()
     }
 }
 
-/** 运行中是转动的弧形光点，暂停是静止的空心环（等你），接管是带光晕的触点（你在点），结束是实心点； 只在运行时持有帧动画。 */
+/** 运行中是转动的弧形光点，其余阶段是对应的状态记号：暂停等你、你在接管、完成；只在运行时持有帧动画。 */
 @Composable
 private fun PhaseIndicator(phase: OverlayPhase, accent: Color) {
     val size = 14.dp
-    if (phase != OverlayPhase.RUNNING) {
-        Box(
-            Modifier.size(size).drawBehind {
-                val radius = this.size.minDimension / 2f
-                when (phase) {
-                    OverlayPhase.PAUSED ->
-                        drawCircle(accent, radius * 0.78f, style = Stroke(radius * 0.32f))
-                    OverlayPhase.CONTROLLING -> {
-                        drawCircle(accent.copy(alpha = 0.22f), radius)
-                        drawCircle(accent, radius * 0.86f, style = Stroke(radius * 0.14f))
-                        drawCircle(accent, radius * 0.42f)
-                    }
-                    else -> drawCircle(accent, radius * 0.6f)
-                }
-            },
-        )
+    val mark =
+        when (phase) {
+            OverlayPhase.PAUSED -> StatusMarkKind.AwaitingUser
+            OverlayPhase.CONTROLLING -> StatusMarkKind.UserControl
+            OverlayPhase.FINISHED -> StatusMarkKind.Done
+            OverlayPhase.RUNNING -> null
+        }
+    if (mark != null) {
+        StatusMark(mark, StatusMarkSize.Compact)
         return
     }
     // 转圈和中间圆点的呼吸共用一个时钟，只在绘制阶段读

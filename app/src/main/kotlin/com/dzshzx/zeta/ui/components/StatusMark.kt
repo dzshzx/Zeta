@@ -1,0 +1,116 @@
+package com.dzshzx.zeta.ui.components
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」是实心圆加对勾外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
+enum class StatusMarkKind(val tone: StatusTone) {
+    /** 进行中：在跑、在回答、正在做的这一项。 */
+    Running(StatusTone.Running),
+
+    /** 前台停了、后台还有任务在跑：环里两根钟针。 */
+    Background(StatusTone.Running),
+
+    /** 停下等用户：等你确认、暂停等你继续。环里一个感叹号。 */
+    AwaitingUser(StatusTone.AwaitingUser),
+
+    /** 用户接管：用户正在亲手操作。环中间一个实心点（触点）。 */
+    UserControl(StatusTone.UserControl),
+
+    /** 完成、有新结果：实心圆加对勾。 */
+    Done(StatusTone.Success),
+
+    /** 没在做事：空闲、等待分配、还没开始。只有一圈环。 */
+    Idle(StatusTone.Neutral),
+}
+
+/** 状态记号的大小档。调用处只选档，不给数字。 */
+enum class StatusMarkSize(val diameter: Dp) {
+    /** 跟一两个字的状态词或名字并排，以及悬浮层这类紧凑处。 */
+    Compact(12.dp),
+
+    /** 列表行的行首，跟一行正文并排。 */
+    Regular(16.dp),
+}
+
+/** 笔画按 12 格的设计稿画，各档按直径等比放大，笔画粗细和图形比例在各档都一样。 */
+private const val GRID = 12f
+private const val STROKE = 1.4f
+
+/** 圆形状态记号：[kind] 定形状和颜色，[size] 定大小。纯展示，不加底色。 */
+@Composable
+fun StatusMark(kind: StatusMarkKind, size: StatusMarkSize, modifier: Modifier = Modifier) {
+    val color = statusColor(kind.tone)
+    val glyph = MiuixTheme.colorScheme.onPrimary
+    // 转动的角度只在画的时候读：每走一步只重画这个记号，不重组
+    val clock = if (kind == StatusMarkKind.Running) rememberIndicatorClock() else null
+    Canvas(modifier.size(size.diameter)) {
+        val mark = MarkScope(this, color)
+        when (kind) {
+            StatusMarkKind.Running -> mark.running(clock?.value ?: 0L)
+            StatusMarkKind.Background -> {
+                mark.ring()
+                mark.bar(0f, -2.8f, 0f, 0f)
+                mark.bar(0f, 0f, 2.2f, 0f)
+            }
+            StatusMarkKind.AwaitingUser -> {
+                mark.ring()
+                mark.bar(0f, -2.6f, 0f, 0.4f)
+                mark.bar(0f, 2.6f, 0f, 2.6f)
+            }
+            StatusMarkKind.UserControl -> {
+                mark.ring()
+                drawCircle(color, 2.2f * mark.unit)
+            }
+            StatusMarkKind.Done -> {
+                drawCircle(color)
+                mark.bar(-2.5f, 0.1f, -0.8f, 1.8f, glyph)
+                mark.bar(-0.8f, 1.8f, 2.6f, -1.6f, glyph)
+            }
+            StatusMarkKind.Idle -> mark.ring()
+        }
+    }
+}
+
+/** 在一个记号的画布上按 12 格的坐标（原点在圆心）画环和笔画。 */
+private class MarkScope(private val draw: DrawScope, private val color: Color) {
+    val unit = draw.size.minDimension / GRID
+    private val stroke = STROKE * unit
+    private val radius = (draw.size.minDimension - stroke) / 2
+
+    fun ring(tint: Color = color) = draw.drawCircle(tint, radius, style = Stroke(stroke))
+
+    fun bar(x1: Float, y1: Float, x2: Float, y2: Float, tint: Color = color) =
+        draw.drawLine(
+            tint,
+            draw.center + Offset(x1 * unit, y1 * unit),
+            draw.center + Offset(x2 * unit, y2 * unit),
+            stroke,
+            StrokeCap.Round,
+        )
+
+    /** 进行中：淡色整圈上一段转着的弧，每秒一圈。 */
+    fun running(elapsed: Long) {
+        ring(color.copy(alpha = 0.25f))
+        draw.drawArc(
+            color,
+            turn(elapsed, 1000) - 90f,
+            250f,
+            false,
+            Offset(stroke / 2, stroke / 2),
+            Size(radius * 2, radius * 2),
+            style = Stroke(stroke, cap = StrokeCap.Round),
+        )
+    }
+}

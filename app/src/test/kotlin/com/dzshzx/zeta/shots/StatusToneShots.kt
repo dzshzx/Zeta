@@ -14,21 +14,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
+import com.dzshzx.zeta.ui.components.StatusMark
+import com.dzshzx.zeta.ui.components.StatusMarkKind
+import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.pane.StatusMark
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 状态样板：每种语义（[StatusTone]）一行，并排画出三种呈现——圆点加文字（[StatusDotLabel]）、会话列表的圆形记号、只给文字上色（写字用的颜色）。
- * 圆形记号按会话状态的画法出图：语义没有对应的会话状态时用实心圆。用来一眼对比各语义的颜色。
- */
+/** 状态样板：每种语义（[StatusTone]）一行，并排画出两种呈现——圆点加文字（[StatusDotLabel]）、只给文字上色（写字用的颜色）。 用来一眼对比各语义的颜色。 */
 class StatusToneShots : ShotTest() {
     @Test
     fun statusTones() {
@@ -40,7 +37,6 @@ class StatusToneShots : ShotTest() {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Header("语义", NameWidth)
                     Header("圆点加文字", DotWidth)
-                    Header("记号", MarkWidth)
                     Header("文字", null)
                 }
                 StatusTone.entries.forEach { tone ->
@@ -48,16 +44,8 @@ class StatusToneShots : ShotTest() {
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            tone.name,
-                            Modifier.width(NameWidth),
-                            style = MiuixTheme.textStyles.footnote1,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
-                        )
+                        Label(tone.name)
                         StatusDotLabel(tone, SampleText.getValue(tone), Modifier.width(DotWidth))
-                        Box(Modifier.width(MarkWidth)) {
-                            StatusMark(markShape(tone), statusColor(tone))
-                        }
                         Text(
                             SampleText.getValue(tone),
                             style = MiuixTheme.textStyles.body2,
@@ -70,6 +58,35 @@ class StatusToneShots : ShotTest() {
                     "完成 · 3 秒（文字用中性灰）",
                     mutedText = true,
                 )
+            }
+        }
+    }
+
+    /** 圆形状态记号样板：每种状态一行，各档大小并排，后面是它取色的语义。 */
+    @Test
+    fun statusMarks() {
+        shoot("status-marks") {
+            Column(
+                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Header("状态", NameWidth)
+                    StatusMarkSize.entries.forEach { Header(it.name, MarkWidth) }
+                    Header("语义", null)
+                }
+                StatusMarkKind.entries.forEach { kind ->
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Label(kind.name)
+                        StatusMarkSize.entries.forEach { size ->
+                            Box(Modifier.width(MarkWidth)) { StatusMark(kind, size) }
+                        }
+                        Label(kind.tone.name)
+                    }
+                }
             }
         }
     }
@@ -102,9 +119,19 @@ private fun Header(text: String, width: Dp?) {
     )
 }
 
+@Composable
+private fun Label(text: String) {
+    Text(
+        text,
+        Modifier.width(NameWidth),
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onBackgroundVariant,
+    )
+}
+
 private val NameWidth = 100.dp
 private val DotWidth = 110.dp
-private val MarkWidth = 44.dp
+private val MarkWidth = 64.dp
 
 private val SampleText =
     mapOf(
@@ -117,14 +144,3 @@ private val SampleText =
         StatusTone.Disabled to "已关闭",
         StatusTone.UserControl to "你在操作",
     )
-
-/** 会话记号里和语义对得上的画法；对不上的用实心圆（会话「有新回答」的画法）。 */
-private fun markShape(tone: StatusTone): Activity =
-    when (tone) {
-        StatusTone.Running -> Activity.Answering
-        StatusTone.AwaitingUser,
-        StatusTone.Warning -> Activity.Waiting
-        StatusTone.Neutral,
-        StatusTone.Disabled -> Activity.Idle
-        else -> Activity.Unread
-    }

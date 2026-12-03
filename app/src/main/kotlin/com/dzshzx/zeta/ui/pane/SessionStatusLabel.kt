@@ -1,34 +1,20 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.rememberIndicatorClock
-import com.dzshzx.zeta.ui.components.statusColor
+import com.dzshzx.zeta.ui.components.StatusMark
+import com.dzshzx.zeta.ui.components.StatusMarkKind
+import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.statusTextColor
-import com.dzshzx.zeta.ui.components.turn
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 状态记号的大小：五种记号都是这一样大的圆，里面的笔画不同。 */
-private val MarkSize = 12.dp
-private val MarkStroke = 1.4.dp
 
 /** 字形的中线在基线上方多少个字号：汉字、数字和大写字母都差不多在这里，和用哪套字体关系不大。 */
 private const val GLYPH_CENTER_EM = 0.36f
@@ -42,29 +28,29 @@ fun statusText(status: SessionStatus): String =
         Activity.Idle -> Strings.sidebarStatusIdle()
     }
 
-/** 会话状态的语义：等你确认、回答中和后台在跑、有新回答、空闲各一种。 */
-private fun activityTone(activity: Activity): StatusTone =
+/** 会话状态对应的记号：等你确认、回答中、后台在跑、有新回答（完成）、空闲。 */
+private fun activityMark(activity: Activity): StatusMarkKind =
     when (activity) {
-        Activity.Waiting -> StatusTone.AwaitingUser
-        Activity.Answering,
-        Activity.Background -> StatusTone.Running
-        Activity.Unread -> StatusTone.Success
-        Activity.Idle -> StatusTone.Neutral
+        Activity.Waiting -> StatusMarkKind.AwaitingUser
+        Activity.Answering -> StatusMarkKind.Running
+        Activity.Background -> StatusMarkKind.Background
+        Activity.Unread -> StatusMarkKind.Done
+        Activity.Idle -> StatusMarkKind.Idle
     }
 
 /** 会话列表行尾的状态：一个记号加两三个字，颜色跟着状态走。记号的圆心对着文字字形的中线。 */
 @Composable
 fun SessionStatusLabel(status: SessionStatus) {
-    val tone = activityTone(status.activity)
+    val mark = activityMark(status.activity)
     // 字重用常规：中文、英文和数字在各种字体下都是同一个粗细
     val style = MiuixTheme.textStyles.footnote2.copy(fontWeight = FontWeight.Normal)
     Layout(
         content = {
-            StatusMark(status.activity, statusColor(tone))
+            StatusMark(mark, StatusMarkSize.Compact)
             Text(
                 text = statusText(status),
                 style = style,
-                color = statusTextColor(tone),
+                color = statusTextColor(mark.tone),
                 maxLines = 1,
             )
         },
@@ -80,61 +66,6 @@ fun SessionStatusLabel(status: SessionStatus) {
         layout(mark.width + gap + text.width, maxOf(text.height, markTop + mark.height) + shift) {
             mark.place(0, markTop + shift)
             text.place(mark.width + gap, shift)
-        }
-    }
-}
-
-/** 状态的记号：同一个圆，在回答的缺口转着，其余的圆里各画一样东西；有新回答是实心的。 */
-@Composable
-internal fun StatusMark(activity: Activity, color: Color) {
-    // 转着的角度只在画的时候读：每帧只重画这个记号，不重组
-    val clock = if (activity == Activity.Answering) rememberIndicatorClock() else null
-    Canvas(Modifier.size(MarkSize)) {
-        val stroke = MarkStroke.toPx()
-        val line = Stroke(stroke, cap = StrokeCap.Round)
-        val radius = (size.minDimension - stroke) / 2
-        val c = center
-        fun ring(tint: Color = color) = drawCircle(tint, radius, style = line)
-        fun bar(x1: Dp, y1: Dp, x2: Dp, y2: Dp) =
-            drawLine(
-                color,
-                c + Offset(x1.toPx(), y1.toPx()),
-                c + Offset(x2.toPx(), y2.toPx()),
-                stroke,
-                StrokeCap.Round,
-            )
-        when (activity) {
-            Activity.Unread -> drawCircle(color)
-            Activity.Answering -> {
-                ring(color.copy(alpha = 0.25f))
-                drawArc(
-                    color,
-                    turn(clock?.value ?: 0L, 1000) - 90f,
-                    250f,
-                    false,
-                    Offset(stroke / 2, stroke / 2),
-                    Size(radius * 2, radius * 2),
-                    style = line,
-                )
-            }
-            // 感叹号
-            Activity.Waiting -> {
-                ring()
-                bar(0.dp, (-2.6).dp, 0.dp, 0.4.dp)
-                bar(0.dp, 2.6.dp, 0.dp, 2.6.dp)
-            }
-            // 钟面的两根针
-            Activity.Background -> {
-                ring()
-                bar(0.dp, (-2.8).dp, 0.dp, 0.dp)
-                bar(0.dp, 0.dp, 2.2.dp, 0.dp)
-            }
-            // 暂停的两竖
-            Activity.Idle -> {
-                ring()
-                bar((-1.4).dp, (-2.dp), (-1.4).dp, 2.dp)
-                bar(1.4.dp, (-2.dp), 1.4.dp, 2.dp)
-            }
         }
     }
 }
