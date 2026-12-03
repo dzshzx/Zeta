@@ -529,7 +529,7 @@ private val MarkdownAlertKind.icon: ImageVector
             MarkdownAlertKind.Tip -> ZetaIcons.Lightbulb
             MarkdownAlertKind.Important -> MiuixSymbolIcons.Community
             MarkdownAlertKind.Warning -> ZetaIcons.Warning
-            MarkdownAlertKind.Caution -> MiuixSymbolIcons.Report
+            MarkdownAlertKind.Caution -> MiuixSymbolIcons.Error2
         }
 
 private val MarkdownAlertKind.label: String

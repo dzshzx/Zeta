@@ -70,6 +70,9 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.fill16
+import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -263,7 +266,8 @@ private fun ArtifactImageCard(
             modifier =
                 Modifier.fillMaxSize()
                     .clip(SquircleShape(ZetaCorner.L))
-                    .background(colors.onBackground.copy(alpha = 0.06f))
+                    // 图还没出来时的占位底：深色下太淡看不出，和缩略图一样浅色 8%、深色 16%
+                    .background(if (colors.isDark) colors.fill16 else colors.fill8)
                     .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {
