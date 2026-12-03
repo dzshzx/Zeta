@@ -251,7 +251,7 @@ fun TextInputDialog(
 
 /**
  * 对话框里的一个输入框：上面一行小字说明填什么（[title]），框里是占位提示（[hint]，不给就用 [title]）。输入框的提示 只能在框里，这几个对话框（添加 MCP
- * 服务器、规则、共享文件夹）要同时说清字段和举例，所以上面另放一行。
+ * 服务器、规则、共享文件夹）要同时说清字段和举例，所以上面另放一行。[showClearButton] 时有字就在末尾放一个清除键（整段重填的路径、地址用）。
  */
 @Composable
 fun DialogTextField(
@@ -264,6 +264,7 @@ fun DialogTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    showClearButton: Boolean = false,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -283,6 +284,7 @@ fun DialogTextField(
             singleLine = singleLine,
             minLines = minLines,
             maxLines = maxLines,
+            showClearButton = showClearButton,
             visualTransformation = visualTransformation,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,

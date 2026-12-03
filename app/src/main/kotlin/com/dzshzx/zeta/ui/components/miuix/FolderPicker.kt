@@ -59,6 +59,7 @@ fun FolderBrowserContent(
             value = input,
             onValueChange = onInputChange,
             title = pathLabel,
+            showClearButton = true,
             keyboardOptions =
                 KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
             keyboardActions = KeyboardActions(onGo = { onNavigate(input) }),
