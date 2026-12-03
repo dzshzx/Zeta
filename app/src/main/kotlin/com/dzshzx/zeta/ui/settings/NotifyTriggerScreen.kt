@@ -176,7 +176,7 @@ internal fun NotifyTriggerScreen(
     // 上限按全部设备的规则一起算
     val total = NotifyRuleStore.observed.size
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
-    val snapshot = rememberPermissionSnapshot()
+    val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var editing by remember { mutableStateOf<RuleTarget?>(null) }
     val now = System.currentTimeMillis()
     val zone = ZoneId.systemDefault()
@@ -194,7 +194,7 @@ internal fun NotifyTriggerScreen(
             }
         },
     ) {
-        if (snapshot != null && !snapshot.notificationListener) {
+        if (!listenerGranted) {
             item(key = "listener") { ListenerMissing(hub, rules) }
         }
         item(key = "rules") {

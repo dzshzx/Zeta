@@ -17,6 +17,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -779,23 +780,31 @@ internal object PermissionHealth {
     }
 }
 
-/** 页面显示期间每秒重新读一次状态；回到前台（比如从系统设置返回）时立即刷新。 都是本地查询，不经 root。 */
+/** 页面显示期间每秒重新读一次本地权限状态：首帧同步读一次，避免延迟插行把列表往下顶； 回到前台（比如从系统设置返回）时立即在后台线程刷新。都是本地查询，不经 root。 */
 @Composable
-internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
-    val context = LocalContext.current
+internal fun <T> rememberPermissionState(read: (Context) -> T): T {
+    val app = LocalContext.current.applicationContext
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    var snapshot by remember { mutableStateOf<PermissionSnapshot?>(null) }
-    LaunchedEffect(lifecycle) {
+    val currentRead by rememberUpdatedState(read)
+    var state by remember(app) { mutableStateOf(currentRead(app)) }
+    LaunchedEffect(lifecycle, app) {
+        var first = true
         lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (first) {
+                first = false
+                delay(1_000)
+            }
             while (true) {
-                snapshot =
-                    withContext(Dispatchers.IO) {
-                        runCatching { PermissionHealth.snapshot(context.applicationContext) }
-                            .getOrNull()
-                    }
+                state = withContext(Dispatchers.IO) { currentRead(app) }
                 delay(1_000)
             }
         }
     }
-    return snapshot
+    return state
+}
+
+/** 页面显示期间每秒重新读一次完整权限快照；首帧同步读，回到前台时立即刷新。 */
+@Composable
+internal fun rememberPermissionSnapshot(): PermissionSnapshot? = rememberPermissionState { app ->
+    runCatching { PermissionHealth.snapshot(app) }.getOrNull()
 }
