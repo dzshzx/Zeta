@@ -24,10 +24,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -53,8 +55,15 @@ private val PillIconSize = 14.dp
 private val TagHeight = 20.dp
 
 /**
- * 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。置灰时选中的用 Miuix 主按钮的禁用色（disabledPrimaryButton
- * 底、disabledOnPrimaryButton 字，和按钮排里禁用的主按钮一样）：只把主题色调淡时深色下字还亮，看着像正常选中。
+ * 置灰的主题色实底（disabledPrimaryButton）上的字。浅色照 Miuix 禁用主按钮的字；深色下 Miuix 的 disabledOnPrimaryButton 落在那块深蓝底上
+ * 只有 2.5:1 左右，认不出字，改用半透明的反白字（约 4:1），仍比能点时的纯白暗一截。
+ */
+private fun Colors.disabledOnPrimaryPill(): Color =
+    if (isDark) onPrimary.copy(alpha = 0.5f) else disabledOnPrimaryButton
+
+/**
+ * 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。置灰时选中的用 Miuix 主按钮的禁用底色（disabledPrimaryButton，
+ * 和按钮排里禁用的主按钮一样），字见 [disabledOnPrimaryPill]：只把主题色调淡时深色下字还亮，看着像正常选中。
  */
 @Composable
 fun SelectPill(
@@ -69,7 +78,7 @@ fun SelectPill(
     val tint =
         when {
             selected && enabled -> colors.onPrimary
-            selected -> colors.disabledOnPrimaryButton
+            selected -> colors.disabledOnPrimaryPill()
             !enabled -> colors.disabledOnSecondaryVariant
             else -> null
         }
@@ -116,7 +125,7 @@ fun ActionPill(
     val tint =
         when {
             primary && enabled && !loading -> colors.onPrimary
-            primary -> colors.disabledOnPrimaryButton
+            primary -> colors.disabledOnPrimaryPill()
             !enabled -> colors.disabledOnSecondaryVariant
             loading -> colors.onSurfaceVariantSummary
             else -> null

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,8 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -36,7 +39,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 对话框内容的左右留白，和标题、说明对齐（Miuix 对话框的内边距）。 */
 val DialogContentPadding = DialogDefaults.insideMargin.width
 
-/** 带页面毛玻璃的对话框：[customContent] 是自己的内容，[content] 放按钮栏（ButtonBar）。标题、说明照 Miuix 对话框的样子居中。 */
+/**
+ * 带页面毛玻璃的对话框：[customContent] 是自己的内容，[content] 放按钮栏（ButtonBar）。标题照 Miuix 对话框的样子居中；说明一两行居中、更长时左对齐（见
+ * [DialogSummaryText]），调用处不用为了左对齐把说明挪进 [customContent]。
+ */
 @Composable
 fun PageDialog(
     show: Boolean,
@@ -55,7 +61,7 @@ fun PageDialog(
         insideMargin = DpSize(0.dp, DialogDefaults.insideMargin.height),
     ) {
         Column(Modifier.fillMaxWidth()) {
-            if (title != null) DialogHeading(title, title = true)
+            if (title != null) DialogTitle(title)
             if (summary != null || customContent != null) {
                 val scroll = rememberScrollState()
                 Column(
@@ -63,7 +69,13 @@ fun PageDialog(
                         .overflowFade(scroll, Orientation.Vertical)
                         .verticalScroll(scroll),
                 ) {
-                    if (summary != null) DialogHeading(summary, title = false)
+                    if (summary != null) {
+                        DialogSummaryText(
+                            summary,
+                            Modifier.padding(horizontal = DialogContentPadding)
+                                .padding(bottom = 12.dp),
+                        )
+                    }
                     customContent?.let { OnGlassPanel(it) }
                 }
             }
@@ -74,24 +86,53 @@ fun PageDialog(
     }
 }
 
-/** 对话框的标题（居中、title4 字号、中粗）或说明（居中、body1 字号），照 Miuix 对话框自己画的样子。 */
+/** 对话框的标题：居中、title4 字号、中粗，照 Miuix 对话框自己画的样子。 */
 @Composable
-private fun DialogHeading(text: String, title: Boolean) {
+private fun DialogTitle(text: String) {
     Text(
         text = text,
         modifier =
             Modifier.fillMaxWidth()
                 .padding(horizontal = DialogContentPadding)
                 .padding(bottom = 12.dp),
-        fontSize =
-            if (title) MiuixTheme.textStyles.title4.fontSize
-            else MiuixTheme.textStyles.body1.fontSize,
-        fontWeight = if (title) FontWeight.Medium else null,
+        fontSize = MiuixTheme.textStyles.title4.fontSize,
+        fontWeight = FontWeight.Medium,
         textAlign = TextAlign.Center,
-        color = if (title) DialogDefaults.titleColor() else DialogDefaults.summaryColor(),
-        // 居中的字折行时各行排得一样长，不让最后一行只剩一两个字（「吗？」）
+        color = DialogDefaults.titleColor(),
+        // 标题短，折行时各行排得一样长，不让最后一行只剩一两个字（「吗？」）
         style = MiuixTheme.textStyles.main.copy(lineBreak = LineBreak.Heading),
     )
+}
+
+/** 说明排出来不超过几行时居中（照 Miuix），再多就左对齐。 */
+private const val CenteredSummaryMaxLines = 2
+
+/**
+ * 对话框里的一段说明：字号、颜色照 Miuix 对话框的说明（body1）。按普通段落断行；排出来一两行时居中，超过两行左对齐（居中的多行字每行起点不齐，难读）。 [PageDialog] 的
+ * summary 就用它；customContent 里另起的一段说明（排在别的内容后面的）也用它，左右边距由 [modifier] 给。
+ */
+@Composable
+fun DialogSummaryText(text: String, modifier: Modifier = Modifier) {
+    val style =
+        MiuixTheme.textStyles.main.copy(
+            fontSize = MiuixTheme.textStyles.body1.fontSize,
+            color = DialogDefaults.summaryColor(),
+        )
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val width = constraints.maxWidth
+        // 行数和对齐无关，先按可用宽度量一遍再定对齐，不用画出来再改
+        val lines =
+            remember(text, style, width) {
+                measurer.measure(text, style, constraints = Constraints(maxWidth = width)).lineCount
+            }
+        Text(
+            text = text,
+            modifier = Modifier.fillMaxWidth(),
+            textAlign = if (lines <= CenteredSummaryMaxLines) TextAlign.Center else TextAlign.Start,
+            style = style,
+        )
+    }
 }
 
 /**
@@ -226,7 +267,7 @@ fun TextInputDialog(
 }
 
 /**
- * 对话框里的一个输入框：[title] 在框上方说明填什么，框里的占位字是 [hint]（举个例子、写格式；不给就不显示，不拿 [title] 再写一遍），默认单行。其余参数见
+ * 对话框里的一个输入框：[title] 在框上方说明填什么，对齐框的外缘；框里的占位字是 [hint]（举个例子、写格式；不给就不显示，不拿 [title] 再写一遍）， 默认单行。其余参数见
  * [TextField]。
  */
 @Composable
@@ -245,19 +286,23 @@ fun DialogTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    TextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
-        title = title,
-        label = hint.orEmpty(),
-        enabled = enabled,
-        singleLine = singleLine,
-        minLines = minLines,
-        maxLines = maxLines,
-        showClearButton = showClearButton,
-        password = password,
-        keyboardOptions = keyboardOptions,
-        keyboardActions = keyboardActions,
-    )
+    // 字段名和对话框里别的标签（选项组的小标题、开关和单选行的标题）同一条左缘，即框的外缘。
+    // 不用 TextField 自己的 title：那个缩进到框里的字，是编辑页上为了和分组小标题对齐
+    Column(modifier.fillMaxWidth()) {
+        if (title != null) FieldLabel(title, Modifier.padding(bottom = 4.dp))
+        TextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = hint.orEmpty(),
+            enabled = enabled,
+            singleLine = singleLine,
+            minLines = minLines,
+            maxLines = maxLines,
+            showClearButton = showClearButton,
+            password = password,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+        )
+    }
 }

@@ -25,6 +25,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
+import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
@@ -32,7 +33,6 @@ import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -59,20 +59,6 @@ fun PromptSheet(
                 else -> ToolSheet(visible, current, onReply, current.agentLabelSaid(), harness)
             }
     }
-}
-
-/**
- * 对话框里一段可能折成好几行的说明：字号、颜色和 Miuix 对话框居中的说明一样，只是左对齐（居中的多行字每行起点不齐，难读）。 放在 customContent 里，左右边距由
- * [modifier] 给（DialogContentPadding）。
- */
-@Composable
-internal fun DialogBodyText(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text = text,
-        modifier = modifier.fillMaxWidth(),
-        fontSize = MiuixTheme.textStyles.body1.fontSize,
-        color = DialogDefaults.summaryColor(),
-    )
 }
 
 /** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
@@ -117,7 +103,7 @@ private fun ToolSheet(
                 request.reason
                     ?.takeIf { it.isNotBlank() }
                     ?.let {
-                        DialogBodyText(
+                        DialogSummaryText(
                             it,
                             Modifier.padding(horizontal = DialogContentPadding, vertical = 8.dp),
                         )

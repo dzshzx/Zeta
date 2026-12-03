@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
@@ -29,6 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -216,6 +219,7 @@ private fun FieldBox(
             value = value,
             onValueChange = onValueChange,
             insideMargin = margin,
+            colors = TextFieldDefaults.textFieldColors(backgroundColor = fieldBackground()),
             label = if (compact) "" else label,
             textStyle = textStyle,
             useLabelAsPlaceholder = true,
@@ -235,6 +239,26 @@ private fun FieldBox(
         }
     }
 }
+
+/**
+ * 框的底。页面上照 Miuix 的输入框用实色 secondaryContainer。玻璃面板（对话框、玻璃底部面板，[LocalOnGlassPanel]）上换成和玻璃按钮
+ * 同一档的半透明中性底（照 Miuix GlassDialogButton 的 tonal 底）：叠在下面的东西上提亮（浅色下压暗）一档，直接放在面板上时和 secondaryContainer
+ * 差不多，放进面板里的 GlassCard（比面板亮一档）时也照样分得出，不会和卡片贴色。
+ */
+@Composable
+@ReadOnlyComposable
+private fun fieldBackground(): Color {
+    val colors = MiuixTheme.colorScheme
+    return if (LocalOnGlassPanel.current)
+        colors.onBackground.copy(
+            alpha = if (colors.isDark) GlassFieldDarkAlpha else GlassFieldLightAlpha,
+        )
+    else colors.secondaryContainer
+}
+
+/** 玻璃面板上输入框半透明底的透明度，和 Miuix 玻璃按钮的 tonal 底一样。 */
+private const val GlassFieldDarkAlpha = 36f / 255f
+private const val GlassFieldLightAlpha = 15f / 255f
 
 /** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），上边让出框的内边距。只是字，点按照常落到下面的框上。 */
 @Composable

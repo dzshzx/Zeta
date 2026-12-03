@@ -84,7 +84,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
-import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -344,8 +343,7 @@ private fun UncheckedCwdDialog(
     ConfirmDialog(
         show = askSave != null,
         title = Strings.dirPickerUncheckedTitle(),
-        // 说明有三行，照多行说明的规矩左对齐
-        summary = null,
+        summary = last?.let { uncheckedDialogSummary(deviceName, it) },
         confirmText = Strings.setupClaudeSaveAnyway(),
         onConfirm = {
             askSave?.let { pending ->
@@ -354,13 +352,7 @@ private fun UncheckedCwdDialog(
             }
         },
         onDismissRequest = onDismiss,
-    ) {
-        Text(
-            text = last?.let { uncheckedDialogSummary(deviceName, it) }.orEmpty(),
-            fontSize = MiuixTheme.textStyles.body1.fontSize,
-            color = DialogDefaults.summaryColor(),
-        )
-    }
+    )
 }
 
 private fun pickerTitle(mode: RemoteDirPickerMode): String =
