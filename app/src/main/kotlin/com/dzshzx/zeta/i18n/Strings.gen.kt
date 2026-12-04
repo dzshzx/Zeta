@@ -14211,13 +14211,6 @@ object Strings {
     fun settingsAccountsTitleOnDevice(device: String): String = catalog.say("settingsAccountsTitleOnDevice", mapOf("device" to device))
 
     /**
-     * 「Linux 环境未就绪」
-     *
-     * 手机本机「账号与额度」一行的摘要：Debian 环境还不能用。
-     */
-    fun settingsAccountsLinuxNotReady(): String = catalog.say("settingsAccountsLinuxNotReady")
-
-    /**
      * 「未登录」
      *
      * 「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。

@@ -75,7 +75,6 @@ internal fun ClaudeAgentsScreen(
     harness: String = Harnesses.DEFAULT,
 ) {
     val client = rememberConfigClient(hub, backend, harness)
-    val scope = rememberCoroutineScope()
     val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
@@ -132,12 +131,8 @@ internal fun ClaudeAgentsScreen(
                 destructive = true,
                 onConfirm = {
                     deleting?.let { agent ->
-                        scope.runConfig({ client.deleteAgent(agent.file) }) { result ->
-                            result.onFailure {
-                                state.notice =
-                                    ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
-                            }
-                            state.reload()
+                        state.act(Strings.setupClaudeDeleteFailed()) {
+                            client.deleteAgent(agent.file)
                         }
                     }
                     deleting = null

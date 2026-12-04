@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -44,6 +46,7 @@ import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
+import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
@@ -495,9 +498,7 @@ private fun McpServerDetail(
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val cwd = hub.defaultCwd(backend)
-    var tools by remember(server) { mutableStateOf<List<McpTool>?>(null) }
-    var toolsError by remember(server) { mutableStateOf<String?>(null) }
-    var loadingTools by remember(server) { mutableStateOf(false) }
+    val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
     var showToken by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -506,14 +507,6 @@ private fun McpServerDetail(
     var auth by remember(server) { mutableStateOf(server.bearer to server.authHeader) }
     val tokenEditable = server.type != "stdio" && server.scope in setOf("user", "local")
 
-    fun loadTools() {
-        loadingTools = true
-        toolsError = null
-        scope.runConfig({ client.mcpTools(server.scope, server.name, cwd) }) { result ->
-            loadingTools = false
-            result.onSuccess { tools = it }.onFailure { toolsError = it.problem() }
-        }
-    }
     fun saveToken() {
         showToken = false
         working = true
@@ -525,7 +518,7 @@ private fun McpServerDetail(
                 .onSuccess {
                     auth = value.isNotBlank() to value.isNotBlank()
                     onChanged()
-                    loadTools()
+                    tools.load()
                 }
                 .onFailure {
                     notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
@@ -545,20 +538,11 @@ private fun McpServerDetail(
                 }
         }
     }
-    // 项目里的 .mcp.json 可能来自别人的仓库，不自动替它启动命令；要看工具时手动点
-    LaunchedEffect(server) { if (server.scope != "project" && !server.oauth) loadTools() }
 
     MiuixPage(
         title = server.name,
         onBack = onBack,
-        actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Refresh,
-                Strings.setupMcpRefreshTools(),
-                enabled = !loadingTools,
-                onClick = ::loadTools,
-            )
-        },
+        actions = { RefreshToolsButton(tools) },
         dialogs = {
             ConfigNoticeDialog(notice) { notice = null }
             ConfirmDialog(
@@ -604,13 +588,12 @@ private fun McpServerDetail(
             )
         }
         item(key = "tools") {
-            ToolsGroup(
-                tools = tools,
-                loading = loadingTools,
-                error = toolsError,
-                oauth = server.oauth,
-                onLoad = ::loadTools,
-            )
+            McpToolsGroup(tools, server.oauth) { tool ->
+                BasicComponent(
+                    title = tool.name,
+                    summary = tool.description.clipLine(90).ifBlank { null },
+                )
+            }
         }
         item(key = "delete") {
             PreferenceGroup {
@@ -705,30 +688,91 @@ private fun authSummary(auth: Pair<Boolean, Boolean>, oauth: Boolean): String =
         else -> Strings.setupMcpStateUnconfigured()
     }
 
-/** 详情里的「工具」一组：连接中、出错、还没取（可以手动取）、空的，或者工具清单。 */
-@Composable
-private fun ToolsGroup(
-    tools: List<McpTool>?,
-    loading: Boolean,
-    error: String?,
-    oauth: Boolean,
-    onLoad: () -> Unit,
+/**
+ * 一个 MCP 服务器的工具清单：Zeta 自己按 MCP 协议连上去取（[ClaudeConfigCore.mcpTools]），和 Claude Code 连接时看到的一样。 MCP
+ * 页的服务器详情和工具权限页的服务器页共用。
+ */
+@Stable
+internal class McpTools(
+    private val scope: CoroutineScope,
+    private val fetch: () -> List<McpTool>,
 ) {
-    // Zeta 自己按 MCP 协议连上去取工具清单，和 Claude Code 连接时看到的一样；要 OAuth 登录的取不到
+    /** 取到的清单；还没取过时为 null。 */
+    var tools by mutableStateOf<List<McpTool>?>(null)
+        private set
+
+    var loading by mutableStateOf(false)
+        private set
+
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    fun load() {
+        loading = true
+        error = null
+        scope.runConfig(fetch) { result ->
+            loading = false
+            result.onSuccess { tools = it }.onFailure { error = it.problem() }
+        }
+    }
+}
+
+/**
+ * 服务器（[serverScope] 里叫 [name]）的工具清单，进页面就去取；项目里的 .mcp.json 可能来自别人的仓库，要 OAuth 登录的取不到，这两种不自动取，要看时手动点。
+ */
+@Composable
+internal fun rememberMcpTools(
+    client: ClaudeConfigCore,
+    serverScope: String,
+    name: String,
+    oauth: Boolean,
+    cwd: String,
+): McpTools {
+    val scope = rememberCoroutineScope()
+    val tools =
+        remember(client, serverScope, name, cwd) {
+            McpTools(scope) { client.mcpTools(serverScope, name, cwd) }
+        }
+    LaunchedEffect(tools) { if (serverScope != "project" && !oauth) tools.load() }
+    return tools
+}
+
+/** 顶栏上重新取工具清单的按钮。 */
+@Composable
+internal fun RefreshToolsButton(tools: McpTools) {
+    IconActionButton(
+        MiuixSymbolIcons.Refresh,
+        Strings.setupMcpRefreshTools(),
+        enabled = !tools.loading,
+        onClick = tools::load,
+    )
+}
+
+/** 服务器页上的「工具」一组：连接中、出错、还没取（可以手动取）、空的，或者每个工具一行（[row]）。 */
+@Composable
+internal fun McpToolsGroup(
+    tools: McpTools,
+    oauth: Boolean,
+    footer: String? = null,
+    row: @Composable (McpTool) -> Unit,
+) {
+    val list = tools.tools
     PreferenceGroup(
-        title = tools?.let { Strings.setupClaudeToolsCount(it.size) } ?: Strings.setupClaudeTools(),
+        title = list?.let { Strings.setupClaudeToolsCount(it.size) } ?: Strings.setupClaudeTools(),
+        footer = footer,
     ) {
+        val error = tools.error
         when {
-            loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
+            tools.loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
             error != null ->
                 item {
-                    BasicComponent(
-                        title = Strings.setupClaudeToolsError(),
+                    ErrorRow(
+                        Strings.setupClaudeToolsError(),
                         summary = error,
-                        onClick = onLoad,
+                        onRetry = tools::load,
                     )
                 }
-            tools == null ->
+            list == null ->
                 item {
                     BasicComponent(
                         title = Strings.setupClaudeListTools(),
@@ -736,19 +780,11 @@ private fun ToolsGroup(
                             if (oauth) Strings.setupClaudeListToolsOauth()
                             else Strings.setupClaudeListToolsHint(),
                         enabled = !oauth,
-                        onClick = onLoad,
+                        onClick = tools::load,
                     )
                 }
-            tools.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
-            else ->
-                tools.forEach { tool ->
-                    item(key = tool.name) {
-                        BasicComponent(
-                            title = tool.name,
-                            summary = tool.description.clipLine(90).ifBlank { null },
-                        )
-                    }
-                }
+            list.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
+            else -> list.forEach { tool -> item(key = tool.name) { row(tool) } }
         }
     }
 }

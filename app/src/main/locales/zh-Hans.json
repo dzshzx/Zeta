@@ -10796,10 +10796,6 @@
       "device": {}
     }
   },
-  "settingsAccountsLinuxNotReady": "Linux 环境未就绪",
-  "@settingsAccountsLinuxNotReady": {
-    "description": "手机本机「账号与额度」一行的摘要：Debian 环境还不能用。"
-  },
   "settingsAccountsSignedOut": "未登录",
   "@settingsAccountsSignedOut": {
     "description": "「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。"

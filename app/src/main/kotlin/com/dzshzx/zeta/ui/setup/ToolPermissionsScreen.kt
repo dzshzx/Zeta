@@ -7,9 +7,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -19,7 +19,6 @@ import com.dzshzx.zeta.core.claude.BulkChange
 import com.dzshzx.zeta.core.claude.BulkPair
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.McpNames
-import com.dzshzx.zeta.core.claude.McpTool
 import com.dzshzx.zeta.core.claude.PermissionBehavior
 import com.dzshzx.zeta.core.claude.PermissionGroup
 import com.dzshzx.zeta.core.claude.PermissionRule
@@ -133,7 +132,6 @@ internal fun ToolPermissionsScreen(
     harness: String = Harnesses.DEFAULT,
 ) {
     val client = rememberConfigClient(hub, backend, harness)
-    val scope = rememberCoroutineScope()
     val phoneTools = remember { PhoneToolCatalog.labels }
     // 这一页另要核心算手机工具 phone 整体和它每个工具的状态
     val query =
@@ -150,19 +148,7 @@ internal fun ToolPermissionsScreen(
     LaunchedEffect(harness) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
-    // 改没成时重读一遍：多半是文件在别处改过，列出现在的样子
-    val apply: ApplyRules = { block ->
-        state.working = true
-        scope.runConfig({ client.block(query) }) { result ->
-            state.working = false
-            result
-                .onSuccess { state.value = it }
-                .onFailure {
-                    state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                    state.reload()
-                }
-        }
-    }
+    val apply: ApplyRules = { block -> state.change { client.block(query) } }
     val current = state.value
     val working = state.working
     val editable = current != null && !working
@@ -198,20 +184,11 @@ internal fun ToolPermissionsScreen(
                 ruleExample = Harnesses.desc(harness).ruleExample,
                 onDismiss = { editor = null },
                 onSave = { draft, done ->
-                    state.working = true
-                    scope.runConfig({ client.saveRule(query, draft) }) { result ->
-                        state.working = false
-                        result
-                            .onSuccess {
-                                state.value = it
-                                editor = null
-                                done(null)
-                            }
-                            .onFailure {
-                                done(it.problem())
-                                state.reload()
-                            }
+                    val saved = {
+                        editor = null
+                        done(null)
                     }
+                    state.change(done = saved, onError = done) { client.saveRule(query, draft) }
                 },
             )
             ConfirmDialog(
@@ -288,13 +265,11 @@ internal fun ToolPermissionsScreen(
         detail = null
         state.reload()
     }
+    // 换了服务器时这一页的状态从头来
     SlideInPage(detail, onBack = closeDetail) { server ->
-        McpPermissionDetail(
-            client = client,
-            cwd = cwd,
-            server = server,
-            onBack = closeDetail,
-        )
+        key(server.name) {
+            McpPermissionDetail(client = client, cwd = cwd, server = server, onBack = closeDetail)
+        }
     }
 }
 
@@ -650,101 +625,49 @@ private fun McpPermissionDetail(
     server: ServerView,
     onBack: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    var tools by remember(server) { mutableStateOf<List<McpTool>?>(null) }
-    var toolsError by remember(server) { mutableStateOf<String?>(null) }
-    var loading by remember(server) { mutableStateOf(false) }
-    var view by remember(server) { mutableStateOf<PermissionsView?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
-    var reloads by remember { mutableStateOf(0) }
-    val query = PermissionsQuery(cwd, server.name, tools.orEmpty().map { it.name })
-
-    fun load() {
-        loading = true
-        toolsError = null
-        scope.runConfig({ client.mcpTools(server.scope, server.name, cwd) }) { result ->
-            loading = false
-            result.onSuccess { tools = it }.onFailure { toolsError = it.problem() }
-        }
-    }
-    // 和 MCP 页一样：项目里的 .mcp.json 可能来自别人的仓库，不自动替它启动命令
-    LaunchedEffect(server) { if (server.scope != "project" && !server.oauth) load() }
+    val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
+    val state = rememberConfigState<PermissionsView>()
+    val query = PermissionsQuery(cwd, server.name, tools.tools.orEmpty().map { it.name })
     // 取到工具清单以后再算一遍，各工具的状态才在里面
-    LaunchedEffect(query, reloads) {
-        scope.runConfig({ client.permissions(query) }) { result ->
-            result
-                .onSuccess { view = it }
-                .onFailure { notice = ConfigNotice(Strings.setupClaudeLoadFailed(), it.problem()) }
-        }
+    LaunchedEffect(query) {
+        state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
-    val apply: ApplyRules = { block ->
-        working = true
-        scope.runConfig({ client.block(query) }) { result ->
-            working = false
-            result
-                .onSuccess { view = it }
-                .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                    reloads++
-                }
-        }
-    }
-    val editable = view != null && !working
+    val apply: ApplyRules = { block -> state.change { client.block(query) } }
+    val view = state.value
+    val editable = view != null && !state.working
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
+    // 一次也没读出来时只有一行出错行（就地重试），顶栏不放刷新工具清单；读到之前先按上一页读到的这个服务器画，灰着不能改
+    val loadFailed = view == null && state.loadError != null
 
     MiuixPage(
         title = server.name,
         onBack = onBack,
-        actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Refresh,
-                Strings.setupMcpRefreshTools(),
-                enabled = !loading,
-                onClick = ::load,
-            )
-        },
+        actions = { if (!loadFailed) RefreshToolsButton(tools) },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             BulkConfirmDialog(bulk, onDismiss = { bulk = null }) { request ->
                 apply { setGroupPermission(it, request.group, request.enable) }
             }
         },
     ) {
         item(key = "whole") {
-            val focus = view?.focus ?: server
-            PreferenceGroup(footer = Strings.setupToolPermServerFooter()) {
-                item {
-                    BulkButtons(view?.focus?.bulk, editable) { enable, change ->
-                        bulk =
-                            BulkRequest(
-                                Strings.setupToolPermBulkServer(server.name),
-                                PermissionGroup(server = server.name),
-                                enable,
-                                change,
-                            )
-                    }
-                }
-                item {
-                    ToolRow(
-                        Strings.setupToolPermWholeServer(),
-                        focus.rule,
-                        focus.state.behavior,
-                        editable,
-                    ) { b ->
-                        apply { setToolPermission(it, focus.rule, b) }
-                    }
-                }
-            }
+            ServerWholeGroup(
+                server = server,
+                focus = view?.focus,
+                loadError = state.loadError.takeIf { loadFailed },
+                onRetry = state::reload,
+                editable = editable,
+                apply = apply,
+                onBulk = { bulk = it },
+            )
         }
+        if (loadFailed) return@MiuixPage
         item(key = "tools") {
             val states = view?.serverTools.orEmpty().associateBy { it.name }
             McpToolsGroup(
-                server = server,
-                tools = tools,
-                loading = loading,
-                error = toolsError,
-                onLoad = ::load,
+                tools,
+                server.oauth,
+                footer = if (server.oauth) Strings.setupToolPermOauthFooter(server.rule) else null,
             ) { tool ->
                 McpToolRow(
                     tool.name,
@@ -759,43 +682,46 @@ private fun McpPermissionDetail(
     }
 }
 
-/** 详情里的「工具」一组：连接中、出错、还没取（可以手动取）、空的，或者每个工具一行（[row]）。 */
+/**
+ * 服务器页上整个服务器的一组：一键开关和整体的设置。[focus] 是这一页读到的，还没读到时按上一页的 [server] 画、灰着；一次也没读出来（[loadError]）时只有一行出错行。
+ */
 @Composable
-private fun McpToolsGroup(
+private fun ServerWholeGroup(
     server: ServerView,
-    tools: List<McpTool>?,
-    loading: Boolean,
-    error: String?,
-    onLoad: () -> Unit,
-    row: @Composable (McpTool) -> Unit,
+    focus: ServerView?,
+    loadError: String?,
+    onRetry: () -> Unit,
+    editable: Boolean,
+    apply: ApplyRules,
+    onBulk: (BulkRequest) -> Unit,
 ) {
-    PreferenceGroup(
-        title = tools?.let { Strings.setupClaudeToolsCount(it.size) } ?: Strings.setupClaudeTools(),
-        footer = if (server.oauth) Strings.setupToolPermOauthFooter(server.rule) else null,
-    ) {
-        when {
-            loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
-            error != null ->
-                item {
-                    BasicComponent(
-                        title = Strings.setupClaudeToolsError(),
-                        summary = error,
-                        onClick = onLoad,
-                    )
-                }
-            tools == null ->
-                item {
-                    BasicComponent(
-                        title = Strings.setupClaudeListTools(),
-                        summary =
-                            if (server.oauth) Strings.setupClaudeListToolsOauth()
-                            else Strings.setupClaudeListToolsHint(),
-                        enabled = !server.oauth,
-                        onClick = onLoad,
-                    )
-                }
-            tools.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
-            else -> tools.forEach { tool -> item(key = tool.name) { row(tool) } }
+    PreferenceGroup(footer = Strings.setupToolPermServerFooter()) {
+        if (loadError != null) {
+            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry)
+            return@PreferenceGroup
+        }
+        item {
+            BulkButtons(focus?.bulk, editable) { enable, change ->
+                onBulk(
+                    BulkRequest(
+                        Strings.setupToolPermBulkServer(server.name),
+                        PermissionGroup(server = server.name),
+                        enable,
+                        change,
+                    ),
+                )
+            }
+        }
+        val shown = focus ?: server
+        item {
+            ToolRow(
+                Strings.setupToolPermWholeServer(),
+                shown.rule,
+                shown.state.behavior,
+                editable,
+            ) { b ->
+                apply { setToolPermission(it, shown.rule, b) }
+            }
         }
     }
 }

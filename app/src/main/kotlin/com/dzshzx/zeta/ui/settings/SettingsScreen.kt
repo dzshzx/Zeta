@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationHub
@@ -29,7 +28,6 @@ import com.dzshzx.zeta.ui.pane.hostIcon
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 internal fun SettingsScreen(
@@ -273,12 +271,7 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
         startAction = { SettingsIcon(hostIcon(backend)) },
         endActions = {
             when {
-                problem != null ->
-                    PreferenceValue(
-                        problem.first,
-                        color =
-                            if (problem.second) MiuixTheme.colorScheme.error else Color.Unspecified,
-                    )
+                problem != null -> HostStateValue(problem)
                 defaults != null ->
                     PreferenceValue(
                         hostDefaultsSummary(defaults, hub.modelChoices(backend, harness), harness),
@@ -316,13 +309,13 @@ private fun PermissionHealthEntry(hub: ConversationHub, onOpen: () -> Unit) {
  * 设备 [backend] 用不了时的状态和要不要红字（能用时为 null）：手机是 Debian 的状态（[linuxState]），「连接」关着的远程主机是「已断开」，经 Debian
  * 连的远程主机在 Debian 没就绪时是「Debian 未就绪」。
  */
-internal fun hostProblem(hub: ConversationHub, backend: String): Pair<String, Boolean>? {
+internal fun hostProblem(hub: ConversationHub, backend: String): HostState? {
     val host = hub.remoteHost(backend)
     return when {
         hub.usable(backend) -> null
         host == null -> linuxState(hub)
-        !host.connected -> Strings.settingsHomeDisconnected() to false
-        hub.environment.setup == SetupState.Checking -> Strings.commonChecking() to false
-        else -> Strings.settingsHomeDebianNotReady() to true
+        !host.connected -> HostState(Strings.settingsHomeDisconnected())
+        hub.environment.setup == SetupState.Checking -> HostState(Strings.commonChecking())
+        else -> HostState(Strings.settingsHomeDebianNotReady(), bad = true)
     }
 }

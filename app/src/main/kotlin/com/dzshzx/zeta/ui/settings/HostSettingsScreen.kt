@@ -328,16 +328,9 @@ private fun LocalHostScreen(
             ) {
                 item { DeviceNameRow(hub, Backends.LOCAL) { renaming = true } }
                 item {
-                    val (value, bad) = linuxState(hub)
                     ArrowPreference(
                         title = Strings.settingsTitleLinux(),
-                        endActions = {
-                            PreferenceValue(
-                                value,
-                                color =
-                                    if (bad) MiuixTheme.colorScheme.error else Color.Unspecified,
-                            )
-                        },
+                        endActions = { HostStateValue(linuxState(hub)) },
                         onClick = onOpenLinux,
                     )
                 }
@@ -346,12 +339,25 @@ private fun LocalHostScreen(
     }
 }
 
-/** 手机的 Debian 现在怎样、要不要红字：就绪了是 Linux 用户名。 */
-internal fun linuxState(hub: ConversationHub): Pair<String, Boolean> =
+/** 设备或手机 Debian 现在怎样的一句话，[bad] 时要红字。 */
+internal data class HostState(val text: String, val bad: Boolean = false)
+
+/** 设置行右侧的 [HostState]：要红字的用错误色。 */
+@Composable
+internal fun HostStateValue(state: HostState) {
+    PreferenceValue(
+        state.text,
+        color = if (state.bad) MiuixTheme.colorScheme.error else Color.Unspecified,
+    )
+}
+
+/** 手机的 Debian 现在怎样：就绪了是 Linux 用户名，没就绪时是原因（检查中、无 root、未安装）。 */
+internal fun linuxState(hub: ConversationHub): HostState =
     when (hub.environment.setup) {
-        SetupState.Checking -> Strings.commonChecking() to false
-        SetupState.NoRoot -> Strings.settingsHostNoRoot() to true
-        SetupState.NoEnvironment -> Strings.commonNotInstalled() to true
+        SetupState.Checking -> HostState(Strings.commonChecking())
+        SetupState.NoRoot -> HostState(Strings.settingsHostNoRoot(), bad = true)
+        SetupState.NoEnvironment -> HostState(Strings.commonNotInstalled(), bad = true)
         SetupState.Ready ->
-            hub.settings.env?.let { it.user to false } ?: (Strings.commonNotInstalled() to true)
+            hub.settings.env?.let { HostState(it.user) }
+                ?: HostState(Strings.commonNotInstalled(), bad = true)
     }
