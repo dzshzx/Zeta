@@ -155,7 +155,7 @@ private const val CopiedFeedbackMillis = 1_500L
 
 /** 复制成功的短暂对勾反馈：调用返回的函数后置 true，过 [CopiedFeedbackMillis] 自动恢复 false。 */
 @Composable
-internal fun rememberCopiedFeedback(key: Any? = Unit): Pair<Boolean, () -> Unit> {
+internal fun rememberCopiedFeedback(key: Any?): Pair<Boolean, () -> Unit> {
     var copied by remember(key) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
@@ -174,13 +174,12 @@ fun CopyIconButton(
     tint: Color,
     modifier: Modifier = Modifier,
     contentDescription: String = Strings.commonCopy(),
-    copiedContentDescription: String = Strings.commonCopied(),
 ) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val (copied, markCopied) = rememberCopiedFeedback(text)
     FlatIconButton(
         icon = if (copied) MiuixSymbolIcons.Ok else MiuixSymbolIcons.Copy,
-        contentDescription = if (copied) copiedContentDescription else contentDescription,
+        contentDescription = if (copied) Strings.commonCopied() else contentDescription,
         size = size,
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,

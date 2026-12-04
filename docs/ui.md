@@ -20,14 +20,14 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
 - `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移和停靠的算法在同目录的 `ConversationPaneMotion.kt`、`ConversationPaneState.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
-- 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 `NestedBlockCorner`、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底和侧栏里的卡片用 `paneBaseColor()`、`paneCardColor()`（深色下各提一档，和聊天页推在一起分得开）。
+- 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 12dp 超椭圆、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底和侧栏里的卡片用 `paneBaseColor()`、`paneCardColor()`（深色下各提一档，和聊天页推在一起分得开）。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
 
 ### 设置页和列表里的行
 
 - `PreferenceGroup`、`PreferenceValue`、`FooterHint`：设置页的一组（分类标题 `SmallTitle`、卡片、卡片下的说明），设置行右侧的值（状态色用 `color`），卡片下或列表末尾的一段说明（直接放在页面底板上，灰色和卡片里的说明一样是 `onSurfaceVariantSummary`；偏淡的 `onBackgroundVariant` 只给分组小标题这类短标签用）。HyperOS 的卡片里行与行之间不画分隔线。标题加当前值的一行用 `ValueRow`（`ui/settings/SettingsRows.kt`）。值的颜色按行的 `enabled` 走，和能不能点无关：只读的值（版本号、已用时长）和能点的值同色，都是 Miuix 的值色 `onSurfaceVariantActions`；只有禁用的行用禁用灰 `disabledOnSecondaryVariant`（`ValueRow` 把行的 `enabled` 传给 `PreferenceValue`）。
 - `DangerRow`（`ui/settings/SettingsRows.kt`）：危险操作的一行（编辑页最下面的「删除…」、停止后台任务），错误色的标题，点了通常弹确认框；不能点时标题变灰，`summary` 写为什么（如「对话的进程已结束」）。
-- `LoadingRow`、`EmptyRow`、`NoticeRow`、`ErrorRow`（`PreferenceGroup.kt`）：分组卡片里的一行「正在读取」（右边转圈）；没有内容的一行（置灰、不可点，说明写原因或下一步）；和别的行在同一张卡片里的一句要留意的话（行首是 `tone` 色的图标 `NoticeIcon`，标题和说明用默认字色）；某一块读不出来的一行（出错的 `NoticeRow`，行尾是重试键）。都放在 `PreferenceGroup` 的 `item { }` 里；整页没有内容用 `PageMessage`。
+- `LoadingRow`、`EmptyRow`、`NoticeRow`、`ErrorRow`（`PreferenceGroup.kt`）：分组卡片里的一行「正在读取」（右边转圈）；没有内容的一行（置灰、不可点，说明写原因或下一步）；和别的行在同一张卡片里的一句要留意的话（行首是 `tone` 色的提示图标，和别的行的行首图标一样大，标题和说明用默认字色）；某一块读不出来的一行（出错的 `NoticeRow`，行尾是重试键）。都放在 `PreferenceGroup` 的 `item { }` 里；整页没有内容用 `PageMessage`。
 - `RowEndIconButton`（`PreferenceGroup.kt`）：行尾的图标按钮（重试、编辑），放进行的 `endActions`。它把按钮外框比图标多的那一圈（`IconButtonSize.inset`）让出去，图标的右缘和别的行行尾的内容对齐；图标用读得清的 `onSurfaceVariantSummary`。
 - `RowArrow()`（`RowArrow.kt`）：行尾「点进去」的箭头，和 Miuix `ArrowPreference` 行尾的同一个。`ArrowPreference` 的标题和说明只收一段文字，内容要自己排、又要点进去的行用 `BasicComponent`，把它放在 `endActions` 的最后。
 - `StepRow`、`StepState`（`StepRow.kt`）：设置卡片里长操作的一步（装环境、维护镜像、导入导出），行尾按状态写「完成」「失败」、百分比或转圈。
@@ -64,17 +64,17 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 可折叠块、滚动与动画
 
-- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。进行中的标题轻微呼吸用 `PulsingText`；时间线里弱化的字和图标的颜色取 `rememberWorkInk()`（数字助理浮窗的工作过程那一行也用）。
+- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。进行中的标题给 `active`，轻微呼吸；时间线里弱化的字和图标的颜色取 `rememberWorkInk()`（数字助理浮窗的工作过程那一行也用）。
 - 展开收起的动画（`ui/components/Fold.kt`）：竖向展开收起用 `FoldEnter`、`FoldExit`（从顶上展开、往顶上收起用 `foldEnter(Alignment.Top)`、`foldExit(Alignment.Top)`），横向用 `FoldHorizontalEnter`、`FoldHorizontalExit`，`animateContentSize` 用 `FoldResize`。时长固定（Compose 默认的弹簧内容越高收得越慢），展开收起一段内容都用这几个，不另写时长。
 - `Modifier.overflowFade(scrollState, orientation)`（`ui/components/OverflowFade.kt`）：能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让字被边缘齐刷刷切掉一半。有边界的滚动区（等宽块、横排的胶囊、弹层里的列表、表格）都加，紧挨着写在 `horizontalScroll`、`verticalScroll` 的前面；整页滚动的页面不加。内容没超出时什么都不加。
 - `rememberIndicatorClock()`、`turn`、`pingPong`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」。
 
 ### 文字、代码与图片
 
-- `MonoBlock`（`MonoBlock.kt`）：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（`nestedBlock`），不折行，太宽时左右滚，高过 `MonoBlockMaxHeight`（260dp）时上下滚，还有内容的那一头渐隐；能选中。
+- `MonoBlock`（`MonoBlock.kt`）：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（`nestedBlock`），不折行，太宽时左右滚，高过 260dp 时上下滚，还有内容的那一头渐隐；能选中。
 - 行内代码（`ui/components/InlineCode.kt`）：一句话里夹的一段等宽字，背后按每一行各画一块比行高矮的圆角 `fill8` 底，上下行之间留缝。写字时用 `withInlineCode { }`（前后自动加窄空格撑出留白）；原文两头本来就有字当留白（Markdown 原文的反引号）时用 `markInlineCode(start, end)`，文字一个不变；同样画法、别的字形的底块文字（可点的编号引用）用 `withInlineBlock`。画的时候用 `rememberInlineCodeBackdrop(text)` 加 `Modifier.inlineCodeBackdrop(…)`。
 - `MonoFont`（`ui/components/MonoFont.kt`）：随包的等宽字体（JetBrains Mono 无连字版），代码、命令、路径、日志都用它，不用 `FontFamily.Monospace`。
-- `Thumbnail`（`Thumbnail.kt`）：固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图），圆角 `ThumbnailCorner`。还在取时只有淡底，取不到（`failed`）时中间放「图片坏了」的图标；`onClick` 一般是看大图，`onRemove` 时右上角有移除键。
+- `Thumbnail`（`Thumbnail.kt`）：固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图），圆角 `ZetaCorner.M`，底下垫一层正文色的淡底 `placeholderFill`（产物页的图片卡片没出图时也用它）。还在取时只有淡底，取不到（`failed`）时中间放「图片坏了」的图标；`onClick` 一般是看大图，`onRemove` 时右上角有移除键。
 
 ### 颜色、圆角与图标
 
