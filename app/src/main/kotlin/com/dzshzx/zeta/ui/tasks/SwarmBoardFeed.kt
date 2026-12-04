@@ -251,6 +251,18 @@ private fun SwarmLoadEarlierRow(omitted: Int, loading: Boolean, onClick: () -> U
     }
 }
 
+/** 帖子卡片左边留白里的一道竖色条，上下各让出 12dp。 */
+private fun Modifier.accentBar(color: Color): Modifier = drawBehind {
+    val strokeW = 3.dp.toPx()
+    val inset = 12.dp.toPx()
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(6.dp.toPx(), inset),
+        size = Size(strokeW, (size.height - inset * 2).coerceAtLeast(0f)),
+        cornerRadius = CornerRadius(strokeW, strokeW),
+    )
+}
+
 @Composable
 private fun SwarmPostCard(
     msg: SwarmMessage,
@@ -263,7 +275,6 @@ private fun SwarmPostCard(
     val isBrief = msg.kind.equals("brief", ignoreCase = true)
     // 左侧色条标出成员自己发的帖子，协调者的交办和频道变更不带。色条画在内容左边的留白里，带不带色条的卡片内容左缘一样
     val showAccentBar = !isBrief && msg.control == null
-    val barColor = colors.primary
 
     Box(
         modifier =
@@ -271,22 +282,7 @@ private fun SwarmPostCard(
                 .padding(horizontal = 12.dp)
                 .padding(bottom = 12.dp)
                 .cardSurface(containerColor)
-                .then(
-                    if (showAccentBar) {
-                        Modifier.drawBehind {
-                            val strokeW = 3.dp.toPx()
-                            val inset = 12.dp.toPx()
-                            drawRoundRect(
-                                color = barColor,
-                                topLeft = Offset(6.dp.toPx(), inset),
-                                size = Size(strokeW, (size.height - inset * 2).coerceAtLeast(0f)),
-                                cornerRadius = CornerRadius(strokeW, strokeW),
-                            )
-                        }
-                    } else {
-                        Modifier
-                    },
-                )
+                .then(if (showAccentBar) Modifier.accentBar(colors.primary) else Modifier)
                 .padding(start = 16.dp, end = 16.dp, top = 13.dp, bottom = 14.dp),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {

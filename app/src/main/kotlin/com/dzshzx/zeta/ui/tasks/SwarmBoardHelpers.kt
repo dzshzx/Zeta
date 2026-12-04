@@ -15,10 +15,51 @@ enum class SwarmTab {
     Feed,
 }
 
-/** 排序后的名册分组：活跃成员（工作中 → 等待 → 其余）与默认折叠的已终止成员。 */
-data class SwarmRosterGroups(
-    val active: List<SwarmBoardMember>,
-    val terminated: List<SwarmBoardMember>,
+/** 成员状态：工作板给的状态词去掉两头空白、不分大小写认；排列顺序就是名册里的先后。 */
+internal enum class MemberStatus {
+    Working,
+    Waiting,
+    Other,
+    Killed,
+    Stopped;
+
+    val terminated: Boolean
+        get() = this == Killed || this == Stopped
+
+    /** 没有告警时名字前圆点的语义：工作中进行中，等待中性，其余停用。 */
+    val dotTone: StatusTone
+        get() =
+            when (this) {
+                Working -> StatusTone.Running
+                Waiting -> StatusTone.Neutral
+                else -> StatusTone.Disabled
+            }
+
+    /** 没有告警时状态词的语义：工作中进行中，其余中性（停用灰的字读不清）。 */
+    val textTone: StatusTone
+        get() = if (this == Working) StatusTone.Running else StatusTone.Neutral
+}
+
+internal fun memberStatus(status: String): MemberStatus =
+    when (status.trim().lowercase()) {
+        "working" -> MemberStatus.Working
+        "waiting" -> MemberStatus.Waiting
+        "killed" -> MemberStatus.Killed
+        "stopped" -> MemberStatus.Stopped
+        else -> MemberStatus.Other
+    }
+
+/** 名册里的一个成员：解析好的状态，和身上告警的语义（[memberAlertTone]，没有是 null）。 */
+internal data class RosterMember(
+    val member: SwarmBoardMember,
+    val status: MemberStatus,
+    val alert: StatusTone?,
+)
+
+/** 名册分组：活跃成员（工作中 → 等待 → 其余）与默认折叠的已终止成员。 */
+internal data class SwarmRosterGroups(
+    val active: List<RosterMember>,
+    val terminated: List<RosterMember>,
 )
 
 /** 消息板正文的词法片段，供高亮渲染与单元测试共用。 */
@@ -38,26 +79,28 @@ private val SWARM_BODY_TOKEN_REGEX =
         """`([^`\n]+)`|(?<![A-Za-z0-9_])(@#?[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?)|(?<![A-Za-z0-9_#])#(\d+)""",
     )
 
-internal fun isTerminatedStatus(status: String): Boolean {
-    val normalized = status.trim().lowercase()
-    return normalized == "killed" || normalized == "stopped"
+/** 每个成员的状态和告警语义，顺序和 [members] 一样。 */
+internal fun rosterMembers(
+    members: List<SwarmBoardMember>,
+    alerts: List<SwarmAlertView>,
+): List<RosterMember> {
+    val kinds = alertKindsByMember(alerts)
+    return members.map {
+        RosterMember(
+            it,
+            memberStatus(it.status),
+            memberAlertTone(it, kinds[it.name.lowercase()].orEmpty()),
+        )
+    }
 }
 
-private fun statusSortOrder(status: String): Int =
-    when (status.trim().lowercase()) {
-        "working" -> 0
-        "waiting" -> 1
-        "killed" -> 3
-        "stopped" -> 4
-        else -> 2
-    }
-
-/** 按「工作中 → 等待 → 其余」排序活跃成员，并把已终止成员拆分到折叠分组。 */
-internal fun groupAndSortMembers(members: List<SwarmBoardMember>): SwarmRosterGroups {
-    val active =
-        members.filterNot { isTerminatedStatus(it.status) }.sortedBy { statusSortOrder(it.status) }
-    val terminated =
-        members.filter { isTerminatedStatus(it.status) }.sortedBy { statusSortOrder(it.status) }
+/** 按「工作中 → 等待 → 其余」排序活跃成员，并把已终止成员拆分到折叠分组；同一状态的保持原来的先后。 */
+internal fun swarmRoster(
+    members: List<SwarmBoardMember>,
+    alerts: List<SwarmAlertView>,
+): SwarmRosterGroups {
+    val (terminated, active) =
+        rosterMembers(members, alerts).sortedBy { it.status }.partition { it.status.terminated }
     return SwarmRosterGroups(active = active, terminated = terminated)
 }
 
@@ -93,22 +136,21 @@ private data class SwarmCounts(
 
 /** 副摘要里各种状态的成员数：有告警的只算进出错或额度用完；还没有成员名单时工作中用工作板给的数。 */
 private fun swarmCounts(board: SwarmPage): SwarmCounts {
-    val kinds = alertKindsByMember(board.alerts)
-    val alerts = board.members.map { memberAlertTone(it, kinds[it.name.lowercase()].orEmpty()) }
-    val plain = board.members.filterIndexed { index, _ -> alerts[index] == null }
+    val roster = rosterMembers(board.members, board.alerts)
+    val plain = roster.filter { it.alert == null }.map { it.status }
     return SwarmCounts(
         working =
             if (board.members.isEmpty()) board.workingCount
-            else plain.count { it.status.equals("working", ignoreCase = true) },
-        waiting = plain.count { it.status.equals("waiting", ignoreCase = true) },
-        errored = alerts.count { it == StatusTone.Error },
-        outOfQuota = alerts.count { it == StatusTone.Warning },
-        terminated = plain.count { isTerminatedStatus(it.status) },
+            else plain.count { it == MemberStatus.Working },
+        waiting = plain.count { it == MemberStatus.Waiting },
+        errored = roster.count { it.alert == StatusTone.Error },
+        outOfQuota = roster.count { it.alert == StatusTone.Warning },
+        terminated = plain.count { it.terminated },
     )
 }
 
 /** 每个成员身上的告警类型（成员名不分大小写）。 */
-internal fun alertKindsByMember(alerts: List<SwarmAlertView>): Map<String, Set<String>> =
+private fun alertKindsByMember(alerts: List<SwarmAlertView>): Map<String, Set<String>> =
     alerts.groupBy({ it.member.lowercase() }, { it.kind }).mapValues { (_, kinds) -> kinds.toSet() }
 
 /** 告警类型的语义：出错类是出错，额度类是警告；别的类型（卡住）不算成员告警，是 null。顶部告警横幅、成员行和副摘要共用。 */
@@ -120,7 +162,7 @@ internal fun alertKindTone(kind: String): StatusTone? =
     }
 
 /** 成员告警的语义：身上的告警和最后一步出错里最重的一种（出错重于额度），没有告警是 null。归不了类的最后一步出错算出错。 */
-internal fun memberAlertTone(member: SwarmBoardMember, kinds: Set<String>): StatusTone? {
+private fun memberAlertTone(member: SwarmBoardMember, kinds: Set<String>): StatusTone? {
     val tones =
         kinds.mapNotNull(::alertKindTone) +
             listOfNotNull(member.failure?.let { alertKindTone(it.kind) ?: StatusTone.Error })
@@ -243,13 +285,15 @@ internal fun fallbackSwarmPage(swarm: SwarmState?): SwarmPage {
     )
 }
 
-/** 后台任务页里协同工作板一行的摘要：几位成员、几个工作中。告警数另放在行尾。 */
-internal fun swarmEntrySummary(swarm: SwarmState): String {
-    if (swarm.remoteUnsupported) return Strings.tasksSwarmRemoteShort()
-    return buildList {
-            if (swarm.members.isNotEmpty()) add(Strings.tasksStripSwarmCount(swarm.members.size))
-            val working = swarm.activeWorkingCount
-            if (working > 0) add(Strings.tasksStripSwarmWorking(working))
-        }
-        .joinToString(" · ")
+/** 后台任务页里协同工作板一行的摘要：几位成员、几个工作中；看全部对话时前面是它属于哪个对话（[conversation]，只看一个对话时为 null）。 告警数另放在行尾。 */
+internal fun swarmEntrySummary(swarm: SwarmState, conversation: String?): String = buildList {
+    conversation?.takeIf { it.isNotBlank() }?.let(::add)
+    if (swarm.remoteUnsupported) {
+        add(Strings.tasksSwarmRemoteShort())
+    } else {
+        if (swarm.members.isNotEmpty()) add(Strings.tasksStripSwarmCount(swarm.members.size))
+        val working = swarm.activeWorkingCount
+        if (working > 0) add(Strings.tasksStripSwarmWorking(working))
+    }
 }
+    .joinToString(" · ")
