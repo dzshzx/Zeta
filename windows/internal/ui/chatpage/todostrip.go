@@ -66,21 +66,23 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 				label = locales.TodoCollapse()
 			}
 			head := ui.ButtonBase(c).Label(label).Grow(1).MinWidth(0).Padding(8, 4, 8, 12).Gap(8).AlignItems(ui.Center).
-				Cursor(ui.CursorPointer).Expanded(s.expanded).
+				Radius(8).Cursor(ui.CursorPointer).Expanded(s.expanded).
 				Tooltip(locales.TodoProgress(todosDone(l), len(l)))
+			switch {
+			case head.Pressed():
+				head.Background(k.Press)
+			case head.Hovered():
+				head.Background(k.Hover)
+			}
 			head.Children(func() {
 				todoRing(c, l)
-				tone := k.PrimaryText
+				tone := widget.StatusTextColor(k, widget.StatusRunning)
 				if todosDone(l) == len(l) {
-					tone = k.Success
+					tone = widget.StatusTextColor(k, widget.StatusNeutral)
 				}
 				ui.Text(c, todoPosition(l)).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(tone)
 				ui.Text(c, summary).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
-				chevron := widget.IconChevronDown
-				if s.expanded {
-					chevron = widget.IconChevronUp
-				}
-				ui.Icon(c, chevron).Size(16, 16).TextColor(k.Secondary).Shrink(0)
+				widget.FoldChevron(c, s.expanded, 16)
 			})
 			head.OnClick(func() { s.expanded = !s.expanded })
 			widget.FlatButton(c, widget.IconClose, locales.TodoDismiss(), 32, 16).OnClick(func() { s.dismissed = l })
@@ -120,31 +122,32 @@ func todoRow(c *ui.Context, t sessionproto.Todo) {
 	})
 }
 
-// todoMark 是一项的状态：做完是绿底对勾，进行中是主题色圆圈里一个实心点，待做是空心圆圈。
+// todoMark 是一项的状态：做完是中性淡底对勾（完成不上色），进行中是主题蓝圆圈里一个实心点，待做是空心圆圈。
 func todoMark(c *ui.Context, s string) {
 	k := widget.Of(c)
 	switch s {
 	case sessionproto.TodoCompleted:
-		ui.Box(c).Size(15, 15).Radius(7.5).Background(k.Success).Center().Label(locales.TodoDone()).Children(func() {
-			ui.Icon(c, widget.IconOK).Size(11, 11).TextColor(k.OnPrimary)
+		ui.Box(c).Size(15, 15).Radius(7.5).Background(k.Chip).Center().Label(locales.TodoDone()).Children(func() {
+			ui.Icon(c, widget.IconOK).Size(11, 11).TextColor(k.Secondary)
 		})
 	case sessionproto.TodoInProgress:
-		ui.Box(c).Size(15, 15).Radius(7.5).Border(1.5, k.Primary).Center().Label(locales.TodoInProgress()).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(k.Primary)
+		running := widget.StatusColor(k, widget.StatusRunning)
+		ui.Box(c).Size(15, 15).Radius(7.5).Border(1.5, running).Center().Label(locales.TodoInProgress()).Children(func() {
+			ui.Box(c).Size(6, 6).Radius(3).Background(running)
 		})
 	default:
 		ui.Box(c).Size(15, 15).Radius(7.5).Border(1.2, k.Tertiary).Label(locales.TodoPending())
 	}
 }
 
-// todoRing 是完成比例的小圆环（16）；全部做完时是绿底对勾。
+// todoRing 是完成比例的小圆环（16）；全部做完时是完成对勾。
 func todoRing(c *ui.Context, l []sessionproto.Todo) {
 	done := todosDone(l)
 	if done == len(l) {
 		todoMark(c, sessionproto.TodoCompleted)
 		return
 	}
-	widget.RingArc(c, 16, float32(done)/float32(len(l)), widget.Of(c).Primary).Shrink(0)
+	widget.RingArc(c, 16, float32(done)/float32(len(l)), widget.StatusColor(widget.Of(c), widget.StatusRunning)).Shrink(0)
 }
 
 // todosDone 是清单里做完了几项。

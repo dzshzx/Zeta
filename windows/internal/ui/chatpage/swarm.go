@@ -353,16 +353,15 @@ func (a *Page) swarmAlertsCard(c *ui.Context, p *chatPane, board chat.SwarmBoard
 		return
 	}
 	k := widget.Of(c)
-	fillAlpha := float32(0.10)
-	if k.Dark {
-		fillAlpha = 0.16
-	}
-	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Warning.Alpha(fillAlpha), Edge: k.Warning.Alpha(0.35)}.
-		Paint(ui.Column(c)).Margin(4, 16, 12, 16).Clip()
+	card := widget.Surface{
+		Shape: widget.ShapeCard,
+		Fill:  widget.StatusFill(k, widget.StatusWarning),
+		Edge:  widget.StatusEdge(k, widget.StatusWarning),
+	}.Paint(ui.Column(c)).Margin(4, 16, 12, 16).Clip()
 	card.Children(func() {
 		for i, alert := range board.Alerts {
 			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 16).Background(k.Warning.Alpha(0.22))
+				ui.Box(c).Height(1).Margin(0, 16).Background(widget.StatusEdge(k, widget.StatusWarning))
 			}
 			a.swarmAlertRow(c, p, board, alert)
 		}
@@ -379,19 +378,19 @@ func (a *Page) swarmAlertRow(c *ui.Context, p *chatPane, board chat.SwarmBoard, 
 		row = ui.ButtonBase(c.Key(key)).Label(text).Cursor(ui.CursorPointer).FocusRingOffset(-2)
 		switch {
 		case row.Pressed():
-			row.Background(k.Warning.Alpha(0.18))
+			row.Background(k.Press)
 		case row.Hovered():
-			row.Background(k.Warning.Alpha(0.08))
+			row.Background(k.Hover)
 		}
 		row.OnClick(func() { a.openSubagent(p, convID) })
 	} else {
 		row = ui.Row(c.Key(key))
 	}
 	row.FillWidth().MinHeight(40).Padding(8, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(k.Warning).Shrink(0)
-		ui.Text(c, text).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Warning).Grow(1).MinWidth(0)
+		ui.Icon(c, widget.IconWarning).Size(16, 16).TextColor(widget.StatusColor(k, widget.StatusWarning)).Shrink(0)
+		ui.Text(c, text).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).Grow(1).MinWidth(0)
 		if convID != "" {
-			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Warning).Shrink(0)
+			ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Shrink(0)
 		}
 	})
 }
@@ -534,10 +533,8 @@ func swarmAlertedMembers(alerts []coreapi.SwarmAlert) map[string]bool {
 func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
 	k := widget.Of(c)
 	action := locales.SwarmExpand()
-	icon := widget.IconChevronDown
 	if *open {
 		action = locales.SwarmCollapse()
-		icon = widget.IconChevronUp
 	}
 	l.Row(widget.Row{
 		Key:   "swarm-ended-toggle",
@@ -545,7 +542,7 @@ func swarmEndedToggleRow(c *ui.Context, l *widget.List, count int, open *bool) {
 		End: func() {
 			ui.Row(c).Gap(4).AlignItems(ui.Center).Children(func() {
 				ui.Text(c, action).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
-				ui.Icon(c, icon).Size(14, 14).TextColor(k.Secondary)
+				widget.FoldChevron(c, *open, 14)
 			})
 		},
 		OnClick: func() { *open = !*open },
@@ -592,14 +589,10 @@ func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert boo
 			}
 		})
 		if strings.EqualFold(m.Status, "working") && strings.TrimSpace(m.Activity) != "" {
-			ui.Text(c, strings.TrimSpace(m.Activity)).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).SingleLine().Ellipsis("…")
-		}
-		statsColor := k.Secondary
-		if m.Failure != nil || hasAlert {
-			statsColor = k.Warning
+			ui.Text(c, strings.TrimSpace(m.Activity)).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
 		ui.Text(c, locales.SwarmMemberStats(m.Steps, m.Posts, m.Unread)).
-			FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(statsColor).SingleLine()
+			FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine()
 	})
 }
 
@@ -614,20 +607,29 @@ func swarmMemberRight(c *ui.Context, m chat.SwarmBoardMember, clickable bool) {
 	})
 }
 
-func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember, hasAlert bool) {
-	k := widget.Of(c)
+func swarmMemberTone(m chat.SwarmBoardMember, hasAlert bool) (tone widget.StatusTone, hollow bool) {
 	status := strings.ToLower(strings.TrimSpace(m.Status))
-	dot := ui.Box(c).Size(7, 7).Radius(3.5).Shrink(0)
 	switch {
-	case m.Failure != nil || hasAlert:
-		dot.Background(k.Error)
+	case m.Failure != nil:
+		return widget.StatusError, false
+	case hasAlert:
+		return widget.StatusWarning, false
 	case status == "working":
-		dot.Background(k.Success)
+		return widget.StatusRunning, false
 	case status == "killed", status == "stopped":
-		dot.Background(k.Quaternary)
+		return widget.StatusDisabled, false
 	default:
-		dot.Border(1.5, k.Tertiary)
+		return widget.StatusNeutral, true
 	}
+}
+
+func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember, hasAlert bool) {
+	tone, hollow := swarmMemberTone(m, hasAlert)
+	if hollow {
+		widget.StatusDotHollow(c, tone, widget.StatusDotMD)
+		return
+	}
+	widget.StatusDot(c, tone, widget.StatusDotMD)
 }
 
 func swarmMemberMeta(m chat.SwarmBoardMember, lang string) string {
@@ -643,21 +645,15 @@ func swarmMemberMeta(m chat.SwarmBoardMember, lang string) string {
 
 func swarmMemberStatusDisplay(m chat.SwarmBoardMember, lang string, k *widget.Colors) (string, ui.Color) {
 	base := m.StatusText(lang)
+	tone, _ := swarmMemberTone(m, false)
 	if m.Failure != nil {
 		fail := locales.SwarmFailureError()
 		if strings.EqualFold(m.Failure.Kind, "quota") {
 			fail = locales.SwarmFailureQuota()
 		}
-		return locales.SwarmStatusFailure(base, fail), k.Warning
+		return locales.SwarmStatusFailure(base, fail), widget.StatusTextColor(k, tone)
 	}
-	switch strings.ToLower(strings.TrimSpace(m.Status)) {
-	case "working":
-		return base, k.Success
-	case "killed", "stopped":
-		return base, k.EndedText
-	default:
-		return base, k.Tertiary
-	}
+	return base, widget.StatusTextColor(k, tone)
 }
 
 // sortSwarmMembers 按 工作中 → 等待 → 已终止 排序（同组内协调者在前，其余按名字排），拆为活跃与已终止两组。
