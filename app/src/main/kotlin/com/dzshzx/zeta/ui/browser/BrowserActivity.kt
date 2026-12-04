@@ -64,6 +64,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.FoldHorizontalEnter
 import com.dzshzx.zeta.ui.components.FoldHorizontalExit
 import com.dzshzx.zeta.ui.components.StatusDot
@@ -129,7 +130,11 @@ private class TakeOverFrame(context: Context) : FrameLayout(context) {
 }
 
 @Composable
-internal fun BrowserScreen(onExit: () -> Unit) {
+internal fun BrowserScreen(
+    onExit: () -> Unit,
+    canGoBack: Boolean = AgentBrowser.canGoBack,
+    onGoBack: () -> Unit = AgentBrowser::backByUser,
+) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
@@ -138,6 +143,17 @@ internal fun BrowserScreen(onExit: () -> Unit) {
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val url = AgentBrowser.url
+
+    // 放在外层弹窗之前，避免抢占弹窗和菜单的返回拦截
+    BackHandler(enabled = editing || canGoBack) {
+        if (editing) {
+            focus.clearFocus(force = true)
+            keyboard?.hide()
+            editing = false
+        } else {
+            onGoBack()
+        }
+    }
 
     // 编辑时显示完整网址并全选，平时只显示主机名
     LaunchedEffect(editing) {
@@ -241,7 +257,7 @@ private fun BrowserToolbar(
             onValueChange = onAddressChange,
             modifier =
                 Modifier.weight(1f).padding(horizontal = 4.dp).onFocusChanged {
-                    onFocusChange(it.isFocused)
+                    onFocusChange(it.hasFocus)
                 },
             label = Strings.browserAddressHint(),
             compact = true,

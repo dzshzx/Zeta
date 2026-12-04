@@ -58,7 +58,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -369,10 +368,11 @@ class ZoomState {
 }
 
 /**
- * 两指缩放，放在翻页外面、比翻页先拿到触摸（[PointerEventPass.Initial]）：有两根以上手指按着时由这里缩放 [zoom] 给的那张图，并把移动吃掉，
- * 翻页就不会把捏拢当成左右滑走（不然原大时捏拢缩不了）。一根手指的不管，留给翻页和放大后的拖动。手指全抬起时 [ZoomState.settle]。
+ * 两指缩放，放在翻页外面、比翻页先拿到触摸（[PointerEventPass.Initial]）：有两根以上手指按着时由这里缩放 [zoom] 给的那张图，
+ * 并在整轮双指手势期间消费所有触摸事件（含松手退回单指时的残留移动与最后一指抬起），避免触发翻页或单击。单指操作不进入这里， 留给翻页和放大后的拖动。手指全抬起时
+ * [ZoomState.settle]。
  */
-private suspend fun PointerInputScope.pinchGestures(zoom: () -> ZoomState) = awaitEachGesture {
+internal suspend fun PointerInputScope.pinchGestures(zoom: () -> ZoomState) = awaitEachGesture {
     awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
     var pinched = false
     do {
@@ -380,7 +380,9 @@ private suspend fun PointerInputScope.pinchGestures(zoom: () -> ZoomState) = awa
         if (event.changes.count { it.pressed } >= 2) {
             pinched = true
             zoom().transform(event.calculateZoom(), event.calculatePan())
-            event.changes.forEach { if (it.positionChanged()) it.consume() }
+        }
+        if (pinched) {
+            event.changes.forEach { it.consume() }
         }
     } while (event.changes.any { it.pressed })
     if (pinched) zoom().settle()

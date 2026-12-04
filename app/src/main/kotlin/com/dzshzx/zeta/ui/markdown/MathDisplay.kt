@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -74,12 +76,14 @@ fun MarkdownDisplayMathBlock(
             MarkdownParagraph(offset = block.offset, text = AnnotatedString(block.rawSource))
         }
     val scrollState = rememberScrollState()
+    val canScroll by
+        remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .overflowFade(scrollState, Orientation.Horizontal)
-                .horizontalScroll(scrollState)
+                .horizontalScroll(scrollState, enabled = canScroll)
                 .padding(vertical = 2.dp),
     ) {
         MarkdownMathFallbackText(

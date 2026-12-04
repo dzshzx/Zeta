@@ -10,6 +10,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +35,8 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
 fun MonoBlock(text: String, modifier: Modifier = Modifier) {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
+    val canScrollHorizontal by
+        remember(horizontal) { derivedStateOf { horizontal.maxValue in 1 until Int.MAX_VALUE } }
     Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
         SelectionContainer {
             Text(
@@ -50,7 +55,7 @@ fun MonoBlock(text: String, modifier: Modifier = Modifier) {
                     Modifier.overflowFade(vertical, Orientation.Vertical)
                         .verticalScroll(vertical)
                         .overflowFade(horizontal, Orientation.Horizontal)
-                        .horizontalScroll(horizontal)
+                        .horizontalScroll(horizontal, enabled = canScrollHorizontal)
                         .padding(horizontal = 14.dp, vertical = 11.dp),
             )
         }
