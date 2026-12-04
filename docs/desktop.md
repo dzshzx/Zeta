@@ -63,13 +63,27 @@ windows/
 - 窗口：左边侧栏能拖宽（`ui.Split`，宽度存在设置里）、Ctrl+B 收起；侧栏顶上依次是新对话、后台任务（行尾带淡底计数角标）、搜索（平时为同款入口行、右侧标 Ctrl+K，点击或 Ctrl+K 原地展开输入框），分隔线下是无底色轻量设备切换与会话列表，底下是设置。窗口的位置和大小由 mygo 的 `StateKey` 记住。
 - 会话行一行标题：行首固定工具图标（Claude Code 与 Antigravity 对等标出，活跃会话右下角带绿色活态点），标题一律正文色，开着的和选中的加字重；已结束的会话只由行首图标变灰、没有绿点表示，字照常（整行发灰看着像点不了）；行尾只放设备名（列着全部设备时）和小图标（别处运行、草稿、置顶、状态记号，读屏读它们的字）。鼠标停一会儿右边出悬停卡片：标题和多久以前动过、目录、设备、工具（Claude Code 或 Antigravity CLI）、别处运行或已结束、草稿开头。右键或行尾的「…」是会话操作。多选照资源管理器：Ctrl、Shift+点击，焦点在侧栏列表上时 Ctrl+A 全选列着的（搜索时是搜索结果，换掉原来选的；输入框里的 Ctrl+A 归输入框），多选时右键菜单最上面也有「全选」，在选中的行上右键是批量操作，Delete 删除、Esc 取消。
 - 会话列表的排序（`hub/order.go`、`internal/ui/sidebarsort.go`）有三种：最新回答（默认）、发起时间、手动排序，用的是核心列表项的 `replied`、`created`、`rank`（见 `docs/core.md`「会话」），不看记录的修改时间 `updated`（悬停卡片的「多久以前动过」仍是它）。选哪种是每台电脑自己的设置（`desktopSessionSort`）。入口是第一个分组标题那一行右边的排序按钮（上下两个箭头，读屏读「排序」），只在鼠标停在侧栏上或菜单开着时显示（照 ChatGPT 客户端列表标题行的操作按钮），点开菜单列三种，当前那项打勾。最新回答、发起时间分「置顶 / 今天 / 更早」，分组和组内先后都按所选的那个时间；手动排序是置顶一组在上、下面一整组「对话」，都按 `rank` 从大到小。几种都是相同时按设备编号/会话号定先后；搜索结果、归档、多选的批量操作也照所选的排序（置顶的不提前）。开着的会话列表里还没有时，三个值都算作现在，在最上面。手动排序时鼠标左键按住一行拖动改位置（移动几个像素才算拖，只按下松开照旧是打开；mygo 的 `Drag`、`Drop`，Esc 放弃）：拖到哪一行的上半、下半，那行的上沿、下沿显示一条横线，松手落下；只能在同一组里拖（置顶组内、其余组内），落到别组或原处不动；搜索结果、归档里的行和多选进行中不能拖。落下时新位置取上下两行 `rank` 的中点，拖到组的最上面、最下面取挨着那行加、减 1000；中点等于邻居（浮点数没有余地）时，从落点往下挨着的几行一起均匀重排。界面先改，各行的新位置经各自那台核心的 `sessions.order` 记下，没记下的改回原处并弹框说原因。
-- 设置不是一层层的页：进设置后侧栏换成分类（常规、各台设备、添加设备、诊断、关于；设备行右边写这台账号最要紧的额度用了多少，在用中转时写「中转 名字」，「连接」关着时写已断开），顶上「返回应用」，Esc 也回去（诊断页点开日志、账号页里按 Esc 先回上一层，这时「返回应用」旁边不标 Esc）；右边的页不带返回键，设备页里点进去的页（Claude Code 配置各页、账号与额度）除外，返回回到设备页。账号按设备分，所以账号与额度是设备页里的一页，不在侧栏单列（同手机版主机页里的「账号」）。
+- 设置不是一层层的页：进设置后侧栏换成分类（常规、各台设备、添加设备、诊断、关于；设备行右边写这台账号最要紧的额度用了多少，在用中转时写「中转 名字」，「连接」关着时写已断开），顶上「返回应用」，Esc 也回去（诊断页点开日志、账号页、工具配置子页里按 Esc 先回上一层，这时「返回应用」旁边不标 Esc）；右边的页不带返回键，设备页里点进去的页（Claude Code / Antigravity 配置各页、账号与额度）除外，返回回到设备页。账号按设备分，所以账号与额度是设备页里的一页，不在侧栏单列（同手机版主机页里的「账号」）。
 - 等你回应的确认、提问是输入栏位置上的卡片（`widget.Panel`），不遮住对话；Enter 点推荐的按钮，Esc 点另一个。只有要先答完才能往下的小事（重命名、删除确认、常用指令）用居中的对话框：标题左对齐，按钮靠右、主按钮在最右并带焦点。
 - 输入栏底下是写着当前值的文字胶囊（新对话还没发消息时还有工具切换 Claude Code / Antigravity 和「启动项」（子代理 `--agent`、附加目录 `--add-dir`，Antigravity 另有终端沙箱；设了的标 ●），以及权限模式、模型、思考强度，含 `xhigh` 超高档），不是只有图标的圆钮；上下文圆环左边是那台主机的负载「CPU 45%」（对话有了消息后每 5 秒问一次 system.cpu，忙时变色）；新对话还没发消息时，顶栏第二行（设备 · 工作目录）能点，换个目录重开；查找栏浮在对话区右上角，输入栏不动。
 - 聊天顶栏右边的「…」是对话菜单（同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有「MCP 服务器」，有会话号的对话还有「复制会话链接」（文字由中枢的 `hub.ChatLink` 按对话状态给，格式和每行的依据见 `hub/chat/link.go`；侧栏条目的右键菜单里同样有，用 `hub.RowLink`）。MCP 服务器是一个对话框（`internal/ui/chatpage/mcp.go`，请求是核心的 `conv.mcp_*`，见 `docs/core.md`「对话」）：列出这个对话的 Claude Code 进程连着的服务器，每行状态点、名字、一行小字（出错时是原文），右边按状态一个操作（已连接、已关闭是开关，需要登录是「登录」，出错是「重连」），Zeta 挂的（`sdk`）单独一组在最后、不给操作，已连接的 http、sse 服务器右键「退出登录」；只对这个进程生效，不改配置文件。点「登录」用浏览器打开登录页，对话框换成登录视图，让用户把浏览器最后跳到的 localhost 网址贴回来（claude.ai 连接器不用贴，登录完点刷新）。出错原样写在对话框里（刷新没成的在列表上方、某行操作没成的在那行下面），不另弹框。
 - 输入框里的 Markdown 只改显示，规则同手机版（`client/mdmarks`）：标记符号调成提示色，加粗、标题加粗，代码换紫色，引用用次要色，列表记号用主题色；mygo 的输入框只能设颜色和字重，斜体、删除线只把标记调淡（`internal/ui/widget/mdmarks.go`）。用户自己的消息气泡照同一套样式显示原文，查找命中的底色叠在上面；另一个会话发来的消息不着色（`internal/ui/chatview/usertext.go`）。
 - 快捷键在 `internal/ui/layout.go` 的 `shortcuts` 表里，同一张表接键和在设置「常规」里列出来；加快捷键先看 ChatGPT 客户端用的是哪个键：它的默认键在安装包 `resources/app.asar` 的命令表里（每条命令的 `electron.defaultKeybindings`，Windows 看 `platformDefaultKeybindings.default`），它有的同功能键都接上，Zeta 自己的功能另起不撞它的键。
 - 界面缩放（手机版没有）：Ctrl++ 放大、Ctrl+- 缩小、Ctrl+0 回到 100%（同 ChatGPT 客户端），设置「常规」里也能选，存在设置的 `desktopZoom`（百分数）。档位用 Chromium 浏览器的预设（67% 到 200%）。缩放经 mygo 的 `Context.SetZoom`，在系统 DPI 缩放之上再乘这个倍数，`widget` 里的尺寸照旧按 100% 写。小键盘的加号 mygo 认不出，不管用。
+
+### 共用零件（`windows/internal/ui/widget/`）
+
+页面拼装共用零件，不再各处手写同类组件或重复映射状态色。新增零件时同步补进 `widget/specimen_test.go` 的浅/深色样板图（`ZETA_PREVIEW_DIR` 触发）。
+
+| 类别 | 零件与入口 | 所在文件 |
+|---|---|---|
+| 配色与表面 | `Colors`（`For`/`Of`、`NestedBlock`、`PopupEdge`、`DisabledFill`/`DisabledText`）、`Shape` / `Surface` / `Shadow`、`Frost` | `colors.go`、`shape.go`、`frost.go`、`theme.go` |
+| 状态语义 | `StatusTone`（`StatusNeutral`/`StatusRunning`/`StatusSuccess`/`StatusWarning`/`StatusError`/`StatusDisabled`）、`StatusColor`/`StatusTextColor`/`StatusFill`/`StatusEdge`、`StatusDot`/`StatusDotHollow`（状态色只放图标、圆点、淡底细边和短状态词，成句正文用默认字色；已完成不上色） | `status.go` |
+| 提示与告警 | `Notice`（`Info`/`Caution`/`Failure`/`Success`，行首状态图标 + 淡底细边 + 默认字色）、`InlineError` | `notice.go`、`form.go` |
+| 表单与输入 | `Input`、`TextArea`、`LineInput`、`SearchField`、`FormField`（标题一律在框上方）、`PasswordInput`（默认遮罩 + 显示/隐藏切换） | `controls.go`、`form.go` |
+| 按钮与菜单 | `PrimaryButton`/`Button`/`DangerButton` 与 `Small*`、`DialogButton`、`TextButton`、`IconButton`/`ToggleIconButton`/`CopyIconButton`、`FlatButton`/`FlatToggleButton`/`FlatCopyButton`、`SendButton`/`StopButton`、`Pill`/`ToolPill`/`Dropdown`、`Menu`/`MenuButton`/`SelectMenu`/`SelectMenuWithValue`、`Switch`/`Segmented`/`Choice` | `controls.go`、`menu.go`、`select.go`、`choice.go` |
+| 页面骨架与列表 | `TitleRow`/`Header`/`HeaderWith`、`Body`、`Group`/`GroupWith`/`List`/`Row`、`NavItem`/`NavCount`、`LoadingRow`/`EmptyRow`/`ErrorRow`/`PageMessage`/`StatLine`、`FoldChevron`（收起 `>`、展开 `∨`）、`Spinner` | `titlebar.go`、`list.go`、`nav.go`、`navcount.go`、`rows.go`、`fold.go`、`steps.go` |
+| 弹窗与面板 | `Dialog`/`WideDialog`/`DialogTitle`/`Actions`/`ButtonBar`/`Alert`/`InputDialog`、`Sheet`（仅强制决策用，禁用 Esc 与遮罩关闭）、`Panel`（贴输入栏的确认/提问卡片） | `dialog.go` |
 
 ## 功能
 
