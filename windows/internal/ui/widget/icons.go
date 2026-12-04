@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -87,7 +88,38 @@ var (
 	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
 	IconWrapText      = icon("wrap-text")      // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
+	IconVideo         = icon("video")          // 视频文件（同 MiuixSymbolIcons.Video）
+	IconAudio         = icon("audio")          // 音频文件（同 MiuixSymbolIcons.Music1）
+	IconPdf           = icon("pdf")            // PDF 文档（同 MiuixSymbolIcons.GeneratePdf）
+	IconFileArchive   = icon("file-archive")   // 压缩包与安装包（同 MiuixSymbolIcons.Compress）
+	IconSlide         = icon("slide")          // 演示文稿（同 MiuixSymbolIcons.Ppt）
+	IconCode          = icon("code")           // 代码与配置（同 ZetaIcons.Code）
+	IconSheet         = icon("sheet")          // 表格文件（同 ZetaIcons.Sheet）
 )
+
+// FileIcon 按文件名或路径的扩展名返回对应的文件类型图标。
+func FileIcon(name string) *ui.SVG {
+	switch transcript.FileIcon(name) {
+	case transcript.IconImage:
+		return IconImage
+	case transcript.IconVideo:
+		return IconVideo
+	case transcript.IconAudio:
+		return IconAudio
+	case transcript.IconCode:
+		return IconCode
+	case transcript.IconSheet:
+		return IconSheet
+	case transcript.IconSlide:
+		return IconSlide
+	case transcript.IconPdf:
+		return IconPdf
+	case transcript.IconArchive:
+		return IconFileArchive
+	default:
+		return IconFile
+	}
+}
 
 // 权限模式的盾牌：里面的字母是模式的头一个字母（同手机版 Composer 的 modeIcon）。
 var (

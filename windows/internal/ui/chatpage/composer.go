@@ -166,7 +166,7 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 // attachedFile 是一个待发文件的小标签：图标、名字（最宽 240），右边移除。没传成的把原因放在悬停提示里。
 func attachedFile(c *ui.Context, f *draftFile, remove func()) {
 	k := widget.Of(c)
-	icon := widget.IconFile
+	icon := widget.FileIcon(f.label())
 	if f.folder {
 		icon = widget.IconFolder
 	}

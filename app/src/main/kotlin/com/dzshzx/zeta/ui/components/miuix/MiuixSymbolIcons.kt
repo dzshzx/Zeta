@@ -10,6 +10,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Clear
 import top.yukonga.miuix.kmp.icon.symbol.Close1
 import top.yukonga.miuix.kmp.icon.symbol.Community
+import top.yukonga.miuix.kmp.icon.symbol.Compress
 import top.yukonga.miuix.kmp.icon.symbol.Contacts
 import top.yukonga.miuix.kmp.icon.symbol.ContactsBook
 import top.yukonga.miuix.kmp.icon.symbol.Copy
@@ -22,6 +23,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.File
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Forward
+import top.yukonga.miuix.kmp.icon.symbol.GeneratePdf
 import top.yukonga.miuix.kmp.icon.symbol.GridView
 import top.yukonga.miuix.kmp.icon.symbol.Hide
 import top.yukonga.miuix.kmp.icon.symbol.Image
@@ -33,11 +35,13 @@ import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Mic
 import top.yukonga.miuix.kmp.icon.symbol.MindMap
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Pause
 import top.yukonga.miuix.kmp.icon.symbol.Pin
 import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Ppt
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Rename
 import top.yukonga.miuix.kmp.icon.symbol.ReplyAll
@@ -56,6 +60,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Translate
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Unpin
 import top.yukonga.miuix.kmp.icon.symbol.Update
+import top.yukonga.miuix.kmp.icon.symbol.Video
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.toImageVector
@@ -77,6 +82,7 @@ object MiuixSymbolIcons {
     /** 单笔画的 X。 */
     val Close1 by symbol { MiuixIcons.Symbol.Close1 }
     val Community by symbol { MiuixIcons.Symbol.Community }
+    val Compress by symbol { MiuixIcons.Symbol.Compress }
     val Contacts by symbol { MiuixIcons.Symbol.Contacts }
     val ContactsBook by symbol { MiuixIcons.Symbol.ContactsBook }
     val Copy by symbol { MiuixIcons.Symbol.Copy }
@@ -91,6 +97,7 @@ object MiuixSymbolIcons {
     val File by symbol { MiuixIcons.Symbol.File }
     val Folder by symbol { MiuixIcons.Symbol.Folder }
     val Forward by symbol { MiuixIcons.Symbol.Forward }
+    val GeneratePdf by symbol { MiuixIcons.Symbol.GeneratePdf }
     val GridView by symbol { MiuixIcons.Symbol.GridView }
     val Hide by symbol { MiuixIcons.Symbol.Hide }
     val Image by symbol { MiuixIcons.Symbol.Image }
@@ -102,11 +109,13 @@ object MiuixSymbolIcons {
     val Mic by symbol { MiuixIcons.Symbol.Mic }
     val MindMap by symbol { MiuixIcons.Symbol.MindMap }
     val More by symbol { MiuixIcons.Symbol.More }
+    val Music1 by symbol { MiuixIcons.Symbol.Music1 }
     val Notes by symbol { MiuixIcons.Symbol.Notes }
     val Ok by symbol { MiuixIcons.Symbol.Ok }
     val Pause by symbol { MiuixIcons.Symbol.Pause }
     val Pin by symbol { MiuixIcons.Symbol.Pin }
     val Play by symbol { MiuixIcons.Symbol.Play }
+    val Ppt by symbol { MiuixIcons.Symbol.Ppt }
     val Refresh by symbol { MiuixIcons.Symbol.Refresh }
     val Rename by symbol { MiuixIcons.Symbol.Rename }
     val ReplyAll by symbol { MiuixIcons.Symbol.ReplyAll }
@@ -127,6 +136,7 @@ object MiuixSymbolIcons {
     val Tune by symbol { MiuixIcons.Symbol.Tune }
     val Unpin by symbol { MiuixIcons.Symbol.Unpin }
     val Update by symbol { MiuixIcons.Symbol.Update }
+    val Video by symbol { MiuixIcons.Symbol.Video }
     val VolumeUp by symbol { MiuixIcons.Symbol.VolumeUp }
 }
 

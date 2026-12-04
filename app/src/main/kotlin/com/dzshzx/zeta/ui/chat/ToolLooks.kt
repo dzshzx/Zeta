@@ -27,6 +27,13 @@ fun ToolLook.iconVector(): ImageVector =
         "terminal" -> ZetaIcons.Terminal
         "file" -> MiuixSymbolIcons.File
         "image" -> MiuixSymbolIcons.Image
+        "video" -> MiuixSymbolIcons.Video
+        "audio" -> MiuixSymbolIcons.Music1
+        "code" -> ZetaIcons.Code
+        "sheet" -> ZetaIcons.Sheet
+        "slide" -> MiuixSymbolIcons.Ppt
+        "pdf" -> MiuixSymbolIcons.GeneratePdf
+        "archive" -> MiuixSymbolIcons.Compress
         "edit" -> MiuixSymbolIcons.Edit
         "search" -> ZetaIcons.SearchText
         "globe" -> ZetaIcons.Globe

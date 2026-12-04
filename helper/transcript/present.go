@@ -22,6 +22,13 @@ const (
 	IconTerminal  ToolIcon = "terminal"
 	IconFile      ToolIcon = "file"
 	IconImage     ToolIcon = "image"
+	IconVideo     ToolIcon = "video"
+	IconAudio     ToolIcon = "audio"
+	IconCode      ToolIcon = "code"
+	IconSheet     ToolIcon = "sheet"
+	IconSlide     ToolIcon = "slide"
+	IconPdf       ToolIcon = "pdf"
+	IconArchive   ToolIcon = "archive"
 	IconEdit      ToolIcon = "edit"
 	IconSearch    ToolIcon = "search"
 	IconGlobe     ToolIcon = "globe"
@@ -202,12 +209,9 @@ func withDetail(m locales.Msg, detail string) locales.Msg {
 	return locales.M("chatToolTitleWith", "title", m, "detail", detail)
 }
 
-// readIcon 是读文件 file 这一步的图标类别：读的是图片时用图片的，别的用文件的。
+// readIcon 是读文件 file 这一步的图标类别：按文件类型分图标，认不出的用通用文件。
 func readIcon(file string) ToolIcon {
-	if hasImageSuffix(file) {
-		return IconImage
-	}
-	return IconFile
+	return FileIcon(file)
 }
 
 // presentKnown 是两种工具的表里认得的工具调用 t 的展示，按类别画。
