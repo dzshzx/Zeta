@@ -226,8 +226,8 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 	ink := k.Text.Alpha(0.88 * float32(k.Text.A) / 255)
 	ui.Column(c).FillWidth().Children(func() {
 		ui.Row(c).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(ink).Grow(1)
-			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(t, sev, ink))
+			ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(ink).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(t, sev, ink)).SingleLine().Shrink(0)
 		})
 		if used != nil {
 			widget.ProgressBar(c, float32(*used), Color(t, sev, k.Primary), label).Margin(5, 0, 0, 0)

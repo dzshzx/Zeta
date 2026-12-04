@@ -91,5 +91,30 @@ class TaskLabelsTest {
         assertEquals("3 秒", formatElapsed(3_400))
         assertEquals("2 分 05 秒", formatElapsed(125_000))
         assertEquals("1 小时 03 分", formatElapsed(3_780_000))
+        assertEquals("已运行 2 分 05 秒", TaskLabels.elapsed(task(TaskKind.Command), 125_000))
+        assertEquals(
+            "用时 6 秒",
+            TaskLabels.elapsed(task(TaskKind.Command, state = TaskState.Completed), 99_000),
+        )
+    }
+
+    @Test
+    fun titleFlattensWhitespace() {
+        assertEquals(
+            "第一行 第二行 第三行",
+            TaskLabels.title(
+                task(TaskKind.Command, description = "  第一行\r\n  第二行\t\t第三行 \n"),
+            ),
+        )
+        assertEquals(
+            "echo hello world",
+            TaskLabels.title(
+                task(
+                    TaskKind.Command,
+                    description = " \n\t ",
+                    command = "\n  echo\t hello   world  \nnext line",
+                ),
+            ),
+        )
     }
 }

@@ -517,7 +517,7 @@ private fun RuleRow(
                         ),
                 ),
             ),
-        title = rule.rule,
+        title = rule.rule.clipLine(100),
         summary = if (malformed) Strings.setupToolPermMalformed() else null,
         value = behaviorLabel(rule.behavior),
         enabled = enabled,
@@ -671,7 +671,7 @@ private fun McpPermissionDetail(
             ) { tool ->
                 McpToolRow(
                     tool.name,
-                    tool.description.clipLine(60),
+                    tool.description.trim().ifBlank { null },
                     states[tool.name],
                     Strings.setupToolPermWholeServer(),
                     editable,

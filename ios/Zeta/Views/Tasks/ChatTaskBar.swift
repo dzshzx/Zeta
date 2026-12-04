@@ -89,13 +89,14 @@ struct ChatTaskBar: View {
             HStack(spacing: 8) {
                 Image(systemName: !running.isEmpty || activeSwarm.isEmpty ? "timer" : "person.3")
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
+                    Text(title).lineLimit(1)
                     if let last = running.last {
-                        Text(last.progress?.isEmpty == false ? last.progress ?? "" : last.title)
+                        let detail = last.progress.map(TaskInfo.singleLine) ?? ""
+                        Text(detail.isEmpty ? last.title : detail)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if let swarmTitle = chat.swarm?.title, !swarmTitle.isEmpty, !activeSwarm.isEmpty {
-                        Text(swarmTitle)
+                        Text(TaskInfo.singleLine(swarmTitle))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }

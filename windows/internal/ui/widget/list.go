@@ -42,7 +42,7 @@ func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
 
 // SectionHeading 画分组小标题（12px Medium 次要色）。
 func SectionHeading(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(c).Secondary).SingleLine()
+	return ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(c).Secondary).SingleLine().Shrink(1).MinWidth(0).Ellipsis("…")
 }
 
 // Footnote 画卡片或分组底部的辅助说明小字（12px 次要色）。
@@ -109,6 +109,8 @@ type Row struct {
 	// Title 是标题（14），Summary 是下面一行小字（13，次要文字色；SummaryColor 不是零值时用它，像出错原因用 Error）。
 	Title, Summary string
 	SummaryColor   ui.Color
+	// SummaryMaxLines 限制副标题最多显示几行；0 表示不限行，>0 时超出以省略号截断。
+	SummaryMaxLines int
 	// Value 是右边的值（14，淡）。
 	Value string
 	// Arrow：右边画箭头（点进下一页）。
@@ -183,7 +185,10 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 		ui.Text(c, r.Title).FontSize(SizeBodyM).TextColor(title).SingleLine().Ellipsis("…")
 		if r.Summary != "" {
-			t := ui.Text(c, r.Summary).FontSize(SizeBodyS).TextColor(summary).MaxLines(3)
+			t := ui.Text(c, r.Summary).FontSize(SizeBodyS).TextColor(summary)
+			if r.SummaryMaxLines > 0 {
+				t.MaxLines(r.SummaryMaxLines).Ellipsis("…")
+			}
 			if r.OnClick == nil {
 				t.Selectable()
 			}

@@ -79,6 +79,7 @@ import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
@@ -1163,7 +1164,8 @@ private fun DeleteDialogs(
     onDismiss: () -> Unit,
 ) {
     val lastDeleting = rememberRetained(deleting)
-    val deletingName = lastDeleting?.session?.let { it.title.ifBlank { it.shownPreview }.take(60) }
+    val deletingName =
+        lastDeleting?.session?.let { it.title.ifBlank { it.shownPreview }.clipLine(60) }
     NoticeDialog(
         show = deleting is DeletePrompt.Blocked,
         title = Strings.sidebarDeleteBlocked(),

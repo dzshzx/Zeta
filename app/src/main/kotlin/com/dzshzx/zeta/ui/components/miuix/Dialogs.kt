@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -99,6 +100,8 @@ private fun DialogTitle(text: String) {
         fontWeight = FontWeight.Medium,
         textAlign = TextAlign.Center,
         color = DialogDefaults.titleColor(),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
         // 标题短，折行时各行排得一样长，不让最后一行只剩一两个字（「吗？」）
         style = MiuixTheme.textStyles.main.copy(lineBreak = LineBreak.Heading),
     )

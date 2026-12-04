@@ -39,13 +39,13 @@ func taskPageTitle(t tasks.Task) string {
 	return taskKind(t)
 }
 
-// taskTitle 是一行标题：任务说明；没有说明就用命令的第一行，都没有时说种类。
+// taskTitle 是一行标题：优先压平后的任务说明，没有说明就取命令首行非空白文字，都没有时说种类。
 func taskTitle(t tasks.Task) string {
-	if s := strings.TrimSpace(t.Description); s != "" {
-		return t.Description
+	if s := tasks.SingleLine(t.Description); s != "" {
+		return s
 	}
 	for line := range strings.Lines(t.Command) {
-		if s := strings.TrimSpace(line); s != "" {
+		if s := tasks.SingleLine(line); s != "" {
 			return s
 		}
 	}
@@ -93,12 +93,23 @@ func outputHeader(o tasks.Output) string {
 	return locales.TasksOutputSize(attach.FormatBytes(o.TotalBytes))
 }
 
+const maxStopSummaryTitleRunes = 80
+
 // stopSummary 是停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。
 func stopSummary(t tasks.Task) string {
+	title := clipRunes(tasks.SingleLine(taskTitle(t)), maxStopSummaryTitleRunes)
 	if t.Kind == tasks.KindAgent {
-		return locales.TasksStopAgentNote(taskTitle(t))
+		return locales.TasksStopAgentNote(title)
 	}
-	return taskTitle(t)
+	return title
+}
+
+func clipRunes(s string, limit int) string {
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit]) + "…"
 }
 
 // conversationState 是后台对话一行的状态（同手机版 TaskLabels.conversation，桌面版没有定时任务，不带它的名字）：

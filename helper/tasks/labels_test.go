@@ -48,7 +48,9 @@ func TestTaskKindsTitlesAndSummaries(t *testing.T) {
 	eq(t, "other blank kind zh", otherBlank.KindLabelIn("zh-Hans"), "后台任务")
 	eq(t, "other blank kind en", otherBlank.KindLabelIn("en"), "Background task")
 
-	// 标题回退：先第一行非空白命令，再种类名
+	// 标题回退：先第一行非空白命令，再种类名；多行 Description 压成单行
+	multiDesc := Task{Kind: KindCommand, Description: "cd /tmp &&\r\n  cat > a.txt <<'EOF'\n  hello\nEOF"}
+	eq(t, "multiline description flattened", multiDesc.TitleIn("zh-Hans"), "cd /tmp && cat > a.txt <<'EOF' hello EOF")
 	noDesc := Task{Kind: KindCommand, Command: "\r\n  make test  \r\nmake lint"}
 	eq(t, "title from command", noDesc.TitleIn("zh-Hans"), "make test")
 	noCmd := Task{Kind: KindCommand}

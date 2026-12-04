@@ -130,7 +130,8 @@ func TestTaskLabels(t *testing.T) {
 		task tasks.Task
 		want string
 	}{
-		{tasks.Task{Kind: tasks.KindCommand, Command: "\n  npm run dev  \nx", StartedAt: 0, State: tasks.StateRunning}, "npm run dev|后台命令 · 已运行 1 小时 40 分"},
+		{tasks.Task{Kind: tasks.KindCommand, Command: "\n  npm   run   dev  \nx", StartedAt: 0, State: tasks.StateRunning}, "npm run dev|后台命令 · 已运行 1 小时 40 分"},
+		{tasks.Task{Kind: tasks.KindCommand, Description: "  构建\n\t后端服务  \n第三行", StartedAt: 0, State: tasks.StateRunning}, "构建 后端服务 第三行|后台命令 · 已运行 1 小时 40 分"},
 		{tasks.Task{Kind: tasks.KindMonitor, Description: "盯日志", StartedAt: 0, State: tasks.StateRunning, Stopping: true}, "盯日志|监视器 · 正在停止 · 已运行 1 小时 40 分"},
 		{tasks.Task{Kind: tasks.KindAgent, StartedAt: 1000, EndedAt: &end, State: tasks.StateFailed}, "子代理|子代理 · 失败 · 用时 1 分 05 秒"},
 		{tasks.Task{Kind: tasks.KindOther, Type: "remote_agent", State: tasks.StateEnded, EndedAt: &end}, "remote_agent|remote_agent · 已结束 · 用时 1 分 06 秒"},
@@ -152,6 +153,14 @@ func TestTaskLabels(t *testing.T) {
 	}
 	if got := stopSummary(tasks.Task{Kind: tasks.KindAgent, Description: "查代码"}); got != "查代码\n子代理停止后，主对话会收到通知并继续处理。" {
 		t.Errorf("stopSummary = %q", got)
+	}
+	longDesc := strings.Repeat("甲", 45) + "\n" + strings.Repeat("乙", 50)
+	wantClipped := strings.Repeat("甲", 45) + " " + strings.Repeat("乙", 34) + "…"
+	if got := stopSummary(tasks.Task{Kind: tasks.KindCommand, Description: longDesc}); got != wantClipped {
+		t.Errorf("长描述 stopSummary = %q，应为 %q", got, wantClipped)
+	}
+	if got := stopSummary(tasks.Task{Kind: tasks.KindAgent, Description: longDesc}); got != wantClipped+"\n子代理停止后，主对话会收到通知并继续处理。" {
+		t.Errorf("长描述子代理 stopSummary = %q", got)
 	}
 }
 
@@ -206,6 +215,6 @@ func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {
 func TestTaskStripShowsLiveProgress(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost Adapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker · Run unit tests","running":true,"readable":false}]`)
-	f.see(t, "后台任务 · 1 个在运行", "Zeta Boost Adapter · Layer 0 Coding Worker · Run unit tests")
+	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost\nAdapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker\nRun unit tests","running":true,"readable":false}]`)
+	f.see(t, "后台任务 · 1 个在运行", "Zeta Boost Adapter · Layer 0 Coding Worker Run unit tests")
 }

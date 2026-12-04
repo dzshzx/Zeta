@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgyHookDraft
 import com.dzshzx.zeta.core.claude.AgyHookEntry
 import com.dzshzx.zeta.core.claude.AgyHooksView
+import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
@@ -191,7 +192,7 @@ private fun HookRow(
         checked = hook.enabled,
         onCheckedChange = onToggle,
         title = hook.name,
-        summary = summary,
+        summary = summary.clipLine(120),
         isLoading = busy,
         enabled = !working,
         endActions = {

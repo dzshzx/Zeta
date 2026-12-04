@@ -529,9 +529,9 @@ func (p *Page) serverToolRows(l *widget.List) {
 	for _, tool := range s.tools {
 		v, ok := p.serverTool(tool.Name)
 		if !ok {
-			item(l, tool.Name, clipLine(tool.Description, 60), nil)
+			item(l, tool.Name, tool.Description, nil)
 			continue
 		}
-		p.toolRow(l, tool.Name, toolSummary(clipLine(tool.Description, 60), v.State, true), v.Rule, v.Own)
+		p.toolRow(l, tool.Name, toolSummary(tool.Description, v.State, true), v.Rule, v.Own)
 	}
 }

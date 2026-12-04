@@ -563,7 +563,7 @@ func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert boo
 	ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			swarmStatusDot(c, m, hasAlert)
-			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine()
+			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 			if meta := swarmMemberMeta(m, c.Locale()); meta != "" {
 				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
 			}
@@ -572,7 +572,7 @@ func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert boo
 			ui.Text(c, strings.TrimSpace(m.Activity)).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 		}
 		ui.Text(c, locales.SwarmMemberStats(m.Steps, m.Posts, m.Unread)).
-			FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine()
+			FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary).SingleLine().Ellipsis("…")
 	})
 }
 

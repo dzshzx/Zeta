@@ -147,7 +147,7 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					widget.StatusDot(c, dotTone, widget.StatusDotSM)
 					ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-						TextColor(k.Text)
+						TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				})
 				ui.Text(c, info.detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
 			})
@@ -178,13 +178,13 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 				break
 			}
 		}
-		detail := taskTitle(latest)
-		if p := strings.TrimSpace(latest.Progress); p != "" && p != detail {
+		detail := tasks.SingleLine(taskTitle(latest))
+		if p := tasks.SingleLine(latest.Progress); p != "" && p != detail {
 			detail += " · " + p
 		}
 		totalRunning := running + swarmWorkingCount(s.Swarm)
 		if hasSwarmEntry(s.Swarm) {
-			if st := swarmStateTitle(s.Swarm); st != "" {
+			if st := tasks.SingleLine(swarmStateTitle(s.Swarm)); st != "" {
 				detail += " · " + st
 			}
 		}
@@ -248,10 +248,11 @@ func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks
 		running = running || t.Running()
 		state, stateTone := taskState(t.State, t.Stopping)
 		row := widget.Row{
-			Key:     t.ID,
-			Title:   taskTitle(t),
-			Summary: taskSummary(t, now),
-			Arrow:   true,
+			Key:             t.ID,
+			Title:           taskTitle(t),
+			Summary:         taskSummary(t, now),
+			SummaryMaxLines: 2,
+			Arrow:           true,
 			End: func() {
 				ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, stateTone)).SingleLine().Shrink(0)
 			},

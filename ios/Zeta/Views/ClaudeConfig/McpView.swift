@@ -193,7 +193,7 @@ struct McpServerView: View {
             ToolsSection(
                 tools: tools, busy: toolsBusy, problem: toolsProblem, oauth: server.oauth,
                 load: { Task { await loadTools() } },
-                row: { tool in TitledRow(title: tool.name, summary: ConfigLabels.clip(tool.description, 120)) })
+                row: { tool in TitledRow(title: tool.name, summary: tool.description) })
             if server.scope != "project" {
                 Section {
                     Button("删除服务器", role: .destructive) { removing = true }

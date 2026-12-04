@@ -80,7 +80,33 @@ struct TaskInfo: Decodable, Sendable, Identifiable, Hashable {
     /// 已运行时间的写法：1h 2m 3s。
     static let elapsedStyle = Duration.UnitsFormatStyle(allowedUnits: [.hours, .minutes, .seconds], width: .narrow)
 
-    var title: String { description.isEmpty ? (command ?? "") : description }
+    /// 将连续空白与换行压成单个空格并去掉首尾空白。
+    static func singleLine(_ text: String) -> String {
+        text.components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    var kindLabel: String {
+        switch kind {
+        case "command": String(localized: "后台命令")
+        case "monitor": String(localized: "监视器")
+        case "agent": String(localized: "子代理")
+        default: String(localized: "后台任务")
+        }
+    }
+
+    var title: String {
+        let desc = Self.singleLine(description)
+        if !desc.isEmpty { return desc }
+        if let command {
+            for line in command.split(whereSeparator: \.isNewline) {
+                let text = Self.singleLine(String(line))
+                if !text.isEmpty { return text }
+            }
+        }
+        return kindLabel
+    }
 
     var stateText: LocalizedStringResource {
         switch state {

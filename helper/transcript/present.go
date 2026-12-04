@@ -240,7 +240,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolPlan:
 		return lookMsg(IconChecklist, locales.M("chatToolPlan"), textOr(text, pretty), lang)
 	case harnessdef.ToolSkill:
-		return lookMsg(IconSparkle, locales.M("chatToolSkill", "name", text), pretty(), lang)
+		return lookMsg(IconSparkle, locales.M("chatToolSkill", "name", firstLine(text, 80)), pretty(), lang)
 	case harnessdef.ToolSteps:
 		return presentUpdateStepsTool(in, pretty, lang, needDetail)
 	case harnessdef.ToolManageTask:
@@ -260,7 +260,7 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	case harnessdef.ToolWorkflow:
 		return lookMsg(IconSparkle, locales.M("chatToolWorkflow"), textOr(text, pretty), lang)
 	case harnessdef.ToolMcpResource:
-		return lookMsg(IconPuzzle, withDetail(locales.M("chatToolMcpResource"), firstNonEmpty(in, t.Label...)), pretty(), lang)
+		return lookMsg(IconPuzzle, withDetail(locales.M("chatToolMcpResource"), firstLine(firstNonEmpty(in, t.Label...), 80)), pretty(), lang)
 	case harnessdef.ToolCallMcp:
 		return presentCallMcpTool(in, pretty, lang)
 	}
@@ -322,6 +322,9 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 
 func presentCommandTool(summary, command, lang string) ToolPresentation {
 	title := summary
+	if strings.ContainsAny(title, "\r\n") || len([]rune(title)) > 80 {
+		title = firstLine(title, 80)
+	}
 	if strings.TrimSpace(title) == "" {
 		title = firstLine(command, 80)
 	}
@@ -388,7 +391,7 @@ func presentManageTaskTool(action, taskID string, pretty func() string, lang str
 		parts = append(parts, taskID)
 	}
 	title := locales.M("chatToolManageTask")
-	if summary := strings.Join(parts, " "); summary != "" {
+	if summary := firstLine(strings.Join(parts, " "), 80); summary != "" {
 		title = locales.M("chatToolManageTaskAction", "action", summary)
 	}
 	return lookMsg(IconTimer, title, pretty(), lang)
@@ -480,7 +483,7 @@ func todoToolTitle(kind harnessdef.ToolKind, in map[string]any) locales.Msg {
 	id := firstNonBlank(in, "taskId", "task_id")
 	switch kind {
 	case harnessdef.ToolTaskCreate:
-		return locales.M("chatTodoCreate", "subject", firstNonBlank(in, "subject", "title"))
+		return locales.M("chatTodoCreate", "subject", firstLine(firstNonBlank(in, "subject", "title"), 80))
 	case harnessdef.ToolTaskUpdate:
 		switch firstNonBlank(in, "status") {
 		case "in_progress":
