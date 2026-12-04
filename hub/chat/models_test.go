@@ -4,7 +4,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -112,23 +111,16 @@ func TestReadableModel(t *testing.T) {
 }
 
 func TestModelNameVariantsAndCatalog(t *testing.T) {
-	agyCatalog := agystore.BuildModelCatalog(
-		[]agystore.BaseModelInput{
-			{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
-		},
-		[]agystore.ModelVariant{
-			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
-			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
-			{ID: "gemini-4-flash-lite", DisplayName: "Gemini 4 Flash Lite (Medium)"},
-		},
-		"", "",
-	)
-	variantOpts := AgyCatalogModelOptions(agyCatalog)
+	variantOpts := []ModelOption{
+		{Value: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+		{Value: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+		{Value: "gemini-4-flash-lite", DisplayName: "Gemini 4 Flash Lite (Medium)"},
+	}
 	if got := ModelName("gemini-4-neon-high", variantOpts); got != "Gemini 4 Neon" {
-		t.Fatalf("变体目录解析失败：%q", got)
+		t.Fatalf("变体条目解析失败：%q", got)
 	}
 	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
-		t.Fatalf("独立变体解析失败：%q", got)
+		t.Fatalf("带档位后缀显示名解析失败：%q", got)
 	}
 	// 仅传入基础模型清单时，也应能剥离 -<effort> 后缀解析到基础模型显示名
 	baseOnly := []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}

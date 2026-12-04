@@ -7,7 +7,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -269,47 +268,6 @@ var knownModelNames = sync.OnceValue(func() map[string]string {
 	return out
 })
 
-// AgyCatalogModelOptions 把 Antigravity 模型目录（含基础模型与 Variants）转为可供 ModelName 查找的 ModelOption 列表。
-func AgyCatalogModelOptions(catalog agystore.ModelCatalog) []ModelOption {
-	out := make([]ModelOption, 0, len(catalog.Models)+len(catalog.Variants))
-	seen := map[string]bool{}
-	for _, m := range catalog.Models {
-		id := strings.TrimSpace(m.ID)
-		if id == "" {
-			continue
-		}
-		name := strings.TrimSpace(m.DisplayName)
-		if name == "" {
-			name = id
-		}
-		if !seen[id] {
-			seen[id] = true
-			out = append(out, ModelOption{Value: id, DisplayName: name, ResolvedModel: id})
-		}
-		for _, v := range m.Variants {
-			vid := strings.TrimSpace(v.ID)
-			if vid == "" || seen[vid] {
-				continue
-			}
-			seen[vid] = true
-			out = append(out, ModelOption{Value: vid, DisplayName: name, ResolvedModel: id})
-		}
-	}
-	for _, v := range catalog.Variants {
-		vid := strings.TrimSpace(v.ID)
-		if vid == "" || seen[vid] {
-			continue
-		}
-		seen[vid] = true
-		name := stripDisplayEffortSuffix(strings.TrimSpace(v.DisplayName))
-		if name == "" {
-			name = vid
-		}
-		out = append(out, ModelOption{Value: vid, DisplayName: name, ResolvedModel: vid})
-	}
-	return out
-}
-
 func stripDisplayEffortSuffix(name string) string {
 	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
 		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
@@ -412,7 +370,7 @@ func ModelName(id string, lists ...[]ModelOption) string {
 func lookupModelName(id string, lists ...[]ModelOption) (string, bool) {
 	for _, models := range lists {
 		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == id }); i >= 0 {
-			return models[i].Name(), true
+			return stripDisplayEffortSuffix(models[i].Name()), true
 		}
 	}
 	return "", false
