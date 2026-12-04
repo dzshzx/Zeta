@@ -113,6 +113,7 @@ func noStepsText(s chat.Subagent, failed string) string {
 // 和聊天里的条目一样画，装在一张白色卡片里，卡片跟着步骤的多少长；运行中最后一行在转。整页一起滚动（同手机版）：
 // 概要和指令是聊天列表的头部（Header），还没有步骤时头部下面是说明卡片。
 func (a *Page) subagentPage(c *ui.Context, p *chatPane, v *subagentView) {
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	var s chat.Subagent
 	if p.src.Conv != nil {
 		s, _ = p.src.Conv.Subagent(v.toolUseID)

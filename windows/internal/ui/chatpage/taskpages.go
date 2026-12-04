@@ -278,6 +278,7 @@ func findTask(s chat.State, id string) (tasks.Task, bool) {
 // taskPage 是一个任务：说明、状态、用时（子代理还有类型、工具调用、在做什么）、所属对话、停止，
 // 下面是出错的原因、命令（子代理是交给它的指令）、结果（子代理是报告）和后台命令的输出。
 func (a *Page) taskPage(c *ui.Context, p *chatPane, v *taskView) {
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	t, ok := findTask(p.state, v.id)
 	if !ok {
 		widget.Header(c, locales.TasksTitle(), func() { a.back(p) })

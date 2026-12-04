@@ -148,7 +148,7 @@ func TestAvailable(t *testing.T) {
 		t.Errorf("calls %q", u.calls)
 	}
 
-	for step, text := range map[update.Step]string{update.Verifying: "正在校验", update.Installing: "正在安装"} {
+	for step, text := range map[update.Step]string{update.Verifying: "正在校验…", update.Installing: "正在安装…"} {
 		u.status.Step = step
 		tt.Frame()
 		if !tt.HasText(text) || shows(tt, "更新") || shows(tt, "取消") || shows(tt, "重试") {

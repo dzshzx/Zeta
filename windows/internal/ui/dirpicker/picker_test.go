@@ -235,11 +235,20 @@ func TestPathBarEnterSubmitsLoad(t *testing.T) {
 		"/srv/entered":   {Path: "/srv/entered", Entries: []coreapi.DirEntry{{Name: "loaded-by-enter", Dir: true}}},
 	}
 	f.open(hubpicker.ModeNewChat, "/home/box/work")
-	f.typePath(t, "/srv/entered")
+	// 打开弹窗后自动聚焦路径输入框，直接全选输入并 Enter 前往
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type("/srv/entered")
+	f.tt.Frame()
 	f.tt.Key(0, ui.KeyEnter)
 	f.tt.Frame()
 	if f.dlg.State().Path != "/srv/entered" {
 		t.Fatalf("路径栏按 Enter 应加载 /srv/entered，实得 %q", f.dlg.State().Path)
 	}
 	uitest.See(t, f.tt, "loaded-by-enter")
+	// 路径已加载且未修改时，再按 Enter 确认选定
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.dlg.IsOpen() || len(f.accepted) != 1 || f.accepted[0] != "/srv/entered" {
+		t.Fatalf("确认后：open=%v accepted=%v", f.dlg.IsOpen(), f.accepted)
+	}
 }

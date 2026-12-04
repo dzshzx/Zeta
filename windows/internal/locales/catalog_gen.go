@@ -377,13 +377,13 @@ func (msgs Messages) AboutDownloading(done string, total string) string {
 	return Catalog.Format(msgs.locale, "aboutDownloading", map[string]any{"done": done, "total": total})
 }
 
-// AboutVerifying says "正在校验"
+// AboutVerifying says "正在校验…"
 // in the language the app shows.
 //
 // 新版本一行的说明：下完了，正在核对大小和 sha256。
 func AboutVerifying() string { return In(i18n.Locale()).AboutVerifying() }
 
-// AboutVerifying says "正在校验"
+// AboutVerifying says "正在校验…"
 // in the language of msgs.
 //
 // 新版本一行的说明：下完了，正在核对大小和 sha256。
@@ -391,13 +391,13 @@ func (msgs Messages) AboutVerifying() string {
 	return Catalog.Format(msgs.locale, "aboutVerifying", nil)
 }
 
-// AboutInstalling says "正在安装"
+// AboutInstalling says "正在安装…"
 // in the language the app shows.
 //
 // 新版本一行的说明：安装程序起来了。
 func AboutInstalling() string { return In(i18n.Locale()).AboutInstalling() }
 
-// AboutInstalling says "正在安装"
+// AboutInstalling says "正在安装…"
 // in the language of msgs.
 //
 // 新版本一行的说明：安装程序起来了。
@@ -13927,13 +13927,13 @@ func (msgs Messages) AccountsQuotaTitle() string {
 	return Catalog.Format(msgs.locale, "accountsQuotaTitle", nil)
 }
 
-// AccountsRefreshing says "正在刷新"
+// AccountsRefreshing says "正在刷新…"
 // in the language the app shows.
 //
 // 额度的刷新按钮正在取额度时。
 func AccountsRefreshing() string { return In(i18n.Locale()).AccountsRefreshing() }
 
-// AccountsRefreshing says "正在刷新"
+// AccountsRefreshing says "正在刷新…"
 // in the language of msgs.
 //
 // 额度的刷新按钮正在取额度时。
@@ -14591,13 +14591,13 @@ func (msgs Messages) AccountsRelayFetchNeeds() string {
 	return Catalog.Format(msgs.locale, "accountsRelayFetchNeeds", nil)
 }
 
-// AccountsRelayFetching says "正在获取模型列表"
+// AccountsRelayFetching says "正在获取模型列表…"
 // in the language the app shows.
 //
 // 中转编辑页：正在向中转要模型列表。
 func AccountsRelayFetching() string { return In(i18n.Locale()).AccountsRelayFetching() }
 
-// AccountsRelayFetching says "正在获取模型列表"
+// AccountsRelayFetching says "正在获取模型列表…"
 // in the language of msgs.
 //
 // 中转编辑页：正在向中转要模型列表。

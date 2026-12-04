@@ -118,11 +118,11 @@
       }
     }
   },
-  "aboutVerifying": "正在校验",
+  "aboutVerifying": "正在校验…",
   "@aboutVerifying": {
     "description": "新版本一行的说明：下完了，正在核对大小和 sha256。"
   },
-  "aboutInstalling": "正在安装",
+  "aboutInstalling": "正在安装…",
   "@aboutInstalling": {
     "description": "新版本一行的说明：安装程序起来了。"
   },
@@ -5599,7 +5599,7 @@
   "@accountsQuotaTitle": {
     "description": "账号页第一组、聊天页用量弹出框里额度明细的标题。"
   },
-  "accountsRefreshing": "正在刷新",
+  "accountsRefreshing": "正在刷新…",
   "@accountsRefreshing": {
     "description": "额度的刷新按钮正在取额度时。"
   },
@@ -5846,7 +5846,7 @@
   "@accountsRelayFetchNeeds": {
     "description": "中转编辑页：添加时还没填地址或密钥，获取模型列表的按钮点不了时的说明。"
   },
-  "accountsRelayFetching": "正在获取模型列表",
+  "accountsRelayFetching": "正在获取模型列表…",
   "@accountsRelayFetching": {
     "description": "中转编辑页：正在向中转要模型列表。"
   },

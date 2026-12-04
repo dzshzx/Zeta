@@ -57,6 +57,7 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	title := locales.ComposerLaunchTitle(h.Names.Title)
 	widget.Dialog(c, &s.open, func() {
 		k := widget.Of(c)
+		save := false
 		widget.DialogTitle(c, title, "")
 		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
 			if h.Caps.Sandbox {
@@ -66,7 +67,9 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 				})
 			}
 			ui.Text(c, "--agent").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-			widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth()
+			if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
+				save = true
+			}
 			ui.Text(c, "--add-dir").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 			widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
 		})
@@ -74,6 +77,9 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })
 			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p) })
 		})
+		if save {
+			a.applyLaunch(p)
+		}
 	})
 }
 

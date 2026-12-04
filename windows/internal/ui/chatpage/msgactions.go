@@ -267,11 +267,14 @@ func (a *Page) submitEdit(p *chatPane, text string) bool {
 	return true
 }
 
-// editStrip 是输入栏上方的编辑提示条（同手机版 EditStrip，样子同排队条）：说发出后会替换什么，× 取消编辑。
+// editStrip 是输入栏上方的编辑提示条（同手机版 EditStrip，样子同排队条）：说发出后会替换什么，× 或 Esc 取消编辑。
 func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	r := p.acts.editing
 	if r == nil {
 		return
+	}
+	if !p.find.open {
+		c.OnWindowShortcut(0, ui.KeyEscape, p.cancelEdit)
 	}
 	k := widget.Of(c)
 	panel(c, func() {
