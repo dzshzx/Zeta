@@ -56,8 +56,8 @@ internal fun AgyHooksScreen(
     val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value
     val working = state.working
-    var busy by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
+    var editingKey by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
 
     LaunchedEffect(backend, cwd) {
@@ -74,6 +74,7 @@ internal fun AgyHooksScreen(
                 Strings.setupAgyHookAdd(),
                 enabled = !working,
             ) {
+                editingKey = null
                 editing = AgyHookDraft("", "", "user", true, "PreToolUse", "", "", 0)
             }
         },
@@ -82,11 +83,15 @@ internal fun AgyHooksScreen(
             HookEditorDialog(
                 draft = editing,
                 working = working,
-                onDismiss = { editing = null },
-                onSave = { draft ->
+                onDismiss = {
                     editing = null
-                    busy = "${draft.scope}::${draft.originalName.ifBlank { draft.name }}"
-                    state.change { client.saveHook(cwd, draft) }
+                    editingKey = null
+                },
+                onSave = { draft ->
+                    val key = editingKey
+                    editing = null
+                    editingKey = null
+                    state.change(key = key) { client.saveHook(cwd, draft) }
                 },
             )
             ConfirmDialog(
@@ -100,8 +105,7 @@ internal fun AgyHooksScreen(
                     val h = deleting
                     deleting = null
                     if (h != null) {
-                        busy = hookKey(h)
-                        state.change { client.deleteHook(cwd, h.scope, h.name) }
+                        state.change(key = hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
                     }
                 },
                 onDismissRequest = { deleting = null },
@@ -129,14 +133,14 @@ internal fun AgyHooksScreen(
                                 HookRow(
                                     hook = hook,
                                     working = working,
-                                    busy = working && busy == key,
+                                    busy = state.isBusy(key),
                                     onToggle = { on ->
-                                        busy = key
-                                        state.change {
+                                        state.change(key = key) {
                                             client.setHookEnabled(cwd, hook.scope, hook.name, on)
                                         }
                                     },
                                     onEdit = {
+                                        editingKey = key
                                         editing =
                                             AgyHookDraft(
                                                 originalName = hook.name,

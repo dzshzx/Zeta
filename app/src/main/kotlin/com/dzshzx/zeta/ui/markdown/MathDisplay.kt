@@ -1,15 +1,11 @@
 package com.dzshzx.zeta.ui.markdown
 
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -18,7 +14,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 排好版的一个公式。共用代码只存着它，交回排出它的那个 [MathEngine] 去画（手机上包着 RaTeX 的 DisplayList）。 */
@@ -76,14 +72,11 @@ fun MarkdownDisplayMathBlock(
             MarkdownParagraph(offset = block.offset, text = AnnotatedString(block.rawSource))
         }
     val scrollState = rememberScrollState()
-    val canScroll by
-        remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .overflowFade(scrollState, Orientation.Horizontal)
-                .horizontalScroll(scrollState, enabled = canScroll)
+                .horizontalScrollOnOverflow(scrollState)
                 .padding(vertical = 2.dp),
     ) {
         MarkdownMathFallbackText(

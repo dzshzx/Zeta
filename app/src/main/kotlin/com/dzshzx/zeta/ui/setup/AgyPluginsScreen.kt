@@ -29,7 +29,6 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
     val state = rememberConfigState<List<AgyPlugin>>()
     val list = state.value
     val working = state.working
-    var busy by remember { mutableStateOf<String?>(null) }
     var showInstall by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<AgyPlugin?>(null) }
@@ -63,7 +62,6 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 onConfirm = {
                     val t = target.trim()
                     showInstall = false
-                    busy = null
                     state.change { client.installPlugin(t) }
                 },
                 onDismissRequest = { showInstall = false },
@@ -87,8 +85,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                     val name = removing?.name
                     removing = null
                     if (name != null) {
-                        busy = name
-                        state.change { client.uninstallPlugin(name) }
+                        state.change(key = name) { client.uninstallPlugin(name) }
                     }
                 },
                 onDismissRequest = { removing = null },
@@ -115,10 +112,11 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                                 PluginRow(
                                     plugin = plugin,
                                     working = working,
-                                    busy = working && busy == plugin.name,
+                                    busy = state.isBusy(plugin.name),
                                     onToggle = { on ->
-                                        busy = plugin.name
-                                        state.change { client.setPluginEnabled(plugin.name, on) }
+                                        state.change(key = plugin.name) {
+                                            client.setPluginEnabled(plugin.name, on)
+                                        }
                                     },
                                     onUninstall = { removing = plugin },
                                 )
