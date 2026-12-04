@@ -3256,13 +3256,6 @@ object Strings {
     fun sidebarReorderRow(): String = catalog.say("sidebarReorderRow")
 
     /**
-     * 「长按对话拖到新位置，完成后点对勾。」
-     *
-     * 侧栏调整顺序时列表开头的一句说明：行上没有把手，告诉用户怎么拖、怎么结束。
-     */
-    fun sidebarReorderHint(): String = catalog.say("sidebarReorderHint")
-
-    /**
      * 「复制链接」
      *
      * 侧栏会话长按菜单「更多」里的复制会话链接选项。

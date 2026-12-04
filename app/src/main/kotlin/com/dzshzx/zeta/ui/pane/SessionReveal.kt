@@ -10,9 +10,9 @@ object SessionReveal {
     var request by mutableStateOf<String?>(null)
 }
 
-/** 侧栏列表（不在搜索时）里会话 [id] 那一行的位置：各组依次是一个组标题加组里的会话，空组不出现。没有返回 null。 */
-fun revealIndex(groups: List<List<SessionSummary>>, id: String): Int? {
-    var index = 0
+/** 侧栏列表（不在搜索时）里会话 [id] 那一行的位置：先跳过列表开头占位的 [leadingItems] 项，各组依次是一个组标题加组里的会话，空组不出现。没有返回 null。 */
+fun revealIndex(groups: List<List<SessionSummary>>, id: String, leadingItems: Int = 0): Int? {
+    var index = leadingItems
     for (group in groups) {
         if (group.isEmpty()) continue
         index++ // 组标题

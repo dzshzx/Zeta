@@ -464,7 +464,6 @@
   "sidebarChats": "Chats",
   "sidebarReorder": "Reorder",
   "sidebarReorderRow": "Hold and drag to reorder",
-  "sidebarReorderHint": "Long-press a conversation and drag it to a new spot. Tap the check mark when done.",
   "sidebarCopyLink": "Copy link",
   "sidebarArchivedCount": "Archived · {count}",
   "sidebarNewConversation": "New conversation",

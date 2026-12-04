@@ -397,7 +397,7 @@ private suspend fun AwaitPointerEventScope.awaitReorderHold(
     return aborted == null && state.draggingKey == null
 }
 
-/** 浮起后的持续拖动追踪：消费全部位移避免外层列表滚动或侧栏横滑抢走手势，松手提交、取消回位。 */
+/** 浮起后的持续拖动追踪：消费全部位移与其他指针事件避免外层列表滚动或第二指干扰，正常抬起提交、取消回位。 */
 private suspend fun AwaitPointerEventScope.trackReorderDrag(
     pointerId: PointerId,
     sessionKey: String,
@@ -406,9 +406,14 @@ private suspend fun AwaitPointerEventScope.trackReorderDrag(
     try {
         while (true) {
             val event = awaitPointerEvent(PointerEventPass.Main)
+            consumeOtherPointers(event.changes, pointerId)
             val change = event.changes.firstOrNull { it.id == pointerId }
-            if (change == null || !change.pressed) {
-                change?.consume()
+            if (change == null || change.isConsumed) {
+                state.cancelIfDragging(sessionKey)
+                return
+            }
+            if (!change.pressed) {
+                change.consume()
                 state.finish(sessionKey)
                 return
             }
@@ -421,5 +426,11 @@ private suspend fun AwaitPointerEventScope.trackReorderDrag(
     } catch (e: CancellationException) {
         state.cancelIfDragging(sessionKey)
         throw e
+    }
+}
+
+private fun consumeOtherPointers(changes: List<PointerInputChange>, pointerId: PointerId) {
+    for (other in changes) {
+        if (other.id != pointerId) other.consume()
     }
 }

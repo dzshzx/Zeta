@@ -850,6 +850,7 @@ private fun AppPicker(
     // 列表的滚动位置提出来：搜索时列表换成结果，回来时还在原处
     val listState = rememberLazyListState()
     val resultsState = rememberLazyListState()
+    LaunchedEffect(searching, query) { if (searching) resultsState.scrollToItem(0) }
     val shownState = if (searching) resultsState else listState
     val scrolled by remember(shownState) { derivedStateOf { shownState.canScrollBackward } }
     val cards = AppCards(current, onPick, manualRow = { prefill -> manual = prefill })

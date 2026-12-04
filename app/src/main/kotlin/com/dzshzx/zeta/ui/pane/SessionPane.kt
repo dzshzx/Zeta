@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.pane
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
@@ -121,6 +125,11 @@ private val PaneButtonInset = IconButtonSize.Large.inset
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
 private val RowHorizontalPadding = 16.dp
 internal val SessionRowVerticalMargin = 1.5.dp
+private val SessionItemPlacementSpec =
+    spring(
+        stiffness = Spring.StiffnessMediumLow,
+        visibilityThreshold = IntOffset.VisibilityThreshold,
+    )
 
 /** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */
 private class RowActions(
@@ -190,6 +199,10 @@ fun SessionPane(
     val pins = hub.sessionList.pinnedKeys
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
+    val dropFar: (Collection<SessionSummary>) -> Unit = { removed ->
+        farRevealed = removeFarSessions(farRevealed, removed)
+    }
+    LaunchedEffect(hub.backend, hub.allHosts) { farRevealed = emptyList() }
     val toggleReorder: () -> Unit = {
         reordering =
             togglePaneReorder(
@@ -204,8 +217,13 @@ fun SessionPane(
     // 先后照中枢推来的；调整顺序时不带只在本地定位的 farRevealed，免得对不在中枢列表里的会话发 move
     val sort = hub.sessionList.sort
     val all =
-        remember(sessions, farRevealed, reordering) {
-            withFarSessions(sessions, if (reordering) emptyList() else farRevealed)
+        remember(sessions, farRevealed, reordering, hub.backend, hub.allHosts) {
+            withFarSessions(
+                sessions,
+                if (reordering) emptyList() else farRevealed,
+                hub.backend,
+                hub.allHosts,
+            )
         }
 
     // 搜索统一交由 zeta-hub 的 search / search.clear 检索
@@ -239,8 +257,12 @@ fun SessionPane(
             export = exporter.save,
             share = exporter.share,
             archive = { session ->
-                askArchive(hub, listOf(session), !session.archived)?.let { confirming = it }
-                    ?: onArchive(session, !session.archived)
+                askArchive(hub, listOf(session), !session.archived) { dropFar(listOf(session)) }
+                    ?.let { confirming = it }
+                    ?: run {
+                        onArchive(session, !session.archived)
+                        dropFar(listOf(session))
+                    }
             },
             end = { session -> confirming = askEnd(hub, listOf(session)) },
             delete = { session -> deleting = deletePrompt(session, hub::isActive) },
@@ -262,6 +284,7 @@ fun SessionPane(
         reorderState = reorderState,
         onExitSelection = exitSelection,
         onExitReorder = exitReorder,
+        onClearFarRevealed = { farRevealed = emptyList() },
     )
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
@@ -273,12 +296,20 @@ fun SessionPane(
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     KeepAtTop(listState, if (searching) results else groups, enabled = !reordering)
     var flash by remember { mutableStateOf<String?>(null) }
+    var revealing by remember { mutableStateOf(false) }
+    ResetScrollOnViewChange(
+        listState = listState,
+        viewKey = listOf(searching, needle, showArchived, hub.backend, hub.allHosts, sort),
+        skip = revealing,
+    )
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(groups.listed)
+    val problemNow by rememberUpdatedState(hub.sessionList.problem)
     RevealRequests(revealed) { id ->
         val target =
             findRevealTarget(id, hub, allNow) { farRevealed = farRevealed + it }
                 ?: return@RevealRequests
+        revealing = true
         query = ""
         exitSelection()
         exitReorder()
@@ -288,9 +319,12 @@ fun SessionPane(
             // 等列表按新的分组排好再滚
             withFrameNanos {}
             withFrameNanos {}
-            revealIndex(groupsNow, id)?.let { listState.animateScrollToItem(it) }
+            val leadingItems = if (problemNow != null) 1 else 0
+            revealIndex(groupsNow, id, leadingItems)?.let { listState.animateScrollToItem(it) }
+            revealing = false
             delay(1800)
         } finally {
+            revealing = false
             flash = null
         }
     }
@@ -345,6 +379,7 @@ fun SessionPane(
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
+                userScrollEnabled = reorderState.draggingKey == null,
                 contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 paneItems(
@@ -380,6 +415,7 @@ fun SessionPane(
                 batchSkipped = skipped
                 batchDeleting = removable
             },
+            onDropFar = dropFar,
             onExitSelection = exitSelection,
         )
     }
@@ -391,7 +427,12 @@ fun SessionPane(
     )
     DeleteDialogs(
         deleting = deleting,
-        onDelete = { prompt -> confirmDelete(prompt, hub, onDelete) },
+        onDelete = { prompt ->
+            confirmDelete(prompt, hub) { target ->
+                onDelete(target)
+                dropFar(listOf(target))
+            }
+        },
         onDismiss = { deleting = null },
     )
     BatchDeleteDialog(
@@ -399,7 +440,11 @@ fun SessionPane(
         skipped = batchSkipped,
         onConfirm = {
             // 确认框开着时才开始进行的也不删：删除会结束它的对话进程
-            batchDeleting?.let { hub.sessionList.delete(deletable(it, hub::isActive)) }
+            batchDeleting?.let {
+                val targets = deletable(it, hub::isActive)
+                hub.sessionList.delete(targets)
+                dropFar(targets)
+            }
             batchDeleting = null
             exitSelection()
         },
@@ -444,6 +489,20 @@ private fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean =
     }
 }
 
+/** 切换侧栏列表视角时将列表滚回顶部；首次进入与存储页定位会话期间跳过。 */
+@Composable
+private fun ResetScrollOnViewChange(listState: LazyListState, viewKey: Any, skip: Boolean) {
+    val skipNow by rememberUpdatedState(skip)
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(viewKey) {
+        if (!initialized) {
+            initialized = true
+            return@LaunchedEffect
+        }
+        if (!skipNow) listState.scrollToItem(0)
+    }
+}
+
 /** 在就去掉，不在就加上。 */
 private fun <T> Set<T>.toggled(value: T): Set<T> = if (value in this) this - value else this + value
 
@@ -473,13 +532,29 @@ private fun applyShowArchived(show: Boolean, exitReorder: () -> Unit): Boolean {
     return show
 }
 
-/** 中枢推来的列表加上单独取来的 [far]（已经在列表里的不重复）：它们不在最近的 100 个里，接在最后。 */
-private fun withFarSessions(
+/** 中枢推来的列表加上单独取来的 [far]（过滤非当前主机且已在列表里的不重复）：它们不在最近的 100 个里，接在最后。 */
+internal fun withFarSessions(
     sessions: List<SessionSummary>,
     far: List<SessionSummary>,
+    backend: String,
+    allHosts: Boolean,
 ): List<SessionSummary> {
-    val extra = far.distinctBy { it.id }.filter { extra -> sessions.none { it.id == extra.id } }
+    val scoped = if (allHosts) far else far.filter { it.backend == backend }
+    val extra =
+        scoped
+            .distinctBy { it.pinKey }
+            .filter { extra -> sessions.none { it.pinKey == extra.pinKey } }
     return sessions + extra
+}
+
+/** 从单独取来的定位会话列表中剔除已被删除或归档的项。 */
+private fun removeFarSessions(
+    far: List<SessionSummary>,
+    removed: Collection<SessionSummary>,
+): List<SessionSummary> {
+    if (far.isEmpty() || removed.isEmpty()) return far
+    val keys = removed.mapTo(HashSet(removed.size)) { it.pinKey }
+    return far.filterNot { it.pinKey in keys }
 }
 
 /** 侧栏搜索视图状态：命中会话列表、正文片段与进度。 */
@@ -594,7 +669,12 @@ private fun rowDraft(rows: RowContext, session: SessionSummary): String? =
     if (session.id != rows.currentSessionId) rows.hub.drafts.preview(session.id) else null
 
 @Composable
-private fun SessionItem(session: SessionSummary, rows: RowContext, snippet: String? = null) {
+private fun SessionItem(
+    session: SessionSummary,
+    rows: RowContext,
+    modifier: Modifier = Modifier,
+    snippet: String? = null,
+) {
     val current = session.id == rows.currentSessionId
     SessionRow(
         session = session,
@@ -607,6 +687,7 @@ private fun SessionItem(session: SessionSummary, rows: RowContext, snippet: Stri
         selecting = rows.selecting,
         checked = session.id in rows.selected,
         actions = rows.actions,
+        modifier = modifier,
     )
 }
 
@@ -624,13 +705,19 @@ private fun LazyListScope.sessionGroup(
     item(key = "h-$key") {
         SectionHeader(label, first = first, trailing = sortButton.takeIf { first })
     }
-    if (reordering) {
-        val displayed = rows.reorderState.displayList(key, list)
-        val canDrag = list.size >= 2
-        items(displayed, key = { it.pinKey }) { session ->
+    val displayed = if (reordering) rows.reorderState.displayList(key, list) else list
+    val canDrag = list.size >= 2
+    items(displayed, key = { it.pinKey }) { session ->
+        val dragging = reordering && rows.reorderState.isDragging(session.pinKey)
+        val itemModifier =
+            Modifier.animateItem(
+                fadeInSpec = null,
+                placementSpec = if (dragging) null else SessionItemPlacementSpec,
+                fadeOutSpec = null,
+            )
+        if (reordering) {
             val current = session.id == rows.currentSessionId
             val selected = current || session.id == rows.flash
-            val dragging = rows.reorderState.isDragging(session.pinKey)
             ReorderableRowFrame(
                 state = rows.reorderState,
                 groupKey = key,
@@ -638,7 +725,7 @@ private fun LazyListScope.sessionGroup(
                 sessionKey = session.pinKey,
                 canDrag = canDrag,
                 selected = selected,
-                modifier = if (dragging) Modifier else Modifier.animateItem(),
+                modifier = itemModifier,
             ) { isDragging, ringColor ->
                 SessionRowContent(
                     session = session,
@@ -651,9 +738,9 @@ private fun LazyListScope.sessionGroup(
                     ringColor = ringColor,
                 )
             }
+        } else {
+            SessionItem(session, rows, modifier = itemModifier)
         }
-    } else {
-        items(list, key = { it.pinKey }) { SessionItem(it, rows) }
     }
 }
 
@@ -720,8 +807,6 @@ private fun LazyListScope.groupItems(
     val pinned = groups.pinned
     val today = groups.today
     val canReorderRows = rows.reordering && groups.manual
-    // 调整顺序时行上没有把手，开头说一句怎么拖
-    if (canReorderRows) item(key = "reorder-hint") { PaneNote(Strings.sidebarReorderHint()) }
     sessionGroup(
         "pinned",
         Strings.sidebarPinned(),
@@ -770,11 +855,13 @@ private fun PaneModeEffects(
     reorderState: SessionReorderState,
     onExitSelection: () -> Unit,
     onExitReorder: () -> Unit,
+    onClearFarRevealed: () -> Unit,
 ) {
     LaunchedEffect(revealed) {
         if (!revealed) {
             onExitSelection()
             onExitReorder()
+            onClearFarRevealed()
         }
     }
     LaunchedEffect(canKeepReorder, reordering) {
@@ -833,6 +920,7 @@ private fun PaneFooter(
     onOpenSettings: () -> Unit,
     onConfirm: (ConfirmPrompt) -> Unit,
     onBatchDelete: (skipped: Int, removable: List<SessionSummary>) -> Unit,
+    onDropFar: (Collection<SessionSummary>) -> Unit,
     onExitSelection: () -> Unit,
 ) {
     if (selecting) {
@@ -842,9 +930,10 @@ private fun PaneFooter(
             archive = archive,
             onArchive = {
                 val changing = chosen.filter { it.archived != archive }
-                askArchive(hub, changing, archive)?.let(onConfirm)
+                askArchive(hub, changing, archive) { onDropFar(changing) }?.let(onConfirm)
                     ?: run {
                         hub.sessionList.archive(changing, archive)
+                        onDropFar(changing)
                         onExitSelection()
                     }
             },
@@ -1105,10 +1194,12 @@ private fun askArchive(
     hub: ConversationHub,
     sessions: List<SessionSummary>,
     archive: Boolean,
+    onDone: () -> Unit = {},
 ): ConfirmPrompt? =
     archivePrompt(sessions, archive, hub::isActive) { running ->
         hub.endSessions(running)
         hub.sessionList.archive(sessions, true)
+        onDone()
     }
 
 /** 先问再做的确认框（ConfirmDialog，同聊天页顶栏的结束对话）：字在打开时定下（[ConfirmPrompt]），确认后做它的事，再调 [onConfirmed]。 */
@@ -1233,7 +1324,7 @@ private fun PaneMessage(text: String) {
     )
 }
 
-/** 列表里一句小号说明（搜索还在找、调整顺序怎么用），左边和行里的字对齐。 */
+/** 列表里一句小号说明（搜索还在找等），左边和行里的字对齐。 */
 @Composable
 private fun PaneNote(text: String) {
     Text(
@@ -1281,6 +1372,7 @@ private fun SessionRow(
     selecting: Boolean,
     checked: Boolean,
     actions: RowActions,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -1289,7 +1381,8 @@ private fun SessionRow(
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
     Box(
         modifier =
-            Modifier.fillMaxWidth()
+            modifier
+                .fillMaxWidth()
                 .padding(horizontal = PaneHorizontalPadding, vertical = SessionRowVerticalMargin),
     ) {
         // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单

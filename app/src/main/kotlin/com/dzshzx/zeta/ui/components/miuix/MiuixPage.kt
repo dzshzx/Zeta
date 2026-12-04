@@ -156,6 +156,7 @@ fun MiuixPage(
         isContentScrolled = scrolled,
     ) { scope ->
         SyncMiuixTopBar(scope, listState)
+        KeepTopOnPrepend(listState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -193,6 +194,42 @@ fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) {
             }
     }
 }
+
+/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来；手动滚动或已在下方时不干预。 */
+@Composable
+private fun KeepTopOnPrepend(listState: LazyListState) {
+    LaunchedEffect(listState) {
+        var prevTopKey: Any? = null
+        snapshotFlow {
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            val anchorKey =
+                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
+            TopAnchor(index, offset, anchorKey, listState.isScrollInProgress)
+        }
+            .collect { state ->
+                when {
+                    state.index == 0 && state.offset == 0 -> prevTopKey = state.anchorKey
+                    !state.scrolling &&
+                        state.index > 0 &&
+                        prevTopKey != null &&
+                        state.anchorKey == prevTopKey -> {
+                        listState.scrollToItem(0)
+                        prevTopKey =
+                            listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.key
+                    }
+                    else -> prevTopKey = null
+                }
+            }
+    }
+}
+
+private data class TopAnchor(
+    val index: Int,
+    val offset: Int,
+    val anchorKey: Any?,
+    val scrolling: Boolean,
+)
 
 /** 页面骨架的顶栏（[PageTopBar]）：手机上大标题可折叠，带返回钮。 */
 @Composable
