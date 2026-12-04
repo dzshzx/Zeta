@@ -163,11 +163,16 @@ object OverlayHost {
     private fun onFocus(next: OverlayFocus?) {
         watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
-            // 先放退场动画，放完（onExitSettled）再移除窗口
             state.shown = false
             state.expanded = false
-            applyWindow()
-            if (capsule == null) state.focus = null
+            val lockedOut = service?.let { ScreenLock.hides(OverlayWindow.mainDisplay(it)) } == true
+            if (capsule == null || capsule?.view?.parent == null || lockedOut) {
+                removeCapsule()
+                state.focus = null
+            } else {
+                // 正常退场：先放退场动画，放完（onExitSettled）再移除窗口
+                applyWindow()
+            }
             return
         }
         // 换了一个对话：收起来，从头看
@@ -215,6 +220,13 @@ object OverlayHost {
         contentHeightPx = 0
         applyWindow()
         window.show()
+        if (window.view.parent == null) {
+            // 挂载失败（如测试虚拟屏已销毁）立即回收，避免胶囊窗口和对话订阅泄漏
+            removeCapsule()
+            state.shown = false
+            state.focus = null
+            watch(null)
+        }
     }
 
     private fun removeCapsule() {

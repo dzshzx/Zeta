@@ -35,6 +35,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -102,6 +103,8 @@ import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
@@ -271,6 +274,7 @@ fun SessionPane(
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     KeepAtTop(listState, if (searching) results else groups, enabled = !reordering)
     var flash by remember { mutableStateOf<String?>(null) }
+    var revealSeq by remember { mutableLongStateOf(0L) }
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(groups.listed)
     RevealRequests(revealed) { id ->
@@ -281,13 +285,17 @@ fun SessionPane(
         exitSelection()
         exitReorder()
         showArchived = target.archived
+        val token = ++revealSeq
         flash = id
-        // 等列表按新的分组排好再滚
-        withFrameNanos {}
-        withFrameNanos {}
-        revealIndex(groupsNow, id)?.let { listState.animateScrollToItem(it) }
-        delay(1800)
-        flash = null
+        try {
+            // 等列表按新的分组排好再滚
+            withFrameNanos {}
+            withFrameNanos {}
+            revealIndex(groupsNow, id)?.let { listState.animateScrollToItem(it) }
+            delay(1800)
+        } finally {
+            if (revealSeq == token) flash = null
+        }
     }
 
     val rows =
@@ -963,8 +971,8 @@ private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit
     LaunchedEffect(revealed) {
         if (!revealed) return@LaunchedEffect
         snapshotFlow { SessionReveal.request }
-            .collect { id ->
-                if (id == null) return@collect
+            .filterNotNull()
+            .collectLatest { id ->
                 SessionReveal.request = null
                 reveal(id)
             }

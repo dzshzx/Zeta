@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.PowerManager
 import android.view.Display
+import com.dzshzx.zeta.BuildConfig
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -68,6 +69,6 @@ internal object ScreenLock {
 internal fun screenLocked(interactive: Boolean, keyguardLocked: Boolean): Boolean =
     !interactive || keyguardLocked
 
-/** 只有真主屏（0 号屏）上的悬浮层跟着锁屏收起。 */
+/** 只有真主屏（0 号屏）上的悬浮层跟着锁屏收起；正式版不豁免非 0 号屏。 */
 internal fun overlayHiddenByLock(displayId: Int, locked: Boolean): Boolean =
-    locked && displayId == Display.DEFAULT_DISPLAY
+    locked && (!BuildConfig.TEST_BUILD || displayId == Display.DEFAULT_DISPLAY)
