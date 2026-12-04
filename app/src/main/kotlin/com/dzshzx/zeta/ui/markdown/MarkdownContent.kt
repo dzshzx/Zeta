@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -414,11 +415,15 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         )
         // 默认不折行、块内横向滚动，保留缩进与对齐；开启折行后按代码块宽度自动折行。
         val scroll = rememberScrollState()
+        val canScroll by
+            remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
         val bodyModifier =
             Modifier.fillMaxWidth()
                 .let {
                     if (codeWrap) it
-                    else it.overflowFade(scroll, Orientation.Horizontal).horizontalScroll(scroll)
+                    else
+                        it.overflowFade(scroll, Orientation.Horizontal)
+                            .horizontalScroll(scroll, enabled = canScroll)
                 }
                 .padding(horizontal = 14.dp, vertical = 11.dp)
         Box(modifier = bodyModifier) {
@@ -800,11 +805,13 @@ private fun MarkdownTableBlock(block: MarkdownTable, scope: MarkdownRenderScope)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val availableWidth = constraints.maxWidth
         val scroll = rememberScrollState()
+        val canScroll by
+            remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
         Box(
             modifier =
                 Modifier.fillMaxWidth()
                     .overflowFade(scroll, Orientation.Horizontal)
-                    .horizontalScroll(scroll),
+                    .horizontalScroll(scroll, enabled = canScroll),
         ) {
             Layout(
                 modifier =

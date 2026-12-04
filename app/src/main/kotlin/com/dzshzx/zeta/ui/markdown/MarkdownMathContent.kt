@@ -16,6 +16,8 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -278,11 +280,15 @@ private fun InlineMathBox(
     if (metrics.scrollable) {
         val contentWidthDp = with(density) { metrics.contentWidthPx.toDp() }
         val inlineScroll = rememberScrollState()
+        val canScroll by
+            remember(inlineScroll) {
+                derivedStateOf { inlineScroll.maxValue in 1 until Int.MAX_VALUE }
+            }
         Box(
             modifier =
                 Modifier.fillMaxSize()
                     .overflowFade(inlineScroll, Orientation.Horizontal)
-                    .horizontalScroll(inlineScroll),
+                    .horizontalScroll(inlineScroll, enabled = canScroll),
         ) {
             Spacer(
                 modifier =
@@ -394,12 +400,14 @@ internal fun RaTeXDisplayMath(
         }
 
     val scrollState = rememberScrollState()
+    val canScroll by
+        remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .overflowFade(scrollState, Orientation.Horizontal)
-                .horizontalScroll(scrollState)
+                .horizontalScroll(scrollState, enabled = canScroll)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

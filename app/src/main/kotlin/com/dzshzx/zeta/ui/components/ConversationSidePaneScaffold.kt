@@ -65,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -119,21 +120,23 @@ fun ConversationSidePaneScaffold(
                     ConversationPaneMetrics.PaneMaxWidth,
                 )
             val paneWidthPx = with(density) { paneWidth.toPx() }
+            val resumed = sceneLifecycleState == Lifecycle.State.RESUMED
+            val dragEnabled = backHandlerEnabled && resumed
             val pushed =
                 rememberPushedPane(
                     paneWidthPx = paneWidthPx,
                     visible = visible,
+                    dragEnabled = dragEnabled,
                     onOpen = onOpen,
                     onDismiss = onDismiss,
                 )
             val isRevealed = pushed.isRevealed
-            val resumed = sceneLifecycleState == Lifecycle.State.RESUMED
 
             // 只在聊天页已稳定显示（RESUMED）、上面没盖着别的页面（backHandlerEnabled）时用返回键收起侧栏，
             // 免得抢在盖着的页面之前消费掉第一次返回。
             NavigationBackHandler(
                 state = navigationEventState,
-                isBackEnabled = isRevealed && backHandlerEnabled && resumed,
+                isBackEnabled = isRevealed && dragEnabled,
                 onBackCompleted = pushed.close,
             )
 
@@ -147,7 +150,7 @@ fun ConversationSidePaneScaffold(
                             state = pushed.drag,
                             reverseDirection = false,
                             orientation = Orientation.Horizontal,
-                            enabled = backHandlerEnabled && resumed,
+                            enabled = dragEnabled,
                             flingBehavior = pushed.fling,
                             interactionSource = pushed.interactions,
                         ),
@@ -231,6 +234,7 @@ private class PushedPane(
 private fun rememberPushedPane(
     paneWidthPx: Float,
     visible: Boolean,
+    dragEnabled: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
 ): PushedPane {
@@ -290,7 +294,7 @@ private fun rememberPushedPane(
 
     SideEffect { paneDragState.updateAnchors(anchors) }
 
-    LaunchedEffect(visible, paneWidthPx) {
+    LaunchedEffect(visible, paneWidthPx, dragEnabled) {
         if (!visible && isRevealed) hideInput()
         settleTo(paneDragState, paneAnchor(visible), settleAnimation)
     }
@@ -326,13 +330,18 @@ private fun paneAnchor(visible: Boolean): ConversationPaneAnchor =
 /** 侧栏露出来了没有：位移有效且超过半个像素。 */
 private fun isRevealedAt(offset: Float): Boolean = !offset.isNaN() && offset > 0.5f
 
-/** 没在 [target] 上（或正往别处去）时推过去。 */
+/** 没在 [target] 上（或正往别处去，或拖动被打断停在半途）时推过去。 */
 private suspend fun settleTo(
     state: AnchoredDraggableState<ConversationPaneAnchor>,
     target: ConversationPaneAnchor,
     animation: AnimationSpec<Float>,
 ) {
-    if (state.targetValue != target || state.settledValue != target) {
+    val targetOffset = state.anchors.positionOf(target)
+    val displaced =
+        !state.offset.isNaN() &&
+            !targetOffset.isNaN() &&
+            abs(state.offset - targetOffset) >= ConversationPaneMetrics.SettleVisibilityThresholdPx
+    if (state.targetValue != target || state.settledValue != target || displaced) {
         state.animateTo(target, animation)
     }
 }

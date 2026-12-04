@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -379,18 +380,23 @@ private fun SwarmFeedEffects(
     onLocated: (Int) -> Unit,
     onClearHighlight: () -> Unit,
 ) {
-    // 手动拖动且未停在底部时取消跟随最新
+    // 手动拖动开始时立刻暂停跟随，拖动结束或被取消且未停在底部时取消跟随最新
     LaunchedEffect(feedState) {
         feedState.interactionSource.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Stop && feedState.canScrollForward) {
+            if (shouldCancelFollow(interaction, feedState.canScrollForward)) {
                 onCancelFollow()
             }
         }
     }
-    // 跟随最新开启且消息板可见时，有新帖自动滚到底部
+    // 跟随最新开启且消息板可见时，有新帖自动滚到底部（用户正在滚动时不抢滚）
     val lastSeq = displayedMessages.lastOrNull()?.seq ?: 0
     LaunchedEffect(tab, followingLatest, lastSeq, displayedMessages.size) {
-        if (tab == SwarmTab.Feed && followingLatest && displayedMessages.isNotEmpty()) {
+        if (
+            tab == SwarmTab.Feed &&
+                followingLatest &&
+                displayedMessages.isNotEmpty() &&
+                !feedState.isScrollInProgress
+        ) {
             feedState.scrollToEnd()
         }
     }
@@ -411,3 +417,8 @@ private fun SwarmFeedEffects(
         }
     }
 }
+
+private fun shouldCancelFollow(interaction: Interaction, canScrollForward: Boolean): Boolean =
+    interaction is DragInteraction.Start ||
+        ((interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) &&
+            canScrollForward)
