@@ -41,11 +41,7 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 				ui.Icon(c, iconAgent).Size(15, 15).TextColor(k.Tertiary)
 				ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Grow(1)
 				if long {
-					progress := float32(0)
-					if *open {
-						progress = 1
-					}
-					chevron(c, progress)
+					widget.FoldChevron(c, *open, 16)
 				}
 			})
 			body := ch.bubbleText(c, it).Selectable().FontSize(widget.SizeBodyL).LineHeight(1.44).TextColor(k.Text).

@@ -141,7 +141,7 @@ func navTitle(c *ui.Context, title string) {
 		ui.Box(c).Height(10)
 		return
 	}
-	ui.Text(c, title).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(widget.Of(c).Secondary).Padding(14, 10, 4, 10)
+	widget.SectionHeading(c, title).Padding(14, 10, 4, 10)
 }
 
 // settingsPage 是设置的「常规」：外观、对话、快捷键。
@@ -189,14 +189,6 @@ func (a *App) appearanceSection(c *ui.Context) {
 
 // switchRow 是设置里存一个开关的一行：on 是现在的值，改了经 set 存下，没存上弹框说原因。
 func (a *App) switchRow(c *ui.Context, l *widget.List, key string, row widget.Row, on bool, set func(bool) error) {
-	if row.Icon == nil {
-		if l.SwitchRow(key, row.Title, row.Summary, &on, false) {
-			if err := set(on); err != nil {
-				a.say(locales.CommonSaveFailed(), err.Error())
-			}
-		}
-		return
-	}
 	row.End = func() {
 		if widget.Switch(c.Key(key), &on).Label(row.Title).Changed() {
 			if err := set(on); err != nil {

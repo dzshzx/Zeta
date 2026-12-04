@@ -155,20 +155,9 @@ func main() {
 // windowBackground 是窗口在界面画出来之前的底色：设置里选了浅色或深色就照它，没选时跟着系统（同 widget.Colors.Window）。
 func windowBackground(prefs *settings.Settings) string {
 	if dark, set := prefs.Dark(); set {
-		return windowBackgroundColor(&dark)
+		return widget.WindowBackground(&dark)
 	}
-	return windowBackgroundColor(nil)
-}
-
-func windowBackgroundColor(dark *bool) string {
-	switch {
-	case dark == nil:
-		return "light-dark(#fcfcfc, #111111)"
-	case *dark:
-		return "#111111"
-	default:
-		return "#fcfcfc"
-	}
+	return widget.WindowBackground(nil)
 }
 
 // crashLimit 是 crash.log 长到多大就在启动时清空重来（崩溃很少，留着最近的几次就够）。

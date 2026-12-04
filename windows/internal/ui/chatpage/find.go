@@ -55,7 +55,7 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 		w = min(w, winW-40)
 	}
 	box := ui.Column(c.Key("find")).Absolute().Top(headerHeight+4).Right(20).Width(w).Gap(4).Padding(6, 6, 8, 6)
-	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: widget.PopupEdge(k)}.Paint(box), k)
+	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(box), k)
 	box.Children(func() {
 		ui.Row(c).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
 			in := widget.SearchField(c, &f.input, locales.FindPlaceholder()).OnTextKey(func(tk ui.TextKey) bool {

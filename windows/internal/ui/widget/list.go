@@ -210,8 +210,8 @@ func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) bo
 	return changed
 }
 
-// CheckRow 加一行带右侧勾选标记的可选行。
-func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) {
+// CheckRow 加一行带右侧勾选标记的可选行，返回行元素便于调用方补充无障碍角色。
+func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.Element {
 	c := l.c
 	k := Of(c)
 	var end func()
@@ -220,7 +220,7 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) {
 			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
 		}
 	}
-	l.Row(Row{
+	return l.Row(Row{
 		Key:     key,
 		Title:   title,
 		Summary: summary,

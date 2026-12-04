@@ -5,7 +5,11 @@
 // 组件只管样子，行为用 mygo 的 base（ButtonBase、SwitchBase、MenuBase、DialogBase……），文字、读屏名字照调用方给的。
 package widget
 
-import "github.com/egoist/mygo/ui"
+import (
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Colors 是一套配色（浅色或深色），名字按用途起，括号里是 COUI 的槽位名。
 type Colors struct {
@@ -21,8 +25,8 @@ type Colors struct {
 	Dialog, PopupEdge ui.Color
 	// Tint 是淡淡的一层；Chip 是输入栏下面那排小圆钮和分段槽底；Hover 是悬停；Press 是按下。
 	Tint, Chip, Hover, Press ui.Color
-	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色；DisabledFill 是禁用实心底色。
-	Button, DialogBlock, DisabledFill ui.Color
+	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色。
+	Button, DialogBlock ui.Color
 	// Field 是输入栏、排队条的面板，Edge 是它的细边；
 	// CodeHeader、CodeBody 是代码块的语言栏和正文，CodeEdge 是代码块的边。
 	Field, Edge, CodeHeader, CodeBody, CodeEdge ui.Color
@@ -66,13 +70,12 @@ var (
 		Dialog:       ui.Hex("#FFFFFF"),
 		PopupEdge:    argb(0x14000000),
 
-		Tint:         argb(0x0A000000),
-		Chip:         argb(0x0D000000),
-		Hover:        argb(0x0D000000),
-		Press:        argb(0x1A000000),
-		Button:       ui.Hex("#FFFFFF"),
-		DialogBlock:  ui.Hex("#F3F3F3"),
-		DisabledFill: ui.Hex("#EBEBEB"),
+		Tint:        argb(0x0A000000),
+		Chip:        argb(0x0D000000),
+		Hover:       argb(0x0D000000),
+		Press:       argb(0x1A000000),
+		Button:      ui.Hex("#FFFFFF"),
+		DialogBlock: ui.Hex("#F3F3F3"),
 
 		Field:      ui.Hex("#FFFFFF"),
 		Edge:       argb(0x1A000000),
@@ -129,13 +132,12 @@ var (
 		Dialog:       ui.Hex("#1E1E1E"),
 		PopupEdge:    argb(0x1FFFFFFF),
 
-		Tint:         argb(0x0DFFFFFF),
-		Chip:         argb(0x14FFFFFF),
-		Hover:        argb(0x16FFFFFF),
-		Press:        argb(0x1FFFFFFF),
-		Button:       ui.Hex("#2A2A2A"),
-		DialogBlock:  ui.Hex("#262626"),
-		DisabledFill: ui.Hex("#262626"),
+		Tint:        argb(0x0DFFFFFF),
+		Chip:        argb(0x14FFFFFF),
+		Hover:       argb(0x16FFFFFF),
+		Press:       argb(0x1FFFFFFF),
+		Button:      ui.Hex("#2A2A2A"),
+		DialogBlock: ui.Hex("#262626"),
 
 		Field:      ui.Hex("#1A1A1A"),
 		Edge:       argb(0x22FFFFFF),
@@ -192,6 +194,21 @@ func For(darkMode bool) *Colors {
 
 // Of 返回这一帧用的那套：跟着窗口的深浅色。
 func Of(c *ui.Context) *Colors { return For(c.Theme().Dark) }
+
+// WindowBackground 返回给系统窗口的底色 CSS 字符串（与 Colors.Window 同源），避免启动和切主题缩放时闪烁色差。
+func WindowBackground(dark *bool) string {
+	hex := func(c ui.Color) string { return fmt.Sprintf("#%02x%02x%02x", c.R, c.G, c.B) }
+	switch {
+	case dark == nil:
+		return fmt.Sprintf("light-dark(%s, %s)", hex(light.Window), hex(darkColorsWindow()))
+	case *dark:
+		return hex(darkColorsWindow())
+	default:
+		return hex(light.Window)
+	}
+}
+
+func darkColorsWindow() ui.Color { return dark.Window }
 
 // argb 是 Android、Compose 写法的颜色 0xAARRGGBB（透明度在前），COUI 的配色表照这样写，抄过来不用换位。
 func argb(v uint32) ui.Color {

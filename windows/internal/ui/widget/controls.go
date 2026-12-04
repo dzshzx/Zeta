@@ -99,6 +99,11 @@ func IconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 	return iconButtonTinted(c, icon, label, false, ui.Color{})
 }
 
+// IconButtonOf 把 IconButton 的样式套在已有触发器 b（如 MenuButton 的触发器）上。
+func IconButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string) ui.Element {
+	return tintedIconButton(c, b, icon, label, 32, RadiusMD, 18, Of(c).Text, false, ui.Color{})
+}
+
 // ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
 func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
 	return iconButtonTinted(c, icon, label, active, Of(c).Primary)

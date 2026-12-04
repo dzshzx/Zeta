@@ -68,13 +68,10 @@ func (p *Page) aboutSection(c *ui.Context) {
 		}
 		st := p.Updates.Status()
 		p.checkRow(l, st)
-		l.Row(widget.Row{Title: locales.AboutAutoCheck(), End: func() {
-			on := p.Prefs.AutoUpdateCheck()
-			widget.Switch(c, &on).Label(locales.AboutAutoCheck())
-			if on != p.Prefs.AutoUpdateCheck() {
-				p.Prefs.SetAutoUpdateCheck(on)
-			}
-		}})
+		on := p.Prefs.AutoUpdateCheck()
+		if l.SwitchRow("", locales.AboutAutoCheck(), "", &on, false) {
+			p.Prefs.SetAutoUpdateCheck(on)
+		}
 	})
 }
 

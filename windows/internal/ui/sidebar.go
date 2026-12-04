@@ -186,7 +186,7 @@ func sectionTitle(c *ui.Context, title string, first bool) {
 
 // sectionText 是会话分组小标题的字（sectionTitle、带排序按钮的 groupTitle 共用）。
 func sectionText(c *ui.Context, title string) ui.Element {
-	return ui.Text(c, title).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(widget.Of(c).Secondary)
+	return widget.SectionHeading(c, title)
 }
 
 // currentSession 是聊天窗格里开着的会话；新对话有了会话号以后也算，标题用核心报的。还没有会话号时是零值。
@@ -328,7 +328,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 	ui.TooltipBase(c, row, func(tip ui.Element) {
 		k := widget.Of(c)
 		tip.AttachTo(row, ui.AnchorEnd, ui.AnchorStart).MarginStart(8)
-		widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: widget.PopupEdge(k)}.Paint(tip), k)
+		widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(tip), k)
 		tip.Width(300).Padding(10, 14)
 		line := func(icon *ui.SVG, text string, ink ui.Color) {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {

@@ -18,6 +18,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -392,7 +393,7 @@ func TestUsageBarZeroHasNoFill(t *testing.T) {
 	fill := ui.RGB(0x25, 0x63, 0xeb)
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).FillWidth().Padding(16, 16, 16, 16).Children(func() {
-			UsageBar(c, 0, fill).Label("零进度")
+			widget.ProgressBar(c, 0, fill, "零进度")
 		})
 	}, 240, 60)
 	tt.Frame()

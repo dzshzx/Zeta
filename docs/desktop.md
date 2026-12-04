@@ -77,13 +77,13 @@ windows/
 
 | 类别 | 零件与入口 | 所在文件 |
 |---|---|---|
-| 配色与表面 | `Colors`（`For`/`Of`、`NestedBlock`、`PopupEdge`、`DisabledFill`/`DisabledText`）、`Shape` / `Surface` / `Shadow`、`Frost` | `colors.go`、`shape.go`、`frost.go`、`theme.go` |
+| 配色与表面 | `Colors`（`For`/`Of`、`NestedBlock`、`PopupEdge`、`DisabledText`、`WindowBackground`）、`Shape` / `Surface` / `Shadow`、`Frost` | `colors.go`、`shape.go`、`frost.go`、`theme.go` |
 | 状态语义 | `StatusTone`（`StatusNeutral`/`StatusRunning`/`StatusSuccess`/`StatusWarning`/`StatusError`/`StatusDisabled`）、`StatusColor`/`StatusTextColor`/`StatusFill`/`StatusEdge`、`StatusDot`/`StatusDotHollow`（状态色只放图标、圆点、淡底细边和短状态词，成句正文用默认字色；已完成不上色） | `status.go` |
 | 提示与告警 | `Notice`（`Info`/`Caution`/`Failure`/`Success`，行首状态图标 + 淡底细边 + 默认字色）、`InlineError` | `notice.go`、`form.go` |
 | 表单与输入 | `Input`、`TextArea`、`LineInput`、`SearchField`、`FormField`（标题一律在框上方）、`PasswordInput`（默认遮罩 + 显示/隐藏切换） | `controls.go`、`form.go` |
-| 按钮与菜单 | `PrimaryButton`/`Button`/`DangerButton` 与 `Small*`、`DialogButton`、`TextButton`、`IconButton`/`ToggleIconButton`/`CopyIconButton`、`FlatButton`/`FlatToggleButton`/`FlatCopyButton`、`SendButton`/`StopButton`、`Pill`/`ToolPill`/`Dropdown`、`Menu`/`MenuButton`/`SelectMenu`/`SelectMenuWithValue`、`Switch`/`Segmented`/`Choice` | `controls.go`、`menu.go`、`select.go`、`choice.go` |
+| 按钮与菜单 | `PrimaryButton` 与 `Small*`、`DialogButton`、`TextButton`、`IconButton`/`IconButtonOf`/`ToggleIconButton`/`CopyIconButton`、`FlatButton`/`FlatToggleButton`/`FlatCopyButton`、`SendButton`/`StopButton`、`Pill`/`ToolPill`/`Dropdown`、`Menu`/`MenuButton`/`SelectMenu`/`SelectMenuWithValue`、`Switch`/`Segmented`/`Choice` | `controls.go`、`menu.go`、`select.go`、`choice.go` |
 | 页面骨架与列表 | `TitleRow`/`Header`/`HeaderWith`、`Body`、`Group`/`GroupWith`/`List`/`Row`、`NavItem`/`NavCount`、`LoadingRow`/`EmptyRow`/`ErrorRow`/`PageMessage`/`StatLine`、`FoldChevron`（收起 `>`、展开 `∨`）、`Spinner` | `titlebar.go`、`list.go`、`nav.go`、`navcount.go`、`rows.go`、`fold.go`、`steps.go` |
-| 弹窗与面板 | `Dialog`/`WideDialog`/`DialogTitle`/`Actions`/`ButtonBar`/`Alert`/`InputDialog`、`Sheet`（仅强制决策用，禁用 Esc 与遮罩关闭）、`Panel`（贴输入栏的确认/提问卡片） | `dialog.go` |
+| 弹窗与面板 | `Dialog`/`WideDialog`/`DialogTitle`/`Actions`/`ButtonBar`/`Alert`/`InputDialog`、`Panel`（贴输入栏的确认/提问卡片） | `dialog.go` |
 
 ## 功能
 

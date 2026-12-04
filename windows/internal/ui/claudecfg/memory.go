@@ -164,22 +164,19 @@ func (p *Page) autoMemoryToggle(c *ui.Context, l *widget.List, m coreapi.Memory)
 	if m.ForcedOff {
 		summary = locales.ClaudecfgAutoMemoryForcedOff()
 	}
-	item(l, locales.ClaudecfgAutoMemoryEnable(), summary, func() {
-		sw := widget.Switch(c.Key("auto-memory"), &on).Label(locales.ClaudecfgAutoMemoryEnable()).Disabled(m.ForcedOff || p.memory.working)
-		if sw.Changed() {
-			p.memory.working = true
-			p.async(func(ctx context.Context) func() {
-				err := p.opts.Core.SetAutoMemory(ctx, on)
-				return func() {
-					p.memory.working = false
-					if err != nil {
-						p.failed(locales.ClaudecfgChangeFailed(), err)
-					}
-					p.reloadMemory()
+	if l.SwitchRow("auto-memory", locales.ClaudecfgAutoMemoryEnable(), summary, &on, m.ForcedOff || p.memory.working) {
+		p.memory.working = true
+		p.async(func(ctx context.Context) func() {
+			err := p.opts.Core.SetAutoMemory(ctx, on)
+			return func() {
+				p.memory.working = false
+				if err != nil {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
 				}
-			})
-		}
-	})
+				p.reloadMemory()
+			}
+		})
+	}
 }
 
 func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory) {

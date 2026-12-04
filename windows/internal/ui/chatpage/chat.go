@@ -581,16 +581,7 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 	}
 	ui.Box(c).Absolute().Top((headerHeight - chatMenuSize) / 2).Right(widget.EndInset(c, chatMenuInset)).Children(func() {
 		widget.MenuButton(c, func(t ui.Element) {
-			k := widget.Of(c)
-			t.Size(chatMenuSize, chatMenuSize).Radius(widget.RadiusMD).Justify(ui.Center).AlignItems(ui.Center).
-				Label(locales.ChatActions()).Tooltip(locales.ChatActions()).Cursor(ui.CursorPointer).Shrink(0)
-			switch {
-			case t.Pressed():
-				t.Background(k.Press)
-			case t.Hovered():
-				t.Background(k.Hover)
-			}
-			t.Children(func() { ui.Icon(c, widget.IconMore).Size(18, 18).TextColor(k.Text) })
+			widget.IconButtonOf(c, t, widget.IconMore, locales.ChatActions())
 		}, func(m *widget.Menu) {
 			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
