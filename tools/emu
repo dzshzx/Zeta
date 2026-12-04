@@ -105,8 +105,12 @@ prune_holds() {
 }
 
 release() { # release <名字>
+  exec 9>"$dir/zeta-emu.lock"
+  flock 9
   rm -f "$holds/$1"
   mark_ended
+  [[ $(cat "$stop_at" 2>/dev/null) == stopping ]] || rm -f "$stop_at"
+  exec 9>&-
   schedule_stop
 }
 
@@ -125,7 +129,7 @@ schedule_stop() {
 }
 
 stop_later() {
-  local pid due last
+  local pid due last wait
   while pid=$(emu_pid) && [[ -n $pid ]] && ours; do
     exec 9>"$dir/zeta-emu.lock"
     flock 9 # 和 start 互斥：不在别人登记、开机的当口关
@@ -150,7 +154,11 @@ stop_later() {
     fi
     echo "$due" >"$stop_at"
     exec 9>&-
-    sleep $((due - EPOCHSECONDS))
+    # 分段睡（每次至多 pid_poll 秒），中途提前 release、新登记或模拟器退出都能及时响应
+    wait=$((due - EPOCHSECONDS))
+    ((wait <= pid_poll)) || wait=$pid_poll
+    ((wait > 0)) || wait=1
+    sleep "$wait"
   done
   rm -f "$stop_at"
 }
