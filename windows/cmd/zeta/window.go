@@ -53,9 +53,10 @@ func (w desktopWindow) ButtonsOverDark(on bool) {
 	}
 }
 
-// SetTheme 把应用的外观选择同步给 mygo，让系统窗口按钮和原生菜单跟着换深浅。
+// SetTheme 把应用的外观选择同步给 mygo，让系统窗口按钮、原生菜单和窗口底色跟着换深浅。
 func (w desktopWindow) SetTheme(dark *bool) {
 	mygo.Theme.SetSource(themeSource(dark))
+	_ = w.win.SetBackgroundColor(windowBackgroundColor(dark))
 }
 
 func themeSource(dark *bool) mygo.ThemeSource {
