@@ -89,16 +89,8 @@ func TestAgySettingsDiffAndOrchestratorEffortRules(t *testing.T) {
 	}
 }
 
-func TestAgySettingsPageDraftSaveAndLeaveConfirm(t *testing.T) {
-	initial := coreapi.AgySettings{
-		ArtifactReviewPolicy: "asks-for-review",
-		QueuedMessages:       "queue",
-		SandboxProxy: coreapi.AgySandboxProxy{
-			HTTP:        "http://127.0.0.1:7890",
-			HasPassword: true,
-		},
-		GCP: coreapi.AgyGCP{Project: "p1", Location: "us-central1"},
-	}
+func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]coreapi.AgySettingsPatch) {
+	t.Helper()
 	var patches []coreapi.AgySettingsPatch
 	f := newFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
@@ -115,21 +107,27 @@ func TestAgySettingsPageDraftSaveAndLeaveConfirm(t *testing.T) {
 				return nil, true, err
 			}
 			patches = append(patches, got)
-			next := initial
 			if got.EnableTerminalSandbox != nil {
-				next.EnableTerminalSandbox = *got.EnableTerminalSandbox
+				initial.EnableTerminalSandbox = *got.EnableTerminalSandbox
 			}
 			if got.SandboxProxy != nil && got.SandboxProxy.ClearPassword {
-				next.SandboxProxy.HasPassword = false
+				initial.SandboxProxy.HasPassword = false
 			}
-			initial = next
-			return next, true, nil
+			return initial, true, nil
 		}
 		return nil, false, nil
 	})
+	return f, &patches
+}
 
+func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
+	f, patches := newAgySettingsFixture(t, coreapi.AgySettings{
+		ArtifactReviewPolicy: "asks-for-review",
+		QueuedMessages:       "queue",
+		SandboxProxy:         coreapi.AgySandboxProxy{HTTP: "http://127.0.0.1:7890", HasPassword: true},
+		GCP:                  coreapi.AgyGCP{Project: "p1", Location: "us-central1"},
+	})
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
-	// 验证中文化标签与枚举值已生效
 	f.see(
 		locales.ClaudecfgAgyReviewAsk(),
 		locales.ClaudecfgAgyQueueWait(),
@@ -142,30 +140,49 @@ func TestAgySettingsPageDraftSaveAndLeaveConfirm(t *testing.T) {
 		locales.ClaudecfgAgyProxyPassword(),
 	)
 
-	// 无改动时 Back 直接离开
-	if !f.page.Back() || f.page.Open() {
-		t.Fatal("无改动时 Back 应直接退出子页")
-	}
-
-	// 重新打开，切换开关与清除密码都留在草稿，不立刻发请求
-	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
+	// 切换开关与清除密码都留在草稿，不立刻发请求
 	f.press(locales.ClaudecfgSandbox())
-	if len(patches) != 0 {
-		t.Fatalf("切换开关不应立刻提交，收到 %d 次", len(patches))
-	}
-	// 点击删除代理密码不弹确认，标记待清除；可点取消撤销，再点一次重新标记
 	f.clickButtonN(locales.CommonDelete(), 0)
 	f.see(locales.ClaudecfgAgyProxyClearPassPending())
-	if len(patches) != 0 {
-		t.Fatalf("点击清除密码不应立刻提交，收到 %d 次", len(patches))
+	if len(*patches) != 0 {
+		t.Fatalf("编辑草稿不应立刻提交，收到 %d 次", len(*patches))
 	}
+	// 可点取消撤销待清除标记，再点一次重新标记
 	f.clickButtonN(locales.CommonCancel(), 0)
 	if f.tt.HasText(locales.ClaudecfgAgyProxyClearPassPending()) {
 		t.Fatal("取消后仍显示待清除提示")
 	}
 	f.clickButtonN(locales.CommonDelete(), 0)
 
-	// 有未保存改动时 Back 弹确认框；点取消留在页面并保留草稿
+	// 点击顶部保存：合并成一次差量 patch
+	f.click(locales.CommonSave())
+	if len(*patches) != 1 {
+		t.Fatalf("点保存应发送 1 次 patch，实际 %d 次", len(*patches))
+	}
+	got := (*patches)[0]
+	if got.EnableTerminalSandbox == nil || !*got.EnableTerminalSandbox {
+		t.Fatalf("应包含 enableTerminalSandbox=true：%+v", got)
+	}
+	if got.SandboxProxy == nil || !got.SandboxProxy.ClearPassword || got.SandboxProxy.HTTP != nil {
+		t.Fatalf("proxy patch 应只包含 clearPassword=true：%+v", got.SandboxProxy)
+	}
+	if got.GCP != nil || got.TrustedWorkspaces != nil || got.Orchestrator != nil || f.page.agySettingsDirty() {
+		t.Fatalf("未改动字段不应提交且保存后不应仍为脏：%+v", got)
+	}
+}
+
+func TestAgySettingsLeaveConfirm(t *testing.T) {
+	f, _ := newAgySettingsFixture(t, coreapi.AgySettings{})
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
+
+	// 无改动时 Back 直接离开
+	if !f.page.Back() || f.page.Open() {
+		t.Fatal("无改动时 Back 应直接退出子页")
+	}
+
+	// 有改动时 Back 弹确认框；点取消留在页面，点放弃退出
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings()))
+	f.press(locales.ClaudecfgSandbox())
 	if !f.page.Back() {
 		t.Fatal("Back 应拦截并返回 true")
 	}
@@ -176,27 +193,6 @@ func TestAgySettingsPageDraftSaveAndLeaveConfirm(t *testing.T) {
 		t.Fatal("点取消后应留在页面并保留草稿")
 	}
 
-	// 点击顶部保存：合并成一次差量 patch
-	f.click(locales.CommonSave())
-	if len(patches) != 1 {
-		t.Fatalf("点保存应发送 1 次 patch，实际 %d 次", len(patches))
-	}
-	got := patches[0]
-	if got.EnableTerminalSandbox == nil || !*got.EnableTerminalSandbox {
-		t.Fatalf("应包含 enableTerminalSandbox=true：%+v", got)
-	}
-	if got.SandboxProxy == nil || !got.SandboxProxy.ClearPassword || got.SandboxProxy.HTTP != nil {
-		t.Fatalf("proxy patch 应只包含 clearPassword=true：%+v", got.SandboxProxy)
-	}
-	if got.GCP != nil || got.TrustedWorkspaces != nil || got.Orchestrator != nil {
-		t.Fatalf("未改动字段不应出现在 patch 中：%+v", got)
-	}
-	if f.page.agySettingsDirty() {
-		t.Fatal("保存成功后不应仍为脏")
-	}
-
-	// 再次改动并确认放弃离开
-	f.press(locales.ClaudecfgSandbox())
 	f.page.Back()
 	f.tt.Frame()
 	f.see(locales.ClaudecfgDiscardTitle())
