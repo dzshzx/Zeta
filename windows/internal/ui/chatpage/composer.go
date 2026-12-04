@@ -16,6 +16,7 @@ import (
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -166,9 +167,9 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 // attachedFile 是一个待发文件的小标签：图标、名字（最宽 240），右边移除。没传成的把原因放在悬停提示里。
 func attachedFile(c *ui.Context, f *draftFile, remove func()) {
 	k := widget.Of(c)
-	icon := widget.FileIcon(f.label())
-	if f.folder {
-		icon = widget.IconFolder
+	icon := widget.IconFolder
+	if !f.folder {
+		icon = chatview.FileIcon(f.name)
 	}
 	// 同 Compose 的 FileChip：输入栏底色上一层淡淡的灰，主题色的文件图标
 	chip := widget.Surface{Shape: widget.Rounded(12, 2.5), Fill: k.Text.Alpha(0.055)}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).

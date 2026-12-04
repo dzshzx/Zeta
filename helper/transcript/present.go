@@ -209,17 +209,12 @@ func withDetail(m locales.Msg, detail string) locales.Msg {
 	return locales.M("chatToolTitleWith", "title", m, "detail", detail)
 }
 
-// readIcon 是读文件 file 这一步的图标类别：按文件类型分图标，认不出的用通用文件。
-func readIcon(file string) ToolIcon {
-	return FileIcon(file)
-}
-
 // presentKnown 是两种工具的表里认得的工具调用 t 的展示，按类别画。
 func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, lang string, needDetail bool) ToolPresentation {
 	path, text := firstNonEmpty(in, t.Path...), firstNonEmpty(in, t.Text...)
 	switch t.Kind {
 	case harnessdef.ToolRead:
-		return lookFileMsg(readIcon(path), locales.M("chatToolRead", "name", baseName(path)), path, path, lang)
+		return lookFileMsg(FileIcon(path), locales.M("chatToolRead", "name", baseName(path)), path, path, lang)
 	case harnessdef.ToolWrite:
 		return lookFileMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, writeDetail(path, in, t.Content, needDetail), lang)
 	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:

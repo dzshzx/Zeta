@@ -330,7 +330,12 @@ class ComposerDrafts {
 
     private fun restoreAttachments(draft: ComposerDraft, record: DraftRecord, backend: String) {
         for (file in record.files) draft.uploads +=
-            FileUpload(UUID.randomUUID().toString(), file.label).also { it.path = file.entry }
+            FileUpload(
+                    UUID.randomUUID().toString(),
+                    file.label,
+                    rawName = AttachedPaths.label(file.entry),
+                )
+                .also { it.path = file.entry }
         val copied = record.files.map { it.entry }.filterNot(AttachedPaths::isReference)
         if (record.images.isEmpty() && copied.isEmpty()) return
         val bridge = hubBridge ?: return

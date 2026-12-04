@@ -63,9 +63,9 @@ func fileChip(c *ui.Context, entry string) {
 	if name == "" {
 		name = "/"
 	}
-	ic := widget.FileIcon(name)
-	if folder {
-		ic = iconFolder
+	ic := iconFolder
+	if !folder {
+		ic = FileIcon(name)
 	}
 	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 12, 6, 10).Radius(widget.RadiusLG).MaxWidth(320).
 		Background(k.Chip).Tooltip(path).Children(func() {

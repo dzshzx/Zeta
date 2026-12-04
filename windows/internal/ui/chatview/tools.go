@@ -34,6 +34,11 @@ func toolIcon(kind string) *ui.SVG {
 	return iconWrench
 }
 
+// FileIcon 按文件名或路径的扩展名返回桌面版对应的文件类型图标。
+func FileIcon(name string) *ui.SVG {
+	return toolIcon(string(transcript.FileIcon(name)))
+}
+
 // ToolDetail 是一次工具调用（工具名 name、参数 input）展开后先显示的参数说明，按当前界面语言。
 // 桌面版和核心在同一个进程里，直接调核心的 transcript.PresentToolMap；要显示时才算（整份参数、Write 的整个文件可能很长）。
 func ToolDetail(name string, input map[string]any) string {

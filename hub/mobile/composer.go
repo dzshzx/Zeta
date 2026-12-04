@@ -29,6 +29,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/attach"
@@ -894,6 +895,7 @@ type Composer struct {
 type Attachment struct {
 	ID        int    `json:"id"`
 	Name      string `json:"name"`
+	Icon      string `json:"icon,omitempty"`
 	Picture   bool   `json:"picture"`
 	Thumb     string `json:"thumb"`
 	Uploading bool   `json:"uploading"`
@@ -920,6 +922,10 @@ func (m *composer) attachments() []Attachment {
 			if a.Thumb == "" && f.shrunk != nil {
 				a.Thumb = f.shrunk.thumbPath()
 			}
+		} else if strings.HasPrefix(f.entry, "@") && strings.HasSuffix(f.entry, "/") {
+			a.Icon = "folder"
+		} else {
+			a.Icon = string(transcript.FileIcon(f.name))
 		}
 		if a.Uploading && f.size > 0 {
 			a.Percent = int(min(f.sent*100/f.size, 99))

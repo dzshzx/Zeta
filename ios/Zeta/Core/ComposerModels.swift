@@ -63,6 +63,7 @@ struct Choice: Decodable, Sendable, Hashable {
 struct Attachment: Decodable, Sendable, Identifiable {
     let id: Int
     let name: String
+    let icon: String?
     let picture: Bool
     let thumb: String
     let uploading: Bool

@@ -13,6 +13,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.fileTypeIcon
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 
@@ -23,33 +24,25 @@ import kotlinx.serialization.json.JsonObject
 
 /** 图标类别换成图标；认不出的是扳手。 */
 fun ToolLook.iconVector(): ImageVector =
-    when (icon) {
-        "terminal" -> ZetaIcons.Terminal
-        "file" -> MiuixSymbolIcons.File
-        "image" -> MiuixSymbolIcons.Image
-        "video" -> MiuixSymbolIcons.Video
-        "audio" -> MiuixSymbolIcons.Music1
-        "code" -> ZetaIcons.Code
-        "sheet" -> ZetaIcons.Sheet
-        "slide" -> MiuixSymbolIcons.Ppt
-        "pdf" -> MiuixSymbolIcons.GeneratePdf
-        "archive" -> MiuixSymbolIcons.Compress
-        "edit" -> MiuixSymbolIcons.Edit
-        "search" -> ZetaIcons.SearchText
-        "globe" -> ZetaIcons.Globe
-        "agent" -> MiuixSymbolIcons.MindMap
-        "checklist" -> MiuixSymbolIcons.SelectAll
-        "question" -> MiuixSymbolIcons.ReplyAll
-        "sparkle" -> ZetaIcons.Sparkle
-        // Miuix 的沙漏是实心的，和旁边的线条图标放在一起太重；用线条的钟
-        "timer" -> ZetaIcons.Clock
-        "puzzle" -> ZetaIcons.Puzzle
-        "phone" -> ZetaIcons.Phone
-        "tap" -> ZetaIcons.Tap
-        "swipe" -> ZetaIcons.Swipe
-        "link" -> MiuixSymbolIcons.Link
-        else -> ZetaIcons.Wrench
-    }
+    fileTypeIcon(icon)
+        ?: when (icon) {
+            "terminal" -> ZetaIcons.Terminal
+            "edit" -> MiuixSymbolIcons.Edit
+            "search" -> ZetaIcons.SearchText
+            "globe" -> ZetaIcons.Globe
+            "agent" -> MiuixSymbolIcons.MindMap
+            "checklist" -> MiuixSymbolIcons.SelectAll
+            "question" -> MiuixSymbolIcons.ReplyAll
+            "sparkle" -> ZetaIcons.Sparkle
+            // Miuix 的沙漏是实心的，和旁边的线条图标放在一起太重；用线条的钟
+            "timer" -> ZetaIcons.Clock
+            "puzzle" -> ZetaIcons.Puzzle
+            "phone" -> ZetaIcons.Phone
+            "tap" -> ZetaIcons.Tap
+            "swipe" -> ZetaIcons.Swipe
+            "link" -> MiuixSymbolIcons.Link
+            else -> ZetaIcons.Wrench
+        }
 
 /**
  * 一行标题：手机工具用手机工具目录里那一句（[ChatPlatform.phoneToolTitle]），参数取 [ToolLook.phoneArgs]、没有时取
