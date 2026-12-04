@@ -1,11 +1,11 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
@@ -15,7 +15,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 /**
  * 毛玻璃背景传递与顶栏文字按钮的确定性契约测试：
  * - 保证 MiuixPage / PageTopBar 顶栏槽拿到与内容区同一份页面背景，不因漏包 PageBlurHost 静默退化成实底；
- * - 保证脱离顶栏显式写 `IconActionButton(..., glass = true)` 的调用方必须同时显式传 `backdrop =`；
+ * - 保证在 PageBlurHost 下脱离顶栏的玻璃 IconActionButton 自动拿到 LocalPageBackdrop 且正常响应点击；
  * - 保证 TopBarTextButton 的 busy 态保持原宽并拦截点击。
  */
 class GlassBackdropContractTest : ShotTest() {
@@ -42,44 +42,29 @@ class GlassBackdropContractTest : ShotTest() {
     }
 
     @Test
-    fun explicitGlassIconActionButtonAlwaysPassesBackdrop() {
-        val root = File("src/main/kotlin")
-        val head = Regex("""\bIconActionButton\s*\(""")
-        val missing = mutableListOf<String>()
-        root
-            .walkTopDown()
-            .filter { it.isFile && it.extension == "kt" }
-            .forEach { file ->
-                val text = file.readText()
-                head.findAll(text).forEach { match ->
-                    val args = balancedArgs(text, match.range.last)
-                    if (
-                        args.contains(Regex("""\bglass\s*=\s*true\b""")) &&
-                            !args.contains(Regex("""\bbackdrop\s*="""))
-                    ) {
-                        missing += file.relativeTo(root).path
-                    }
-                }
-            }
-        assertEquals(
-            "脱离顶栏显式写 IconActionButton(..., glass = true) 时必须传 backdrop =，否则会静默退化成实心白圆钮",
-            emptyList<String>(),
-            missing,
-        )
-    }
-
-    private fun balancedArgs(text: String, openParen: Int): String {
-        var depth = 0
-        for (i in openParen until text.length) {
-            when (text[i]) {
-                '(' -> depth++
-                ')' -> {
-                    depth--
-                    if (depth == 0) return text.substring(openParen + 1, i)
+    fun standaloneGlassIconActionButtonUsesPageBackdropFromHost() {
+        var hostBackdrop: Backdrop? = null
+        var clicks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = true) {
+                val backdrop = rememberPageBackdrop()
+                PageBlurHost(backdrop) {
+                    hostBackdrop = LocalPageBackdrop.current
+                    IconActionButton(
+                        icon = ZetaIcons.ArrowDown,
+                        contentDescription = "回到底部",
+                        glass = true,
+                        onClick = { clicks++ },
+                    )
                 }
             }
         }
-        return text.substring(openParen + 1)
+        compose.waitForIdle()
+
+        assertNotNull("PageBlurHost 内应能拿到页面背景供脱离顶栏的玻璃圆钮使用", hostBackdrop)
+        compose.onNodeWithContentDescription("回到底部").performClick()
+        compose.waitForIdle()
+        assertEquals(1, clicks)
     }
 
     @Test

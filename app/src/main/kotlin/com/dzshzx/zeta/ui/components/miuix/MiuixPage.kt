@@ -141,6 +141,7 @@ fun MiuixPage(
     onBack: (() -> Unit)? = null,
     topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Large,
     actions: @Composable RowScope.() -> Unit = {},
+    topBarBottomContent: @Composable () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
@@ -153,6 +154,7 @@ fun MiuixPage(
         onBack = onBack,
         topBarStyle = topBarStyle,
         actions = actions,
+        topBarBottomContent = topBarBottomContent,
         isContentScrolled = scrolled,
     ) { scope ->
         SyncMiuixTopBar(scope, listState)

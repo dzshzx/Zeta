@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -63,9 +64,9 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -138,7 +139,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -206,7 +206,8 @@ fun ChatScreen(
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
     // 用量弹窗里点了「重新登录」、准备好了：盖上这台设备的登录页（和账号页里的重新登录同一个流程）
     var relogging by remember(conversation) { mutableStateOf(false) }
-    val backToBottom = remember(conversation) { BackToBottomOverlayState() }
+    // 不以 conversation 为键：切对话时退场动画沿用上一次实测底栏高度，避免瞬间归零下坠
+    val backToBottom = remember { BackToBottomOverlayState() }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -244,13 +245,13 @@ fun ChatScreen(
                 }
             },
         ) { padding ->
-            Box(Modifier.fillMaxSize()) {
-                Box(
-                    Modifier.fillMaxSize()
-                        .pageBlurSource(pageBackdrop)
-                        .background(baseSurfaceColor()),
-                ) {
-                    PageBlurHost(pageBackdrop) {
+            PageBlurHost(pageBackdrop) {
+                Box(Modifier.fillMaxSize()) {
+                    Box(
+                        Modifier.fillMaxSize()
+                            .pageBlurSource(pageBackdrop)
+                            .background(baseSurfaceColor()),
+                    ) {
                         when {
                             // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
                             usable ->
@@ -312,9 +313,9 @@ fun ChatScreen(
                             onDismissLaunch = { editingLaunch = false },
                         )
                     }
+                    // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
+                    BackToBottomOverlay(usable = usable, state = backToBottom)
                 }
-                // 叠在 pageBlurSource 外面、复用同一张 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
-                BackToBottomOverlay(usable = usable, state = backToBottom, backdrop = pageBackdrop)
             }
         }
         ChatRemoteDirPickerOverlay(
@@ -420,44 +421,46 @@ private fun ChatTopBar(
     title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
-    Box {
-        PageTopBar(
-            title = "",
-            isContentScrolled = scrolled,
-            backdrop = backdrop,
-            navigationIcon = {
-                onOpenPane?.let {
-                    IconActionButton(
-                        MiuixSymbolIcons.Sidebar,
-                        Strings.chatHistory(),
-                        onClick = it,
+    PageBlurHost(backdrop) {
+        Box {
+            PageTopBar(
+                title = "",
+                isContentScrolled = scrolled,
+                backdrop = backdrop,
+                navigationIcon = {
+                    onOpenPane?.let {
+                        IconActionButton(
+                            MiuixSymbolIcons.Sidebar,
+                            Strings.chatHistory(),
+                            onClick = it,
+                        )
+                    }
+                },
+                actions = {
+                    OverflowMenu(
+                        onNewChat = onNewChat,
+                        onEnd = onEnd,
+                        onOpenSettings = onOpenSettings,
+                        onFind = onFind,
+                        onLaunch = onLaunch,
+                        launchActive = launchActive,
+                        onMcp = onMcp,
+                        artifactCount = artifactCount,
+                        onArtifacts = onArtifacts,
+                        onCopyLink = onCopyLink,
                     )
-                }
-            },
-            actions = {
-                OverflowMenu(
-                    onNewChat = onNewChat,
-                    onEnd = onEnd,
-                    onOpenSettings = onOpenSettings,
-                    onFind = onFind,
-                    onLaunch = onLaunch,
-                    launchActive = launchActive,
-                    onMcp = onMcp,
-                    artifactCount = artifactCount,
-                    onArtifacts = onArtifacts,
-                    onCopyLink = onCopyLink,
-                )
-            },
-        )
-        // 标题位置：两边让出图标按钮，竖直方向和顶栏的 52dp 工具栏对齐
-        Box(
-            modifier =
-                Modifier.matchParentSize()
-                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
-                    .padding(horizontal = 72.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            title()
+                },
+            )
+            // 标题位置：两边让出图标按钮，竖直方向和顶栏的 52dp 工具栏对齐
+            Box(
+                modifier =
+                    Modifier.matchParentSize()
+                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                        .padding(horizontal = 72.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                title()
+            }
         }
     }
 }
@@ -596,14 +599,13 @@ private fun ConversationBody(
                 openSubagent,
             )
         }
-    val showBackToBottom = !follow.following && listState.canScrollForward && items.isNotEmpty()
-    LaunchedEffect(showBackToBottom, follow) {
-        backToBottom.visible = showBackToBottom
+    val hasItems = rememberUpdatedState(items.isNotEmpty())
+    LaunchedEffect(follow, listState, backToBottom) {
         backToBottom.onClick = follow::resume
+        snapshotFlow { !follow.following && listState.canScrollForward && hasItems.value }
+            .collect { backToBottom.visible = it }
     }
-    DisposableEffect(backToBottom) {
-        onDispose { backToBottom.visible = false }
-    }
+    DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth().findViewport(find)) {
             ChatContent(
@@ -775,17 +777,14 @@ private fun ChatScreenSheets(
 
 /** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度贴在其上方。 */
 @Composable
-private fun BoxScope.BackToBottomOverlay(
-    usable: Boolean,
-    state: BackToBottomOverlayState,
-    backdrop: Backdrop?,
-) {
-    val bottomPadding = with(LocalDensity.current) { state.bottomBarHeightPx.toDp() } + 8.dp
+private fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOverlayState) {
     BackToBottomButton(
         visible = usable && state.visible,
         onClick = state.onClick,
-        backdrop = backdrop,
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding),
+        modifier =
+            Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).offset {
+                IntOffset(0, -state.bottomBarHeightPx)
+            },
     )
 }
 
@@ -799,12 +798,7 @@ private class BackToBottomOverlayState {
 
 /** 不贴底时浮在列表底部的“回到底部”按钮：和顶栏按钮一样的玻璃圆钮（阴影、描边、按压回弹）。 */
 @Composable
-private fun BackToBottomButton(
-    visible: Boolean,
-    onClick: () -> Unit,
-    backdrop: Backdrop?,
-    modifier: Modifier,
-) {
+private fun BackToBottomButton(visible: Boolean, onClick: () -> Unit, modifier: Modifier) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -815,7 +809,6 @@ private fun BackToBottomButton(
             ZetaIcons.ArrowDown,
             Strings.chatScrollToBottom(),
             glass = true,
-            backdrop = backdrop,
             onClick = onClick,
         )
     }

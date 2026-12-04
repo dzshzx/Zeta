@@ -43,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -561,7 +562,7 @@ fun BackgroundTaskStrip(
         )
         // 跳转箭头右缘和其它条行尾的图标键对齐
         RowArrow()
-        Spacer(Modifier.width(7.dp))
+        Spacer(Modifier.width(IconButtonSize.Small.inset))
     }
 }
 

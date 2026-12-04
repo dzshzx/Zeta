@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,7 +40,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -370,17 +367,7 @@ internal fun ConfigDocumentEditor(
             )
         },
     ) { scope ->
-        val layoutDirection = LocalLayoutDirection.current
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .padding(
-                        start = scope.contentPadding.calculateStartPadding(layoutDirection),
-                        top = scope.contentPadding.calculateTopPadding(),
-                        end = scope.contentPadding.calculateEndPadding(layoutDirection),
-                        bottom = scope.contentPadding.calculateBottomPadding(),
-                    ),
-        ) {
+        Column(modifier = Modifier.fillMaxSize().padding(scope.contentPadding)) {
             val error = loadError
             if (error != null) {
                 PreferenceGroup {

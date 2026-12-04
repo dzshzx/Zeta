@@ -645,7 +645,7 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
         modifier = Modifier.widthIn(max = TitlePillMaxWidth),
         onClick = onClick,
         onClickLabel = Strings.overlayOpenInZeta(),
-        trailing = { RowArrow() },
+        trailing = { RowArrow(leadingGap = false) },
     )
 }
 

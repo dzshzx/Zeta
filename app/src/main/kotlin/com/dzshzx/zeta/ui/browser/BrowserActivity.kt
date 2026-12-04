@@ -309,7 +309,7 @@ private fun BackForwardButtons(onExit: () -> Unit) {
             icon = MiuixSymbolIcons.Back,
             contentDescription = Strings.browserForward(),
             size = IconButtonSize.Large,
-            modifier = Modifier.graphicsLayer { scaleX = -1f },
+            iconModifier = Modifier.graphicsLayer { scaleX = -1f },
             enabled = AgentBrowser.canGoForward,
         ) {
             AgentBrowser.forwardByUser()
