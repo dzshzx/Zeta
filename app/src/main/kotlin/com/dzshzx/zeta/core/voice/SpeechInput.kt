@@ -18,6 +18,7 @@ import android.speech.SpeechRecognizer
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -453,9 +454,9 @@ class SpeechSegments {
                 when {
                     acc.isEmpty() -> part
                     acc.last().isLetterOrDigit() &&
-                        acc.last().code < 0x2E80 &&
+                        !acc.last().isWide() &&
                         part.first().isLetterOrDigit() &&
-                        part.first().code < 0x2E80 -> "$acc $part"
+                        !part.first().isWide() -> "$acc $part"
                     else -> acc + part
                 }
             }

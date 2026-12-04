@@ -195,7 +195,7 @@ fun UsageDialog(
             // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
             quota?.invoke()
             ContextSection(usage, modelLabel())
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(UsageSectionGap))
             TotalsSection(usage, skippedHistory)
             if (usage.turns.isNotEmpty()) TurnsSection(usage)
         }
@@ -206,7 +206,7 @@ fun UsageDialog(
 @Composable
 private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
     val total = usage.total
-    SectionHeader(
+    UsageSectionHeader(
         Strings.composerTotals(),
         if (usage.turns.isEmpty()) null else Strings.composerTurnCount(usage.turns.size),
     )
@@ -232,8 +232,8 @@ private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
 @Composable
 private fun TurnsSection(usage: ChatUsage) {
-    Spacer(Modifier.height(18.dp))
-    SectionHeader(Strings.composerPerTurn(), null)
+    Spacer(Modifier.height(UsageSectionGap))
+    UsageSectionHeader(Strings.composerPerTurn(), null)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         usage.turns.withIndex().reversed().take(50).forEach { (index, turn) ->
             TurnRow(index + 1, turn)
@@ -247,7 +247,7 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
     val tokens = usage.contextTokens
     val window = usage.contextWindow
     val percent = usage.fraction?.let { String.format(java.util.Locale.US, "%.1f%%", it * 100) }
-    SectionHeader(
+    UsageSectionHeader(
         Strings.composerContext(),
         when {
             tokens == null -> null
@@ -315,8 +315,16 @@ fun UsageBar(fraction: Float, color: Color) {
     }
 }
 
+/** 用量弹窗里各段之间的距离（额度、上下文、累计、各轮）。 */
+internal val UsageSectionGap = 18.dp
+
+/** 用量弹窗里一段的标题行：左边标题，右边一个值（默认和标题同色，数字等宽）。 */
 @Composable
-private fun SectionHeader(title: String, value: String?) {
+internal fun UsageSectionHeader(
+    title: String,
+    value: String?,
+    valueColor: Color = MiuixTheme.colorScheme.onBackground,
+) {
     val ink = MiuixTheme.colorScheme.onBackground
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
@@ -338,7 +346,7 @@ private fun SectionHeader(title: String, value: String?) {
                         fontWeight = FontWeight.Medium,
                         fontFeatureSettings = "tnum",
                     ),
-                color = ink,
+                color = valueColor,
                 maxLines = 1,
             )
         }

@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import com.dzshzx.zeta.core.fileUrlPath
+import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.ui.components.withInlineCode
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -525,7 +526,7 @@ class MarkdownInlineBuilder(
 }
 
 private fun Char.needsCjkMathKerning(): Boolean {
-    if (this == '\u0000' || isWhitespace() || code < 0x2E80) return false
+    if (this == '\u0000' || isWhitespace() || !isWide()) return false
     return when (Character.UnicodeScript.of(code)) {
         Character.UnicodeScript.HAN,
         Character.UnicodeScript.HIRAGANA,

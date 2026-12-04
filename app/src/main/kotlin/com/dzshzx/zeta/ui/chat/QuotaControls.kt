@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -10,12 +9,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaSeverity
@@ -28,7 +25,6 @@ import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 额度严重程度的语义：严重是出错，警告是警告，平时不上色。 */
@@ -111,7 +107,7 @@ private fun QuotaLine(
  */
 @Composable
 fun QuotaDialogSection(
-    hub: com.dzshzx.zeta.core.ConversationHub,
+    hub: ConversationHub,
     backend: String,
     visible: Boolean,
     harness: String = Harnesses.DEFAULT,
@@ -125,45 +121,24 @@ fun QuotaDialogSection(
     if (note != null) {
         SmallNote(note, Modifier.padding(bottom = 8.dp))
         if (quota.loginEnded && onRelogin != null) ReloginLink(hub, backend, harness, onRelogin)
-        Spacer(Modifier.height(QuotaSectionGap))
+        Spacer(Modifier.height(UsageSectionGap))
         return
     }
     val view = quota.view ?: return
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = Strings.composerQuotaTitle(),
-            style =
-                MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
-            color = MiuixTheme.colorScheme.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        if (view.plan.isNotEmpty()) {
-            Text(
-                text = view.plan,
-                style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
-    }
+    UsageSectionHeader(
+        Strings.composerQuotaTitle(),
+        view.plan.ifEmpty { null },
+        valueColor = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    )
     if (!view.unavailable) QuotaWindows(view)
     SmallNote(view.footnote, Modifier.padding(top = 8.dp))
-    Spacer(Modifier.height(QuotaSectionGap))
+    Spacer(Modifier.height(UsageSectionGap))
 }
-
-/** 额度段和下面上下文一段之间的距离（用量弹窗里各段之间都是这么多）。 */
-private val QuotaSectionGap = 18.dp
 
 /** 登录失效那句下面的「重新登录」：查着时换成「正在检查…」，准备不成（有对话在忙）时报原因。 */
 @Composable
 private fun ReloginLink(
-    hub: com.dzshzx.zeta.core.ConversationHub,
+    hub: ConversationHub,
     backend: String,
     harness: String,
     onRelogin: () -> Unit,

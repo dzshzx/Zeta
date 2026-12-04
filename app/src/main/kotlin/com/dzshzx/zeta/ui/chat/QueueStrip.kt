@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -159,8 +160,11 @@ private fun Preview(message: ConvMessage, onClick: () -> Unit, modifier: Modifie
 /** 一条排队消息的正文（压成一行），另带的图片、文件只报个数。 */
 @Composable
 private fun PreviewText(message: ConvMessage, style: TextStyle) {
-    val line = message.text.replace(Whitespace, " ").trim()
-    val files = message.files.withoutImageFiles(message.images.map { it.original }).size
+    val (line, files) =
+        remember(message) {
+            message.text.replace(Whitespace, " ").trim() to
+                message.files.withoutImageFiles(message.images.map { it.original }).size
+        }
     val extra = message.images.size + files
     val text =
         when {
