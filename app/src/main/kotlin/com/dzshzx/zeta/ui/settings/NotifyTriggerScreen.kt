@@ -5,8 +5,11 @@ import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -20,6 +23,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +64,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
+import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
@@ -78,6 +83,8 @@ import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.VerticalScrollBar
+import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -884,6 +891,7 @@ private fun AppPicker(
             )
         },
     ) { scope ->
+        SyncMiuixTopBar(scope, shownState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = shownState,
@@ -892,7 +900,13 @@ private fun AppPicker(
             ) {
                 if (searching) appSearchItems(apps, active, query, cards)
                 else appListItems(apps, active, cards)
+                item(key = "miuix_page_tail") { Spacer(Modifier.height(32.dp)) }
             }
+            VerticalScrollBar(
+                adapter = rememberScrollBarAdapter(shownState),
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+                trackPadding = scope.contentPadding,
+            )
             ManualPackageDialog(
                 show = manual != null,
                 initial = manual.orEmpty(),

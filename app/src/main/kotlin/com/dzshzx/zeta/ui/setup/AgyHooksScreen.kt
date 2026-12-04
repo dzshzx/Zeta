@@ -111,7 +111,7 @@ internal fun AgyHooksScreen(
                             Strings.setupAgyHooksLoadFailed(),
                             state::reload,
                         )
-                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty(), "") }
+                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty()) }
                     else ->
                         current.forEach { hook ->
                             item(key = "${hook.scope}:${hook.plugin}:${hook.name}") {
@@ -257,24 +257,28 @@ private fun HookEditorDialog(
                 onValueChange = { name = it },
                 title = "Name",
                 hint = "hook-name",
+                showClearButton = true,
             )
             DialogTextField(
                 value = event,
                 onValueChange = { event = it },
                 title = "Event",
                 hint = HookEvents.joinToString(" / "),
+                showClearButton = true,
             )
             DialogTextField(
                 value = matcher,
                 onValueChange = { matcher = it },
                 title = "Matcher",
                 hint = "optional",
+                showClearButton = true,
             )
             DialogTextField(
                 value = command,
                 onValueChange = { command = it },
                 title = "Command",
                 hint = "echo ok",
+                showClearButton = true,
             )
             DialogTextField(
                 value = timeout,

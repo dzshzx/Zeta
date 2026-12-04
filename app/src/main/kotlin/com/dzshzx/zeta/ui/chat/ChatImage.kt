@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,7 +38,9 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -47,7 +48,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class Loaded(val bitmap: ImageBitmap?)
 
 /** 聊天里图片的圆角。 */
-val ChatImageShape = RoundedCornerShape(14.dp)
+val ChatImageShape = SquircleShape(ZetaCorner.M)
 
 /** 聊天页正显示的对话在哪台主机上（[Backends]）：会话记录、文件里的图片从那台取。由聊天页提供。 */
 val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }

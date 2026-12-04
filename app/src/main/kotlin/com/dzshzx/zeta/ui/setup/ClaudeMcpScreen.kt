@@ -404,6 +404,7 @@ private fun AddServerDialog(
                 title = Strings.setupMcpName(),
                 hint = Strings.setupMcpNameHint(),
                 enabled = !working,
+                showClearButton = true,
             )
             if (type == "stdio") {
                 DialogTextField(
@@ -412,6 +413,7 @@ private fun AddServerDialog(
                     title = Strings.setupMcpTypeCommand(),
                     hint = Strings.setupMcpCommandHint(),
                     enabled = !working,
+                    showClearButton = true,
                 )
                 DialogTextField(
                     value = args,
@@ -419,6 +421,7 @@ private fun AddServerDialog(
                     title = Strings.setupMcpArgs(),
                     hint = "-y @modelcontextprotocol/server-everything",
                     enabled = !working,
+                    showClearButton = true,
                 )
                 DialogTextField(
                     value = env,
@@ -437,6 +440,7 @@ private fun AddServerDialog(
                     title = Strings.setupMcpUrl(),
                     hint = "https://",
                     enabled = !working,
+                    showClearButton = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 )
                 DialogTextField(

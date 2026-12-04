@@ -48,7 +48,7 @@ internal fun AgySidecarsScreen(
                             Strings.setupAgySidecarsLoadFailed(),
                             state::reload,
                         )
-                    current.isEmpty() -> item { EmptyRow(Strings.setupAgySidecarsEmpty(), "") }
+                    current.isEmpty() -> item { EmptyRow(Strings.setupAgySidecarsEmpty()) }
                     else ->
                         current.forEach { sc ->
                             item(key = sc.id) {

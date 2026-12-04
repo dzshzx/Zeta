@@ -51,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -260,6 +261,7 @@ private fun ExportDiagGroup(exporting: Boolean, onExport: () -> Unit) {
                 title = Strings.diagExport(),
                 summary = if (exporting) Strings.diagExporting() else null,
                 enabled = !exporting,
+                endActions = { if (exporting) LoadingSpinner() },
                 onClick = onExport,
             )
         }

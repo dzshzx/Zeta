@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,9 +42,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -58,7 +61,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -133,6 +138,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -200,6 +206,7 @@ fun ChatScreen(
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
     // 用量弹窗里点了「重新登录」、准备好了：盖上这台设备的登录页（和账号页里的重新登录同一个流程）
     var relogging by remember(conversation) { mutableStateOf(false) }
+    val backToBottom = remember(conversation) { BackToBottomOverlayState() }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -207,118 +214,106 @@ fun ChatScreen(
             contentWindowInsets =
                 WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
             topBar = {
-                // 顶栏在页面录制范围之外：它的菜单可以模糊页面
-                PageBlurHost(pageBackdrop) {
-                    ChatTopBar(
-                        backdrop = pageBackdrop,
-                        listState = listState.takeIf { usable },
-                        onOpenPane = onOpenPane,
-                        onNewChat = hub::startNew,
-                        onEnd = {
-                                endSummary =
-                                    endConfirmSummary(
-                                        conversation.blockedByExternal,
-                                        conversation.occupant,
-                                        conversation.active,
-                                    )
-                            }
-                                .takeIf {
-                                    canEnd(hub, conversation)
-                                },
-                        onOpenSettings = onOpenSettings,
-                        onFind = find::open.takeIf { usable && conversation.hasItems },
-                        onLaunch =
-                            { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
-                        launchActive = conversation.hasLaunchOptions(),
-                        onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
-                        artifactCount = conversation.artifacts.size,
-                        onArtifacts = { onOpenArtifacts(conversation.key) },
-                        onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
-                    ) {
-                        ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
-                    }
+                ChatTopBar(
+                    backdrop = pageBackdrop,
+                    listState = listState.takeIf { usable },
+                    onOpenPane = onOpenPane,
+                    onNewChat = hub::startNew,
+                    onEnd = {
+                            endSummary =
+                                endConfirmSummary(
+                                    conversation.blockedByExternal,
+                                    conversation.occupant,
+                                    conversation.active,
+                                )
+                        }
+                            .takeIf {
+                                canEnd(hub, conversation)
+                            },
+                    onOpenSettings = onOpenSettings,
+                    onFind = find::open.takeIf { usable && conversation.hasItems },
+                    onLaunch =
+                        { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
+                    launchActive = conversation.hasLaunchOptions(),
+                    onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
+                    artifactCount = conversation.artifacts.size,
+                    onArtifacts = { onOpenArtifacts(conversation.key) },
+                    onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
+                ) {
+                    ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
                 }
             },
         ) { padding ->
-            Box(
-                Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor()),
-            ) {
-                PageBlurHost(pageBackdrop) {
-                    when {
-                        // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
-                        usable ->
-                            key(conversation) {
-                                CompositionLocalProvider(
-                                    LocalTextFinder provides find,
-                                    LocalBackend provides conversation.backend,
-                                    LocalReadImage provides
-                                        remember {
-                                            { path: String -> readImage(conversation.items, path) }
-                                        },
-                                    LocalHub provides hub,
-                                ) {
-                                    ConversationBody(
-                                        hub,
-                                        conversation,
-                                        padding,
-                                        listState,
-                                        onOpenLogin,
-                                        find,
-                                        onOpenTasks,
-                                        onOpenSwarm,
-                                        onOpenSubagent,
-                                        onOpenClaudeConfig,
-                                        onRelogin = { relogging = true },
-                                        onPickRemoteCwd = {
-                                            remoteCwdOpenKey++
-                                            pickingRemoteCwd = true
-                                        },
-                                    )
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier.fillMaxSize()
+                        .pageBlurSource(pageBackdrop)
+                        .background(baseSurfaceColor()),
+                ) {
+                    PageBlurHost(pageBackdrop) {
+                        when {
+                            // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
+                            usable ->
+                                key(conversation) {
+                                    CompositionLocalProvider(
+                                        LocalTextFinder provides find,
+                                        LocalBackend provides conversation.backend,
+                                        LocalReadImage provides
+                                            remember {
+                                                { path: String ->
+                                                    readImage(conversation.items, path)
+                                                }
+                                            },
+                                        LocalHub provides hub,
+                                    ) {
+                                        ConversationBody(
+                                            hub,
+                                            conversation,
+                                            padding,
+                                            listState,
+                                            onOpenLogin,
+                                            find,
+                                            onOpenTasks,
+                                            onOpenSwarm,
+                                            onOpenSubagent,
+                                            onOpenClaudeConfig,
+                                            onRelogin = { relogging = true },
+                                            onPickRemoteCwd = {
+                                                remoteCwdOpenKey++
+                                                pickingRemoteCwd = true
+                                            },
+                                            backToBottom = backToBottom,
+                                        )
+                                    }
                                 }
-                            }
-                        hub.remoteHost(conversation.backend)?.connected == false ->
-                            DisconnectedMessage(hub, conversation.backend, padding)
-                        else ->
-                            ChatPlatform.current.Unavailable(
-                                hub,
-                                padding,
-                                onOpenInstall,
-                                onOpenRemoteHosts,
-                                onOpenSettings,
-                            )
+                            hub.remoteHost(conversation.backend)?.connected == false ->
+                                DisconnectedMessage(hub, conversation.backend, padding)
+                            else ->
+                                ChatPlatform.current.Unavailable(
+                                    hub,
+                                    padding,
+                                    onOpenInstall,
+                                    onOpenRemoteHosts,
+                                    onOpenSettings,
+                                )
+                        }
+                        ChatScreenSheets(
+                            hub = hub,
+                            conversation = conversation,
+                            paneOpen = paneOpen,
+                            endSummary = endSummary,
+                            onClearEndSummary = { endSummary = null },
+                            viewingMcp = viewingMcp && mcpAvailable,
+                            mcp = mcp,
+                            onDismissMcp = { viewingMcp = false },
+                            editingLaunch = editingLaunch,
+                            usable = usable,
+                            onDismissLaunch = { editingLaunch = false },
+                        )
                     }
-                    // 对话框的毛玻璃底取的是聊天页的画面：聊天页被侧栏推开时，侧栏那一块没有底，会透出侧栏的字
-                    PromptSheet(
-                        prompt = conversation.pending.takeUnless { paneOpen },
-                        onReply = conversation::reply,
-                        onElicit = conversation::answerElicitation,
-                        harness = conversation.harness,
-                    )
-                    val shownEndSummary = rememberRetained(endSummary)
-                    ConfirmDialog(
-                        show = endSummary != null,
-                        title = Strings.chatEndTitle(),
-                        summary = shownEndSummary,
-                        confirmText = Strings.chatEnd(),
-                        destructive = true,
-                        onConfirm = {
-                            endSummary = null
-                            if (hub.current === conversation) hub.endCurrent()
-                        },
-                        onDismissRequest = { endSummary = null },
-                    )
-                    McpSheet(
-                        show = viewingMcp && mcpAvailable,
-                        state = mcp,
-                        onDismissRequest = { viewingMcp = false },
-                    )
-                    ConversationLaunchDialog(
-                        conversation = conversation,
-                        open = editingLaunch,
-                        available = usable,
-                        onDismiss = { editingLaunch = false },
-                    )
                 }
+                // 叠在 pageBlurSource 外面、复用同一张 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
+                BackToBottomOverlay(usable = usable, state = backToBottom, backdrop = pageBackdrop)
             }
         }
         ChatRemoteDirPickerOverlay(
@@ -496,6 +491,7 @@ private fun ConversationBody(
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     onRelogin: () -> Unit,
     onPickRemoteCwd: () -> Unit,
+    backToBottom: BackToBottomOverlayState,
 ) {
     // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
     val items = whileStarted { conversation.items }
@@ -578,6 +574,14 @@ private fun ConversationBody(
         remember(conversation, turns, actions, prompts, markdownCache, imagesOf, openSubagent) {
             ChatRows(conversation, turns, actions, prompts, markdownCache, imagesOf, openSubagent)
         }
+    val showBackToBottom = !follow.following && listState.canScrollForward && items.isNotEmpty()
+    LaunchedEffect(showBackToBottom, follow) {
+        backToBottom.visible = showBackToBottom
+        backToBottom.onClick = follow::resume
+    }
+    DisposableEffect(backToBottom) {
+        onDispose { backToBottom.visible = false }
+    }
     Column(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.weight(1f).fillMaxWidth().findViewport(find)) {
             ChatContent(
@@ -595,14 +599,10 @@ private fun ConversationBody(
                 onOpenLogin = onOpenLogin,
                 onPickRemoteCwd = onPickRemoteCwd,
             )
-            BackToBottomButton(
-                visible = !follow.following && listState.canScrollForward && items.isNotEmpty(),
-                onClick = follow::resume,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-            )
         }
         val bottomModifier =
-            Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+            Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
                 .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
         if (find.active) {
             ChatFindBar(
@@ -707,9 +707,81 @@ private fun ChatContent(
     }
 }
 
+/** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项）：挂在 PageBlurHost 内以复用页面背景。 */
+@Composable
+private fun ChatScreenSheets(
+    hub: ConversationHub,
+    conversation: Conversation,
+    paneOpen: Boolean,
+    endSummary: String?,
+    onClearEndSummary: () -> Unit,
+    viewingMcp: Boolean,
+    mcp: McpPanelState,
+    onDismissMcp: () -> Unit,
+    editingLaunch: Boolean,
+    usable: Boolean,
+    onDismissLaunch: () -> Unit,
+) {
+    PromptSheet(
+        prompt = conversation.pending.takeUnless { paneOpen },
+        onReply = conversation::reply,
+        onElicit = conversation::answerElicitation,
+        harness = conversation.harness,
+    )
+    val shownEndSummary = rememberRetained(endSummary)
+    ConfirmDialog(
+        show = endSummary != null,
+        title = Strings.chatEndTitle(),
+        summary = shownEndSummary,
+        confirmText = Strings.chatEnd(),
+        destructive = true,
+        onConfirm = {
+            onClearEndSummary()
+            if (hub.current === conversation) hub.endCurrent()
+        },
+        onDismissRequest = onClearEndSummary,
+    )
+    McpSheet(show = viewingMcp, state = mcp, onDismissRequest = onDismissMcp)
+    ConversationLaunchDialog(
+        conversation = conversation,
+        open = editingLaunch,
+        available = usable,
+        onDismiss = onDismissLaunch,
+    )
+}
+
+/** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度贴在其上方。 */
+@Composable
+private fun BoxScope.BackToBottomOverlay(
+    usable: Boolean,
+    state: BackToBottomOverlayState,
+    backdrop: Backdrop?,
+) {
+    val bottomPadding = with(LocalDensity.current) { state.bottomBarHeightPx.toDp() } + 8.dp
+    BackToBottomButton(
+        visible = usable && state.visible,
+        onClick = state.onClick,
+        backdrop = backdrop,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomPadding),
+    )
+}
+
+/** 跨出 pageBlurSource 给外层回到底部按钮同步显示状态和底部栏高度。 */
+@Stable
+private class BackToBottomOverlayState {
+    var visible by mutableStateOf(false)
+    var onClick: () -> Unit by mutableStateOf({})
+    var bottomBarHeightPx by mutableIntStateOf(0)
+}
+
 /** 不贴底时浮在列表底部的“回到底部”按钮：和顶栏按钮一样的玻璃圆钮（阴影、描边、按压回弹）。 */
 @Composable
-private fun BackToBottomButton(visible: Boolean, onClick: () -> Unit, modifier: Modifier) {
+private fun BackToBottomButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    backdrop: Backdrop?,
+    modifier: Modifier,
+) {
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
@@ -720,6 +792,7 @@ private fun BackToBottomButton(visible: Boolean, onClick: () -> Unit, modifier: 
             ZetaIcons.ArrowDown,
             Strings.chatScrollToBottom(),
             glass = true,
+            backdrop = backdrop,
             onClick = onClick,
         )
     }

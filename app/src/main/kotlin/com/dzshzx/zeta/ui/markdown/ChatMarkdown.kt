@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -74,6 +76,7 @@ fun LazyStaticMarkdown(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     wrapCode: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val style = rememberMarkdownStyle(tone)
     val document =
@@ -95,6 +98,7 @@ fun LazyStaticMarkdown(
         modifier = modifier,
         contentPadding = contentPadding,
         wrapCode = wrapCode,
+        listState = listState,
     )
 }
 

@@ -1,12 +1,10 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.runtime.Composable
@@ -45,9 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -62,7 +58,6 @@ import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValuePickerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -564,15 +559,9 @@ fun BackgroundTaskStrip(
             modifier = Modifier.weight(1f).padding(vertical = 3.dp),
             breathing = tone == StatusTone.Running,
         )
-        // 跳转箭头放在和别的条行尾图标键同一档的格子里，右缘和它们的图标对齐
-        Box(Modifier.size(IconButtonSize.Small.box), contentAlignment = Alignment.Center) {
-            Icon(
-                imageVector = MiuixSymbolIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(IconButtonSize.Small.icon),
-                tint = colors.onSurfaceVariantSummary,
-            )
-        }
+        // 跳转箭头右缘和其它条行尾的图标键对齐
+        RowArrow()
+        Spacer(Modifier.width(7.dp))
     }
 }
 

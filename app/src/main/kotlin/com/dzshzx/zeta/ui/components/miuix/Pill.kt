@@ -126,7 +126,9 @@ fun ActionPill(
         hasTrailing = false,
     ) {
         // 转圈和图标同大，是全应用转圈尺寸的唯一例外，理由见 Loading.kt 开头
-        if (loading) LoadingSpinner(size = PillIconSize) else PillIcon(icon, tint)
+        if (loading)
+            LoadingSpinner(size = PillIconSize, color = tint ?: colors.onSurfaceVariantSummary)
+        else PillIcon(icon, tint)
         PillText(text, tint)
     }
 }

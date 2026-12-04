@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -150,6 +152,7 @@ fun LazyMarkdownContent(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     wrapCode: Boolean = false,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val scope = remember(style) { MarkdownRenderScope(style, reveal = null) }
     val density = LocalDensity.current
@@ -157,6 +160,7 @@ fun LazyMarkdownContent(
     ProvideFileLinkHandler {
         CompositionLocalProvider(LocalWrapCode provides wrapCode) {
             LazyColumn(
+                state = listState,
                 modifier = modifier,
                 contentPadding = contentPadding,
                 // 回弹由调用方的 Miuix overScrollVertical 做，列表自己不再叠一层
@@ -542,10 +546,14 @@ private val MarkdownAlertKind.label: String
             MarkdownAlertKind.Caution -> Strings.markdownAlertCaution()
         }
 
-/** 提示块标题字的颜色：警告取状态警告的写字色（浅色下调深），其余和 [accentColor] 相同。 */
+/** 提示块标题字的颜色：成功和警告取对应的写字色（浅色下调深），其余和 [accentColor] 相同。 */
 @Composable
 private fun MarkdownAlertKind.labelColor(): Color =
-    if (this == MarkdownAlertKind.Warning) statusTextColor(StatusTone.Warning) else accentColor()
+    when (this) {
+        MarkdownAlertKind.Tip -> statusTextColor(StatusTone.Success)
+        MarkdownAlertKind.Warning -> statusTextColor(StatusTone.Warning)
+        else -> accentColor()
+    }
 
 @Composable
 private fun MarkdownAlertKind.accentColor(): Color {

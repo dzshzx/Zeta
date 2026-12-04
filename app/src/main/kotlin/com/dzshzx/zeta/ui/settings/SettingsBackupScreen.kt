@@ -35,6 +35,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.writeText
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -60,13 +61,22 @@ private sealed interface ImportReview {
     data class Ready(val backup: BackupFile.Valid, val plan: ImportPlan) : ImportReview
 }
 
+/** 当前正在进行的备份文件操作。 */
+private enum class BackupOp {
+    Export,
+    Import,
+}
+
 /**
  * “备份与恢复”页的状态：正在读写文件、导入前的核对结果，以及打开系统“保存到”“打开”的两个入口。 页面列表里的两行和 dialogs
  * 里的对话框（[SettingsBackupDialogs]）共用这一份。
  */
 @Stable
 private class SettingsBackupState {
-    var busy by mutableStateOf(false)
+    var activeOp by mutableStateOf<BackupOp?>(null)
+    val busy: Boolean
+        get() = activeOp != null
+
     var review by mutableStateOf<ImportReview?>(null)
     var export: () -> Unit = {}
     var import: () -> Unit = {}
@@ -83,9 +93,9 @@ private fun rememberSettingsBackup(hub: ConversationHub): SettingsBackupState {
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
-                state.busy = true
+                state.activeOp = BackupOp.Export
                 val ok = withContext(Dispatchers.IO) { writeBackup(context, hub, uri) }
-                state.busy = false
+                state.activeOp = null
                 context.showToast(
                     if (ok) Strings.settingsBackupExported()
                     else Strings.settingsBackupExportFailed(),
@@ -97,9 +107,9 @@ private fun rememberSettingsBackup(hub: ConversationHub): SettingsBackupState {
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             scope.launch {
-                state.busy = true
+                state.activeOp = BackupOp.Import
                 state.review = withContext(Dispatchers.IO) { readBackup(context, hub, uri) }
-                state.busy = false
+                state.activeOp = null
             }
         }
     state.export = {
@@ -137,19 +147,19 @@ internal fun SettingsBackupScreen(hub: ConversationHub, onBack: () -> Unit) {
             // 闹钟登记）不导出，见 [SettingsBackup.machineKeys]；定时任务和通知触发只带规则本身，不带运行记录
             PreferenceGroup(footer = Strings.settingsBackupFooter()) {
                 item {
-                    BasicComponent(
+                    BackupActionRow(
                         title = Strings.settingsBackupExport(),
                         summary = Strings.settingsBackupExportSummary(),
+                        active = state.activeOp == BackupOp.Export,
                         enabled = !state.busy,
                         onClick = state.export,
                     )
                 }
                 item {
-                    BasicComponent(
+                    BackupActionRow(
                         title = Strings.settingsBackupImport(),
-                        summary =
-                            if (state.busy) Strings.settingsBackupWorking()
-                            else Strings.settingsBackupImportSummary(),
+                        summary = Strings.settingsBackupImportSummary(),
+                        active = state.activeOp == BackupOp.Import,
                         enabled = !state.busy,
                         onClick = state.import,
                     )
@@ -157,6 +167,23 @@ internal fun SettingsBackupScreen(hub: ConversationHub, onBack: () -> Unit) {
             }
         }
     }
+}
+
+@Composable
+private fun BackupActionRow(
+    title: String,
+    summary: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    BasicComponent(
+        title = title,
+        summary = if (active) Strings.settingsBackupWorking() else summary,
+        enabled = enabled,
+        endActions = { if (active) LoadingSpinner() },
+        onClick = onClick,
+    )
 }
 
 /** 导入前的核对：读不了、没有要改的、确认导入。放在页面的 dialogs 里。 */

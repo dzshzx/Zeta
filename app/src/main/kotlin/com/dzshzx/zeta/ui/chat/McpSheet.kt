@@ -3,9 +3,15 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -30,6 +36,7 @@ import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
@@ -41,7 +48,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -84,37 +90,43 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
             }
         },
     ) { padding ->
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(padding)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (login != null)
-                OnGlassPanel {
+        OnGlassPanel {
+            Column(
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(padding)
+                        .windowInsetsPadding(
+                            WindowInsets.ime
+                                .union(WindowInsets.navigationBars)
+                                .only(WindowInsetsSides.Bottom),
+                        )
+                        .padding(bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (login != null)
                     McpLoginBody(
                         view = login,
                         onOpen = { openUrl(uris, login.authUrl) },
                         onSubmit = { url -> scope.launch { state.submitCallback(url) } },
                         onRefresh = { scope.launch { state.finishLogin() } },
                     )
-                }
-            else
-                McpListBody(
-                    state = state,
-                    callbacks =
-                        McpRowCallbacks(
-                            onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
-                            onReconnect = { scope.launch { state.reconnect(it) } },
-                            onLogout = { scope.launch { state.logout(it) } },
-                            onLogin = { name ->
-                                scope.launch { state.startLogin(name)?.let { openUrl(uris, it) } }
-                            },
-                        ),
-                )
+                else
+                    McpListBody(
+                        state = state,
+                        callbacks =
+                            McpRowCallbacks(
+                                onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
+                                onReconnect = { scope.launch { state.reconnect(it) } },
+                                onLogout = { scope.launch { state.logout(it) } },
+                                onLogin = { name ->
+                                    scope.launch {
+                                        state.startLogin(name)?.let { openUrl(uris, it) }
+                                    }
+                                },
+                            ),
+                    )
+            }
         }
     }
 }
@@ -177,14 +189,19 @@ private fun McpServerRow(
                 ),
             )
         else emptyList()
+    val loading = busy || server.status == McpServerStatus.Pending
+    val toggleClick: (() -> Unit)? =
+        if (!loading && server.rowAction() == McpRowAction.Switch) {
+            { callbacks.onToggle(server.name, server.status != McpServerStatus.Connected) }
+        } else null
     // Miuix 标准行：名字是标题，核心给的一行是说明（连不上的原因也在这里，出错由红色圆点表示）；刚才的操作失败时在说明下面加一行出错的小字
     LongPressMenu(entries = logout) {
         BasicComponent(
+            onClick = toggleClick,
             startAction = { StatusDot(statusTone(server.status)) },
             endActions = {
                 // 在等操作结果、或服务器自己正在连接时转圈，和全应用的读取中行一样
-                if (busy || server.status == McpServerStatus.Pending) LoadingSpinner()
-                else RowAction(server, callbacks)
+                if (loading) LoadingSpinner() else RowAction(server, callbacks)
             },
         ) {
             Text(
@@ -282,14 +299,15 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
             clipboard.setText(AnnotatedString(view.authUrl))
         },
     )
-    TextField(
+    DialogTextField(
         value = draft,
         // 一整段网址：显示时可以折行，回车不换行
         onValueChange = { draft = it.replace("\n", "") },
-        modifier = Modifier.fillMaxWidth(),
-        label = Strings.chatMcpLoginPaste(),
+        hint = Strings.chatMcpLoginPaste(),
         enabled = !view.submitting,
+        singleLine = false,
         maxLines = 4,
+        showClearButton = true,
     )
     view.error?.let { SmallNote(it, error = true) }
     ButtonBar(

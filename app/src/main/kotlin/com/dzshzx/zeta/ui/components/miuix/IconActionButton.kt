@@ -24,6 +24,7 @@ import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
+import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -54,6 +55,7 @@ fun IconActionButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     glass: Boolean = LocalInGlassTopBar.current,
+    backdrop: Backdrop? = null,
     onClick: () -> Unit,
 ) {
     val semanticModifier =
@@ -67,12 +69,27 @@ fun IconActionButton(
         }
     val iconTint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSurface
     if (glass) {
-        GlassIconButton(onClick = { if (enabled) onClick() }, modifier = semanticModifier) {
+        val iconContent: @Composable () -> Unit = {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
                 modifier = Modifier.size(GlassTopBarIconSize),
                 tint = iconTint,
+            )
+        }
+        val handleClick = { if (enabled) onClick() }
+        if (backdrop != null) {
+            GlassIconButton(
+                onClick = handleClick,
+                modifier = semanticModifier,
+                backdrop = backdrop,
+                content = iconContent,
+            )
+        } else {
+            GlassIconButton(
+                onClick = handleClick,
+                modifier = semanticModifier,
+                content = iconContent,
             )
         }
         return

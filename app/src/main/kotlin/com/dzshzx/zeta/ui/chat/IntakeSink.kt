@@ -1,11 +1,14 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ConversationHub
@@ -24,6 +27,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -275,16 +279,22 @@ fun IntakeChooser(hub: ConversationHub) {
         summary = message,
         onDismissRequest = hub::dropIntake,
     ) {
-        ButtonBar(
-            ButtonBarAction(
-                Strings.composerNewConversation(),
-                onClick = { hub.placeIntake(intoNew = true) },
-            ),
-            ButtonBarAction(
-                Strings.composerContinueThis(),
-                role = ButtonRole.Primary,
-                onClick = { hub.placeIntake(intoNew = false) },
-            ),
-        )
+        OnGlassPanel {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ButtonBar(
+                    ButtonBarAction(
+                        Strings.composerContinueThis(),
+                        role = ButtonRole.Primary,
+                        onClick = { hub.placeIntake(intoNew = false) },
+                    ),
+                )
+                ButtonBar(
+                    ButtonBarAction(
+                        Strings.composerNewConversation(),
+                        onClick = { hub.placeIntake(intoNew = true) },
+                    ),
+                )
+            }
+        }
     }
 }

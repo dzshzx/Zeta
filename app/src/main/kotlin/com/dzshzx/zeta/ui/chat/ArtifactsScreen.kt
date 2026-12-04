@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -24,14 +25,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -549,10 +553,24 @@ internal fun ArtifactDocumentPage(
         rememberSaveable(item.name, item.kind) {
             mutableStateOf(item.kind != ArtifactKind.MARKDOWN)
         }
+    val listState = rememberLazyListState()
+    val verticalScrollState = rememberScrollState()
+    val scrolled by
+        remember(ready, wrapLines, listState, verticalScrollState) {
+            derivedStateOf {
+                when {
+                    ready == null -> false
+                    ready.content.kind == ArtifactKind.MARKDOWN || wrapLines ->
+                        listState.canScrollBackward
+                    else -> verticalScrollState.value > 0
+                }
+            }
+        }
     MiuixPageScaffold(
         title = item.name,
         onBack = onBack,
         topBarStyle = MiuixTopBarStyle.Small,
+        isContentScrolled = scrolled,
         actions = {
             ArtifactDocumentTopBarMenu(
                 content = ready?.content?.content,
@@ -565,7 +583,8 @@ internal fun ArtifactDocumentPage(
         when (val current = state) {
             DocumentState.Loading -> LoadingPlaceholder(fill = true)
             DocumentState.Failed -> PageMessage(message = Strings.chatArtifactLoadFailed())
-            is DocumentState.Ready -> ArtifactDocumentBody(current, scope, wrapLines)
+            is DocumentState.Ready ->
+                ArtifactDocumentBody(current, scope, wrapLines, listState, verticalScrollState)
         }
     }
 }
@@ -575,6 +594,8 @@ private fun ArtifactDocumentBody(
     state: DocumentState.Ready,
     scope: MiuixPageContentScope,
     wrapLines: Boolean,
+    listState: LazyListState,
+    verticalScrollState: ScrollState,
 ) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
@@ -592,10 +613,19 @@ private fun ArtifactDocumentBody(
             modifier = Modifier.miuixPageScroll(scope),
             contentPadding = padding,
             wrapCode = wrapLines,
+            listState = listState,
         )
         return
     }
-    ArtifactPlainTextBody(state.lines, truncated, scope, padding, wrapLines)
+    ArtifactPlainTextBody(
+        state.lines,
+        truncated,
+        scope,
+        padding,
+        wrapLines,
+        listState,
+        verticalScrollState,
+    )
 }
 
 @Composable
@@ -605,12 +635,18 @@ private fun ArtifactPlainTextBody(
     scope: MiuixPageContentScope,
     padding: PaddingValues,
     wrapLines: Boolean,
+    listState: LazyListState,
+    verticalScrollState: ScrollState,
 ) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     val mono = styles.footnote1.copy(fontFamily = MonoFont)
     if (wrapLines) {
-        LazyColumn(modifier = Modifier.miuixPageScroll(scope), contentPadding = padding) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.miuixPageScroll(scope),
+            contentPadding = padding,
+        ) {
             items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }
             if (truncated != null) {
                 item(key = "truncated") {
@@ -629,7 +665,7 @@ private fun ArtifactPlainTextBody(
         Box(
             modifier =
                 Modifier.fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(verticalScrollState)
                     .horizontalScroll(rememberScrollState()),
         ) {
             Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {

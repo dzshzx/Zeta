@@ -5,22 +5,23 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -28,7 +29,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -46,11 +46,13 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.darkColorScheme
 
 /** 输入卡片上方的“后台屏幕”条：这个对话的后台屏幕在用时出现，带实时缩略图和上面的应用名。 休眠时缩略图是休眠前那一帧，调暗显示。点它打开全屏查看（会唤醒）；右边是“移到主屏”和“关闭”。 */
 @Composable
@@ -103,69 +105,76 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
     val screen = phone.agentDisplay
     LaunchedEffect(screen) { if (screen == null) onDismiss() }
     if (screen == null) return
+    val primary = MiuixTheme.colorScheme.primary
+    val dark = remember(primary) { darkColorScheme(primary = primary) }
     Dialog(
         onDismissRequest = onDismiss,
         properties =
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .background(Color.Black)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        Strings.chatAgentDisplay(),
-                        style = MiuixTheme.textStyles.footnote1,
-                        color = Color.White.copy(alpha = 0.7f),
-                    )
-                    Text(
-                        text = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                        style = MiuixTheme.textStyles.headline2,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+        ChatPlatform.current.ImmersiveImageWindow()
+        MiuixTheme(colors = dark) {
+            Column(
+                modifier = Modifier.fillMaxSize().background(Color.Black),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                PageTopBar(
+                    title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
+                    isContentScrolled = false,
+                    backdrop = null,
+                    navigationIcon = {
+                        IconActionButton(
+                            MiuixSymbolIcons.Close1,
+                            Strings.chatCloseView(),
+                            onClick = onDismiss,
+                        )
+                    },
+                )
+                Column(
+                    modifier =
+                        Modifier.weight(1f)
+                            .fillMaxWidth()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(
+                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                ),
+                            )
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        LiveScreen(
+                            screen = screen,
+                            rate = FrameRate.Live,
+                            keepAwake = true,
+                            modifier =
+                                Modifier.aspectRatio(screen.width / screen.height.toFloat())
+                                    .clip(SquircleShape(ZetaCorner.L))
+                                    .border(
+                                        0.5.dp,
+                                        Color.White.copy(alpha = 0.2f),
+                                        SquircleShape(ZetaCorner.L),
+                                    ),
+                        )
+                    }
+                    ButtonBar(
+                        ButtonBarAction(
+                            Strings.chatCloseAgentDisplay(),
+                            role = ButtonRole.Destructive,
+                        ) {
+                            phone.closeAgentDisplayByUser()
+                            onDismiss()
+                        },
+                        ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
+                            phone.moveToMainByUser()
+                            onDismiss()
+                        },
                     )
                 }
-                ChatStripAction(
-                    MiuixSymbolIcons.Close1,
-                    Strings.chatCloseView(),
-                    Color.White,
-                    onDismiss,
-                )
             }
-            Box(
-                Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                LiveScreen(
-                    screen = screen,
-                    rate = FrameRate.Live,
-                    keepAwake = true,
-                    modifier =
-                        Modifier.aspectRatio(screen.width / screen.height.toFloat())
-                            .clip(SquircleShape(ZetaCorner.L))
-                            .border(
-                                0.5.dp,
-                                Color.White.copy(alpha = 0.2f),
-                                SquircleShape(ZetaCorner.L),
-                            ),
-                )
-            }
-            ButtonBar(
-                ButtonBarAction(Strings.chatCloseAgentDisplay(), role = ButtonRole.Destructive) {
-                    phone.closeAgentDisplayByUser()
-                    onDismiss()
-                },
-                ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
-                    phone.moveToMainByUser()
-                    onDismiss()
-                },
-            )
         }
     }
 }

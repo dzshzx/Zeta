@@ -14,9 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.showToast
@@ -28,6 +26,7 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -154,7 +153,6 @@ private class SshKeyImportController(
 internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val importer = remember(hub) { SshKeyImportController(context, hub, scope) }
     val debianReady = hub.usable(Backends.LOCAL)
 
@@ -174,8 +172,7 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
         }
 
     fun copyPublic(line: String) {
-        clipboard.setText(AnnotatedString(line))
-        context.showToast(Strings.sshKeyCopied())
+        copyText(context, "ssh_public_key", line)
     }
 
     MiuixPage(

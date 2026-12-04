@@ -341,6 +341,7 @@ private fun TaskEditor(
                     value = name,
                     onValueChange = { name = it.take(Schedules.MAX_NAME) },
                     label = Strings.settingsScheduleNameHint(),
+                    showClearButton = true,
                     singleLine = true,
                 )
             }

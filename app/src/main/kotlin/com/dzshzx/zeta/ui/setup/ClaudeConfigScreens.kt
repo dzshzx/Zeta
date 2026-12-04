@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -363,9 +362,8 @@ internal fun ConfigDocumentEditor(
                         start = scope.contentPadding.calculateStartPadding(layoutDirection),
                         top = scope.contentPadding.calculateTopPadding(),
                         end = scope.contentPadding.calculateEndPadding(layoutDirection),
-                    )
-                    // 骨架已经给键盘让了位（已扣减键盘高度），这里只补键盘收起时的导航栏
-                    .navigationBarsPadding(),
+                        bottom = scope.contentPadding.calculateBottomPadding(),
+                    ),
         ) {
             val error = loadError
             if (error != null) {
