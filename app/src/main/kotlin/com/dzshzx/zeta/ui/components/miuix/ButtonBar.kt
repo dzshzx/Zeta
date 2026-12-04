@@ -11,7 +11,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -82,98 +81,83 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
 
 @Composable
 private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
-    val enabled = action.enabled && !action.busy
-    val colors = MiuixTheme.colorScheme
-    val disabledOverride =
-        if (!enabled) {
-            when (action.role) {
-                ButtonRole.Primary -> colors.disabledOnPrimaryControl
-                ButtonRole.Destructive ->
-                    colors.disabledDestructiveText(statusTextColor(StatusTone.Error))
-                ButtonRole.Normal -> null
-            }
-        } else null
+    val glassRole =
+        when (action.role) {
+            ButtonRole.Destructive -> GlassDialogButtonRole.Destructive
+            ButtonRole.Primary -> GlassDialogButtonRole.Primary
+            ButtonRole.Normal -> GlassDialogButtonRole.Normal
+        }
+    val base = GlassDialogButtonDefaults.buttonColors(glassRole)
+    val scheme = MiuixTheme.colorScheme
+    val colors =
+        when (action.role) {
+            ButtonRole.Primary ->
+                ButtonDefaults.buttonColors(
+                    color = base.color,
+                    disabledColor = base.disabledColor,
+                    contentColor = base.contentColor,
+                    disabledContentColor = scheme.disabledOnPrimaryControl,
+                )
+            ButtonRole.Destructive ->
+                ButtonDefaults.buttonColors(
+                    color = base.color,
+                    disabledColor = base.disabledColor,
+                    contentColor = statusTextColor(StatusTone.Error),
+                    disabledContentColor = scheme.disabledDestructiveText,
+                )
+            ButtonRole.Normal -> base
+        }
     GlassDialogButton(
         onClick = action.onClick,
         modifier = modifier,
-        enabled = enabled,
+        enabled = action.enabled && !action.busy,
+        role = glassRole,
+        colors = colors,
         insideMargin = narrowed(GlassDialogButtonDefaults.InsideMargin),
-        role =
-            when (action.role) {
-                ButtonRole.Destructive -> GlassDialogButtonRole.Destructive
-                ButtonRole.Primary -> GlassDialogButtonRole.Primary
-                ButtonRole.Normal -> GlassDialogButtonRole.Normal
-            },
     ) {
-        ButtonLabel(action, color = disabledOverride)
+        ButtonLabel(action)
     }
 }
 
 @Composable
 private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
-    val enabled = action.enabled && !action.busy
     val scheme = MiuixTheme.colorScheme
     val colors =
         when (action.role) {
             ButtonRole.Primary ->
-                ButtonDefaults.textButtonColorsPrimary().let {
-                    ButtonDefaults.textButtonColors(
-                        color = it.color,
-                        disabledColor = it.disabledColor,
-                        textColor = it.textColor,
-                        disabledTextColor = scheme.disabledOnPrimaryControl,
-                    )
-                }
-            ButtonRole.Destructive -> {
-                val red = statusTextColor(StatusTone.Error)
-                ButtonDefaults.textButtonColors(
-                    textColor = red,
-                    disabledTextColor = scheme.disabledDestructiveText(red),
+                ButtonDefaults.buttonColorsPrimary(
+                    disabledContentColor = scheme.disabledOnPrimaryControl,
                 )
-            }
-            ButtonRole.Normal -> ButtonDefaults.textButtonColors()
+            ButtonRole.Destructive ->
+                ButtonDefaults.buttonColors(
+                    contentColor = statusTextColor(StatusTone.Error),
+                    disabledContentColor = scheme.disabledDestructiveText,
+                )
+            ButtonRole.Normal -> ButtonDefaults.buttonColors()
         }
     Button(
         onClick = action.onClick,
         modifier = modifier,
-        enabled = enabled,
+        enabled = action.enabled && !action.busy,
         minWidth = 0.dp,
         insideMargin = narrowed(ButtonDefaults.InsideMargin),
-        colors =
-            ButtonDefaults.buttonColors(
-                color = colors.color,
-                disabledColor = colors.disabledColor,
-                contentColor = colors.textColor,
-                disabledContentColor = colors.disabledTextColor,
-            ),
+        colors = colors,
     ) {
-        ButtonLabel(action, if (enabled) colors.textColor else colors.disabledTextColor)
+        ButtonLabel(action)
     }
 }
 
-/** 按钮上的字（[color] 为 null 时用按钮给的内容色）；忙时字隐去（仍占位，按钮宽度不变），正中转圈。 */
+/** 按钮上的字（取按钮经 LocalContentColor 给出的前景色）；忙时字隐去（仍占位，按钮宽度不变），正中转圈。 */
 @Composable
-private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
+private fun ButtonLabel(action: ButtonBarAction) {
     Box(contentAlignment = Alignment.Center) {
-        val textModifier = if (action.busy) Modifier.alpha(0f) else Modifier
-        val style = MiuixTheme.textStyles.button
-        if (color == null)
-            Text(
-                action.text,
-                textModifier,
-                style = style,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        else
-            Text(
-                action.text,
-                textModifier,
-                color = color,
-                style = style,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Text(
+            action.text,
+            if (action.busy) Modifier.alpha(0f) else Modifier,
+            style = MiuixTheme.textStyles.button,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (action.busy)
             LoadingSpinner(
                 color =

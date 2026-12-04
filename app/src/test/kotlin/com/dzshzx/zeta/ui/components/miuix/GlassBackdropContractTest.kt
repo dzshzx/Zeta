@@ -1,13 +1,18 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.blur.Backdrop
 
@@ -96,5 +101,43 @@ class GlassBackdropContractTest : ShotTest() {
 
         assertEquals("busy 态按钮宽度应与常态一致", idleWidth, busyWidth, 0.5f)
         assertEquals("busy 态点击不应触发回调", 1, clicks)
+    }
+
+    @Test
+    fun glassIconActionButtonDisabledAndBusyClearClickSemantics() {
+        val enabled = mutableStateOf(true)
+        val busy = mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                CompositionLocalProvider(LocalInGlassTopBar provides true) {
+                    IconActionButton(
+                        icon = MiuixSymbolIcons.Ok,
+                        contentDescription = "保存",
+                        enabled = enabled.value,
+                        busy = busy.value,
+                        onClick = { clicks++ },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("保存").performClick()
+        compose.waitForIdle()
+        assertEquals(1, clicks)
+
+        enabled.value = false
+        compose.waitForIdle()
+        val disabledNode = compose.onNodeWithContentDescription("保存").fetchSemanticsNode()
+        assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in disabledNode.config)
+        assertFalse("玻璃圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
+
+        enabled.value = true
+        busy.value = true
+        compose.waitForIdle()
+        val busyNode = compose.onNodeWithContentDescription("保存").fetchSemanticsNode()
+        assertTrue("忙态应标记 Disabled 语义", SemanticsProperties.Disabled in busyNode.config)
+        assertFalse("玻璃圆钮忙态不应残留 OnClick 语义", SemanticsActions.OnClick in busyNode.config)
+        assertEquals("禁用和忙态都不应触发回调", 1, clicks)
     }
 }

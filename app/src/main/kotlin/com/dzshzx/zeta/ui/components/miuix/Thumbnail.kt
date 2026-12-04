@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
@@ -18,15 +17,14 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 缩略图的圆角：和输入栏里的文件标签同一档。 */
 private val ThumbnailCorner = ZetaCorner.M
 
 /**
- * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[placeholderFill]）。[image] 为
- * null 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图；[onRemove] 不为空时右上角有移除键。
+ * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[tonalFill]）。[image] 为 null
+ * 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图；[onRemove] 不为空时右上角有移除键。
  */
 @Composable
 fun Thumbnail(
@@ -41,8 +39,7 @@ fun Thumbnail(
     val colors = MiuixTheme.colorScheme
     Box(modifier) {
         Box(
-            modifier =
-                Modifier.size(size).squircleSurface(placeholderFill(colors), ThumbnailCorner),
+            modifier = Modifier.size(size).squircleSurface(colors.tonalFill, ThumbnailCorner),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -80,6 +77,3 @@ fun Thumbnail(
         }
     }
 }
-
-/** 缩略图下面垫的淡底，图还在取时就是一整块它，统一走 [tonalFill]。产物页的图片卡片还没出图时也垫它。 */
-internal fun placeholderFill(colors: Colors): Color = colors.tonalFill

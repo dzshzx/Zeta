@@ -17,8 +17,6 @@ import com.dzshzx.zeta.ui.chat.endConfirmSummary
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -175,11 +173,10 @@ fun SelectionHeader(
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
-        FlatIconButton(
+        PaneCircleButton(
             icon = MiuixSymbolIcons.SelectAll,
-            contentDescription =
+            description =
                 if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
-            size = IconButtonSize.Large,
             enabled = canSelectAll,
             tint =
                 if (allSelected) MiuixTheme.colorScheme.primary
