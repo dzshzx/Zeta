@@ -112,7 +112,7 @@ func detailBlock(c *ui.Context, text string) {
 	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding).Children(func() {
 		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.DialogBlock}.Paint(ui.Scroll(c)).FillWidth().MaxHeight(260)
 		box.Children(func() {
-			ui.Text(c, text).FontSize(12).LineHeight(1.25).Font(widget.Mono).TextColor(k.Text.Alpha(0.8)).Padding(10, 12).Selectable()
+			ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.25).Font(widget.Mono).TextColor(k.Text.Alpha(0.8)).Padding(10, 12).Selectable()
 		})
 	})
 }
@@ -423,7 +423,9 @@ func elicitField(c *ui.Context, field prompt.Field, f *promptForm) {
 		})
 	}
 	if why := f.errors[field.Key]; why != "" {
-		ui.Text(c, why).FontSize(widget.SizeBodyXS).TextColor(k.Error).Padding(2, widget.DialogPadding, 4, widget.DialogPadding)
+		ui.Box(c).FillWidth().Padding(2, widget.DialogPadding, 4, widget.DialogPadding).Children(func() {
+			widget.InlineError(c, why)
+		})
 	}
 }
 

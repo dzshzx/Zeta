@@ -56,22 +56,21 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	h := a.harness(p)
 	title := locales.ComposerLaunchTitle(h.Names.Title)
 	widget.Dialog(c, &s.open, func() {
-		k := widget.Of(c)
 		save := false
 		widget.DialogTitle(c, title, "")
-		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-			if h.Caps.Sandbox {
-				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, locales.ClaudecfgSandbox()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
-					widget.Switch(c.Key("launch-sandbox"), &s.sandbox).Label(locales.ClaudecfgSandbox())
-				})
-			}
-			ui.Text(c, "--agent").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-			if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
-				save = true
-			}
-			ui.Text(c, "--add-dir").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-			widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
+		if h.Caps.Sandbox {
+			widget.Choice(c.Key("launch-sandbox"), locales.ClaudecfgSandbox(), "", widget.MarkSwitch, s.sandbox).
+				OnClick(func() { s.sandbox = !s.sandbox })
+		}
+		ui.Column(c).FillWidth().Padding(4, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
+			widget.FormField(c, "--agent", "", "", func() {
+				if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
+					save = true
+				}
+			})
+			widget.FormField(c, "--add-dir", "", "", func() {
+				widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
+			})
 		})
 		widget.ButtonBar(c, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })

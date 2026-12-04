@@ -187,7 +187,7 @@ func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactI
 func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactInfo) {
 	k := widget.Of(c)
 	c = c.Key(art.Name)
-	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Grow(1).Basis(0).MinWidth(0).Clip()
+	card := widget.CardSurface(k).Paint(ui.Column(c)).Grow(1).Basis(0).MinWidth(0).Clip()
 	card.Children(func() {
 		black := ui.RGB(0, 0, 0)
 		ui.Column(c).FillWidth().Height(artifactPreviewHeight).Padding(14, 18, 0, 18).Clip().
@@ -239,7 +239,7 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 			} else {
 				chip = ui.Row(c.Key(art.Name))
 			}
-			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(8).Background(bg).Children(func() {
+			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(widget.RadiusMD).Background(bg).Children(func() {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 				if art.Path != "" {
@@ -273,16 +273,17 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 		}
 	}
 	widget.HeaderWith(c, d.name, func() { a.back(p) }, right)
-	k := widget.Of(c)
 	switch {
 	case d.failed != nil:
-		ui.Box(c).Grow(1).Center().Padding(24).Children(func() {
-			ui.Text(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed))).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			widget.PageMessage(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", "", nil)
 		})
 	case d.content != nil:
 		artifactDocBody(c, d)
 	default:
-		ui.Box(c).Grow(1).Center().Children(func() { widget.Spinner(c).Size(20, 20) })
+		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
+			widget.LoadingCenter(c, "")
+		})
 	}
 }
 
@@ -294,7 +295,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 			d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
 		} else {
 			for i, chunk := range d.chunks {
-				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(13).LineHeight(1.5).TextColor(k.Text).Selectable()
+				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).Selectable()
 				if !d.wrapLines {
 					el.NoWrap()
 				}
@@ -305,17 +306,26 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 				TextColor(k.Secondary).Padding(12, 0, 0, 0)
 		}
 	}
-	if isMarkdown || d.wrapLines {
+	if isMarkdown {
 		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(renderBody)
 		})
 		return
 	}
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
-		box := ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth()
-		widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(box)
+		var box ui.Element
+		if d.wrapLines {
+			box = ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).FillWidth()
+		} else {
+			box = ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth()
+		}
+		widget.CardSurface(k).Paint(box)
 		box.Children(func() {
-			ui.Column(c).Padding(16, 20).Children(renderBody)
+			col := ui.Column(c).Padding(16, 20)
+			if d.wrapLines {
+				col.FillWidth()
+			}
+			col.Children(renderBody)
 		})
 	})
 }

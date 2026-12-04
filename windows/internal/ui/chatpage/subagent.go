@@ -68,11 +68,11 @@ func (v *subagentView) follow(s chat.Subagent) {
 
 // subagentState 是概要卡片上的状态：核心给的结论（conv.subagent 的 state）换成文案，在跑和结局照任务的说法（taskState）。
 // 还没推来时是正在读取。协同工作板的成员照看板的说法（工作中、等待、已终止）。
-func subagentState(s chat.Subagent) (string, tone) {
+func subagentState(s chat.Subagent) (string, widget.StatusTone) {
 	if s.SwarmStatus != "" {
-		t := toneQuiet
+		t := widget.StatusDisabled
 		if s.State == sessionproto.SubagentRunning {
-			t = toneRunning
+			t = widget.StatusRunning
 		}
 		return chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), t
 	}
@@ -82,15 +82,15 @@ func subagentState(s chat.Subagent) (string, tone) {
 	case sessionproto.SubagentCompleted, sessionproto.SubagentFailed, sessionproto.SubagentStopped:
 		return taskState(tasks.State(s.State), false)
 	case sessionproto.SubagentReadFailed:
-		return locales.SubagentStateReadFailed(), toneFailed
+		return locales.SubagentStateReadFailed(), widget.StatusError
 	case sessionproto.SubagentMissing:
-		return locales.SubagentStateMissing(), toneQuiet
+		return locales.SubagentStateMissing(), widget.StatusDisabled
 	case sessionproto.SubagentLoading, "":
 		// 空串是第一次推送还没到
-		return locales.SubagentStateLoading(), toneQuiet
+		return locales.SubagentStateLoading(), widget.StatusDisabled
 	}
 	// unfinished 和认不出的值（核心以后加的）
-	return locales.SubagentStateUnfinished(), toneQuiet
+	return locales.SubagentStateUnfinished(), widget.StatusDisabled
 }
 
 // noStepsText 是一步都还没有、又不在跑时的说明：failed 是这边没看上的原因，别的照核心给的状态说。
@@ -197,10 +197,10 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 			})
 			state, stateTone := subagentState(s)
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
-				if stateTone == toneRunning {
-					widget.Spinner(c).Size(14, 14)
+				if stateTone == widget.StatusRunning {
+					widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 				}
-				ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(stateTone.color(k))
+				ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(widget.StatusTextColor(k, stateTone))
 			})
 		})
 		if task != nil {
@@ -233,21 +233,24 @@ func promptBlock(c *ui.Context, v *subagentView, prompt string) {
 
 // noSteps 是一步都还没有时的卡片：在跑时是「正在工作」，不然说明为什么没有。
 func noSteps(c *ui.Context, v *subagentView, s chat.Subagent) {
-	k := widget.Of(c)
-	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16)
-	card.Children(func() {
-		if s.State == sessionproto.SubagentRunning {
-			working(c).Padding(14, 24)
-			return
+	widget.Group(c, "", "", func(l *widget.List) {
+		switch {
+		case s.State == sessionproto.SubagentRunning:
+			widget.LoadingRow(l, locales.SubagentWorking())
+		case v.failed != "", s.State == sessionproto.SubagentReadFailed:
+			widget.ErrorRow(l, noStepsText(s, v.failed), "", nil)
+		case s.State == sessionproto.SubagentLoading, s.State == "":
+			widget.LoadingRow(l, locales.CommonLoading())
+		default:
+			widget.EmptyRow(l, noStepsText(s, v.failed))
 		}
-		ui.Text(c, noStepsText(s, v.failed)).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Padding(14, 16)
 	})
 }
 
 // working 是在跑时步骤末尾转着的那一行，边距由调用方定。
 func working(c *ui.Context) ui.Element {
 	return ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		widget.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 		ui.Text(c, locales.SubagentWorking()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary)
 	})
 }

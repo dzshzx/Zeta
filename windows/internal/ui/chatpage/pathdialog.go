@@ -49,20 +49,14 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 		widget.DialogTitle(c, locales.PathDialogTitle(name), locales.PathDialogHint())
 		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).
 			Children(func() {
-				// 查到的结果跟在输入框末尾，边框和底色连着它画
-				field := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 10, 0, 0).Radius(8).Border(1, k.Divider).Background(k.Card)
-				field.Children(func() {
-					in := widget.LineInput(c.Key("path"), &d.input, 1).Placeholder(strings.TrimRight(a.chatCwd(p), "/")+"/…").Label(locales.PathDialogPath()).
-						AutoFocus().BorderWidth(0, 0, 0, 0).Grow(1).OnSubmit(func() { a.attachPath(p) })
-					if in.Focused() {
-						field.BorderColor(k.Primary)
-					}
+				placeholder := strings.TrimRight(a.chatCwd(p), "/") + "/…"
+				widget.InputWithEnd(c, "path", &d.input, placeholder, locales.PathDialogPath(), false, func() {
 					if label, color := pathKindLabel(k, r, d.input); label != "" {
-						ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(color).Shrink(0)
+						ui.Text(c, label).FontSize(widget.SizeBodyS).TextColor(color).Padding(0, 4, 0, 0).Shrink(0)
 					}
-				})
+				}).AutoFocus().OnSubmit(func() { a.attachPath(p) })
 				if r.problem != "" {
-					ui.Text(c, r.problem).FontSize(widget.SizeBodyS).TextColor(k.Error).FillWidth().Padding(4, 0, 0, 0)
+					widget.InlineError(c, r.problem)
 				}
 			})
 		widget.ButtonBar(c, func() {

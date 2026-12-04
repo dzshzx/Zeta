@@ -205,35 +205,25 @@ func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
 	}
 }
 
-// mcpHeader 是面板顶上一行：左边标题，右边一个小按钮（刷新或取消）。
-func mcpHeader(c *ui.Context, title string, end func()) {
-	k := widget.Of(c)
-	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-		ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-		end()
-	})
-}
-
 // mcpListView 是面板的列表：标题和刷新、说明，读取中、出错或空着时的一句，服务器一行行，Zeta 挂的一组在最后。
 func (a *Page) mcpListView(c *ui.Context, p *chatPane) {
 	s := &p.mcp
 	k := widget.Of(c)
-	ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 12, widget.DialogPadding).Gap(6).Shrink(0).Children(func() {
-		mcpHeader(c, locales.McpTitle(), func() {
-			if s.loading && s.servers != nil {
-				widget.Spinner(c).Size(14, 14)
-			}
-			widget.SmallButton(c.Key("mcp-refresh"), locales.CommonRefresh()).Disabled(s.loading).OnClick(func() { a.refreshMCP(p) })
-		})
-		ui.Text(c, locales.McpSummary(a.hub.Name(p.src.Backend))).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Secondary)
-		if s.failed != nil {
-			widget.Notice(c, clientlocales.ErrorText(s.failed), widget.Failure).Margin(6, 0, 0, 0)
+	widget.DialogTitleWith(c, locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
+		if s.loading && s.servers != nil {
+			widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 		}
+		widget.SmallButton(c.Key("mcp-refresh"), locales.CommonRefresh()).Disabled(s.loading).OnClick(func() { a.refreshMCP(p) })
 	})
+	if s.failed != nil {
+		ui.Box(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Shrink(0).Children(func() {
+			widget.Notice(c, clientlocales.ErrorText(s.failed), widget.Failure)
+		})
+	}
 	switch {
 	case s.servers == nil && s.loading:
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(16, widget.DialogPadding).Children(func() {
-			widget.Spinner(c).Size(16, 16)
+			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
 			ui.Text(c, locales.McpLoading()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 		})
 	case s.servers != nil && len(s.servers) == 0:
@@ -312,7 +302,7 @@ func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MC
 // mcpAction 是一行右边的操作：进行中或连接中转圈，不然照核心给的 action：开关（status 为 connected 时开着）、「登录」、「重连」，没有就不画。
 func (a *Page) mcpAction(c *ui.Context, p *chatPane, srv coreapi.MCPServer) {
 	if p.mcp.busy[srv.Name] || (srv.Action == "" && (srv.Status == "pending" || srv.Status == "connecting")) {
-		widget.Spinner(c).Size(16, 16).Shrink(0)
+		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Shrink(0)
 		return
 	}
 	name := srv.Name
@@ -350,47 +340,6 @@ func mcpTone(status string) widget.StatusTone {
 	return widget.StatusDisabled
 }
 
-// mcpCopiedFeedback 是复制登录网址后按钮显示对勾与「已复制」的时长。
-const mcpCopiedFeedback = 1500 * time.Millisecond
-
-// mcpCopyButton 是带 1.5 秒对勾/已复制反馈的「复制登录网址」按钮。
-func mcpCopyButton(c *ui.Context, l *mcpLogin) {
-	var rem time.Duration
-	if !l.copiedAt.IsZero() {
-		rem = mcpCopiedFeedback - c.Now().Sub(l.copiedAt)
-	}
-	copied := rem > 0
-	label := locales.McpLoginCopy()
-	if copied {
-		label = locales.CommonCopied()
-	}
-	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("mcp-copy")).Label(label).Radius(8).Padding(5, 12).Gap(6).
-		Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
-	fill := k.Card
-	switch {
-	case b.Pressed():
-		fill = k.Press
-	case b.Hovered():
-		fill = k.Hover
-	}
-	widget.Surface{Shape: widget.Rounded(8, 2.5), Fill: fill, Edge: k.Edge}.Paint(b)
-	b.Children(func() {
-		if copied {
-			ui.Icon(c, widget.IconOK).Size(14, 14).TextColor(k.PrimaryText).Shrink(0)
-		}
-		ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine()
-	})
-	if b.Clicked() {
-		c.Services().WriteClipboard(l.url)
-		l.copiedAt = c.Now()
-		rem = mcpCopiedFeedback
-	}
-	if rem > 0 {
-		c.After(rem)
-	}
-}
-
 // mcpLoginView 是登录视图：标题、说明与快捷操作，要贴网址时一个输入框，交回没成的原因用 Notice 提示；
 // 底部 ButtonBar 成对放「取消」和主操作（「提交」或「刷新」）。
 func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
@@ -421,7 +370,7 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 		})
 		ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
 			widget.SmallButton(c, locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
-			mcpCopyButton(c, l)
+			widget.CopyButton(c.Key("mcp-copy"), &l.copiedAt, locales.McpLoginCopy(), l.url, true)
 		})
 		in := widget.LineInput(c.Key("mcp-callback"), &l.input, 3).Placeholder(locales.McpLoginPlaceholder()).Label(locales.McpLoginPlaceholder()).
 			Disabled(l.working).AutoFocus()
@@ -438,7 +387,7 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 	})
 	widget.ButtonBar(c, func() {
 		if l.working {
-			widget.Spinner(c).Size(16, 16).AlignSelf(ui.Center)
+			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).AlignSelf(ui.Center)
 		}
 		widget.DialogButton(c.Key("mcp-login-cancel"), locales.CommonCancel(), widget.Plain).OnClick(func() { s.login = nil })
 		widget.DialogButton(c, locales.McpLoginSubmit(), widget.Recommend).Disabled(l.working || strings.TrimSpace(l.input) == "").OnClick(func() { a.mcpSubmit(p) })

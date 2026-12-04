@@ -85,7 +85,7 @@ func (a *Page) todoStrip(c *ui.Context, p *chatPane) {
 				widget.FoldChevron(c, s.expanded, 16)
 			})
 			head.OnClick(func() { s.expanded = !s.expanded })
-			widget.FlatButton(c, widget.IconClose, locales.TodoDismiss(), 32, 16).OnClick(func() { s.dismissed = l })
+			widget.FlatButton(c, widget.IconClose, locales.TodoDismiss(), widget.FlatMD, widget.FlatIconMD).OnClick(func() { s.dismissed = l })
 		})
 		if !s.expanded {
 			return

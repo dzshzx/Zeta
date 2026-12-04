@@ -8,7 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
-	"github.com/egoist/mygo/ui"
 )
 
 // 后台任务页上的说法（同手机版 TaskLabels.kt）。
@@ -53,44 +52,21 @@ func taskTitle(t tasks.Task) string {
 	return taskKind(t)
 }
 
-// tone 是状态文字的颜色档位。
-type tone int
-
-const (
-	toneQuiet   tone = iota // 已停止、已结束这类：淡色
-	toneRunning             // 运行中
-	toneDone                // 已完成
-	toneFailed              // 失败
-)
-
-// color 是这一档的文字色（统一走 widget.StatusTextColor，已完成不上色）。
-func (t tone) color(k *widget.Colors) ui.Color {
-	switch t {
-	case toneRunning:
-		return widget.StatusTextColor(k, widget.StatusRunning)
-	case toneDone:
-		return widget.StatusTextColor(k, widget.StatusNeutral)
-	case toneFailed:
-		return widget.StatusTextColor(k, widget.StatusError)
-	}
-	return widget.StatusTextColor(k, widget.StatusDisabled)
-}
-
 // taskState 是任务状态的说法和颜色档位（子代理页照它说，见 subagentState）。stopping：正在停止。
-func taskState(s tasks.State, stopping bool) (string, tone) {
+func taskState(s tasks.State, stopping bool) (string, widget.StatusTone) {
 	switch {
 	case stopping:
-		return locales.TasksStateStopping(), toneRunning
+		return locales.TasksStateStopping(), widget.StatusRunning
 	case s == tasks.StateRunning:
-		return locales.TasksStateRunning(), toneRunning
+		return locales.TasksStateRunning(), widget.StatusRunning
 	case s == tasks.StateCompleted:
-		return locales.TasksStateCompleted(), toneDone
+		return locales.TasksStateCompleted(), widget.StatusNeutral
 	case s == tasks.StateFailed:
-		return locales.TasksStateFailed(), toneFailed
+		return locales.TasksStateFailed(), widget.StatusError
 	case s == tasks.StateStopped:
-		return locales.TasksStateStopped(), toneQuiet
+		return locales.TasksStateStopped(), widget.StatusDisabled
 	}
-	return locales.TasksStateEnded(), toneQuiet
+	return locales.TasksStateEnded(), widget.StatusDisabled
 }
 
 // taskSummary 是列表里的说明行：「后台命令 · 已运行 2 分 05 秒」「子代理 · 已完成 · 用时 6 秒」。now 是毫秒。

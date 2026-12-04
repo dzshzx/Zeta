@@ -394,10 +394,10 @@ func TestTokenizeSwarmText(t *testing.T) {
 	}
 }
 
-// TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的真实浅色 PNG 预览图。
+// TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的浅色与深色 PNG 预览图。
 func TestSwarmBoardPreviews(t *testing.T) {
 	dir := uitest.PreviewDir()
-	look := uitest.Looks[0] // zh-Hans 浅色
+	looks := uitest.PreviewLooks(dir, uitest.Look{Lang: "zh-Hans", Dark: false}, uitest.Look{Lang: "zh-Hans", Dark: true})
 	pushPreview := `{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":16,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":12,"total":16,"lastPostTime":"21:53",
 		"plan":{
@@ -423,23 +423,25 @@ func TestSwarmBoardPreviews(t *testing.T) {
 		name     string
 		messages bool
 	}{
-		{"swarm-overview-light", false},
-		{"swarm-messages-light", true},
+		{"swarm-overview", false},
+		{"swarm-messages", true},
 	} {
-		i18n.SetLocaleFunc(nil)
-		f := newChatFixture(t)
-		f.newChat(t)
-		f.push(`"process":true,` + sampleSwarmStateJSON)
-		f.click(t, "查看协同工作板")
-		f.pushSwarm(pushPreview)
-		if scene.messages {
-			f.click(t, "消息板 (16)")
+		for _, look := range looks {
+			i18n.SetLocaleFunc(nil)
+			f := newChatFixture(t)
+			f.newChat(t)
+			f.push(`"process":true,` + sampleSwarmStateJSON)
+			f.click(t, "查看协同工作板")
+			f.pushSwarm(pushPreview)
+			if scene.messages {
+				f.click(t, "消息板 (16)")
+			}
+			look.Speak(t, f.tt)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
+			f.tt.SetDark(look.Dark)
+			f.tt.Advance(2 * time.Second)
+			f.tt.Frame()
+			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}
-		look.Speak(t, f.tt)
-		f.tt.SetTitleBar(uitest.WindowTitleBar)
-		f.tt.SetDark(look.Dark)
-		f.tt.Advance(2 * time.Second)
-		f.tt.Frame()
-		uitest.SavePreview(t, dir, scene.name+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 	}
 }

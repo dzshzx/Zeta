@@ -29,7 +29,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 固定的 Key：上面的状态条、排队条随对话忙闲来去，输入栏不跟着它们的个数换身份，不然正在组字的输入法会被打断
 	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c.Key("composer"))).FillWidth().Padding(8, 10).Gap(2).
-		Shadow(0, 2, 16, 0, composerShadow(k)).Children(func() {
+		Shadow(0, 2, 16, 0, k.PanelShadow).Children(func() {
 		a.slashList(c, p)
 		a.composerAttachments(c, p)
 		_, winH := c.Size()
@@ -152,8 +152,8 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 				attachedImage(c.Key("image/"+strconv.Itoa(im.id)), im, func() { a.viewDraftImage(p, im) }, func() { at.removeImage(im.id) })
 			}
 			for i := range at.loading {
-				ui.Box(c.Key("loading/"+strconv.Itoa(i))).Size(64, 64).Radius(12).Background(widget.Of(c).Chip).Center().
-					Children(func() { widget.Spinner(c).Size(18, 18) })
+				ui.Box(c.Key("loading/"+strconv.Itoa(i))).Size(64, 64).Radius(widget.RadiusLG).Background(widget.Of(c).Chip).Center().
+					Children(func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) })
 			}
 		})
 	})
@@ -179,7 +179,7 @@ func attachedFile(c *ui.Context, f *draftFile, remove func()) {
 		}
 		ui.Icon(c, icon).Size(16, 16).TextColor(color).Shrink(0)
 		ui.Text(c, f.label()).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-		widget.FlatButton(c, widget.IconClose, locales.CommonRemove(), 28, 14).OnClick(remove)
+		widget.FlatButton(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM).OnClick(remove)
 	})
 }
 
@@ -196,7 +196,7 @@ func attachedPicture(c *ui.Context, f *draftFile, view, remove func()) {
 	case f.failed != "":
 		overlay = func() { ui.Icon(c, widget.IconClose).Size(18, 18).TextColor(widget.Of(c).Error) }
 	case f.uploading() || f.encoding:
-		overlay = func() { widget.Spinner(c).Size(18, 18) }
+		overlay = func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) }
 	}
 	var thumb *ui.Bitmap
 	if f.shrunk != nil {
@@ -210,7 +210,7 @@ func attachedPicture(c *ui.Context, f *draftFile, view, remove func()) {
 func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay func(), view, remove func()) {
 	k := widget.Of(c)
 	ui.Box(c).Size(64, 64).Shrink(0).Children(func() {
-		box := ui.Box(c).Size(64, 64).Radius(12).Clip().Background(k.Chip).Label(label)
+		box := ui.Box(c).Size(64, 64).Radius(widget.RadiusLG).Clip().Background(k.Chip).Label(label)
 		if thumb != nil {
 			box.Cursor(ui.CursorPointer).Role(ui.RoleButton).OnClick(view)
 		}
@@ -580,18 +580,18 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 	contextText := cmp.Or(comp.FormatContextSummary(u), "—")
 	widget.StatLine(c, locales.ComposerContext(), contextText)
 	if u.Fraction != nil {
-		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(k, u.Level)).Label(locales.ComposerContextUsage())
+		widget.ProgressBar(c, float32(*u.Fraction), contextColor(k, u.Level), locales.ComposerContextUsage())
 	}
-	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(12).TextColor(k.Secondary)
+	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 	ui.Divider(c)
-	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(13).Bold()
+	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(widget.SizeBodyS).Bold()
 	widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
 	widget.StatLine(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
 	widget.StatLine(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
 	widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
 	widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
 	if note := totalsNote(u, p.state.Earlier); note != "" {
-		ui.Text(c, note).FontSize(12).TextColor(k.Secondary)
+		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 	}
 	if len(u.Turns) > 0 {
 		ui.Divider(c)
