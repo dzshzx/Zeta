@@ -49,9 +49,21 @@ func Alert(c *ui.Context, open *bool, title, message string, actions ...Action) 
 
 // DialogTitle 是对话框顶上的标题和说明（说明可以空，可以多行），左对齐。
 func DialogTitle(c *ui.Context, title, message string) {
+	DialogTitleWith(c, title, message, nil)
+}
+
+// DialogTitleWith 同 DialogTitle，标题行右侧可放状态徽章或操作按钮。
+func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 	k := Of(c)
 	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Shrink(0).Children(func() {
-		ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text)
+		if right == nil {
+			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text)
+		} else {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text).Grow(1).MinWidth(0)
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
+			})
+		}
 		if message != "" {
 			ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).Selectable()
 		}
@@ -94,23 +106,23 @@ func Actions(c *ui.Context, actions ...Action) int {
 	return chosen
 }
 
-// Sheet 是一直开着的对话框（确认、提问这类）：点遮罩、按 Esc 都不关，只有按钮能回应。
-// 标题和说明（可以空，可以多行）左对齐；body 是中间的内容，超过 maxBody 高时滚动；buttons 是底下那排（用 ButtonBar 里的按钮）。
-func Sheet(c *ui.Context, title, summary string, maxBody float32, body, buttons func()) {
-	open := true
-	Dialog(c, &open, func() {
-		DialogTitle(c, title, summary)
-		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
-			ui.Column(c).FillWidth().Gap(4).Children(body)
-		})
-		ButtonBar(c, buttons)
-	})
-}
-
 // ButtonBar 是对话框底下的一排按钮：靠右，彼此 8，离两边 24、离底 20；按钮宽度跟着字。按钮在 fn 里从左往右加，
 // 主按钮最后加（在最右）。
 func ButtonBar(c *ui.Context, fn func()) {
 	ui.Row(c).FillWidth().Padding(12, DialogPadding, 20, DialogPadding).Gap(8).Justify(ui.End).Wrap().Shrink(0).Children(fn)
+}
+
+// ButtonBarWith 同 ButtonBar，左侧可放次要操作，右侧放主操作按钮。
+func ButtonBarWith(c *ui.Context, left, right func()) {
+	ui.Row(c).FillWidth().Padding(12, DialogPadding, 20, DialogPadding).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if left != nil {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(left)
+		}
+		ui.Spacer(c)
+		if right != nil {
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Justify(ui.End).Wrap().Shrink(0).Children(right)
+		}
+	})
 }
 
 // InputDialog 在 *open 为真时显示一个填一行字的对话框（Zeta 的 TextInputDialog）：标题、说明（填什么、或者哪里不对），
@@ -150,7 +162,7 @@ func Panel(c *ui.Context, title, summary string, maxBody float32, body, buttons 
 		maxBody = limit
 	}
 	Surface{Shape: ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Clip().
-		Shadow(0, 2, 16, 0, k.Shadow).Children(func() {
+		Shadow(0, 2, 16, 0, k.PanelShadow).Children(func() {
 		DialogTitle(c, title, summary)
 		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(maxBody).Shrink(1).Children(func() {
 			ui.Column(c).FillWidth().Gap(4).Children(body)

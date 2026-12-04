@@ -56,6 +56,14 @@ func PaintStep(p *ui.Painter, steps int) float32 {
 	return phase
 }
 
+// Spinner* 是转圈指示器的四档标准尺寸。
+const (
+	SpinnerXS float32 = 14
+	SpinnerSM float32 = 16
+	SpinnerMD float32 = 18
+	SpinnerLG float32 = 24
+)
+
 const spinnerSpokeCount = 12
 
 // spinnerSpokes 是 Spinner 12 条辐条的预计算单位方向表（sin, cos），避免每次重绘重复算三角函数。

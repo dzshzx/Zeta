@@ -15,12 +15,6 @@ func PrimaryButton(c *ui.Context, label string) ui.Element {
 	return button(c, label, kindPrimary, true)
 }
 
-// Button 是大号次按钮。
-func Button(c *ui.Context, label string) ui.Element { return button(c, label, kindPlain, true) }
-
-// DangerButton 是大号的危险操作按钮：红底白字。
-func DangerButton(c *ui.Context, label string) ui.Element { return button(c, label, kindDanger, true) }
-
 // SmallPrimaryButton 是小号主按钮（行里的「添加」「保存」这类）。
 func SmallPrimaryButton(c *ui.Context, label string) ui.Element {
 	return button(c, label, kindPrimary, false)
@@ -40,7 +34,6 @@ const (
 	kindPlain buttonKind = iota
 	kindPrimary
 	kindDanger
-	kindDialog       // 对话框里的普通按钮
 	kindDialogDanger // 对话框里的危险操作
 )
 
@@ -52,7 +45,7 @@ func DialogButton(c *ui.Context, label string, style Style) ui.Element {
 	case Destructive:
 		return button(c, label, kindDialogDanger, true)
 	}
-	return button(c, label, kindDialog, true)
+	return button(c, label, kindPlain, true)
 }
 
 func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element {
@@ -109,6 +102,37 @@ func IconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
 // ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
 func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
 	return iconButtonTinted(c, icon, label, active, Of(c).Primary)
+}
+
+// CopyButton 是小号胶囊复制按钮：点击复制 text，并在 1.5 秒内显示对勾与「已复制」反馈。
+func CopyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
+	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+		return smallCopyButton(c, b, icon, shown, copied)
+	})
+}
+
+func smallCopyButton(c *ui.Context, b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+	k := Of(c)
+	b.Label(shown).Radius(RadiusPill).MinWidth(48).MinHeight(28).Padding(4, 12).Gap(6).
+		Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+	fill := k.Button
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.Text, 0.14)
+		case b.Hovered():
+			fill = fill.Mix(k.Text, 0.08)
+		}
+	}
+	b.Background(fill).Border(1, k.Divider)
+	b.Children(func() {
+		if copied {
+			ui.Icon(c, icon).Size(14, 14).TextColor(k.Primary).Shrink(0)
+		}
+		ui.Text(c, shown).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.Text).SingleLine()
+	})
+	return b
 }
 
 // CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
@@ -182,13 +206,8 @@ func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, s
 	return b
 }
 
-// ChipButton 是输入栏下面那排小圆钮（COUI 的 IconChip，BarButtons.kt）：28 的圆，container8 底，图标 16、次要文字色。
+// Chip 给按钮 b（ButtonBase，或菜单的触发器）输入栏小圆钮的样子和图标（28 的圆，图标 16）。
 // tint 不是零值时图标用它、底是它的淡色（权限模式的盾牌）。
-func ChipButton(c *ui.Context, icon *ui.SVG, label string, tint ui.Color) ui.Element {
-	return Chip(c, ui.ButtonBase(c), icon, label, tint)
-}
-
-// Chip 给按钮 b（ButtonBase，或菜单的触发器）ChipButton 的样子和图标。
 func Chip(c *ui.Context, b ui.Element, icon *ui.SVG, label string, tint ui.Color) ui.Element {
 	k := Of(c)
 	fill, ink := k.Chip, k.Secondary
@@ -214,6 +233,14 @@ func chipTint(k *Colors) float32 {
 	}
 	return 0.15
 }
+
+// Flat* 是 FlatButton、FlatToggleButton 与 FlatCopyButton 的两档标准尺寸。
+const (
+	FlatSM     float32 = 24
+	FlatIconSM float32 = 14
+	FlatMD     float32 = 32
+	FlatIconMD float32 = 16
+)
 
 // FlatButton 是平的圆形图标按钮（消息下面的复制这类，FlatIconButton）：size 的圆，没有底色，悬停时淡淡一层；
 // 图标 icon 大小 iconSize、次要文字色。
@@ -401,7 +428,10 @@ func SearchField(c *ui.Context, value *string, label string) ui.Element {
 		if *value != "" {
 			clear := ui.ButtonBase(c).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).
 				Tooltip(locales.WidgetClear()).Cursor(ui.CursorPointer).Shrink(0)
-			if clear.Hovered() {
+			switch {
+			case clear.Pressed():
+				clear.Background(k.Press)
+			case clear.Hovered():
 				clear.Background(k.Hover)
 			}
 			clear.Children(func() { ui.Icon(c, IconClose).Size(12, 12).TextColor(k.Secondary) })
@@ -422,7 +452,10 @@ func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tin
 	}
 	trigger.Label(label).Tooltip(label).Height(30).Radius(999).Padding(0, 8, 0, 10).Gap(5).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).Shrink(0)
-	if trigger.Hovered() {
+	switch {
+	case trigger.Pressed():
+		trigger.Background(k.Press)
+	case trigger.Hovered():
 		trigger.Background(k.Hover)
 	}
 	trigger.Children(func() {

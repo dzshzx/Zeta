@@ -11,7 +11,7 @@ type Menu struct {
 	parts ui.MenuParts
 }
 
-// MenuButton 是点开一个菜单的按钮：trigger 给按钮样子和内容（比如 Pill、ChipButton 那样的），build 加菜单项。
+// MenuButton 是点开一个菜单的按钮：trigger 给按钮样子和内容（比如 Pill、Chip 那样的），build 加菜单项。
 // 菜单开着没有，由它自己记。
 func MenuButton(c *ui.Context, trigger func(t ui.Element), build func(m *Menu)) ui.Element {
 	holder := ui.Box(c).Shrink(0)
