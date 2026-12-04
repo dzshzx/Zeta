@@ -10,10 +10,10 @@ import (
 )
 
 // TestAgyPermPreviews 在设了 ZETA_PREVIEW_DIR 时把 Antigravity 对话的权限菜单（全部放行关着、开着、设置锁定）和
-// 收起菜单时开着全部放行的输入栏画成 PNG（简体中文浅色）；不设时只搭场景、不画。状态是推给中枢的 conv.state。
+// 收起菜单时开着全部放行的输入栏画成 PNG（浅色、深色）；不设时只搭场景、不画。状态是推给中枢的 conv.state。
 func TestAgyPermPreviews(t *testing.T) {
 	dir := uitest.PreviewDir()
-	look := uitest.Looks[0]
+	looks := uitest.PreviewLooks(dir, uitest.Look{Lang: "zh-Hans", Dark: false}, uitest.Look{Lang: "zh-Hans", Dark: true})
 	for _, scene := range []struct {
 		name, allowAll string
 		open           bool
@@ -23,16 +23,18 @@ func TestAgyPermPreviews(t *testing.T) {
 		{"menu-allow-locked", `{"on":true,"locked":true}`, true},
 		{"composer-allow-on", `{"on":true,"locked":false}`, false},
 	} {
-		i18n.SetLocaleFunc(nil)
-		f := agyChat(t, scene.allowAll)
-		if scene.open {
-			f.click(t, "自动判断")
+		for _, look := range looks {
+			i18n.SetLocaleFunc(nil)
+			f := agyChat(t, scene.allowAll)
+			if scene.open {
+				f.click(t, "自动判断")
+			}
+			look.Speak(t, f.tt)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
+			f.tt.SetDark(look.Dark)
+			f.tt.Advance(2 * time.Second)
+			f.tt.Frame()
+			uitest.SavePreview(t, dir, "agy-chat-"+scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}
-		look.Speak(t, f.tt)
-		f.tt.SetTitleBar(uitest.WindowTitleBar)
-		f.tt.SetDark(look.Dark)
-		f.tt.Advance(2 * time.Second)
-		f.tt.Frame()
-		uitest.SavePreview(t, dir, "agy-chat-"+scene.name+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 	}
 }

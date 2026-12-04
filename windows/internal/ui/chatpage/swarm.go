@@ -149,7 +149,6 @@ func swarmStripDetail(s *coreapi.SwarmState) string {
 
 // swarmEntryCard 是后台任务页顶部的一行协同工作板入口：展示标题、状态计数与告警数，点击压栈进看板页。
 func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmState) {
-	k := widget.Of(c)
 	title := cmp.Or(swarmStateTitle(swarm), locales.TasksSwarmTitle())
 	summary := swarmEntrySummary(swarm, c.Locale())
 	widget.Group(c, locales.TasksSwarmTitle(), "", func(l *widget.List) {
@@ -162,7 +161,7 @@ func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmSt
 		}
 		if swarm.AlertCount > 0 {
 			row.End = func() {
-				swarmPillBadge(c, locales.SwarmAlertCount(swarm.AlertCount), k.Warning, k.Warning.Alpha(0.12))
+				widget.Badge(c, locales.SwarmAlertCount(swarm.AlertCount), widget.StatusWarning)
 			}
 		}
 		l.Row(row)
@@ -212,12 +211,6 @@ func swarmStatusCountParts(working, waiting, ended int) []string {
 	return parts
 }
 
-func swarmPillBadge(c *ui.Context, text string, ink, fill ui.Color) {
-	ui.Row(c).Radius(999).Padding(2, 8).Background(fill).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(ink).SingleLine()
-	})
-}
-
 // swarmPage 是协同工作板看板页：顶栏 + 两页签（「总览与成员」与「消息板」），Esc 返回并停止订阅。
 func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
@@ -227,7 +220,7 @@ func (a *Page) swarmPage(c *ui.Context, p *chatPane, v *swarmView) {
 	}
 	title := cmp.Or(strings.TrimSpace(board.Title), swarmStateTitle(p.state.Swarm), locales.TasksSwarmTitle())
 	meta := swarmHeaderMeta(board, p.state.Swarm)
-	swarmHeader(c, title, meta, func() { a.back(p) })
+	widget.HeaderSubtitle(c, title, meta, func() { a.back(p) }, nil)
 
 	memberCount := len(board.Members)
 	if !board.Loaded && p.state.Swarm != nil {
@@ -259,19 +252,6 @@ func swarmHeaderMeta(board chat.SwarmBoard, fallback *coreapi.SwarmState) string
 		parts = append(parts, locales.SwarmLastPost(t))
 	}
 	return strings.Join(parts, " · ")
-}
-
-func swarmHeader(c *ui.Context, title, meta string, back func()) {
-	k := widget.Of(c)
-	widget.TitleRow(c).Children(func() {
-		widget.IconButton(c, widget.IconBack, locales.WidgetBack()).OnClick(back)
-		ui.Text(c, title).FontSize(widget.SizeHeadlineS).FontWeight(widget.Medium).TextColor(k.Text).
-			SingleLine().Ellipsis("…").Shrink(1)
-		if meta != "" {
-			ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).
-				SingleLine().Ellipsis("…").Shrink(1).Margin(0, 0, 0, 6)
-		}
-	})
 }
 
 func swarmTabBar(c *ui.Context, v *swarmView, memberCount, msgCount int) {
@@ -336,7 +316,7 @@ func (a *Page) swarmOverviewBody(c *ui.Context, p *chatPane, v *swarmView, board
 	widget.Body(c, "swarm/overview", func() {
 		swarmBoardNotices(c, v, board)
 		if !board.Loaded && v.watchFailed == "" {
-			widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.CommonLoading()) })
+			widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 			return
 		}
 		if board.RemoteUnsupported && len(board.Members) == 0 {
@@ -567,7 +547,7 @@ func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat
 		} else {
 			row = ui.Row(c.Key("member/" + m.Name))
 		}
-		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(8).Children(func() {
+		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(widget.RadiusMD).Children(func() {
 			swarmMemberLeft(c, m, ended, hasAlert)
 			swarmMemberRight(c, m, convID != "")
 		})

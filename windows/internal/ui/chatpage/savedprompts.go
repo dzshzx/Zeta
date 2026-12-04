@@ -77,8 +77,11 @@ func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, fi
 	u := &a.prompts
 	ui.Row(c).FillWidth().Padding(0, 8, 0, 0).AlignItems(ui.Center).Children(func() {
 		pick := ui.ButtonBase(c).Label(pr.DisplayName()).Grow(1).MinWidth(0).Padding(8, 4, 8, widget.DialogPadding).AlignItems(ui.Center).
-			Radius(12).Cursor(ui.CursorPointer).FocusRingOffset(-2)
-		if pick.Hovered() {
+			Radius(widget.RadiusLG).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		switch {
+		case pick.Pressed():
+			pick.Background(k.Press)
+		case pick.Hovered():
 			pick.Background(k.Hover)
 		}
 		pick.OnClick(func() {
@@ -92,13 +95,15 @@ func (a *Page) promptRow(c *ui.Context, p *chatPane, pr settings.SavedPrompt, fi
 				title, lines = strings.TrimSpace(pr.Name), 1
 			}
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-				ui.Text(c, title).FontSize(14.5).LineHeight(1.38).FontWeight(widget.Medium).TextColor(k.Text).MaxLines(lines).Ellipsis("…")
+				ui.Text(c, title).FontSize(widget.SizeBodyM).LineHeight(1.38).FontWeight(widget.Medium).TextColor(k.Text).MaxLines(lines).Ellipsis("…")
 				if named {
-					ui.Text(c, strings.TrimSpace(pr.Text)).FontSize(12.5).LineHeight(1.36).TextColor(k.Secondary).MaxLines(2).Ellipsis("…")
+					ui.Text(c, strings.TrimSpace(pr.Text)).FontSize(widget.SizeBodyS).LineHeight(1.36).TextColor(k.Secondary).MaxLines(2).Ellipsis("…")
 				}
 			})
 		})
-		widget.MenuButton(c, func(t ui.Element) { widget.FlatButtonOf(c, t, widget.IconMore, locales.SavedPromptsMore(), 36, 20) }, func(m *widget.Menu) {
+		widget.MenuButton(c, func(t ui.Element) {
+			widget.FlatButtonOf(c, t, widget.IconMore, locales.SavedPromptsMore(), widget.FlatMD, widget.FlatIconMD)
+		}, func(m *widget.Menu) {
 			a.promptActions(m, pr, first, last)
 		})
 	})
@@ -128,7 +133,6 @@ func (a *Page) promptEditor(c *ui.Context) {
 	if d == nil {
 		return
 	}
-	k := widget.Of(c)
 	problem := settings.PromptProblem(a.hub.Prompts(), d.name, d.text, d.id)
 	title := locales.SavedPromptsEditTitle()
 	if d.id == "" {
@@ -141,7 +145,7 @@ func (a *Page) promptEditor(c *ui.Context) {
 			widget.LineInput(c.Key("text"), &d.text, 8).Placeholder(locales.SavedPromptsText()).Label(locales.SavedPromptsText()).MinHeight(96)
 			// 空着时不报错，「保存」变灰就够了
 			if problem != "" && d.text != "" {
-				ui.Text(c, problem).FontSize(widget.SizeBodyS).TextColor(k.Error).Padding(8, 0, 0, 0)
+				widget.InlineError(c, problem)
 			}
 		})
 		widget.ButtonBar(c, func() {

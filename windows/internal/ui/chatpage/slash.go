@@ -150,7 +150,7 @@ func (a *Page) slashList(c *ui.Context, p *chatPane) {
 // slashRow 是一条命令：主题色的「/命令」和参数提示一行，说明在下一行（同 Composer.kt 的 SlashSuggestionRow）；选中的那条有底色。
 func slashRow(c *ui.Context, cmd chat.Command, chosen bool) ui.Element {
 	k := widget.Of(c)
-	row := ui.Column(c).Label("/"+cmd.Name).Role(ui.RoleButton).FillWidth().Padding(7, 8).Radius(12).Gap(1).Cursor(ui.CursorPointer)
+	row := ui.Column(c).Label("/"+cmd.Name).Role(ui.RoleButton).FillWidth().Padding(7, 8).Radius(widget.RadiusLG).Gap(1).Cursor(ui.CursorPointer)
 	if chosen || row.Hovered() {
 		row.Background(k.Hover)
 	}

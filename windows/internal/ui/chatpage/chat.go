@@ -273,32 +273,16 @@ func backToBottom(c *ui.Context, p *chatPane) {
 	if p.list.AtEnd() {
 		return
 	}
-	k := widget.Of(c)
 	ui.Row(c.Key("back-to-bottom")).Absolute().Left(0).Right(0).Bottom(backToBottomGap).Justify(ui.Center).PassThrough().
 		Children(func() {
-			b := widget.Surface{Shape: widget.Rounded(backToBottomSize/2, 0), Fill: k.Field, Edge: k.Edge}.
-				Paint(ui.ButtonBase(c)).Size(backToBottomSize, backToBottomSize).Justify(ui.Center).AlignItems(ui.Center).
-				Label(locales.ChatScrollToBottom()).Tooltip(locales.ChatScrollToBottom()).Cursor(ui.CursorPointer).Shadow(0, 2, 12, 0, composerShadow(k))
-			b.Children(func() {
-				// 悬停、按下时白底上再叠一层灰（同 IconButton）
-				shade := ui.Box(c).Absolute().Left(0).Top(0).Right(0).Bottom(0).Radius(backToBottomSize / 2)
-				switch {
-				case b.Pressed():
-					shade.Background(k.Press)
-				case b.Hovered():
-					shade.Background(k.Hover)
-				}
-				ui.Icon(c, widget.IconArrowDown).Size(16, 16).TextColor(k.Text)
-			})
-			b.OnClick(p.list.ScrollToEnd)
+			widget.FloatingButton(c, widget.IconArrowDown, "").
+				Label(locales.ChatScrollToBottom()).Tooltip(locales.ChatScrollToBottom()).
+				OnClick(p.list.ScrollToEnd)
 		})
 }
 
-// backToBottomSize 是「回到底部」的直径，backToBottomGap 是它离列表底边（输入栏上沿）多远。
-const (
-	backToBottomSize = 32
-	backToBottomGap  = 8
-)
+// backToBottomGap 是「回到底部」离列表底边（输入栏上沿）多远。
+const backToBottomGap = 8
 
 // chatWidth 是输入栏一带最宽多少，和聊天列表的内容一样宽。
 const chatWidth = 768 + 24
@@ -338,7 +322,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 			return
 		}
 		// 新对话还没发消息：这一行能点，换一个工作目录重开
-		b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Radius(4).Padding(0, 3).
+		b := ui.ButtonBase(c).Label(locales.ChatChangeCwd()).Tooltip(locales.ChatChangeCwd()).Cursor(ui.CursorPointer).Radius(widget.RadiusXS).Padding(0, 3).
 			Margin(0, 0, 0, -3).MaxWidthPercent(100).AlignSelf(ui.Start) // 按钮默认居中，和上面靠左的标题对齐
 		if b.Hovered() {
 			b.Background(k.Hover)
@@ -354,7 +338,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 // waiting 是窗格中间转圈加一句 text：打开对话、载入会话记录时。
 func waiting(c *ui.Context, text string) {
 	ui.Row(c).Grow(1).Center().Gap(8).Margin(headerHeight, 0, 0, 0).Children(func() {
-		widget.Spinner(c).Size(16, 16)
+		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
 		ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary)
 	})
 }
@@ -461,7 +445,7 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		if waiting {
 			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
 		} else {
-			widget.Spinner(c).Size(14, 14)
+			widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 		}
 		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
 	})
@@ -511,7 +495,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Text)
 			ui.Spacer(c)
 			if !p.state.Steering {
-				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(999).Gap(4).AlignItems(ui.Center).
+				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).
 					Cursor(ui.CursorPointer)
 				if steer.Hovered() {
 					steer.Background(k.Halftone)
@@ -535,7 +519,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 				preview.OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
 				})
-				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), 32, 16).OnClick(func() {
+				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatMD, widget.FlatIconMD).OnClick(func() {
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
 				})
 			})
@@ -561,15 +545,7 @@ func queuedPreview(m coreapi.Message) string {
 func panel(c *ui.Context, fn func()) {
 	k := widget.Of(c)
 	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Padding(6, 0).Gap(2).
-		Shadow(0, 2, 16, 0, composerShadow(k)).Children(fn)
-}
-
-// composerShadow 是输入栏的阴影色：浅色 4.5% 的黑，深色 22%。
-func composerShadow(k *widget.Colors) ui.Color {
-	if k.Dark {
-		return ui.RGBA(0, 0, 0, 0.22)
-	}
-	return ui.RGBA(0, 0, 0, 0.045)
+		Shadow(0, 2, 16, 0, k.PanelShadow).Children(fn)
 }
 
 // loadEarlier 载入更早的一页（列表往上翻到顶附近、或点了「载入更早的」时），rest 时一次载完（查找时）。新的经推送从最前面插进来，
@@ -605,7 +581,16 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 	}
 	ui.Box(c).Absolute().Top((headerHeight - chatMenuSize) / 2).Right(widget.EndInset(c, chatMenuInset)).Children(func() {
 		widget.MenuButton(c, func(t ui.Element) {
-			widget.FlatButtonOf(c, t, widget.IconMore, locales.ChatActions(), chatMenuSize, 18)
+			k := widget.Of(c)
+			t.Size(chatMenuSize, chatMenuSize).Radius(widget.RadiusMD).Justify(ui.Center).AlignItems(ui.Center).
+				Label(locales.ChatActions()).Tooltip(locales.ChatActions()).Cursor(ui.CursorPointer).Shrink(0)
+			switch {
+			case t.Pressed():
+				t.Background(k.Press)
+			case t.Hovered():
+				t.Background(k.Hover)
+			}
+			t.Children(func() { ui.Icon(c, widget.IconMore).Size(18, 18).TextColor(k.Text) })
 		}, func(m *widget.Menu) {
 			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
@@ -621,6 +606,7 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 			if link := a.hub.ChatLink(p.src); link != "" && m.Add(widget.Entry{Icon: widget.IconLink, Label: locales.SessionCopyLink()}) {
 				c.Services().WriteClipboard(link)
+				c.Toast(locales.CommonCopied())
 			}
 		})
 	})

@@ -253,7 +253,7 @@ func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks
 			Summary: taskSummary(t, now),
 			Arrow:   true,
 			End: func() {
-				ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(stateTone.color(k)).SingleLine().Shrink(0)
+				ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(widget.StatusTextColor(k, stateTone)).SingleLine().Shrink(0)
 			},
 			OnClick: func() {
 				if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
@@ -330,8 +330,8 @@ func (a *Page) taskInfo(c *ui.Context, p *chatPane, t tasks.Task) {
 			row.Summary = t.Description
 		}
 		l.Row(row)
-		state, tone := taskState(t.State, t.Stopping)
-		l.Row(widget.Row{Title: locales.TasksState(), End: func() { ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(tone.color(k)) }})
+		state, stateTone := taskState(t.State, t.Stopping)
+		l.Row(widget.Row{Title: locales.TasksState(), End: func() { ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(widget.StatusTextColor(k, stateTone)) }})
 		a.elapsedRow(c, l, t)
 		if t.Kind == tasks.KindAgent {
 			agentRows(l, t)
@@ -402,15 +402,25 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 	text := strings.TrimRight(out.Text, " \t\r\n")
 	switch {
 	case v.failed != "":
-		textBlock(c, locales.TasksOutput(), locales.TasksOutputFailed(v.failed), false)
+		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
+			widget.ErrorRow(l, locales.TasksOutputFailed(v.failed), "", nil)
+		})
 	case !got && !p.state.Process:
-		textBlock(c, locales.TasksOutput(), locales.TasksOutputGone(), false)
+		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
+			widget.EmptyRow(l, locales.TasksOutputGone())
+		})
 	case !got:
-		textBlock(c, locales.TasksOutput(), locales.CommonLoading(), false)
+		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
+			widget.LoadingRow(l, locales.CommonLoading())
+		})
 	case out.Error != "":
-		textBlock(c, locales.TasksOutput(), locales.TasksOutputFailed(out.ErrorIn(c.Locale())), false)
+		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
+			widget.ErrorRow(l, locales.TasksOutputFailed(out.ErrorIn(c.Locale())), "", nil)
+		})
 	case text == "":
-		textBlock(c, outputHeader(out), locales.TasksOutputEmpty(), false)
+		widget.Group(c, outputHeader(out), "", func(l *widget.List) {
+			widget.EmptyRow(l, locales.TasksOutputEmpty())
+		})
 	default:
 		textBlock(c, outputHeader(out), text, true)
 	}

@@ -287,7 +287,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 			}
 			ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
 				Margin(0, 0, 0, 2)
-			widget.FlatButton(c, widget.IconClose, locales.MessageCancelEdit(), 32, 16).OnClick(p.cancelEdit)
+			widget.FlatButton(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD).OnClick(p.cancelEdit)
 		})
 	})
 }
@@ -387,7 +387,7 @@ func confirmTexts(cf *confirm) (title, summary, button string) {
 func changedFiles(c *ui.Context, ch *coreapi.CodeChanges, cwd string) {
 	k := widget.Of(c)
 	const most = 6
-	ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Padding(8, 12).Radius(12).Background(k.DialogBlock).Gap(2).Children(func() {
+	ui.Column(c).FillWidth().Margin(6, 0, 0, 0).Padding(8, 12).Radius(widget.RadiusLG).Background(k.DialogBlock).Gap(2).Children(func() {
 		for i, f := range ch.Files {
 			if i == most {
 				ui.Text(c, locales.MessageMoreFiles(len(ch.Files)-most)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)

@@ -35,17 +35,13 @@ const usageTurnsShown = 50
 // 下面一行四类 token。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
 func usageTurns(c *ui.Context, turns []usage.Turn) {
 	k := widget.Of(c)
-	ui.Text(c, locales.UsageTurns()).FontSize(13).Bold()
+	ui.Text(c, locales.UsageTurns()).FontSize(widget.SizeBodyS).Bold()
 	ui.Column(c.Key("usage-turns")).FillWidth().Gap(8).Children(func() {
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
 			head, cost, detail := turnLines(i+1, turns[i])
 			ui.Column(c.Key(fmt.Sprint("turn", i))).FillWidth().Gap(2).Children(func() {
-				ui.Row(c).Gap(12).Children(func() {
-					ui.Text(c, head).FontSize(13)
-					ui.Spacer(c)
-					ui.Text(c, cost).FontSize(13).FontFeatures("tnum")
-				})
-				ui.Text(c, detail).FontSize(12).FontFeatures("tnum").TextColor(k.Secondary)
+				widget.StatLine(c, head, cost)
+				ui.Text(c, detail).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Secondary)
 			})
 		}
 	})

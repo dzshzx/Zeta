@@ -50,8 +50,12 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	index, count := p.list.FindCount()
 	left := p.state.Earlier
-	box := ui.Column(c.Key("find")).Absolute().Top(headerHeight+4).Right(20).Width(400).Gap(4).Padding(6, 6, 8, 6)
-	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: k.Divider}.Paint(box), k)
+	w := float32(400)
+	if winW, _ := c.Size(); winW > 40 {
+		w = min(w, winW-40)
+	}
+	box := ui.Column(c.Key("find")).Absolute().Top(headerHeight+4).Right(20).Width(w).Gap(4).Padding(6, 6, 8, 6)
+	widget.Shadow(widget.Surface{Shape: widget.ShapePopup, Fill: k.PopupGlass, Edge: widget.PopupEdge(k)}.Paint(box), k)
 	box.Children(func() {
 		ui.Row(c).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
 			in := widget.SearchField(c, &f.input, locales.FindPlaceholder()).OnTextKey(func(tk ui.TextKey) bool {
@@ -79,9 +83,9 @@ func (a *Page) findBar(c *ui.Context, p *chatPane) {
 				ui.Text(c, matchCount(index, count, left, clientlocales.ErrorText(p.earlier.failed))).FontSize(widget.SizeBodyS).TextColor(color).SingleLine().
 					Margin(0, 2, 0, 8).Shrink(0)
 			}
-			widget.FlatButton(c, widget.IconChevronUp, locales.FindPrevious(), 30, 18).Disabled(count == 0).OnClick(func() { p.list.FindStep(-1) })
-			widget.FlatButton(c, widget.IconChevronDown, locales.FindNext(), 30, 18).Disabled(count == 0).OnClick(func() { p.list.FindStep(1) })
-			widget.FlatButton(c, widget.IconClose, locales.FindClose(), 30, 18).OnClick(p.closeFind)
+			widget.FlatButton(c, widget.IconChevronUp, locales.FindPrevious(), widget.FlatMD, widget.FlatIconMD).Disabled(count == 0).OnClick(func() { p.list.FindStep(-1) })
+			widget.FlatButton(c, widget.IconChevronDown, locales.FindNext(), widget.FlatMD, widget.FlatIconMD).Disabled(count == 0).OnClick(func() { p.list.FindStep(1) })
+			widget.FlatButton(c, widget.IconClose, locales.FindClose(), widget.FlatMD, widget.FlatIconMD).OnClick(p.closeFind)
 		})
 		ui.Text(c, findScope(left, clientlocales.ErrorText(p.earlier.failed))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 10)
 	})

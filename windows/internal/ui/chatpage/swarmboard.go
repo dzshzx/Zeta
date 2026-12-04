@@ -42,7 +42,7 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 
 		if !board.Loaded && v.watchFailed == "" {
 			widget.Body(c, "swarm/msg-loading", func() {
-				widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.CommonLoading()) })
+				widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 			})
 			return
 		}
@@ -94,19 +94,7 @@ func swarmChannelFilterRow(c *ui.Context, v *swarmView, channels []string) {
 }
 
 func swarmFilterChip(c *ui.Context, label string, selected bool, onClick func()) {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("chip/"+label)).Label(label).Radius(999).Padding(4, 12).Cursor(ui.CursorPointer)
-	fill, ink := k.Chip, k.Secondary
-	weight := 0
-	if selected {
-		fill, ink, weight = k.Primary, k.OnPrimary, widget.Medium
-	} else if b.Hovered() {
-		fill, ink = k.Hover, k.Text
-	}
-	b.Background(fill).Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeBodyXS).FontWeight(weight).TextColor(ink).SingleLine()
-	})
-	b.OnClick(onClick)
+	widget.FilterChip(c.Key("chip/"+label), label, selected).OnClick(onClick)
 }
 
 // setFilter 换成员/频道筛选，同时清掉定位提示和待滚动的目标：目标可能已不在新列表里，留着的话之后哪次推送把它带回来，列表会突然跳过去。
@@ -332,41 +320,23 @@ func swarmBackToLatestOverlay(c *ui.Context, v *swarmView, rows int) {
 	if last < first || v.msgList.AtEnd() {
 		return
 	}
-	k := widget.Of(c)
 	ui.Row(c.Key("swarm-back-to-latest")).Absolute().Left(0).Right(0).Bottom(12).Justify(ui.Center).PassThrough().
 		Children(func() {
-			b := widget.Surface{Shape: widget.Rounded(16, 2.5), Fill: k.Field, Edge: k.Edge}.
-				Paint(ui.ButtonBase(c)).Height(32).Padding(0, 12).Gap(6).AlignItems(ui.Center).
-				Label(locales.SwarmBackToLatest()).Cursor(ui.CursorPointer).Shadow(0, 2, 12, 0, composerShadow(k))
-			b.Children(func() {
-				ui.Icon(c, widget.IconArrowDown).Size(14, 14).TextColor(k.Text)
-				ui.Text(c, locales.SwarmBackToLatest()).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine()
-			})
-			b.OnClick(func() { v.setFollowLatest(true) })
+			widget.FloatingButton(c, widget.IconArrowDown, locales.SwarmBackToLatest()).OnClick(func() { v.setFollowLatest(true) })
 		})
 }
 
 func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, omitted int) {
 	k := widget.Of(c)
 	ui.Row(c.Key("swarm-earlier")).FillWidth().Padding(4, 16, 10, 16).Justify(ui.Center).Children(func() {
-		label := locales.SwarmLoadEarlier(omitted)
 		if v.loadingEarlier {
-			label = locales.SwarmLoadingEarlier()
+			ui.Row(c).Padding(4, 10).Gap(6).AlignItems(ui.Center).Children(func() {
+				widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
+				ui.Text(c, locales.SwarmLoadingEarlier()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+			})
+			return
 		}
-		b := ui.ButtonBase(c).Label(label).Radius(999).Padding(6, 16).Gap(6).AlignItems(ui.Center).
-			Background(k.Card).Border(1, k.Divider).Cursor(ui.CursorPointer).Disabled(v.loadingEarlier)
-		if !v.loadingEarlier && b.Hovered() {
-			b.Background(k.Hover)
-		}
-		b.Children(func() {
-			if v.loadingEarlier {
-				widget.Spinner(c).Size(14, 14)
-				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-				return
-			}
-			ui.Text(c, label).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.PrimaryText).SingleLine()
-		})
-		b.OnClick(func() { a.loadSwarmEarlier(p, v) })
+		widget.TextButton(c, locales.SwarmLoadEarlier(omitted)).OnClick(func() { a.loadSwarmEarlier(p, v) })
 	})
 }
 
@@ -416,10 +386,10 @@ func swarmMessageHeader(c *ui.Context, m coreapi.SwarmMessage) {
 				ui.Text(c, "→ "+to).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}
 			if strings.EqualFold(strings.TrimSpace(m.Kind), "brief") {
-				swarmTag(c, locales.SwarmKindBrief(), k.Secondary, k.Chip)
+				widget.Tag(c, locales.SwarmKindBrief(), widget.StatusNeutral)
 			}
 			if ch := strings.TrimSpace(m.Channel); ch != "" && !strings.EqualFold(ch, "main") {
-				swarmTag(c, "#"+ch, k.PrimaryText, k.PrimaryText.Alpha(0.10))
+				widget.Tag(c, "#"+ch, widget.StatusRunning)
 			}
 		})
 		seqLabel := "#" + strconv.Itoa(m.Seq)
@@ -427,12 +397,6 @@ func swarmMessageHeader(c *ui.Context, m coreapi.SwarmMessage) {
 			seqLabel += " · " + t
 		}
 		ui.Text(c, seqLabel).FontSize(widget.SizeBodyXS).FontFeatures("tnum").TextColor(k.Tertiary).SingleLine().Shrink(0)
-	})
-}
-
-func swarmTag(c *ui.Context, text string, ink, fill ui.Color) {
-	ui.Row(c).Radius(4).Padding(1, 6).Background(fill).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(ink).SingleLine()
 	})
 }
 

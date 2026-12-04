@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
 // agentItems 是聊天里派了一个子代理的一轮。
@@ -157,18 +158,18 @@ func TestSubagentPromptExpands(t *testing.T) {
 func TestSubagentStateText(t *testing.T) {
 	for _, c := range []struct {
 		state, want, empty string
-		tone               tone
+		tone               widget.StatusTone
 	}{
-		{"", "正在读取", "正在读取…", toneQuiet},
-		{"loading", "正在读取", "正在读取…", toneQuiet},
-		{"read_failed", "读取失败", "读不了", toneFailed},
-		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", toneQuiet},
-		{"running", "运行中", "暂无步骤", toneRunning},
-		{"completed", "已完成", "暂无步骤", toneDone},
-		{"failed", "失败", "暂无步骤", toneFailed},
-		{"stopped", "已停止", "暂无步骤", toneQuiet},
-		{"unfinished", "未完成", "暂无步骤", toneQuiet},
-		{"paused", "未完成", "暂无步骤", toneQuiet}, // 认不出的值（核心以后加的）
+		{"", "正在读取", "正在读取…", widget.StatusDisabled},
+		{"loading", "正在读取", "正在读取…", widget.StatusDisabled},
+		{"read_failed", "读取失败", "读不了", widget.StatusError},
+		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", widget.StatusDisabled},
+		{"running", "运行中", "暂无步骤", widget.StatusRunning},
+		{"completed", "已完成", "暂无步骤", widget.StatusNeutral},
+		{"failed", "失败", "暂无步骤", widget.StatusError},
+		{"stopped", "已停止", "暂无步骤", widget.StatusDisabled},
+		{"unfinished", "未完成", "暂无步骤", widget.StatusDisabled},
+		{"paused", "未完成", "暂无步骤", widget.StatusDisabled}, // 认不出的值（核心以后加的）
 	} {
 		// 别的字段故意和 state 对不上：只看 state
 		s := chat.Subagent{State: c.state, Failure: "读不了", Running: c.state != "running", Loaded: c.state == "loading", Outcome: "completed"}
@@ -188,11 +189,11 @@ func TestSubagentStateText(t *testing.T) {
 func TestSubagentStateSwarmMember(t *testing.T) {
 	for _, c := range []struct {
 		state, swarm, want string
-		tone               tone
+		tone               widget.StatusTone
 	}{
-		{"running", "working", "工作中", toneRunning},
-		{"waiting", "waiting", "等待", toneQuiet},
-		{"stopped", "killed", "已终止", toneQuiet},
+		{"running", "working", "工作中", widget.StatusRunning},
+		{"waiting", "waiting", "等待", widget.StatusDisabled},
+		{"stopped", "killed", "已终止", widget.StatusDisabled},
 	} {
 		if got, tone := subagentState(chat.Subagent{State: c.state, SwarmStatus: c.swarm}); got != c.want || tone != c.tone {
 			t.Errorf("subagentState(%q, %q) = %q %d，应为 %q %d", c.state, c.swarm, got, tone, c.want, c.tone)
@@ -206,14 +207,14 @@ func TestTaskStateText(t *testing.T) {
 		state    tasks.State
 		stopping bool
 		want     string
-		tone     tone
+		tone     widget.StatusTone
 	}{
-		{tasks.StateRunning, false, "运行中", toneRunning},
-		{tasks.StateRunning, true, "正在停止", toneRunning},
-		{tasks.StateCompleted, false, "已完成", toneDone},
-		{tasks.StateFailed, false, "失败", toneFailed},
-		{tasks.StateStopped, false, "已停止", toneQuiet},
-		{tasks.StateEnded, false, "已结束", toneQuiet},
+		{tasks.StateRunning, false, "运行中", widget.StatusRunning},
+		{tasks.StateRunning, true, "正在停止", widget.StatusRunning},
+		{tasks.StateCompleted, false, "已完成", widget.StatusNeutral},
+		{tasks.StateFailed, false, "失败", widget.StatusError},
+		{tasks.StateStopped, false, "已停止", widget.StatusDisabled},
+		{tasks.StateEnded, false, "已结束", widget.StatusDisabled},
 	} {
 		if got, tone := taskState(c.state, c.stopping); got != c.want || tone != c.tone {
 			t.Errorf("taskState(%s, %v) = %q %d，应为 %q %d", c.state, c.stopping, got, tone, c.want, c.tone)

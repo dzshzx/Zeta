@@ -149,14 +149,7 @@ func deref(p *string) string {
 func (a *Page) handoffCard(c *ui.Context, p *chatPane) {
 	ho := p.src.Handoff
 	title, summary, button, enabled := handoffText(p.state.Occupant, ho.Handing, clientlocales.ErrorText(ho.Problem))
-	k := widget.Of(c)
-	panel(c, func() {
-		ui.Column(c).FillWidth().Padding(8, 16, 8, 16).Gap(4).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(widget.Medium).TextColor(k.Text)
-			ui.Text(c, summary).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).Selectable()
-			ui.Row(c).FillWidth().Justify(ui.End).Margin(8, 0, 0, 0).Children(func() {
-				widget.SmallPrimaryButton(c, button).Disabled(!enabled).OnClick(a.hub.HandOver)
-			})
-		})
+	widget.Panel(c, title, summary, 200, func() {}, func() {
+		widget.DialogButton(c, button, widget.Recommend).Disabled(!enabled).OnClick(a.hub.HandOver)
 	})
 }
