@@ -52,9 +52,11 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
     }
     val notInstalled = loaded && version == null
     val usable = ready && loaded && busyAction == null
+    // 主机用不了时说为什么（和同组别的行一样，如「已断开」），不再写「点按更新」
+    val problem = if (ready) null else hostProblem(hub, backend)?.first
     BasicComponent(
         title = title,
-        summary = cliRowSummary(busyAction, note, notInstalled),
+        summary = problem ?: cliRowSummary(busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
             cliVersionLabel(reading = ready && !loaded && note == null, loaded, version)?.let {

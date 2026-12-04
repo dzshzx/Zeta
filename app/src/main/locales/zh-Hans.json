@@ -10800,10 +10800,6 @@
   "@settingsAccountsLinuxNotReady": {
     "description": "手机本机「账号与额度」一行的摘要：Debian 环境还不能用。"
   },
-  "settingsAccountsDeviceUnavailable": "此设备当前不可用",
-  "@settingsAccountsDeviceUnavailable": {
-    "description": "远程设备「账号与额度」一行的摘要：连不上或已断开。"
-  },
   "settingsAccountsSignedOut": "未登录",
   "@settingsAccountsSignedOut": {
     "description": "「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。"
