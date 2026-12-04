@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -19,8 +20,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -28,9 +29,8 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.breathing
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.pingPong
-import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -93,7 +93,7 @@ fun FoldBlock(
 
 /**
  * 可折叠块的标题行：15dp 图标、标题（[active] 时轻微呼吸）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为 null
- * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。[iconTint] 为 null 时用 [rememberWorkInk] 的图标色。
+ * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。图标平时是 [rememberWorkInk] 的图标色，[active] 时是主题色。
  */
 @Composable
 fun FoldHeaderRow(
@@ -103,7 +103,6 @@ fun FoldHeaderRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     level: FoldHeaderLevel = FoldHeaderLevel.Card,
-    iconTint: Color? = null,
     active: Boolean = false,
     onClickLabel: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
@@ -132,38 +131,47 @@ fun FoldHeaderRow(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
-            tint = iconTint ?: ink.icon,
+            tint = if (active) MiuixTheme.colorScheme.primary else ink.icon,
         )
         Spacer(Modifier.width(10.dp))
-        PulsingText(
+        // 进行中的标题轻微呼吸，提示还在跑
+        Text(
             text = title,
-            active = active,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
             color = ink.muted,
-            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).breathing(active),
         )
         trailing?.invoke(this)
         if (expanded != null) Chevron(expanded)
     }
 }
 
-/** 进行中的那一行轻微呼吸，提示还在跑。 */
+/**
+ * 卡片末尾展开、收起的一行：[text]（「展开」「收起」或带行数的说法）后面跟展开箭头 [Chevron]，整行可点；字是 footnote1、说明灰。 [contentPadding]
+ * 让字的左缘对齐卡片里正文的左缘。长文字卡片（[textBlock]）和文件改动卡都用它。
+ */
 @Composable
-private fun PulsingText(
+fun FoldToggleRow(
     text: String,
-    active: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier,
+    expanded: Boolean,
+    contentPadding: PaddingValues,
+    onToggle: () -> Unit,
 ) {
-    val clock = if (active) rememberIndicatorClock() else null
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier =
-            modifier.graphicsLayer {
-                alpha = clock?.let { pingPong(it.value, 800, 0.45f, 1f) } ?: 1f
-            },
-    )
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(contentPadding),
+    ) {
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Chevron(expanded)
+    }
 }

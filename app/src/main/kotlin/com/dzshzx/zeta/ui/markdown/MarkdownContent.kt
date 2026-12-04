@@ -494,7 +494,7 @@ private fun MarkdownAlertBlock(block: MarkdownAlert, scope: MarkdownRenderScope)
     Column(
         modifier =
             Modifier.fillMaxWidth()
-                .noticeSurface(accent, scope.style.isDark, 12.dp)
+                .noticeSurface(accent, ZetaCorner.M)
                 .padding(horizontal = 14.dp, vertical = 11.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -31,11 +31,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChangedIgnoreConsumed
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalGraphicsContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.isDark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -128,6 +130,9 @@ private fun lightColors(accent: Color, destructive: Color) =
         textBottomCushion = Color(0x7CF3F5F9),
         questionBubble = Color(0xFFEEF2FA),
     )
+
+/** 带上的屏幕写的应用名：发之前输入框上方那颗胶囊（AssistantPanel 的 ScreenRow）和发出去后问题上面的附件一样大。 */
+internal val ScreenAppTextStyle = TextStyle(fontSize = 14.sp, lineHeight = 19.sp)
 
 /** 浮窗里各处进场用的曲线（照 Eta 的 AssistantEnterEasing，减速曲线 cubic-bezier(0.2, 0, 0, 1)）。 */
 internal val MiuixEnterEasing: Easing = CubicBezierEasing(0.20f, 0f, 0f, 1f)

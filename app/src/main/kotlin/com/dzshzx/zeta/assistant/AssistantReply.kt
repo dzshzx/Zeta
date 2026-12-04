@@ -23,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +51,6 @@ import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Icon
@@ -271,7 +269,7 @@ private fun QuestionBubble(entry: ReplyEntry.Question) {
     }
 }
 
-/** 问题上面的小附件：带上的屏幕截图缩略图和应用名，应用名和发之前输入框上方那颗胶囊（AssistantPanel 的 ScreenRow）一样大。 */
+/** 问题上面的小附件：带上的屏幕截图缩略图和应用名（[ScreenAppTextStyle]）。 */
 @Composable
 private fun ScreenAttachment(screen: ScreenChip, colors: AssistantColors) {
     val shape = RoundedCornerShape(ZetaCorner.M)
@@ -286,8 +284,7 @@ private fun ScreenAttachment(screen: ScreenChip, colors: AssistantColors) {
         ScreenThumbnail(screen.thumbnail, colors)
         Text(
             text = screen.app,
-            fontSize = 14.sp,
-            lineHeight = 19.sp,
+            style = ScreenAppTextStyle,
             color = colors.inputSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -341,7 +338,6 @@ private fun WorkRow(item: WorkItem) {
                 expanded = expanded,
                 onClick = { expanded = !expanded },
                 level = FoldHeaderLevel.Step,
-                iconTint = workTint(item.running),
                 active = item.running,
             )
         },
@@ -365,12 +361,6 @@ private fun StatusRow(entry: ReplyEntry.Status) {
         onClick = null,
         modifier = Modifier.padding(horizontal = 16.dp),
         level = FoldHeaderLevel.Step,
-        iconTint = workTint(working),
         active = working,
     )
 }
-
-/** 标题行图标的颜色：在跑或等用户处理时是主色，否则是时间线里弱化的灰。 */
-@Composable
-private fun workTint(working: Boolean): Color =
-    if (working) MiuixTheme.colorScheme.primary else rememberWorkInk().icon

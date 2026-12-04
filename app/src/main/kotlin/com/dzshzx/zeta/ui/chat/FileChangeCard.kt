@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,6 +60,7 @@ import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
+import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
@@ -182,9 +184,6 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
                     expanded = open,
                     onClick = { open = !open },
                     level = FoldHeaderLevel.Step,
-                    iconTint =
-                        if (step.running) MiuixTheme.colorScheme.primary
-                        else rememberWorkInk().icon,
                     active = step.running,
                 ) {
                     ChangeCounts(diff, Modifier.padding(start = 8.dp))
@@ -279,7 +278,7 @@ private fun FileChangeCardBody(diff: FileDiff, header: Boolean) {
     }
 }
 
-/** 卡片里的对比本身：长的先只露前 [PreviewLines] 行，底下带展开全部的一行。 */
+/** 卡片里的对比本身：长的先只露前 [PreviewLines] 行，底下带展开全部的一行（展开后还有太长没显示的行时注明）。 */
 @Composable
 private fun ChangeBody(diff: FileDiff) {
     val palette = rememberDiffPalette()
@@ -297,7 +296,20 @@ private fun ChangeBody(diff: FileDiff) {
     if (diff.hunks.isEmpty()) NoLinesNote(diff)
     HunkList(shown, diff.numbered, numberWidth, palette)
     val hidden = diff.lineCount - shown.sumOf { it.lines.size }
-    if (long) ExpandToggle(diff.lineCount, hidden, expanded) { expanded = !expanded }
+    if (long) {
+        FoldToggleRow(
+            text =
+                when {
+                    !expanded -> Strings.chatShowAllChanges(diff.lineCount)
+                    hidden > 0 -> Strings.chatCollapseHidden(hidden)
+                    else -> Strings.chatCollapse()
+                },
+            expanded = expanded,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp),
+        ) {
+            expanded = !expanded
+        }
+    }
     if (diff.truncated) TruncatedNote()
 }
 
@@ -349,7 +361,10 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .clickable(onClick = onToggle)
+                    .clickable(
+                        onClickLabel = if (open) Strings.chatCollapse() else Strings.chatExpand(),
+                        onClick = onToggle,
+                    )
                     .padding(start = 10.dp, end = 10.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -390,35 +405,6 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
             ChangeCounts(diff)
             Chevron(open)
         }
-    }
-}
-
-/** 长改动底下展开、收起的一行；展开后还有太长没显示的行时注明。 */
-@Composable
-private fun ExpandToggle(lineCount: Int, hidden: Int, expanded: Boolean, onToggle: () -> Unit) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clickable(onClick = onToggle)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text =
-                when {
-                    !expanded -> Strings.chatShowAllChanges(lineCount)
-                    hidden > 0 -> Strings.chatCollapseHidden(hidden)
-                    else -> Strings.chatCollapse()
-                },
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-            color = MiuixTheme.colorScheme.primary,
-            modifier = Modifier.weight(1f),
-        )
-        Chevron(expanded)
     }
 }
 
@@ -591,6 +577,7 @@ private fun rememberDiffPalette(): DiffPalette {
     }
 }
 
+/** 单独成函数：七个按深浅取值的分支放进 [rememberDiffPalette] 会超出认知复杂度上限。 */
 private fun diffPalette(
     dark: Boolean,
     ink: Color,

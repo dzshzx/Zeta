@@ -738,8 +738,7 @@ private fun ScreenRow(screen: ScreenChip, colors: AssistantColors, onToggle: () 
             Text(
                 text = screen.app,
                 color = if (screen.removed) colors.inputTertiary else colors.inputPrimary,
-                fontSize = 14.sp,
-                lineHeight = 19.sp,
+                style = ScreenAppTextStyle,
                 fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

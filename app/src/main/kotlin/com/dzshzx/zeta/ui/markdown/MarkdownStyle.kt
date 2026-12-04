@@ -32,7 +32,6 @@ val EditorialLineHeightStyle =
 @Immutable
 class MarkdownStyle(
     val tone: MarkdownTone,
-    val isDark: Boolean,
     val body: TextStyle,
     private val headings: List<TextStyle>,
     val code: TextStyle,
@@ -75,7 +74,6 @@ private fun buildMarkdownStyle(
     bodyM: TextStyle,
 ): MarkdownStyle {
     val answer = tone == MarkdownTone.Answer
-    val isDark = colors.isDark
     // 墨色按层级取 Miuix 的文字配色：回答正文 onBackground，重点再实一档。思考整体降一级：正文用标准行副标题的灰，
     // 重点、标题只深一档（onSurfaceSecondary），不跳回纯黑。代码块标题、复制按钮、列表记号这类次要的字和图标都用副标题的灰，
     // 能点的也读得清。
@@ -87,7 +85,6 @@ private fun buildMarkdownStyle(
     val inlineCodeColor = if (answer) colors.onBackground else strongColor
     return MarkdownStyle(
         tone = tone,
-        isDark = isDark,
         body = body,
         headings = markdownHeadings(answer, body, strongColor),
         code = markdownCode(answer, inlineCodeColor),
@@ -105,7 +102,6 @@ private fun buildMarkdownStyle(
         inline =
             MarkdownInlineStyle(
                 linkColor = colors.primary,
-                codeBackground = colors.fill8,
                 strongColor = strongColor,
                 codeColor = inlineCodeColor,
             ),
