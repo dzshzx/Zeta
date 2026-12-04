@@ -25,12 +25,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
@@ -45,10 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -74,7 +71,6 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -84,6 +80,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -174,14 +171,17 @@ internal fun BrowserScreen(onExit: () -> Unit) {
         Column(
             modifier =
                 Modifier.fillMaxSize()
-                    .background(colors.background)
+                    .background(colors.surface)
                     .windowInsetsPadding(
                         WindowInsets.safeDrawing.only(
                             WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
                         ),
                     )
-                    .imePadding()
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(
+                        WindowInsets.ime
+                            .union(WindowInsets.navigationBars)
+                            .only(WindowInsetsSides.Bottom),
+                    ),
         ) {
             BrowserToolbar(
                 editing = editing,
@@ -279,19 +279,21 @@ private fun BrowserToolbar(
 @Composable
 private fun BackForwardButtons(onExit: () -> Unit) {
     Row {
-        IconActionButton(
+        FlatIconButton(
             icon = MiuixSymbolIcons.Back,
             contentDescription =
                 if (AgentBrowser.canGoBack) Strings.browserBack() else Strings.browserClose(),
+            size = IconButtonSize.Large,
             onClick = {
                 if (AgentBrowser.canGoBack) AgentBrowser.backByUser() else onExit()
             },
         )
         // Miuix 的 Forward 是转发图标，不是前进箭头：用后退箭头左右翻过来，两个箭头一个样式
-        IconActionButton(
-            MiuixSymbolIcons.Back,
-            Strings.browserForward(),
-            iconModifier = Modifier.graphicsLayer { scaleX = -1f },
+        FlatIconButton(
+            icon = MiuixSymbolIcons.Back,
+            contentDescription = Strings.browserForward(),
+            size = IconButtonSize.Large,
+            modifier = Modifier.graphicsLayer { scaleX = -1f },
             enabled = AgentBrowser.canGoForward,
         ) {
             AgentBrowser.forwardByUser()
@@ -302,10 +304,11 @@ private fun BackForwardButtons(onExit: () -> Unit) {
 /** 加载中是停止，否则是刷新。 */
 @Composable
 private fun ReloadOrStopButton() {
-    IconActionButton(
+    FlatIconButton(
         icon = if (AgentBrowser.loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
         contentDescription =
             if (AgentBrowser.loading) Strings.browserStop() else Strings.browserReload(),
+        size = IconButtonSize.Large,
         enabled = AgentBrowser.hasPage(),
     ) {
         AgentBrowser.reloadOrStopByUser()
@@ -360,15 +363,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
         modifier =
             modifier
                 .fillMaxWidth()
-                .shadow(
-                    8.dp,
-                    CircleShape,
-                    ambientColor = Color.Black.copy(alpha = 0.2f),
-                    spotColor = Color.Black.copy(alpha = 0.2f),
-                )
-                .clip(CircleShape)
-                // 配色照 Miuix 的 Snackbar：深底浅字（深色主题下反过来），“交还”是主题色的小按钮
-                .background(colors.onSecondaryVariant)
+                .floatSurface(CircleShape, elevation = 8.dp)
                 .padding(start = 16.dp, end = 6.dp)
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -380,7 +375,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
                 if (controlling) Strings.browserUserControlling()
                 else Strings.browserClaudeActing(action.orEmpty()),
             style = MiuixTheme.textStyles.footnote1,
-            color = colors.secondaryVariant,
+            color = colors.onSurface,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f).padding(vertical = 12.dp),

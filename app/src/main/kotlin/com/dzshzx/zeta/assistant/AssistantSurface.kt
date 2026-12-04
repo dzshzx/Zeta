@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.userBubble
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -78,12 +79,14 @@ internal fun rememberAssistantColors(): AssistantColors {
     val dark = scheme.isDark
     val accent = scheme.primary
     val destructive = scheme.error
-    return remember(dark, accent, destructive) {
-        if (dark) darkColors(accent, destructive) else lightColors(accent, destructive)
+    val questionBubble = scheme.userBubble
+    return remember(dark, accent, destructive, questionBubble) {
+        if (dark) darkColors(accent, destructive, questionBubble)
+        else lightColors(accent, destructive, questionBubble)
     }
 }
 
-private fun darkColors(accent: Color, destructive: Color) =
+private fun darkColors(accent: Color, destructive: Color, questionBubble: Color) =
     AssistantColors(
         dark = true,
         accent = accent,
@@ -104,10 +107,10 @@ private fun darkColors(accent: Color, destructive: Color) =
         idleScrim = Color(0x18000000),
         sheetScrim = Color(0x59000000),
         textBottomCushion = Color(0x880D1017),
-        questionBubble = Color(0xFF202634),
+        questionBubble = questionBubble,
     )
 
-private fun lightColors(accent: Color, destructive: Color) =
+private fun lightColors(accent: Color, destructive: Color, questionBubble: Color) =
     AssistantColors(
         dark = false,
         accent = accent,
@@ -128,7 +131,7 @@ private fun lightColors(accent: Color, destructive: Color) =
         idleScrim = Color(0x0A000000),
         sheetScrim = Color(0x30000000),
         textBottomCushion = Color(0x7CF3F5F9),
-        questionBubble = Color(0xFFEEF2FA),
+        questionBubble = questionBubble,
     )
 
 /** 带上的屏幕写的应用名：发之前输入框上方那颗胶囊（AssistantPanel 的 ScreenRow）和发出去后问题上面的附件一样大。 */

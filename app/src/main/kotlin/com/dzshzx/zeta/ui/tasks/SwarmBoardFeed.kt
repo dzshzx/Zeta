@@ -45,9 +45,11 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.CardListSegment
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -115,13 +117,13 @@ internal fun LazyListScope.swarmFeedItems(
         item(key = "feed-empty") {
             val filtered =
                 callbacks.memberFilter.isNotEmpty() || callbacks.channelFilter.isNotEmpty()
-            val text =
+            CardListSegment(index = 0, count = 1) {
                 when {
-                    !board.loaded -> Strings.swarmLoading()
-                    filtered -> Strings.swarmFeedEmptyFiltered()
-                    else -> Strings.swarmFeedEmpty()
+                    !board.loaded -> LoadingRow(Strings.swarmLoading())
+                    filtered -> EmptyRow(Strings.swarmFeedEmptyFiltered())
+                    else -> EmptyRow(Strings.swarmFeedEmpty())
                 }
-            FooterHint(summary = text, modifier = Modifier.padding(top = 12.dp))
+            }
         }
         return
     }

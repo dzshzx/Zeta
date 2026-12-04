@@ -140,8 +140,9 @@ internal fun RelayScreen(
         onBack = onBack,
         actions = {
             TopBarTextButton(
-                text = if (editor.saving) Strings.relaySaving() else Strings.commonSave(),
+                text = Strings.commonSave(),
                 enabled = editor.canSave,
+                busy = editor.saving,
                 onClick = { editor.save(onBack) },
             )
         },
@@ -211,6 +212,7 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
             value = draft.baseUrl,
             onValueChange = { update(draft.copy(baseUrl = it.trim())) },
             label = if (desc.relayUrlOptional) Strings.relayBaseUrlOptionalHint() else "https://",
+            showClearButton = true,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -246,6 +248,7 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
             value = draft.name,
             onValueChange = { update(draft.copy(name = it.trim().lowercase())) },
             label = Strings.relayNameHint(),
+            showClearButton = true,
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
         )
@@ -304,6 +307,7 @@ private fun ModelGroup(
                 value = draft.model,
                 onValueChange = { update(draft.copy(model = it.trim())) },
                 label = Strings.relayModelHint(),
+                showClearButton = true,
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             )
@@ -312,7 +316,7 @@ private fun ModelGroup(
             (Harnesses.desc(service.harness).relayUrlOptional && draft.baseUrl.isBlank()) ||
                 RelayDraft.validBaseUrl(draft.baseUrl)
         val canFetch = !fetch.fetching && urlReady && (draft.key.isNotBlank() || savedKey)
-        PreferenceGroup(footer = fetch.error ?: Strings.relayModelFooter()) {
+        PreferenceGroup(footer = Strings.relayModelFooter()) {
             item {
                 BasicComponent(
                     title =
@@ -323,6 +327,7 @@ private fun ModelGroup(
                 )
             }
         }
+        fetch.error?.let { ListNotice(it, StatusTone.Error) }
     }
 }
 

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -9,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -20,6 +22,7 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.statusColor
@@ -148,7 +151,14 @@ private fun ReloginLink(
     DisposableEffect(accounts) { onDispose { accounts.dismissProblem() } }
     val working = accounts.working
     if (working != null) {
-        SmallNote("$working…", Modifier.padding(bottom = 8.dp))
+        Row(
+            modifier = Modifier.padding(bottom = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LoadingSpinner(size = 14.dp)
+            SmallNote("$working…")
+        }
     } else {
         LinkText(
             Strings.settingsAccountsRelogin(),

@@ -1021,7 +1021,7 @@ private fun ArchiveToggle(
         showArchived -> {
             Spacer(Modifier.width(8.dp))
             PaneCircleButton(
-                icon = MiuixSymbolIcons.Back,
+                icon = MiuixSymbolIcons.ChevronBackward,
                 description = Strings.sidebarBackToAll(),
                 onClick = { onShowArchived(false) },
             )

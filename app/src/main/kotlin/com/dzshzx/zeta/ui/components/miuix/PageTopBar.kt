@@ -63,42 +63,44 @@ fun PageTopBar(
     val surface = MiuixTheme.colorScheme.surface
     val overhang = with(LocalDensity.current) { GlassTopAppBarDefaults.BandOverhang.toPx() }
     val solidBand = remember(surface, overhang) { SolidBandBrush(surface, overhang) }
-    CompositionLocalProvider(LocalInGlassTopBar provides true) {
-        // Miuix 的顶栏整条接点按（TopAppBarLayout 上一个什么都不做的 detectTapGestures），Compose 又没有「这一块透过去」的写法：
-        // 外面套一层裁切的图层，能点中的范围只剩下按钮槽；顶栏本身录成一张图，在裁切之外画，样子不变。
-        Box(
-            modifier.drawWithContent {
-                drawContent()
-                drawLayer(drawn)
-            },
-        ) {
-            Box(Modifier.touchOnlyIn(hits)) {
-                GlassTopAppBar(
-                    title = title,
-                    isContentScrolled = isContentScrolled,
-                    modifier =
-                        Modifier.drawWithContent {
-                            drawn.record { this@drawWithContent.drawContent() }
+    PageBlurHost(backdrop) {
+        CompositionLocalProvider(LocalInGlassTopBar provides true) {
+            // Miuix 的顶栏整条接点按（TopAppBarLayout 上一个什么都不做的 detectTapGestures），Compose 又没有「这一块透过去」的写法：
+            // 外面套一层裁切的图层，能点中的范围只剩下按钮槽；顶栏本身录成一张图，在裁切之外画，样子不变。
+            Box(
+                modifier.drawWithContent {
+                    drawContent()
+                    drawLayer(drawn)
+                },
+            ) {
+                Box(Modifier.touchOnlyIn(hits)) {
+                    GlassTopAppBar(
+                        title = title,
+                        isContentScrolled = isContentScrolled,
+                        modifier =
+                            Modifier.drawWithContent {
+                                drawn.record { this@drawWithContent.drawContent() }
+                            },
+                        expandable = expandable,
+                        progressiveBlur = backdrop != null,
+                        backdrop = backdrop,
+                        scrollBehavior = scrollBehavior,
+                        bandBrush = band ?: solidBand,
+                        navigationIcon = {
+                            Box(Modifier.hitArea(hits, HitSlot.Navigation)) { navigationIcon() }
                         },
-                    expandable = expandable,
-                    progressiveBlur = backdrop != null,
-                    backdrop = backdrop,
-                    scrollBehavior = scrollBehavior,
-                    bandBrush = band ?: solidBand,
-                    navigationIcon = {
-                        Box(Modifier.hitArea(hits, HitSlot.Navigation)) { navigationIcon() }
-                    },
-                    actions = {
-                        Row(
-                            Modifier.hitArea(hits, HitSlot.Actions),
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = actions,
-                        )
-                    },
-                    bottomContent = {
-                        Box(Modifier.hitArea(hits, HitSlot.Bottom)) { bottomContent() }
-                    },
-                )
+                        actions = {
+                            Row(
+                                Modifier.hitArea(hits, HitSlot.Actions),
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = actions,
+                            )
+                        },
+                        bottomContent = {
+                            Box(Modifier.hitArea(hits, HitSlot.Bottom)) { bottomContent() }
+                        },
+                    )
+                }
             }
         }
     }

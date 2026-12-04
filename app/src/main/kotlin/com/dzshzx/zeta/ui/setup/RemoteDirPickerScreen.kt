@@ -58,10 +58,11 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
@@ -478,7 +479,8 @@ private fun LazyListScope.pickerBodyItems(
     onRetry: () -> Unit,
 ) {
     when {
-        state.loading -> item(key = "loading") { LoadingPlaceholder() }
+        state.loading ->
+            item(key = "loading") { CardListSegment(index = 0, count = 1) { LoadingRow() } }
         state.status == RemoteDirStatus.Unreachable ->
             item(key = "unreachable") { UnreachableGroup(state.unreachable, onRetry) }
         state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp, onRetry)
@@ -520,7 +522,7 @@ private fun LazyListScope.folderListItems(
     val parent = state.parent
     val entries = state.visibleEntries
     val offset = if (parent != null) 1 else 0
-    val count = offset + entries.size
+    val count = offset + maxOf(entries.size, 1)
     val dimAlpha = if (state.dimList) DIM_LIST_ALPHA else 1f
     // 只调淡行里的字和图标，卡片底照常：深色下整张卡片调淡会和黑色页面连成一片
     val dimModifier = Modifier.graphicsLayer {
@@ -543,10 +545,9 @@ private fun LazyListScope.folderListItems(
     }
     if (entries.isEmpty()) {
         item(key = "empty") {
-            FooterHint(
-                summary = Strings.dirPickerEmpty(),
-                modifier = dimModifier.padding(top = 6.dp),
-            )
+            CardListSegment(index = offset, count = count) {
+                Box(dimModifier) { EmptyRow(Strings.dirPickerEmpty()) }
+            }
         }
     }
     if (state.truncated) {

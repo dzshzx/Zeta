@@ -82,6 +82,7 @@ import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -204,7 +205,7 @@ internal fun AgentDisplayStage(
     val phase = focus.phase
     // 暂停（橙）和接管（紫）都描边、都显示“继续”，颜色和文字跟着阶段走，分得开
     val held = phase.held
-    val shape = RoundedCornerShape(StageCanvasCorner)
+    val shape = SquircleShape(StageCanvasCorner)
     val view = LocalView.current
     val placement = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val currentFocus by rememberUpdatedState(focus)

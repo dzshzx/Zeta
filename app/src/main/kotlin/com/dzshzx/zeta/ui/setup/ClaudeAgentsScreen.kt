@@ -320,9 +320,10 @@ private fun AgentEditor(
         onBack = onBack,
         actions = {
             TopBarTextButton(
-                text = if (saving) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
+                text = Strings.setupClaudeSave(),
                 onClick = ::save,
-                enabled = valid && !saving,
+                enabled = valid,
+                busy = saving,
             )
         },
     ) {

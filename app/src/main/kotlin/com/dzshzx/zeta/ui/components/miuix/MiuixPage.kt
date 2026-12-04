@@ -139,6 +139,7 @@ fun MiuixPage(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
+    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Large,
     actions: @Composable RowScope.() -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     dialogs: @Composable () -> Unit = {},
@@ -150,6 +151,7 @@ fun MiuixPage(
         title = title,
         modifier = modifier,
         onBack = onBack,
+        topBarStyle = topBarStyle,
         actions = actions,
         isContentScrolled = scrolled,
     ) { scope ->

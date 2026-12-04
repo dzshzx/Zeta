@@ -98,7 +98,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                             Strings.setupAgyPluginsLoadFailed(),
                             state::reload,
                         )
-                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyPluginsEmpty(), "") }
+                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyPluginsEmpty()) }
                     else ->
                         current.forEach { plugin ->
                             item(key = plugin.name) {

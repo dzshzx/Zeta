@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
@@ -93,15 +94,7 @@ fun NoticeBlock(
                 )
             }
         }
-        if (onClick != null) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                imageVector = MiuixSymbolIcons.ChevronForward,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = colors.onSurfaceVariantActions,
-            )
-        }
+        if (onClick != null) RowArrow()
     }
 }
 

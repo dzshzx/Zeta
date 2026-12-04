@@ -100,8 +100,9 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         onBack = onBack,
         actions = {
             TopBarTextButton(
-                text = if (working) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
-                enabled = current != null && !working,
+                text = Strings.setupClaudeSave(),
+                enabled = current != null,
+                busy = working,
                 onClick = ::saveFields,
             )
         },
@@ -379,6 +380,7 @@ private fun AgyModelsGroup(
             title = Strings.setupAgyCustomModels(),
             label = "/path/to/models.json",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
@@ -387,6 +389,7 @@ private fun AgyModelsGroup(
             title = Strings.setupAgyGcpProject(),
             label = "my-project-id",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
@@ -395,6 +398,7 @@ private fun AgyModelsGroup(
             title = Strings.setupAgyGcpLocation(),
             label = "us-central1",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
     }
@@ -423,6 +427,7 @@ private fun AgyProxyGroup(
             title = Strings.setupAgyProxyHttp(),
             label = "http://127.0.0.1:7890",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
@@ -431,6 +436,7 @@ private fun AgyProxyGroup(
             title = Strings.setupAgyProxyHttps(),
             label = "http://127.0.0.1:7890",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
@@ -439,6 +445,7 @@ private fun AgyProxyGroup(
             title = Strings.setupAgyProxyBypass(),
             label = "localhost,127.0.0.1",
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
@@ -447,6 +454,7 @@ private fun AgyProxyGroup(
             title = Strings.setupAgyProxyUser(),
             label = Strings.setupAgyProxyOptional(),
             enabled = !working,
+            showClearButton = true,
             singleLine = true,
         )
         TextField(
