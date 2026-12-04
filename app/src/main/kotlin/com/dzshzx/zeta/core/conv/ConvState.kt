@@ -241,12 +241,6 @@ data class SwarmState(
     val backend: String = "",
     val readError: String = "",
 ) {
-    /** 正在工作的成员数：优先采用核心汇总值，兼容未推该字段的旧核心。 */
-    val activeWorkingCount: Int
-        get() =
-            if (workingCount > 0) workingCount
-            else members.count { memberStatus(it.status) == MemberStatus.Working }
-
     /** 是否有可展示的协同工作板状态（含成员、多机不支持或读盘错误）。 */
     val hasBoard: Boolean
         get() = members.isNotEmpty() || remoteUnsupported || readError.isNotEmpty()

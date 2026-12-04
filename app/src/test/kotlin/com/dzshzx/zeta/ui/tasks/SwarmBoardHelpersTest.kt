@@ -164,17 +164,6 @@ class SwarmBoardHelpersTest {
         assertFalse(subtitle, Strings.swarmSummaryErrored(2) in subtitle)
     }
 
-    // 核心没给汇总数时按成员状态数，认法和名册一样：去掉两头空白、不分大小写
-    @Test
-    fun activeWorkingCountReadsStatusLikeTheRoster() {
-        val members =
-            listOf(
-                SwarmMember(name = "a", status = " Working "),
-                SwarmMember(name = "b", status = "waiting"),
-            )
-        assertEquals(1, SwarmState(members = members).activeWorkingCount)
-    }
-
     @Test
     fun swarmWorkingCountCountsTowardConversationBackgroundTasks() {
         val hub = Fixtures.readyHub(app)

@@ -593,8 +593,8 @@ private fun swarmStripStatus(swarm: SwarmState): Pair<StatusTone, String> {
             swarm.remoteUnsupported -> StatusTone.Neutral to Strings.tasksSwarmRemoteShort()
             swarm.alertCount > 0 ->
                 StatusTone.Warning to Strings.tasksStripSwarmAlerts(swarm.alertCount)
-            swarm.activeWorkingCount > 0 ->
-                StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.activeWorkingCount)
+            swarm.workingCount > 0 ->
+                StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.workingCount)
             else -> StatusTone.Neutral to Strings.tasksStripSwarmCount(swarm.members.size)
         }
     return tone to "${Strings.tasksSwarmTitle()} · $status"

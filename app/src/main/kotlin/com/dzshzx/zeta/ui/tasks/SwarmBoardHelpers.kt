@@ -251,7 +251,7 @@ internal fun fallbackSwarmPage(swarm: SwarmState?): SwarmPage {
         title = swarm.title,
         backend = swarm.backend,
         remoteUnsupported = swarm.remoteUnsupported,
-        workingCount = swarm.activeWorkingCount,
+        workingCount = swarm.workingCount,
         alertCount = swarm.alertCount,
         readError = swarm.readError,
         members =
@@ -274,7 +274,7 @@ internal fun swarmEntrySummary(swarm: SwarmState, conversation: String?): String
         add(Strings.tasksSwarmRemoteShort())
     } else {
         if (swarm.members.isNotEmpty()) add(Strings.tasksStripSwarmCount(swarm.members.size))
-        val working = swarm.activeWorkingCount
+        val working = swarm.workingCount
         if (working > 0) add(Strings.tasksStripSwarmWorking(working))
     }
 }
