@@ -4,7 +4,9 @@ import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.i18n.CoreStrings
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -45,6 +47,27 @@ class ToolLooksTest {
         // 新的图标类别、没给标题：扳手、「工具」
         assertEquals(ZetaIcons.Wrench, ToolLook(icon = "later").iconVector())
         assertEquals(CoreStrings.chatToolGeneric(), ToolLook().titleSaid())
+    }
+
+    @Test
+    fun fileTypeIconsMapCorrectly() {
+        assertEquals(MiuixSymbolIcons.Video, ToolLook(icon = "video").iconVector())
+        assertEquals(MiuixSymbolIcons.Music1, ToolLook(icon = "audio").iconVector())
+        assertEquals(ZetaIcons.Code, ToolLook(icon = "code").iconVector())
+        assertEquals(ZetaIcons.Sheet, ToolLook(icon = "sheet").iconVector())
+        assertEquals(MiuixSymbolIcons.Ppt, ToolLook(icon = "slide").iconVector())
+        assertEquals(MiuixSymbolIcons.GeneratePdf, ToolLook(icon = "pdf").iconVector())
+        assertEquals(MiuixSymbolIcons.Compress, ToolLook(icon = "archive").iconVector())
+
+        assertEquals(MiuixSymbolIcons.Video, fileIconFor("/tmp/Screenrecorder.mp4"))
+        assertEquals(MiuixSymbolIcons.Music1, fileIconFor("meeting.m4a"))
+        assertEquals(MiuixSymbolIcons.GeneratePdf, fileIconFor("manual.pdf"))
+        assertEquals(MiuixSymbolIcons.Compress, fileIconFor("release.zip"))
+        assertEquals(MiuixSymbolIcons.Ppt, fileIconFor("review.pptx"))
+        assertEquals(ZetaIcons.Sheet, fileIconFor("sales.xlsx"))
+        assertEquals(ZetaIcons.Code, fileIconFor("/workspace/present.go"))
+        assertEquals(ZetaIcons.Code, fileIconFor("/workspace/Makefile"))
+        assertEquals(MiuixSymbolIcons.File, fileIconFor("README.md"))
     }
 
     @Test

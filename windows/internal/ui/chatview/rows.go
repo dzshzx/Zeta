@@ -63,7 +63,7 @@ func fileChip(c *ui.Context, entry string) {
 	if name == "" {
 		name = "/"
 	}
-	ic := iconFile
+	ic := widget.FileIcon(name)
 	if folder {
 		ic = iconFolder
 	}

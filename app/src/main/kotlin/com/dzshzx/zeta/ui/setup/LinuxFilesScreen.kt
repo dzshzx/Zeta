@@ -71,6 +71,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.overflowFade
 import java.time.Instant
@@ -569,8 +570,7 @@ private fun EntryRow(
             entry.directory -> MiuixSymbolIcons.Folder
             entry.broken -> ZetaIcons.LinkOff
             entry.link != null && !entry.regular -> MiuixSymbolIcons.Link
-            LinuxFiles.isImage(entry.name) -> MiuixSymbolIcons.Image
-            else -> MiuixSymbolIcons.File
+            else -> fileIconFor(entry.name)
         }
     val actions =
         listOfNotNull(

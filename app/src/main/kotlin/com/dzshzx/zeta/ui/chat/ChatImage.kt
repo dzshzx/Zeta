@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
@@ -200,7 +201,7 @@ fun FileChip(
     LabelPill(
         text = name,
         modifier = modifier,
-        icon = if (folder) MiuixSymbolIcons.Folder else MiuixSymbolIcons.File,
+        icon = if (folder) MiuixSymbolIcons.Folder else fileIconFor(name),
         overflow = TextOverflow.MiddleEllipsis,
         trailing = trailing?.let { { it() } },
     )

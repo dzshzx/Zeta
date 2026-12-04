@@ -92,7 +92,9 @@ private struct UserBubble: View {
                         .background(bubble, in: .rect(cornerRadius: 20))
                 }
                 ForEach(files, id: \.self) { file in
-                    Label(file, systemImage: "doc").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    let isFolder = file.hasPrefix("@") && file.hasSuffix("/")
+                    let icon = isFolder ? "folder" : Step.fileSymbol(for: file)
+                    Label(file, systemImage: icon).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
         }
