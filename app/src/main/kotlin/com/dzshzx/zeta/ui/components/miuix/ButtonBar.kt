@@ -158,12 +158,9 @@ private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
                 color =
                     if (action.role == ButtonRole.Primary) MiuixTheme.colorScheme.onPrimary
                     else MiuixTheme.colorScheme.primary,
-                size = BusyIndicatorSize,
             )
     }
 }
-
-private val BusyIndicatorSize = 20.dp
 
 /** 危险按钮不能点时字的不透明度：照 Miuix 玻璃对话框按钮危险角色的禁用色（error 的 30%）。 */
 private const val DisabledDestructiveAlpha = 0.3f

@@ -104,7 +104,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 会话产物页（Antigravity 对话写进会话目录的文件），从聊天页「更多」菜单打开。页面不分组、不列图标行，直接露出内容：图片是一排能横着滑的大图，
+ * 对话产物页（Antigravity 对话写进会话目录的文件），从聊天页「更多」菜单打开。页面不分组、不列图标行，直接露出内容：图片是一排能横着滑的大图，
  * 点开用聊天里看图的那一页；文档和文字各是一张卡片，上面是正文开头的样子，点开是另一页；认不出的文件缩成末尾的一排小标签。
  */
 @Composable

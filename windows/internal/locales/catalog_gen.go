@@ -13094,13 +13094,13 @@ func (msgs Messages) ChatCopyCode() string {
 // ChatCopyFilePath says "复制路径"
 // in the language the app shows.
 //
-// 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。
+// 文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或右键菜单项。
 func ChatCopyFilePath() string { return In(i18n.Locale()).ChatCopyFilePath() }
 
 // ChatCopyFilePath says "复制路径"
 // in the language of msgs.
 //
-// 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。
+// 文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或右键菜单项。
 func (msgs Messages) ChatCopyFilePath() string {
 	return Catalog.Format(msgs.locale, "chatCopyFilePath", nil)
 }
@@ -15594,13 +15594,13 @@ func (msgs Messages) ComposerLaunchAgentPlaceholder() string {
 // ChatArtifactsCount says "产物 ({count})"
 // in the language the app shows.
 //
-// 聊天页顶栏对话菜单里打开会话产物页的一项，带产物个数。
+// 聊天页顶栏对话菜单里打开对话产物页的一项，带产物个数。
 func ChatArtifactsCount(count int) string { return In(i18n.Locale()).ChatArtifactsCount(count) }
 
 // ChatArtifactsCount says "产物 ({count})"
 // in the language of msgs.
 //
-// 聊天页顶栏对话菜单里打开会话产物页的一项，带产物个数。
+// 聊天页顶栏对话菜单里打开对话产物页的一项，带产物个数。
 func (msgs Messages) ChatArtifactsCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatArtifactsCount", map[string]any{"count": count})
 }
@@ -15608,13 +15608,13 @@ func (msgs Messages) ChatArtifactsCount(count int) string {
 // ChatArtifactsTitle says "对话产物"
 // in the language the app shows.
 //
-// 会话产物页标题。
+// 对话产物页标题。
 func ChatArtifactsTitle() string { return In(i18n.Locale()).ChatArtifactsTitle() }
 
 // ChatArtifactsTitle says "对话产物"
 // in the language of msgs.
 //
-// 会话产物页标题。
+// 对话产物页标题。
 func (msgs Messages) ChatArtifactsTitle() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsTitle", nil)
 }
@@ -15622,13 +15622,13 @@ func (msgs Messages) ChatArtifactsTitle() string {
 // ChatArtifactsEmpty says "这个对话还没有产物"
 // in the language the app shows.
 //
-// 会话产物页没有任何产物时的一行。
+// 对话产物页没有任何产物时的一行。
 func ChatArtifactsEmpty() string { return In(i18n.Locale()).ChatArtifactsEmpty() }
 
 // ChatArtifactsEmpty says "这个对话还没有产物"
 // in the language of msgs.
 //
-// 会话产物页没有任何产物时的一行。
+// 对话产物页没有任何产物时的一行。
 func (msgs Messages) ChatArtifactsEmpty() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsEmpty", nil)
 }
@@ -15636,13 +15636,13 @@ func (msgs Messages) ChatArtifactsEmpty() string {
 // ChatArtifactsOther says "不能在这里预览的文件"
 // in the language the app shows.
 //
-// 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
+// 对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
 func ChatArtifactsOther() string { return In(i18n.Locale()).ChatArtifactsOther() }
 
 // ChatArtifactsOther says "不能在这里预览的文件"
 // in the language of msgs.
 //
-// 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
+// 对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
 func (msgs Messages) ChatArtifactsOther() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsOther", nil)
 }

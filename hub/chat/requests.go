@@ -154,7 +154,7 @@ func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
 }
 
-// Artifacts 列出 Antigravity 会话产物摘要。
+// Artifacts 列出 Antigravity 对话产物摘要。
 func (c *Conversation) Artifacts(ctx context.Context) ([]coreapi.ArtifactInfo, error) {
 	return doValue(c, func(v coreapi.Conv) ([]coreapi.ArtifactInfo, error) { return v.Artifacts(ctx) })
 }

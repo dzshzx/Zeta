@@ -190,7 +190,7 @@ func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {
 	}
 	root, ok := resolveBrainDir(agyDir, sessionID)
 	if !ok {
-		return "", nil, errors.New("找不到会话产物目录")
+		return "", nil, errors.New("找不到对话产物目录")
 	}
 	return resolveArtifactFile(root, name)
 }

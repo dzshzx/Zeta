@@ -89,8 +89,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 编辑页「发送给 Claude 的内容预览」里分隔符带的标记：平时每打开一次随机取一个；截图测试换成固定的。 */
 internal var rulePreviewNonce: () -> String = NotifyRules::nonce
 
-private fun listFooter() = Strings.notifyListFooter()
-
 /**
  * 指令下面的说明。占位符填进去的内容会标成「通知内容（外部数据）」并用分隔符包住，提醒 Claude 只把它当数据
  * （[NotifyRules.render]，分隔符里的随机串每次运行都不一样，通知里的文字仿造不出来）。
@@ -243,7 +241,10 @@ private fun RulesGroup(
     app: Application,
     onEdit: (NotifyRule) -> Unit,
 ) {
-    PreferenceGroup(title = Strings.notifyRulesHeader(rules.size), footer = listFooter()) {
+    PreferenceGroup(
+        title = Strings.notifyRulesHeader(rules.size),
+        footer = Strings.notifyListFooter(),
+    ) {
         if (rules.isEmpty()) {
             item {
                 EmptyRow(Strings.notifyNoRules(), Strings.settingsScheduleEmptyHint())

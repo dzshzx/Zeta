@@ -56,6 +56,7 @@ import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
+import com.dzshzx.zeta.ui.settings.ValuePickerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -323,7 +324,7 @@ private fun TaskPage(
 }
 
 /** 算“已运行”用的现在：没结束的任务每秒走一次，结束了的用不到（用时按结束时刻算）。 只在显示用时的那一行里调用，免得整页每秒重组。 */
-@Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow(1_000)
+@Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow()
 
 /**
  * 列表里的一个任务。说明行是种类和用时，用默认的说明灰；状态是行尾的短状态词（运行中、已完成、失败），按状态上色
@@ -428,11 +429,7 @@ private fun TaskInfoGroup(
         item(key = "elapsed") { ElapsedRow(task) }
         if (task.kind == TaskKind.Agent) agentItems(task)
         item(key = "conversation") {
-            ArrowPreference(
-                title = Strings.tasksConversation(),
-                endActions = { PreferenceValue(conversation.label()) },
-                onClick = onOpenConversation,
-            )
+            ValuePickerRow(Strings.tasksConversation(), conversation.label(), onOpenConversation)
         }
         if (task.running) {
             item(key = "stop") { StopTaskRow(task, conversation.isProcessAlive, onStop) }

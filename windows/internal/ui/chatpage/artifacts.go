@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 会话产物（Antigravity 对话写进会话目录的文件）：从顶栏的对话菜单打开，是盖在聊天窗格上的一页（同手机版的会话产物页）。
+// 对话产物（Antigravity 对话写进会话目录的文件）：从顶栏的对话菜单打开，是盖在聊天窗格上的一页（同手机版的对话产物页）。
 // 页面不分组、不列图标行，直接露出内容：图片是一格格按比例的大图，点开用聊天里看大图的那一页；Markdown 和文字各是一张带正文开头的卡片，
 // 点开是另一页；认不出的文件缩成末尾的一排小标签。
 
@@ -32,7 +32,7 @@ type artifactDoc struct {
 	copiedAt  time.Time
 }
 
-// openArtifacts 打开会话产物页。
+// openArtifacts 打开对话产物页。
 func (p *chatPane) openArtifacts() {
 	p.pages.stack = append(p.pages.stack, subpage{artifacts: true})
 }
@@ -116,7 +116,7 @@ const (
 // artifactPreviewHeight 是文档卡片里正文预览那一截的高：一行两张卡片对得齐，再长的裁掉、往下渐隐。
 const artifactPreviewHeight = 164
 
-// artifactsPage 是会话产物页：不分组，直接露出内容。图片是一格格按比例的大图，文档是带正文开头的卡片，认不出的文件缩成末尾的一排小标签。
+// artifactsPage 是对话产物页：不分组，直接露出内容。图片是一格格按比例的大图，文档是带正文开头的卡片，认不出的文件缩成末尾的一排小标签。
 func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.ChatArtifactsTitle(), func() { a.back(p) })

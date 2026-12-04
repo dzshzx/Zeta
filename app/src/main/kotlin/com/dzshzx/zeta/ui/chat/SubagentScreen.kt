@@ -38,12 +38,12 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
+import com.dzshzx.zeta.ui.settings.ValuePickerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
@@ -53,7 +53,6 @@ import com.dzshzx.zeta.ui.tasks.stopSummary
 import com.dzshzx.zeta.ui.tasks.taskStateColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
  * 子代理查看页：聊天里点开发起子代理的那一步、后台任务面板里点子代理进来。[conversationKey] 是所在对话的 key， [toolUseId]
@@ -267,11 +266,7 @@ private fun SubagentSummary(
             }
         owner?.let {
             item(key = "conversation") {
-                ArrowPreference(
-                    title = Strings.tasksConversation(),
-                    endActions = { PreferenceValue(it.label) },
-                    onClick = it.onOpen,
-                )
+                ValuePickerRow(Strings.tasksConversation(), it.label, it.onOpen)
             }
         }
         if (entry?.running == true) {
