@@ -222,6 +222,11 @@ private class QuestionAnswer {
         val own = other.trim().takeIf { otherOn && it.isNotEmpty() }
         return (picked + listOfNotNull(own)).joinToString(", ")
     }
+
+    /** 交回去的备注：只有带备注的单选题选了选项且未切到「其他」时才提交，草稿本身保留以便误触后切回。 */
+    fun visibleNotes(question: Question): String =
+        if (!question.multiSelect && question.takesNotes && !otherOn && chosen.isNotEmpty()) notes
+        else ""
 }
 
 /** TUI 的 AskUserQuestion：每题选一个或几个，也可以自己写；带预览的单选题显示选中那项的预览、能写备注；也可以先不答，和 Claude 聊聊。 */
@@ -246,7 +251,7 @@ private fun QuestionSheet(
     fun notes() =
         request.questions
             .withIndex()
-            .associate { (i, q) -> q.question to answer(i).notes }
+            .associate { (i, q) -> q.question to answer(i).visibleNotes(q) }
             .filterValues { it.isNotBlank() }
     PageDialog(
         show = visible,

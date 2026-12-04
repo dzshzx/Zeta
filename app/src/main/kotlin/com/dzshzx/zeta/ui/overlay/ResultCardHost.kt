@@ -7,12 +7,14 @@ import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -172,9 +174,17 @@ object ResultCardHost {
             .getOrDefault(0)
         val widest =
             ((BottomSheetDefaults.maxWidth.value + 2 * WINDOW_SIDE_DP) * density).roundToInt()
-        if (width > widest) window.params.width = widest
+        window.params.width =
+            if (width > widest) widest else WindowManager.LayoutParams.MATCH_PARENT
         state.maxHeight = (height * MAX_HEIGHT_FRACTION / density).dp
         state.bottomInset = (navigation / density).dp
+    }
+
+    /** 转屏或屏幕尺寸变化时重新量窗口宽、最大高度与底部导航条高度。 */
+    private fun onScreenChanged() {
+        val window = window ?: return
+        measure(window)
+        window.update()
     }
 
     /** 卡片报告的高度（像素）。这是在布局过程中回调的，窗口参数到下一轮再改。 */
@@ -198,6 +208,14 @@ object ResultCardHost {
 
     @Composable
     private fun Content() {
+        val configuration = LocalConfiguration.current
+        LaunchedEffect(
+            configuration.orientation,
+            configuration.screenWidthDp,
+            configuration.screenHeightDp,
+        ) {
+            onScreenChanged()
+        }
         val card = state.card ?: return
         key(card) {
             ResultCard(

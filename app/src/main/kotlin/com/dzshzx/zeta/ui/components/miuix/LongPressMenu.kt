@@ -4,6 +4,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,9 @@ fun LongPressMenu(
     // 手势处理活得比重组久，经 State 读这些
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
+    LaunchedEffect(active, nonEmpty.isNotEmpty()) {
+        if (!active || nonEmpty.isEmpty()) expanded = false
+    }
     Box(
         modifier.contextMenuGesture(enabled = active && nonEmpty.isNotEmpty()) { longPress ->
             if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -51,7 +55,11 @@ fun LongPressMenu(
     ) {
         content()
         if (active && nonEmpty.isNotEmpty()) {
-            AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = { expanded = false })
+            AnchoredMenu(
+                show = expanded && active && nonEmpty.isNotEmpty(),
+                entries = nonEmpty,
+                onDismiss = { expanded = false },
+            )
         }
     }
 }

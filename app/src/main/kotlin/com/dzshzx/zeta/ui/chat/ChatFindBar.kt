@@ -191,9 +191,10 @@ fun ChatFindBar(
     earlierLeft: Int,
     earlierProblem: String?,
     modifier: Modifier = Modifier,
+    backEnabled: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
-    BackHandler(onBack = find::close)
+    BackHandler(enabled = backEnabled, onBack = find::close)
     val count = find.matches.size
     Column(modifier = modifier.fillMaxWidth()) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

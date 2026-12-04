@@ -9,13 +9,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.shots.FakeOverlayFocus
 import com.dzshzx.zeta.shots.Fixtures
@@ -122,6 +126,48 @@ class StatusCapsuleTest : ShotTest() {
             bounds(compose.onNodeWithContentDescription(Strings.overlayCapsuleCollapse("已暂停")))
         assertCentered(bounds(compose.onNodeWithTag("expanded")), header)
         assertClose(CapsuleLayout.CONTROLS_WIDTH_DP.dp, header.right - header.left)
+    }
+
+    /** 补充输入 80ms 退场空窗内连点「发送」，只发一次补充指令。 */
+    @Test
+    fun doubleTapSendInSupplementInputOnlySendsOnce() {
+        Fixtures.readyHub(app)
+        val sent = mutableListOf<String>()
+        val focus =
+            object :
+                OverlayFocus by FakeOverlayFocus(
+                    OverlayPhase.RUNNING,
+                    step = "执行中",
+                    thought = "",
+                ) {
+                override fun supplement(text: String) {
+                    sent += text
+                }
+            }
+        val state =
+            CapsuleState().apply {
+                this.focus = focus
+                shown = true
+                expanded = true
+                inputMode = true
+            }
+        val controls =
+            object : CapsuleControls by NoCapsuleControls {
+                override fun setInputMode(enabled: Boolean) {
+                    state.inputMode = enabled
+                }
+            }
+        compose.mainClock.autoAdvance = false
+        compose.setContent { ZetaTheme(windowBackdrop = false) { StatusCapsule(state, controls) } }
+        settle(300)
+        compose.onNode(hasSetTextAction()).performTextInput("补充一句")
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.overlaySend()).performClick()
+        // 80ms 尚未结束时再次点击发送
+        compose.mainClock.advanceTimeBy(20)
+        compose.onNodeWithText(Strings.overlaySend()).performClick()
+        settle(200)
+        assertEquals(listOf("补充一句"), sent)
     }
 
     private fun bounds(node: SemanticsNodeInteraction): DpRect = node.getUnclippedBoundsInRoot()

@@ -122,8 +122,12 @@ class McpPanelState(
         if (loading) return
         loading = true
         error = null
-        val result = attempt { actions.status() }
-        loading = false
+        val result =
+            try {
+                attempt { actions.status() }
+            } finally {
+                loading = false
+            }
         result.onSuccess(::replace).onFailure { error = reason(it) }
     }
 
@@ -155,17 +159,25 @@ class McpPanelState(
         val url = callbackUrl.trim()
         if (url.isEmpty() || view.submitting) return
         login = view.copy(submitting = true, error = null)
-        val result = attempt { actions.loginCallback(view.name, url) }
-        // 等着的时候用户取消了：结果照样换上，不再打开登录视图
-        val stillOpen = login?.name == view.name
-        result
-            .onSuccess {
-                if (stillOpen) login = null
-                replace(it)
+        var finished = false
+        try {
+            val result = attempt { actions.loginCallback(view.name, url) }
+            finished = true
+            // 等着的时候用户取消了：结果照样换上，不再打开登录视图
+            val stillOpen = login?.name == view.name
+            result
+                .onSuccess {
+                    if (stillOpen) login = null
+                    replace(it)
+                }
+                .onFailure {
+                    if (stillOpen) login = view.copy(submitting = false, error = reason(it))
+                }
+        } finally {
+            if (!finished && login?.name == view.name) {
+                login = login?.copy(submitting = false)
             }
-            .onFailure {
-                if (stillOpen) login = view.copy(submitting = false, error = reason(it))
-            }
+        }
     }
 
     /** 从登录视图回到列表。 */
@@ -188,8 +200,12 @@ class McpPanelState(
         if (name in busy) return
         busy = busy + name
         rowErrors = rowErrors - name
-        val result = attempt(request)
-        busy = busy - name
+        val result =
+            try {
+                attempt(request)
+            } finally {
+                busy = busy - name
+            }
         result.fold({ onDone(it) }, { rowErrors = rowErrors + (name to reason(it)) })
     }
 

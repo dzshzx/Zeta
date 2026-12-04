@@ -29,6 +29,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
     val state = rememberConfigState<List<AgyPlugin>>()
     val list = state.value
     val working = state.working
+    var busy by remember { mutableStateOf<String?>(null) }
     var showInstall by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<AgyPlugin?>(null) }
@@ -42,7 +43,11 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
         title = Strings.setupAgyPluginsTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(MiuixSymbolIcons.Add, Strings.setupAgyPluginInstall()) {
+            IconActionButton(
+                MiuixSymbolIcons.Add,
+                Strings.setupAgyPluginInstall(),
+                enabled = !working,
+            ) {
                 target = ""
                 showInstall = true
             }
@@ -58,6 +63,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 onConfirm = {
                     val t = target.trim()
                     showInstall = false
+                    busy = null
                     state.change { client.installPlugin(t) }
                 },
                 onDismissRequest = { showInstall = false },
@@ -75,11 +81,15 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 title = Strings.setupAgyPluginUninstall(),
                 summary = shownRemoving?.name,
                 confirmText = Strings.setupClaudeDelete(),
+                confirmEnabled = !working,
                 destructive = true,
                 onConfirm = {
                     val name = removing?.name
                     removing = null
-                    if (name != null) state.change { client.uninstallPlugin(name) }
+                    if (name != null) {
+                        busy = name
+                        state.change { client.uninstallPlugin(name) }
+                    }
                 },
                 onDismissRequest = { removing = null },
             )
@@ -105,7 +115,9 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                                 PluginRow(
                                     plugin = plugin,
                                     working = working,
+                                    busy = working && busy == plugin.name,
                                     onToggle = { on ->
+                                        busy = plugin.name
                                         state.change { client.setPluginEnabled(plugin.name, on) }
                                     },
                                     onUninstall = { removing = plugin },
@@ -122,6 +134,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
 private fun PluginRow(
     plugin: AgyPlugin,
     working: Boolean,
+    busy: Boolean,
     onToggle: (Boolean) -> Unit,
     onUninstall: () -> Unit,
 ) {
@@ -135,7 +148,7 @@ private fun PluginRow(
         onCheckedChange = onToggle,
         title = plugin.name,
         summary = summary,
-        isLoading = working,
+        isLoading = busy,
         enabled = !working,
         endActions = {
             RowMoreMenu(

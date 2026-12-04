@@ -29,15 +29,18 @@ class FollowBottom(
     private val interactions: InteractionSource,
     following: Boolean,
     private val active: () -> Boolean = { true },
+    private val canAutoResume: () -> Boolean = { true },
     private val followToEnd: suspend () -> Unit,
 ) {
     constructor(
         listState: LazyListState,
         following: Boolean,
+        canAutoResume: () -> Boolean = { true },
     ) : this(
         scrollable = listState,
         interactions = listState.interactionSource,
         following = following,
+        canAutoResume = canAutoResume,
         followToEnd = {
             snapshotFlow { listState.canScrollForward }
                 .collect { canForward -> if (canForward) listState.scrollToEnd() }
@@ -68,7 +71,8 @@ class FollowBottom(
             when (interaction) {
                 is DragInteraction.Start -> following = false
                 is DragInteraction.Stop,
-                is DragInteraction.Cancel -> if (!scrollable.canScrollForward) following = true
+                is DragInteraction.Cancel ->
+                    if (!scrollable.canScrollForward && canAutoResume()) following = true
             }
         }
     }
@@ -81,7 +85,7 @@ class FollowBottom(
                 !scrollable.canScrollForward &&
                 scrollable.canScrollBackward
         }
-            .collect { settledAtEnd -> if (settledAtEnd) following = true }
+            .collect { settledAtEnd -> if (settledAtEnd && canAutoResume()) following = true }
     }
 
     /** 跟着的时候，内容一长出屏幕就滚到最底端。 */
@@ -90,13 +94,18 @@ class FollowBottom(
     }
 }
 
-/** 挂在 [listState] 上的贴底跟随；[following] 是一开始跟不跟。 */
+/** 挂在 [listState] 上的贴底跟随；[following] 是一开始跟不跟，[canAutoResume] 为假时不因停在底端自动恢复。 */
 @Composable
 fun rememberFollowBottom(
     listState: LazyListState,
     following: Boolean = true,
+    canAutoResume: () -> Boolean = { true },
 ): FollowBottom {
-    val follow = remember(listState) { FollowBottom(listState, following) }
+    val latestCanAutoResume by rememberUpdatedState(canAutoResume)
+    val follow =
+        remember(listState) {
+            FollowBottom(listState, following, canAutoResume = { latestCanAutoResume() })
+        }
     LaunchedEffect(follow) { follow.run() }
     return follow
 }

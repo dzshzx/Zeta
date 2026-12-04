@@ -2,7 +2,10 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyConfigCore
@@ -24,6 +27,7 @@ internal fun AgySidecarsScreen(
     val file = Harnesses.desc(harness).sidecarsFile
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val state = rememberConfigState<List<AgySidecar>>()
+    var busy by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(backend) {
         state.load(Strings.setupAgySidecarsLoadFailed()) { client.sidecars() }
@@ -55,11 +59,12 @@ internal fun AgySidecarsScreen(
                                 SwitchLoadingPreference(
                                     checked = sc.enabled,
                                     onCheckedChange = { on ->
+                                        busy = sc.id
                                         state.change { client.setSidecarEnabled(sc.id, on) }
                                     },
                                     title = sc.displayName,
                                     summary = sc.description.ifBlank { sc.id },
-                                    isLoading = working,
+                                    isLoading = working && busy == sc.id,
                                     enabled = !working,
                                 )
                             }

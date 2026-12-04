@@ -253,7 +253,7 @@ fun TextInputDialog(
         confirmEnabled = confirmEnabled,
     ) {
         val focus = remember { FocusRequester() }
-        LaunchedEffect(focus) { runCatching { focus.requestFocus() } }
+        LaunchedEffect(show, focus) { if (show) runCatching { focus.requestFocus() } }
         TextField(
             value = value,
             onValueChange = onValueChange,

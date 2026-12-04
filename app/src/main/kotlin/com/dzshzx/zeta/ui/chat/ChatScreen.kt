@@ -273,6 +273,7 @@ fun ChatScreen(
                                             listState,
                                             onOpenLogin,
                                             find,
+                                            paneOpen,
                                             onOpenTasks,
                                             onOpenSwarm,
                                             onOpenSubagent,
@@ -485,6 +486,7 @@ private fun ConversationBody(
     listState: LazyListState,
     onOpenLogin: (String) -> Unit,
     find: ChatFindState,
+    paneOpen: Boolean,
     onOpenTasks: (String) -> Unit,
     onOpenSwarm: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
@@ -548,8 +550,10 @@ private fun ConversationBody(
     val turns = remember(turnList) { TurnIndex(turnList) }
     val shown = actions.visible(items)
     val leading = if (conversation.earlier != null) 1 else 0
-    // 贴底跟随：内容增长时自动滚到底；用户向上拖动后停止，回到底部或点按钮后恢复
-    val follow = rememberFollowBottom(listState)
+    // 贴底跟随：内容增长时自动滚到底；用户向上拖动后停止，回到底部或点按钮后恢复；编辑消息期间不因列表裁短自动恢复
+    val follow = rememberFollowBottom(listState, canAutoResume = { actions.editing == null })
+    // 打开查找时退出编辑，避免两套底栏状态交错
+    LaunchedEffect(find.active) { if (find.active) actions.cancelEdit() }
     // 长对话先只载入最近的一段，往上翻到顶附近时再接上更早的；“更早的记录”那行是列表的第一项
     val earlierPaging = rememberEarlierPaging(conversation, listState, onLoad = follow::pause)
     // 列表到底后接着上拖调起输入法，输入法开着时下拖收起
@@ -571,8 +575,26 @@ private fun ConversationBody(
 
     // 记住同一份：列表里各条消息的内容不因上层重组而换成新的、跟着重组
     val rows =
-        remember(conversation, turns, actions, prompts, markdownCache, imagesOf, openSubagent) {
-            ChatRows(conversation, turns, actions, prompts, markdownCache, imagesOf, openSubagent)
+        remember(
+            conversation,
+            turns,
+            actions,
+            find,
+            prompts,
+            markdownCache,
+            imagesOf,
+            openSubagent,
+        ) {
+            ChatRows(
+                conversation,
+                turns,
+                actions,
+                find,
+                prompts,
+                markdownCache,
+                imagesOf,
+                openSubagent,
+            )
         }
     val showBackToBottom = !follow.following && listState.canScrollForward && items.isNotEmpty()
     LaunchedEffect(showBackToBottom, follow) {
@@ -610,6 +632,7 @@ private fun ConversationBody(
                 earlierLeft = conversation.skippedHistory,
                 earlierProblem = (conversation.earlierState as? EarlierState.Failed)?.message,
                 modifier = bottomModifier,
+                backEnabled = !paneOpen,
             )
         } else if (conversation.blockedByExternal) {
             ExternalSessionNotice(conversation, modifier = bottomModifier)
@@ -803,6 +826,7 @@ private class ChatRows(
     val conversation: Conversation,
     val turns: TurnIndex,
     val actions: MessageActions,
+    val find: ChatFindState,
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
     val imagesOf: (String) -> AnswerImages,
@@ -892,7 +916,13 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             UserBubble(
                 item,
                 editing = actions.editing?.user?.id == item.id,
-                onEdit = turn?.let { { actions.beginEdit(it) } },
+                onEdit =
+                    turn?.let {
+                        {
+                            rows.find.close()
+                            actions.beginEdit(it)
+                        }
+                    },
                 onDelete = turn?.let { { actions.askDelete(it) } },
                 onSave = { rows.prompts.saveMessage(item.text) },
             )
