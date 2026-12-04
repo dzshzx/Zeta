@@ -68,12 +68,14 @@ type TaskOutput struct {
 
 // SubagentPage 是 subagent 答的：chat.Subagent 的字段，条目整份（Rev 没变时界面不用换）。
 // SwarmStatusText 是协同工作板成员在看板上的状态按界面语言出好的字（同看板上的说法），不是成员时为空。
+// ModelName 是由中枢统一解析好的模型显示名（查不到时同原 model ID）。
 type SubagentPage struct {
 	chat.Subagent
 	Items           []items.Item `json:"items"`
 	Rev             int          `json:"rev"`
 	Watched         bool         `json:"watched"`
 	SwarmStatusText string       `json:"swarmStatusText,omitempty"`
+	ModelName       string       `json:"modelName,omitempty"`
 }
 
 func init() {
@@ -113,8 +115,12 @@ func init() {
 		if list == nil {
 			list = []items.Item{}
 		}
+		var modelName string
+		if s.Meta != nil && s.Meta.Model != "" {
+			modelName = chat.ModelName(s.Meta.Model, c.convModelLists(conv)...)
+		}
 		return SubagentPage{Subagent: s, Items: said(list, i18n.Locale()), Rev: s.Rev, Watched: watched,
-			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale())}, nil
+			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName}, nil
 	})
 }
 

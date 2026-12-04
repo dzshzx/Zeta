@@ -182,4 +182,27 @@ class SwarmBoardHelpersTest {
         assertEquals(2, conv.backgroundTasks)
         assertTrue(conv.active)
     }
+
+    @Test
+    fun memberMetaLinePrefersHubModelName() {
+        val withDisplay =
+            SwarmBoardMember(
+                name = "alpha",
+                model = "gemini-4-neon-high",
+                modelName = "Gemini 4 Neon",
+                steps = 3,
+                posts = 2,
+                unread = 1,
+            )
+        val fallback =
+            SwarmBoardMember(
+                name = "beta",
+                model = "claude-opus-4-6",
+                steps = 1,
+                posts = 0,
+                unread = 0,
+            )
+        assertTrue(memberMetaLine(withDisplay).startsWith("Gemini 4 Neon · "))
+        assertTrue(memberMetaLine(fallback).startsWith("claude-opus-4-6 · "))
+    }
 }

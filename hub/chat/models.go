@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -241,7 +242,82 @@ func (m ModelOption) FullID() string {
 	return ""
 }
 
-var fullModelID = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
+var (
+	fullModelID   = regexp.MustCompile(`^claude-([a-z]+)-(\d+(?:-\d{1,2})*)(?:-\d{8})?(\[1m\])?$`)
+	legacyModelID = regexp.MustCompile(`^claude-(\d+(?:-\d{1,2})*)-([a-z]+)(?:-\d{8})?(\[1m\])?$`)
+)
+
+// knownModelNames 汇总各工具描述里固定名称的模型别名（FallbackModels 与 SubagentModels，跳过随语言变化的默认/继承项）。
+var knownModelNames = sync.OnceValue(func() map[string]string {
+	out := map[string]string{}
+	add := func(opts []sessionproto.HarnessOption) {
+		for _, o := range opts {
+			if o.Value == "" || o.Label == "" || o.LabelCode != "" {
+				continue
+			}
+			key := strings.ToLower(o.Value)
+			if _, exists := out[key]; !exists {
+				out[key] = o.Label
+			}
+		}
+	}
+	for _, h := range harnessdef.All {
+		info := h.Info()
+		add(info.FallbackModels)
+		add(info.SubagentModels)
+	}
+	return out
+})
+
+// AgyCatalogModelOptions 把 Antigravity 模型目录（含基础模型与 Variants）转为可供 ModelName 查找的 ModelOption 列表。
+func AgyCatalogModelOptions(catalog agystore.ModelCatalog) []ModelOption {
+	out := make([]ModelOption, 0, len(catalog.Models)+len(catalog.Variants))
+	seen := map[string]bool{}
+	for _, m := range catalog.Models {
+		id := strings.TrimSpace(m.ID)
+		if id == "" {
+			continue
+		}
+		name := strings.TrimSpace(m.DisplayName)
+		if name == "" {
+			name = id
+		}
+		if !seen[id] {
+			seen[id] = true
+			out = append(out, ModelOption{Value: id, DisplayName: name, ResolvedModel: id})
+		}
+		for _, v := range m.Variants {
+			vid := strings.TrimSpace(v.ID)
+			if vid == "" || seen[vid] {
+				continue
+			}
+			seen[vid] = true
+			out = append(out, ModelOption{Value: vid, DisplayName: name, ResolvedModel: id})
+		}
+	}
+	for _, v := range catalog.Variants {
+		vid := strings.TrimSpace(v.ID)
+		if vid == "" || seen[vid] {
+			continue
+		}
+		seen[vid] = true
+		name := stripDisplayEffortSuffix(strings.TrimSpace(v.DisplayName))
+		if name == "" {
+			name = vid
+		}
+		out = append(out, ModelOption{Value: vid, DisplayName: name, ResolvedModel: vid})
+	}
+	return out
+}
+
+func stripDisplayEffortSuffix(name string) string {
+	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
+		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
+			return trimmed
+		}
+	}
+	return name
+}
 
 // modelSeries 是完整模型 ID 的系列和版本：claude-opus-4-6 是 opus、[4 6]，claude-opus-5-5[1m] 是 opus[1m]、[5 5]；
 // 别名（opus、default）和认不出的 ok 为假。
@@ -267,15 +343,38 @@ func compareVersions(a, b []int) int {
 	return len(a) - len(b)
 }
 
-// ReadableModel 把完整模型 ID（claude-opus-5-5、claude-haiku-4-5-20251001、claude-opus-5-5[1m]）写成人看的名字
-// （Opus 5.5、Haiku 4.5、Opus 5.5 (1M)）；别名和认不出的原样。
+// ReadableModel 把完整模型 ID（claude-opus-5-5、claude-haiku-4-5-20251001、claude-opus-5-5[1m]、claude-3-5-sonnet-20241022）
+// 及工具内置别名（opus、sonnet、haiku、fable、flash_lite、flash、pro）写成人看的名字；认不出的原样返回。
 func ReadableModel(id string) string {
-	m := fullModelID.FindStringSubmatch(id)
-	if m == nil {
-		return id
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
 	}
-	name := strings.ToUpper(m[1][:1]) + m[1][1:] + " " + strings.ReplaceAll(m[2], "-", ".")
-	if m[3] != "" {
+	if base, ok := strings.CutSuffix(id, "-thinking"); ok && base != "" {
+		if name := readableClaudeModel(base); name != "" {
+			return name + " (Thinking)"
+		}
+	}
+	if name := readableClaudeModel(id); name != "" {
+		return name
+	}
+	if name, ok := knownModelNames()[strings.ToLower(id)]; ok {
+		return name
+	}
+	return id
+}
+
+func readableClaudeModel(id string) string {
+	var series, ver, ctx string
+	if m := fullModelID.FindStringSubmatch(id); m != nil {
+		series, ver, ctx = m[1], m[2], m[3]
+	} else if m := legacyModelID.FindStringSubmatch(id); m != nil {
+		ver, series, ctx = m[1], m[2], m[3]
+	} else {
+		return ""
+	}
+	name := strings.ToUpper(series[:1]) + series[1:] + " " + strings.ReplaceAll(ver, "-", ".")
+	if ctx != "" {
 		name += " (1M)"
 	}
 	return name
@@ -289,14 +388,43 @@ func (o ModelOption) Name() string {
 	return ReadableModel(o.Value)
 }
 
-// ModelName 是模型 id 给人看的名字：在 lists 里找到就用那一项的 Name，找不到按 ID 写。
+// ModelName 是模型 id 给人看的名字：先在 lists 里按完整 ID 或去掉思考强度变体后缀（-<effort>）后的基础 ID 查找，
+// 找不到时按 ReadableModel 解析（Claude 完整/历史型号与工具内置别名），仍查不到则原样返回。
 func ModelName(id string, lists ...[]ModelOption) string {
-	for _, models := range lists {
-		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == id }); i >= 0 {
-			return models[i].Name()
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return ""
+	}
+	if name, ok := lookupModelName(id, lists...); ok {
+		return name
+	}
+	if base, ok := stripEffortVariant(id); ok {
+		if name, ok := lookupModelName(base, lists...); ok {
+			return name
+		}
+		if readable := ReadableModel(base); readable != base {
+			return readable
 		}
 	}
 	return ReadableModel(id)
+}
+
+func lookupModelName(id string, lists ...[]ModelOption) (string, bool) {
+	for _, models := range lists {
+		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == id }); i >= 0 {
+			return models[i].Name(), true
+		}
+	}
+	return "", false
+}
+
+func stripEffortVariant(id string) (string, bool) {
+	for _, lv := range EffortLevels {
+		if base, ok := strings.CutSuffix(id, "-"+lv); ok && base != "" {
+			return base, true
+		}
+	}
+	return "", false
 }
 
 // IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。

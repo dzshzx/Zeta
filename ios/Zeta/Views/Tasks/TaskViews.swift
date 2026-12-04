@@ -34,7 +34,7 @@ private struct SwarmSection: View {
     }
 
     private func subtitle(_ member: SwarmMember) -> String? {
-        let parts = [member.model, member.role].compactMap { $0 }.filter { !$0.isEmpty }
+        let parts = [member.modelLabel, member.role].compactMap { $0 }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
@@ -167,6 +167,15 @@ private extension TaskInfo {
         if kind == "agent", let id = toolUseID, !id.isEmpty { return .subagent(id) }
         return .task(id)
     }
+
+    /// 状态的颜色：进行中主题色，失败红色，完成等不另上色。
+    var stateColor: Color {
+        switch state {
+        case "running": .accentColor
+        case "failed": .red
+        default: .secondary
+        }
+    }
 }
 
 private struct TaskRow: View {
@@ -182,7 +191,7 @@ private struct TaskRow: View {
                     let elapsed = Text(task.elapsed(now: context.date), format: TaskInfo.elapsedStyle)
                     Text("\(Text(task.stateText)) · \(elapsed)")
                         .font(.caption)
-                        .foregroundStyle(task.state == "failed" ? .red : .secondary)
+                        .foregroundStyle(task.stateColor)
                         .lineLimit(1)
                 }
             }
@@ -252,7 +261,7 @@ struct TaskDetailView: View {
     /// 头一节：状态、类型、已运行多久、工具调用、正在做的。
     private func overview(_ task: TaskInfo) -> some View {
         Section {
-            LabeledContent("状态") { Text(task.stateText) }
+            LabeledContent("状态") { Text(task.stateText).foregroundStyle(task.stateColor) }
             if let type = task.agentType, !type.isEmpty {
                 LabeledContent("类型", value: type)
             }

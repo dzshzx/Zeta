@@ -49,7 +49,7 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 	f.see(t, "查找读配置的地方", "正在读取", "子代理类型 Explore", "交给它的指令", "正在读取…")
 	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
-	f.see(t, "运行中", "子代理类型 Explore · 模型 claude-haiku-4-5 · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
+	f.see(t, "运行中", "子代理类型 Explore · 模型 Haiku 4.5 · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
 	f.notSee(t, "正在读取…")
 
 	// 它又派的子代理：接着点进去，返回时不再看它；外面那个还看着

@@ -179,7 +179,7 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 		facts = append(facts, locales.SubagentKind(meta.AgentType))
 	}
 	if meta.Model != "" {
-		facts = append(facts, locales.SubagentModel(meta.Model))
+		facts = append(facts, locales.SubagentModel(a.modelDisplayName(p, meta.Model)))
 	}
 	if meta.Effort != "" {
 		facts = append(facts, locales.SubagentEffort(effortLabel(meta.Effort)))

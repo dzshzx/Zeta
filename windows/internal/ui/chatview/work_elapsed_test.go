@@ -36,13 +36,16 @@ func TestWorkStepElapsedDisplay(t *testing.T) {
 	if !tt.HasText("1 分 23 秒") {
 		t.Fatalf("运行中步骤应显示 1 分 23 秒，实际文字：%q", tt.Texts())
 	}
-	if !tt.HasText("已完成 · 5 秒") {
-		t.Fatalf("耗时 5 秒的已完成步骤应显示「已完成 · 5 秒」，实际文字：%q", tt.Texts())
+	if !tt.HasText("5 秒") {
+		t.Fatalf("耗时 5 秒的已完成步骤应显示「5 秒」，实际文字：%q", tt.Texts())
+	}
+	if tt.HasText("已完成") {
+		t.Fatalf("已完成步骤不应再显示「已完成」标签，实际文字：%q", tt.Texts())
 	}
 	if !tt.HasText("失败 · 1 分 05 秒") {
 		t.Fatalf("耗时 65 秒的失败步骤应显示「失败 · 1 分 05 秒」，实际文字：%q", tt.Texts())
 	}
-	if tt.HasText("已完成 · 0 秒") {
+	if tt.HasText("0 秒") {
 		t.Fatalf("不足 1 秒的已完成步骤不应显示 0 秒，实际文字：%q", tt.Texts())
 	}
 

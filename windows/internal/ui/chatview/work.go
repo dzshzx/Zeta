@@ -233,7 +233,7 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 }
 
 // statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；
-// 已完成或失败的显示绿点/红点标签，耗时满 1 秒时附带总耗时；思考步骤没有。
+// 完成是常态，不标状态，只在耗时满 1 秒时显示耗时；失败显示红点标签，耗时满 1 秒时附带总耗时；思考步骤没有。
 func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 	if s.Kind != items.Tool {
 		return
@@ -242,24 +242,22 @@ func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 		ch.runningStepElapsed(c, &s)
 		return
 	}
-	k := widget.Of(c)
-	var tone widget.StatusTone
-	var label string
 	switch s.Status {
 	case items.ToolSuccess:
-		tone, label = widget.StatusSuccess, locales.ChatStepDone()
+		if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
+			stepElapsedLabel(c, elapsed)
+		}
 	case items.ToolFailed:
-		tone, label = widget.StatusError, locales.ChatStepFailed()
-	default:
-		return
+		label := locales.ChatStepFailed()
+		if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
+			label += " · " + elapsed
+		}
+		k := widget.Of(c)
+		ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
+			widget.StatusDot(c, widget.StatusError, widget.StatusDotSM)
+			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+		})
 	}
-	if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
-		label += " · " + elapsed
-	}
-	ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
-		widget.StatusDot(c, tone, widget.StatusDotSM)
-		ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-	})
 }
 
 func (ch *Chat) runningStepElapsed(c *ui.Context, running *items.Step) {

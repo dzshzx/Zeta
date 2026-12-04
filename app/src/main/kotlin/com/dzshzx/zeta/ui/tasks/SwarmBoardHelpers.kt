@@ -171,7 +171,8 @@ internal fun formatBoardTime(raw: String): String {
 
 /** 成员行底部的元信息：「模型 · N 步 · M 条消息 · U 未读」。 */
 internal fun memberMetaLine(member: SwarmBoardMember): String = buildList {
-    if (member.model.isNotBlank()) add(member.model)
+    val model = member.modelName.ifBlank { member.model }
+    if (model.isNotBlank()) add(model)
     add(Strings.swarmMemberSteps(member.steps))
     add(Strings.swarmMemberPosts(member.posts))
     add(Strings.swarmMemberUnread(member.unread))
@@ -260,6 +261,7 @@ internal fun fallbackSwarmPage(swarm: SwarmState?): SwarmPage {
                     name = m.name,
                     role = m.role,
                     model = m.model,
+                    modelName = m.modelName,
                     status = m.status,
                     conversationId = m.conversationId,
                 )

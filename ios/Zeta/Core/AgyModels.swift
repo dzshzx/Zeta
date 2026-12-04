@@ -177,6 +177,8 @@ struct ArtifactContent: Decodable, Sendable {
 struct SwarmMember: Decodable, Sendable, Identifiable {
     let name: String
     let model: String?
+    /// 由中枢统一解析好的模型显示名，缺省时回退 model。
+    let modelName: String?
     let role: String?
     let status: String
     let conversationId: String?
@@ -186,6 +188,8 @@ struct SwarmMember: Decodable, Sendable, Identifiable {
     var id: String { name }
     /// 显示用的状态：中枢给的字，没有时是状态原值。
     var statusLabel: String { statusText.nonEmpty ?? status }
+    /// 显示用的模型：中枢给的可读名，没有时回退原模型 ID。
+    var modelLabel: String? { modelName.nonEmpty ?? model.nonEmpty }
 }
 
 struct SwarmState: Decodable, Sendable {

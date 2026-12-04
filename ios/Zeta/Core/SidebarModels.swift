@@ -160,9 +160,11 @@ struct SubagentPage: Decodable, Sendable {
     let items: [Item]
     let rev: Int
     let watched: Bool
+    /// 由中枢统一解析好的模型显示名，缺省时回退 meta.model。
+    let modelName: String?
 
     enum CodingKeys: String, CodingKey {
-        case meta, state, prompt, running, failure, items, rev, watched
+        case meta, state, prompt, running, failure, items, rev, watched, modelName
         case toolUses = "tool_uses"
     }
 }

@@ -548,13 +548,13 @@ func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat
 			row = ui.Row(c.Key("member/" + m.Name))
 		}
 		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(widget.RadiusMD).Children(func() {
-			swarmMemberLeft(c, m, ended, hasAlert)
+			a.swarmMemberLeft(c, p, m, ended, hasAlert)
 			swarmMemberRight(c, m, convID != "")
 		})
 	})
 }
 
-func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert bool) {
+func (a *Page) swarmMemberLeft(c *ui.Context, p *chatPane, m chat.SwarmBoardMember, ended, hasAlert bool) {
 	k := widget.Of(c)
 	nameColor := k.Text
 	if ended {
@@ -564,7 +564,7 @@ func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert boo
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 			swarmStatusDot(c, m, hasAlert)
 			ui.Text(c, m.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(nameColor).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
-			if meta := swarmMemberMeta(m, c.Locale()); meta != "" {
+			if meta := swarmMemberMeta(m, c.Locale(), a.modelDisplayName(p, m.Model)); meta != "" {
 				ui.Text(c, meta).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
 			}
 		})
@@ -612,12 +612,12 @@ func swarmStatusDot(c *ui.Context, m chat.SwarmBoardMember, hasAlert bool) {
 	widget.StatusDot(c, tone, widget.StatusDotMD)
 }
 
-func swarmMemberMeta(m chat.SwarmBoardMember, lang string) string {
+func swarmMemberMeta(m chat.SwarmBoardMember, lang, modelLabel string) string {
 	var parts []string
 	if role := strings.TrimSpace(m.RoleText(lang)); role != "" {
 		parts = append(parts, role)
 	}
-	if model := strings.TrimSpace(m.Model); model != "" {
+	if model := strings.TrimSpace(cmp.Or(modelLabel, chat.ModelName(m.Model))); model != "" {
 		parts = append(parts, model)
 	}
 	return strings.Join(parts, " · ")

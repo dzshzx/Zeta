@@ -769,6 +769,51 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 	return out, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions
 }
 
+// modelLists 返回用于解析模型显示名的有序候选列表（对话已报清单与已缓存的设备目录/清单），不触发新的网络请求。
+// 只能在核心 goroutine 上调用。
+func (c *Core) modelLists(backend string, s chat.State) [][]chat.ModelOption {
+	var lists [][]chat.ModelOption
+	if len(s.Models) > 0 {
+		lists = append(lists, s.Models)
+	}
+	if c.composer != nil && backend != "" {
+		h := sessionproto.NormalizeHarness(s.Harness)
+		if src := c.composer.models[hub.ModelListKey(backend, h)]; src != nil {
+			if len(src.harness) > 0 {
+				lists = append(lists, src.harness)
+			}
+			if len(src.catalog.Models) > 0 {
+				lists = append(lists, chat.CatalogModelOptions(src.catalog.Models))
+			}
+		}
+	}
+	return lists
+}
+
+// convModelLists 返回对话 conv 的模型候选列表（核心 goroutine 上调用）。
+func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
+	if conv == nil {
+		return nil
+	}
+	var backend string
+	if ch := c.hub.Chat(); ch != nil && ch.Conv == conv {
+		backend = ch.Backend
+	}
+	return c.modelLists(backend, conv.State())
+}
+
+// convModelListsBlocking 供 blocking 路由安全读取对话的模型候选列表。
+func (c *Core) convModelListsBlocking(conv *chat.Conversation) [][]chat.ModelOption {
+	var lists [][]chat.ModelOption
+	c.wait(func() { lists = c.convModelLists(conv) }, false)
+	if len(lists) == 0 && conv != nil {
+		if s := conv.State(); len(s.Models) > 0 {
+			lists = [][]chat.ModelOption{s.Models}
+		}
+	}
+	return lists
+}
+
 func toMenuChoices(list []chat.MenuChoice) []Choice {
 	if list == nil {
 		return nil

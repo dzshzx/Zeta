@@ -43,6 +43,27 @@ func modelListKey(id, tool string) string {
 	return hub.ModelListKey(id, tool)
 }
 
+// modelDisplayName 用中枢 chat.ModelName 解析模型显示名（先查对话与设备的模型清单，查不到回退可读名或原 ID）。
+func (a *Page) modelDisplayName(p *chatPane, id string) string {
+	var lists [][]chat.ModelOption
+	if p != nil {
+		if len(p.state.Models) > 0 {
+			lists = append(lists, p.state.Models)
+		}
+		if a != nil && a.modelLists != nil {
+			if s := a.modelLists[modelListKey(p.src.Backend, p.tool())]; s != nil {
+				if s.harness != nil && len(s.harness.list) > 0 {
+					lists = append(lists, s.harness.list)
+				}
+				if len(s.catalog.Models) > 0 {
+					lists = append(lists, chat.CatalogModelOptions(s.catalog.Models))
+				}
+			}
+		}
+	}
+	return chat.ModelName(id, lists...)
+}
+
 // current 是 s 还对应 r 现在的连接和账号设置。
 func (s *modelSource) current(r *hub.Remote) bool {
 	return s != nil && s.remote == r && s.revision == r.AccountsFor(s.tool).ModelRevision()
