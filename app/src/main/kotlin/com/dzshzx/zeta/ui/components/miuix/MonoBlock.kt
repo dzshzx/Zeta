@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -10,13 +9,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -35,8 +32,6 @@ private const val MONO_BLOCK_MAX_CHARS = 4000
 fun MonoBlock(text: String, modifier: Modifier = Modifier) {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    val canScrollHorizontal by
-        remember(horizontal) { derivedStateOf { horizontal.maxValue in 1 until Int.MAX_VALUE } }
     Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
         SelectionContainer {
             Text(
@@ -54,8 +49,7 @@ fun MonoBlock(text: String, modifier: Modifier = Modifier) {
                 modifier =
                     Modifier.overflowFade(vertical, Orientation.Vertical)
                         .verticalScroll(vertical)
-                        .overflowFade(horizontal, Orientation.Horizontal)
-                        .horizontalScroll(horizontal, enabled = canScrollHorizontal)
+                        .horizontalScrollOnOverflow(horizontal)
                         .padding(horizontal = 14.dp, vertical = 11.dp),
             )
         }

@@ -2,8 +2,6 @@ package com.dzshzx.zeta.ui.markdown
 
 import android.graphics.Typeface
 import android.text.TextPaint
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,8 +14,6 @@ import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,7 +41,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import io.ratex.DisplayList
 import io.ratex.RaTeXRenderer
 import kotlin.math.ceil
@@ -280,16 +276,7 @@ private fun InlineMathBox(
     if (metrics.scrollable) {
         val contentWidthDp = with(density) { metrics.contentWidthPx.toDp() }
         val inlineScroll = rememberScrollState()
-        val canScroll by
-            remember(inlineScroll) {
-                derivedStateOf { inlineScroll.maxValue in 1 until Int.MAX_VALUE }
-            }
-        Box(
-            modifier =
-                Modifier.fillMaxSize()
-                    .overflowFade(inlineScroll, Orientation.Horizontal)
-                    .horizontalScroll(inlineScroll, enabled = canScroll),
-        ) {
+        Box(modifier = Modifier.fillMaxSize().horizontalScrollOnOverflow(inlineScroll)) {
             Spacer(
                 modifier =
                     Modifier.width(contentWidthDp).fillMaxHeight().drawBehind {
@@ -400,14 +387,11 @@ internal fun RaTeXDisplayMath(
         }
 
     val scrollState = rememberScrollState()
-    val canScroll by
-        remember(scrollState) { derivedStateOf { scrollState.maxValue in 1 until Int.MAX_VALUE } }
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
-                .overflowFade(scrollState, Orientation.Horizontal)
-                .horizontalScroll(scrollState, enabled = canScroll)
+                .horizontalScrollOnOverflow(scrollState)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {

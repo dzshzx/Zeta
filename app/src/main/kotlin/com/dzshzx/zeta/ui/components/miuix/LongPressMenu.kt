@@ -43,23 +43,20 @@ fun LongPressMenu(
     // 手势处理活得比重组久，经 State 读这些
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
-    LaunchedEffect(active, nonEmpty.isNotEmpty()) {
-        if (!active || nonEmpty.isEmpty()) expanded = false
+    val canShow = active && nonEmpty.isNotEmpty()
+    if (expanded && !canShow) {
+        LaunchedEffect(Unit) { expanded = false }
     }
     Box(
-        modifier.contextMenuGesture(enabled = active && nonEmpty.isNotEmpty()) { longPress ->
+        modifier.contextMenuGesture(enabled = canShow) { longPress ->
             if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             expanded = true
         },
         propagateMinConstraints = true,
     ) {
         content()
-        if (active && nonEmpty.isNotEmpty()) {
-            AnchoredMenu(
-                show = expanded && active && nonEmpty.isNotEmpty(),
-                entries = nonEmpty,
-                onDismiss = { expanded = false },
-            )
+        if (canShow) {
+            AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = { expanded = false })
         }
     }
 }

@@ -156,7 +156,7 @@ fun MiuixPage(
         isContentScrolled = scrolled,
     ) { scope ->
         SyncMiuixTopBar(scope, listState)
-        KeepTopOnPrepend(listState)
+        KeepTopOnPrepend(scope, listState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -195,26 +195,24 @@ fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) {
     }
 }
 
-/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来；手动滚动或已在下方时不干预。 */
+/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来，并恢复插项前已展开的大标题。 */
 @Composable
-private fun KeepTopOnPrepend(listState: LazyListState) {
-    LaunchedEffect(listState) {
+private fun KeepTopOnPrepend(scope: MiuixPageContentScope, listState: LazyListState) {
+    LaunchedEffect(scope.scrollBehavior, listState) {
+        val bar = scope.scrollBehavior.state
         var prevTopKey: Any? = null
-        snapshotFlow {
-            val index = listState.firstVisibleItemIndex
-            val offset = listState.firstVisibleItemScrollOffset
-            val anchorKey =
-                listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key
-            TopAnchor(index, offset, anchorKey, listState.isScrollInProgress)
-        }
+        var prevBarExpanded = false
+        snapshotFlow { listState.readTopAnchor() }
             .collect { state ->
                 when {
-                    state.index == 0 && state.offset == 0 -> prevTopKey = state.anchorKey
-                    !state.scrolling &&
-                        state.index > 0 &&
-                        prevTopKey != null &&
-                        state.anchorKey == prevTopKey -> {
+                    state == null -> prevTopKey = null
+                    state.atTop -> {
+                        prevTopKey = state.anchorKey
+                        prevBarExpanded = bar.heightOffset == 0f
+                    }
+                    prevTopKey != null && state.anchorKey == prevTopKey -> {
                         listState.scrollToItem(0)
+                        if (prevBarExpanded) bar.heightOffset = 0f
                         prevTopKey =
                             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.key
                     }
@@ -224,12 +222,28 @@ private fun KeepTopOnPrepend(listState: LazyListState) {
     }
 }
 
-private data class TopAnchor(
-    val index: Int,
-    val offset: Int,
-    val anchorKey: Any?,
-    val scrolling: Boolean,
-)
+private fun LazyListState.readTopAnchor(): TopAnchor? {
+    val index = firstVisibleItemIndex
+    return when {
+        index == 0 ->
+            if (firstVisibleItemScrollOffset == 0) {
+                TopAnchor(
+                    atTop = true,
+                    anchorKey = layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.key,
+                )
+            } else {
+                null
+            }
+        isScrollInProgress -> null
+        else ->
+            TopAnchor(
+                atTop = false,
+                anchorKey = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.key,
+            )
+    }
+}
+
+private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
 /** 页面骨架的顶栏（[PageTopBar]）：手机上大标题可折叠，带返回钮。 */
 @Composable

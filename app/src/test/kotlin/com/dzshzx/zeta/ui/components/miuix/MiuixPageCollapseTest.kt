@@ -96,12 +96,14 @@ class MiuixPageCollapseTest : ShotTest() {
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
+        val expanded = largeTitle()
 
-        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来
+        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来，且大标题保持展开不被瞬态误折叠
         showBanner = true
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
         compose.onNodeWithText("顶部横幅").assertIsDisplayed()
+        assertEquals(expanded, largeTitle())
 
         // 用户已滚到下面时再在顶部插项：不强制拉回顶部
         compose.runOnIdle { runBlocking { state.scrollToItem(12) } }

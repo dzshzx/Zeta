@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -27,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.compositionLocalOf
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -73,6 +70,7 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -82,7 +80,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.noticeSurface
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.components.statusTextColor
@@ -415,16 +412,9 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         )
         // 默认不折行、块内横向滚动，保留缩进与对齐；开启折行后按代码块宽度自动折行。
         val scroll = rememberScrollState()
-        val canScroll by
-            remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
         val bodyModifier =
-            Modifier.fillMaxWidth()
-                .let {
-                    if (codeWrap) it
-                    else
-                        it.overflowFade(scroll, Orientation.Horizontal)
-                            .horizontalScroll(scroll, enabled = canScroll)
-                }
+            (if (codeWrap) Modifier.fillMaxWidth()
+                else Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll))
                 .padding(horizontal = 14.dp, vertical = 11.dp)
         Box(modifier = bodyModifier) {
             MarkdownText(block, style.code, scope, softWrap = codeWrap)
@@ -805,14 +795,7 @@ private fun MarkdownTableBlock(block: MarkdownTable, scope: MarkdownRenderScope)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val availableWidth = constraints.maxWidth
         val scroll = rememberScrollState()
-        val canScroll by
-            remember(scroll) { derivedStateOf { scroll.maxValue in 1 until Int.MAX_VALUE } }
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .overflowFade(scroll, Orientation.Horizontal)
-                    .horizontalScroll(scroll, enabled = canScroll),
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().horizontalScrollOnOverflow(scroll)) {
             Layout(
                 modifier =
                     Modifier.squircleBorder(

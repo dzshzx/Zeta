@@ -3,8 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +52,7 @@ import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.diffAdded
+import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
@@ -70,7 +69,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
-import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -463,12 +461,7 @@ private fun HunkText(
             modifier = Modifier.padding(start = 8.dp, end = 6.dp),
         )
         val scroll = rememberScrollState()
-        Box(
-            modifier =
-                Modifier.weight(1f)
-                    .overflowFade(scroll, Orientation.Horizontal)
-                    .horizontalScroll(scroll),
-        ) {
+        Box(modifier = Modifier.weight(1f).horizontalScrollOnOverflow(scroll)) {
             Text(
                 text = body,
                 style = style,

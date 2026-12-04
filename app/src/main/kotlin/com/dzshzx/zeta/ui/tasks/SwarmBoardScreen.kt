@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.Interaction
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
@@ -380,12 +379,10 @@ private fun SwarmFeedEffects(
     onLocated: (Int) -> Unit,
     onClearHighlight: () -> Unit,
 ) {
-    // 手动拖动开始时立刻暂停跟随，拖动结束或被取消且未停在底部时取消跟随最新
+    // 手动拖动开始时立刻取消跟随最新，避免新消息到达把翻看历史的列表拉回底部
     LaunchedEffect(feedState) {
         feedState.interactionSource.interactions.collect { interaction ->
-            if (shouldCancelFollow(interaction, feedState.canScrollForward)) {
-                onCancelFollow()
-            }
+            if (interaction is DragInteraction.Start) onCancelFollow()
         }
     }
     // 跟随最新开启且消息板可见时，有新帖自动滚到底部（用户正在滚动时不抢滚）
@@ -417,8 +414,3 @@ private fun SwarmFeedEffects(
         }
     }
 }
-
-private fun shouldCancelFollow(interaction: Interaction, canScrollForward: Boolean): Boolean =
-    interaction is DragInteraction.Start ||
-        ((interaction is DragInteraction.Stop || interaction is DragInteraction.Cancel) &&
-            canScrollForward)

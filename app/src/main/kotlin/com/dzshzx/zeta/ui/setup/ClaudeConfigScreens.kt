@@ -111,11 +111,17 @@ internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> U
 internal class ConfigState<T>(private val scope: CoroutineScope) {
     var value by mutableStateOf<T?>(null)
     var working by mutableStateOf(false)
+    var busyKey by mutableStateOf<String?>(null)
+        private set
+
     var notice by mutableStateOf<ConfigNotice?>(null)
     var loadError by mutableStateOf<String?>(null)
     private var lastLoad: Pair<String, () -> T>? = null
     // 每次读取或改动发出时领一个号，回来时只认最新的那个：还在路上的旧读取不会盖掉刚改好的内容
     private var latest = 0
+
+    /** [key] 对应的行是否正在执行改动。 */
+    fun isBusy(key: String): Boolean = working && busyKey == key
 
     /** 读取；已经读到过内容（刷新没成）时告知框标题用 [failTitle]。 */
     fun load(failTitle: String, op: () -> T) {
@@ -142,11 +148,18 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
      * 改动；进行中 [working] 为 true。成功后在界面线程上替换 [value] 并调 [done]（如清空不随内容回填的输入框）。没成时把原因交给
      * [onError]（如显示在对话框里），没给就弹告知框； 再照上一次的读法重读一遍：多半是文件在别处改过，列出现在的样子。
      */
-    fun change(done: () -> Unit = {}, onError: ((String) -> Unit)? = null, op: () -> T) {
+    fun change(
+        key: String? = null,
+        done: () -> Unit = {},
+        onError: ((String) -> Unit)? = null,
+        op: () -> T,
+    ) {
         working = true
+        busyKey = key
         val ticket = ++latest
         scope.runConfig(op) { res ->
             working = false
+            busyKey = null
             res.onSuccess {
                     if (ticket == latest) value = it
                     done()
@@ -163,12 +176,15 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
     /** 不返回新内容的改动：没成就告知（标题 [failTitle]），成了调 [done]；成不成都照上一次的读法重读一遍（改了一半时页面也跟实际一致）。 */
     fun act(
         failTitle: String = Strings.setupClaudeChangeFailed(),
+        key: String? = null,
         done: () -> Unit = {},
         op: () -> Unit,
     ) {
         working = true
+        busyKey = key
         scope.runConfig(op) { res ->
             working = false
+            busyKey = null
             res.onSuccess { done() }.onFailure { notice = ConfigNotice(failTitle, it.problem()) }
             reload()
         }
