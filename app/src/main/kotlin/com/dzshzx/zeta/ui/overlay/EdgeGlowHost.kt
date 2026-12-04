@@ -40,7 +40,8 @@ object EdgeGlowHost {
     private val cornerRadius = mutableFloatStateOf(0f)
 
     private val removeWindow = Runnable {
-        window?.hide()
+        window?.destroy()
+        window = null
         showing = false
     }
 
@@ -94,10 +95,14 @@ object EdgeGlowHost {
 
     private fun update(target: OverlayPhase?) {
         if (target == null) {
-            // 先淡出，放完再移除窗口
             visible.value = false
             main.removeCallbacks(removeWindow)
-            if (window != null) main.postDelayed(removeWindow, EdgeGlowFadeOutMs + 80L)
+            val lockedOut = service?.let { ScreenLock.hides(OverlayWindow.mainDisplay(it)) } == true
+            if (window != null) {
+                // 锁屏/息屏时立刻收起窗口，避免在关屏后继续跑淡出与时钟
+                if (lockedOut) removeWindow.run()
+                else main.postDelayed(removeWindow, EdgeGlowFadeOutMs + 80L)
+            }
             return
         }
         main.removeCallbacks(removeWindow)
@@ -115,9 +120,9 @@ object EdgeGlowHost {
                     }
                 }
         cornerRadius.floatValue = OverlayDisplays.cornerRadius(service, displayId)
-        showing = true
         current.show()
-        visible.value = true
+        showing = current.view.parent != null
+        visible.value = showing
     }
 
     private fun createWindow(service: AccessibilityService, displayId: Int): OverlayWindow {

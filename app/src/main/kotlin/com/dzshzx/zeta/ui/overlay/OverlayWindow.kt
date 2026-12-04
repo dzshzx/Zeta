@@ -75,12 +75,16 @@ internal class OverlayWindow(
     init {
         params.type = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
         savedState.performRestore(null)
-        lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
     fun show() {
         if (attached || !available) return
-        runCatching { windowManager.addView(view, params) }.onSuccess { attached = true }
+        runCatching { windowManager.addView(view, params) }
+            .onSuccess {
+                attached = true
+                lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+            }
     }
 
     /** 改了 [params] 之后调用。 */
@@ -91,6 +95,7 @@ internal class OverlayWindow(
     fun hide() {
         if (!attached) return
         attached = false
+        lifecycleRegistry.currentState = Lifecycle.State.CREATED
         runCatching { windowManager.removeViewImmediate(view) }
     }
 

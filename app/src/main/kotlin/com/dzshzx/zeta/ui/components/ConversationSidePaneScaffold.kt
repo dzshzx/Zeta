@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
@@ -152,9 +153,19 @@ fun ConversationSidePaneScaffold(
                 Layout(
                     modifier = Modifier.fillMaxSize().pageBlurSource(pageBackdrop),
                     content = {
-                        // 只给侧栏：聊天页有自己的 Scaffold 和背景图，外面提供了它的弹窗宿主就不给毛玻璃了
-                        PageBlurHost(pageBackdrop) {
-                            pane(paneWidth, isRevealed, Modifier.pushedSlot { !pushed.isRevealed })
+                        // 只给侧栏：聊天页有自己的 Scaffold 和背景图，外面提供了它的弹窗宿主就不给毛玻璃了；
+                        // 侧栏收起时停掉屏外循环提示动画，避免触发父级 pageBlurSource 重录。
+                        CompositionLocalProvider(
+                            LocalIndicatorsActive provides
+                                (LocalIndicatorsActive.current && isRevealed),
+                        ) {
+                            PageBlurHost(pageBackdrop) {
+                                pane(
+                                    paneWidth,
+                                    isRevealed,
+                                    Modifier.pushedSlot { !pushed.isRevealed },
+                                )
+                            }
                         }
                         ChatSlot(pushed, paneWidthPx, content)
                     },

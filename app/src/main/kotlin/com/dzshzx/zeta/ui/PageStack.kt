@@ -15,6 +15,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.SlideInPage
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -144,7 +145,10 @@ fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
             val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
-            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides back) {
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides back,
+                LocalIndicatorsActive provides (entry == top),
+            ) {
                 SlideInPage(visibility) { page(entry) }
             }
         }
