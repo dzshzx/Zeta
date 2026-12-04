@@ -134,18 +134,19 @@ private data class SwarmCounts(
     val terminated: Int,
 )
 
-/** 副摘要里各种状态的成员数：有告警的只算进出错或额度用完；还没有成员名单时工作中用工作板给的数。 */
+/** 副摘要里各种状态的成员数，和名册同一条分法：已终止的只算已终止（身上的旧告警不算）；还在的成员里有告警的只算进出错或额度用完。还没有成员名单时工作中用工作板给的数。 */
 private fun swarmCounts(board: SwarmPage): SwarmCounts {
-    val roster = rosterMembers(board.members, board.alerts)
-    val plain = roster.filter { it.alert == null }.map { it.status }
+    val (ended, live) =
+        rosterMembers(board.members, board.alerts).partition { it.status.terminated }
+    val plain = live.filter { it.alert == null }.map { it.status }
     return SwarmCounts(
         working =
             if (board.members.isEmpty()) board.workingCount
             else plain.count { it == MemberStatus.Working },
         waiting = plain.count { it == MemberStatus.Waiting },
-        errored = roster.count { it.alert == StatusTone.Error },
-        outOfQuota = roster.count { it.alert == StatusTone.Warning },
-        terminated = plain.count { it.terminated },
+        errored = live.count { it.alert == StatusTone.Error },
+        outOfQuota = live.count { it.alert == StatusTone.Warning },
+        terminated = ended.size,
     )
 }
 

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -91,6 +92,8 @@ fun DropdownPreference(
     // 菜单开着和收起动画放完之前，这一行保持按下的样子
     var holdDown by remember { mutableStateOf(false) }
     val actualEnabled = enabled && entries.any { it.items.isNotEmpty() }
+    // 开着时这一行变得不能用（保存中置灰、可选项没了）：菜单随之收起，也要把开着的记号清掉，否则恢复可用时菜单会自己弹出来
+    LaunchedEffect(actualEnabled) { if (!actualEnabled) expanded = false }
     val glass = rememberGlassPopupAnchor()
     val valueAnchor = remember { MenuAnchor() }
     val haptic = LocalHapticFeedback.current

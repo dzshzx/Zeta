@@ -110,10 +110,7 @@ internal fun ClaudeMemoryScreen(
                 desc = desc,
                 working = state.working,
                 onToggle = { on ->
-                    state.change {
-                        client.setAutoMemory(on)
-                        client.memory(cwd, project)
-                    }
+                    state.act { client.setAutoMemory(on) }
                 },
                 onSelectProject = { project = it },
                 onOpen = { editing = it },

@@ -150,7 +150,8 @@ fun TextField(
             compact = compact,
             leadingIcon = leadingIcon,
             ends = ends,
-            masked = password && !revealed,
+            // 禁用时没有切换键，明文也遮回去，免得密钥一直露在屏幕上没法收
+            masked = password && !(revealed && enabled),
             keyboardOptions = keyboard,
             keyboardActions = keyboardActions,
             lines = FieldLines(singleLine, maxLines, minLines),

@@ -115,12 +115,16 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
     var notice by mutableStateOf<ConfigNotice?>(null)
     var loadError by mutableStateOf<String?>(null)
     private var lastLoad: Pair<String, () -> T>? = null
+    // 每次读取或改动发出时领一个号，回来时只认最新的那个：还在路上的旧读取不会盖掉刚改好的内容
+    private var latest = 0
 
     /** 读取；已经读到过内容（刷新没成）时告知框标题用 [failTitle]。 */
     fun load(failTitle: String, op: () -> T) {
         lastLoad = failTitle to op
         loadError = null
+        val ticket = ++latest
         scope.runConfig(op) { res ->
+            if (ticket != latest) return@runConfig
             res.onSuccess { value = it }
                 .onFailure {
                     if (value == null) loadError = it.problem()
@@ -137,15 +141,26 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
     /** 改动；进行中 [working] 为 true。成功后在界面线程上替换 [value] 并调 [done]（如清空不随内容回填的输入框）。 */
     fun change(done: () -> Unit = {}, op: () -> T) {
         working = true
+        val ticket = ++latest
         scope.runConfig(op) { res ->
             working = false
             res.onSuccess {
-                    value = it
+                    if (ticket == latest) value = it
                     done()
                 }
                 .onFailure {
                     notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
                 }
+        }
+    }
+
+    /** 不返回新内容的改动：没成就告知，成不成都照上一次的读法重读一遍（改了一半时页面也跟实际一致）。 */
+    fun act(op: () -> Unit) {
+        working = true
+        scope.runConfig(op) { res ->
+            working = false
+            res.onFailure { notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem()) }
+            reload()
         }
     }
 }

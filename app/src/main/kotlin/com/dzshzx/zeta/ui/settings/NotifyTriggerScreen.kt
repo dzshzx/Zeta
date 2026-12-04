@@ -890,7 +890,7 @@ private fun AppPicker(
                 modifier = Modifier.miuixPageScroll(scope),
                 contentPadding = scope.contentPadding,
             ) {
-                if (searching) appSearchItems(apps.orEmpty(), active, query, cards)
+                if (searching) appSearchItems(apps, active, query, cards)
                 else appListItems(apps, active, cards)
             }
             ManualPackageDialog(
@@ -1001,7 +1001,7 @@ private fun LazyListScope.appListItems(
  * 下面就是这一行（没有桌面图标的应用不在列表里，常常是要手动输入包名的）。
  */
 private fun LazyListScope.appSearchItems(
-    all: List<AppEntry>,
+    all: List<AppEntry>?,
     active: List<AppEntry>,
     query: String,
     cards: AppCards,
@@ -1009,8 +1009,14 @@ private fun LazyListScope.appSearchItems(
     if (query.isBlank()) return
     val typed = query.trim()
     val recent = active.filter { appMatches(it, query) }
+    if (all == null && recent.isEmpty()) {
+        // 应用列表还在读：先别下「没找到」的结论
+        appListItems(null, active, cards)
+        return
+    }
     val rest =
-        all.filter { entry ->
+        all.orEmpty()
+            .filter { entry ->
                 appMatches(entry, query) && recent.none { it.packageName == entry.packageName }
             }
             .take(400)

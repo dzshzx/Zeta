@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -134,6 +135,32 @@ class SwarmBoardHelpersTest {
 
         val alertWithoutId = SwarmAlertView(id = "a1", kind = "stuck", member = "alpha")
         assertEquals("c-a", resolveAlertConversationId(alertWithoutId, board.members))
+    }
+
+    // 已终止的成员身上留着旧告警：页顶只算已终止，和名册把它收进「已终止」一组是同一条分法
+    @Test
+    fun subtitleCountsTerminatedMembersLikeTheRoster() {
+        val board =
+            SwarmPage(
+                loaded = true,
+                members =
+                    listOf(
+                        SwarmBoardMember(name = "live", status = "working"),
+                        SwarmBoardMember(name = "gone", status = "killed"),
+                    ),
+                alerts =
+                    listOf(
+                        SwarmAlertView(id = "a1", kind = "error", member = "live"),
+                        SwarmAlertView(id = "a2", kind = "error", member = "gone"),
+                    ),
+            )
+        val roster = swarmRoster(board.members, board.alerts)
+        assertEquals(listOf("gone"), roster.terminated.map { it.member.name })
+        assertEquals(
+            listOf(Strings.swarmSummaryErrored(1), Strings.swarmSummaryTerminated(1))
+                .joinToString(" · "),
+            swarmSubtitle(board),
+        )
     }
 
     @Test
