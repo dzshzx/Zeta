@@ -29,7 +29,7 @@ fun sessionSortLabel(sort: SessionSort): String =
 
 /**
  * 侧栏列表第一组标题右边的排序控件：
- * - 处于手动排序且组内可调序（[canReorder]）时，排序图标左侧常驻一个与排序图标同尺寸的线性图标切换钮：常态为上下双箭头，点一下原地开启调序并变为浅蓝圆底对勾，再点退出；
+ * - 处于手动排序且组内可调序（[canReorder]）时，排序图标左侧常驻一个与排序图标同尺寸的线性图标切换钮：常态为上下双箭头，点一下原地开启调序并变为中性浅灰圆底对勾，再点退出；
  * - 排序图标（手机上没有悬停，常显）点开玻璃菜单列三种排法，当前项打勾；手动排序且未在调序态时菜单底部一并列出「调整顺序」。
  */
 @Composable
@@ -85,7 +85,7 @@ internal fun SessionSortButton(
     }
 }
 
-/** 标题行右侧原地开关「调整顺序」的线性图标按钮：尺寸与排序图标一致，开启后是开启态的浅底与主题色对勾。 */
+/** 标题行右侧原地开关「调整顺序」的线性图标按钮：尺寸与排序图标一致，开启后是开启态的中性浅灰底与正文色对勾。 */
 @Composable
 private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme

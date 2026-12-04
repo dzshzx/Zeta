@@ -20,6 +20,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.fill8
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -133,7 +134,7 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
 }
 
 /**
- * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：主题色的浅底（Miuix 的 tertiaryContainer）、主题色图标，
+ * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：中性浅灰底（[fill8]）、默认正文色图标，
  * 全应用的「开启态」都是这一种。[backgroundColor] 只给需要常驻底色才看得清的位置（盖在图片上、悬浮胶囊上）。
  */
 @Composable
@@ -157,12 +158,12 @@ fun FlatIconButton(
         modifier = modifier,
         enabled = enabled,
         holdDownState = holdDownState,
-        backgroundColor = if (selected) colors.tertiaryContainer else backgroundColor,
+        backgroundColor = if (selected) colors.fill8 else backgroundColor,
         minWidth = size.box,
         minHeight = size.box,
         cornerRadius = size.box / 2,
         iconModifier = Modifier.size(size.icon).then(iconModifier),
-        tint = if (selected) colors.primary else tint,
+        tint = if (selected) colors.onBackground else tint,
         glass = false,
         onClick = onClick,
     )
