@@ -72,7 +72,8 @@ func cardSegment(c *ui.Context, first, last bool) ui.Element {
 	} else {
 		shape.Radii[2], shape.Radii[3] = 0, 0
 	}
-	card := widget.Surface{Shape: shape, Fill: widget.Of(c).Card}.Paint(ui.Column(c)).Margin(0, 16).Clip()
+	k := widget.Of(c)
+	card := widget.Surface{Shape: shape, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16).Clip()
 	return card.Padding(top, 24, bottom, 24)
 }
 

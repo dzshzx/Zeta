@@ -47,15 +47,15 @@ func filePathBar(c *ui.Context, path, label string) {
 	if path == "" && label == "" {
 		return
 	}
-	t := c.Theme()
+	k := widget.Of(c)
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Center).Padding(4, 6, 2, 10).Children(func() {
 		if label != "" {
-			ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine().Shrink(0)
+			ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
 		}
 		if path != "" {
-			ui.Text(c, path).Font(widget.Mono).FontSize(11).TextColor(t.TextMuted).
+			ui.Text(c, path).Font(widget.Mono).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).
 				SingleLine().Ellipsis("…").Tooltip(path).Grow(1).MinWidth(0)
-			if widget.FlatButton(c, widget.IconCopy, locales.ChatCopyFilePath(), 24, 13).Clicked() {
+			if widget.FlatButton(c, widget.IconCopy, locales.ChatCopyFilePath(), widget.FlatSM, widget.FlatIconSM).Clicked() {
 				CopyFilePath(c, path)
 			}
 		}

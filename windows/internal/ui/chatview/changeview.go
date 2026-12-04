@@ -102,15 +102,15 @@ func sideText(h items.Hunk, skip items.LineKind) string {
 
 // hunkGap 是对比里每段前面的分隔条：带行号的写从第几行起，不带的只是省略记号。
 func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bool) {
-	t := c.Theme()
+	k := widget.Of(c)
 	text := "⋯"
 	if n := hunkStart(s.Header); numbered && n > 0 {
 		text = locales.ChatHunkLine(n)
 	}
 	sep.Padding(4, 8).Children(func() {
-		ui.Row(c).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(0, 10).Radius(6).
-			Background(t.Text.Alpha(0.035)).Children(func() {
-			ui.Text(c, text).FontSize(11.5).TextColor(t.TextMuted).SingleLine()
+		ui.Row(c).Grow(1).AlignSelf(ui.Stretch).AlignItems(ui.Center).Padding(0, 10).Radius(widget.RadiusSM).
+			Background(k.Tint).Children(func() {
+			ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 		})
 	})
 }
@@ -124,7 +124,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		ch.list.HoldPlace()
 	}
 	path := s.FilePath()
-	trigger := p.Trigger.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8).Cursor(ui.CursorPointer)
+	trigger := p.Trigger.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(widget.RadiusMD).Cursor(ui.CursorPointer)
 	if path != "" {
 		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
 	}
@@ -171,9 +171,7 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 			ui.Column(c.Key(s.ID)).FillWidth().Children(func() { ch.changeCard(c, s.ID, ch.changeView(s), true) })
 		}
 		if count > collapsedCards {
-			more := ui.Text(c, locales.ChatMoreChanges(count-collapsedCards)).FontSize(12.5).
-				TextColor(widget.Of(c).PrimaryText).Cursor(ui.CursorPointer).Role(ui.RoleLink).Padding(4)
-			more.OnClick(func() {
+			widget.TextButton(c, locales.ChatMoreChanges(count-collapsedCards)).AlignSelf(ui.Start).OnClick(func() {
 				*groupOpen = true
 				ch.list.HoldPlace()
 			})
@@ -186,10 +184,10 @@ func changeCounts(c *ui.Context, v *changeView) {
 	k := widget.Of(c)
 	ui.Row(c).Gap(5).Shrink(0).Children(func() {
 		if v.added > 0 || v.removed == 0 {
-			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Success)
+			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Success)
 		}
 		if v.removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Error)
+			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Error)
 		}
 	})
 }
@@ -198,11 +196,7 @@ func changeCounts(c *ui.Context, v *changeView) {
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
 func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool) {
 	k := widget.Of(c)
-	fill := k.Tint
-	if k.Dark {
-		fill = k.Card
-	}
-	ui.Column(c).FillWidth().Radius(10).Background(fill).Clip().Children(func() {
+	ui.Column(c).FillWidth().Radius(widget.RadiusMD).Background(k.NestedBlock).Clip().Children(func() {
 		if !header {
 			filePathBar(c, v.change.Path, diffLabel(v.change))
 			changeBody(c, v)
@@ -226,14 +220,14 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 
 // changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
 func changeBody(c *ui.Context, v *changeView) {
-	t := c.Theme()
+	k := widget.Of(c)
 	d := v.change
 	if v.total == 0 {
 		note := locales.ChatNoChanges()
 		if d.Created {
 			note = locales.ChatEmptyFile()
 		}
-		ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).Padding(8, 10)
+		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(8, 10)
 	} else {
 		editor.DiffView(c.Key("diff"), v.state()).FillWidth()
 	}
@@ -241,7 +235,7 @@ func changeBody(c *ui.Context, v *changeView) {
 		expandToggle(c, v)
 	}
 	if d.Truncated {
-		ui.Text(c, locales.ChatDiffClipped()).FontSize(11).TextColor(t.TextMuted).Padding(0, 10, 7, 10)
+		ui.Text(c, locales.ChatDiffClipped()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 10, 7, 10)
 	}
 }
 
@@ -254,12 +248,12 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
 	}
 	row.Children(func() {
-		ui.Icon(c, iconEdit).FontSize(14).TextColor(k.Tertiary)
+		ui.Icon(c, iconEdit).Size(14, 14).TextColor(k.Tertiary)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(k.Text.Alpha(0.86)).SingleLine().
+			ui.Text(c, baseName(d.Path)).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().
 				Ellipsis("…").Shrink(1)
 			if label := diffLabel(d); label != "" {
-				ui.Text(c, label).FontSize(11).TextColor(k.Secondary).SingleLine()
+				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 			}
 		})
 		changeCounts(c, v)
@@ -283,7 +277,7 @@ func expandToggle(c *ui.Context, v *changeView) {
 	}
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer)
 	b.Children(func() {
-		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(k.PrimaryText).Grow(1)
+		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.PrimaryText).Grow(1)
 		chevron(c, progress)
 	})
 	if b.Clicked() {

@@ -73,9 +73,9 @@ func (ch *Chat) actionRow(c *ui.Context, row int) {
 // actionGap 是操作排下面留的空。
 const actionGap = 4
 
-// ActionButton 是回答下面那排的一个操作键，和复制键一个样子：30 的平圆钮、15 的次要色图标。
+// ActionButton 是回答下面那排的一个操作键，和复制键一个样子：标准中号平圆钮、次要色图标。
 func ActionButton(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.Element {
-	return widget.FlatButton(c, icon, label, 30, 15).Margin(6, 0, 0, 0).Disabled(!enabled)
+	return widget.FlatButton(c, icon, label, widget.FlatMD, widget.FlatIconMD).Margin(6, 0, 0, 0).Disabled(!enabled)
 }
 
 // opensImage 让 e（聊天里 list 的第 index 张图）点了交给 OpenImages 打开看大图，从这张看起，左右能翻到同一组的别的图；

@@ -322,7 +322,7 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 				ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 			})
 		default:
-			widget.Spinner(c).Size(24, 24).Label(locales.ChatImageLoading())
+			widget.Spinner(c).Size(widget.SpinnerLG, widget.SpinnerLG).Label(locales.ChatImageLoading())
 		}
 	})
 }
@@ -337,14 +337,14 @@ func (v *Viewer) top(c *ui.Context) {
 				TextColor(k.Text)
 		}
 	})
-	widget.IconButton(c, widget.IconBack, locales.WidgetBack()).Absolute().Left(16).Top((widget.TitleBarHeight - 40) / 2).
+	widget.IconButton(c, widget.IconBack, locales.WidgetBack()).Absolute().Left(16).Top((widget.TitleBarHeight - 32) / 2).
 		OnClick(v.close)
 }
 
 // pageButton 是两边竖直居中的翻页键（浮起的圆钮）；到头的那边变灰。
 func pageButton(c *ui.Context, icon *ui.SVG, label string, enabled, left bool) ui.Element {
 	_, h := c.Size()
-	b := widget.IconButton(c, icon, label).Absolute().Top((widget.TitleBarHeight + h - viewerBottom - 40) / 2)
+	b := widget.IconButton(c, icon, label).Absolute().Top((widget.TitleBarHeight + h - viewerBottom - 32) / 2)
 	if left {
 		b.Left(18)
 	} else {
@@ -401,9 +401,15 @@ func (v *Viewer) note(c *ui.Context) {
 // barAction 是底栏的一个操作：图标在上、字在下。
 func barAction(c *ui.Context, icon *ui.SVG, label string, disabled bool) ui.Element {
 	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Radius(16).Padding(8, 12).Cursor(ui.CursorPointer).Disabled(disabled)
-	if b.Hovered() {
-		b.Background(k.Hover)
+	b := ui.ButtonBase(c.Key(label)).Label(label).MinWidth(88).Radius(widget.RadiusLG).Padding(8, 12).Disabled(disabled)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			b.Background(k.Press)
+		case b.Hovered():
+			b.Background(k.Hover)
+		}
 	}
 	b.Children(func() {
 		ui.Column(c).Gap(4).AlignItems(ui.Center).Children(func() {

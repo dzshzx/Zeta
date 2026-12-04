@@ -25,7 +25,7 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 		Text: k.Text, Muted: k.Secondary, Link: k.PrimaryText, Strong: k.Text, StrongWeight: 700,
 		CodeBackground: k.CodeEdge, CodeSize: 0.85, BlockSpacing: 0.7, ItemSpacing: 0.3,
 		Rule: k.Divider, QuoteBar: k.Divider, QuoteText: k.Secondary, TableBorder: k.Divider, TableHeader: k.CodeBody,
-		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: 12, CodeBlockPadding: 0.875,
+		CodeBlockBackground: k.CodeBody, CodeBlockBorder: k.CodeEdge, CodeBlockRadius: widget.RadiusLG, CodeBlockPadding: 0.875,
 		Checkbox: checkbox,
 	}
 	*thinking = *answer
@@ -58,21 +58,21 @@ func codeBlockFor(opts *markdown.Options) func(*ui.Context, *markdown.CodeBlockV
 		copiedAt := ui.Local(box, codeCopyKey{}, func() time.Time { return time.Time{} })
 		box.Children(func() {
 			ui.Row(c).MinHeight(34).Padding(0, 4, 0, 14).Gap(2).AlignItems(ui.Center).Background(k.CodeHeader).Children(func() {
-				ui.Text(c, b.Language).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
+				ui.Text(c, b.Language).Font(widget.Mono).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
 				ui.Spacer(c)
 				wrapLabel := locales.ChatWrapLines()
 				if ws.wrapped {
 					wrapLabel = locales.ChatUnwrapLines()
 				}
-				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, 32, 14, ws.wrapped).Clicked() {
+				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, widget.FlatMD, widget.FlatIconSM, ws.wrapped).Clicked() {
 					ws.wrapped = !ws.wrapped
 				}
-				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code, 32, 14, !b.Open)
+				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code, widget.FlatMD, widget.FlatIconSM, !b.Open)
 			})
 			ui.Box(c).Height(1).Background(k.CodeEdge)
 			prev := opts.WrapCode
 			opts.WrapCode = ws.wrapped
-			b.Body(c).FontSize(13).Padding(11, 14)
+			b.Body(c).FontSize(widget.SizeBodyS).Padding(11, 14)
 			opts.WrapCode = prev
 		})
 	}

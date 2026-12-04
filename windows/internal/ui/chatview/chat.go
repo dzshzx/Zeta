@@ -307,28 +307,28 @@ func (p *paging) built(row int) bool {
 // earlierRow 是列表顶上「更早的记录」那一行：平时是一句可以点的「载入更早的 N 条记录」（往上翻到顶附近时会自己载入，
 // 内容不满一屏、翻不动时点它），载入中是转圈，没读到时说明原因，能重试的点一下重试。
 func (ch *Chat) earlierRow(c *ui.Context) {
-	t := c.Theme()
+	k := widget.Of(c)
 	e := ch.Earlier
-	row := ui.Row(c).FillWidth().Height(44).Justify(ui.Center).AlignItems(ui.Center).Gap(8)
-	row.Children(func() {
+	canLoad := e.idle() && ch.LoadEarlier != nil
+	ui.Row(c).FillWidth().Height(44).Justify(ui.Center).AlignItems(ui.Center).Gap(8).Children(func() {
 		switch {
 		case e.Loading:
-			widget.Spinner(c).Size(16, 16)
-			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(12.5).TextColor(t.TextMuted)
+			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
+			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+		case e.Failed != "" && canLoad:
+			widget.TextButton(c, locales.ChatTapToRetry(e.Failed)).OnClick(ch.LoadEarlier)
 		case e.Failed != "":
 			text := e.Failed
 			if e.Retry {
 				text = locales.ChatTapToRetry(text)
 			}
-			ui.Text(c, text).FontSize(12.5).TextColor(t.TextMuted).MaxLines(2).TextAlign(ui.Center)
+			ui.Text(c, text).FontSize(widget.SizeBodyS).TextColor(k.Secondary).MaxLines(2).TextAlign(ui.Center)
+		case canLoad:
+			widget.TextButton(c, locales.ChatLoadEarlier(e.Skipped)).OnClick(ch.LoadEarlier)
 		default:
-			ui.Text(c, locales.ChatLoadEarlier(e.Skipped)).FontSize(12.5).TextColor(widget.Of(c).PrimaryText)
+			ui.Text(c, locales.ChatLoadEarlier(e.Skipped)).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText)
 		}
 	})
-	if e.idle() && ch.LoadEarlier != nil {
-		// 点了在这一帧建完之后再载入：调用方可能当场改条目，不能改在列表建到一半时
-		row.Cursor(ui.CursorPointer).Role(ui.RoleButton).OnClick(ch.LoadEarlier)
-	}
 }
 
 // item 画第 row 个条目；不认识的种类不画。
