@@ -262,15 +262,6 @@ object ZetaIcons {
         icon { line("M7.5 19.5V4.5M4 8l3.5-3.5L11 8M16.5 4.5v15M13 16l3.5 3.5L20 16") }
     }
 
-    /** 带加号的文件：新建文件。 */
-    val FileAdd: ImageVector by lazy {
-        icon {
-            line(
-                "M7.6 2.85h8.8a2.75 2.75 0 0 1 2.75 2.75v9.9l-5.65 5.65H7.6a2.75 2.75 0 0 1-2.75-2.75V5.6A2.75 2.75 0 0 1 7.6 2.85ZM19.15 15.5h-3.7a2 2 0 0 0-2 2v3.65M12 7v6M9 10h6",
-            )
-        }
-    }
-
     /** 盾牌里一个 A：权限模式「自动判断」。 */
     val ShieldA: ImageVector by lazy { shield("M9 15 12 7.4 15 15M10.2 12.5h3.6") }
 

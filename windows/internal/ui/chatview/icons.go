@@ -8,7 +8,6 @@ var (
 	iconThinking  = widget.IconLightbulb
 	iconTerminal  = widget.IconTerminal
 	iconFile      = widget.IconFile
-	iconFileAdd   = widget.IconFileAdd
 	iconEdit      = widget.IconEdit
 	iconSearch    = widget.IconSearchText
 	iconGlobe     = widget.IconGlobe

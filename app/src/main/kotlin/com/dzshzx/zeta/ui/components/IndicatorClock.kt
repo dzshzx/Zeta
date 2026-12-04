@@ -17,7 +17,8 @@ private const val IndicatorFps = 20
 private const val IndicatorStepMs = 1000L / IndicatorFps
 
 /**
- * 一直循环的提示动画（转圈、呼吸、闪烁的点）的时钟：从第一次出现起过了多少毫秒，每秒只走 20 步。 用 [turn]、[pingPong]
+ * 一直循环的提示动画（转圈、呼吸、闪烁的点）的时钟：当前的帧时间（毫秒），每秒只走 20 步。 取帧时间而不是从出现起算：
+ * 同屏的几处提示不管什么时候出现都同一个相位，两处「进行中」一起呼吸，不一明一暗交替。 用 [turn]、[pingPong]
  * 换算成角度、透明度；同一个提示里几样东西周期不同时共用一个时钟，每步只重画一次。
  *
  * 不用 `rememberInfiniteTransition`：它每一帧都要一次新画面，手机上是每秒 120 帧整窗重画，
@@ -28,21 +29,20 @@ private const val IndicatorStepMs = 1000L / IndicatorFps
  */
 @Composable
 fun rememberIndicatorClock(): State<Long> {
-    val elapsed = remember { mutableLongStateOf(0L) }
+    val now = remember { mutableLongStateOf(0L) }
     LaunchedEffect(Unit) {
         var frame = withFrameMillis { it }
-        val start = frame
         while (true) {
             // 等到下一个 50 毫秒的整格：同屏几个提示的时钟都按帧时间对齐到同一格，在同一帧里走，不各要各的帧
             delay(IndicatorStepMs - frame % IndicatorStepMs)
             // 在帧回调里改：要的重画落在这一帧
             withFrameMillis {
                 frame = it
-                elapsed.longValue = it - start
+                now.longValue = it
             }
         }
     }
-    return elapsed
+    return now
 }
 
 /** 匀速转圈：[elapsed] 毫秒时转到的角度（0 到 360），每 [periodMs] 毫秒一圈。 */

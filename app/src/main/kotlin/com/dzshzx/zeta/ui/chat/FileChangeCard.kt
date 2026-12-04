@@ -68,7 +68,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -352,7 +351,7 @@ private fun HunkList(
     }
 }
 
-/** 卡片顶上的一行：新建或修改的图标、文件名、改动方式、增删行数和展开箭头，点它展开或收起对比。 */
+/** 卡片顶上的一行：编辑图标（和步骤列表里写入、编辑那一步同一个；新建与否由后面的改动方式说明）、文件名、改动方式、增删行数和展开箭头，点它展开或收起对比。 */
 @Composable
 private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -368,7 +367,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (diff.created) ZetaIcons.FileAdd else MiuixSymbolIcons.Edit,
+                imageVector = MiuixSymbolIcons.Edit,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = rememberWorkInk().icon,

@@ -69,7 +69,6 @@ var (
 	IconWrench        = icon("wrench")
 	IconBranch        = icon("branch")
 	IconPuzzle        = icon("puzzle")
-	IconFileAdd       = icon("file-add")
 	IconGlobe         = icon("globe")
 	IconLightbulb     = icon("lightbulb")
 	IconSearchText    = icon("search-text")
