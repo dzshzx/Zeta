@@ -359,7 +359,10 @@ func Ring(c *ui.Context, b ui.Element, label string, fraction float32, color ui.
 	k := Of(c)
 	b.Size(28, 28).Radius(14).Label(label).Tooltip(label).Cursor(ui.CursorPointer).Shrink(0).Justify(ui.Center).
 		AlignItems(ui.Center)
-	if b.Hovered() {
+	switch {
+	case b.Pressed():
+		b.Background(k.Press)
+	case b.Hovered():
 		b.Background(k.Hover)
 	}
 	b.Children(func() { RingArc(c, 18, fraction, color) })

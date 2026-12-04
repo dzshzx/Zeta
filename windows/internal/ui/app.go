@@ -246,13 +246,10 @@ func (a *App) home(c *ui.Context) {
 	})
 }
 
-// brand 是品牌标：主题蓝的圆角方块（往下渐深），里面白色的 ζ（同手机版侧栏的 BrandMark）。
+// brand 是品牌标：主色圆角方块（轻微渐变），里面反色 ζ。
 func brand(c *ui.Context, size float32) {
 	k := widget.Of(c)
-	deep := k.Primary.Mix(ui.RGB(0, 0, 0), 0.12)
-	if k.Dark {
-		deep = k.Primary.Mix(ui.RGB(255, 255, 255), 0.12)
-	}
+	deep := k.Primary.Mix(k.OnPrimary, 0.12)
 	ui.Box(c).Size(size, size).Radius(size*0.29).Gradient(k.Primary, deep, 180).Center().Shrink(0).Children(func() {
 		ui.Icon(c, widget.IconBrand).Size(size*0.78, size*0.78).TextColor(k.OnPrimary)
 	})
