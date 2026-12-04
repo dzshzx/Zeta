@@ -22,6 +22,7 @@ type agySettingsState struct {
 	proxyNo       string
 	proxyUser     string
 	proxyPass     string
+	showProxyPass bool
 	customModels  string
 	gcpProject    string
 	gcpLocation   string
@@ -63,6 +64,7 @@ func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s.proxyNo = d.SandboxProxy.NoProxy
 	s.proxyUser = d.SandboxProxy.Username
 	s.proxyPass = ""
+	s.showProxyPass = false
 	s.customModels = d.CustomModelsConfig
 	s.gcpProject = d.GCP.Project
 	s.gcpLocation = d.GCP.Location
@@ -124,12 +126,16 @@ func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	})
 }
 
-// agyChoice 是一行取值为 values 的下拉设置；values[0] 为空串，显示成「默认」。
+// agyChoice 是一行取值为 values 的下拉设置；values[0] 为空串，显示成「默认」，未知值原样显示不静默回退。
 func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, values []string, cur string, patch func(string) coreapi.AgySettingsPatch) {
 	item(l, title, "", func() {
-		idx := max(0, slices.Index(values, cur))
 		labels := append([]string{locales.ComposerDefault()}, values[1:]...)
-		choice(c, key, title, labels, idx, p.agySet.working, func(i int) {
+		idx := slices.Index(values, cur)
+		shown := cur
+		if idx >= 0 {
+			shown = labels[idx]
+		}
+		widget.SelectMenuWithValue(c, key, title, shown, labels, idx, p.agySet.working, func(i int) {
 			p.patchAgySettings(patch(values[i]))
 		})
 	})
@@ -235,10 +241,16 @@ func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 	}
 	widget.Group(c, locales.ClaudecfgAgyProxyGroup(), "", func(l *widget.List) {
 		field(l, "agy-proxy-http", &s.proxyHTTP, "HTTP Proxy", "http://127.0.0.1:7890", s.working)
-		field(l, "agy-proxy-https", &s.proxyHTTPS, "HTTPS Proxy", "http://127.0.0.1:7890", s.working)
+		field(l, "agy-proxy-https", &s.proxyHTTPS, "HTTPS Proxy", "https://127.0.0.1:7890", s.working)
 		field(l, "agy-proxy-no", &s.proxyNo, "No Proxy", "localhost,127.0.0.1", s.working)
 		field(l, "agy-proxy-user", &s.proxyUser, "Username", "username", s.working)
-		field(l, "agy-proxy-pass", &s.proxyPass, "Password", passPlaceholder, s.working)
+		l.Custom(func() {
+			ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
+				widget.FormField(c, "Password", "", "", func() {
+					widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, "Password", passPlaceholder, s.working)
+				})
+			})
+		})
 		if d.SandboxProxy.HasPassword {
 			item(l, locales.ClaudecfgAgyProxyClearPass(), "", func() {
 				widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {

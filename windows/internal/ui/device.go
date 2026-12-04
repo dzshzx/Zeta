@@ -138,7 +138,6 @@ func (a *App) devicePage(c *ui.Context) {
 	widget.Header(c, x.Name(), nil)
 	widget.Body(c, "device", func() {
 		a.connectionSection(c, x)
-		a.checkConnectionRow(c, x)
 		a.deviceToolSwitchRow(c, x)
 		a.accountsEntry(c, x)
 		if a.cfg != nil {
@@ -151,16 +150,16 @@ func (a *App) devicePage(c *ui.Context) {
 	a.deviceDialogs(c, x)
 }
 
-func (a *App) checkConnectionRow(c *ui.Context, x sshlink.Host) {
+func (a *App) checkConnectionRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	k := widget.Of(c)
 	title := locales.DeviceCheck()
 	if a.edit.checking {
 		title = locales.CommonConnecting()
 	}
-	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).AlignItems(ui.Center).Children(func() {
+	l.Custom(func() {
 		widget.SmallButton(c, title).Disabled(a.edit.checking || a.edit.changing).OnClick(func() { a.checkHost(x) })
 		if note := clientlocales.Now(a.edit.check); note != "" {
-			ui.Text(c, note).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Grow(1)
+			ui.Text(c, note).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Grow(1).MinWidth(0)
 		}
 	})
 }
@@ -169,7 +168,6 @@ func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	if a.edit.remote == nil {
 		return
 	}
-	k := widget.Of(c)
 	tools := a.hub.Harnesses(x.ID)
 	cur := a.editTool(x.ID)
 	idx := slices.IndexFunc(tools, func(h sessionproto.HarnessInfo) bool { return h.Name == cur })
@@ -177,8 +175,7 @@ func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	for i, h := range tools {
 		labels[i] = h.Names.Title
 	}
-	ui.Box(c).FillWidth().Height(1).Margin(4, 16, 0, 16).Background(k.Divider)
-	ui.Row(c).FillWidth().Justify(ui.Start).Padding(16, 16, 12, 16).Children(func() {
+	ui.Row(c).FillWidth().Justify(ui.Start).Padding(0, 16, 12, 16).Children(func() {
 		if widget.Segmented(c, "device-tool", locales.DeviceToolSwitch(), &idx, labels...) {
 			a.selectDeviceTool(x, tools[idx].Name)
 		}
@@ -217,6 +214,7 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 			a.openCwdPicker(x)
 		}})
 		a.defaultHarnessRow(c, l, x)
+		a.checkConnectionRow(c, l, x)
 	})
 }
 
@@ -240,16 +238,21 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	}})
 }
 
-// accountsEntry 是进这台账号与额度页的一行，右边显示当前所选工具的额度或中转提示；「连接」关着时点不进去。
+// accountsEntry 是进这台账号与额度页的一行，右边显示当前所选工具的额度或中转提示；「连接」关着时置灰并保留说明。
 func (a *App) accountsEntry(c *ui.Context, x sshlink.Host) {
 	tool := a.editTool(x.ID)
+	connected := a.hub.Remote(x.ID) != nil
 	widget.Group(c, "", "", func(l *widget.List) {
-		row := widget.Row{Title: locales.SettingsAccounts(), Value: a.accountsHintFor(c, x, tool)}
-		if a.hub.Remote(x.ID) != nil {
-			row.Arrow = true
+		row := widget.Row{Title: locales.SettingsAccounts(), Value: a.accountsHintFor(c, x, tool), Arrow: true}
+		if connected {
 			row.OnClick = a.openAccounts
+		} else {
+			row.Summary = locales.DeviceOffSummary()
 		}
-		l.Row(row)
+		el := l.Row(row)
+		if !connected {
+			el.Opacity(0.55)
+		}
 	})
 }
 

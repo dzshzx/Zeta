@@ -307,13 +307,16 @@ func entry(l *widget.List, key, label, summary, value string, enabled bool, open
 
 // emptyRow 是一组里没有东西时的一行。
 func emptyRow(l *widget.List, title, summary string) {
+	if summary == "" {
+		widget.EmptyRow(l, title)
+		return
+	}
 	l.Row(widget.Row{Title: title, Summary: summary})
 }
 
 // loadingRow 是“正在读取”的一行，右边转圈。
 func loadingRow(l *widget.List, text string) {
-	c := l.Context()
-	l.Row(widget.Row{Title: text, End: func() { widget.Spinner(c).Size(18, 18).Label(text) }})
+	widget.LoadingRow(l, text)
 }
 
 // choice 是行右边的下拉（widget.SelectMenu）。
@@ -326,12 +329,16 @@ func muted(c *ui.Context, text string) ui.Element {
 	return ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary).Padding(0, 32, 12, 32)
 }
 
-// field 是卡片里的一个输入框（一行），占满一行。
+// field 是卡片里的一个输入框（一行），标题在框上方可见。
 func field(l *widget.List, key string, value *string, label, placeholder string, disabled bool) ui.Element {
 	c := l.Context()
 	var in ui.Element
 	l.Custom(func() {
-		in = widget.Input(c.Key(key), value).Placeholder(placeholder).Label(label).Disabled(disabled).Grow(1)
+		ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
+			widget.FormField(c, label, "", "", func() {
+				in = widget.LineInput(c.Key(key), value, 1).Placeholder(placeholder).Label(label).Disabled(disabled)
+			})
+		})
 	})
 	return in
 }
@@ -358,9 +365,11 @@ func labeled(c *ui.Context, label string, fn func()) {
 	})
 }
 
-// problemText 是对话框、编辑页里没做成或还差什么的一句（12，红）。
+// problemText 是对话框、编辑页里没做成或还差什么的一句（行首红警示图标，正文默认字色）。
 func problemText(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Error)
+	return ui.Box(c).FillWidth().Children(func() {
+		widget.InlineError(c, text)
+	})
 }
 
 // alert 是确认对话框（widget.Alert）：最后一个按钮是 last 的样子，前面的普通。
