@@ -148,7 +148,7 @@ func PopupEdge(k *Colors) ui.Color { return k.PopupEdge }
 // menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
-	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: PopupEdge(k)}.Paint(panel).MaxWidth(280).Padding(4, 0).
+	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: PopupEdge(k)}.Paint(panel).MaxWidth(280).Padding(6, 0).
 		Shadow(0, 4, 16, 0, popupShadow(k))
 }
 

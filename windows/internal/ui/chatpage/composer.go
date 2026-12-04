@@ -57,34 +57,38 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 }
 
 func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-		if ready {
-			a.attachMenu(c)
-		}
-		if p.src.Conv != nil {
-			a.modeMenu(c, p)
-			a.newChatHostPill(c, p)
-		}
-		ui.Spacer(c)
-		if p.src.Conv != nil {
-			if p.canSwitchHarness() {
-				a.harnessMenu(c, p)
-				a.launchButton(c, p)
+	ui.Row(c).Gap(6).AlignItems(ui.End).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
+			if ready {
+				a.attachMenu(c)
 			}
-			spec := a.modelMenu(c, p)
-			a.effortMenu(c, p, spec)
-			a.hostLoadChip(c, p)
-			a.usageButton(c, p, spec)
-		}
-		if p.state.Busy {
-			widget.StopButton(c, locales.CommonStop()).OnClick(func() {
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
+			if p.src.Conv != nil {
+				a.modeMenu(c, p)
+				a.newChatHostPill(c, p)
+			}
+			ui.Spacer(c)
+			if p.src.Conv != nil {
+				if p.canSwitchHarness() {
+					a.harnessMenu(c, p)
+					a.launchButton(c, p)
+				}
+				spec := a.modelMenu(c, p)
+				a.effortMenu(c, p, spec)
+				a.hostLoadChip(c, p)
+				a.usageButton(c, p, spec)
+			}
+		})
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if p.state.Busy {
+				widget.StopButton(c, locales.CommonStop()).OnClick(func() {
+					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) })
+				})
+			}
+			widget.SendButton(c, locales.ComposerSend(), ready && sendable(p, p.draft)).OnClick(func() {
+				if a.send(p.draft) {
+					p.draft = ""
+				}
 			})
-		}
-		widget.SendButton(c, locales.ComposerSend(), ready && sendable(p, p.draft)).OnClick(func() {
-			if a.send(p.draft) {
-				p.draft = ""
-			}
 		})
 	})
 }
@@ -550,10 +554,13 @@ func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) 
 	})
 }
 
-// usagePanelHeight 是用量弹出框里能滚动的那一段最高多高：不超过 440，窗口矮时不超过窗口的一半，
+// usagePanelHeight 是用量弹出框里能滚动的那一段最高多高：不超过 520，窗口矮时不超过窗口的 60%，
 // 额度、上下文、累计、各轮多了在里面滚动，「压缩上下文」留在底下不跟着滚走。
 func usagePanelHeight(winH float32) float32 {
-	return min(440, winH/2)
+	if winH <= 0 {
+		return 520
+	}
+	return min(520, winH*0.6)
 }
 
 // contextColor 是上下文用量按程度的颜色：快满了红、该注意了黄、平时是主色。输入栏的圆环和用量弹出框里的进度条都用它。

@@ -83,7 +83,7 @@ func (p *Page) checkRow(l *widget.List, st update.Status) {
 	c := l.Context()
 	row := widget.Row{Title: locales.AboutCheck(), End: func() { checkResult(c, st) }}
 	if st.Phase == update.CheckFailed {
-		row.Summary, row.SummaryColor = st.Reason, widget.Of(c).Error
+		row.Summary = st.Reason
 	}
 	if st.Phase != update.Checking && st.Phase != update.Available {
 		row.OnClick = p.Updates.Check
@@ -113,9 +113,6 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 	m := st.Manifest
 	widget.Group(c, locales.AboutRelease(), locales.AboutReleaseFooter(), func(l *widget.List) {
 		row := widget.Row{Title: "Zeta " + m.VersionName, Summary: releaseSummary(st), End: func() { p.releaseButton(c, st.Step) }}
-		if st.Step == update.Failed {
-			row.SummaryColor = widget.Of(c).Error
-		}
 		l.Row(row)
 		if st.Step == update.Downloading {
 			l.Custom(func() {

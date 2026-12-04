@@ -358,7 +358,7 @@ func pageButton(c *ui.Context, icon *ui.SVG, label string, enabled, left bool) u
 func (v *Viewer) bottom(c *ui.Context, s shot) {
 	k := widget.Of(c)
 	ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Height(viewerBottom).AlignItems(ui.Center).Justify(ui.End).
-		Padding(0, 0, 12, 0).Gap(6).PassThrough().Children(func() {
+		Padding(0, 0, 18, 0).Gap(6).PassThrough().Children(func() {
 		if len(v.images) > 1 {
 			if len(v.images) <= maxViewerDots {
 				ui.Row(c).Gap(6).Children(func() {

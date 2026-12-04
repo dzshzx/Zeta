@@ -78,7 +78,7 @@ func runSpecimen(t *testing.T, dir, name string, dark bool) {
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		renderSpecimenPage(c, st)
-	}, 900, 760, ui.TesterOptions{Dark: dark})
+	}, 900, 960, ui.TesterOptions{Dark: dark})
 	tt.Frame()
 	if dir == "" {
 		return
