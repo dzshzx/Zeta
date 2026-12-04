@@ -46,13 +46,17 @@ func (p *Page) reloadPlugins() {
 func (p *Page) pluginsPage(c *ui.Context) {
 	s := &p.plugins
 	pageTitle(c, locales.ClaudecfgAgyPlugins(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyPluginInstall()).Disabled(s.working || !s.load.loaded).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(func() {
 			s.addOpen, s.addTarget = true, ""
 		})
 	})
 	body(c, "agy-plugins", func() {
 		widget.Group(c, locales.ClaudecfgAgyPlugins(), locales.ClaudecfgAgyPluginsFooter(), func(l *widget.List) {
-			if s.load.render(l, locales.ClaudecfgAgyPluginsLoadFailed(), p.reloadPlugins) {
+			if s.load.render(l, locales.ClaudecfgAgyPluginsLoadFailed(), func() {
+				if !s.working {
+					p.reloadPlugins()
+				}
+			}) {
 				return
 			}
 			if len(s.list) == 0 {
@@ -102,6 +106,9 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 			p.plugins.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
+				if !p.plugins.load.loaded && p.plugins.load.err == "" {
+					p.reloadPlugins()
+				}
 				return
 			}
 			p.plugins.list = list

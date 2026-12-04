@@ -60,7 +60,7 @@ func (p *Page) reloadHooks() {
 func (p *Page) hooksPage(c *ui.Context) {
 	s := &p.hooks
 	pageTitle(c, locales.ClaudecfgAgyHooks(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working || !s.load.loaded).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(func() {
 			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: "PreToolUse"}
 			s.timeoutIn = ""
 			s.editOpen = true
@@ -68,7 +68,11 @@ func (p *Page) hooksPage(c *ui.Context) {
 	})
 	body(c, "agy-hooks", func() {
 		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(p.harness().Files), func(l *widget.List) {
-			if s.load.render(l, locales.ClaudecfgAgyHooksLoadFailed(), p.reloadHooks) {
+			if s.load.render(l, locales.ClaudecfgAgyHooksLoadFailed(), func() {
+				if !s.working {
+					p.reloadHooks()
+				}
+			}) {
 				return
 			}
 			if s.view == nil || len(s.view.Hooks) == 0 {
@@ -142,6 +146,9 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 			p.hooks.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
+				if !p.hooks.load.loaded && p.hooks.load.err == "" {
+					p.reloadHooks()
+				}
 				return
 			}
 			p.hooks.view = &v
