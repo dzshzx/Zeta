@@ -117,7 +117,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 			}
 			s.editOpen = true
 		})
-		widget.SmallButton(c.Key("hkd-"+h.Scope+"-"+h.Name), locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+		widget.SmallDangerButton(c.Key("hkd-"+h.Scope+"-"+h.Name), locales.CommonDelete()).Disabled(s.working).OnClick(func() {
 			cp := h
 			s.deleting, s.deleteAsk = &cp, true
 		})

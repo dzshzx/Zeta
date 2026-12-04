@@ -246,13 +246,27 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 		t.Fatalf("自动压缩没存上：%v", entries)
 	}
 
-	// 点进记忆是设备页里的子页，返回回到设备页
+	// 点进记忆是设备页里的子页，返回与 Esc 都回到设备页；子页开着时侧栏不标 Esc
 	f.click(t, "记忆")
 	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
+	f.notSee(t, "Esc")
 	f.click(t, "返回")
-	f.see(t, "检查连接")
+	f.see(t, "检查连接", "Esc")
 	if f.app.page != pageDevice {
 		t.Fatalf("返回到了 %q", f.app.page)
+	}
+	f.click(t, "记忆")
+	f.until(t, "记忆页", func() bool { return f.shows("自动记忆") })
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.page != pageDevice || f.app.cfg.Open() {
+		t.Fatalf("Esc 以后 page=%q cfgOpen=%v", f.app.page, f.app.cfg.Open())
+	}
+	f.see(t, "检查连接", "Esc")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.page != pageHome {
+		t.Fatalf("设备页再按 Esc 后在 %q", f.app.page)
 	}
 }
 

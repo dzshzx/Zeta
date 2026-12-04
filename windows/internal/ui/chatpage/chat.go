@@ -250,7 +250,9 @@ func (a *Page) View(c *ui.Context) {
 				a.taskStrip(c, p)
 				a.todoStrip(c, p)
 				a.queueStrip(c, p)
-				a.editStrip(c, p)
+				if len(p.state.Prompts) == 0 {
+					a.editStrip(c, p)
+				}
 				a.chatStatus(c, p)
 			}
 			switch {

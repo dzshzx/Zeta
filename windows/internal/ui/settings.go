@@ -62,12 +62,14 @@ func (a *App) escapeSettings() {
 	a.leaveSettings()
 }
 
-// escBack 是这时按 Esc 先退回的那一层：设备页里开着账号与额度、诊断页点开着日志；没有时是 nil，Esc 回到对话，
+// escBack 是这时按 Esc 先退回的那一层：设备页里开着账号与额度或工具配置子页、诊断页点开着日志；没有时是 nil，Esc 回到对话，
 // 「返回应用」旁边也只在这时标 Esc。
 func (a *App) escBack() func() {
 	switch {
 	case a.page == pageDevice && a.acct != nil:
 		return a.accountsBack
+	case a.page == pageDevice && a.cfg != nil && a.cfg.Open():
+		return func() { a.cfg.Back() }
 	case a.page == pageDiag && a.diag != nil && a.diag.Nested():
 		return a.diag.Back
 	}

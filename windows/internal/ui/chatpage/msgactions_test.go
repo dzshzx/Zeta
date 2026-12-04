@@ -107,6 +107,21 @@ func TestEditAndResend(t *testing.T) {
 		t.Fatalf("取消编辑后：输入栏 %q", f.app.pane.draft)
 	}
 
+	// 编辑态按 Esc 也能取消；弹出确认卡片时隐藏 editStrip
+	_ = f.tt.RightClick("看看有什么文件")
+	_ = f.tt.ChooseMenuItem("编辑")
+	f.tt.Frame()
+	f.see(t, "编辑消息")
+	f.push(`"prompts":[{"id":"p1","kind":"tool","tool":"Bash","input":{"command":"ls"}}]`)
+	f.notSee(t, "编辑消息")
+	f.push(`"prompts":[]`)
+	f.see(t, "编辑消息")
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+	if f.app.pane.draft != "还没发的草稿" || f.shows("编辑消息") {
+		t.Fatalf("Esc 取消编辑后：输入栏 %q", f.app.pane.draft)
+	}
+
 	_ = f.tt.RightClick("看看有什么文件")
 	_ = f.tt.ChooseMenuItem("编辑")
 	f.tt.Frame()

@@ -264,6 +264,9 @@ func TestCopyAnswer(t *testing.T) {
 	if tt.Clipboard() != demoAnswer {
 		t.Errorf("复制到的是 %q", tt.Clipboard())
 	}
+	if _, ok := tt.Access("已复制"); !ok {
+		t.Errorf("复制后应显示「已复制」反馈")
+	}
 }
 
 // 流式的回答：还没有字时是三个点，字到了逐段显示，送完有复制键；增量替换越界时报错、不改列表。

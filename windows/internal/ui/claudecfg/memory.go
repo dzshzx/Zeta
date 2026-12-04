@@ -312,6 +312,15 @@ func (p *Page) saveDocument(force bool) {
 	})
 }
 
+func (p *Page) leaveDocument() {
+	s := &p.doc
+	if !s.loading && s.draft != s.saved {
+		s.leaving = true
+		return
+	}
+	p.back()
+}
+
 // documentPage 是整页的文件编辑（同手机版的 DocumentEditorScreen）：上面一行文件名和大小，右边「预览 / 编辑」切换；中间是正文，
 // 预览时照聊天里回答的样子排（去掉开头的 --- 前言块），编辑时是输入框；有改动时底下是保存、放弃。保存时文件在编辑期间被改过
 // （多半是 Claude 改的）先问一声。
@@ -319,14 +328,7 @@ func (p *Page) documentPage(c *ui.Context) {
 	s := &p.doc
 	k := widget.Of(c)
 	dirty := !s.loading && s.draft != s.saved
-	leave := func() {
-		if dirty {
-			s.leaving = true
-		} else {
-			p.back()
-		}
-	}
-	pageTitle(c, s.doc.title, leave, func() { p.documentTitleActions(c) })
+	pageTitle(c, s.doc.title, p.leaveDocument, func() { p.documentTitleActions(c) })
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
 		Children(func() {
 			size := int64(len(s.draft))

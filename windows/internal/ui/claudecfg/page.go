@@ -154,6 +154,22 @@ func (p *Page) RefreshDefaults() {
 // Open 是有子页在显示：设备页这时改画 SubPage。
 func (p *Page) Open() bool { return len(p.stack) > 0 }
 
+// Back 关闭当前子页（有未保存改动时先弹放弃确认）并返回 true；没有打开子页时返回 false。
+func (p *Page) Back() bool {
+	if len(p.stack) == 0 {
+		return false
+	}
+	switch p.top() {
+	case viewDocument:
+		p.leaveDocument()
+	case viewAgent:
+		p.leaveAgent()
+	default:
+		p.back()
+	}
+	return true
+}
+
 // harness 是这一页所配工具的描述（docs/core.md「工具描述」）：叫什么、文件在哪、有哪些能力和表，各页照它画，不按工具名分支。
 func (p *Page) harness() sessionproto.HarnessInfo {
 	return p.opts.Describe(sessionproto.NormalizeHarness(p.opts.Harness))

@@ -19,7 +19,6 @@ var (
 	iconWrench    = widget.IconWrench
 	iconDone      = widget.IconTodo
 	iconFolder    = widget.IconFolder
-	iconCopy      = widget.IconCopy
 	iconForward   = widget.IconForward
 	iconImage     = widget.IconImage
 	iconPhone     = widget.IconPhone

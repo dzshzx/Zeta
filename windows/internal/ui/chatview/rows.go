@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
@@ -95,8 +96,9 @@ func (ch *Chat) answerBlock(c *ui.Context, it items.Item, row int) {
 		md.FillWidth()
 		ch.answerImages(c, parts)
 		if !it.Streaming && strings.TrimSpace(it.Text) != "" && markdown.Revealed(md) {
-			ui.Row(c).AlignItems(ui.Center).Children(func() {
-				copyButton(c, it.Text)
+			rowEl := ui.Row(c).AlignItems(ui.Center)
+			rowEl.Children(func() {
+				copyButton(c, rowEl, it.Text)
 				ch.actions(c, row)
 			})
 		}
@@ -118,12 +120,12 @@ func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
 	ch.actionRow(c, row)
 }
 
-// copyButton 是回答下面的复制键：平的圆形图标按钮，30 的圆、15 的图标（同手机版 MessageActions.kt）。
-func copyButton(c *ui.Context, text string) {
-	b := widget.FlatButton(c, iconCopy, locales.CommonCopy(), 30, 15).Margin(6, 0, 0, -8)
-	if b.Clicked() {
-		c.Services().WriteClipboard(text)
-	}
+type answerCopyKey struct{}
+
+// copyButton 是回答下面的复制键：平的圆形图标按钮，30 的圆、15 的图标（同手机版 MessageActions.kt），点完 1.5 秒内换成对勾。
+func copyButton(c *ui.Context, host ui.Element, text string) {
+	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
+	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, 30, 15, true).Margin(6, 0, 0, -8)
 }
 
 // typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。

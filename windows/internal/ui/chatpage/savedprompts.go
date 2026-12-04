@@ -47,21 +47,27 @@ func (a *Page) promptList(c *ui.Context, p *chatPane) {
 	if len(list) == 0 {
 		summary = locales.SavedPromptsEmpty()
 	}
-	widget.Sheet(c, locales.SavedPromptsTitle(), summary, 420, func() {
-		for i, pr := range list {
-			a.promptRow(c.Key("prompt/"+pr.ID), p, pr, i == 0, i == len(list)-1)
-		}
-	}, func() {
-		if widget.DialogButton(c, locales.CommonClose(), widget.Plain).Clicked() {
-			u.listOpen = false
-		}
-		if widget.DialogButton(c, locales.CommonNew(), widget.Recommend).Disabled(len(list) >= settings.MaxPrompts).Clicked() {
-			text := ""
-			if strings.TrimSpace(p.draft) != "" {
-				text = p.draft
+	widget.Dialog(c, &u.listOpen, func() {
+		widget.DialogTitle(c, locales.SavedPromptsTitle(), summary)
+		ui.Scroll(c.Key("body")).FillWidth().MaxHeight(420).Shrink(1).Children(func() {
+			ui.Column(c).FillWidth().Gap(4).Children(func() {
+				for i, pr := range list {
+					a.promptRow(c.Key("prompt/"+pr.ID), p, pr, i == 0, i == len(list)-1)
+				}
+			})
+		})
+		widget.ButtonBar(c, func() {
+			if widget.DialogButton(c, locales.CommonClose(), widget.Plain).Clicked() {
+				u.listOpen = false
 			}
-			u.listOpen, u.editing = false, &promptDraft{open: true, text: text}
-		}
+			if widget.DialogButton(c, locales.CommonNew(), widget.Recommend).Disabled(len(list) >= settings.MaxPrompts).Clicked() {
+				text := ""
+				if strings.TrimSpace(p.draft) != "" {
+					text = p.draft
+				}
+				u.listOpen, u.editing = false, &promptDraft{open: true, text: text}
+			}
+		})
 	})
 }
 

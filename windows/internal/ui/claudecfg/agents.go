@@ -198,23 +198,26 @@ func (p *Page) saveAgent() {
 	})
 }
 
+func (p *Page) leaveAgent() {
+	a := &p.agents
+	d := &a.draft
+	dirty := a.editing == nil || !agentDraftEqual(*d, draftOfTools(a.editing, d.builtins))
+	if dirty && (a.editing != nil || d.name != "" || d.description != "" || d.prompt != "") {
+		a.leaving = true
+		return
+	}
+	p.back()
+}
+
 func (p *Page) agentPage(c *ui.Context) {
 	a := &p.agents
 	d := &a.draft
 	missing := d.missing()
-	dirty := a.editing == nil || !agentDraftEqual(*d, draftOfTools(a.editing, d.builtins))
 	title := locales.ClaudecfgAgentNew()
 	if a.editing != nil {
 		title = locales.ClaudecfgAgentEdit()
 	}
-	leave := func() {
-		if dirty && (a.editing != nil || d.name != "" || d.description != "" || d.prompt != "") {
-			a.leaving = true
-		} else {
-			p.back()
-		}
-	}
-	pageTitle(c, title, leave, func() {
+	pageTitle(c, title, p.leaveAgent, func() {
 		if a.editing != nil {
 			widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(a.saving).OnClick(func() { a.delete = true })
 		}

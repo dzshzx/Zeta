@@ -190,6 +190,19 @@ func TestMCPLoginWithCallback(t *testing.T) {
 	m.answers["conv.mcp_login_callback"] = mcpWith("notion", coreapi.MCPServer{Name: "notion", Status: "connected", Action: coreapi.MCPActionToggle, CanLogout: true, Summary: "已连接 · 1 个工具 · 用户级"})
 	f.link().Took()
 	f.click(t, "粘贴浏览器地址栏里的网址")
+	f.tt.Key(ui.Shift, ui.KeyEnter) // Shift+Enter 不误提交
+	if got := f.sent("conv.mcp_login_callback"); got != nil {
+		t.Fatalf("Shift+Enter 也交了：%v", got)
+	}
+	f.tt.Key(0, ui.KeyEscape) // 登录视图按 Esc 退回列表，不关弹窗
+	f.tt.Frame()
+	f.notSee(t, "登录 notion")
+	f.see(t, "github")
+
+	f.click(t, "登录")
+	f.tt.Frame()
+	f.click(t, "粘贴浏览器地址栏里的网址")
+	f.tt.Type("http://localhost:5974/callback?code=bad")
 	f.tt.Key(0, ui.KeyEnter) // 输入框里 Enter 就是提交
 	got := f.sent("conv.mcp_login_callback")
 	if len(got) != 1 || !strings.Contains(got[0], `"name":"notion"`) || !strings.Contains(got[0], `"callback_url":"http://localhost:5974/callback?code=bad"`) {
@@ -255,9 +268,9 @@ func TestLaunchOptionsForClaude(t *testing.T) {
 	f.click(t, "启动项")
 	f.see(t, "Claude Code 启动选项", "--agent", "--add-dir")
 	f.notSee(t, "终端沙箱", "Antigravity 启动选项")
-	f.click(t, "可选子代理名称")
-	f.tt.Type("code-reviewer")
-	f.click(t, "保存")
+	f.tt.Type("code-reviewer") // 打开即聚焦 --agent，直接输入并 Enter 保存
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
 	if got := f.sent("conv.set_agent"); len(got) != 1 || !strings.Contains(got[0], `"value":"code-reviewer"`) {
 		t.Fatalf("conv.set_agent：%v", got)
 	}

@@ -185,13 +185,22 @@ func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
 		c.OpenURL(s.browse)
 		s.browse = ""
 	}
-	widget.WideDialog(c, &s.open, mcpPanelWidth, func() {
-		if s.login != nil {
+	open := s.open
+	inLogin := s.login != nil
+	widget.WideDialog(c, &open, mcpPanelWidth, func() {
+		if inLogin {
 			a.mcpLoginView(c, p, s.login)
 			return
 		}
 		a.mcpListView(c, p)
 	})
+	if !open {
+		if inLogin {
+			s.login = nil
+		} else {
+			s.open = false
+		}
+	}
 }
 
 // mcpHeader 是面板顶上一行：左边标题，右边一个小按钮（刷新或取消）。
@@ -369,7 +378,7 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 		in := widget.LineInput(c.Key("mcp-callback"), &l.input, 3).Placeholder(locales.McpLoginPlaceholder()).Label(locales.McpLoginPlaceholder()).
 			Disabled(l.working).AutoFocus()
 		in.OnTextKey(func(tk ui.TextKey) bool {
-			if tk.Key != ui.KeyEnter {
+			if tk.Key != ui.KeyEnter || tk.Mods != 0 {
 				return false
 			}
 			a.mcpSubmit(p) // 一行网址：Enter 就是提交，不换行

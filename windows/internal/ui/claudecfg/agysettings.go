@@ -241,7 +241,7 @@ func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 		field(l, "agy-proxy-pass", &s.proxyPass, "Password", passPlaceholder, s.working)
 		if d.SandboxProxy.HasPassword {
 			item(l, locales.ClaudecfgAgyProxyClearPass(), "", func() {
-				widget.SmallButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+				widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {
 					p.patchAgySettings(coreapi.AgySettingsPatch{
 						SandboxProxy: &coreapi.AgySandboxProxyPatch{ClearPassword: true},
 					})
