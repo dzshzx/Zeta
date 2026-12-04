@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
+import com.dzshzx.zeta.core.isWideCodePoint
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -107,7 +108,8 @@ fun spaceMixed(text: String): String {
         val c = text.codePointAt(i)
         if (out.isNotEmpty()) {
             val last = out.codePointBefore(out.length)
-            if (asciiWord(last) && wide(c) || wide(last) && asciiWord(c)) out.append(' ')
+            if (asciiWord(last) && isWideCodePoint(c) || isWideCodePoint(last) && asciiWord(c))
+                out.append(' ')
         }
         out.appendCodePoint(c)
         i += Character.charCount(c)
@@ -117,9 +119,6 @@ fun spaceMixed(text: String): String {
 
 private fun asciiWord(c: Int) =
     c < 0x80 && (Character.isLetterOrDigit(c) || c == ')'.code || c == '.'.code)
-
-/** 汉字这类全角的字（CJK 各区起于 U+2E80）。 */
-private fun wide(c: Int) = c >= 0x2E80
 
 /**
  * 会话正在别处（终端里、另一个 Zeta 里）运行时，输入栏的位置换成这张说明卡：那边闲不闲照核心推来的 [Conversation.occupant] 说（核心自己盯着，那边退出了核心解开

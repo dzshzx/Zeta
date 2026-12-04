@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.PromptList
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.ToastSink
+import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -281,11 +282,6 @@ private fun flowed(text: String): String =
             if (acc.last().isWide() || line.first().isWide()) acc + line else "$acc $line"
         }
         .orEmpty()
-
-/** 从中日韩部首区往后（含 CJK 标点、汉字、全角符号）都是不用空格分词的宽字符。 */
-private fun Char.isWide(): Boolean = code >= CjkStart
-
-private const val CjkStart = 0x2E80
 
 @Composable
 private fun PromptEditorDialog(ui: PromptsUi) {
