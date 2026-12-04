@@ -17,8 +17,8 @@ type Colors struct {
 	NestedBlock ui.Color
 	// Selected 是侧栏里选中的那一行；SidebarHover 是悬停态叠在侧栏上的不透明合成色（给角标描边用）。
 	Selected, SidebarHover ui.Color
-	// Popup 是菜单与浮层底色，Dialog 是对话框底色，PopupEdge 是浮层与弹窗的细边。
-	Popup, Dialog, PopupEdge ui.Color
+	// Dialog 是对话框底色，PopupEdge 是浮层与弹窗的细边。
+	Dialog, PopupEdge ui.Color
 	// Tint 是淡淡的一层；Chip 是输入栏下面那排小圆钮和分段槽底；Hover 是悬停；Press 是按下。
 	Tint, Chip, Hover, Press ui.Color
 	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色；DisabledFill 是禁用实心底色。
@@ -44,10 +44,12 @@ type Colors struct {
 	Error, Warning, Success ui.Color
 	// 色板：行首图标、权限模式的盾牌。
 	Red, Orange, Yellow, Green, Blue, Cyan, Purple ui.Color
-	// Mask 是对话框后面的遮罩（mask），Shadow 是浮起元素的阴影色。
-	Mask, Shadow ui.Color
-	// PopupGlass 是菜单的底色，FieldGlass 是浮在内容上的输入栏底色（都不透明）。
-	PopupGlass, FieldGlass ui.Color
+	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）。
+	FindMatch, FindCurrent ui.Color
+	// Mask 是对话框后面的遮罩（mask），Shadow 是浮起元素的阴影色，PanelShadow 是输入栏、上方条、确认卡的统一阴影色。
+	Mask, Shadow, PanelShadow ui.Color
+	// PopupGlass 是菜单的底色（不透明）。
+	PopupGlass ui.Color
 }
 
 // light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FCFCFC、侧栏 #F4F5F6，
@@ -61,7 +63,6 @@ var (
 		NestedBlock:  ui.Hex("#F5F5F5"),
 		Selected:     ui.Hex("#E9EAEC"),
 		SidebarHover: ui.Hex("#ECEEEF"),
-		Popup:        ui.Hex("#FFFFFF"),
 		Dialog:       ui.Hex("#FFFFFF"),
 		PopupEdge:    argb(0x14000000),
 
@@ -107,11 +108,14 @@ var (
 		Cyan:    ui.Hex("#0091A8"),
 		Purple:  ui.Hex("#924FF7"),
 
-		Mask:   argb(0x80000000),
-		Shadow: ui.RGBA(0, 0, 0, 0.08),
+		FindMatch:   ui.Hex("#FFC300").Alpha(0.30),
+		FindCurrent: ui.Hex("#FFC300").Alpha(0.75),
+
+		Mask:        argb(0x80000000),
+		Shadow:      ui.RGBA(0, 0, 0, 0.08),
+		PanelShadow: ui.RGBA(0, 0, 0, 0.045),
 
 		PopupGlass: ui.Hex("#FFFFFF"),
-		FieldGlass: ui.Hex("#FFFFFF"),
 	}
 	dark = &Colors{
 		Dark:         true,
@@ -122,7 +126,6 @@ var (
 		NestedBlock:  ui.Hex("#222222"),
 		Selected:     ui.Hex("#262626"),
 		SidebarHover: ui.Hex("#171717"),
-		Popup:        ui.Hex("#1E1E1E"),
 		Dialog:       ui.Hex("#1E1E1E"),
 		PopupEdge:    argb(0x1FFFFFFF),
 
@@ -168,11 +171,14 @@ var (
 		Cyan:    ui.Hex("#3CC4D6"),
 		Purple:  ui.Hex("#B588FF"),
 
-		Mask:   argb(0x80000000),
-		Shadow: ui.RGBA(0, 0, 0, 0.4),
+		FindMatch:   ui.Hex("#FFD240").Alpha(0.20),
+		FindCurrent: ui.Hex("#FFD240").Alpha(0.45),
+
+		Mask:        argb(0x80000000),
+		Shadow:      ui.RGBA(0, 0, 0, 0.4),
+		PanelShadow: ui.RGBA(0, 0, 0, 0.22),
 
 		PopupGlass: ui.Hex("#1E1E1E"),
-		FieldGlass: ui.Hex("#1A1A1A"),
 	}
 )
 

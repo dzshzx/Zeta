@@ -31,6 +31,29 @@ func InlineError(c *ui.Context, text string) {
 	})
 }
 
+// InputWithEnd 是带右侧插槽的 34px 高单行输入框（路径栏、带清除/提交动作的输入框等）：
+// 聚焦时边框变为主色，mono 为真时使用等宽字体。返回内部的文本输入元素。
+func InputWithEnd(c *ui.Context, key string, value *string, placeholder, label string, mono bool, end func()) ui.Element {
+	k := Of(c)
+	var in ui.Element
+	box := ui.Row(c.Key(key)).FillWidth().MinWidth(0).MinHeight(34).Padding(0, 6, 0, 10).Gap(6).
+		AlignItems(ui.Center).Radius(RadiusMD).Background(k.Card).Border(1, k.Divider)
+	box.Children(func() {
+		in = ui.TextInputBase(c.Key("in"), value).Grow(1).MinWidth(0).FontSize(SizeBodyM).
+			Placeholder(placeholder).Label(label).PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
+		if mono {
+			in.Font(Mono)
+		}
+		if in.Focused() {
+			box.BorderColor(k.Primary)
+		}
+		if end != nil {
+			end()
+		}
+	})
+	return in
+}
+
 // PasswordInput 是带显示/隐藏切换的密码输入框：默认遮罩，右侧按钮切换明文。
 func PasswordInput(c *ui.Context, key string, value *string, show *bool, label, placeholder string, disabled bool) ui.Element {
 	var in ui.Element

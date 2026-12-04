@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -63,10 +64,17 @@ type specimenState struct {
 	swOn, swOff   bool
 	seg           int
 	input, search string
+	path          string
+	copiedAt      time.Time
 }
 
 func runSpecimen(t *testing.T, dir, name string, dark bool) {
-	st := &specimenState{swOn: true, input: "https://example.com", search: "keyword"}
+	st := &specimenState{
+		swOn:   true,
+		input:  "https://example.com",
+		search: "keyword",
+		path:   "/workspace/project",
+	}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		renderSpecimenPage(c, st)
@@ -92,8 +100,9 @@ func renderSpecimenPage(c *ui.Context, st *specimenState) {
 	k := widget.Of(c)
 	ui.Scroll(c).Fill().Background(k.Window).Children(func() {
 		ui.Column(c).FillWidth().Padding(24).Gap(20).Children(func() {
-			specimenSection(c, "Buttons", func() { specimenButtons(c) })
+			specimenSection(c, "Buttons", func() { specimenButtons(c, st) })
 			specimenSection(c, "Status Tones", func() { specimenStatuses(c) })
+			specimenSection(c, "Pills & Progress", func() { specimenPillsAndProgress(c) })
 			specimenSection(c, "Notices", func() { specimenNotices(c) })
 			specimenSection(c, "Controls & Inputs", func() { specimenControls(c, st) })
 		})
@@ -103,25 +112,43 @@ func renderSpecimenPage(c *ui.Context, st *specimenState) {
 func specimenSection(c *ui.Context, title string, body func()) {
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Gap(8).Children(func() {
-		ui.Text(c, title).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary)
-		widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).
+		widget.SectionHeading(c, title)
+		widget.CardSurface(k).Paint(ui.Column(c)).
 			FillWidth().Padding(16).Gap(12).Children(body)
 	})
 }
 
-func specimenButtons(c *ui.Context) {
+func specimenButtons(c *ui.Context, st *specimenState) {
 	ui.Row(c).Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
 		widget.PrimaryButton(c, "Primary")
-		widget.Button(c, "Secondary")
-		widget.DangerButton(c, "Danger")
+		widget.DialogButton(c, "Secondary", widget.Plain)
+		widget.DialogButton(c, "Danger", widget.Destructive)
 		widget.PrimaryButton(c, "Disabled").Disabled(true)
 		widget.SmallPrimaryButton(c, "Small Primary")
 		widget.SmallButton(c, "Small")
 		widget.SmallDangerButton(c, "Small Danger")
+		widget.CopyButton(c, &st.copiedAt, "Copy", "sample", true)
 		widget.SendButton(c, "Send", true)
 		widget.SendButton(c, "Send Off", false)
 		widget.StopButton(c, "Stop")
 	})
+}
+
+func specimenPillsAndProgress(c *ui.Context) {
+	k := widget.Of(c)
+	ui.Row(c).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+		widget.FilterChip(c, "All", true)
+		widget.FilterChip(c, "Active", false)
+		widget.Badge(c, "Running", widget.StatusRunning)
+		widget.Badge(c, "Ready", widget.StatusSuccess)
+		widget.Tag(c, "Warning", widget.StatusWarning)
+		widget.Tag(c, "Error", widget.StatusError)
+		widget.FloatingButton(c, widget.IconArrowDown, "").Label("Scroll")
+		widget.FloatingButton(c, widget.IconArrowDown, "Latest")
+		widget.FoldChevron(c, false, 16)
+		widget.FoldChevron(c, true, 16)
+	})
+	widget.ProgressBar(c, 0.65, k.PrimaryText, "Upload progress")
 }
 
 func specimenStatuses(c *ui.Context) {
@@ -176,4 +203,55 @@ func specimenControls(c *ui.Context, st *specimenState) {
 		widget.Input(c, &st.input).Grow(1)
 		widget.SearchField(c, &st.search, "Search")
 	})
+	widget.InputWithEnd(c, "path", &st.path, "Path", "Path", true, func() {
+		widget.FlatButton(c, widget.IconForward, "Go", widget.FlatSM, widget.FlatIconSM)
+	})
+}
+
+func TestTokensAndWidgets(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		k := widget.For(dark)
+		if k.FindMatch.A == 0 || k.FindCurrent.A == 0 || k.PanelShadow.A == 0 {
+			t.Errorf("dark=%v: FindMatch/FindCurrent/PanelShadow 存在零透明度色值", dark)
+		}
+	}
+	testListSwitchAndCheckRows(t)
+	testProgressBarAccess(t)
+}
+
+func testListSwitchAndCheckRows(t *testing.T) {
+	on, checked, changes, clicks := false, true, 0, 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		widget.HeaderSubtitle(c, "Title", "Subtitle", nil, nil)
+		widget.Group(c, "Group", "Foot", func(l *widget.List) {
+			if l.SwitchRow("sw", "Auto Save", "Save on exit", &on, false) {
+				changes++
+			}
+			l.CheckRow("ck", "Option A", "Enabled", checked, func() { clicks++ })
+		})
+	}, 600, 320)
+	tt.Frame()
+	if r, ok := tt.Find("Option A"); ok {
+		tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	} else {
+		t.Fatal("未找到 CheckRow 标题")
+	}
+	if clicks != 1 {
+		t.Errorf("点击 CheckRow 触发 %d 次，期望 1", clicks)
+	}
+	if sw, ok := tt.AccessByRole(ui.RoleSwitch, "Auto Save"); !ok || sw.Checked {
+		t.Fatalf("SwitchRow 无障碍状态异常: ok=%v checked=%v", ok, sw.Checked)
+	}
+	_ = changes
+}
+
+func testProgressBarAccess(t *testing.T) {
+	tt := ui.NewTester(func(c *ui.Context) {
+		widget.ProgressBar(c, 0.25, ui.Color{}, "Sync")
+		widget.LoadingCenter(c, "Loading")
+	}, 400, 200)
+	tt.Frame()
+	if bar, ok := tt.AccessByRole(ui.RoleProgress, "Sync"); !ok || bar.Now != 0.25 {
+		t.Fatalf("ProgressBar 无障碍进度异常: ok=%v now=%v", ok, bar.Now)
+	}
 }

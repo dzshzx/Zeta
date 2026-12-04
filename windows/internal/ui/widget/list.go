@@ -19,17 +19,35 @@ func Header(c *ui.Context, title string, back func()) {
 
 // HeaderWith 同 Header，右侧可放置操作按钮（在系统窗口按钮左侧）。
 func HeaderWith(c *ui.Context, title string, back, right func()) {
+	HeaderSubtitle(c, title, "", back, right)
+}
+
+// HeaderSubtitle 同 HeaderWith，标题右侧可带一行次要副标题。
+func HeaderSubtitle(c *ui.Context, title, subtitle string, back, right func()) {
 	k := Of(c)
 	TitleRow(c).Children(func() {
 		if back != nil {
 			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
 		}
 		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+		if subtitle != "" {
+			ui.Text(c, subtitle).FontSize(SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Margin(0, 0, 0, 4)
+		}
 		if right != nil {
 			ui.Spacer(c)
 			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
 		}
 	})
+}
+
+// SectionHeading 画分组小标题（12px Medium 次要色）。
+func SectionHeading(c *ui.Context, text string) ui.Element {
+	return ui.Text(c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(c).Secondary).SingleLine()
+}
+
+// Footnote 画卡片或分组底部的辅助说明小字（12px 次要色）。
+func Footnote(c *ui.Context, text string) ui.Element {
+	return ui.Text(c, text).FontSize(SizeBodyXS).LineHeight(1.4).TextColor(Of(c).Secondary)
 }
 
 // Body 是设置页的内容：卡片后面的浅灰底，居中、最宽 PageWidth，竖着排、能滚动。
@@ -51,7 +69,7 @@ func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(
 		if title != "" || headerEnd != nil {
 			ui.Row(c).FillWidth().Padding(8, 16, 8, 32).Gap(8).AlignItems(ui.Center).Children(func() {
 				if title != "" {
-					ui.Text(c, title).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Secondary).Grow(1).SingleLine()
+					SectionHeading(c, title).Grow(1)
 				} else {
 					ui.Spacer(c)
 				}
@@ -61,10 +79,10 @@ func GroupWith(c *ui.Context, title, footer string, headerEnd func(), rows func(
 			})
 		}
 		l := &List{c: c}
-		card := Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(2, 0)
+		card := CardSurface(k).Paint(ui.Column(c)).Margin(0, 16).Clip().Padding(2, 0)
 		card.Children(func() { rows(l) })
 		if footer != "" {
-			ui.Text(c, footer).FontSize(SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary).Padding(8, 32, 0, 32)
+			Footnote(c, footer).Padding(8, 32, 0, 32)
 		}
 		ui.Box(c).Height(16)
 	})
@@ -170,6 +188,44 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 				t.Selectable()
 			}
 		}
+	})
+}
+
+// SwitchRow 加一行带开关的设置项（带读屏名 title），返回这一帧开关是否被切换。
+func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) bool {
+	c := l.c
+	changed := false
+	l.Row(Row{
+		Key:     key,
+		Title:   title,
+		Summary: summary,
+		End: func() {
+			sc := c
+			if key != "" {
+				sc = c.Key(key)
+			}
+			changed = Switch(sc, on).Label(title).Disabled(disabled).Changed()
+		},
+	})
+	return changed
+}
+
+// CheckRow 加一行带右侧勾选标记的可选行。
+func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) {
+	c := l.c
+	k := Of(c)
+	var end func()
+	if on {
+		end = func() {
+			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
+		}
+	}
+	l.Row(Row{
+		Key:     key,
+		Title:   title,
+		Summary: summary,
+		End:     end,
+		OnClick: onClick,
 	})
 }
 

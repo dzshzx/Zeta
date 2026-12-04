@@ -20,6 +20,15 @@ func Rounded(radius, weight float32) Shape {
 	return Shape{Radii: [4]float32{radius, radius, radius, radius}, Weight: weight}
 }
 
+// Radius* 是常用普通圆角的标准档位。
+const (
+	RadiusXS   float32 = 4
+	RadiusSM   float32 = 6
+	RadiusMD   float32 = 8
+	RadiusLG   float32 = 12
+	RadiusPill float32 = 999
+)
+
 // 各组件的形状：圆角照 ChatGPT 客户端，平滑权重沿用 COUI 的 2.5。
 var (
 	ShapeCard     = Rounded(12, 2.5) // 设置里的卡片
@@ -135,6 +144,11 @@ func (s Surface) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
 func (s Surface) Paint(e ui.Element) ui.Element {
 	r := s.Shape.Radii
 	return e.Material(s).Radius(r[0], r[1], r[2], r[3])
+}
+
+// CardSurface 返回标准卡片的表面样式（ShapeCard、Card 底色、Divider 细边）。
+func CardSurface(k *Colors) Surface {
+	return Surface{Shape: ShapeCard, Fill: k.Card, Edge: k.Divider}
 }
 
 // Shadow 是 COUI 浮起元素的阴影（COUIMaterialEffect）：往下偏 3.2、模糊 16，黑色约 12% 的不透明度。
