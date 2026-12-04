@@ -61,12 +61,13 @@ emu_boot=''
 if [[ $ZETA_DEVICE == emu ]]; then
   "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
   emu_boot=$!
-  trap '"$ZETA_ROOT/tools/emu" release --pid $$' EXIT
+  trap '[[ -z $emu_boot ]] || wait "$emu_boot" 2>/dev/null || true; "$ZETA_ROOT/tools/emu" release --pid $$' EXIT
 fi
 [[ -z $build ]] || "$ZETA_ROOT/tools/gradle" -q --console=plain :app:assembleDebug
 "$ZETA_ROOT/tools/vd" --build-only # vd 的源码改过时在这里重编
 if [[ -n $emu_boot ]]; then
-  wait "$emu_boot" || { cat "$OUT/emu-start.log"; exit 1; }
+  wait "$emu_boot" || { emu_boot=''; cat "$OUT/emu-start.log"; exit 1; }
+  emu_boot=''
   cat "$OUT/emu-start.log"
   rm -f "$OUT/emu-start.log"
 fi
@@ -77,6 +78,11 @@ source "$ZETA_ROOT/tools/device-queue.sh"
 wait_device "$kind" "$wait" "$OUT/lock.err"
 held=$SECONDS
 echo "排队 $((held - start)) 秒，拿到测试版"
+if [[ $ZETA_DEVICE == emu ]]; then
+  # 排队期间模拟器可能被重启或强制关闭过：拿到锁后再确认一次登记与开机状态
+  "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 || { cat "$OUT/emu-start.log"; exit 1; }
+  rm -f "$OUT/emu-start.log"
+fi
 
 child='' t0=''
 cleanup() {
