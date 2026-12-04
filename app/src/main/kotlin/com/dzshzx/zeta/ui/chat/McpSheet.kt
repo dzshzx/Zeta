@@ -32,6 +32,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -44,7 +45,6 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassBottomSheet
@@ -183,7 +183,7 @@ private fun McpServerRow(
             startAction = { StatusDot(statusTone(server.status)) },
             endActions = {
                 // 在等操作结果、或服务器自己正在连接时转圈，和全应用的读取中行一样
-                if (busy || server.status == McpServerStatus.Pending) InfiniteProgressIndicator()
+                if (busy || server.status == McpServerStatus.Pending) LoadingSpinner()
                 else RowAction(server, callbacks)
             },
         ) {

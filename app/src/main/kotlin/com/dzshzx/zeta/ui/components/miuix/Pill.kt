@@ -26,7 +26,6 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.Colors
@@ -127,7 +126,7 @@ fun ActionPill(
         hasTrailing = false,
     ) {
         // 转圈和图标同大，是全应用转圈尺寸的唯一例外，理由见 Loading.kt 开头
-        if (loading) InfiniteProgressIndicator(size = PillIconSize) else PillIcon(icon, tint)
+        if (loading) LoadingSpinner(size = PillIconSize) else PillIcon(icon, tint)
         PillText(text, tint)
     }
 }

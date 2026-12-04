@@ -9,7 +9,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 
@@ -102,7 +101,7 @@ fun SwitchLoadingPreference(
         endActions = {
             endActions()
             if (isLoading) {
-                InfiniteProgressIndicator(Modifier.align(Alignment.CenterVertically))
+                LoadingSpinner(Modifier.align(Alignment.CenterVertically))
             } else {
                 Switch(checked = checked, onCheckedChange = onCheckedChange, enabled = enabled)
             }

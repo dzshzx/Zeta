@@ -10,7 +10,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -53,7 +52,7 @@ fun PageMessage(
                     textAlign = TextAlign.Center,
                 )
             }
-            if (loading) InfiniteProgressIndicator()
+            if (loading) LoadingSpinner()
             if (actions != null) Box(Modifier.padding(top = 12.dp)) { actions() }
             if (hint != null) {
                 Text(

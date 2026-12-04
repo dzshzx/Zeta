@@ -8,7 +8,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 
 /** 长操作里一步的状态。 */
@@ -61,6 +60,6 @@ private fun stepEnd(state: StepState, progress: Float?): (@Composable RowScope.(
                 )
             })
         progress != null -> ({ PreferenceValue("${(progress * 100).toInt()}%") })
-        state == StepState.Running -> ({ InfiniteProgressIndicator() })
+        state == StepState.Running -> ({ LoadingSpinner() })
         else -> null
     }

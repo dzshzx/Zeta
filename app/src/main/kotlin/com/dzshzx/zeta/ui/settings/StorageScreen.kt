@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -56,7 +57,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -346,7 +346,7 @@ private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -
         summary =
             if (unavailable) Strings.settingsStorageNeedsLinux() else Storage.summary(kind, usage),
         endActions = {
-            if (view.cleaning == kind) InfiniteProgressIndicator()
+            if (view.cleaning == kind) LoadingSpinner()
             if (value != null) PreferenceValue(value, enabled = usable)
         },
         enabled = enabled,

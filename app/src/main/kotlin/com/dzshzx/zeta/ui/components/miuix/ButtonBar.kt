@@ -18,7 +18,6 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialogButton
 import top.yukonga.miuix.kmp.glass.GlassDialogButtonDefaults
@@ -154,7 +153,7 @@ private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
                 overflow = TextOverflow.Ellipsis,
             )
         if (action.busy)
-            InfiniteProgressIndicator(
+            LoadingSpinner(
                 color =
                     if (action.role == ButtonRole.Primary) MiuixTheme.colorScheme.onPrimary
                     else MiuixTheme.colorScheme.primary,

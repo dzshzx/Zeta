@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
@@ -38,7 +39,6 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -63,7 +63,7 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
         endActions = {
             when (state) {
                 UpdateState.Idle -> PreferenceValue(Strings.updateCheck())
-                UpdateState.Checking -> InfiniteProgressIndicator()
+                UpdateState.Checking -> LoadingSpinner()
                 UpdateState.UpToDate -> PreferenceValue(Strings.updateUpToDate())
                 // 没查成：原因写在版本号下面，右边是点了做什么
                 is UpdateState.CheckFailed -> PreferenceValue(Strings.commonRetry())

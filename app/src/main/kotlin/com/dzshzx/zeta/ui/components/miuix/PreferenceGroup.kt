@@ -21,7 +21,6 @@ import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -99,7 +98,7 @@ fun FooterHint(summary: String, modifier: Modifier = Modifier) {
 /** 分组卡片里的一行「正在读取」，右边转圈。放在 [PreferenceGroup] 的 `item { }` 里，内容到了换成真正的行。 */
 @Composable
 fun LoadingRow(text: String = Strings.commonReading()) {
-    BasicComponent(title = text, endActions = { InfiniteProgressIndicator() })
+    BasicComponent(title = text, endActions = { LoadingSpinner() })
 }
 
 /**

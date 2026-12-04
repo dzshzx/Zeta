@@ -34,14 +34,17 @@ class IndicatorClockTest {
     }
 
     /**
-     * 一直循环的提示动画走 [rememberIndicatorClock]：`rememberInfiniteTransition` 和 `infiniteRepeatable`
-     * 每一帧都要新画面， 手机上回答进行中会一直按刷新率整窗重画。
+     * 一直循环的提示动画走 [rememberIndicatorClock]：`rememberInfiniteTransition`、`infiniteRepeatable` 与直接用
+     * `InfiniteProgressIndicator` 都会每帧要新画面，手机上回答进行中会一直按刷新率整窗重画。
      */
     @Test
     fun noPerFrameInfiniteAnimations() {
-        val pattern = Regex("""\b(rememberInfiniteTransition|infiniteRepeatable)\(""")
+        val pattern =
+            Regex(
+                """\b(rememberInfiniteTransition|infiniteRepeatable|InfiniteProgressIndicator)\(""",
+            )
         assertEquals(
-            "一直循环的提示动画改用 ui/components 的 rememberIndicatorClock",
+            "一直循环的提示动画改用 ui/components 的 rememberIndicatorClock 或 LoadingSpinner",
             emptyList<String>(),
             sourcesMatching("src/main/kotlin", pattern, except = setOf("IndicatorClock.kt")),
         )

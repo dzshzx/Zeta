@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -36,7 +37,6 @@ import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.io.IOException
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 
 /** ZIP 读进内存再交给那台的核心；Skill 包一般很小，太大的多半选错了文件。 */
 private class PickedZip(val name: String, val bytes: ByteArray)
@@ -236,7 +236,7 @@ private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit
                 summary =
                     if (importing) Strings.setupSkillsImporting()
                     else Strings.setupSkillsImportHint(),
-                endActions = if (importing) ({ InfiniteProgressIndicator() }) else null,
+                endActions = if (importing) ({ LoadingSpinner() }) else null,
                 enabled = enabled,
                 onClick = onPick,
             )
@@ -389,7 +389,7 @@ private fun SkillRow(
             title = title,
             summary = description,
             endActions = {
-                if (working) InfiniteProgressIndicator()
+                if (working) LoadingSpinner()
                 menu()
             },
             onClick = onDescribe,
