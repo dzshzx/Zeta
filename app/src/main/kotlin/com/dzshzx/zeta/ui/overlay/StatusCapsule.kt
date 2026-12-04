@@ -125,16 +125,23 @@ internal fun StatusCapsule(state: CapsuleState, controls: CapsuleControls) {
     val focusManager = LocalFocusManager.current
     val supplement = remember(focus) { mutableStateOf("") }
     var supplementText by supplement
+    var leavingInput by remember(focus) { mutableStateOf(false) }
 
     // 先收输入法再改窗口焦点，免得输入法在窗口失焦的一瞬间闪一下或留在屏上
     fun leaveInput(then: () -> Unit = {}) {
+        if (leavingInput) return
+        leavingInput = true
+        supplementText = ""
         focusManager.clearFocus(force = true)
         keyboard?.hide()
         scope.launch {
-            delay(80)
-            controls.setInputMode(false)
-            supplementText = ""
-            then()
+            try {
+                delay(80)
+                controls.setInputMode(false)
+                then()
+            } finally {
+                leavingInput = false
+            }
         }
     }
     LaunchedEffect(expanded) {

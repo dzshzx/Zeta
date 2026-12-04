@@ -5,9 +5,14 @@ import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
 import com.dzshzx.zeta.i18n.UiLanguage
+import java.util.concurrent.CountDownLatch
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -42,8 +47,11 @@ class McpPanelStateTest {
         var login = McpLogin("", false)
         /** 交回网址的请求还没答时做的事（用户在等的时候点了取消）。 */
         var whileSubmitting: () -> Unit = {}
+        /** 任意请求阻塞期间的钩子（供协程取消测试同步）。 */
+        var beforeAnswer: () -> Unit = {}
 
         private fun answer(call: String): List<McpServer> {
+            beforeAnswer()
             calls += call
             failure?.let { throw it }
             return servers
@@ -200,5 +208,47 @@ class McpPanelStateTest {
         state.finishLogin()
         assertNull(state.login)
         assertEquals(listOf(github), state.servers)
+    }
+
+    @Test
+    fun cancellationResetsLoadingBusyAndSubmitting() = runBlocking {
+        val bgActions = FakeActions()
+        val bgState = McpPanelState(bgActions, Dispatchers.IO)
+
+        suspend fun cancelInFlight(block: suspend () -> Unit, assertRunning: () -> Unit) {
+            val entered = CompletableDeferred<Unit>()
+            val release = CountDownLatch(1)
+            bgActions.beforeAnswer = {
+                check(entered.complete(Unit))
+                release.await()
+            }
+            val job = launch { block() }
+            withTimeout(5_000) { entered.await() }
+            assertRunning()
+            job.cancel()
+            release.countDown()
+            job.join()
+            bgActions.beforeAnswer = {}
+        }
+
+        cancelInFlight(
+            block = { bgState.refresh() },
+            assertRunning = { assertTrue(bgState.loading) },
+        )
+        assertFalse("refresh 取消后不应卡在 loading", bgState.loading)
+
+        cancelInFlight(
+            block = { bgState.toggle("github", false) },
+            assertRunning = { assertTrue("github" in bgState.busy) },
+        )
+        assertTrue("onRow 取消后不应留在 busy", bgState.busy.isEmpty())
+
+        bgActions.login = McpLogin("https://a.example/auth", callbackExpected = true)
+        bgState.startLogin("notion")
+        cancelInFlight(
+            block = { bgState.submitCallback("http://localhost:1/cb") },
+            assertRunning = { assertEquals(true, bgState.login?.submitting) },
+        )
+        assertEquals("submitCallback 取消后应复位 submitting", false, bgState.login?.submitting)
     }
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -10,6 +11,8 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.Question
+import com.dzshzx.zeta.core.QuestionOption
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
@@ -116,5 +119,100 @@ class PromptSheetTest : ShotTest() {
                 replies,
             )
         }
+    }
+
+    /** 单选题填了备注后改选「其他」：提交时不带隐藏备注；改回原选项时草稿仍在。 */
+    @Test
+    fun questionSheetOmitsHiddenNotesWhenSwitchedToOther() {
+        val question =
+            Question(
+                question = "选哪个方案？",
+                header = "方案",
+                options = listOf(QuestionOption("方案 A", "说明", preview = "preview A")),
+                multiSelect = false,
+                takesNotes = true,
+            )
+        val request =
+            PermissionRequest(
+                requestId = "q1",
+                toolName = "AskUserQuestion",
+                input = buildJsonObject {},
+                questions = listOf(question),
+            )
+        val replies = mutableListOf<PermissionReply>()
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold {
+                    PromptSheet(
+                        prompt = request,
+                        onReply = { _, reply -> replies += reply },
+                        onElicit = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+
+        compose.tap("方案 A")
+        compose.onNode(hasSetTextAction()).performTextInput("保留草稿")
+        compose.tap(Strings.composerQuestionOther())
+        compose.onNode(hasSetTextAction()).performTextInput("自定义回答")
+        compose.tap(Strings.composerOk())
+        compose.runOnIdle {
+            assertEquals(
+                PermissionReply.Answer(
+                    answers = mapOf("选哪个方案？" to "自定义回答"),
+                    notes = emptyMap(),
+                ),
+                replies.last(),
+            )
+        }
+
+        // 切回原选项：草稿仍在，提交时带回备注
+        compose.tap("方案 A")
+        compose.tap(Strings.composerOk())
+        compose.runOnIdle {
+            assertEquals(
+                PermissionReply.Answer(
+                    answers = mapOf("选哪个方案？" to "方案 A"),
+                    notes = mapOf("选哪个方案？" to "保留草稿"),
+                ),
+                replies.last(),
+            )
+        }
+    }
+
+    /** 侧栏打开时 ChatFindBar 不抢系统返回键；侧栏收起后按返回关闭查找栏。 */
+    @Test
+    fun chatFindBarDoesNotStealBackWhenPaneOpen() {
+        val find = ChatFindState().apply { open() }
+        var paneOpen by mutableStateOf(true)
+        var outerBacks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                BackHandler { outerBacks++ }
+                Scaffold {
+                    if (find.active) {
+                        ChatFindBar(
+                            find = find,
+                            earlierLeft = 0,
+                            earlierProblem = null,
+                            backEnabled = !paneOpen,
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals("侧栏开着时返回键应落到外层", 1, outerBacks)
+        assertTrue("侧栏开着时不应关掉查找栏", find.active)
+
+        paneOpen = false
+        compose.waitForIdle()
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals("侧栏收起后由查找栏消费返回键", 1, outerBacks)
+        assertFalse("侧栏收起后按返回应关闭查找栏", find.active)
     }
 }

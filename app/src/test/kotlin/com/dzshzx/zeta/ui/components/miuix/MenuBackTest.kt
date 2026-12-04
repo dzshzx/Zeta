@@ -10,6 +10,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -48,6 +52,40 @@ class MenuBackTest : ShotTest() {
         pressBack()
         assertFalse(menu.show)
         assertEquals(0, pageBacks)
+    }
+
+    /** LongPressMenu 展开中被禁用后 expanded 清零，重新启用不会凭空弹出。 */
+    @Test
+    fun longPressMenuClearsExpandedWhenDisabled() {
+        var enabled by mutableStateOf(true)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold {
+                    Box(Modifier.fillMaxSize()) {
+                        LongPressMenu(
+                            entries = listOf(MenuEntry(listOf(MenuItem("删除", onClick = {})))),
+                            enabled = enabled,
+                            modifier = Modifier.align(Alignment.TopCenter).padding(top = 200.dp),
+                        ) {
+                            Box(Modifier.size(width = 120.dp, height = 48.dp).testTag("target"))
+                        }
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithTag("target").performTouchInput { longClick() }
+        settle(1000)
+        assertEquals("长按后应弹出菜单", 1, placed("删除"))
+
+        enabled = false
+        settle(1000)
+        assertEquals("禁用后菜单应收起", 0, placed("删除"))
+
+        enabled = true
+        settle(1000)
+        assertEquals("重新启用后不应凭空弹出菜单", 0, placed("删除"))
     }
 
     private class MenuState {

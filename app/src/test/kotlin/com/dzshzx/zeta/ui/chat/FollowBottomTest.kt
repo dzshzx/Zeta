@@ -35,10 +35,13 @@ class FollowBottomTest : ShotTest() {
     private lateinit var follow: FollowBottom
     private val rows = mutableStateListOf<Int>()
 
-    private fun show(following: Boolean) = compose.setContent {
+    private fun show(
+        following: Boolean,
+        canAutoResume: () -> Boolean = { true },
+    ) = compose.setContent {
         val state = rememberLazyListState()
         list = state
-        follow = rememberFollowBottom(state, following)
+        follow = rememberFollowBottom(state, following, canAutoResume = canAutoResume)
         LazyColumn(state = state, modifier = Modifier.fillMaxSize().testTag("list")) {
             items(rows, key = { it }) { Box(Modifier.fillMaxWidth().height(100.dp)) }
         }
@@ -115,5 +118,38 @@ class FollowBottomTest : ShotTest() {
         compose.waitForIdle()
         add(5)
         assertTrue("active 为假时内容长高不自动滚底", scroll.canScrollForward)
+    }
+
+    /** 编辑中间消息期间列表被裁短，取消编辑恢复全列表后不强行拉回最底端。 */
+    @Test
+    fun doesNotAutoResumeWhenDisallowedDuringShrinkAndRestore() {
+        var editing by mutableStateOf(false)
+        show(following = true, canAutoResume = { !editing })
+        add(30)
+        assertFalse(list.canScrollForward)
+
+        // 向上滚到中间，停掉贴底
+        compose.onNodeWithTag("list").performScrollToIndex(12)
+        compose.runOnUiThread { follow.pause() }
+        compose.waitForIdle()
+        assertFalse(follow.following)
+        assertTrue(list.canScrollForward)
+
+        // 进入编辑：列表裁到当前位置附近（不再能往下滚），此时禁止自动恢复贴底
+        compose.runOnUiThread {
+            editing = true
+            rows.subList(15, rows.size).clear()
+        }
+        compose.waitForIdle()
+        assertFalse("编辑期间列表裁短不应把 following 翻回 true", follow.following)
+
+        // 取消编辑：恢复后续消息，列表应留在原位而不是被拉到底部
+        compose.runOnUiThread {
+            editing = false
+            repeat(15) { rows += rows.size }
+        }
+        compose.waitForIdle()
+        assertFalse("取消编辑后不应自动恢复贴底", follow.following)
+        assertTrue("取消编辑后应留在中间位置", list.canScrollForward)
     }
 }

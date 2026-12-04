@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -186,17 +187,19 @@ internal fun ClaudeAgentsScreen(
     }
 
     SlideInPage(editor, onBack = { editor = null }) { target ->
-        AgentEditor(
-            hub = hub,
-            backend = backend,
-            harness = harness,
-            original = target.agent,
-            onBack = { editor = null },
-            onSaved = {
-                editor = null
-                state.reload()
-            },
-        )
+        key(target) {
+            AgentEditor(
+                hub = hub,
+                backend = backend,
+                harness = harness,
+                original = target.agent,
+                onBack = { editor = null },
+                onSaved = {
+                    editor = null
+                    state.reload()
+                },
+            )
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,6 +51,8 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.FoldEnter
+import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
@@ -468,7 +471,7 @@ fun WorkCard(
     collapsed: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Card(modifier = modifier.fillMaxWidth().animateContentSize(FoldResize)) {
+    Card(modifier = modifier.fillMaxWidth()) {
         FoldBlock(
             open = expanded,
             level = FoldHeaderLevel.Card,
@@ -484,7 +487,11 @@ fun WorkCard(
             },
             content = content,
         )
-        if (!expanded) collapsed?.invoke(this)
+        if (collapsed != null) {
+            AnimatedVisibility(visible = !expanded, enter = FoldEnter, exit = FoldExit) {
+                Column(modifier = Modifier.fillMaxWidth()) { collapsed() }
+            }
+        }
     }
 }
 

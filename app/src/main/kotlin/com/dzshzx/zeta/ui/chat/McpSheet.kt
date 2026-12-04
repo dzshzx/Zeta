@@ -66,7 +66,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
     val scope = rememberCoroutineScope()
     val uris = LocalUriHandler.current
     LaunchedEffect(show) {
-        if (show) state.refresh() else state.closeLogin()
+        if (show) scope.launch { state.refresh() } else state.closeLogin()
     }
     val login = state.login
     GlassBottomSheet(

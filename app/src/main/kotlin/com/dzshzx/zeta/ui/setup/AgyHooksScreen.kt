@@ -56,6 +56,7 @@ internal fun AgyHooksScreen(
     val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value
     val working = state.working
+    var busy by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
 
@@ -68,7 +69,11 @@ internal fun AgyHooksScreen(
         title = Strings.setupAgyHooksTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(MiuixSymbolIcons.Add, Strings.setupAgyHookAdd()) {
+            IconActionButton(
+                MiuixSymbolIcons.Add,
+                Strings.setupAgyHookAdd(),
+                enabled = !working,
+            ) {
                 editing = AgyHookDraft("", "", "user", true, "PreToolUse", "", "", 0)
             }
         },
@@ -80,6 +85,7 @@ internal fun AgyHooksScreen(
                 onDismiss = { editing = null },
                 onSave = { draft ->
                     editing = null
+                    busy = "${draft.scope}::${draft.originalName.ifBlank { draft.name }}"
                     state.change { client.saveHook(cwd, draft) }
                 },
             )
@@ -88,11 +94,15 @@ internal fun AgyHooksScreen(
                 title = Strings.setupClaudeDelete(),
                 summary = shownDeleting?.name,
                 confirmText = Strings.setupClaudeDelete(),
+                confirmEnabled = !working,
                 destructive = true,
                 onConfirm = {
                     val h = deleting
                     deleting = null
-                    if (h != null) state.change { client.deleteHook(cwd, h.scope, h.name) }
+                    if (h != null) {
+                        busy = hookKey(h)
+                        state.change { client.deleteHook(cwd, h.scope, h.name) }
+                    }
                 },
                 onDismissRequest = { deleting = null },
             )
@@ -114,11 +124,14 @@ internal fun AgyHooksScreen(
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty()) }
                     else ->
                         current.forEach { hook ->
-                            item(key = "${hook.scope}:${hook.plugin}:${hook.name}") {
+                            val key = hookKey(hook)
+                            item(key = key) {
                                 HookRow(
                                     hook = hook,
                                     working = working,
+                                    busy = working && busy == key,
                                     onToggle = { on ->
+                                        busy = key
                                         state.change {
                                             client.setHookEnabled(cwd, hook.scope, hook.name, on)
                                         }
@@ -146,10 +159,13 @@ internal fun AgyHooksScreen(
     }
 }
 
+private fun hookKey(hook: AgyHookEntry): String = "${hook.scope}:${hook.plugin}:${hook.name}"
+
 @Composable
 private fun HookRow(
     hook: AgyHookEntry,
     working: Boolean,
+    busy: Boolean,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
@@ -172,7 +188,7 @@ private fun HookRow(
         onCheckedChange = onToggle,
         title = hook.name,
         summary = summary,
-        isLoading = working,
+        isLoading = busy,
         enabled = !working,
         endActions = {
             RowMoreMenu(
@@ -182,9 +198,14 @@ private fun HookRow(
                         MenuEntry(
                             items =
                                 listOf(
-                                    MenuItem(text = Strings.setupClaudeEdit(), onClick = onEdit),
+                                    MenuItem(
+                                        text = Strings.setupClaudeEdit(),
+                                        enabled = !working,
+                                        onClick = onEdit,
+                                    ),
                                     MenuItem(
                                         text = Strings.setupClaudeDelete(),
+                                        enabled = !working,
                                         onClick = onDelete,
                                         alert = true,
                                     ),
