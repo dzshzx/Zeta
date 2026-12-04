@@ -113,13 +113,13 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 
 func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
-		p.agySwitch(c, l, "agy-sandbox", locales.ClaudecfgSandbox(), d.EnableTerminalSandbox,
+		p.agySwitch(l, "agy-sandbox", locales.ClaudecfgSandbox(), d.EnableTerminalSandbox,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{EnableTerminalSandbox: &on} })
-		p.agySwitch(c, l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,
+		p.agySwitch(l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{AllowNonWorkspaceAccess: &on} })
 		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), agyArtifactPols, d.ArtifactReviewPolicy,
 			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{ArtifactReviewPolicy: &v} })
-		p.agySwitch(c, l, "agy-g1", locales.ClaudecfgAgyUseG1Credits(), d.UseG1Credits,
+		p.agySwitch(l, "agy-g1", locales.ClaudecfgAgyUseG1Credits(), d.UseG1Credits,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{UseG1Credits: &on} })
 		p.agyChoice(c, l, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), agyQueuePolicies, d.QueuedMessages,
 			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{QueuedMessages: &v} })
@@ -142,13 +142,11 @@ func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, value
 }
 
 // agySwitch 是一行开关设置。
-func (p *Page) agySwitch(c *ui.Context, l *widget.List, key, title string, cur bool, patch func(bool) coreapi.AgySettingsPatch) {
-	item(l, title, "", func() {
-		on := cur
-		if widget.Switch(c.Key(key), &on).Disabled(p.agySet.working).Changed() {
-			p.patchAgySettings(patch(on))
-		}
-	})
+func (p *Page) agySwitch(l *widget.List, key, title string, cur bool, patch func(bool) coreapi.AgySettingsPatch) {
+	on := cur
+	if l.SwitchRow(key, title, "", &on, p.agySet.working) {
+		p.patchAgySettings(patch(on))
+	}
 }
 
 type orchestratorRole struct {

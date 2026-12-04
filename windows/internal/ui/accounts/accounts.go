@@ -26,7 +26,8 @@ type Page struct {
 	Quota    *acct.Quota
 	Harness  sessionproto.HarnessInfo // 这一页是哪种工具的（那台设备的工具描述）；零值是默认工具、什么能力都没有
 
-	code string // 登录时输入框里的授权码
+	code        string    // 登录时输入框里的授权码
+	copiedURLAt time.Time // 最近一次复制授权网址的时间
 
 	switching, removing  coreapi.Account
 	askSwitch, askRemove bool
@@ -124,16 +125,16 @@ func (p *Page) accounts(c *ui.Context) {
 			p.row(l, a, st.IsCurrent(a), c.Now())
 		}
 		if _, logging := svc.Login(); loaded && !logging {
-			l.Custom(func() {
-				ui.Text(c, locales.AccountsAdd()).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
-				widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(p.startLogin)
+			l.Row(widget.Row{
+				Key:   "account-add",
+				Title: locales.AccountsAdd(),
+				End: func() {
+					widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(p.startLogin)
+				},
 			})
 		}
 		if w := svc.Working(); w != "" {
-			l.Custom(func() {
-				widget.Spinner(c).Size(16, 16).Label(w)
-				ui.Text(c, w).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text)
-			})
+			widget.LoadingRow(l, w)
 		}
 	})
 	if l, ok := svc.Login(); ok {
@@ -199,14 +200,13 @@ func note(c *ui.Context, text string) ui.Element {
 // 被拒时先说一句，开了额外用量时最后一行。页面和小控件共用。
 func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 	s = s.At(now)
-	k := widget.Of(c)
 	ui.Column(c).FillWidth().Gap(12).Children(func() {
 		if s.Blocked {
 			text := locales.AccountsBlocked()
 			if r := acct.ResetText(s.BlockedUntil, now); r != "" {
 				text = locales.AccountsBlockedUntil(r)
 			}
-			note(c, text).TextColor(k.Error)
+			widget.InlineError(c, text)
 		}
 		for _, w := range s.Windows {
 			line(c, w.LabelIn(c.Locale()), percent(w.Percent()), &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
@@ -247,22 +247,7 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 
 // UsageBar 是用量的细条（同手机版 UsageBar）：6 高、3 的圆角，淡灰的槽上一段 color，为 0 时只画空槽。额度和用量弹出框的上下文共用。
 func UsageBar(c *ui.Context, fraction float32, color ui.Color) ui.Element {
-	k := widget.Of(c)
-	track := k.Text.Alpha(0.07)
-	if k.Dark {
-		track = k.Text.Alpha(0.12)
-	}
-	clamped := float32(0)
-	if !math.IsNaN(float64(fraction)) && !math.IsInf(float64(fraction), 0) {
-		clamped = min(max(fraction, 0), 1)
-	}
-	bar := ui.Box(c).FillWidth().Height(6).Radius(3).Background(track).Clip().Role(ui.RoleProgress)
-	if clamped > 0 {
-		bar.Children(func() {
-			ui.Box(c).WidthPercent(clamped * 100).Height(6).Radius(3).Background(color)
-		})
-	}
-	return bar
+	return widget.ProgressBar(c, fraction, color, "")
 }
 
 // Color 是紧张程度的颜色：紧张用 Danger，要注意用 Warning，平时用 normal。

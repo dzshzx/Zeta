@@ -108,31 +108,26 @@ func (d *Dialog) View(c *ui.Context) {
 }
 
 func (d *Dialog) pathBar(c *ui.Context) {
-	k := widget.Of(c)
 	ui.Row(c.Key("path-bar")).FillWidth().Padding(0, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if d.state.CanGoUp() {
 			d.upButton(c)
 		}
 		input := d.state.Input
 		submitted := false
-		box := ui.Row(c.Key("path-box")).Grow(1).MinWidth(0).MinHeight(36).Padding(0, 6, 0, 12).Gap(6).
-			AlignItems(ui.Center).Radius(8).Background(k.Card).Border(1, k.Divider)
-		box.Children(func() {
-			in := ui.TextInputBase(c.Key("path-input"), &input).Grow(1).MinWidth(0).
-				Font(widget.Mono).FontSize(widget.SizeBodyM).TextColor(k.Text).
-				Placeholder(locales.DirPickerPathLabel()).PlaceholderColor(k.Tertiary).
-				Label(locales.DirPickerPathLabel()).FocusRing(false).Disabled(d.state.Checking).AutoFocus()
-			if in.Focused() {
-				box.Border(1, k.Primary)
-			}
+		ui.Box(c.Key("path-box")).Grow(1).MinWidth(0).Children(func() {
+			in := widget.InputWithEnd(c, "path-input", &input, locales.DirPickerPathLabel(), locales.DirPickerPathLabel(), true, func() {
+				if input != d.state.Input {
+					d.state.SetInput(input)
+				}
+				if d.state.HasUncommittedInput() {
+					d.goButton(c)
+				}
+			}).Disabled(d.state.Checking).AutoFocus()
 			if input != d.state.Input {
 				d.state.SetInput(input)
 			}
 			if in.Submitted() {
 				submitted = true
-			}
-			if d.state.HasUncommittedInput() {
-				d.goButton(c)
 			}
 		})
 		if submitted {
@@ -233,20 +228,15 @@ func shortcutLabel(sc hubpicker.Shortcut) string {
 func (d *Dialog) listArea(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Box(c.Key("list-wrap")).FillWidth().Padding(0, widget.DialogPadding).Shrink(0).Children(func() {
-		ui.Column(c.Key("list-box")).FillWidth().Height(listBoxHeight).Radius(12).
-			Background(k.Card).Border(1, k.Divider).Clip().Children(func() {
+		widget.CardSurface(k).Paint(ui.Column(c.Key("list-box"))).FillWidth().Height(listBoxHeight).Clip().Children(func() {
 			d.listContent(c)
 		})
 	})
 }
 
 func (d *Dialog) listContent(c *ui.Context) {
-	k := widget.Of(c)
 	if d.state.Loading {
-		ui.Row(c.Key("loading")).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-			widget.Spinner(c).Size(16, 16)
-			ui.Text(c, locales.DirPickerLoading()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
-		})
+		widget.LoadingCenter(c.Key("loading"), locales.DirPickerLoading())
 		return
 	}
 	status := d.state.Status()
@@ -261,13 +251,10 @@ func (d *Dialog) listContent(c *ui.Context) {
 }
 
 func (d *Dialog) unreachableBody(c *ui.Context) {
-	k := widget.Of(c)
-	ui.Column(c.Key("unreachable")).Grow(1).FillWidth().Center().Gap(10).Padding(24).Children(func() {
-		ui.Text(c, d.state.Unreachable).FontSize(widget.SizeBodyM).TextColor(k.Text).TextAlign(ui.Center).MaxWidth(420)
-		widget.TextButton(c.Key("retry"), locales.CommonRetry()).Disabled(d.state.Checking).
-			OnClick(func() { d.startLoad(d.state.Reload()) })
-		ui.Text(c, locales.DirPickerOfflineHint()).FontSize(widget.SizeBodyS).TextColor(k.Tertiary).
-			TextAlign(ui.Center).MaxWidth(420)
+	widget.PageMessage(c.Key("unreachable"), d.state.Unreachable, locales.DirPickerOfflineHint(), locales.CommonRetry(), func() {
+		if !d.state.Checking {
+			d.startLoad(d.state.Reload())
+		}
 	})
 }
 
@@ -289,12 +276,12 @@ func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
 		if len(d.state.Entries) > 0 && !d.state.ShowHidden {
 			msg = locales.DirPickerEmptyHidden()
 		}
-		box := ui.Column(c.Key("empty")).Grow(1).FillWidth().Center().Padding(24)
+		box := ui.Box(c.Key("empty")).Grow(1).FillWidth()
 		if dim {
 			box.Opacity(0.45)
 		}
 		box.Children(func() {
-			ui.Text(c, msg).FontSize(widget.SizeBodyS).TextColor(k.Tertiary).TextAlign(ui.Center)
+			widget.PageMessage(c, "", msg, "", nil)
 		})
 		return
 	}
@@ -337,7 +324,7 @@ func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 		row.Background(k.Hover)
 	}
 	row.Children(func() {
-		ui.Icon(c, widget.IconFolder).Size(17, 17).TextColor(k.Secondary).Shrink(0)
+		ui.Icon(c, widget.IconFolder).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		ui.Text(c, e.Name).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if e.Target != "" {
 			ui.Text(c, "→ "+e.Target).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).
@@ -355,7 +342,7 @@ func (d *Dialog) checkingStrip(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c.Key("checking")).FillWidth().Padding(10, widget.DialogPadding, 0, widget.DialogPadding).
 		Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		widget.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 		ui.Text(c, locales.DeviceCwdVerifying(d.host, d.checkingPath)).
 			FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})
@@ -363,25 +350,21 @@ func (d *Dialog) checkingStrip(c *ui.Context) {
 
 func (d *Dialog) footerBar(c *ui.Context) {
 	k := widget.Of(c)
-	ui.Row(c.Key("footer")).FillWidth().Padding(14, widget.DialogPadding, 20, widget.DialogPadding).
-		Gap(12).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Row(c.Key("hidden-toggle")).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-			show := d.state.ShowHidden
-			if widget.Switch(c.Key("show-hidden"), &show).Label(locales.DirPickerShowHidden()).
-				Disabled(d.state.Checking).Changed() {
-				d.state.SetShowHidden(show)
-			}
-			ui.Text(c, locales.DirPickerShowHidden()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
-		})
-		ui.Row(c.Key("actions")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			if widget.DialogButton(c.Key("cancel"), locales.CommonCancel(), widget.Plain).Clicked() {
-				d.Close()
-			}
-			if widget.DialogButton(c.Key("confirm"), locales.DirPickerUseDir(), widget.Recommend).
-				Disabled(!d.state.CanConfirm()).Clicked() {
-				d.confirm()
-			}
-		})
+	widget.ButtonBarWith(c, func() {
+		show := d.state.ShowHidden
+		if widget.Switch(c.Key("show-hidden"), &show).Label(locales.DirPickerShowHidden()).
+			Disabled(d.state.Checking).Changed() {
+			d.state.SetShowHidden(show)
+		}
+		ui.Text(c, locales.DirPickerShowHidden()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
+	}, func() {
+		if widget.DialogButton(c.Key("cancel"), locales.CommonCancel(), widget.Plain).Clicked() {
+			d.Close()
+		}
+		if widget.DialogButton(c.Key("confirm"), locales.DirPickerUseDir(), widget.Recommend).
+			Disabled(!d.state.CanConfirm()).Clicked() {
+			d.confirm()
+		}
 	})
 }
 

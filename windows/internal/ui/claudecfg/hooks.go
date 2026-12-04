@@ -174,12 +174,12 @@ func (p *Page) hookDialogs(c *ui.Context) {
 			widget.Input(c.Key("hk-name"), &s.draft.Name).Placeholder("hook-name").FillWidth()
 			labeled(c, "Scope", func() {
 				scopes := []string{"user", "project"}
-				idx := max(0, slices.Index(scopes, s.draft.Scope))
-				choice(c, "hk-scope", "Scope", scopes, idx, false, func(i int) { s.draft.Scope = scopes[i] })
+				idx := slices.Index(scopes, s.draft.Scope)
+				widget.SelectMenuWithValue(c, "hk-scope", "Scope", s.draft.Scope, scopes, idx, false, func(i int) { s.draft.Scope = scopes[i] })
 			})
 			labeled(c, "Event", func() {
-				idx := max(0, slices.Index(agyHookEvents, s.draft.Event))
-				choice(c, "hk-event", "Event", agyHookEvents, idx, false, func(i int) { s.draft.Event = agyHookEvents[i] })
+				idx := slices.Index(agyHookEvents, s.draft.Event)
+				widget.SelectMenuWithValue(c, "hk-event", "Event", s.draft.Event, agyHookEvents, idx, false, func(i int) { s.draft.Event = agyHookEvents[i] })
 			})
 			if s.draft.Event == "PreToolUse" || s.draft.Event == "PostToolUse" {
 				widget.Input(c.Key("hk-matcher"), &s.draft.Matcher).Placeholder("matcher (optional)").FillWidth()

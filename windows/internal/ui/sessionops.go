@@ -79,6 +79,7 @@ func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	}
 	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Chosen() {
 		c.Services().WriteClipboard(link)
+		c.Toast(locales.CommonCopied())
 	}
 	archive := locales.SessionArchive()
 	if s.Archived {

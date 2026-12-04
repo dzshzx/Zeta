@@ -142,13 +142,14 @@ func (p *Page) logView(c *ui.Context) {
 // entryRow 是一条：上面一行时间 · 类别，右边轻重（警告橙、出错红）；下面是能选中复制的消息。
 func entryRow(c *ui.Context, e runlog.Entry, now time.Time) {
 	k := widget.Of(c)
-	color := k.Secondary
+	tone := widget.StatusNeutral
 	switch e.Level {
 	case runlog.Warn:
-		color = k.Warning
+		tone = widget.StatusWarning
 	case runlog.Error:
-		color = k.Error
+		tone = widget.StatusError
 	}
+	color := widget.StatusTextColor(k, tone)
 	ui.Column(c).Grow(1).MinWidth(0).Gap(4).Padding(4, 0).Children(func() {
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Children(func() {
 			ui.Text(c, clock(e.At, now)+" · "+e.Topic.Name()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Grow(1)

@@ -97,7 +97,7 @@ func checkResult(c *ui.Context, st update.Status) {
 	value := func(s string, color ui.Color) { ui.Text(c, s).FontSize(widget.SizeBodyM).TextColor(color).SingleLine() }
 	switch st.Phase {
 	case update.Checking:
-		widget.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 		value(locales.AboutChecking(), k.Tertiary)
 	case update.UpToDate:
 		value(locales.AboutUpToDate(), k.Tertiary)
@@ -119,7 +119,7 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 		l.Row(row)
 		if st.Step == update.Downloading {
 			l.Custom(func() {
-				ui.Progress(c, float64(st.Done)/float64(m.MSI.Size)).Grow(1).Label(locales.AboutDownloadProgress())
+				widget.ProgressBar(c, float32(st.Done)/float32(m.MSI.Size), ui.Color{}, locales.AboutDownloadProgress()).Grow(1)
 			})
 		}
 	})
@@ -150,7 +150,7 @@ func (p *Page) releaseButton(c *ui.Context, step update.Step) {
 			p.Updates.Cancel()
 		}
 	case update.Verifying, update.Installing:
-		widget.Spinner(c).Size(16, 16)
+		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
 	}
 }
 
@@ -212,7 +212,7 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 			parts.Trigger.FillWidth().MinHeight(32).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(title).
 				Children(func() {
 					ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
-					ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Rotate(90 * parts.Progress())
+					widget.FoldChevronProgress(c, parts.Progress(), 16)
 				})
 			panel := parts.Panel(func() {
 				ui.Text(c, text()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(k.Secondary).Selectable()

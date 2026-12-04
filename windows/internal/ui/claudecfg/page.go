@@ -326,7 +326,7 @@ func choice(c *ui.Context, key, name string, labels []string, selected int, disa
 
 // muted 是卡片外面一段说明（和分组下面的说明一样：12，次要文字色，离两边 32）。
 func muted(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary).Padding(0, 32, 12, 32)
+	return widget.Footnote(c, text).Padding(0, 32, 12, 32)
 }
 
 // field 是卡片里的一个输入框（一行），标题在框上方可见。
@@ -360,7 +360,7 @@ func dialog(c *ui.Context, open *bool, title string, fn, buttons func()) {
 // labeled 是对话框里带名字的一行：左边 label，右边 fn 画的（下拉这类）。
 func labeled(c *ui.Context, label string, fn func()) {
 	ui.Row(c).FillWidth().MinHeight(40).Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).FontSize(widget.SizeHeadlineXS).TextColor(widget.Of(c).Text).Grow(1)
+		ui.Text(c, label).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
 		fn()
 	})
 }

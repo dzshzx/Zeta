@@ -55,9 +55,7 @@ func (a *App) searchResults(c *ui.Context, add addRow) {
 		if progress == hub.SearchRunning {
 			text = locales.SearchSearching()
 		}
-		add("message", func() {
-			ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary).TextAlign(ui.Center).FillWidth().Padding(36, 24)
-		})
+		add("message", func() { paneMessage(c, text) })
 		return
 	}
 	add("title", func() { sectionTitle(c, locales.SearchResults(), true) })
@@ -153,13 +151,13 @@ func statusText(st hub.Status) string {
 func statusColor(k *widget.Colors, a hub.Activity) ui.Color {
 	switch a {
 	case hub.Waiting:
-		return k.Warning
+		return widget.StatusColor(k, widget.StatusWarning)
 	case hub.Answering, hub.Background:
-		return k.PrimaryText
+		return widget.StatusColor(k, widget.StatusRunning)
 	case hub.Unread:
-		return k.Success
+		return widget.StatusColor(k, widget.StatusSuccess)
 	}
-	return k.Tertiary
+	return widget.StatusColor(k, widget.StatusNeutral)
 }
 
 // statusLabel 是会话行尾的状态（同 Compose 的 SessionStatusLabel）：12 的圆形记号加两三个字，颜色跟着状态走。

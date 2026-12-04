@@ -315,7 +315,13 @@ func (p *Page) agentToolsSection(c *ui.Context) {
 		}
 		for _, tool := range d.builtins {
 			on := d.checked[tool.value]
-			row := widget.Row{Key: "tool-" + tool.value, Title: tool.label(), Summary: tool.value, End: func() { widget.MarkLook(c, widget.MarkCheck, on) }}
+			var end func()
+			if on {
+				end = func() {
+					ui.Icon(c, widget.IconOK).Size(16, 16).TextColor(widget.Of(c).Primary).Shrink(0)
+				}
+			}
+			row := widget.Row{Key: "tool-" + tool.value, Title: tool.label(), Summary: tool.value, End: end}
 			if !saving {
 				row.OnClick = func() { d.checked[tool.value] = !on }
 			}

@@ -55,11 +55,11 @@ func (a *App) addSection(c *ui.Context) {
 	widget.Group(c, locales.DevicesImport(), locales.DevicesImportFooter(), func(l *widget.List) {
 		switch {
 		case !a.add.configRead:
-			l.Message(locales.DevicesReadingConfig())
+			widget.LoadingRow(l, locales.DevicesReadingConfig())
 		case a.add.configErr != "":
-			l.Message(locales.DevicesConfigError(a.add.configErr))
+			widget.ErrorRow(l, locales.DevicesConfigError(a.add.configErr), "", a.startAdding)
 		case len(a.add.config) == 0:
-			l.Message(locales.DevicesConfigEmpty())
+			widget.EmptyRow(l, locales.DevicesConfigEmpty())
 		}
 		for _, alias := range a.add.config {
 			l.Row(widget.Row{Key: alias, Title: alias, End: func() {
