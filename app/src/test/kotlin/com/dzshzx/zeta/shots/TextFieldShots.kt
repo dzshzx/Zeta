@@ -1,9 +1,6 @@
 package com.dzshzx.zeta.shots
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -29,12 +26,7 @@ class TextFieldShots : ShotTest() {
     @Test
     fun textFields() {
         shoot("text-fields") {
-            Column(
-                Modifier.fillMaxSize()
-                    .background(MiuixTheme.colorScheme.background)
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            SpecimenPage(spacing = 8.dp) {
                 Sample("常规，空着显示占位提示") {
                     TextField(value = "", onValueChange = {}, label = "https://", singleLine = true)
                 }
@@ -124,12 +116,7 @@ class TextFieldShots : ShotTest() {
 @Composable
 private fun Sample(caption: String, field: @Composable () -> Unit) {
     Column(Modifier.fillMaxWidth()) {
-        Text(
-            caption,
-            style = MiuixTheme.textStyles.footnote2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            modifier = Modifier.padding(bottom = 4.dp),
-        )
+        SpecimenLabel(caption, Modifier.padding(bottom = 2.dp))
         field()
     }
 }
