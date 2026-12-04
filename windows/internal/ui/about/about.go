@@ -123,7 +123,11 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 			notes = locales.AboutNoNotes()
 		}
 		k := widget.Of(c)
-		p.notesTheme = markdown.Theme{FontSize: widget.SizeBodyL, Text: k.Text, Muted: k.Tertiary, Strong: k.Text, Link: k.PrimaryText}
+		checkbox := k.Primary
+		if k.Dark {
+			checkbox = k.Quaternary
+		}
+		p.notesTheme = markdown.Theme{FontSize: widget.SizeBodyL, Text: k.Text, Muted: k.Tertiary, Strong: k.Text, Link: k.PrimaryText, Checkbox: checkbox}
 		p.notes.Theme = &p.notesTheme
 		l.Custom(func() { markdown.View(c, notes, &p.notes).Grow(1).Padding(4, 0) })
 	})

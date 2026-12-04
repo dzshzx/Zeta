@@ -459,12 +459,15 @@ func ToolPill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string, tin
 		ink = tint
 	}
 	trigger.Label(label).Tooltip(label).Height(30).Radius(999).Padding(0, 8, 0, 10).Gap(5).AlignItems(ui.Center).
-		Cursor(ui.CursorPointer).Shrink(0)
-	switch {
-	case trigger.Pressed():
-		trigger.Background(k.Press)
-	case trigger.Hovered():
-		trigger.Background(k.Hover)
+		Shrink(0)
+	if !trigger.IsDisabled() {
+		trigger.Cursor(ui.CursorPointer)
+		switch {
+		case trigger.Pressed():
+			trigger.Background(k.Press)
+		case trigger.Hovered():
+			trigger.Background(k.Hover)
+		}
 	}
 	trigger.Children(func() {
 		if icon != nil {

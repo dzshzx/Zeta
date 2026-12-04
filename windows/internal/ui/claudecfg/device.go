@@ -230,8 +230,9 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 		}
 	}
 	widget.MenuButton(c.Key("default-model"), func(t ui.Element) {
+		t.Disabled(disabled)
 		widget.Dropdown(c, t, shown)
-		t.Label(locales.ClaudecfgDefaultModel()).Disabled(disabled)
+		t.Label(locales.ClaudecfgDefaultModel())
 	}, func(m *widget.Menu) {
 		if m.Choice(defaultLabel, current == "") && current != "" {
 			set("")

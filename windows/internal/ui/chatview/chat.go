@@ -316,7 +316,18 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM)
 			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 		case e.Failed != "" && canLoad:
-			widget.TextButton(c, locales.ChatTapToRetry(e.Failed)).OnClick(ch.LoadEarlier)
+			label := locales.ChatTapToRetry(e.Failed)
+			b := ui.ButtonBase(c).Label(label).Radius(6).Padding(4, 10).MaxWidthPercent(100).Cursor(ui.CursorPointer)
+			switch {
+			case b.Pressed():
+				b.Background(k.Press)
+			case b.Hovered():
+				b.Background(k.Hover)
+			}
+			b.Children(func() {
+				ui.Text(c, label).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.PrimaryText).
+					MaxLines(2).Ellipsis("…").TextAlign(ui.Center)
+			}).OnClick(ch.LoadEarlier)
 		case e.Failed != "":
 			text := e.Failed
 			if e.Retry {

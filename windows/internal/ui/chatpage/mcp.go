@@ -286,12 +286,12 @@ func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MC
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…")
 				if srv.Status == "failed" && srv.Summary != "" {
-					widget.InlineError(c, srv.Summary)
+					widget.InlineError(c, srv.Summary).MaxLines(3).Ellipsis("…")
 				} else if srv.Summary != "" {
 					ui.Text(c, srv.Summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).MaxLines(3).Ellipsis("…").Selectable()
 				}
 				if err := s.rowFailed[srv.Name]; err != nil {
-					widget.InlineError(c, clientlocales.ErrorText(err))
+					widget.InlineError(c, clientlocales.ErrorText(err)).MaxLines(4).Ellipsis("…")
 				}
 			})
 			a.mcpAction(c, p, srv)

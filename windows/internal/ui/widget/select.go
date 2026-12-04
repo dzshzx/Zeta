@@ -15,11 +15,11 @@ func SelectMenu(c *ui.Context, key, name string, labels []string, selected int, 
 // SelectMenuWithValue 同 SelectMenu，允许调用方显式指定触发器显示文字（例如未知枚举原样保留）。
 func SelectMenuWithValue(c *ui.Context, key, name, current string, labels []string, selected int, disabled bool, pick func(int)) ui.Element {
 	return MenuButton(c.Key(key), func(t ui.Element) {
+		t.Disabled(disabled)
 		Dropdown(c, t, current)
 		if name != "" {
 			t.Label(name)
 		}
-		t.Disabled(disabled)
 	}, func(m *Menu) {
 		for i, l := range labels {
 			if m.Choice(l, i == selected) && i != selected {

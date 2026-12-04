@@ -291,7 +291,7 @@ func TestLaunchOptionsForAntigravity(t *testing.T) {
 	f.push(`"harness":"agy"`)
 	f.click(t, "启动项")
 	f.see(t, "Antigravity 启动选项", "终端沙箱")
-	f.click(t, "终端沙箱")
+	f.clickRole(t, ui.RoleSwitch, "终端沙箱")
 	f.click(t, "保存")
 	if got := f.sent("conv.set_sandbox"); len(got) != 1 || !strings.Contains(got[0], `"sandbox":true`) {
 		t.Fatalf("conv.set_sandbox：%v", got)
