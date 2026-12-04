@@ -91,8 +91,8 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
-import com.dzshzx.zeta.ui.components.miuix.placeholderFill
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -269,7 +269,7 @@ private fun ArtifactImageCard(
                 Modifier.fillMaxSize()
                     .clip(SquircleShape(ZetaCorner.L))
                     // 图还没出来时的占位底，和缩略图的淡底同色
-                    .background(placeholderFill(colors))
+                    .background(colors.tonalFill)
                     .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {

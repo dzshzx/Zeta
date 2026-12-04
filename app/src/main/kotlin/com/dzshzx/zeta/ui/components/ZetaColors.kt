@@ -44,8 +44,10 @@ val Colors.busyOnPrimaryControl: Color
     get() = if (isDark) onPrimary.copy(alpha = BusyOnPrimaryDarkAlpha) else onPrimary
 
 /** 危险按钮禁用时的红字：深色灰底上提到 52% 以便认清，浅色沿用 Miuix 玻璃对话框的 30%。 */
-fun Colors.disabledDestructiveText(errorText: Color): Color =
-    errorText.copy(alpha = if (isDark) DisabledDarkAlpha else DisabledDestructiveLightAlpha)
+val Colors.disabledDestructiveText: Color
+    get() =
+        statusTextColor(StatusTone.Error, this)
+            .copy(alpha = if (isDark) DisabledDarkAlpha else DisabledDestructiveLightAlpha)
 
 private const val DisabledDarkAlpha = 0.52f
 private const val DisabledDestructiveLightAlpha = 0.30f

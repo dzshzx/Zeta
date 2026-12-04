@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
+import com.dzshzx.zeta.ui.components.busyOnPrimaryControl
 import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
@@ -119,7 +120,12 @@ fun ActionPill(
     ) {
         // 转圈和图标同大，是全应用转圈尺寸的唯一例外，理由见 Loading.kt 开头
         if (loading)
-            LoadingSpinner(size = PillIconSize, color = tint ?: colors.onSurfaceVariantSummary)
+            LoadingSpinner(
+                size = PillIconSize,
+                color =
+                    if (primary) colors.busyOnPrimaryControl
+                    else tint ?: colors.onSurfaceVariantSummary,
+            )
         else PillIcon(icon, tint)
         PillText(text, tint)
     }

@@ -1252,8 +1252,18 @@ private fun BatchDeleteDialog(
 fun PaneCircleButton(
     icon: ImageVector,
     description: String,
+    enabled: Boolean = true,
+    tint: Color = MiuixTheme.colorScheme.onBackground,
     onClick: () -> Unit,
-) = FlatIconButton(icon, description, IconButtonSize.Large, onClick = onClick)
+) =
+    FlatIconButton(
+        icon,
+        description,
+        IconButtonSize.Large,
+        enabled = enabled,
+        tint = tint,
+        onClick = onClick,
+    )
 
 /** 底部的搜索框：搜索胶囊，自带搜索图标和清空键。键盘上的“搜索”只收起键盘，结果随打字出来。 */
 @Composable
