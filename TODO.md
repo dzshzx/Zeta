@@ -70,6 +70,21 @@
 - [ ] **大字号和窄屏下有几处文字被裁掉。** `EarlierHistory.kt`、`SessionSelection.kt`、`ChatFindBar.kt`、`ClaudeConfigScreens.kt` 的文件名标签，以及 `ChatScreen.kt` 横屏时没有避开屏幕挖孔。
 - [ ] **手机页和主机 CPU 弹窗里的称呼写死成「Claude」，用 Antigravity 时也这么显示。** `PhoneScreen`、`HostCpuDialog`。
 
+### 桌面端界面审查读代码发现的功能缺陷
+
+下面几条来自桌面端界面审查，都是读代码得出的，还没逐条在真窗口复现。动手前先在当前代码上确认问题还在，再定改法。
+
+- [ ] **Antigravity 高级设置页切换开关会覆盖没保存的文字草稿。** `windows/internal/ui/claudecfg/agysettings.go` 里开关与下拉是即时保存、文本框是攒着保存，切换开关触发的回调会直接用后端快照覆写全部文本草稿并清空代理密码。做法：只更新被切换的字段，或把两类保存方式并成一种。
+- [ ] **工具配置 8 个子页初次加载失败后永久卡在「正在读取…」且无法重试。** `windows/internal/ui/claudecfg/` 下的 `agysettings`、`agents`、`hooks`、`mcp`、`memory`、`plugins`、`sidecars`、`skills` 在初次加载失败时只弹弹窗不记录错误态也不置已加载，关闭弹窗后页面一直显示读取中。做法：记录错误态并就地显示可重试的出错行。
+- [ ] **附加路径弹窗的输入防抖失效，连续按键会向远端并发发出多次校验请求。** `windows/internal/ui/chatpage/pathdialog.go` 的 `checkPath` 每次按键都起 goroutine 休眠后直接调 `resolvePath`，返回主线程后才比对序号。做法：休眠后先核对序号再发起远端校验。
+- [ ] **编辑消息提交失败后丢失编辑态和原草稿。** `windows/internal/ui/chatpage/msgactions.go` 的 `submitEdit` 在 `conv.Rewrite` 完成前就清空了 `editing`，失败回填后再次发送会变成发新消息且丢失编辑前暂存的草稿。做法：等发送成功再清理 `editing`，失败时保持编辑态。
+- [ ] **恢复草稿的异步回调缺少状态校验，晚到的草稿图片可能混进当前输入栏。** `windows/internal/ui/chatpage/drafts.go` 的 `restoreDraft` 在后台读盘与路径校验返回后直接修改当前附件列表，若中途已发送消息或进入编辑模式会污染当前输入。做法：按对话/草稿世代号校验后再写入。
+- [ ] **同一行内代码多次命中查找词时，后续命中丢失高亮与定位。** `windows/internal/ui/chatview/find.go` 的 `wrapped[p.src]` 在首次命中该行内代码后即标记跳过，导致同块内后续命中无法标出当前项和滚动定位。做法：按偏移量逐次高亮而非整块跳过。
+- [ ] **等待权限审批时，文件编辑步骤图标仍持续呼吸重绘。** `windows/internal/ui/chatview/changeview.go` 的 `editStepRow` 漏判 `ch.WaitingPrompt`（对比 `work.go` 的 `running && !ch.WaitingPrompt`）。
+- [ ] **Subagent 编辑页仅关闭「全部工具」开关时离开不提示未保存，且 4 处异步保存/删除回调缺少世代保护。** `windows/internal/ui/claudecfg/agents.go` 的 `agentDraftEqual` 因 `slices.Equal(nil, []string{}) == true` 漏判开关改动；`agents.go`、`memory.go`、`mcp.go` 4 处异步回调直接调用 `p.back()`，可能误退其他子页。
+- [ ] **工具配置零散校验与并发缺口。** `claudecfg/hooks.go` 超时输入非数字被 `strconv.Atoi` 静默吞错为 0；`claudecfg/device.go` 闲置超时与 `skills.go` 开关/删除缺防重与 `working` 锁；`claudecfg/page.go` 初始 `modelSource` 设成 `ModelSourceHarness` 与注释不符。
+- [ ] **桌面端零散边界保护与状态清理。** `chatpage/composer.go` 的 `usagePanelHeight` 未防 `winH == 0`；`chatpage/swarmboard.go` 的 `locateSwarmSeq` 缺请求序号保护；`chatpage/mcp.go` 的 `settle` 成功后未清理其他行旧报错；`ui/sessionops.go` 归档清空时「暂无归档对话」只闪一帧即跳回全部对话；`ui/device.go` 改名与信任指纹保存旧副本有并发覆盖隐患；`about/about.go` 进度计算未防 `Size == 0` 除零；`chatview/viewer.go` 未防零宽高位图除零、`tools.go` 取全局 `i18n.Locale()` 而非 `c.Locale()`、`rows.go` 超 4 图与 `Files` 去重耦合、`work.go` 吸顶按钮高度多 8 DIP、`peer.go` 查找命中后永久展开不恢复、`sidebar.go` 已结束读屏描述覆盖原描述。
+
 ## 排队
 
 下面前三条涉及核心取图协议（`sessions.image` / `images.file`）、`ArtifactsScreen.kt` 与三端图片缓存，按顺序依次做，不要并行修改（「先核实」中的产物页长条缩略图模糊项核实后也应与本组错开）。
