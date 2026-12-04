@@ -57,13 +57,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -72,7 +75,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrain
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
@@ -237,7 +244,7 @@ private fun rememberAgentDisplayTouch(focus: OverlayFocus): State<TouchMark?> {
     return touch
 }
 
-/** 胶囊的几个动画值；都是状态，在用到的地方（多半是绘制层）才读。 */
+/** 胶囊的几个动画值；都是状态，在用到的地方才读（宽度在测量阶段，其余在绘制层），动画途中不重组。 */
 private class CapsuleMotion(
     clearance: State<Float>,
     expansion: State<Float>,
@@ -250,7 +257,19 @@ private class CapsuleMotion(
     /** 展开进度，只驱动绘制层的透明度和位移，不参与测量。 */
     val expansion by expansion
     val width by width
-    val corner by corner
+    private val corner by corner
+
+    /** 跟着圆角动画变的外形：取轮廓时才读圆角，阴影、裁切、底色和描边各自在绘制层跟着更新。 */
+    val shape: Shape =
+        object : Shape {
+            override fun createOutline(
+                size: Size,
+                layoutDirection: LayoutDirection,
+                density: Density,
+            ) =
+                SquircleShape(this@CapsuleMotion.corner)
+                    .createOutline(size, layoutDirection, density)
+        }
 }
 
 /**
@@ -291,7 +310,7 @@ private fun rememberCapsuleMotion(
             animationSpec = spring(0.86f, Spring.StiffnessMediumLow),
             label = "capsule_corner",
         )
-    return CapsuleMotion(clearance, expansion, width, corner)
+    return remember { CapsuleMotion(clearance, expansion, width, corner) }
 }
 
 /** 胶囊宽度的弹簧动画；[target] 为 null 时还没量出来，先不动。第一次有宽度时直接就位，不从零长出来。 */
@@ -335,7 +354,15 @@ private fun CapsuleCard(
     controls: CapsuleControls,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val shape = SquircleShape(motion.corner)
+    // 宽度在测量阶段读，弹簧动画途中只重新测量、不重组
+    val sized =
+        Modifier.padding(horizontal = CapsuleLayout.SIDE_MARGIN_DP.dp, vertical = 6.dp).layout {
+            measurable,
+            constraints ->
+            val width = motion.width.roundToPx().coerceAtLeast(0)
+            val placeable = measurable.measure(constraints.constrain(Constraints.fixedWidth(width)))
+            layout(placeable.width, placeable.height) { placeable.placeRelative(0, 0) }
+        }
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -346,14 +373,9 @@ private fun CapsuleCard(
     ) {
         Column(
             modifier =
-                (if (expanded) Modifier else toggle)
-                    .padding(horizontal = CapsuleLayout.SIDE_MARGIN_DP.dp, vertical = 6.dp)
-                    .width(motion.width)
-                    // 收起时点按胶囊，整个胶囊轻轻下沉；展开后点标题行只是收起
-                    .then(
-                        if (!expanded) Modifier.indication(headerSource, CapsulePressFeedback)
-                        else Modifier,
-                    )
+                // 收起时点按胶囊，整个胶囊轻轻下沉（下沉只作用在胶囊本身，幅度按胶囊的尺寸算）；展开后点标题行只是收起
+                (if (expanded) sized
+                    else toggle.then(sized).indication(headerSource, CapsulePressFeedback))
                     .graphicsLayer {
                         // 展开、收起途中轻轻回弹，到头保持原尺寸；让路时上移收小淡出
                         val expansion = motion.expansion
@@ -366,7 +388,7 @@ private fun CapsuleCard(
                         alpha = 1f - clearance
                         transformOrigin = TransformOrigin(0.5f, 0f)
                     }
-                    .floatSurface(shape, elevation = 12.dp),
+                    .floatSurface(motion.shape, elevation = 12.dp),
             content = content,
         )
     }
@@ -398,6 +420,21 @@ private fun CapsuleHeader(
             expanded && focus.inZeta -> HeaderPadV
             else -> HeaderEnd
         }
+    // 行里字以外的东西（两头留白、状态记号、微缩画面）一共多宽，按像素加：和 Row 摆放时取整的方式一样
+    val density = LocalDensity.current
+    val chrome =
+        remember(hasScreen, density) {
+            with(density) {
+                HeaderStart.roundToPx() +
+                    StatusMarkSize.Compact.diameter.roundToPx() +
+                    MarkGap.roundToPx() +
+                    if (hasScreen) {
+                        LensGap.roundToPx() + MicroLensWidth.roundToPx() + HeaderEndLens.roundToPx()
+                    } else {
+                        HeaderEnd.roundToPx()
+                    }
+            }
+        }
     Row(
         modifier =
             Modifier.fillMaxWidth()
@@ -411,19 +448,8 @@ private fun CapsuleHeader(
         Column(
             Modifier.weight(1f).layout { measurable, constraints ->
                 // 两行字不受限时有多宽，加上行里别的东西，就是收起时胶囊要的宽（到上限为止，再长的省略）。
-                // 按像素加：和 Row 摆放时取整的方式一样，字刚好放得下，不会差一像素被省略
+                // 都是整像素，字刚好放得下，不会差一像素被省略
                 val text = measurable.maxIntrinsicWidth(constraints.maxHeight)
-                val chrome =
-                    HeaderStart.roundToPx() +
-                        StatusMarkSize.Compact.diameter.roundToPx() +
-                        MarkGap.roundToPx() +
-                        if (hasScreen) {
-                            LensGap.roundToPx() +
-                                MicroLensWidth.roundToPx() +
-                                HeaderEndLens.roundToPx()
-                        } else {
-                            HeaderEnd.roundToPx()
-                        }
                 val width =
                     CapsuleLayout.capsuleWidth(false, hasScreen, (chrome + text).toDp().value).dp
                 if (collapsedWidth.value != width) collapsedWidth.value = width
