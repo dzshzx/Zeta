@@ -87,7 +87,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 聊天页输入栏一带
 
-- `ChatStrip`、`ChatStripList`、`ChatStripItem`、`ChatStripAction`、`ChatStripDivider`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里点开的清单（折叠展开、限高滚动、边缘渐隐），清单的一行，条上的小图标键，条里的分隔线。输入栏一带的面板（输入卡片、这些条、「别处运行」的说明卡）都是浮层这一档 `floatSurface`（输入卡片的圆角是 `ChatPanelCorner`）。
+- `ChatStrip`、`ChatStripList`、`ChatStripItem`、`ChatStripAction`、`ChatStripDivider`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里点开的清单（折叠展开、限高滚动、边缘渐隐），清单的一行，条上的小图标键，条里的分隔线。输入栏一带的面板（输入卡片、这些条、查找卡片、「别处运行」的说明卡）都是浮层这一档 `chatPanelSurface`（轻阴影加 `floatSurface`，主底栏卡片形状是 `ChatPanelShape`）。
 - `ChatStripStatusLines`（`ChatStrip.kt`）：条里「圆点加两行」的那块（后台任务与协同工作板、后台屏幕）：第一行是 `StatusDotLabel`，第二行是正文大小的内容，缩进 `StatusDotLabelIndent` 和第一行的字对齐，圆点挂在字的左边。
 
 聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：只放图标的定宽按钮，一句说明同时当读屏说明和长按提示，配色取 `barChipColors`。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。

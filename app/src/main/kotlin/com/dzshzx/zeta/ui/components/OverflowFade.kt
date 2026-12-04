@@ -8,7 +8,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -44,32 +44,38 @@ fun Modifier.horizontalScrollOnOverflow(scrollState: ScrollState): Modifier {
  * 只对当前可见裁剪区按 [MaxOffscreenTilePx] 分片做离屏合成，既不给整块超长内容分配巨型纹理，也在独立 RenderNode 隔断父级裁剪时守住纹理上限。
  */
 fun Modifier.overflowFade(scrollState: ScrollState, orientation: Orientation): Modifier =
-    this.drawWithContent {
-        val maxScroll = scrollState.maxValue
-        val extent = if (orientation == Orientation.Horizontal) size.width else size.height
-        if (maxScroll !in 1 until Int.MAX_VALUE || extent <= 0f) {
-            drawContent()
-            return@drawWithContent
-        }
-        val maxFade = min(16.dp.toPx(), extent * 0.12f)
-        val startFade = min(scrollState.value.toFloat(), maxFade)
-        val endFade = min((maxScroll - scrollState.value).toFloat(), maxFade)
-        if (startFade <= 0.5f && endFade <= 0.5f) {
-            drawContent()
-            return@drawWithContent
-        }
-        val visible = visibleDrawRect()
-        if (visible.width <= 0f || visible.height <= 0f) return@drawWithContent
-        forEachOffscreenTile(visible) { tile ->
-            drawFadedTile(tile, orientation, startFade, endFade)
-        }
+    this.drawWithCache {
+        val clip = android.graphics.Rect()
+        onDrawWithContent { drawOverflowFade(scrollState, orientation, clip) }
     }
 
-/** 当前画布裁剪边界与本节点范围的交集；拿不到裁剪边界时回退到本节点完整范围（由分片上限兜底）。 */
-private fun ContentDrawScope.visibleDrawRect(): Rect {
+private fun ContentDrawScope.drawOverflowFade(
+    scrollState: ScrollState,
+    orientation: Orientation,
+    clip: android.graphics.Rect,
+) {
+    val maxScroll = scrollState.maxValue
+    val extent = if (orientation == Orientation.Horizontal) size.width else size.height
+    if (maxScroll !in 1 until Int.MAX_VALUE || extent <= 0f) {
+        drawContent()
+        return
+    }
+    val maxFade = min(16.dp.toPx(), extent * 0.12f)
+    val startFade = min(scrollState.value.toFloat(), maxFade)
+    val endFade = min((maxScroll - scrollState.value).toFloat(), maxFade)
+    if (startFade <= 0.5f && endFade <= 0.5f) {
+        drawContent()
+        return
+    }
+    val visible = visibleDrawRect(clip)
+    if (visible.width <= 0f || visible.height <= 0f) return
+    forEachOffscreenTile(visible) { tile -> drawFadedTile(tile, orientation, startFade, endFade) }
+}
+
+/** 当前画布裁剪边界与本节点范围的交集；裁剪区为空时返回 [Rect.Zero] 直接跳过绘制。 */
+private fun ContentDrawScope.visibleDrawRect(clip: android.graphics.Rect): Rect {
+    if (!drawContext.canvas.nativeCanvas.getClipBounds(clip)) return Rect.Zero
     val full = Rect(0f, 0f, size.width, size.height)
-    val clip = android.graphics.Rect()
-    if (!drawContext.canvas.nativeCanvas.getClipBounds(clip)) return full
     val clipped =
         Rect(clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat())
     return clipped.intersect(full)
@@ -90,14 +96,19 @@ internal inline fun forEachOffscreenTile(area: Rect, block: (Rect) -> Unit) {
     }
 }
 
-/** 在单个 [tile] 离屏层里绘制内容，并用 DstIn 把落在该片内的边缘渐隐擦淡。 */
+/** 在单个 [tile] 离屏层里绘制内容，并用 DstIn 把落在该片内的边缘渐隐擦淡；完全不落入渐隐区的中间片直接绘制。 */
 private fun ContentDrawScope.drawFadedTile(
     tile: Rect,
     orientation: Orientation,
     startFade: Float,
     endFade: Float,
 ) {
+    val needsFade = tileNeedsFade(tile, orientation, startFade, endFade)
     clipRect(tile.left, tile.top, tile.right, tile.bottom) {
+        if (!needsFade) {
+            this@drawFadedTile.drawContent()
+            return@clipRect
+        }
         drawContext.canvas.saveLayer(tile, LayerPaint)
         try {
             this@drawFadedTile.drawContent()
@@ -107,6 +118,31 @@ private fun ContentDrawScope.drawFadedTile(
             drawContext.canvas.restore()
         }
     }
+}
+
+private fun ContentDrawScope.tileNeedsFade(
+    tile: Rect,
+    orientation: Orientation,
+    startFade: Float,
+    endFade: Float,
+): Boolean {
+    val horizontal = orientation == Orientation.Horizontal
+    val extent = if (horizontal) size.width else size.height
+    val tileStart = if (horizontal) tile.left else tile.top
+    val tileEnd = if (horizontal) tile.right else tile.bottom
+    return tileOverlapsFade(tileStart, tileEnd, extent, startFade, endFade)
+}
+
+internal fun tileOverlapsFade(
+    tileStart: Float,
+    tileEnd: Float,
+    extent: Float,
+    startFade: Float,
+    endFade: Float,
+): Boolean {
+    val hitsStart = startFade > 0.5f && tileStart < startFade && tileEnd > 0f
+    val hitsEnd = endFade > 0.5f && tileEnd > extent - endFade && tileStart < extent
+    return hitsStart || hitsEnd
 }
 
 /** 把视口的一头（[atStart] 是左或上）[length] 像素在 [tile] 范围内擦成渐隐。 */

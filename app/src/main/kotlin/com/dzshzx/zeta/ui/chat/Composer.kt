@@ -79,7 +79,7 @@ import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -87,7 +87,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
@@ -183,7 +182,6 @@ fun Composer(
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatPanelCorner) }
     val canSend = hasSomethingToSend(enabled, state.text, attachments, files)
     val talk by (voice?.input?.state ?: IdleTalk).collectAsState()
     val talking = talk.active
@@ -205,8 +203,8 @@ fun Composer(
         modifier =
             modifier
                 .fillMaxWidth()
-                .chatPanelSurface(shape)
-                .border(1.dp, talkBorder, shape)
+                .chatPanelSurface(ChatPanelShape)
+                .border(1.dp, talkBorder, ChatPanelShape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)

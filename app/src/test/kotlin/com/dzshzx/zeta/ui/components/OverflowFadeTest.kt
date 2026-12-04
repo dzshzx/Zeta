@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,10 +33,36 @@ class OverflowFadeTest {
     }
 
     @Test
+    fun oversizedWideAndOffsetAreaSplitsIntoBoundedGrid() {
+        val area = Rect(120f, 300f, 9_500f, 9_000f)
+        val tiles = mutableListOf<Rect>()
+        forEachOffscreenTile(area) { tiles += it }
+        assertEquals(9, tiles.size)
+        assertEquals(120f, tiles.first().left, 0f)
+        assertEquals(300f, tiles.first().top, 0f)
+        assertEquals(9_500f, tiles.last().right, 0f)
+        assertEquals(9_000f, tiles.last().bottom, 0f)
+        for (tile in tiles) {
+            assertTrue(tile.width <= MaxOffscreenTilePx)
+            assertTrue(tile.height <= MaxOffscreenTilePx)
+        }
+    }
+
+    @Test
     fun emptyAreaProducesNoTiles() {
         val tiles = mutableListOf<Rect>()
         forEachOffscreenTile(Rect(10f, 10f, 10f, 100f)) { tiles += it }
         forEachOffscreenTile(Rect(10f, 100f, 100f, 10f)) { tiles += it }
         assertTrue(tiles.isEmpty())
+    }
+
+    @Test
+    fun tileOverlapsFadeSkipsMiddleTilesOutsideFadeBands() {
+        val extent = 12_000f
+        assertTrue(tileOverlapsFade(0f, 4096f, extent, startFade = 48f, endFade = 48f))
+        assertFalse(tileOverlapsFade(4096f, 8192f, extent, startFade = 48f, endFade = 48f))
+        assertTrue(tileOverlapsFade(8192f, 12_000f, extent, startFade = 48f, endFade = 48f))
+        assertFalse(tileOverlapsFade(0f, 4096f, extent, startFade = 0f, endFade = 48f))
+        assertFalse(tileOverlapsFade(8192f, 12_000f, extent, startFade = 48f, endFade = 0.5f))
     }
 }
