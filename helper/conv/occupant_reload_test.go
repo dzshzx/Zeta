@@ -94,6 +94,7 @@ func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	h.feed(c, l, resultOK)
 	l.events.Exit(Exit{Reason: reasonReleased})
 	waitFor(t, "终端接走后锁上", func() bool { return h.state(1, "blocked") == true })
+	h.settle(c) // 锁上和「已转到终端」的提示分两次推送，先把攒着的推完再记下原样
 	before := h.texts(1)
 
 	h.call(1, "conv.handoff", map[string]any{"conv": "a"})
