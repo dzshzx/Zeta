@@ -68,6 +68,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.lerp
@@ -126,15 +127,18 @@ internal fun MicroLens(screen: VirtualScreen, touch: TouchMark?, accent: Color) 
 /** 微缩画面外圈的呼吸微光：两层由外到内渐浓，随 [p] 散开、淡去。 */
 private fun DrawScope.drawLensGlow(p: Float, accent: Color) {
     if (p <= 0.01f) return
-    for ((spread, alpha) in listOf(3.dp to 0.16f, 1.5.dp to 0.3f)) {
-        val s = spread.toPx() * p
-        drawRoundRect(
-            color = accent.copy(alpha = alpha * p),
-            topLeft = Offset(-s, -s),
-            size = Size(size.width + 2 * s, size.height + 2 * s),
-            cornerRadius = CornerRadius(LensCorner.toPx() + s),
-        )
-    }
+    drawGlowLayer(3.dp, 0.16f, p, accent)
+    drawGlowLayer(1.5.dp, 0.3f, p, accent)
+}
+
+private fun DrawScope.drawGlowLayer(spread: Dp, alpha: Float, p: Float, accent: Color) {
+    val s = spread.toPx() * p
+    drawRoundRect(
+        color = accent.copy(alpha = alpha * p),
+        topLeft = Offset(-s, -s),
+        size = Size(size.width + 2 * s, size.height + 2 * s),
+        cornerRadius = CornerRadius(LensCorner.toPx() + s),
+    )
 }
 
 /** 微缩画面本身：有帧画帧（休眠时调暗），还没有帧时中间一个小点。 */
@@ -482,6 +486,8 @@ internal fun MaterializeOverlay(
     val progress = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val startCorner = with(LocalDensity.current) { StageCanvasCorner.toPx() }
+    // 裁切用的路径每帧重设后复用，不每帧新建
+    val frameOutline = remember { Path() }
     LaunchedEffect(Unit) {
         val grow = launch { progress.animateTo(1f, spring(0.88f, Spring.StiffnessMediumLow)) }
         snapshotFlow { progress.value }.first { it >= 0.97f }
@@ -503,7 +509,9 @@ internal fun MaterializeOverlay(
                 lerp(from.bottom, size.height, p),
             )
         val corner = lerp(startCorner, endCornerPx, p.coerceIn(0f, 1f))
-        clipPath(Path().apply { addRoundRect(RoundRect(rect, CornerRadius(corner))) }) {
+        frameOutline.reset()
+        frameOutline.addRoundRect(RoundRect(rect, CornerRadius(corner)))
+        clipPath(frameOutline) {
             drawFrame(frame, rect, alpha = fade.value)
         }
     }
