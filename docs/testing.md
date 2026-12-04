@@ -35,8 +35,8 @@
 - 如果其他项目带着不同代理启动了模拟器，`tools/emu` 会提示，离线假 Claude 测试不受影响，需联网时先 `tools/emu stop` 再重开。
 
 ### SukiSU Root 补丁
-- 模拟器 root 采用 SukiSU Ultra（KernelSU 分支）LKM 模式，管理器 APK 内含 x86_64 的 `ksud` 与 `android16-6.12` 模块。
-- 对 SDK 的 `system-images/android-37.0/google_apis/x86_64/ramdisk.img` 执行 `ksud boot-patch --ramdisk --kmi android16-6.12` 打补丁（原件保留为 `ramdisk.img.stock`）；SDK 更新镜像后须重新打补丁。
+- 模拟器 root 采用 SukiSU（KernelSU 分支）LKM 模式，使用对应架构（`x86_64`）的 `ksud` 与 `android16-6.12` 内核模块（`.ko`）。
+- 始终以原始 `system-images/android-37.0/google_apis/x86_64/ramdisk.img.stock` 为输入源执行 `ksud boot-patch --ramdisk`（未内嵌模块时附 `-m <lkm.ko>`）输出覆盖 `ramdisk.img`；仅在 SDK 更新系统镜像后重新备份 `ramdisk.img.stock`。更换管理器分支或切换版本重启前，先删除模拟器内的 `/data/adb/ksud`（防止旧版本号导致卡第二屏）并清理旧的 `default_boot` 快照，冷启动验证后再执行 `tools/emu stop` 立即保存新快照。
 - 在 SukiSU 管理器中为「Zeta 测试」授予一次超级用户，后续重装测试版无需再次授权。
 
 ### MiSans 字体配置

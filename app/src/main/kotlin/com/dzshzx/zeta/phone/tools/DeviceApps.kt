@@ -37,7 +37,10 @@ internal object DeviceApps {
             "com.android.providers.settings",
             "me.weishu.kernelsu",
             "com.sukisu.ultra",
+            "com.sukisu.nova",
             "com.rifsxd.ksunext",
+            "com.topjohnwu.magisk",
+            "me.bmax.apatch",
         )
 
     fun infoCommand(packageName: String): String =
