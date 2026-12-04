@@ -1488,7 +1488,7 @@ private fun sessionMenu(
                     listOfNotNull(
                         MenuItem(
                             Strings.sidebarSelect(),
-                            MiuixSymbolIcons.SelectAll,
+                            MiuixSymbolIcons.MultiSelect,
                             { actions().select(session) },
                         ),
                         MenuItem(

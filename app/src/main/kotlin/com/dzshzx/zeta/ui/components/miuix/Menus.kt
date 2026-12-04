@@ -53,7 +53,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -606,9 +606,9 @@ fun DropdownPill(
                 .widthIn(max = PillMaxWidth)
                 .clip(shape)
                 .then(
-                    if (cornerRadius == null) Modifier.background(colors.fill8, CircleShape)
+                    if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
                     // 半透明的底在超椭圆上用 squircleSurface 画
-                    else Modifier.squircleSurface(colors.fill8, cornerRadius),
+                    else Modifier.squircleSurface(colors.tonalFill, cornerRadius),
                 )
                 .then(clickModifier)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
@@ -635,7 +635,7 @@ fun DropdownPill(
             imageVector = ZetaIcons.ChevronDown,
             contentDescription = chevronDescription,
             modifier = Modifier.size(14.dp),
-            tint = colors.onSurfaceVariantSummary,
+            tint = colors.onSurfaceVariantActions,
         )
     }
 }

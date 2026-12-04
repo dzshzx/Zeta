@@ -18,9 +18,38 @@ private val SuccessGreen = Color(0xFF34A853)
 // 半透明的中性底：盖在任何底色上都只压暗（深色下提亮）一点，用于输入栏里的小块、代码块、引用条这类浅浅的填充。
 // Miuix 的配色里只有实色的容器色，这几档按正文色的透明度给。
 
-/** 浅的一档（8%）：小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底。 */
+/** 浅的一档（8%）：侧栏卡片提亮、细描边和行内代码的底。 */
 val Colors.fill8: Color
     get() = onBackground.copy(alpha = 0.08f)
+
+/**
+ * 控件与占位用的半透明中性底（照 Miuix 玻璃按钮的 tonal 比例：浅色 15/255 ≈ 6%、深色 36/255 ≈ 14%）：
+ * 叠在纯黑页、卡片或玻璃面板上都自动拉开一档，不会贴色也不会在深色纯黑底上隐身。
+ */
+val Colors.tonalFill: Color
+    get() = onBackground.copy(alpha = if (isDark) TonalDarkAlpha else TonalLightAlpha)
+
+private const val TonalDarkAlpha = 36f / 255f
+private const val TonalLightAlpha = 15f / 255f
+
+/**
+ * 置灰的主题色主按钮（disabledPrimaryButton）上的字和图标。浅色照 Miuix 默认；深色下 Miuix 的 disabledOnPrimaryButton
+ * 落在深蓝底上对比度偏低，改用 52% 反白字（约 4:1），仍明显弱于可用态。
+ */
+val Colors.disabledOnPrimaryControl: Color
+    get() = if (isDark) onPrimary.copy(alpha = DisabledDarkAlpha) else disabledOnPrimaryButton
+
+/** 主按钮忙态（底色已压暗）时的加载转圈颜色：深色下略降亮度，避免纯白圈在暗蓝底上刺眼。 */
+val Colors.busyOnPrimaryControl: Color
+    get() = if (isDark) onPrimary.copy(alpha = BusyOnPrimaryDarkAlpha) else onPrimary
+
+/** 危险按钮禁用时的红字：深色灰底上提到 52% 以便认清，浅色沿用 Miuix 玻璃对话框的 30%。 */
+fun Colors.disabledDestructiveText(errorText: Color): Color =
+    errorText.copy(alpha = if (isDark) DisabledDarkAlpha else DisabledDestructiveLightAlpha)
+
+private const val DisabledDarkAlpha = 0.52f
+private const val DisabledDestructiveLightAlpha = 0.30f
+private const val BusyOnPrimaryDarkAlpha = 0.65f
 
 /** 深的一档（16%），代码块的描边、分隔。 */
 val Colors.fill16: Color

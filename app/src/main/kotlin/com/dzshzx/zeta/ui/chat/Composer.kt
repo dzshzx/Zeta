@@ -79,7 +79,6 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.accentBlue
 import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
-import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.isDark
@@ -96,6 +95,7 @@ import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -713,7 +713,7 @@ private fun sendButtonTarget(
         talking -> colors.primary
         showStop -> colors.onBackground
         canSend -> colors.primary
-        else -> colors.fill8
+        else -> colors.tonalFill
     }
 }
 

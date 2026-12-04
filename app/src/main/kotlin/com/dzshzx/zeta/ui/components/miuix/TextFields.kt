@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -250,16 +250,8 @@ private fun FieldBox(
 @ReadOnlyComposable
 private fun fieldBackground(): Color {
     val colors = MiuixTheme.colorScheme
-    return if (LocalOnGlassPanel.current)
-        colors.onBackground.copy(
-            alpha = if (colors.isDark) GlassFieldDarkAlpha else GlassFieldLightAlpha,
-        )
-    else colors.secondaryContainer
+    return if (LocalOnGlassPanel.current) colors.tonalFill else colors.secondaryContainer
 }
-
-/** 玻璃面板上输入框半透明底的透明度，和 Miuix 玻璃按钮的 tonal 底一样。 */
-private const val GlassFieldDarkAlpha = 36f / 255f
-private const val GlassFieldLightAlpha = 15f / 255f
 
 /** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），上边让出框的内边距。只是字，点按照常落到下面的框上。 */
 @Composable

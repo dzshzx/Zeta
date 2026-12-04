@@ -57,7 +57,6 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import java.text.Collator
@@ -344,8 +343,9 @@ private fun RuleEditor(
         title = if (original == null) Strings.notifyNewTitle() else Strings.notifyEditTitle(),
         onBack = onBack,
         actions = {
-            TopBarTextButton(
-                text = Strings.commonSave(),
+            IconActionButton(
+                icon = MiuixSymbolIcons.Ok,
+                contentDescription = Strings.commonSave(),
                 enabled = problem == null,
                 onClick = ::save,
             )

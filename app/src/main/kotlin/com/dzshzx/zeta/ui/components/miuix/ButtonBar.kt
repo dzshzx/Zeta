@@ -15,6 +15,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.busyOnPrimaryControl
+import com.dzshzx.zeta.ui.components.disabledDestructiveText
+import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -79,10 +82,21 @@ fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
 
 @Composable
 private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
+    val enabled = action.enabled && !action.busy
+    val colors = MiuixTheme.colorScheme
+    val disabledOverride =
+        if (!enabled) {
+            when (action.role) {
+                ButtonRole.Primary -> colors.disabledOnPrimaryControl
+                ButtonRole.Destructive ->
+                    colors.disabledDestructiveText(statusTextColor(StatusTone.Error))
+                ButtonRole.Normal -> null
+            }
+        } else null
     GlassDialogButton(
         onClick = action.onClick,
         modifier = modifier,
-        enabled = action.enabled && !action.busy,
+        enabled = enabled,
         insideMargin = narrowed(GlassDialogButtonDefaults.InsideMargin),
         role =
             when (action.role) {
@@ -91,22 +105,30 @@ private fun GlassBarButton(action: ButtonBarAction, modifier: Modifier) {
                 ButtonRole.Normal -> GlassDialogButtonRole.Normal
             },
     ) {
-        ButtonLabel(action, color = null)
+        ButtonLabel(action, color = disabledOverride)
     }
 }
 
 @Composable
 private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
     val enabled = action.enabled && !action.busy
+    val scheme = MiuixTheme.colorScheme
     val colors =
         when (action.role) {
-            ButtonRole.Primary -> ButtonDefaults.textButtonColorsPrimary()
+            ButtonRole.Primary ->
+                ButtonDefaults.textButtonColorsPrimary().let {
+                    ButtonDefaults.textButtonColors(
+                        color = it.color,
+                        disabledColor = it.disabledColor,
+                        textColor = it.textColor,
+                        disabledTextColor = scheme.disabledOnPrimaryControl,
+                    )
+                }
             ButtonRole.Destructive -> {
-                // 不能点时也留一点红（30%），和玻璃面板上 Miuix 危险按钮禁用时一样，同一个「删除」在两种表面上不变样
                 val red = statusTextColor(StatusTone.Error)
                 ButtonDefaults.textButtonColors(
                     textColor = red,
-                    disabledTextColor = red.copy(alpha = DisabledDestructiveAlpha),
+                    disabledTextColor = scheme.disabledDestructiveText(red),
                 )
             }
             ButtonRole.Normal -> ButtonDefaults.textButtonColors()
@@ -155,14 +177,12 @@ private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
         if (action.busy)
             LoadingSpinner(
                 color =
-                    if (action.role == ButtonRole.Primary) MiuixTheme.colorScheme.onPrimary
+                    if (action.role == ButtonRole.Primary)
+                        MiuixTheme.colorScheme.busyOnPrimaryControl
                     else MiuixTheme.colorScheme.primary,
             )
     }
 }
-
-/** 危险按钮不能点时字的不透明度：照 Miuix 玻璃对话框按钮危险角色的禁用色（error 的 30%）。 */
-private const val DisabledDestructiveAlpha = 0.3f
 
 /** 三个及以上按钮按字数分宽度时，每个按钮至少按这么多字算，短的不至于窄成一条。 */
 private const val MinWeightChars = 2

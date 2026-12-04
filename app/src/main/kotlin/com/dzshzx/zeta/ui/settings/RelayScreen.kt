@@ -25,11 +25,12 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
 /** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
@@ -139,8 +140,9 @@ internal fun RelayScreen(
         title = if (editor.create) Strings.settingsRelaysAdd() else Strings.relayEditTitle(),
         onBack = onBack,
         actions = {
-            TopBarTextButton(
-                text = Strings.commonSave(),
+            IconActionButton(
+                icon = MiuixSymbolIcons.Ok,
+                contentDescription = Strings.commonSave(),
                 enabled = editor.canSave,
                 busy = editor.saving,
                 onClick = { editor.save(onBack) },

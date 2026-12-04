@@ -25,6 +25,6 @@ fun Chevron(expanded: Boolean, modifier: Modifier = Modifier.padding(start = 6.d
         imageVector = ZetaIcons.ChevronDown,
         contentDescription = null,
         modifier = modifier.size(17.dp).graphicsLayer { rotationZ = rotation.value },
-        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
     )
 }

@@ -23,12 +23,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.fill8
-import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.disabledOnPrimaryControl
+import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.squircleSurface
-import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -67,7 +66,7 @@ fun SelectPill(
         modifier = modifier,
         interaction =
             Modifier.selectable(selected = selected, role = Role.Checkbox, onClick = onClick),
-        background = if (selected) colors.primary else colors.fill8,
+        background = if (selected) colors.primary else colors.tonalFill,
         hasIcon = false,
         hasTrailing = false,
         maxWidth = SelectPillMaxWidth,
@@ -77,16 +76,9 @@ fun SelectPill(
 }
 
 /**
- * 置灰的主题色实底（disabledPrimaryButton）上的字。浅色照 Miuix 禁用主按钮的字；深色下 Miuix 的 disabledOnPrimaryButton 落在那块深蓝底上
- * 只有 2.5:1 左右，认不出字，改用半透明的反白字（约 4:1），仍比能点时的纯白暗一截。
- */
-private fun Colors.disabledOnPrimaryPill(): Color =
-    if (isDark) onPrimary.copy(alpha = 0.5f) else disabledOnPrimaryButton
-
-/**
  * 点了做一件事的胶囊。[loading] 时前面换成转圈、不能点，字用说明灰；[enabled] 为 false 时整块置灰。[primary] 时是主题色实底加反白字（和选中的
- * [SelectPill] 同色），给一处里最主要的动作；置灰或载入时底换成 Miuix 主按钮的禁用底色（和按钮排里禁用的主按钮一样），字见 [disabledOnPrimaryPill]：
- * 只把主题色调淡时深色下字还亮，看着像还能点。
+ * [SelectPill] 同色），给一处里最主要的动作；置灰或载入时底换成 Miuix 主按钮的禁用底色（和按钮排里禁用的主按钮一样），字走
+ * [disabledOnPrimaryControl]。
  */
 @Composable
 fun ActionPill(
@@ -102,14 +94,14 @@ fun ActionPill(
     val tint =
         when {
             primary && enabled && !loading -> colors.onPrimary
-            primary -> colors.disabledOnPrimaryPill()
+            primary -> colors.disabledOnPrimaryControl
             !enabled -> colors.disabledOnSecondaryVariant
             loading -> colors.onSurfaceVariantSummary
             else -> null
         }
     val background =
         when {
-            !primary -> colors.fill8
+            !primary -> colors.tonalFill
             enabled && !loading -> colors.primary
             else -> colors.disabledPrimaryButton
         }
@@ -152,7 +144,7 @@ fun LabelPill(
         interaction =
             if (onClick != null) Modifier.clickable(onClickLabel = onClickLabel, onClick = onClick)
             else Modifier,
-        background = MiuixTheme.colorScheme.fill8,
+        background = MiuixTheme.colorScheme.tonalFill,
         hasIcon = icon != null,
         hasTrailing = trailing != null,
     ) {
@@ -170,7 +162,7 @@ fun TextTag(text: String, modifier: Modifier = Modifier, mono: Boolean = false) 
         modifier =
             modifier
                 .height(TagHeight)
-                .squircleSurface(colors.fill8, ZetaCorner.XS)
+                .squircleSurface(colors.tonalFill, ZetaCorner.XS)
                 .padding(horizontal = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
