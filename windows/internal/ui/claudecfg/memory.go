@@ -348,7 +348,7 @@ func (p *Page) documentPage(c *ui.Context) {
 				if s.noWrapEdit {
 					editor.NoWrap()
 				}
-				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(editor)
+				widget.CardSurface(k).Paint(editor)
 			}
 			if dirty || s.saving {
 				p.saveBar(c, over)
@@ -409,7 +409,7 @@ func (p *Page) documentPreview(c *ui.Context) {
 	body := stripFrontmatter(s.draft)
 	if strings.TrimSpace(body) == "" {
 		empty := ui.ButtonBase(c.Key("empty")).Label(locales.ClaudecfgDocumentEmptyEdit()).Grow(1).FillWidth().Cursor(ui.CursorText).Padding(24)
-		widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(empty)
+		widget.CardSurface(k).Paint(empty)
 		empty.OnClick(func() { s.preview = false })
 		empty.Children(func() {
 			ui.Column(c).Grow(1).Center().Gap(6).Children(func() {
@@ -420,24 +420,25 @@ func (p *Page) documentPreview(c *ui.Context) {
 		return
 	}
 	box := ui.Scroll(c.Key("preview")).Grow(1).MinHeight(0).FillWidth()
-	widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(box)
+	widget.CardSurface(k).Paint(box)
 	box.Children(func() {
 		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.ViewWithCodeWrap(c, body, s.wrapPreviewCode).FillWidth() })
 	})
 }
 
-// saveBar 是有改动时底下那一行：说明（超过上限时红字），放弃、保存。
+// saveBar 是有改动时底下那一行：说明（超过上限时行首红警示图标提示），放弃、保存。
 func (p *Page) saveBar(c *ui.Context, over bool) {
 	s := &p.doc
 	k := widget.Of(c)
 	ui.Row(c).Gap(8).Padding(4, 0, 0, 16).AlignItems(ui.Center).Children(func() {
-		hint := locales.ClaudecfgDocumentUnsaved()
-		color := k.Secondary
 		if over {
-			hint, color = locales.ClaudecfgDocumentTooLarge(), k.Error
+			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
+				widget.InlineError(c, locales.ClaudecfgDocumentTooLarge())
+			})
+		} else {
+			ui.Text(c, locales.ClaudecfgDocumentUnsaved()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+			ui.Spacer(c)
 		}
-		ui.Text(c, hint).FontSize(widget.SizeBodyXS).TextColor(color)
-		ui.Spacer(c)
 		widget.SmallButton(c, locales.ClaudecfgDiscard()).Disabled(s.saving).OnClick(func() { s.draft = s.saved })
 		label := locales.CommonSave()
 		if s.saving {

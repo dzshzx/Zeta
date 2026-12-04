@@ -189,6 +189,14 @@ func (a *App) appearanceSection(c *ui.Context) {
 
 // switchRow 是设置里存一个开关的一行：on 是现在的值，改了经 set 存下，没存上弹框说原因。
 func (a *App) switchRow(c *ui.Context, l *widget.List, key string, row widget.Row, on bool, set func(bool) error) {
+	if row.Icon == nil {
+		if l.SwitchRow(key, row.Title, row.Summary, &on, false) {
+			if err := set(on); err != nil {
+				a.say(locales.CommonSaveFailed(), err.Error())
+			}
+		}
+		return
+	}
 	row.End = func() {
 		if widget.Switch(c.Key(key), &on).Label(row.Title).Changed() {
 			if err := set(on); err != nil {
@@ -291,7 +299,7 @@ func (a *App) accountsBack() {
 func (a *App) aboutPage(c *ui.Context) {
 	a.subPage(c, locales.SettingsAbout(), "about", nil, func() {
 		a.About.View(c)
-		ui.Text(c, locales.SettingsUnofficial()).FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary).Padding(0, 32)
+		widget.Footnote(c, locales.SettingsUnofficial()).Padding(0, 32)
 	})
 }
 
@@ -363,9 +371,9 @@ func (a *App) updateBar(c *ui.Context) {
 	k := widget.Of(c)
 	bar := ui.Row(c.Key("update-bar")).Margin(0, 16, 12, 16).Padding(8, 8, 8, 20).Gap(10).AlignItems(ui.Center).Shrink(0).
 		AlignSelf(ui.Center).MaxWidth(widget.PageWidth - 32)
-	widget.Shadow(widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(bar), k)
+	widget.Shadow(widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.PopupEdge}.Paint(bar), k)
 	bar.Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(k.Error).Shrink(0)
+		widget.StatusDot(c, widget.StatusError, widget.StatusDotSM)
 		ui.Text(c, locales.UpdateAvailableNotice(a.updateVersion)).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0)
 		widget.SmallPrimaryButton(c, locales.SettingsUpdateView()).OnClick(func() {
 			a.updateVersion = ""

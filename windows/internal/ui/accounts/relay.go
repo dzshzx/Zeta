@@ -147,7 +147,7 @@ func (p *Page) editorFooter(c *ui.Context, d *acct.RelayDraft) {
 		}
 		if w := svc.Working(); w != "" {
 			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				widget.Spinner(c).Size(16, 16).Label(w)
+				widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Label(w)
 				ui.Text(c, w).FontSize(widget.SizeBodyM).TextColor(k.Text)
 			})
 		}
@@ -193,7 +193,6 @@ func (p *Page) keyField(l *widget.List, d *acct.RelayDraft) {
 // id，点一项填进输入框；多时可以筛选）。
 func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 	svc := p.Accounts
-	k := widget.Of(c)
 	widget.Group(c, locales.AccountsRelayModel(), locales.AccountsRelayModelFooter(), func(l *widget.List) {
 		l.Custom(func() {
 			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
@@ -207,10 +206,7 @@ func (p *Page) modelGroup(c *ui.Context, d *acct.RelayDraft) {
 		})
 		switch {
 		case d.Loading():
-			l.Custom(func() {
-				widget.Spinner(c).Size(16, 16).Label(locales.AccountsRelayFetching())
-				ui.Text(c, locales.AccountsRelayFetching()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
-			})
+			widget.LoadingRow(l, locales.AccountsRelayFetching())
 		case d.ModelsProblem() != "":
 			l.Custom(func() { widget.Notice(c, d.ModelsProblem(), widget.Failure).Grow(1) })
 		case d.Create && !d.CanFetch():

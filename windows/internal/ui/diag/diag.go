@@ -206,10 +206,10 @@ func (p *Page) deviceGroups(c *ui.Context, d Device, named bool) {
 	case d.Core == nil:
 		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) { l.Message(locales.DiagConnectionOff()) })
 	case !s.loaded:
-		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) { l.Message(locales.CommonLoading()) })
+		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 	case s.err != nil:
 		widget.Group(c, title(locales.DiagClaudeLogs()), "", func(l *widget.List) {
-			l.Row(widget.Row{Title: locales.DiagDeviceLogsFailed(), Summary: s.err.Error(), SummaryColor: widget.Of(c).Error})
+			widget.ErrorRow(l, locales.DiagDeviceLogsFailed(), s.err.Error(), func() { p.loadDevice(d) })
 		})
 	default:
 		widget.Group(c, title(locales.DiagStderrGroup()), stderr, func(l *widget.List) {
@@ -309,7 +309,7 @@ func (p *Page) fileView(c *ui.Context) {
 		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
 		widget.SmallButton(c, locales.CommonRefresh()).Disabled(v.loading).OnClick(p.reload)
 	})
-	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
+	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 0, 16, 0).Gap(8).
 		Children(func() {
 			info := v.dev.Name + " · " + v.f.Path
 			if v.err == nil && !v.loading {
@@ -318,31 +318,21 @@ func (p *Page) fileView(c *ui.Context) {
 					info += " · " + locales.DiagTailTruncated()
 				}
 			}
-			ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 16).Selectable()
-			statusCard := func(fn func()) {
-				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().Clip().Padding(2, 0).Children(fn)
-			}
+			ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 32).Selectable()
 			switch {
 			case v.loading && v.tail.Text == "":
-				statusCard(func() {
-					ui.Text(c, locales.CommonLoading()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Padding(14, 16)
-				})
+				widget.Group(c, "", "", func(l *widget.List) { widget.LoadingRow(l, locales.CommonLoading()) })
 			case v.err != nil:
-				statusCard(func() {
-					ui.Column(c).FillWidth().Padding(10, 16).Gap(2).Children(func() {
-						ui.Text(c, locales.DiagFileUnreadable()).FontSize(widget.SizeBodyM).TextColor(k.Text)
-						ui.Text(c, v.err.Error()).FontSize(widget.SizeBodyS).TextColor(k.Error).MaxLines(3).Selectable()
-					})
+				widget.Group(c, "", "", func(l *widget.List) {
+					widget.ErrorRow(l, locales.DiagFileUnreadable(), v.err.Error(), p.reload)
 				})
 			case v.tail.Text == "":
-				statusCard(func() {
-					ui.Text(c, locales.DiagEmptyFile()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Padding(14, 16)
-				})
+				widget.Group(c, "", "", func(l *widget.List) { widget.EmptyRow(l, locales.DiagEmptyFile()) })
 			default:
-				box := ui.Scroll(c.Key("diag-tail/" + v.f.Path)).Grow(1).MinHeight(0).FillWidth()
-				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(box)
+				box := ui.Scroll(c.Key("diag-tail/"+v.f.Path)).Grow(1).MinHeight(0).FillWidth().Margin(0, 16)
+				widget.CardSurface(k).Paint(box)
 				box.Children(func() {
-					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(12).LineHeight(1.35).TextColor(k.Text).Padding(12, 16).
+					ui.Text(c, v.tail.Text).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.35).TextColor(k.Text).Padding(12, 16).
 						Selectable()
 				})
 			}

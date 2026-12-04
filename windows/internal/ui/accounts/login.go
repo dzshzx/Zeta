@@ -32,7 +32,7 @@ func (p *Page) login(c *ui.Context, l acct.Login) {
 			ui.Column(c).Grow(1).Gap(10).Padding(4, 0).Children(func() {
 				ui.Row(c).Gap(8).Children(func() {
 					widget.SmallPrimaryButton(c, locales.AccountsOpenAuthPage()).OnClick(func() { c.OpenURL(l.URL) })
-					widget.SmallButton(c, locales.AccountsCopyUrl()).OnClick(func() { c.Services().WriteClipboard(l.URL) })
+					widget.CopyButton(c, &p.copiedURLAt, locales.AccountsCopyUrl(), l.URL, true)
 				})
 				in := widget.LineInput(c, &p.code, 1).Placeholder(codeLabel).Label(codeLabel).Disabled(!idle)
 				if in.Submitted() {
