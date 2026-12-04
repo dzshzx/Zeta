@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.ui.tasks
 
+import com.dzshzx.zeta.core.conv.MemberStatus
 import com.dzshzx.zeta.core.conv.SwarmAlertView
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 
@@ -15,39 +17,18 @@ enum class SwarmTab {
     Feed,
 }
 
-/** 成员状态：工作板给的状态词去掉两头空白、不分大小写认；排列顺序就是名册里的先后。 */
-internal enum class MemberStatus {
-    Working,
-    Waiting,
-    Other,
-    Killed,
-    Stopped;
+/** 没有告警时名字前圆点的语义：工作中进行中，等待中性，其余停用。 */
+internal val MemberStatus.dotTone: StatusTone
+    get() =
+        when (this) {
+            MemberStatus.Working -> StatusTone.Running
+            MemberStatus.Waiting -> StatusTone.Neutral
+            else -> StatusTone.Disabled
+        }
 
-    val terminated: Boolean
-        get() = this == Killed || this == Stopped
-
-    /** 没有告警时名字前圆点的语义：工作中进行中，等待中性，其余停用。 */
-    val dotTone: StatusTone
-        get() =
-            when (this) {
-                Working -> StatusTone.Running
-                Waiting -> StatusTone.Neutral
-                else -> StatusTone.Disabled
-            }
-
-    /** 没有告警时状态词的语义：工作中进行中，其余中性（停用灰的字读不清）。 */
-    val textTone: StatusTone
-        get() = if (this == Working) StatusTone.Running else StatusTone.Neutral
-}
-
-internal fun memberStatus(status: String): MemberStatus =
-    when (status.trim().lowercase()) {
-        "working" -> MemberStatus.Working
-        "waiting" -> MemberStatus.Waiting
-        "killed" -> MemberStatus.Killed
-        "stopped" -> MemberStatus.Stopped
-        else -> MemberStatus.Other
-    }
+/** 没有告警时状态词的语义：工作中进行中，其余中性（停用灰的字读不清）。 */
+internal val MemberStatus.textTone: StatusTone
+    get() = if (this == MemberStatus.Working) StatusTone.Running else StatusTone.Neutral
 
 /** 名册里的一个成员：解析好的状态，和身上告警的语义（[memberAlertTone]，没有是 null）。 */
 internal data class RosterMember(

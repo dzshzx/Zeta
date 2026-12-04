@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -54,9 +53,6 @@ class MenuBackTest : ShotTest() {
     private class MenuState {
         var show by mutableStateOf(false)
     }
-
-    private fun placed(text: String) =
-        compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
 
     private fun pressBack() {
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }

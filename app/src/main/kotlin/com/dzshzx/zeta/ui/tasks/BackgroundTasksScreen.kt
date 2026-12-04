@@ -34,6 +34,7 @@ import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
@@ -44,11 +45,13 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
@@ -561,12 +564,12 @@ fun BackgroundTaskStrip(
             modifier = Modifier.weight(1f).padding(vertical = 3.dp),
             breathing = tone == StatusTone.Running,
         )
-        // 跳转箭头放在和别的条行尾图标键同样大的格子里，右缘和它们的图标对齐
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+        // 跳转箭头放在和别的条行尾图标键同一档的格子里，右缘和它们的图标对齐
+        Box(Modifier.size(IconButtonSize.Small.box), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = MiuixSymbolIcons.ChevronForward,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(IconButtonSize.Small.icon),
                 tint = colors.onSurfaceVariantSummary,
             )
         }
@@ -679,11 +682,6 @@ fun BackgroundTasksEntry(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        Icon(
-            imageVector = MiuixSymbolIcons.ChevronForward,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = colors.onSurfaceVariantActions,
-        )
+        RowArrow()
     }
 }

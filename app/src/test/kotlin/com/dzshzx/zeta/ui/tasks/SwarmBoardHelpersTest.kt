@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -156,11 +157,22 @@ class SwarmBoardHelpersTest {
             )
         val roster = swarmRoster(board.members, board.alerts)
         assertEquals(listOf("gone"), roster.terminated.map { it.member.name })
-        assertEquals(
-            listOf(Strings.swarmSummaryErrored(1), Strings.swarmSummaryTerminated(1))
-                .joinToString(" · "),
-            swarmSubtitle(board),
-        )
+        // 已终止成员身上的旧告警不算出错：出错只有 live 一个
+        val subtitle = swarmSubtitle(board)
+        assertTrue(subtitle, Strings.swarmSummaryErrored(1) in subtitle)
+        assertTrue(subtitle, Strings.swarmSummaryTerminated(1) in subtitle)
+        assertFalse(subtitle, Strings.swarmSummaryErrored(2) in subtitle)
+    }
+
+    // 核心没给汇总数时按成员状态数，认法和名册一样：去掉两头空白、不分大小写
+    @Test
+    fun activeWorkingCountReadsStatusLikeTheRoster() {
+        val members =
+            listOf(
+                SwarmMember(name = "a", status = " Working "),
+                SwarmMember(name = "b", status = "waiting"),
+            )
+        assertEquals(1, SwarmState(members = members).activeWorkingCount)
     }
 
     @Test

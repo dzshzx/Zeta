@@ -43,7 +43,7 @@ windows/
   cmd/zeta/           入口
   internal/update/    应用内更新：取清单、下载、装 MSI
   internal/ui/        mygo 界面的窗口外壳：窗口、侧栏、设置各页（Claude Code 配置与 Antigravity 专有配置：高级设置、插件、钩子、Sidecars，账号与额度、诊断这几页只调核心的 config.*、accounts.*、quota.*、diag.*；诊断页在 ui/diag）
-  internal/ui/chatpage/ 聊天页：聊天窗格（含新对话启动项 `--agent`/`--add-dir`（Antigravity 另有 `--sandbox`）、对话的 MCP 服务器面板与会话产物查看）、输入栏、各种确认、后台任务与 Swarm 协同工作板、草稿、输入栏的模型来源、系统通知；窗口外壳经 `chatpage.Shell` 接它
+  internal/ui/chatpage/ 聊天页：聊天窗格（含新对话启动项 `--agent`/`--add-dir`（Antigravity 另有 `--sandbox`）、对话的 MCP 服务器面板与对话产物页）、输入栏、各种确认、后台任务与 Swarm 协同工作板、草稿、输入栏的模型来源、系统通知；窗口外壳经 `chatpage.Shell` 接它
   internal/ui/chatview/ 聊天列表、看大图与 Markdown 排版
   internal/ui/uitest/ 界面测试共用的假设备接法、点按与核对、整条链路的设备和预览图辅助（只给测试用）
   internal/ui/widget/ 配色、字号、图标和共用组件（照 ChatGPT 客户端的样子，见「界面」）

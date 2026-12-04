@@ -9,7 +9,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
 import com.dzshzx.zeta.core.claude.AgySettingsPatch
@@ -33,8 +32,8 @@ import org.junit.Test
 
 /** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 经中枢类型化接口读写 Antigravity 设置。 */
 class AgySettingsScreenTest : ShotTest() {
-    @Test
-    fun switchToggleAndSaveFieldsSendTypedHubPatches() {
+    /** 打开设置页，等读完；核心收到的每个 update 补丁按顺序记进返回的列表，回 [updated]。 */
+    private fun open(updated: String): List<JsonObject> {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
         val updatePatches = CopyOnWriteArrayList<JsonObject>()
@@ -42,31 +41,28 @@ class AgySettingsScreenTest : ShotTest() {
             when (call.method) {
                 "claudecfg.agy.read" -> INITIAL_SETTINGS
                 "claudecfg.agy.update" -> {
-                    val patch = call.params["patch"]!!.jsonObject
-                    updatePatches += patch
-                    UPDATED_SETTINGS
+                    updatePatches += call.params["patch"]!!.jsonObject
+                    updated
                 }
                 else -> core.defaultReply(call)
             }
         }
-
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
                 AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
             }
         }
-        awaitMain {
-            compose.waitForIdle()
-            compose
-                .onAllNodes(hasText(Strings.setupAgySandbox()))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        awaitNodes(hasText(Strings.setupAgySandbox()))
+        return updatePatches
+    }
+
+    @Test
+    fun switchToggleAndSaveFieldsSendTypedHubPatches() {
+        val updatePatches = open(UPDATED_SETTINGS)
 
         // 1. 切换开关：只发 enableTerminalSandbox，不带 trustedWorkspaces 与 sandboxProxy。
         compose.onNodeWithText(Strings.setupAgySandbox()).performClick()
-        awaitMain { updatePatches.size >= 1 }
-        compose.waitForIdle()
+        awaitUi { updatePatches.size >= 1 }
         val togglePatch = updatePatches[0]
         assertEquals(JsonPrimitive(true), togglePatch["enableTerminalSandbox"])
         assertFalse("trustedWorkspaces" in togglePatch)
@@ -74,8 +70,7 @@ class AgySettingsScreenTest : ShotTest() {
 
         // 2. 点顶部「保存」：留空密码不发 password/clearPassword；空可信工作区显式发 []。
         compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
-        awaitMain { updatePatches.size >= 2 }
-        compose.waitForIdle()
+        awaitUi { updatePatches.size >= 2 }
         val savePatch = updatePatches[1]
         assertEquals(JsonArray(emptyList()), savePatch["trustedWorkspaces"])
         val proxy = savePatch["sandboxProxy"]!!.jsonObject
@@ -87,8 +82,7 @@ class AgySettingsScreenTest : ShotTest() {
         // 3. 点「清除已保存的代理密码」：只发 sandboxProxy.clearPassword=true。
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.onNodeWithText(Strings.setupAgyProxyClearPass()).performClick()
-        awaitMain { updatePatches.size >= 3 }
-        compose.waitForIdle()
+        awaitUi { updatePatches.size >= 3 }
         val clearPatch = updatePatches[2]
         assertEquals(setOf("sandboxProxy"), clearPatch.keys)
         assertEquals(
@@ -101,30 +95,7 @@ class AgySettingsScreenTest : ShotTest() {
     // 只换代理密码：拿回的设置和原来一模一样，表单不会照它重填；存成后密码框也要清空，不然新密码一直留在框里
     @Test
     fun savingOnlyThePasswordClearsThePasswordField() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val updatePatches = CopyOnWriteArrayList<JsonObject>()
-        core.respond = { call ->
-            when (call.method) {
-                "claudecfg.agy.read" -> INITIAL_SETTINGS
-                "claudecfg.agy.update" -> {
-                    updatePatches += call.params["patch"]!!.jsonObject
-                    INITIAL_SETTINGS
-                }
-                else -> core.defaultReply(call)
-            }
-        }
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
-            }
-        }
-        awaitUi {
-            compose
-                .onAllNodes(hasText(Strings.setupAgySandbox()))
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        val updatePatches = open(INITIAL_SETTINGS)
 
         val passwordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()

@@ -62,9 +62,6 @@ class PaneEndTest : ShotTest() {
         compose.waitForIdle()
     }
 
-    private fun count(text: String) =
-        compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
-
     private fun refs(vararg ids: String) = ids.map { SessionRef(Backends.LOCAL, it) }
 
     @Test
@@ -72,16 +69,16 @@ class PaneEndTest : ShotTest() {
         show()
         longPress("pane end alpha")
         compose.tap(Strings.sidebarEnd())
-        assertEquals(1, count(Strings.chatEndTitle()))
+        assertEquals(1, placed(Strings.chatEndTitle()))
         compose.tap(Strings.commonCancel())
-        assertEquals(0, count(Strings.chatEndTitle()))
+        assertEquals(0, placed(Strings.chatEndTitle()))
         compose.runOnIdle { assertEquals("取消了还是结束了", emptyList<List<SessionRef>>(), ended) }
 
         longPress("pane end alpha")
         compose.tap(Strings.sidebarEnd())
-        assertEquals(1, count(Strings.chatEndTitle()))
+        assertEquals(1, placed(Strings.chatEndTitle()))
         compose.tap(Strings.chatEnd())
-        assertEquals(0, count(Strings.chatEndTitle()))
+        assertEquals(0, placed(Strings.chatEndTitle()))
         compose.runOnIdle { assertEquals(listOf(refs("s-a")), ended) }
     }
 
@@ -96,7 +93,7 @@ class PaneEndTest : ShotTest() {
         // 底部的「结束」
         compose.tap(Strings.sidebarEnd())
         val title = Strings.sidebarEndMany(2)
-        assertEquals(1, count(title))
+        assertEquals(1, placed(title))
         compose.runOnIdle { assertEquals("还没确认就结束了", emptyList<List<SessionRef>>(), ended) }
 
         // 确认框里的「结束」（对话框画在底部按钮后面）
@@ -105,7 +102,7 @@ class PaneEndTest : ShotTest() {
                 .onAllNodes(hasText(Strings.chatEnd()) and hasClickAction() and IsPlaced)
                 .onLast(),
         )
-        assertEquals(0, count(title))
+        assertEquals(0, placed(title))
         compose.runOnIdle { assertEquals(listOf(refs("s-b", "s-c")), ended) }
     }
 }

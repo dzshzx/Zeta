@@ -8,13 +8,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// bubbleMarks 是一条用户消息着色的区间（widget.MarkdownMarks 换成字节位置），原文和配色没变时照用。
-type bubbleMarks struct {
-	text   string
-	k      *widget.Colors
-	ranges []ui.TextRange
-}
-
 // bubbleText 是提问气泡里的字，显示的是原文：用户自己写的照输入框的样子按 Markdown 着色（widget.MarkdownMarks），
 // 另一个会话发来的不着色（不是在输入框里写的，着了色也和谁打字时看到的对不上）；查找时命中处再加底色，当前那一处更深。
 func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
@@ -33,22 +26,27 @@ func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
 
 // userMarks 是用户消息 it 着色的区间，Start、End 是原文里的字节位置（查找的命中、切 ui.Span 都按字节算）。
 func (ch *Chat) userMarks(k *widget.Colors, it items.Item) []ui.TextRange {
-	if m := ch.marks[it.ID]; m != nil && m.text == it.Text && m.k == k {
-		return m.ranges
+	m := ch.marks[it.ID]
+	if m == nil {
+		m = &widget.MarkdownCache{}
+		ch.marks[it.ID] = m
 	}
-	ranges := widget.MarkdownMarks(k, it.Text)
-	if len(ranges) > 0 {
-		at := make([]int, 0, len(it.Text)+1) // 第几个码位从第几个字节开始
-		for i := range it.Text {
-			at = append(at, i)
-		}
-		at = append(at, len(it.Text))
-		for i := range ranges {
-			ranges[i].Start, ranges[i].End = at[ranges[i].Start], at[ranges[i].End]
-		}
+	return m.Of(k, it.Text, runesToBytes)
+}
+
+// runesToBytes 把按码位数算的区间就地换成 text 里的字节位置。
+func runesToBytes(text string, ranges []ui.TextRange) {
+	if len(ranges) == 0 {
+		return
 	}
-	ch.marks[it.ID] = &bubbleMarks{text: it.Text, k: k, ranges: ranges}
-	return ranges
+	at := make([]int, 0, len(text)+1) // 第几个码位从第几个字节开始
+	for i := range text {
+		at = append(at, i)
+	}
+	at = append(at, len(text))
+	for i := range ranges {
+		ranges[i].Start, ranges[i].End = at[ranges[i].Start], at[ranges[i].End]
+	}
 }
 
 // styledSpans 按着色区间 marks 和查找的命中 ms（都是字节位置）把 text 切成一段段：每段的颜色、字重取包住它的区间里

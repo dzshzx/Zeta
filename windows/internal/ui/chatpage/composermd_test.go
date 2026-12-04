@@ -15,11 +15,11 @@ func TestDraftMarksFollowTyping(t *testing.T) {
 	f.tt.Type("看 **这里**")
 	f.tt.Frame()
 	p := f.app.pane
-	if p.marks.text != p.draft || p.draft != "看 **这里**" {
-		t.Fatalf("marks for %q, draft %q", p.marks.text, p.draft)
+	if p.draft != "看 **这里**" {
+		t.Fatalf("draft %q", p.draft)
 	}
 	k := widget.For(false)
-	got := p.marks.of(k, p.draft)
+	got := p.marks.Of(k, p.draft, func(string, []ui.TextRange) { t.Error("这一帧应已按当前草稿算过区间，不该再重算") })
 	want := []ui.TextRange{
 		{Start: 2, End: 8, Weight: 700},
 		{Start: 2, End: 4, Color: k.Tertiary, Weight: 400},

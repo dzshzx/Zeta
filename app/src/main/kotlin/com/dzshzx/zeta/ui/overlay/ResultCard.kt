@@ -58,7 +58,6 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -86,7 +85,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
-import com.dzshzx.zeta.ui.components.miuix.floatSurfaceColor
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -204,10 +202,10 @@ internal fun ResultCard(
                     touching = false
                     releases++
                 },
-            ) { panel ->
+            ) {
                 DragHandle()
                 Header(title, failed)
-                ResultText(text, scroll, panel)
+                ResultText(text, scroll)
                 ResultButtons(onDone = ::dismiss) {
                     onOpen()
                     dismiss()
@@ -298,7 +296,7 @@ private fun DismissOnBack(enabled: Boolean, onBack: () -> Unit) {
     }
 }
 
-/** 卡片面板：浮层底色、阴影和描边，跟着 [card] 往下挪；能拖动，手指按下、全部抬起时报给 [onPress]、[onRelease]。内容拿到面板底色（正文底部渐隐用）。 */
+/** 卡片面板：浮层底色、阴影和描边，跟着 [card] 往下挪；能拖动，手指按下、全部抬起时报给 [onPress]、[onRelease]。 */
 @Composable
 private fun ResultPanel(
     failed: Boolean,
@@ -307,11 +305,9 @@ private fun ResultPanel(
     drag: DraggableState,
     onPress: () -> Unit,
     onRelease: () -> Unit,
-    content: @Composable ColumnScope.(panel: Color) -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = SquircleShape(CardCorner)
-    // 正文底部的渐隐和面板底色接上
-    val panel = floatSurfaceColor()
     Column(
         modifier =
             Modifier.widthIn(max = BottomSheetDefaults.maxWidth)
@@ -333,7 +329,7 @@ private fun ResultPanel(
                     onDragStopped = { velocity -> card.settle(velocity) },
                 ),
     ) {
-        content(panel)
+        content()
     }
 }
 
@@ -352,25 +348,24 @@ private suspend fun PointerInputScope.watchTouches(onPress: () -> Unit, onReleas
     }
 }
 
-/** 回答正文，超出卡片高度时可以滚动，底部渐隐（用面板底色 [panel]）提示还有。 */
+/** 回答正文，超出卡片高度时可以滚动，底部渐隐提示还有。 */
 @Composable
-private fun ColumnScope.ResultText(text: String, scroll: ScrollState, panel: Color) {
-    Box(Modifier.weight(1f, fill = false)) {
-        StaticMarkdown(
-            content = text,
-            tone = MarkdownTone.Answer,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .overflowFade(scroll, Orientation.Vertical)
-                    .verticalScroll(scroll)
-                    .padding(
-                        start = ContentPadding,
-                        end = ContentPadding,
-                        top = 8.dp,
-                        bottom = 12.dp,
-                    ),
-        )
-    }
+private fun ColumnScope.ResultText(text: String, scroll: ScrollState) {
+    StaticMarkdown(
+        content = text,
+        tone = MarkdownTone.Answer,
+        modifier =
+            Modifier.weight(1f, fill = false)
+                .fillMaxWidth()
+                .overflowFade(scroll, Orientation.Vertical)
+                .verticalScroll(scroll)
+                .padding(
+                    start = ContentPadding,
+                    end = ContentPadding,
+                    top = 8.dp,
+                    bottom = 12.dp,
+                ),
+    )
 }
 
 /** 最下面的“完成”和“回到对话”。 */

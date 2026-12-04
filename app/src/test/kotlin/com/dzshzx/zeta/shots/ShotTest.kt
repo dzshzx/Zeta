@@ -187,6 +187,11 @@ abstract class ShotTest {
         }
     }
 
+    /** 等后台线程投回来的结果落到界面上：有（[present]）或没有了匹配 [matcher] 的节点。 */
+    fun awaitNodes(matcher: SemanticsMatcher, present: Boolean = true) = awaitUi {
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present
+    }
+
     /**
      * 把节点滚进屏幕，在 [shoot] 的 prepare 里用，代替 performScrollTo。performScrollTo 每轮发一次滚动、再看节点进没进屏，
      * 直到不用再滚；滚动要等动画帧才动，而这里的时钟不自动前进，帧不来，它就一直重发（协程和内存不停涨，最后 OOM）。
@@ -225,6 +230,10 @@ abstract class ShotTest {
 
     /** 节点摆在了界面上（组合了但只拿来量尺寸、没摆放的不算）。 */
     val IsPlaced = SemanticsMatcher("is placed") { it.layoutInfo.isPlaced }
+
+    /** 界面上摆着几个文字是 [text] 的节点（只量尺寸、没摆放的不算，见 [IsPlaced]）。 */
+    fun placed(text: String) =
+        compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
 
     /** 同 [tap]，点的是给定的节点（比如按描述找的图标按钮）。 */
     fun AndroidComposeTestRule<*, *>.tapNode(node: SemanticsNodeInteraction) {

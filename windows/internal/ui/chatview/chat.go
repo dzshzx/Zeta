@@ -116,7 +116,7 @@ type Chat struct {
 	// parts 是各段回答拆出的正文和图（按条目 id），原文或工作目录变了时重拆。
 	parts map[string]*answerParts
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
-	marks  map[string]*bubbleMarks
+	marks  map[string]*widget.MarkdownCache
 	paging paging
 	// find 是对话内查找（find.go）。
 	find finder
@@ -133,7 +133,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, parts: map[string]*answerParts{}, marks: map[string]*bubbleMarks{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, parts: map[string]*answerParts{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }

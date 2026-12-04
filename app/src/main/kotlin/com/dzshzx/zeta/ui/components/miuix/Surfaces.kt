@@ -106,3 +106,11 @@ fun paneCardColor(): Color {
     return if (colors.isDark) colors.fill8.compositeOver(colors.surfaceContainer)
     else colors.surfaceContainer
 }
+
+/** 侧栏里输入框的颜色：浅色和别处的输入框一样取 surfaceContainerHigh；深色下它和提了一档的 [paneBaseColor] 同色，改取 [paneCardColor]。 */
+@Composable
+@ReadOnlyComposable
+fun paneFieldColor(): Color {
+    val colors = MiuixTheme.colorScheme
+    return if (colors.isDark) paneCardColor() else colors.surfaceContainerHigh
+}
