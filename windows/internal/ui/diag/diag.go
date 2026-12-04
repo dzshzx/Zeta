@@ -49,11 +49,12 @@ type device struct {
 
 // file 是点开在看的一个日志文件。
 type file struct {
-	dev     Device
-	f       coreapi.DiagFile
-	loading bool
-	tail    coreapi.DiagTail
-	err     error
+	dev      Device
+	f        coreapi.DiagFile
+	loading  bool
+	tail     coreapi.DiagTail
+	err      error
+	copiedAt time.Time
 }
 
 // Page 是诊断页。只在主线程上用。
@@ -305,7 +306,7 @@ func (p *Page) fileView(c *ui.Context) {
 	v := p.open
 	k := widget.Of(c)
 	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
-		widget.SmallButton(c, locales.CommonCopy()).Disabled(v.loading || v.err != nil).OnClick(func() { c.Services().WriteClipboard(v.tail.Text) })
+		widget.CopyIconButton(c, &v.copiedAt, locales.CommonCopy(), v.tail.Text, !v.loading && v.err == nil && v.tail.Text != "")
 		widget.SmallButton(c, locales.CommonRefresh()).Disabled(v.loading).OnClick(p.reload)
 	})
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
@@ -318,15 +319,25 @@ func (p *Page) fileView(c *ui.Context) {
 				}
 			}
 			ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(0, 16).Selectable()
+			statusCard := func(fn func()) {
+				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).FillWidth().Clip().Padding(2, 0).Children(fn)
+			}
 			switch {
 			case v.loading && v.tail.Text == "":
-				widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.CommonLoading()) })
+				statusCard(func() {
+					ui.Text(c, locales.CommonLoading()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Padding(14, 16)
+				})
 			case v.err != nil:
-				widget.Group(c, "", "", func(l *widget.List) {
-					l.Row(widget.Row{Title: locales.DiagFileUnreadable(), Summary: v.err.Error(), SummaryColor: k.Error})
+				statusCard(func() {
+					ui.Column(c).FillWidth().Padding(10, 16).Gap(2).Children(func() {
+						ui.Text(c, locales.DiagFileUnreadable()).FontSize(widget.SizeBodyM).TextColor(k.Text)
+						ui.Text(c, v.err.Error()).FontSize(widget.SizeBodyS).TextColor(k.Error).MaxLines(3).Selectable()
+					})
 				})
 			case v.tail.Text == "":
-				widget.Group(c, "", "", func(l *widget.List) { l.Message(locales.DiagEmptyFile()) })
+				statusCard(func() {
+					ui.Text(c, locales.DiagEmptyFile()).FontSize(widget.SizeBodyS).TextColor(k.Secondary).Padding(14, 16)
+				})
 			default:
 				box := ui.Scroll(c.Key("diag-tail/" + v.f.Path)).Grow(1).MinHeight(0).FillWidth()
 				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(box)

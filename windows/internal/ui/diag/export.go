@@ -13,7 +13,7 @@ import (
 func (p *Page) exportGroup(c *ui.Context) {
 	k := widget.Of(c)
 	widget.Group(c, "", locales.DiagExportNote(), func(l *widget.List) {
-		row := widget.Row{Title: locales.DiagExport()}
+		row := widget.Row{Title: locales.DiagExport(), Arrow: true}
 		switch {
 		case p.exporting:
 			row.Summary = locales.DiagExporting()

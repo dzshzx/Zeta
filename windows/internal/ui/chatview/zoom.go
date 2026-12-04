@@ -37,6 +37,25 @@ func (z *zoom) factor() float32 {
 // zoomed：放大了（这时才能平移）。
 func (z *zoom) zoomed() bool { return z.factor() > 1 }
 
+// reset 回到原大并清掉平移与拖动状态。
+func (z *zoom) reset() {
+	z.scale, z.x, z.y, z.dragging = 1, 0, 0, false
+}
+
+// clamp 把平移量限制在合理范围内，避免把图拖出显示框；未放大时归零。
+func (z *zoom) clamp(fitW, fitH, roomW, roomH float32) {
+	if !z.zoomed() || fitW <= 0 || fitH <= 0 || roomW <= 0 || roomH <= 0 {
+		z.x, z.y = 0, 0
+		return
+	}
+	s := z.factor()
+	scaledW, scaledH := fitW*s, fitH*s
+	maxX := max((scaledW-roomW)/2, min(scaledW, roomW)/4)
+	maxY := max((scaledH-roomH)/2, min(scaledH, roomH)/4)
+	z.x = min(max(z.x, -maxX), maxX)
+	z.y = min(max(z.y, -maxY), maxY)
+}
+
 // by 缩放 f 倍，指针在 (px, py)、图的中心在 (cx, cy)（都相对图所在的框）：指针下的那一点留在原处。
 func (z *zoom) by(f, px, py, cx, cy float32) {
 	s := z.factor()

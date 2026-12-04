@@ -86,7 +86,7 @@ func (p *Page) relays(c *ui.Context) {
 			}
 			l.Row(row)
 		}
-		add := widget.Row{Key: "relay-add", Icon: widget.IconAdd, Title: locales.AccountsRelayAdd()}
+		add := widget.Row{Key: "relay-add", Title: locales.AccountsRelayAdd(), Arrow: true}
 		if idle {
 			add.OnClick = func() { p.openEditor(acct.NewRelayDraftFor(p.Harness.Name)) }
 		}

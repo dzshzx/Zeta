@@ -107,16 +107,21 @@ func (v *Viewer) bitmap(c *ui.Context, im items.Image) (*ui.Bitmap, bool, error)
 	return v.from.image(c, im)
 }
 
-// 看大图页上下留给两条栏的高度，左右留给翻页键的宽度。
+// 看大图页上下留给两条栏的高度，左右留给翻页键的宽度；页码圆点最多画这么多，再多改显示计数。
 const (
-	viewerBottom = 128
-	viewerSide   = 76
+	viewerBottom  = 128
+	viewerSide    = 76
+	maxViewerDots = 12
 )
 
-// frost 是遮罩的材质：底下的界面透过来、模糊，叠一半深色配色的窗口底色压暗，图和按钮在它上面看得清；
-// 半透明关着时是不透明的深色。
-func (v *Viewer) frost() widget.Frost {
-	return widget.Frost{Blur: 16, Tint: widget.For(true).Window.Alpha(0.5)}
+// frost 是遮罩的材质：底下的界面透过来、模糊，叠深色配色的窗口底色压暗，图和按钮在它上面看得清；
+// 浅色下压暗更多（0.72），避免白底透出过多让白色按钮难以辨认；半透明关着时是不透明的深色。
+func (v *Viewer) frost(dark bool) widget.Frost {
+	alpha := float32(0.5)
+	if !dark {
+		alpha = 0.72
+	}
+	return widget.Frost{Blur: 16, Tint: widget.For(true).Window.Alpha(alpha)}
 }
 
 // shot 是这一帧的这一张：在列表里的样子、缓存键、载入结果，和认出的类型（认不出、没载入时为空，这时不能复制、保存、打开、拖出去）。
@@ -148,9 +153,10 @@ func (v *Viewer) View(c *ui.Context) bool {
 	s.mime = v.from.exportable(s.key)
 	fit, at := v.place(c, s.bmp)
 	v.at = at
+	dark := c.Theme().Dark
 	ui.Overlay(c, func() {
 		// 毛玻璃代替深色主题的底色铺满这一层（Themed 默认铺不透明的主题底色）；开合时连同按钮一起淡入淡出
-		page := ui.Themed(c, widget.Theme(true)).Material(v.frost()).Absolute().Left(0).Top(0).Right(0).Bottom(0)
+		page := ui.Themed(c, widget.Theme(true)).Material(v.frost(dark)).Absolute().Left(0).Top(0).Right(0).Bottom(0)
 		f := v.animate(c, page, s.key, at)
 		page = page.Modal().Role(ui.RoleDialog).Label(locales.ChatViewer()).Opacity(f.reveal).IgnoreInput(v.motion.closing)
 		page.Children(func() {
@@ -170,14 +176,15 @@ func (v *Viewer) View(c *ui.Context) bool {
 				Radius(f.radius).Opacity(f.alpha).IgnoreInput(true).AccessHidden(true)
 		}
 		if !v.motion.closing {
-			v.keys(c, page, s)
+			v.keys(c, page, s, fit)
 		}
 	})
 	return true
 }
 
-// keys 接看大图的快捷键：Esc 关上，左右键翻页，Ctrl+C 复制，Ctrl+S 另存为。
-func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot) {
+// keys 接看大图的快捷键：Esc 关上，左右键翻页，Ctrl+C 复制，Ctrl+S 另存为，Ctrl++/-/0 缩放与还原。
+func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot, fit ui.Rect) {
+	room := v.room(c)
 	switch {
 	case page.OverlayShortcut(0, ui.KeyEscape):
 		v.close()
@@ -190,6 +197,18 @@ func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot) {
 		v.act(c, s, actCopy)
 	case page.OverlayShortcut(ui.Cmd, ui.KeyS):
 		v.act(c, s, actSave)
+	case page.OverlayShortcut(ui.Cmd, ui.KeyEqual), page.OverlayShortcut(ui.Cmd|ui.Shift, ui.KeyEqual):
+		if s.bmp != nil {
+			v.zoom.by(wheelStep, 0, 0, 0, 0)
+			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
+		}
+	case page.OverlayShortcut(ui.Cmd, ui.KeyMinus):
+		if s.bmp != nil {
+			v.zoom.by(1/wheelStep, 0, 0, 0, 0)
+			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
+		}
+	case page.OverlayShortcut(ui.Cmd, ui.Key0):
+		v.zoom.reset()
 	}
 }
 
@@ -229,8 +248,12 @@ func (v *Viewer) place(c *ui.Context, bmp *ui.Bitmap) (fit, at ui.Rect) {
 	}
 	room := v.room(c)
 	iw, ih := bmp.Size()
+	if iw <= 0 || ih <= 0 || room.W <= 0 || room.H <= 0 {
+		return ui.Rect{}, ui.Rect{}
+	}
 	scale := min(room.W/float32(iw), room.H/float32(ih), 2)
 	fit.W, fit.H = float32(iw)*scale, float32(ih)*scale
+	v.zoom.clamp(fit.W, fit.H, room.W, room.H)
 	z := v.zoom.factor()
 	at.W, at.H = fit.W*z, fit.H*z
 	at.X, at.Y = room.X+room.W/2+v.zoom.x-at.W/2, room.Y+room.H/2+v.zoom.y-at.H/2
@@ -259,6 +282,9 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 	// 滚轮、捏合缩放，放大后拖动，双击切换（zoom.go）；按在图外面点一下是点了遮罩，关上。放大的图超出这块地方的部分不画，免得盖住两条栏
 	box.Clip().HandleInput(func(ev ui.InputEvent) bool {
 		took := s.bmp != nil && v.zoom.handle(ev, room.W, room.H)
+		if took {
+			v.zoom.clamp(fit.W, fit.H, room.W, room.H)
+		}
 		on := onImage.Contains(ev.X, ev.Y)
 		if v.tap.handle(ev, !on) {
 			v.close()
@@ -271,7 +297,11 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 		return took || pointer(ev)
 	})
 	if s.bmp != nil && v.zoom.zoomed() {
-		box.Cursor(ui.CursorGrab)
+		if v.zoom.dragging {
+			box.Cursor(ui.CursorGrabbing)
+		} else {
+			box.Cursor(ui.CursorGrab)
+		}
 	}
 	box.Children(func() {
 		switch {
@@ -330,15 +360,19 @@ func (v *Viewer) bottom(c *ui.Context, s shot) {
 	ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Height(viewerBottom).AlignItems(ui.Center).Justify(ui.End).
 		Padding(0, 0, 12, 0).Gap(6).PassThrough().Children(func() {
 		if len(v.images) > 1 {
-			ui.Row(c).Gap(6).Children(func() {
-				for i := range v.images {
-					dot := k.Text.Alpha(0.3)
-					if i == v.index {
-						dot = k.Text
+			if len(v.images) <= maxViewerDots {
+				ui.Row(c).Gap(6).Children(func() {
+					for i := range v.images {
+						dot := k.Text.Alpha(0.3)
+						if i == v.index {
+							dot = k.Text
+						}
+						ui.Box(c.Key(i)).Size(6, 6).Radius(3).Background(dot)
 					}
-					ui.Box(c.Key(i)).Size(6, 6).Radius(3).Background(dot)
-				}
-			})
+				})
+			} else {
+				ui.Text(c, strconv.Itoa(v.index+1)+" / "+strconv.Itoa(len(v.images))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+			}
 		}
 		ready := v.ready(s)
 		ui.Row(c).Gap(8).Children(func() {

@@ -49,7 +49,7 @@ func (p *Page) View(c *ui.Context) ui.Element {
 }
 
 func (p *Page) aboutSection(c *ui.Context) {
-	widget.Group(c, locales.AboutTitle(), "", func(l *widget.List) {
+	widget.Group(c, "", "", func(l *widget.List) {
 		version := p.Version.Name
 		if version == "" {
 			version = locales.AboutVersionUnknown()
@@ -211,7 +211,7 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 			parts := ui.CollapsibleBase(c, &open)
 			parts.Trigger.FillWidth().MinHeight(32).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer).Label(title).
 				Children(func() {
-					ui.Text(c, title).FontSize(widget.SizeHeadlineXS).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
+					ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1).MinWidth(0).SingleLine().Ellipsis("…")
 					ui.Icon(c, widget.IconForward).Size(16, 16).TextColor(k.Tertiary).Rotate(90 * parts.Progress())
 				})
 			panel := parts.Panel(func() {
