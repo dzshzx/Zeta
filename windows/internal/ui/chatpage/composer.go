@@ -576,36 +576,27 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 		}
 	}
 	u := p.state.Usage
-	t := c.Theme()
+	k := widget.Of(c)
 	contextText := cmp.Or(comp.FormatContextSummary(u), "—")
-	statRow(c, locales.ComposerContext(), contextText)
+	widget.StatLine(c, locales.ComposerContext(), contextText)
 	if u.Fraction != nil {
-		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(widget.Of(c), u.Level)).Label(locales.ComposerContextUsage())
+		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(k, u.Level)).Label(locales.ComposerContextUsage())
 	}
-	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(12).TextColor(t.TextMuted)
+	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(12).TextColor(k.Secondary)
 	ui.Divider(c)
 	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(13).Bold()
-	statRow(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
-	statRow(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
-	statRow(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
-	statRow(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
-	statRow(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
+	widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
+	widget.StatLine(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
+	widget.StatLine(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
+	widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
+	widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
 	if note := totalsNote(u, p.state.Earlier); note != "" {
-		ui.Text(c, note).FontSize(12).TextColor(t.TextMuted)
+		ui.Text(c, note).FontSize(12).TextColor(k.Secondary)
 	}
 	if len(u.Turns) > 0 {
 		ui.Divider(c)
 		usageTurns(c, u.Turns)
 	}
-}
-
-func statRow(c *ui.Context, label, value string) {
-	t := c.Theme()
-	ui.Row(c).Gap(12).Children(func() {
-		ui.Text(c, label).FontSize(13).TextColor(t.TextMuted)
-		ui.Spacer(c)
-		ui.Text(c, value).FontSize(13)
-	})
 }
 
 // contextNotes 是用量弹出框里上下文一节的说明，一句一行（同手机版 UsageControls.kt 的 ContextSection）：按程度说现在怎样、

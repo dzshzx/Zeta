@@ -442,7 +442,8 @@ var chatScenes = map[string]func(t *testing.T, f *chatFixture){
 	"chat-confirm": func(t *testing.T, f *chatFixture) { f.showTurn(t, true) },
 	"chat-mode-menu": func(t *testing.T, f *chatFixture) {
 		f.showTurn(t, false)
-		f.click(t, "默认权限")
+		f.push(`"mode":{"process":"default"}`)
+		f.click(t, "逐项确认")
 	},
 	// 附件：「+」的菜单、带两张图和一个文件的输入栏、输入路径、常用指令
 	"attach-menu": func(t *testing.T, f *chatFixture) {
