@@ -62,9 +62,10 @@ func TestSpecimenPreviews(t *testing.T) {
 
 type specimenState struct {
 	swOn, swOff   bool
-	seg           int
+	showPass      bool
+	seg, sel      int
 	input, search string
-	path          string
+	path, secret  string
 	copiedAt      time.Time
 }
 
@@ -74,11 +75,12 @@ func runSpecimen(t *testing.T, dir, name string, dark bool) {
 		input:  "https://example.com",
 		search: "keyword",
 		path:   "/workspace/project",
+		secret: "example-secret-value",
 	}
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		renderSpecimenPage(c, st)
-	}, 900, 960, ui.TesterOptions{Dark: dark})
+	}, 900, 1360, ui.TesterOptions{Dark: dark})
 	tt.Frame()
 	if dir == "" {
 		return
@@ -105,6 +107,7 @@ func renderSpecimenPage(c *ui.Context, st *specimenState) {
 			specimenSection(c, "Pills & Progress", func() { specimenPillsAndProgress(c) })
 			specimenSection(c, "Notices", func() { specimenNotices(c) })
 			specimenSection(c, "Controls & Inputs", func() { specimenControls(c, st) })
+			specimenSection(c, "Forms & States", func() { specimenFormsAndStates(c, st) })
 		})
 	})
 }
@@ -206,6 +209,24 @@ func specimenControls(c *ui.Context, st *specimenState) {
 	widget.InputWithEnd(c, "path", &st.path, "Path", "Path", true, func() {
 		widget.FlatButton(c, widget.IconForward, "Go", widget.FlatSM, widget.FlatIconSM)
 	})
+}
+
+func specimenFormsAndStates(c *ui.Context, st *specimenState) {
+	widget.FormField(c, "Endpoint", "", "Invalid endpoint format", func() {
+		widget.PasswordInput(c, "secret", &st.secret, &st.showPass, "API Key", "Enter key", false)
+	})
+	ui.Row(c).Gap(12).AlignItems(ui.Center).Wrap().Children(func() {
+		widget.SelectMenu(c, "sel", "Choice", []string{"Option A", "Option B"}, st.sel, false, func(i int) { st.sel = i })
+		widget.SelectMenuWithValue(c, "sel-dis", "Disabled", "—", []string{"Option A"}, -1, true, func(int) {})
+		widget.TextButton(c, "Retry")
+	})
+	widget.StatLine(c, "Context", "42.0%")
+	widget.Group(c, "", "", func(l *widget.List) {
+		widget.LoadingRow(l, "Loading…")
+		widget.EmptyRow(l, "No items yet.")
+		widget.ErrorRow(l, "Request failed", "Connection timed out", func() {})
+	})
+	widget.Footnote(c, "Footnote helper text.")
 }
 
 func TestTokensAndWidgets(t *testing.T) {

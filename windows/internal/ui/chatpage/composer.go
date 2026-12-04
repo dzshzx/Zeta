@@ -412,8 +412,8 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	}
 	label := modelButtonLabel(spec)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
-		widget.ToolPill(c, t, nil, label, ui.Color{})
 		t.Disabled(!spec.CanOpen)
+		widget.ToolPill(c, t, nil, label, ui.Color{})
 	}, func(m *widget.Menu) {
 		if !spec.Available {
 			return

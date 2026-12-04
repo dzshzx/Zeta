@@ -186,7 +186,12 @@ func stylePlan(c *ui.Context) {
 	k := widget.Of(c)
 	planCtx = c
 	planTheme = *markdown.DefaultTheme(c.Theme())
-	planTheme.FontSize, planTheme.Text, planTheme.Strong = widget.SizeBodyS, k.Text, k.Text
+	planTheme.FontSize, planTheme.Text, planTheme.Strong, planTheme.Link = widget.SizeBodyS, k.Text, k.Text, k.PrimaryText
+	if k.Dark {
+		planTheme.Checkbox = k.Quaternary
+	} else {
+		planTheme.Checkbox = k.Primary
+	}
 	for i := range planTheme.Headings {
 		planTheme.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 600, Top: 0.6, Bottom: 0.3}
 	}

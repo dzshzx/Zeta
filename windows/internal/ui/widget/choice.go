@@ -21,6 +21,9 @@ func Choice(c *ui.Context, title, summary string, mark Mark, on bool) ui.Element
 	k := Of(c)
 	row := ui.ButtonBase(c).Label(title).FillWidth().MinHeight(36).Padding(7, DialogPadding).Gap(10).AlignItems(ui.Center).
 		Cursor(ui.CursorPointer).FocusRingOffset(-2)
+	if mark == MarkSwitch {
+		row.Role(ui.RoleSwitch).Checked(on)
+	}
 	switch {
 	case row.Pressed():
 		row.Background(k.Press)

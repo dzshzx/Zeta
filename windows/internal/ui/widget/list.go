@@ -195,8 +195,12 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) bool {
 	c := l.c
 	changed := false
+	var rowKey any
+	if key != "" {
+		rowKey = key
+	}
 	l.Row(Row{
-		Key:     key,
+		Key:     rowKey,
 		Title:   title,
 		Summary: summary,
 		End: func() {
@@ -214,6 +218,10 @@ func (l *List) SwitchRow(key, title, summary string, on *bool, disabled bool) bo
 func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.Element {
 	c := l.c
 	k := Of(c)
+	var rowKey any
+	if key != "" {
+		rowKey = key
+	}
 	var end func()
 	if on {
 		end = func() {
@@ -221,7 +229,7 @@ func (l *List) CheckRow(key, title, summary string, on bool, onClick func()) ui.
 		}
 	}
 	return l.Row(Row{
-		Key:     key,
+		Key:     rowKey,
 		Title:   title,
 		Summary: summary,
 		End:     end,

@@ -144,13 +144,16 @@ func (d *Dialog) upButton(c *ui.Context) {
 	k := widget.Of(c)
 	b := ui.ButtonBase(c.Key("up")).Size(36, 36).Radius(8).Justify(ui.Center).AlignItems(ui.Center).
 		Label(locales.DirPickerParent()).Tooltip(locales.DirPickerParent()).
-		Cursor(ui.CursorPointer).Shrink(0).Border(1, k.Divider).Disabled(d.state.Checking)
+		Shrink(0).Border(1, k.Divider).Disabled(d.state.Checking)
 	fill := k.Card
-	switch {
-	case b.Pressed():
-		fill = fill.Mix(k.Text, 0.12)
-	case b.Hovered():
-		fill = fill.Mix(k.Text, 0.06)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.Text, 0.12)
+		case b.Hovered():
+			fill = fill.Mix(k.Text, 0.06)
+		}
 	}
 	b.Background(fill)
 	b.Children(func() { ui.Icon(c, widget.IconArrowUp).Size(16, 16).TextColor(k.Text) })
@@ -192,14 +195,17 @@ func (d *Dialog) shortcutChip(c *ui.Context, sc hubpicker.Shortcut) {
 	k := widget.Of(c)
 	label := shortcutLabel(sc)
 	b := ui.ButtonBase(c.Key("sc/"+string(sc.Kind)+"/"+sc.Path)).Height(28).Padding(0, 11).Radius(999).
-		Gap(5).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0).Border(1, k.Divider).
+		Gap(5).AlignItems(ui.Center).Shrink(0).Border(1, k.Divider).
 		Label(label).Tooltip(sc.Path).Disabled(d.state.Checking)
 	fill := k.Card
-	switch {
-	case b.Pressed():
-		fill = fill.Mix(k.Text, 0.12)
-	case b.Hovered():
-		fill = fill.Mix(k.Text, 0.06)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.Text, 0.12)
+		case b.Hovered():
+			fill = fill.Mix(k.Text, 0.06)
+		}
 	}
 	b.Background(fill)
 	b.Children(func() {
@@ -255,7 +261,7 @@ func (d *Dialog) unreachableBody(c *ui.Context) {
 		if !d.state.Checking {
 			d.startLoad(d.state.Reload())
 		}
-	})
+	}).Disabled(d.state.Checking)
 }
 
 func (d *Dialog) problemBody(c *ui.Context, dim bool) {

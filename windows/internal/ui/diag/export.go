@@ -11,14 +11,13 @@ import (
 
 // exportGroup 是「导出诊断包」一行：打包时写正在打包，存好后写存到哪，没成时写原因。
 func (p *Page) exportGroup(c *ui.Context) {
-	k := widget.Of(c)
 	widget.Group(c, "", locales.DiagExportNote(), func(l *widget.List) {
 		row := widget.Row{Title: locales.DiagExport(), Arrow: true}
 		switch {
 		case p.exporting:
 			row.Summary = locales.DiagExporting()
 		case p.exportErr != nil:
-			row.Summary, row.SummaryColor = locales.DiagExportFailed(p.exportErr.Error()), k.Error
+			row.Summary = locales.DiagExportFailed(p.exportErr.Error())
 		case p.saved != "":
 			row.Summary = locales.DiagExportSaved(p.saved)
 		}

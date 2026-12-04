@@ -22,13 +22,15 @@ func FormField(c *ui.Context, label, note, problem string, fn func()) {
 	})
 }
 
-// InlineError 是表单下方的一行小号报错：行首红色警示图标，正文保持次要/默认字色不整句染红。
-func InlineError(c *ui.Context, text string) {
+// InlineError 是表单下方的一行小号报错：行首红色警示图标，正文保持默认字色、可选中复制，返回文本元素供调用方限制行数。
+func InlineError(c *ui.Context, text string) ui.Element {
 	k := Of(c)
+	var txt ui.Element
 	ui.Row(c).FillWidth().Gap(6).AlignItems(ui.Start).Children(func() {
 		ui.Icon(c, IconWarning).Size(14, 14).TextColor(k.Error).Margin(2, 0, 0, 0).Shrink(0)
-		ui.Text(c, text).FontSize(SizeBodyXS).LineHeight(1.4).TextColor(k.Text).Grow(1).MinWidth(0)
+		txt = ui.Text(c, text).FontSize(SizeBodyXS).LineHeight(1.4).TextColor(k.Text).Grow(1).MinWidth(0).Selectable()
 	})
+	return txt
 }
 
 // InputWithEnd 是带右侧插槽的 34px 高单行输入框（路径栏、带清除/提交动作的输入框等）：

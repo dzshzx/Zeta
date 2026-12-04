@@ -40,15 +40,16 @@ func ErrorRow(l *List, title, detail string, onRetry func()) {
 				}
 			})
 			if onRetry != nil {
-				SmallButton(c, locales.CommonRefresh()).OnClick(onRetry)
+				SmallButton(c, locales.CommonRetry()).OnClick(onRetry)
 			}
 		})
 	})
 }
 
-// PageMessage 是整页为空或整页出错时的居中提示：最多两行文字，可选一个操作按钮。
-func PageMessage(c *ui.Context, title, detail string, actionLabel string, onAction func()) {
+// PageMessage 是整页为空或整页出错时的居中提示：最多两行文字，可选一个操作按钮（返回该按钮元素，无按钮时为空）。
+func PageMessage(c *ui.Context, title, detail string, actionLabel string, onAction func()) ui.Element {
 	k := Of(c)
+	var btn ui.Element
 	ui.Column(c).Fill().Center().Padding(24).Gap(8).Children(func() {
 		if title != "" {
 			ui.Text(c, title).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text).TextAlign(ui.Center)
@@ -57,9 +58,10 @@ func PageMessage(c *ui.Context, title, detail string, actionLabel string, onActi
 			ui.Text(c, detail).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).TextAlign(ui.Center).MaxWidth(420)
 		}
 		if actionLabel != "" && onAction != nil {
-			SmallButton(c, actionLabel).Margin(6, 0, 0, 0).OnClick(onAction)
+			btn = SmallButton(c, actionLabel).Margin(6, 0, 0, 0).OnClick(onAction)
 		}
 	})
+	return btn
 }
 
 // LoadingCenter 是整页或内容区居中加载占位：16px 加载圈加 14px 次要色文字。
