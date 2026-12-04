@@ -97,7 +97,7 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     val available = updates.state as? UpdateState.Available
     MiuixPage(title = Strings.updateTitle(), onBack = onBack) {
         if (available == null) {
-            item(key = "current") {
+            item(key = "status") {
                 PreferenceGroup { item { VersionRow(updates, onOpenUpdate = {}) } }
             }
         } else {

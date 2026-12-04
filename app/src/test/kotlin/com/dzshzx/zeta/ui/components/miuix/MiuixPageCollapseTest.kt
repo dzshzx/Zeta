@@ -8,7 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -68,6 +70,48 @@ class MiuixPageCollapseTest : ShotTest() {
         compose.waitForIdle()
 
         assertEquals(expanded, largeTitle())
+    }
+
+    @Test
+    fun prependingItemAtTopScrollsBackToTopWithoutDisturbingScrolledUser() {
+        val state = LazyListState()
+        var showBanner by mutableStateOf(false)
+        var showSecondBanner by mutableStateOf(false)
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(title = TITLE, onBack = {}, listState = state) {
+                    if (showSecondBanner) {
+                        item(key = "banner2") {
+                            Text("第二条横幅", Modifier.fillMaxWidth().height(80.dp))
+                        }
+                    }
+                    if (showBanner) {
+                        item(key = "banner") { Text("顶部横幅", Modifier.fillMaxWidth().height(80.dp)) }
+                    }
+                    items(count = 30, key = { "row-$it" }) { i ->
+                        Text("item $i", Modifier.fillMaxWidth().height(80.dp))
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+
+        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来
+        showBanner = true
+        compose.waitForIdle()
+        assertEquals(0, state.firstVisibleItemIndex)
+        compose.onNodeWithText("顶部横幅").assertIsDisplayed()
+
+        // 用户已滚到下面时再在顶部插项：不强制拉回顶部
+        compose.runOnIdle { runBlocking { state.scrollToItem(12) } }
+        compose.waitForIdle()
+        showSecondBanner = true
+        compose.waitForIdle()
+        assertTrue(
+            "滚离顶部后再插项不应跳回顶部：当前 ${state.firstVisibleItemIndex}",
+            state.firstVisibleItemIndex >= 12,
+        )
     }
 
     /** 顶栏里标题文字有两份：顶栏一行的小标题和下面的大标题，大标题是靠下的那份。 */

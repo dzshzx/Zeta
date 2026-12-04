@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
+import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -57,20 +59,20 @@ class SessionPaneTopTest : ShotTest() {
             session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1", today = true)
         }
 
-    private fun show(): (List<SessionSummary>) -> Unit {
+    private fun show(): Pair<ConversationHub, (List<SessionSummary>) -> Unit> {
         var sessions by mutableStateOf(earlier)
-        Fixtures.readyHub(app)
+        val hub = Fixtures.readyHub(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(sessions) }
         }
         settle()
-        return { sessions = it }
+        return hub to { sessions = it }
     }
 
     @Test
     fun newSessionsAboveShowWhenAtTop() {
-        val update = show()
+        val (_, update) = show()
         compose.onNodeWithText(Strings.sidebarEarlier()).assertIsDisplayed()
         update((today + earlier).sortedByDescending { it.updated })
         settle()
@@ -80,7 +82,7 @@ class SessionPaneTopTest : ShotTest() {
 
     @Test
     fun scrolledDownStaysWhereItWas() {
-        val update = show()
+        val (_, update) = show()
         compose.mainClock.autoAdvance = true
         compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
         compose.mainClock.autoAdvance = false
@@ -90,5 +92,20 @@ class SessionPaneTopTest : ShotTest() {
         settle()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
         compose.onNodeWithText(Strings.sidebarToday()).assertIsNotDisplayed()
+    }
+
+    @Test
+    fun switchingSortScrollsBackToTop() {
+        val (hub, _) = show()
+        compose.mainClock.autoAdvance = true
+        compose.onNode(hasScrollToIndexAction()).performScrollToIndex(15)
+        compose.mainClock.autoAdvance = false
+        settle()
+        compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
+
+        hub.sessionList.setSort(SessionSort.Manual)
+        settle()
+        compose.onNodeWithText(Strings.sidebarChats()).assertIsDisplayed()
+        compose.onNodeWithText("较早的对话 1").assertIsDisplayed()
     }
 }

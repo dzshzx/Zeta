@@ -181,6 +181,53 @@ class SessionPaneSortTest : ShotTest() {
     }
 
     @Test
+    fun enteringReorderModeKeepsRowPositionsAndOmitsHint() {
+        show(SessionSort.Manual)
+        val before = listOf("昨天发起的", "今天发起的", "三天前的").map(::top)
+
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
+        // 首帧、中间帧及动画落稳后，每条会话行的纵向位置都不跳动，且不再显示顶部提示
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
+        }
+        settle()
+        assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
+        compose.onNodeWithText("长按对话拖到新位置", substring = true).assertDoesNotExist()
+
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonDone()))
+        repeat(4) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
+        }
+        settle()
+        assertEquals(before, listOf("昨天发起的", "今天发起的", "三天前的").map(::top))
+    }
+
+    @Test
+    fun cancelGestureDoesNotCommitReorderMove() {
+        val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
+        val hub = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
+        settle()
+
+        val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
+        val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
+        val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
+
+        compose.onNodeWithText("三天前的").performTouchInput {
+            down(center)
+            advanceEventTime(ReorderHoldMillis + 50L)
+            repeat(6) { moveBy(Offset(0f, deltaPx / 6f), delayMillis = 16L) }
+            cancel()
+        }
+        settle()
+
+        assertEquals(listOf("昨天发起的", "今天发起的", "三天前的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(0, moved.size)
+    }
+
+    @Test
     fun reorderRowMergesEndedStateAndExitsWhenSwitchingSortMode() {
         val endedList =
             listOf(
