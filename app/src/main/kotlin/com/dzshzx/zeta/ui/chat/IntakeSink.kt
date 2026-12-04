@@ -152,6 +152,7 @@ class IntakeSink(
                 FileLimits.label(name, size),
                 fresh = true,
                 local = file,
+                rawName = name,
             )
         draft.uploads.add(upload)
         if (type?.startsWith("image/") == true || AttachedPaths.isImage(name)) {
@@ -203,6 +204,7 @@ class IntakeSink(
                 UUID.randomUUID().toString(),
                 FileLimits.label(name, bytes.size.toLong()),
                 fresh = true,
+                rawName = name,
             )
         draft.uploads.add(upload)
         scope.launch {

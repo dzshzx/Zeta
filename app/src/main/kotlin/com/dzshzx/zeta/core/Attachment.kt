@@ -60,6 +60,8 @@ class FileUpload(
     val fresh: Boolean = false,
     /** 这份草稿自己选的、分享来的本机文件：输入栏点开看大图时读它（原图，不经主机）。放回的、草稿里恢复的没有。 */
     val local: PickedFile? = null,
+    /** 未拼接大小后缀的原始文件名，供按扩展名选图标使用。 */
+    val rawName: String = name,
 ) {
     /** 用户从输入栏移除了它（IntakeSink.remove）；还在复制的，复制完由复制的那边删掉主机上那份。 */
     var removed = false

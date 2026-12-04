@@ -149,7 +149,7 @@ struct Step: Decodable, Sendable, Identifiable {
     /// 图标类别对应的 SF Symbols 名字，认不出的当 wrench。
     var symbol: String { icon.flatMap { Self.symbols[$0] } ?? "wrench.and.screwdriver" }
 
-    private static let symbols: [String: String] = [
+    static let symbols: [String: String] = [
         "terminal": "terminal",
         "file": "doc.text",
         "image": "photo",

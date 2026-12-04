@@ -5,15 +5,12 @@ import (
 	"strings"
 )
 
-// FileIcon 按文件名或路径的扩展名返回对应的图标类别；目录路径（以 / 结尾）或未分类的返回 IconFile。
+// FileIcon 按文件名或路径的扩展名返回对应的图标类别；目录路径（以 / 或 \ 结尾）或未分类的返回 IconFile。
 func FileIcon(file string) ToolIcon {
-	if file == "" || strings.HasSuffix(file, "/") {
+	if file == "" || strings.HasSuffix(file, "/") || strings.HasSuffix(file, `\`) {
 		return IconFile
 	}
-	name := strings.ToLower(baseName(file))
-	if name == "" {
-		return IconFile
-	}
+	name := strings.ToLower(file[strings.LastIndexAny(file, `/\`)+1:])
 	if icon, ok := fileIconByName[name]; ok {
 		return icon
 	}

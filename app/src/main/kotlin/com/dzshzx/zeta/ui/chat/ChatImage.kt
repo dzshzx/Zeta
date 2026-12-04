@@ -190,18 +190,19 @@ fun ImageUnavailable(ref: ImageRef, modifier: Modifier = Modifier) {
     )
 }
 
-/** 附件文件的小标签：图标加文件名。 */
+/** 附件文件的小标签：图标加文件名。[iconName] 为用于判断图标的原始文件名，默认与展示文字 [name] 相同。 */
 @Composable
 fun FileChip(
     name: String,
     modifier: Modifier = Modifier,
     folder: Boolean = false,
+    iconName: String = name,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     LabelPill(
         text = name,
         modifier = modifier,
-        icon = if (folder) MiuixSymbolIcons.Folder else fileIconFor(name),
+        icon = if (folder) MiuixSymbolIcons.Folder else fileIconFor(iconName),
         overflow = TextOverflow.MiddleEllipsis,
         trailing = trailing?.let { { it() } },
     )

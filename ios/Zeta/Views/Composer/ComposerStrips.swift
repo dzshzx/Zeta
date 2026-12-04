@@ -173,7 +173,7 @@ private struct FileChip: View {
         Label {
             Text(label).lineLimit(1)
         } icon: {
-            Image(systemName: item.failed.isEmpty ? "doc" : "exclamationmark.triangle")
+            Image(systemName: symbol)
                 .foregroundStyle(item.failed.isEmpty ? Color.accentColor : .red)
         }
         .font(.footnote)
@@ -182,6 +182,13 @@ private struct FileChip: View {
         .frame(height: 40)
         .frame(maxWidth: 240)
         .background(.quaternary, in: .rect(cornerRadius: 12))
+    }
+
+    private var symbol: String {
+        if !item.failed.isEmpty { return "exclamationmark.triangle" }
+        if item.icon == "folder" { return "folder" }
+        if let icon = item.icon, let mapped = Step.symbols[icon] { return mapped }
+        return Step.fileSymbol(for: item.name)
     }
 
     private var label: String {

@@ -402,6 +402,7 @@ private fun ComposerAttachments(
             FileChip(
                 name = uploadLabel(file),
                 folder = AttachedPaths.isFolder(file.path.orEmpty()),
+                iconName = file.path?.let(AttachedPaths::label) ?: file.rawName,
             ) {
                 FlatIconButton(
                     icon = MiuixSymbolIcons.Close1,

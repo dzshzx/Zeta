@@ -67,6 +67,9 @@ class ToolLooksTest {
         assertEquals(ZetaIcons.Sheet, fileIconFor("sales.xlsx"))
         assertEquals(ZetaIcons.Code, fileIconFor("/workspace/present.go"))
         assertEquals(ZetaIcons.Code, fileIconFor("/workspace/Makefile"))
+        assertEquals(ZetaIcons.Code, fileIconFor("C:\\workspace\\Makefile"))
+        assertEquals(MiuixSymbolIcons.File, fileIconFor("C:\\workspace\\dir\\"))
+        assertEquals(ZetaIcons.Code, fileIconFor("/workspace/.env"))
         assertEquals(MiuixSymbolIcons.File, fileIconFor("README.md"))
     }
 
