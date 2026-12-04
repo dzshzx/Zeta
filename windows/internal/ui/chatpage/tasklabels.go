@@ -63,17 +63,17 @@ const (
 	toneFailed              // 失败
 )
 
-// color 是这一档的文字色。
+// color 是这一档的文字色（统一走 widget.StatusTextColor，已完成不上色）。
 func (t tone) color(k *widget.Colors) ui.Color {
 	switch t {
 	case toneRunning:
-		return k.PrimaryText
+		return widget.StatusTextColor(k, widget.StatusRunning)
 	case toneDone:
-		return k.Success
+		return widget.StatusTextColor(k, widget.StatusNeutral)
 	case toneFailed:
-		return k.Error
+		return widget.StatusTextColor(k, widget.StatusError)
 	}
-	return k.Tertiary
+	return widget.StatusTextColor(k, widget.StatusDisabled)
 }
 
 // taskState 是任务状态的说法和颜色档位（子代理页照它说，见 subagentState）。stopping：正在停止。
