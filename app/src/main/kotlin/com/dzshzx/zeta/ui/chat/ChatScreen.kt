@@ -60,7 +60,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -619,34 +619,24 @@ private fun ConversationBody(
             .collect { backToBottom.visible = it }
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
-    Box(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
-            ChatContent(
-                hub = hub,
-                conversation = conversation,
-                draft = draft,
-                items = items,
-                shown = shown,
-                listState = listState,
-                padding = padding,
-                bottomBarHeightPx = bottomBarHeightPx,
-                earlierPaging = earlierPaging,
-                swipeKeyboard = swipeKeyboard,
-                follow = follow,
-                rows = rows,
-                onOpenLogin = onOpenLogin,
-                onPickRemoteCwd = onPickRemoteCwd,
-            )
-        }
-        val surface = baseSurfaceColor()
-        val ime = WindowInsets.ime
-        val navBars = WindowInsets.navigationBars
-        Box(
-            modifier =
-                Modifier.align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .bottomEdgeFade(surface, ime, navBars),
-        ) {
+    Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
+        ChatContent(
+            hub = hub,
+            conversation = conversation,
+            draft = draft,
+            items = items,
+            shown = shown,
+            listState = listState,
+            padding = padding,
+            bottomBarHeightPx = bottomBarHeightPx,
+            earlierPaging = earlierPaging,
+            swipeKeyboard = swipeKeyboard,
+            follow = follow,
+            rows = rows,
+            onOpenLogin = onOpenLogin,
+            onPickRemoteCwd = onPickRemoteCwd,
+        )
+        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomEdgeFade()) {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
                     .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
@@ -726,17 +716,19 @@ private fun ChatContent(
     onOpenLogin: (String) -> Unit,
     onPickRemoteCwd: () -> Unit,
 ) {
-    val density = LocalDensity.current
-    val topPadding = padding.calculateTopPadding()
     when {
         conversation.loadingHistory -> {
             val loadingPadding =
-                remember(topPadding, density, bottomBarHeightPx) {
-                    DynamicBottomPadding(topPadding, 0.dp, bottomBarHeightPx, density)
-                }
+                rememberBottomBarPadding(base = padding, bottomPx = bottomBarHeightPx)
             LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
         }
-        items.isEmpty() ->
+        items.isEmpty() -> {
+            val emptyPadding =
+                rememberBottomBarPadding(
+                    base = padding,
+                    bottomExtra = 24.dp,
+                    bottomPx = bottomBarHeightPx,
+                )
             EmptyState(
                 hub = hub,
                 conversation = conversation,
@@ -748,62 +740,87 @@ private fun ChatContent(
                 onLogin = onOpenLogin,
                 onChangeCwd = { hub.startNew(it) },
                 onPickRemoteCwd = onPickRemoteCwd,
-                topPadding = topPadding,
-                bottomBarHeightPx = bottomBarHeightPx,
+                contentPadding = emptyPadding,
             )
-        else ->
+        }
+        else -> {
+            val listPadding =
+                rememberBottomBarPadding(
+                    base = padding,
+                    topExtra = 4.dp,
+                    bottomExtra = 16.dp,
+                    bottomPx = bottomBarHeightPx,
+                )
             ConversationList(
                 conversation = conversation,
                 items = items,
                 shown = shown,
                 listState = listState,
-                topPadding = topPadding,
-                bottomBarHeightPx = bottomBarHeightPx,
+                contentPadding = listPadding,
                 earlierPaging = earlierPaging,
                 swipeKeyboard = swipeKeyboard,
                 follow = follow,
                 rows = rows,
             )
+        }
     }
 }
 
 /** 未弹键盘时托在屏幕底边与输入栏下半截之间的轻渐隐，遮住手势条后的碎字而不盖住输入栏上方；弹键盘后直接透出悬浮卡片。 */
-private fun Modifier.bottomEdgeFade(
-    surface: Color,
-    ime: WindowInsets,
-    navBars: WindowInsets,
-): Modifier = drawBehind {
-    if (ime.getBottom(this) > 0) return@drawBehind
-    val fadeHeight = (navBars.getBottom(this) + 48.dp.toPx()).coerceAtMost(size.height)
-    if (fadeHeight <= 0f) return@drawBehind
-    val top = size.height - fadeHeight
-    drawRect(
-        brush =
-            Brush.verticalGradient(
-                0f to Color.Transparent,
-                0.72f to surface.copy(alpha = 0.92f),
-                1f to surface,
-                startY = top,
-                endY = size.height,
-            ),
-        topLeft = Offset(0f, top),
-        size = Size(size.width, fadeHeight),
-    )
+@Composable
+private fun Modifier.bottomEdgeFade(): Modifier {
+    val surface = baseSurfaceColor()
+    val ime = WindowInsets.ime
+    val navBars = WindowInsets.navigationBars
+    return drawWithCache {
+        val fadeHeight = (navBars.getBottom(this) + 48.dp.toPx()).coerceAtMost(size.height)
+        val top = size.height - fadeHeight
+        val brush =
+            if (fadeHeight > 0f) {
+                Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.72f to surface.copy(alpha = 0.92f),
+                    1f to surface,
+                    startY = top,
+                    endY = size.height,
+                )
+            } else null
+        onDrawBehind {
+            if (brush == null || ime.getBottom(this) > 0) return@onDrawBehind
+            drawRect(brush = brush, topLeft = Offset(0f, top), size = Size(size.width, fadeHeight))
+        }
+    }
+}
+
+@Composable
+private fun rememberBottomBarPadding(
+    base: PaddingValues,
+    topExtra: Dp = 0.dp,
+    bottomExtra: Dp = 0.dp,
+    bottomPx: () -> Int,
+): PaddingValues {
+    val density = LocalDensity.current
+    return remember(base, topExtra, bottomExtra, bottomPx, density) {
+        DynamicBottomPadding(base, topExtra, bottomExtra, bottomPx, density)
+    }
 }
 
 /** 在测量阶段才读取动态底栏像素高度的留白，避免键盘动画或输入增高时触发列表与空状态页逐帧重组。 */
 @Stable
 private class DynamicBottomPadding(
-    private val top: Dp,
+    private val base: PaddingValues,
+    private val topExtra: Dp,
     private val bottomExtra: Dp,
     private val bottomPx: () -> Int,
     private val density: Density,
 ) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateLeftPadding(layoutDirection)
 
-    override fun calculateTopPadding(): Dp = top
+    override fun calculateTopPadding(): Dp = base.calculateTopPadding() + topExtra
 
-    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp =
+        base.calculateRightPadding(layoutDirection)
 
     override fun calculateBottomPadding(): Dp = with(density) { bottomPx().toDp() } + bottomExtra
 }
@@ -909,8 +926,7 @@ private fun ConversationList(
     items: List<ChatItem>,
     shown: List<ChatItem>,
     listState: LazyListState,
-    topPadding: Dp,
-    bottomBarHeightPx: () -> Int,
+    contentPadding: PaddingValues,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
@@ -934,11 +950,6 @@ private fun ConversationList(
         }
     val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }
     val waiting = showsWaiting(conversation, items.last(), statusText)
-    val density = LocalDensity.current
-    val contentPadding =
-        remember(topPadding, density, bottomBarHeightPx) {
-            DynamicBottomPadding(topPadding + 4.dp, 16.dp, bottomBarHeightPx, density)
-        }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().nestedScroll(earlierPaging).nestedScroll(swipeKeyboard),
@@ -1525,20 +1536,13 @@ private fun EmptyState(
     onLogin: (String) -> Unit,
     onChangeCwd: (String) -> Unit,
     onPickRemoteCwd: () -> Unit,
-    topPadding: Dp,
-    bottomBarHeightPx: () -> Int,
-    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues,
 ) {
     val colors = MiuixTheme.colorScheme
-    val density = LocalDensity.current
-    val contentPadding =
-        remember(topPadding, density, bottomBarHeightPx) {
-            DynamicBottomPadding(topPadding, 24.dp, bottomBarHeightPx, density)
-        }
     var editingCwd by remember { mutableStateOf(false) }
     var cwdDraft by remember { mutableStateOf(cwd) }
     // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时在上下留白之间居中
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()

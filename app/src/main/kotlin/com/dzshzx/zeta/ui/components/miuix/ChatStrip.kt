@@ -18,10 +18,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -34,31 +31,11 @@ import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-/** 输入卡片和取代它的说明卡（“会话在别处运行”）、查找卡片的圆角。 */
-val ChatPanelCorner = ZetaCorner.XXL
-
-/** 输入区浮在聊天列表上的悬浮面板外观：轻阴影加 [floatSurface]（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
-@Composable
-fun Modifier.chatPanelSurface(shape: Shape): Modifier {
-    val dark = MiuixTheme.colorScheme.isDark
-    return dropShadow(
-            shape = shape,
-            shadow =
-                Shadow(
-                    radius = 16.dp,
-                    color = Color.Black,
-                    alpha = if (dark) 0.22f else 0.045f,
-                ),
-        )
-        .floatSurface(shape)
-}
 
 /** 输入卡片上方那一叠条的形状：比输入卡片小一档。 */
 private val ChatStripShape = SquircleShape(ZetaCorner.XL)

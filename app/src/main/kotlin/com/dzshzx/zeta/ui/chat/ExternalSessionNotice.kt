@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
@@ -16,8 +15,6 @@ import com.dzshzx.zeta.core.isWideCodePoint
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -127,14 +124,13 @@ private fun asciiWord(c: Int) =
 @Composable
 fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatPanelCorner) }
     val handoff = conversation.handoff
     val text = externalNoticeText(conversation.occupant, handoff.handing, handoff.problem)
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .chatPanelSurface(shape)
+                .chatPanelSurface()
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(

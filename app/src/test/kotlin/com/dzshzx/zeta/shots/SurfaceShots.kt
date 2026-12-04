@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
@@ -42,9 +43,7 @@ class SurfaceShots : ShotTest() {
                 }
                 Body(
                     "浮层：输入栏一带的面板",
-                    Modifier.fillMaxWidth()
-                        .floatSurface(SquircleShape(ZetaCorner.XL))
-                        .padding(16.dp),
+                    Modifier.fillMaxWidth().chatPanelSurface().padding(16.dp),
                 )
                 Body(
                     "浮层：悬浮窗面板（带阴影）",

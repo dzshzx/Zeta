@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -26,13 +25,12 @@ import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StreamingGfmParserSession
@@ -210,15 +208,11 @@ fun ChatFindBar(
     backEnabled: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatPanelCorner) }
     BackHandler(enabled = backEnabled, onBack = find::close)
     val count = find.matches.size
     Column(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanelSurface(shape)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier.fillMaxWidth().chatPanelSurface().padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
@@ -230,6 +224,7 @@ fun ChatFindBar(
                 onExpandedChange = {},
                 modifier = Modifier.weight(1f),
                 label = Strings.chatFindInChat(),
+                color = paneFieldColor(),
             )
             if (find.query.isNotEmpty()) {
                 Text(

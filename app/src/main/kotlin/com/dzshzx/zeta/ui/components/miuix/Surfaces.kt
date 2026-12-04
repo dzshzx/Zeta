@@ -6,10 +6,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.fill8
@@ -85,6 +87,25 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .clip(shape)
         .background(floatSurfaceColor(), shape)
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
+}
+
+/** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
+val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
+
+/** 输入区浮在聊天列表上的悬浮面板外观：轻阴影加 [floatSurface]（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
+@Composable
+fun Modifier.chatPanelSurface(shape: Shape = ChatPanelShape): Modifier {
+    val dark = MiuixTheme.colorScheme.isDark
+    return dropShadow(
+            shape = shape,
+            shadow =
+                Shadow(
+                    radius = 16.dp,
+                    color = Color.Black,
+                    alpha = if (dark) 0.22f else 0.045f,
+                ),
+        )
+        .floatSurface(shape)
 }
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
