@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.shots
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,10 +37,7 @@ class IconsShots : ShotTest() {
         val efforts = EffortGauges.mapIndexed { level, icon -> "强度 $level" to icon }
         val all = reference + drawnZetaIcons() + efforts
         shoot("zeta-icons") {
-            Column(
-                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            SpecimenPage(spacing = 10.dp) {
                 all.chunked(PerRow).forEach { row ->
                     Row {
                         row.forEach { (name, icon) ->
@@ -78,4 +72,4 @@ class IconsShots : ShotTest() {
 /** 一行放几个：五个一行，每格 [CellWidth]，最长的名字（CheckboxBlank、HarnessClaude、ShieldCheck）按 8sp 也放得下，不被截成半个词。 */
 private const val PerRow = 5
 
-private val CellWidth = 76.dp
+private val CellWidth = 74.dp

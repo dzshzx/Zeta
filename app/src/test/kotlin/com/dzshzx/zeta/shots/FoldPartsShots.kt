@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.shots
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -43,10 +40,7 @@ class FoldPartsShots : ShotTest() {
     fun foldHeaders() {
         shoot("fold-headers") {
             val colors = MiuixTheme.colorScheme
-            Column(
-                Modifier.fillMaxSize().background(colors.surface).padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            SpecimenPage {
                 Card(Modifier.fillMaxWidth()) {
                     FoldHeaderRow(MiuixSymbolIcons.SelectAll, "卡片头 · 收着", false, onClick = {})
                 }
@@ -58,7 +52,7 @@ class FoldPartsShots : ShotTest() {
                         onClick = {},
                         iconTint = colors.primary,
                         active = true,
-                        trailing = { Note("12s") },
+                        trailing = { SpecimenLabel("12s", Modifier.padding(start = 8.dp)) },
                     )
                     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 8.dp)) {
                         FoldHeaderRow(
@@ -107,10 +101,7 @@ class FoldPartsShots : ShotTest() {
     fun chatStrips() {
         shoot("chat-strip-parts") {
             val colors = MiuixTheme.colorScheme
-            Column(
-                Modifier.fillMaxSize().background(colors.surface).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            SpecimenPage(spacing = 6.dp) {
                 ChatStrip {
                     StatusDotLabel(StatusTone.Running, "一行的条")
                     Spacer(Modifier.width(8.dp))
@@ -168,16 +159,6 @@ class FoldPartsShots : ShotTest() {
             }
         }
     }
-}
-
-@Composable
-private fun Note(text: String) {
-    Text(
-        text,
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier = Modifier.padding(start = 8.dp),
-    )
 }
 
 @Composable

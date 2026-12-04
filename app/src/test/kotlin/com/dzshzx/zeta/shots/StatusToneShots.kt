@@ -1,18 +1,11 @@
 package com.dzshzx.zeta.shots
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
@@ -30,21 +23,18 @@ class StatusToneShots : ShotTest() {
     @Test
     fun statusTones() {
         shoot("status-tones") {
-            Column(
-                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
+            SpecimenPage(spacing = 18.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Header("语义", NameWidth)
-                    Header("圆点加文字", DotWidth)
-                    Header("文字", null)
+                    SpecimenLabel("语义", Modifier.width(NameWidth))
+                    SpecimenLabel("圆点加文字", Modifier.width(DotWidth))
+                    SpecimenLabel("文字")
                 }
                 StatusTone.entries.forEach { tone ->
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Label(tone.name)
+                        SpecimenLabel(tone.name, Modifier.width(NameWidth))
                         StatusDotLabel(tone, SampleText.getValue(tone), Modifier.width(DotWidth))
                         Text(
                             SampleText.getValue(tone),
@@ -66,25 +56,24 @@ class StatusToneShots : ShotTest() {
     @Test
     fun statusMarks() {
         shoot("status-marks") {
-            Column(
-                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
-            ) {
+            SpecimenPage(spacing = 18.dp) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Header("状态", NameWidth)
-                    StatusMarkSize.entries.forEach { Header(it.name, MarkWidth) }
-                    Header("语义", null)
+                    SpecimenLabel("状态", Modifier.width(NameWidth))
+                    StatusMarkSize.entries.forEach {
+                        SpecimenLabel(it.name, Modifier.width(MarkWidth))
+                    }
+                    SpecimenLabel("语义")
                 }
                 StatusMarkKind.entries.forEach { kind ->
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Label(kind.name)
+                        SpecimenLabel(kind.name, Modifier.width(NameWidth))
                         StatusMarkSize.entries.forEach { size ->
                             Box(Modifier.width(MarkWidth)) { StatusMark(kind, size) }
                         }
-                        Label(kind.tone.name)
+                        SpecimenLabel(kind.tone.name)
                     }
                 }
             }
@@ -95,10 +84,7 @@ class StatusToneShots : ShotTest() {
     @Test
     fun noticeBlocks() {
         shoot("notice-blocks") {
-            Column(
-                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
+            SpecimenPage(spacing = 8.dp) {
                 NoticeBlock("beta 最后一步执行出错（已停留 68 秒）", StatusTone.Error, onClick = {})
                 NoticeBlock("alpha 额度快用完了", StatusTone.Warning, onClick = {})
                 NoticeBlock("读取协同工作板失败：文件损坏", StatusTone.Error)
@@ -109,29 +95,9 @@ class StatusToneShots : ShotTest() {
     }
 }
 
-@Composable
-private fun Header(text: String, width: Dp?) {
-    Text(
-        text,
-        if (width != null) Modifier.width(width) else Modifier,
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
-}
-
-@Composable
-private fun Label(text: String) {
-    Text(
-        text,
-        Modifier.width(NameWidth),
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-    )
-}
-
 private val NameWidth = 100.dp
 private val DotWidth = 110.dp
-private val MarkWidth = 64.dp
+private val MarkWidth = 76.dp
 
 private val SampleText =
     mapOf(

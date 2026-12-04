@@ -4,7 +4,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -12,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
-import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
@@ -28,11 +26,8 @@ class SurfaceShots : ShotTest() {
     @Test
     fun surfaces() {
         shoot("surfaces") {
-            Column(
-                Modifier.fillMaxSize().background(baseSurfaceColor()).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Label("底板（页面、弹层的底）")
+            SpecimenPage {
+                SpecimenLabel("底板（页面、弹层的底）")
                 Card(Modifier.fillMaxWidth()) {
                     Column(
                         Modifier.padding(16.dp),
@@ -63,27 +58,17 @@ class SurfaceShots : ShotTest() {
                         Modifier.weight(1f).background(paneBaseColor()).padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Label("侧栏底板")
+                        SpecimenLabel("侧栏底板")
                         Body(
                             "侧栏里的卡",
                             Modifier.fillMaxWidth().cardSurface(paneCardColor()).padding(12.dp),
                         )
                     }
-                    Column(Modifier.weight(1f).padding(12.dp)) { Label("聊天页（底板）") }
+                    Column(Modifier.weight(1f).padding(12.dp)) { SpecimenLabel("聊天页（底板）") }
                 }
             }
         }
     }
-}
-
-@Composable
-private fun Label(text: String) {
-    Text(
-        text,
-        Modifier.padding(horizontal = 4.dp),
-        style = MiuixTheme.textStyles.footnote1,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-    )
 }
 
 @Composable
