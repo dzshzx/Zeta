@@ -159,7 +159,7 @@ data class ConvMode(val user: String = "", val process: String = "", val shown: 
 
 @Immutable
 /**
- * 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类，[group]
+ * 对话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类，[group]
  * 是核心定的分组（[ArtifactGroup]）；图片带 [image]，经 sessions.image 取；文字带 [preview]，是正文开头的一小段。
  */
 data class ArtifactInfo(

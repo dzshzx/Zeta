@@ -167,7 +167,7 @@ fun ChatScreen(
     onOpenTasks: (String) -> Unit = {},
     /** 只有协同工作板时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenSwarm: (String) -> Unit = onOpenTasks,
-    /** 打开会话产物页，参数是对话的 key。 */
+    /** 打开对话产物页，参数是对话的 key。 */
     onOpenArtifacts: (String) -> Unit = {},
     /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
@@ -413,7 +413,7 @@ private fun ChatTopBar(
     launchActive: Boolean,
     /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
-    /** 会话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
+    /** 对话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
     artifactCount: Int,
     onArtifacts: () -> Unit,
     /** 把会话链接放进剪贴板；还没有会话号（空白新对话）时为 null，菜单里没有这一项。 */
@@ -1237,7 +1237,7 @@ internal fun buildAgentModelEntries(
 
 /**
  * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前，设过时打勾）、MCP 服务器（只在 Claude Code
- * 对话里）、会话产物（有产物时）、复制会话链接（有会话号时）、设置。
+ * 对话里）、对话产物（有产物时）、复制对话链接（有会话号时）、设置。
  */
 @Composable
 private fun OverflowMenu(

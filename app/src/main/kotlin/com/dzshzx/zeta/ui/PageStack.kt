@@ -55,7 +55,7 @@ sealed interface AppPage {
     /** 协同工作板看板页：查看对话（key）的 Antigravity `/swarm` 只读看板。 */
     @Serializable data class SwarmBoard(val conversation: String) : AppPage
 
-    /** 会话产物页：对话（key）里 Antigravity 写下的文件。 */
+    /** 对话产物页：对话（key）里 Antigravity 写下的文件。 */
     @Serializable data class Artifacts(val conversation: String) : AppPage
 }
 

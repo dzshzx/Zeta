@@ -460,7 +460,7 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
 @Composable
 fun WorkCard(
     icon: ImageVector,
-    iconTint: Color = rememberWorkInk().icon,
+    iconTint: Color? = null,
     title: String,
     active: Boolean,
     expanded: Boolean,
@@ -506,7 +506,6 @@ fun WorkGroup(
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val colors = MiuixTheme.colorScheme
-    val ink = rememberWorkInk()
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
     val runningTool = running as? ToolStep
@@ -519,7 +518,7 @@ fun WorkGroup(
         }
     WorkCard(
         icon = workIcon(running),
-        iconTint = if (running != null) colors.primary else ink.icon,
+        iconTint = if (running != null) colors.primary else null,
         title = headerText,
         active = running != null,
         expanded = expanded,
@@ -672,7 +671,7 @@ private fun WorkStepHeaderRow(
                 else -> null
             },
         level = FoldHeaderLevel.Step,
-        iconTint = if (step.running) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
+        iconTint = if (step.running) MiuixTheme.colorScheme.primary else null,
         active = step.running,
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
@@ -684,7 +683,7 @@ private fun WorkStepHeaderRow(
 
 @Composable
 private fun rememberStepElapsed(step: ToolStep): String? {
-    val now = if (step.running && step.startedAt > 0L) rememberNow(1_000) else 0L
+    val now = if (step.running && step.startedAt > 0L) rememberNow() else 0L
     val ms = step.elapsedMs(now) ?: return null
     if (!step.running && ms < 1_000L) return null
     return formatElapsed(ms)

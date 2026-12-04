@@ -360,7 +360,7 @@ object Strings {
     /**
      * 「复制路径」
      *
-     * 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或长按菜单项。
+     * 文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或长按菜单项。
      */
     fun chatCopyFilePath(): String = catalog.say("chatCopyFilePath")
 
@@ -16922,28 +16922,28 @@ object Strings {
     /**
      * 「产物 ({count})」
      *
-     * 聊天页「更多」菜单里打开会话产物页的一项，带产物个数。
+     * 聊天页「更多」菜单里打开对话产物页的一项，带产物个数。
      */
     fun chatArtifactsCount(count: Int): String = catalog.say("chatArtifactsCount", mapOf("count" to count))
 
     /**
      * 「对话产物」
      *
-     * 会话产物页标题。
+     * 对话产物页标题。
      */
     fun chatArtifactsTitle(): String = catalog.say("chatArtifactsTitle")
 
     /**
      * 「这个对话还没有产物」
      *
-     * 会话产物页没有任何产物时的一行。
+     * 对话产物页没有任何产物时的一行。
      */
     fun chatArtifactsEmpty(): String = catalog.say("chatArtifactsEmpty")
 
     /**
      * 「不能在这里预览的文件」
      *
-     * 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
+     * 对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
      */
     fun chatArtifactsOther(): String = catalog.say("chatArtifactsOther")
 

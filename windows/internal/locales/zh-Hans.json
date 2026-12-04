@@ -5216,7 +5216,7 @@
   },
   "chatCopyFilePath": "复制路径",
   "@chatCopyFilePath": {
-    "description": "文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。"
+    "description": "文件改动卡片、读写文件步骤和对话产物里复制文件路径的按钮或右键菜单项。"
   },
   "chatFilePathCopied": "已复制路径",
   "@chatFilePathCopied": {
@@ -6195,7 +6195,7 @@
   },
   "chatArtifactsCount": "产物 ({count})",
   "@chatArtifactsCount": {
-    "description": "聊天页顶栏对话菜单里打开会话产物页的一项，带产物个数。",
+    "description": "聊天页顶栏对话菜单里打开对话产物页的一项，带产物个数。",
     "placeholders": {
       "count": {
         "type": "int"
@@ -6204,15 +6204,15 @@
   },
   "chatArtifactsTitle": "对话产物",
   "@chatArtifactsTitle": {
-    "description": "会话产物页标题。"
+    "description": "对话产物页标题。"
   },
   "chatArtifactsEmpty": "这个对话还没有产物",
   "@chatArtifactsEmpty": {
-    "description": "会话产物页没有任何产物时的一行。"
+    "description": "对话产物页没有任何产物时的一行。"
   },
   "chatArtifactsOther": "不能在这里预览的文件",
   "@chatArtifactsOther": {
-    "description": "会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
+    "description": "对话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。"
   },
   "chatArtifactLoadFailed": "读不到这份产物：{reason}",
   "@chatArtifactLoadFailed": {

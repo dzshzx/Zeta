@@ -380,7 +380,7 @@ internal fun installImageText(op: DiskImageOp, now: Long): String =
         .joinToString("\n")
 
 /** 每秒变一次的当前时刻（Unix 秒）：让显示的已用时间一直在走。 */
-@Composable internal fun nowSeconds(): Long = rememberNow(1_000) / 1000
+@Composable internal fun nowSeconds(): Long = rememberNow() / 1000
 
 /** 用了多久，如 0:48、3:42、1:05:09。 */
 internal fun clockText(seconds: Long): String {

@@ -23,7 +23,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
-/** 会话产物：聊天页「更多」菜单里的入口、产物页（一排大图、带正文预览的文档卡片、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
+/** 对话产物：聊天页「更多」菜单里的入口、产物页（一排大图、带正文预览的文档卡片、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
 class ArtifactsShots : ShotTest() {
     private fun image(name: String, size: Long) =
         ArtifactInfo(
@@ -178,7 +178,7 @@ class ArtifactsShots : ShotTest() {
                     "产物页示意图",
                     listOf(
                         UserItem("u1", "给产物页出两版示意图"),
-                        AnswerItem("a1", "两版都画好了，放在会话产物里。", streaming = false),
+                        AnswerItem("a1", "两版都画好了，放在对话产物里。", streaming = false),
                     ),
                 )
                 current.core { it.copy(harness = Harnesses.AGY, artifacts = artifacts) }

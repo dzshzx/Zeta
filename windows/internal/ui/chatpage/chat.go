@@ -58,7 +58,7 @@ type chatPane struct {
 	todo todoStrip
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
-	// artifactPreview 排会话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
+	// artifactPreview 排对话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
 	artifactPreview *chatview.Document
 	// slash 是斜杠命令提示（slash.go）。
 	slash slashMenu
@@ -591,7 +591,7 @@ const (
 	chatMenuInset = 12
 )
 
-// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器，有会话产物时还有产物，有会话号时还有复制会话链接。
+// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器，有对话产物时还有产物，有会话号时还有复制对话链接。
 func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil {
 		return
