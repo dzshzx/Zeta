@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.of
+import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
@@ -83,7 +84,7 @@ fun ZetaTheme(
     ) {
         MiuixTheme(controller = controller) {
             CompositionLocalProvider(LocalMiuixBlurEnabled provides windowBackdrop) {
-                Box(Modifier.fillMaxSize()) { content() }
+                ProvideIndicatorClock { Box(Modifier.fillMaxSize()) { content() } }
             }
         }
     }

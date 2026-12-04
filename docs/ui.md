@@ -59,7 +59,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `StatusDot`、`StatusDotLabel`、`StatusDotLabelIndent`（`ui/components/StatusDot.kt`）：圆点后面跟名字（MCP 服务器、成员）时只用圆点；跟一句短的状态字时用 `StatusDotLabel`，字默认和点同色，`mutedText` 时只让点带颜色；下面另起一行要和字对齐时缩进 `StatusDotLabelIndent`。圆点大小、间距、字号都定在零件里。
 - `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色（深色下淡底叠在分组卡的深灰上，不比卡片暗），`permission` 表示缺权限、安全类的提醒，图标换成盾牌，正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
 - `PageMessage`（`PageMessage.kt`）：整页或整块用不了、没有内容时居中放的说明：标题、一段话、还在检查时的转圈、操作、最底下一句小字，各项都可以没有。
-- `LoadingPlaceholder`、`TypingIndicator`、`TypingRow`（`Loading.kt`）：内容还在取时放在内容位置上的转圈（后面可跟一句说明）；模型在回答、子代理在干活时的三个跳点（只在聊天里表示「在等它」，取数据的等待用转圈）；聊天列表或步骤卡片末尾的等待行（跳点后面跟状态）。
+- `LoadingSpinner`、`LoadingPlaceholder`、`TypingIndicator`、`TypingRow`（`Loading.kt`）：全应用统一的低频转圈（外观、转速同 Miuix `InfiniteProgressIndicator`，走 `rememberIndicatorClock()`）；内容还在取时放在内容位置上的转圈（后面可跟一句说明）；模型在回答、子代理在干活时的三个跳点（只在聊天里表示「在等它」，取数据的等待用转圈）；聊天列表或步骤卡片末尾的等待行（跳点后面跟状态）。
 - `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时行首多一个出错图标（和 `NoticeRow` 同一个圆圈感叹号），字仍是说明色，折行时悬挂缩进）；页面底板上的说明用 `FooterHint`。
 
 ### 可折叠块、滚动与动画
@@ -183,4 +183,4 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 浮层（对话框、胶囊、弹窗这类面板）上不用卡片配色 `surfaceContainer`：深色下它和面板底色一样，分不出层次。按钮底用 `secondaryVariant`，提示字 `onSecondaryContainer`；输入框底由 `TextField` 按在不在玻璃面板上自己取（见上面 `TextField`）。
 - 换主题时 Miuix 就地改同一个配色对象，`remember(colorScheme)` 会拿到旧颜色；要按具体的颜色值做键。
 - 截图测试画不出：平滑圆角（着色器裁剪，块会整块空白，截图里可以临时关掉 `LocalSquircleEnabled`）、毛玻璃和玻璃顶栏的渐进模糊、公式。这些装到设备上看。`ScheduleStore`、`NotifyRuleStore` 是进程级单例，同一个 JVM 里前面测试留下的数据会串到后面，用到的测试先清空。
-- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock()`，配 `turn`、`pingPong` 换算（「进行中」的呼吸直接用 `Modifier.breathing`），值只在绘制阶段读；时钟取帧时间，同屏几处提示不管何时出现都同一相位（`IndicatorClockPhaseTest`）；不用 `rememberInfiniteTransition`、`infiniteRepeatable`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。Miuix 的 `InfiniteProgressIndicator` 只用在短暂的加载里。
+- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock()`，配 `turn`、`pingPong` 换算（「进行中」的呼吸直接用 `Modifier.breathing`，转圈统一用 `LoadingSpinner`），值只在绘制阶段读；同一窗口内共用一条时钟协程，同屏几处提示不管何时出现都同一相位（`IndicatorClockPhaseTest`）；不用 `rememberInfiniteTransition`、`infiniteRepeatable` 与 Miuix `InfiniteProgressIndicator`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。

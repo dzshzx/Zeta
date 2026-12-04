@@ -65,8 +65,9 @@ internal fun EdgeGlow(phase: OverlayPhase, visible: Boolean, hidden: Boolean, co
     val revealMs = if (visible) EdgeGlowFadeInMs else EdgeGlowFadeOutMs
     LaunchedEffect(visible) { reveal.animateTo(revealTarget, tween(revealMs)) }
     val running = phase == OverlayPhase.RUNNING
-    // 只在运行时转动；时钟只在绘制阶段读取，每步不重组
-    val clock = if (running) rememberIndicatorClock() else null
+    // 只在运行且可见（或正在淡出）时转动；时钟只在绘制阶段读取，每步不重组
+    val animating = running && !hidden && (visible || reveal.isRunning)
+    val clock = if (animating) rememberIndicatorClock() else null
     val outlineColor =
         phaseAccent(
             if (phase == OverlayPhase.CONTROLLING) OverlayPhase.CONTROLLING

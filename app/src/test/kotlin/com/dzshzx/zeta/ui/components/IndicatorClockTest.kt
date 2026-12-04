@@ -33,6 +33,16 @@ class IndicatorClockTest {
         assertEquals(0.3f, pingPong(150, 600, 0.3f, 1f, delayMs = 150), 0.001f)
     }
 
+    @Test
+    fun nextDelayAvoidsBackToBackFrameAtBoundary() {
+        assertEquals(50L, nextIndicatorDelayMs(0))
+        assertEquals(50L, nextIndicatorDelayMs(50))
+        assertEquals(30L, nextIndicatorDelayMs(20))
+        // 距下一整格不足半步时顺延一格，避免 1 ms 后紧接着下一帧重画
+        assertEquals(51L, nextIndicatorDelayMs(49))
+        assertEquals(74L, nextIndicatorDelayMs(26))
+    }
+
     /**
      * 一直循环的提示动画走 [rememberIndicatorClock]：`rememberInfiniteTransition`、`infiniteRepeatable` 与直接用
      * `InfiniteProgressIndicator` 都会每帧要新画面，手机上回答进行中会一直按刷新率整窗重画。

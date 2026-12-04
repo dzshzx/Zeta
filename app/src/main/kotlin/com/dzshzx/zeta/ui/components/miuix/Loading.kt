@@ -1,10 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -13,9 +13,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
@@ -43,23 +43,27 @@ fun LoadingSpinner(
     size: Dp = ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorSize,
 ) {
     val clock = rememberIndicatorClock()
-    Canvas(modifier.size(size)) {
-        val stroke = ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorStrokeWidth.toPx()
-        val dot = ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorOrbitingDotSize.toPx()
-        val radius = (this.size.minDimension - stroke) / 2f
-        drawCircle(
-            color = color,
-            radius = radius,
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-        val orbit = (radius - 2f * dot).coerceAtLeast(0f)
-        val angle = Math.toRadians(turn(clock.value, 800).toDouble())
-        drawCircle(
-            color = color,
-            radius = dot,
-            center = center + Offset(orbit * cos(angle).toFloat(), orbit * sin(angle).toFloat()),
-        )
-    }
+    Spacer(
+        modifier.size(size).drawWithCache {
+            val stroke =
+                ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorStrokeWidth.toPx()
+            val dot =
+                ProgressIndicatorDefaults.DefaultInfiniteProgressIndicatorOrbitingDotSize.toPx()
+            val ringStyle = Stroke(width = stroke)
+            val radius = (this.size.minDimension - stroke) / 2f
+            val orbit = (radius - 2f * dot).coerceAtLeast(0f)
+            onDrawBehind {
+                drawCircle(color = color, radius = radius, style = ringStyle)
+                val angle = Math.toRadians(turn(clock.value, 800).toDouble())
+                drawCircle(
+                    color = color,
+                    radius = dot,
+                    center =
+                        center + Offset(orbit * cos(angle).toFloat(), orbit * sin(angle).toFloat()),
+                )
+            }
+        },
+    )
 }
 
 /**

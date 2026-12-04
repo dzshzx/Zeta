@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
+import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -276,63 +277,67 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
         if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
             pages.open(AppPage.Settings)
     }
-    ConversationSidePaneScaffold(
-        visible = paneOpen,
-        backHandlerEnabled = !pages.any,
-        onOpen = {
-            paneOpen = true
-            hub.sessionList.refresh()
-        },
-        onDismiss = { paneOpen = false },
-        pane = { width, revealed, modifier ->
-            SessionPane(
-                width = width,
-                sessions = hub.sessionList.sessions,
-                currentSessionId = hub.current.sessionId,
-                revealed = revealed,
-                statusOf = hub::sessionStatus,
-                onNewChat = {
-                    hub.startNew()
-                    paneOpen = false
-                },
-                onOpen = {
-                    hub.open(it)
-                    paneOpen = false
-                },
-                onDelete = hub.sessionList::delete,
-                onRename = hub.sessionList::rename,
-                onArchive = hub.sessionList::archive,
-                onOpenSettings = { pages.open(AppPage.Settings) },
-                onOpenBackgroundTasks = {
-                    pages.open(AppPage.Tasks(AllConversations))
-                    paneOpen = false
-                },
-                modifier = modifier,
-            )
-        },
-    ) {
-        ChatScreen(
-            hub = hub,
-            onOpenPane = {
+    CompositionLocalProvider(LocalIndicatorsActive provides !pages.any) {
+        ConversationSidePaneScaffold(
+            visible = paneOpen,
+            backHandlerEnabled = !pages.any,
+            onOpen = {
                 paneOpen = true
                 hub.sessionList.refresh()
             },
-            onOpenSettings = { pages.open(AppPage.Settings) },
-            onOpenInstall = { pages.open(AppPage.Install) },
-            onOpenLogin = { pages.open(AppPage.Login(it)) },
-            onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
-            onOpenTasks = { pages.open(AppPage.Tasks(it)) },
-            onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
-            onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
-            onOpenSubagent = { conversation, use ->
-                pages.open(AppPage.Subagent(conversation, use))
+            onDismiss = { paneOpen = false },
+            pane = { width, revealed, modifier ->
+                SessionPane(
+                    width = width,
+                    sessions = hub.sessionList.sessions,
+                    currentSessionId = hub.current.sessionId,
+                    revealed = revealed,
+                    statusOf = hub::sessionStatus,
+                    onNewChat = {
+                        hub.startNew()
+                        paneOpen = false
+                    },
+                    onOpen = {
+                        hub.open(it)
+                        paneOpen = false
+                    },
+                    onDelete = hub.sessionList::delete,
+                    onRename = hub.sessionList::rename,
+                    onArchive = hub.sessionList::archive,
+                    onOpenSettings = { pages.open(AppPage.Settings) },
+                    onOpenBackgroundTasks = {
+                        pages.open(AppPage.Tasks(AllConversations))
+                        paneOpen = false
+                    },
+                    modifier = modifier,
+                )
             },
-            paneOpen = paneOpen,
-            onOpenClaudeConfig = { conversation, command ->
-                val cwd = conversation.cwd.takeIf { command == ClaudeConfigCommand.Permissions }
-                pages.open(AppPage.ClaudeConfig(conversation.backend, cwd, conversation.harness))
-            },
-        )
+        ) {
+            ChatScreen(
+                hub = hub,
+                onOpenPane = {
+                    paneOpen = true
+                    hub.sessionList.refresh()
+                },
+                onOpenSettings = { pages.open(AppPage.Settings) },
+                onOpenInstall = { pages.open(AppPage.Install) },
+                onOpenLogin = { pages.open(AppPage.Login(it)) },
+                onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
+                onOpenTasks = { pages.open(AppPage.Tasks(it)) },
+                onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
+                onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
+                onOpenSubagent = { conversation, use ->
+                    pages.open(AppPage.Subagent(conversation, use))
+                },
+                paneOpen = paneOpen,
+                onOpenClaudeConfig = { conversation, command ->
+                    val cwd = conversation.cwd.takeIf { command == ClaudeConfigCommand.Permissions }
+                    pages.open(
+                        AppPage.ClaudeConfig(conversation.backend, cwd, conversation.harness),
+                    )
+                },
+            )
+        }
     }
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键
     BackHandler(enabled = pages.any) {

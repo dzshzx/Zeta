@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,8 +19,10 @@ class IndicatorClockPhaseTest : ShotTest() {
         var first: State<Long>? = null
         var later: State<Long>? = null
         compose.setContent {
-            first = rememberIndicatorClock()
-            if (second) later = rememberIndicatorClock()
+            ProvideIndicatorClock {
+                first = rememberIndicatorClock()
+                if (second) later = rememberIndicatorClock()
+            }
         }
         compose.mainClock.advanceTimeBy(330)
         compose.runOnUiThread { second = true }
@@ -27,5 +30,20 @@ class IndicatorClockPhaseTest : ShotTest() {
         val a = first!!.value
         assertTrue("时钟没走", a > 0)
         assertEquals(a, later!!.value)
+    }
+
+    @Test
+    fun inactiveSubtreeDoesNotAdvanceClock() {
+        compose.mainClock.autoAdvance = false
+        var clock: State<Long>? = null
+        compose.setContent {
+            ProvideIndicatorClock {
+                CompositionLocalProvider(LocalIndicatorsActive provides false) {
+                    clock = rememberIndicatorClock()
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(500)
+        assertEquals(0L, clock!!.value)
     }
 }

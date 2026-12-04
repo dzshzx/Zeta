@@ -25,6 +25,7 @@ import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Constraints
+import com.dzshzx.zeta.ui.components.nextIndicatorDelayMs
 import java.text.BreakIterator
 import java.util.Locale
 import kotlin.math.ceil
@@ -159,7 +160,8 @@ class SmoothTextRevealCoordinator {
         var previousFrameNanos = withFrameNanos { it }
         while (currentCoroutineContext().isActive) {
             if (firstPendingRecord() == null) break
-            delay(REVEAL_FRAME_DELAY_MILLIS)
+            // 对齐到 IndicatorClock 的 50 ms 整格，避免流式显现与提示动画错相叠出 ~40 fps
+            delay(nextIndicatorDelayMs(previousFrameNanos / 1_000_000L))
             val frameNanos = withFrameNanos { it }
             val elapsedSeconds =
                 ((frameNanos - previousFrameNanos) / NANOS_PER_SECOND).coerceIn(
@@ -633,8 +635,5 @@ fun advanceSmoothReveal(
 
 private const val NANOS_PER_SECOND = 1_000_000_000f
 private const val MAX_FRAME_DELTA_SECONDS = 0.1f
-
-/** 两次推进之间先等这么久再等下一帧：60 Hz 的屏上每三帧推进一次，120 Hz 的约每六帧，都在 20 帧每秒上下。 */
-private const val REVEAL_FRAME_DELAY_MILLIS = 42L
 private const val BASE_REVEAL_GRAPHEMES_PER_SECOND = 36f
 private const val TARGET_CATCH_UP_SECONDS = 0.20f
