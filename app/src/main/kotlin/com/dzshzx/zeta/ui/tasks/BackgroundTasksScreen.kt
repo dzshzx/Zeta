@@ -30,11 +30,12 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
-import com.dzshzx.zeta.core.clipLine
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.core.formatElapsed
+import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -78,14 +79,14 @@ private fun SwarmEntriesGroup(
         conversations.forEach { c ->
             val swarm = c.swarm ?: return@forEach
             item(key = "swarm:${c.key}") {
-                val title = TaskLabels.collapseWhitespace(swarm.title.ifBlank { c.label() })
+                val title = swarm.title.ifBlank { c.label() }.singleLine()
                 val conversation =
                     if (all && conversations.size > 1) {
                         taskGroupTitle(c, all = true, current = c === current)
                     } else {
                         null
                     }
-                val summary = TaskLabels.collapseWhitespace(swarmEntrySummary(swarm, conversation))
+                val summary = swarmEntrySummary(swarm, conversation).singleLine()
                 val alertText =
                     swarm.alertCount.takeIf { it > 0 }?.let { Strings.tasksStripSwarmAlerts(it) }
                 ListRow(
@@ -251,8 +252,8 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
                     )
                 val summary = "${com.dzshzx.zeta.core.Harnesses.title(c.harness)} · $baseSummary"
                 ListRow(
-                    title = TaskLabels.collapseWhitespace(c.label()),
-                    summary = TaskLabels.collapseWhitespace(summary),
+                    title = c.label().singleLine(),
+                    summary = summary.singleLine(),
                     onClick = { onOpenConversation(c.openKey) },
                 )
             }
@@ -329,8 +330,12 @@ private fun TaskPage(
  */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
+    val title =
+        remember(task.description, task.command, task.kind, task.agentType, task.type) {
+            TaskLabels.title(task)
+        }
     ListRow(
-        title = TaskLabels.title(task),
+        title = title,
         summary = TaskLabels.kind(task),
         summaryMaxLines = 1,
         meta = TaskLabels.elapsed(task, elapsedNow(task)),
@@ -398,7 +403,7 @@ private fun TaskDetail(
 
 /** 停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。 */
 internal fun stopSummary(task: BackgroundTask): String =
-    TaskLabels.title(task).clipLine(80) +
+    TaskLabels.title(task).clipChars(80, "…") +
         if (task.kind == TaskKind.Agent) "\n" + Strings.tasksStopAgentNote() else ""
 
 /** 任务的概要：说明、状态、用时，子代理还有类型、工具调用、在做什么；所属对话。 运行中最后是停止：输出在下面一直变长，按钮放在最后会被挤着走，点不准，所以放在这组里。 */
@@ -411,7 +416,11 @@ private fun TaskInfoGroup(
 ) {
     PreferenceGroup {
         item(key = "title") {
-            if (task.command != null) {
+            val command = task.command?.trim()
+            val repeatsCommand =
+                !command.isNullOrEmpty() &&
+                    (task.description.isBlank() || task.description.trim() == command)
+            if (repeatsCommand) {
                 ListRow(title = TaskLabels.title(task), titleMaxLines = 2, showArrow = false)
             } else {
                 BasicComponent(title = task.description.trim().ifBlank { TaskLabels.title(task) })
@@ -595,13 +604,13 @@ private fun swarmStripDetail(
     activeSwarm: List<SwarmMember>,
     namesColor: Color,
 ): AnnotatedString = buildAnnotatedString {
-    val title = swarm?.title?.let(TaskLabels::collapseWhitespace)?.takeIf { it.isNotEmpty() }
+    val title = swarm?.title?.singleLine()?.takeIf { it.isNotEmpty() }
     title?.let(::append)
     if (swarm?.remoteUnsupported != true && activeSwarm.isNotEmpty()) {
         withStyle(SpanStyle(color = namesColor)) {
             append(
                 activeSwarm.joinToString(" · ", prefix = if (title != null) " · " else "") {
-                    TaskLabels.collapseWhitespace(it.name)
+                    it.name.singleLine()
                 },
             )
         }
@@ -611,7 +620,7 @@ private fun swarmStripDetail(
 
 private fun stripDetail(task: BackgroundTask): String {
     val title = TaskLabels.title(task)
-    val progress = task.progress?.let(TaskLabels::collapseWhitespace).orEmpty()
+    val progress = task.progress?.singleLine().orEmpty()
     return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
 }
 

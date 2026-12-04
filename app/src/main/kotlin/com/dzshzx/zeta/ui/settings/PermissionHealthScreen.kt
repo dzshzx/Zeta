@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -135,7 +136,7 @@ private fun PermissionRow(
     clickable: Boolean,
     onClick: () -> Unit,
 ) {
-    val value: @Composable () -> Unit = {
+    val value: @Composable RowScope.() -> Unit = {
         PreferenceValue(
             if (busy) Strings.settingsPermWorking() else entry.value,
             color = if (busy) Color.Unspecified else permissionStatusColor(entry.status),
@@ -145,14 +146,14 @@ private fun PermissionRow(
         ArrowPreference(
             title = entry.title,
             summary = entry.summary,
-            endActions = { value() },
+            endActions = value,
             onClick = onClick,
         )
     } else {
         BasicComponent(
             title = entry.title,
             summary = entry.summary,
-            endActions = { value() },
+            endActions = value,
             onClick = if (clickable) onClick else null,
         )
     }

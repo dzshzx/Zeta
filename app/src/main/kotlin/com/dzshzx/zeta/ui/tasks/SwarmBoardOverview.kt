@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -202,12 +203,8 @@ private fun memberStatusWord(row: RosterMember): String =
     }
 
 @Composable
-private fun MemberStatusValue(row: RosterMember, word: String, modifier: Modifier = Modifier) {
-    PreferenceValue(
-        word,
-        modifier = modifier,
-        color = statusTextColor(row.alert ?: row.status.textTone),
-    )
+private fun RowScope.MemberStatusValue(row: RosterMember, word: String) {
+    PreferenceValue(word, color = statusTextColor(row.alert ?: row.status.textTone))
 }
 
 @Composable
@@ -271,7 +268,7 @@ private fun SwarmMemberRow(row: RosterMember, onOpen: (() -> Unit)?) {
     val member = row.member
     BasicComponent(
         endActions = {
-            MemberStatusValue(row, memberStatusWord(row), Modifier.weight(1f, fill = false))
+            MemberStatusValue(row, memberStatusWord(row))
             if (onOpen != null) RowArrow()
         },
         onClick = onOpen,

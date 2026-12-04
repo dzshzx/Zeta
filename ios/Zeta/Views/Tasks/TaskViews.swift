@@ -72,7 +72,7 @@ struct BackgroundTasksView: View {
                                 harness: chat.harness, title: model.harness(chat.harness, on: chat.backend).names.title,
                                 live: true)
                             VStack(alignment: .leading, spacing: 2) {
-                                let title = TaskInfo.singleLine(chat.title)
+                                let title = chat.title.singleLine
                                 Text(title.isEmpty ? chat.id : title).lineLimit(1)
                                 Text(describe(chat)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -156,7 +156,7 @@ private struct TaskRows: View {
                 }
             }
         } header: {
-            Text("当前对话：\(TaskInfo.singleLine(title))").lineLimit(1)
+            Text("当前对话：\(title.singleLine)").lineLimit(1)
         }
     }
 }
@@ -267,8 +267,10 @@ struct TaskDetailView: View {
                 }
             }
         } header: {
-            let hasCommand = task.command.map { !$0.isEmpty } ?? false
-            Text(task.title).lineLimit(hasCommand ? 2 : nil)
+            let command = task.command?.singleLine ?? ""
+            let desc = task.description.singleLine
+            let repeatsCommand = !command.isEmpty && (desc.isEmpty || desc == command)
+            Text(task.title).lineLimit(repeatsCommand ? 2 : nil)
         }
     }
 

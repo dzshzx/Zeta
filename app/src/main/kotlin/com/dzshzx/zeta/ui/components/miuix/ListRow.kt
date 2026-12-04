@@ -33,7 +33,7 @@ fun ListRow(
     BasicComponent(
         modifier = modifier,
         enabled = enabled,
-        endActions = listRowEndActions(endText, endTextColor, showArrow, enabled),
+        endActions = { ListRowEndActions(endText, endTextColor, showArrow, enabled) },
         onClick = onClick,
     ) {
         Text(
@@ -65,22 +65,15 @@ fun ListRow(
     }
 }
 
-private fun listRowEndActions(
+@Composable
+private fun RowScope.ListRowEndActions(
     endText: String?,
     endTextColor: Color,
     showArrow: Boolean,
     enabled: Boolean,
-): @Composable RowScope.() -> Unit {
-    if (endText == null && !showArrow) return {}
-    return {
-        if (endText != null) {
-            PreferenceValue(
-                text = endText,
-                modifier = Modifier.weight(1f, fill = false),
-                color = endTextColor,
-                enabled = enabled,
-            )
-        }
-        if (showArrow) RowArrow()
+) {
+    if (endText != null) {
+        PreferenceValue(text = endText, color = endTextColor, enabled = enabled)
     }
+    if (showArrow) RowArrow()
 }

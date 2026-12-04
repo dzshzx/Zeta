@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"strings"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/attach"
@@ -36,7 +37,7 @@ func taskPageTitle(t tasks.Task) string {
 	if t.Kind == tasks.KindAgent {
 		return locales.TasksKindAgent()
 	}
-	return taskKind(t)
+	return tasks.SingleLine(taskKind(t))
 }
 
 // taskTitle 是一行标题：优先压平后的任务说明，没有说明就取命令首行非空白文字，都没有时说种类。
@@ -49,7 +50,7 @@ func taskTitle(t tasks.Task) string {
 			return s
 		}
 	}
-	return taskKind(t)
+	return tasks.SingleLine(taskKind(t))
 }
 
 // taskState 是任务状态的说法和颜色档位（子代理页照它说，见 subagentState）。stopping：正在停止。
@@ -97,7 +98,7 @@ const maxStopSummaryTitleRunes = 80
 
 // stopSummary 是停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。
 func stopSummary(t tasks.Task) string {
-	title := clipRunes(tasks.SingleLine(taskTitle(t)), maxStopSummaryTitleRunes)
+	title := clipRunes(taskTitle(t), maxStopSummaryTitleRunes)
 	if t.Kind == tasks.KindAgent {
 		return locales.TasksStopAgentNote(title)
 	}
@@ -105,11 +106,10 @@ func stopSummary(t tasks.Task) string {
 }
 
 func clipRunes(s string, limit int) string {
-	runes := []rune(s)
-	if len(runes) <= limit {
+	if len(s) <= limit || utf8.RuneCountInString(s) <= limit {
 		return s
 	}
-	return string(runes[:limit]) + "…"
+	return string([]rune(s)[:limit]) + "…"
 }
 
 // conversationState 是后台对话一行的状态（同手机版 TaskLabels.conversation，桌面版没有定时任务，不带它的名字）：

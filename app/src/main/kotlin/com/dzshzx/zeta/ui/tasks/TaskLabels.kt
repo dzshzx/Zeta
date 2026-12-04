@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.formatElapsed
+import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 
 /** 后台任务面板上的说法。纯函数，单元测试在 TaskLabelsTest。 */
@@ -23,19 +24,15 @@ object TaskLabels {
     fun page(task: BackgroundTask): String =
         if (task.kind == TaskKind.Agent) Strings.tasksKindAgent() else kind(task)
 
-    private val WHITESPACE_RUN = Regex("\\s+")
-
-    /** 将换行与连续空白压成单个空格并去掉首尾空白，供列表标题、底部任务条等单行/限行文本使用。 */
-    internal fun collapseWhitespace(text: String): String = text.replace(WHITESPACE_RUN, " ").trim()
-
     /** 一行标题：任务说明；没有说明就用命令的第一行，换行与连续空白统一压平。 */
     fun title(task: BackgroundTask): String =
-        collapseWhitespace(task.description)
+        task.description
+            .singleLine()
             .ifEmpty {
                 task.command
                     ?.lineSequence()
                     ?.firstOrNull { it.isNotBlank() }
-                    ?.let(::collapseWhitespace)
+                    ?.singleLine()
                     .orEmpty()
             }
             .ifEmpty { kind(task) }
@@ -59,9 +56,6 @@ object TaskLabels {
         return if (task.running) Strings.tasksSummaryRunning(time)
         else Strings.tasksSummaryTook(time)
     }
-
-    /** 列表里的说明行：“后台命令 · 已运行 2 分 05 秒”“子代理 · 用时 6 秒”。状态（运行中、已完成）在行尾，带状态色（[state]）。 */
-    fun summary(task: BackgroundTask, now: Long): String = kind(task) + " · " + elapsed(task, now)
 
     /** 侧栏入口和后台对话一行的状态：在回答、等确认、后台任务在跑，都没有就是快要收起了。 */
     fun conversation(busy: Boolean, waiting: Boolean, tasks: Int, schedule: String?): String {

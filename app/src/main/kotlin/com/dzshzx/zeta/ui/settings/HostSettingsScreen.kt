@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -344,7 +345,7 @@ internal data class HostState(val text: String, val bad: Boolean = false)
 
 /** 设置行右侧的 [HostState]：要红字的用错误色。 */
 @Composable
-internal fun HostStateValue(state: HostState) {
+internal fun RowScope.HostStateValue(state: HostState) {
     PreferenceValue(
         state.text,
         color = if (state.bad) MiuixTheme.colorScheme.error else Color.Unspecified,

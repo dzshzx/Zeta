@@ -178,7 +178,7 @@ func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 				break
 			}
 		}
-		detail := tasks.SingleLine(taskTitle(latest))
+		detail := taskTitle(latest)
 		if p := tasks.SingleLine(latest.Progress); p != "" && p != detail {
 			detail += " · " + p
 		}

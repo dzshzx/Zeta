@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.Backends
@@ -567,7 +566,7 @@ private fun SessionUsageRow(
         titleColor = titleColor,
         summary = detail,
         endActions = {
-            PreferenceValue(Storage.size(usage.bytes), Modifier.weight(1f, fill = false))
+            PreferenceValue(Storage.size(usage.bytes))
             if (summary != null) RowArrow()
         },
         onClick = onClick,
