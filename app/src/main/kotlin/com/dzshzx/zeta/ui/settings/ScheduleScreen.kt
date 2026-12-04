@@ -878,12 +878,6 @@ private fun WeekdayPicker(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Un
     }
 }
 
-/** 点了弹出选择对话框（时间、日期、间隔）的一行：右边是当前值，后面一个箭头表示能点（值的颜色和只读的值一样，光靠它看不出能点）。 定时任务和通知触发的编辑页共用。 */
-@Composable
-internal fun ValuePickerRow(title: String, value: String, onClick: () -> Unit) {
-    ArrowPreference(title = title, endActions = { PreferenceValue(value) }, onClick = onClick)
-}
-
 /** 选时间（时、分）的对话框：两列滚轮，各自循环滚动。放在页面的 dialogs 里。 */
 @Composable
 internal fun TimeDialog(

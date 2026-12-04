@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -411,7 +412,7 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                 }
             report == null && view.scanFailed ->
                 item { ErrorRow(Strings.settingsStorageCountFailed()) }
-            report == null -> item { LoadingRow(Strings.commonReading()) }
+            report == null -> item { LoadingRow() }
             report.projects.isEmpty() ->
                 item {
                     EmptyRow(Strings.settingsStorageNoSessions())
@@ -516,7 +517,7 @@ internal fun ProjectSessionsPage(
                         }
                     sessions == null ->
                         item {
-                            LoadingRow(Strings.commonReading())
+                            LoadingRow()
                         }
                     sessions.isEmpty() ->
                         item {
@@ -560,23 +561,16 @@ private fun SessionUsageRow(
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
     val detail = sessionUsageDetail(usage, summary, dateFormat)
-    if (summary != null) {
-        ArrowPreference(
-            title = title,
-            titleColor = titleColor,
-            summary = detail,
-            endActions = { PreferenceValue(Storage.size(usage.bytes)) },
-            onClick = onClick,
-        )
-    } else {
-        BasicComponent(
-            title = title,
-            titleColor = titleColor,
-            summary = detail,
-            endActions = { PreferenceValue(Storage.size(usage.bytes)) },
-            onClick = onClick,
-        )
-    }
+    BasicComponent(
+        title = title,
+        titleColor = titleColor,
+        summary = detail,
+        endActions = {
+            PreferenceValue(Storage.size(usage.bytes))
+            if (summary != null) RowArrow()
+        },
+        onClick = onClick,
+    )
 }
 
 /** 会话一行的说明：最后更新的时间，进行中、已归档的注明；侧栏里没有的带上 id 的开头。 */

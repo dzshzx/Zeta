@@ -46,7 +46,7 @@ internal fun AgySidecarsScreen(
                         loadPendingItem(
                             state.loadError,
                             Strings.setupAgySidecarsLoadFailed(),
-                            state::retry,
+                            state::reload,
                         )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgySidecarsEmpty(), "") }
                     else ->

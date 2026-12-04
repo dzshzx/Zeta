@@ -98,7 +98,7 @@ fun FooterHint(summary: String, modifier: Modifier = Modifier) {
 
 /** 分组卡片里的一行「正在读取」，右边转圈。放在 [PreferenceGroup] 的 `item { }` 里，内容到了换成真正的行。 */
 @Composable
-fun LoadingRow(text: String = Strings.setupClaudeLoading()) {
+fun LoadingRow(text: String = Strings.commonReading()) {
     BasicComponent(title = text, endActions = { InfiniteProgressIndicator() })
 }
 

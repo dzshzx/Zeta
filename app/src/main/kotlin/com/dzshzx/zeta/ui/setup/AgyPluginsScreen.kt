@@ -96,7 +96,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                         loadPendingItem(
                             state.loadError,
                             Strings.setupAgyPluginsLoadFailed(),
-                            state::retry,
+                            state::reload,
                         )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgyPluginsEmpty(), "") }
                     else ->

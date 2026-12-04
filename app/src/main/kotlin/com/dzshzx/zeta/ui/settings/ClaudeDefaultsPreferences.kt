@@ -27,7 +27,6 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
@@ -233,10 +232,10 @@ internal fun DefaultEffortEntry(
 ) {
     val defaults = hub.claudeDefaults(backend, harness) ?: return
     val choices = hub.modelChoices(backend, harness)
-    ArrowPreference(
-        title = Strings.settingsDefaultsEffort(),
-        endActions = { PreferenceValue(effortSummary(defaults, choices, harness)) },
-        onClick = onOpen,
+    ValuePickerRow(
+        Strings.settingsDefaultsEffort(),
+        effortSummary(defaults, choices, harness),
+        onOpen,
     )
 }
 

@@ -1,18 +1,18 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
-import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
@@ -29,29 +29,19 @@ import org.junit.Test
  * 读不出来时卡片里是一行带重试的出错行，不弹框。连核心失败的结果在后台线程上投回来，先等出错行出现。
  */
 class SetupClaudeShots : ShotTest() {
-    /** 等读取失败的结果投回来、页面上出现 [text]：每轮时钟走一帧，10 秒内等不到就失败。 */
-    private fun AndroidComposeTestRule<*, *>.awaitText(text: String) =
-        awaitMain(10_000) {
-            mainClock.advanceTimeByFrame()
-            onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
-        }
+    /** 等后台线程投回来的结果落到界面上：有（[present]）或没有了匹配 [matcher] 的节点。 */
+    private fun awaitNodes(matcher: SemanticsMatcher, present: Boolean = true) = awaitUi {
+        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present
+    }
 
     /** 等列表读完（「正在读取…」那一行没了）。 */
     private val awaitLoaded: AndroidComposeTestRule<*, *>.() -> Unit = {
-        awaitMain(10_000) {
-            mainClock.advanceTimeByFrame()
-            onAllNodesWithText(Strings.setupClaudeLoading()).fetchSemanticsNodes().isEmpty()
-        }
+        awaitNodes(hasText(Strings.commonReading()), present = false)
     }
 
     /** 等读取失败的出错行出现：行尾的重试键在，说明不再是「正在读取…」。 */
     private val awaitLoadError: AndroidComposeTestRule<*, *>.() -> Unit = {
-        awaitMain(10_000) {
-            mainClock.advanceTimeByFrame()
-            onAllNodesWithContentDescription(Strings.commonRetry())
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
+        awaitNodes(hasContentDescription(Strings.commonRetry()))
     }
 
     @Test
@@ -82,7 +72,7 @@ class SetupClaudeShots : ShotTest() {
     @Test
     fun mcpNoEnv() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-mcp-no-env", prepare = { awaitText(Strings.setupGoToSetup()) }) {
+        shoot("claude-mcp-no-env", prepare = { awaitNodes(hasText(Strings.setupGoToSetup())) }) {
             CompositionLocalProvider(LocalHostSetup provides {}) {
                 ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
             }
@@ -99,7 +89,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-mcp-add",
             prepare = {
                 awaitLoaded()
-                onNodeWithContentDescription(Strings.setupMcpAdd()).performClick()
+                tapNode(onNodeWithContentDescription(Strings.setupMcpAdd()))
             },
         ) {
             ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
@@ -123,8 +113,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-agent-editor",
             prepare = {
                 awaitLoaded()
-                onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
-                mainClock.advanceTimeBy(600)
+                tapNode(onNodeWithContentDescription(Strings.setupAgentsNew()))
                 onNodeWithText(Strings.setupAgentsEffort()).assertExists()
             },
         ) {
@@ -141,8 +130,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-agent-editor-effort",
             prepare = {
                 awaitLoaded()
-                onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
-                mainClock.advanceTimeBy(600)
+                tapNode(onNodeWithContentDescription(Strings.setupAgentsNew()))
                 onNodeWithText(Strings.setupAgentsEffort()).scrollIntoView()
                 tap(Strings.setupAgentsEffort())
                 onNode(hasText(Strings.coreEffortXHigh()) and IsPlaced).assertExists()
@@ -163,10 +151,7 @@ class SetupClaudeShots : ShotTest() {
         shoot(
             "claude-document",
             prepare = {
-                awaitMain(10_000) {
-                    mainClock.advanceTimeByFrame()
-                    onAllNodesWithText(Strings.setupClaudeEdit()).fetchSemanticsNodes().isNotEmpty()
-                }
+                awaitNodes(hasText(Strings.setupClaudeEdit()))
                 tap(Strings.setupClaudeEdit())
                 // 预览和编辑之间有个淡入淡出，时钟拨过去编辑框才在
                 mainClock.advanceTimeBy(1000)
@@ -174,17 +159,7 @@ class SetupClaudeShots : ShotTest() {
                 onNode(hasSetTextAction()).performTextInput("回答用中文。\n改代码前先说明打算怎么改。")
             },
         ) {
-            ConfigDocumentEditor(
-                client = ClaudeConfigCore.of(hub, hub.backend),
-                path = "/home/dzshzx/.claude/CLAUDE.md",
-                title = "用户指令",
-                fileLabel = "CLAUDE.md",
-                placeholder = "比如：回答用中文",
-                onBack = {},
-                onSaved = {},
-                deleteTitle = "删除这条记忆",
-                onDelete = {},
-            )
+            SampleDocument(hub, onDelete = {})
         }
     }
 
@@ -192,26 +167,35 @@ class SetupClaudeShots : ShotTest() {
     @Test
     fun documentEditorLoadFailed() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-document-load-failed", prepare = awaitLoadError) {
-            ConfigDocumentEditor(
-                client = ClaudeConfigCore.of(hub, hub.backend),
-                path = "/home/dzshzx/.claude/CLAUDE.md",
-                title = "用户指令",
-                fileLabel = "CLAUDE.md",
-                placeholder = "比如：回答用中文",
-                onBack = {},
-                onSaved = {},
-            )
-        }
+        shoot("claude-document-load-failed", prepare = awaitLoadError) { SampleDocument(hub) }
     }
 
     /** 读不出规则时：卡片里一行带重试的出错行，写着读取失败的原因；下面各组不显示。 */
     @Test
     fun permissions() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-permissions", prepare = { awaitText(Strings.setupToolPermCantRead()) }) {
+        shoot(
+            "claude-permissions",
+            prepare = { awaitNodes(hasText(Strings.setupToolPermCantRead())) },
+        ) {
             ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
         }
+    }
+
+    /** 两张文档编辑页图共用的样例：用户指令 CLAUDE.md；给了 [onDelete] 时顶栏有删除。 */
+    @Composable
+    private fun SampleDocument(hub: ConversationHub, onDelete: (() -> Unit)? = null) {
+        ConfigDocumentEditor(
+            client = ClaudeConfigCore.of(hub, hub.backend),
+            path = "/home/dzshzx/.claude/CLAUDE.md",
+            title = "用户指令",
+            fileLabel = "CLAUDE.md",
+            placeholder = "比如：回答用中文",
+            onBack = {},
+            onSaved = {},
+            deleteTitle = "删除这条记忆",
+            onDelete = onDelete,
+        )
     }
 
     private companion object {

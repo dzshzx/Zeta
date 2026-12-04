@@ -71,7 +71,7 @@ internal fun CliEnvGroup(
         item {
             ValueRow(
                 Strings.setupVersion(),
-                version?.ifBlank { Strings.setupNotInstalled() } ?: "…",
+                version?.ifBlank { Strings.setupNotInstalled() } ?: Strings.commonReading(),
             )
         }
         if (missing) {

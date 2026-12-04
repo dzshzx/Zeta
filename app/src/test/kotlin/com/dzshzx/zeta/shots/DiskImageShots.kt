@@ -42,6 +42,13 @@ class DiskImageShots : ShotTest() {
     // 复制到 4.5 GB / 10.1 GB，用了两分钟
     private val copying = op("copy", 4_718_592L to 10_590_617L, stepSeconds = 120)
 
+    /** 还没查到状态（这里没有 root，一直查不到）：状态一行写「正在读取…」。 */
+    @Test
+    fun reading() {
+        val hub = Fixtures.readyHub(app)
+        shoot("disk-image-reading") { DiskImageScreen(hub = hub, onBack = {}) }
+    }
+
     /** 页面每次打开都会重新查一遍（没有 root，查出来是空的），查完再把状态摆上去。 */
     @Test
     fun copying() {

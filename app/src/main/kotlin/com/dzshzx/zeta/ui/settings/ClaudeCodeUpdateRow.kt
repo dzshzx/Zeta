@@ -57,7 +57,9 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
         summary = cliRowSummary(busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
-            PreferenceValue(cliVersionLabel(loaded, version), enabled = usable)
+            cliVersionLabel(reading = ready && !loaded && note == null, loaded, version)?.let {
+                PreferenceValue(it, enabled = usable)
+            }
         },
         enabled = usable,
         onClick = {
@@ -111,8 +113,13 @@ private fun cliActionError(action: CliAction, error: Throwable): String =
     if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
     else Strings.settingsClaudeUpdateFailed(error.problem())
 
-private fun cliVersionLabel(loaded: Boolean, version: String?): String =
-    if (!loaded) "…" else version ?: Strings.commonNotInstalled()
+/** 右边的版本：读到了写版本或未安装，正在读写「正在读取…」；主机没就绪、读取失败（说明里写了原因）时不写。 */
+private fun cliVersionLabel(reading: Boolean, loaded: Boolean, version: String?): String? =
+    when {
+        loaded -> version ?: Strings.commonNotInstalled()
+        reading -> Strings.commonReading()
+        else -> null
+    }
 
 private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boolean): String =
     when {

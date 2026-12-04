@@ -323,7 +323,7 @@ private fun AccountsGroup(
         footer = Strings.settingsAccountsFooter(desc.command, desc.configDir),
     ) {
         when {
-            state == null -> item { LoadingRow(Strings.settingsAccountsLoading()) }
+            state == null -> item { LoadingRow() }
             !state.loggedIn && state.relay == null && state.all.isEmpty() ->
                 item { EmptyRow(Strings.settingsAccountsNone()) }
         }

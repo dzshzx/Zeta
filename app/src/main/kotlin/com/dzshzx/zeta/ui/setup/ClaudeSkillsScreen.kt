@@ -55,33 +55,15 @@ internal fun ClaudeSkillsScreen(
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var list by remember { mutableStateOf<SkillList?>(null) }
+    val state = rememberConfigState<SkillList>()
     var importing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var pending by remember { mutableStateOf<Pair<PickedZip, SkillImport.Exists>?>(null) }
     var deleting by remember { mutableStateOf<SkillInfo?>(null) }
     var describing by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var reloads by remember { mutableStateOf(0) }
     val operating = importing || busy != null
 
-    LaunchedEffect(reloads, harness) {
-        scope.runConfig({ client.skills() }) { result ->
-            result.settleLoad(
-                list != null,
-                Strings.setupSkillsLoadFailed(),
-                onLoadError = { loadError = it },
-                onNotice = { notice = it },
-            ) {
-                list = it
-            }
-        }
-    }
-    val reload: () -> Unit = {
-        loadError = null
-        reloads++
-    }
+    LaunchedEffect(harness) { state.load(Strings.setupSkillsLoadFailed()) { client.skills() } }
 
     fun install(zip: PickedZip, replace: Boolean) {
         importing = true
@@ -92,13 +74,13 @@ internal fun ClaudeSkillsScreen(
                     when (it) {
                         is SkillImport.Exists -> pending = zip to it
                         is SkillImport.Installed -> {
-                            notice = installedNotice(it)
-                            reload()
+                            state.notice = installedNotice(it)
+                            state.reload()
                         }
                     }
                 }
                 .onFailure {
-                    notice = ConfigNotice(Strings.setupSkillsInstallFailed(), it.problem())
+                    state.notice = ConfigNotice(Strings.setupSkillsInstallFailed(), it.problem())
                 }
         }
     }
@@ -112,7 +94,8 @@ internal fun ClaudeSkillsScreen(
                 result
                     .onSuccess { install(it, replace = false) }
                     .onFailure {
-                        notice = ConfigNotice(Strings.setupSkillsInstallFailed(), it.problem())
+                        state.notice =
+                            ConfigNotice(Strings.setupSkillsInstallFailed(), it.problem())
                     }
             }
         }
@@ -127,14 +110,14 @@ internal fun ClaudeSkillsScreen(
         scope.runConfig({ client.setSkillEnabled(skill, enabled) }) { result ->
             busy = null
             result.onFailure {
-                notice =
+                state.notice =
                     ConfigNotice(
                         if (enabled) Strings.setupSkillsEnableFailed()
                         else Strings.setupSkillsDisableFailed(),
                         it.problem(),
                     )
             }
-            reload()
+            state.reload()
         }
     }
 
@@ -143,9 +126,9 @@ internal fun ClaudeSkillsScreen(
         scope.runConfig({ client.deleteSkill(skill.name) }) { result ->
             busy = null
             result.onFailure {
-                notice = ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
+                state.notice = ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
             }
-            reload()
+            state.reload()
         }
     }
 
@@ -156,7 +139,7 @@ internal fun ClaudeSkillsScreen(
         title = "Skills",
         onBack = onBack,
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             NoticeDialog(
                 show = describing != null,
                 title = shownDescription?.first,
@@ -192,13 +175,13 @@ internal fun ClaudeSkillsScreen(
         },
     ) {
         item(key = "install") { ImportGroup(importing, enabled = !operating, onPick = pick) }
-        val l = list
+        val l = state.value
         val skills = l?.skills.orEmpty()
         item(key = "user") {
             UserSkillsGroup(
                 loaded = l != null,
-                loadError = loadError,
-                onRetry = reload,
+                loadError = state.loadError,
+                onRetry = state::reload,
                 skills = skills,
                 desc = Harnesses.desc(harness),
                 operating = operating,

@@ -5627,10 +5627,6 @@
   "@setupClaudeGotIt": {
     "description": "Claude Code 配置页出错告知框的关闭按钮。"
   },
-  "setupClaudeLoading": "正在读取…",
-  "@setupClaudeLoading": {
-    "description": "Claude Code 配置页列表里正在读取的一行。"
-  },
   "setupGoToSetup": "去设置",
   "@setupGoToSetup": {
     "description": "配置页读不出来、原因是这台设备用不了（没有 Linux 环境、没连上）时出错行尾的按钮：手机去 Linux 环境页，远程设备回到设备页。要短。"
@@ -6579,15 +6575,6 @@
     "description": "工具权限页顶部的说明：semantics 是规则优先级那句（setupToolPermSemantics），后面接什么时候生效。",
     "placeholders": {
       "semantics": {
-        "type": "String"
-      }
-    }
-  },
-  "setupToolPermLoadFailedDetail": "读取失败：{error}",
-  "@setupToolPermLoadFailedDetail": {
-    "description": "工具权限页顶部说明后另起一段：读规则出错。",
-    "placeholders": {
-      "error": {
         "type": "String"
       }
     }
@@ -10879,10 +10866,6 @@
   "settingsAccountsFooter": "此设备上的 Zeta 与终端中的 {command} 共用同一份登录状态（保存在 {dir}），有对话进行中时无法切换。",
   "@settingsAccountsFooter": {
     "description": "账号页「账号」一组下面的说明。{command} 为终端里的命令名，{dir} 为配置目录。"
-  },
-  "settingsAccountsLoading": "正在读取…",
-  "@settingsAccountsLoading": {
-    "description": "账号一组：还在读账号清单。"
   },
   "settingsAccountsNone": "尚未登录",
   "@settingsAccountsNone": {

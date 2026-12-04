@@ -81,7 +81,7 @@ internal fun DiskImageScreen(hub: ConversationHub, onBack: () -> Unit) {
         },
     ) {
         when {
-            status == null -> item(key = "checking") { CheckingGroup() }
+            status == null -> item(key = "reading") { ReadingGroup() }
             status.image -> {
                 item(key = "image") { ImageGroup(status) }
                 item(key = "maintain") { MaintainGroup(hub, image, status, ask) }
@@ -115,9 +115,9 @@ internal fun DiskImageScreen(hub: ConversationHub, onBack: () -> Unit) {
 }
 
 @Composable
-private fun CheckingGroup() {
+private fun ReadingGroup() {
     PreferenceGroup {
-        item { ValueRow(Strings.setupStatus(), Strings.setupStateChecking()) }
+        item { ValueRow(Strings.setupStatus(), Strings.commonReading()) }
     }
 }
 

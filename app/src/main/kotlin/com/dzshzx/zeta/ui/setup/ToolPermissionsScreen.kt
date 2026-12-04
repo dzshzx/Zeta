@@ -32,9 +32,7 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
-import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -142,41 +140,32 @@ internal fun ToolPermissionsScreen(
         remember(cwd, phoneTools) {
             PermissionsQuery(cwd, PhoneTools.SERVER, phoneTools.map { it.first })
         }
-    var view by remember { mutableStateOf<PermissionsView?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
-    var reloads by remember { mutableStateOf(0) }
+    val state = rememberConfigState<PermissionsView>()
     var showMore by remember { mutableStateOf(false) }
     var editor by remember { mutableStateOf<RuleDraft?>(null) }
     var deleting by remember { mutableStateOf<PermissionRule?>(null) }
     var detail by remember { mutableStateOf<ServerView?>(null) }
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
 
-    LaunchedEffect(reloads, harness) {
-        scope.runConfig({ client.permissions(query) }) { result ->
-            result
-                .onSuccess {
-                    view = it
-                    loadError = null
-                }
-                .onFailure { loadError = it.problem() }
-        }
+    LaunchedEffect(harness) {
+        state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
+    // 改没成时重读一遍：多半是文件在别处改过，列出现在的样子
     val apply: ApplyRules = { block ->
-        working = true
+        state.working = true
         scope.runConfig({ client.block(query) }) { result ->
-            working = false
+            state.working = false
             result
-                .onSuccess { view = it }
+                .onSuccess { state.value = it }
                 .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                    reloads++
+                    state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
+                    state.reload()
                 }
         }
     }
-    val current = view
-    val editable = current != null && loadError == null && !working
+    val current = state.value
+    val working = state.working
+    val editable = current != null && !working
 
     val shownDelete = rememberRetained(deleting)
     MiuixPage(
@@ -184,12 +173,12 @@ internal fun ToolPermissionsScreen(
         onBack = onBack,
         actions = {
             // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出规则也加不了，不放添加（和 MCP、Subagent 页一样）
-            if (current != null || loadError == null) {
+            if (current != null || state.loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Refresh,
                     Strings.setupToolPermReload(),
                     enabled = !working,
-                    onClick = { reloads++ },
+                    onClick = state::reload,
                 )
                 IconActionButton(
                     MiuixSymbolIcons.Add,
@@ -200,7 +189,7 @@ internal fun ToolPermissionsScreen(
             }
         },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             BulkConfirmDialog(bulk, onDismiss = { bulk = null }) { request ->
                 apply { setGroupPermission(it, request.group, request.enable) }
             }
@@ -209,18 +198,18 @@ internal fun ToolPermissionsScreen(
                 ruleExample = Harnesses.desc(harness).ruleExample,
                 onDismiss = { editor = null },
                 onSave = { draft, done ->
-                    working = true
+                    state.working = true
                     scope.runConfig({ client.saveRule(query, draft) }) { result ->
-                        working = false
+                        state.working = false
                         result
                             .onSuccess {
-                                view = it
+                                state.value = it
                                 editor = null
                                 done(null)
                             }
                             .onFailure {
                                 done(it.problem())
-                                reloads++
+                                state.reload()
                             }
                     }
                 },
@@ -246,16 +235,11 @@ internal fun ToolPermissionsScreen(
         // 这页只管规则；默认权限模式在这台主机的页面上，和默认模型、思考强度一起在「新对话默认」里。
         // 规则怎么生效的说明和别的设置页一样放在第一张卡片下面
         val intro = Strings.setupToolPermIntro(PermissionSemantics)
-        loadError?.let { error ->
-            item(key = "load-error") {
-                LoadErrorNotice(error, stale = current != null, intro = intro) { reloads++ }
-            }
-        }
-        // 一次也没读出来时，上面那一行已经说了，下面各组不再各写一遍
-        if (current == null && loadError != null) return@MiuixPage
         item(key = "builtin") {
             BuiltinToolsGroup(
                 view = current,
+                loadError = state.loadError,
+                onRetry = state::reload,
                 footer = intro,
                 editable = editable,
                 showMore = showMore,
@@ -264,6 +248,8 @@ internal fun ToolPermissionsScreen(
                 onBulk = { bulk = it },
             )
         }
+        // 一次也没读出来时，上面一组里的出错行已经说了，下面各组不再各写一遍
+        if (current == null && state.loadError != null) return@MiuixPage
         if (showMore && current != null) {
             item(key = "builtin-more") {
                 PreferenceGroup(title = Strings.setupToolPermMoreBuiltin()) {
@@ -300,7 +286,7 @@ internal fun ToolPermissionsScreen(
     // 在服务器页上改过的，回来重读一遍这一页
     val closeDetail: () -> Unit = {
         detail = null
-        reloads++
+        state.reload()
     }
     SlideInPage(detail, onBack = closeDetail) { server ->
         McpPermissionDetail(
@@ -324,6 +310,8 @@ private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft)
 @Composable
 private fun BuiltinToolsGroup(
     view: PermissionsView?,
+    loadError: String?,
+    onRetry: () -> Unit,
     footer: String,
     editable: Boolean,
     showMore: Boolean,
@@ -333,7 +321,7 @@ private fun BuiltinToolsGroup(
 ) {
     PreferenceGroup(title = Strings.setupToolPermBuiltin(), footer = footer) {
         if (view == null) {
-            item { LoadingRow() }
+            loadPendingItem(loadError, Strings.setupToolPermCantRead(), onRetry)
             return@PreferenceGroup
         }
         item {
@@ -447,18 +435,6 @@ private fun McpToolRow(
         editable && tool != null,
     ) { b ->
         tool?.let { t -> apply { setToolPermission(it, t.rule, b) } }
-    }
-}
-
-/** 规则读不出来：一次也没读到时是卡片里带重试的一行；已经有内容、只是重读没成时，在内容上面放一句提示。 */
-@Composable
-private fun LoadErrorNotice(error: String, stale: Boolean, intro: String, onRetry: () -> Unit) {
-    if (stale) {
-        ListNotice(Strings.setupToolPermLoadFailedDetail(error), StatusTone.Error)
-    } else {
-        PreferenceGroup(footer = intro) {
-            item { ConfigLoadErrorRow(Strings.setupToolPermCantRead(), error, onRetry) }
-        }
     }
 }
 
