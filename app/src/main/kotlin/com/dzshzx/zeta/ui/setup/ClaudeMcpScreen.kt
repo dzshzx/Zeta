@@ -595,7 +595,7 @@ private fun McpServerDetail(
             McpToolsGroup(tools, server.oauth) { tool ->
                 BasicComponent(
                     title = tool.name,
-                    summary = tool.description.clipLine(90).ifBlank { null },
+                    summary = tool.description.trim().ifBlank { null },
                 )
             }
         }

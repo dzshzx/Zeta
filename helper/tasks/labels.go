@@ -81,12 +81,17 @@ func (t Task) PageTitleIn(lang string) string {
 	return t.KindLabelIn(lang)
 }
 
-// TitleIn 返回任务的一行标题：优先 Description，其次 Command 第一行非空白文字，最后回退到种类名。
+// SingleLine 把连续空白和换行压成单个空格并去掉首尾空白，供列表标题、单行条和确认框展示。
+func SingleLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+// TitleIn 返回任务的一行标题：优先压平后的 Description，其次 Command 第一行非空白文字，最后回退到种类名。
 func (t Task) TitleIn(lang string) string {
-	if strings.TrimSpace(t.Description) != "" {
-		return t.Description
+	if s := SingleLine(t.Description); s != "" {
+		return s
 	}
-	if line := firstNonBlankLine(t.Command); line != "" {
+	if line := SingleLine(firstNonBlankLine(t.Command)); line != "" {
 		return line
 	}
 	return t.KindLabelIn(lang)
@@ -143,7 +148,7 @@ func (t Task) LabelsIn(lang string, now int64) Labels {
 		Elapsed:   t.ElapsedIn(lang, now),
 		Summary:   t.SummaryIn(lang, now),
 		StopNote:  t.StopNoteIn(lang),
-		Progress:  strings.TrimSpace(t.Progress),
+		Progress:  SingleLine(t.Progress),
 		ToolUses:  t.ToolUsesLabelIn(lang),
 	}
 }
@@ -161,7 +166,7 @@ func ConversationStatusIn(lang string, busy, waiting bool, runningTasks int, sch
 	default:
 		state = locales.M("tasksConvIdle").In(lang)
 	}
-	if schedule == "" {
+	if schedule = SingleLine(schedule); schedule == "" {
 		return state
 	}
 	return locales.M("tasksConvSchedule", "name", schedule, "state", state).In(lang)

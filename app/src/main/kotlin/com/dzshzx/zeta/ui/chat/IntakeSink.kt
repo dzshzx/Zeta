@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeParser
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.QueuedMessage
+import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.dropIntake
 import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.intakeTarget
@@ -27,7 +28,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -37,7 +38,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.window.WindowDialog
 
 /**
  * 输入栏这一头：把送进来的东西（[Intake]）、附件菜单里选的图片和文件、撤回的排队消息放进这个对话的草稿 [draft]。
@@ -259,8 +259,6 @@ fun IntakeProblemsDialog(sink: IntakeSink) {
 /**
  * 「放进哪个对话」：外面送来的东西（分享、打开、截屏）放进新对话，还是接着最近那个对话。 只有当前对话有内容、或者后台还有对话在进行时才会问（见
  * [com.dzshzx.zeta.core.offerIntake]）。点外面或返回就不要了。
- *
- * 它在应用最外层、盖在所有页面上面，不在任何 Miuix 的 Scaffold 里，所以用窗口版的对话框（没有页面毛玻璃）。
  */
 @Composable
 fun IntakeChooser(hub: ConversationHub) {
@@ -269,34 +267,32 @@ fun IntakeChooser(hub: ConversationHub) {
         rememberRetained(
             pending?.let {
                 val summary = it.summary
-                val title = hub.intakeTarget()?.title?.trim()?.ifBlank { null }
+                val title = hub.intakeTarget()?.title?.clipLine(60)?.ifBlank { null }
                 val lead = if (summary.first().isDigit()) "digit" else "other"
                 if (title != null) Strings.composerIntakeAskTitled(lead, summary, title)
                 else Strings.composerIntakeAsk(lead, summary)
             },
         )
-    WindowDialog(
+    PageDialog(
         show = pending != null,
         title = Strings.composerIntakeTitle(),
         summary = message,
         onDismissRequest = hub::dropIntake,
     ) {
-        OnGlassPanel {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ButtonBar(
-                    ButtonBarAction(
-                        Strings.composerContinueThis(),
-                        role = ButtonRole.Primary,
-                        onClick = { hub.placeIntake(intoNew = false) },
-                    ),
-                )
-                ButtonBar(
-                    ButtonBarAction(
-                        Strings.composerNewConversation(),
-                        onClick = { hub.placeIntake(intoNew = true) },
-                    ),
-                )
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.composerContinueThis(),
+                    role = ButtonRole.Primary,
+                    onClick = { hub.placeIntake(intoNew = false) },
+                ),
+            )
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.composerNewConversation(),
+                    onClick = { hub.placeIntake(intoNew = true) },
+                ),
+            )
         }
     }
 }

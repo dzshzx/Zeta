@@ -70,11 +70,17 @@ struct SubagentView: View {
             facts
             if let openChat {
                 Button(action: openChat) {
-                    LabeledContent("所属对话", value: model.state.chat?.title ?? "")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("所属对话").font(.caption).foregroundStyle(.secondary)
+                        Text(TaskInfo.singleLine(model.state.chat?.title ?? "")).lineLimit(2)
+                    }
                 }
                 .foregroundStyle(.primary)
             } else if let chatTitle = model.state.chat?.title, !chatTitle.isEmpty {
-                LabeledContent("所属对话", value: chatTitle)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("所属对话").font(.caption).foregroundStyle(.secondary)
+                    Text(TaskInfo.singleLine(chatTitle)).lineLimit(2)
+                }
             }
             if let task, task.running { StopTaskButton(task: task) }
         }
@@ -82,8 +88,8 @@ struct SubagentView: View {
 
     /// 子代理类型、模型、思考强度、工具调用几行，知道的才列。
     @ViewBuilder private var facts: some View {
-        if !agentType.isEmpty { LabeledContent("子代理类型", value: agentType) }
-        if let used = page?.meta?.model, !used.isEmpty { LabeledContent("模型", value: used) }
+        if !agentType.isEmpty { LabeledContent("子代理类型") { Text(agentType).lineLimit(1) } }
+        if let used = page?.meta?.model, !used.isEmpty { LabeledContent("模型") { Text(used).lineLimit(1) } }
         if let effort = page?.meta?.effort, !effort.isEmpty {
             LabeledContent("思考强度", value: ConfigLabels.effort(effort))
         }

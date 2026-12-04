@@ -33,12 +33,26 @@ const DialogWidth = 440
 // DialogPadding 是对话框里内容离两边的距离。
 const DialogPadding = 24
 
-// Alert 在 *open 为真时显示对话框：标题、说明（可以空）和按钮。返回这一帧点了第几个按钮（从 0 数），没点是 -1；
-// 点了按钮、点遮罩或按 Esc 都关上。
+// Alert 在 *open 为真时显示对话框：标题、说明（可以空，过长时在内容区内滚动）和按钮。返回这一帧点了第几个按钮（从 0 数），
+// 没点是 -1；点了按钮、点遮罩或按 Esc 都关上。
 func Alert(c *ui.Context, open *bool, title, message string, actions ...Action) int {
 	chosen := -1
 	Dialog(c, open, func() {
-		DialogTitle(c, title, message)
+		if message == "" {
+			DialogTitle(c, title, "")
+		} else {
+			k := Of(c)
+			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text).
+				FillWidth().Padding(DialogPadding, DialogPadding, 6, DialogPadding).Shrink(0)
+			maxH := float32(360)
+			if _, winH := c.Size(); winH > 0 && winH*0.55 < maxH {
+				maxH = winH * 0.55
+			}
+			ui.Scroll(c.Key("alert-message")).FillWidth().MaxHeight(maxH).Shrink(1).Children(func() {
+				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
+					FillWidth().Padding(0, DialogPadding, 12, DialogPadding).Selectable()
+			})
+		}
 		if i := Actions(c, actions...); i >= 0 {
 			chosen = i
 			*open = false

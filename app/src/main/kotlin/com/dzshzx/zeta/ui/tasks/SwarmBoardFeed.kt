@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -356,7 +357,7 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                 TextTag(Strings.swarmBriefTag())
             }
             if (customChannel != null) {
-                TextTag("#$customChannel")
+                TextTag("#$customChannel", Modifier.widthIn(max = 120.dp))
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -365,6 +366,8 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
             color = colors.onSurfaceVariantActions,
             maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 120.dp),
         )
     }
 }

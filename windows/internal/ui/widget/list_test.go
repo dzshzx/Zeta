@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -45,5 +46,48 @@ func TestListRowSummaryClickAndSelectable(t *testing.T) {
 	tt.Move(plainRect.X+plainRect.W/2, plainRect.Y+plainRect.H/2)
 	if got := tt.Cursor(); got != ui.CursorText {
 		t.Errorf("悬停在不可点击行副标题上光标 = %v，应为 %v", got, ui.CursorText)
+	}
+}
+
+// SummaryMaxLines 为 0 时副标题不限行，设正数时按指定行数截断。
+func TestListRowSummaryMaxLines(t *testing.T) {
+	longText := "第一行说明\n第二行说明\n第三行说明\n第四行说明\n第五行说明"
+	tt := ui.NewTester(func(c *ui.Context) {
+		Group(c, "", "", func(l *List) {
+			l.Row(Row{Title: "完整项", Summary: longText})
+			l.Row(Row{Title: "限行项", Summary: "限行A\n限行B\n限行C\n限行D\n限行E", SummaryMaxLines: 2})
+		})
+	}, 400, 400)
+	tt.Frame()
+	fullRect, ok := tt.Find(longText)
+	if !ok {
+		t.Fatalf("未找到不限行副标题：%q", tt.Texts())
+	}
+	limitedRect, ok := tt.Find("限行A\n限行B\n限行C\n限行D\n限行E")
+	if !ok {
+		t.Fatalf("未找到限行副标题：%q", tt.Texts())
+	}
+	if fullRect.H <= limitedRect.H {
+		t.Errorf("不限行副标题高度 %.1f 应大于限 2 行高度 %.1f", fullRect.H, limitedRect.H)
+	}
+}
+
+// 长分组标题与 headerEnd 并排时，标题自动收缩省略，不把右侧按钮挤出可视范围。
+func TestSectionHeadingDoesNotSqueezeHeaderEnd(t *testing.T) {
+	longTitle := strings.Repeat("很长的分组标题", 20)
+	tt := ui.NewTester(func(c *ui.Context) {
+		GroupWith(c, longTitle, "", func() {
+			SmallButton(c, "刷新")
+		}, func(l *List) {
+			l.Row(Row{Title: "条目"})
+		})
+	}, 360, 200)
+	tt.Frame()
+	btnRect, ok := tt.Find("刷新")
+	if !ok {
+		t.Fatalf("未找到右侧按钮「刷新」：%q", tt.Texts())
+	}
+	if btnRect.W < 24 || btnRect.X+btnRect.W > 360 {
+		t.Errorf("右侧按钮「刷新」位置或宽度异常：rect=%+v", btnRect)
 	}
 }

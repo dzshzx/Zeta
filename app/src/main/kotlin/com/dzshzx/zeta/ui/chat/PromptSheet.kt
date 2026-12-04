@@ -256,7 +256,8 @@ private fun QuestionSheet(
     PageDialog(
         show = visible,
         onDismissRequest = {},
-        title = single?.question ?: Strings.composerQuestionTitle(),
+        title = Strings.composerQuestionTitle(),
+        summary = single?.question,
         customContent = {
             Column(Modifier.fillMaxWidth()) {
                 request.questions.forEachIndexed { index, question ->

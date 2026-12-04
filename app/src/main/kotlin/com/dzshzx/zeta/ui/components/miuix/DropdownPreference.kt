@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -120,6 +121,8 @@ fun DropdownPreference(
                         fontSize = MiuixTheme.textStyles.body2.fontSize,
                         color = valueColor.takeOrElse { color },
                         textAlign = TextAlign.End,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 DropdownArrowEndAction(actionColor = color)

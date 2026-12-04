@@ -157,7 +157,7 @@ func (p *Page) syncedSkills(c *ui.Context) {
 	title, footer := readonlySkillsHeader(p.harness(), len(s.data.Synced))
 	widget.Group(c, title, footer, func(l *widget.List) {
 		for _, sk := range s.data.Synced {
-			item(l, sk.Name, clipLine(orNone(sk.Description), 90), func() {
+			item(l, sk.Name, orNone(sk.Description), func() {
 				if !sk.Enabled {
 					ui.Text(c, locales.ClaudecfgSkillDisabled()).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Tertiary)
 				}

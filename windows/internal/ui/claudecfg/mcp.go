@@ -486,7 +486,7 @@ func (p *Page) toolsSection(c *ui.Context) {
 			emptyRow(l, locales.ClaudecfgToolsNone(), "")
 		default:
 			for _, tool := range m.tools {
-				item(l, tool.Name, clipLine(tool.Description, 120), nil)
+				item(l, tool.Name, tool.Description, nil)
 			}
 		}
 	})

@@ -52,7 +52,7 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 	k := Of(c)
 	// 不能点时 mygo 在画的时候把整个按钮调到一半不透明（同 COUI 的 disabled 透明度）：调用方往往是建好按钮以后才设
 	// Disabled，这里建按钮时还看不出来
-	b := ui.ButtonBase(c).Label(label).Radius(999).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	b := ui.ButtonBase(c).Label(label).Radius(999).Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0)
 	size := float32(SizeBodyS)
 	if large {
 		b.MinWidth(72).MinHeight(32).Padding(5, 16)
@@ -402,7 +402,7 @@ func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	}
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
-		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary)
+		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 }
 

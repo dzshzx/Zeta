@@ -167,7 +167,6 @@ private struct McpServerRow: View {
                 Text(server.summary)
                     .font(.caption)
                     .foregroundStyle(server.status == "failed" ? Color.red : Color.secondary)
-                    .lineLimit(4)
                 if let problem, !problem.isEmpty {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }

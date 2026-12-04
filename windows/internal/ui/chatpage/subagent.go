@@ -190,7 +190,7 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 	widget.Group(c, "", "", func(l *widget.List) {
 		l.Custom(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Padding(4, 0).Children(func() {
-				ui.Text(c, description).FontSize(widget.SizeHeadlineXS).TextColor(k.Text).MaxLines(2).Selectable()
+				ui.Text(c, description).FontSize(widget.SizeHeadlineXS).TextColor(k.Text).MaxLines(2).Ellipsis("…").Selectable()
 				if len(facts) > 0 {
 					ui.Text(c, strings.Join(facts, " · ")).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 				}
@@ -200,7 +200,7 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 				if stateTone == widget.StatusRunning {
 					widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
 				}
-				ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(widget.StatusTextColor(k, stateTone))
+				ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(widget.StatusTextColor(k, stateTone)).SingleLine().Shrink(0)
 			})
 		})
 		if task != nil {

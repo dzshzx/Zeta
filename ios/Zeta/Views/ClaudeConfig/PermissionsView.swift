@@ -243,11 +243,10 @@ private struct PermServerView: View {
                     if let view = store.serverTool(tool.name) {
                         ToolPermissionRow(
                             store: store, title: tool.name,
-                            summary: PermLabels.summary(
-                                ConfigLabels.clip(tool.description, 60), view.state, fromServer: true),
+                            summary: PermLabels.summary(tool.description, view.state, fromServer: true),
                             rule: view.rule, own: view.own)
                     } else {
-                        TitledRow(title: tool.name, summary: ConfigLabels.clip(tool.description, 60))
+                        TitledRow(title: tool.name, summary: tool.description)
                     }
                 })
             }

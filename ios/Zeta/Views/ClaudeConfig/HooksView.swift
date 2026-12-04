@@ -48,7 +48,7 @@ struct HooksView: View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(hook.name)
-                Text(summary(hook)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                Text(summary(hook)).font(.caption).foregroundStyle(.secondary).lineLimit(hook.isReadOnly ? nil : 2)
             }
             Spacer()
             if hook.isReadOnly {

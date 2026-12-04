@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
+import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.memberStatus
@@ -45,11 +46,11 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.ListRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
@@ -61,7 +62,6 @@ import com.dzshzx.zeta.ui.settings.ValuePickerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 面板看全部对话时 scope 用的值。 */
@@ -78,24 +78,21 @@ private fun SwarmEntriesGroup(
         conversations.forEach { c ->
             val swarm = c.swarm ?: return@forEach
             item(key = "swarm:${c.key}") {
-                val title = swarm.title.ifBlank { c.label() }
+                val title = TaskLabels.collapseWhitespace(swarm.title.ifBlank { c.label() })
                 val conversation =
                     if (all && conversations.size > 1) {
                         taskGroupTitle(c, all = true, current = c === current)
                     } else {
                         null
                     }
-                val summary = swarmEntrySummary(swarm, conversation)
+                val summary = TaskLabels.collapseWhitespace(swarmEntrySummary(swarm, conversation))
                 val alertText =
                     swarm.alertCount.takeIf { it > 0 }?.let { Strings.tasksStripSwarmAlerts(it) }
-                ArrowPreference(
+                ListRow(
                     title = title,
                     summary = summary.ifBlank { null },
-                    endActions = {
-                        if (alertText != null) {
-                            PreferenceValue(alertText, color = statusTextColor(StatusTone.Warning))
-                        }
-                    },
+                    endText = alertText,
+                    endTextColor = statusTextColor(StatusTone.Warning),
                     onClick = { onOpenSwarm(c) },
                 )
             }
@@ -253,9 +250,9 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
                         hub.platform.unattendedName(c),
                     )
                 val summary = "${com.dzshzx.zeta.core.Harnesses.title(c.harness)} · $baseSummary"
-                ArrowPreference(
-                    title = c.label(),
-                    summary = summary,
+                ListRow(
+                    title = TaskLabels.collapseWhitespace(c.label()),
+                    summary = TaskLabels.collapseWhitespace(summary),
                     onClick = { onOpenConversation(c.openKey) },
                 )
             }
@@ -328,17 +325,17 @@ private fun TaskPage(
 @Composable private fun elapsedNow(task: BackgroundTask): Long = task.endedAt ?: rememberNow()
 
 /**
- * 列表里的一个任务。说明行是种类和用时，用默认的说明灰；状态是行尾的短状态词（运行中、已完成、失败），按状态上色
- * （[taskStateColor]，和详情页「状态」一行一样），扫一眼分得出哪些还在跑。
+ * 列表里的一个任务。说明行是种类，第三行单列用时，状态是行尾的短状态词（运行中、已完成、失败），按状态上色 （[taskStateColor]，和详情页「状态」一行一样），扫一眼分得出哪些还在跑。
  */
 @Composable
 private fun TaskRow(task: BackgroundTask, onClick: () -> Unit) {
-    ArrowPreference(
+    ListRow(
         title = TaskLabels.title(task),
-        summary = TaskLabels.summary(task, elapsedNow(task)),
-        endActions = {
-            PreferenceValue(TaskLabels.state(task), color = taskStateColor(task.state))
-        },
+        summary = TaskLabels.kind(task),
+        summaryMaxLines = 1,
+        meta = TaskLabels.elapsed(task, elapsedNow(task)),
+        endText = TaskLabels.state(task),
+        endTextColor = taskStateColor(task.state),
         onClick = onClick,
     )
 }
@@ -401,7 +398,7 @@ private fun TaskDetail(
 
 /** 停止确认框里的说明：是哪个任务；子代理停下后 Claude 会接着处理。 */
 internal fun stopSummary(task: BackgroundTask): String =
-    TaskLabels.title(task) +
+    TaskLabels.title(task).clipLine(80) +
         if (task.kind == TaskKind.Agent) "\n" + Strings.tasksStopAgentNote() else ""
 
 /** 任务的概要：说明、状态、用时，子代理还有类型、工具调用、在做什么；所属对话。 运行中最后是停止：输出在下面一直变长，按钮放在最后会被挤着走，点不准，所以放在这组里。 */
@@ -414,11 +411,11 @@ private fun TaskInfoGroup(
 ) {
     PreferenceGroup {
         item(key = "title") {
-            BasicComponent(
-                title = TaskLabels.title(task),
-                summary =
-                    task.description.takeIf { it.isNotBlank() && it != TaskLabels.title(task) },
-            )
+            if (task.command != null) {
+                ListRow(title = TaskLabels.title(task), titleMaxLines = 2, showArrow = false)
+            } else {
+                BasicComponent(title = task.description.trim().ifBlank { TaskLabels.title(task) })
+            }
         }
         item(key = "state") {
             ValueRow(
@@ -598,13 +595,13 @@ private fun swarmStripDetail(
     activeSwarm: List<SwarmMember>,
     namesColor: Color,
 ): AnnotatedString = buildAnnotatedString {
-    val title = swarm?.title?.takeIf { it.isNotBlank() }
+    val title = swarm?.title?.let(TaskLabels::collapseWhitespace)?.takeIf { it.isNotEmpty() }
     title?.let(::append)
     if (swarm?.remoteUnsupported != true && activeSwarm.isNotEmpty()) {
         withStyle(SpanStyle(color = namesColor)) {
             append(
                 activeSwarm.joinToString(" · ", prefix = if (title != null) " · " else "") {
-                    it.name
+                    TaskLabels.collapseWhitespace(it.name)
                 },
             )
         }
@@ -614,7 +611,7 @@ private fun swarmStripDetail(
 
 private fun stripDetail(task: BackgroundTask): String {
     val title = TaskLabels.title(task)
-    val progress = task.progress?.trim().orEmpty()
+    val progress = task.progress?.let(TaskLabels::collapseWhitespace).orEmpty()
     return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
 }
 

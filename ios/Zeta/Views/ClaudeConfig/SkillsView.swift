@@ -45,7 +45,7 @@ struct SkillsView: View {
                         LabeledContent {
                             if !skill.enabled { Text("已停用") }
                         } label: {
-                            TitledRow(title: skill.name, summary: ConfigLabels.clip(Self.orNone(skill.description), 90))
+                            TitledRow(title: skill.name, summary: Self.orNone(skill.description))
                         }
                     }
                 } header: {

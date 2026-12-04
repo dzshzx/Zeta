@@ -72,8 +72,9 @@ struct BackgroundTasksView: View {
                                 harness: chat.harness, title: model.harness(chat.harness, on: chat.backend).names.title,
                                 live: true)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(chat.title.isEmpty ? chat.id : chat.title).lineLimit(1)
-                                Text(describe(chat)).font(.caption).foregroundStyle(.secondary)
+                                let title = TaskInfo.singleLine(chat.title)
+                                Text(title.isEmpty ? chat.id : title).lineLimit(1)
+                                Text(describe(chat)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
                     }
@@ -155,7 +156,7 @@ private struct TaskRows: View {
                 }
             }
         } header: {
-            Text("当前对话：\(title)")
+            Text("当前对话：\(TaskInfo.singleLine(title))").lineLimit(1)
         }
     }
 }
@@ -182,6 +183,7 @@ private struct TaskRow: View {
                     Text("\(Text(task.stateText)) · \(elapsed)")
                         .font(.caption)
                         .foregroundStyle(task.state == "failed" ? .red : .secondary)
+                        .lineLimit(1)
                 }
             }
         }
@@ -259,10 +261,14 @@ struct TaskDetailView: View {
                 LabeledContent("工具调用") { Text(uses, format: .number) }
             }
             if task.running, let progress = task.progress, !progress.isEmpty {
-                LabeledContent("当前执行", value: progress)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("当前执行").font(.caption).foregroundStyle(.secondary)
+                    Text(progress)
+                }
             }
         } header: {
-            Text(task.title)
+            let hasCommand = task.command.map { !$0.isEmpty } ?? false
+            Text(task.title).lineLimit(hasCommand ? 2 : nil)
         }
     }
 

@@ -1,6 +1,7 @@
 package widget
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -54,5 +55,29 @@ func TestInputDialogEnterSubmitsOnlyWhenOK(t *testing.T) {
 	tt.Frame()
 	if submitted != 1 || open || value != "新名字" {
 		t.Errorf("填好按 Enter：提交了 %d 次，开着 %v，值 %q", submitted, open, value)
+	}
+}
+
+// 很长的说明在内容区内滚动，底部操作按钮仍保持在可视区域内并可点击。
+func TestAlertLongMessageKeepsButtonsVisible(t *testing.T) {
+	open, chosen := true, -1
+	longMsg := strings.Repeat("这是一段用于验证弹窗内容滚动的长说明文本。\n", 80)
+	tt := ui.NewTester(func(ctx *ui.Context) {
+		if i := Alert(ctx, &open, "长内容提示", longMsg, Action{"取消", Plain}, Action{"确定", Recommend}); i >= 0 {
+			chosen = i
+		}
+	}, 600, 400)
+	tt.Frame()
+	r, ok := tt.Find("确定")
+	if !ok {
+		t.Fatalf("未找到底部按钮「确定」：%q", tt.Texts())
+	}
+	if r.H <= 0 || r.Y+r.H > 400 {
+		t.Fatalf("按钮「确定」超出可视区：rect=%+v", r)
+	}
+	tt.ClickAt(r.X+r.W/2, r.Y+r.H/2)
+	tt.Frame()
+	if chosen != 1 || open {
+		t.Errorf("点击「确定」后 chosen=%d open=%v，应为 1 / false", chosen, open)
 	}
 }
