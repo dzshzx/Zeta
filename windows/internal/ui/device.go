@@ -222,17 +222,19 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 
 func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	cur := a.hub.DefaultHarness(x.ID)
+	harnesses := a.hub.Harnesses(x.ID)
+	labels := make([]string, len(harnesses))
+	selected := -1
+	for i, h := range harnesses {
+		labels[i] = h.Names.Title
+		if h.Name == cur {
+			selected = i
+		}
+	}
 	l.Row(widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary(), End: func() {
-		widget.MenuButton(c.Key("default-harness"), func(t ui.Element) {
-			widget.Dropdown(c, t, chatpage.Harness(a.hub, x.ID, cur).Names.Title)
-			t.Label(locales.DeviceDefaultHarness())
-		}, func(m *widget.Menu) {
-			for _, h := range a.hub.Harnesses(x.ID) {
-				if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
-					if err := a.hub.SetDefaultHarness(x.ID, h.Name); err != nil {
-						a.say(locales.CommonSaveFailed(), err.Error())
-					}
-				}
+		widget.SelectMenuWithValue(c, "default-harness", locales.DeviceDefaultHarness(), chatpage.Harness(a.hub, x.ID, cur).Names.Title, labels, selected, false, func(i int) {
+			if err := a.hub.SetDefaultHarness(x.ID, harnesses[i].Name); err != nil {
+				a.say(locales.CommonSaveFailed(), err.Error())
 			}
 		})
 	}})

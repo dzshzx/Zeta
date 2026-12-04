@@ -171,17 +171,11 @@ func (a *App) appearanceSection(c *ui.Context) {
 	s := a.hub.Settings()
 	widget.Group(c, locales.SettingsAppearance(), "", func(l *widget.List) {
 		l.Row(widget.Row{Icon: widget.IconTheme, Title: locales.SettingsTheme(), End: func() {
-			widget.MenuButton(c.Key("theme"), func(t ui.Element) {
-				widget.Dropdown(c, t, themeLabels[themeOf(s.Dark())]())
-				t.Label(locales.SettingsTheme())
-			}, func(m *widget.Menu) {
-				current := themeOf(s.Dark())
-				for i, label := range themeLabels {
-					if m.Choice(label(), i == current) && i != current {
-						a.setTheme(i)
-					}
-				}
-			})
+			labels := make([]string, len(themeLabels))
+			for i, fn := range themeLabels {
+				labels[i] = fn()
+			}
+			widget.SelectMenu(c, "theme", locales.SettingsTheme(), labels, themeOf(s.Dark()), false, a.setTheme)
 		}})
 		// 半透明：毛玻璃（看大图的遮罩、聊天顶栏）透不透出底下的界面
 		a.switchRow(c, l, "translucent", widget.Row{Icon: widget.IconSparkle, Title: locales.SettingsTranslucent(),
@@ -207,23 +201,22 @@ func (a *App) switchRow(c *ui.Context, l *widget.List, key string, row widget.Ro
 // （mygo 记在用户数据目录里）；手机上的语言各管各的。换了以后开着的连接把新语言报给核心（入口的 OnLocaleChanged）。
 func (a *App) languageRow(c *ui.Context, l *widget.List) {
 	chosen := a.Language.Chosen()
-	label := locales.SettingsLanguageSystem()
-	if chosen != "" {
-		label = i18n.Autonym(chosen)
+	tags := append([]string{""}, i18n.Languages()...)
+	labels := make([]string, len(tags))
+	selected := 0
+	for i, tag := range tags {
+		if tag == "" {
+			labels[i] = locales.SettingsLanguageSystem()
+		} else {
+			labels[i] = i18n.Autonym(tag)
+		}
+		if tag == chosen {
+			selected = i
+		}
 	}
 	l.Row(widget.Row{Icon: widget.IconGlobe, Title: locales.SettingsLanguage(), End: func() {
-		widget.MenuButton(c.Key("language"), func(t ui.Element) {
-			widget.Dropdown(c, t, label)
-			t.Label(locales.SettingsLanguage())
-		}, func(m *widget.Menu) {
-			if m.Choice(locales.SettingsLanguageSystem(), chosen == "") && chosen != "" {
-				a.Language.Choose("")
-			}
-			for _, tag := range i18n.Languages() {
-				if m.Choice(i18n.Autonym(tag), chosen == tag) && chosen != tag {
-					a.Language.Choose(tag)
-				}
-			}
+		widget.SelectMenu(c, "language", locales.SettingsLanguage(), labels, selected, false, func(i int) {
+			a.Language.Choose(tags[i])
 		})
 	}})
 }

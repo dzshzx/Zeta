@@ -84,12 +84,8 @@ func (p *Page) envGroup(c *ui.Context) {
 // logView 是运行日志这一页：顶上返回、清空；两个筛选；下面新的在前一条一张卡片里的一行。
 func (p *Page) logView(c *ui.Context) {
 	s := &p.log
-	k := widget.Of(c)
 	entries := p.o.Log.Entries()
-	widget.TitleRow(c).Children(func() {
-		widget.IconButton(c, widget.IconBack, locales.WidgetBack()).OnClick(func() { s.open = false })
-		ui.Text(c, locales.DiagRunLog()).FontSize(widget.SizeHeadlineS).FontWeight(widget.Medium).TextColor(k.Text).Shrink(1)
-		ui.Spacer(c)
+	widget.HeaderWith(c, locales.DiagRunLog(), func() { s.open = false }, func() {
 		widget.SmallDangerButton(c, locales.DiagClear()).Disabled(len(entries) == 0).OnClick(func() { s.clearing = true })
 	})
 	topic := runlog.Topic("")
@@ -173,14 +169,5 @@ func clock(t, now time.Time) string {
 
 // choice 是一行右边的下拉：选了别的一项时调 pick。
 func choice(c *ui.Context, name string, labels []string, selected int, pick func(int)) {
-	widget.MenuButton(c.Key(name), func(t ui.Element) {
-		widget.Dropdown(c, t, labels[selected])
-		t.Label(name)
-	}, func(m *widget.Menu) {
-		for i, label := range labels {
-			if m.Choice(label, i == selected) && i != selected {
-				pick(i)
-			}
-		}
-	})
+	widget.SelectMenu(c, name, name, labels, selected, false, pick)
 }

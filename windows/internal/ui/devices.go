@@ -136,15 +136,16 @@ func keyChoice(c *ui.Context, keys []string, chosen string, disabled bool, onCha
 	if chosen != "" && !contains(keys, chosen) {
 		options = append(options, chosen)
 	}
-	widget.MenuButton(c.Key("key"), func(t ui.Element) {
-		widget.Dropdown(c, t, keyLabel(chosen))
-		t.Description(locales.DevicesSshKey()).Disabled(disabled)
-	}, func(m *widget.Menu) {
-		for _, key := range options {
-			if m.Choice(keyLabel(key), key == chosen) && key != chosen {
-				onChange(key)
-			}
+	labels := make([]string, len(options))
+	selected := 0
+	for i, key := range options {
+		labels[i] = keyLabel(key)
+		if key == chosen {
+			selected = i
 		}
+	}
+	widget.SelectMenu(c, "key", locales.DevicesSshKey(), labels, selected, disabled, func(i int) {
+		onChange(options[i])
 	})
 }
 
