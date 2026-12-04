@@ -2,12 +2,16 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.phone.VirtualScreen
 import kotlin.math.roundToInt
 
@@ -26,11 +30,13 @@ internal enum class FrameRate(val intervalMs: Long) {
 /** 后台屏幕休眠时画面调暗到这么不透明（显示的是休眠前那一帧）。 */
 internal const val AsleepFrameAlpha = 0.45f
 
-/** 在屏上的时候才登记要帧，离开就停；[keepAwake]：看的期间让后台屏幕醒着。后台屏幕已经没了时不登记。帧在 [VirtualScreen.frames] 里。 */
+/** 在屏上且宿主可见时才登记要帧，离开、被遮挡或退后台就停；[keepAwake]：看的期间让后台屏幕醒着。后台屏幕已经没了时不登记。帧在 [VirtualScreen.frames] 里。 */
 @Composable
 internal fun LiveFrames(screen: VirtualScreen, rate: FrameRate, keepAwake: Boolean = false) {
-    DisposableEffect(screen, rate, keepAwake) {
-        val stop = if (screen.alive) screen.watch(rate.intervalMs, keepAwake) else null
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val active = LocalIndicatorsActive.current && lifecycle.isAtLeast(Lifecycle.State.STARTED)
+    DisposableEffect(screen, rate, keepAwake, active) {
+        val stop = if (active && screen.alive) screen.watch(rate.intervalMs, keepAwake) else null
         onDispose { stop?.invoke() }
     }
 }

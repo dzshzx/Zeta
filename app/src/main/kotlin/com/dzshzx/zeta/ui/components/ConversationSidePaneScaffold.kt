@@ -27,9 +27,11 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -61,6 +63,7 @@ import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -148,10 +151,24 @@ fun ConversationSidePaneScaffold(
             ) {
                 // 两个槽位并排测量和放置，由同一位移推移；不在聊天内容下面叠放侧栏。
                 // 侧栏保留组合，避免每次起手重新创建列表和搜索框。
+                // 仅在侧栏打开、露出或刚触碰拖动时开启外层毛玻璃录制（并在收起后宽限 450 ms 覆盖菜单/对话框退场），
+                // 平时收起时不把已有独立背景的聊天页再全屏录第二遍。
+                val blurNeeded = visible || isRevealed || pushed.isDragging
+                var blurCaptureActive by remember { mutableStateOf(blurNeeded) }
+                LaunchedEffect(blurNeeded) {
+                    if (blurNeeded) {
+                        blurCaptureActive = true
+                    } else {
+                        delay(450L)
+                        blurCaptureActive = false
+                    }
+                }
                 val measurePolicy =
                     remember(pushed.drag, paneWidthPx) { sidePaneMeasure(pushed.drag, paneWidthPx) }
                 Layout(
-                    modifier = Modifier.fillMaxSize().pageBlurSource(pageBackdrop),
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .pageBlurSource(pageBackdrop.takeIf { blurCaptureActive }),
                     content = {
                         // 只给侧栏：聊天页有自己的 Scaffold 和背景图，外面提供了它的弹窗宿主就不给毛玻璃了；
                         // 侧栏收起时停掉屏外循环提示动画，避免触发父级 pageBlurSource 重录。
@@ -182,9 +199,11 @@ private class PushedPane(
     val fling: FlingBehavior,
     val interactions: MutableInteractionSource,
     revealed: State<Boolean>,
+    dragging: State<Boolean>,
     val close: () -> Unit,
 ) {
     val isRevealed by revealed
+    val isDragging by dragging
 }
 
 /**
@@ -223,7 +242,8 @@ private fun rememberPushedPane(
     val hapticFeedback = LocalHapticFeedback.current
     val currentHapticFeedback by rememberUpdatedState(hapticFeedback)
     val dragInteractions = remember { MutableInteractionSource() }
-    val isDragging by dragInteractions.collectIsDraggedAsState()
+    val dragging = dragInteractions.collectIsDraggedAsState()
+    val isDragging by dragging
     LaunchedEffect(dragInteractions) {
         dragInteractions.interactions.collect { interaction ->
             if (interaction is DragInteraction.Stop) {
@@ -272,7 +292,7 @@ private fun rememberPushedPane(
                 )
             }
     }
-    return PushedPane(paneDragState, flingBehavior, dragInteractions, revealed, closePane)
+    return PushedPane(paneDragState, flingBehavior, dragInteractions, revealed, dragging, closePane)
 }
 
 private fun paneAnchors(paneWidthPx: Float): DraggableAnchors<ConversationPaneAnchor> =

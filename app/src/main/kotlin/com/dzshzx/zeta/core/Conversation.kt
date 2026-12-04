@@ -67,11 +67,14 @@ class Conversation(
     private var initialHarness by mutableStateOf(Harnesses.normalize(harness))
 
     /** 核心推来的、合并到现在的样子（[mirror] 换掉它）。 */
-    var view by mutableStateOf(ConvView())
+    var view: ConvView = ConvView()
         private set
 
-    private val state: ConvState
-        get() = view.state
+    /** 高频流式条目与低频元数据分开存为独立快照状态：流式拼接字符时只失效读 [items] 的地方，不打脏顶栏、输入栏和侧栏。 */
+    private var viewItems by mutableStateOf<List<ChatItem>>(emptyList())
+    private var state by mutableStateOf(ConvState())
+    private var connectedState by mutableStateOf(false)
+    private var problemState by mutableStateOf<String?>(null)
 
     /** 打开过一次（之后断线才算离线）。 */
     private var everOpened by mutableStateOf(false)
@@ -124,7 +127,7 @@ class Conversation(
     private var localNotices by mutableStateOf<List<NoticeItem>>(emptyList())
 
     val items: List<ChatItem>
-        get() = if (localNotices.isEmpty()) view.items else view.items + localNotices
+        get() = if (localNotices.isEmpty()) viewItems else viewItems + localNotices
 
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
     val hasItems by derivedStateOf { items.isNotEmpty() }
@@ -285,7 +288,7 @@ class Conversation(
 
     /** 和主机的连接断了、正在重连。这时那边的进程照样在跑，这边只是等着：不为它持有唤醒锁（[ConversationHub.onActivityChanged]）。 */
     val offline: Boolean
-        get() = everOpened && !released && !view.connected
+        get() = everOpened && !released && !connectedState
 
     /** 进行中的临时状态（比如网络出错正在重试、连接断了），显示在等待指示旁边。 */
     val status: String?
@@ -293,7 +296,7 @@ class Conversation(
 
     private fun offlineText(): String? {
         if (!offline) return null
-        val reason = view.problem
+        val reason = problemState
         val host = hub.backendName(backend)
         return reason?.takeIf { it.isNotEmpty() }?.let { Strings.coreConvOfflineWhy(host, it) }
             ?: Strings.coreConvOffline(host)
@@ -301,7 +304,7 @@ class Conversation(
 
     /** 最近一次有动静的时刻（核心记的，Unix 毫秒），界面据此显示“已等待多久”。还没有过、或刚发出消息核心还没答（这时核心那份还是上一次的）时为 null。 */
     val lastActivityAt: Long?
-        get() = state.lastActivity.takeIf { it > 0 && !sending }
+        get() = view.state.lastActivity.takeIf { it > 0 && !sending }
 
     /** 正在等 Claude Code 剪会话或还原代码（核心说的，谁发起的都算）：这期间输入栏不收字。 */
     val rewinding: Boolean
@@ -811,12 +814,23 @@ class Conversation(
     fun mirror(next: ConvView) {
         val before = view
         if (next === before) return
-        view = next
+        updateView(next)
         if (next.connected && !before.connected && !next.state.busy) turnRunning = false
         followSession()
         followTitle(before.state, next.state)
         if (next.connected) everOpened = true
         noticeChanges(before.state, next.state, before.connected != next.connected)
+    }
+
+    private fun updateView(next: ConvView) {
+        val before = view
+        view = next
+        if (next.items != before.items) viewItems = next.items
+        // lastActivity 每秒随流式输出变化且只在轮询协程里读，剥离后避免低频元数据每秒触发整页重组
+        val nextUiState = next.state.copy(lastActivity = 0L)
+        if (nextUiState != state) state = nextUiState
+        if (next.connected != connectedState) connectedState = next.connected
+        if (next.problem != problemState) problemState = next.problem
     }
 
     private fun followSession() {
@@ -904,13 +918,13 @@ class Conversation(
         preserveNewerState: Boolean = false,
     ) {
         if (!preserveNewerState && this !== hub.current && answer.isNotEmpty()) {
-            view = view.copy(items = withFinalAnswer(view.items, answer))
+            updateView(view.copy(items = withFinalAnswer(view.items, answer)))
         }
         turnRunning = false
         if (!preserveNewerState) {
             sending = false
             if (view.state.busy) {
-                view = view.copy(state = view.state.copy(busy = false))
+                updateView(view.copy(state = view.state.copy(busy = false)))
             }
         }
         phoneSession?.onTurnEnded()

@@ -122,6 +122,12 @@ object EdgeGlowHost {
         cornerRadius.floatValue = OverlayDisplays.cornerRadius(service, displayId)
         current.show()
         showing = current.view.parent != null
+        if (!showing) {
+            // 挂载失败（如测试虚拟屏已销毁）立即回收，不缓存失效窗口
+            current.destroy()
+            window = null
+            windowDisplay = Display.INVALID_DISPLAY
+        }
         visible.value = showing
     }
 

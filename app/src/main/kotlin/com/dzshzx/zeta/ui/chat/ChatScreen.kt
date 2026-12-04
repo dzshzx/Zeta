@@ -62,6 +62,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
@@ -746,16 +749,20 @@ private fun ConversationList(
     follow: FollowBottom,
     rows: ChatRows,
 ) {
-    // 每秒看一次离上次输出多久，够长要显示时才有值：回答流式输出时这一页不因它重组
+    // 每秒看一次离上次输出多久，够长要显示时才有值：回答流式输出时这一页不因它重组；退到后台时暂停计时
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     val idleSeconds by
-        produceState<Int?>(null, conversation.busy) {
+        produceState<Int?>(null, conversation.busy, lifecycle) {
             value = null
-            while (conversation.busy) {
-                delay(1000)
-                value =
-                    conversation.lastActivityAt
-                        ?.let { ((WallClock.millis() - it) / 1000).toInt() }
-                        ?.takeIf { it >= IdleHintSeconds }
+            if (!conversation.busy) return@produceState
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (conversation.busy) {
+                    delay(1000)
+                    value =
+                        conversation.lastActivityAt
+                            ?.let { ((WallClock.millis() - it) / 1000).toInt() }
+                            ?.takeIf { it >= IdleHintSeconds }
+                }
             }
         }
     val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }

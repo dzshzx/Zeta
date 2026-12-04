@@ -72,7 +72,7 @@ object ResultCardHost {
                         }
                             .collect { entry ->
                                 when {
-                                    entry == null -> hide()
+                                    entry == null -> hide(immediate = locked)
                                     // 收起：hub 那边清掉，下一次就是 null
                                     !entry.second -> hub.alerts.dismissResultCard(entry.first)
                                     else -> show(entry.first)
@@ -101,10 +101,12 @@ object ResultCardHost {
         if (window == null) createWindow()
     }
 
-    private fun hide() {
-        // 先放退场动画，放完（onExitSettled）再移除窗口
+    private fun hide(immediate: Boolean = false) {
         state.shown = false
-        if (window == null) state.card = null
+        if (window == null || immediate) {
+            removeWindow()
+            state.card = null
+        }
     }
 
     private fun createWindow() {
