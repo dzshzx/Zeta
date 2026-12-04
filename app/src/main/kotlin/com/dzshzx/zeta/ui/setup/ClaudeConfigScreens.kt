@@ -134,12 +134,15 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         lastLoad?.let { (title, op) -> load(title, op) }
     }
 
-    /** 改动；进行中 [working] 为 true。 */
-    fun change(op: () -> T) {
+    /** 改动；进行中 [working] 为 true。成功后在界面线程上替换 [value] 并调 [done]（如清空不随内容回填的输入框）。 */
+    fun change(done: () -> Unit = {}, op: () -> T) {
         working = true
         scope.runConfig(op) { res ->
             working = false
-            res.onSuccess { value = it }
+            res.onSuccess {
+                    value = it
+                    done()
+                }
                 .onFailure {
                     notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
                 }
