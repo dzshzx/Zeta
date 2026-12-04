@@ -7,6 +7,10 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
@@ -53,3 +57,13 @@ fun <T> whileStarted(read: () -> T): T {
 
 /** [whileStarted] 记下的最后一份：普通字段，不是快照状态，看不见时不读 [read] 就不订阅它的变化。 */
 private class LastValue<T>(var value: T)
+
+/** 按 [style] 排一行字的高度：图标、记号放在这么高的框里居中，就对着第一行字的中线。量的是一个中文字（中文字形比拉丁字母高，取高的那个）， 只跟样式走，文字变了不用重量。 */
+@Composable
+fun rememberLineHeight(style: TextStyle): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    return remember(style, density) {
+        with(density) { measurer.measure("中", style, maxLines = 1).size.height.toDp() }
+    }
+}

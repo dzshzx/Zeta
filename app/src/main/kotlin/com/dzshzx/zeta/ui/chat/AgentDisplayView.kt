@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +47,7 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -75,7 +75,7 @@ internal fun AgentDisplayStrip(
                 Modifier.padding(vertical = 3.dp)
                     .height(40.dp)
                     .aspectRatio(screen.width / screen.height.toFloat())
-                    .clip(RoundedCornerShape(ZetaCorner.XS)),
+                    .clip(SquircleShape(ZetaCorner.XS)),
         )
         Spacer(Modifier.width(10.dp))
         ChatStripStatusLines(
@@ -148,11 +148,11 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                     keepAwake = true,
                     modifier =
                         Modifier.aspectRatio(screen.width / screen.height.toFloat())
-                            .clip(RoundedCornerShape(ZetaCorner.L))
+                            .clip(SquircleShape(ZetaCorner.L))
                             .border(
                                 0.5.dp,
                                 Color.White.copy(alpha = 0.2f),
-                                RoundedCornerShape(ZetaCorner.L),
+                                SquircleShape(ZetaCorner.L),
                             ),
                 )
             }

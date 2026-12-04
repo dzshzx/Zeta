@@ -1,18 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,20 +21,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
 import com.dzshzx.zeta.ui.components.miuix.ChatStripItem
+import com.dzshzx.zeta.ui.components.miuix.ChatStripList
 import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -65,23 +56,10 @@ fun QueueStrip(
     ChatStrip(
         modifier = modifier,
         below = {
-            AnimatedVisibility(
-                visible = expanded && multiple,
-                enter = FoldEnter,
-                exit = FoldExit,
-            ) {
-                val scroll = rememberScrollState()
-                Column(
-                    Modifier.fillMaxWidth()
-                        .heightIn(max = 148.dp)
-                        .overflowFade(scroll, Orientation.Vertical)
-                        .verticalScroll(scroll)
-                        .padding(bottom = 3.dp),
-                ) {
-                    queued.forEachIndexed { index, message ->
-                        ChatStripDivider()
-                        QueuedRow(index, message, onRecall, onRemove)
-                    }
+            ChatStripList(expanded && multiple, maxHeight = 148.dp) {
+                queued.forEachIndexed { index, message ->
+                    ChatStripDivider()
+                    QueuedRow(index, message, onRecall, onRemove)
                 }
             }
         },
@@ -131,7 +109,7 @@ private fun QueueTitle(count: Int, steering: Boolean, expanded: Boolean, onToggl
                 else -> Strings.chatQueued()
             },
         )
-        if (multiple) Chevron(expanded, Modifier.padding(start = 4.dp), size = 15.dp)
+        if (multiple) Chevron(expanded, Modifier.padding(start = 4.dp))
     }
 }
 
@@ -182,8 +160,7 @@ private fun Preview(message: ConvMessage, onClick: () -> Unit, modifier: Modifie
 @Composable
 private fun PreviewText(message: ConvMessage, style: TextStyle) {
     val line = message.text.replace(Whitespace, " ").trim()
-    // 图片文件和它的缩小图算一个
-    val files = message.files.count { f -> message.images.none { it.original == f } }
+    val files = message.files.withoutImageFiles(message.images.map { it.original }).size
     val extra = message.images.size + files
     val text =
         when {

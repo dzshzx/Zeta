@@ -7,15 +7,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.noticeIcon
+import com.dzshzx.zeta.ui.components.rememberLineHeight
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -41,15 +39,8 @@ fun SmallNote(
         Text(text = text, style = style, color = color, modifier = modifier)
         return
     }
-    // 第一行字的高度：图标放在这么高的框里居中，就对着第一行的中线
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val lineHeight =
-        remember(text, style, density) {
-            with(density) { measurer.measure(text, style, maxLines = 1).size.height.toDp() }
-        }
     Row(modifier) {
-        Box(Modifier.height(lineHeight), contentAlignment = Alignment.Center) {
+        Box(Modifier.height(rememberLineHeight(style)), contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = noticeIcon(StatusTone.Error),
                 contentDescription = null,

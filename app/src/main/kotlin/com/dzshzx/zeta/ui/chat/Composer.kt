@@ -95,7 +95,7 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.chatPanel
+import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
@@ -220,7 +220,7 @@ fun Composer(
                             alpha = if (dark) 0.22f else 0.045f,
                         ),
                 )
-                .chatPanel(shape)
+                .floatSurface(shape)
                 .border(1.dp, talkBorder, shape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {

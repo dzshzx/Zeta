@@ -17,7 +17,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.chatPanel
+import com.dzshzx.zeta.ui.components.miuix.floatSurface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -133,7 +133,10 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
     val text = externalNoticeText(conversation.occupant, handoff.handing, handoff.problem)
     Column(
         modifier =
-            modifier.fillMaxWidth().chatPanel(shape).padding(horizontal = 16.dp, vertical = 14.dp),
+            modifier
+                .fillMaxWidth()
+                .floatSurface(shape)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
             text = text.title,
