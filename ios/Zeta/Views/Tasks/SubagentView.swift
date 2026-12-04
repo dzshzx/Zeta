@@ -90,7 +90,9 @@ struct SubagentView: View {
     /// 子代理类型、模型、思考强度、工具调用几行，知道的才列。
     @ViewBuilder private var facts: some View {
         if !agentType.isEmpty { LabeledContent("子代理类型") { Text(agentType).lineLimit(1) } }
-        if let used = page?.meta?.model, !used.isEmpty { LabeledContent("模型") { Text(used).lineLimit(1) } }
+        if let used = page?.modelName.nonEmpty ?? page?.meta?.model, !used.isEmpty {
+            LabeledContent("模型") { Text(used).lineLimit(1) }
+        }
         if let effort = page?.meta?.effort, !effort.isEmpty {
             LabeledContent("思考强度", value: ConfigLabels.effort(effort))
         }
@@ -99,12 +101,11 @@ struct SubagentView: View {
         }
     }
 
-    /// 状态的颜色照手机版：在跑是主题色，完成绿色，失败红色，别的不另上色。
+    /// 状态的颜色：在跑是主题色，失败红色，完成和别的不另上色。
     private var stateColor: Color {
         switch page?.state ?? "" {
         case "running": .accentColor
-        case "completed": .green
-        case "failed": .red
+        case "failed", "read_failed": .red
         default: .secondary
         }
     }

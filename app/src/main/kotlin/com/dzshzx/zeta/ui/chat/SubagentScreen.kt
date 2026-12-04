@@ -254,8 +254,8 @@ private fun SubagentSummary(
         (meta?.agentType ?: entry?.agentType)?.let { value ->
             item(key = "type") { ValueRow(Strings.chatSubagentType(), value) }
         }
-        meta?.model?.let { value ->
-            item(key = "model") { ValueRow(Strings.chatModel(), modelName(value)) }
+        (log.modelName.takeIf { it.isNotBlank() } ?: meta?.model?.let(modelName))?.let { value ->
+            item(key = "model") { ValueRow(Strings.chatModel(), value) }
         }
         effortLabel(meta?.effort)?.let { value ->
             item(key = "effort") { ValueRow(Strings.chatEffort(), value) }

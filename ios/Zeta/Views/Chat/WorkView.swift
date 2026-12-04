@@ -75,10 +75,8 @@ private struct StepView: View {
 
     private func stepLabel(showDiff: Bool) -> some View {
         HStack(spacing: 6) {
-            status
-            Image(systemName: step.symbol)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            leadingIcon
+                .frame(width: 16)
             Text(step.label)
                 .font(.footnote)
                 .lineLimit(1)
@@ -87,6 +85,11 @@ private struct StepView: View {
                 Text("-\(diff.removed)").font(.caption.monospaced()).foregroundStyle(.red)
             }
             Spacer(minLength: 4)
+            if step.failed {
+                Image(systemName: "xmark.circle.fill")
+                    .foregroundStyle(.red)
+                    .font(.caption)
+            }
             StepElapsedLabel(step: step)
         }
     }
@@ -125,13 +128,13 @@ private struct StepView: View {
     }
 
     @ViewBuilder
-    private var status: some View {
+    private var leadingIcon: some View {
         if step.isRunning {
             ProgressView().controlSize(.mini)
-        } else if step.failed {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.red).font(.caption)
         } else {
-            Image(systemName: "checkmark.circle.fill").foregroundStyle(.green).font(.caption)
+            Image(systemName: step.symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 }

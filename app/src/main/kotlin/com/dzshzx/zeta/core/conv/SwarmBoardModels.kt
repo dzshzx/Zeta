@@ -87,6 +87,7 @@ data class SwarmBoardMember(
     val role: String = "",
     val roleText: String = "",
     val model: String = "",
+    val modelName: String = "",
     val status: String = "",
     val statusText: String = "",
     val wakeMode: String = "",

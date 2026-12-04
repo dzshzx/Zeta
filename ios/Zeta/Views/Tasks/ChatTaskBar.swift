@@ -49,7 +49,7 @@ struct ChatTaskBar: View {
                         Text(current.map(Self.line) ?? String(localized: "全部完成"))
                             .lineLimit(1)
                         Spacer(minLength: 0)
-                        Image(systemName: expanded ? "chevron.down" : "chevron.up")
+                        Image(systemName: expanded ? "chevron.down" : "chevron.right")
                     }
                 }
                 .foregroundStyle(.primary)

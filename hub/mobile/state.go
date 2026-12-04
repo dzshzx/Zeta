@@ -269,7 +269,7 @@ func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, local
 	if out.Artifacts == nil {
 		out.Artifacts = []coreapi.ArtifactInfo{}
 	}
-	out.Swarm = chatSwarm(s.Swarm, locale)
+	out.Swarm = chatSwarm(s.Swarm, locale, c.modelLists(out.Backend, s)...)
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.Title, out.Title)
 	if out.Title == "" {

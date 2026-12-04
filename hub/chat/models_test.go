@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -85,10 +86,60 @@ func TestSplitModelsOlderFirstInList(t *testing.T) {
 }
 
 func TestReadableModel(t *testing.T) {
-	for id, want := range map[string]string{"claude-opus-5-5": "Opus 5.5", "claude-haiku-4-5-20251001": "Haiku 4.5", "claude-opus-5-5[1m]": "Opus 5.5 (1M)", "gpt": "gpt"} {
+	cases := map[string]string{
+		"claude-opus-5-5":            "Opus 5.5",
+		"claude-haiku-4-5-20251001":  "Haiku 4.5",
+		"claude-opus-5-5[1m]":        "Opus 5.5 (1M)",
+		"claude-opus-4-6-thinking":   "Opus 4.6 (Thinking)",
+		"claude-3-5-sonnet-20241022": "Sonnet 3.5",
+		"claude-3-7-sonnet-20250219": "Sonnet 3.7",
+		"claude-3-opus-20240229":     "Opus 3",
+		"opus":                       "Opus",
+		"sonnet":                     "Sonnet",
+		"haiku":                      "Haiku",
+		"fable":                      "Fable",
+		"flash_lite":                 "Flash Lite",
+		"flash":                      "Flash",
+		"pro":                        "Pro",
+		"inherit":                    "inherit",
+		"gpt":                        "gpt",
+	}
+	for id, want := range cases {
 		if got := ReadableModel(id); got != want {
 			t.Errorf("%s：%s，要 %s", id, got, want)
 		}
+	}
+}
+
+func TestModelNameVariantsAndCatalog(t *testing.T) {
+	agyCatalog := agystore.BuildModelCatalog(
+		[]agystore.BaseModelInput{
+			{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+		},
+		[]agystore.ModelVariant{
+			{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+			{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+			{ID: "gemini-4-flash-lite", DisplayName: "Gemini 4 Flash Lite (Medium)"},
+		},
+		"", "",
+	)
+	variantOpts := AgyCatalogModelOptions(agyCatalog)
+	if got := ModelName("gemini-4-neon-high", variantOpts); got != "Gemini 4 Neon" {
+		t.Fatalf("变体目录解析失败：%q", got)
+	}
+	if got := ModelName("gemini-4-flash-lite", variantOpts); got != "Gemini 4 Flash Lite" {
+		t.Fatalf("独立变体解析失败：%q", got)
+	}
+	// 仅传入基础模型清单时，也应能剥离 -<effort> 后缀解析到基础模型显示名
+	baseOnly := []ModelOption{{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}
+	if got := ModelName("gemini-4-neon-high", baseOnly); got != "Gemini 4 Neon" {
+		t.Fatalf("按基础模型回退解析变体失败：%q", got)
+	}
+	if got := ModelName("claude-opus-4-6-high"); got != "Opus 4.6" {
+		t.Fatalf("Claude 带档位后缀解析失败：%q", got)
+	}
+	if got := ModelName("unknown-custom-model", baseOnly); got != "unknown-custom-model" {
+		t.Fatalf("未知模型应回退原 ID：%q", got)
 	}
 }
 

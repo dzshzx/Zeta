@@ -85,8 +85,11 @@ func TestWorkGroupExpands(t *testing.T) {
 			t.Errorf("展开后没有 %q：%q", title, tt.Texts())
 		}
 	}
-	if !tt.HasText("失败") || !tt.HasText("已完成") {
-		t.Error("工具调用没有结果状态")
+	if !tt.HasText("失败") {
+		t.Error("失败的工具调用没有结果状态")
+	}
+	if slices.Contains(tt.Texts(), "已完成") {
+		t.Errorf("已完成的工具调用不应再显示「已完成」标签：%q", tt.Texts())
 	}
 	head, _ := tt.Find("已完成 5 个步骤")
 	first, _ := tt.Find("思考已完成 · 用时 4 秒")

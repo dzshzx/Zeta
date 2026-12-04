@@ -33,11 +33,12 @@ type (
 	}
 )
 
-// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态与角色文案。
+// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态、角色文案与模型显示名。
 type SwarmMemberView struct {
 	coreapi.SwarmBoardMember
 	StatusText string `json:"statusText"`
 	RoleText   string `json:"roleText,omitempty"`
+	ModelName  string `json:"modelName,omitempty"`
 }
 
 // ChatSwarm 是对话状态里的协同工作板（Chat.Swarm）：核心的 conv.state.swarm，成员带按界面语言写好的状态文字。
@@ -46,20 +47,25 @@ type ChatSwarm struct {
 	Members []ChatSwarmMember `json:"members"`
 }
 
-// ChatSwarmMember 是 ChatSwarm 的一个成员，StatusText 是状态按界面语言出好的字（同看板上的说法）。
+// ChatSwarmMember 是 ChatSwarm 的一个成员，StatusText 是状态按界面语言出好的字（同看板上的说法），ModelName 是解析好的模型显示名。
 type ChatSwarmMember struct {
 	coreapi.SwarmMember
 	StatusText string `json:"statusText"`
+	ModelName  string `json:"modelName,omitempty"`
 }
 
-// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字；members 至少是空数组（iOS 按非空数组解码）。
-func chatSwarm(s *coreapi.SwarmState, locale string) *ChatSwarm {
+// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字与模型显示名；members 至少是空数组（iOS 按非空数组解码）。
+func chatSwarm(s *coreapi.SwarmState, locale string, modelLists ...[]chat.ModelOption) *ChatSwarm {
 	if s == nil {
 		return nil
 	}
 	out := &ChatSwarm{SwarmState: *s, Members: make([]ChatSwarmMember, len(s.Members))}
 	for i, m := range s.Members {
-		out.Members[i] = ChatSwarmMember{SwarmMember: m, StatusText: chat.SwarmStatusText(m.Status, locale)}
+		out.Members[i] = ChatSwarmMember{
+			SwarmMember: m,
+			StatusText:  chat.SwarmStatusText(m.Status, locale),
+			ModelName:   chat.ModelName(m.Model, modelLists...),
+		}
 	}
 	return out
 }
@@ -119,19 +125,27 @@ func init() {
 		if err != nil {
 			return nil, err
 		}
-		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale()), nil
+		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale(), c.convModelLists(conv)...), nil
 	})
-	convBlocking("swarm.earlier", chatOpTimeout, handleSwarmEarlier)
+	blocking("swarm.earlier", func(c *Core, p swarmEarlierParams) (any, error) {
+		conv, err := c.chatConv()
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
+		defer cancel()
+		return handleSwarmEarlier(ctx, conv, p, c.convModelListsBlocking(conv)...)
+	})
 }
 
-func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams) (any, error) {
+func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams, modelLists ...[]chat.ModelOption) (any, error) {
 	locale := i18n.Locale()
 	if p.LocateSeq > 0 {
 		loc, err := conv.LocateSwarmSeq(ctx, p.LocateSeq)
 		if err != nil {
 			return nil, err
 		}
-		page := buildSwarmPage(loc.Board, p.Member, locale)
+		page := buildSwarmPage(loc.Board, p.Member, locale, modelLists...)
 		idx := loc.Index
 		if strings.TrimSpace(p.Member) != "" {
 			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
@@ -164,17 +178,18 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 		BoardEpoch:  res.BoardEpoch,
 		Stale:       res.Stale,
 		LocateIndex: -1,
-		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale),
+		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale, modelLists...),
 	}, nil
 }
 
-func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
+func buildSwarmPage(b chat.SwarmBoard, member, locale string, modelLists ...[]chat.ModelOption) SwarmPage {
 	members := make([]SwarmMemberView, len(b.Members))
 	for i, m := range b.Members {
 		members[i] = SwarmMemberView{
 			SwarmBoardMember: m.SwarmBoardMember,
 			StatusText:       m.StatusText(locale),
 			RoleText:         m.RoleText(locale),
+			ModelName:        chat.ModelName(m.Model, modelLists...),
 		}
 	}
 	alerts := make([]SwarmAlertView, len(b.Alerts))

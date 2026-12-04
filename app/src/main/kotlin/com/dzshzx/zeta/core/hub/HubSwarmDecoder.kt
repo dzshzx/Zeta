@@ -84,6 +84,7 @@ internal object HubSwarmDecoder {
         SwarmMember(
             name = obj.str("name").orEmpty(),
             model = obj.str("model").orEmpty(),
+            modelName = obj.str("modelName").orEmpty(),
             role = obj.str("role").orEmpty(),
             status = obj.str("status").orEmpty(),
             conversationId = obj.str("conversationId").orEmpty(),
@@ -95,6 +96,7 @@ internal object HubSwarmDecoder {
             role = obj.str("role").orEmpty(),
             roleText = obj.str("roleText").orEmpty(),
             model = obj.str("model").orEmpty(),
+            modelName = obj.str("modelName").orEmpty(),
             status = obj.str("status").orEmpty(),
             statusText = obj.str("statusText").orEmpty(),
             wakeMode = obj.str("wakeMode").orEmpty(),
