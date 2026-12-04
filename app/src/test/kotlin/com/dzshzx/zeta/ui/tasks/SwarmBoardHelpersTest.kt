@@ -25,18 +25,18 @@ class SwarmBoardHelpersTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     @Test
-    fun groupAndSortMembersOrdersWorkingWaitingAndSplitsTerminated() {
+    fun swarmRosterOrdersWorkingWaitingAndSplitsTerminated() {
         val members =
             listOf(
                 SwarmBoardMember(name = "dead", status = "killed"),
                 SwarmBoardMember(name = "coord", status = "waiting"),
                 SwarmBoardMember(name = "beta", status = "stopped"),
-                SwarmBoardMember(name = "alpha", status = "working"),
+                SwarmBoardMember(name = "alpha", status = " Working "),
                 SwarmBoardMember(name = "other", status = "idle"),
             )
-        val grouped = groupAndSortMembers(members)
-        assertEquals(listOf("alpha", "coord", "other"), grouped.active.map { it.name })
-        assertEquals(listOf("dead", "beta"), grouped.terminated.map { it.name })
+        val grouped = swarmRoster(members, emptyList())
+        assertEquals(listOf("alpha", "coord", "other"), grouped.active.map { it.member.name })
+        assertEquals(listOf("dead", "beta"), grouped.terminated.map { it.member.name })
     }
 
     @Test

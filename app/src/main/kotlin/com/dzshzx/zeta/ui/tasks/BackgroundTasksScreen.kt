@@ -66,10 +66,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 面板看全部对话时 scope 用的值。 */
 const val AllConversations = "*"
 
-private fun listFooter(): String = Strings.tasksListFooter()
-
-private fun conversationsFooter(): String = Strings.tasksConversationsFooter()
-
 @Composable
 private fun SwarmEntriesGroup(
     conversations: List<Conversation>,
@@ -82,16 +78,13 @@ private fun SwarmEntriesGroup(
             val swarm = c.swarm ?: return@forEach
             item(key = "swarm:${c.key}") {
                 val title = swarm.title.ifBlank { c.label() }
-                val baseSummary = swarmEntrySummary(swarm)
-                val summary =
+                val conversation =
                     if (all && conversations.size > 1) {
-                        val convTitle = taskGroupTitle(c, all = true, current = c === current)
-                        listOf(convTitle, baseSummary)
-                            .filter { it.isNotBlank() }
-                            .joinToString(" · ")
+                        taskGroupTitle(c, all = true, current = c === current)
                     } else {
-                        baseSummary
+                        null
                     }
+                val summary = swarmEntrySummary(swarm, conversation)
                 val alertText =
                     swarm.alertCount.takeIf { it > 0 }?.let { Strings.tasksStripSwarmAlerts(it) }
                 ArrowPreference(
@@ -195,7 +188,7 @@ private fun LazyListScope.backgroundTaskPageItems(
             ConversationTasksGroup(
                 c,
                 title = taskGroupTitle(c, all, current = c === hub.current),
-                footer = if (index == withTasks.lastIndex) listFooter() else null,
+                footer = if (index == withTasks.lastIndex) Strings.tasksListFooter() else null,
             ) { task ->
                 opened.open(c.key, task)
             }
@@ -243,7 +236,10 @@ private fun BackgroundTaskOverlays(
 @Composable
 private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (String) -> Unit) {
     val others = hub.parkedConversations
-    PreferenceGroup(title = Strings.tasksParkedGroup(others.size), footer = conversationsFooter()) {
+    PreferenceGroup(
+        title = Strings.tasksParkedGroup(others.size),
+        footer = Strings.tasksConversationsFooter(),
+    ) {
         if (others.isEmpty()) item { EmptyRow(Strings.tasksNoParked()) }
         others.forEach { c ->
             item(key = c.key) {
@@ -268,7 +264,7 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
 /** 没有后台任务时的说明；[gone] 是只看一个对话、而它已经收起了。 */
 @Composable
 private fun NoTasksGroup(gone: Boolean) {
-    PreferenceGroup(footer = listFooter()) {
+    PreferenceGroup(footer = Strings.tasksListFooter()) {
         item {
             EmptyRow(
                 if (gone) Strings.tasksConversationGone() else Strings.tasksNone(),
@@ -544,7 +540,7 @@ fun BackgroundTaskStrip(
 ) {
     val running = conversation.tasks.list.filter { it.running }
     val swarm = conversation.swarm
-    val activeSwarm = swarm?.members.orEmpty().filterNot { isTerminatedStatus(it.status) }
+    val activeSwarm = swarm?.members.orEmpty().filterNot { memberStatus(it.status).terminated }
     val showSwarm = swarm != null && (activeSwarm.isNotEmpty() || swarm.remoteUnsupported)
     if (running.isEmpty() && !showSwarm) return
     val swarmOnly = conversation.tasks.list.isEmpty() && showSwarm
