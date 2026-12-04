@@ -18,8 +18,7 @@ import (
 
 type agentsState struct {
 	list    []coreapi.Subagent
-	loaded  bool
-	round   uint64            // 最近一次读列表的流水号
+	load    loadState
 	editing *coreapi.Subagent // nil 是新建
 	draft   agentDraft
 	saving  bool
@@ -128,7 +127,7 @@ func (p *Page) openAgents() {
 }
 
 func (p *Page) reloadAgents() {
-	current := p.latest(&p.agents.round)
+	current := p.agents.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Agents(ctx)
 		return func() {
@@ -136,10 +135,11 @@ func (p *Page) reloadAgents() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgAgentsLoadFailed(), err)
+				p.agents.load.fail(p, locales.ClaudecfgAgentsLoadFailed(), err)
 				return
 			}
-			p.agents.list, p.agents.loaded = list, true
+			p.agents.list = list
+			p.agents.load.succeed()
 		}
 	})
 }
@@ -153,10 +153,10 @@ func (p *Page) agentsPage(c *ui.Context) {
 		h := p.harness()
 		footer := locales.ClaudecfgAgentsFooter(h.Files.Agents, h.Names.Short)
 		widget.Group(c, locales.ClaudecfgAgentsCount(len(a.list)), footer, func(l *widget.List) {
-			switch {
-			case !a.loaded:
-				loadingRow(l, locales.CommonLoading())
-			case len(a.list) == 0:
+			if a.load.render(l, locales.ClaudecfgAgentsLoadFailed(), p.reloadAgents) {
+				return
+			}
+			if len(a.list) == 0 {
 				emptyRow(l, locales.ClaudecfgAgentsEmpty(), locales.ClaudecfgAgentsEmptyHint())
 			}
 			for i := range a.list {

@@ -156,6 +156,7 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
     var listing by remember { mutableStateOf<LinuxListing?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var preview by remember { mutableStateOf<Previewing?>(null) }
+    var previewReload by remember { mutableIntStateOf(0) }
     var content by remember { mutableStateOf<LinuxPreview?>(null) }
     var pendingExport by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSize by rememberSaveable { mutableLongStateOf(-1L) }
@@ -189,7 +190,7 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
         listState.scrollToItem(0)
     }
     LaunchedEffect(path, reload, LinuxTransfers.imports) { listing = loadListing(hub, path) }
-    LaunchedEffect(preview) {
+    LaunchedEffect(preview, previewReload) {
         content = null
         val target = preview ?: return@LaunchedEffect
         content = loadPreview(hub, target)
@@ -225,7 +226,15 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
     ) {
         if (transfer != null) item(key = "transfer") { TransferGroup(transfer) }
         if (shown != null) {
-            previewItems(context, shown, content)
+            previewItems(
+                context = context,
+                shown = shown,
+                content = content,
+                onRetry = {
+                    content = null
+                    previewReload += 1
+                },
+            )
         } else {
             item(key = "crumbs") { Breadcrumb(path) { path = it } }
             browserItems(
@@ -286,10 +295,10 @@ private suspend fun loadListing(hub: ConversationHub, path: String): LinuxListin
     }
 }
 
-/** 预览的内容；图片由界面自己读，Linux 环境没配好时也不读，都返回 null。 */
+/** 预览的内容；图片由界面自己读返回 null，Linux 环境没配好时返回失败。 */
 private suspend fun loadPreview(hub: ConversationHub, target: Previewing): LinuxPreview? {
-    if (hub.settings.env == null) return null
     if (LinuxFiles.isImage(target.entry.name)) return null
+    if (hub.settings.env == null) return LinuxPreview.Failed(Strings.setupLinuxFilesUnavailable())
     return withContext(Dispatchers.IO) {
         LinuxFiles.read({ s, a -> hub.helper(s, a, backend = Backends.LOCAL) }, target.path)
     }
@@ -453,6 +462,7 @@ private fun LazyListScope.previewItems(
     context: Context,
     shown: Previewing,
     content: LinuxPreview?,
+    onRetry: () -> Unit,
 ) {
     item(key = "info") {
         Column(
@@ -490,7 +500,11 @@ private fun LazyListScope.previewItems(
             item(key = "error") {
                 PreferenceGroup {
                     item {
-                        ErrorRow(Strings.setupLinuxFilesPreviewFailed(), summary = content.message)
+                        ErrorRow(
+                            Strings.setupLinuxFilesPreviewFailed(),
+                            summary = content.message,
+                            onRetry = onRetry,
+                        )
                     }
                 }
             }

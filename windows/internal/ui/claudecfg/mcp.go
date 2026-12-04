@@ -16,8 +16,7 @@ import (
 
 type mcpState struct {
 	servers    []coreapi.McpServer
-	loaded     bool
-	listRound  uint64 // 最近一次读服务器列表的流水号
+	load       loadState
 	status     *coreapi.McpStatus
 	checking   bool
 	statusErr  string
@@ -121,7 +120,7 @@ func (p *Page) openMcp() {
 
 // reloadMcp 重读配置；check 时接着做一遍健康检查（慢）。
 func (p *Page) reloadMcp(check bool) {
-	current := p.latest(&p.mcp.listRound)
+	current := p.mcp.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
 		return func() {
@@ -129,10 +128,11 @@ func (p *Page) reloadMcp(check bool) {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgMcpLoadFailed(), err)
+				p.mcp.load.fail(p, locales.ClaudecfgMcpLoadFailed(), err)
 				return
 			}
-			p.mcp.servers, p.mcp.loaded = list, true
+			p.mcp.servers = list
+			p.mcp.load.succeed()
 			if check {
 				p.checkMcp()
 			}
@@ -172,10 +172,10 @@ func (p *Page) mcpPage(c *ui.Context) {
 			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(m.statusErr)
 		}
 		widget.Group(c, locales.ClaudecfgMcpServersCount(len(m.servers)), footer, func(l *widget.List) {
-			switch {
-			case !m.loaded:
-				loadingRow(l, locales.CommonLoading())
-			case len(m.servers) == 0:
+			if m.load.render(l, locales.ClaudecfgMcpLoadFailed(), func() { p.reloadMcp(true) }) {
+				return
+			}
+			if len(m.servers) == 0 {
 				emptyRow(l, locales.ClaudecfgMcpEmpty(), locales.ClaudecfgMcpEmptyHint())
 			}
 			for _, s := range m.servers {

@@ -25,7 +25,7 @@ var agyHookEvents = []string{"SessionStart", "PreInvocation", "PreToolUse", "Pos
 
 type hooksState struct {
 	view      *coreapi.AgyHooksView
-	round     uint64 // 最近一次读或改整份清单的流水号
+	load      loadState
 	working   bool
 	editOpen  bool
 	draft     coreapi.AgyHookDraft
@@ -40,7 +40,7 @@ func (p *Page) openHooks() {
 }
 
 func (p *Page) reloadHooks() {
-	current := p.latest(&p.hooks.round)
+	current := p.hooks.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		v, err := p.opts.Core.Hooks(ctx, p.opts.Cwd)
 		return func() {
@@ -48,10 +48,11 @@ func (p *Page) reloadHooks() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgAgyHooksLoadFailed(), err)
+				p.hooks.load.fail(p, locales.ClaudecfgAgyHooksLoadFailed(), err)
 				return
 			}
 			p.hooks.view = &v
+			p.hooks.load.succeed()
 		}
 	})
 }
@@ -67,15 +68,15 @@ func (p *Page) hooksPage(c *ui.Context) {
 	})
 	body(c, "agy-hooks", func() {
 		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(p.harness().Files), func(l *widget.List) {
-			switch {
-			case s.view == nil:
-				loadingRow(l, locales.CommonLoading())
-			case len(s.view.Hooks) == 0:
+			if s.load.render(l, locales.ClaudecfgAgyHooksLoadFailed(), p.reloadHooks) {
+				return
+			}
+			if s.view == nil || len(s.view.Hooks) == 0 {
 				emptyRow(l, locales.ClaudecfgAgyHooksEmpty(), "")
-			default:
-				for _, h := range s.view.Hooks {
-					p.hookRow(c, l, h)
-				}
+				return
+			}
+			for _, h := range s.view.Hooks {
+				p.hookRow(c, l, h)
 			}
 		})
 	})
@@ -131,7 +132,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 // hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
-	current := p.latest(&p.hooks.round)
+	current := p.latest(&p.hooks.load.round)
 	p.async(func(ctx context.Context) func() {
 		v, err := do(ctx)
 		return func() {
@@ -144,6 +145,7 @@ func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, erro
 				return
 			}
 			p.hooks.view = &v
+			p.hooks.load.succeed()
 		}
 	})
 }

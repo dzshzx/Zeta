@@ -1,15 +1,23 @@
 package com.dzshzx.zeta.ui.settings
 
+import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -18,6 +26,7 @@ import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.browser.BrowserActivity
+import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -39,11 +48,17 @@ internal fun SettingsScreen(
     /** 回到聊天页：设置页、侧栏和别的盖在聊天页上的页面一起收起（由 MainActivity 做）。 */
     onShowChat: () -> Unit = onBack,
 ) {
-    // 子页面挂在设置页自己身上：盖在设置页上面，返回键先关它们（子页里再往下的一层先收到返回键）。
-    // 只有一层：一台主机的页面（[host]）或别的子页（[subPage]），同时只开一个。从通知深链在子页之间直接切换时，
-    // 内容原地换掉，不放滑入滑出动画
-    var subPage by rememberSaveable { mutableStateOf<SettingsSubPage?>(null) }
-    val close = { subPage = null }
+    // 子页面栈挂在设置页自己身上：支持在子页里继续压入另一子页（如远程主机 -> SSH 密钥），返回键逐层出栈并保留底层状态。
+    // 主机页（[host]）独立于子页栈，通知深链或定位会话时会重置整条子页栈。
+    var subPages by
+        rememberSaveable(stateSaver = SettingsSubPageStackSaver) {
+            mutableStateOf<List<SettingsSubPage>>(emptyList())
+        }
+    val pushSubPage: (SettingsSubPage) -> Unit = { page ->
+        subPages = pushSettingsSubPage(subPages, page)
+    }
+    val popSubPage: () -> Unit = { subPages = popSettingsSubPage(subPages) }
+    val clearSubPages: () -> Unit = { subPages = emptyList() }
     // 正打开着的主机页（[Backends] 的编号）
     var host by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -51,7 +66,7 @@ internal fun SettingsScreen(
             hub,
             onOpenHost = { host = it },
             onBack = onBack,
-            onOpenSubPage = { subPage = it },
+            onOpenSubPage = pushSubPage,
         )
         SlideInPage(host, onBack = { host = null }) { id ->
             HostSettingsScreen(
@@ -66,44 +81,48 @@ internal fun SettingsScreen(
                 },
             )
         }
-        SlideInPage(subPage, onBack = close) { page ->
+        SettingsSubPageHost(pages = subPages, onBack = popSubPage) { page ->
             when (page) {
-                SettingsSubPage.Appearance -> AppearanceScreen(hub = hub, onBack = close)
+                SettingsSubPage.Appearance -> AppearanceScreen(hub = hub, onBack = popSubPage)
                 SettingsSubPage.PermissionHealth ->
-                    PermissionHealthScreen(hub = hub, onBack = close, onOpenLinux = onOpenLinux)
-                SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = close)
+                    PermissionHealthScreen(
+                        hub = hub,
+                        onBack = popSubPage,
+                        onOpenLinux = onOpenLinux,
+                    )
+                SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = popSubPage)
                 SettingsSubPage.RemoteHosts ->
                     RemoteHostsScreen(
                         hub = hub,
-                        onBack = close,
-                        onOpenKeys = { subPage = SettingsSubPage.SshKeys },
+                        onBack = popSubPage,
+                        onOpenKeys = { pushSubPage(SettingsSubPage.SshKeys) },
                     )
-                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = close)
-                SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = close)
-                SettingsSubPage.License -> LicenseScreen(onBack = close)
-                SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = close)
-                SettingsSubPage.Credits -> CreditsScreen(onBack = close)
-                SettingsSubPage.Update -> UpdateScreen(onBack = close)
-                SettingsSubPage.Assistant -> AssistantSettingsScreen(hub = hub, onBack = close)
-                SettingsSubPage.Backup -> SettingsBackupScreen(hub = hub, onBack = close)
+                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.License -> LicenseScreen(onBack = popSubPage)
+                SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = popSubPage)
+                SettingsSubPage.Credits -> CreditsScreen(onBack = popSubPage)
+                SettingsSubPage.Update -> UpdateScreen(onBack = popSubPage)
+                SettingsSubPage.Assistant -> AssistantSettingsScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.Backup -> SettingsBackupScreen(hub = hub, onBack = popSubPage)
                 // 定位到侧栏里的会话：设置页整个关掉，侧栏由 MainActivity 打开
                 SettingsSubPage.Storage ->
                     StorageScreen(
                         hub = hub,
-                        onBack = close,
+                        onBack = popSubPage,
                         onRevealSession = {
-                            subPage = null
+                            clearSubPages()
                             onRevealSession(it)
                         },
                     )
             }
         }
     }
-    // 从通知点进来（比如无障碍被关掉的提醒）：直接打开那一页
+    // 从通知点进来（比如无障碍被关掉的提醒）：直接打开那一页并清掉旧栈
     LaunchedEffect(SettingsLink.pending) {
         SettingsLink.pending?.let {
             host = null
-            subPage = it
+            subPages = listOf(it)
             SettingsLink.pending = null
         }
     }
@@ -111,11 +130,74 @@ internal fun SettingsScreen(
     if (BuildConfig.TEST_BUILD)
         LaunchedEffect(SettingsLink.pendingHost) {
             SettingsLink.pendingHost?.let {
-                subPage = null
+                clearSubPages()
                 host = it
                 SettingsLink.pendingHost = null
             }
         }
+}
+
+/** 设置子页栈持久化：存成逗号分隔的 link 字符串，避免单元素 List 在 SavedStateHandle 中序列化失败。 */
+internal val SettingsSubPageStackSaver: Saver<List<SettingsSubPage>, String> =
+    Saver(
+        save = { pages -> pages.joinToString(",") { it.link } },
+        restore = { saved ->
+            if (saved.isEmpty()) emptyList() else saved.split(",").mapNotNull(SettingsLink::page)
+        },
+    )
+
+internal fun pushSettingsSubPage(
+    stack: List<SettingsSubPage>,
+    page: SettingsSubPage,
+): List<SettingsSubPage> = stack.filterNot { it == page } + page
+
+internal fun popSettingsSubPage(stack: List<SettingsSubPage>): List<SettingsSubPage> =
+    stack.dropLast(1)
+
+internal fun settingsSubPageDrawOrder(
+    shown: List<SettingsSubPage>,
+    pages: List<SettingsSubPage>,
+): List<SettingsSubPage> {
+    val result = pages.toMutableList()
+    var anchor = -1
+    for (page in shown) {
+        if (page in pages) {
+            anchor = result.indexOf(page)
+        } else {
+            anchor += 1
+            result.add(anchor, page)
+        }
+    }
+    return result
+}
+
+/** 分层渲染设置子页栈：保留栈底页面状态与滑入/滑出动画，仅允许栈顶接收返回事件与进度指示器。 */
+@Composable
+internal fun SettingsSubPageHost(
+    pages: List<SettingsSubPage>,
+    onBack: () -> Unit,
+    content: @Composable (SettingsSubPage) -> Unit,
+) {
+    val restored = remember { pages.toMutableSet() }
+    var shown by remember { mutableStateOf(pages) }
+    val order = settingsSubPageDrawOrder(shown, pages)
+    SideEffect { if (shown != order) shown = order }
+    val top = pages.lastOrNull()
+    for (entry in order) {
+        key(entry) {
+            val visibility = remember { MutableTransitionState(restored.remove(entry)) }
+            visibility.targetState = entry in pages
+            if (visibility.isIdle && !visibility.currentState)
+                LaunchedEffect(Unit) { shown = shown - entry }
+            val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
+            CompositionLocalProvider(
+                LocalNavigationEventDispatcherOwner provides back,
+                LocalIndicatorsActive provides (entry == top),
+            ) {
+                SlideInPage(visibility, onBack = onBack) { content(entry) }
+            }
+        }
+    }
 }
 
 /**
