@@ -149,7 +149,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 | 设置页 | `MiuixPage(title, onBack, dialogs = { 对话框 }) { item { PreferenceGroup(title, footer) { item { 行 } } } }`，首页和子页的分别见上面「设置页」 |
 | 点了进别的页 | `ArrowPreference` |
 | 点了执行操作、开对话框 | `BasicComponent(onClick = …)`（不带箭头），右侧值 `endActions = { PreferenceValue(…) }` |
-| 点了弹出选值的对话框（时间、日期、间隔） | `ValuePickerRow`（`ui/settings/ScheduleScreen.kt`：右侧值加箭头；值的颜色和只读的一样，光靠它看不出能点） |
+| 点了弹出选值、改值的对话框（时间、日期、间隔、设备名），或进下一页改这一项 | `ValuePickerRow`（`ui/settings/SettingsRows.kt`：右侧值加箭头；值的颜色和只读的一样，光靠它看不出能点） |
 | 对话框里的单选、复选、开关 | `DialogOptionRow` |
 | 对话框里一组选项、一个字段的小标题 | `DialogSectionTitle` |
 | 开关、勾选、单选、下拉选一个、滑杆 | `SwitchPreference`（加载中 `SwitchLoadingPreference`）、`CheckboxPreference`、`RadioButtonPreference`、`DropdownPreference`（照 Miuix 玻璃下拉行画的下拉行，自己带上页面背景；带「跟随」项的用 `FollowDropdownPreference`）、`SliderPreference` |

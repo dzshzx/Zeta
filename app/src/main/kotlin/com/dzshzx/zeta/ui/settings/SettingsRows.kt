@@ -16,7 +16,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 设置里几处共用的行：标题加当前值的一行、删除行、设备名一行和改名对话框。
+// 设置里几处共用的行：标题加当前值的一行（能点的带箭头）、删除行、设备名一行和改名对话框。
 
 /**
  * 标题和右边当前值（[PreferenceValue]）的一行。值的颜色跟着行的 [enabled] 走：能点的和只读的（没有 [onClick]）同色，只有禁用时变灰，调用方不另说。
@@ -38,6 +38,12 @@ fun ValueRow(
         enabled = enabled,
         onClick = onClick,
     )
+}
+
+/** 标题、右边当前值、后面一个箭头的一行：点了弹出选值或改值的对话框（时间、日期、间隔、设备名），或进下一页改这一项。值的颜色和只读的值一样，光靠它看不出能点， 靠箭头。 */
+@Composable
+fun ValuePickerRow(title: String, value: String, onClick: () -> Unit) {
+    ArrowPreference(title = title, endActions = { PreferenceValue(value) }, onClick = onClick)
 }
 
 /**
@@ -63,11 +69,7 @@ fun DangerRow(
 /** 「自定义设备名」一行：右边是设备现在的名字（没起名字时是设备自己的）。点了改名（[DeviceNameDialog]）。 */
 @Composable
 fun DeviceNameRow(hub: ConversationHub, backend: String, onClick: () -> Unit) {
-    ArrowPreference(
-        title = Strings.settingsRowsDeviceName(),
-        endActions = { PreferenceValue(hub.backendName(backend)) },
-        onClick = onClick,
-    )
+    ValuePickerRow(Strings.settingsRowsDeviceName(), hub.backendName(backend), onClick)
 }
 
 /** 给设备 [backend] 起名字：留空是不起，显示设备自己的名字；和别的设备重名、太长时不让确定。放在页面的 dialogs 里。 */

@@ -948,7 +948,7 @@ private fun OptionalToolRow(
             else -> "$title $version"
         }
     when {
-        health == null -> ValueRow(title, "…", summary = pitch, enabled = false)
+        health == null -> ValueRow(title, Strings.commonReading(), summary = pitch)
         version.isBlank() ->
             ValueRow(
                 title,

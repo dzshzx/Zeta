@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
@@ -48,56 +47,37 @@ private val AgyQueuePols: List<Pair<String, String>>
 
 @Composable
 internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<AgySettings?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var loads by remember { mutableStateOf(0) }
-    var customModels by remember { mutableStateOf("") }
-    var gcpProject by remember { mutableStateOf("") }
-    var gcpLocation by remember { mutableStateOf("") }
-    var proxyHttp by remember { mutableStateOf("") }
-    var proxyHttps by remember { mutableStateOf("") }
-    var proxyNo by remember { mutableStateOf("") }
-    var proxyUser by remember { mutableStateOf("") }
-    var proxyPass by remember { mutableStateOf("") }
-    var workspaces by remember { mutableStateOf("") }
-
-    fun applyData(d: AgySettings) {
-        data = d
-        customModels = d.customModelsConfig
-        gcpProject = d.gcp.project
-        gcpLocation = d.gcp.location
-        proxyHttp = d.sandboxProxy.http
-        proxyHttps = d.sandboxProxy.https
-        proxyNo = d.sandboxProxy.noProxy
-        proxyUser = d.sandboxProxy.username
-        proxyPass = ""
-        workspaces = d.trustedWorkspaces.joinToString("\n")
-    }
+    val state = rememberConfigState<AgySettings>()
+    val working = state.working
+    // 读到或改完都拿回整份设置，表单照它重填（没保存的输入随之丢掉）
+    val current = state.value
+    var customModels by remember(current) { mutableStateOf(current?.customModelsConfig.orEmpty()) }
+    var gcpProject by remember(current) { mutableStateOf(current?.gcp?.project.orEmpty()) }
+    var gcpLocation by remember(current) { mutableStateOf(current?.gcp?.location.orEmpty()) }
+    var proxyHttp by remember(current) { mutableStateOf(current?.sandboxProxy?.http.orEmpty()) }
+    var proxyHttps by remember(current) { mutableStateOf(current?.sandboxProxy?.https.orEmpty()) }
+    var proxyNo by remember(current) { mutableStateOf(current?.sandboxProxy?.noProxy.orEmpty()) }
+    var proxyUser by remember(current) { mutableStateOf(current?.sandboxProxy?.username.orEmpty()) }
+    var proxyPass by remember(current) { mutableStateOf("") }
+    var workspaces by
+        remember(current) {
+            mutableStateOf(current?.trustedWorkspaces.orEmpty().joinToString("\n"))
+        }
 
     fun patch(body: AgySettingsPatch) {
-        if (working) return
-        working = true
-        scope.runConfig({ hub.updateAgySettings(backend, body) }) { res ->
-            working = false
-            res.onSuccess(::applyData).onFailure {
-                notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-            }
-        }
+        if (!working) state.change { hub.updateAgySettings(backend, body) }
     }
 
-    LaunchedEffect(backend, loads) {
+    fun load() {
         if (hub.usable(backend)) hub.ensureModelChoices(backend, Harnesses.AGY)
-        scope.runConfig({ hub.readAgySettings(backend) }) { res ->
-            res.onSuccess(::applyData).onFailure { loadError = it.problem() }
-        }
+        state.load(Strings.setupAgySettingsLoadFailed()) { hub.readAgySettings(backend) }
     }
+    LaunchedEffect(backend) { load() }
 
     fun saveFields() {
+        if (working) return
         val ws = workspaces.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        patch(
+        val body =
             AgySettingsPatch(
                 sandboxProxy =
                     AgySandboxProxyPatch(
@@ -110,8 +90,9 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
                 trustedWorkspaces = ws,
                 customModelsConfig = customModels,
                 gcp = AgyGCP(project = gcpProject, location = gcpLocation),
-            ),
-        )
+            )
+        // 只换了密码时拿回的设置和原来的相等，表单不会重填，存成后在这里清掉密码框
+        state.change { hub.updateAgySettings(backend, body).also { proxyPass = "" } }
     }
 
     MiuixPage(
@@ -120,20 +101,16 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         actions = {
             TopBarTextButton(
                 text = if (working) Strings.setupClaudeSaving() else Strings.setupClaudeSave(),
-                enabled = data != null && !working,
+                enabled = current != null && !working,
                 onClick = ::saveFields,
             )
         },
-        dialogs = { ConfigNoticeDialog(notice) { notice = null } },
+        dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
-        val current = data
         if (current == null) {
             item(key = "loading") {
                 PreferenceGroup {
-                    loadPendingItem(loadError, Strings.setupAgySettingsLoadFailed()) {
-                        loadError = null
-                        loads++
-                    }
+                    loadPendingItem(state.loadError, Strings.setupAgySettingsLoadFailed(), ::load)
                 }
             }
             return@MiuixPage

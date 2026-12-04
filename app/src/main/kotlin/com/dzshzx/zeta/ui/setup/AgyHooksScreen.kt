@@ -109,7 +109,7 @@ internal fun AgyHooksScreen(
                         loadPendingItem(
                             state.loadError,
                             Strings.setupAgyHooksLoadFailed(),
-                            state::retry,
+                            state::reload,
                         )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty(), "") }
                     else ->

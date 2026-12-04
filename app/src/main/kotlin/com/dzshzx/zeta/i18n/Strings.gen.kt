@@ -7141,13 +7141,6 @@ object Strings {
     fun setupClaudeGotIt(): String = catalog.say("setupClaudeGotIt")
 
     /**
-     * 「正在读取…」
-     *
-     * Claude Code 配置页列表里正在读取的一行。
-     */
-    fun setupClaudeLoading(): String = catalog.say("setupClaudeLoading")
-
-    /**
      * 「去设置」
      *
      * 配置页读不出来、原因是这台设备用不了（没有 Linux 环境、没连上）时出错行尾的按钮：手机去 Linux 环境页，远程设备回到设备页。要短。
@@ -8518,13 +8511,6 @@ object Strings {
      * 工具权限页顶部的说明：semantics 是规则优先级那句（setupToolPermSemantics），后面接什么时候生效。
      */
     fun setupToolPermIntro(semantics: String): String = catalog.say("setupToolPermIntro", mapOf("semantics" to semantics))
-
-    /**
-     * 「读取失败：{error}」
-     *
-     * 工具权限页顶部说明后另起一段：读规则出错。
-     */
-    fun setupToolPermLoadFailedDetail(error: String): String = catalog.say("setupToolPermLoadFailedDetail", mapOf("error" to error))
 
     /**
      * 「更多内置工具」
@@ -14328,13 +14314,6 @@ object Strings {
      * 账号页「账号」一组下面的说明。{command} 为终端里的命令名，{dir} 为配置目录。
      */
     fun settingsAccountsFooter(command: String, dir: String): String = catalog.say("settingsAccountsFooter", mapOf("command" to command, "dir" to dir))
-
-    /**
-     * 「正在读取…」
-     *
-     * 账号一组：还在读账号清单。
-     */
-    fun settingsAccountsLoading(): String = catalog.say("settingsAccountsLoading")
 
     /**
      * 「尚未登录」

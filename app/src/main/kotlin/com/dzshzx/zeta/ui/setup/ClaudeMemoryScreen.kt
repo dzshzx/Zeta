@@ -75,40 +75,30 @@ internal fun ClaudeMemoryScreen(
     val scope = rememberCoroutineScope()
     val cwd = hub.defaultCwd(backend)
     val home = hub.home(backend)
-    var overview by remember { mutableStateOf<MemoryOverview?>(null) }
+    val state = rememberConfigState<MemoryOverview>()
     var project by rememberSaveable { mutableStateOf<String?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var editing by remember { mutableStateOf<MemoryTarget?>(null) }
-    var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(project, reloads, harness) {
-        scope.runConfig({ client.memory(cwd, project) }) { result ->
-            result.settleLoad(
-                overview != null,
-                Strings.setupMemoryLoadFailed(),
-                onLoadError = { loadError = it },
-                onNotice = { notice = it },
-            ) {
-                overview = it
-            }
-        }
-    }
-    val reload: () -> Unit = {
-        loadError = null
-        reloads++
+    LaunchedEffect(project, harness) {
+        state.load(Strings.setupMemoryLoadFailed()) { client.memory(cwd, project) }
     }
 
-    val o = overview
+    val o = state.value
     MiuixPage(
         title =
             if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryTitle(),
         onBack = onBack,
-        dialogs = { ConfigNoticeDialog(notice) { notice = null } },
+        dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
         item(key = "instructions") {
-            InstructionsGroup(o, home, desc, loadError, onRetry = reload, onOpen = { editing = it })
+            InstructionsGroup(
+                o,
+                home,
+                desc,
+                state.loadError,
+                state::reload,
+                onOpen = { editing = it },
+            )
         }
         // 读到之前只有上面一组里一行「正在读取…」或出错行，下面的组读到了再出来
         if (o == null) return@MiuixPage
@@ -118,15 +108,11 @@ internal fun ClaudeMemoryScreen(
                 o = o,
                 home = home,
                 desc = desc,
-                working = working,
+                working = state.working,
                 onToggle = { on ->
-                    working = true
-                    scope.runConfig({ client.setAutoMemory(on) }) { result ->
-                        working = false
-                        result.onFailure {
-                            notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                        }
-                        reload()
+                    state.change {
+                        client.setAutoMemory(on)
+                        client.memory(cwd, project)
                     }
                 },
                 onSelectProject = { project = it },
@@ -147,7 +133,7 @@ internal fun ClaudeMemoryScreen(
             fileLabel = t.fileLabel,
             placeholder = t.placeholder,
             onBack = { editing = null },
-            onSaved = reload,
+            onSaved = state::reload,
             deleteTitle = Strings.setupMemoryDeleteTitle(),
             deleteMessage = deleteMessage(t.fileLabel, desc),
             onDelete =
@@ -157,13 +143,13 @@ internal fun ClaudeMemoryScreen(
                             result
                                 .onSuccess { editing = null }
                                 .onFailure {
-                                    notice =
+                                    state.notice =
                                         ConfigNotice(
                                             Strings.setupClaudeDeleteFailed(),
                                             it.problem(),
                                         )
                                 }
-                            reload()
+                            state.reload()
                         }
                     }
                 } else {

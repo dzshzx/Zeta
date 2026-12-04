@@ -129,8 +129,8 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         }
     }
 
-    /** 出错行上的重试：照上一次的读法再读一遍。 */
-    fun retry() {
+    /** 照上一次的读法再读一遍：出错行上的重试、改动后的刷新。 */
+    fun reload() {
         lastLoad?.let { (title, op) -> load(title, op) }
     }
 
@@ -185,26 +185,6 @@ internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Uni
         summary = error,
         endActions = { ActionPill(Strings.setupGoToSetup(), onClick = setup) },
     )
-}
-
-/**
- * 一次读取的结果：读到了交给 [onValue]，原因清空（[onLoadError] 给 null）；没读出来时，一次也没读到过（[loaded] 为 false）把原因交给
- * [onLoadError]，卡片里显示出错行就地重试（[loadPendingItem]），已经有内容（刷新没成）弹告知框 [onNotice]。
- */
-internal fun <T> Result<T>.settleLoad(
-    loaded: Boolean,
-    failTitle: String,
-    onLoadError: (String?) -> Unit,
-    onNotice: (ConfigNotice) -> Unit,
-    onValue: (T) -> Unit,
-) {
-    onSuccess {
-        onValue(it)
-        onLoadError(null)
-    }
-    onFailure {
-        if (loaded) onNotice(ConfigNotice(failTitle, it.problem())) else onLoadError(it.problem())
-    }
 }
 
 /** 列表一组的标题：读到后在后面带上条数，还没读到时不写数。 */

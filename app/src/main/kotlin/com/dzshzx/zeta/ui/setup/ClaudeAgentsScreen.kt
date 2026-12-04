@@ -76,31 +76,13 @@ internal fun ClaudeAgentsScreen(
 ) {
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
-    var agents by remember { mutableStateOf<List<Subagent>?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
+    val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
     // 编辑器：null 关着；original 为 null 是新建
     var editor by remember { mutableStateOf<EditorTarget?>(null) }
-    var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(reloads, harness) {
-        scope.runConfig({ client.agents() }) { result ->
-            result.settleLoad(
-                agents != null,
-                Strings.setupAgentsLoadFailed(),
-                onLoadError = { loadError = it },
-                onNotice = { notice = it },
-            ) {
-                agents = it
-            }
-        }
-    }
-    val reload: () -> Unit = {
-        loadError = null
-        reloads++
-    }
+    LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
 
     val shownAgent = rememberRetained(inspected)
@@ -110,7 +92,7 @@ internal fun ClaudeAgentsScreen(
         onBack = onBack,
         actions = {
             // 一次也没读出来时只有卡片里的出错行：读不出目录也加不了，不放添加
-            if (agents != null || loadError == null) {
+            if (state.value != null || state.loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
@@ -119,7 +101,7 @@ internal fun ClaudeAgentsScreen(
             }
         },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             NoticeDialog(
                 show = inspected != null,
                 title = shownAgent?.name,
@@ -152,10 +134,10 @@ internal fun ClaudeAgentsScreen(
                     deleting?.let { agent ->
                         scope.runConfig({ client.deleteAgent(agent.file) }) { result ->
                             result.onFailure {
-                                notice =
+                                state.notice =
                                     ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
                             }
-                            reload()
+                            state.reload()
                         }
                     }
                     deleting = null
@@ -164,7 +146,7 @@ internal fun ClaudeAgentsScreen(
             )
         },
     ) {
-        val list = agents
+        val list = state.value
         item(key = "agents") {
             PreferenceGroup(
                 title = groupTitle(Strings.setupAgentsCustom(), list?.size),
@@ -172,7 +154,11 @@ internal fun ClaudeAgentsScreen(
             ) {
                 when {
                     list == null ->
-                        loadPendingItem(loadError, Strings.setupAgentsLoadFailed(), reload)
+                        loadPendingItem(
+                            state.loadError,
+                            Strings.setupAgentsLoadFailed(),
+                            state::reload,
+                        )
                     list.isEmpty() ->
                         item {
                             EmptyRow(
@@ -211,7 +197,7 @@ internal fun ClaudeAgentsScreen(
             onBack = { editor = null },
             onSaved = {
                 editor = null
-                reload()
+                state.reload()
             },
         )
     }

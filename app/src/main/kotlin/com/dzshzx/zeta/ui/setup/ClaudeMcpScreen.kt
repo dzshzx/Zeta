@@ -154,44 +154,29 @@ internal fun ClaudeMcpScreen(
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val cwd = hub.defaultCwd(backend)
-    var servers by remember { mutableStateOf<List<McpServer>?>(null) }
+    val state = rememberConfigState<List<McpServer>>()
     var status by remember { mutableStateOf<McpStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
-    var loadError by remember { mutableStateOf<String?>(null) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<McpServer?>(null) }
-    var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(reloads, harness) {
-        // 配置马上就能读出来；健康检查要逐个连接，慢，分两步
-        scope.runConfig({ client.mcpServers(cwd) }) { result ->
-            result.settleLoad(
-                servers != null,
-                Strings.setupMcpLoadFailed(),
-                onLoadError = { loadError = it },
-                onNotice = { notice = it },
-            ) {
-                servers = it
-            }
-        }
+    // 配置马上就能读出来；健康检查要逐个连接，慢，分两步
+    val reload: () -> Unit = {
+        state.load(Strings.setupMcpLoadFailed()) { client.mcpServers(cwd) }
         status = null
         statusError = null
         scope.runConfig({ client.mcpStatus(cwd) }) { result ->
             result.onSuccess { status = it }.onFailure { statusError = it.problem() }
         }
     }
-    val reload: () -> Unit = {
-        loadError = null
-        reloads++
-    }
+    LaunchedEffect(harness) { reload() }
 
     MiuixPage(
         title = Strings.setupMcpTitle(),
         onBack = onBack,
         actions = {
             // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出配置也加不了，不放添加
-            if (servers != null || loadError == null) {
+            if (state.value != null || state.loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Refresh,
                     Strings.setupMcpRecheck(),
@@ -206,7 +191,7 @@ internal fun ClaudeMcpScreen(
             }
         },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             AddServerDialog(
                 visible = showAdd,
                 onDismiss = { showAdd = false },
@@ -222,7 +207,7 @@ internal fun ClaudeMcpScreen(
             )
         },
     ) {
-        val list = servers
+        val list = state.value
         // 配置都没读出来时，服务器一组里的出错行已经说了原因，状态检查没成不再另说一遍
         statusError
             ?.takeIf { list != null }
@@ -236,7 +221,7 @@ internal fun ClaudeMcpScreen(
                 list,
                 status,
                 statusError != null,
-                loadError = loadError,
+                loadError = state.loadError,
                 onRetry = reload,
                 onOpen = { detail = it },
             )
