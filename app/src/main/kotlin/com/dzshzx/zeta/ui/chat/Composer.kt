@@ -43,13 +43,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -81,7 +79,6 @@ import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
@@ -93,7 +90,7 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
@@ -186,7 +183,6 @@ fun Composer(
     harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
     val shape = remember { SquircleShape(ChatPanelCorner) }
     val canSend = hasSomethingToSend(enabled, state.text, attachments, files)
     val talk by (voice?.input?.state ?: IdleTalk).collectAsState()
@@ -209,16 +205,7 @@ fun Composer(
         modifier =
             modifier
                 .fillMaxWidth()
-                .dropShadow(
-                    shape = shape,
-                    shadow =
-                        Shadow(
-                            radius = 16.dp,
-                            color = Color.Black,
-                            alpha = if (dark) 0.22f else 0.045f,
-                        ),
-                )
-                .floatSurface(shape)
+                .chatPanelSurface(shape)
                 .border(1.dp, talkBorder, shape)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {

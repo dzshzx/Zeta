@@ -10,15 +10,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import kotlin.math.min
+
+/** 单次离屏合成的最大边长（像素），远低于 GPU 16,384 px 纹理上限，避免超长内容分配离屏层失败退回主画布后被 DstIn 乘黑。 */
+internal const val MaxOffscreenTilePx = 4096f
+
+private val StartFadeStops = listOf(Color.Transparent, Color.Black)
+private val EndFadeStops = listOf(Color.Black, Color.Transparent)
+private val LayerPaint = Paint()
 
 /** 内容横向超出时才启用水平滚动并在溢出侧渐隐，未超出时不拦截父级横滑手势。 */
 @Composable
@@ -32,42 +41,117 @@ fun Modifier.horizontalScrollOnOverflow(scrollState: ScrollState): Modifier {
 /**
  * 能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让文字被边缘齐刷刷切掉一半。加在 `horizontalScroll`、`verticalScroll`
  * 的前面（画在视口上）。内容没超出时什么都不加，也不开离屏图层；滚动位置只在绘制时读，拖动中不重组。渐隐的长度最多 16dp，也不超过视口的 12%， 离那一头不到这么远时按实际距离缩短。
+ * 只对当前可见裁剪区按 [MaxOffscreenTilePx] 分片做离屏合成，既不给整块超长内容分配巨型纹理，也在独立 RenderNode 隔断父级裁剪时守住纹理上限。
  */
 fun Modifier.overflowFade(scrollState: ScrollState, orientation: Orientation): Modifier =
-    this.graphicsLayer {
-            compositingStrategy =
-                if (scrollState.maxValue > 0) CompositingStrategy.Offscreen
-                else CompositingStrategy.Auto
-        }
-        .drawWithContent {
+    this.drawWithContent {
+        val maxScroll = scrollState.maxValue
+        val extent = if (orientation == Orientation.Horizontal) size.width else size.height
+        if (maxScroll !in 1 until Int.MAX_VALUE || extent <= 0f) {
             drawContent()
-            val maxScroll = scrollState.maxValue
-            val extent = if (orientation == Orientation.Horizontal) size.width else size.height
-            if (maxScroll <= 0 || extent <= 0f) return@drawWithContent
-            val maxFade = min(16.dp.toPx(), extent * 0.12f)
-            fadeEdge(orientation, min(scrollState.value.toFloat(), maxFade), atStart = true)
-            fadeEdge(
-                orientation,
-                min((maxScroll - scrollState.value).toFloat(), maxFade),
-                atStart = false,
-            )
+            return@drawWithContent
         }
+        val maxFade = min(16.dp.toPx(), extent * 0.12f)
+        val startFade = min(scrollState.value.toFloat(), maxFade)
+        val endFade = min((maxScroll - scrollState.value).toFloat(), maxFade)
+        if (startFade <= 0.5f && endFade <= 0.5f) {
+            drawContent()
+            return@drawWithContent
+        }
+        val visible = visibleDrawRect()
+        if (visible.width <= 0f || visible.height <= 0f) return@drawWithContent
+        forEachOffscreenTile(visible) { tile ->
+            drawFadedTile(tile, orientation, startFade, endFade)
+        }
+    }
 
-/** 把视口的一头（[atStart] 是左或上）[length] 像素擦成渐隐。 */
-private fun ContentDrawScope.fadeEdge(orientation: Orientation, length: Float, atStart: Boolean) {
+/** 当前画布裁剪边界与本节点范围的交集；拿不到裁剪边界时回退到本节点完整范围（由分片上限兜底）。 */
+private fun ContentDrawScope.visibleDrawRect(): Rect {
+    val full = Rect(0f, 0f, size.width, size.height)
+    val clip = android.graphics.Rect()
+    if (!drawContext.canvas.nativeCanvas.getClipBounds(clip)) return full
+    val clipped =
+        Rect(clip.left.toFloat(), clip.top.toFloat(), clip.right.toFloat(), clip.bottom.toFloat())
+    return clipped.intersect(full)
+}
+
+/** 把 [area] 按 [MaxOffscreenTilePx] 切成不重叠的小块；普通屏幕视口通常只有 1 块。 */
+internal inline fun forEachOffscreenTile(area: Rect, block: (Rect) -> Unit) {
+    var top = area.top
+    while (top < area.bottom) {
+        val bottom = min(top + MaxOffscreenTilePx, area.bottom)
+        var left = area.left
+        while (left < area.right) {
+            val right = min(left + MaxOffscreenTilePx, area.right)
+            block(Rect(left, top, right, bottom))
+            left = right
+        }
+        top = bottom
+    }
+}
+
+/** 在单个 [tile] 离屏层里绘制内容，并用 DstIn 把落在该片内的边缘渐隐擦淡。 */
+private fun ContentDrawScope.drawFadedTile(
+    tile: Rect,
+    orientation: Orientation,
+    startFade: Float,
+    endFade: Float,
+) {
+    clipRect(tile.left, tile.top, tile.right, tile.bottom) {
+        drawContext.canvas.saveLayer(tile, LayerPaint)
+        try {
+            this@drawFadedTile.drawContent()
+            this@drawFadedTile.fadeEdge(orientation, startFade, atStart = true, tile = tile)
+            this@drawFadedTile.fadeEdge(orientation, endFade, atStart = false, tile = tile)
+        } finally {
+            drawContext.canvas.restore()
+        }
+    }
+}
+
+/** 把视口的一头（[atStart] 是左或上）[length] 像素在 [tile] 范围内擦成渐隐。 */
+private fun ContentDrawScope.fadeEdge(
+    orientation: Orientation,
+    length: Float,
+    atStart: Boolean,
+    tile: Rect,
+) {
     if (length <= 0.5f) return
-    val horizontal = orientation == Orientation.Horizontal
-    val extent = if (horizontal) size.width else size.height
-    val from = if (atStart) 0f else extent - length
-    val stops =
-        if (atStart) listOf(Color.Transparent, Color.Black)
-        else listOf(Color.Black, Color.Transparent)
+    val stops = if (atStart) StartFadeStops else EndFadeStops
+    if (orientation == Orientation.Horizontal) fadeHorizontalEdge(stops, length, atStart, tile)
+    else fadeVerticalEdge(stops, length, atStart, tile)
+}
+
+private fun ContentDrawScope.fadeHorizontalEdge(
+    stops: List<Color>,
+    length: Float,
+    atStart: Boolean,
+    tile: Rect,
+) {
+    val from = if (atStart) 0f else size.width - length
+    val to = from + length
+    if (tile.right <= from || tile.left >= to) return
     drawRect(
-        brush =
-            if (horizontal) Brush.horizontalGradient(stops, startX = from, endX = from + length)
-            else Brush.verticalGradient(stops, startY = from, endY = from + length),
-        topLeft = if (horizontal) Offset(from, 0f) else Offset(0f, from),
-        size = if (horizontal) Size(length, size.height) else Size(size.width, length),
+        brush = Brush.horizontalGradient(stops, startX = from, endX = to),
+        topLeft = Offset(from, tile.top),
+        size = Size(length, tile.height),
+        blendMode = BlendMode.DstIn,
+    )
+}
+
+private fun ContentDrawScope.fadeVerticalEdge(
+    stops: List<Color>,
+    length: Float,
+    atStart: Boolean,
+    tile: Rect,
+) {
+    val from = if (atStart) 0f else size.height - length
+    val to = from + length
+    if (tile.bottom <= from || tile.top >= to) return
+    drawRect(
+        brush = Brush.verticalGradient(stops, startY = from, endY = to),
+        topLeft = Offset(tile.left, from),
+        size = Size(tile.width, length),
         blendMode = BlendMode.DstIn,
     )
 }

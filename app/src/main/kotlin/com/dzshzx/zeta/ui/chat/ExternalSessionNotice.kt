@@ -18,7 +18,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -134,7 +134,7 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
         modifier =
             modifier
                 .fillMaxWidth()
-                .floatSurface(shape)
+                .chatPanelSurface(shape)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(
