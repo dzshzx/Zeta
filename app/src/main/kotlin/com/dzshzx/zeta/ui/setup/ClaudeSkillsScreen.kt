@@ -139,6 +139,7 @@ internal fun ClaudeSkillsScreen(
                 summary = shownPending?.let { Strings.setupSkillsReplaceSummary(it.second.name) },
                 confirmText = Strings.setupSkillsReplace(),
                 confirmEnabled = !operating,
+                destructive = true,
                 onConfirm = {
                     pending?.let { install(it.first, replace = true) }
                     pending = null

@@ -6,6 +6,7 @@ import android.webkit.WebView
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -289,7 +290,7 @@ internal fun StoragePage(
                 kindItems(StorageGroup.Zeta, view, onAsk)
             }
         }
-        item(key = "projects") { ProjectsGroup(view, onOpenProject) }
+        item(key = "projects") { ProjectsGroup(view, onOpenProject, onRefresh) }
         item(key = "claude") {
             PreferenceGroup(
                 title = StorageGroup.Claude.title,
@@ -397,7 +398,11 @@ private fun rootfsText(view: StorageView): String =
 
 /** 会话记录（~/.claude/projects），按项目分。点进项目看各会话的占用，点一个会话会回到侧栏并定位到它。 */
 @Composable
-private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Unit) {
+private fun ProjectsGroup(
+    view: StorageView,
+    onOpenProject: (ProjectUsage) -> Unit,
+    onRefresh: () -> Unit,
+) {
     val report = view.report
     PreferenceGroup(
         title =
@@ -411,7 +416,7 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                     EmptyRow(Strings.settingsStorageNeedsLinux())
                 }
             report == null && view.scanFailed ->
-                item { ErrorRow(Strings.settingsStorageCountFailed()) }
+                item { ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRefresh) }
             report == null -> item { LoadingRow() }
             report.projects.isEmpty() ->
                 item {
@@ -459,9 +464,10 @@ private fun ProjectSessionsScreen(
     var sessions by remember(project.dir) { mutableStateOf<List<SessionUsage>?>(null) }
     var rest by remember(project.dir) { mutableStateOf(0L) }
     var failed by remember(project.dir) { mutableStateOf(false) }
+    var reloads by remember(project.dir) { mutableIntStateOf(0) }
     var summaries by
         remember(project.dir) { mutableStateOf(hub.sessionList.sessions.associateBy { it.id }) }
-    LaunchedEffect(project.dir) {
+    LaunchedEffect(project.dir, reloads) {
         val keep = Storage.keepIds(hub)
         val result = withContext(Dispatchers.IO) { Storage.sessions(hub, project.dir, keep) }
         if (result == null) {
@@ -479,7 +485,19 @@ private fun ProjectSessionsScreen(
             summaries = summaries + found.associateBy { it.id }
         }
     }
-    ProjectSessionsPage(project, sessions, rest, failed, summaries, onBack) { usage ->
+    ProjectSessionsPage(
+        project = project,
+        sessions = sessions,
+        rest = rest,
+        failed = failed,
+        summaries = summaries,
+        onBack = onBack,
+        onRetry = {
+            failed = false
+            sessions = null
+            reloads += 1
+        },
+    ) { usage ->
         if (summaries[usage.id] == null) {
             context.showToast(Strings.settingsStorageNotInSidebar())
         } else {
@@ -497,6 +515,7 @@ internal fun ProjectSessionsPage(
     failed: Boolean,
     summaries: Map<String, SessionSummary>,
     onBack: () -> Unit,
+    onRetry: () -> Unit = {},
     onOpen: (SessionUsage) -> Unit,
 ) {
     val dateFormat = remember { sessionDateFormat() }
@@ -513,7 +532,7 @@ internal fun ProjectSessionsPage(
                 when {
                     failed ->
                         item {
-                            ErrorRow(Strings.settingsStorageCountFailed())
+                            ErrorRow(Strings.settingsStorageCountFailed(), onRetry = onRetry)
                         }
                     sessions == null ->
                         item {

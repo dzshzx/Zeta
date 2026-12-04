@@ -37,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -74,6 +75,9 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -543,8 +547,10 @@ internal fun ArtifactDocumentPage(
     read: (String) -> ArtifactContent?,
     onBack: () -> Unit,
 ) {
+    var retryKey by remember(item.name, item.updatedAt) { mutableIntStateOf(0) }
     val state by
-        produceState<DocumentState>(DocumentState.Loading, item.name, item.updatedAt) {
+        produceState<DocumentState>(DocumentState.Loading, item.name, item.updatedAt, retryKey) {
+            value = DocumentState.Loading
             value = withContext(Dispatchers.IO) { loadDocument(read, item.name) }
         }
     val ready = state as? DocumentState.Ready
@@ -582,7 +588,14 @@ internal fun ArtifactDocumentPage(
     ) { scope ->
         when (val current = state) {
             DocumentState.Loading -> LoadingPlaceholder(fill = true)
-            DocumentState.Failed -> PageMessage(message = Strings.chatArtifactLoadFailed())
+            DocumentState.Failed ->
+                PageMessage(message = Strings.chatArtifactLoadFailed()) {
+                    ButtonBar(
+                        ButtonBarAction(Strings.commonRetry(), role = ButtonRole.Primary) {
+                            retryKey += 1
+                        },
+                    )
+                }
             is DocumentState.Ready ->
                 ArtifactDocumentBody(current, scope, wrapLines, listState, verticalScrollState)
         }

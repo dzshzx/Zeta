@@ -77,15 +77,18 @@ func TestAddCommandServer(t *testing.T) {
 	f.see("files", "/opt/mcp/files --root /home/me/my docs -v")
 }
 
-// 核心读不到时说出来：新对话默认一组的说明里写读取失败和原因，MCP 服务器页弹出读取失败。
+// 核心读不到时说出来：新对话默认一组的说明里写读取失败和原因，MCP 服务器页初次失败原地显示错误与重试，重试成功后恢复。
 func TestLoadFailuresAreShown(t *testing.T) {
 	f := newFixture(t, Options{})
+	failMcp := true
 	f.script(func(method string, _ map[string]any) (any, bool, error) {
 		switch method {
 		case "config.defaults.read":
 			return nil, true, errors.New("设备上的 settings.json 读不出来")
 		case "config.mcp.list":
-			return nil, true, errors.New("claude mcp list 退出码 1")
+			if failMcp {
+				return nil, true, errors.New("claude mcp list 退出码 1")
+			}
 		}
 		return nil, false, nil
 	})
@@ -95,10 +98,12 @@ func TestLoadFailuresAreShown(t *testing.T) {
 		t.Errorf("没写读取失败：%q", f.tt.Texts())
 	}
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
-	f.see(locales.ClaudecfgMcpLoadFailed(), "claude mcp list 退出码 1")
-	f.click(locales.ClaudecfgOK())
+	f.see(locales.ClaudecfgMcpLoadFailed(), "claude mcp list 退出码 1", locales.CommonRetry())
+	failMcp = false
+	f.click(locales.CommonRetry())
+	f.tt.Frame()
 	if f.tt.HasText("claude mcp list 退出码 1") {
-		t.Errorf("点了确定还开着：%q", f.tt.Texts())
+		t.Errorf("重试成功后还显示错误：%q", f.tt.Texts())
 	}
 }
 

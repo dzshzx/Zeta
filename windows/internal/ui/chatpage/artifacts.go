@@ -27,6 +27,7 @@ type artifactDoc struct {
 	content   *coreapi.ArtifactContent
 	chunks    []string
 	failed    error
+	round     uint64
 	md        *chatview.Document
 	wrapLines bool // Markdown 产物控制代码块折行（默认 false）；纯文本产物控制正文折行（默认 true）
 	copiedAt  time.Time
@@ -44,12 +45,29 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	}
 	d := &artifactDoc{name: art.Name, path: art.Path, md: chatview.NewDocument()}
 	p.pages.stack = append(p.pages.stack, subpage{doc: d})
+	a.loadArtifactDoc(p, d)
+}
+
+// loadArtifactDoc 在后台重读同一份文档产物：先清掉上次结果和失败，再用 round 拦住晚到的旧请求。
+func (a *Page) loadArtifactDoc(p *chatPane, d *artifactDoc) {
+	if p.src == nil || p.src.Conv == nil {
+		return
+	}
+	d.round++
+	round := d.round
+	d.failed = nil
+	d.content = nil
+	d.chunks = nil
 	conv := p.src.Conv
+	name := d.name
 	a.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		got, err := conv.ReadArtifact(ctx, art.Name)
+		got, err := conv.ReadArtifact(ctx, name)
 		cancel()
 		a.post(func() {
+			if d.round != round {
+				return
+			}
 			if err != nil {
 				d.failed = err
 				return
@@ -257,7 +275,7 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	if d.path != "" || d.content != nil {
 		right = func() {
 			if d.path != "" {
-				widget.IconButton(c, widget.IconCopy, locales.ChatCopyFilePath()).Tooltip(d.path).
+				widget.IconButton(c, widget.IconFile, locales.ChatCopyFilePath()).Tooltip(d.path).
 					OnClick(func() { chatview.CopyFilePath(c, d.path) })
 			}
 			if d.content != nil {
@@ -276,7 +294,9 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	switch {
 	case d.failed != nil:
 		ui.Box(c).Grow(1).MinHeight(0).FillWidth().Children(func() {
-			widget.PageMessage(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", "", nil)
+			widget.PageMessage(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed)), "", locales.CommonRetry(), func() {
+				a.loadArtifactDoc(p, d)
+			})
 		})
 	case d.content != nil:
 		artifactDocBody(c, d)

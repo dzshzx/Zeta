@@ -515,7 +515,8 @@ private fun EntryRow(entry: DiagEntry, zone: ZoneId) {
 private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBack: () -> Unit) {
     var text by remember(file) { mutableStateOf<String?>(null) }
     var failed by remember(file) { mutableStateOf(false) }
-    LaunchedEffect(file) {
+    var reload by remember(file) { mutableIntStateOf(0) }
+    LaunchedEffect(file, reload) {
         val loaded = load(file)?.let { withContext(Dispatchers.Default) { Redact.text(it) } }
         text = loaded
         failed = loaded == null
@@ -557,7 +558,18 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         when {
             failed ->
                 item(key = "error") {
-                    PreferenceGroup { item { ErrorRow(Strings.diagFileUnreadable()) } }
+                    PreferenceGroup {
+                        item {
+                            ErrorRow(
+                                Strings.diagFileUnreadable(),
+                                onRetry = {
+                                    failed = false
+                                    text = null
+                                    reload += 1
+                                },
+                            )
+                        }
+                    }
                 }
             loaded == null -> item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             loaded.isBlank() ->

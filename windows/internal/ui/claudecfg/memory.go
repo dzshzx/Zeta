@@ -22,7 +22,7 @@ import (
 type memoryState struct {
 	data    *coreapi.Memory
 	project string // 选着的项目，空是默认工作目录所在的
-	round   uint64 // 最近一次读记忆页的流水号
+	load    loadState
 	working bool
 }
 
@@ -33,7 +33,7 @@ func (p *Page) openMemory() {
 
 func (p *Page) reloadMemory() {
 	project := p.memory.project
-	current := p.latest(&p.memory.round)
+	current := p.memory.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		m, err := p.opts.Core.Memory(ctx, p.opts.Cwd, project)
 		return func() {
@@ -41,10 +41,11 @@ func (p *Page) reloadMemory() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgMemoryLoadFailed(), err)
+				p.memory.load.fail(p, locales.ClaudecfgMemoryLoadFailed(), err)
 				return
 			}
 			p.memory.data = &m
+			p.memory.load.succeed()
 		}
 	})
 }
@@ -112,9 +113,14 @@ func (p *Page) memoryPage(c *ui.Context) {
 	title, instFooter, secondTitle, secondFooter := memoryHeaders(h)
 	pageTitle(c, title, p.back, nil)
 	body(c, "memory", func() {
+		if !p.memory.load.loaded && p.memory.load.err != "" && !p.memory.load.loading {
+			widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
+				p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory)
+			})
+			return
+		}
 		widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
-			if m == nil {
-				loadingRow(l, locales.CommonLoading())
+			if p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory) || m == nil {
 				return
 			}
 			summary := locales.ClaudecfgMemoryInstructionsMissing()

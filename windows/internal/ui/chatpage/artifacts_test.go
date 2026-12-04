@@ -139,6 +139,37 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	}
 }
 
+// 产物文档读不到时给出重试按钮，点重试在原页面恢复，不重复压栈（返回一次就回到产物列表）。
+func TestArtifactDocumentLoadFailureRetry(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	failRead := true
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method != "conv.artifact_read" {
+			return nil, nil
+		}
+		if failRead {
+			return nil, hubtest.Refuse("暂时读不到产物", "errFailed")
+		}
+		return json.Marshal(map[string]any{"name": c.Str("name"), "kind": "markdown", "content": artifactPlan, "size": 6420})
+	})
+	f.push(artifactsStateJSON)
+	f.click(t, "对话操作")
+	f.clickMenuItem(t, "产物 (6)")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "implementation_plan.md") })
+
+	f.click(t, "implementation_plan.md")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "重试") })
+	failRead = false
+	f.click(t, "重试")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
+	if got := f.sent("conv.artifact_read"); len(got) != 2 {
+		t.Fatalf("重试后 conv.artifact_read 次数 = %d，期望 2", len(got))
+	}
+	f.click(t, "返回")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "对话产物") })
+}
+
 // TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把对话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
 func TestArtifactsPreviews(t *testing.T) {
 	dir := uitest.PreviewDir()

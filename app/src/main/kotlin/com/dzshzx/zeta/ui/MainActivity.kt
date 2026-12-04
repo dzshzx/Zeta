@@ -309,6 +309,7 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                         pages.open(AppPage.Tasks(AllConversations))
                         paneOpen = false
                     },
+                    backHandlerEnabled = !pages.any,
                     modifier = modifier,
                 )
             },

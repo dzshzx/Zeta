@@ -16,7 +16,7 @@ import (
 
 type skillsState struct {
 	data      *coreapi.Skills
-	round     uint64 // 最近一次读列表的流水号
+	load      loadState
 	importing bool
 	pending   *pendingZip // 已经有同名的，正问着替换不替换
 	deleting  *coreapi.Skill
@@ -36,7 +36,7 @@ func (p *Page) openSkills() {
 }
 
 func (p *Page) reloadSkills() {
-	current := p.latest(&p.skills.round)
+	current := p.skills.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		s, err := p.opts.Core.Skills(ctx)
 		return func() {
@@ -44,10 +44,11 @@ func (p *Page) reloadSkills() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgSkillsLoadFailed(), err)
+				p.skills.load.fail(p, locales.ClaudecfgSkillsLoadFailed(), err)
 				return
 			}
 			p.skills.data = &s
+			p.skills.load.succeed()
 		}
 	})
 }
@@ -135,11 +136,10 @@ func readonlySkillsHeader(h sessionproto.HarnessInfo, count int) (title, footer 
 func (p *Page) userSkills(c *ui.Context) {
 	s := &p.skills
 	widget.Group(c, locales.ClaudecfgSkillsUser(p.userSkillCount()), userSkillsFooter(p.harness()), func(l *widget.List) {
-		switch {
-		case s.data == nil:
-			loadingRow(l, locales.CommonLoading())
+		if s.load.render(l, locales.ClaudecfgSkillsLoadFailed(), p.reloadSkills) || s.data == nil {
 			return
-		case len(s.data.User) == 0:
+		}
+		if len(s.data.User) == 0 {
 			emptyRow(l, locales.ClaudecfgSkillsEmpty(), locales.ClaudecfgSkillsEmptyHint())
 		}
 		for _, sk := range s.data.User {

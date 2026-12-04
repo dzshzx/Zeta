@@ -12,8 +12,7 @@ import (
 
 type pluginsState struct {
 	list      []coreapi.AgyPlugin
-	loaded    bool
-	round     uint64 // 最近一次读或改整份清单的流水号
+	load      loadState
 	working   bool
 	addOpen   bool
 	addTarget string
@@ -27,7 +26,7 @@ func (p *Page) openPlugins() {
 }
 
 func (p *Page) reloadPlugins() {
-	current := p.latest(&p.plugins.round)
+	current := p.plugins.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Plugins(ctx)
 		return func() {
@@ -35,10 +34,11 @@ func (p *Page) reloadPlugins() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgAgyPluginsLoadFailed(), err)
+				p.plugins.load.fail(p, locales.ClaudecfgAgyPluginsLoadFailed(), err)
 				return
 			}
-			p.plugins.list, p.plugins.loaded = list, true
+			p.plugins.list = list
+			p.plugins.load.succeed()
 		}
 	})
 }
@@ -52,15 +52,15 @@ func (p *Page) pluginsPage(c *ui.Context) {
 	})
 	body(c, "agy-plugins", func() {
 		widget.Group(c, locales.ClaudecfgAgyPlugins(), locales.ClaudecfgAgyPluginsFooter(), func(l *widget.List) {
-			switch {
-			case !s.loaded:
-				loadingRow(l, locales.CommonLoading())
-			case len(s.list) == 0:
+			if s.load.render(l, locales.ClaudecfgAgyPluginsLoadFailed(), p.reloadPlugins) {
+				return
+			}
+			if len(s.list) == 0 {
 				emptyRow(l, locales.ClaudecfgAgyPluginsEmpty(), "")
-			default:
-				for _, pl := range s.list {
-					p.pluginRow(c, l, pl)
-				}
+				return
+			}
+			for _, pl := range s.list {
+				p.pluginRow(c, l, pl)
 			}
 		})
 	})
@@ -92,7 +92,7 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 // pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, error)) {
 	p.plugins.working = true
-	current := p.latest(&p.plugins.round)
+	current := p.latest(&p.plugins.load.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := do(ctx)
 		return func() {
@@ -104,7 +104,8 @@ func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, err
 				p.failed(locales.ClaudecfgChangeFailed(), err)
 				return
 			}
-			p.plugins.list, p.plugins.loaded = list, true
+			p.plugins.list = list
+			p.plugins.load.succeed()
 		}
 	})
 }

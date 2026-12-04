@@ -12,8 +12,7 @@ import (
 
 type sidecarsState struct {
 	list    []coreapi.AgySidecar
-	loaded  bool
-	round   uint64 // 最近一次读或改整份清单的流水号
+	load    loadState
 	working bool
 }
 
@@ -23,7 +22,7 @@ func (p *Page) openSidecars() {
 }
 
 func (p *Page) reloadSidecars() {
-	current := p.latest(&p.sidecars.round)
+	current := p.sidecars.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Sidecars(ctx)
 		return func() {
@@ -31,10 +30,11 @@ func (p *Page) reloadSidecars() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgAgySidecarsLoadFailed(), err)
+				p.sidecars.load.fail(p, locales.ClaudecfgAgySidecarsLoadFailed(), err)
 				return
 			}
-			p.sidecars.list, p.sidecars.loaded = list, true
+			p.sidecars.list = list
+			p.sidecars.load.succeed()
 		}
 	})
 }
@@ -48,24 +48,24 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 			footer = locales.ClaudecfgAgySidecarsFooter(file)
 		}
 		widget.Group(c, "Sidecars", footer, func(l *widget.List) {
-			switch {
-			case !s.loaded:
-				loadingRow(l, locales.CommonLoading())
-			case len(s.list) == 0:
+			if s.load.render(l, locales.ClaudecfgAgySidecarsLoadFailed(), p.reloadSidecars) {
+				return
+			}
+			if len(s.list) == 0 {
 				emptyRow(l, locales.ClaudecfgAgySidecarsEmpty(), "")
-			default:
-				for _, sc := range s.list {
-					summary := sc.Description
-					if summary == "" {
-						summary = sc.ID
-					}
-					item(l, sc.DisplayName, summary, func() {
-						on := sc.Enabled
-						if widget.Switch(c.Key("sc-"+sc.ID), &on).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).Changed() {
-							p.toggleSidecar(sc.ID, on)
-						}
-					})
+				return
+			}
+			for _, sc := range s.list {
+				summary := sc.Description
+				if summary == "" {
+					summary = sc.ID
 				}
+				item(l, sc.DisplayName, summary, func() {
+					on := sc.Enabled
+					if widget.Switch(c.Key("sc-"+sc.ID), &on).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).Changed() {
+						p.toggleSidecar(sc.ID, on)
+					}
+				})
 			}
 		})
 	})
@@ -74,7 +74,7 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 // toggleSidecar 启停一个 Sidecar，页面换成核心回的整份清单；清单以最后发起的读或改为准。
 func (p *Page) toggleSidecar(id string, enabled bool) {
 	p.sidecars.working = true
-	current := p.latest(&p.sidecars.round)
+	current := p.latest(&p.sidecars.load.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.SetSidecarEnabled(ctx, id, enabled, nil)
 		return func() {
@@ -86,7 +86,8 @@ func (p *Page) toggleSidecar(id string, enabled bool) {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
 				return
 			}
-			p.sidecars.list, p.sidecars.loaded = list, true
+			p.sidecars.list = list
+			p.sidecars.load.succeed()
 		}
 	})
 }

@@ -167,6 +167,8 @@ fun SessionPane(
     onOpenSettings: () -> Unit,
     /** 打开后台任务面板（全部对话的）。 */
     onOpenBackgroundTasks: () -> Unit = {},
+    /** 上层没有盖着别的页面时才允许侧栏拦截返回键。 */
+    backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     // 置顶、内容搜索、导出、“等你确认”都要用到应用级的单例，直接取，不再从外面一样样传进来
@@ -275,6 +277,15 @@ fun SessionPane(
             SessionGroups(all, pins, showArchived, sort)
         }
     if (groups.archived.isEmpty()) showArchived = false
+    // 在多选/调序 BackHandler 之前注册退出搜索，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
+    val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(
+        enabled = revealed && backHandlerEnabled && query.isNotEmpty() && !selecting && !reordering,
+    ) {
+        query = ""
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
     PaneModeEffects(
         revealed = revealed,
         selecting = selecting,
