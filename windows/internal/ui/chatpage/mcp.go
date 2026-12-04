@@ -346,23 +346,14 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 	s := &p.mcp
 	k := widget.Of(c)
 	widget.DialogTitle(c, locales.McpLoginTitle(l.name), "")
-	if !l.callback {
-		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(12).Children(func() {
+	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(12).Children(func() {
+		if !l.callback {
 			ui.Text(c, locales.McpLoginNoCallback()).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text)
 			ui.Row(c).Gap(8).Children(func() {
 				widget.SmallButton(c, locales.McpLoginReopen()).OnClick(func() { c.OpenURL(l.url) })
 			})
-		})
-		widget.ButtonBar(c, func() {
-			widget.DialogButton(c.Key("mcp-login-cancel"), locales.CommonCancel(), widget.Plain).OnClick(func() { s.login = nil })
-			widget.DialogButton(c, locales.CommonRefresh(), widget.Recommend).OnClick(func() {
-				s.login = nil
-				a.refreshMCP(p)
-			})
-		})
-		return
-	}
-	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(12).Children(func() {
+			return
+		}
 		ui.Column(c).FillWidth().Gap(4).Children(func() {
 			for i, step := range []string{locales.McpLoginStepOpened(), locales.McpLoginStepApprove(), locales.McpLoginStepPaste()} {
 				ui.Text(c, strconv.Itoa(i+1)+". "+step).FontSize(widget.SizeBodyM).LineHeight(1.5).TextColor(k.Text)
@@ -386,10 +377,17 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 		}
 	})
 	widget.ButtonBar(c, func() {
-		if l.working {
+		if l.callback && l.working {
 			widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).AlignSelf(ui.Center)
 		}
 		widget.DialogButton(c.Key("mcp-login-cancel"), locales.CommonCancel(), widget.Plain).OnClick(func() { s.login = nil })
+		if !l.callback {
+			widget.DialogButton(c, locales.CommonRefresh(), widget.Recommend).OnClick(func() {
+				s.login = nil
+				a.refreshMCP(p)
+			})
+			return
+		}
 		widget.DialogButton(c, locales.McpLoginSubmit(), widget.Recommend).Disabled(l.working || strings.TrimSpace(l.input) == "").OnClick(func() { a.mcpSubmit(p) })
 	})
 }

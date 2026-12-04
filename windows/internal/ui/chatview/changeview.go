@@ -139,7 +139,7 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		} else if elapsed := ch.stepElapsedText(c, s); elapsed != "" {
 			stepElapsedLabel(c, elapsed)
 		}
-		chevron(c, p.Progress())
+		widget.FoldChevronProgress(c, p.Progress(), 16)
 	})
 	panel := p.Panel(func() { ch.changeCard(c, s.ID, v, false) })
 	if panel.Valid() {
@@ -257,7 +257,7 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 			}
 		})
 		changeCounts(c, v)
-		chevron(c, progress)
+		widget.FoldChevronProgress(c, progress, 16)
 	})
 }
 
@@ -278,7 +278,7 @@ func expandToggle(c *ui.Context, v *changeView) {
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer)
 	b.Children(func() {
 		ui.Text(c, text).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.PrimaryText).Grow(1)
-		chevron(c, progress)
+		widget.FoldChevronProgress(c, progress, 16)
 	})
 	if b.Clicked() {
 		v.expanded = !v.expanded

@@ -105,13 +105,13 @@ func (p *Page) logView(c *ui.Context) {
 				topics = append(topics, t.Name())
 			}
 			category := locales.DiagCategory()
-			l.Row(widget.Row{Title: category, End: func() { choice(c, category, topics, s.topic, func(i int) { s.topic = i }) }})
+			l.Row(widget.Row{Title: category, End: func() { widget.SelectMenu(c, category, category, topics, s.topic, false, func(i int) { s.topic = i }) }})
 			var levels []string
 			for _, lv := range levelChoices {
 				levels = append(levels, lv.label())
 			}
 			severity := locales.DiagSeverity()
-			l.Row(widget.Row{Title: severity, End: func() { choice(c, severity, levels, s.level, func(i int) { s.level = i }) }})
+			l.Row(widget.Row{Title: severity, End: func() { widget.SelectMenu(c, severity, severity, levels, s.level, false, func(i int) { s.level = i }) }})
 		})
 		footer := ""
 		if len(shown) == shownLimit {
@@ -166,9 +166,4 @@ func clock(t, now time.Time) string {
 		return t.Format("15:04:05")
 	}
 	return t.Format("01-02 15:04:05")
-}
-
-// choice 是一行右边的下拉：选了别的一项时调 pick。
-func choice(c *ui.Context, name string, labels []string, selected int, pick func(int)) {
-	widget.SelectMenu(c, name, name, labels, selected, false, pick)
 }

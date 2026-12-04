@@ -40,7 +40,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			if *open {
 				ui.Box(c).Size(16, 16).Shrink(0) // 给同一位置的整组收起按钮留空
 			} else {
-				chevron(c, p.Progress())
+				widget.FoldChevronProgress(c, p.Progress(), 16)
 			}
 		})
 		if *open {
@@ -134,7 +134,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		stepTitleText(c, title).Grow(1)
 		ch.statusMark(c, s)
 		if expandable {
-			chevron(c, progress)
+			widget.FoldChevronProgress(c, progress, 16)
 		}
 	}
 	path := s.FilePath()
@@ -298,11 +298,6 @@ func (ch *Chat) stepElapsedText(c *ui.Context, s items.Step) string {
 
 func stepElapsedLabel(c *ui.Context, text string) {
 	ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
-}
-
-// chevron 是展开箭头：收着朝右，展开时转到朝下；progress 是展开到了哪（0 到 1）。
-func chevron(c *ui.Context, progress float32) {
-	widget.FoldChevronProgress(c, progress, 16)
 }
 
 // stepLeadIcon 画工作组或步骤行首的图标：进行中时用强调色并在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。

@@ -166,7 +166,7 @@ func (a *Page) subagentHead(c *ui.Context, p *chatPane, v *subagentView, s chat.
 	if s.Skipped > 0 {
 		title = locales.SubagentStepsSkipped(s.Skipped)
 	}
-	ui.Text(c, title).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(widget.Of(c).Secondary).Padding(8, 32, 8, 32)
+	widget.SectionHeading(c, title).Padding(8, 32, 8, 32)
 }
 
 // subagentSummary 是概要卡片：第一行说明和状态，第二行类型、模型、思考强度、工具调用次数（知道的才列）。手机版一项一行，

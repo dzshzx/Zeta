@@ -400,30 +400,28 @@ func (a *Page) outputBlock(c *ui.Context, p *chatPane, v *taskView) {
 		out, got = p.src.Conv.TaskOutput(v.id)
 	}
 	text := strings.TrimRight(out.Text, " \t\r\n")
-	switch {
-	case v.failed != "":
-		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
-			widget.ErrorRow(l, locales.TasksOutputFailed(v.failed), "", nil)
-		})
-	case !got && !p.state.Process:
-		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
-			widget.EmptyRow(l, locales.TasksOutputGone())
-		})
-	case !got:
-		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
-			widget.LoadingRow(l, locales.CommonLoading())
-		})
-	case out.Error != "":
-		widget.Group(c, locales.TasksOutput(), "", func(l *widget.List) {
-			widget.ErrorRow(l, locales.TasksOutputFailed(out.ErrorIn(c.Locale())), "", nil)
-		})
-	case text == "":
-		widget.Group(c, outputHeader(out), "", func(l *widget.List) {
-			widget.EmptyRow(l, locales.TasksOutputEmpty())
-		})
-	default:
+	if v.failed == "" && got && out.Error == "" && text != "" {
 		textBlock(c, outputHeader(out), text, true)
+		return
 	}
+	title := locales.TasksOutput()
+	if v.failed == "" && got && out.Error == "" {
+		title = outputHeader(out)
+	}
+	widget.Group(c, title, "", func(l *widget.List) {
+		switch {
+		case v.failed != "":
+			widget.ErrorRow(l, locales.TasksOutputFailed(v.failed), "", nil)
+		case !got && !p.state.Process:
+			widget.EmptyRow(l, locales.TasksOutputGone())
+		case !got:
+			widget.LoadingRow(l, locales.CommonLoading())
+		case out.Error != "":
+			widget.ErrorRow(l, locales.TasksOutputFailed(out.ErrorIn(c.Locale())), "", nil)
+		default:
+			widget.EmptyRow(l, locales.TasksOutputEmpty())
+		}
+	})
 }
 
 // textBlock 是一段可以选中的文字：命令、输出、报告。mono 时用等宽字。

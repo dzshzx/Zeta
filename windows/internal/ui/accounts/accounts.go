@@ -3,7 +3,6 @@
 package accounts
 
 import (
-	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -231,23 +230,12 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(t, sev, ink))
 		})
 		if used != nil {
-			v := *used
-			if math.IsNaN(v) || v < 0 {
-				v = 0
-			} else if v > 1 {
-				v = 1
-			}
-			UsageBar(c, float32(v), Color(t, sev, k.Primary)).Label(label).Margin(5, 0, 0, 0)
+			widget.ProgressBar(c, float32(*used), Color(t, sev, k.Primary), label).Margin(5, 0, 0, 0)
 		}
 		if detail != "" {
 			note(c, detail).Margin(3, 0, 0, 0)
 		}
 	})
-}
-
-// UsageBar 是用量的细条（同手机版 UsageBar）：6 高、3 的圆角，淡灰的槽上一段 color，为 0 时只画空槽。额度和用量弹出框的上下文共用。
-func UsageBar(c *ui.Context, fraction float32, color ui.Color) ui.Element {
-	return widget.ProgressBar(c, fraction, color, "")
 }
 
 // Color 是紧张程度的颜色：紧张用 Danger，要注意用 Warning，平时用 normal。

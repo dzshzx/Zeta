@@ -20,7 +20,7 @@ func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
 	if len(ms) == 0 && len(marks) == 0 {
 		return ui.Text(c, it.Text)
 	}
-	soft, strong := findColors(k)
+	soft, strong := k.FindMatch, k.FindCurrent
 	return ui.RichText(c, styledSpans(it.Text, marks, ms, cur, soft, strong)...)
 }
 

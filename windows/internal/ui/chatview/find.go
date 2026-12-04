@@ -283,11 +283,6 @@ func (f *finder) current() (Match, bool) {
 	return f.matches[f.index], true
 }
 
-// findColors 是命中处的底色：其余几处淡黄，当前那一处深一些（同浏览器的查找）。
-func findColors(k *widget.Colors) (soft, strong ui.Color) {
-	return k.FindMatch, k.FindCurrent
-}
-
 // matchesIn 是条目 id 里的命中，和当前那一处是其中第几个（不在其中是 -1）。
 func (f *finder) matchesIn(id string) ([]Match, int) {
 	r, ok := f.byItem[id]
@@ -310,8 +305,7 @@ func (ch *Chat) answerSource(c *ui.Context, it items.Item) string {
 	if len(ms) == 0 || t == nil || t.src != it.Text {
 		return it.Text
 	}
-	soft, _ := findColors(widget.Of(c))
-	ch.answerTheme.Mark = soft
+	ch.answerTheme.Mark = widget.Of(c).FindMatch
 	if m := t.mark; m.text == "" || m.query != f.query || m.cur != cur {
 		text, at := markSource(t, ms, cur)
 		t.mark = markedSource{query: f.query, cur: cur, text: text, at: at}

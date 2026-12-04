@@ -191,11 +191,9 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 		if x.Off {
 			summary = locales.DeviceOffSummary()
 		}
-		l.Row(widget.Row{Title: locales.DeviceConnect(), Summary: summary, End: func() {
-			if widget.Switch(c.Key("connect"), &on).Label(locales.DeviceConnect()).Changed() {
-				a.connect(x, on)
-			}
-		}})
+		if l.SwitchRow("connect", locales.DeviceConnect(), summary, &on, false) {
+			a.connect(x, on)
+		}
 		l.Row(widget.Row{Title: locales.DeviceCustomName(), Value: x.Name(), Arrow: true, OnClick: func() {
 			a.edit.name, a.edit.naming = x.CustomName, true
 		}})

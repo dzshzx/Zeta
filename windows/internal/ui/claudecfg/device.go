@@ -380,11 +380,9 @@ func (p *Page) runSection(c *ui.Context) {
 		}
 		if h.Caps.AutoTitle {
 			title := dev.AutoTitle()
-			item(l, locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), func() {
-				if widget.Switch(c.Key("auto-title"), &title).Label(locales.ClaudecfgAutoTitle()).Changed() {
-					p.saveDevice(dev.SetAutoTitle(title))
-				}
-			})
+			if l.SwitchRow("auto-title", locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), &title, false) {
+				p.saveDevice(dev.SetAutoTitle(title))
+			}
 		}
 		p.idleRow(l)
 		p.claudeRow(l)
@@ -394,11 +392,9 @@ func (p *Page) runSection(c *ui.Context) {
 // compactRows 是自动压缩的开关和压缩时机。
 func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 	on := dev.AutoCompact()
-	item(l, locales.ClaudecfgAutoCompact(), "", func() {
-		if widget.Switch(c.Key("auto-compact"), &on).Label(locales.ClaudecfgAutoCompact()).Changed() {
-			p.saveDevice(dev.SetAutoCompact(on))
-		}
-	})
+	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, false) {
+		p.saveDevice(dev.SetAutoCompact(on))
+	}
 	percent := dev.CompactPercent()
 	points := append([]int{0}, cfg.CompactPercents...)
 	if !slices.Contains(points, percent) {

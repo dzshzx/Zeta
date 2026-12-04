@@ -15,7 +15,7 @@ func TestUserTextMarksAndFind(t *testing.T) {
 	ch.SetItems([]items.Item{it})
 	k := widget.For(false)
 	marks := ch.userMarks(k, it)
-	soft, strong := findColors(k)
+	soft, strong := k.FindMatch, k.FindCurrent
 	spans := styledSpans(it.Text, marks, []Match{{Item: "u1", Start: len("改 **加粗** `"), End: len(it.Text) - 1}}, 0, soft, strong)
 	var text string
 	for _, s := range spans {

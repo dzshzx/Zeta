@@ -142,13 +142,10 @@ func popupShadow(k *Colors) ui.Color {
 	return ui.RGBA(0, 0, 0, 0.08)
 }
 
-// PopupEdge 是弹出面板（菜单、悬停卡片、对话框）的描边：浅色加极淡细边防白底发飘，深色描一层柔和细边。
-func PopupEdge(k *Colors) ui.Color { return k.PopupEdge }
-
 // menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
-	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: PopupEdge(k)}.Paint(panel).MaxWidth(280).Padding(6, 0).
+	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: k.PopupEdge}.Paint(panel).MaxWidth(280).Padding(6, 0).
 		Shadow(0, 4, 16, 0, popupShadow(k))
 }
 
