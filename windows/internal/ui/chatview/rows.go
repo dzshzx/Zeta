@@ -56,7 +56,7 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 // fileChip 是消息附带的一个路径：图标加名字。写法见 Kotlin 的 AttachedPaths：「@路径」是引用，「@路径/」是文件夹，
 // 别的是传上去的附件。
 func fileChip(c *ui.Context, entry string) {
-	t := c.Theme()
+	k := widget.Of(c)
 	folder := strings.HasPrefix(entry, "@") && strings.HasSuffix(entry, "/")
 	path := strings.TrimPrefix(entry, "@")
 	name := baseName(path)
@@ -67,10 +67,10 @@ func fileChip(c *ui.Context, entry string) {
 	if folder {
 		ic = iconFolder
 	}
-	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 12, 6, 10).Radius(12).MaxWidth(320).
-		Background(t.Text.Alpha(0.05)).Tooltip(path).Children(func() {
-		ui.Icon(c, ic).FontSize(15).TextColor(t.TextMuted)
-		ui.Text(c, name).FontSize(13).SingleLine().Ellipsis("…").Shrink(1)
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 12, 6, 10).Radius(widget.RadiusLG).MaxWidth(320).
+		Background(k.Chip).Tooltip(path).Children(func() {
+		ui.Icon(c, ic).Size(15, 15).TextColor(k.Secondary)
+		ui.Text(c, name).FontSize(widget.SizeBodyS).SingleLine().Ellipsis("…").Shrink(1)
 	})
 }
 
@@ -122,10 +122,10 @@ func (ch *Chat) thoughtBlock(c *ui.Context, it items.Item, row int) {
 
 type answerCopyKey struct{}
 
-// copyButton 是回答下面的复制键：平的圆形图标按钮，30 的圆、15 的图标（同手机版 MessageActions.kt），点完 1.5 秒内换成对勾。
+// copyButton 是回答下面的复制键：平的圆形图标按钮，点完 1.5 秒内换成对勾。
 func copyButton(c *ui.Context, host ui.Element, text string) {
 	copiedAt := ui.Local(host, answerCopyKey{}, func() time.Time { return time.Time{} })
-	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, 30, 15, true).Margin(6, 0, 0, -8)
+	widget.FlatCopyButton(c, copiedAt, locales.CommonCopy(), func() string { return text }, widget.FlatMD, widget.FlatIconMD, true).Margin(6, 0, 0, -8)
 }
 
 // typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。
@@ -154,14 +154,14 @@ func triangle(p float32) float32 {
 // noticeRow 画 Zeta 自己加的提示：出错的是淡红底的一块，别的是居中的灰字（hook 附加上下文这类可能有好几行）。
 // 都能选中，右键「复制」复制全文。
 func noticeRow(c *ui.Context, it items.Item) {
-	t := c.Theme()
+	k := widget.Of(c)
 	said := it.Said(c.Locale())
 	if it.Error {
 		widget.Notice(c, said, widget.Failure).MarginY(6)
 		return
 	}
 	ui.Row(c).FillWidth().Justify(ui.Center).PaddingY(8).Children(func() {
-		ui.Text(c, said).Selectable().FontSize(12.5).TextColor(t.TextMuted).ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, said) })
+		ui.Text(c, said).Selectable().FontSize(widget.SizeBodyS).TextColor(k.Secondary).ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, said) })
 	})
 }
 

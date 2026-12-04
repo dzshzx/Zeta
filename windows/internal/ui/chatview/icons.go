@@ -4,7 +4,6 @@ import "github.com/dzshzx/Zeta/windows/internal/ui/widget"
 
 // 聊天列表用到的图标，和手机版同样的（ToolLooks.kt、ChatItems.kt）：颜色跟着文字。
 var (
-	iconChevron   = widget.IconChevronDown
 	iconThinking  = widget.IconLightbulb
 	iconTerminal  = widget.IconTerminal
 	iconFile      = widget.IconFile

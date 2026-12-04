@@ -226,14 +226,15 @@ func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
 
 // cover 是裁切填满 w×h 的一张图：还在取时是浅灰的占位，取不到时是一个图标。y 是上下裁掉时露出哪一段（ObjectPosition 的 y：0 是顶上，0.5 是中间）。
 func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
+	k := widget.Of(c)
 	bmp, done, err := ch.image(c, im)
-	box := ui.Box(c).Size(w, h).Radius(thumbRadius).Clip().Background(c.Theme().Text.Alpha(0.06))
+	box := ui.Box(c).Size(w, h).Radius(thumbRadius).Clip().Background(k.Chip)
 	switch {
 	case bmp != nil:
 		box.Children(func() { ui.Image(c, bmp).Size(w, h).Fit(ui.Cover).ObjectPosition(0.5, y).Label(locales.ChatImage()) })
 	case done:
 		box.Center().Tooltip(imageError(err)).Children(func() {
-			ui.Icon(c, iconImage).FontSize(22).TextColor(c.Theme().TextMuted).Label(locales.ChatImageUnavailable())
+			ui.Icon(c, iconImage).Size(22, 22).TextColor(k.Secondary).Label(locales.ChatImageUnavailable())
 		})
 	default:
 		box.Label(locales.ChatImageLoading())
@@ -241,7 +242,7 @@ func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 }
 
 // thumbRadius 是聊天里图的圆角（thumbnail、picture），看大图开合时从它变到 0。
-const thumbRadius = 12
+const thumbRadius = widget.RadiusLG
 
 // 按原比例显示的图（工具结果里的）：最宽这么多，很高的图限制高度，免得一张图占满几屏。
 const (
@@ -256,19 +257,19 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 		return
 	}
 	bmp, done, err := ch.image(c, im)
-	t := c.Theme()
+	k := widget.Of(c)
 	switch {
 	case bmp != nil:
 		w, h := fitSize(bmp)
 		ui.Image(c, bmp).Size(w, h).Fit(ui.Contain).Radius(thumbRadius).Label(locales.ChatImage())
 	case done:
-		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 11).Radius(10).Background(t.Text.Alpha(0.05)).
+		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 11).Radius(widget.RadiusMD).Background(k.Tint).
 			Tooltip(imageError(err)).Children(func() {
-			ui.Icon(c, iconImage).FontSize(14).TextColor(t.TextMuted)
-			ui.Text(c, locales.ChatImageUnavailable()).FontSize(12).TextColor(t.TextMuted)
+			ui.Icon(c, iconImage).Size(14, 14).TextColor(k.Secondary)
+			ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 		})
 	default:
-		ui.Box(c).Size(imageMaxWidth/2, 120).Radius(thumbRadius).Background(t.Text.Alpha(0.05)).Label(locales.ChatImageLoading())
+		ui.Box(c).Size(imageMaxWidth/2, 120).Radius(thumbRadius).Background(k.Tint).Label(locales.ChatImageLoading())
 	}
 }
 
@@ -307,20 +308,24 @@ func (ch *Chat) waitsForTap(im items.Image) bool {
 
 // remotePrompt 是网络图取之前的一行「加载图片 · 网站」（同手机版的 RemoteImagePrompt），点了取图。
 func (ch *Chat) remotePrompt(c *ui.Context, im items.Image) {
-	t := c.Theme()
+	k := widget.Of(c)
 	site := im.URL[strings.Index(im.URL, "://")+3:]
 	if i := strings.IndexByte(site, '/'); i >= 0 {
 		site = site[:i]
 	}
-	b := ui.ButtonBase(c).Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Cursor(ui.CursorPointer).Radius(16).Padding(7, 11)
-	b.Background(t.Text.Alpha(0.05))
-	if b.Hovered() {
-		b.Background(t.Text.Alpha(0.09))
+	b := ui.ButtonBase(c).Label(locales.ChatLoadImage(site)).Tooltip(im.URL).Cursor(ui.CursorPointer).Radius(widget.RadiusPill).Padding(7, 11)
+	switch {
+	case b.Pressed():
+		b.Background(k.Press)
+	case b.Hovered():
+		b.Background(k.Hover)
+	default:
+		b.Background(k.Tint)
 	}
 	b.Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconImage).FontSize(15).TextColor(widget.Of(c).PrimaryText)
-			ui.Text(c, locales.ChatLoadImage(site)).FontSize(12.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1)
+			ui.Icon(c, iconImage).Size(15, 15).TextColor(k.PrimaryText)
+			ui.Text(c, locales.ChatLoadImage(site)).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1)
 		})
 	})
 	b.OnClick(func() { ch.allowed[im.CacheKey()] = true })

@@ -38,7 +38,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			stepTitleText(c, workTitle(it.Steps, running)).Grow(1)
 			ch.runningStepElapsed(c, running)
 			if *open {
-				ui.Box(c).Size(17, 17).Shrink(0) // 给同一位置的整组收起按钮留空
+				ui.Box(c).Size(16, 16).Shrink(0) // 给同一位置的整组收起按钮留空
 			} else {
 				chevron(c, p.Progress())
 			}
@@ -139,7 +139,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	path := s.FilePath()
 	rowStyle := func(e ui.Element) ui.Element {
-		e = e.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8)
+		e = e.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(widget.RadiusMD)
 		if path != "" {
 			e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
 		}
@@ -150,7 +150,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		b := rowStyle(ui.ButtonBase(c)).Label(title).Description(locales.ChatViewSubagentSteps()).Cursor(ui.CursorPointer)
 		b.Children(func() {
 			header(0, false)
-			ui.Icon(c, iconForward).FontSize(16).TextColor(k.PrimaryText)
+			ui.Icon(c, iconForward).Size(16, 16).TextColor(k.PrimaryText)
 		})
 		b.OnClick(func() { open(s.ID) })
 		return
@@ -217,7 +217,6 @@ func stepBody(s items.Step, locale string) string {
 // stepDetailView 是一步展开后的样子：思考按 Markdown 排成淡色字，工具调用是等宽字的灰底块（结果里的图在卡片下面，见 workImages）；
 // 参数里没有可说明的、也没有结果时不画块。
 func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
-	t := c.Theme()
 	if s.Kind == items.Thinking {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
 		return
@@ -228,12 +227,9 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if detail == "" {
 		return
 	}
-	bg := t.Text.Alpha(0.035)
-	if t.Dark {
-		bg = t.Text.Alpha(0.06)
-	}
-	ui.Text(c, detail).Selectable().Font(widget.Mono).FontSize(11.5).LineHeight(1.2).TextColor(t.Text.Alpha(0.78)).
-		FillWidth().Padding(8, 10).Radius(10).Background(bg)
+	k := widget.Of(c)
+	ui.Text(c, detail).Selectable().Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.2).TextColor(k.Secondary).
+		FillWidth().Padding(8, 10).Radius(widget.RadiusMD).Background(k.NestedBlock)
 }
 
 // statusMark 是工具调用标题行末尾的状态与耗时：还在跑的显示已执行时间（每秒刷新）；
@@ -247,13 +243,13 @@ func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 		return
 	}
 	k := widget.Of(c)
-	var dot ui.Color
+	var tone widget.StatusTone
 	var label string
 	switch s.Status {
 	case items.ToolSuccess:
-		dot, label = k.Success, locales.ChatStepDone()
+		tone, label = widget.StatusSuccess, locales.ChatStepDone()
 	case items.ToolFailed:
-		dot, label = k.Error, locales.ChatStepFailed()
+		tone, label = widget.StatusError, locales.ChatStepFailed()
 	default:
 		return
 	}
@@ -261,8 +257,8 @@ func (ch *Chat) statusMark(c *ui.Context, s items.Step) {
 		label += " · " + elapsed
 	}
 	ui.Row(c).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Box(c).Size(6, 6).Radius(3).Background(dot)
-		ui.Text(c, label).FontSize(12).TextColor(k.Secondary).SingleLine()
+		widget.StatusDot(c, tone, widget.StatusDotSM)
+		ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 	})
 }
 
@@ -301,19 +297,19 @@ func (ch *Chat) stepElapsedText(c *ui.Context, s items.Step) string {
 }
 
 func stepElapsedLabel(c *ui.Context, text string) {
-	ui.Text(c, text).FontSize(12).TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
+	ui.Text(c, text).FontSize(widget.SizeBodyXS).TextColor(widget.Of(c).Secondary).SingleLine().Shrink(0)
 }
 
 // chevron 是展开箭头：收着朝右，展开时转到朝下；progress 是展开到了哪（0 到 1）。
 func chevron(c *ui.Context, progress float32) {
-	ui.Icon(c, iconChevron).FontSize(17).TextColor(widget.Of(c).Tertiary).Rotate(-90 + 90*progress).Shrink(0)
+	widget.FoldChevronProgress(c, progress, 16)
 }
 
 // stepLeadIcon 画工作组或步骤行首的图标：进行中时用强调色并在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。
 func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool) {
 	k := widget.Of(c)
 	if !active {
-		ui.Icon(c, ic).FontSize(15).TextColor(k.Tertiary).Shrink(0)
+		ui.Icon(c, ic).Size(15, 15).TextColor(k.Tertiary).Shrink(0)
 		return
 	}
 	color := k.Primary
@@ -325,5 +321,5 @@ func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool) {
 
 // stepTitleText 是工作组或步骤的单行省略标题。
 func stepTitleText(c *ui.Context, text string) ui.Element {
-	return ui.Text(c, text).FontSize(13.5).TextColor(widget.Of(c).Secondary).SingleLine().Ellipsis("…").Shrink(1)
+	return ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary).SingleLine().Ellipsis("…").Shrink(1)
 }

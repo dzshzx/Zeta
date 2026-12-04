@@ -38,8 +38,8 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 				head = ui.Row(c)
 			}
 			head.MinHeight(34).Padding(0, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Icon(c, iconAgent).FontSize(15).TextColor(k.Tertiary)
-				ui.Text(c, title).FontSize(13.5).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Grow(1)
+				ui.Icon(c, iconAgent).Size(15, 15).TextColor(k.Tertiary)
+				ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Grow(1)
 				if long {
 					progress := float32(0)
 					if *open {

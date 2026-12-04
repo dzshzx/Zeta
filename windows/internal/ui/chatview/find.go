@@ -285,10 +285,7 @@ func (f *finder) current() (Match, bool) {
 
 // findColors 是命中处的底色：其余几处淡黄，当前那一处深一些（同浏览器的查找）。
 func findColors(k *widget.Colors) (soft, strong ui.Color) {
-	if k.Dark {
-		return k.Yellow.Alpha(0.2), k.Yellow.Alpha(0.45)
-	}
-	return k.Yellow.Alpha(0.3), k.Yellow.Alpha(0.75)
+	return k.FindMatch, k.FindCurrent
 }
 
 // matchesIn 是条目 id 里的命中，和当前那一处是其中第几个（不在其中是 -1）。
