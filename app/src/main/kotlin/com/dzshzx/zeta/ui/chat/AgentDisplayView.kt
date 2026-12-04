@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,7 +24,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -113,66 +118,70 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
         ChatPlatform.current.ImmersiveImageWindow()
+        var entered by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
-            Column(
-                modifier = Modifier.fillMaxSize().background(Color.Black),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                PageTopBar(
-                    title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                    isContentScrolled = false,
-                    backdrop = null,
-                    navigationIcon = {
-                        IconActionButton(
-                            MiuixSymbolIcons.Close1,
-                            Strings.chatCloseView(),
-                            onClick = onDismiss,
-                        )
-                    },
-                )
+            AnimatedVisibility(visible = entered, enter = fadeIn(tween(180))) {
                 Column(
-                    modifier =
-                        Modifier.weight(1f)
-                            .fillMaxWidth()
-                            .windowInsetsPadding(
-                                WindowInsets.safeDrawing.only(
-                                    WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                                ),
-                            )
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.fillMaxSize().background(Color.Black),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Box(
-                        Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        LiveScreen(
-                            screen = screen,
-                            rate = FrameRate.Live,
-                            keepAwake = true,
-                            modifier =
-                                Modifier.aspectRatio(screen.width / screen.height.toFloat())
-                                    .clip(SquircleShape(ZetaCorner.L))
-                                    .border(
-                                        0.5.dp,
-                                        Color.White.copy(alpha = 0.2f),
-                                        SquircleShape(ZetaCorner.L),
-                                    ),
-                        )
-                    }
-                    ButtonBar(
-                        ButtonBarAction(
-                            Strings.chatCloseAgentDisplay(),
-                            role = ButtonRole.Destructive,
-                        ) {
-                            phone.closeAgentDisplayByUser()
-                            onDismiss()
-                        },
-                        ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
-                            phone.moveToMainByUser()
-                            onDismiss()
+                    PageTopBar(
+                        title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
+                        isContentScrolled = false,
+                        backdrop = null,
+                        navigationIcon = {
+                            IconActionButton(
+                                MiuixSymbolIcons.Close1,
+                                Strings.chatCloseView(),
+                                onClick = onDismiss,
+                            )
                         },
                     )
+                    Column(
+                        modifier =
+                            Modifier.weight(1f)
+                                .fillMaxWidth()
+                                .windowInsetsPadding(
+                                    WindowInsets.safeDrawing.only(
+                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                    ),
+                                )
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LiveScreen(
+                                screen = screen,
+                                rate = FrameRate.Live,
+                                keepAwake = true,
+                                modifier =
+                                    Modifier.aspectRatio(screen.width / screen.height.toFloat())
+                                        .clip(SquircleShape(ZetaCorner.L))
+                                        .border(
+                                            0.5.dp,
+                                            Color.White.copy(alpha = 0.2f),
+                                            SquircleShape(ZetaCorner.L),
+                                        ),
+                            )
+                        }
+                        ButtonBar(
+                            ButtonBarAction(
+                                Strings.chatCloseAgentDisplay(),
+                                role = ButtonRole.Destructive,
+                            ) {
+                                phone.closeAgentDisplayByUser()
+                                onDismiss()
+                            },
+                            ButtonBarAction(Strings.chatMoveToMain(), role = ButtonRole.Primary) {
+                                phone.moveToMainByUser()
+                                onDismiss()
+                            },
+                        )
+                    }
                 }
             }
         }

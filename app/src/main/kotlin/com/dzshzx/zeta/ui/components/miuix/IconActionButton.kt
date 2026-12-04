@@ -55,7 +55,7 @@ fun IconActionButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     glass: Boolean = LocalInGlassTopBar.current,
-    backdrop: Backdrop? = null,
+    backdrop: Backdrop? = if (LocalInGlassTopBar.current) null else LocalPageBackdrop.current,
     onClick: () -> Unit,
 ) {
     val semanticModifier =
@@ -146,6 +146,7 @@ fun FlatIconButton(
     selected: Boolean = false,
     holdDownState: Boolean = false,
     backgroundColor: Color = Color.Unspecified,
+    iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     onClick: () -> Unit,
 ) {
@@ -160,7 +161,7 @@ fun FlatIconButton(
         minWidth = size.box,
         minHeight = size.box,
         cornerRadius = size.box / 2,
-        iconModifier = Modifier.size(size.icon),
+        iconModifier = Modifier.size(size.icon).then(iconModifier),
         tint = if (selected) colors.primary else tint,
         glass = false,
         onClick = onClick,

@@ -26,14 +26,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 8dp。
  */
 @Composable
-fun RowScope.RowArrow() {
+fun RowScope.RowArrow(leadingGap: Boolean = true) {
     val flip =
         if (LocalLayoutDirection.current == LayoutDirection.Rtl) {
             Modifier.graphicsLayer { scaleX = -1f }
         } else {
             Modifier
         }
-    Spacer(Modifier.width(8.dp))
+    if (leadingGap) Spacer(Modifier.width(8.dp))
     Image(
         painter = rememberSymbolPainter(MiuixIcons.Symbol.Next, SymbolWeights.Light),
         contentDescription = null,
