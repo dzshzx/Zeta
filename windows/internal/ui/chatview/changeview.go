@@ -172,7 +172,7 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 		}
 		if count > collapsedCards {
 			more := ui.Text(c, locales.ChatMoreChanges(count-collapsedCards)).FontSize(12.5).
-				TextColor(c.Theme().Accent).Cursor(ui.CursorPointer).Role(ui.RoleLink).Padding(4)
+				TextColor(widget.Of(c).PrimaryText).Cursor(ui.CursorPointer).Role(ui.RoleLink).Padding(4)
 			more.OnClick(func() {
 				*groupOpen = true
 				ch.list.HoldPlace()
@@ -183,30 +183,26 @@ func (ch *Chat) collapsedChanges(c *ui.Context, steps []items.Step, groupOpen *b
 
 // changeCounts 是「+3 −1」。
 func changeCounts(c *ui.Context, v *changeView) {
-	added, removed := diffColors(c.Theme())
+	k := widget.Of(c)
 	ui.Row(c).Gap(5).Shrink(0).Children(func() {
 		if v.added > 0 || v.removed == 0 {
-			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(added)
+			ui.Text(c, "+"+strconv.Itoa(v.added)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Success)
 		}
 		if v.removed > 0 {
-			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(removed)
+			ui.Text(c, "−"+strconv.Itoa(v.removed)).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Error)
 		}
 	})
-}
-
-func diffColors(t *ui.Theme) (added, removed ui.Color) {
-	if t.Dark {
-		return ui.Hex("#5BC27A"), t.Danger
-	}
-	return ui.Hex("#1E8E3E"), t.Danger
 }
 
 // changeCard 是一处文件改动的红绿对比。header 时是工作组折叠时露出的卡片：顶上一行文件名和增删行数，点它展开或收起
 // 下面的对比，默认收成这一行；不带 header 的在时间线里，标题行已经管着收起展开。长的先只露前 previewLines 行。
 func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool) {
-	t := c.Theme()
-	border := t.Text.Alpha(0.08)
-	ui.Column(c).FillWidth().Radius(10).Border(1, border).Background(t.Text.Alpha(0.02)).Clip().Children(func() {
+	k := widget.Of(c)
+	fill := k.Tint
+	if k.Dark {
+		fill = k.Card
+	}
+	ui.Column(c).FillWidth().Radius(10).Background(fill).Clip().Children(func() {
 		if !header {
 			filePathBar(c, v.change.Path, diffLabel(v.change))
 			changeBody(c, v)
@@ -218,7 +214,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 		}
 		changeHeader(c, p.Trigger, v, p.Progress())
 		panel := p.Panel(func() {
-			ui.Box(c).FillWidth().Height(1).Background(border)
+			ui.Box(c).FillWidth().Height(1).Background(k.Divider)
 			filePathBar(c, v.change.Path, "")
 			changeBody(c, v)
 		})
@@ -251,19 +247,19 @@ func changeBody(c *ui.Context, v *changeView) {
 
 // changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：编辑图标（和步骤列表里写入、编辑那一步同一个；新建与否由改动方式说明）、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
-	t := c.Theme()
+	k := widget.Of(c)
 	d := v.change
 	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path)
 	if d.Path != "" {
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
 	}
 	row.Children(func() {
-		ui.Icon(c, iconEdit).FontSize(14).TextColor(inkOf(t).icon)
+		ui.Icon(c, iconEdit).FontSize(14).TextColor(k.Tertiary)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
+			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(k.Text.Alpha(0.86)).SingleLine().
 				Ellipsis("…").Shrink(1)
 			if label := diffLabel(d); label != "" {
-				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
+				ui.Text(c, label).FontSize(11).TextColor(k.Secondary).SingleLine()
 			}
 		})
 		changeCounts(c, v)
@@ -273,7 +269,7 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 
 // expandToggle 是长改动底下展开、收起的一行；展开后还有太多没画的行时注明。
 func expandToggle(c *ui.Context, v *changeView) {
-	t := c.Theme()
+	k := widget.Of(c)
 	text := locales.ChatShowAllChanges(v.total)
 	if v.expanded {
 		text = locales.ChatCollapse()
@@ -287,7 +283,7 @@ func expandToggle(c *ui.Context, v *changeView) {
 	}
 	b := ui.ButtonBase(c).FillWidth().Padding(7, 10).Gap(6).AlignItems(ui.Center).Label(text).Cursor(ui.CursorPointer)
 	b.Children(func() {
-		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(t.Accent).Grow(1)
+		ui.Text(c, text).FontSize(12).FontWeight(500).TextColor(k.PrimaryText).Grow(1)
 		chevron(c, progress)
 	})
 	if b.Clicked() {

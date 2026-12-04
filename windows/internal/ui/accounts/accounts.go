@@ -125,14 +125,14 @@ func (p *Page) accounts(c *ui.Context) {
 		}
 		if _, logging := svc.Login(); loaded && !logging {
 			l.Custom(func() {
-				ui.Text(c, locales.AccountsAdd()).FontSize(widget.SizeHeadlineXS).TextColor(widget.Of(c).Text).Grow(1)
+				ui.Text(c, locales.AccountsAdd()).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text).Grow(1)
 				widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(p.startLogin)
 			})
 		}
 		if w := svc.Working(); w != "" {
 			l.Custom(func() {
 				widget.Spinner(c).Size(16, 16).Label(w)
-				ui.Text(c, w).FontSize(widget.SizeHeadlineXS).TextColor(widget.Of(c).Text)
+				ui.Text(c, w).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Text)
 			})
 		}
 	})

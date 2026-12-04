@@ -450,3 +450,43 @@ func TestViewerBackdropCloses(t *testing.T) {
 		t.Error("按下后拖开了，不该关上")
 	}
 }
+
+// 快捷键缩放（Ctrl+= / Ctrl+- / Ctrl+0）与平移边界限制：拖出很远时被夹在合理范围内，不会把图拖出屏幕。
+func TestViewerZoomShortcutsAndClamp(t *testing.T) {
+	ch := New()
+	ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return testPNG(t, 300, 200), nil }
+	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]`))
+	tt, w := viewerTester(ch, false, nil)
+	settleImages(ch, tt)
+	w.v = NewViewer(ch, ch.items[0].Images, 0)
+	tt.Frame()
+
+	tt.Key(ui.Cmd, ui.KeyEqual)
+	tt.Frame()
+	if got := w.v.zoom.factor(); got != wheelStep {
+		t.Fatalf("Ctrl+= 放大：得 %v，要 %v", got, wheelStep)
+	}
+	tt.Key(ui.Cmd|ui.Shift, ui.KeyEqual)
+	tt.Frame()
+	if got := w.v.zoom.factor(); math.Abs(float64(got-wheelStep*wheelStep)) > 0.001 {
+		t.Fatalf("Ctrl+Shift+= 放大：得 %v", got)
+	}
+	// 拖到极远处时平移被限制，图仍与显示框重叠
+	tt.Press(imageX, imageY)
+	tt.Move(imageX+5000, imageY+5000)
+	tt.Release(imageX+5000, imageY+5000)
+	tt.Frame()
+	if w.v.zoom.x > 500 || w.v.zoom.y > 500 {
+		t.Errorf("平移未被限制：(%v, %v)", w.v.zoom.x, w.v.zoom.y)
+	}
+	tt.Key(ui.Cmd, ui.KeyMinus)
+	tt.Frame()
+	if got := w.v.zoom.factor(); math.Abs(float64(got-wheelStep)) > 0.001 {
+		t.Fatalf("Ctrl+- 缩小：得 %v，要 %v", got, wheelStep)
+	}
+	tt.Key(ui.Cmd, ui.Key0)
+	tt.Frame()
+	if w.v.zoom.factor() != 1 || w.v.zoom.x != 0 || w.v.zoom.y != 0 {
+		t.Errorf("Ctrl+0 没回到原大：%+v", w.v.zoom)
+	}
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -318,7 +319,7 @@ func (ch *Chat) remotePrompt(c *ui.Context, im items.Image) {
 	}
 	b.Children(func() {
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Icon(c, iconImage).FontSize(15).TextColor(t.Accent)
+			ui.Icon(c, iconImage).FontSize(15).TextColor(widget.Of(c).PrimaryText)
 			ui.Text(c, locales.ChatLoadImage(site)).FontSize(12.5).TextColor(t.TextMuted).SingleLine().Ellipsis("…").Shrink(1)
 		})
 	})

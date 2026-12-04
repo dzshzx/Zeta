@@ -67,7 +67,7 @@ func (ch *Chat) actionRow(c *ui.Context, row int) {
 		ui.Box(c).Height(actionGap)
 		return
 	}
-	ui.Row(c).AlignItems(ui.Center).Margin(0, 0, actionGap, 0).Children(func() { ch.Actions(c, user, later) })
+	ui.Row(c).AlignItems(ui.Center).Margin(0, 0, actionGap, -8).Children(func() { ch.Actions(c, user, later) })
 }
 
 // actionGap 是操作排下面留的空。

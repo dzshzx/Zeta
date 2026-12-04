@@ -322,7 +322,7 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 			}
 			ui.Text(c, text).FontSize(12.5).TextColor(t.TextMuted).MaxLines(2).TextAlign(ui.Center)
 		default:
-			ui.Text(c, locales.ChatLoadEarlier(e.Skipped)).FontSize(12.5).TextColor(t.Accent)
+			ui.Text(c, locales.ChatLoadEarlier(e.Skipped)).FontSize(12.5).TextColor(widget.Of(c).PrimaryText)
 		}
 	})
 	if e.idle() && ch.LoadEarlier != nil {
