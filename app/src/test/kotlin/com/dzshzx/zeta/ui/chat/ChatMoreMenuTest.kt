@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import android.content.ClipboardManager
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
@@ -91,9 +90,6 @@ class ChatMoreMenuTest : ShotTest() {
     private fun openMenu() =
         compose.tapNode(compose.onNodeWithContentDescription(Strings.componentsMore()))
 
-    private fun count(text: String) =
-        compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
-
     private fun sent(method: String) = core.calls.any { it.method == method }
 
     /** 空白新对话还没有会话号：菜单里没有「复制会话链接」。 */
@@ -101,8 +97,8 @@ class ChatMoreMenuTest : ShotTest() {
     fun blankConversationHasNoSessionLink() {
         show()
         openMenu()
-        assertEquals(1, count(Strings.chatNewChat()))
-        assertEquals(0, count(Strings.chatCopySessionLink()))
+        assertEquals(1, placed(Strings.chatNewChat()))
+        assertEquals(0, placed(Strings.chatCopySessionLink()))
     }
 
     /** 有了会话号：菜单里有「复制会话链接」，点了把核心给的链接整段放进剪贴板。 */
@@ -130,9 +126,9 @@ class ChatMoreMenuTest : ShotTest() {
 
             openMenu()
             compose.tap(Strings.chatEndChat())
-            assertEquals(1, count(Strings.chatEndTitle()))
+            assertEquals(1, placed(Strings.chatEndTitle()))
             val summary = if (busy) Strings.chatEndSummaryActive() else Strings.chatEndSummaryIdle()
-            assertEquals("$id 的说明", 1, count(summary))
+            assertEquals("$id 的说明", 1, placed(summary))
             compose.runOnIdle {
                 assertSame("还没确认就换了对话", chat, hub.current)
                 assertFalse("还没确认就结束了", sent("conv.end"))
@@ -144,7 +140,7 @@ class ChatMoreMenuTest : ShotTest() {
                 assertNull(hub.findConversation(id))
                 assertTrue("$id 确认后没结束进程", sent("conv.end"))
             }
-            assertEquals(0, count(Strings.chatEndTitle()))
+            assertEquals(0, placed(Strings.chatEndTitle()))
         }
         assertEquals("自己的对话不经侧栏去结束别处的进程", emptyList<List<SessionRef>>(), ended)
     }
@@ -168,7 +164,7 @@ class ChatMoreMenuTest : ShotTest() {
 
         openMenu()
         compose.tap(Strings.chatEndChat())
-        assertEquals(1, count(endConfirmSummary(true, chat.occupant, busy = false)))
+        assertEquals(1, placed(endConfirmSummary(true, chat.occupant, busy = false)))
         compose.runOnIdle {
             assertSame(chat, hub.current)
             assertEquals("还没确认就去结束别处的进程了", emptyList<List<SessionRef>>(), ended)

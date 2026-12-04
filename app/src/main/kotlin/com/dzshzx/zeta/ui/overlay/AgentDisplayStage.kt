@@ -212,7 +212,9 @@ internal fun AgentDisplayStage(
     val idleLabel = focus.appName?.takeIf { it.isNotBlank() } ?: Strings.overlayStageCanvas()
 
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp),
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = CapsuleLayout.STAGE_FRAME_PADDING_DP.dp, vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(

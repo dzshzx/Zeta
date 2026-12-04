@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.test.hasText
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
@@ -11,9 +10,6 @@ import org.junit.Test
 
 /** 下拉选择行（[DropdownPreference]）的点按：选了一项菜单收起、值跟着变，再点还能打开。借截图测试的 Robolectric 环境，不出图。 */
 class DropdownPreferenceTest : ShotTest() {
-    private fun placed(text: String) =
-        compose.onAllNodes(hasText(text) and IsPlaced).fetchSemanticsNodes().size
-
     @Test
     fun pickThenReopen() {
         var selected by mutableIntStateOf(0)

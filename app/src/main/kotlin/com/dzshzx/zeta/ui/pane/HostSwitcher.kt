@@ -22,7 +22,7 @@ import top.yukonga.miuix.kmp.basic.CardDefaults
  * 换主机的小胶囊：显示侧栏正看着的主机（[ConversationHub.backend]），点开列出手机和各台远程主机，选一台就换过去 （会话列表、新对话都跟着换，见
  * [ConversationHub.selectBackend]；各台主机的设置在设置首页里分开列）。还没加远程主机时不显示。 侧栏顶部和新对话的空白页上各有一个。
  * 侧栏顶部那个（[forList]）管会话列表列哪台的：多一项「全部设备」，各台的会话合在一起列（[ConversationHub.selectAllHosts]），
- * 选着它时胶囊上写「全部设备」；空白页上那个只管新对话开在哪台，不改列表列哪些。侧栏顶部那个和下面的「后台运行」入口同一个形状 （[SidebarEntryCorner]
+ * 选着它时胶囊上写「全部设备」；空白页上那个只管新对话开在哪台，不改列表列哪些。侧栏顶部那个和下面的「后台运行」入口同一个形状 （分组卡圆角 [CardDefaults.CornerRadius]
  * 的超椭圆矩形），空白页上的是胶囊。
  */
 @Composable
@@ -43,8 +43,8 @@ fun HostSwitcher(
             chevronDescription = Strings.sidebarSwitchDevice(),
             onClick = { open = true },
             leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
-            // 侧栏顶部和下面的「后台运行」入口（BackgroundTasksEntry）同一个形状
-            cornerRadius = if (forList) SidebarEntryCorner else null,
+            // 侧栏顶部和下面的「后台运行」入口（BackgroundTasksEntry，分组卡表面）同一个圆角
+            cornerRadius = if (forList) CardDefaults.CornerRadius else null,
         )
         // 编号、名字、菜单里的小字
         AnchoredMenu(
@@ -111,6 +111,3 @@ private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
 
 /** 主机 [backend] 的图标：手机或服务器。换主机的菜单和设置首页的主机一组都用它。 */
 fun hostIcon(backend: String) = if (backend == Backends.LOCAL) ZetaIcons.Phone else ZetaIcons.Server
-
-/** 侧栏顶部设备切换入口的圆角：和它下面的「后台运行」入口同一个，那个入口用的是分组卡的表面。 */
-val SidebarEntryCorner = CardDefaults.CornerRadius

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 
 /**
@@ -21,7 +20,4 @@ object WallClock {
     /** [zone] 时区里今天的日期。 */
     fun today(zone: ZoneId = ZoneId.systemDefault()): LocalDate =
         LocalDate.ofInstant(instant(), zone)
-
-    /** 系统时区里现在的日期和钟点。 */
-    fun localNow(): LocalDateTime = LocalDateTime.ofInstant(instant(), ZoneId.systemDefault())
 }

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.shots
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -29,11 +28,6 @@ import org.junit.Test
  * 读不出来时卡片里是一行带重试的出错行，不弹框。连核心失败的结果在后台线程上投回来，先等出错行出现。
  */
 class SetupClaudeShots : ShotTest() {
-    /** 等后台线程投回来的结果落到界面上：有（[present]）或没有了匹配 [matcher] 的节点。 */
-    private fun awaitNodes(matcher: SemanticsMatcher, present: Boolean = true) = awaitUi {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() == present
-    }
-
     /** 等列表读完（「正在读取…」那一行没了）。 */
     private val awaitLoaded: AndroidComposeTestRule<*, *>.() -> Unit = {
         awaitNodes(hasText(Strings.commonReading()), present = false)

@@ -210,6 +210,27 @@ data class SwarmMember(
     val conversationId: String = "",
 )
 
+/** 协同成员的状态：工作板给的状态词去掉两头空白、不分大小写认；排列顺序就是名册里的先后。 */
+enum class MemberStatus {
+    Working,
+    Waiting,
+    Other,
+    Killed,
+    Stopped;
+
+    val terminated: Boolean
+        get() = this == Killed || this == Stopped
+}
+
+fun memberStatus(status: String): MemberStatus =
+    when (status.trim().lowercase()) {
+        "working" -> MemberStatus.Working
+        "waiting" -> MemberStatus.Waiting
+        "killed" -> MemberStatus.Killed
+        "stopped" -> MemberStatus.Stopped
+        else -> MemberStatus.Other
+    }
+
 @Immutable
 data class SwarmState(
     val title: String = "",
@@ -222,7 +243,9 @@ data class SwarmState(
 ) {
     /** 正在工作的成员数：优先采用核心汇总值，兼容未推该字段的旧核心。 */
     val activeWorkingCount: Int
-        get() = if (workingCount > 0) workingCount else members.count { it.status == "working" }
+        get() =
+            if (workingCount > 0) workingCount
+            else members.count { memberStatus(it.status) == MemberStatus.Working }
 
     /** 是否有可展示的协同工作板状态（含成员、多机不支持或读盘错误）。 */
     val hasBoard: Boolean

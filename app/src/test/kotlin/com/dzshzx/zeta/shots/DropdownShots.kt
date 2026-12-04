@@ -21,8 +21,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.pane.SidebarEntryCorner
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
 
 /**
@@ -83,7 +83,7 @@ private fun PillsPage() {
                         "换设备",
                         { open = true },
                         leadIcon = ZetaIcons.Globe,
-                        cornerRadius = SidebarEntryCorner,
+                        cornerRadius = CardDefaults.CornerRadius,
                     )
                     AnchoredMenu(
                         show = open,

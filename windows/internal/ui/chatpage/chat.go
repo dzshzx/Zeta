@@ -40,8 +40,8 @@ type chatPane struct {
 	historyDue bool
 
 	draft string
-	// marks 是输入框里 Markdown 的显示样式，按 draft 缓存（composermd.go）。
-	marks draftMarks
+	// marks 是输入框里 Markdown 的显示样式（widget.MarkdownMarks），按 draft 缓存。只改显示，发出去的还是原文。
+	marks widget.MarkdownCache
 	// failed 是上次操作没成的原因（显示时用 clientlocales.ErrorText 说），下次操作成了或换了对话时清掉。
 	failed error
 	// taking：正在取撤回放回输入框的那条；took 是取过的最后一条（uuid）。

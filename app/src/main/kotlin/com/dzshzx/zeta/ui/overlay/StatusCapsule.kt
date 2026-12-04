@@ -90,7 +90,6 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusMark
-import com.dzshzx.zeta.ui.components.StatusMarkKind
 import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -529,9 +528,14 @@ private fun CapsulePanel(
     val screen = focus.screen
     Column(
         modifier =
-            Modifier.padding(start = 12.dp, end = 12.dp, bottom = 10.dp).graphicsLayer {
-                translationY = (1f - motion.expansion) * -6.dp.toPx()
-            },
+            Modifier.padding(
+                    start = CapsuleLayout.CONTROLS_PADDING_DP.dp,
+                    end = CapsuleLayout.CONTROLS_PADDING_DP.dp,
+                    bottom = 10.dp,
+                )
+                .graphicsLayer {
+                    translationY = (1f - motion.expansion) * -6.dp.toPx()
+                },
     ) {
         if (screen != null && !state.inputMode) {
             AgentDisplayStage(
@@ -595,15 +599,6 @@ private fun ActionRow(focus: OverlayFocus, phase: OverlayPhase, onSupplement: ()
         CapsuleAction(ZetaIcons.Stop, Strings.overlayStop(), colors.error) { focus.stop() }
     }
 }
-
-/** 胶囊标题行前的状态记号：运行中、暂停等你、你在接管、完成。 */
-private fun phaseMark(phase: OverlayPhase): StatusMarkKind =
-    when (phase) {
-        OverlayPhase.RUNNING -> StatusMarkKind.Running
-        OverlayPhase.PAUSED -> StatusMarkKind.AwaitingUser
-        OverlayPhase.CONTROLLING -> StatusMarkKind.UserControl
-        OverlayPhase.FINISHED -> StatusMarkKind.Done
-    }
 
 /**
  * 思考尾句：单行，从左边裁掉旧内容，最新的字始终看得见。流式增量只换文字不做逐字动画。 没有尾句时这一行不占位，标题和两侧的状态记号、对话标题按一行垂直居中；

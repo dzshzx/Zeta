@@ -96,6 +96,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
+import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
@@ -1179,10 +1180,7 @@ private fun SearchCapsule(
         onExpandedChange = { expanded = it },
         modifier = modifier,
         label = Strings.sidebarSearch(),
-        // 输入框默认取 surfaceContainerHigh；深色下它和提了一档的侧栏同色，改取侧栏里卡片的颜色
-        color =
-            if (MiuixTheme.colorScheme.isDark) paneCardColor()
-            else MiuixTheme.colorScheme.surfaceContainerHigh,
+        color = paneFieldColor(),
     )
 }
 
@@ -1502,7 +1500,7 @@ private fun SessionHarnessMark(
     harness: String,
     live: Boolean,
     selected: Boolean,
-    ringColor: Color = if (selected) paneCardColor() else paneBaseColor(),
+    ringColor: Color,
 ) {
     val colors = MiuixTheme.colorScheme
     val isAgy = Harnesses.normalize(harness) == Harnesses.AGY

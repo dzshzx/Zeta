@@ -34,8 +34,15 @@ internal object CapsuleLayout {
     /** 再矮就看不清了：宁可让窗口超出屏幕底边一点，也不把画布缩成一条。 */
     const val STAGE_CANVAS_MIN_HEIGHT_DP = 96f
 
-    /** 展开胶囊 296dp，减去控制区左右各 12dp 内边距和画框两侧各 10dp 留白。 */
-    const val STAGE_CANVAS_MAX_WIDTH_DP = 252f
+    /** 展开后控制区左右各留的内边距。 */
+    const val CONTROLS_PADDING_DP = 12f
+
+    /** 展开画面里画框左右各留的空。 */
+    const val STAGE_FRAME_PADDING_DP = 10f
+
+    /** 画布最宽：展开胶囊减去控制区和画框两侧的留白。 */
+    const val STAGE_CANVAS_MAX_WIDTH_DP =
+        STAGE_WIDTH_DP - 2 * CONTROLS_PADDING_DP - 2 * STAGE_FRAME_PADDING_DP
 
     /** 窗口下沿离屏幕底边至少留这么多。 */
     const val BOTTOM_GAP_DP = 8f

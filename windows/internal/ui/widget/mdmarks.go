@@ -33,3 +33,23 @@ func MarkdownMarks(k *Colors, text string) []ui.TextRange {
 	}
 	return append(ranges, markers...)
 }
+
+// MarkdownCache 按文字缓存 MarkdownMarks：文字和配色没变时照用上一次算好的区间，不每帧重扫。零值可用（k 不会是 nil，第一次总会算）。
+type MarkdownCache struct {
+	text   string
+	k      *Colors
+	ranges []ui.TextRange
+}
+
+// Of 返回 text 的样式区间。重算时先交给 adjust（可为 nil）就地改一遍再存，比如换成字节位置；照用时不再调它。
+func (m *MarkdownCache) Of(k *Colors, text string, adjust func(text string, ranges []ui.TextRange)) []ui.TextRange {
+	if m.text == text && m.k == k {
+		return m.ranges
+	}
+	ranges := MarkdownMarks(k, text)
+	if adjust != nil {
+		adjust(text, ranges)
+	}
+	m.text, m.k, m.ranges = text, k, ranges
+	return ranges
+}
