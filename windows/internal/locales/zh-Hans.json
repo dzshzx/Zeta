@@ -6027,6 +6027,18 @@
   "@claudecfgAgyArtifactReview": {
     "description": "Antigravity artifactReviewPolicy 下拉。"
   },
+  "claudecfgAgyReviewAsk": "每次请你审查",
+  "@claudecfgAgyReviewAsk": {
+    "description": "Antigravity 产物审查策略 asks-for-review。"
+  },
+  "claudecfgAgyReviewAgent": "由模型自行判断",
+  "@claudecfgAgyReviewAgent": {
+    "description": "Antigravity 产物审查策略 agent-decides。"
+  },
+  "claudecfgAgyReviewProceed": "不审查，直接继续",
+  "@claudecfgAgyReviewProceed": {
+    "description": "Antigravity 产物审查策略 always-proceed。"
+  },
   "claudecfgAgyUseG1Credits": "使用 Google One AI Credits",
   "@claudecfgAgyUseG1Credits": {
     "description": "Antigravity useG1Credits 开关。"
@@ -6034,6 +6046,14 @@
   "claudecfgAgyQueuedMessages": "排队消息处理",
   "@claudecfgAgyQueuedMessages": {
     "description": "Antigravity queuedMessages 选项。"
+  },
+  "claudecfgAgyQueueWait": "排队等待",
+  "@claudecfgAgyQueueWait": {
+    "description": "Antigravity 排队消息处理 queue：回答进行中发的消息等这一轮结束再发。"
+  },
+  "claudecfgAgyQueueSend": "立即发送",
+  "@claudecfgAgyQueueSend": {
+    "description": "Antigravity 排队消息处理 send-immediately。"
   },
   "claudecfgAgyOrchestratorGroup": "双模型编排（Orchestrator）",
   "@claudecfgAgyOrchestratorGroup": {
@@ -6071,9 +6091,41 @@
   "@claudecfgAgyCustomModels": {
     "description": "Antigravity customModelsConfig 字段。"
   },
+  "claudecfgAgyGCPProject": "GCP 项目",
+  "@claudecfgAgyGCPProject": {
+    "description": "Antigravity gcp.project 输入框标题。"
+  },
+  "claudecfgAgyGCPLocation": "GCP 区域",
+  "@claudecfgAgyGCPLocation": {
+    "description": "Antigravity gcp.location 输入框标题。"
+  },
   "claudecfgAgyProxyGroup": "沙箱代理",
   "@claudecfgAgyProxyGroup": {
     "description": "Antigravity sandboxProxy 分组标题。"
+  },
+  "claudecfgAgyProxyHTTP": "HTTP 代理",
+  "@claudecfgAgyProxyHTTP": {
+    "description": "沙箱代理 http 输入框标题。"
+  },
+  "claudecfgAgyProxyHTTPS": "HTTPS 代理",
+  "@claudecfgAgyProxyHTTPS": {
+    "description": "沙箱代理 https 输入框标题。"
+  },
+  "claudecfgAgyProxyBypass": "不走代理的地址",
+  "@claudecfgAgyProxyBypass": {
+    "description": "沙箱代理 noProxy 输入框标题。"
+  },
+  "claudecfgAgyProxyUser": "用户名",
+  "@claudecfgAgyProxyUser": {
+    "description": "沙箱代理 username 输入框标题。"
+  },
+  "claudecfgAgyProxyPassword": "密码",
+  "@claudecfgAgyProxyPassword": {
+    "description": "沙箱代理 password 输入框标题。"
+  },
+  "claudecfgAgyProxyOptional": "可选",
+  "@claudecfgAgyProxyOptional": {
+    "description": "沙箱代理用户名等可选输入框的占位提示。"
   },
   "claudecfgAgyProxyPassSet": "已设置密码（留空保持不变）",
   "@claudecfgAgyProxyPassSet": {
@@ -6086,6 +6138,10 @@
   "claudecfgAgyProxyClearPass": "清除已保存的代理密码",
   "@claudecfgAgyProxyClearPass": {
     "description": "清除沙箱代理密码按钮行标题。"
+  },
+  "claudecfgAgyProxyClearPassPending": "保存后将清除已保存的密码",
+  "@claudecfgAgyProxyClearPassPending": {
+    "description": "标记清除已保存的代理密码后的提示。"
   },
   "claudecfgAgyTrustedWorkspaces": "可信工作区",
   "@claudecfgAgyTrustedWorkspaces": {

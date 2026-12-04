@@ -16766,6 +16766,20 @@ object Strings {
     fun setupAgyProxyClearPass(): String = catalog.say("setupAgyProxyClearPass")
 
     /**
+     * 「保存后将清除已保存的密码」
+     *
+     * 标记清除已保存的代理密码后的提示。
+     */
+    fun setupAgyProxyClearPassPending(): String = catalog.say("setupAgyProxyClearPassPending")
+
+    /**
+     * 「取消清除代理密码」
+     *
+     * 撤销清除已保存代理密码的操作标题。
+     */
+    fun setupAgyProxyCancelClearPass(): String = catalog.say("setupAgyProxyCancelClearPass")
+
+    /**
      * 「可信工作区」
      *
      * Antigravity trustedWorkspaces 分组标题。

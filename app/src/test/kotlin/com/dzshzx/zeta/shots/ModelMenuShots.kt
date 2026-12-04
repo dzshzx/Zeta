@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
-import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
@@ -197,10 +196,8 @@ class ModelMenuShots : ShotTest() {
                     preset = "Neon",
                 ),
             )
-        val orch =
-            AgyOrchestrator(
-                planner = "Gemini 4 Neon (Medium)",
-                executor = "Gemini 4 Carbon (Low)",
+        val draft =
+            com.dzshzx.zeta.ui.setup.AgySettingsDraft(
                 plannerModel = "gemini-4-neon",
                 plannerEffort = "medium",
                 executorModel = "gemini-4-carbon",
@@ -210,10 +207,10 @@ class ModelMenuShots : ShotTest() {
             MiuixPage(title = Strings.setupAgySettingsTitle(), onBack = {}) {
                 item(key = "orchestrator") {
                     AgyOrchestratorGroup(
-                        orchestrator = orch,
+                        draft = draft,
                         models = models,
                         working = false,
-                        onPatch = {},
+                        onDraft = {},
                     )
                 }
             }

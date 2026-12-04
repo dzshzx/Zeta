@@ -164,6 +164,8 @@ func (p *Page) Back() bool {
 		p.leaveDocument()
 	case viewAgent:
 		p.leaveAgent()
+	case viewAgySettings:
+		p.leaveAgySettings()
 	default:
 		p.back()
 	}

@@ -12406,6 +12406,14 @@
   "@setupAgyProxyClearPass": {
     "description": "清除沙箱代理密码按钮。"
   },
+  "setupAgyProxyClearPassPending": "保存后将清除已保存的密码",
+  "@setupAgyProxyClearPassPending": {
+    "description": "标记清除已保存的代理密码后的提示。"
+  },
+  "setupAgyProxyCancelClearPass": "取消清除代理密码",
+  "@setupAgyProxyCancelClearPass": {
+    "description": "撤销清除已保存代理密码的操作标题。"
+  },
   "setupAgyTrustedWorkspaces": "可信工作区",
   "@setupAgyTrustedWorkspaces": {
     "description": "Antigravity trustedWorkspaces 分组标题。"
