@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
@@ -67,12 +68,14 @@ class Conversation(
     private var initialHarness by mutableStateOf(Harnesses.normalize(harness))
 
     /** 核心推来的、合并到现在的样子（[mirror] 换掉它）。 */
+    @Volatile
     var view: ConvView = ConvView()
         private set
 
     /** 高频流式条目与低频元数据分开存为独立快照状态：流式拼接字符时只失效读 [items] 的地方，不打脏顶栏、输入栏和侧栏。 */
-    private var viewItems by mutableStateOf<List<ChatItem>>(emptyList())
-    private var state by mutableStateOf(ConvState())
+    private var viewItems by
+        mutableStateOf<List<ChatItem>>(emptyList(), referentialEqualityPolicy())
+    private var state by mutableStateOf(ConvState(), referentialEqualityPolicy())
     private var connectedState by mutableStateOf(false)
     private var problemState by mutableStateOf<String?>(null)
 
@@ -825,10 +828,14 @@ class Conversation(
     private fun updateView(next: ConvView) {
         val before = view
         view = next
-        if (next.items != before.items) viewItems = next.items
-        // lastActivity 每秒随流式输出变化且只在轮询协程里读，剥离后避免低频元数据每秒触发整页重组
-        val nextUiState = next.state.copy(lastActivity = 0L)
-        if (nextUiState != state) state = nextUiState
+        if (next.items !== before.items) viewItems = next.items
+        if (next.state !== before.state) {
+            // lastActivity 每秒随流式输出变化且只在轮询协程里读，剥离后避免低频元数据每秒触发整页重组
+            val nextUiState =
+                if (next.state.lastActivity != 0L) next.state.copy(lastActivity = 0L)
+                else next.state
+            if (nextUiState != state) state = nextUiState
+        }
         if (next.connected != connectedState) connectedState = next.connected
         if (next.problem != problemState) problemState = next.problem
     }

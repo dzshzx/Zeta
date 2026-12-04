@@ -64,7 +64,7 @@ object ResultCardHost {
                 launch {
                     // 锁屏状态不是快照状态：它一变就重新订阅，按新的锁屏状态判断卡片还留不留
                     ScreenLock.locked.collectLatest {
-                        val locked = ScreenLock.hides(OverlayWindow.mainDisplay(service))
+                        val locked = ScreenLock.hides(service)
                         snapshotFlow {
                             hub.alerts.resultCard?.let { card ->
                                 card to hub.alerts.keepsResultCard(card, locked)
@@ -135,8 +135,7 @@ object ResultCardHost {
             OverlayWindow(service, OverlayWindow.mainDisplay(service), params) { Content() }
         measure(window)
         this.window = window
-        window.show()
-        if (window.view.parent == null) {
+        if (!window.show()) {
             // 窗口没加上（测试屏没了之类）：当作没弹
             removeWindow()
             state.card?.let { card -> hub?.alerts?.dismissResultCard(card) }
