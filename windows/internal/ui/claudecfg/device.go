@@ -431,7 +431,11 @@ func (p *Page) idleRow(l *widget.List) {
 		labels = append(labels, idleLabel(m))
 	}
 	item(l, locales.ClaudecfgIdleTimeout(), "", func() {
-		choice(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), labels, selected, p.idle == nil, func(i int) {
+		value := "—"
+		if selected >= 0 && selected < len(labels) {
+			value = labels[selected]
+		}
+		widget.SelectMenuWithValue(c, "idle-timeout", locales.ClaudecfgIdleTimeout(), value, labels, selected, p.idle == nil, func(i int) {
 			minutes := points[i]
 			p.async(func(ctx context.Context) func() {
 				m, err := p.opts.Core.SetIdleMinutes(ctx, minutes)

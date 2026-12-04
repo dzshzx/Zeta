@@ -229,7 +229,9 @@ func (p *Page) agentPage(c *ui.Context) {
 	})
 	body(c, "agent", func() {
 		widget.Group(c, locales.ClaudecfgName(), locales.ClaudecfgAgentNameFooter(), func(l *widget.List) {
-			field(l, "name", &d.name, locales.ClaudecfgName(), "code-reviewer", a.saving)
+			l.Custom(func() {
+				widget.LineInput(c.Key("name"), &d.name, 1).Placeholder("code-reviewer").Label(locales.ClaudecfgName()).Disabled(a.saving).Grow(1)
+			})
 		})
 		widget.Group(c, locales.ClaudecfgAgentWhen(), locales.ClaudecfgAgentWhenFooter(), func(l *widget.List) {
 			l.Custom(func() {
