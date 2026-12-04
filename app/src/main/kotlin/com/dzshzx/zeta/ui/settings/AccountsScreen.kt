@@ -470,7 +470,7 @@ private fun RelaysGroup(
 }
 
 /** 设备用不了时入口上写的原因：手机本机是 Linux 环境没就绪，远程主机和设备页别的行同一种说法（[hostProblem]，如「已断开」）。 */
-private fun unusableReason(hub: ConversationHub, backend: String, ready: Boolean): String? =
+internal fun unusableReason(hub: ConversationHub, backend: String, ready: Boolean): String? =
     when {
         ready -> null
         backend == Backends.LOCAL -> Strings.settingsAccountsLinuxNotReady()

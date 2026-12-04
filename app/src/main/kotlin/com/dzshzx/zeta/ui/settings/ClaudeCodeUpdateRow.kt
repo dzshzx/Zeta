@@ -52,11 +52,10 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
     }
     val notInstalled = loaded && version == null
     val usable = ready && loaded && busyAction == null
-    // 主机用不了时说为什么（和同组别的行一样，如「已断开」），不再写「点按更新」
-    val problem = if (ready) null else hostProblem(hub, backend)?.first
     BasicComponent(
         title = title,
-        summary = problem ?: cliRowSummary(busyAction, note, notInstalled),
+        summary =
+            cliRowSummary(unusableReason(hub, backend, ready), busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
             cliVersionLabel(reading = ready && !loaded && note == null, loaded, version)?.let {
@@ -123,8 +122,15 @@ private fun cliVersionLabel(reading: Boolean, loaded: Boolean, version: String?)
         else -> null
     }
 
-private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boolean): String =
+/** 一行的说明：主机用不了时说为什么（和同组别的行一样，如「已断开」），否则是正在做的、上一次的结果或点按会做什么。 */
+private fun cliRowSummary(
+    problem: String?,
+    action: CliAction?,
+    note: String?,
+    notInstalled: Boolean,
+): String =
     when {
+        problem != null -> problem
         action == CliAction.INSTALL -> Strings.settingsClaudeInstallInstalling()
         action == CliAction.UPDATE -> Strings.settingsClaudeUpdateUpdating()
         note != null -> note
