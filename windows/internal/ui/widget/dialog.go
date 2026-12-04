@@ -5,7 +5,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 对话框是桌面的写法（配色同 COUI）：宽 440，16 的圆角，标题 16 左对齐，说明 13 次要文字色，四周留 24；
+// 对话框是桌面的写法：宽 440，20 的平滑圆角，标题 16 左对齐，说明 13 次要文字色，四周留 24；
 // 底下一排按钮靠右、宽度跟着字，主按钮在最右。Esc 关上；Alert 里推荐的那个按钮（没有就是危险操作那个）开着时带焦点，
 // 按 Enter 就是点它。后面一层遮罩。
 
@@ -13,11 +13,11 @@ import (
 type Style int
 
 const (
-	// Plain 是普通按钮：灰底黑字。
+	// Plain 是普通按钮：细边次按钮。
 	Plain Style = iota
-	// Recommend 是推荐的那个：蓝底白字。
+	// Recommend 是推荐的那个：主按钮（浅色黑底白字、深色白底黑字）。
 	Recommend
-	// Destructive 是危险操作：灰底红字。
+	// Destructive 是危险操作：红底白字。
 	Destructive
 )
 
@@ -51,7 +51,7 @@ func Alert(c *ui.Context, open *bool, title, message string, actions ...Action) 
 func DialogTitle(c *ui.Context, title, message string) {
 	k := Of(c)
 	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Shrink(0).Children(func() {
-		ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
+		ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text)
 		if message != "" {
 			ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).Selectable()
 		}
@@ -66,7 +66,7 @@ func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
 	k := Of(c)
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(k.Mask)
-		Surface{Shape: ShapeDialog, Fill: k.Dialog}.Paint(panel).Width(width).Clip().
+		Surface{Shape: ShapeDialog, Fill: k.Dialog, Edge: k.PopupEdge}.Paint(panel).Width(width).Clip().
 			Shadow(0, 12, 48, 0, popupShadow(k)).Children(fn)
 	})
 }

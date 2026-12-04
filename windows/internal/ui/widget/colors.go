@@ -11,32 +11,33 @@ import "github.com/egoist/mygo/ui"
 type Colors struct {
 	Dark bool
 
-	// Window 是聊天区这种不放卡片的页面底色（background），Page 是放卡片的页面底色（backgroundWithCard），
-	// Sidebar 是侧栏底色（backgroundElevatedWithCard），Card 是卡片底色（cardBackground，深色叠在黑底上）。
+	// Window 是聊天区底色，Page 是放卡片的页面底色，Sidebar 是侧栏底色，Card 是卡片底色。
 	Window, Page, Sidebar, Card ui.Color
-	// Selected 是侧栏里选中的那一行（cardBackground 叠在侧栏上）；SidebarHover 是悬停态叠在侧栏上的不透明合成色（给角标描边用）。
+	// NestedBlock 是卡片里的内嵌块底色（文件改动卡、命令块等，不再叠一层外框描边）。
+	NestedBlock ui.Color
+	// Selected 是侧栏里选中的那一行；SidebarHover 是悬停态叠在侧栏上的不透明合成色（给角标描边用）。
 	Selected, SidebarHover ui.Color
-	// Popup 是菜单的底色（backgroundTop），Dialog 是对话框的底色（surface；手机上是毛玻璃，这里不透明）。
-	Popup, Dialog ui.Color
-	// Tint 是淡淡的一层（labelPrimary 的 5%）：设备胶囊。Chip 是输入栏下面那排小圆钮（container8），
-	// Hover 是悬停、菜单行按下（hover），Press 是按下（press）。
+	// Popup 是菜单与浮层底色，Dialog 是对话框底色，PopupEdge 是浮层与弹窗的细边。
+	Popup, Dialog, PopupEdge ui.Color
+	// Tint 是淡淡的一层；Chip 是输入栏下面那排小圆钮和分段槽底；Hover 是悬停；Press 是按下。
 	Tint, Chip, Hover, Press ui.Color
-	// Button 是次按钮的底色（secondaryButton），对话框里的普通按钮也用它；DialogBlock 是对话框里命令、代码块的底色。
-	Button, DialogBlock ui.Color
-	// Field 是输入栏、排队条的面板（container4 叠在 background 上），Edge 是它的细边（container4）；
-	// CodeHeader、CodeBody 是代码块的语言栏和正文（fillThin、container4 各叠一层），CodeEdge 是代码块的边（container8）。
+	// Button 是次按钮的底色；DialogBlock 是对话框里命令、代码块的底色；DisabledFill 是禁用实心底色。
+	Button, DialogBlock, DisabledFill ui.Color
+	// Field 是输入栏、排队条的面板，Edge 是它的细边；
+	// CodeHeader、CodeBody 是代码块的语言栏和正文，CodeEdge 是代码块的边。
 	Field, Edge, CodeHeader, CodeBody, CodeEdge ui.Color
-	// Bubble 是用户消息的气泡（Zeta 自己定的淡蓝灰）。
+	// Bubble 是用户消息的气泡底色（中性灰）。
 	Bubble ui.Color
-	// Divider 是分隔线（divider）。
+	// Divider 是分隔线。
 	Divider ui.Color
 
-	// Text、Secondary、Tertiary、Quaternary 是四档文字（labelPrimary、labelSecondary、labelTertiary、labelQuaternary）：
-	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏已结束会话的行首图标色。
-	Text, Secondary, Tertiary, Quaternary, EndedText, EndedIcon ui.Color
-	// Primary 是主题蓝（primary）：主按钮、开着的开关；PrimaryText 是主题色的字和图标（primaryText）；
-	// OnPrimary 是蓝底上的字；Halftone 是主题色淡底（containerThemeHalftone）。
-	Primary, PrimaryText, OnPrimary, Halftone ui.Color
+	// Text、Secondary、Tertiary、Quaternary 是四档文字：
+	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。DisabledText 是禁用态文字色。
+	// EndedText 是协同看板里已结束成员的弱化名字色，EndedIcon 是侧栏已结束会话的行首图标色。
+	Text, Secondary, Tertiary, Quaternary, DisabledText, EndedText, EndedIcon ui.Color
+	// Primary 是主按钮、开着的开关和勾选标记的底色（浅色黑、深色白）；PrimaryText 是链接和进行中主题蓝；
+	// OnPrimary 是主按钮底上的反色字；OnDanger 是红底危险按钮上的字；Halftone 是主色淡底。
+	Primary, PrimaryText, OnPrimary, OnDanger, Halftone ui.Color
 	// Track 是关着的开关的轨道（dragHandle）。
 	Track ui.Color
 	// Error 是出错的红（error），Warning 是要注意的黄（Zeta 的 StatusColors），Success 是成功的绿（success）。
@@ -57,17 +58,20 @@ var (
 		Page:         ui.Hex("#FCFCFC"),
 		Sidebar:      ui.Hex("#F4F5F6"),
 		Card:         ui.Hex("#FFFFFF"),
+		NestedBlock:  ui.Hex("#F5F5F5"),
 		Selected:     ui.Hex("#E9EAEC"),
 		SidebarHover: ui.Hex("#ECEEEF"),
 		Popup:        ui.Hex("#FFFFFF"),
 		Dialog:       ui.Hex("#FFFFFF"),
+		PopupEdge:    argb(0x14000000),
 
-		Tint:        argb(0x0A000000),
-		Chip:        argb(0x0D000000),
-		Hover:       argb(0x0D000000),
-		Press:       argb(0x1A000000),
-		Button:      ui.Hex("#FFFFFF"),
-		DialogBlock: ui.Hex("#F3F3F3"),
+		Tint:         argb(0x0A000000),
+		Chip:         argb(0x0D000000),
+		Hover:        argb(0x0D000000),
+		Press:        argb(0x1A000000),
+		Button:       ui.Hex("#FFFFFF"),
+		DialogBlock:  ui.Hex("#F3F3F3"),
+		DisabledFill: ui.Hex("#EBEBEB"),
 
 		Field:      ui.Hex("#FFFFFF"),
 		Edge:       argb(0x1A000000),
@@ -77,16 +81,18 @@ var (
 		Bubble:     argb(0x80E9E9E9),
 		Divider:    argb(0x1A000000),
 
-		Text:       ui.Hex("#0D0D0D"),
-		Secondary:  ui.Hex("#5D5D5D"),
-		Tertiary:   ui.Hex("#8F8F8F"),
-		Quaternary: ui.Hex("#CDCDCD"),
-		EndedText:  ui.Hex("#9A9A9A"),
-		EndedIcon:  ui.Hex("#B5B5B5"),
+		Text:         ui.Hex("#0D0D0D"),
+		Secondary:    ui.Hex("#5D5D5D"),
+		Tertiary:     ui.Hex("#8F8F8F"),
+		Quaternary:   ui.Hex("#CDCDCD"),
+		DisabledText: ui.Hex("#9A9A9A"),
+		EndedText:    ui.Hex("#9A9A9A"),
+		EndedIcon:    ui.Hex("#B5B5B5"),
 
 		Primary:     ui.Hex("#0D0D0D"),
 		PrimaryText: ui.Hex("#0169CC"),
 		OnPrimary:   ui.Hex("#FFFFFF"),
+		OnDanger:    ui.Hex("#FFFFFF"),
 		Halftone:    argb(0x140D0D0D),
 		Track:       ui.Hex("#D4D4D4"),
 
@@ -113,17 +119,20 @@ var (
 		Page:         ui.Hex("#111111"),
 		Sidebar:      ui.Hex("#0A0A0A"),
 		Card:         ui.Hex("#1A1A1A"),
+		NestedBlock:  ui.Hex("#222222"),
 		Selected:     ui.Hex("#262626"),
 		SidebarHover: ui.Hex("#171717"),
 		Popup:        ui.Hex("#1E1E1E"),
 		Dialog:       ui.Hex("#1E1E1E"),
+		PopupEdge:    argb(0x1FFFFFFF),
 
-		Tint:        argb(0x0DFFFFFF),
-		Chip:        argb(0x14FFFFFF),
-		Hover:       argb(0x16FFFFFF),
-		Press:       argb(0x1FFFFFFF),
-		Button:      ui.Hex("#2A2A2A"),
-		DialogBlock: ui.Hex("#262626"),
+		Tint:         argb(0x0DFFFFFF),
+		Chip:         argb(0x14FFFFFF),
+		Hover:        argb(0x16FFFFFF),
+		Press:        argb(0x1FFFFFFF),
+		Button:       ui.Hex("#2A2A2A"),
+		DialogBlock:  ui.Hex("#262626"),
+		DisabledFill: ui.Hex("#262626"),
 
 		Field:      ui.Hex("#1A1A1A"),
 		Edge:       argb(0x22FFFFFF),
@@ -133,16 +142,18 @@ var (
 		Bubble:     argb(0xD92E2E2E),
 		Divider:    argb(0x1EFFFFFF),
 
-		Text:       ui.Hex("#EDEDED"),
-		Secondary:  ui.Hex("#CDCDCD"),
-		Tertiary:   ui.Hex("#AFAFAF"),
-		Quaternary: ui.Hex("#5D5D5D"),
-		EndedText:  ui.Hex("#737373"),
-		EndedIcon:  ui.Hex("#585858"),
+		Text:         ui.Hex("#EDEDED"),
+		Secondary:    ui.Hex("#CDCDCD"),
+		Tertiary:     ui.Hex("#AFAFAF"),
+		Quaternary:   ui.Hex("#5D5D5D"),
+		DisabledText: ui.Hex("#7A7A7A"),
+		EndedText:    ui.Hex("#737373"),
+		EndedIcon:    ui.Hex("#585858"),
 
 		Primary:     ui.Hex("#EDEDED"),
 		PrimaryText: ui.Hex("#339CFF"),
 		OnPrimary:   ui.Hex("#0D0D0D"),
+		OnDanger:    ui.Hex("#FFFFFF"),
 		Halftone:    argb(0x1AFFFFFF),
 		Track:       ui.Hex("#4A4A4A"),
 

@@ -13,6 +13,7 @@ const (
 	SizeBodyS      = 13 // 副标题、说明
 	SizeBodyXS     = 12 // 分组标题、小字
 	Medium         = 500
+	SemiBold       = 600
 )
 
 // Mono 是等宽字：Windows 上的 Cascadia Mono、Consolas，别处是系统的等宽字。
@@ -35,7 +36,7 @@ func Theme(darkMode bool) *ui.Theme {
 	t.TextMuted = k.Secondary
 	t.Accent = k.Primary
 	t.AccentHover = k.Primary.Mix(k.OnPrimary, 0.12)
-	t.AccentPressed = k.Primary.Mix(ui.RGB(0, 0, 0), 0.12)
+	t.AccentPressed = k.Primary.Mix(k.OnPrimary, 0.18)
 	t.AccentText = k.OnPrimary
 	t.InactiveAccent = k.Primary
 	t.Danger = k.Error
