@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.core
 
+import android.view.Display
 import androidx.compose.runtime.mutableStateOf
+import com.dzshzx.zeta.BuildConfig
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -158,9 +160,11 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             runtimeKey = "phoneTools",
         )
 
-    /** 手机工具当作“主屏”的屏幕编号。平时是 0；调试时可以指到一块虚拟屏上，免得测试打扰用手机的人。界面里没有入口，每次现读。 */
+    /** 手机工具当作“主屏”的屏幕编号。平时是 0；调试构建可以指到一块虚拟屏上，免得测试打扰用手机的人。正式版固定为 0，界面里没有入口，每次现读。 */
     val phoneDisplay: Int
-        get() = prefs.getInt("phoneDisplay", 0)
+        get() =
+            if (BuildConfig.TEST_BUILD) prefs.getInt("phoneDisplay", Display.DEFAULT_DISPLAY)
+            else Display.DEFAULT_DISPLAY
 
     /** Claude 打开应用时默认放到后台屏幕上，不占用主屏。立即生效：之后打开的应用放到哪块屏上。键名 backgroundScreen 是历史名字，存盘的键不改。 */
     var agentDisplay: Boolean by pref("backgroundScreen", true)

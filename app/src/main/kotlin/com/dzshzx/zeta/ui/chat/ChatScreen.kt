@@ -757,11 +757,11 @@ private fun ConversationList(
             if (!conversation.busy) return@produceState
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (conversation.busy) {
-                    delay(1000)
                     value =
                         conversation.lastActivityAt
                             ?.let { ((WallClock.millis() - it) / 1000).toInt() }
                             ?.takeIf { it >= IdleHintSeconds }
+                    delay(1000)
                 }
             }
         }

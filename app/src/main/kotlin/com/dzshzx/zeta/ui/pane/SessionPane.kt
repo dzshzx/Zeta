@@ -35,7 +35,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -274,7 +273,6 @@ fun SessionPane(
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     KeepAtTop(listState, if (searching) results else groups, enabled = !reordering)
     var flash by remember { mutableStateOf<String?>(null) }
-    var revealSeq by remember { mutableLongStateOf(0L) }
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(groups.listed)
     RevealRequests(revealed) { id ->
@@ -285,7 +283,6 @@ fun SessionPane(
         exitSelection()
         exitReorder()
         showArchived = target.archived
-        val token = ++revealSeq
         flash = id
         try {
             // 等列表按新的分组排好再滚
@@ -294,7 +291,7 @@ fun SessionPane(
             revealIndex(groupsNow, id)?.let { listState.animateScrollToItem(it) }
             delay(1800)
         } finally {
-            if (revealSeq == token) flash = null
+            flash = null
         }
     }
 

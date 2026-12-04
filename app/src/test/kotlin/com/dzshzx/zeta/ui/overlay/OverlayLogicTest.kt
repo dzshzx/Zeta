@@ -91,9 +91,10 @@ class OverlayLogicTest {
         assertTrue(screenLocked(interactive = false, keyguardLocked = false))
         assertTrue(screenLocked(interactive = true, keyguardLocked = true))
         assertFalse(screenLocked(interactive = true, keyguardLocked = false))
-        assertTrue(overlayHiddenByLock(displayId = 0, locked = true))
-        // 调试时悬浮层在测试屏上，和手机锁没锁无关
-        assertFalse(overlayHiddenByLock(displayId = 7, locked = true))
-        assertFalse(overlayHiddenByLock(displayId = 0, locked = false))
+        assertTrue(overlayHiddenByLock(displayId = 0, locked = true, testBuild = true))
+        // 调试时悬浮层在测试屏上，和手机锁没锁无关；正式版不豁免非 0 号屏
+        assertFalse(overlayHiddenByLock(displayId = 7, locked = true, testBuild = true))
+        assertTrue(overlayHiddenByLock(displayId = 7, locked = true, testBuild = false))
+        assertFalse(overlayHiddenByLock(displayId = 0, locked = false, testBuild = false))
     }
 }

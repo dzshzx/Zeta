@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -32,8 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
@@ -65,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -149,20 +153,7 @@ fun ConversationSidePaneScaffold(
                         ),
                 contentAlignment = AbsoluteAlignment.TopLeft,
             ) {
-                // 两个槽位并排测量和放置，由同一位移推移；不在聊天内容下面叠放侧栏。
-                // 侧栏保留组合，避免每次起手重新创建列表和搜索框。
-                // 仅在侧栏打开、露出或刚触碰拖动时开启外层毛玻璃录制（并在收起后宽限 450 ms 覆盖菜单/对话框退场），
-                // 平时收起时不把已有独立背景的聊天页再全屏录第二遍。
-                val blurNeeded = visible || isRevealed || pushed.isDragging
-                var blurCaptureActive by remember { mutableStateOf(blurNeeded) }
-                LaunchedEffect(blurNeeded) {
-                    if (blurNeeded) {
-                        blurCaptureActive = true
-                    } else {
-                        delay(450L)
-                        blurCaptureActive = false
-                    }
-                }
+                val blurCaptureActive = rememberBlurCaptureActive(visible, pushed)
                 val measurePolicy =
                     remember(pushed.drag, paneWidthPx) { sidePaneMeasure(pushed.drag, paneWidthPx) }
                 Layout(
@@ -193,7 +184,33 @@ fun ConversationSidePaneScaffold(
     }
 }
 
+/**
+ * 外层毛玻璃背景录制开关：仅在侧栏打开、露出或刚触碰拖动时开启，收起后宽限 450 ms（按系统动画倍率缩放）覆盖菜单与对话框退场， 平时收起时不把已有独立背景的聊天页再全屏录第二遍；通过
+ * snapshotFlow 读取拖拽态避免起手/松手触发容器重组。
+ */
+@Composable
+private fun rememberBlurCaptureActive(visible: Boolean, pushed: PushedPane): Boolean {
+    val currentVisible by rememberUpdatedState(visible)
+    var active by remember { mutableStateOf(visible || pushed.isRevealed) }
+    LaunchedEffect(pushed) {
+        snapshotFlow { currentVisible || pushed.isRevealed || pushed.isDragging }
+            .distinctUntilChanged()
+            .collectLatest { needed ->
+                if (needed) {
+                    active = true
+                } else {
+                    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                    val graceMs = (450L * scale).toLong()
+                    if (graceMs > 0L) delay(graceMs)
+                    active = false
+                }
+            }
+    }
+    return active
+}
+
 /** 推移容器里随手势和 [visible] 变的那些：拖动状态、甩动、拖动的交互、露没露出侧栏、怎么收起。 */
+@Stable
 private class PushedPane(
     val drag: AnchoredDraggableState<ConversationPaneAnchor>,
     val fling: FlingBehavior,
@@ -292,7 +309,9 @@ private fun rememberPushedPane(
                 )
             }
     }
-    return PushedPane(paneDragState, flingBehavior, dragInteractions, revealed, dragging, closePane)
+    return remember(paneDragState, flingBehavior, dragInteractions, revealed, dragging) {
+        PushedPane(paneDragState, flingBehavior, dragInteractions, revealed, dragging, closePane)
+    }
 }
 
 private fun paneAnchors(paneWidthPx: Float): DraggableAnchors<ConversationPaneAnchor> =

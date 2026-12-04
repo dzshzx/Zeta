@@ -165,8 +165,9 @@ object OverlayHost {
         if (next == null) {
             state.shown = false
             state.expanded = false
-            val lockedOut = service?.let { ScreenLock.hides(OverlayWindow.mainDisplay(it)) } == true
-            if (capsule == null || capsule?.view?.parent == null || lockedOut) {
+            val lockedOut = ScreenLock.hides(service)
+            if (lockedOut) cancelMaterialize()
+            if (capsule?.isAttached != true || lockedOut) {
                 removeCapsule()
                 state.focus = null
             } else {
@@ -219,8 +220,7 @@ object OverlayHost {
         windowExpanded = false
         contentHeightPx = 0
         applyWindow()
-        window.show()
-        if (window.view.parent == null) {
+        if (!window.show()) {
             // 挂载失败（如测试虚拟屏已销毁）立即回收，避免胶囊窗口和对话订阅泄漏
             removeCapsule()
             state.shown = false
@@ -438,8 +438,7 @@ object OverlayHost {
                 )
             }
         materialize = window
-        window.show()
-        if (window.view.parent == null) {
+        if (!window.show()) {
             // 窗口没加上：不放动画，直接移过去
             finishMaterialize()
             return
@@ -452,6 +451,15 @@ object OverlayHost {
         val focus = materializeFocus ?: return
         materializeFocus = null
         focus.handoffToMain()
+    }
+
+    /** 锁屏/息屏时中止全屏过渡：销毁过渡窗口，不把后台应用切到主屏。 */
+    private fun cancelMaterialize() {
+        main.removeCallbacks(materializeTimeout)
+        materializeFocus = null
+        materialize?.destroy()
+        materialize = null
+        state.materializing = false
     }
 
     private fun finishMaterialize() {

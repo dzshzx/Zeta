@@ -97,10 +97,9 @@ object EdgeGlowHost {
         if (target == null) {
             visible.value = false
             main.removeCallbacks(removeWindow)
-            val lockedOut = service?.let { ScreenLock.hides(OverlayWindow.mainDisplay(it)) } == true
             if (window != null) {
                 // 锁屏/息屏时立刻收起窗口，避免在关屏后继续跑淡出与时钟
-                if (lockedOut) removeWindow.run()
+                if (ScreenLock.hides(service)) removeWindow.run()
                 else main.postDelayed(removeWindow, EdgeGlowFadeOutMs + 80L)
             }
             return
@@ -120,8 +119,7 @@ object EdgeGlowHost {
                     }
                 }
         cornerRadius.floatValue = OverlayDisplays.cornerRadius(service, displayId)
-        current.show()
-        showing = current.view.parent != null
+        showing = current.show()
         if (!showing) {
             // 挂载失败（如测试虚拟屏已销毁）立即回收，不缓存失效窗口
             current.destroy()

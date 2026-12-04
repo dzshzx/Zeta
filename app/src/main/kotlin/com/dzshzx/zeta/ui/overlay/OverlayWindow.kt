@@ -78,13 +78,19 @@ internal class OverlayWindow(
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
     }
 
-    fun show() {
-        if (attached || !available) return
+    /** 窗口当前已实际挂在 WindowManager 上。 */
+    val isAttached: Boolean
+        get() = attached && view.parent != null
+
+    fun show(): Boolean {
+        if (isAttached) return true
+        if (!available) return false
         runCatching { windowManager.addView(view, params) }
             .onSuccess {
                 attached = true
                 lifecycleRegistry.currentState = Lifecycle.State.RESUMED
             }
+        return isAttached
     }
 
     /** 改了 [params] 之后调用。 */
