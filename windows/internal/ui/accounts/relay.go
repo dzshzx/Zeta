@@ -180,23 +180,12 @@ func (p *Page) keyField(l *widget.List, d *acct.RelayDraft) {
 	if !d.KeyEditable {
 		note = locales.AccountsRelayKeyReadOnly()
 	}
+	placeholder := ""
+	if !d.Create && d.HasKey {
+		placeholder = locales.AccountsRelayKeyKeep()
+	}
 	field(l, locales.AccountsRelayKey(), note, func() {
-		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Grow(1).MinWidth(0).Children(func() {
-				in := widget.LineInput(c.Key("relay-key"), &d.Key, 1).Label(locales.AccountsRelayKey()).Disabled(!d.KeyEditable)
-				if !d.Create && d.HasKey {
-					in.Placeholder(locales.AccountsRelayKeyKeep())
-				}
-				if !p.showKey {
-					in.Password()
-				}
-			})
-			label := locales.AccountsRelayShowKey()
-			if p.showKey {
-				label = locales.AccountsRelayHideKey()
-			}
-			widget.SmallButton(c.Key("relay-show-key"), label).Disabled(!d.KeyEditable).OnClick(func() { p.showKey = !p.showKey })
-		})
+		widget.PasswordInput(c, "relay-key", &d.Key, &p.showKey, locales.AccountsRelayKey(), placeholder, !d.KeyEditable)
 	})
 }
 
@@ -271,14 +260,9 @@ func (p *Page) modelList(l *widget.List, d *acct.RelayDraft) {
 // field 是编辑页的一行：上面是名字，下面是输入（fn 画），再下面一句说明（可以空）。
 func field(l *widget.List, label, note string, fn func()) {
 	c := l.Context()
-	k := widget.Of(c)
 	l.Custom(func() {
-		ui.Column(c).Grow(1).MinWidth(0).Gap(6).Padding(4, 0).Children(func() {
-			ui.Text(c, label).FontSize(widget.SizeBodyM).TextColor(k.Text)
-			fn()
-			if note != "" {
-				ui.Text(c, note).FontSize(widget.SizeBodyS).LineHeight(1.35).TextColor(k.Secondary)
-			}
+		ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
+			widget.FormField(c, label, note, "", fn)
 		})
 	})
 }

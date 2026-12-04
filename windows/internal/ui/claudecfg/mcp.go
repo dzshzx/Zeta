@@ -33,12 +33,14 @@ type mcpState struct {
 	toolsRound uint64 // 最近一次取工具的流水号
 	tokenOpen  bool
 	token      string
+	showToken  bool
 	removing   bool
 	working    bool
 }
 
 type serverForm struct {
 	typ, name, url, token, command, args, env string
+	showToken                                 bool
 	problem                                   string
 	working                                   bool
 }
@@ -290,15 +292,27 @@ func (p *Page) addServerDialog(c *ui.Context) {
 		labeled(c, locales.ClaudecfgMcpType(), func() {
 			choice(c, "type", locales.ClaudecfgMcpType(), labels, selected, f.working, func(i int) { f.typ = serverTypes[i].value })
 		})
-		ui.Column(c).FillWidth().Children(func() {
-			widget.LineInput(c.Key("name"), &f.name, 1).Placeholder(locales.ClaudecfgMcpNamePlaceholder()).Label(locales.ClaudecfgName())
+		ui.Column(c).FillWidth().Gap(12).Children(func() {
+			widget.FormField(c, locales.ClaudecfgName(), "", "", func() {
+				widget.LineInput(c.Key("name"), &f.name, 1).Placeholder(locales.ClaudecfgMcpNamePlaceholder()).Label(locales.ClaudecfgName()).Disabled(f.working)
+			})
 			if f.typ == "stdio" {
-				widget.LineInput(c.Key("command"), &f.command, 1).Placeholder(locales.ClaudecfgMcpCommandPlaceholder()).Label(locales.ClaudecfgMcpTypeCommand())
-				widget.LineInput(c.Key("args"), &f.args, 1).Placeholder(locales.ClaudecfgMcpArgsPlaceholder()).Label(locales.ClaudecfgMcpArgs())
-				widget.LineInput(c.Key("env"), &f.env, 5).Placeholder(locales.ClaudecfgMcpEnvPlaceholder()).Label(locales.ClaudecfgMcpEnv())
+				widget.FormField(c, locales.ClaudecfgMcpTypeCommand(), "", "", func() {
+					widget.LineInput(c.Key("command"), &f.command, 1).Placeholder(locales.ClaudecfgMcpCommandPlaceholder()).Label(locales.ClaudecfgMcpTypeCommand()).Disabled(f.working)
+				})
+				widget.FormField(c, locales.ClaudecfgMcpArgs(), "", "", func() {
+					widget.LineInput(c.Key("args"), &f.args, 1).Placeholder(locales.ClaudecfgMcpArgsPlaceholder()).Label(locales.ClaudecfgMcpArgs()).Disabled(f.working)
+				})
+				widget.FormField(c, locales.ClaudecfgMcpEnv(), "", "", func() {
+					widget.LineInput(c.Key("env"), &f.env, 5).Placeholder(locales.ClaudecfgMcpEnvPlaceholder()).Label(locales.ClaudecfgMcpEnv()).Disabled(f.working)
+				})
 			} else {
-				widget.LineInput(c.Key("url"), &f.url, 1).Placeholder(locales.ClaudecfgMcpURLPlaceholder()).Label(locales.ClaudecfgMcpURL())
-				widget.LineInput(c.Key("token"), &f.token, 1).Placeholder(locales.ClaudecfgMcpTokenOptional()).Label("Bearer Token").Password()
+				widget.FormField(c, locales.ClaudecfgMcpURL(), "", "", func() {
+					widget.LineInput(c.Key("url"), &f.url, 1).Placeholder(locales.ClaudecfgMcpURLPlaceholder()).Label(locales.ClaudecfgMcpURL()).Disabled(f.working)
+				})
+				widget.FormField(c, "Bearer Token", "", "", func() {
+					widget.PasswordInput(c, "token", &f.token, &f.showToken, "Bearer Token", locales.ClaudecfgMcpTokenOptional(), f.working)
+				})
 			}
 		})
 		if f.problem != "" {
@@ -413,7 +427,7 @@ func (p *Page) mcpServerPage(c *ui.Context) {
 				summary = locales.ClaudecfgMcpEditInProject(summary)
 			}
 			item(l, locales.ClaudecfgMcpAuth(), summary, func() {
-				widget.SmallButton(c, locales.ClaudecfgMcpChange()).Label(locales.ClaudecfgMcpChangeToken()).Disabled(!editable || m.working).OnClick(func() { m.tokenOpen, m.token = true, "" })
+				widget.SmallButton(c, locales.ClaudecfgMcpChange()).Label(locales.ClaudecfgMcpChangeToken()).Disabled(!editable || m.working).OnClick(func() { m.tokenOpen, m.token, m.showToken = true, "", false })
 			})
 		})
 		p.toolsSection(c)
@@ -483,13 +497,15 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 	s := m.detail
 	dialog(c, &m.tokenOpen, locales.ClaudecfgMcpAuth(), func() {
 		ui.Text(c, locales.ClaudecfgMcpTokenHint()).FontSize(widget.SizeBodyS).LineHeight(1.45).
-			TextColor(widget.Of(c).Secondary).TextAlign(ui.Center).FillWidth()
-		widget.LineInput(c.Key("token"), &m.token, 1).Placeholder("Bearer Token").Label("Bearer Token").Password().AutoFocus()
+			TextColor(widget.Of(c).Secondary).FillWidth()
+		widget.FormField(c, "Bearer Token", "", "", func() {
+			widget.PasswordInput(c, "token", &m.token, &m.showToken, "Bearer Token", "Bearer Token", false).AutoFocus()
+		})
 	}, func() {
-		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { m.tokenOpen, m.token = false, "" })
+		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { m.tokenOpen, m.token, m.showToken = false, "", false })
 		widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() {
 			token := m.token
-			m.tokenOpen, m.token, m.working = false, "", true
+			m.tokenOpen, m.token, m.showToken, m.working = false, "", false, true
 			p.async(func(ctx context.Context) func() {
 				err := p.opts.Core.SetMcpToken(ctx, p.opts.Cwd, s, token)
 				return func() {
@@ -505,7 +521,7 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 		})
 	})
 	if !m.tokenOpen {
-		m.token = ""
+		m.token, m.showToken = "", false
 	}
 	if alert(c, &m.removing, locales.ClaudecfgMcpDelete(), locales.ClaudecfgMcpDeleteMessage(s.Name), widget.Destructive,
 		locales.CommonCancel(), locales.CommonDelete()) == 1 {

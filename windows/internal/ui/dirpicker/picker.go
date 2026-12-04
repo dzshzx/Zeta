@@ -163,20 +163,8 @@ func (d *Dialog) upButton(c *ui.Context) {
 }
 
 func (d *Dialog) goButton(c *ui.Context) {
-	k := widget.Of(c)
-	b := ui.ButtonBase(c.Key("go")).Label(locales.DirPickerGo()).Padding(4, 10).Radius(6).
-		Justify(ui.Center).AlignItems(ui.Center).Cursor(ui.CursorPointer).Shrink(0).Disabled(d.state.Checking)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
-	}
-	b.Children(func() {
-		ui.Text(c, locales.DirPickerGo()).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-			TextColor(k.PrimaryText).SingleLine()
-	})
-	b.OnClick(func() { d.startLoad(d.state.SubmitInput()) })
+	widget.TextButton(c.Key("go"), locales.DirPickerGo()).Disabled(d.state.Checking).
+		OnClick(func() { d.startLoad(d.state.SubmitInput()) })
 }
 
 func (d *Dialog) shortcutBar(c *ui.Context) {
@@ -276,33 +264,20 @@ func (d *Dialog) unreachableBody(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Column(c.Key("unreachable")).Grow(1).FillWidth().Center().Gap(10).Padding(24).Children(func() {
 		ui.Text(c, d.state.Unreachable).FontSize(widget.SizeBodyM).TextColor(k.Text).TextAlign(ui.Center).MaxWidth(420)
-		retry := ui.ButtonBase(c.Key("retry")).Label(locales.CommonRetry()).Padding(4, 12).Radius(6).
-			Cursor(ui.CursorPointer).Disabled(d.state.Checking)
-		switch {
-		case retry.Pressed():
-			retry.Background(k.Press)
-		case retry.Hovered():
-			retry.Background(k.Hover)
-		}
-		retry.Children(func() {
-			ui.Text(c, locales.CommonRetry()).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).
-				TextColor(k.PrimaryText).SingleLine()
-		})
-		retry.OnClick(func() { d.startLoad(d.state.Reload()) })
+		widget.TextButton(c.Key("retry"), locales.CommonRetry()).Disabled(d.state.Checking).
+			OnClick(func() { d.startLoad(d.state.Reload()) })
 		ui.Text(c, locales.DirPickerOfflineHint()).FontSize(widget.SizeBodyS).TextColor(k.Tertiary).
 			TextAlign(ui.Center).MaxWidth(420)
 	})
 }
 
 func (d *Dialog) problemBody(c *ui.Context, dim bool) {
-	k := widget.Of(c)
 	col := ui.Column(c.Key("problem")).Grow(1).FillWidth().Center().Padding(24)
 	if dim {
 		col.Opacity(0.45)
 	}
 	col.Children(func() {
-		ui.Text(c, d.state.Problem).FontSize(widget.SizeBodyM).TextColor(k.Error).
-			TextAlign(ui.Center).MaxWidth(420)
+		widget.Notice(c, d.state.Problem, widget.Failure).MaxWidth(420)
 	})
 }
 

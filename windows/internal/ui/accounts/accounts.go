@@ -116,7 +116,7 @@ func (p *Page) accounts(c *ui.Context) {
 	widget.Group(c, locales.AccountsTitle(), locales.AccountsFooter(p.Harness.Names.Command), func(l *widget.List) {
 		switch {
 		case !loaded:
-			l.Message(locales.CommonLoading())
+			widget.LoadingRow(l, locales.CommonLoading())
 		case st.Current == nil && len(st.Accounts) == 0 && st.CurrentRelay() == nil:
 			l.Message(locales.AccountsNotSignedIn())
 		}
