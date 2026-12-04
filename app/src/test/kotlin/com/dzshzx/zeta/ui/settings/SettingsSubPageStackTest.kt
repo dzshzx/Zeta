@@ -16,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.ui.SlideInPageStack
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -75,7 +76,7 @@ class SettingsSubPageStackTest {
         var remoteHostsInitCount = 0
         val lowerBackHits = mutableListOf<SettingsSubPage>()
         compose.setContent {
-            SettingsSubPageHost(
+            SlideInPageStack(
                 pages = pages,
                 onBack = { pages = popSettingsSubPage(pages) },
             ) { page ->

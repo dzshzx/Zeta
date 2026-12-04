@@ -60,7 +60,7 @@ func (p *Page) reloadHooks() {
 func (p *Page) hooksPage(c *ui.Context) {
 	s := &p.hooks
 	pageTitle(c, locales.ClaudecfgAgyHooks(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyHookAdd()).Disabled(s.working || !s.load.loaded).OnClick(func() {
 			s.draft = coreapi.AgyHookDraft{Scope: "user", Enabled: true, Event: "PreToolUse"}
 			s.timeoutIn = ""
 			s.editOpen = true

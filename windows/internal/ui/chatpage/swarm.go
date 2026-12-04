@@ -617,7 +617,11 @@ func swarmMemberMeta(m chat.SwarmBoardMember, lang, modelLabel string) string {
 	if role := strings.TrimSpace(m.RoleText(lang)); role != "" {
 		parts = append(parts, role)
 	}
-	if model := strings.TrimSpace(cmp.Or(modelLabel, chat.ModelName(m.Model))); model != "" {
+	model := strings.TrimSpace(modelLabel)
+	if model == "" {
+		model = strings.TrimSpace(chat.ModelName(m.Model))
+	}
+	if model != "" {
 		parts = append(parts, model)
 	}
 	return strings.Join(parts, " · ")

@@ -684,13 +684,14 @@ func (m *composer) typed(text string, caret int) SlashView {
 
 // modelSource 是一台设备一个工具（claude 或 agy）的模型来源：生效中转的目录（config.models.read）和工具报的清单。账号设置换了版本就换新的。
 type modelSource struct {
-	tool     string
-	revision uint64
-	ready    bool
-	pending  bool
-	readAt   time.Time
-	catalog  coreapi.ModelCatalog
-	harness  []chat.ModelOption
+	tool        string
+	revision    uint64
+	ready       bool
+	pending     bool
+	readAt      time.Time
+	catalog     coreapi.ModelCatalog
+	catalogOpts []chat.ModelOption
+	harness     []chat.ModelOption
 }
 
 func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
@@ -713,6 +714,7 @@ func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
 		catalog, err := core.ModelCatalog(ctx)
 		c.post(func() {
 			s.catalog, s.pending, s.readAt = catalog, false, time.Now()
+			s.catalogOpts = chat.CatalogModelOptions(catalog.Models)
 			s.ready = hub.ModelCatalogReady(catalog, err)
 		})
 	})
@@ -782,7 +784,9 @@ func (c *Core) modelLists(backend string, s chat.State) [][]chat.ModelOption {
 			if len(src.harness) > 0 {
 				lists = append(lists, src.harness)
 			}
-			if len(src.catalog.Models) > 0 {
+			if len(src.catalogOpts) > 0 {
+				lists = append(lists, src.catalogOpts)
+			} else if len(src.catalog.Models) > 0 {
 				lists = append(lists, chat.CatalogModelOptions(src.catalog.Models))
 			}
 		}
@@ -805,7 +809,7 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 // convModelListsBlocking 供 blocking 路由安全读取对话的模型候选列表。
 func (c *Core) convModelListsBlocking(conv *chat.Conversation) [][]chat.ModelOption {
 	var lists [][]chat.ModelOption
-	c.wait(func() { lists = c.convModelLists(conv) }, false)
+	c.wait(func() { lists = c.convModelLists(conv) }, true)
 	if len(lists) == 0 && conv != nil {
 		if s := conv.State(); len(s.Models) > 0 {
 			lists = [][]chat.ModelOption{s.Models}

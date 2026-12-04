@@ -268,15 +268,6 @@ var knownModelNames = sync.OnceValue(func() map[string]string {
 	return out
 })
 
-func stripDisplayEffortSuffix(name string) string {
-	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
-		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
-			return trimmed
-		}
-	}
-	return name
-}
-
 // modelSeries 是完整模型 ID 的系列和版本：claude-opus-4-6 是 opus、[4 6]，claude-opus-5-5[1m] 是 opus[1m]、[5 5]；
 // 别名（opus、default）和认不出的 ok 为假。
 func modelSeries(id string) (series string, version []int, ok bool) {
@@ -356,7 +347,7 @@ func ModelName(id string, lists ...[]ModelOption) string {
 	if name, ok := lookupModelName(id, lists...); ok {
 		return name
 	}
-	if base, ok := stripEffortVariant(id); ok {
+	if base, _, ok := sessionproto.SplitEffortVariant(id); ok {
 		if name, ok := lookupModelName(base, lists...); ok {
 			return name
 		}
@@ -370,16 +361,7 @@ func ModelName(id string, lists ...[]ModelOption) string {
 func lookupModelName(id string, lists ...[]ModelOption) (string, bool) {
 	for _, models := range lists {
 		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == id }); i >= 0 {
-			return stripDisplayEffortSuffix(models[i].Name()), true
-		}
-	}
-	return "", false
-}
-
-func stripEffortVariant(id string) (string, bool) {
-	for _, lv := range EffortLevels {
-		if base, ok := strings.CutSuffix(id, "-"+lv); ok && base != "" {
-			return base, true
+			return sessionproto.StripDisplayEffortSuffix(models[i].Name()), true
 		}
 	}
 	return "", false

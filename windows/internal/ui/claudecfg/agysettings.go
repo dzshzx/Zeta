@@ -168,95 +168,68 @@ func diffOrchestratorPatch(models []Model, base coreapi.AgyOrchestrator, s *agyS
 	}
 }
 
+func diffPtr[T comparable](cur, base T) *T {
+	if cur == base {
+		return nil
+	}
+	return &cur
+}
+
 func diffSandboxProxyPatch(base coreapi.AgySandboxProxy, s *agySettingsState) *coreapi.AgySandboxProxyPatch {
 	clearPass := s.clearProxyPass && base.HasPassword
-	var p coreapi.AgySandboxProxyPatch
-	changed := false
-	if s.proxyHTTP != base.HTTP {
-		v := s.proxyHTTP
-		p.HTTP = &v
-		changed = true
+	var pass *string
+	if !clearPass {
+		pass = diffPtr(s.proxyPass, "")
 	}
-	if s.proxyHTTPS != base.HTTPS {
-		v := s.proxyHTTPS
-		p.HTTPS = &v
-		changed = true
+	p := coreapi.AgySandboxProxyPatch{
+		HTTP:          diffPtr(s.proxyHTTP, base.HTTP),
+		HTTPS:         diffPtr(s.proxyHTTPS, base.HTTPS),
+		NoProxy:       diffPtr(s.proxyNo, base.NoProxy),
+		Username:      diffPtr(s.proxyUser, base.Username),
+		Password:      pass,
+		ClearPassword: clearPass,
 	}
-	if s.proxyNo != base.NoProxy {
-		v := s.proxyNo
-		p.NoProxy = &v
-		changed = true
-	}
-	if s.proxyUser != base.Username {
-		v := s.proxyUser
-		p.Username = &v
-		changed = true
-	}
-	if clearPass {
-		p.ClearPassword = true
-		changed = true
-	} else if s.proxyPass != "" {
-		v := s.proxyPass
-		p.Password = &v
-		changed = true
-	}
-	if !changed {
+	if p == (coreapi.AgySandboxProxyPatch{}) {
 		return nil
 	}
 	return &p
 }
 
 func agySettingsDiff(base coreapi.AgySettings, s *agySettingsState, models []Model) (coreapi.AgySettingsPatch, bool) {
-	var patch coreapi.AgySettingsPatch
-	changed := false
-	if s.enableTerminalSandbox != base.EnableTerminalSandbox {
-		v := s.enableTerminalSandbox
-		patch.EnableTerminalSandbox = &v
-		changed = true
+	patch := coreapi.AgySettingsPatch{
+		EnableTerminalSandbox:   diffPtr(s.enableTerminalSandbox, base.EnableTerminalSandbox),
+		AllowNonWorkspaceAccess: diffPtr(s.allowNonWorkspaceAccess, base.AllowNonWorkspaceAccess),
+		ArtifactReviewPolicy:    diffPtr(s.artifactReviewPolicy, base.ArtifactReviewPolicy),
+		UseG1Credits:            diffPtr(s.useG1Credits, base.UseG1Credits),
+		QueuedMessages:          diffPtr(s.queuedMessages, base.QueuedMessages),
+		Orchestrator:            diffOrchestratorPatch(models, base.Orchestrator, s),
+		SandboxProxy:            diffSandboxProxyPatch(base.SandboxProxy, s),
+		CustomModelsConfig:      diffPtr(s.customModels, base.CustomModelsConfig),
 	}
-	if s.allowNonWorkspaceAccess != base.AllowNonWorkspaceAccess {
-		v := s.allowNonWorkspaceAccess
-		patch.AllowNonWorkspaceAccess = &v
-		changed = true
-	}
-	if s.artifactReviewPolicy != base.ArtifactReviewPolicy {
-		v := s.artifactReviewPolicy
-		patch.ArtifactReviewPolicy = &v
-		changed = true
-	}
-	if s.useG1Credits != base.UseG1Credits {
-		v := s.useG1Credits
-		patch.UseG1Credits = &v
-		changed = true
-	}
-	if s.queuedMessages != base.QueuedMessages {
-		v := s.queuedMessages
-		patch.QueuedMessages = &v
-		changed = true
-	}
-	if orch := diffOrchestratorPatch(models, base.Orchestrator, s); orch != nil {
-		patch.Orchestrator = orch
-		changed = true
-	}
-	if proxy := diffSandboxProxyPatch(base.SandboxProxy, s); proxy != nil {
-		patch.SandboxProxy = proxy
-		changed = true
-	}
-	ws := envLines(s.workspacesRaw)
-	if !slices.Equal(ws, base.TrustedWorkspaces) {
+	if ws := envLines(s.workspacesRaw); !slices.Equal(ws, base.TrustedWorkspaces) {
 		patch.TrustedWorkspaces = &ws
-		changed = true
-	}
-	if s.customModels != base.CustomModelsConfig {
-		v := s.customModels
-		patch.CustomModelsConfig = &v
-		changed = true
 	}
 	if s.gcpProject != base.GCP.Project || s.gcpLocation != base.GCP.Location {
 		patch.GCP = &coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation}
-		changed = true
 	}
-	return patch, changed
+	return patch, patch != (coreapi.AgySettingsPatch{})
+}
+
+func sameEnvLines(raw string, want []string) bool {
+	i := 0
+	for len(raw) > 0 {
+		line, rest, _ := strings.Cut(raw, "\n")
+		raw = rest
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if i >= len(want) || want[i] != line {
+			return false
+		}
+		i++
+	}
+	return i == len(want)
 }
 
 func (p *Page) agySettingsDirty() bool {
@@ -264,8 +237,27 @@ func (p *Page) agySettingsDirty() bool {
 	if s.data == nil {
 		return false
 	}
-	_, dirty := agySettingsDiff(*s.data, s, p.models)
-	return dirty
+	base := *s.data
+	if s.enableTerminalSandbox != base.EnableTerminalSandbox ||
+		s.allowNonWorkspaceAccess != base.AllowNonWorkspaceAccess ||
+		s.artifactReviewPolicy != base.ArtifactReviewPolicy ||
+		s.useG1Credits != base.UseG1Credits ||
+		s.queuedMessages != base.QueuedMessages ||
+		s.customModels != base.CustomModelsConfig ||
+		s.gcpProject != base.GCP.Project ||
+		s.gcpLocation != base.GCP.Location ||
+		s.proxyHTTP != base.SandboxProxy.HTTP ||
+		s.proxyHTTPS != base.SandboxProxy.HTTPS ||
+		s.proxyNo != base.SandboxProxy.NoProxy ||
+		s.proxyUser != base.SandboxProxy.Username ||
+		(s.clearProxyPass && base.SandboxProxy.HasPassword) ||
+		(!s.clearProxyPass && s.proxyPass != "") {
+		return true
+	}
+	if !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces) {
+		return true
+	}
+	return diffOrchestratorPatch(p.models, base.Orchestrator, s) != nil
 }
 
 func (p *Page) leaveAgySettings() {
@@ -323,6 +315,8 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 		p.agyWorkspacesGroup(c)
 	})
 	if alert(c, &s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
+		p.latest(&s.load.round)
+		s.working = false
 		p.back()
 	}
 }

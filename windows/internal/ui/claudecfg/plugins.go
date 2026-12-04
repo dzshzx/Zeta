@@ -46,7 +46,7 @@ func (p *Page) reloadPlugins() {
 func (p *Page) pluginsPage(c *ui.Context) {
 	s := &p.plugins
 	pageTitle(c, locales.ClaudecfgAgyPlugins(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyPluginInstall()).Disabled(s.working).OnClick(func() {
+		widget.SmallPrimaryButton(c, locales.ClaudecfgAgyPluginInstall()).Disabled(s.working || !s.load.loaded).OnClick(func() {
 			s.addOpen, s.addTarget = true, ""
 		})
 	})

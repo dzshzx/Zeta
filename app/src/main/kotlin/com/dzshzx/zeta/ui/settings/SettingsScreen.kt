@@ -1,23 +1,16 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
-import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -25,8 +18,8 @@ import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
-import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -81,35 +74,36 @@ internal fun SettingsScreen(
                 },
             )
         }
-        SettingsSubPageHost(pages = subPages, onBack = popSubPage) { page ->
+        SlideInPageStack(pages = subPages, onBack = popSubPage) { page ->
+            val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {
-                SettingsSubPage.Appearance -> AppearanceScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.Appearance -> AppearanceScreen(hub = hub, onBack = closePage)
                 SettingsSubPage.PermissionHealth ->
                     PermissionHealthScreen(
                         hub = hub,
-                        onBack = popSubPage,
+                        onBack = closePage,
                         onOpenLinux = onOpenLinux,
                     )
-                SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = closePage)
                 SettingsSubPage.RemoteHosts ->
                     RemoteHostsScreen(
                         hub = hub,
-                        onBack = popSubPage,
+                        onBack = closePage,
                         onOpenKeys = { pushSubPage(SettingsSubPage.SshKeys) },
                     )
-                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = popSubPage)
-                SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = popSubPage)
-                SettingsSubPage.License -> LicenseScreen(onBack = popSubPage)
-                SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = popSubPage)
-                SettingsSubPage.Credits -> CreditsScreen(onBack = popSubPage)
-                SettingsSubPage.Update -> UpdateScreen(onBack = popSubPage)
-                SettingsSubPage.Assistant -> AssistantSettingsScreen(hub = hub, onBack = popSubPage)
-                SettingsSubPage.Backup -> SettingsBackupScreen(hub = hub, onBack = popSubPage)
+                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.License -> LicenseScreen(onBack = closePage)
+                SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = closePage)
+                SettingsSubPage.Credits -> CreditsScreen(onBack = closePage)
+                SettingsSubPage.Update -> UpdateScreen(onBack = closePage)
+                SettingsSubPage.Assistant -> AssistantSettingsScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.Backup -> SettingsBackupScreen(hub = hub, onBack = closePage)
                 // 定位到侧栏里的会话：设置页整个关掉，侧栏由 MainActivity 打开
                 SettingsSubPage.Storage ->
                     StorageScreen(
                         hub = hub,
-                        onBack = popSubPage,
+                        onBack = closePage,
                         onRevealSession = {
                             clearSubPages()
                             onRevealSession(it)
@@ -153,52 +147,6 @@ internal fun pushSettingsSubPage(
 
 internal fun popSettingsSubPage(stack: List<SettingsSubPage>): List<SettingsSubPage> =
     stack.dropLast(1)
-
-internal fun settingsSubPageDrawOrder(
-    shown: List<SettingsSubPage>,
-    pages: List<SettingsSubPage>,
-): List<SettingsSubPage> {
-    val result = pages.toMutableList()
-    var anchor = -1
-    for (page in shown) {
-        if (page in pages) {
-            anchor = result.indexOf(page)
-        } else {
-            anchor += 1
-            result.add(anchor, page)
-        }
-    }
-    return result
-}
-
-/** 分层渲染设置子页栈：保留栈底页面状态与滑入/滑出动画，仅允许栈顶接收返回事件与进度指示器。 */
-@Composable
-internal fun SettingsSubPageHost(
-    pages: List<SettingsSubPage>,
-    onBack: () -> Unit,
-    content: @Composable (SettingsSubPage) -> Unit,
-) {
-    val restored = remember { pages.toMutableSet() }
-    var shown by remember { mutableStateOf(pages) }
-    val order = settingsSubPageDrawOrder(shown, pages)
-    SideEffect { if (shown != order) shown = order }
-    val top = pages.lastOrNull()
-    for (entry in order) {
-        key(entry) {
-            val visibility = remember { MutableTransitionState(restored.remove(entry)) }
-            visibility.targetState = entry in pages
-            if (visibility.isIdle && !visibility.currentState)
-                LaunchedEffect(Unit) { shown = shown - entry }
-            val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
-            CompositionLocalProvider(
-                LocalNavigationEventDispatcherOwner provides back,
-                LocalIndicatorsActive provides (entry == top),
-            ) {
-                SlideInPage(visibility, onBack = onBack) { content(entry) }
-            }
-        }
-    }
-}
 
 /**
  * 设置首页：最上面是各台主机（手机和远程主机），点进去是那台上新对话的默认值、Claude Code 的配置和连接（[HostSettingsScreen]）； 下面几组是 Zeta
