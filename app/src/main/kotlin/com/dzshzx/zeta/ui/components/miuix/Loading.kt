@@ -21,6 +21,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 全应用的转圈只用 Miuix 的默认尺寸（20dp）：列表占位、行尾忙碌、按钮里的忙碌都一样大，调用处不传 size。
+// 唯一例外是小胶囊（ActionPill）的载入态：转圈顶替 14dp 的前置图标，和图标同大，载入前后胶囊的字不挪位置。
 
 /**
  * 内容还在取时放在内容位置上的转圈，[text] 是跟在后面的一句说明。[fill] 时占满给它的地方、在正中（整页、卡片里的整块），否则在列表里占一行、上下留白。

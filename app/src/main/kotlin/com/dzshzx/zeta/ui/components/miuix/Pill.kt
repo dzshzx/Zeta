@@ -54,6 +54,29 @@ private val PillIconSize = 14.dp
 /** 纯文字小标签的高度，固定的理由同 [PillHeight]。 */
 private val TagHeight = 20.dp
 
+/** 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。 */
+@Composable
+fun SelectPill(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val tint = if (selected) colors.onPrimary else null
+    PillFrame(
+        modifier = modifier,
+        interaction =
+            Modifier.selectable(selected = selected, role = Role.Checkbox, onClick = onClick),
+        background = if (selected) colors.primary else colors.fill8,
+        hasIcon = false,
+        hasTrailing = false,
+        maxWidth = SelectPillMaxWidth,
+    ) {
+        PillText(text, tint)
+    }
+}
+
 /**
  * 置灰的主题色实底（disabledPrimaryButton）上的字。浅色照 Miuix 禁用主按钮的字；深色下 Miuix 的 disabledOnPrimaryButton 落在那块深蓝底上
  * 只有 2.5:1 左右，认不出字，改用半透明的反白字（约 4:1），仍比能点时的纯白暗一截。
@@ -62,54 +85,9 @@ private fun Colors.disabledOnPrimaryPill(): Color =
     if (isDark) onPrimary.copy(alpha = 0.5f) else disabledOnPrimaryButton
 
 /**
- * 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。置灰时选中的用 Miuix 主按钮的禁用底色（disabledPrimaryButton，
- * 和按钮排里禁用的主按钮一样），字见 [disabledOnPrimaryPill]：只把主题色调淡时深色下字还亮，看着像正常选中。
- */
-@Composable
-fun SelectPill(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    enabled: Boolean = true,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tint =
-        when {
-            selected && enabled -> colors.onPrimary
-            selected -> colors.disabledOnPrimaryPill()
-            !enabled -> colors.disabledOnSecondaryVariant
-            else -> null
-        }
-    val background =
-        when {
-            !selected -> colors.fill8
-            enabled -> colors.primary
-            else -> colors.disabledPrimaryButton
-        }
-    PillFrame(
-        modifier = modifier,
-        interaction =
-            Modifier.selectable(
-                selected = selected,
-                enabled = enabled,
-                role = Role.Checkbox,
-                onClick = onClick,
-            ),
-        background = background,
-        hasIcon = icon != null,
-        hasTrailing = false,
-        maxWidth = SelectPillMaxWidth,
-    ) {
-        PillIcon(icon, tint)
-        PillText(text, tint)
-    }
-}
-
-/**
  * 点了做一件事的胶囊。[loading] 时前面换成转圈、不能点，字用说明灰；[enabled] 为 false 时整块置灰。[primary] 时是主题色实底加反白字（和选中的
- * [SelectPill] 同色），给一处里最主要的动作。
+ * [SelectPill] 同色），给一处里最主要的动作；置灰或载入时底换成 Miuix 主按钮的禁用底色（和按钮排里禁用的主按钮一样），字见 [disabledOnPrimaryPill]：
+ * 只把主题色调淡时深色下字还亮，看着像还能点。
  */
 @Composable
 fun ActionPill(
@@ -148,6 +126,7 @@ fun ActionPill(
         hasIcon = icon != null || loading,
         hasTrailing = false,
     ) {
+        // 转圈和图标同大，是全应用转圈尺寸的唯一例外，理由见 Loading.kt 开头
         if (loading) InfiniteProgressIndicator(size = PillIconSize) else PillIcon(icon, tint)
         PillText(text, tint)
     }

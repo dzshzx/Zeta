@@ -111,8 +111,8 @@ fun EmptyRow(title: String, summary: String? = null) {
 }
 
 /**
- * 分组卡片里一句要留意的话（和别的行在同一张卡片里的告警、风险说明）：行首是 [tone] 色的图标（和提示块 NoticeBlock 同一套，缺权限的提醒给 [permission]
- * 换成盾牌），标题和说明用默认字色。单独放在页面上的用 NoticeBlock。放在 [PreferenceGroup] 的 `item { }` 里。
+ * 分组卡片里一句要留意的话（和别的行在同一张卡片里的告警、风险说明）：行首是 [tone] 色的图标（和提示块 NoticeBlock 同一套），标题和说明用默认字色。单独放在页面上的用
+ * NoticeBlock。放在 [PreferenceGroup] 的 `item { }` 里。
  */
 @Composable
 fun NoticeRow(
@@ -121,21 +121,15 @@ fun NoticeRow(
     summary: String? = null,
     onClick: (() -> Unit)? = null,
     endActions: (@Composable RowScope.() -> Unit)? = null,
-    permission: Boolean = false,
 ) {
     BasicComponent(
         title = title,
         summary = summary,
-        startAction = { NoticeIcon(tone, permission) },
+        // 和别的行的行首图标一样大
+        startAction = { SettingsIcon(noticeIcon(tone), tint = statusColor(tone)) },
         endActions = endActions,
         onClick = onClick,
     )
-}
-
-/** 行首的提示图标：和别的行的行首图标 [SettingsIcon] 一样大，颜色跟 [tone]。标题、说明另有内容的行（新版本一行出错时）直接放它。 */
-@Composable
-fun NoticeIcon(tone: StatusTone, permission: Boolean = false) {
-    SettingsIcon(noticeIcon(tone, permission), tint = statusColor(tone))
 }
 
 /**

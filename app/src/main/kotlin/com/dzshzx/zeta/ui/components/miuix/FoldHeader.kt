@@ -93,7 +93,7 @@ fun FoldBlock(
 
 /**
  * 可折叠块的标题行：15dp 图标、标题（[active] 时轻微呼吸）、[trailing]（用时、增删行数、跳转键），末尾是展开箭头 [Chevron]。 [expanded] 为 null
- * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。
+ * 时不画箭头（不能展开，或点了是跳到别处）；[onClick] 为 null 时整行不能点。[iconTint] 为 null 时用 [rememberWorkInk] 的图标色。
  */
 @Composable
 fun FoldHeaderRow(
@@ -103,11 +103,12 @@ fun FoldHeaderRow(
     onClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     level: FoldHeaderLevel = FoldHeaderLevel.Card,
-    iconTint: Color = rememberWorkInk().icon,
+    iconTint: Color? = null,
     active: Boolean = false,
     onClickLabel: String? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
 ) {
+    val ink = rememberWorkInk()
     val label =
         onClickLabel ?: expanded?.let { if (it) Strings.chatCollapse() else Strings.chatExpand() }
     val press =
@@ -131,13 +132,13 @@ fun FoldHeaderRow(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
-            tint = iconTint,
+            tint = iconTint ?: ink.icon,
         )
         Spacer(Modifier.width(10.dp))
         PulsingText(
             text = title,
             active = active,
-            color = rememberWorkInk().muted,
+            color = ink.muted,
             modifier = Modifier.weight(1f),
         )
         trailing?.invoke(this)
@@ -147,7 +148,7 @@ fun FoldHeaderRow(
 
 /** 进行中的那一行轻微呼吸，提示还在跑。 */
 @Composable
-fun PulsingText(
+private fun PulsingText(
     text: String,
     active: Boolean,
     color: Color,

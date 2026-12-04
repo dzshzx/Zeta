@@ -48,20 +48,19 @@ fun Modifier.cardSurface(color: Color = cardSurfaceColor()): Modifier =
     squircleSurface(color, CardDefaults.CornerRadius)
 
 /** 内嵌块的圆角：比分组卡小一档。 */
-val NestedBlockCorner = ZetaCorner.M
+private val NestedBlockCorner = ZetaCorner.M
 
 /** 内嵌块的底色：正文色的淡底，放在分组卡上和直接放在底板上都看得出。 */
 @Composable
 @ReadOnlyComposable
-fun nestedBlockColor(): Color {
+private fun nestedBlockColor(): Color {
     val colors = MiuixTheme.colorScheme
     return colors.onBackground.copy(alpha = if (colors.isDark) 0.06f else 0.04f)
 }
 
-/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆、[color] 的底，不描边。 */
+/** 卡片里再圈一块（等宽块、文件改动、Markdown 代码块）：12dp 超椭圆（[NestedBlockCorner]）、[nestedBlockColor] 的底，不描边。 */
 @Composable
-fun Modifier.nestedBlock(color: Color = nestedBlockColor()): Modifier =
-    squircleSurface(color, NestedBlockCorner)
+fun Modifier.nestedBlock(): Modifier = squircleSurface(nestedBlockColor(), NestedBlockCorner)
 
 /** 浮层的底色：和分组卡同色。面板里要和底色接上的渐隐也用它。 */
 @Composable @ReadOnlyComposable fun floatSurfaceColor(): Color = cardSurfaceColor()

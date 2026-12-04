@@ -11,7 +11,6 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.components.MonoFont
@@ -20,20 +19,20 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 等宽块最高多高：长命令、长参数不把下面的操作钮顶出首屏，超出的在块里上下滚。 */
-val MonoBlockMaxHeight = 260.dp
+private val MonoBlockMaxHeight = 260.dp
 
 /** 等宽块最多显示多少字：再长的截掉，末尾加省略号，免得一次排版几万字。 */
 private const val MONO_BLOCK_MAX_CHARS = 4000
 
 /**
  * 等宽块：卡片或对话框里一段原样显示的等宽文字（工具调用的参数、权限确认里的命令、选项的预览）。外框是内嵌块（[nestedBlock]），字号和留白跟思考里的 Markdown
- * 代码块一样；不折行，太宽时左右滚，高过 [maxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
+ * 代码块一样；不折行，太宽时左右滚，高过 [MonoBlockMaxHeight] 时上下滚，还有内容的那一头渐隐。能选中。
  */
 @Composable
-fun MonoBlock(text: String, modifier: Modifier = Modifier, maxHeight: Dp = MonoBlockMaxHeight) {
+fun MonoBlock(text: String, modifier: Modifier = Modifier) {
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
-    Box(modifier.fillMaxWidth().heightIn(max = maxHeight).nestedBlock()) {
+    Box(modifier.fillMaxWidth().heightIn(max = MonoBlockMaxHeight).nestedBlock()) {
         SelectionContainer {
             Text(
                 text =

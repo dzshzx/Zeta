@@ -70,9 +70,6 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.fill16
-import com.dzshzx.zeta.ui.components.fill8
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -90,6 +87,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.placeholderFill
 import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -266,8 +264,8 @@ private fun ArtifactImageCard(
             modifier =
                 Modifier.fillMaxSize()
                     .clip(SquircleShape(ZetaCorner.L))
-                    // 图还没出来时的占位底：深色下太淡看不出，和缩略图一样浅色 8%、深色 16%
-                    .background(if (colors.isDark) colors.fill16 else colors.fill8)
+                    // 图还没出来时的占位底，和缩略图的淡底同色
+                    .background(placeholderFill(colors))
                     .clickable(onClick = onOpen),
             contentAlignment = Alignment.Center,
         ) {

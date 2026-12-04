@@ -24,11 +24,11 @@ import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 缩略图的圆角：和输入栏里的文件标签同一档。 */
-val ThumbnailCorner = ZetaCorner.M
+private val ThumbnailCorner = ZetaCorner.M
 
 /**
- * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[corner] 的超椭圆，底下垫一层正文色的淡底（[placeholderFill]）。[image] 为 null
- * 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图；[onRemove] 不为空时右上角有移除键。
+ * 固定大小、裁切填满的方形小图（用户消息里的图、输入栏里待发的图）：[ThumbnailCorner] 的超椭圆，底下垫一层正文色的淡底（[placeholderFill]）。[image] 为
+ * null 时只有淡底（还在取），[failed] 时淡底中间放一个「图片坏了」的图标。[onClick] 一般是看大图；[onRemove] 不为空时右上角有移除键。
  */
 @Composable
 fun Thumbnail(
@@ -37,14 +37,14 @@ fun Thumbnail(
     size: Dp,
     modifier: Modifier = Modifier,
     failed: Boolean = false,
-    corner: Dp = ThumbnailCorner,
     onClick: (() -> Unit)? = null,
     onRemove: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     Box(modifier) {
         Box(
-            modifier = Modifier.size(size).squircleSurface(placeholderFill(colors), corner),
+            modifier =
+                Modifier.size(size).squircleSurface(placeholderFill(colors), ThumbnailCorner),
             contentAlignment = Alignment.Center,
         ) {
             when {
@@ -85,7 +85,7 @@ fun Thumbnail(
 
 /**
  * 缩略图下面垫的淡底，图还在取时就是一整块它。浅色下 8% 的正文色就看得出；深色下页面是纯黑，同样的比例只比底亮一丝，认不出那里有一张图，所以提到
- * 16%。移除键的圆底（压暗色）叠在这层上也因此分得出来。
+ * 16%。移除键的圆底（压暗色）叠在这层上也因此分得出来。产物页的图片卡片还没出图时也垫它。
  */
-private fun placeholderFill(colors: Colors): Color =
+internal fun placeholderFill(colors: Colors): Color =
     if (colors.isDark) colors.fill16 else colors.fill8

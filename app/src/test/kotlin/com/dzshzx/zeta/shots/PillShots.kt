@@ -56,11 +56,8 @@ private fun PillsPage() {
                 Specimens {
                     SelectPill("全部", selected = true, onClick = {})
                     SelectPill("alpha", selected = false, onClick = {})
-                    SelectPill("跟随最新", selected = true, onClick = {}, icon = ZetaIcons.Clock)
                     SelectPill("一", selected = true, onClick = {})
                     SelectPill("二", selected = false, onClick = {})
-                    SelectPill("置灰", selected = false, onClick = {}, enabled = false)
-                    SelectPill("置灰选中", selected = true, onClick = {}, enabled = false)
                 }
                 SmallTitle("点了做一件事")
                 Specimens {
