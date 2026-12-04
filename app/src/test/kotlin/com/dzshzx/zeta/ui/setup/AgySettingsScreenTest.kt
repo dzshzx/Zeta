@@ -1,8 +1,12 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.awaitMain
@@ -92,6 +96,53 @@ class AgySettingsScreenTest : ShotTest() {
             clearPatch["sandboxProxy"]!!.jsonObject.keys,
         )
         assertEquals(JsonPrimitive(true), clearPatch["sandboxProxy"]!!.jsonObject["clearPassword"])
+    }
+
+    // 只换代理密码：拿回的设置和原来一模一样，表单不会照它重填；存成后密码框也要清空，不然新密码一直留在框里
+    @Test
+    fun savingOnlyThePasswordClearsThePasswordField() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val updatePatches = CopyOnWriteArrayList<JsonObject>()
+        core.respond = { call ->
+            when (call.method) {
+                "claudecfg.agy.read" -> INITIAL_SETTINGS
+                "claudecfg.agy.update" -> {
+                    updatePatches += call.params["patch"]!!.jsonObject
+                    INITIAL_SETTINGS
+                }
+                else -> core.defaultReply(call)
+            }
+        }
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            }
+        }
+        awaitUi {
+            compose
+                .onAllNodes(hasText(Strings.setupAgySandbox()))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        val passwordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
+        compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
+        compose.onNode(passwordField).performTextInput("s3cret")
+        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        awaitUi { updatePatches.isNotEmpty() }
+
+        val proxy = updatePatches.single()["sandboxProxy"]!!.jsonObject
+        assertEquals("s3cret", proxy["password"]?.jsonPrimitive?.content)
+        awaitUi {
+            compose
+                .onNode(passwordField)
+                .fetchSemanticsNode()
+                .config
+                .getOrNull(SemanticsProperties.EditableText)
+                ?.text
+                .isNullOrEmpty()
+        }
     }
 
     @Test
