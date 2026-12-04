@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -25,10 +26,13 @@ import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StreamingGfmParserSession
@@ -98,7 +102,7 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
 
 /**
  * 查找在聊天列表这边要做的事：内容或查找词变了就重算命中，跳到一处时把它滚进视野。 [leading] 是列表里排在消息前面的项数（“更早的记录”那行），[topInset]
- * 是盖在列表上面的顶栏高度。 跳转前调 [onJump]（停掉贴底跟随，不然新内容一来又被拽回底部）。
+ * 是盖在列表上面的顶栏高度，[bottomInsetPx] 在跳转时实时读取底栏遮挡高度。 跳转前调 [onJump]（停掉贴底跟随，不然新内容一来又被拽回底部）。
  */
 @Composable
 fun ChatFindDriver(
@@ -108,12 +112,14 @@ fun ChatFindDriver(
     listState: LazyListState,
     leading: Int,
     topInset: Dp,
+    bottomInsetPx: () -> Int = { 0 },
     onJump: () -> Unit,
 ) {
     val inline = rememberMarkdownStyle(MarkdownTone.Answer).inline
     val latestItems by rememberUpdatedState(items)
     val latestText by rememberUpdatedState(answerText)
     val latestLeading by rememberUpdatedState(leading)
+    val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     // 打字和流式输出时节流而不是防抖：一直有新内容时也能定时算一遍
     LaunchedEffect(find, find.active, inline) {
         if (!find.active) return@LaunchedEffect
@@ -140,7 +146,15 @@ fun ChatFindDriver(
         latestOnJump()
         val top = with(density) { topInset.toPx() }
         val margin = with(density) { 24.dp.toPx() }
-        scrollToMatch(find, match, listState, position + latestLeading, top, margin)
+        scrollToMatch(
+            find = find,
+            match = match,
+            listState = listState,
+            index = position + latestLeading,
+            topInset = top,
+            bottomInsetPx = { latestBottomInsetPx() },
+            margin = margin,
+        )
     }
 }
 
@@ -159,7 +173,7 @@ private fun findMatches(
 
 /**
  * 把命中处 [match]（在列表第 [index] 项）滚进视野：不在屏上的先滚到那条消息，等它排好版报上位置，再把命中处挪到视野上部三分之一处。 [topInset]
- * 是盖在列表上面的顶栏高度，命中处离视野上下边不到 [margin] 时也挪。
+ * 是盖在列表上面的顶栏高度，[bottomInsetPx] 实时读取盖在列表底部的底栏高度，命中处离视野上下边不到 [margin] 时也挪。
  */
 private suspend fun scrollToMatch(
     find: ChatFindState,
@@ -167,6 +181,7 @@ private suspend fun scrollToMatch(
     listState: LazyListState,
     index: Int,
     topInset: Float,
+    bottomInsetPx: () -> Int,
     margin: Float,
 ) {
     if (listState.layoutInfo.visibleItemsInfo.none { it.index == index })
@@ -177,8 +192,9 @@ private suspend fun scrollToMatch(
         } ?: return
     val viewport = find.viewport ?: return
     val top = viewport.top + topInset
-    if (bounds.top >= top + margin && bounds.bottom <= viewport.bottom - margin) return
-    listState.animateScrollBy(bounds.top - (top + (viewport.bottom - top) * 0.3f))
+    val bottom = (viewport.bottom - bottomInsetPx()).coerceAtLeast(top)
+    if (bounds.top >= top + margin && bounds.bottom <= bottom - margin) return
+    listState.animateScrollBy(bounds.top - (top + (bottom - top) * 0.3f))
 }
 
 /**
@@ -194,9 +210,16 @@ fun ChatFindBar(
     backEnabled: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
+    val shape = remember { SquircleShape(ChatPanelCorner) }
     BackHandler(enabled = backEnabled, onBack = find::close)
     val count = find.matches.size
-    Column(modifier = modifier.fillMaxWidth()) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .chatPanelSurface(shape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
             InputField(

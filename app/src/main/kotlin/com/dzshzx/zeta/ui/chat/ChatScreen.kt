@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -58,15 +60,24 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -565,6 +576,7 @@ private fun ConversationBody(
     KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
         listIndexOf(shown, key, leading)
     }
+    val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
     ChatFindDriver(
         find = find,
         items = shown,
@@ -572,6 +584,7 @@ private fun ConversationBody(
         listState = listState,
         leading = leading,
         topInset = padding.calculateTopPadding(),
+        bottomInsetPx = bottomBarHeightPx,
         onJump = follow::pause,
     )
     LoadEarlierWhileFinding(find, conversation)
@@ -606,8 +619,8 @@ private fun ConversationBody(
             .collect { backToBottom.visible = it }
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
-    Column(modifier = Modifier.fillMaxSize()) {
-        Box(modifier = Modifier.weight(1f).fillMaxWidth().findViewport(find)) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
             ChatContent(
                 hub = hub,
                 conversation = conversation,
@@ -616,6 +629,7 @@ private fun ConversationBody(
                 shown = shown,
                 listState = listState,
                 padding = padding,
+                bottomBarHeightPx = bottomBarHeightPx,
                 earlierPaging = earlierPaging,
                 swipeKeyboard = swipeKeyboard,
                 follow = follow,
@@ -624,41 +638,51 @@ private fun ConversationBody(
                 onPickRemoteCwd = onPickRemoteCwd,
             )
         }
-        val bottomModifier =
-            Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
-                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
-                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
-        if (find.active) {
-            ChatFindBar(
-                find = find,
-                earlierLeft = conversation.skippedHistory,
-                earlierProblem = (conversation.earlierState as? EarlierState.Failed)?.message,
-                modifier = bottomModifier,
-                backEnabled = !paneOpen,
-            )
-        } else if (conversation.blockedByExternal) {
-            ExternalSessionNotice(conversation, modifier = bottomModifier)
-        } else
-            ConversationInput(
-                hub = hub,
-                conversation = conversation,
-                items = items,
-                draft = draft,
-                actions = actions,
-                follow = follow,
-                prompts = prompts,
-                pathAttach = pathAttach,
-                onPickImages = pickers::pickImages,
-                onTakePhoto = pickers::takePhoto,
-                onPickFiles = pickers::pickFiles,
-                onRemoveFile = sink::remove,
-                onOpenTasks = onOpenTasks,
-                onOpenSwarm = onOpenSwarm,
-                composerFocus = composerFocus,
-                onOpenClaudeConfig = onOpenClaudeConfig,
-                onRelogin = onRelogin,
-                modifier = bottomModifier,
-            )
+        val surface = baseSurfaceColor()
+        val ime = WindowInsets.ime
+        val navBars = WindowInsets.navigationBars
+        Box(
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .bottomEdgeFade(surface, ime, navBars),
+        ) {
+            val bottomModifier =
+                Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+            if (find.active) {
+                ChatFindBar(
+                    find = find,
+                    earlierLeft = conversation.skippedHistory,
+                    earlierProblem = (conversation.earlierState as? EarlierState.Failed)?.message,
+                    modifier = bottomModifier,
+                    backEnabled = !paneOpen,
+                )
+            } else if (conversation.blockedByExternal) {
+                ExternalSessionNotice(conversation, modifier = bottomModifier)
+            } else
+                ConversationInput(
+                    hub = hub,
+                    conversation = conversation,
+                    items = items,
+                    draft = draft,
+                    actions = actions,
+                    follow = follow,
+                    prompts = prompts,
+                    pathAttach = pathAttach,
+                    onPickImages = pickers::pickImages,
+                    onTakePhoto = pickers::takePhoto,
+                    onPickFiles = pickers::pickFiles,
+                    onRemoveFile = sink::remove,
+                    onOpenTasks = onOpenTasks,
+                    onOpenSwarm = onOpenSwarm,
+                    composerFocus = composerFocus,
+                    onOpenClaudeConfig = onOpenClaudeConfig,
+                    onRelogin = onRelogin,
+                    modifier = bottomModifier,
+                )
+        }
     }
     MessageActionDialogs(actions)
     IntakeProblemsDialog(sink)
@@ -694,6 +718,7 @@ private fun ChatContent(
     shown: List<ChatItem>,
     listState: LazyListState,
     padding: PaddingValues,
+    bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
@@ -701,8 +726,16 @@ private fun ChatContent(
     onOpenLogin: (String) -> Unit,
     onPickRemoteCwd: () -> Unit,
 ) {
+    val density = LocalDensity.current
+    val topPadding = padding.calculateTopPadding()
     when {
-        conversation.loadingHistory -> LoadingPlaceholder(Modifier.padding(padding), fill = true)
+        conversation.loadingHistory -> {
+            val loadingPadding =
+                remember(topPadding, density, bottomBarHeightPx) {
+                    DynamicBottomPadding(topPadding, 0.dp, bottomBarHeightPx, density)
+                }
+            LoadingPlaceholder(Modifier.padding(loadingPadding), fill = true)
+        }
         items.isEmpty() ->
             EmptyState(
                 hub = hub,
@@ -715,7 +748,8 @@ private fun ChatContent(
                 onLogin = onOpenLogin,
                 onChangeCwd = { hub.startNew(it) },
                 onPickRemoteCwd = onPickRemoteCwd,
-                modifier = Modifier.padding(padding),
+                topPadding = topPadding,
+                bottomBarHeightPx = bottomBarHeightPx,
             )
         else ->
             ConversationList(
@@ -723,13 +757,55 @@ private fun ChatContent(
                 items = items,
                 shown = shown,
                 listState = listState,
-                padding = padding,
+                topPadding = topPadding,
+                bottomBarHeightPx = bottomBarHeightPx,
                 earlierPaging = earlierPaging,
                 swipeKeyboard = swipeKeyboard,
                 follow = follow,
                 rows = rows,
             )
     }
+}
+
+/** 未弹键盘时托在屏幕底边与输入栏下半截之间的轻渐隐，遮住手势条后的碎字而不盖住输入栏上方；弹键盘后直接透出悬浮卡片。 */
+private fun Modifier.bottomEdgeFade(
+    surface: Color,
+    ime: WindowInsets,
+    navBars: WindowInsets,
+): Modifier = drawBehind {
+    if (ime.getBottom(this) > 0) return@drawBehind
+    val fadeHeight = (navBars.getBottom(this) + 48.dp.toPx()).coerceAtMost(size.height)
+    if (fadeHeight <= 0f) return@drawBehind
+    val top = size.height - fadeHeight
+    drawRect(
+        brush =
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.72f to surface.copy(alpha = 0.92f),
+                1f to surface,
+                startY = top,
+                endY = size.height,
+            ),
+        topLeft = Offset(0f, top),
+        size = Size(size.width, fadeHeight),
+    )
+}
+
+/** 在测量阶段才读取动态底栏像素高度的留白，避免键盘动画或输入增高时触发列表与空状态页逐帧重组。 */
+@Stable
+private class DynamicBottomPadding(
+    private val top: Dp,
+    private val bottomExtra: Dp,
+    private val bottomPx: () -> Int,
+    private val density: Density,
+) : PaddingValues {
+    override fun calculateLeftPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+
+    override fun calculateTopPadding(): Dp = top
+
+    override fun calculateRightPadding(layoutDirection: LayoutDirection): Dp = 0.dp
+
+    override fun calculateBottomPadding(): Dp = with(density) { bottomPx().toDp() } + bottomExtra
 }
 
 /** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项）：挂在 PageBlurHost 内以复用页面背景。 */
@@ -833,7 +909,8 @@ private fun ConversationList(
     items: List<ChatItem>,
     shown: List<ChatItem>,
     listState: LazyListState,
-    padding: PaddingValues,
+    topPadding: Dp,
+    bottomBarHeightPx: () -> Int,
     earlierPaging: NestedScrollConnection,
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
@@ -857,14 +934,15 @@ private fun ConversationList(
         }
     val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }
     val waiting = showsWaiting(conversation, items.last(), statusText)
+    val density = LocalDensity.current
+    val contentPadding =
+        remember(topPadding, density, bottomBarHeightPx) {
+            DynamicBottomPadding(topPadding + 4.dp, 16.dp, bottomBarHeightPx, density)
+        }
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().nestedScroll(earlierPaging).nestedScroll(swipeKeyboard),
-        contentPadding =
-            PaddingValues(
-                top = padding.calculateTopPadding() + 4.dp,
-                bottom = 16.dp,
-            ),
+        contentPadding = contentPadding,
     ) {
         conversation.earlier?.let { earlier ->
             item(key = EarlierRowKey, contentType = EarlierRowKey) {
@@ -1447,19 +1525,26 @@ private fun EmptyState(
     onLogin: (String) -> Unit,
     onChangeCwd: (String) -> Unit,
     onPickRemoteCwd: () -> Unit,
+    topPadding: Dp,
+    bottomBarHeightPx: () -> Int,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val density = LocalDensity.current
+    val contentPadding =
+        remember(topPadding, density, bottomBarHeightPx) {
+            DynamicBottomPadding(topPadding, 24.dp, bottomBarHeightPx, density)
+        }
     var editingCwd by remember { mutableStateOf(false) }
     var cwdDraft by remember { mutableStateOf(cwd) }
-    // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时照旧居中（底下留 56）
+    // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时在上下留白之间居中
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .heightIn(min = maxHeight)
-                    .padding(bottom = 56.dp),
+                    .padding(contentPadding),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
