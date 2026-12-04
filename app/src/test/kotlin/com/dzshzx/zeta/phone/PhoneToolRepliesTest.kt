@@ -13,6 +13,7 @@ import com.dzshzx.zeta.phone.tools.AppPackages
 import com.dzshzx.zeta.phone.tools.CallContext
 import com.dzshzx.zeta.phone.tools.DeviceTools
 import com.dzshzx.zeta.phone.tools.Shell
+import com.dzshzx.zeta.phone.tools.ToolError
 import java.io.File
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -21,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -72,6 +74,26 @@ class PhoneToolRepliesTest {
         val result = appControl("clear_data", "com.android.systemui")
         assertEquals(true, result.bool("isError"))
         assertEquals("com.android.systemui 是系统或 Zeta 自己离不开的包，不清除数据", text(result))
+    }
+
+    @Test
+    fun rootManagersAreProtected() {
+        for (pkg in listOf("com.sukisu.nova", "com.topjohnwu.magisk", "me.bmax.apatch")) {
+            val result = appControl("freeze", pkg)
+            assertEquals(true, result.bool("isError"))
+            assertEquals("$pkg 是系统或 Zeta 自己离不开的包，不冻结", text(result))
+        }
+        val err =
+            assertThrows(ToolError::class.java) {
+                AppPackages.install(
+                    app,
+                    installShell(alreadyInstalled = true),
+                    "/sdcard/Download/nova.apk",
+                ) {
+                    AppPackages.Apk("com.sukisu.nova", "3.0.0-r1", "SukiSU Nova")
+                }
+            }
+        assertEquals("com.sukisu.nova 是系统或 Zeta 自己离不开的包，不覆盖安装", err.message)
     }
 
     /** 包没装过（[alreadyInstalled] 为 false）或已经装着，pm install 报成功。 */
