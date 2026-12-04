@@ -270,7 +270,7 @@ class HubChatDecoderTest {
         assertEquals(1, full.members.size)
         assertEquals("c-a", full.members[0].conversationId)
 
-        // 旧格式缺省字段按零值解码，activeWorkingCount 按成员 status 回退统计
+        // 缺省字段按零值解码：核心在没人工作时省掉 workingCount，读出来就是 0（不按成员状态另数，协调者在工作也不算）
         val legacy =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -281,7 +281,6 @@ class HubChatDecoderTest {
                 .state
                 .swarm!!
         assertEquals(0, legacy.workingCount)
-        assertEquals(1, legacy.activeWorkingCount)
         assertFalse(legacy.remoteUnsupported)
         assertEquals("", legacy.backend)
         assertEquals("", legacy.readError)

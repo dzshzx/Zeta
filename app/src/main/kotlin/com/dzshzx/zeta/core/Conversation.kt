@@ -141,7 +141,7 @@ class Conversation(
 
     /** 协同工作板里正在工作的成员数。 */
     val swarmWorkingCount: Int
-        get() = if (released) 0 else state.swarm?.activeWorkingCount ?: 0
+        get() = if (released) 0 else state.swarm?.workingCount ?: 0
 
     /** 还在跑的后台任务数（后台命令、后台子代理、监视器、协同工作板工作中成员）。 */
     val backgroundTasks: Int
@@ -837,9 +837,8 @@ class Conversation(
             hub.onPendingChanged(this)
         if (before.process && !next.process) phoneSession?.detach()
         if (before.occupant != next.occupant) handoff.occupantChanged()
-        val runningBefore =
-            before.tasks.count { it.running } + (before.swarm?.activeWorkingCount ?: 0)
-        val runningNow = next.tasks.count { it.running } + (next.swarm?.activeWorkingCount ?: 0)
+        val runningBefore = before.tasks.count { it.running } + (before.swarm?.workingCount ?: 0)
+        val runningNow = next.tasks.count { it.running } + (next.swarm?.workingCount ?: 0)
         if (runningBefore > 0 && runningNow == 0 && !busy) hub.onBackgroundTasksDone(this)
         if (
             linkChanged ||

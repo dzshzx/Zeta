@@ -54,6 +54,21 @@ class ConfigStateTest {
         assertEquals(false, state.working)
     }
 
+    // 改动没成、紧接着的重读也没成（主机断了）：告知框留着「改动没成」和它的原因，不让读取的告知盖掉
+    @Test
+    fun reloadFailureAfterFailedChangeKeepsTheChangeNotice() = runBlocking {
+        var offline = false
+        state.load("read failed") { if (offline) error("offline") else "ok" }
+        job.settle()
+
+        offline = true
+        state.change { error("write refused") }
+        job.settle()
+        assertEquals(Strings.setupClaudeChangeFailed(), state.notice?.title)
+        assertEquals("write refused", state.notice?.message)
+        assertEquals("ok", state.value)
+    }
+
     // 给了 onError：原因交给调用方（如显示在对话框里），不弹告知框；照样重读
     @Test
     fun changeErrorGoesToCallerInsteadOfNotice() = runBlocking {

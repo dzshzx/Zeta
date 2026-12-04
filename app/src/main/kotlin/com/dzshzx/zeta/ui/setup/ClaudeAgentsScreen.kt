@@ -95,6 +95,7 @@ internal fun ClaudeAgentsScreen(
                 IconActionButton(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
+                    enabled = !state.working,
                     onClick = { editor = EditorTarget(null) },
                 )
             }
@@ -175,6 +176,7 @@ internal fun ClaudeAgentsScreen(
                                             ?.let { PreferenceValue(it) }
                                     },
                                     onClick = { inspected = agent },
+                                    enabled = !state.working,
                                 )
                             }
                         }

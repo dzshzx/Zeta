@@ -128,7 +128,8 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
             res.onSuccess { value = it }
                 .onFailure {
                     if (value == null) loadError = it.problem()
-                    else notice = ConfigNotice(failTitle, it.problem())
+                    // 改动没成后紧接着的重读也没成：留着「改动没成」那条，不让读取的告知盖掉真正的原因
+                    else if (notice == null) notice = ConfigNotice(failTitle, it.problem())
                 }
         }
     }

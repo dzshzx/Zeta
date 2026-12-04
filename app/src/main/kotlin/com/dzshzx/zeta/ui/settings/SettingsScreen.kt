@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
@@ -313,7 +314,9 @@ internal fun hostProblem(hub: ConversationHub, backend: String): HostState? {
     val host = hub.remoteHost(backend)
     return when {
         hub.usable(backend) -> null
-        host == null -> linuxState(hub)
+        backend == Backends.LOCAL -> linuxState(hub)
+        // 刚删掉的远程主机（页面退场动画期间还在画）：不是这台手机，不拿本机的 Linux 状态冒充
+        host == null -> HostState(Strings.settingsHomeDisconnected())
         !host.connected -> HostState(Strings.settingsHomeDisconnected())
         hub.environment.setup == SetupState.Checking -> HostState(Strings.commonChecking())
         else -> HostState(Strings.settingsHomeDebianNotReady(), bad = true)
