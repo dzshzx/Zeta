@@ -65,9 +65,12 @@ func (m *Menu) Check(e CheckEntry) bool {
 	c := m.c
 	k := Of(c)
 	it := m.parts.CheckItem(e.On).Disabled(e.Disabled).Label(e.Label).
-		MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if it.Highlighted() && !e.Disabled {
-		it.Background(k.Hover)
+		MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center)
+	if !e.Disabled {
+		it.Cursor(ui.CursorPointer)
+		if it.Highlighted() {
+			it.Background(k.Hover)
+		}
 	}
 	it.Children(func() {
 		ui.Column(c).Grow(1).Gap(2).MinWidth(0).Children(func() {
@@ -105,9 +108,12 @@ func (m *Menu) item(label string, it ui.Element, on bool) bool {
 func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 	c := m.c
 	k := Of(c)
-	it.Label(e.Label).MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if it.Highlighted() && !e.Disabled {
-		it.Background(k.Hover)
+	it.Label(e.Label).MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center)
+	if !e.Disabled {
+		it.Cursor(ui.CursorPointer)
+		if it.Highlighted() {
+			it.Background(k.Hover)
+		}
 	}
 	color := k.Text
 	if e.Danger {
@@ -136,13 +142,8 @@ func popupShadow(k *Colors) ui.Color {
 	return ui.RGBA(0, 0, 0, 0.08)
 }
 
-// PopupEdge 是弹出面板（菜单、悬停卡片）的描边：浅色加极淡细边防白底发飘，深色描一层柔和细边。
-func PopupEdge(k *Colors) ui.Color {
-	if k.Dark {
-		return argb(0x1FFFFFFF)
-	}
-	return argb(0x14000000)
-}
+// PopupEdge 是弹出面板（菜单、悬停卡片、对话框）的描边：浅色加极淡细边防白底发飘，深色描一层柔和细边。
+func PopupEdge(k *Colors) ui.Color { return k.PopupEdge }
 
 // menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {

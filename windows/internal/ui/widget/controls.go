@@ -69,19 +69,24 @@ func button(c *ui.Context, label string, kind buttonKind, large bool) ui.Element
 	}
 	// 照 ChatGPT：主按钮实心（浅色黑底、深色白底），危险操作红底白字，别的透明底、一圈细边（危险的小按钮是红字细边）
 	fill, text, edge := k.Button, k.Text, k.Divider
+	mixTarget := k.Text
 	switch {
 	case kind == kindPrimary:
 		fill, text, edge = k.Primary, k.OnPrimary, ui.Color{}
+		mixTarget = k.OnPrimary
 	case kind == kindDialogDanger, kind == kindDanger && large:
-		fill, text, edge = k.Error, ui.RGB(255, 255, 255), ui.Color{}
+		fill, text, edge = k.Error, k.OnDanger, ui.Color{}
+		mixTarget = ui.RGB(0, 0, 0)
 	case kind == kindDanger:
 		text = k.Error
 	}
-	switch {
-	case b.Pressed():
-		fill = fill.Mix(k.Text, 0.12)
-	case b.Hovered():
-		fill = fill.Mix(k.Text, 0.06)
+	if !b.IsDisabled() {
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(mixTarget, 0.14)
+		case b.Hovered():
+			fill = fill.Mix(mixTarget, 0.08)
+		}
 	}
 	b.Background(fill)
 	if edge.A > 0 {
@@ -235,9 +240,15 @@ func SendButton(c *ui.Context, label string, ready bool) ui.Element {
 		fill = k.Quaternary
 	}
 	b := ui.ButtonBase(c).Size(36, 36).Radius(18).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0).Disabled(!ready).DimDisabled(false)
-	if ready && b.Hovered() {
-		fill = fill.Mix(k.OnPrimary, 0.12)
+		Shrink(0).Disabled(!ready).DimDisabled(false)
+	if ready {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = fill.Mix(k.OnPrimary, 0.18)
+		case b.Hovered():
+			fill = fill.Mix(k.OnPrimary, 0.12)
+		}
 	}
 	b.Background(fill)
 	b.Children(func() { ui.Icon(c, IconArrowUp).Size(18, 18).TextColor(ink) })
@@ -247,8 +258,16 @@ func SendButton(c *ui.Context, label string, ready bool) ui.Element {
 // StopButton 是回答中的停止键：36 的圆，主按钮色底，里面一个小方块（同 ChatGPT）。
 func StopButton(c *ui.Context, label string) ui.Element {
 	k := Of(c)
+	fill := k.Primary
 	b := ui.ButtonBase(c).Size(36, 36).Radius(18).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0).Background(k.Primary)
+		Cursor(ui.CursorPointer).Shrink(0)
+	switch {
+	case b.Pressed():
+		fill = fill.Mix(k.OnPrimary, 0.18)
+	case b.Hovered():
+		fill = fill.Mix(k.OnPrimary, 0.12)
+	}
+	b.Background(fill)
 	b.Children(func() { ui.Icon(c, IconStop).Size(12, 12).TextColor(k.OnPrimary) })
 	return b
 }
@@ -256,8 +275,11 @@ func StopButton(c *ui.Context, label string) ui.Element {
 // Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
 func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 	k := Of(c)
-	trigger.Height(32).Radius(8).Padding(0, 10).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
-	if trigger.Hovered() {
+	trigger.Label(label).Height(32).Radius(8).Padding(0, 10).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	switch {
+	case trigger.Pressed():
+		trigger.Background(k.Press)
+	case trigger.Hovered():
 		trigger.Background(k.Hover)
 	}
 	trigger.Children(func() {
@@ -333,10 +355,15 @@ func RingArc(c *ui.Context, size, fraction float32, color ui.Color) ui.Element {
 // 右边一个向下的箭头。
 func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	k := Of(c)
-	trigger.Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30).Radius(6).Border(1, k.Divider).
-		Cursor(ui.CursorPointer)
-	if trigger.Hovered() {
-		trigger.Background(k.Hover)
+	trigger.Label(value).Gap(6).AlignItems(ui.Center).Padding(4, 8, 4, 10).MinHeight(30).Radius(6).Border(1, k.Divider)
+	if !trigger.IsDisabled() {
+		trigger.Cursor(ui.CursorPointer)
+		switch {
+		case trigger.Pressed():
+			trigger.Background(k.Press)
+		case trigger.Hovered():
+			trigger.Background(k.Hover)
+		}
 	}
 	trigger.Children(func() {
 		ui.Text(c, value).FontSize(SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
@@ -363,13 +390,13 @@ func SearchField(c *ui.Context, value *string, label string) ui.Element {
 	k := Of(c)
 	var in ui.Element
 	box := ui.Row(c).Height(34).Grow(1).MinWidth(0).Padding(0, 4, 0, 10).Gap(10).AlignItems(ui.Center).Radius(8).
-		Background(k.Chip)
+		Background(k.Chip).Border(1, ui.Color{})
 	box.Children(func() {
 		ui.Icon(c, IconSearch).Size(18, 18).TextColor(k.Secondary).Shrink(0)
 		in = ui.TextInputBase(c, value).Grow(1).MinWidth(0).FontSize(SizeBodyM).Placeholder(label).Label(label).
 			PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
 		if in.Focused() {
-			box.Border(1, k.Primary)
+			box.BorderColor(k.Primary)
 		}
 		if *value != "" {
 			clear := ui.ButtonBase(c).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).Label(locales.WidgetClear()).

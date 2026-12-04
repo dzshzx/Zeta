@@ -6,11 +6,11 @@ import "github.com/egoist/mygo/ui"
 type Mark int
 
 const (
-	// MarkCheck 是复选框（CheckboxPreference）：圆角方块，选中时蓝底白勾。
+	// MarkCheck 是复选框：圆角方块，选中时主色底反色勾。
 	MarkCheck Mark = iota
-	// MarkRadio 是单选：圆，选中时蓝底白点。
+	// MarkRadio 是单选：圆，选中时主色底反色点。
 	MarkRadio
-	// MarkSwitch 是开关（SwitchPreference）。
+	// MarkSwitch 是开关。
 	MarkSwitch
 )
 
@@ -41,7 +41,7 @@ func Choice(c *ui.Context, title, summary string, mark Mark, on bool) ui.Element
 	return row
 }
 
-// MarkLook 画一个标记的样子（不接收点击，点的是整行）：复选框是 18 的圆角方块，选中时蓝底白勾；单选是圆，选中时蓝底白点；开关见 switchLook。
+// MarkLook 画一个标记的样子（不接收点击，点的是整行）：复选框是 18 的圆角方块，选中时主色底反色勾；单选是圆，选中时主色底反色点；开关见 switchLook。
 func MarkLook(c *ui.Context, mark Mark, on bool) {
 	if mark == MarkSwitch {
 		switchLook(c, on)
