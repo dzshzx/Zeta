@@ -114,7 +114,7 @@ class PageStack(pages: List<AppPage> = emptyList()) {
 fun rememberPageStack(): PageStack = rememberSaveable(saver = PageStack.Saver) { PageStack() }
 
 /** 要画的页面，从下到上：[pages] 按栈的顺序；[shown]（上一次画的）里已经关掉、还在播退场动画的， 留在它原来所在的位置上（紧挨在原来压在它下面的那页之上）。 */
-fun drawOrder(shown: List<AppPage>, pages: List<AppPage>): List<AppPage> {
+fun <T> drawOrder(shown: List<T>, pages: List<T>): List<T> {
     val result = pages.toMutableList()
     var anchor = -1
     for (page in shown) {
@@ -128,10 +128,13 @@ fun drawOrder(shown: List<AppPage>, pages: List<AppPage>): List<AppPage> {
     return result
 }
 
-/** 按 [stack] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器生效：压在下面的页里开着的子页不抢返回键。 */
+/** 按 [pages] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 只有最上面那页里的返回键处理器与进度指示器生效：压在下面的页里开着的子页不抢返回键。 */
 @Composable
-fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
-    val pages = stack.pages
+fun <T : Any> SlideInPageStack(
+    pages: List<T>,
+    onBack: (() -> Unit)? = null,
+    page: @Composable (T) -> Unit,
+) {
     // 进入组合时已经开着的页（界面重建后恢复的）直接显示，不再播进场动画
     val restored = remember { pages.toMutableSet() }
     var shown by remember { mutableStateOf(pages) }
@@ -145,12 +148,19 @@ fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
             if (visibility.isIdle && !visibility.currentState)
                 LaunchedEffect(Unit) { shown = shown - entry }
             val back = rememberNavigationEventDispatcherOwner(enabled = entry == top)
+            val indicatorsActive = LocalIndicatorsActive.current && entry == top
             CompositionLocalProvider(
                 LocalNavigationEventDispatcherOwner provides back,
-                LocalIndicatorsActive provides (entry == top),
+                LocalIndicatorsActive provides indicatorsActive,
             ) {
-                SlideInPage(visibility) { page(entry) }
+                SlideInPage(visibility, onBack = onBack) { page(entry) }
             }
         }
     }
+}
+
+/** 按 [stack] 的顺序把页面一层层盖上去，关掉的页播完退场动画再拿掉。 */
+@Composable
+fun PageStackHost(stack: PageStack, page: @Composable (AppPage) -> Unit) {
+    SlideInPageStack(pages = stack.pages, page = page)
 }

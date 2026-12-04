@@ -290,27 +290,16 @@ private fun diffSandboxProxyPatch(
     draft: AgySettingsDraft,
 ): AgySandboxProxyPatch? {
     val clearPass = draft.clearProxyPass && base.hasPassword
-    val http = draft.proxyHttp.takeIf { it != base.http }
-    val https = draft.proxyHttps.takeIf { it != base.https }
-    val noProxy = draft.proxyNo.takeIf { it != base.noProxy }
-    val username = draft.proxyUser.takeIf { it != base.username }
-    val password = draft.proxyPass.takeIf { it.isNotEmpty() && !clearPass }
-    val changed =
-        http != null ||
-            https != null ||
-            noProxy != null ||
-            username != null ||
-            password != null ||
-            clearPass
-    if (!changed) return null
-    return AgySandboxProxyPatch(
-        http = http,
-        https = https,
-        noProxy = noProxy,
-        username = username,
-        password = password,
-        clearPassword = clearPass,
-    )
+    val proxy =
+        AgySandboxProxyPatch(
+            http = draft.proxyHttp.takeIf { it != base.http },
+            https = draft.proxyHttps.takeIf { it != base.https },
+            noProxy = draft.proxyNo.takeIf { it != base.noProxy },
+            username = draft.proxyUser.takeIf { it != base.username },
+            password = draft.proxyPass.takeIf { it.isNotEmpty() && !clearPass },
+            clearPassword = clearPass,
+        )
+    return proxy.takeUnless { it == AgySandboxProxyPatch() }
 }
 
 internal fun diffAgySettingsPatch(
@@ -363,7 +352,8 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         remember(models) {
             models.filter { it.value != Conversation.DEFAULT_MODEL && !it.orchestrator }
         }
-    val pendingPatch = computePendingPatch(baseline, draft, candidates)
+    val pendingPatch =
+        remember(baseline, draft, candidates) { computePendingPatch(baseline, draft, candidates) }
     val dirty = pendingPatch != null
 
     LaunchedEffect(loaded) {

@@ -132,6 +132,7 @@ internal fun StorageScreen(
             view.copy(
                 ready = ready,
                 scanning = true,
+                scanFailed = false,
                 phone = Storage.phoneSpace(),
                 imageMemory = ImageStore.memoryBytes(),
             )
@@ -163,7 +164,7 @@ internal fun StorageScreen(
     StoragePage(
         view = view,
         onBack = onBack,
-        onRefresh = { reloads++ },
+        onRefresh = { if (!view.scanning && view.cleaning == null) reloads++ },
         onAsk = { kind ->
             if (readyToClean(context, kind, view.usageOf(kind))) view = view.copy(confirming = kind)
         },

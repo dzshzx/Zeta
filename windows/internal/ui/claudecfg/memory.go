@@ -113,12 +113,6 @@ func (p *Page) memoryPage(c *ui.Context) {
 	title, instFooter, secondTitle, secondFooter := memoryHeaders(h)
 	pageTitle(c, title, p.back, nil)
 	body(c, "memory", func() {
-		if !p.memory.load.loaded && p.memory.load.err != "" && !p.memory.load.loading {
-			widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
-				p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory)
-			})
-			return
-		}
 		widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
 			if p.memory.load.render(l, locales.ClaudecfgMemoryLoadFailed(), p.reloadMemory) || m == nil {
 				return
@@ -133,6 +127,9 @@ func (p *Page) memoryPage(c *ui.Context) {
 					placeholder: locales.ClaudecfgMemoryInstructionsPlaceholder()})
 			})
 		})
+		if p.memory.load.hasError() {
+			return
+		}
 		widget.Group(c, secondTitle, secondFooter, func(l *widget.List) {
 			if m == nil {
 				loadingRow(l, locales.CommonLoading())

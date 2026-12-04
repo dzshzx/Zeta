@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // EffortOrder 是 Antigravity 支持的思考强度档位顺序（从低到高）。
@@ -146,21 +147,11 @@ func inferBaseModels(avail []ModelVariant) []BaseModelInput {
 }
 
 func splitVariantID(id string) (base, level string, ok bool) {
-	for _, lv := range EffortOrder {
-		if b, found := strings.CutSuffix(id, "-"+lv); found && b != "" {
-			return b, lv, true
-		}
-	}
-	return "", "", false
+	return sessionproto.SplitEffortVariant(id)
 }
 
 func stripEffortSuffix(name string) string {
-	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
-		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
-			return trimmed
-		}
-	}
-	return name
+	return sessionproto.StripDisplayEffortSuffix(name)
 }
 
 // FindBase 按基础模型 ID 查找模型定义。

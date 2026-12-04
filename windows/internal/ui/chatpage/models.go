@@ -17,17 +17,18 @@ import (
 // modelSource 对应一台设备的一个工具的模型来源：那台的连接和账号设置的一个版本（current）。同一来源到期重查时原地换上新清单，
 // 换了连接或账号设置就换新对象，旧请求只能写回旧对象。只在主线程上读写，后台读到的经 a.async 交回主线程再写。
 type modelSource struct {
-	remote   *hub.Remote
-	tool     string
-	revision uint64
-	key      string // 输入栏模型菜单的键
-	ready    bool
-	pending  bool
-	catalog  coreapi.ModelCatalog
-	harness  *harnessModels
-	probe    bool
-	readAt   time.Time
-	gen      uint64 // 可选的模型每变一次加一，设备页据此判断要不要重新交给配置页
+	remote      *hub.Remote
+	tool        string
+	revision    uint64
+	key         string // 输入栏模型菜单的键
+	ready       bool
+	pending     bool
+	catalog     coreapi.ModelCatalog
+	catalogOpts []chat.ModelOption
+	harness     *harnessModels
+	probe       bool
+	readAt      time.Time
+	gen         uint64 // 可选的模型每变一次加一，设备页据此判断要不要重新交给配置页
 }
 
 // harnessModels 是工具报的模型清单。同一来源定期重查时保留；
@@ -50,12 +51,14 @@ func (a *Page) modelDisplayName(p *chatPane, id string) string {
 		if len(p.state.Models) > 0 {
 			lists = append(lists, p.state.Models)
 		}
-		if a != nil && a.modelLists != nil {
+		if a != nil && a.modelLists != nil && p.src != nil {
 			if s := a.modelLists[modelListKey(p.src.Backend, p.tool())]; s != nil {
 				if s.harness != nil && len(s.harness.list) > 0 {
 					lists = append(lists, s.harness.list)
 				}
-				if len(s.catalog.Models) > 0 {
+				if len(s.catalogOpts) > 0 {
+					lists = append(lists, s.catalogOpts)
+				} else if len(s.catalog.Models) > 0 {
 					lists = append(lists, chat.CatalogModelOptions(s.catalog.Models))
 				}
 			}
@@ -123,6 +126,7 @@ func (a *Page) readCatalog(s *modelSource) {
 
 func (s *modelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at time.Time) {
 	s.catalog = catalog
+	s.catalogOpts = chat.CatalogModelOptions(catalog.Models)
 	s.ready, s.pending, s.readAt = hub.ModelCatalogReady(catalog, err), false, at
 	// 工具描述说模型目录就是工具自己的清单（caps.catalog_models）、没走中转时，还没有对话报过清单就先用它
 	if len(s.harness.list) == 0 {

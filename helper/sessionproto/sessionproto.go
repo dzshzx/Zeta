@@ -122,6 +122,26 @@ func IsOrchestratorModel(id string) bool {
 	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
 }
 
+// SplitEffortVariant 将带思考强度后缀的变体模型 ID（如 "gemini-4-neon-high"）拆为基础模型 ID 与档位名。
+func SplitEffortVariant(id string) (base, level string, ok bool) {
+	for _, lv := range EffortLevels {
+		if b, found := strings.CutSuffix(id, "-"+lv); found && b != "" {
+			return b, lv, true
+		}
+	}
+	return "", "", false
+}
+
+// StripDisplayEffortSuffix 去掉模型展示名末尾附带的英文思考强度后缀（如 " (High)"）。
+func StripDisplayEffortSuffix(name string) string {
+	for _, suffix := range []string{" (Low)", " (Medium)", " (High)", " (XHigh)", " (Extra)", " (Max)"} {
+		if trimmed, ok := strings.CutSuffix(name, suffix); ok && trimmed != "" {
+			return trimmed
+		}
+	}
+	return name
+}
+
 // Handoff 是把会话从别处接过来的结果：conv.handoff、sessions.handoff 的 result。
 type Handoff struct {
 	// Handed：交出来了（没人占着也算）
