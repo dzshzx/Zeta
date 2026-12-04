@@ -33,8 +33,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 底和边按 [tintFill] 换算，出错的红和警告的橙轻重一样。深色下淡底叠在分组卡的深灰上：纯黑的页面上直接铺半透明色会比旁边的卡片还暗，像个窟窿。
  */
 @Composable
-fun Modifier.noticeSurface(accent: Color, isDark: Boolean, cornerRadius: Dp): Modifier {
+fun Modifier.noticeSurface(accent: Color, cornerRadius: Dp): Modifier {
     val colors = MiuixTheme.colorScheme
+    val isDark = colors.isDark
     val tint = colors.tintFill(accent, if (isDark) 0.10f else 0.055f)
     return squircleSurface(
             color = if (isDark) tint.compositeOver(cardSurfaceColor()) else tint,
@@ -69,12 +70,7 @@ fun NoticeBlock(
                 .fillMaxWidth()
                 .then(
                     if (plain) Modifier.cardSurface()
-                    else
-                        Modifier.noticeSurface(
-                            statusColor(tone),
-                            colors.isDark,
-                            CardDefaults.CornerRadius,
-                        ),
+                    else Modifier.noticeSurface(statusColor(tone), CardDefaults.CornerRadius),
                 )
                 .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
                 .padding(horizontal = 16.dp, vertical = 12.dp),

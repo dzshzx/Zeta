@@ -30,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -460,7 +459,6 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
 @Composable
 fun WorkCard(
     icon: ImageVector,
-    iconTint: Color? = null,
     title: String,
     active: Boolean,
     expanded: Boolean,
@@ -480,7 +478,6 @@ fun WorkCard(
                     title = title,
                     expanded = expanded,
                     onClick = onToggle,
-                    iconTint = iconTint,
                     active = active,
                     trailing = trailing?.let { { it() } },
                 )
@@ -505,7 +502,6 @@ fun WorkGroup(
     inset: Dp = 20.dp,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
-    val colors = MiuixTheme.colorScheme
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
     val runningTool = running as? ToolStep
@@ -518,7 +514,6 @@ fun WorkGroup(
         }
     WorkCard(
         icon = workIcon(running),
-        iconTint = if (running != null) colors.primary else null,
         title = headerText,
         active = running != null,
         expanded = expanded,
@@ -671,7 +666,6 @@ private fun WorkStepHeaderRow(
                 else -> null
             },
         level = FoldHeaderLevel.Step,
-        iconTint = if (step.running) MiuixTheme.colorScheme.primary else null,
         active = step.running,
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {

@@ -224,6 +224,18 @@ class ChatPartsShots : ShotTest() {
         }
     }
 
+    /** 同上，点开的是一处长改动：对比只露前几行，卡片末尾是「展开全部」那一行。 */
+    @Test
+    fun workCollapsedLongCardOpen() {
+        Fixtures.readyHub(app)
+        shoot(
+            "chat-parts-work-long-open",
+            prepare = { onNodeWithText("build.gradle.kts").performClick() },
+        ) {
+            Host { WorkGroup(WorkItem("w1", fileSteps)) }
+        }
+    }
+
     /** 展开的工作组里点开三步：思考的正文、命令的详情块、改文件的对比，都和标题行同宽（左缘对行首图标，右缘对箭头）。 */
     @Test
     fun workStepsOpen() {

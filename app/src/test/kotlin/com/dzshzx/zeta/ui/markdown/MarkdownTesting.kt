@@ -10,9 +10,8 @@ internal class FakeMathEngine(private val refuse: Set<String> = emptySet()) : Ma
         if (latex in refuse) null else Layout(latex, displayMode)
 }
 
-/** 测试用的行内样式：颜色随便给两种看得出的，实际界面按主题取（见 MarkdownStyle）。 */
-internal val TestInlineStyle =
-    MarkdownInlineStyle(linkColor = Color(0xFF3482FF), codeBackground = Color(0x1F808080))
+/** 测试用的行内样式：链接色随便给一个看得出的，实际界面按主题取（见 MarkdownStyle）。 */
+internal val TestInlineStyle = MarkdownInlineStyle(linkColor = Color(0xFF3482FF))
 
 /** 用假的公式排版解析一段 Markdown，[complete] 为 false 时是流式输出的中途。 */
 internal fun parseMarkdown(

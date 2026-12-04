@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -29,14 +28,7 @@ val StatusDotLabelIndent = DotSize + DotGap
  */
 @Composable
 fun StatusDot(tone: StatusTone, modifier: Modifier = Modifier, breathing: Boolean = false) {
-    val clock = if (breathing) rememberIndicatorClock() else null
-    val color = statusColor(tone)
-    Spacer(
-        modifier
-            .size(DotSize)
-            .graphicsLayer { alpha = clock?.let { pingPong(it.value, 900, 0.35f, 1f) } ?: 1f }
-            .background(color, CircleShape),
-    )
+    Spacer(modifier.size(DotSize).breathing(breathing).background(statusColor(tone), CircleShape))
 }
 
 /**

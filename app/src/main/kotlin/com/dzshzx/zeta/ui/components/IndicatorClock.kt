@@ -7,6 +7,8 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameMillis
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 
 /** 一直循环的提示动画每秒走几步。 */
@@ -54,4 +56,12 @@ fun pingPong(elapsed: Long, halfMs: Int, from: Float, to: Float, delayMs: Int = 
     val c = (elapsed - delayMs).mod(2L * halfMs).toFloat() / halfMs
     val t = FastOutSlowInEasing.transform(if (c < 1f) c else 2f - c)
     return from + (to - from) * t
+}
+
+/** 「进行中」的呼吸：[active] 时透明度在 45% 和 100% 之间来回变，半个来回 800 毫秒；状态圆点、可折叠块进行中的标题都用这一种。 */
+@Composable
+fun Modifier.breathing(active: Boolean): Modifier {
+    if (!active) return this
+    val clock = rememberIndicatorClock()
+    return graphicsLayer { alpha = pingPong(clock.value, 800, 0.45f, 1f) }
 }

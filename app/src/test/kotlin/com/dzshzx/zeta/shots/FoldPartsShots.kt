@@ -50,7 +50,6 @@ class FoldPartsShots : ShotTest() {
                         "卡片头 · 展开、在跑",
                         true,
                         onClick = {},
-                        iconTint = colors.primary,
                         active = true,
                         trailing = { SpecimenLabel("12s", Modifier.padding(start = 8.dp)) },
                     )

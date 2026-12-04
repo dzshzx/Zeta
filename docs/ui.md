@@ -57,17 +57,19 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 状态语义（`ui/components/StatusTone.kt`）：`StatusTone` 是状态的几种语义（进行中、成功、出错、警告、等待用户、中性、停用、用户接管），取色只有两个入口，警告色也只在这里：画圆点、圆环、记号、进度条、描边用 `statusColor(tone)`，铺成淡底用 `colors.tintFill(statusColor(tone), 比例)`（比例是主题蓝在这里取的值，别的颜色按自己的明暗换算，一排不同颜色的淡底轻重一致；提示块的底 `noticeSurface` 就这么取），写字用 `statusTextColor(tone)`（浅色下警告和成功的字另取调深的一档，其余语义两者相同）。各页面只写「自己的状态 → 语义」的映射（不上色时映射成 null，取色用带默认色的那个），不直接拿 `primary`、`error`、`success` 给状态上色。圆点加短文字用 `StatusDotLabel`，只要圆点用 `StatusDot`（`StatusDot.kt`），两种颜色由组件自己取。
 - `StatusMark`（`ui/components/StatusMark.kt`）：圆形状态记号。`StatusMarkKind` 定形状和颜色（进行中、后台还在跑、等用户、用户接管、完成、空闲），除「完成」是实心圆加对勾外都是一圈细环、环里各画一样东西，不靠颜色也分得开；`StatusMarkSize` 只有两档（`Compact` 12dp 跟一两个字的状态词并排，`Regular` 16dp 放列表行首），调用处不给数字。
 - `StatusDot`、`StatusDotLabel`、`StatusDotLabelIndent`（`ui/components/StatusDot.kt`）：圆点后面跟名字（MCP 服务器、成员）时只用圆点；跟一句短的状态字时用 `StatusDotLabel`，字默认和点同色，`mutedText` 时只让点带颜色；下面另起一行要和字对齐时缩进 `StatusDotLabelIndent`。圆点大小、间距、字号都定在零件里。
-- `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色（深色下淡底叠在分组卡的深灰上，不比卡片暗），`permission` 表示缺权限、安全类的提醒，图标换成盾牌（`NoticeRow` 同样），正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
+- `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色（深色下淡底叠在分组卡的深灰上，不比卡片暗），`permission` 表示缺权限、安全类的提醒，图标换成盾牌，正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
 - `PageMessage`（`PageMessage.kt`）：整页或整块用不了、没有内容时居中放的说明：标题、一段话、还在检查时的转圈、操作、最底下一句小字，各项都可以没有。
 - `LoadingPlaceholder`、`TypingIndicator`、`TypingRow`（`Loading.kt`）：内容还在取时放在内容位置上的转圈（后面可跟一句说明）；模型在回答、子代理在干活时的三个跳点（只在聊天里表示「在等它」，取数据的等待用转圈）；聊天列表或步骤卡片末尾的等待行（跳点后面跟状态）。
 - `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时行首多一个出错图标（和 `NoticeRow` 同一个圆圈感叹号），字仍是说明色，折行时悬挂缩进）；页面底板上的说明用 `FooterHint`。
 
 ### 可折叠块、滚动与动画
 
-- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下。进行中的标题给 `active`，轻微呼吸；时间线里弱化的字和图标的颜色取 `rememberWorkInk()`（数字助理浮窗的工作过程那一行也用）。
+- `FoldHeaderRow`、`FoldBlock`、`Chevron`（`FoldHeader.kt`、`Chevron.kt`）：可折叠块的标题行（行首 15dp 图标、标题、行尾内容、展开箭头），分卡片头（`FoldHeaderLevel.Card`）和卡片里的一步（`Step`）两级；`FoldBlock` 是标题行加展开内容一整块。展开内容与标题行同宽（左缘对行首图标、右缘对箭头），由零件摆放，调用处不写缩进。展开箭头全应用只用 `Chevron`：收着朝右、展开朝下；它不带读屏说明，展开、收起由所在那一行的 `onClickLabel` 或看得见的字说。进行中的标题给 `active`，行首图标换主题色、标题轻微呼吸；时间线里弱化的字和图标的颜色取 `rememberWorkInk()`（数字助理浮窗的工作过程那一行也用）。
+- `FoldToggleRow`（`FoldHeader.kt`）：卡片末尾展开、收起的一行（「展开」「收起」或带行数的说法，后面跟 `Chevron`，整行可点，footnote1、说明灰），`contentPadding` 让字对齐卡片里正文的左缘；`textBlock` 的长文字和文件改动卡的长对比都用它。
 - 展开收起的动画（`ui/components/Fold.kt`）：竖向展开收起用 `FoldEnter`、`FoldExit`（从顶上展开、往顶上收起用 `foldEnter(Alignment.Top)`、`foldExit(Alignment.Top)`），横向用 `FoldHorizontalEnter`、`FoldHorizontalExit`，`animateContentSize` 用 `FoldResize`。时长固定（Compose 默认的弹簧内容越高收得越慢），展开收起一段内容都用这几个，不另写时长。
 - `Modifier.overflowFade(scrollState, orientation)`（`ui/components/OverflowFade.kt`）：能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让字被边缘齐刷刷切掉一半。有边界的滚动区（等宽块、横排的胶囊、弹层里的列表、表格）都加，紧挨着写在 `horizontalScroll`、`verticalScroll` 的前面；整页滚动的页面不加。内容没超出时什么都不加。
-- `rememberIndicatorClock()`、`turn`、`pingPong`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」。
+- `rememberIndicatorClock()`、`turn`、`pingPong`、`Modifier.breathing(active)`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」；「进行中」的呼吸全应用只有 `breathing` 这一种（状态圆点、可折叠块进行中的标题）。
+- 组合里用的几样记忆（`ui/components/Remembered.kt`）：`rememberRetained(value)` 记住最后一个非空值，对话框、页面退场动画期间内容还在；`rememberNow()` 每秒走一次的当前时间，界面在后台时暂停，只在显示时间的那一小块里读；`whileStarted { }` 只在界面看得见时跟着变的值，流式输出时频繁变的状态经它读；`rememberLineHeight(style)` 按样式排一行字的高度，图标、记号放在这么高的框里居中就对着第一行字（`ChatStrip`、`SmallNote` 都用它）。
 
 ### 文字、代码与图片
 
@@ -78,7 +80,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 颜色、圆角与图标
 
-- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底只有两档，`fill8`（小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底）和 `fill16`（代码块的描边、分隔）；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
+- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底有两档，`fill8`（小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底）和 `fill16`（代码块的描边、分隔），另有内嵌块专用的一档 `nestedBlockColor()`（`Surfaces.kt` 里私有，正文色浅色 4%、深色 6%，只经 `Modifier.nestedBlock()` 用）；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
 - 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
 - `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档（`XS` 4dp、`S` 8dp、`M` 12dp、`L` 16dp、`XL` 20dp、`XXL` 24dp、`XXXXL` 32dp）。圆角正好是某一档时写那一档，不写数字；分组卡的圆角跟 Miuix 的 `Card`（`CardDefaults.CornerRadius`）。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
@@ -181,4 +183,4 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 浮层（对话框、胶囊、弹窗这类面板）上不用卡片配色 `surfaceContainer`：深色下它和面板底色一样，分不出层次。按钮底用 `secondaryVariant`，提示字 `onSecondaryContainer`；输入框底由 `TextField` 按在不在玻璃面板上自己取（见上面 `TextField`）。
 - 换主题时 Miuix 就地改同一个配色对象，`remember(colorScheme)` 会拿到旧颜色；要按具体的颜色值做键。
 - 截图测试画不出：平滑圆角（着色器裁剪，块会整块空白，截图里可以临时关掉 `LocalSquircleEnabled`）、毛玻璃和玻璃顶栏的渐进模糊、公式。这些装到设备上看。`ScheduleStore`、`NotifyRuleStore` 是进程级单例，同一个 JVM 里前面测试留下的数据会串到后面，用到的测试先清空。
-- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock()`，配 `turn`、`pingPong` 换算，值只在绘制阶段读；不用 `rememberInfiniteTransition`、`infiniteRepeatable`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。Miuix 的 `InfiniteProgressIndicator` 只用在短暂的加载里。
+- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock()`，配 `turn`、`pingPong` 换算（「进行中」的呼吸直接用 `Modifier.breathing`），值只在绘制阶段读；不用 `rememberInfiniteTransition`、`infiniteRepeatable`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。Miuix 的 `InfiniteProgressIndicator` 只用在短暂的加载里。

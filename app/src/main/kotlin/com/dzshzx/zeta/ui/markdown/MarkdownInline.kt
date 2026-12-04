@@ -27,7 +27,6 @@ import org.intellij.markdown.parser.LinkMap
 @Immutable
 data class MarkdownInlineStyle(
     val linkColor: Color,
-    val codeBackground: Color,
     val strongColor: Color = Color.Unspecified,
     val codeColor: Color = Color.Unspecified,
 )
