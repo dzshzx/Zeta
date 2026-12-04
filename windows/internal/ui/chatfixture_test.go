@@ -93,6 +93,7 @@ func (w *testWindow) Notify(n Note) {
 }
 func (w *testWindow) Withdraw(id string)      { w.withdrawn = append(w.withdrawn, id) }
 func (w *testWindow) ButtonsOverDark(on bool) { w.buttons = append(w.buttons, on) }
+func (w *testWindow) SetTheme(*bool)          {}
 
 // chatScenes 是整窗预览里开着对话的几个场景（TestPreviews 画）；聊天页自己的场景在 chatpage 的 TestPreviews。
 var chatScenes = map[string]func(t *testing.T, f *chatFixture){

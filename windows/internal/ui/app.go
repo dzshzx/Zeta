@@ -96,6 +96,8 @@ type Window interface {
 	chatpage.Window
 	// ButtonsOverDark 让系统的最小化、最大化、关闭按钮按深色底画（on，看大图时），或回到跟着主题。
 	ButtonsOverDark(on bool)
+	// SetTheme 同步应用外观（nil 跟随系统、false 浅色、true 深色），让系统标题栏按钮与原生菜单跟着换深浅。
+	SetTheme(dark *bool)
 }
 
 // noWindow 是窗口起来之前的：总在前台，不发通知，系统按钮不管。
@@ -109,6 +111,7 @@ func (noWindow) Visible() bool        { return true }
 func (noWindow) Notify(Note)          {}
 func (noWindow) Withdraw(string)      {}
 func (noWindow) ButtonsOverDark(bool) {}
+func (noWindow) SetTheme(*bool)       {}
 
 // notice 是一次操作的结果，弹个框说一声。
 type notice struct {
