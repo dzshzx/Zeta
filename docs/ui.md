@@ -20,7 +20,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
 - `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移和停靠的算法在同目录的 `ConversationPaneMotion.kt`、`ConversationPaneState.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
-- 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 12dp 超椭圆、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底和侧栏里的卡片用 `paneBaseColor()`、`paneCardColor()`（深色下各提一档，和聊天页推在一起分得开）。
+- 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 12dp 超椭圆、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底、侧栏里的卡片和输入框用 `paneBaseColor()`、`paneCardColor()`、`paneFieldColor()`（深色下各提一档，和聊天页推在一起分得开）。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
 
 ### 设置页和列表里的行
