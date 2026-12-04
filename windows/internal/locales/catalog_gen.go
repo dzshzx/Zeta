@@ -15075,6 +15075,48 @@ func (msgs Messages) ClaudecfgAgyArtifactReview() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyArtifactReview", nil)
 }
 
+// ClaudecfgAgyReviewAsk says "每次请你审查"
+// in the language the app shows.
+//
+// Antigravity 产物审查策略 asks-for-review。
+func ClaudecfgAgyReviewAsk() string { return In(i18n.Locale()).ClaudecfgAgyReviewAsk() }
+
+// ClaudecfgAgyReviewAsk says "每次请你审查"
+// in the language of msgs.
+//
+// Antigravity 产物审查策略 asks-for-review。
+func (msgs Messages) ClaudecfgAgyReviewAsk() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyReviewAsk", nil)
+}
+
+// ClaudecfgAgyReviewAgent says "由模型自行判断"
+// in the language the app shows.
+//
+// Antigravity 产物审查策略 agent-decides。
+func ClaudecfgAgyReviewAgent() string { return In(i18n.Locale()).ClaudecfgAgyReviewAgent() }
+
+// ClaudecfgAgyReviewAgent says "由模型自行判断"
+// in the language of msgs.
+//
+// Antigravity 产物审查策略 agent-decides。
+func (msgs Messages) ClaudecfgAgyReviewAgent() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyReviewAgent", nil)
+}
+
+// ClaudecfgAgyReviewProceed says "不审查，直接继续"
+// in the language the app shows.
+//
+// Antigravity 产物审查策略 always-proceed。
+func ClaudecfgAgyReviewProceed() string { return In(i18n.Locale()).ClaudecfgAgyReviewProceed() }
+
+// ClaudecfgAgyReviewProceed says "不审查，直接继续"
+// in the language of msgs.
+//
+// Antigravity 产物审查策略 always-proceed。
+func (msgs Messages) ClaudecfgAgyReviewProceed() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyReviewProceed", nil)
+}
+
 // ClaudecfgAgyUseG1Credits says "使用 Google One AI Credits"
 // in the language the app shows.
 //
@@ -15101,6 +15143,36 @@ func ClaudecfgAgyQueuedMessages() string { return In(i18n.Locale()).ClaudecfgAgy
 // Antigravity queuedMessages 选项。
 func (msgs Messages) ClaudecfgAgyQueuedMessages() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyQueuedMessages", nil)
+}
+
+// ClaudecfgAgyQueueWait says "排队等待"
+// in the language the app shows.
+//
+// Antigravity 排队消息处理
+// queue：回答进行中发的消息等这一轮结束再发。
+func ClaudecfgAgyQueueWait() string { return In(i18n.Locale()).ClaudecfgAgyQueueWait() }
+
+// ClaudecfgAgyQueueWait says "排队等待"
+// in the language of msgs.
+//
+// Antigravity 排队消息处理
+// queue：回答进行中发的消息等这一轮结束再发。
+func (msgs Messages) ClaudecfgAgyQueueWait() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyQueueWait", nil)
+}
+
+// ClaudecfgAgyQueueSend says "立即发送"
+// in the language the app shows.
+//
+// Antigravity 排队消息处理 send-immediately。
+func ClaudecfgAgyQueueSend() string { return In(i18n.Locale()).ClaudecfgAgyQueueSend() }
+
+// ClaudecfgAgyQueueSend says "立即发送"
+// in the language of msgs.
+//
+// Antigravity 排队消息处理 send-immediately。
+func (msgs Messages) ClaudecfgAgyQueueSend() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyQueueSend", nil)
 }
 
 // ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
@@ -15233,6 +15305,34 @@ func (msgs Messages) ClaudecfgAgyCustomModels() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyCustomModels", nil)
 }
 
+// ClaudecfgAgyGCPProject says "GCP 项目"
+// in the language the app shows.
+//
+// Antigravity gcp.project 输入框标题。
+func ClaudecfgAgyGCPProject() string { return In(i18n.Locale()).ClaudecfgAgyGCPProject() }
+
+// ClaudecfgAgyGCPProject says "GCP 项目"
+// in the language of msgs.
+//
+// Antigravity gcp.project 输入框标题。
+func (msgs Messages) ClaudecfgAgyGCPProject() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyGCPProject", nil)
+}
+
+// ClaudecfgAgyGCPLocation says "GCP 区域"
+// in the language the app shows.
+//
+// Antigravity gcp.location 输入框标题。
+func ClaudecfgAgyGCPLocation() string { return In(i18n.Locale()).ClaudecfgAgyGCPLocation() }
+
+// ClaudecfgAgyGCPLocation says "GCP 区域"
+// in the language of msgs.
+//
+// Antigravity gcp.location 输入框标题。
+func (msgs Messages) ClaudecfgAgyGCPLocation() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyGCPLocation", nil)
+}
+
 // ClaudecfgAgyProxyGroup says "沙箱代理"
 // in the language the app shows.
 //
@@ -15245,6 +15345,90 @@ func ClaudecfgAgyProxyGroup() string { return In(i18n.Locale()).ClaudecfgAgyProx
 // Antigravity sandboxProxy 分组标题。
 func (msgs Messages) ClaudecfgAgyProxyGroup() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyProxyGroup", nil)
+}
+
+// ClaudecfgAgyProxyHTTP says "HTTP 代理"
+// in the language the app shows.
+//
+// 沙箱代理 http 输入框标题。
+func ClaudecfgAgyProxyHTTP() string { return In(i18n.Locale()).ClaudecfgAgyProxyHTTP() }
+
+// ClaudecfgAgyProxyHTTP says "HTTP 代理"
+// in the language of msgs.
+//
+// 沙箱代理 http 输入框标题。
+func (msgs Messages) ClaudecfgAgyProxyHTTP() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyHTTP", nil)
+}
+
+// ClaudecfgAgyProxyHTTPS says "HTTPS 代理"
+// in the language the app shows.
+//
+// 沙箱代理 https 输入框标题。
+func ClaudecfgAgyProxyHTTPS() string { return In(i18n.Locale()).ClaudecfgAgyProxyHTTPS() }
+
+// ClaudecfgAgyProxyHTTPS says "HTTPS 代理"
+// in the language of msgs.
+//
+// 沙箱代理 https 输入框标题。
+func (msgs Messages) ClaudecfgAgyProxyHTTPS() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyHTTPS", nil)
+}
+
+// ClaudecfgAgyProxyBypass says "不走代理的地址"
+// in the language the app shows.
+//
+// 沙箱代理 noProxy 输入框标题。
+func ClaudecfgAgyProxyBypass() string { return In(i18n.Locale()).ClaudecfgAgyProxyBypass() }
+
+// ClaudecfgAgyProxyBypass says "不走代理的地址"
+// in the language of msgs.
+//
+// 沙箱代理 noProxy 输入框标题。
+func (msgs Messages) ClaudecfgAgyProxyBypass() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyBypass", nil)
+}
+
+// ClaudecfgAgyProxyUser says "用户名"
+// in the language the app shows.
+//
+// 沙箱代理 username 输入框标题。
+func ClaudecfgAgyProxyUser() string { return In(i18n.Locale()).ClaudecfgAgyProxyUser() }
+
+// ClaudecfgAgyProxyUser says "用户名"
+// in the language of msgs.
+//
+// 沙箱代理 username 输入框标题。
+func (msgs Messages) ClaudecfgAgyProxyUser() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyUser", nil)
+}
+
+// ClaudecfgAgyProxyPassword says "密码"
+// in the language the app shows.
+//
+// 沙箱代理 password 输入框标题。
+func ClaudecfgAgyProxyPassword() string { return In(i18n.Locale()).ClaudecfgAgyProxyPassword() }
+
+// ClaudecfgAgyProxyPassword says "密码"
+// in the language of msgs.
+//
+// 沙箱代理 password 输入框标题。
+func (msgs Messages) ClaudecfgAgyProxyPassword() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyPassword", nil)
+}
+
+// ClaudecfgAgyProxyOptional says "可选"
+// in the language the app shows.
+//
+// 沙箱代理用户名等可选输入框的占位提示。
+func ClaudecfgAgyProxyOptional() string { return In(i18n.Locale()).ClaudecfgAgyProxyOptional() }
+
+// ClaudecfgAgyProxyOptional says "可选"
+// in the language of msgs.
+//
+// 沙箱代理用户名等可选输入框的占位提示。
+func (msgs Messages) ClaudecfgAgyProxyOptional() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyOptional", nil)
 }
 
 // ClaudecfgAgyProxyPassSet says "已设置密码（留空保持不变）"
@@ -15287,6 +15471,22 @@ func ClaudecfgAgyProxyClearPass() string { return In(i18n.Locale()).ClaudecfgAgy
 // 清除沙箱代理密码按钮行标题。
 func (msgs Messages) ClaudecfgAgyProxyClearPass() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyProxyClearPass", nil)
+}
+
+// ClaudecfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
+// in the language the app shows.
+//
+// 标记清除已保存的代理密码后的提示。
+func ClaudecfgAgyProxyClearPassPending() string {
+	return In(i18n.Locale()).ClaudecfgAgyProxyClearPassPending()
+}
+
+// ClaudecfgAgyProxyClearPassPending says "保存后将清除已保存的密码"
+// in the language of msgs.
+//
+// 标记清除已保存的代理密码后的提示。
+func (msgs Messages) ClaudecfgAgyProxyClearPassPending() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyProxyClearPassPending", nil)
 }
 
 // ClaudecfgAgyTrustedWorkspaces says "可信工作区"

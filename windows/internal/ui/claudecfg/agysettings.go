@@ -14,24 +14,44 @@ import (
 )
 
 type agySettingsState struct {
-	data          *coreapi.AgySettings
-	round         uint64 // 最近一次读或改设置的流水号
-	working       bool
-	proxyHTTP     string
-	proxyHTTPS    string
-	proxyNo       string
-	proxyUser     string
-	proxyPass     string
-	showProxyPass bool
-	customModels  string
-	gcpProject    string
-	gcpLocation   string
-	workspacesRaw string
+	data                    *coreapi.AgySettings
+	load                    loadState
+	working                 bool
+	leaving                 bool // 正问着：放弃未保存的更改吗
+	enableTerminalSandbox   bool
+	allowNonWorkspaceAccess bool
+	artifactReviewPolicy    string
+	useG1Credits            bool
+	queuedMessages          string
+	plannerModel            string
+	plannerEffort           string
+	executorModel           string
+	executorEffort          string
+	proxyHTTP               string
+	proxyHTTPS              string
+	proxyNo                 string
+	proxyUser               string
+	proxyPass               string
+	showProxyPass           bool
+	clearProxyPass          bool
+	customModels            string
+	gcpProject              string
+	gcpLocation             string
+	workspacesRaw           string
 }
 
 var (
-	agyArtifactPols  = []string{"", "asks-for-review", "agent-decides", "always-proceed"}
-	agyQueuePolicies = []string{"", "queue", "send-immediately"}
+	agyArtifactPols = []option{
+		{"", locales.ComposerDefault},
+		{"asks-for-review", locales.ClaudecfgAgyReviewAsk},
+		{"agent-decides", locales.ClaudecfgAgyReviewAgent},
+		{"always-proceed", locales.ClaudecfgAgyReviewProceed},
+	}
+	agyQueuePolicies = []option{
+		{"", locales.ComposerDefault},
+		{"queue", locales.ClaudecfgAgyQueueWait},
+		{"send-immediately", locales.ClaudecfgAgyQueueSend},
+	}
 )
 
 func (p *Page) openAgySettings() {
@@ -40,7 +60,7 @@ func (p *Page) openAgySettings() {
 }
 
 func (p *Page) reloadAgySettings() {
-	current := p.latest(&p.agySet.round)
+	current := p.agySet.load.begin(p)
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.AgySettings(ctx)
 		return func() {
@@ -48,10 +68,11 @@ func (p *Page) reloadAgySettings() {
 				return
 			}
 			if err != nil {
-				p.failed(locales.ClaudecfgAgySettingsLoadFailed(), err)
+				p.agySet.load.fail(p, locales.ClaudecfgAgySettingsLoadFailed(), err)
 				return
 			}
 			p.applyAgySettingsData(d)
+			p.agySet.load.succeed()
 		}
 	})
 }
@@ -59,24 +80,213 @@ func (p *Page) reloadAgySettings() {
 func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s := &p.agySet
 	s.data = &d
+	s.enableTerminalSandbox = d.EnableTerminalSandbox
+	s.allowNonWorkspaceAccess = d.AllowNonWorkspaceAccess
+	s.artifactReviewPolicy = d.ArtifactReviewPolicy
+	s.useG1Credits = d.UseG1Credits
+	s.queuedMessages = d.QueuedMessages
+	s.plannerModel = cmp.Or(d.Orchestrator.PlannerModel, d.Orchestrator.Planner)
+	s.plannerEffort = d.Orchestrator.PlannerEffort
+	s.executorModel = cmp.Or(d.Orchestrator.ExecutorModel, d.Orchestrator.Executor)
+	s.executorEffort = d.Orchestrator.ExecutorEffort
 	s.proxyHTTP = d.SandboxProxy.HTTP
 	s.proxyHTTPS = d.SandboxProxy.HTTPS
 	s.proxyNo = d.SandboxProxy.NoProxy
 	s.proxyUser = d.SandboxProxy.Username
 	s.proxyPass = ""
 	s.showProxyPass = false
+	s.clearProxyPass = false
 	s.customModels = d.CustomModelsConfig
 	s.gcpProject = d.GCP.Project
 	s.gcpLocation = d.GCP.Location
 	s.workspacesRaw = strings.Join(d.TrustedWorkspaces, "\n")
 }
 
-func (p *Page) patchAgySettings(patch coreapi.AgySettingsPatch) {
-	if p.agySet.working {
+func matchOrchestratorModel(models []Model, target string) *Model {
+	if target == "" {
+		return nil
+	}
+	for i := range models {
+		m := models[i]
+		if chat.IsOrchestratorModel(m.Value) {
+			continue
+		}
+		if m.Value == target || (m.ID != "" && m.ID == target) {
+			return &models[i]
+		}
+	}
+	return nil
+}
+
+func resolveDraftOrchestratorEffort(models []Model, pickedModel, curEffort string) string {
+	if pickedModel == "" {
+		return ""
+	}
+	matched := matchOrchestratorModel(models, pickedModel)
+	if matched == nil || len(matched.EffortLevels) == 0 {
+		return ""
+	}
+	if curEffort != "" && slices.Contains(matched.EffortLevels, curEffort) {
+		return curEffort
+	}
+	if slices.Contains(matched.EffortLevels, "high") {
+		return "high"
+	}
+	return matched.EffortLevels[0]
+}
+
+func diffOrchestratorRole(models []Model, baseModel, baseEffort, draftModel, draftEffort string) (model, effort *string) {
+	if draftModel == baseModel && draftEffort == baseEffort {
+		return nil, nil
+	}
+	if draftModel == "" {
+		empty := ""
+		return &empty, nil
+	}
+	m := draftModel
+	if matched := matchOrchestratorModel(models, draftModel); matched != nil {
+		m = matched.Value
+	}
+	if draftEffort == "" {
+		return &m, nil
+	}
+	e := draftEffort
+	return &m, &e
+}
+
+func diffOrchestratorPatch(models []Model, base coreapi.AgyOrchestrator, s *agySettingsState) *coreapi.AgyOrchestratorPatch {
+	pm, pe := diffOrchestratorRole(models, cmp.Or(base.PlannerModel, base.Planner), base.PlannerEffort, s.plannerModel, s.plannerEffort)
+	em, ee := diffOrchestratorRole(models, cmp.Or(base.ExecutorModel, base.Executor), base.ExecutorEffort, s.executorModel, s.executorEffort)
+	if pm == nil && pe == nil && em == nil && ee == nil {
+		return nil
+	}
+	return &coreapi.AgyOrchestratorPatch{
+		PlannerModel:   pm,
+		PlannerEffort:  pe,
+		ExecutorModel:  em,
+		ExecutorEffort: ee,
+	}
+}
+
+func diffSandboxProxyPatch(base coreapi.AgySandboxProxy, s *agySettingsState) *coreapi.AgySandboxProxyPatch {
+	clearPass := s.clearProxyPass && base.HasPassword
+	var p coreapi.AgySandboxProxyPatch
+	changed := false
+	if s.proxyHTTP != base.HTTP {
+		v := s.proxyHTTP
+		p.HTTP = &v
+		changed = true
+	}
+	if s.proxyHTTPS != base.HTTPS {
+		v := s.proxyHTTPS
+		p.HTTPS = &v
+		changed = true
+	}
+	if s.proxyNo != base.NoProxy {
+		v := s.proxyNo
+		p.NoProxy = &v
+		changed = true
+	}
+	if s.proxyUser != base.Username {
+		v := s.proxyUser
+		p.Username = &v
+		changed = true
+	}
+	if clearPass {
+		p.ClearPassword = true
+		changed = true
+	} else if s.proxyPass != "" {
+		v := s.proxyPass
+		p.Password = &v
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return &p
+}
+
+func agySettingsDiff(base coreapi.AgySettings, s *agySettingsState, models []Model) (coreapi.AgySettingsPatch, bool) {
+	var patch coreapi.AgySettingsPatch
+	changed := false
+	if s.enableTerminalSandbox != base.EnableTerminalSandbox {
+		v := s.enableTerminalSandbox
+		patch.EnableTerminalSandbox = &v
+		changed = true
+	}
+	if s.allowNonWorkspaceAccess != base.AllowNonWorkspaceAccess {
+		v := s.allowNonWorkspaceAccess
+		patch.AllowNonWorkspaceAccess = &v
+		changed = true
+	}
+	if s.artifactReviewPolicy != base.ArtifactReviewPolicy {
+		v := s.artifactReviewPolicy
+		patch.ArtifactReviewPolicy = &v
+		changed = true
+	}
+	if s.useG1Credits != base.UseG1Credits {
+		v := s.useG1Credits
+		patch.UseG1Credits = &v
+		changed = true
+	}
+	if s.queuedMessages != base.QueuedMessages {
+		v := s.queuedMessages
+		patch.QueuedMessages = &v
+		changed = true
+	}
+	if orch := diffOrchestratorPatch(models, base.Orchestrator, s); orch != nil {
+		patch.Orchestrator = orch
+		changed = true
+	}
+	if proxy := diffSandboxProxyPatch(base.SandboxProxy, s); proxy != nil {
+		patch.SandboxProxy = proxy
+		changed = true
+	}
+	ws := envLines(s.workspacesRaw)
+	if !slices.Equal(ws, base.TrustedWorkspaces) {
+		patch.TrustedWorkspaces = &ws
+		changed = true
+	}
+	if s.customModels != base.CustomModelsConfig {
+		v := s.customModels
+		patch.CustomModelsConfig = &v
+		changed = true
+	}
+	if s.gcpProject != base.GCP.Project || s.gcpLocation != base.GCP.Location {
+		patch.GCP = &coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation}
+		changed = true
+	}
+	return patch, changed
+}
+
+func (p *Page) agySettingsDirty() bool {
+	s := &p.agySet
+	if s.data == nil {
+		return false
+	}
+	_, dirty := agySettingsDiff(*s.data, s, p.models)
+	return dirty
+}
+
+func (p *Page) leaveAgySettings() {
+	if p.agySettingsDirty() {
+		p.agySet.leaving = true
 		return
 	}
-	p.agySet.working = true
-	current := p.latest(&p.agySet.round)
+	p.back()
+}
+
+func (p *Page) saveAgySettings() {
+	s := &p.agySet
+	if s.data == nil || s.working {
+		return
+	}
+	patch, dirty := agySettingsDiff(*s.data, s, p.models)
+	if !dirty {
+		return
+	}
+	s.working = true
+	current := p.latest(&s.load.round)
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
 		return func() {
@@ -95,82 +305,75 @@ func (p *Page) patchAgySettings(patch coreapi.AgySettingsPatch) {
 
 func (p *Page) agySettingsPage(c *ui.Context) {
 	s := &p.agySet
-	pageTitle(c, locales.ClaudecfgAgySettings(), p.back, func() {
-		widget.SmallPrimaryButton(c, locales.CommonSave()).Disabled(s.data == nil || s.working).OnClick(p.saveAgySettingsFields)
+	dirty := p.agySettingsDirty()
+	pageTitle(c, locales.ClaudecfgAgySettings(), p.leaveAgySettings, func() {
+		widget.SmallPrimaryButton(c, locales.CommonSave()).Disabled(!dirty || s.working).OnClick(p.saveAgySettings)
 	})
 	body(c, "agy-settings", func() {
 		if s.data == nil {
-			widget.Group(c, "", "", func(l *widget.List) { loadingRow(l, locales.CommonLoading()) })
+			widget.Group(c, "", "", func(l *widget.List) {
+				s.load.render(l, locales.ClaudecfgAgySettingsLoadFailed(), p.reloadAgySettings)
+			})
 			return
 		}
-		p.agyPolicyGroup(c, *s.data)
-		p.agyOrchestratorGroup(c, *s.data)
+		p.agyPolicyGroup(c)
+		p.agyOrchestratorGroup(c)
 		p.agyModelsAndGCPGroup(c)
 		p.agyProxyGroup(c, *s.data)
 		p.agyWorkspacesGroup(c)
 	})
+	if alert(c, &s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
+		p.back()
+	}
 }
 
-func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
+func (p *Page) agyPolicyGroup(c *ui.Context) {
+	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
-		p.agySwitch(l, "agy-sandbox", locales.ClaudecfgSandbox(), d.EnableTerminalSandbox,
-			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{EnableTerminalSandbox: &on} })
-		p.agySwitch(l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,
-			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{AllowNonWorkspaceAccess: &on} })
-		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), agyArtifactPols, d.ArtifactReviewPolicy,
-			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{ArtifactReviewPolicy: &v} })
-		p.agySwitch(l, "agy-g1", locales.ClaudecfgAgyUseG1Credits(), d.UseG1Credits,
-			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{UseG1Credits: &on} })
-		p.agyChoice(c, l, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), agyQueuePolicies, d.QueuedMessages,
-			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{QueuedMessages: &v} })
+		l.SwitchRow("agy-sandbox", locales.ClaudecfgSandbox(), "", &s.enableTerminalSandbox, s.working)
+		l.SwitchRow("agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), "", &s.allowNonWorkspaceAccess, s.working)
+		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), agyArtifactPols, &s.artifactReviewPolicy)
+		l.SwitchRow("agy-g1", locales.ClaudecfgAgyUseG1Credits(), "", &s.useG1Credits, s.working)
+		p.agyChoice(c, l, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), agyQueuePolicies, &s.queuedMessages)
 	})
 }
 
-// agyChoice 是一行取值为 values 的下拉设置；values[0] 为空串，显示成「默认」，未知值原样显示不静默回退。
-func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, values []string, cur string, patch func(string) coreapi.AgySettingsPatch) {
+// agyChoice 是一行取值为 opts 的下拉设置；opts[0] 为空串，显示成「默认」，未知值原样显示不静默回退。
+func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, opts []option, cur *string) {
 	item(l, title, "", func() {
-		labels := append([]string{locales.ComposerDefault()}, values[1:]...)
-		idx := slices.Index(values, cur)
-		shown := cur
+		labels := make([]string, len(opts))
+		idx := -1
+		for i, o := range opts {
+			labels[i] = o.label()
+			if o.value == *cur {
+				idx = i
+			}
+		}
+		shown := *cur
 		if idx >= 0 {
 			shown = labels[idx]
 		}
 		widget.SelectMenuWithValue(c, key, title, shown, labels, idx, p.agySet.working, func(i int) {
-			p.patchAgySettings(patch(values[i]))
+			*cur = opts[i].value
 		})
 	})
 }
 
-// agySwitch 是一行开关设置。
-func (p *Page) agySwitch(l *widget.List, key, title string, cur bool, patch func(bool) coreapi.AgySettingsPatch) {
-	on := cur
-	if l.SwitchRow(key, title, "", &on, p.agySet.working) {
-		p.patchAgySettings(patch(on))
-	}
-}
-
 type orchestratorRole struct {
 	keyPrefix, modelTitle, effortTitle string
-	raw, resolvedModel, resolvedEffort string
-	makePatch                          func(model string, effort *string) coreapi.AgyOrchestratorPatch
+	model, effort                      *string
 }
 
-func (p *Page) agyOrchestratorGroup(c *ui.Context, d coreapi.AgySettings) {
-	o := d.Orchestrator
+func (p *Page) agyOrchestratorGroup(c *ui.Context) {
+	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyOrchestratorGroup(), locales.ClaudecfgAgyOrchestratorFooter(), func(l *widget.List) {
 		p.agyOrchestratorRoleRows(l, orchestratorRole{
 			keyPrefix: "agy-orch-planner", modelTitle: locales.ClaudecfgAgyPlanner(), effortTitle: locales.ClaudecfgAgyPlannerEffort(),
-			raw: o.Planner, resolvedModel: o.PlannerModel, resolvedEffort: o.PlannerEffort,
-			makePatch: func(m string, e *string) coreapi.AgyOrchestratorPatch {
-				return coreapi.AgyOrchestratorPatch{PlannerModel: &m, PlannerEffort: e}
-			},
+			model: &s.plannerModel, effort: &s.plannerEffort,
 		})
 		p.agyOrchestratorRoleRows(l, orchestratorRole{
 			keyPrefix: "agy-orch-executor", modelTitle: locales.ClaudecfgAgyExecutor(), effortTitle: locales.ClaudecfgAgyExecutorEffort(),
-			raw: o.Executor, resolvedModel: o.ExecutorModel, resolvedEffort: o.ExecutorEffort,
-			makePatch: func(m string, e *string) coreapi.AgyOrchestratorPatch {
-				return coreapi.AgyOrchestratorPatch{ExecutorModel: &m, ExecutorEffort: e}
-			},
+			model: &s.executorModel, effort: &s.executorEffort,
 		})
 	})
 }
@@ -180,16 +383,14 @@ func (p *Page) agyOrchestratorRoleRows(l *widget.List, r orchestratorRole) {
 	if matched == nil || len(matched.EffortLevels) == 0 {
 		return
 	}
-	effortChoiceRow(l, r.keyPrefix+"-effort", r.effortTitle, matched.EffortLevels, r.resolvedEffort, p.agySet.working, func(level string) {
-		patch := r.makePatch(matched.Value, &level)
-		p.patchAgySettings(coreapi.AgySettingsPatch{Orchestrator: &patch})
+	effortChoiceRow(l, r.keyPrefix+"-effort", r.effortTitle, matched.EffortLevels, *r.effort, p.agySet.working, func(level string) {
+		*r.effort = level
 	})
 }
 
 func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *Model {
 	values := []string{""}
 	labels := []string{locales.ClaudecfgAgyOrchestratorFollowDefault()}
-	var matched *Model
 	for i := range p.models {
 		m := p.models[i]
 		if chat.IsOrchestratorModel(m.Value) {
@@ -197,26 +398,32 @@ func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *Mode
 		}
 		values = append(values, m.Value)
 		labels = append(labels, m.Label)
-		if m.Value == r.resolvedModel {
-			matched = &p.models[i]
-		}
 	}
-	effective := cmp.Or(r.resolvedModel, r.raw)
+	effective := *r.model
+	matched := matchOrchestratorModel(p.models, effective)
+	shown := effective
+	if matched != nil {
+		shown = matched.Value
+	}
 	selected := 0
-	if effective != "" {
-		if idx := slices.Index(values, effective); idx >= 0 {
+	if shown != "" {
+		if idx := slices.Index(values, shown); idx >= 0 {
 			selected = idx
 		} else {
-			values = append(values, effective)
-			labels = append(labels, effective)
+			values = append(values, shown)
+			labels = append(labels, shown)
 			selected = len(values) - 1
 		}
 	}
 	c := l.Context()
 	item(l, r.modelTitle, "", func() {
 		choice(c, r.keyPrefix+"-model", r.modelTitle, labels, selected, p.agySet.working, func(i int) {
-			patch := r.makePatch(values[i], nil)
-			p.patchAgySettings(coreapi.AgySettingsPatch{Orchestrator: &patch})
+			picked := values[i]
+			if picked == shown {
+				return
+			}
+			*r.model = picked
+			*r.effort = resolveDraftOrchestratorEffort(p.models, picked, *r.effort)
 		})
 	})
 	return matched
@@ -226,37 +433,49 @@ func (p *Page) agyModelsAndGCPGroup(c *ui.Context) {
 	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyModelsGCPGroup(), "", func(l *widget.List) {
 		field(l, "agy-custom-models", &s.customModels, locales.ClaudecfgAgyCustomModels(), "/path/to/models.json", s.working)
-		field(l, "agy-gcp-project", &s.gcpProject, "GCP Project", "gcp.project", s.working)
-		field(l, "agy-gcp-location", &s.gcpLocation, "GCP Location", "us-central1", s.working)
+		field(l, "agy-gcp-project", &s.gcpProject, locales.ClaudecfgAgyGCPProject(), "my-project-id", s.working)
+		field(l, "agy-gcp-location", &s.gcpLocation, locales.ClaudecfgAgyGCPLocation(), "us-central1", s.working)
 	})
 }
 
 func (p *Page) agyProxyGroup(c *ui.Context, d coreapi.AgySettings) {
 	s := &p.agySet
 	passPlaceholder := locales.ClaudecfgAgyProxyPassUnset()
-	if d.SandboxProxy.HasPassword {
+	if s.clearProxyPass && d.SandboxProxy.HasPassword {
+		passPlaceholder = locales.ClaudecfgAgyProxyClearPassPending()
+	} else if d.SandboxProxy.HasPassword {
 		passPlaceholder = locales.ClaudecfgAgyProxyPassSet()
 	}
 	widget.Group(c, locales.ClaudecfgAgyProxyGroup(), "", func(l *widget.List) {
-		field(l, "agy-proxy-http", &s.proxyHTTP, "HTTP Proxy", "http://127.0.0.1:7890", s.working)
-		field(l, "agy-proxy-https", &s.proxyHTTPS, "HTTPS Proxy", "https://127.0.0.1:7890", s.working)
-		field(l, "agy-proxy-no", &s.proxyNo, "No Proxy", "localhost,127.0.0.1", s.working)
-		field(l, "agy-proxy-user", &s.proxyUser, "Username", "username", s.working)
+		field(l, "agy-proxy-http", &s.proxyHTTP, locales.ClaudecfgAgyProxyHTTP(), "http://127.0.0.1:7890", s.working)
+		field(l, "agy-proxy-https", &s.proxyHTTPS, locales.ClaudecfgAgyProxyHTTPS(), "https://127.0.0.1:7890", s.working)
+		field(l, "agy-proxy-no", &s.proxyNo, locales.ClaudecfgAgyProxyBypass(), "localhost,127.0.0.1", s.working)
+		field(l, "agy-proxy-user", &s.proxyUser, locales.ClaudecfgAgyProxyUser(), locales.ClaudecfgAgyProxyOptional(), s.working)
 		l.Custom(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Padding(4, 0).Children(func() {
-				widget.FormField(c, "Password", "", "", func() {
-					widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, "Password", passPlaceholder, s.working)
+				widget.FormField(c, locales.ClaudecfgAgyProxyPassword(), "", "", func() {
+					widget.PasswordInput(c, "agy-proxy-pass", &s.proxyPass, &s.showProxyPass, locales.ClaudecfgAgyProxyPassword(), passPlaceholder, s.working)
+					if s.proxyPass != "" && s.clearProxyPass {
+						s.clearProxyPass = false
+					}
 				})
 			})
 		})
 		if d.SandboxProxy.HasPassword {
-			item(l, locales.ClaudecfgAgyProxyClearPass(), "", func() {
-				widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {
-					p.patchAgySettings(coreapi.AgySettingsPatch{
-						SandboxProxy: &coreapi.AgySandboxProxyPatch{ClearPassword: true},
+			if s.clearProxyPass {
+				item(l, locales.ClaudecfgAgyProxyClearPass(), locales.ClaudecfgAgyProxyClearPassPending(), func() {
+					widget.SmallButton(c, locales.CommonCancel()).Disabled(s.working).OnClick(func() {
+						s.clearProxyPass = false
 					})
 				})
-			})
+			} else {
+				item(l, locales.ClaudecfgAgyProxyClearPass(), "", func() {
+					widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+						s.clearProxyPass = true
+						s.proxyPass = ""
+					})
+				})
+			}
 		}
 	})
 }
@@ -267,26 +486,5 @@ func (p *Page) agyWorkspacesGroup(c *ui.Context) {
 		l.Custom(func() {
 			area(c.Key("agy-workspaces"), &s.workspacesRaw, 3, 8).Disabled(s.working).FillWidth()
 		})
-	})
-}
-
-func (p *Page) saveAgySettingsFields() {
-	s := &p.agySet
-	ws := envLines(s.workspacesRaw)
-	proxy := &coreapi.AgySandboxProxyPatch{
-		HTTP:     &s.proxyHTTP,
-		HTTPS:    &s.proxyHTTPS,
-		NoProxy:  &s.proxyNo,
-		Username: &s.proxyUser,
-	}
-	if s.proxyPass != "" {
-		pass := s.proxyPass
-		proxy.Password = &pass
-	}
-	p.patchAgySettings(coreapi.AgySettingsPatch{
-		SandboxProxy:       proxy,
-		TrustedWorkspaces:  &ws,
-		CustomModelsConfig: &s.customModels,
-		GCP:                &coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation},
 	})
 }

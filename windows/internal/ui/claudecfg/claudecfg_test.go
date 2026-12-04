@@ -517,19 +517,18 @@ func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 	}
 	f.see("Orchestrator (Neon)")
 
-	// 打开 Antigravity 高级设置：结构化双模型编排即选即存
+	// 打开 Antigravity 高级设置：结构化双模型编排先改草稿，点「保存」后一次性写入
 	f.press("打开Antigravity 高级设置")
 	f.see("双模型编排（Orchestrator）", "规划模型", "执行模型", "自定义模型与 GCP")
 	f.pick("规划模型", "Gemini 4 Neon")
-	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); !strings.Contains(got, `"planner": "Gemini 4 Neon (High)"`) {
-		t.Fatalf("settings.json planner：%s", got)
+	f.see("规划思考强度", "高")
+	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); strings.Contains(got, `"planner"`) {
+		t.Fatalf("未点保存不应写入 planner：%s", got)
 	}
 	f.pick("规划思考强度", "中")
-	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); !strings.Contains(got, `"planner": "Gemini 4 Neon (Medium)"`) {
-		t.Fatalf("settings.json planner effort：%s", got)
-	}
 	f.pick("执行模型", "Gemini 4 Carbon")
 	f.pick("执行思考强度", "低")
+	f.click(locales.CommonSave())
 	got := f.serve.Read(".gemini/antigravity-cli/settings.json")
 	if !strings.Contains(got, `"planner": "Gemini 4 Neon (Medium)"`) || !strings.Contains(got, `"executor": "Gemini 4 Carbon (Low)"`) {
 		t.Fatalf("settings.json orchestrator：%s", got)

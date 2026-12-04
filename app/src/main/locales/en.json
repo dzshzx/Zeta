@@ -2394,6 +2394,8 @@
   "setupAgyProxyOptional": "Optional",
   "setupAgyProxyPassSet": "Password configured (leave blank to keep)",
   "setupAgyProxyClearPass": "Clear saved proxy password",
+  "setupAgyProxyClearPassPending": "Saved password will be cleared on save",
+  "setupAgyProxyCancelClearPass": "Keep saved proxy password",
   "setupAgyTrustedWorkspaces": "Trusted workspaces",
   "setupAgyTrustedWorkspacesFooter": "One absolute directory path per line.",
   "setupAgyPluginsTitle": "Plugins",
