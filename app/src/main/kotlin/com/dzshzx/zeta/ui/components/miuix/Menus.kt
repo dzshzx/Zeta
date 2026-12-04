@@ -114,7 +114,10 @@ fun BoxScope.AnchoredMenu(
     coverAnchor: Boolean = false,
 ) = anchoredMenu(show, entries, onDismiss, alignEnd = false, coverAnchor = coverAnchor)
 
-/** [AnchoredMenu] 本身；[alignEnd] 只给本文件的图标按钮（[IconMenuButton]）用：它们在行尾，菜单向左展开，居中会伸出所在的面板。 */
+/**
+ * [AnchoredMenu] 本身：照 Miuix 从锚的中心、按锚的大小长出来，盖住锚，收起时缩回去；没打开过时什么都不建。[alignEnd]
+ * 只给本文件的图标按钮（[IconMenuButton]）用：它们在行尾，菜单向左展开，居中会伸出所在的面板。
+ */
 @Composable
 private fun BoxScope.anchoredMenu(
     show: Boolean,
@@ -123,47 +126,14 @@ private fun BoxScope.anchoredMenu(
     alignEnd: Boolean,
     coverAnchor: Boolean = false,
 ) {
-    val anchor = menuAnchorLayer()
-    GlassMenu(show, entries, anchor, onDismiss, alignEnd = alignEnd, coverAnchor = coverAnchor)
-}
-
-/**
- * 叠在控件上的一层透明锚，交给 [GlassMenu]：菜单从这一层的中心、按它的大小长出来，收起时缩回去。不挂在控件本身上：Miuix 的锚在菜单开着时会把挂着它的元素藏起来，
- * 控件要照样看得见（被菜单盖住）。
- */
-@Composable
-internal fun BoxScope.menuAnchorLayer(): MenuAnchor {
+    // 锚是叠在控件上的一层透明的 Box，不挂在控件本身上：Miuix 的锚在菜单开着时会把挂着它的元素藏起来，控件要照样看得见（被菜单盖住）
     val glass = rememberGlassPopupAnchor()
-    val anchor = remember(glass) { MenuAnchor(glass) }
+    val anchor = remember { MenuAnchor() }
     Box(
         Modifier.matchParentSize()
             .onPlaced { anchor.coordinates = it }
             .glassPopupAnchor(glass, MenuAnchorCorner),
     )
-    return anchor
-}
-
-/** 锚的布局坐标。会话列表、聊天气泡每一行都挂着菜单，位置不写进 Compose 状态（滚动时每帧都会变，写进状态就每帧重组一遍），菜单打开时才算一次窗口坐标。 */
-internal class MenuAnchor(val glass: GlassPopupAnchor? = null) {
-    var coordinates: LayoutCoordinates? = null
-
-    fun bounds(): Rect = coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
-}
-
-/**
- * 以 [anchor]（[menuAnchorLayer]）为锚的玻璃菜单；菜单和锚不在同一个 Box 里时用（设置行、会话首页的「更多」），其余用 [AnchoredMenu]。 照 Miuix
- * 从锚的中心、按锚的大小长出来，盖住锚。没打开过时什么都不建；收起动画放完后调 [onDismissFinished]。
- */
-@Composable
-private fun GlassMenu(
-    show: Boolean,
-    entries: List<MenuEntry>,
-    anchor: MenuAnchor,
-    onDismiss: () -> Unit,
-    alignEnd: Boolean = false,
-    coverAnchor: Boolean = false,
-) {
-    val glass = checkNotNull(anchor.glass)
     MenuPopup(show, entries, onDismiss, onDismissFinished = {}, materialAnchor = glass) {
         visible,
         backdrop,
@@ -199,6 +169,13 @@ private fun GlassMenu(
             StackedMask(stacked, content)
         }
     }
+}
+
+/** 锚的布局坐标。会话列表、聊天气泡每一行都挂着菜单，位置不写进 Compose 状态（滚动时每帧都会变，写进状态就每帧重组一遍），菜单打开时才算一次窗口坐标。 */
+internal class MenuAnchor {
+    var coordinates: LayoutCoordinates? = null
+
+    fun bounds(): Rect = coordinates?.takeIf { it.isAttached }?.boundsInWindow() ?: Rect.Zero
 }
 
 /**
@@ -286,7 +263,7 @@ private fun MenuPopup(
     val mounted = remember { mutableStateOf(show) }
     if (show) mounted.value = true
     if (!mounted.value) return
-    val groups = remember(entries) { entries.filter { it.items.isNotEmpty() } }
+    val groups = remember(entries) { entries.nonEmpty() }
     val onClosed by rememberUpdatedState(onDismissFinished)
     // 二级菜单：childOpen 管弹出收起，child 留到收起动画放完，收起时内容不跟着先没了
     var child by remember { mutableStateOf<MenuItem?>(null) }
@@ -345,18 +322,19 @@ private fun MenuPopup(
                 else Modifier.matchParentSize(),
             ) {
                 primary(show && entered, backdrop, show && childOpen) {
-                    MenuRows(
-                        groups,
-                        onPick = pick,
-                        modifier =
-                            Modifier.onSizeChanged {
-                                primaryWidth = with(density) { it.width.toDp() }
-                            },
-                    ) { item, rowBounds ->
-                        // 行的位置在一级菜单退到后面之前取，二级菜单从这里长出来
-                        child = item
-                        childBounds = rowBounds
-                        childOpen = true
+                    // 全部包成一列：Miuix 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
+                    // 量的是撑满面板的这一列，给二级菜单定最小宽度
+                    Column(
+                        Modifier.fillMaxWidth().onSizeChanged {
+                            primaryWidth = with(density) { it.width.toDp() }
+                        },
+                    ) {
+                        MenuRows(groups, onPick = pick) { item, rowBounds ->
+                            // 行的位置在一级菜单退到后面之前取，二级菜单从这里长出来
+                            child = item
+                            childBounds = rowBounds
+                            childOpen = true
+                        }
                     }
                 }
             }
@@ -397,13 +375,11 @@ private fun SecondaryMenuItems(
         showArrow = true,
         arrowRotation = { headerArrow },
     )
-    val groups = parent.children.orEmpty().filter { it.items.isNotEmpty() }
+    val groups = parent.children.orEmpty().nonEmpty()
     if (groups.isNotEmpty()) MenuDivider()
-    groups.forEachIndexed { index, entry ->
-        if (index > 0) MenuDivider()
-        val iconSlot = entry.hasIcon()
-        entry.items.forEach { item -> MenuRow(item, entry.enabled, iconSlot) { onPick(item) } }
-    }
+    // 行直接放进弹层，没有像一级菜单那样包成一列：超过 8 项时照 Miuix 的估高在弹层里滚动
+    // 只有两层：再往下的项即使带 children 也当普通项选
+    MenuRows(groups, onPick = onPick) { item, _ -> onPick(item) }
 }
 
 /** 二级菜单毛玻璃里看到的东西：页面背景上叠着一级菜单（照 Miuix 的 GlassIconDropdownMenu）。不叠的话二级菜单只采页面， 一级菜单在它下面的那部分整个看不见。 */
@@ -438,26 +414,23 @@ private val BlankMenuIcon =
         )
         .build()
 
+/** 去掉没有项的组：空组不占分隔线。 */
+private fun List<MenuEntry>.nonEmpty(): List<MenuEntry> = filter { it.items.isNotEmpty() }
+
 private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.items.isNotEmpty() }
 
-/**
- * 一级菜单的各组，组与组之间一条分隔线；带二级菜单的项点了交给 [onOpenChild]（带上这一行此刻的窗口坐标），其余的交给 [onPick]。全部包成一列：Miuix
- * 的玻璃菜单估算高度时只量前 8 个子项，多出来的要滚动才看得到，逐行放的话七项加一条分隔线就把删除挤进了滚动区。
- */
+/** 菜单的各组逐行放进调用处的布局（一级、二级共用），组与组之间一条分隔线；带二级菜单的项点了交给 [onOpenChild]（带上这一行此刻的窗口坐标），其余的交给 [onPick]。 */
 @Composable
 private fun MenuRows(
     groups: List<MenuEntry>,
     onPick: (MenuItem) -> Unit,
-    modifier: Modifier = Modifier,
     onOpenChild: (MenuItem, Rect) -> Unit,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        groups.forEachIndexed { index, entry ->
-            if (index > 0) MenuDivider()
-            val iconSlot = entry.hasIcon()
-            entry.items.forEach { item ->
-                MenuGroupRow(item, entry.enabled, iconSlot, onPick, onOpenChild)
-            }
+    groups.forEachIndexed { index, entry ->
+        if (index > 0) MenuDivider()
+        val iconSlot = entry.hasIcon()
+        entry.items.forEach { item ->
+            MenuGroupRow(item, entry.enabled, iconSlot, onPick, onOpenChild)
         }
     }
 }
