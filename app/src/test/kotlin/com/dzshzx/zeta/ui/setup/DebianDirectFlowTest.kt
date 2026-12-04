@@ -11,7 +11,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,7 +75,7 @@ class DebianDirectFlowTest {
     }
 
     /** 等这次探测和它之后的处理都做完（探测在 IO 线程上）。 */
-    private fun settled() = runBlocking { scope.coroutineContext.job.children.toList().joinAll() }
+    private fun settled() = runBlocking { scope.coroutineContext.job.settle() }
 
     @Test
     fun readyGoesStraightThrough() {

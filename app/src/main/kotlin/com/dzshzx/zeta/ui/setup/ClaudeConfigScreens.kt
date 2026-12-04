@@ -138,8 +138,11 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         lastLoad?.let { (title, op) -> load(title, op) }
     }
 
-    /** 改动；进行中 [working] 为 true。成功后在界面线程上替换 [value] 并调 [done]（如清空不随内容回填的输入框）。 */
-    fun change(done: () -> Unit = {}, op: () -> T) {
+    /**
+     * 改动；进行中 [working] 为 true。成功后在界面线程上替换 [value] 并调 [done]（如清空不随内容回填的输入框）。没成时把原因交给
+     * [onError]（如显示在对话框里），没给就弹告知框； 再照上一次的读法重读一遍：多半是文件在别处改过，列出现在的样子。
+     */
+    fun change(done: () -> Unit = {}, onError: ((String) -> Unit)? = null, op: () -> T) {
         working = true
         val ticket = ++latest
         scope.runConfig(op) { res ->
@@ -149,17 +152,24 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
                     done()
                 }
                 .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
+                    val problem = it.problem()
+                    if (onError != null) onError(problem)
+                    else notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
+                    reload()
                 }
         }
     }
 
-    /** 不返回新内容的改动：没成就告知，成不成都照上一次的读法重读一遍（改了一半时页面也跟实际一致）。 */
-    fun act(op: () -> Unit) {
+    /** 不返回新内容的改动：没成就告知（标题 [failTitle]），成了调 [done]；成不成都照上一次的读法重读一遍（改了一半时页面也跟实际一致）。 */
+    fun act(
+        failTitle: String = Strings.setupClaudeChangeFailed(),
+        done: () -> Unit = {},
+        op: () -> Unit,
+    ) {
         working = true
         scope.runConfig(op) { res ->
             working = false
-            res.onFailure { notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem()) }
+            res.onSuccess { done() }.onFailure { notice = ConfigNotice(failTitle, it.problem()) }
             reload()
         }
     }

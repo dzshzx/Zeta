@@ -469,10 +469,13 @@ private fun RelaysGroup(
     }
 }
 
-/** 设备用不了时入口上写的原因：手机本机是 Linux 环境没就绪，远程主机和设备页别的行同一种说法（[hostProblem]，如「已断开」）。 */
+/**
+ * 设备用不了时入口上写的原因，和设备页上的说法一样：手机本机是 Linux 环境的状态（[linuxState]，如「无 root」；本机 [ready] 为 false 时 Debian
+ * 没就绪或没有环境，不会是用户名），远程主机是 [hostProblem]（如「已断开」）。
+ */
 internal fun unusableReason(hub: ConversationHub, backend: String, ready: Boolean): String? =
     when {
         ready -> null
-        backend == Backends.LOCAL -> Strings.settingsAccountsLinuxNotReady()
-        else -> hostProblem(hub, backend)?.first
+        backend == Backends.LOCAL -> linuxState(hub).text
+        else -> hostProblem(hub, backend)?.text
     }

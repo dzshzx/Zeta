@@ -57,11 +57,12 @@ internal fun ClaudeSkillsScreen(
     val context = LocalContext.current
     val state = rememberConfigState<SkillList>()
     var importing by remember { mutableStateOf(false) }
+    // 正在开关或删除的那个 Skill：改动进行中（state.working）才算数
     var busy by remember { mutableStateOf<String?>(null) }
     var pending by remember { mutableStateOf<Pair<PickedZip, SkillImport.Exists>?>(null) }
     var deleting by remember { mutableStateOf<SkillInfo?>(null) }
     var describing by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val operating = importing || busy != null
+    val operating = importing || state.working
 
     LaunchedEffect(harness) { state.load(Strings.setupSkillsLoadFailed()) { client.skills() } }
 
@@ -107,29 +108,14 @@ internal fun ClaudeSkillsScreen(
 
     fun toggle(skill: SkillInfo, enabled: Boolean) {
         busy = skill.name
-        scope.runConfig({ client.setSkillEnabled(skill, enabled) }) { result ->
-            busy = null
-            result.onFailure {
-                state.notice =
-                    ConfigNotice(
-                        if (enabled) Strings.setupSkillsEnableFailed()
-                        else Strings.setupSkillsDisableFailed(),
-                        it.problem(),
-                    )
-            }
-            state.reload()
-        }
+        val failTitle =
+            if (enabled) Strings.setupSkillsEnableFailed() else Strings.setupSkillsDisableFailed()
+        state.act(failTitle) { client.setSkillEnabled(skill, enabled) }
     }
 
     fun delete(skill: SkillInfo) {
         busy = skill.name
-        scope.runConfig({ client.deleteSkill(skill.name) }) { result ->
-            busy = null
-            result.onFailure {
-                state.notice = ConfigNotice(Strings.setupClaudeDeleteFailed(), it.problem())
-            }
-            state.reload()
-        }
+        state.act(Strings.setupClaudeDeleteFailed()) { client.deleteSkill(skill.name) }
     }
 
     val shownDescription = rememberRetained(describing)
@@ -185,7 +171,7 @@ internal fun ClaudeSkillsScreen(
                 skills = skills,
                 desc = Harnesses.desc(harness),
                 operating = operating,
-                busy = busy,
+                busy = busy.takeIf { state.working },
                 onToggle = ::toggle,
                 onDescribe = { describing = it.name to skillDescription(it) },
                 onDelete = { deleting = it },

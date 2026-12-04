@@ -417,9 +417,9 @@ internal fun hostDefaultsSummary(
 internal fun DefaultsGroupPending(hub: ConversationHub, backend: String, harness: String) {
     val problem = hostProblem(hub, backend)
     if (problem == null) LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
-    else EmptyRow(notReadFor(harness), problem.first)
+    else EmptyRow(notReadFor(harness), problem.text)
 }
 
 /** 模型下拉还没拿到清单、只能灰着时副标题写的原因：设备能用就是正在读取，用不了是设备的状态（[hostProblem]）。 */
 internal fun modelListPending(hub: ConversationHub, backend: String): String =
-    hostProblem(hub, backend)?.first ?: Strings.settingsModelListReading()
+    hostProblem(hub, backend)?.text ?: Strings.settingsModelListReading()

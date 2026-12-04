@@ -2029,7 +2029,6 @@
   "settingsHomeHealthy": "OK",
   "settingsAccountsTitle": "Accounts and usage",
   "settingsAccountsTitleOnDevice": "Accounts and usage · {device}",
-  "settingsAccountsLinuxNotReady": "Linux environment not ready",
   "settingsAccountsSignedOut": "Not signed in",
   "settingsAccountsSignedIn": "Signed in",
   "settingsAccountsUsedPercent": "{percent}% used",

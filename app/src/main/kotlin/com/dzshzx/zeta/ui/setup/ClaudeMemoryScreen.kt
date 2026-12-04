@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
@@ -72,7 +71,6 @@ internal fun ClaudeMemoryScreen(
 ) {
     val desc = Harnesses.desc(harness)
     val client = rememberConfigClient(hub, backend, harness)
-    val scope = rememberCoroutineScope()
     val cwd = hub.defaultCwd(backend)
     val home = hub.home(backend)
     val state = rememberConfigState<MemoryOverview>()
@@ -136,17 +134,8 @@ internal fun ClaudeMemoryScreen(
             onDelete =
                 if (t.entry != null) {
                     {
-                        scope.runConfig({ client.deleteMemory(t.path) }) { result ->
-                            result
-                                .onSuccess { editing = null }
-                                .onFailure {
-                                    state.notice =
-                                        ConfigNotice(
-                                            Strings.setupClaudeDeleteFailed(),
-                                            it.problem(),
-                                        )
-                                }
-                            state.reload()
+                        state.act(Strings.setupClaudeDeleteFailed(), done = { editing = null }) {
+                            client.deleteMemory(t.path)
                         }
                     }
                 } else {

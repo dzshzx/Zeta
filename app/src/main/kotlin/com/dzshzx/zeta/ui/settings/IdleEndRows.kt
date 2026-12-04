@@ -49,7 +49,7 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
             }
     }
     val current = minutes
-    val problem = hostProblem(hub, backend)?.first
+    val problem = hostProblem(hub, backend)?.text
     val error = failure
     if (current == null && problem == null && error != null) {
         ErrorRow(
