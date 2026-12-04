@@ -62,7 +62,6 @@ import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.FoldToggleRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -207,12 +206,12 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
     ) {
         changes.take(CollapsedCards).forEach { diff -> FileChangeCard(diff, header = true) }
         if (changes.size > CollapsedCards) {
-            // 左缘和卡片标题行的图标、上面几张改动卡的边对齐
-            LinkText(
+            // 和改动卡末尾的展开行同一个零件；左缘和上面几张改动卡的边对齐
+            FoldToggleRow(
                 text = Strings.chatMoreChanges(changes.size - CollapsedCards),
-                onClick = onShowAll,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-                modifier = Modifier.padding(vertical = 4.dp),
+                expanded = false,
+                contentPadding = PaddingValues(vertical = 4.dp),
+                onToggle = onShowAll,
             )
         }
     }
