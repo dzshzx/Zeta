@@ -91,8 +91,8 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
                 customModelsConfig = customModels,
                 gcp = AgyGCP(project = gcpProject, location = gcpLocation),
             )
-        // 只换了密码时拿回的设置和原来的相等，表单不会重填，存成后在这里清掉密码框
-        state.change { hub.updateAgySettings(backend, body).also { proxyPass = "" } }
+        // 只换了密码时拿回的设置和原来的相等，表单不会重填，存成后单独清掉密码框
+        state.change(done = { proxyPass = "" }) { hub.updateAgySettings(backend, body) }
     }
 
     MiuixPage(
