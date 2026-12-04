@@ -249,20 +249,16 @@ func changeBody(c *ui.Context, v *changeView) {
 	}
 }
 
-// changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：新建或修改的图标、文件名、改动方式、增删行数和展开箭头。
+// changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：编辑图标（和步骤列表里写入、编辑那一步同一个；新建与否由改动方式说明）、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	t := c.Theme()
 	d := v.change
-	ic := iconEdit
-	if d.Created {
-		ic = iconFileAdd
-	}
 	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path)
 	if d.Path != "" {
 		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
 	}
 	row.Children(func() {
-		ui.Icon(c, ic).FontSize(14).TextColor(inkOf(t).icon)
+		ui.Icon(c, iconEdit).FontSize(14).TextColor(inkOf(t).icon)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
 				Ellipsis("…").Shrink(1)
