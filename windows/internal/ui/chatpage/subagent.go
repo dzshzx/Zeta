@@ -82,7 +82,7 @@ func subagentState(s chat.Subagent) (string, tone) {
 	case sessionproto.SubagentCompleted, sessionproto.SubagentFailed, sessionproto.SubagentStopped:
 		return taskState(tasks.State(s.State), false)
 	case sessionproto.SubagentReadFailed:
-		return locales.SubagentStateReadFailed(), toneQuiet
+		return locales.SubagentStateReadFailed(), toneFailed
 	case sessionproto.SubagentMissing:
 		return locales.SubagentStateMissing(), toneQuiet
 	case sessionproto.SubagentLoading, "":
@@ -195,8 +195,13 @@ func (a *Page) subagentSummary(c *ui.Context, p *chatPane, s chat.Subagent, meta
 					ui.Text(c, strings.Join(facts, " · ")).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…")
 				}
 			})
-			state, tone := subagentState(s)
-			ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(tone.color(k)).Shrink(0)
+			state, stateTone := subagentState(s)
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if stateTone == toneRunning {
+					widget.Spinner(c).Size(14, 14)
+				}
+				ui.Text(c, state).FontSize(widget.SizeBodyM).TextColor(stateTone.color(k))
+			})
 		})
 		if task != nil {
 			a.elapsedRow(c, l, *task)
@@ -229,7 +234,7 @@ func promptBlock(c *ui.Context, v *subagentView, prompt string) {
 // noSteps 是一步都还没有时的卡片：在跑时是「正在工作」，不然说明为什么没有。
 func noSteps(c *ui.Context, v *subagentView, s chat.Subagent) {
 	k := widget.Of(c)
-	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(ui.Column(c)).Margin(0, 16)
+	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Margin(0, 16)
 	card.Children(func() {
 		if s.State == sessionproto.SubagentRunning {
 			working(c).Padding(14, 24)

@@ -135,9 +135,9 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 		return
 	}
 	k := widget.Of(c)
-	dotColor := k.Primary
+	dotTone := widget.StatusRunning
 	if info.alert {
-		dotColor = k.Warning
+		dotTone = widget.StatusWarning
 	}
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
@@ -145,9 +145,9 @@ func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
 		b.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(dotColor)
+					widget.StatusDot(c, dotTone, widget.StatusDotSM)
 					ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
-						TextColor(k.PrimaryText)
+						TextColor(k.Text)
 				})
 				ui.Text(c, info.detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
 			})
@@ -246,19 +246,22 @@ func (a *Page) taskRows(c *ui.Context, l *widget.List, p *chatPane, list []tasks
 	now := a.now().UnixMilli()
 	for _, t := range list {
 		running = running || t.Running()
-		row := widget.Row{Key: t.ID, Title: taskTitle(t), Summary: taskSummary(t, now), Arrow: true,
+		state, stateTone := taskState(t.State, t.Stopping)
+		row := widget.Row{
+			Key:     t.ID,
+			Title:   taskTitle(t),
+			Summary: taskSummary(t, now),
+			Arrow:   true,
+			End: func() {
+				ui.Text(c, state).FontSize(widget.SizeBodyS).TextColor(stateTone.color(k)).SingleLine().Shrink(0)
+			},
 			OnClick: func() {
 				if t.Kind == tasks.KindAgent && t.ToolUseID != "" {
 					a.openSubagent(p, t.ToolUseID)
 					return
 				}
 				a.openTask(p, t)
-			}}
-		switch {
-		case t.State == tasks.StateFailed:
-			row.SummaryColor = k.Error
-		case t.Running():
-			row.SummaryColor = k.PrimaryText
+			},
 		}
 		l.Row(row)
 	}

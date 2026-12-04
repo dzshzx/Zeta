@@ -440,11 +440,16 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		return
 	}
 	k := widget.Of(c)
+	waiting := len(s.Prompts) > 0
 	status := s.StatusIn(c.Locale())
 	if status == "" {
-		status = locales.ChatAnswering()
+		if waiting {
+			status = locales.TasksChatWaiting()
+		} else {
+			status = locales.ChatAnswering()
+		}
 	}
-	if len(s.Prompts) == 0 {
+	if !waiting {
 		if idle >= idleHint {
 			status = locales.ChatWaited(status, int(idle/time.Second))
 			c.After(time.Second - idle%time.Second)
@@ -453,8 +458,8 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		}
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		if len(s.Prompts) > 0 {
-			ui.Icon(c, widget.IconWarning).Size(14, 14).TextColor(k.Warning).Shrink(0)
+		if waiting {
+			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
 		} else {
 			widget.Spinner(c).Size(14, 14)
 		}
@@ -495,7 +500,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	panel(c, func() {
 		ui.Row(c).Padding(3, 4, 3, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Box(c).Size(6, 6).Radius(3).Background(k.Primary)
+			widget.StatusDot(c, widget.StatusRunning, widget.StatusDotSM)
 			title := locales.ChatQueued()
 			switch {
 			case p.state.Steering:
@@ -503,7 +508,7 @@ func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
 			case len(queued) > 1:
 				title = locales.ChatQueuedCount(len(queued))
 			}
-			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText)
+			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Text)
 			ui.Spacer(c)
 			if !p.state.Steering {
 				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(999).Gap(4).AlignItems(ui.Center).

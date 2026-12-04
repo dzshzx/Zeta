@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,7 +34,7 @@ const usageTurnsShown = 50
 // usageTurns 是用量弹出框里的各轮明细（同手机版用量弹框的「各轮」）：新的在上，每轮一行「第 N 轮 · 用时」和费用，
 // 下面一行四类 token。不单独滚动：整个弹出框的内容一起滚（usagePanelHeight）。
 func usageTurns(c *ui.Context, turns []usage.Turn) {
-	t := c.Theme()
+	k := widget.Of(c)
 	ui.Text(c, locales.UsageTurns()).FontSize(13).Bold()
 	ui.Column(c.Key("usage-turns")).FillWidth().Gap(8).Children(func() {
 		for i := len(turns) - 1; i >= max(0, len(turns)-usageTurnsShown); i-- {
@@ -44,7 +45,7 @@ func usageTurns(c *ui.Context, turns []usage.Turn) {
 					ui.Spacer(c)
 					ui.Text(c, cost).FontSize(13).FontFeatures("tnum")
 				})
-				ui.Text(c, detail).FontSize(12).FontFeatures("tnum").TextColor(t.TextMuted)
+				ui.Text(c, detail).FontSize(12).FontFeatures("tnum").TextColor(k.Secondary)
 			})
 		}
 	})

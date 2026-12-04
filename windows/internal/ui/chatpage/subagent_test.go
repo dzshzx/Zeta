@@ -161,7 +161,7 @@ func TestSubagentStateText(t *testing.T) {
 	}{
 		{"", "正在读取", "正在读取…", toneQuiet},
 		{"loading", "正在读取", "正在读取…", toneQuiet},
-		{"read_failed", "读取失败", "读不了", toneQuiet},
+		{"read_failed", "读取失败", "读不了", toneFailed},
 		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", toneQuiet},
 		{"running", "运行中", "暂无步骤", toneRunning},
 		{"completed", "已完成", "暂无步骤", toneDone},
