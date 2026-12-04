@@ -53,20 +53,15 @@
 
 下面几条来自一次 Android 界面审查，都是读代码和看截图得出的，还没逐条在设备上复现。动手前先在当前代码上确认问题还在，再定改法。
 
-- [ ] **Agy 设置页切换开关会清空没保存的文字草稿。** `AgySettingsScreen.kt` 里开关是即时保存、文本框是攒着保存，切换开关触发的重读会把没保存的草稿冲掉。做法：两种保存方式并成一种，或只更新被切换的字段（与桌面端 `agysettings.go` 同类条目对齐保存策略）。
 - [ ] **Agy 的插件、钩子、附属程序三页，一行在操作时整张表都进加载态；钩子弹窗全是英文。** `AgyPluginsScreen.kt`、`AgyHooksScreen.kt`、`AgySidecarsScreen.kt` 共用一个 `working` 标记。钩子弹窗的字段名没进文字表，事件名是手输的文本框，数字项没有数字键盘。做法：加载态拆到行；弹窗文案进文字表，事件改成下拉，数字项用数字键盘。
-- [ ] **从远程主机页进 SSH 密钥页后按返回，会退到设置首页。** `SettingsScreen.kt` 的子页只有一个 `subPage` 槽，进第二层时覆盖了第一层。
 - [ ] **设置首页的「权限健康」有待处理项时没有警示。** `SettingsScreen.kt` 的 `PermissionHealthEntry` 在 `issues > 0` 时外观和平时一样。
 - [ ] **更新进度胶囊不可点时仍带按钮语义，且缺少 `size <= 0` 防护。** `UpdateScreens.kt` 的 `ProgressCapsule` 在不可点时仍保留 `Role.Button`，`capsule()` 未防护 `size <= 0` 除零。
-- [ ] **通知触发的应用选择页：搜索时按返回直接退出页面；英文界面的通知预览里混进中文模板。** `NotifyTriggerScreen.kt` 的 `AppPicker`。
+- [ ] **通知触发的应用选择页：英文界面的通知预览里混进中文模板。** `NotifyTriggerScreen.kt` 的 `AppPicker`。
 - [ ] **定时任务、通知触发、中转、子代理几个编辑页：转屏丢输入、改了没保存就退出不提示，其中三页的校验报错放在灰色页脚里不显眼。** `ScheduleScreen.kt`、`NotifyTriggerScreen.kt`、`ClaudeAgentsScreen.kt` 的校验报错仍放在灰色页脚里（`RelayScreen.kt` 已改用 `ListNotice` 出错块），这四页都还没处理转屏保留输入与未保存退出确认。做法：报错改用出错色的小号说明，输入用 `rememberSaveable`，退出前确认。
 - [ ] **SSH 密钥口令输错后，待导入的密钥状态被丢掉，要重新选文件。** `SshKeysScreen.kt` 的 `PassphraseDialog`。
-- [ ] **已导入 SSH 密钥弹窗把红色「删除」放在平时「取消」的位置。** `SshKeysScreen.kt` 的 `ImportedKeyDialog`。
-- [ ] **用量弹窗里「压缩」是默认主按钮，容易误触。** `UsageControls.kt`。做法：移出主按钮位置，或加一次确认。
 - [ ] **模型切换弹窗盖在顶栏上，内容多时伸到底栏下面。** 做法：锚在触发控件下方并限高。
 - [ ] **看图页图片没下完时没有加载提示。** `ImageViewer.kt`。
 - [ ] **只含图片或文件的用户消息长按没有菜单。** `ChatItems.kt`。
-- [ ] **产物页文档加载失败时没有重试入口。** `ArtifactsScreen.kt`（注意与「排队」中 `ArtifactsScreen.kt` 相关条目错开）。
 - [ ] **协同看板转屏后，当前标签页、频道筛选和打开的成员详情会丢。** `SwarmBoardScreen.kt` 中 `memberFilter` 已用 `rememberSaveable`、`rememberLazyListState()` 也会保留滚动位置，但 `SwarmBoardUiState`（含 `tab`、`channelFilter`、`terminatedExpanded`、`followingLatest` 等）和 `openedMember` 仍用 `remember`。
 - [ ] **悬浮结果卡转屏后尺寸和安全区不重算，自动消失的时间没有跟随系统的无障碍超时设置。** `ResultCardHost.kt`、`ResultCard.kt`。
 - [ ] **长按菜单、按住说话、会话调序这几个手势没有给读屏用户的替代操作。** `LongPressMenu.kt`、`HoldToTalk.kt`、`SessionReorder.kt` 没有声明 `customActions` 或点击替代。
@@ -79,8 +74,6 @@
 
 下面几条来自桌面端界面审查，都是读代码得出的，还没逐条在真窗口复现。动手前先在当前代码上确认问题还在，再定改法。
 
-- [ ] **Antigravity 高级设置页切换开关会覆盖没保存的文字草稿。** `windows/internal/ui/claudecfg/agysettings.go` 里开关与下拉是即时保存、文本框是攒着保存，切换开关触发的回调会直接用后端快照覆写全部文本草稿并清空代理密码。做法：只更新被切换的字段，或把两类保存方式并成一种（与 Android 端 `AgySettingsScreen.kt` 同类条目对齐保存策略）。
-- [ ] **工具配置 8 个子页初次加载失败后永久卡在「正在读取…」且无法重试。** `windows/internal/ui/claudecfg/` 下的 `agysettings`、`agents`、`hooks`、`mcp`、`memory`、`plugins`、`sidecars`、`skills` 在初次加载失败时只弹弹窗不记录错误态也不置已加载，关闭弹窗后页面一直显示读取中。做法：记录错误态并就地显示可重试的出错行。
 - [ ] **附加路径弹窗的输入防抖失效，连续按键会向远端并发发出多次校验请求。** `windows/internal/ui/chatpage/pathdialog.go` 的 `checkPath` 每次按键都起 goroutine 休眠后直接调 `resolvePath`，返回主线程后才比对序号。做法：休眠后先核对序号再发起远端校验。
 - [ ] **编辑消息提交失败后丢失编辑态和原草稿。** `windows/internal/ui/chatpage/msgactions.go` 的 `submitEdit` 在 `conv.Rewrite` 完成前就清空了 `editing`，失败回填后再次发送会变成发新消息且丢失编辑前暂存的草稿。做法：等发送成功再清理 `editing`，失败时保持编辑态。
 - [ ] **恢复草稿的异步回调缺少状态校验，晚到的草稿图片可能混进当前输入栏。** `windows/internal/ui/chatpage/drafts.go` 的 `restoreDraft` 在后台读盘与路径校验返回后直接修改当前附件列表，若中途已发送消息或进入编辑模式会污染当前输入。做法：按对话/草稿世代号校验后再写入。
@@ -100,7 +93,7 @@
 - [ ] **正常渲染产物文档中嵌入的图片。** 产物页打开的 Markdown 文档（`ArtifactsScreen.kt` 列表预览使用 `StaticMarkdown`，正文页使用 `LazyStaticMarkdown`）里，以主机绝对路径嵌入的图片（`![说明](/home/…/brain/<会话>/square.png)`）目前只显示替代文字，而 Antigravity 的执行记录（`walkthrough.md`）经常这样嵌入截图。做法：文档中指向本会话产物目录的图片按图片产物读取（使用带版本的 `agy-artifact:` 标识），指向其他本地路径的图片则复用聊天区的本地图片读取方式；需要同步修改核心和三端。
 - [ ] **MCP 工具返回结果里的图片无法在聊天中显示。** agy 1.5.21 实测：经 MCP 调用的工具（如截图）返回图片时，图片保存在会话目录的 `.system_generated/steps/<步骤号>/media_<序号>.png`，同目录还有 `output.txt`；但会话记录的该步骤没有 `media` 字段，ACP 的完成通知里也没有图片块，导致对话进行中和读取历史时这一步都只有文字。读取历史记录时可按步骤号直接关联到图片（`helper/agystore/transcript.go` 的 `applyGeneric`）；对话进行中则需先确定本次调用对应记录里的第几步。图片引用格式和 `sessions.image` 取图方式参考 `agy-media:` 的实现新增一种类型。注意与本节「将 `harness` 上操作会话记录的方法拆分为独立的记录对象」错开修改。
 - [ ] **Antigravity 对话进行中也实时显示 SessionStart hook 注入的内容。** agy 1.5.21 实测：hook 输出的 `injectSteps` 会写成会话记录中的一步，读取历史记录时能够显示（`helper/agystore/transcript.go` 的 `parseHookStep`）；但 ACP 的 `session/update` 不包含这一步，因此对话进行中看不到，必须重开对话才会出现。实测确认过一次，这一步在回答的第一段内容到达前就已写入记录，且只在新会话的第一轮出现（恢复已有会话时 hook 不会再次运行）。做法：`agy-bridge`（`helper/agybridge`）在新会话第一轮收到第一段内容时读一次记录，读到就发一条 `system`/`hook_context` 事件，没读到则在整轮结束时再补读一次；核心收到后参照 `helper/conv/hookcontext.go` 的 `addHookContext` 添加提示条目。注意与本节「超过一万字的 hook 附加上下文，在对话进行中和读取历史时显示不一致」「进程启动后第一条消息是 `!` 命令时，hook 附加上下文提示的位置在实时和历史视图里不一致」及「按职责拆分 `helper/agybridge/bridge.go`」错开修改。
-- [ ] **界面不直接显示原始模型 ID。** 手机真机实测：重开 Antigravity 对话时，副标题先显示 `gemini-4-neon-high`，过一会儿才换成「Gemini 4 Neon」；协同工作板成员列表每行的模型一直显示 `gemini-4-neon-high`（`ui/tasks/SwarmBoardHelpers.kt` 直接拼接了 `member.model`）。做法：核心下发成员和对话的模型信息时一并带上显示名（与模型菜单保持一致），三端优先按显示名渲染，查不到时再回退显示原始 ID。
+- [ ] **重开 Antigravity 对话时，副标题首帧闪现原始模型 ID。** 手机真机实测：重开 Antigravity 对话时，副标题先显示 `gemini-4-neon-high`，过一会儿才换成「Gemini 4 Neon」（协同工作板与子代理页已改为优先展示中枢下发的显示名）。做法：对话状态初始快照同步按中枢模型映射带上显示名，避免首帧回退原 ID。
 - [ ] **断线重连时发的消息被拒后丢掉，聊天操作的失败无法回传给调用方。** `hub/mobile/routes.go` 的 `runChatRoute` 对聊天页对话入队即返回成功，实际执行失败（如断线重连瞬间 `chat.send` 被拒、`chat.errNotConnected`）只写进 `chat.failed`：Android 输入框已清空且文字不回填，消息丢失；切模型、权限模式、打断等 `inChat` 方法同样拿不到失败（已在 `DiskImagePageTest` 维护后立即发消息时复现）。若改为等待执行完成再返回，需避免三类问题：中枢打开对话与发送各最多等 30 秒，超出 Android 默认 30 秒超时会导致文字回填但消息照样发出，用户重发即重复；`HubConversationBridge` 的 `rpcExecutor` 是单线程，阻塞等待会卡住停止和权限应答；打开对话超时瞬间可能与发送产生竞态。做法：中枢为「打开加发送」设明显短于 Android 超时的总截止时间（或延长 Android 侧超时）；Android 改为按应答回调而不阻塞 `rpcExecutor`，同时保持同一对话内发送与停止的先后顺序；超时处理与开始执行之间用原子判定互斥；已回传给调用方的失败不再写入 `chat.failed`，同一失败只报一次；`mobile.Core.Call` 为同步调用，iOS 在主线程调用且不能阻塞，需改到后台线程或改用回调。本项与「聊天窗格对话与已订阅的后台对话统一走同一条推送通道」「手机版对『聊天窗格当前是哪个对话』只保留一处状态维护」「由中枢状态统一下发是否依赖 Debian 的标记，Android 端不再自行判断」均涉及 `HubConversationBridge` / `hub/mobile` 状态协议，需协同设计或串行修改。
 - [ ] **聊天窗格对话与已订阅的后台对话统一走同一条推送通道。** 目前中枢分了两条通道：聊天窗格里的对话走 `state` 的 `chat`，已订阅的后台对话走 `background`（`hub/mobile/watchconv.go`）；对话切入或切出聊天窗格时，两边都要各自全量重新同步，Android 端还得自行判断一段回答是否已由中枢推送过。这种判断存在漏显示的隐患：未被订阅的后台对话答完一轮时，`Conversation.kt` 的 `withFinalAnswer` 只要发现最后一条已是文字完全相同且已输出完毕的回答，就不会补充（为了过滤重复推送或重复的 `turnFinished` 事件），结果分不清「同一段回答」和「新一轮答了同样的话」；如果连续两轮回答一字不差（例如都只答「好的」），第二轮就不会显示（仅通过代码推演发现，尚未复现）。做法：改为界面上显示的每个对话对应一份订阅，聊天窗格只是其中之一，消息条目统一由一处下发，Android 端不再靠比对文本去重；如果只想单修漏显示问题，可让 `turnFinished` 携带本轮标识，按轮次去重而非按文本去重。iOS 和桌面版只订阅聊天窗格中的那个对话，行为保持不变。另外，目前 `bg.watch` 调用一旦失败（`HubConversationBridge` 的 `scheduleLiveWatchSync`），要等到订阅列表变化或中枢重启才会重试，期间后台面板看不到回答；合并通道后可一并解决。
 - [ ] **手机版对「聊天窗格当前是哪个对话」只保留一处状态维护。** 目前应用层的 `ConversationHub.current`、Android 对话桥接层的 `activeChatTarget`（`core/hub/HubConversationBridge.kt`）和中枢的 `h.chat` 各自保存一份状态，而 `open`、`new` 请求不带对话标识，中枢只能把最后到达的请求当成聊天窗格里的对话，三处状态全靠请求顺序隐式维持一致。做法：让前台打开请求带上应用侧的对话标识并由中枢在响应中返回，或改为仅由单方维护。这项改动涉及协议调整，和「聊天窗格对话与已订阅的后台对话统一走同一条推送通道」一并设计方案（并一并考虑「先核实」中 `new` 缺对话 ID 时 `blankOpening` 不复位的问题）；落地后可一并移除「接下来做」里围绕 `activeChatTarget` 的局部防护。
