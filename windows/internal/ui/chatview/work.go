@@ -94,15 +94,7 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 	if len(all) == 0 {
 		return
 	}
-	ui.Row(c.Key("work-images")).Wrap().Gap(8).Margin(4, 0, 6, 0).MaxWidthPercent(100).Children(func() {
-		for at, im := range all {
-			if ch.waitsForTap(im) {
-				ui.Box(c.Key(at)).Children(func() { ch.remotePrompt(c, im) })
-			} else {
-				ch.opensImage(c, ui.Box(c.Key(at)), all, at).Children(func() { ch.picture(c, im) })
-			}
-		}
-	})
+	ch.imageGroupRow(c, "work-images", 4, 6, all, all, 0)
 }
 
 // workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步。

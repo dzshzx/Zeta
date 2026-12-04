@@ -161,10 +161,7 @@ func (p *Page) View(c *ui.Context) {
 		p.logView(c)
 		return
 	}
-	k := widget.Of(c)
-	widget.TitleRow(c).Children(func() {
-		ui.Text(c, locales.DiagTitle()).FontSize(widget.SizeHeadlineS).FontWeight(widget.Medium).TextColor(k.Text).Shrink(1)
-		ui.Spacer(c)
+	widget.HeaderWith(c, locales.DiagTitle(), nil, func() {
 		widget.SmallButton(c, locales.CommonRefresh()).Disabled(p.busy()).OnClick(p.Load)
 	})
 	devices := p.o.Devices()
@@ -307,15 +304,9 @@ func when(t, now time.Time) string {
 func (p *Page) fileView(c *ui.Context) {
 	v := p.open
 	k := widget.Of(c)
-	widget.TitleRow(c).Children(func() {
-		widget.IconButton(c, widget.IconBack, locales.WidgetBack()).OnClick(func() { p.open = nil })
-		ui.Text(c, fileTitle(v.f)).FontSize(widget.SizeHeadlineS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().
-			Ellipsis("…").Shrink(1)
-		ui.Spacer(c)
-		ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-			widget.SmallButton(c, locales.CommonCopy()).Disabled(v.loading || v.err != nil).OnClick(func() { c.Services().WriteClipboard(v.tail.Text) })
-			widget.SmallButton(c, locales.CommonRefresh()).Disabled(v.loading).OnClick(p.reload)
-		})
+	widget.HeaderWith(c, fileTitle(v.f), func() { p.open = nil }, func() {
+		widget.SmallButton(c, locales.CommonCopy()).Disabled(v.loading || v.err != nil).OnClick(func() { c.Services().WriteClipboard(v.tail.Text) })
+		widget.SmallButton(c, locales.CommonRefresh()).Disabled(v.loading).OnClick(p.reload)
 	})
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
 		Children(func() {

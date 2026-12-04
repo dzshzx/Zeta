@@ -295,18 +295,15 @@ func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
 	if cf == nil {
 		return
 	}
-	k := widget.Of(c)
 	title, summary, button := confirmTexts(cf)
 	ok := false
 	widget.Dialog(c, &cf.open, func() {
-		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 8, widget.DialogPadding).Gap(6).
-			Children(func() {
-				ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, summary).FontSize(widget.SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).Selectable()
-				if cf.kind == confirmRestore && cf.changes != nil {
-					changedFiles(c, cf.changes, p.state.Cwd)
-				}
+		widget.DialogTitle(c, title, summary)
+		if cf.kind == confirmRestore && cf.changes != nil {
+			ui.Box(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Children(func() {
+				changedFiles(c, cf.changes, p.state.Cwd)
 			})
+		}
 		switch {
 		case cf.changes == nil:
 		case cf.kind == confirmRestore:

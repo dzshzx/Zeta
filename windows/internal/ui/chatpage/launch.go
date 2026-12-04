@@ -57,8 +57,8 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	title := locales.ComposerLaunchTitle(h.Names.Title)
 	widget.Dialog(c, &s.open, func() {
 		k := widget.Of(c)
-		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
+		widget.DialogTitle(c, title, "")
+		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
 			if h.Caps.Sandbox {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, locales.ClaudecfgSandbox()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)

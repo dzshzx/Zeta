@@ -260,19 +260,9 @@ func (p *Page) noticeDialog(c *ui.Context) {
 
 // ---------- 和设备页同样子的小部件（COUI 的设置页：顶栏、卡片分组、列表行） ----------
 
-// pageTitle 是子页顶上的标题（widget.Header 的样子，同时是标题栏），左边是浮起的圆形返回键，右边是 actions 画的按钮
-// （用 widget.SmallButton 这类小按钮）。
+// pageTitle 是子页顶上的标题（widget.HeaderWith）。
 func pageTitle(c *ui.Context, title string, back func(), actions func()) {
-	k := widget.Of(c)
-	widget.TitleRow(c).Children(func() {
-		widget.IconButton(c, widget.IconBack, locales.WidgetBack()).OnClick(back)
-		ui.Text(c, title).FontSize(widget.SizeHeadlineS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…").
-			Shrink(1)
-		ui.Spacer(c)
-		if actions != nil {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(actions)
-		}
-	})
+	widget.HeaderWith(c, title, back, actions)
 }
 
 // body 是子页的内容：卡片后面的浅灰底，能滚动，一组组卡片。
@@ -310,22 +300,9 @@ func loadingRow(l *widget.List, text string) {
 	l.Row(widget.Row{Title: text, End: func() { widget.Spinner(c).Size(18, 18).Label(text) }})
 }
 
-// choice 是行右边的下拉（COUI 的下拉行）：labels 是给人看的，选了第 i 个交给 pick。key 是不随语言变的元素名，name 是读屏名字。
+// choice 是行右边的下拉（widget.SelectMenu）。
 func choice(c *ui.Context, key, name string, labels []string, selected int, disabled bool, pick func(int)) {
-	cur := ""
-	if selected >= 0 && selected < len(labels) {
-		cur = labels[selected]
-	}
-	widget.MenuButton(c.Key(key), func(t ui.Element) {
-		widget.Dropdown(c, t, cur)
-		t.Label(name).Disabled(disabled)
-	}, func(m *widget.Menu) {
-		for i, l := range labels {
-			if m.Choice(l, i == selected) && i != selected {
-				pick(i)
-			}
-		}
-	})
+	widget.SelectMenu(c, key, name, labels, selected, disabled, pick)
 }
 
 // muted 是卡片外面一段说明（和分组下面的说明一样：12，次要文字色，离两边 32）。
@@ -348,15 +325,11 @@ func area(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
 	return widget.TextArea(c, value, minLines, maxLines).LineHeight(1.5)
 }
 
-// dialog 是填表的对话框（widget.Dialog）：标题、fn 排的内容（离两边 24），底下 buttons 画的一排按钮
-// （widget.DialogButton，靠右，主按钮最后）。
+// dialog 是填表的对话框（widget.Dialog）：标题用 DialogTitle，内容离两边 24，底下 buttons 画一排按钮。
 func dialog(c *ui.Context, open *bool, title string, fn, buttons func()) {
 	widget.Dialog(c, open, func() {
-		k := widget.Of(c)
-		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
-			fn()
-		})
+		widget.DialogTitle(c, title, "")
+		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(fn)
 		widget.ButtonBar(c, buttons)
 	})
 }

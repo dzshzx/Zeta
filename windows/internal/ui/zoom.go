@@ -61,16 +61,17 @@ func (a *App) applyZoom(c *ui.Context) { c.SetZoom(float32(a.zoom) / 100) }
 // zoomRow 是设置「常规」外观一组里的界面缩放：下拉选一档。
 func (a *App) zoomRow(l *widget.List) {
 	c := l.Context()
+	labels := make([]string, len(zoomLevels))
+	selected := -1
+	for i, z := range zoomLevels {
+		labels[i] = percentText(z)
+		if z == a.zoom {
+			selected = i
+		}
+	}
 	l.Row(widget.Row{Icon: widget.IconSearch, Title: locales.ZoomTitle(), End: func() {
-		widget.MenuButton(c.Key("zoom"), func(t ui.Element) {
-			widget.Dropdown(c, t, percentText(a.zoom))
-			t.Label(locales.ZoomTitle())
-		}, func(m *widget.Menu) {
-			for _, z := range zoomLevels {
-				if m.Choice(percentText(z), z == a.zoom) {
-					a.setZoom(z)
-				}
-			}
+		widget.SelectMenuWithValue(c, "zoom", locales.ZoomTitle(), percentText(a.zoom), labels, selected, false, func(i int) {
+			a.setZoom(zoomLevels[i])
 		})
 	}})
 }

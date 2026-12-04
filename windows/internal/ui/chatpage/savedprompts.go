@@ -129,13 +129,13 @@ func (a *Page) promptEditor(c *ui.Context) {
 		title = locales.SavedPromptsNewTitle()
 	}
 	widget.Dialog(c, &d.open, func() {
-		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).Children(func() {
-			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
+		widget.DialogTitle(c, title, "")
+		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).Children(func() {
 			widget.LineInput(c.Key("name"), &d.name, 1).Placeholder(locales.SavedPromptsNamePlaceholder()).Label(locales.SavedPromptsName()).AutoFocus()
 			widget.LineInput(c.Key("text"), &d.text, 8).Placeholder(locales.SavedPromptsText()).Label(locales.SavedPromptsText()).MinHeight(96)
 			// 空着时不报错，「保存」变灰就够了
 			if problem != "" && d.text != "" {
-				ui.Text(c, problem).FontSize(widget.SizeBodyM).TextColor(k.Error).Padding(8, 0, 0, 0)
+				ui.Text(c, problem).FontSize(widget.SizeBodyS).TextColor(k.Error).Padding(8, 0, 0, 0)
 			}
 		})
 		widget.ButtonBar(c, func() {

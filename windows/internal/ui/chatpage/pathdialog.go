@@ -46,11 +46,9 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 	name := a.hub.Name(p.src.Backend)
 	r := d.result
 	widget.Dialog(c, &d.open, func() {
-		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).
+		widget.DialogTitle(c, locales.PathDialogTitle(name), locales.PathDialogHint())
+		ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).
 			Children(func() {
-				ui.Text(c, locales.PathDialogTitle(name)).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
-				ui.Text(c, locales.PathDialogHint()).FontSize(widget.SizeBodyS).LineHeight(1.45).
-					TextColor(k.Secondary)
 				// 查到的结果跟在输入框末尾，边框和底色连着它画
 				field := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 10, 0, 0).Radius(8).Border(1, k.Divider).Background(k.Card)
 				field.Children(func() {
