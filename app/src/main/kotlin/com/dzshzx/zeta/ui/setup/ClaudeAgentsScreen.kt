@@ -43,7 +43,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextTag
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -322,8 +321,9 @@ private fun AgentEditor(
         title = if (original == null) Strings.setupAgentsNew() else Strings.setupAgentsEdit(),
         onBack = onBack,
         actions = {
-            TopBarTextButton(
-                text = Strings.setupClaudeSave(),
+            IconActionButton(
+                icon = MiuixSymbolIcons.Ok,
+                contentDescription = Strings.setupClaudeSave(),
                 onClick = ::save,
                 enabled = valid,
                 busy = saving,

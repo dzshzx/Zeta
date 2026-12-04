@@ -17,8 +17,9 @@ import com.dzshzx.zeta.ui.chat.endConfirmSummary
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -156,7 +157,7 @@ fun SelectionHeader(
     onExit: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 8.dp),
+        modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PaneCircleButton(
@@ -174,10 +175,16 @@ fun SelectionHeader(
             maxLines = 1,
             modifier = Modifier.weight(1f),
         )
-        TopBarTextButton(
-            text = if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
-            onClick = onToggleAll,
+        FlatIconButton(
+            icon = MiuixSymbolIcons.SelectAll,
+            contentDescription =
+                if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
+            size = IconButtonSize.Large,
             enabled = canSelectAll,
+            tint =
+                if (allSelected) MiuixTheme.colorScheme.primary
+                else MiuixTheme.colorScheme.onBackground,
+            onClick = onToggleAll,
         )
     }
 }

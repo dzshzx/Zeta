@@ -30,11 +30,11 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupPositionProvider
-import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.tintFill
+import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.PlainTooltip
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
@@ -124,7 +124,10 @@ fun BarMenuButton(
 fun barChipColors(tone: Color?): BarChipColors {
     val colors = MiuixTheme.colorScheme
     return if (tone == null) {
-        BarChipColors(containerColor = colors.fill8, contentColor = colors.onSurfaceVariantSummary)
+        BarChipColors(
+            containerColor = colors.tonalFill,
+            contentColor = colors.onSurfaceVariantSummary,
+        )
     } else {
         BarChipColors(
             containerColor = colors.tintFill(tone, if (colors.isDark) 0.25f else 0.15f),

@@ -43,13 +43,14 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
@@ -143,8 +144,9 @@ fun BackgroundTasksScreen(
         onBack = onBack,
         actions = {
             if (finished)
-                TopBarTextButton(
-                    text = Strings.tasksClearFinished(),
+                IconActionButton(
+                    icon = MiuixSymbolIcons.Clear,
+                    contentDescription = Strings.tasksClearFinished(),
                     onClick = { shown.forEach { it.tasks.clearFinished() } },
                 )
         },

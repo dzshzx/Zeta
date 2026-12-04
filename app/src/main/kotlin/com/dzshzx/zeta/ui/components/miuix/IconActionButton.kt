@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -20,7 +21,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.tonalFill
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -48,6 +49,7 @@ fun IconActionButton(
     contentDescription: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    busy: Boolean = false,
     holdDownState: Boolean = false,
     backgroundColor: Color = Color.Unspecified,
     minWidth: Dp = IconButtonDefaults.MinWidth,
@@ -59,18 +61,69 @@ fun IconActionButton(
     backdrop: Backdrop? = if (LocalInGlassTopBar.current) null else LocalPageBackdrop.current,
     onClick: () -> Unit,
 ) {
+    val active = enabled && !busy
     val semanticModifier =
-        if (enabled) {
+        if (active) {
             modifier
         } else {
             modifier.semantics(mergeDescendants = true) {
                 role = Role.Button
                 disabled()
+                if (busy) this.contentDescription = contentDescription
             }
         }
-    val iconTint = if (enabled) tint else MiuixTheme.colorScheme.disabledOnSurface
+    val iconTint = if (active) tint else MiuixTheme.colorScheme.disabledOnSurface
     if (glass) {
-        val iconContent: @Composable () -> Unit = {
+        GlassIconActionButton(
+            icon = icon,
+            contentDescription = contentDescription,
+            modifier = semanticModifier,
+            active = active,
+            busy = busy,
+            iconTint = iconTint,
+            backdrop = backdrop,
+            onClick = onClick,
+        )
+        return
+    }
+    IconButton(
+        onClick = onClick,
+        modifier = semanticModifier,
+        enabled = active,
+        holdDownState = holdDownState,
+        backgroundColor = backgroundColor,
+        cornerRadius = cornerRadius,
+        minHeight = minHeight,
+        minWidth = minWidth,
+    ) {
+        if (busy) {
+            LoadingSpinner(color = MiuixTheme.colorScheme.primary)
+        } else {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = iconModifier,
+                tint = iconTint,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GlassIconActionButton(
+    icon: ImageVector,
+    contentDescription: String,
+    modifier: Modifier,
+    active: Boolean,
+    busy: Boolean,
+    iconTint: Color,
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+) {
+    val iconContent: @Composable () -> Unit = {
+        if (busy) {
+            LoadingSpinner(color = MiuixTheme.colorScheme.primary)
+        } else {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
@@ -78,38 +131,20 @@ fun IconActionButton(
                 tint = iconTint,
             )
         }
-        val handleClick = { if (enabled) onClick() }
-        if (backdrop != null) {
-            GlassIconButton(
-                onClick = handleClick,
-                modifier = semanticModifier,
-                backdrop = backdrop,
-                content = iconContent,
-            )
-        } else {
-            GlassIconButton(
-                onClick = handleClick,
-                modifier = semanticModifier,
-                content = iconContent,
-            )
-        }
-        return
     }
-    IconButton(
-        onClick = onClick,
-        modifier = semanticModifier,
-        enabled = enabled,
-        holdDownState = holdDownState,
-        backgroundColor = backgroundColor,
-        cornerRadius = cornerRadius,
-        minHeight = minHeight,
-        minWidth = minWidth,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            modifier = iconModifier,
-            tint = iconTint,
+    val handleClick = { if (active) onClick() }
+    if (backdrop != null) {
+        GlassIconButton(
+            onClick = handleClick,
+            modifier = modifier,
+            backdrop = backdrop,
+            content = iconContent,
+        )
+    } else {
+        GlassIconButton(
+            onClick = handleClick,
+            modifier = modifier,
+            content = iconContent,
         )
     }
 }
@@ -134,7 +169,7 @@ enum class IconButtonSize(val box: Dp, val icon: Dp) {
 }
 
 /**
- * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：中性浅灰底（[fill8]）、默认正文色图标，
+ * 平的图标按钮（不画成玻璃圆钮）：[size] 档位的圆，平时无底色。[selected] 是开关打开的样子：中性淡底（[tonalFill]）、默认正文色图标，
  * 全应用的「开启态」都是这一种。[backgroundColor] 只给需要常驻底色才看得清的位置（盖在图片上、悬浮胶囊上）。
  */
 @Composable
@@ -158,7 +193,7 @@ fun FlatIconButton(
         modifier = modifier,
         enabled = enabled,
         holdDownState = holdDownState,
-        backgroundColor = if (selected) colors.fill8 else backgroundColor,
+        backgroundColor = if (selected) colors.tonalFill else backgroundColor,
         minWidth = size.box,
         minHeight = size.box,
         cornerRadius = size.box / 2,

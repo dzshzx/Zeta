@@ -48,7 +48,6 @@ import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
@@ -78,7 +77,12 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         title = login?.let { Strings.chatMcpLoginTitle(it.name) } ?: Strings.chatMcpServers(),
         endAction = {
             CompositionLocalProvider(LocalInGlassTopBar provides true) {
-                if (login != null) TopBarTextButton(Strings.commonCancel(), state::closeLogin)
+                if (login != null)
+                    IconActionButton(
+                        MiuixSymbolIcons.Close1,
+                        Strings.commonCancel(),
+                        onClick = state::closeLogin,
+                    )
                 else
                     IconActionButton(
                         MiuixSymbolIcons.Refresh,

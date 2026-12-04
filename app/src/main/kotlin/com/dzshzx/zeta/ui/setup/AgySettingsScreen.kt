@@ -21,11 +21,12 @@ import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -99,8 +100,9 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         title = Strings.setupAgySettingsTitle(),
         onBack = onBack,
         actions = {
-            TopBarTextButton(
-                text = Strings.setupClaudeSave(),
+            IconActionButton(
+                icon = MiuixSymbolIcons.Ok,
+                contentDescription = Strings.setupClaudeSave(),
                 enabled = current != null,
                 busy = working,
                 onClick = ::saveFields,

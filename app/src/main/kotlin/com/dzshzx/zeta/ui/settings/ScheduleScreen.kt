@@ -57,7 +57,6 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import java.time.DayOfWeek
 import java.time.Instant
@@ -306,8 +305,9 @@ private fun TaskEditor(
             if (original == null) Strings.settingsScheduleNew() else Strings.settingsScheduleEdit(),
         onBack = onBack,
         actions = {
-            TopBarTextButton(
-                text = Strings.commonSave(),
+            IconActionButton(
+                icon = MiuixSymbolIcons.Ok,
+                contentDescription = Strings.commonSave(),
                 enabled = problem == null,
                 onClick = ::save,
             )

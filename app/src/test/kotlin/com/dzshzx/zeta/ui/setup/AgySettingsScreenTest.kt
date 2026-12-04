@@ -4,6 +4,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
@@ -69,7 +70,7 @@ class AgySettingsScreenTest : ShotTest() {
         assertFalse("sandboxProxy" in togglePatch)
 
         // 2. 点顶部「保存」：留空密码不发 password/clearPassword；空可信工作区显式发 []。
-        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        compose.onNodeWithContentDescription(Strings.setupClaudeSave()).performClick()
         awaitUi { updatePatches.size >= 2 }
         val savePatch = updatePatches[1]
         assertEquals(JsonArray(emptyList()), savePatch["trustedWorkspaces"])
@@ -100,7 +101,7 @@ class AgySettingsScreenTest : ShotTest() {
         val passwordField = SemanticsMatcher.keyIsDefined(SemanticsProperties.Password)
         compose.scrollListTo(Strings.setupAgyProxyClearPass()).scrollIntoView()
         compose.onNode(passwordField).performTextInput("s3cret")
-        compose.onNodeWithText(Strings.setupClaudeSave()).performClick()
+        compose.onNodeWithContentDescription(Strings.setupClaudeSave()).performClick()
         awaitUi { updatePatches.isNotEmpty() }
 
         val proxy = updatePatches.single()["sandboxProxy"]!!.jsonObject

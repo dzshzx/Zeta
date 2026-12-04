@@ -35,6 +35,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Mic
 import top.yukonga.miuix.kmp.icon.symbol.MindMap
 import top.yukonga.miuix.kmp.icon.symbol.More
+import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Notes
 import top.yukonga.miuix.kmp.icon.symbol.Ok
@@ -109,6 +110,7 @@ object MiuixSymbolIcons {
     val Mic by symbol { MiuixIcons.Symbol.Mic }
     val MindMap by symbol { MiuixIcons.Symbol.MindMap }
     val More by symbol { MiuixIcons.Symbol.More }
+    val MultiSelect by symbol { MiuixIcons.Symbol.MultiSelect }
     val Music1 by symbol { MiuixIcons.Symbol.Music1 }
     val Notes by symbol { MiuixIcons.Symbol.Notes }
     val Ok by symbol { MiuixIcons.Symbol.Ok }
