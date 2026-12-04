@@ -272,7 +272,7 @@ private fun FileChangeCardTop(
 private fun FileChangeCardBody(diff: FileDiff, header: Boolean) {
     Column {
         if (header) {
-            CardDivider()
+            WorkCardDivider()
             FilePathBar(path = diff.path)
         }
         ChangeBody(diff)
@@ -310,9 +310,9 @@ private fun TruncatedNote() {
     )
 }
 
-/** 卡片顶上那一行和对比之间的分隔线。 */
+/** 工作卡里标题行和展开内容之间的细线（工作过程、改动卡片都用），颜色是 [rememberWorkInk] 的边线色。 */
 @Composable
-private fun CardDivider() {
+fun WorkCardDivider() {
     Box(Modifier.fillMaxWidth().height(0.5.dp).background(rememberWorkInk().border))
 }
 

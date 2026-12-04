@@ -117,14 +117,7 @@ private fun ToolSheet(
                         kind = DialogOptionKind.Checkbox,
                     )
                 }
-                DialogTextField(
-                    value = feedback,
-                    onValueChange = { feedback = it },
-                    modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-                    hint = denyHintFor(harness),
-                    singleLine = false,
-                    maxLines = 4,
-                )
+                SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
             }
         },
     ) {
@@ -183,14 +176,7 @@ private fun PlanSheet(
                     checked = mode == "default",
                     onCheckedChange = { mode = "default" },
                 )
-                DialogTextField(
-                    value = feedback,
-                    onValueChange = { feedback = it },
-                    modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-                    hint = Strings.composerPlanFeedbackHint(),
-                    singleLine = false,
-                    maxLines = 4,
-                )
+                SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
             }
         },
     ) {
@@ -328,14 +314,7 @@ private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
         onCheckedChange = { answer.pickOther(multi) },
     )
     if (answer.otherOn) {
-        DialogTextField(
-            value = answer.other,
-            onValueChange = { answer.other = it },
-            modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-            hint = Strings.composerQuestionOtherHint(),
-            singleLine = false,
-            maxLines = 4,
-        )
+        SheetTextField(answer.other, { answer.other = it }, Strings.composerQuestionOtherHint())
     }
 }
 
@@ -355,4 +334,17 @@ private fun ChosenExtras(question: Question, preview: String?, answer: QuestionA
             maxLines = 3,
         )
     }
+}
+
+/** 面板里写一段话的输入框（拒绝或不批准时告诉 Claude 要改什么、「其他」的回答）：可以折行，最多显示四行。 */
+@Composable
+private fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint: String) {
+    DialogTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
+        hint = hint,
+        singleLine = false,
+        maxLines = 4,
+    )
 }

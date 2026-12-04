@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -247,7 +246,11 @@ private fun McpLoginBody(
         ) {
             if (view.callbackExpected) CallbackLogin(view, onOpen, onSubmit)
             else {
-                Steps(listOf(Strings.chatMcpLoginNoCallback()))
+                Text(
+                    Strings.chatMcpLoginNoCallback(),
+                    style = MiuixTheme.textStyles.body2,
+                    color = MiuixTheme.colorScheme.onSurface,
+                )
                 ButtonBar(
                     ButtonBarAction(Strings.chatMcpLoginReopen(), onClick = onOpen),
                     ButtonBarAction(
@@ -301,7 +304,7 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
     )
 }
 
-/** 编号的几步说明；只有一步时不编号。编号单占一列，一步折成几行时后面的行和第一行的字对齐（悬挂缩进）。 */
+/** 编号的几步说明（字和不用粘贴时的那一句说明一样）：编号单占一列，一步折成几行时后面的行和第一行的字对齐（悬挂缩进）。 */
 @Composable
 private fun Steps(lines: List<String>) {
     val style = MiuixTheme.textStyles.body2
@@ -309,13 +312,12 @@ private fun Steps(lines: List<String>) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         lines.forEachIndexed { index, line ->
             Row {
-                if (lines.size > 1)
-                    Text(
-                        "${index + 1}. ",
-                        style = style,
-                        color = color,
-                        modifier = Modifier.alignByBaseline(),
-                    )
+                Text(
+                    "${index + 1}. ",
+                    style = style,
+                    color = color,
+                    modifier = Modifier.alignByBaseline(),
+                )
                 Text(
                     line,
                     style = style,

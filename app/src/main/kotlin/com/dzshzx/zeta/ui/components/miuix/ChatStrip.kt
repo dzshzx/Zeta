@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -11,23 +13,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.FoldEnter
+import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusDotLabelIndent
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.overflowFade
+import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -48,14 +53,8 @@ private val ChatStripEnd = 4.dp
 private val ChatStripLine = 32.dp
 
 /**
- * 输入栏一带的面板：浮在时间线上面，是浮层这一档（[floatSurface]，不透明，阴影不会透出来），平滑圆角。输入卡片、它上方的条（[ChatStrip]）、
- * “会话在别处运行”的说明卡都用它。
- */
-@Composable fun Modifier.chatPanel(shape: Shape): Modifier = floatSurface(shape)
-
-/**
- * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点；[below] 是这一行下面的内容
- * （展开的清单）。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。
+ * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单， 用
+ * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。表面和输入卡片一样是浮层这一档（[floatSurface]）。
  */
 @Composable
 fun ChatStrip(
@@ -66,7 +65,7 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth().chatPanel(ChatStripShape)) {
+    Column(modifier = modifier.fillMaxWidth().floatSurface(ChatStripShape)) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
@@ -111,6 +110,25 @@ fun ChatStripStatusLines(
     }
 }
 
+/**
+ * 条里点开的清单（任务清单、排队的消息），放在 [ChatStrip] 的 below 里：[visible] 时折叠展开，最高 [maxHeight]，再多就在里面滚动，
+ * 上下边缘渐隐。[content] 里放 [ChatStripDivider] 和 [ChatStripItem]。
+ */
+@Composable
+fun ChatStripList(visible: Boolean, maxHeight: Dp, content: @Composable ColumnScope.() -> Unit) {
+    AnimatedVisibility(visible = visible, enter = FoldEnter, exit = FoldExit) {
+        val scroll = rememberScrollState()
+        Column(
+            Modifier.fillMaxWidth()
+                .heightIn(max = maxHeight)
+                .overflowFade(scroll, Orientation.Vertical)
+                .verticalScroll(scroll)
+                .padding(bottom = 4.dp),
+            content = content,
+        )
+    }
+}
+
 /** 条里标题行和下面清单之间、清单各行之间的分隔线，左右和条里的内容对齐。 */
 @Composable
 fun ChatStripDivider() {
@@ -135,13 +153,7 @@ fun ChatStripItem(
 ) {
     val style = MiuixTheme.textStyles.body2
     // 正文上下各让出半个「行槽高减一行字高」：一行时字在行槽正中，折成几行时第一行也在行槽正中，和记号、行尾键对齐
-    val measurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val inset =
-        remember(style, density) {
-            val line = with(density) { measurer.measure("中", style).size.height.toDp() }
-            ((ChatStripLine - line) / 2).coerceAtLeast(0.dp)
-        }
+    val inset = ((ChatStripLine - rememberLineHeight(style)) / 2).coerceAtLeast(0.dp)
     Row(
         modifier =
             modifier

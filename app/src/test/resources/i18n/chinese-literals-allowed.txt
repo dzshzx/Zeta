@@ -98,4 +98,4 @@ app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ）)》」』】 
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | $line。 | 有汉字的行补中文句号，纯外文的另补英文句点
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | 。！？；.!?;，, | 切段时认的句末标点，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ，。！？；：、（）【】《》 | 认网址结尾的中文标点，不显示
-app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/ChatStrip.kt | 中 | 量一行中文字高用的探针字，不显示
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/Remembered.kt | 中 | 量一行中文字高用的探针字，不显示

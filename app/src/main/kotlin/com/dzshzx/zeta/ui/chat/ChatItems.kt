@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -222,7 +223,10 @@ private fun OwnUserBubble(
         horizontalAlignment = Alignment.End,
     ) {
         // 图片文件和它的缩小图画成一张：画出了缩小图的文件不另画小标签（缩略图最多四张，其余的照样画小标签）
-        val files = item.files.filter { f -> item.images.take(4).none { it.original == f } }
+        val files =
+            remember(item.files, item.images) {
+                item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
+            }
         if (item.images.isNotEmpty())
             UserImages(item, last = item.text.isEmpty() && files.isEmpty())
         files.forEach { path ->
@@ -238,6 +242,14 @@ private fun OwnUserBubble(
     }
 }
 
+/** 用户消息里最多画几张缩略图。 */
+private const val UserThumbnailMax = 4
+
+/** 去掉 [originals] 里的文件：图片文件和它的缩小图算一个，画了（或数了）缩小图的文件不再单算。排队条也用。 */
+fun List<String>.withoutImageFiles(originals: List<String?>): List<String> = filterNot {
+    it in originals
+}
+
 /** 用户消息带的图片：最多四张缩略图排一行，只有一张时画大些。 */
 @Composable
 private fun UserImages(item: UserItem, last: Boolean) {
@@ -248,7 +260,7 @@ private fun UserImages(item: UserItem, last: Boolean) {
                 bottom = if (last) 0.dp else 6.dp,
             ),
     ) {
-        item.images.take(4).forEach { image ->
+        item.images.take(UserThumbnailMax).forEach { image ->
             ChatThumbnail(image, size = if (item.images.size == 1) 148.dp else 76.dp)
         }
     }
@@ -518,12 +530,8 @@ fun WorkGroup(
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },
     ) {
         Column {
-            Box(
-                Modifier.fillMaxWidth()
-                    .padding(bottom = 4.dp)
-                    .height(0.5.dp)
-                    .background(ink.border),
-            )
+            WorkCardDivider()
+            Spacer(Modifier.height(4.dp))
             item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent) }
         }
     }
