@@ -221,7 +221,7 @@ fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
  * 输入框只收得下样式、收不下行内代码的注解， 底块由输入框按 [styled] 另画。
  */
 class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
-    /** 上次着色的文字：只动了光标、选区时文字没变，不重扫（桌面版 `draftMarks.of` 同样）。 */
+    /** 上次着色的文字：只动了光标、选区时文字没变，不重扫（桌面版 `MarkdownCache.Of` 同样）。 */
     private var last: AnnotatedString? = null
 
     /** [text] 着好色的样子（[markdownSourceText]），输入框画行内代码的底块也用这一份。 */
