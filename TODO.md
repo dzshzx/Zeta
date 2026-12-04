@@ -132,6 +132,8 @@
 - [ ] **`zeta_setup_debian.sh` 安装 Node.js 时优先从官方源获取校验和。** `app/src/main/assets/zeta_setup_debian.sh` 安装 Node.js 时优先从第三方镜像 `npmmirror.com` 同源拉取 `SHASUMS256.txt` 与压缩包。做法：参照同文件 `apk` 分支，优先从官方 `nodejs.org` 获取 `SHASUMS256.txt`，大体积压缩包仍保持优先国内镜像下载的可用性策略。
 - [ ] **模型接口的报错要翻成人话。** 聊天页的出错提示和悬浮结果卡都直接显示原文（如 `API Error: 529 {"type":"overloaded_error",…}`），还会在单词中间断行。做法：由核心（`helper` 或 `hub`）识别常见报错（过载、限流、额度用完、鉴权失效、上下文超长），下发提示的种类码，原文放在参数里；三端照种类码出一句人话和出路（稍后再试、重新登录、压缩上下文），原文留在可展开的位置。
 - [ ] **对话进程没了以后，后台任务仍显示「运行中」。** 对话的 Claude Code 进程结束（闲置被收起、崩溃、被结束）后，它名下的后台任务在任务列表和详情里还是「运行中」，用时一直往上走：任务记录（`helper/tasks/board.go` 的 `Board`）在进程结束时没有更新，界面只有停止键会因为进程不在而变灰、写「对话的进程已结束」。这是数据层的问题，界面不该自己猜。做法：核心在对话进程退出时把它名下还在跑的后台任务标成已终止（结局记为已结束，结束时间取进程退出时刻）并推送给各端；三端照推来的状态显示，不再各自判断进程在不在。
+- [ ] **Android 端超长横向滚动内容左右出现纯黑渐变边。** `app/src/main/kotlin/com/dzshzx/zeta/ui/components/OverflowFade.kt` 用 `CompositingStrategy.Offscreen` 离屏图层配 `BlendMode.DstIn` 做边缘渐隐，展开大文件改动卡片（`app/src/main/kotlin/com/dzshzx/zeta/ui/chat/FileChangeCard.kt`，上限 1500 行）或长代码块/长表格（约 300 行以上）时，整块高度超过 GPU 16,384 像素离屏纹理上限，离屏层分配失败并退回主画布绘制，`DstIn` 把底色乘成纯黑渐变；未超限时也会按整块高度白占大量显存。做法：改掉全尺寸 `graphicsLayer(Offscreen)`，改为只对当前可见裁剪区做离屏合成（如 `saveLayer`），在真机/模拟器上核对超长改动卡片展开后的效果。
+- [ ] **Android 端聊天页输入区与消息列表之间改为类似顶栏的柔和过渡。** `app/src/main/kotlin/com/dzshzx/zeta/ui/chat/ChatScreen.kt` 的 `ConversationBody` 目前用 `Column` 上下切分 `ChatContent` 与底部输入区（`ConversationInput`、`ChatFindBar`、`ExternalSessionNotice`），消息滚到输入框上方会被直接硬切。做法：参照顶栏（`ChatTopBar` / `PageTopBar`）的做法改为叠层加柔和过渡，同时保证底部留白、回到底部按钮定位和键盘避让正常。
 
 ## 延后
 
