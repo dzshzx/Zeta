@@ -94,7 +94,11 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 	if h.Command != "" {
 		summary += " · " + h.Command
 	}
-	item(l, h.Name, summary, func() {
+	maxLines := 2
+	if h.ReadOnly {
+		maxLines = 0
+	}
+	l.Row(widget.Row{Title: h.Name, Summary: summary, SummaryMaxLines: maxLines, End: func() {
 		if h.ReadOnly {
 			ui.Text(c, locales.ClaudecfgAgyHookReadOnly()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Tertiary)
 			return
@@ -121,7 +125,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 			cp := h
 			s.deleting, s.deleteAsk = &cp, true
 		})
-	})
+	}})
 }
 
 // hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。

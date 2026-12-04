@@ -70,19 +70,20 @@ struct SubagentView: View {
             facts
             if let openChat {
                 Button(action: openChat) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("所属对话").font(.caption).foregroundStyle(.secondary)
-                        Text(TaskInfo.singleLine(model.state.chat?.title ?? "")).lineLimit(2)
-                    }
+                    chatRow(model.state.chat?.title ?? "")
                 }
                 .foregroundStyle(.primary)
             } else if let chatTitle = model.state.chat?.title, !chatTitle.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("所属对话").font(.caption).foregroundStyle(.secondary)
-                    Text(TaskInfo.singleLine(chatTitle)).lineLimit(2)
-                }
+                chatRow(chatTitle)
             }
             if let task, task.running { StopTaskButton(task: task) }
+        }
+    }
+
+    @ViewBuilder private func chatRow(_ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("所属对话").font(.caption).foregroundStyle(.secondary)
+            Text(title.singleLine).lineLimit(2)
         }
     }
 

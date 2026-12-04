@@ -180,7 +180,7 @@ fun RowEndIconButton(
  * `disabledOnSecondaryVariant`。只读的值也用禁用色会让人以为这一行坏了、点不了是出了问题。标题加值的一行用 `ValueRow`，它把行的 enabled 传过来。
  */
 @Composable
-fun PreferenceValue(
+fun RowScope.PreferenceValue(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
@@ -188,7 +188,7 @@ fun PreferenceValue(
 ) {
     Text(
         text = text,
-        modifier = modifier,
+        modifier = Modifier.weight(1f, fill = false).then(modifier),
         style = MiuixTheme.textStyles.body2,
         color =
             color.takeOrElse {

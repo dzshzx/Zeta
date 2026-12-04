@@ -447,11 +447,7 @@ private fun RelaysGroup(
                     onClick = if (relay.current) null else ({ onSwitch(relay) }),
                     endActions = {
                         if (relay.current)
-                            PreferenceValue(
-                                Strings.commonCurrent(),
-                                Modifier.weight(1f, fill = false),
-                                enabled = enabled,
-                            )
+                            PreferenceValue(Strings.commonCurrent(), enabled = enabled)
                         RowEndIconButton(
                             MiuixSymbolIcons.Edit,
                             Strings.settingsRelaysEdit(relay.name),

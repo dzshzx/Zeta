@@ -322,7 +322,7 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 
 func presentCommandTool(summary, command, lang string) ToolPresentation {
 	title := summary
-	if strings.ContainsAny(title, "\r\n") || len([]rune(title)) > 80 {
+	if strings.ContainsAny(title, "\r\n") || (len(title) > 80 && utf8.RuneCountInString(title) > 80) {
 		title = firstLine(title, 80)
 	}
 	if strings.TrimSpace(title) == "" {

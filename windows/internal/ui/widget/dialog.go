@@ -38,21 +38,7 @@ const DialogPadding = 24
 func Alert(c *ui.Context, open *bool, title, message string, actions ...Action) int {
 	chosen := -1
 	Dialog(c, open, func() {
-		if message == "" {
-			DialogTitle(c, title, "")
-		} else {
-			k := Of(c)
-			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text).
-				FillWidth().Padding(DialogPadding, DialogPadding, 6, DialogPadding).Shrink(0)
-			maxH := float32(360)
-			if _, winH := c.Size(); winH > 0 && winH*0.55 < maxH {
-				maxH = winH * 0.55
-			}
-			ui.Scroll(c.Key("alert-message")).FillWidth().MaxHeight(maxH).Shrink(1).Children(func() {
-				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
-					FillWidth().Padding(0, DialogPadding, 12, DialogPadding).Selectable()
-			})
-		}
+		DialogTitle(c, title, message)
 		if i := Actions(c, actions...); i >= 0 {
 			chosen = i
 			*open = false
@@ -69,7 +55,7 @@ func DialogTitle(c *ui.Context, title, message string) {
 // DialogTitleWith 同 DialogTitle，标题行右侧可放状态徽章或操作按钮。
 func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 	k := Of(c)
-	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Shrink(0).Children(func() {
+	ui.Column(c).FillWidth().Padding(DialogPadding, DialogPadding, 12, DialogPadding).Gap(6).Children(func() {
 		if right == nil {
 			ui.Text(c, title).FontSize(SizeHeadlineXS).FontWeight(SemiBold).TextColor(k.Text)
 		} else {
@@ -79,7 +65,14 @@ func DialogTitleWith(c *ui.Context, title, message string, right func()) {
 			})
 		}
 		if message != "" {
-			ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).Selectable()
+			maxH := float32(360)
+			if _, winH := c.Size(); winH > 0 && winH*0.55 < maxH {
+				maxH = winH * 0.55
+			}
+			ui.Scroll(c.Key("dialog-message")).FillWidth().MaxHeight(maxH).Shrink(1).Children(func() {
+				ui.Text(c, message).FontSize(SizeBodyS).LineHeight(1.45).TextColor(k.Secondary).
+					FillWidth().Selectable()
+			})
 		}
 	})
 }

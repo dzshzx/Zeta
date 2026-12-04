@@ -91,12 +91,12 @@ struct ChatTaskBar: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).lineLimit(1)
                     if let last = running.last {
-                        let detail = last.progress.map(TaskInfo.singleLine) ?? ""
+                        let detail = last.progress?.singleLine ?? ""
                         Text(detail.isEmpty ? last.title : detail)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     } else if let swarmTitle = chat.swarm?.title, !swarmTitle.isEmpty, !activeSwarm.isEmpty {
-                        Text(TaskInfo.singleLine(swarmTitle))
+                        Text(swarmTitle.singleLine)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
