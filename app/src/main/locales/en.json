@@ -2030,7 +2030,6 @@
   "settingsAccountsTitle": "Accounts and usage",
   "settingsAccountsTitleOnDevice": "Accounts and usage · {device}",
   "settingsAccountsLinuxNotReady": "Linux environment not ready",
-  "settingsAccountsDeviceUnavailable": "This device is unavailable right now",
   "settingsAccountsSignedOut": "Not signed in",
   "settingsAccountsSignedIn": "Signed in",
   "settingsAccountsUsedPercent": "{percent}% used",

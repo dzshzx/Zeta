@@ -14218,13 +14218,6 @@ object Strings {
     fun settingsAccountsLinuxNotReady(): String = catalog.say("settingsAccountsLinuxNotReady")
 
     /**
-     * 「此设备当前不可用」
-     *
-     * 远程设备「账号与额度」一行的摘要：连不上或已断开。
-     */
-    fun settingsAccountsDeviceUnavailable(): String = catalog.say("settingsAccountsDeviceUnavailable")
-
-    /**
      * 「未登录」
      *
      * 「账号与额度」一行的摘要：那台设备上的 Claude Code 没登录。

@@ -80,12 +80,10 @@ private fun entryAccount(
     }
 }
 
-/** 入口的摘要：用不了的原因、查询中、未登录、中转名，或登录着的邮箱。 */
-private fun entrySummary(backend: String, ready: Boolean, account: EntryAccount?): String =
+/** 入口的摘要：用不了的原因（[problem]）、查询中、未登录、中转名，或登录着的邮箱。 */
+private fun entrySummary(problem: String?, account: EntryAccount?): String =
     when {
-        !ready ->
-            if (backend == Backends.LOCAL) Strings.settingsAccountsLinuxNotReady()
-            else Strings.settingsAccountsDeviceUnavailable()
+        problem != null -> problem
         account == null -> Strings.commonReading()
         account.relay != null -> Strings.settingsAccountsRelayEntry(account.relay)
         !account.loggedIn -> Strings.settingsAccountsSignedOut()
@@ -112,7 +110,7 @@ internal fun AccountsEntry(
     // 摘要只放账号，最要紧的额度窗口用了多少放右侧（按紧张程度上色）；是哪个窗口点进去看，摘要才不折行
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
-        summary = entrySummary(backend, ready, account),
+        summary = entrySummary(unusableReason(hub, backend, ready), account),
         startAction = { SettingsIcon(MiuixSymbolIcons.ContactsBook, enabled = ready) },
         endActions = {
             // 在用中转时没有订阅额度，也不显示上一个账号留下的数
@@ -470,3 +468,11 @@ private fun RelaysGroup(
         }
     }
 }
+
+/** 设备用不了时入口上写的原因：手机本机是 Linux 环境没就绪，远程主机和设备页别的行同一种说法（[hostProblem]，如「已断开」）。 */
+private fun unusableReason(hub: ConversationHub, backend: String, ready: Boolean): String? =
+    when {
+        ready -> null
+        backend == Backends.LOCAL -> Strings.settingsAccountsLinuxNotReady()
+        else -> hostProblem(hub, backend)?.first
+    }
