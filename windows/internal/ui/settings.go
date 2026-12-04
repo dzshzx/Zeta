@@ -250,7 +250,9 @@ func (a *App) setTheme(i int) {
 	}
 	if err := a.hub.Settings().SetDark(dark); err != nil {
 		a.say(locales.CommonSaveFailed(), err.Error())
+		return
 	}
+	a.Window.SetTheme(dark)
 }
 
 // dark 是界面用不用深色：设置里选了就照选的，跟随系统时照 system。

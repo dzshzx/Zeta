@@ -53,6 +53,21 @@ func (w desktopWindow) ButtonsOverDark(on bool) {
 	}
 }
 
+// SetTheme 把应用的外观选择同步给 mygo，让系统窗口按钮和原生菜单跟着换深浅。
+func (w desktopWindow) SetTheme(dark *bool) {
+	mygo.Theme.SetSource(themeSource(dark))
+}
+
+func themeSource(dark *bool) mygo.ThemeSource {
+	if dark == nil {
+		return mygo.ThemeSystem
+	}
+	if *dark {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
+}
+
 // mygoLanguage 是界面语言的选择（设置「常规」的「语言」）：mygo 选了就换（窗口重画、OnLocaleChanged），记在用户数据目录里下次照旧。
 type mygoLanguage struct{}
 
