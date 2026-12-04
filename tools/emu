@@ -31,23 +31,40 @@ pid_poll=30 # 关机进程隔多少秒看一次登记的进程还在不在
 holds=$dir/zeta-emu.holds       # 登记：一人一个文件，内容是「pid <进程号> <启动时刻>」或「until <到期时刻>」
 ended=$dir/zeta-emu.ended       # 最近一次有登记结束的时刻（秒）
 stop_at=$dir/zeta-emu.stop-at   # 安排好的关机时刻：关机进程在等时才有
+lock=$dir/zeta-emu.lock
 stopper_lock=$dir/zeta-emu.stopper.lock
 stop_log=$dir/zeta-emu-stop.log # 到点关机的记录
 
+emu_lock() { exec 9>"$lock"; flock 9; }
+emu_unlock() { exec 9>&-; }
+read_stop_at() {
+  local v=''
+  IFS= read -r v 2>/dev/null <"$stop_at" || true
+  printf '%s' "$v"
+}
+
 # 监听控制台端口的就是模拟器进程，按端口找，不靠 $!
-emu_pid() { ss -Hltnp "sport = :$PORT" | grep -oE 'pid=[0-9]+' | head -n 1 | cut -d= -f2 || true; }
+emu_pid() {
+  local out
+  out=$(ss -Hltnp "sport = :$PORT" 2>/dev/null) || return 0
+  [[ $out =~ pid=([0-9]+) ]] && printf '%s' "${BASH_REMATCH[1]}" || true
+}
 booted() { [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; }
 is_root() { [[ $(adb shell id -u 2>/dev/null | tr -d '\r') == 0 ]]; }
 
 host_proxy=${https_proxy:-${http_proxy:-}}
 # 开着的模拟器带的代理；别的项目（比如抓包）用别的 -http-proxy 开它时，Zeta 的联网都经那个代理
 running_proxy() {
-  local pid
-  pid=$(emu_pid)
-  [[ -n $pid ]] && tr '\0' '\n' <"/proc/$pid/cmdline" | grep -A1 -x -- -http-proxy | tail -n +2 || true
+  local pid=${1:-}
+  [[ -n $pid ]] || pid=$(emu_pid)
+  [[ -n $pid ]] && tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" | grep -A1 -x -- -http-proxy | tail -n +2 || true
 }
 # 开着的是不是这里按本机配置开的（带宿主代理）：只有这样的才按登记关机
-ours() { [[ $(running_proxy) == "$host_proxy" ]]; }
+ours() {
+  local pid=${1:-}
+  [[ -n $pid ]] || pid=$(emu_pid)
+  [[ -n $pid && -r /proc/$pid/cmdline ]] && [[ $(running_proxy "$pid") == "$host_proxy" ]]
+}
 
 # 关机：模拟器自己先存快照，最多等 90 秒（存 4G 内存的快照约 20 秒）
 stop_emu() {
@@ -66,15 +83,24 @@ hold_name() {
   printf '%s' "${n:0:64}"
 }
 # 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错
-proc_start() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+proc_start() {
+  local s fields
+  [[ -r /proc/$1/stat ]] || return 0
+  IFS= read -r s 2>/dev/null <"/proc/$1/stat" || return 0
+  read -ra fields <<<"${s##*) }"
+  printf '%s' "${fields[19]:-}"
+}
 
 hold_until() { # hold_until <名字>
   mkdir -p "$holds"
   echo "until $((EPOCHSECONDS + hold_min * 60))" >"$holds/$1"
 }
 hold_pid() { # hold_pid <名字> <进程号>
+  local st
+  st=$(proc_start "$2")
+  [[ -n $st ]] || return 1
   mkdir -p "$holds"
-  echo "pid $2 $(proc_start "$2")" >"$holds/$1"
+  echo "pid $2 $st" >"$holds/$1"
 }
 
 mark_ended() { # mark_ended [时刻]：记下有登记结束，取较晚的
@@ -90,8 +116,9 @@ prune_holds() {
   live_holds=0 live_pids=0 last_until=0
   for f in "$holds"/*; do
     [[ -f $f ]] || continue
-    read -r kind a b <"$f" || true
-    if [[ $kind == pid && -n $a && $(proc_start "$a") == "$b" ]]; then
+    kind='' a='' b=''
+    read -r kind a b 2>/dev/null <"$f" || continue
+    if [[ $kind == pid && -n $a && -n $b && $(proc_start "$a") == "$b" ]]; then
       live_pids=$((live_pids + 1))
     elif [[ $kind == until && $a =~ ^[0-9]+$ ]] && ((a > EPOCHSECONDS)); then
       ((a <= last_until)) || last_until=$a
@@ -105,12 +132,13 @@ prune_holds() {
 }
 
 release() { # release <名字>
-  exec 9>"$dir/zeta-emu.lock"
-  flock 9
-  rm -f "$holds/$1"
-  mark_ended
-  [[ $(cat "$stop_at" 2>/dev/null) == stopping ]] || rm -f "$stop_at"
-  exec 9>&-
+  emu_lock
+  if [[ -e $holds/$1 ]]; then
+    rm -f "$holds/$1"
+    mark_ended
+    rm -f "$stop_at"
+  fi
+  emu_unlock
   schedule_stop
 }
 
@@ -119,8 +147,9 @@ release() { # release <名字>
 # 安排关机：起一个关机进程（只留一个），它等到「没有登记、最后一份结束满宽限期」时关机。开机和撤登记时都安排：
 # 登记的进程被强杀、来不及撤登记，或按时限的登记到期没人撤，也照样到点关。单独一个小分组，在 / 下跑，不攥调用方的锁和输出管道
 schedule_stop() {
-  local self
-  [[ -n $(emu_pid) ]] && ours || return 0
+  local self pid
+  pid=$(emu_pid)
+  [[ -n $pid ]] && ours "$pid" || return 0
   # 已经有关机进程在等就不再起（每次 start 都来安排，省掉起分组的开销）
   flock -n "$stopper_lock" true 2>/dev/null || return 0
   self=$(realpath "$0")
@@ -130,14 +159,19 @@ schedule_stop() {
 
 stop_later() {
   local pid due last wait
-  while pid=$(emu_pid) && [[ -n $pid ]] && ours; do
-    exec 9>"$dir/zeta-emu.lock"
-    flock 9 # 和 start 互斥：不在别人登记、开机的当口关
+  while :; do
+    emu_lock # 和 start 互斥：不在别人登记、开机的当口关
+    pid=$(emu_pid)
+    if [[ -z $pid ]] || ! ours "$pid"; then
+      rm -f "$stop_at"
+      emu_unlock
+      return 0
+    fi
     prune_holds
     if ((live_pids > 0)); then
       # 有进程登记着：隔一阵看它们还在不在，被强杀的下一轮就清掉、记为结束
       rm -f "$stop_at"
-      exec 9>&-
+      emu_unlock
       sleep "$pid_poll"
       continue
     fi
@@ -150,17 +184,18 @@ stop_later() {
       echo stopping >"$stop_at"
       stop_emu "$pid" || msg="关模拟器（进程 $pid）90 秒没关掉"
       printf '%(%F %T)T 最后一份登记结束满 %s 秒，%s\n' -1 "$grace" "$msg" >>"$stop_log"
-      break
+      rm -f "$stop_at"
+      emu_unlock
+      return 0
     fi
     echo "$due" >"$stop_at"
-    exec 9>&-
+    emu_unlock
     # 分段睡（每次至多 pid_poll 秒），中途提前 release、新登记或模拟器退出都能及时响应
     wait=$((due - EPOCHSECONDS))
     ((wait <= pid_poll)) || wait=$pid_poll
     ((wait > 0)) || wait=1
     sleep "$wait"
   done
-  rm -f "$stop_at"
 }
 
 # ---- 开机 ----
@@ -183,10 +218,13 @@ avd() {
 start() { # start [<登记的名字> <进程号>]
   # adb 服务先在 / 下起好：由后面的调用顺带拉起的话，它的工作目录会留在调用方的工作树里，那棵树就回收不了
   (cd / && exec "$ANDROID_HOME/platform-tools/adb" start-server) >/dev/null 2>&1 </dev/null
-  exec 9>"$dir/zeta-emu.lock"
-  flock 9 # 几个同时来时只开一次；正在到点关机时等它关完再开
+  emu_lock # 几个同时来时只开一次；正在到点关机时等它关完再开
   if [[ -n ${2:-} ]]; then
-    hold_pid "$1" "$2"
+    if ! hold_pid "$1" "$2"; then
+      emu_unlock
+      echo "登记的进程 $2 已退出，不开模拟器" >&2
+      return 1
+    fi
   elif [[ -z ${ZETA_PHONE_TICKET:-} ]]; then
     hold_until "$(hold_name)"
   fi
@@ -209,7 +247,7 @@ start() { # start [<登记的名字> <进程号>]
       DISPLAY=$WINDOW exec "${OWN_SCOPE[@]}" setsid "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$PORT" -no-audio -no-boot-anim \
       "${gpu[@]}" "${window[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 9>&- &
   fi
-  exec 9>&-
+  emu_unlock
   local i
   for ((i = 0; i < 180; i++)); do booted && break; sleep 1; done
   booted || { echo "模拟器 3 分钟没开机完成，看 $dir/zeta-emu.log" >&2; exit 1; }
@@ -241,50 +279,73 @@ hold() { # hold [-- <命令…>]
 }
 
 status() {
-  local pid f kind a b
+  local pid f kind a b stop_val
+  local -a live_lines=()
   pid=$(emu_pid)
   [[ -n $pid ]] || { echo "模拟器没开"; return 0; }
   # 正在关：进程退出途中读不到它的启动参数，下面的判断都不准
-  [[ $(cat "$stop_at" 2>/dev/null) != stopping ]] || { echo "模拟器正在存快照关机（进程 $pid）"; return 0; }
+  [[ $(read_stop_at) == stopping ]] && { echo "模拟器正在存快照关机（进程 $pid）"; return 0; }
   local s="模拟器开着（进程 $pid）"
   booted && s+="，已开机" || s+="，还在开机"
   is_root && s+="，adbd 是 root"
-  ours || s+="，代理是「$(running_proxy)」（别的项目开的，这里不管关机）"
+  ours "$pid" || s+="，代理是「$(running_proxy "$pid")」（别的项目开的，这里不管关机）"
   echo "$s"
-  prune_holds
-  if ((live_holds == 0)); then
-    if [[ -s $stop_at ]]; then
-      printf '没有登记，%(%T)T 存快照关机\n' "$(<"$stop_at")"
+  # 只读统计当前有效登记，不删文件也不改 $ended，避免与并发 start/stop_later 互相踩踏
+  for f in "$holds"/*; do
+    [[ -f $f ]] || continue
+    kind='' a='' b=''
+    read -r kind a b 2>/dev/null <"$f" || continue
+    if [[ $kind == pid && -n $a && -n $b && $(proc_start "$a") == "$b" ]]; then
+      live_lines+=("$(printf '  %-36s 进程 %s' "$(basename "$f")" "$a")")
+    elif [[ $kind == until && $a =~ ^[0-9]+$ ]] && ((a > EPOCHSECONDS)); then
+      live_lines+=("$(printf '  %-36s 到 %(%H:%M)T' "$(basename "$f")" "$a")")
+    fi
+  done
+  if ((${#live_lines[@]} == 0)); then
+    stop_val=$(read_stop_at)
+    if [[ $stop_val == stopping ]]; then
+      echo "模拟器正在存快照关机（进程 $pid）"
+    elif [[ $stop_val =~ ^[0-9]+$ ]]; then
+      printf '没有登记，%(%T)T 存快照关机\n' "$stop_val"
     else
       echo "没有登记"
     fi
     return 0
   fi
   echo "登记："
-  for f in "$holds"/*; do
-    [[ -f $f ]] || continue
-    read -r kind a b <"$f" || true
-    if [[ $kind == pid ]]; then
-      printf '  %-36s 进程 %s\n' "$(basename "$f")" "$a"
-    else
-      printf '  %-36s 到 %(%H:%M)T\n' "$(basename "$f")" "$a"
-    fi
-  done
+  printf '%s\n' "${live_lines[@]}"
   echo "没人登记时 $grace 秒后关机"
 }
 
 stop() { # stop [--force]
-  local pid others
+  local pid others rc=0
+  emu_lock
   pid=$(emu_pid)
-  [[ -n $pid ]] || { echo "模拟器没开"; return 0; }
+  if [[ -z $pid ]]; then
+    emu_unlock
+    echo "模拟器没开"
+    return 0
+  fi
   if [[ ${1:-} != --force ]]; then
     prune_holds
     others=$live_holds
     [[ ! -f $holds/$(hold_name) ]] || others=$((others - 1))
-    ((others <= 0)) || { status >&2; echo "还有别人登记着，不关；确实要关加 --force" >&2; return 1; }
+    if ((others > 0)); then
+      emu_unlock
+      status >&2
+      echo "还有别人登记着，不关；确实要关加 --force" >&2
+      return 1
+    fi
   fi
-  rm -rf "$holds" "$stop_at"
-  stop_emu "$pid" && { echo "关了"; return 0; }
+  rm -rf "$holds" "$ended" "$stop_at"
+  echo stopping >"$stop_at"
+  stop_emu "$pid" || rc=1
+  rm -f "$stop_at"
+  emu_unlock
+  if ((rc == 0)); then
+    echo "关了"
+    return 0
+  fi
   echo "模拟器 90 秒没关掉（进程 $pid）" >&2
   return 1
 }

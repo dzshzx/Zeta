@@ -60,7 +60,7 @@ took() { awk -v a="$1" -v b="$(t)" 'BEGIN { printf "%.1f", b - a }'; }
 # 构建在拿租约之前，这些时间不占设备；模拟器从快照恢复的十几秒藏在构建里（同 tools/phone-run）
 "$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
 emu_boot=$!
-trap '"$ZETA_ROOT/tools/emu" release --pid $$' EXIT
+trap '[[ -z $emu_boot ]] || wait "$emu_boot" 2>/dev/null || true; "$ZETA_ROOT/tools/emu" release --pid $$' EXIT
 if [[ -n $build ]]; then
   t0=$(t)
   tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebug
@@ -75,7 +75,8 @@ for c in "${classes[@]:-all}"; do
   break
 done
 for apk in $APP_APK $TEST_APK; do [[ -f $apk ]] || { echo "没有 $apk：去掉 --no-build 重新构建" >&2; exit 1; }; done
-wait "$emu_boot" || { cat "$OUT/emu-start.log"; exit 1; }
+wait "$emu_boot" || { emu_boot=''; cat "$OUT/emu-start.log"; exit 1; }
+emu_boot=''
 rm -f "$OUT/emu-start.log"
 
 start=$SECONDS
