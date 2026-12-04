@@ -42,7 +42,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 按钮、胶囊、菜单与对话框
 
-- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；按钮贴着一列内容的边放时，用这一档的 `inset`（外框比图标每边多出的一圈）让出去，图标的边才和那一列对齐；`selected` 是全应用唯一的开启态样子（主题色浅底加主题色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
+- `IconActionButton`、`FlatIconButton`、`CopyIconButton`（`IconActionButton.kt`）：只放一个图标的按钮。`IconActionButton` 参数照 Miuix 的 `IconButton`（顶栏的新建、刷新、返回，在顶栏里是玻璃圆钮）；`FlatIconButton(size)` 是平的小圆钮（查找栏、消息下方、排队条），`size` 选 `IconButtonSize` 的四档之一（`Mini`、`Small`、`Medium`、`Large`），不传数；按钮贴着一列内容的边放时，用这一档的 `inset`（外框比图标每边多出的一圈）让出去，图标的边才和那一列对齐；`selected` 是全应用唯一的开启态样子（中性浅灰圆底加正文色图标）；`CopyIconButton` 是点了复制、短暂显示对勾的复制键。图标按钮都从这三个建，不直接用 Miuix 的 `IconButton`、`GlassIconButton`。
 - `ButtonBar`、`ButtonBarAction`、`ButtonRole`（`ButtonBar.kt`）：页面、卡片、对话框里所有带字的按钮排，平分整行、次要在左主操作在右，只有一个时就是整行宽的按钮；角色是普通、主操作（主题色底）、危险（普通的底、红字），`busy` 时转圈并禁用。对话框和玻璃底部面板（`OnGlassPanel`）里画玻璃按钮，别处画 Miuix 的普通文字按钮，调用处不选。
 - `TopBarTextButton`、`LinkText`：顶栏右边的文字按钮（保存、清除已结束；在玻璃顶栏里是一直显出底色的胶囊，带返回钮那档阴影）；一句可点的主题色文字（对话框、卡片里不值得占一个按钮的次要操作）。
 - 小胶囊（`Pill.kt`）：一小块胶囊形淡底里放几个字，可带前置图标。按用户能怎么用分三种，外形一样（32dp 高、`fill8` 底、footnote1 字），只在交互和选中色上不同：`SelectPill` 可选中（一排筛选项、开关、多选的星期几），选中时主题色实底加反白字；`ActionPill` 点了做一件事（跳到某个目录、载入更早的消息、行尾的登录和重连），可以有载入态 `loading`，一处里最主要的那个动作加 `primary`（主题色实底）；`LabelPill` 只展示（文件名、图片取不到这类说明），可以点了复制，可带尾部内容。胶囊统一限宽 240dp（`PillMaxWidth`），`SelectPill` 窄一档是 160dp（一排里并列几个，长名字也要给旁边留出位置），字放不下时省略。`TextTag` 是比胶囊小一档的纯文字标签，标在名字旁边说明属性（频道、工具名，`mono` 用等宽字）。
@@ -113,7 +113,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 ## 侧栏的会话列表
 
 - 主列表在「最新回答」（默认）或「发起时间」下分「置顶 / 今天 / 更早」三组，切到「手动排序」（`manual`）后分「置顶 / 对话」两组；看归档时只有「已归档」一组。排序规则只在中枢（`hub/order.go`，见 `docs/desktop.md`「界面」）：`state` 推来的 `sessions` 已经排好，每行的 `today` 标着归不归「今天」，手机照这个先后和标记分组，不自己排、不自己比时间。
-- 换排法的入口是列表第一组标题那一行右边的排序按钮（`ui/pane/SessionSortButton.kt`，常显，读屏念「排序」和当前的排法），点开玻璃菜单列三种，当前的打勾。处于手动排序且至少有一组包含两条及以上会话时，排序按钮左侧出现同尺寸的线性调序图标（菜单底部未在调序态时也列出「调整顺序」）：点击原地开启调序态（`ui/pane/SessionReorder.kt`），页面顶栏、底栏与行内状态均保持原样，行上没有把手，列表开头多一句怎么拖、怎么结束，图标原地变为浅蓝圆底的主题蓝对勾，短长按任意可拖动会话行即可浮起并在同组内拖动换位（轻滑照常滚动列表），松手时列表先把它挪到落点，再经中枢 `move` 改位置（新位置由中枢算、记到对应主机，排好的列表随后推来）；再次点击对勾、按返回键、搜索或收起侧栏自动退出。排序偏好随设置备份保存。
+- 换排法的入口是列表第一组标题那一行右边的排序按钮（`ui/pane/SessionSortButton.kt`，常显，读屏念「排序」和当前的排法），点开玻璃菜单列三种，当前的打勾。处于手动排序且至少有一组包含两条及以上会话时，排序按钮左侧出现同尺寸的线性调序图标（菜单底部未在调序态时也列出「调整顺序」）：点击原地开启调序态（`ui/pane/SessionReorder.kt`），页面顶栏、底栏与行内状态均保持原样，行上没有把手，列表开头多一句怎么拖、怎么结束，图标原地变为中性浅灰圆底的对勾，短长按任意可拖动会话行即可浮起并在同组内拖动换位（轻滑照常滚动列表），松手时列表先把它挪到落点，再经中枢 `move` 改位置（新位置由中枢算、记到对应主机，排好的列表随后推来）；再次点击对勾、按返回键、搜索或收起侧栏自动退出。排序偏好随设置备份保存。
 - 长按会话行弹出精简菜单：第一组为「置顶 / 取消置顶」「重命名」「归档 / 取消归档」和「结束」（仅运行中显示），分隔线下为「更多」二级菜单（含「选择」「复制链接」「导出」「分享」及分隔线下的红色「删除」）。「复制链接」复用中枢生成的侧栏会话链接（`session_link`）。
 
 ## 聊天页的图片
