@@ -133,6 +133,7 @@ func nonBlank(o *object, key string) string {
 // memorySettings 是 settings.json 里记忆页关心的几项。
 type memorySettings struct {
 	autoMemory bool
+	autoDream  bool   // autoDreamEnabled 自动整理记忆开关
 	forcedOff  bool   // env 里设了 CLAUDE_CODE_DISABLE_AUTO_MEMORY，开关不起作用
 	customDir  string // autoMemoryDirectory 原样的值
 }
@@ -141,6 +142,9 @@ func memorySettingsOf(s *object) memorySettings {
 	m := memorySettings{autoMemory: true}
 	if b, ok := s.vals["autoMemoryEnabled"].(bool); ok {
 		m.autoMemory = b
+	}
+	if b, ok := s.vals["autoDreamEnabled"].(bool); ok {
+		m.autoDream = b
 	}
 	if env := s.obj("env"); env != nil {
 		v, _ := env.str("CLAUDE_CODE_DISABLE_AUTO_MEMORY")

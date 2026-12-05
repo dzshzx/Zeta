@@ -31,10 +31,20 @@ type SyncedSkill struct {
 	Enabled     bool   `json:"enabled"`
 }
 
+// Command 是 ~/.claude/commands/ 或 <project>/.claude/commands/ 下的一个自定义斜杠命令。
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Scope       string `json:"scope"` // "user" | "project"
+	File        string `json:"file"`
+}
+
 // Skills 是 Skills 页的内容。
 type Skills struct {
-	User   []Skill       `json:"user"`
-	Synced []SyncedSkill `json:"synced"`
+	User     []Skill       `json:"user"`
+	Synced   []SyncedSkill `json:"synced"`
+	Project  []Skill       `json:"project,omitempty"`  // 项目级 .claude/skills/
+	Commands []Command     `json:"commands,omitempty"` // 用户级 ~/.claude/commands/ 与项目级 .claude/commands/
 }
 
 func (s *Store) skillsRoot() string { return s.spec.skillsDir(s.Home()) }
@@ -81,6 +91,48 @@ func (s *Store) claudeSkills(cwd string) Skills {
 	}
 	slices.SortFunc(out.User, func(a, b Skill) int { return cmp.Compare(a.Name, b.Name) })
 	slices.SortFunc(out.Synced, func(a, b SyncedSkill) int { return cmp.Compare(a.Name, b.Name) })
+
+	cmds := readCommandDir(commandsDir(s.Home()), "user")
+	if strings.TrimSpace(cwd) != "" {
+		if wsRoot := claudeWorkspaceRoot(cwd, s.Home()); wsRoot != "" && wsRoot != s.Home() {
+			projSkills := readSkillDir(wsRoot+"/.claude/skills", settings, func(name string) bool { return strings.HasPrefix(name, ".") })
+			slices.SortFunc(projSkills, func(a, b Skill) int { return cmp.Compare(a.Name, b.Name) })
+			if len(projSkills) > 0 {
+				out.Project = projSkills
+			}
+			cmds = append(cmds, readCommandDir(wsRoot+"/.claude/commands", "project")...)
+		}
+	}
+	if len(cmds) > 0 {
+		slices.SortFunc(cmds, func(a, b Command) int {
+			if c := cmp.Compare(a.Name, b.Name); c != 0 {
+				return c
+			}
+			return cmp.Compare(a.Scope, b.Scope)
+		})
+		out.Commands = cmds
+	}
+	return out
+}
+
+func readCommandDir(dir, scope string) []Command {
+	var out []Command
+	for _, rel := range agentFiles(dir, "", 0) {
+		head, _, ok := readHead(dir+"/"+rel, 8192)
+		if !ok {
+			continue
+		}
+		text, _, _ := splitFront(string(head))
+		meta := parseFront(text)
+		name := strings.TrimSuffix(rel, ".md")
+		name = strings.ReplaceAll(name, "/", ":")
+		out = append(out, Command{
+			Name:        name,
+			Description: meta.get("description"),
+			Scope:       scope,
+			File:        rel,
+		})
+	}
 	return out
 }
 

@@ -29,12 +29,14 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.setToolPermission": withParams(setDefaultToolPermission),
 	"config.defaults.setEffort":         withParams(setDefaultEffort),
 	"config.defaults.setCompactWindow":  withParams(setCompactWindow),
+	"config.defaults.setAutoCompact":    withParams(setAutoCompact),
 
-	"config.memory.read":      withParams(readMemory),
-	"config.memory.readFile":  withParams(readMemoryFile),
-	"config.memory.writeFile": withParams(writeMemoryFile),
-	"config.memory.delete":    withParams(deleteMemory),
-	"config.memory.setAuto":   withParams(setAutoMemory),
+	"config.memory.read":         withParams(readMemory),
+	"config.memory.readFile":     withParams(readMemoryFile),
+	"config.memory.writeFile":    withParams(writeMemoryFile),
+	"config.memory.delete":       withParams(deleteMemory),
+	"config.memory.setAuto":      withParams(setAutoMemory),
+	"config.memory.setAutoDream": withParams(setAutoDream),
 
 	"config.skills.list": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
 		Cwd string `json:"cwd"`
@@ -53,12 +55,15 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.agents.save":   withParams(saveAgent),
 	"config.agents.delete": withParams(deleteAgent),
 
-	"config.permissions.read":    withParams(readPermissions),
-	"config.permissions.setTool": withParams(setToolPermission),
-	"config.permissions.add":     withParams(addPermissionRule),
-	"config.permissions.remove":  withParams(removePermissionRule),
-	"config.permissions.replace": withParams(replacePermissionRule),
-	"config.permissions.bulk":    withParams(bulkPermission),
+	"config.permissions.read":                        withParams(readPermissions),
+	"config.permissions.setTool":                     withParams(setToolPermission),
+	"config.permissions.add":                         withParams(addPermissionRule),
+	"config.permissions.remove":                      withParams(removePermissionRule),
+	"config.permissions.replace":                     withParams(replacePermissionRule),
+	"config.permissions.bulk":                        withParams(bulkPermission),
+	"config.permissions.setAutoMode":                 withParams(setAutoMode),
+	"config.permissions.setAdditionalDirectories":    withParams(setAdditionalDirectories),
+	"config.permissions.setDisableBypassPermissions": withParams(setDisableBypassPermissions),
 
 	"config.mcp.list":     withParams(listMcp),
 	"config.mcp.status":   withParams(mcpStatus),
@@ -94,6 +99,11 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 		Name string `json:"name"`
 	}) (any, error) {
 		return s.UninstallPlugin(ctx, p.Name)
+	}),
+	"config.plugins.update": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
+		Name string `json:"name"`
+	}) (any, error) {
+		return s.UpdatePlugin(ctx, p.Name)
 	}),
 	"config.hooks.read": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
 		Cwd string `json:"cwd"`
@@ -223,6 +233,12 @@ func setCompactWindow(ctx context.Context, s *claudecfg.Store, p struct {
 	return s.SetCompactWindow(ctx, p.Value)
 }
 
+func setAutoCompact(ctx context.Context, s *claudecfg.Store, p struct {
+	Value bool `json:"value"`
+}) (any, error) {
+	return s.SetAutoCompactEnabled(ctx, p.Value)
+}
+
 // ---------- 记忆 ----------
 
 type pathParams struct {
@@ -264,6 +280,12 @@ func setAutoMemory(_ context.Context, s *claudecfg.Store, p struct {
 	On bool `json:"on"`
 }) (any, error) {
 	return nil, s.SetAutoMemory(p.On)
+}
+
+func setAutoDream(_ context.Context, s *claudecfg.Store, p struct {
+	On bool `json:"on"`
+}) (any, error) {
+	return nil, s.SetAutoDream(p.On)
 }
 
 // ---------- Skills ----------
@@ -372,6 +394,39 @@ func bulkPermission(_ context.Context, s *claudecfg.Store, p struct {
 		return nil, errConfigParams
 	}
 	rules, err := s.SetGroupPermission(p.Group, p.Enable)
+	return permissionsView(s, p.viewParams, rules, err)
+}
+
+func setAutoMode(_ context.Context, s *claudecfg.Store, p struct {
+	viewParams
+	AutoMode *claudecfg.AutoModeConfig `json:"autoMode"`
+}) (any, error) {
+	if _, err := s.SetAutoMode(p.AutoMode); err != nil {
+		return nil, err
+	}
+	rules, err := s.Permissions()
+	return permissionsView(s, p.viewParams, rules, err)
+}
+
+func setAdditionalDirectories(_ context.Context, s *claudecfg.Store, p struct {
+	viewParams
+	Directories []string `json:"directories"`
+}) (any, error) {
+	if _, err := s.SetAdditionalDirectories(p.Directories); err != nil {
+		return nil, err
+	}
+	rules, err := s.Permissions()
+	return permissionsView(s, p.viewParams, rules, err)
+}
+
+func setDisableBypassPermissions(_ context.Context, s *claudecfg.Store, p struct {
+	viewParams
+	Value string `json:"value"`
+}) (any, error) {
+	if _, err := s.SetDisableBypassPermissionsMode(p.Value); err != nil {
+		return nil, err
+	}
+	rules, err := s.Permissions()
 	return permissionsView(s, p.viewParams, rules, err)
 }
 

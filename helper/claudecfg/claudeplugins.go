@@ -1,0 +1,112 @@
+package claudecfg
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"os"
+	"os/exec"
+	"strings"
+)
+
+// runClaudePluginCmd 可在单元测试中替换，避免依赖宿主真实 `claude` 命令。
+var runClaudePluginCmd = defaultRunClaudePluginCmd
+
+func defaultRunClaudePluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {
+	bin := cmp.Or(strings.TrimSpace(os.Getenv("ZETA_CLAUDE_BIN")), "claude")
+	cmd := exec.CommandContext(ctx, bin, append([]string{"plugin"}, args...)...)
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "HOME=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "HOME="+home)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err := cmd.Run()
+	if err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		if msg != "" {
+			return nil, rawError(msg)
+		}
+		return nil, err
+	}
+	return stdout.Bytes(), nil
+}
+
+type claudePluginRaw struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	Description string `json:"description"`
+	Summary     string `json:"summary"`
+	DisplayName string `json:"displayName"`
+	Enabled     bool   `json:"enabled"`
+	Source      string `json:"source"`
+	Scope       string `json:"scope"`
+}
+
+func parseClaudePluginList(raw []byte) ([]AgyPlugin, error) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return []AgyPlugin{}, nil
+	}
+	var items []claudePluginRaw
+	if json.Unmarshal(trimmed, &items) != nil {
+		var wrapped struct {
+			Plugins []claudePluginRaw `json:"plugins"`
+		}
+		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
+			return nil, err
+		}
+		items = wrapped.Plugins
+	}
+	out := make([]AgyPlugin, 0, len(items))
+	for _, it := range items {
+		name := cmp.Or(strings.TrimSpace(it.ID), strings.TrimSpace(it.Name))
+		if name == "" {
+			continue
+		}
+		source := strings.TrimSpace(it.Source)
+		if source == "" {
+			if _, after, ok := strings.Cut(name, "@"); ok && after != "" {
+				source = after
+			} else {
+				source = strings.TrimSpace(it.Scope)
+			}
+		}
+		out = append(out, AgyPlugin{
+			Name:        name,
+			Version:     strings.TrimSpace(it.Version),
+			Description: cmp.Or(strings.TrimSpace(it.Description), strings.TrimSpace(it.Summary), strings.TrimSpace(it.DisplayName)),
+			Enabled:     it.Enabled,
+			Source:      source,
+		})
+	}
+	return out, nil
+}
+
+func (s *Store) claudeListPlugins(ctx context.Context) ([]AgyPlugin, error) {
+	out, err := runClaudePluginCmd(ctx, s.Home(), "list", "--json")
+	if err != nil {
+		return nil, err
+	}
+	return parseClaudePluginList(out)
+}
+
+func (s *Store) claudePluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return nil, emptyErr
+	}
+	if _, err := runClaudePluginCmd(ctx, s.Home(), verb, arg); err != nil {
+		return nil, err
+	}
+	return s.claudeListPlugins(ctx)
+}

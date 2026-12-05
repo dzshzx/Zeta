@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -97,8 +98,19 @@ func agyProjectHooksPath(cwd, home string) string {
 	return filepath.Join(wsRoot, ".agents", "hooks.json")
 }
 
-// ReadHooks 聚合读取用户级、工作区级与已启用插件中的 hooks.json。
+// ReadHooks 按 harness 隔离读取钩子：Claude Code 读写 settings.json 的 hooks，Antigravity 聚合读取用户级、工作区级与已启用插件中的 hooks.json。
 func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudeReadHooks(cwd)
+	case harnessdef.Agy:
+		return s.agyReadHooks(cwd)
+	default:
+		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
+	}
+}
+
+func (s *Store) agyReadHooks(cwd string) (AgyHooksView, error) {
 	userPath := agyUserHooksPath(s.home)
 	projectPath := agyProjectHooksPath(cwd, s.Home())
 	out := AgyHooksView{
@@ -122,8 +134,19 @@ func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 	return out, nil
 }
 
-// SetHookEnabled 切换 user 或 project 级钩子的 enabled 状态。
+// SetHookEnabled 按 harness 切换钩子的启用状态。
 func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudeSetHookEnabled(cwd, scope, name, enabled)
+	case harnessdef.Agy:
+		return s.agySetHookEnabled(cwd, scope, name, enabled)
+	default:
+		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
+	}
+}
+
+func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
 	path, err := s.writableHooksPath(cwd, scope)
 	if err != nil {
 		return AgyHooksView{}, err
@@ -146,8 +169,19 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 	return s.ReadHooks(cwd)
 }
 
-// SaveHook 新建或更新 user 或 project 级钩子。
+// SaveHook 按 harness 新建或更新 user 或 project 级钩子。
 func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudeSaveHook(cwd, draft)
+	case harnessdef.Agy:
+		return s.agySaveHook(cwd, draft)
+	default:
+		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
+	}
+}
+
+func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 	path, err := s.writableHooksPath(cwd, draft.Scope)
 	if err != nil {
 		return AgyHooksView{}, err
@@ -179,8 +213,19 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 	return s.ReadHooks(cwd)
 }
 
-// DeleteHook 删除 user 或 project 级钩子。
+// DeleteHook 按 harness 删除 user 或 project 级钩子。
 func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudeDeleteHook(cwd, scope, name)
+	case harnessdef.Agy:
+		return s.agyDeleteHook(cwd, scope, name)
+	default:
+		return AgyHooksView{}, locales.Err("errAgyConfigUnsupported")
+	}
+}
+
+func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 	path, err := s.writableHooksPath(cwd, scope)
 	if err != nil {
 		return AgyHooksView{}, err

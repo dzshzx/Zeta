@@ -16,11 +16,12 @@ import (
 
 // Defaults 是一台设备上新对话的默认值。
 type Defaults struct {
-	Model          string        `json:"model"`          // model；空是没设，用 Claude Code 内置的默认模型
-	PermissionMode string        `json:"permissionMode"` // permissions.defaultMode；空是没设（逐项确认）。agy 是 agentMode 对应的四种之一
-	Efforts        []ModelEffort `json:"efforts"`        // modelSettings.<模型>.effortLevel，按文件里的顺序
-	Effort         string        `json:"effort"`         // 顶层的 effortLevel：模型没有单独设时用它
-	CompactWindow  int64         `json:"compactWindow"`  // autoCompactWindow（token 数）；0 是没设，按模型本身的窗口
+	Model              string        `json:"model"`                        // model；空是没设，用 Claude Code 内置的默认模型
+	PermissionMode     string        `json:"permissionMode"`               // permissions.defaultMode；空是没设（逐项确认）。agy 是 agentMode 对应的四种之一
+	Efforts            []ModelEffort `json:"efforts"`                      // modelSettings.<模型>.effortLevel，按文件里的顺序
+	Effort             string        `json:"effort"`                       // 顶层的 effortLevel：模型没有单独设时用它
+	CompactWindow      int64         `json:"compactWindow"`                // autoCompactWindow（token 数）；0 是没设，按模型本身的窗口
+	AutoCompactEnabled *bool         `json:"autoCompactEnabled,omitempty"` // settings.json 的 autoCompactEnabled；nil 表示未显式设置（默认开启）
 
 	// ToolPermission 只有 agy 有：settings.json 的 toolPermission，没写时是 request-review；是 always-proceed 时各对话的
 	// 「本对话全部放行」开着且关不掉
@@ -50,6 +51,10 @@ func defaultsOf(s *object) Defaults {
 		if v, err := strconv.ParseInt(n.String(), 10, 64); err == nil && v >= MinCompactWindow {
 			d.CompactWindow = v
 		}
+	}
+	if b, ok := s.vals["autoCompactEnabled"].(bool); ok {
+		v := b
+		d.AutoCompactEnabled = &v
 	}
 	return d
 }
@@ -148,6 +153,19 @@ func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, 
 				v = json.Number(strconv.FormatInt(tokens, 10))
 			}
 			setOrDelete(s, "autoCompactWindow", v)
+			return nil
+		})
+	})
+}
+
+// SetAutoCompactEnabled 写入 settings.json 的 autoCompactEnabled，与终端 claude 保持同步。
+func (st *Store) SetAutoCompactEnabled(ctx context.Context, enabled bool) (Defaults, error) {
+	if !st.spec.Caps().AutoCompact {
+		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+	}
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			s.set("autoCompactEnabled", enabled)
 			return nil
 		})
 	})

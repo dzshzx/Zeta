@@ -85,9 +85,47 @@ func (d Device) boolean(item string, def bool) bool {
 // AutoCompact：让 Claude Code 自动压缩上下文。
 func (d Device) AutoCompact() bool { return d.boolean(prefAutoCompact, true) }
 
+// HasAutoCompact 返回这台设备是否显式保存过自动压缩开关。
+func (d Device) HasAutoCompact() bool {
+	v, ok := d.get(prefAutoCompact)
+	return ok && (v == "true" || v == "false")
+}
+
 // SetAutoCompact 打开或关掉自动压缩。
 func (d Device) SetAutoCompact(on bool) error {
 	return d.store(prefAutoCompact, strconv.FormatBool(on))
+}
+
+// EffectiveAutoCompact 结合远端 settings.json 的 autoCompactEnabled 计算生效值：
+// 远端显式设置了 autoCompactEnabled 时优先以其为准（避免与终端 claude 脱节），否则沿用设备本地偏好。
+func (d Device) EffectiveAutoCompact(settingsAutoCompact *bool) bool {
+	if settingsAutoCompact != nil {
+		return *settingsAutoCompact
+	}
+	return d.AutoCompact()
+}
+
+// SyncAutoCompactFromDefaults 将远端 settings.json 中的 autoCompactEnabled 同步到本地设备配置。
+// 远端未显式设置（nil）时不动本地配置。
+func (d Device) SyncAutoCompactFromDefaults(settingsAutoCompact *bool) error {
+	if settingsAutoCompact == nil {
+		return nil
+	}
+	if d.HasAutoCompact() && d.AutoCompact() == *settingsAutoCompact {
+		return nil
+	}
+	return d.SetAutoCompact(*settingsAutoCompact)
+}
+
+// SetAutoCompactWithSync 修改自动压缩开关，并通过 syncFn 同步写回远端 settings.json 的 autoCompactEnabled。
+// syncFn 失败时不改写本地配置，保持两边一致。
+func (d Device) SetAutoCompactWithSync(on bool, syncFn func(bool) error) error {
+	if syncFn != nil {
+		if err := syncFn(on); err != nil {
+			return err
+		}
+	}
+	return d.SetAutoCompact(on)
 }
 
 // CompactPercent 是自动压缩的触发点（有效窗口的百分比）；0 是 Claude Code 自己的（快满时）。

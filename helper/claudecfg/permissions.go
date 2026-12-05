@@ -529,3 +529,193 @@ func (s *Store) checkRule(r Rule) error {
 	}
 	return s.spec.ruleProblem(r.Text)
 }
+
+// AutoModeConfig 是 Claude Code settings.json 顶层的 autoMode 规则集。
+type AutoModeConfig struct {
+	Allow       []string `json:"allow,omitempty"`
+	Environment []string `json:"environment,omitempty"`
+	HardDeny    []string `json:"hard_deny,omitempty"`
+	SoftDeny    []string `json:"soft_deny,omitempty"`
+}
+
+func autoModeOf(s *object) (*AutoModeConfig, error) {
+	v, ok := s.get("autoMode")
+	if !ok {
+		return nil, nil
+	}
+	o, isObj := v.(*object)
+	if !isObj {
+		return nil, errInvalidSettings
+	}
+	return &AutoModeConfig{
+		Allow:       stringItems(o.vals["allow"]),
+		Environment: stringItems(o.vals["environment"]),
+		HardDeny:    stringItems(o.vals["hard_deny"]),
+		SoftDeny:    stringItems(o.vals["soft_deny"]),
+	}, nil
+}
+
+func toAnySlice(items []string) []any {
+	out := make([]any, len(items))
+	for i, it := range items {
+		out[i] = it
+	}
+	return out
+}
+
+func setStringListKey(o *object, key string, items []string) {
+	cleaned := cleanStringList(items)
+	if len(cleaned) == 0 {
+		o.del(key)
+		return
+	}
+	o.set(key, toAnySlice(cleaned))
+}
+
+// AutoMode 读取 settings.json 顶层 autoMode 配置；未设置时返回 nil。
+func (s *Store) AutoMode() (*AutoModeConfig, error) {
+	settings, err := s.readSettings()
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := autoModeOf(settings)
+	if err == errInvalidSettings {
+		return nil, invalidSettingsErr(s.settingsDisplayPath())
+	}
+	return cfg, err
+}
+
+// SetAutoMode 写入或清空 settings.json 顶层 autoMode（保留 autoMode 中未知键和 settings 中其他键）。
+func (s *Store) SetAutoMode(cfg *AutoModeConfig) (*AutoModeConfig, error) {
+	settings, err := s.updateSettings(func(o *object) error {
+		if cfg == nil {
+			if existing := o.obj("autoMode"); existing != nil {
+				for _, k := range []string{"allow", "environment", "hard_deny", "soft_deny"} {
+					existing.del(k)
+				}
+				if existing.len() == 0 {
+					o.del("autoMode")
+				}
+			}
+			return nil
+		}
+		am, err := childObject(o, "autoMode", invalidSettingsErr(s.settingsDisplayPath()))
+		if err != nil {
+			return err
+		}
+		setStringListKey(am, "allow", cfg.Allow)
+		setStringListKey(am, "environment", cfg.Environment)
+		setStringListKey(am, "hard_deny", cfg.HardDeny)
+		setStringListKey(am, "soft_deny", cfg.SoftDeny)
+		if am.len() == 0 {
+			o.del("autoMode")
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return autoModeOf(settings)
+}
+
+func additionalDirectoriesOf(s *object) ([]string, error) {
+	p, err := permissionsOf(s)
+	if err != nil || p == nil {
+		return nil, err
+	}
+	v, ok := p.get("additionalDirectories")
+	if !ok {
+		return nil, nil
+	}
+	if _, isList := v.([]any); !isList {
+		return nil, errInvalidPermissions
+	}
+	return stringItems(v), nil
+}
+
+// AdditionalDirectories 读取 permissions.additionalDirectories。
+func (s *Store) AdditionalDirectories() ([]string, error) {
+	settings, err := s.readSettings()
+	if err != nil {
+		return nil, err
+	}
+	dirs, err := additionalDirectoriesOf(settings)
+	return dirs, s.wrapPermissionsErr(err)
+}
+
+// SetAdditionalDirectories 设置 permissions.additionalDirectories；为空时移除该键。
+func (s *Store) SetAdditionalDirectories(dirs []string) ([]string, error) {
+	settings, err := s.updateSettings(func(o *object) error {
+		cleaned := cleanStringList(dirs)
+		p, err := permissionsOf(o)
+		if err != nil {
+			return err
+		}
+		if len(cleaned) == 0 {
+			if p != nil {
+				p.del("additionalDirectories")
+			}
+			return nil
+		}
+		if p == nil {
+			p = newObject()
+			o.set("permissions", p)
+		}
+		p.set("additionalDirectories", toAnySlice(cleaned))
+		return nil
+	})
+	if err != nil {
+		return nil, s.wrapPermissionsErr(err)
+	}
+	out, err := additionalDirectoriesOf(settings)
+	return out, s.wrapPermissionsErr(err)
+}
+
+func disableBypassPermissionsModeOf(s *object) (string, error) {
+	p, err := permissionsOf(s)
+	if err != nil || p == nil {
+		return "", err
+	}
+	return nonBlank(p, "disableBypassPermissionsMode"), nil
+}
+
+// DisableBypassPermissionsMode 读取 permissions.disableBypassPermissionsMode（通常为 "disable" 或空）。
+func (s *Store) DisableBypassPermissionsMode() (string, error) {
+	settings, err := s.readSettings()
+	if err != nil {
+		return "", err
+	}
+	v, err := disableBypassPermissionsModeOf(settings)
+	return v, s.wrapPermissionsErr(err)
+}
+
+// SetDisableBypassPermissionsMode 设置 permissions.disableBypassPermissionsMode（仅允许 "" 或 "disable"）。
+func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
+	val = strings.TrimSpace(val)
+	if val != "" && val != "disable" {
+		return "", locales.Err("cfgUnknownBehavior", "behavior", val)
+	}
+	settings, err := s.updateSettings(func(o *object) error {
+		p, err := permissionsOf(o)
+		if err != nil {
+			return err
+		}
+		if val == "" {
+			if p != nil {
+				p.del("disableBypassPermissionsMode")
+			}
+			return nil
+		}
+		if p == nil {
+			p = newObject()
+			o.set("permissions", p)
+		}
+		p.set("disableBypassPermissionsMode", val)
+		return nil
+	})
+	if err != nil {
+		return "", s.wrapPermissionsErr(err)
+	}
+	v, err := disableBypassPermissionsModeOf(settings)
+	return v, s.wrapPermissionsErr(err)
+}

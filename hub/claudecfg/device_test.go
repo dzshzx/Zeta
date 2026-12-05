@@ -1,6 +1,7 @@
 package claudecfg_test
 
 import (
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -39,5 +40,50 @@ func TestDeviceSettings(t *testing.T) {
 	}
 	if d.AutoCompact() || d.CompactPercent() != 0 || !d.AutoTitle() {
 		t.Error("stored values not read back")
+	}
+}
+
+func TestDeviceAutoCompactSync(t *testing.T) {
+	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := claudecfg.DeviceSettings(p, "h1")
+	if d.HasAutoCompact() {
+		t.Fatal("expected HasAutoCompact=false initially")
+	}
+	f, tr := false, true
+	if d.EffectiveAutoCompact(&f) {
+		t.Error("EffectiveAutoCompact should follow explicit false from settings.json")
+	}
+	if !d.EffectiveAutoCompact(nil) {
+		t.Error("EffectiveAutoCompact should fallback to local default true when nil")
+	}
+	if err := d.SyncAutoCompactFromDefaults(&f); err != nil {
+		t.Fatal(err)
+	}
+	if !d.HasAutoCompact() || d.AutoCompact() {
+		t.Fatalf("after SyncAutoCompactFromDefaults(false): has=%v on=%v", d.HasAutoCompact(), d.AutoCompact())
+	}
+	// 同步失败时不改写本地状态。
+	if err := d.SetAutoCompactWithSync(true, func(bool) error { return errors.New("network") }); err == nil {
+		t.Fatal("expected error when syncFn fails")
+	}
+	if d.AutoCompact() {
+		t.Fatal("local AutoCompact should remain false when syncFn fails")
+	}
+	var synced *bool
+	if err := d.SetAutoCompactWithSync(true, func(on bool) error {
+		v := on
+		synced = &v
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if synced == nil || !*synced || !d.AutoCompact() {
+		t.Fatalf("after SetAutoCompactWithSync(true): synced=%v local=%v", synced, d.AutoCompact())
+	}
+	if !d.EffectiveAutoCompact(&tr) {
+		t.Error("EffectiveAutoCompact should be true")
 	}
 }

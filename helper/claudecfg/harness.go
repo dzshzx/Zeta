@@ -24,6 +24,8 @@ type harnessSpec struct {
 	reservedSkills []string
 	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
 	workspaceRoot func(cwd, home string) string
+	// workspaceAgentsRel 是工作区根下 Subagent 的相对目录（例如 ".claude/agents" 或 ".agents/agents"）。
+	workspaceAgentsRel string
 
 	defaults          func(ctx context.Context, st *Store, settings *object) Defaults
 	setDefaultModel   func(ctx context.Context, st *Store, model string) (Defaults, error)
@@ -57,10 +59,12 @@ var (
 		otherTools:   OtherTools,
 		builtinGroup: BuiltinGroup,
 		protectedMemory: func(home, path, name string) bool {
-			return name == "MEMORY.md" || path == instructions(home)
+			return name == "MEMORY.md" || name == "CLAUDE.md" || name == "CLAUDE.local.md" || path == instructions(home)
 		},
-		agentKeys:      agentKnown,
-		reservedSkills: []string{"synced"},
+		agentKeys:          agentKnown,
+		reservedSkills:     []string{"synced"},
+		workspaceRoot:      claudeWorkspaceRoot,
+		workspaceAgentsRel: ".claude/agents",
 
 		defaults: func(_ context.Context, _ *Store, s *object) Defaults { return defaultsOf(s) },
 		setDefaultModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
@@ -97,8 +101,9 @@ var (
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
 		},
-		agentKeys:     agyAgentKnown,
-		workspaceRoot: agyWorkspaceRoot,
+		agentKeys:          agyAgentKnown,
+		workspaceRoot:      agyWorkspaceRoot,
+		workspaceAgentsRel: ".agents/agents",
 
 		defaults: func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
 		setDefaultModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
