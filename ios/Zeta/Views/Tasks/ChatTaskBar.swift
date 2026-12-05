@@ -27,7 +27,14 @@ struct ChatTaskBar: View {
             if !chat.tasks.isEmpty || !activeSwarmMembers.isEmpty { taskStrip }
         }
         .sheet(isPresented: $tasksShown) {
-            NavigationStack { ChatTasksView() }
+            NavigationStack {
+                if chat.tasks.isEmpty, !activeSwarmMembers.isEmpty {
+                    SwarmBoardView(openChat: { tasksShown = false })
+                        .taskPages { tasksShown = false }
+                } else {
+                    ChatTasksView()
+                }
+            }
         }
     }
 

@@ -77,7 +77,7 @@ struct MemoryView: View {
         do {
             data = try await calls.get("config.memory.read", ["cwd": cwd, "project": project], as: MemoryPage.self)
         } catch {
-            failure = ConfigFailure(String(localized: "读取记忆失败"), error)
+            failure = ConfigFailure(rules ? String(localized: "读取规则失败") : String(localized: "读取记忆失败"), error)
         }
     }
 

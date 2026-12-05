@@ -1,5 +1,29 @@
 import SwiftUI
 
+private enum AgyPolicyLabels {
+    static let reviewPols = ["", "asks-for-review", "agent-decides", "always-proceed"]
+    static let queuePols = ["", "queue", "send-immediately"]
+
+    static func review(_ value: String) -> String {
+        switch value {
+        case "": String(localized: "默认")
+        case "asks-for-review": String(localized: "每次请你审查")
+        case "agent-decides": String(localized: "由模型自行判断")
+        case "always-proceed": String(localized: "不审查，直接继续")
+        default: value
+        }
+    }
+
+    static func queue(_ value: String) -> String {
+        switch value {
+        case "": String(localized: "默认")
+        case "queue": String(localized: "排队等待")
+        case "send-immediately": String(localized: "立即发送")
+        default: value
+        }
+    }
+}
+
 struct AgySettingsView: View {
     let store: ClaudeConfigStore
     @State private var settings: AgySettings?
@@ -14,9 +38,6 @@ struct AgySettingsView: View {
     @State private var gcpProject = ""
     @State private var gcpLocation = ""
     @State private var workspaces = ""
-
-    private static let reviewPols = ["", "asks-for-review", "agent-decides", "always-proceed"]
-    private static let queuePols = ["", "queue", "send-immediately"]
 
     var body: some View {
         Form {
@@ -58,15 +79,19 @@ struct AgySettingsView: View {
                 isOn: binding(cur.allowNonWorkspaceAccess) { AgySettingsPatch(allowNonWorkspaceAccess: $0) })
             policyPicker(
                 "产物审查策略",
-                Self.reviewPols,
-                binding(cur.artifactReviewPolicy) { AgySettingsPatch(artifactReviewPolicy: $0) })
+                AgyPolicyLabels.reviewPols,
+                current: cur.artifactReviewPolicy,
+                label: AgyPolicyLabels.review,
+                selection: binding(cur.artifactReviewPolicy) { AgySettingsPatch(artifactReviewPolicy: $0) })
             Toggle(
                 "使用 Google One AI Credits",
                 isOn: binding(cur.useG1Credits) { AgySettingsPatch(useG1Credits: $0) })
             policyPicker(
                 "排队消息处理",
-                Self.queuePols,
-                binding(cur.queuedMessages) { AgySettingsPatch(queuedMessages: $0) })
+                AgyPolicyLabels.queuePols,
+                current: cur.queuedMessages,
+                label: AgyPolicyLabels.queue,
+                selection: binding(cur.queuedMessages) { AgySettingsPatch(queuedMessages: $0) })
         }
         .disabled(working)
     }
@@ -133,14 +158,19 @@ struct AgySettingsView: View {
         let allowed = matched.effortLevels ?? []
         let levels = ConfigLabels.effortLevels.filter { allowed.contains($0) }
         if !levels.isEmpty {
+            let fallback = levels.contains("high") ? "high" : levels[0]
+            let selected = role.resolvedEffort.isEmpty ? fallback : role.resolvedEffort
             let effortBinding = Binding<String>(
-                get: { role.resolvedEffort },
+                get: { selected },
                 set: { next in
-                    guard next != role.resolvedEffort, !next.isEmpty else { return }
+                    guard next != selected, !next.isEmpty else { return }
                     patch(AgySettingsPatch(orchestrator: role.makePatch(matched.value, next)))
                 })
             Picker(role.effortTitle, selection: effortBinding) {
                 ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
+                if !levels.contains(selected) {
+                    Text(ConfigLabels.effort(selected)).tag(selected)
+                }
             }
         }
     }
@@ -185,12 +215,17 @@ struct AgySettingsView: View {
         }
     }
 
-    /// 取值为 options 的策略下拉；options 里的空串显示成「默认」。
+    /// 取值为 options 的策略下拉；若当前值不在已知列表中则补充未知值兜底项。
     private func policyPicker(
-        _ title: LocalizedStringKey, _ options: [String], _ selection: Binding<String>
+        _ title: LocalizedStringKey,
+        _ options: [String],
+        current: String,
+        label: @escaping (String) -> String,
+        selection: Binding<String>
     ) -> some View {
-        Picker(title, selection: selection) {
-            ForEach(options, id: \.self) { Text($0.isEmpty ? "默认" : $0).tag($0) }
+        let allOptions = options.contains(current) ? options : options + [current]
+        return Picker(title, selection: selection) {
+            ForEach(allOptions, id: \.self) { Text(label($0)).tag($0) }
         }
     }
 
@@ -202,14 +237,15 @@ struct AgySettingsView: View {
 
     private func load() async {
         do {
-            apply(try await store.calls.agySettings())
+            apply(try await store.calls.agySettings(), syncFields: true)
         } catch {
             failure = ConfigFailure(String(localized: "读取 \(store.info.names.title) 设置失败"), error)
         }
     }
 
-    private func apply(_ data: AgySettings) {
+    private func apply(_ data: AgySettings, syncFields: Bool) {
         settings = data
+        guard syncFields else { return }
         proxyHTTP = data.sandboxProxy.http
         proxyHTTPS = data.sandboxProxy.https
         proxyNo = data.sandboxProxy.noProxy
@@ -222,25 +258,27 @@ struct AgySettingsView: View {
     }
 
     private func saveFields() {
-        patch(AgySettingsPatch(
-            sandboxProxy: AgySandboxProxyPatch(
-                http: proxyHTTP,
-                https: proxyHTTPS,
-                noProxy: proxyNo,
-                username: proxyUser,
-                password: proxyPass.isEmpty ? nil : proxyPass),
-            trustedWorkspaces: workspaces.nonEmptyLines,
-            customModelsConfig: customModels,
-            gcp: AgyGCP(project: gcpProject, location: gcpLocation)))
+        patch(
+            AgySettingsPatch(
+                sandboxProxy: AgySandboxProxyPatch(
+                    http: proxyHTTP,
+                    https: proxyHTTPS,
+                    noProxy: proxyNo,
+                    username: proxyUser,
+                    password: proxyPass.isEmpty ? nil : proxyPass),
+                trustedWorkspaces: workspaces.nonEmptyLines,
+                customModelsConfig: customModels,
+                gcp: AgyGCP(project: gcpProject, location: gcpLocation)),
+            syncFields: true)
     }
 
-    private func patch(_ body: AgySettingsPatch) {
+    private func patch(_ body: AgySettingsPatch, syncFields: Bool = false) {
         guard !working else { return }
         working = true
         Task {
             defer { working = false }
             do {
-                apply(try await store.calls.updateAgySettings(body))
+                apply(try await store.calls.updateAgySettings(body), syncFields: syncFields)
             } catch {
                 failure = ConfigFailure(String(localized: "保存失败"), error)
             }

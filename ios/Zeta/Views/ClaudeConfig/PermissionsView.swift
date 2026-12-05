@@ -15,7 +15,7 @@ struct PermissionsView: View {
     var body: some View {
         Form {
             Section {
-                Text("规则按“拒绝 > 询问 > 允许”从严生效，不受规则细化程度影响。在完全放行模式下，询问和拒绝规则依然有效。修改对所有项目及之后新建的对话生效。")
+                Text("规则按“拒绝 > 询问 > 允许”从严生效，不受规则细化程度影响。即使自动放行权限，询问和拒绝规则依然有效。修改对所有项目及之后新建的对话生效。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if !store.loadProblem.isEmpty {
