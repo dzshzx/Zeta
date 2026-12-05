@@ -25,12 +25,17 @@ import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
@@ -184,34 +189,35 @@ fun SavedPromptsDialogs(ui: PromptsUi) {
 @Composable
 private fun SavedPromptsListDialog(ui: PromptsUi) {
     val prompts = ui.prompts
-    // 没有的时候说明放在标题下面，有的时候列表放在说明的位置
-    ConfirmDialog(
+    PageBottomSheet(
         show = ui.listOpen,
-        title = Strings.composerMenuPrompts(),
-        summary = if (prompts.isEmpty()) Strings.composerPromptsEmpty() else null,
-        confirmText = Strings.composerPromptNew(),
-        confirmEnabled = prompts.size < SavedPrompts.MAX,
-        cancelText = Strings.composerClose(),
-        onConfirm = ui::startNew,
         onDismissRequest = ui::close,
-        content =
-            if (prompts.isEmpty()) {
-                null
-            } else {
-                {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        prompts.forEachIndexed { index, prompt ->
-                            PromptRow(
-                                prompt,
-                                first = index == 0,
-                                last = index == prompts.lastIndex,
-                                ui = ui,
-                            )
-                        }
-                    }
+        title = Strings.composerMenuPrompts(),
+    ) {
+        if (prompts.isEmpty()) {
+            DialogSummaryText(Strings.composerPromptsEmpty())
+        } else {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                prompts.forEachIndexed { index, prompt ->
+                    PromptRow(
+                        prompt,
+                        first = index == 0,
+                        last = index == prompts.lastIndex,
+                        ui = ui,
+                    )
                 }
-            },
-    )
+            }
+        }
+        ButtonBar(
+            ButtonBarAction(Strings.composerClose(), onClick = ui::close),
+            ButtonBarAction(
+                Strings.composerPromptNew(),
+                enabled = prompts.size < SavedPrompts.MAX,
+                role = ButtonRole.Primary,
+                onClick = ui::startNew,
+            ),
+        )
+    }
 }
 
 @Composable

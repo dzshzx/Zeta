@@ -26,6 +26,9 @@ import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -34,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import kotlinx.coroutines.Dispatchers
@@ -234,15 +238,11 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
         title = Strings.setupSharedFolders(),
         onBack = onBack,
         dialogs = {
-            ConfirmDialog(
+            PageBottomSheet(
                 show = picker != null,
-                title = Strings.setupSharedAdd(),
-                summary = null,
-                confirmText = Strings.setupAdd(),
-                // 打不开的目录挂不上：先换一个目录
-                confirmEnabled = shownPicker?.browseError == null,
-                onConfirm = { picker?.let(::add) },
                 onDismissRequest = { picker = null },
+                title = Strings.setupSharedAdd(),
+                scrollable = false,
             ) {
                 shownPicker?.let { current ->
                     FolderPickerContent(
@@ -252,6 +252,16 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                         },
                     )
                 }
+                ButtonBar(
+                    ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),
+                    ButtonBarAction(
+                        Strings.setupAdd(),
+                        // 打不开的目录挂不上：先换一个目录
+                        enabled = shownPicker?.browseError == null,
+                        role = ButtonRole.Primary,
+                        onClick = { picker?.let(::add) },
+                    ),
+                )
             }
             ConfirmDialog(
                 show = removing != null,

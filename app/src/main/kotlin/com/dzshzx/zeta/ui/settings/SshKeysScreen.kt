@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
@@ -34,7 +32,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -42,7 +39,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
-import com.dzshzx.zeta.ui.components.miuix.PageDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -466,18 +463,13 @@ private fun ImportedKeyDialog(
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PageDialog(
+    PageBottomSheet(
         show = show,
         onDismissRequest = onDismiss,
         title = item?.name,
-        summary = if (readable) null else Strings.sshImportedKeyInvalid(),
-        customContent = {
-            MonoBlock(
-                item?.publicKey.orEmpty(),
-                Modifier.padding(horizontal = DialogContentPadding),
-            )
-        },
     ) {
+        if (!readable) SmallNote(Strings.sshImportedKeyInvalid(), error = true)
+        MonoBlock(item?.publicKey.orEmpty())
         ButtonBar(
             ButtonBarAction(
                 text = Strings.sshKeyDelete(),

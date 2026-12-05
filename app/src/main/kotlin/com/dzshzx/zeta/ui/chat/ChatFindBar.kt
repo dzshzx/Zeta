@@ -214,7 +214,10 @@ fun ChatFindBar(
     val count = find.matches.size
     Column(
         modifier =
-            modifier.fillMaxWidth().chatPanelSurface().padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier
+                .fillMaxWidth()
+                .chatPanelSurface(glass = true)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个

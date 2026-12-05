@@ -48,9 +48,12 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -65,7 +68,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -90,18 +92,21 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
-import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
@@ -113,7 +118,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -232,6 +236,7 @@ fun SessionPane(
 
     // 搜索统一交由 zeta-hub 的 search / search.clear 检索
     var query by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
     val needle = query.trim()
     val searching = needle.isNotEmpty()
     val paneSearch = rememberPaneSearch(hub, needle)
@@ -243,6 +248,7 @@ fun SessionPane(
                 focusManager.clearFocus()
                 onOpen(session)
                 query = ""
+                searchExpanded = false
             },
             select = { session ->
                 focusManager.clearFocus()
@@ -278,27 +284,6 @@ fun SessionPane(
             SessionGroups(all, pins, showArchived, sort)
         }
     if (groups.archived.isEmpty()) showArchived = false
-    // 在多选/调序 BackHandler 之前注册退出搜索，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
-    val keyboard = LocalSoftwareKeyboardController.current
-    BackHandler(
-        enabled = revealed && backHandlerEnabled && query.isNotEmpty() && !selecting && !reordering,
-    ) {
-        query = ""
-        focusManager.clearFocus()
-        keyboard?.hide()
-    }
-    PaneModeEffects(
-        revealed = revealed,
-        selecting = selecting,
-        reordering = reordering,
-        canKeepReorder = groups.canReorder && !searching && !selecting,
-        pinned = groups.pinned,
-        chats = groups.earlier,
-        reorderState = reorderState,
-        onExitSelection = exitSelection,
-        onExitReorder = exitReorder,
-        onClearFarRevealed = { farRevealed = emptyList() },
-    )
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
     val chosen =
@@ -324,6 +309,7 @@ fun SessionPane(
                 ?: return@RevealRequests
         revealing = true
         query = ""
+        searchExpanded = false
         exitSelection()
         exitReorder()
         showArchived = target.archived
@@ -362,7 +348,6 @@ fun SessionPane(
             modifier
                 .width(width)
                 .fillMaxSize()
-                .background(paneBaseColor())
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Vertical + WindowInsetsSides.Start,
@@ -388,12 +373,14 @@ fun SessionPane(
                 onOpenBackgroundTasks()
             },
         )
+        val fadeColor = paneBaseColor()
         CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
             LazyColumn(
-                modifier = Modifier.weight(1f).fillMaxWidth(),
+                modifier =
+                    Modifier.weight(1f).fillMaxWidth().paneListEdgeFade(listState, fadeColor),
                 state = listState,
                 userScrollEnabled = reorderState.draggingKey == null,
-                contentPadding = PaddingValues(bottom = 12.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
             ) {
                 paneItems(
                     searching = searching,
@@ -414,10 +401,19 @@ fun SessionPane(
             hub = hub,
             exporter = exporter,
             query = query,
+            searchExpanded =
+                canExpandSearch(
+                    searchExpanded,
+                    revealed,
+                    backHandlerEnabled,
+                    selecting,
+                    reordering,
+                ),
             searching = searching,
             showArchived = showArchived,
             archivedCount = groups.archived.size,
             onQueryChange = { query = it },
+            onSearchExpandedChange = { searchExpanded = it },
             onShowArchived = { showArchived = applyShowArchived(it, exitReorder) },
             onOpenSettings = {
                 exitReorder()
@@ -432,6 +428,31 @@ fun SessionPane(
             onExitSelection = exitSelection,
         )
     }
+
+    // 注册在 SearchBar 之后、多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
+    SearchBackHandler(
+        revealed = revealed,
+        backHandlerEnabled = backHandlerEnabled,
+        selecting = selecting,
+        reordering = reordering,
+        active = query.isNotEmpty() || searchExpanded,
+        onExitSearch = {
+            query = ""
+            searchExpanded = false
+        },
+    )
+    PaneModeEffects(
+        revealed = revealed,
+        selecting = selecting,
+        reordering = reordering,
+        canKeepReorder = groups.canReorder && !searching && !selecting,
+        pinned = groups.pinned,
+        chats = groups.earlier,
+        reorderState = reorderState,
+        onExitSelection = exitSelection,
+        onExitReorder = exitReorder,
+        onClearFarRevealed = { farRevealed = emptyList() },
+    )
 
     ConfirmPromptDialog(
         prompt = confirming,
@@ -766,16 +787,31 @@ private fun LazyListScope.searchItems(
 ) {
     if (results.isEmpty()) {
         item(key = "search-empty") {
-            PaneMessage(
-                if (progress == SessionSearchProgress.Running) Strings.sidebarSearching()
-                else Strings.sidebarNoMatches(),
+            PageMessage(
+                message =
+                    if (progress == SessionSearchProgress.Running) Strings.sidebarSearching()
+                    else Strings.sidebarNoMatches(),
+                loading = progress == SessionSearchProgress.Running,
+                modifier = Modifier.fillParentMaxSize(),
             )
         }
         return
     }
     item(key = "h-search") { SectionHeader(Strings.sidebarSearchResults(), first = true) }
     items(results, key = { it.pinKey }) { SessionItem(it, rows, snippet = hits[it.id]) }
-    searchFooterText(progress)?.let { text -> item(key = "search-more") { PaneNote(text) } }
+    searchFooterText(progress)?.let { text ->
+        item(key = "search-more") {
+            SmallNote(
+                text = text,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(
+                            horizontal = PaneHorizontalPadding + RowHorizontalPadding,
+                            vertical = 12.dp,
+                        ),
+            )
+        }
+    }
 }
 
 private fun searchFooterText(progress: SessionSearchProgress): String? =
@@ -815,7 +851,9 @@ private fun LazyListScope.groupItems(
             )
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
-        item(key = "empty") { PaneMessage(Strings.sidebarEmpty()) }
+        item(key = "empty") {
+            PageMessage(message = Strings.sidebarEmpty(), modifier = Modifier.fillParentMaxSize())
+        }
     }
     val pinned = groups.pinned
     val today = groups.today
@@ -917,6 +955,36 @@ private fun PaneHeader(
     }
 }
 
+/** 仅在侧栏露出、无上层覆盖页且未处于多选/调序态时，才允许搜索框保持展开，避免底层 SearchBar 拦截返回键。 */
+private fun canExpandSearch(
+    expanded: Boolean,
+    revealed: Boolean,
+    backHandlerEnabled: Boolean,
+    selecting: Boolean,
+    reordering: Boolean,
+): Boolean = expanded && revealed && backHandlerEnabled && !selecting && !reordering
+
+/** 搜索态的返回拦截：清空搜索词并收起搜索态、焦点与键盘。 */
+@Composable
+private fun SearchBackHandler(
+    revealed: Boolean,
+    backHandlerEnabled: Boolean,
+    selecting: Boolean,
+    reordering: Boolean,
+    active: Boolean,
+    onExitSearch: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    BackHandler(
+        enabled = revealed && backHandlerEnabled && !selecting && !reordering && active,
+    ) {
+        onExitSearch()
+        focusManager.clearFocus()
+        keyboard?.hide()
+    }
+}
+
 /** 侧栏底部区域：多选操作栏或搜索/归档/设置底栏。 */
 @Composable
 private fun PaneFooter(
@@ -925,10 +993,12 @@ private fun PaneFooter(
     hub: ConversationHub,
     exporter: SessionExporter,
     query: String,
+    searchExpanded: Boolean,
     searching: Boolean,
     showArchived: Boolean,
     archivedCount: Int,
     onQueryChange: (String) -> Unit,
+    onSearchExpandedChange: (Boolean) -> Unit,
     onShowArchived: (Boolean) -> Unit,
     onOpenSettings: () -> Unit,
     onConfirm: (ConfirmPrompt) -> Unit,
@@ -960,12 +1030,14 @@ private fun PaneFooter(
                     onBatchDelete(chosen.size - removable.size, removable)
                 }
             },
-            modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
+            modifier = Modifier.fillMaxWidth(),
         )
     } else {
         PaneBottomBar(
             query = query,
+            searchExpanded = searchExpanded,
             onQueryChange = onQueryChange,
+            onSearchExpandedChange = onSearchExpandedChange,
             searching = searching,
             showArchived = showArchived,
             archivedCount = archivedCount,
@@ -1020,9 +1092,10 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
             color = colors.onBackground,
             modifier = Modifier.weight(1f),
         )
-        PaneCircleButton(
+        FlatIconButton(
             icon = ZetaIcons.NewChat,
-            description = Strings.sidebarNewConversation(),
+            contentDescription = Strings.sidebarNewConversation(),
+            size = IconButtonSize.Large,
             onClick = onNewChat,
         )
     }
@@ -1082,7 +1155,9 @@ private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit
 @Composable
 private fun PaneBottomBar(
     query: String,
+    searchExpanded: Boolean,
     onQueryChange: (String) -> Unit,
+    onSearchExpandedChange: (Boolean) -> Unit,
     searching: Boolean,
     showArchived: Boolean,
     archivedCount: Int,
@@ -1100,13 +1175,20 @@ private fun PaneBottomBar(
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchCapsule(query = query, onQueryChange = onQueryChange, modifier = Modifier.weight(1f))
+        SearchCapsule(
+            query = query,
+            expanded = searchExpanded,
+            onQueryChange = onQueryChange,
+            onExpandedChange = onSearchExpandedChange,
+            modifier = Modifier.weight(1f),
+        )
         // 归档的入口固定在底部，不用滚到列表尽头去找；搜索时结果里本来就包括归档的，先收起来
         if (!searching) ArchiveToggle(showArchived, archivedCount, onShowArchived)
         Spacer(Modifier.width(8.dp))
-        PaneCircleButton(
+        FlatIconButton(
             icon = MiuixSymbolIcons.Settings,
-            description = Strings.sidebarSettings(),
+            contentDescription = Strings.sidebarSettings(),
+            size = IconButtonSize.Large,
             onClick = onOpenSettings,
         )
     }
@@ -1122,17 +1204,19 @@ private fun ArchiveToggle(
     when {
         showArchived -> {
             Spacer(Modifier.width(8.dp))
-            PaneCircleButton(
+            FlatIconButton(
                 icon = MiuixSymbolIcons.ChevronBackward,
-                description = Strings.sidebarBackToAll(),
+                contentDescription = Strings.sidebarBackToAll(),
+                size = IconButtonSize.Large,
                 onClick = { onShowArchived(false) },
             )
         }
         archivedCount > 0 -> {
             Spacer(Modifier.width(8.dp))
-            PaneCircleButton(
+            FlatIconButton(
                 icon = ZetaIcons.Archive,
-                description = Strings.sidebarArchivedCount(archivedCount),
+                contentDescription = Strings.sidebarArchivedCount(archivedCount),
+                size = IconButtonSize.Large,
                 onClick = { onShowArchived(true) },
             )
         }
@@ -1261,45 +1345,67 @@ private fun BatchDeleteDialog(
     )
 }
 
-/** 侧栏里的圆形图标按钮。 */
-@Composable
-fun PaneCircleButton(
-    icon: ImageVector,
-    description: String,
-    enabled: Boolean = true,
-    tint: Color = MiuixTheme.colorScheme.onBackground,
-    onClick: () -> Unit,
-) =
-    FlatIconButton(
-        icon,
-        description,
-        IconButtonSize.Large,
-        enabled = enabled,
-        tint = tint,
-        onClick = onClick,
-    )
+/** 列表上下边缘渐隐高度。 */
+private val PaneListEdgeFadeHeight = 16.dp
+
+/** 会话列表上下边缘渐隐收边：存在可滚内容的一侧用底板色渐变收淡，仅在绘制阶段读滚动状态，不触发重组。 */
+private fun Modifier.paneListEdgeFade(listState: LazyListState, fadeColor: Color): Modifier =
+    drawWithCache {
+        val fadePx = PaneListEdgeFadeHeight.toPx()
+        val topBrush =
+            Brush.verticalGradient(
+                0f to fadeColor,
+                1f to Color.Transparent,
+                startY = 0f,
+                endY = fadePx,
+            )
+        val bottomBrush =
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                1f to fadeColor,
+                startY = (size.height - fadePx).coerceAtLeast(0f),
+                endY = size.height,
+            )
+        onDrawWithContent {
+            drawContent()
+            if (listState.canScrollBackward) {
+                drawRect(topBrush, size = Size(size.width, fadePx))
+            }
+            if (listState.canScrollForward) {
+                val top = (size.height - fadePx).coerceAtLeast(0f)
+                drawRect(bottomBrush, topLeft = Offset(0f, top), size = Size(size.width, fadePx))
+            }
+        }
+    }
 
 /** 底部的搜索框：搜索胶囊，自带搜索图标和清空键。键盘上的“搜索”只收起键盘，结果随打字出来。 */
 @Composable
 private fun SearchCapsule(
     query: String,
+    expanded: Boolean,
     onQueryChange: (String) -> Unit,
+    onExpandedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var expanded by remember { mutableStateOf(false) }
-    InputField(
+    GlassSearchField(
         query = query,
         onQueryChange = onQueryChange,
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        modifier = modifier,
+        label = Strings.sidebarSearch(),
         onSearch = {
             keyboard?.hide()
             focusManager.clearFocus()
         },
-        expanded = expanded,
-        onExpandedChange = { expanded = it },
-        modifier = modifier,
-        label = Strings.sidebarSearch(),
+        onCancel = {
+            onExpandedChange(false)
+            onQueryChange("")
+            focusManager.clearFocus()
+            keyboard?.hide()
+        },
         color = paneFieldColor(),
     )
 }
@@ -1336,34 +1442,6 @@ private fun SectionHeader(
     }
 }
 
-@Composable
-private fun PaneMessage(text: String) {
-    Text(
-        text = text,
-        modifier =
-            Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = PaneHorizontalPadding),
-        style = MiuixTheme.textStyles.body2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        textAlign = TextAlign.Center,
-    )
-}
-
-/** 列表里一句小号说明（搜索还在找等），左边和行里的字对齐。 */
-@Composable
-private fun PaneNote(text: String) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(
-                    horizontal = PaneHorizontalPadding + RowHorizontalPadding,
-                    vertical = 12.dp,
-                ),
-    )
-}
-
 /** 把 [text] 里所有的 [needle]（不分大小写）标成 [color]。 */
 private fun highlighted(text: String, needle: String, color: Color): AnnotatedString =
     buildAnnotatedString {
@@ -1398,11 +1476,11 @@ private fun SessionRow(
     actions: RowActions,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
     // 菜单项的点击读最新的那组操作（RowActions 每次重组都是新的，不拿它当记忆的键）
     val currentActions by rememberUpdatedState(actions)
     val menu = remember(session, pinned) { sessionMenu(session, pinned) { currentActions } }
+    val selectedBg = selectedRowBackground()
     Box(
         modifier =
             modifier
@@ -1412,7 +1490,7 @@ private fun SessionRow(
         // 长按弹出菜单；多选时长按改成勾选这一行，不弹菜单
         LongPressMenu(entries = menu, enabled = !selecting) {
             SessionRowSurface(
-                background = if (selected) paneCardColor() else Color.Transparent,
+                background = if (selected) selectedBg else Color.Transparent,
                 modifier =
                     Modifier.combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
@@ -1448,7 +1526,14 @@ private fun SessionRow(
     }
 }
 
-/** 会话行共用的外壳：圆角卡片、最小高度、底色、可选浮起阴影与内边距；常态行与调序行共用同一套几何样式。 */
+/** 选中会话行的主色淡底。 */
+@Composable
+private fun selectedRowBackground(): Color {
+    val colors = MiuixTheme.colorScheme
+    return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
+}
+
+/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式。 */
 @Composable
 internal fun SessionRowSurface(
     background: Color,
@@ -1456,14 +1541,11 @@ internal fun SessionRowSurface(
     elevation: Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val shape = remember { SquircleShape(ZetaCorner.L) }
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
-                .then(if (elevation > 0.dp) Modifier.shadow(elevation, shape) else Modifier)
-                .clip(shape)
-                .background(background)
+                .cardSurface(background)
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1481,7 +1563,8 @@ private fun RowScope.SessionRowContent(
     showPin: Boolean,
     snippet: String?,
     highlight: String,
-    ringColor: Color = if (selected) paneCardColor() else paneBaseColor(),
+    ringColor: Color =
+        if (selected) selectedRowBackground().compositeOver(paneBaseColor()) else paneBaseColor(),
 ) {
     SessionHarnessMark(
         harness = session.harness,
@@ -1608,7 +1691,7 @@ private fun RowScope.SessionRowText(
                 MiuixTheme.textStyles.body1.copy(
                     fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 ),
-            color = colors.onBackground,
+            color = if (selected) colors.primary else colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1635,7 +1718,7 @@ private fun SessionHarnessMark(
     val iconTint =
         when {
             !live -> colors.onSurfaceVariantActions
-            selected -> colors.onBackground
+            selected -> colors.primary
             else -> colors.onBackground.copy(alpha = 0.8f)
         }
     Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {

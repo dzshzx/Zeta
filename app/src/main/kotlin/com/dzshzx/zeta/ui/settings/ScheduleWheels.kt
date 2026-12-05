@@ -15,7 +15,11 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDate
 import java.time.LocalTime
@@ -29,7 +33,7 @@ import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 选时间、日期、数字的对话框：确认对话框里并排几列 Miuix 的 NumberPicker 滚轮（WheelColumn），各列平分宽度。
+// 选时间、日期、数字的底部面板：面板里并排几列 Miuix 的 NumberPicker 滚轮（WheelColumn），各列平分宽度。
 
 /** 选日期时最远能选到几年以后。 */
 private const val DatePickYears = 5L
@@ -68,7 +72,7 @@ private fun RowScope.WheelColumn(
     }
 }
 
-/** 放滚轮的确认对话框：确认文字是「确定」，滚轮在说明下面并排、竖直居中。 */
+/** 放滚轮的底部面板：确认文字是「确定」，滚轮在说明下面并排、竖直居中；关闭嵌套与外层滚动避免与滚轮拖动冲突。 */
 @Composable
 private fun WheelDialog(
     visible: Boolean,
@@ -78,18 +82,22 @@ private fun WheelDialog(
     summary: String? = null,
     wheels: @Composable RowScope.() -> Unit,
 ) {
-    ConfirmDialog(
+    PageBottomSheet(
         show = visible,
-        title = title,
-        summary = summary,
-        confirmText = Strings.commonOk(),
-        onConfirm = onConfirm,
         onDismissRequest = onDismiss,
+        title = title,
+        enableNestedScroll = false,
+        scrollable = false,
     ) {
+        if (summary != null) DialogSummaryText(summary)
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             content = wheels,
+        )
+        ButtonBar(
+            ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+            ButtonBarAction(Strings.commonOk(), role = ButtonRole.Primary, onClick = onConfirm),
         )
     }
 }

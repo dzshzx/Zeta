@@ -130,7 +130,7 @@ fun ExternalSessionNotice(conversation: Conversation, modifier: Modifier = Modif
         modifier =
             modifier
                 .fillMaxWidth()
-                .chatPanelSurface()
+                .chatPanelSurface(glass = true)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
     ) {
         Text(

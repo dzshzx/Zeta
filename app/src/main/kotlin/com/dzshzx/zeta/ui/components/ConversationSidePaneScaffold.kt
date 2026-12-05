@@ -37,6 +37,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
@@ -44,7 +45,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
  * 聊天页和左侧会话栏的推移抽屉。不论窗口多宽都是同一种形态：侧栏贴在聊天页左边，由同一个横向位移一起推动；整个容器都能横向拖（子级的滚动和文字选择先处理）， 越过一半去下一个停靠点。
@@ -148,7 +148,12 @@ private fun ChatStage(
     dismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(baseSurfaceColor()).paneScrim(drawer::progress)) {
+    Box(
+        Modifier.fillMaxSize()
+            .paneStageClip(drawer::progress)
+            .background(baseSurfaceColor())
+            .paneScrim(drawer::progress),
+    ) {
         Box(Modifier.fillMaxSize().shieldedWhen(revealed)) { content() }
         if (revealed) {
             Box(
@@ -301,7 +306,7 @@ private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): St
 /** 录制范围。开关录制只让这一层重组，里面的两个槽位不跟着重组。 */
 @Composable
 private fun RecordedArea(
-    backdrop: LayerBackdrop?,
+    backdrop: PageLayerBackdrop?,
     recording: State<Boolean>,
     modifier: Modifier,
     content: @Composable () -> Unit,

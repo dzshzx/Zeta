@@ -1,24 +1,38 @@
 package com.dzshzx.zeta.ui.pane
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
-import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -146,7 +160,7 @@ fun combineExports(parts: List<ExportedMarkdown>): String =
     parts.singleOrNull()?.markdown
         ?: parts.joinToString("\n---\n\n") { it.markdown.trimEnd() + "\n" }
 
-/** 多选时的顶部：退出多选、已选几个、全选 / 全不选。 */
+/** 多选时的顶部：左侧标题（已选几个 / 选择对话），右侧全选与圆形玻璃关闭钮。 */
 @Composable
 fun SelectionHeader(
     count: Int,
@@ -159,15 +173,9 @@ fun SelectionHeader(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 56.dp)
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = PaneHorizontalPadding, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PaneCircleButton(
-            icon = MiuixSymbolIcons.Close1,
-            description = Strings.sidebarExitSelection(),
-            onClick = onExit,
-        )
-        Spacer(Modifier.width(10.dp))
         Text(
             text =
                 if (count > 0) Strings.sidebarSelectedCount(count)
@@ -179,20 +187,36 @@ fun SelectionHeader(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        PaneCircleButton(
+        FlatIconButton(
             icon = MiuixSymbolIcons.SelectAll,
-            description =
+            contentDescription =
                 if (allSelected) Strings.sidebarSelectNone() else Strings.sidebarSelectAll(),
+            size = IconButtonSize.Large,
             enabled = canSelectAll,
             tint =
                 if (allSelected) MiuixTheme.colorScheme.primary
                 else MiuixTheme.colorScheme.onBackground,
             onClick = onToggleAll,
         )
+        Spacer(Modifier.width(4.dp))
+        IconActionButton(
+            icon = MiuixSymbolIcons.Close1,
+            contentDescription = Strings.sidebarExitSelection(),
+            glass = true,
+            onClick = onExit,
+        )
     }
 }
 
-/** 多选时的底部：归档或取消归档、导出、结束、删除（红色）。没选中时都不能点，选中的都已结束时「结束」不能点（[onEnd] 为 null）。 */
+private class SelectionBarItem(
+    val icon: ImageVector,
+    val label: String,
+    val enabled: Boolean,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+/** 多选时的底部轻量横向动作条：归档或取消归档、导出、结束、删除（红色）。没选中时都不能点，选中的都已结束时「结束」不能点（[onEnd] 为 null）。 */
 @Composable
 fun SelectionActions(
     count: Int,
@@ -205,20 +229,87 @@ fun SelectionActions(
     modifier: Modifier = Modifier,
 ) {
     val enabled = count > 0
-    ButtonBar(
-        ButtonBarAction(
-            if (archive) Strings.sidebarArchive() else Strings.sidebarUnarchive(),
-            enabled = enabled,
-            onClick = onArchive,
-        ),
-        ButtonBarAction(Strings.sidebarExport(), enabled = enabled, onClick = onExport),
-        ButtonBarAction(Strings.sidebarEnd(), enabled = onEnd != null) { onEnd?.invoke() },
-        ButtonBarAction(
-            Strings.sidebarDelete(),
-            enabled = enabled,
-            role = ButtonRole.Destructive,
-            onClick = onDelete,
-        ),
-        modifier = modifier,
-    )
+    val colors = MiuixTheme.colorScheme
+    val items =
+        listOf(
+            SelectionBarItem(
+                icon = if (archive) ZetaIcons.Archive else ZetaIcons.Unarchive,
+                label = if (archive) Strings.sidebarArchive() else Strings.sidebarUnarchive(),
+                enabled = enabled,
+                onClick = onArchive,
+            ),
+            SelectionBarItem(
+                icon = MiuixSymbolIcons.Download,
+                label = Strings.sidebarExport(),
+                enabled = enabled,
+                onClick = onExport,
+            ),
+            SelectionBarItem(
+                icon = ZetaIcons.Exit,
+                label = Strings.sidebarEnd(),
+                enabled = onEnd != null,
+                onClick = { onEnd?.invoke() },
+            ),
+            SelectionBarItem(
+                icon = MiuixSymbolIcons.Delete,
+                label = Strings.sidebarDelete(),
+                enabled = enabled,
+                destructive = true,
+                onClick = onDelete,
+            ),
+        )
+    Column(modifier = modifier.fillMaxWidth()) {
+        HorizontalDivider(thickness = 0.5.dp, color = colors.dividerLine)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items.forEachIndexed { index, item ->
+                if (index > 0) {
+                    Box(
+                        Modifier.width(0.5.dp)
+                            .height(18.dp)
+                            .background(colors.dividerLine.copy(alpha = 0.6f)),
+                    )
+                }
+                SelectionActionItem(item, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+/** 多选底栏中的单项操作：上方图标 + 下方短字，保持 48dp 最小触控高度与圆角点击态。 */
+@Composable
+private fun SelectionActionItem(item: SelectionBarItem, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val contentColor =
+        when {
+            !item.enabled -> colors.disabledOnSurface
+            item.destructive -> colors.error
+            else -> colors.onBackground
+        }
+    Column(
+        modifier =
+            modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = item.enabled, role = Role.Button, onClick = item.onClick)
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically),
+    ) {
+        Icon(
+            imageVector = item.icon,
+            contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = contentColor,
+        )
+        Text(
+            text = item.label,
+            style = MiuixTheme.textStyles.footnote2,
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
 }

@@ -1,9 +1,12 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,12 +30,14 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
-import com.dzshzx.zeta.ui.components.miuix.PageDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -71,6 +76,9 @@ private fun denyAndTellFor(harness: String): String =
 private fun questionClarifyFor(harness: String): String =
     Strings.composerQuestionClarify(Harnesses.shortTitle(harness))
 
+/** 计划正文区域的高度上限：长计划在块内滚动，不把底部的审批按钮顶出首屏。 */
+private val PlanBlockMaxHeight = 260.dp
+
 @Composable
 private fun ToolSheet(
     visible: Boolean,
@@ -83,44 +91,32 @@ private fun ToolSheet(
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
-    PageDialog(
+    // 居中的说明只放一两句短的（做什么、哪个子代理发起）；要执行的命令排在最前，理由再长也不把它挤出首屏
+    val summary =
+        listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
+            .joinToString("\n")
+            .ifEmpty { null }
+    PageBottomSheet(
         show = visible,
         onDismissRequest = {},
         title = Strings.composerAllowTitle(),
-        // 居中的说明只放一两句短的（做什么、哪个子代理发起）；要执行的命令排在最前，理由再长也不把它挤出首屏
-        summary =
-            listOfNotNull(request.titleSaid(), agent?.let { Strings.composerFromSubagent(it) })
-                .joinToString("\n")
-                .ifEmpty { null },
-        customContent = {
-            Column(Modifier.fillMaxWidth()) {
-                if (detail.isNotBlank()) {
-                    MonoBlock(
-                        detail,
-                        Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-                    )
-                }
-                request.reason
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let {
-                        DialogSummaryText(
-                            it,
-                            Modifier.padding(horizontal = DialogContentPadding, vertical = 8.dp),
-                        )
-                    }
-                if (always.isNotEmpty()) {
-                    DialogOptionRow(
-                        title = Strings.composerDontAskAgain(),
-                        summary = always.joinToString("\n"),
-                        checked = remember,
-                        onCheckedChange = { remember = it },
-                        kind = DialogOptionKind.Checkbox,
-                    )
-                }
-                SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
-            }
-        },
+        allowDismiss = false,
     ) {
+        if (summary != null) DialogSummaryText(summary)
+        if (detail.isNotBlank()) MonoBlock(detail)
+        request.reason?.takeIf { it.isNotBlank() }?.let { DialogSummaryText(it) }
+        if (always.isNotEmpty()) {
+            GlassSectionCard {
+                DialogOptionRow(
+                    title = Strings.composerDontAskAgain(),
+                    summary = always.joinToString("\n"),
+                    checked = remember,
+                    onCheckedChange = { remember = it },
+                    kind = DialogOptionKind.Checkbox,
+                )
+            }
+        }
+        SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
         ButtonBar(
             ButtonBarAction(
                 if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
@@ -151,35 +147,40 @@ private fun PlanSheet(
     val plan = rememberToolDetail(request.toolName, request.input).orEmpty()
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }
     var feedback by remember(request.requestId) { mutableStateOf("") }
-    PageDialog(
+    PageBottomSheet(
         show = visible,
         onDismissRequest = {},
         title = Strings.composerPlanTitle(),
-        customContent = {
-            Column(Modifier.fillMaxWidth()) {
-                if (plan.isNotBlank()) {
-                    StaticMarkdown(
-                        content = plan,
-                        tone = MarkdownTone.Thinking,
-                        modifier =
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = DialogContentPadding, vertical = 4.dp),
-                    )
-                }
-                DialogOptionRow(
-                    title = Strings.composerPlanAcceptEdits(),
-                    checked = mode == "acceptEdits",
-                    onCheckedChange = { mode = "acceptEdits" },
-                )
-                DialogOptionRow(
-                    title = Strings.composerPlanAskEach(),
-                    checked = mode == "default",
-                    onCheckedChange = { mode = "default" },
-                )
-                SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
-            }
-        },
+        allowDismiss = false,
     ) {
+        if (plan.isNotBlank()) {
+            val scroll = rememberScrollState()
+            Box(
+                Modifier.fillMaxWidth()
+                    .heightIn(max = PlanBlockMaxHeight)
+                    .overflowFade(scroll, Orientation.Vertical)
+                    .verticalScroll(scroll),
+            ) {
+                StaticMarkdown(
+                    content = plan,
+                    tone = MarkdownTone.Thinking,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        GlassSectionCard {
+            DialogOptionRow(
+                title = Strings.composerPlanAcceptEdits(),
+                checked = mode == "acceptEdits",
+                onCheckedChange = { mode = "acceptEdits" },
+            )
+            DialogOptionRow(
+                title = Strings.composerPlanAskEach(),
+                checked = mode == "default",
+                onCheckedChange = { mode = "default" },
+            )
+        }
+        SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
         ButtonBar(
             ButtonBarAction(
                 Strings.composerPlanKeepRefining(),
@@ -253,35 +254,23 @@ private fun QuestionSheet(
             .withIndex()
             .associate { (i, q) -> q.question to answer(i).visibleNotes(q) }
             .filterValues { it.isNotBlank() }
-    PageDialog(
+    PageBottomSheet(
         show = visible,
         onDismissRequest = {},
         title = Strings.composerQuestionTitle(),
-        summary = single?.question,
-        customContent = {
-            Column(Modifier.fillMaxWidth()) {
-                request.questions.forEachIndexed { index, question ->
-                    if (single == null) {
-                        DialogSectionTitle(
-                            question.question,
-                            Modifier.padding(horizontal = DialogContentPadding),
-                        )
-                    }
-                    QuestionOptions(question, answer(index))
-                }
-                Text(
-                    text = questionClarifyFor(harness),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.primary,
-                    modifier =
-                        Modifier.padding(horizontal = DialogContentPadding, vertical = 12.dp)
-                            .clickable {
-                                onReply(request, PermissionReply.Clarify(answers(), notes()))
-                            },
-                )
-            }
-        },
+        allowDismiss = false,
     ) {
+        single?.question?.let { DialogSummaryText(it) }
+        request.questions.forEachIndexed { index, question ->
+            if (single == null) DialogSectionTitle(question.question)
+            QuestionOptions(question, answer(index))
+        }
+        LinkText(
+            text = questionClarifyFor(harness),
+            onClick = { onReply(request, PermissionReply.Clarify(answers(), notes())) },
+            style = MiuixTheme.textStyles.footnote1,
+            modifier = Modifier.padding(vertical = 4.dp),
+        )
         ButtonBar(
             ButtonBarAction(
                 Strings.composerSkip(),
@@ -297,30 +286,37 @@ private fun QuestionSheet(
     }
 }
 
-/** 一个问题的选项：单选题是 Miuix 单选行，多选题是复选行，最后一行是自己写；行的左右和对话框标题对齐。 */
+/** 一个问题的选项：单选题是 Miuix 单选行，多选题是复选行，最后一行是自己写。 */
 @Composable
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
     val multi = question.multiSelect
-    question.options.forEach { option ->
-        val checked = option.label in answer.chosen && (multi || !answer.otherOn)
+    GlassSectionCard {
+        question.options.forEach { option ->
+            val checked = option.label in answer.chosen && (multi || !answer.otherOn)
+            DialogOptionRow(
+                title = option.label,
+                summary = option.description.ifBlank { null },
+                kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
+                checked = checked,
+                onCheckedChange = { answer.pick(option.label, multi) },
+            )
+            // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
+            if (!multi && checked) ChosenExtras(question, option.preview, answer)
+        }
         DialogOptionRow(
-            title = option.label,
-            summary = option.description.ifBlank { null },
+            title = Strings.composerQuestionOther(),
             kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
-            checked = checked,
-            onCheckedChange = { answer.pick(option.label, multi) },
+            checked = answer.otherOn,
+            onCheckedChange = { answer.pickOther(multi) },
         )
-        // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
-        if (!multi && checked) ChosenExtras(question, option.preview, answer)
-    }
-    DialogOptionRow(
-        title = Strings.composerQuestionOther(),
-        kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
-        checked = answer.otherOn,
-        onCheckedChange = { answer.pickOther(multi) },
-    )
-    if (answer.otherOn) {
-        SheetTextField(answer.other, { answer.other = it }, Strings.composerQuestionOtherHint())
+        if (answer.otherOn) {
+            SheetTextField(
+                answer.other,
+                { answer.other = it },
+                Strings.composerQuestionOtherHint(),
+                Modifier.padding(horizontal = DialogContentPadding, vertical = 8.dp),
+            )
+        }
     }
 }
 
@@ -344,11 +340,16 @@ private fun ChosenExtras(question: Question, preview: String?, answer: QuestionA
 
 /** 面板里写一段话的输入框（拒绝或不批准时告诉 Claude 要改什么、「其他」的回答）：可以折行，最多显示四行。 */
 @Composable
-private fun SheetTextField(value: String, onValueChange: (String) -> Unit, hint: String) {
+private fun SheetTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    hint: String,
+    modifier: Modifier = Modifier,
+) {
     DialogTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
+        modifier = modifier,
         hint = hint,
         singleLine = false,
         maxLines = 4,

@@ -40,7 +40,7 @@ import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -116,12 +116,17 @@ internal fun ClaudeAgentsScreen(
         },
         dialogs = {
             ConfigNoticeDialog(state.notice) { state.notice = null }
-            NoticeDialog(
+            PageBottomSheet(
                 show = inspected != null,
-                title = shownAgent?.name,
-                summary = null,
-                closeText = Strings.setupClaudeClose(),
                 onDismissRequest = { inspected = null },
+                title = shownAgent?.name,
+                endAction = {
+                    IconActionButton(
+                        MiuixSymbolIcons.Close1,
+                        Strings.setupClaudeClose(),
+                        onClick = { inspected = null },
+                    )
+                },
             ) {
                 shownAgent?.let { agent ->
                     AgentDetail(
@@ -179,7 +184,7 @@ internal fun ClaudeAgentsScreen(
                     else ->
                         list.forEach { agent ->
                             item(key = agent.file) {
-                                // 点开是详情对话框，不是另一页：不带箭头
+                                // 点开是详情面板，不是另一页：不带箭头
                                 BasicComponent(
                                     title = agent.name.ifBlank { agent.file },
                                     summary = agent.description.clipLine(90).ifBlank { null },

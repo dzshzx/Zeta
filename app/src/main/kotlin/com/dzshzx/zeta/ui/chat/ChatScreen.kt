@@ -113,7 +113,10 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -234,6 +237,7 @@ fun ChatScreen(
                         backdrop = pageBackdrop,
                         listState = listState.takeIf { usable },
                         onOpenPane = onOpenPane,
+                        showNewChatAction = usable && conversation.hasItems,
                         onNewChat = hub::startNew,
                         onEnd = {
                                 endSummary =
@@ -262,72 +266,43 @@ fun ChatScreen(
             ) { padding ->
                 PageBlurHost(pageBackdrop) {
                     Box(Modifier.fillMaxSize()) {
-                        Box(
-                            Modifier.fillMaxSize()
-                                .pageBlurSource(pageBackdrop)
-                                .background(baseSurfaceColor()),
-                        ) {
-                            when {
-                                // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
-                                usable ->
-                                    key(conversation) {
-                                        CompositionLocalProvider(
-                                            LocalTextFinder provides find,
-                                            LocalBackend provides conversation.backend,
-                                            LocalReadImage provides
-                                                remember {
-                                                    { path: String ->
-                                                        readImage(conversation.items, path)
-                                                    }
-                                                },
-                                            LocalHub provides hub,
-                                        ) {
-                                            ConversationBody(
-                                                hub,
-                                                conversation,
-                                                padding,
-                                                listState,
-                                                onOpenLogin,
-                                                find,
-                                                paneOpen,
-                                                onOpenTasks,
-                                                onOpenSwarm,
-                                                onOpenSubagent,
-                                                onOpenClaudeConfig,
-                                                onRelogin = { relogging = true },
-                                                onPickRemoteCwd = {
-                                                    remoteCwdOpenKey++
-                                                    pickingRemoteCwd = true
-                                                },
-                                                backToBottom = backToBottom,
-                                            )
-                                        }
-                                    }
-                                hub.remoteHost(conversation.backend)?.connected == false ->
-                                    DisconnectedMessage(hub, conversation.backend, padding)
-                                else ->
-                                    PhoneUnavailable(
-                                        hub,
-                                        padding,
-                                        onOpenInstall,
-                                        onOpenRemoteHosts,
-                                        onOpenSettings,
-                                    )
-                            }
-                            ChatScreenSheets(
-                                hub = hub,
-                                conversation = conversation,
-                                paneOpen = paneOpen,
-                                endSummary = endSummary,
-                                onClearEndSummary = { endSummary = null },
-                                viewingMcp = viewingMcp && mcpAvailable,
-                                mcp = mcp,
-                                onDismissMcp = { viewingMcp = false },
-                                editingLaunch = editingLaunch,
-                                usable = usable,
-                                onDismissLaunch = { editingLaunch = false },
-                            )
-                        }
+                        ChatMainContent(
+                            hub = hub,
+                            conversation = conversation,
+                            usable = usable,
+                            padding = padding,
+                            listState = listState,
+                            find = find,
+                            paneOpen = paneOpen,
+                            onOpenLogin = onOpenLogin,
+                            onOpenInstall = onOpenInstall,
+                            onOpenRemoteHosts = onOpenRemoteHosts,
+                            onOpenSettings = onOpenSettings,
+                            onOpenTasks = onOpenTasks,
+                            onOpenSwarm = onOpenSwarm,
+                            onOpenSubagent = onOpenSubagent,
+                            onOpenClaudeConfig = onOpenClaudeConfig,
+                            onRelogin = { relogging = true },
+                            onPickRemoteCwd = {
+                                remoteCwdOpenKey++
+                                pickingRemoteCwd = true
+                            },
+                            backToBottom = backToBottom,
+                            pageBackdrop = pageBackdrop,
+                        )
+                        ChatScreenSheets(
+                            hub = hub,
+                            conversation = conversation,
+                            paneOpen = paneOpen,
+                            endSummary = endSummary,
+                            onClearEndSummary = { endSummary = null },
+                            viewingMcp = viewingMcp && mcpAvailable,
+                            mcp = mcp,
+                            onDismissMcp = { viewingMcp = false },
+                            editingLaunch = editingLaunch,
+                            usable = usable,
+                            onDismissLaunch = { editingLaunch = false },
+                        )
                         // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
                         BackToBottomOverlay(usable = usable, state = backToBottom)
                     }
@@ -341,6 +316,69 @@ fun ChatScreen(
                 onDismiss = { pickingRemoteCwd = false },
             )
             ChatReloginOverlay(hub, conversation, relogging, onDismiss = { relogging = false })
+        }
+    }
+}
+
+/** 聊天页主区域：可用时渲染对话正文与底栏，否则渲染录进页面背景的断连或环境不可用提示。 */
+@Composable
+private fun ChatMainContent(
+    hub: ConversationHub,
+    conversation: Conversation,
+    usable: Boolean,
+    padding: PaddingValues,
+    listState: LazyListState,
+    find: ChatFindState,
+    paneOpen: Boolean,
+    onOpenLogin: (String) -> Unit,
+    onOpenInstall: () -> Unit,
+    onOpenRemoteHosts: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenTasks: (String) -> Unit,
+    onOpenSwarm: (String) -> Unit,
+    onOpenSubagent: (String, String) -> Unit,
+    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onRelogin: () -> Unit,
+    onPickRemoteCwd: () -> Unit,
+    backToBottom: BackToBottomOverlayState,
+    pageBackdrop: PageLayerBackdrop?,
+) {
+    if (usable) {
+        // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
+        key(conversation) {
+            CompositionLocalProvider(
+                LocalTextFinder provides find,
+                LocalBackend provides conversation.backend,
+                LocalReadImage provides
+                    remember { { path: String -> readImage(conversation.items, path) } },
+                LocalHub provides hub,
+            ) {
+                ConversationBody(
+                    hub,
+                    conversation,
+                    padding,
+                    listState,
+                    onOpenLogin,
+                    find,
+                    paneOpen,
+                    onOpenTasks,
+                    onOpenSwarm,
+                    onOpenSubagent,
+                    onOpenClaudeConfig,
+                    onRelogin = onRelogin,
+                    onPickRemoteCwd = onPickRemoteCwd,
+                    backToBottom = backToBottom,
+                    pageBackdrop = pageBackdrop,
+                )
+            }
+        }
+        return
+    }
+    Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor())) {
+        if (hub.remoteHost(conversation.backend)?.connected == false) {
+            DisconnectedMessage(hub, conversation.backend, padding)
+        } else {
+            PhoneUnavailable(hub, padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
         }
     }
 }
@@ -419,6 +457,7 @@ private fun ChatTopBar(
     backdrop: PageLayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
+    showNewChatAction: Boolean,
     onNewChat: () -> Unit,
     /** 结束当前对话；没有可结束的（空的新对话）时为 null。 */
     onEnd: (() -> Unit)?,
@@ -452,21 +491,59 @@ private fun ChatTopBar(
             }
         },
         actions = {
-            OverflowMenu(
-                onNewChat = onNewChat,
-                onEnd = onEnd,
-                onOpenSettings = onOpenSettings,
-                onFind = onFind,
-                onLaunch = onLaunch,
-                launchActive = launchActive,
-                onMcp = onMcp,
-                artifactCount = artifactCount,
-                onArtifacts = onArtifacts,
-                onCopyLink = onCopyLink,
-            )
+            val entries =
+                overflowEntries(
+                    onNewChat = onNewChat,
+                    onEnd = onEnd,
+                    onOpenSettings = onOpenSettings,
+                    onFind = onFind,
+                    onLaunch = onLaunch,
+                    launchActive = launchActive,
+                    onMcp = onMcp,
+                    artifactCount = artifactCount,
+                    onArtifacts = onArtifacts,
+                    onCopyLink = onCopyLink,
+                )
+            if (showNewChatAction) {
+                GlassActionPillGroup {
+                    Row(
+                        modifier = Modifier.height(TopBarPillHeight).padding(horizontal = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        FlatIconButton(
+                            icon = ZetaIcons.NewChat,
+                            contentDescription = Strings.chatNewChat(),
+                            size = IconButtonSize.Large,
+                            onClick = onNewChat,
+                        )
+                        OverflowPillButton(entries)
+                    }
+                }
+            } else {
+                TopBarMoreMenu(entries)
+            }
         },
         titleContent = title,
     )
+}
+
+/** 顶栏右侧双按钮玻璃胶囊高度，与单按钮玻璃圆钮齐平。 */
+private val TopBarPillHeight = 44.dp
+
+/** 玻璃胶囊组内的“更多”平按钮与锚定菜单。 */
+@Composable
+private fun OverflowPillButton(entries: List<MenuEntry>) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        FlatIconButton(
+            icon = MiuixSymbolIcons.More,
+            contentDescription = Strings.componentsMore(),
+            size = IconButtonSize.Large,
+            holdDownState = expanded,
+            onClick = { expanded = true },
+        )
+        AnchoredMenu(show = expanded, entries = entries, onDismiss = { expanded = false })
+    }
 }
 
 /** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
@@ -501,6 +578,7 @@ private fun ConversationBody(
     onRelogin: () -> Unit,
     onPickRemoteCwd: () -> Unit,
     backToBottom: BackToBottomOverlayState,
+    pageBackdrop: PageLayerBackdrop?,
 ) {
     // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
     val items = whileStarted { conversation.items }
@@ -605,32 +683,90 @@ private fun ConversationBody(
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
-        ChatContent(
+        // 列表与空状态页录进 pageBackdrop；底部浮层与回到底部按钮在录制范围之外，避免自采样
+        Box(
+            Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor()),
+        ) {
+            ChatContent(
+                hub = hub,
+                conversation = conversation,
+                draft = draft,
+                items = items,
+                shown = shown,
+                listState = listState,
+                padding = padding,
+                bottomBarHeightPx = bottomBarHeightPx,
+                earlierPaging = earlierPaging,
+                swipeKeyboard = swipeKeyboard,
+                follow = follow,
+                rows = rows,
+                onOpenLogin = onOpenLogin,
+                onPickRemoteCwd = onPickRemoteCwd,
+            )
+        }
+        ConversationBottomOverlay(
             hub = hub,
             conversation = conversation,
-            draft = draft,
             items = items,
-            shown = shown,
-            listState = listState,
-            padding = padding,
-            bottomBarHeightPx = bottomBarHeightPx,
-            earlierPaging = earlierPaging,
-            swipeKeyboard = swipeKeyboard,
+            draft = draft,
+            actions = actions,
             follow = follow,
-            rows = rows,
-            onOpenLogin = onOpenLogin,
-            onPickRemoteCwd = onPickRemoteCwd,
+            prompts = prompts,
+            pathAttach = pathAttach,
+            pickers = pickers,
+            sink = sink,
+            find = find,
+            paneOpen = paneOpen,
+            onOpenTasks = onOpenTasks,
+            onOpenSwarm = onOpenSwarm,
+            composerFocus = composerFocus,
+            onOpenClaudeConfig = onOpenClaudeConfig,
+            onRelogin = onRelogin,
+            backToBottom = backToBottom,
+            pageBackdrop = pageBackdrop,
         )
-        Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomEdgeFade()) {
-            val bottomModifier =
-                Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                        ),
-                    )
-                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
-            if (find.active) {
+    }
+    MessageActionDialogs(actions)
+    IntakeProblemsDialog(sink)
+    SavedPromptsDialogs(prompts)
+    AttachPathDialogs(pathAttach, hub, conversation, onAttach = uploads::addPath)
+}
+
+/** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
+@Composable
+private fun BoxScope.ConversationBottomOverlay(
+    hub: ConversationHub,
+    conversation: Conversation,
+    items: List<ChatItem>,
+    draft: ComposerDraft,
+    actions: MessageActions,
+    follow: FollowBottom,
+    prompts: PromptsUi,
+    pathAttach: PathAttach,
+    pickers: AttachmentPickers,
+    sink: IntakeSink,
+    find: ChatFindState,
+    paneOpen: Boolean,
+    onOpenTasks: (String) -> Unit,
+    onOpenSwarm: (String) -> Unit,
+    composerFocus: FocusRequester,
+    onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onRelogin: () -> Unit,
+    backToBottom: BackToBottomOverlayState,
+    pageBackdrop: PageLayerBackdrop?,
+) {
+    val bottomBackdrop = if (pageBackdrop == null) Modifier.bottomEdgeFade() else Modifier
+    Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(bottomBackdrop)) {
+        val bottomModifier =
+            Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                    ),
+                )
+                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+        when {
+            find.active ->
                 ChatFindBar(
                     find = find,
                     earlierLeft = conversation.skippedHistory,
@@ -638,9 +774,9 @@ private fun ConversationBody(
                     modifier = bottomModifier,
                     backEnabled = !paneOpen,
                 )
-            } else if (conversation.blockedByExternal) {
+            conversation.blockedByExternal ->
                 ExternalSessionNotice(conversation, modifier = bottomModifier)
-            } else
+            else ->
                 ConversationInput(
                     hub = hub,
                     conversation = conversation,
@@ -663,10 +799,6 @@ private fun ConversationBody(
                 )
         }
     }
-    MessageActionDialogs(actions)
-    IntakeProblemsDialog(sink)
-    SavedPromptsDialogs(prompts)
-    AttachPathDialogs(pathAttach, hub, conversation, onAttach = uploads::addPath)
 }
 
 /** 消息 [key] 在聊天列表里是第几项（前面有 [leading] 项不是消息）；不在了是 -1。 */
@@ -858,16 +990,16 @@ private fun ChatScreenSheets(
     )
 }
 
-/** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度贴在其上方。 */
+/** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度紧贴其右上方。 */
 @Composable
 private fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOverlayState) {
     BackToBottomButton(
         visible = usable && state.visible,
         onClick = state.onClick,
         modifier =
-            Modifier.align(Alignment.BottomCenter)
+            Modifier.align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                .padding(bottom = 8.dp)
+                .padding(end = 12.dp, bottom = 8.dp)
                 .offset { IntOffset(0, -state.bottomBarHeightPx) },
     )
 }
@@ -1429,39 +1561,6 @@ internal fun buildAgentModelEntries(
             orchestrators = menu.orchestrators.map { it.value to it.name },
         )
     return harnessMenu + modelMenu
-}
-
-/**
- * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前，设过时打勾）、MCP 服务器（只在 Claude Code
- * 对话里）、对话产物（有产物时）、复制对话链接（有会话号时）、设置。
- */
-@Composable
-private fun OverflowMenu(
-    onNewChat: () -> Unit,
-    onEnd: (() -> Unit)?,
-    onOpenSettings: () -> Unit,
-    onFind: (() -> Unit)?,
-    onLaunch: (() -> Unit)?,
-    launchActive: Boolean,
-    onMcp: (() -> Unit)?,
-    artifactCount: Int,
-    onArtifacts: () -> Unit,
-    onCopyLink: (() -> Unit)?,
-) {
-    TopBarMoreMenu(
-        overflowEntries(
-            onNewChat = onNewChat,
-            onEnd = onEnd,
-            onOpenSettings = onOpenSettings,
-            onFind = onFind,
-            onLaunch = onLaunch,
-            launchActive = launchActive,
-            onMcp = onMcp,
-            artifactCount = artifactCount,
-            onArtifacts = onArtifacts,
-            onCopyLink = onCopyLink,
-        ),
-    )
 }
 
 private fun overflowEntries(

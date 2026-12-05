@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -14,21 +12,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
-import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
+import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.PageDialog
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 
 /**
@@ -57,25 +54,22 @@ fun ElicitationSheet(
         }
     var errors by remember(request.requestId) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val url = request.url
-    PageDialog(
+    PageBottomSheet(
         show = visible,
         onDismissRequest = {},
         title =
             if (url != null) Strings.chatElicitUrl(request.server)
             else Strings.chatElicitForm(request.server),
-        summary = request.message.ifBlank { null },
-        customContent = {
-            Column(Modifier.fillMaxWidth()) {
-                url?.let { UrlLine(it) }
-                request.fields.forEach { field ->
-                    ElicitInput(field, values[field.key].orEmpty(), errors[field.key]) {
-                        values[field.key] = it
-                        errors = errors - field.key
-                    }
-                }
-            }
-        },
+        allowDismiss = false,
     ) {
+        request.message.ifBlank { null }?.let { DialogSummaryText(it) }
+        url?.let { UrlLine(it) }
+        request.fields.forEach { field ->
+            ElicitInput(field, values[field.key].orEmpty(), errors[field.key]) {
+                values[field.key] = it
+                errors = errors - field.key
+            }
+        }
         ButtonBar(
             ButtonBarAction(
                 Strings.chatDecline(),
@@ -97,7 +91,7 @@ fun ElicitationSheet(
 /** 网址模式下要打开的网址，小字显示在说明下面。 */
 @Composable
 private fun UrlLine(url: String) {
-    SmallNote(url, Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp))
+    SmallNote(url)
 }
 
 /** 用浏览器打开 [url]（MCP 表单的网址、MCP 面板的登录页）；没有能打开的应用时不做什么，用户还能复制网址自己去开。 */
@@ -118,28 +112,24 @@ private fun ElicitInput(
         listOfNotNull(field.description.ifBlank { null }, error).joinToString("\n").ifBlank { null }
     when (field.kind) {
         ElicitField.Kind.Toggle ->
-            DialogOptionRow(
-                title = title,
-                summary = summary,
-                checked = value.firstOrNull() == "true",
-                onCheckedChange = { onChange(listOf(it.toString())) },
-                kind = DialogOptionKind.Switch,
-            )
+            GlassSectionCard {
+                DialogOptionRow(
+                    title = title,
+                    summary = summary,
+                    checked = value.firstOrNull() == "true",
+                    onCheckedChange = { onChange(listOf(it.toString())) },
+                    kind = DialogOptionKind.Switch,
+                )
+            }
         ElicitField.Kind.Single,
         ElicitField.Kind.Multi -> {
-            DialogSectionTitle(
-                title,
-                Modifier.padding(horizontal = DialogContentPadding),
-                summary = summary,
-                error = error != null,
-            )
-            ChoiceRows(field, value, onChange)
+            DialogSectionTitle(title, summary = summary, error = error != null)
+            GlassSectionCard { ChoiceRows(field, value, onChange) }
         }
         else -> {
             DialogTextField(
                 value = value.firstOrNull().orEmpty(),
                 onValueChange = { onChange(listOf(it)) },
-                modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 6.dp),
                 title = title,
                 hint = field.description.ifBlank { null },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(field)),
@@ -148,9 +138,7 @@ private fun ElicitInput(
             if (error != null)
                 SmallNote(
                     error,
-                    Modifier.padding(horizontal = DialogContentPadding)
-                        .padding(horizontal = TextFieldDefaults.InsideMargin.width)
-                        .padding(bottom = 4.dp),
+                    Modifier.padding(horizontal = TextFieldDefaults.InsideMargin.width),
                     error = true,
                 )
         }

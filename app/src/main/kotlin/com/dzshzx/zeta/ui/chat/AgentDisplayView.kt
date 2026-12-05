@@ -32,7 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -52,10 +54,15 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
+import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -121,32 +128,21 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {
+            val pageBackdrop = rememberPageBackdrop()
             AnimatedVisibility(visible = entered, enter = fadeIn(tween(180))) {
-                Column(
-                    modifier = Modifier.fillMaxSize().background(Color.Black),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    PageTopBar(
-                        title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                        isContentScrolled = false,
-                        backdrop = null,
-                        navigationIcon = {
-                            IconActionButton(
-                                MiuixSymbolIcons.Close1,
-                                Strings.chatCloseView(),
-                                onClick = onDismiss,
-                            )
-                        },
-                    )
+                Box(Modifier.fillMaxSize().background(Color.Black)) {
                     Column(
                         modifier =
-                            Modifier.weight(1f)
-                                .fillMaxWidth()
+                            Modifier.fillMaxSize()
+                                .pageBlurSource(pageBackdrop)
                                 .windowInsetsPadding(
                                     WindowInsets.safeDrawing.only(
-                                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                                        WindowInsetsSides.Top +
+                                            WindowInsetsSides.Bottom +
+                                            WindowInsetsSides.Horizontal,
                                     ),
                                 )
+                                .padding(top = TopAppBarDefaults.CollapsedHeight)
                                 .padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -182,9 +178,49 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
                             },
                         )
                     }
+                    PageBlurHost(pageBackdrop) {
+                        AgentDisplayTopBar(
+                            title = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
+                            onDismiss = onDismiss,
+                            modifier = Modifier.align(Alignment.TopCenter),
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/** 后台屏幕全屏查看器的玻璃顶栏，毛玻璃关闭时在后面铺往画面中间淡出的压暗渐变。 */
+@Composable
+private fun AgentDisplayTopBar(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val backdrop = LocalPageBackdrop.current
+    val fallbackScrim =
+        Brush.verticalGradient(
+            listOf(MiuixTheme.colorScheme.surface.copy(alpha = 0.7f), Color.Transparent),
+        )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .then(if (backdrop == null) Modifier.background(fallbackScrim) else Modifier),
+    ) {
+        PageTopBar(
+            title = title,
+            isContentScrolled = true,
+            backdrop = backdrop,
+            band = SolidColor(Color.Transparent),
+            navigationIcon = {
+                IconActionButton(
+                    MiuixSymbolIcons.Close1,
+                    Strings.chatCloseView(),
+                    onClick = onDismiss,
+                )
+            },
+        )
     }
 }
 

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -32,8 +33,13 @@ import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 底栏按钮的底色和图标色，由 [barChipColors] 给。 */
-@Immutable data class BarChipColors(val containerColor: Color, val contentColor: Color)
+/** 底栏按钮的底色、图标色与激活态细描边色，由 [barChipColors] 给。 */
+@Immutable
+data class BarChipColors(
+    val containerColor: Color,
+    val contentColor: Color,
+    val borderColor: Color = Color.Transparent,
+)
 
 /** 底栏按钮的大小：28dp 见方的圆。 */
 private val BarButtonSize = 28.dp
@@ -64,6 +70,11 @@ fun BarButton(
             Modifier.size(BarButtonSize)
                 .clip(CircleShape)
                 .background(colors.containerColor)
+                .then(
+                    if (colors.borderColor != Color.Transparent)
+                        Modifier.border(0.6.dp, colors.borderColor, CircleShape)
+                    else Modifier,
+                )
                 .combinedClickable(
                     enabled = enabled,
                     role = Role.Button,
@@ -119,6 +130,7 @@ fun barChipColors(tone: Color?): BarChipColors {
         BarChipColors(
             containerColor = colors.tintFill(tone, if (colors.isDark) 0.25f else 0.15f),
             contentColor = tone,
+            borderColor = tone.copy(alpha = if (colors.isDark) 0.35f else 0.22f),
         )
     }
 }
