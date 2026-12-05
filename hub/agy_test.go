@@ -83,7 +83,7 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
 	watches := f.link().QuotaWatches()
-	if len(watches) != 2 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" {
+	if len(watches) != 3 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" || watches[2].Str("harness") != "codex" {
 		t.Fatalf("quota.watch: %+v", watches)
 	}
 	f.link().Push(`{"type":"quota.snapshot","harness":"agy","snapshot":{"windows":[{"kind":"model_pool","label":"Gemini Pro","used":0.25,"severity":"normal"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)

@@ -125,14 +125,14 @@ func (msgs Messages) HostProbeNotConnected() string {
 	return Catalog.Format(msgs.locale, "hostProbeNotConnected", nil)
 }
 
-// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）或 Antigravity CLI（agy）（登录 shell 的 PATH 与 ~/.local/bin …"
+// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）（登录 shell 的 P…"
 // in the language the app shows.
 //
 // 添加设备、检查连接时的结果：那边既没装 Claude Code
 // 也没装 Antigravity CLI。
 func HostProbeNoClaude() string { return In(i18n.Locale()).HostProbeNoClaude() }
 
-// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）或 Antigravity CLI（agy）（登录 shell 的 PATH 与 ~/.local/bin …"
+// HostProbeNoClaude says "该设备上未找到 Claude Code（claude）、Antigravity CLI（agy）或 Codex CLI（codex）（登录 shell 的 P…"
 // in the language of msgs.
 //
 // 添加设备、检查连接时的结果：那边既没装 Claude Code

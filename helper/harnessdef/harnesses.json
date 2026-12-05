@@ -428,6 +428,157 @@
           "label_code": "harnessToolReadResource"
         }
       ]
+    },
+    {
+      "name": "codex",
+      "names": {
+        "title": "Codex",
+        "short": "Codex",
+        "cli": "Codex CLI",
+        "command": "codex",
+        "provider": "OpenAI"
+      },
+      "files": {
+        "instructions": "AGENTS.md",
+        "global_rules": "~/.codex/AGENTS.md",
+        "config_dir": "~/.codex",
+        "settings": "~/.codex/config.toml",
+        "agents": "~/.codex/agents",
+        "skills": "~/.codex/skills",
+        "readonly_skills": [
+          ".agents/skills",
+          "~/.agents/skills"
+        ]
+      },
+      "login": "code_or_url",
+      "relay": {
+        "protocol": "OpenAI Responses",
+        "key_hint": "sk-…",
+        "url_optional": true
+      },
+      "rule_example": "exec_command(git status)",
+      "caps": {
+        "sandbox": true,
+        "in_process_quota": true,
+        "catalog_models": true,
+        "effort": "fixed",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "permission_modes": [
+        "default",
+        "acceptEdits",
+        "plan",
+        "auto",
+        "bypassPermissions"
+      ],
+      "default_mode": "default",
+      "mode_unset": {
+        "value": "",
+        "label": "默认权限",
+        "label_code": "harnessModeUnsetPermissions"
+      },
+      "fallback_models": [
+        {
+          "value": "gpt-5.4",
+          "label": "GPT-5.4"
+        },
+        {
+          "value": "gpt-5.3-codex",
+          "label": "GPT-5.3 Codex"
+        },
+        {
+          "value": "gpt-5.2-codex",
+          "label": "GPT-5.2 Codex"
+        }
+      ],
+      "model_efforts": [
+        {
+          "match": "mini",
+          "levels": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
+      "subagent_models": [
+        {
+          "value": "",
+          "label": "默认",
+          "label_code": "harnessModelDefault"
+        },
+        {
+          "value": "inherit",
+          "label": "跟随主对话",
+          "label_code": "harnessModelInherit"
+        },
+        {
+          "value": "gpt-5.4",
+          "label": "GPT-5.4"
+        },
+        {
+          "value": "gpt-5.3-codex",
+          "label": "GPT-5.3 Codex"
+        }
+      ],
+      "tools": [
+        {
+          "name": "exec_command",
+          "label": "执行命令",
+          "label_code": "harnessToolBash",
+          "common": true
+        },
+        {
+          "name": "apply_patch",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit",
+          "common": true
+        },
+        {
+          "name": "web_search",
+          "label": "网络搜索",
+          "label_code": "harnessToolWebSearch",
+          "common": true
+        },
+        {
+          "name": "view_image",
+          "label": "读取文件",
+          "label_code": "harnessToolRead",
+          "common": true
+        },
+        {
+          "name": "spawn_agent",
+          "label": "调用子代理",
+          "label_code": "harnessToolSubagent",
+          "common": true
+        },
+        {
+          "name": "shell",
+          "label": "执行命令",
+          "label_code": "harnessToolBash"
+        },
+        {
+          "name": "file_change",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit"
+        },
+        {
+          "name": "request_user_input",
+          "label": "向用户提问",
+          "label_code": "harnessToolAsk"
+        },
+        {
+          "name": "update_plan",
+          "label": "更新任务步骤",
+          "label_code": "harnessToolSteps"
+        }
+      ]
     }
   ]
 }

@@ -4556,6 +4556,34 @@ func (msgs Messages) ErrAgyInstallVerify() string {
 	return Catalog.Format(msgs.locale, "errAgyInstallVerify", nil)
 }
 
+// ErrCodexUpdating says "当前主机正在安装或更新 Codex"
+// in the language the app shows.
+//
+// 出错应答：已经有一次 Codex 安装或更新在跑。
+func ErrCodexUpdating() string { return In(i18n.Locale()).ErrCodexUpdating() }
+
+// ErrCodexUpdating says "当前主机正在安装或更新 Codex"
+// in the language of msgs.
+//
+// 出错应答：已经有一次 Codex 安装或更新在跑。
+func (msgs Messages) ErrCodexUpdating() string {
+	return Catalog.Format(msgs.locale, "errCodexUpdating", nil)
+}
+
+// ErrCodexInstallVerify says "Codex CLI 安装完成，但未能检测到可执行文件"
+// in the language the app shows.
+//
+// 安装命令退出码为 0，但安装后仍读不到 codex 版本。
+func ErrCodexInstallVerify() string { return In(i18n.Locale()).ErrCodexInstallVerify() }
+
+// ErrCodexInstallVerify says "Codex CLI 安装完成，但未能检测到可执行文件"
+// in the language of msgs.
+//
+// 安装命令退出码为 0，但安装后仍读不到 codex 版本。
+func (msgs Messages) ErrCodexInstallVerify() string {
+	return Catalog.Format(msgs.locale, "errCodexInstallVerify", nil)
+}
+
 // ErrAgyAccountInUse says "当前正在使用该账号，请先切换到其他账号或中转后再删除"
 // in the language the app shows.
 //

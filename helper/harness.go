@@ -5,12 +5,14 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"os"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
@@ -118,7 +120,7 @@ const (
 )
 
 // harnesses 是核心认得的全部工具，harnessdef 里的每种工具一个实现。
-var harnesses = []harness{agyHarness{harnessdef.Agy}, claudeHarness{harnessdef.Claude}}
+var harnesses = []harness{agyHarness{harnessdef.Agy}, codexHarness{harnessdef.Codex}, claudeHarness{harnessdef.Claude}}
 
 // harnessOf 是工具 d 在核心里的实现。
 func harnessOf(d harnessdef.Harness) harness {
@@ -663,6 +665,119 @@ func (agyHarness) handsOver(status string) bool {
 func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.tilde(), id, cwd) }
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
+
+// codexHarness 是 Codex CLI（codex）的底座占位实现，由 Phase 2 接入 codexstore / codexacct / codexbridge。
+type codexHarness struct{ harnessdef.Harness }
+
+var errCodexNotImplemented = errors.New("codex backend not yet implemented")
+
+type codexStubAccounts struct{}
+
+func (codexStubAccounts) List(context.Context) (accounts.State, error) { return accounts.State{}, nil }
+func (codexStubAccounts) Switch(context.Context, string) error         { return errCodexNotImplemented }
+func (codexStubAccounts) Save(context.Context) (string, error)         { return "", errCodexNotImplemented }
+func (codexStubAccounts) PrepareLogin(context.Context) (string, error) { return "", errCodexNotImplemented }
+func (codexStubAccounts) Remove(context.Context, string) error         { return errCodexNotImplemented }
+func (codexStubAccounts) SaveRelay(context.Context, accounts.RelayInput) error {
+	return errCodexNotImplemented
+}
+func (codexStubAccounts) RemoveRelay(context.Context, string) error { return errCodexNotImplemented }
+func (codexStubAccounts) RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error) {
+	return nil, errCodexNotImplemented
+}
+func (codexStubAccounts) LoginStart(context.Context) (any, error)          { return nil, errCodexNotImplemented }
+func (codexStubAccounts) LoginSubmit(context.Context, string) (any, error) { return nil, errCodexNotImplemented }
+func (codexStubAccounts) LoginCancel()                                     {}
+func (codexStubAccounts) LoginActive() bool                                { return false }
+func (codexStubAccounts) Logout(context.Context) error                     { return errCodexNotImplemented }
+
+type codexStubQuotaStore struct{}
+
+func (codexStubQuotaStore) Get() (*accounts.Snapshot, error) { return nil, nil }
+func (codexStubQuotaStore) Usage([]byte, time.Time) (accounts.Snapshot, bool, error) {
+	return accounts.Snapshot{}, false, nil
+}
+func (codexStubQuotaStore) Event([]byte, time.Time) (accounts.Snapshot, bool, error) {
+	return accounts.Snapshot{}, false, nil
+}
+
+func (codexHarness) accounts(*env, string) accountHost { return codexStubAccounts{} }
+
+func (h codexHarness) quota(*env) quotaBackend {
+	return quotaBackend{
+		harness:      h.Name(),
+		store:        codexStubQuotaStore{},
+		currentRelay: func() string { return "" },
+		fetchUsage:   func(context.Context) (json.RawMessage, error) { return nil, nil },
+	}
+}
+
+func (codexHarness) launch(_ *env, args []string, env map[string]string) ([]string, map[string]string) {
+	env = maps.Clone(env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		env["ZETA_HELPER_BIN"] = exe
+	}
+	return args, env
+}
+
+func (codexHarness) relayOps(string) claudecfg.RelayOps { return claudecfg.RelayOps{} }
+
+func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
+	return &conv.Harness{
+		Quota: newQuotaSink(h.quota(e), quotaChanged),
+	}
+}
+
+func (codexHarness) ownsProcess(argv [][]byte) bool {
+	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("codex")) })
+}
+
+func (codexHarness) debugLogs(e *env) (string, string) { return e.home + "/.codex/log", ".log" }
+func (codexHarness) ownsRecord(string) bool            { return false }
+func (codexHarness) summarize(string, *replyMark) (summary, bool, error) {
+	return summary{}, false, nil
+}
+func (codexHarness) rename(string, string) error { return errCodexNotImplemented }
+func (codexHarness) deleteRecord(*env, string) (deletedRecord, error) {
+	return deletedRecord{}, nil
+}
+func (codexHarness) deleteUnrecorded(*env, string) (deletedRecord, bool, error) {
+	return deletedRecord{}, false, nil
+}
+func (codexHarness) holdsRecord(*env, string) bool         { return false }
+func (codexHarness) records(*env) []string                 { return nil }
+func (codexHarness) recordsNamed(*env, string) []string    { return nil }
+func (codexHarness) watchDirs(e *env) []string             { return []string{e.home + "/.codex/sessions"} }
+func (codexHarness) sessionID(string) string               { return "" }
+func (codexHarness) readTimeline(string) (*timeline, error) { return nil, errCodexNotImplemented }
+func (codexHarness) exportBlocks(string) ([]exportBlock, map[string]obj, error) {
+	return nil, nil, errCodexNotImplemented
+}
+func (codexHarness) search(searcher, string) (string, string, bool) { return "", "", false }
+func (codexHarness) title(*titleFollower, string) string            { return "" }
+func (codexHarness) metaStamp(string, map[string]map[string]string) string {
+	return ""
+}
+func (codexHarness) image(string, string) (recordImage, error) {
+	return recordImage{}, errCodexNotImplemented
+}
+func (codexHarness) subagentUsages(*env, string) subagentUsages { return subagentUsages{} }
+func (codexHarness) subagentEvents(string, []byte, int64) ([]obj, int64) {
+	return nil, 0
+}
+func (codexHarness) ownsSession(*env, string) bool        { return false }
+func (codexHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
+func (codexHarness) registrations(*env, bool, bool) []registered   { return nil }
+func (codexHarness) handsOver(status string) bool {
+	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
+}
+func (codexHarness) resume(w io.Writer, _ *env, id, _ string) {
+	_, _ = io.WriteString(w, "codex resume "+id+"\n")
+}
+func (codexHarness) resumeCommand(id string) string { return "codex resume " + id }
 
 // systemHarnessesMethod 做 system.harnesses：核心认得的每种工具的描述（harnessdef.Infos，docs/core.md「工具描述」）。
 // 叫法按源语言写、带种类码，不按这条连接的语言说：中枢缓存着它，换了界面语言时自己重说。

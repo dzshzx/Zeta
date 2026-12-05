@@ -307,6 +307,8 @@
   "errSkillZipTooBig": "The file is over 45 MB, which is too large for a Skill package",
   "errAgyUpdating": "Antigravity is already being installed or updated on this host",
   "errAgyInstallVerify": "Antigravity CLI installed, but the executable could not be found",
+  "errCodexUpdating": "Codex is already being installed or updated on this host",
+  "errCodexInstallVerify": "Codex CLI installed, but the executable could not be found",
   "errAgyAccountInUse": "This account is in use. Switch to another account or relay before removing it",
   "errAgyBlockedElsewhere": "{others, plural, one {# Antigravity session is} other {# Antigravity sessions are}} open elsewhere (such as agy in a terminal){othersBusy, plural, =0 {} one {, # in progress} other {, # in progress}}. Exit them first.",
   "errAgyBlockedBoth": "Another Zeta ({apps}) has {count, plural, one {# conversation} other {# conversations}} open{busy, plural, =0 {} one {, # in progress} other {, # in progress}}. End them there or close it. {others, plural, one {# Antigravity session is} other {# Antigravity sessions are}} also open elsewhere (such as agy in a terminal){othersBusy, plural, =0 {} one {, # in progress} other {, # in progress}}. Exit them first.",

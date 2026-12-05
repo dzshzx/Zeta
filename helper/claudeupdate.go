@@ -38,6 +38,14 @@ else
   exit 1
 fi
 bash "$2"`
+
+	codexNpmInstallScript = `set -o pipefail
+PATH="$PATH:$HOME/.local/bin"
+if ! command -v npm >/dev/null 2>&1; then
+  echo "npm is required to install or update @openai/codex" >&2
+  exit 1
+fi
+npm install -g @openai/codex@latest`
 )
 
 var claudeUpdateTimeout = 5 * time.Minute
@@ -47,6 +55,8 @@ type cliTool struct {
 	script          string
 	argv0           string
 	installURL      string
+	updateScript    string
+	installScript   string
 	busyErr         func() error
 	installNoBinMsg locales.Msg
 	parseVersion    func(string) string
@@ -74,6 +84,15 @@ var (
 		installNoBinMsg: locales.M("errAgyInstallVerify"),
 		parseVersion:    parseAgyVersion,
 		onSuccess:       agystore.InvalidateModelCatalog,
+	}
+	codexCLI = cliTool{
+		script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
+		argv0:           "zeta-codex",
+		updateScript:    codexNpmInstallScript,
+		installScript:   codexNpmInstallScript,
+		busyErr:         func() error { return locales.Err("errCodexUpdating") },
+		installNoBinMsg: locales.M("errCodexInstallVerify"),
+		parseVersion:    parseAgyVersion,
 	}
 )
 
@@ -159,10 +178,16 @@ func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script
 }
 
 func (t *cliTool) update(e *env) (any, error) {
+	if t.updateScript != "" {
+		return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.updateScript, false)
+	}
 	return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.script, false, "update")
 }
 
 func (t *cliTool) install(e *env, lang string) (any, error) {
+	if t.installScript != "" {
+		return t.runAction(e, lang, func() error { return locales.Err("errCliInstallTimeout") }, t.installScript, true)
+	}
 	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
 	if err != nil {
 		return nil, err
@@ -259,4 +284,14 @@ func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) { return agyCLI
 
 func systemAgyInstallMethod(e *env, p oneShotParams) (any, error) {
 	return agyCLI.install(e, p.lang)
+}
+
+func systemCodexMethod(e *env, _ oneShotParams) (any, error) {
+	return versionReply(codexCLI.version(e)), nil
+}
+
+func systemCodexUpdateMethod(e *env, _ oneShotParams) (any, error) { return codexCLI.update(e) }
+
+func systemCodexInstallMethod(e *env, p oneShotParams) (any, error) {
+	return codexCLI.install(e, p.lang)
 }

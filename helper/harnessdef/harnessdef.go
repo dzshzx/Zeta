@@ -63,14 +63,15 @@ type Launch struct {
 	MCPConfig string
 }
 
-// Claude、Agy 是两种工具。
+// Claude、Agy、Codex 是三种工具。
 var (
 	Claude Harness = claude{}
 	Agy    Harness = agy{}
+	Codex  Harness = codex{}
 )
 
 // All 是全部工具。
-var All = []Harness{Claude, Agy}
+var All = []Harness{Claude, Agy, Codex}
 
 // Default 是默认的工具：没说是哪种、名字认不出、会话记录或会话号上没有别的工具的记号时都按它。
 var Default = Claude
@@ -207,3 +208,43 @@ func (agy) LaunchArgs(l Launch) []string {
 }
 
 func (agy) LaunchEnv() map[string]string { return nil }
+
+type codex struct{}
+
+func (codex) Name() string        { return sessionproto.HarnessCodex }
+func (codex) DisplayName() string { return "Codex" }
+
+func (codex) Caps() Caps {
+	return Caps{HarnessCaps: sessionproto.HarnessCaps{
+		Sandbox: true, InProcessQuota: true, CatalogModels: true,
+		Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
+	}}
+}
+
+// LaunchArgs 是传给 zeta-helper codex-bridge 的参数。
+func (codex) LaunchArgs(l Launch) []string {
+	var args []string
+	if l.Cwd != "" {
+		args = append(args, "--cwd", l.Cwd)
+	}
+	switch {
+	case l.Session != "":
+		args = append(args, "--resume", l.Session)
+	case l.ForkSource != "":
+		args = append(args, "--resume", l.ForkSource, "--fork-session")
+	}
+	args = common(args, l, imagesNote("view_image"))
+	if strings.TrimSpace(l.Title) != "" {
+		args = append(args, "--title", l.Title)
+	}
+	args = choices(args, l)
+	if l.Sandbox {
+		args = append(args, "--sandbox")
+	}
+	if l.Phone {
+		args = append(args, "--phone-mcp")
+	}
+	return args
+}
+
+func (codex) LaunchEnv() map[string]string { return nil }

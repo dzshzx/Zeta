@@ -180,6 +180,7 @@ func (c *Core) probeVia(p probeViaParams) (Probed, error) {
 		Home:        f.Home,
 		Claude:      f.Claude,
 		Agy:         f.Agy,
+		Codex:       f.Codex,
 		System:      f.System,
 		HostKey:     f.HostKey,
 		MatchedKey:  matched,

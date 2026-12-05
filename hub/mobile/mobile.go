@@ -633,6 +633,7 @@ type Probed struct {
 	Home           string `json:"home,omitempty"`
 	Claude         string `json:"claude,omitempty"`
 	Agy            string `json:"agy,omitempty"`
+	Codex          string `json:"codex,omitempty"`
 	System         string `json:"system,omitempty"`
 	HostKey        string `json:"host_key,omitempty"`
 	HostKeyChanged bool   `json:"host_key_changed,omitempty"`

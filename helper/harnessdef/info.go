@@ -83,6 +83,37 @@ const (
 	AgyToolStrict           = "strict"
 )
 
+// Info 同 claude.Info。
+func (codex) Info() sessionproto.HarnessInfo { return codexInfo() }
+
+var codexInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
+	c := codex{}
+	return sessionproto.HarnessInfo{
+		Name:  c.Name(),
+		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Codex", CLI: "Codex CLI", Command: "codex", Provider: "OpenAI"},
+		Files: sessionproto.HarnessFiles{Instructions: "AGENTS.md", GlobalRules: "~/.codex/AGENTS.md",
+			ConfigDir: "~/.codex", Settings: "~/.codex/config.toml",
+			Agents: "~/.codex/agents", Skills: "~/.codex/skills", ReadonlySkills: []string{".agents/skills", "~/.agents/skills"}},
+		Login:           sessionproto.LoginCodeOrURL,
+		Relay:           sessionproto.HarnessRelay{Protocol: "OpenAI Responses", KeyHint: "sk-…", URLOptional: true},
+		RuleExample:     "exec_command(git status)",
+		Caps:            c.Caps().HarnessCaps,
+		PermissionModes: []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"},
+		DefaultMode:     "default",
+		ModeUnset:       option("", locales.M("harnessModeUnsetPermissions")),
+		FallbackModels: []sessionproto.HarnessOption{
+			fixed("gpt-5.4", "GPT-5.4"),
+			fixed("gpt-5.3-codex", "GPT-5.3 Codex"),
+			fixed("gpt-5.2-codex", "GPT-5.2 Codex"),
+		},
+		ModelEfforts: []sessionproto.HarnessModelEffort{{Match: "mini", Levels: []string{"low", "medium", "high"}}},
+		SubagentModels: append(subagentModelsHead(),
+			fixed("gpt-5.4", "GPT-5.4"),
+			fixed("gpt-5.3-codex", "GPT-5.3 Codex")),
+		Tools: infoTools(c.Tools()),
+	}
+})
+
 // Infos 是全部工具的描述，顺序同 All（默认工具在最前）：system.harnesses 的结果，也是中枢编进去的那份。
 func Infos() []sessionproto.HarnessInfo {
 	out := make([]sessionproto.HarnessInfo, len(All))
