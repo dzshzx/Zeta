@@ -1456,6 +1456,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun sessionChanged(conversation: Conversation, from: String, to: String) {
         conversation.phoneSession?.let { platform.rekeyPhone(it, from, to) }
         drafts.rekey(conversation, from, to)
+        platform.alerts.sessionChanged(from, to)
     }
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态），[text] 是胶囊上停留的那一句（“已完成”）。在主线程上调用。 */

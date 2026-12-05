@@ -4,9 +4,9 @@ import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.i18n.Strings
 
 /*
- * 对话在回答时，它自己那条通知（照小爱：一个对话一条，执行中、等你、已完成都在这一条上更新，见 TurnAlerts）显示当前步骤
- * （和顶部胶囊同一句）并上小米超级岛（[FocusParam]），大岛左边是一个很短的词，有任务清单时带进度条。
- * 这里是不碰 Android 的部分：写什么字、多久更新一次。发通知在 AgentService 的 Notifier。
+ * 对话在回答或等待确认时，前台服务那唯一一条通知上显示的内容（由 TurnAlerts 选出，AgentService 发出）：
+ * 显示当前步骤（和顶部胶囊同一句）并上小米超级岛（[FocusParam]），大岛左边是一个很短的词，有任务清单时带进度条。
+ * 这里是不碰 Android 的部分：写什么字、多久更新一次。
  */
 
 /** 胶囊上那句当前步骤的类别。[short] 是超级岛大岛左边、息屏上的词，只放得下几个字。 */
@@ -41,10 +41,10 @@ enum class StepKind(private val shortText: () -> String) {
 /** 任务清单的进度。 */
 @Immutable data class TodoProgress(val done: Int, val total: Int)
 
-/** 对话在回答时它那条通知上的内容。 */
+/** 对话在回答时前台服务通知上的内容。 */
 @Immutable
 data class LiveStatus(
-    /** 点通知打开的对话，也是这条通知的 tag。 */
+    /** 点通知打开的对话。 */
     val key: String,
     val title: String,
     /** 正文：胶囊上的那句当前步骤。 */
@@ -54,6 +54,8 @@ data class LiveStatus(
     val startedAt: Long,
     /** 任务清单还没做完时的进度，进度条用；没有清单或已经做完时为 null。 */
     val progress: TodoProgress?,
+    /** 同时正在回答的对话总数（超过 1 个时在正文后附注）。 */
+    val runningCount: Int = 1,
 ) {
     /** 超级岛大岛左边、息屏上的词。 */
     val short: String
@@ -65,7 +67,14 @@ internal object LiveUpdate {
     const val MAX_SEGMENTS = 12
 
     /** 对话 [key]（标题 [title]）这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子；[todo] 是它的任务清单。 */
-    fun status(key: String, title: String, step: Step, startedAt: Long, todo: TodoList?) =
+    fun status(
+        key: String,
+        title: String,
+        step: Step,
+        startedAt: Long,
+        todo: TodoList?,
+        runningCount: Int = 1,
+    ) =
         LiveStatus(
             key = key,
             title = title.ifBlank { Strings.coreUntitledConversation() },
@@ -76,6 +85,7 @@ internal object LiveUpdate {
                 todo
                     ?.takeIf { it.total > 0 && !it.allDone }
                     ?.let { TodoProgress(it.done, it.total) },
+            runningCount = runningCount,
         )
 
     /** 进度条各段的长度：一项一段，太多时一整段。 */
@@ -87,16 +97,46 @@ internal object LiveUpdate {
         old.key == new.key &&
             old.title == new.title &&
             old.startedAt == new.startedAt &&
+            old.runningCount == new.runningCount &&
             !old.kind.needsUser &&
             !new.kind.needsUser
 }
 
-/** 前台服务那条通知（只为保活）要显示的状态：有进程在就常驻，[busy] 决定通知标题，[wakeLock] 决定是否持有唤醒锁，[running] 是正在回答的对话。 */
+/** 前台服务那唯一一条通知当前承接的对话焦点；为 null 时退回安静的普通保活通知。 */
+internal sealed interface AgentFocus {
+    /** 点通知打开的对话标识。 */
+    val key: String
+
+    /** 停下来等用户确认或回答（最高优先级，上超级岛、带操作按钮）。 */
+    data class Waiting(
+        override val key: String,
+        val requestId: String,
+        val title: String,
+        val text: String,
+        val short: String,
+        val right: String,
+        val detail: String,
+        val replies: List<AlertReply>,
+        val silent: Boolean,
+    ) : AgentFocus
+
+    /** 回答进行中（上超级岛、走秒、有任务清单时带进度条）。 */
+    data class Progress(val live: LiveStatus) : AgentFocus {
+        override val key: String
+            get() = live.key
+    }
+}
+
+/**
+ * 前台服务那唯一一条通知要显示的状态：有事要保活时常驻，[focus] 非空时直接用这条通知承接超级岛（等你确认或回答进行中）， 为空时退回安静的普通保活通知；[busy]
+ * 决定普通保活时的标题，[wakeLock] 决定是否持有唤醒锁，[running] 是正在回答的对话。
+ */
 internal data class StatusNotice(
     val active: Boolean,
     val busy: Boolean,
     val running: List<String>,
     val wakeLock: Boolean = busy,
+    val focus: AgentFocus? = null,
 )
 
 /** 通知更新的节流：小变化（[minor] 判断）离上次发出不到 [intervalMs] 时先记下，到点再发最新的那份； 其余的变化马上发，和已发出的一样就不发。只在一个线程上用。 */

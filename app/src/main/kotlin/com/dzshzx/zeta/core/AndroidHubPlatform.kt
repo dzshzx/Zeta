@@ -640,6 +640,9 @@ internal constructor(
      * 外部客户端连着。不然切到后台后系统很快回收或冻结本应用，完成和确认没人提醒，手机工具、外部客户端的调用没人答。 闲着的 Claude Code
      * 进程不用它保着：托管的进程不在本应用的进程组里，应用被回收也照样活着，多久结束由那台主机的闲置超时定。
      */
+    override val keepAliveNeeded: Boolean
+        get() = environment.working || bridge.connected > 0
+
     override fun activityChanged() {
         val working = environment.working
         val conversations = hub.liveConversations
@@ -659,8 +662,8 @@ internal constructor(
                 Strings.coreStatusRunningInBackground(title, it)
             } ?: title
         }
-        AgentService.update(app, active, busy, running, wakeLock = needWakeLock)
-        alerts.sync()
+        val focus = if (active) alerts.syncFocus() else null.also { alerts.clearFocus() }
+        AgentService.update(app, active, busy, running, wakeLock = needWakeLock, focus = focus)
     }
 
     override fun unattendedName(conversation: Conversation): String? =

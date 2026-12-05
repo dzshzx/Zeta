@@ -44,9 +44,12 @@ HyperOS 长按电源键由 system_server 直接拉起小爱，不看默认数字
 
 ## 超级岛
 
-同一个模块还让 Zeta 的通知按 Zeta 自己写的参数上小米超级岛（焦点通知：通知 extras 里的 `miui.focus.param`、`miui.focus.pics`、`miui.focus.actions`，拼法在 `core/FocusParam.kt`）。带它的是对话那条通知：每个对话一条（tag 是会话号），回答进行中（不响、不弹，写当前步骤、走秒，有任务清单时带进度条）、等你确认或回答（岛自己展开，带回答按钮）、跑完或中断（不静音的弹出来停 5 秒收起，通知留在通知栏）都在这一条上原地更新。用户正看着的对话不发，顶部胶囊正显示着的对话也不发。前台服务的那条只为保活，在最低重要度的「后台运行」渠道里，不上岛、不上锁屏。
+同一个模块还让 Zeta 的通知按 Zeta 自己写的参数上小米超级岛（焦点通知：通知 extras 里的 `miui.focus.param`、`miui.focus.pics`、`miui.focus.actions`，拼法在 `core/FocusParam.kt`）。全应用任何时候最多只显示一条对话/保活通知：
 
-照小爱的做法（`com.miui.voiceassist` 替用户操作手机、深度思考的通知）：一件事一条通知、固定的 id 原地更新，不和保活的前台服务通知混在一起；只发普通通知加焦点参数，不申请 Android 16 的实时通知（promoted ongoing，`setRequestPromotedOngoing`）。带了这个标记，系统界面不把插件画好的卡片挂进通知栏那一行（`RowContentBindStage.requestRebind` 只挂不带它的焦点通知），卡片在通知栏里时有时无，实测 Zeta 在前台时是空白的；插件还会拿系统从实时通知转出的参数换掉 Zeta 写的。
+- 有对话在忙或有事需要保活时，只保留前台服务那唯一一条通知（`ID_STATUS`），直接在这条上挂焦点参数：优先显示停下来等你确认或回答的对话（岛自己展开，带回答按钮，首次在「对话进展」渠道响铃）；其次显示正在回答的对话（安静渠道不出声，写当前步骤、走秒，有任务清单时带进度条与填充色 `colorProgress`，多对话同时进行时附注总数）；用户正看着或顶部胶囊正显示着的对话不上岛，无焦点时退回安静的普通保活通知。前台服务活跃时自动清掉已有的完成通知。
+- 全部对话都结束后前台服务停掉，才发最多一条普通的完成/中断通知（`ID_ALERT`，固定无 tag，后一条覆盖前一条），不上超级岛；还有别的对话在忙、后台任务未结束或存在其他后台保活需求时不另发完成通知。
+
+只发普通通知加焦点参数，不申请 Android 16 的实时通知（promoted ongoing，`setRequestPromotedOngoing`）。带了这个标记，系统界面不把插件画好的卡片挂进通知栏那一行（`RowContentBindStage.requestRebind` 只挂不带它的焦点通知），卡片在通知栏里时有时无，实测 Zeta 在前台时是空白的；插件还会拿系统从实时通知转出的参数换掉 Zeta 写的。
 
 焦点通知插件（`miui.systemui.plugin`，跑在系统界面进程里）鉴权时，国行系统上不带自定义视图的焦点通知要过 `SignatureChecker.checkSignatures(packageName)`（和系统界面同签名），否则去小米服务器核对申请过的权限，没申请过不上岛。模块在系统界面里拦它，查的是本包时答是（`xposed/FocusAuthHook.kt`）。
 
