@@ -586,7 +586,7 @@
       }
     }
   },
-  "chatCpuExplain": "{host}：{reading}\n\n统计整机所有进程的 CPU 占用率，算法与 Claude Code 状态栏中的 cpu% 一致（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。",
+  "chatCpuExplain": "{host}：{reading}\n\n统计整机所有进程的 CPU 占用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。",
   "@chatCpuExplain": {
     "description": "负载说明框的正文：host 是设备名，reading 是 chatCpuNotRead、chatCpuNoAccess 或 chatCpuUsage 之一。",
     "placeholders": {
@@ -3150,7 +3150,7 @@
   "@coreStorageTmpTitle": {
     "description": "存储页能清理的一类：Debian /tmp 里的临时文件。"
   },
-  "coreStorageTmpWhat": "Debian 的 /tmp 目录中属于当前用户的临时文件，包括 Claude Code 的命令输出和草稿目录（/tmp/claude-<uid>）",
+  "coreStorageTmpWhat": "Debian 的 /tmp 目录中属于当前用户的临时文件，包括命令输出与工具草稿目录",
   "@coreStorageTmpWhat": {
     "description": "存储页确认框「删除：」后面。不带句号。"
   },
@@ -12271,7 +12271,7 @@
   "@chatMcpRefresh": {
     "description": "MCP 服务器面板右上的刷新键（读屏念的名字），以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"
   },
-  "chatMcpHint": "只对这个对话生效。要长期增删服务器，去设置里这台设备的「Claude Code 配置 › MCP 服务器」。",
+  "chatMcpHint": "只对这个对话生效。要长期增删服务器，去设置里这台设备的工具配置 › MCP 服务器。",
   "@chatMcpHint": {
     "description": "MCP 服务器面板标题下的说明。"
   },

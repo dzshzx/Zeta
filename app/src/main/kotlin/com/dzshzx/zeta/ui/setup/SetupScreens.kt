@@ -571,6 +571,14 @@ internal fun EnvInstallScreen(
         installer.error?.let { message ->
             item(key = "error") { ListNotice(message, StatusTone.Error) }
         }
+        if (
+            complete &&
+                !installer.running &&
+                hub.settings.env?.rootfs == LinuxEnv.OWN_ROOTFS &&
+                cli == InstallCli.Both
+        ) {
+            item(key = "both-login") { InstallBothLoginGroup(hub = hub, onOpenLogin = onOpenLogin) }
+        }
         item(key = "actions") {
             InstallActions(
                 hub = hub,
@@ -646,6 +654,37 @@ private fun InstallStepRow(step: InstallStep, installer: EnvInstaller, complete:
     )
 }
 
+/** 安装完成后还需登录的命令行工具（按安装选项顺序）；全部已登录时返回空。 */
+internal fun pendingLoginHarnesses(
+    cli: InstallCli,
+    signedIn: (String) -> Boolean,
+): List<String> = cli.harnesses().filterNot(signedIn)
+
+/** 同时安装两种工具完成后，在底部按钮上方列出两者的账号状态与快捷登录入口。 */
+@Composable
+private fun InstallBothLoginGroup(hub: ConversationHub, onOpenLogin: (String) -> Unit) {
+    PreferenceGroup(title = Strings.setupAccount()) {
+        for (harness in InstallCli.Both.harnesses()) {
+            item(key = harness) {
+                val account = hub.environment.account(harness)
+                val summary =
+                    when {
+                        account == null -> Strings.commonReading()
+                        account.loggedIn ->
+                            listOfNotNull(Strings.setupLoggedIn(), account.email)
+                                .joinToString(" · ")
+                        else -> Strings.setupNotLoggedIn()
+                    }
+                ArrowPreference(
+                    title = Strings.chatSignIn(Harnesses.shortTitle(harness)),
+                    summary = summary,
+                    onClick = { onOpenLogin(harness) },
+                )
+            }
+        }
+    }
+}
+
 /** 安装页底部的按钮：安装中是取消；装完是切换环境或登录，再加完成；其余是开始或继续安装。 */
 @Composable
 private fun InstallActions(
@@ -658,9 +697,8 @@ private fun InstallActions(
     onBack: () -> Unit,
 ) {
     val installer = hub.environment.installer
-    val targetHarness = cli.harness ?: Harnesses.DEFAULT
-    val signedIn = hub.environment.account(targetHarness)?.loggedIn == true
-    val signInLabel = Strings.chatSignIn(Harnesses.shortTitle(targetHarness))
+    val nextHarness =
+        pendingLoginHarnesses(cli) { hub.environment.account(it)?.loggedIn == true }.firstOrNull()
     val modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
     when {
         installer.running ->
@@ -679,9 +717,12 @@ private fun InstallActions(
                         ) {
                             hub.environment.redetect(LinuxEnv.OWN_ROOTFS)
                         }
-                    !signedIn ->
-                        ButtonBarAction(signInLabel, role = ButtonRole.Primary) {
-                            onOpenLogin(targetHarness)
+                    nextHarness != null ->
+                        ButtonBarAction(
+                            Strings.chatSignIn(Harnesses.shortTitle(nextHarness)),
+                            role = ButtonRole.Primary,
+                        ) {
+                            onOpenLogin(nextHarness)
                         }
                     else -> null
                 }

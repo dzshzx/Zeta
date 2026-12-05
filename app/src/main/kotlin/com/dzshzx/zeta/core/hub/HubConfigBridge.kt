@@ -182,6 +182,9 @@ interface ConfigHubBridge {
     /** 写入设备 [backend] 的新对话默认工具（`device.setharness`）；[ifUnset] 为真时仅在该设备尚未显式配置过时写入。 */
     fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false)
 
+    /** 同步写入设备 [backend] 的新对话默认工具（`device.setharness`，供备份导入在后台线程调用）。 */
+    fun setDefaultHarnessSync(backend: String, harness: String): Boolean
+
     /** 读取设备 [backend] 的 Antigravity 高级设置（`claudecfg.agy.read`）。 */
     fun readAgySettings(backend: String): AgySettings
 
@@ -386,6 +389,28 @@ class HubConfigBridge(
                         "zeta-hub 写入默认工具失败（$backend）：${err.message}",
                     )
                 }
+        }
+    }
+
+    override fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
+        if (closed.get()) return false
+        val normalized = Harnesses.normalize(harness)
+        val params = buildJsonObject {
+            put("id", backend)
+            put("harness", normalized)
+        }
+        return runSync(false, trackWrite = true) { client ->
+            runCatching {
+                    client.call("device.setharness", params)
+                    true
+                }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "zeta-hub 写入默认工具失败（$backend）：${err.message}",
+                    )
+                }
+                .getOrDefault(false)
         }
     }
 

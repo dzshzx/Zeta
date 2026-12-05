@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
+import com.dzshzx.zeta.ui.setup.pendingLoginHarnesses
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
 import java.time.LocalTime
@@ -63,6 +64,22 @@ class AgySupportTest {
             InstallCli.Agy.steps(),
         )
         assertEquals(InstallStep.entries, InstallCli.Both.steps())
+        assertEquals(listOf(Harnesses.CLAUDE), InstallCli.Claude.harnesses())
+        assertEquals(listOf(Harnesses.AGY), InstallCli.Agy.harnesses())
+        assertEquals(listOf(Harnesses.CLAUDE, Harnesses.AGY), InstallCli.Both.harnesses())
+        assertEquals(
+            listOf(Harnesses.CLAUDE, Harnesses.AGY),
+            pendingLoginHarnesses(InstallCli.Both) { false },
+        )
+        assertEquals(
+            listOf(Harnesses.AGY),
+            pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.CLAUDE },
+        )
+        assertEquals(
+            listOf(Harnesses.CLAUDE),
+            pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.AGY },
+        )
+        assertTrue(pendingLoginHarnesses(InstallCli.Both) { true }.isEmpty())
     }
 
     @Test

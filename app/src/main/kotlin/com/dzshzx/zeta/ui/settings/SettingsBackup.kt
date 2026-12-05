@@ -122,6 +122,10 @@ internal object SettingsBackup {
             "phoneTools" to boolPresentation(Strings::settingsTitlePhone),
             "backgroundScreen" to boolPresentation(Strings::settingsPhoneAgentDisplay),
             "accessibilityGuard" to boolPresentation(Strings::settingsBackupAccessibilityGuard),
+            "defaultHarness" to
+                Presentation(Strings::settingsHostDefaultHarness) { v ->
+                    Harnesses.shortTitle(Harnesses.normalize(v.text()))
+                },
             "assistantHarness" to
                 optionalPresentation(
                     Strings::settingsBackupAssistantHarness,

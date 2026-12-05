@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.PathKind
@@ -98,6 +99,7 @@ class HubSettingsBackupTest {
             compactPercent = 70,
             autoTitle = false,
         )
+        hub.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
         hub.sessionList.setSort(SessionSort.Created)
         val pinUuid = "0a1b2c3d-0000-4000-8000-000000000001"
         assertTrue(hub.sessionList.bridge!!.importPins(listOf(pinUuid)))
@@ -132,6 +134,7 @@ class HubSettingsBackupTest {
             clearCompactPercent = true,
             autoTitle = true,
         )
+        hub.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
         hub.sessionList.setSort(SessionSort.Replied)
         assertTrue(hub.sessionList.bridge!!.importPins(emptyList()))
         hub.prompts.replace(emptyList()).getOrThrow()
@@ -149,6 +152,7 @@ class HubSettingsBackupTest {
                 "autoCompact",
                 "autoCompactPercent",
                 "autoTitle",
+                "defaultHarness",
                 "sessionSort",
                 "pinnedSessions",
                 "savedPrompts",
@@ -170,6 +174,7 @@ class HubSettingsBackupTest {
         assertFalse(claudeAfter.autoCompact)
         assertEquals(70, claudeAfter.compactPercent)
         assertFalse(claudeAfter.autoTitle)
+        assertEquals(Harnesses.AGY, hub.defaultHarness(Backends.LOCAL))
         assertEquals(setOf(pinUuid), hub.sessionList.bridge!!.listPins())
         assertEquals(
             listOf("简报" to "总结今日进展"),

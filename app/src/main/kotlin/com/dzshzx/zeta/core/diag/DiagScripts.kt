@@ -127,8 +127,11 @@ object DiagBundle {
 
     private fun entryDir(file: LogFile): String =
         when (file.kind) {
-            LogKind.Running -> "claude-stderr/running"
-            LogKind.Finished -> "claude-stderr"
+            LogKind.Running ->
+                listOf(file.harness, "stderr").filter { it.isNotEmpty() }.joinToString("-") +
+                    "/running"
+            LogKind.Finished ->
+                listOf(file.harness, "stderr").filter { it.isNotEmpty() }.joinToString("-")
             // 各工具的调试日志按核心给的工具名分开放：<工具名>-debug
             LogKind.Debug ->
                 listOf(file.harness, "debug").filter { it.isNotEmpty() }.joinToString("-")

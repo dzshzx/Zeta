@@ -94,6 +94,7 @@ class SettingsBackupTest {
             "interfaceScale" to 0.9f,
             "pinnedSessions" to setOf("0a1b2c3d-0000-4000-8000-000000000001"),
             "sessionSort" to "created",
+            "defaultHarness" to Harnesses.AGY,
             "sharedFolders" to
                 "[{\"name\":\"Download\",\"source\":\"/storage/emulated/0/Download\"}]",
             "keepScreenOn" to false,
@@ -233,6 +234,8 @@ class SettingsBackupTest {
         assertEquals(setOf("0a1b2c3d-0000-4000-8000-000000000001"), writes["pinnedSessions"])
         assertEquals("created", writes["sessionSort"])
         assertEquals("发起时间", changed.getValue("sessionSort").to)
+        assertEquals(Harnesses.AGY, writes["defaultHarness"])
+        assertEquals(Harnesses.shortTitle(Harnesses.AGY), changed.getValue("defaultHarness").to)
         assertEquals(
             "[{\"name\":\"Download\",\"source\":\"/storage/emulated/0/Download\"}]",
             writes["sharedFolders"],

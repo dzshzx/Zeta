@@ -10,7 +10,9 @@ import com.dzshzx.zeta.shots.Fixtures
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -48,5 +50,28 @@ class PhoneCallInFlightTest {
         chat.phone.cancelWaiting()
         worker.join(5_000)
         assertFalse(hub.phoneCallRunning())
+    }
+
+    @Test
+    fun extractToolUseIdSupportsClaudeAgyAndGenericFields() {
+        fun params(raw: String) = Json.parseToJsonElement(raw) as JsonObject
+        assertEquals(
+            "toolu_claude",
+            extractToolUseId(params("""{"_meta":{"claudecode/toolUseId":"toolu_claude"}}""")),
+        )
+        assertEquals(
+            "call_agy",
+            extractToolUseId(params("""{"_meta":{"antigravity/toolCallId":"call_agy"}}""")),
+        )
+        assertEquals(
+            "call_generic",
+            extractToolUseId(params("""{"_meta":{"toolCallId":"call_generic"}}""")),
+        )
+        assertEquals(
+            "call_param",
+            extractToolUseId(params("""{"toolCallId":"call_param"}""")),
+        )
+        assertNull(extractToolUseId(params("""{"_meta":{"claudecode/toolUseId":"  "}}""")))
+        assertNull(extractToolUseId(params("""{"name":"tap","arguments":{}}""")))
     }
 }

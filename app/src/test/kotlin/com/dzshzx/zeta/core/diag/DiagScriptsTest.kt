@@ -105,6 +105,14 @@ class DiagScriptsTest {
             LogFile(LogKind.Running, "$home/.cache/zeta-dev/hosts/k1/err.log", 10, 0, "标题")
         val finished =
             LogFile(LogKind.Finished, "$home/.cache/zeta-dev/stderr/20261119-k0.log", 100_000, 0)
+        val agyStderr =
+            LogFile(
+                LogKind.Finished,
+                "$home/.cache/zeta-dev/stderr/20261119-agy.log",
+                10,
+                0,
+                harness = "agy",
+            )
         val debug = LogFile(LogKind.Debug, "$home/.claude/debug/a b.txt", 10, 0, harness = "claude")
         val agy =
             LogFile(
@@ -125,6 +133,7 @@ class DiagScriptsTest {
                     mapOf(
                         running to "boom",
                         finished to "x",
+                        agyStderr to "agy err",
                         debug to "{\"accessToken\":\"fake-token-3\"}",
                         agy to "agy ok",
                         unknown to "?",
@@ -135,8 +144,9 @@ class DiagScriptsTest {
                 "info.txt",
                 "zeta-log.txt",
                 "logcat.txt",
-                "claude-stderr/running/k1.log",
-                "claude-stderr/20261119-k0.log",
+                "stderr/running/k1.log",
+                "stderr/20261119-k0.log",
+                "agy-stderr/20261119-agy.log",
                 "claude-debug/a_b.txt",
                 "agy-debug/session.log",
                 "debug/x.log",
@@ -145,7 +155,7 @@ class DiagScriptsTest {
         )
         for ((name, text) in files) assertFalse("$name 里有没打码的", text.contains("fake-token"))
         assertTrue(
-            files.getValue("claude-stderr/20261119-k0.log").startsWith("# 原文件 100 KB，这里只有最后 64 KB"),
+            files.getValue("stderr/20261119-k0.log").startsWith("# 原文件 100 KB，这里只有最后 64 KB"),
         )
         assertTrue(
             files.getValue("claude-debug/a_b.txt").startsWith("# $home/.claude/debug/a b.txt\n"),
