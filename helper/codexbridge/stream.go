@@ -1,0 +1,629 @@
+package codexbridge
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type tokenBreakdown struct {
+	InputTokens           int64 `json:"inputTokens"`
+	CachedInputTokens     int64 `json:"cachedInputTokens"`
+	CacheWriteInputTokens int64 `json:"cacheWriteInputTokens"`
+	OutputTokens          int64 `json:"outputTokens"`
+	ReasoningOutputTokens int64 `json:"reasoningOutputTokens"`
+	TotalTokens           int64 `json:"totalTokens"`
+}
+
+type trackedTool struct {
+	name      string
+	inputSent bool
+	done      bool
+	outputBuf strings.Builder
+}
+
+type turnStream struct {
+	turnSeq       int
+	msgID         string
+	startedMsg    bool
+	msgPart       int
+	blockIndex    int
+	openKind      string // "" | "thinking" | "text"
+	openBuf       strings.Builder
+	streamedItems map[string]bool
+	tools         map[string]*trackedTool
+}
+
+func newTurnStream(turnSeq int) *turnStream {
+	return &turnStream{
+		turnSeq:       turnSeq,
+		msgPart:       1,
+		msgID:         fmt.Sprintf("codex-turn-%d-1", turnSeq),
+		streamedItems: map[string]bool{},
+		tools:         map[string]*trackedTool{},
+	}
+}
+
+func (ts *turnStream) advanceMsg() {
+	if !ts.startedMsg {
+		return
+	}
+	ts.startedMsg = false
+	ts.msgPart++
+	ts.msgID = fmt.Sprintf("codex-turn-%d-%d", ts.turnSeq, ts.msgPart)
+	ts.blockIndex = 0
+}
+
+func (b *bridge) handleServerNotify(method string, params json.RawMessage) {
+	switch method {
+	case "turn/started":
+		b.onTurnStarted(params)
+	case "turn/completed":
+		b.onTurnCompleted(params)
+	case "item/agentMessage/delta":
+		b.onTextDelta(params, "text")
+	case "item/reasoning/textDelta", "item/reasoning/summaryTextDelta":
+		b.onTextDelta(params, "thinking")
+	case "item/plan/delta":
+		b.onTextDelta(params, "text")
+	case "item/commandExecution/outputDelta", "item/fileChange/outputDelta":
+		b.onToolOutputDelta(params)
+	case "item/started":
+		b.onItemStarted(params)
+	case "item/completed":
+		b.onItemCompleted(params)
+	case "turn/plan/updated":
+		b.onTurnPlanUpdated(params)
+	case "thread/tokenUsage/updated":
+		b.onTokenUsageUpdated(params)
+	case "thread/name/updated":
+		b.onThreadNameUpdated(params)
+	case "thread/compacted":
+		b.emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.sessionID})
+	case "error":
+		b.onErrorNotification(params)
+	}
+}
+
+func (b *bridge) onTurnStarted(raw json.RawMessage) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		Turn     struct {
+			ID string `json:"id"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	if b.activeTurn != nil && p.Turn.ID != "" {
+		b.activeTurn.turnID = p.Turn.ID
+	}
+}
+
+func (b *bridge) onTurnCompleted(raw json.RawMessage) {
+	var p struct {
+		ThreadID string `json:"threadId"`
+		Turn     struct {
+			ID         string `json:"id"`
+			Status     string `json:"status"`
+			DurationMs int64  `json:"durationMs"`
+			Error      *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	t := b.activeTurn
+	if t == nil {
+		return
+	}
+	if p.Turn.ID != "" && t.turnID != "" && p.Turn.ID != t.turnID {
+		return
+	}
+	errMsg := ""
+	if p.Turn.Error != nil {
+		errMsg = p.Turn.Error.Message
+	}
+	dur := p.Turn.DurationMs
+	if dur <= 0 {
+		dur = max(int64(0), b.now().Sub(t.start).Milliseconds())
+	}
+	b.finishActiveTurnLocked(p.Turn.Status, errMsg, dur)
+}
+
+func (b *bridge) onErrorNotification(raw json.RawMessage) {
+	var p struct {
+		WillRetry bool `json:"willRetry"`
+		Error     struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.WillRetry {
+		return
+	}
+	if b.activeTurn != nil && !b.activeTurn.finished {
+		dur := max(int64(0), b.now().Sub(b.activeTurn.start).Milliseconds())
+		b.finishActiveTurnLocked("failed", cmp.Or(p.Error.Message, "codex turn failed"), dur)
+	}
+}
+
+func (b *bridge) onTextDelta(raw json.RawMessage, kind string) {
+	var p struct {
+		ItemID string `json:"itemId"`
+		Delta  string `json:"delta"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.Delta == "" {
+		return
+	}
+	ts := b.curStream
+	if ts == nil {
+		return
+	}
+	if p.ItemID != "" {
+		ts.streamedItems[p.ItemID] = true
+	}
+	b.emitTextOrThinkingDelta(ts, kind, p.Delta)
+}
+
+func (b *bridge) emitTextOrThinkingDelta(ts *turnStream, kind, text string) {
+	if text == "" {
+		return
+	}
+	b.ensureStreamMsg(ts)
+	if ts.openKind != kind {
+		b.closeOpenBlock(ts)
+		ts.openKind = kind
+		ts.openBuf.Reset()
+		block := map[string]any{"type": kind}
+		if kind == "thinking" {
+			block["thinking"] = ""
+			block["fold"] = true
+		} else {
+			block["text"] = ""
+		}
+		b.emitStreamEvent(map[string]any{
+			"type":          "content_block_start",
+			"index":         ts.blockIndex,
+			"content_block": block,
+		})
+	}
+	ts.openBuf.WriteString(text)
+	delta := map[string]any{"type": "text_delta", "text": text}
+	if kind == "thinking" {
+		delta = map[string]any{"type": "thinking_delta", "thinking": text}
+	}
+	b.emitStreamEvent(map[string]any{
+		"type":  "content_block_delta",
+		"index": ts.blockIndex,
+		"delta": delta,
+	})
+}
+
+func (b *bridge) onToolOutputDelta(raw json.RawMessage) {
+	var p struct {
+		ItemID string `json:"itemId"`
+		Delta  string `json:"delta"`
+	}
+	if json.Unmarshal(raw, &p) != nil || p.ItemID == "" || p.Delta == "" {
+		return
+	}
+	ts := b.curStream
+	if ts == nil {
+		return
+	}
+	if tr := ts.tools[p.ItemID]; tr != nil {
+		tr.outputBuf.WriteString(p.Delta)
+	}
+}
+
+type codexItem struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+
+	// agentMessage / plan
+	Text string `json:"text"`
+
+	// reasoning
+	Summary []string `json:"summary"`
+	Content []string `json:"content"`
+
+	// commandExecution
+	Command          string `json:"command"`
+	Cwd              string `json:"cwd"`
+	Status           string `json:"status"`
+	ExitCode         *int   `json:"exitCode"`
+	AggregatedOutput string `json:"aggregatedOutput"`
+
+	// fileChange
+	Changes []struct {
+		Path string `json:"path"`
+		Kind string `json:"kind"`
+		Diff string `json:"diff"`
+	} `json:"changes"`
+
+	// mcpToolCall
+	Server    string          `json:"server"`
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments"`
+	Result    json.RawMessage `json:"result"`
+	Error     json.RawMessage `json:"error"`
+
+	// webSearch
+	Query   string          `json:"query"`
+	Results json.RawMessage `json:"results"`
+
+	// collabAgentToolCall
+	Prompt            string          `json:"prompt"`
+	ReceiverThreadIDs []string        `json:"receiverThreadIds"`
+	AgentsStates      json.RawMessage `json:"agentsStates"`
+
+	// imageView
+	Path string `json:"path"`
+}
+
+func (b *bridge) onItemStarted(raw json.RawMessage) {
+	var env struct {
+		Item codexItem `json:"item"`
+	}
+	if json.Unmarshal(raw, &env) != nil || env.Item.ID == "" {
+		return
+	}
+	ts := b.curStream
+	if ts == nil {
+		return
+	}
+	it := env.Item
+	if it.Type == "contextCompaction" {
+		b.emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": b.sessionID})
+		return
+	}
+	toolName, input := mapItemToTool(it)
+	if toolName == "" {
+		return
+	}
+	b.startToolBlock(ts, it.ID, toolName, input)
+}
+
+func (b *bridge) onItemCompleted(raw json.RawMessage) {
+	var env struct {
+		Item codexItem `json:"item"`
+	}
+	if json.Unmarshal(raw, &env) != nil || env.Item.ID == "" {
+		return
+	}
+	ts := b.curStream
+	if ts == nil {
+		return
+	}
+	it := env.Item
+	switch it.Type {
+	case "agentMessage", "plan":
+		if !ts.streamedItems[it.ID] && it.Text != "" {
+			b.emitTextOrThinkingDelta(ts, "text", it.Text)
+		}
+		b.closeOpenBlock(ts)
+		return
+	case "reasoning":
+		if !ts.streamedItems[it.ID] {
+			txt := strings.Join(it.Summary, "\n")
+			if txt == "" {
+				txt = strings.Join(it.Content, "\n")
+			}
+			if txt != "" {
+				b.emitTextOrThinkingDelta(ts, "thinking", txt)
+			}
+		}
+		b.closeOpenBlock(ts)
+		return
+	case "contextCompaction", "userMessage":
+		return
+	}
+
+	toolName, input := mapItemToTool(it)
+	if toolName == "" {
+		return
+	}
+	tr := b.startToolBlock(ts, it.ID, toolName, input)
+	if tr.done {
+		return
+	}
+	tr.done = true
+	resText, isErr := formatItemResult(it, tr.outputBuf.String())
+	b.emit(map[string]any{
+		"type": "user",
+		"message": map[string]any{
+			"content": []any{
+				map[string]any{
+					"type":        "tool_result",
+					"tool_use_id": it.ID,
+					"is_error":    isErr,
+					"content":     resText,
+				},
+			},
+		},
+	})
+	ts.advanceMsg()
+}
+
+func (b *bridge) startToolBlock(ts *turnStream, callID, toolName string, input map[string]any) *trackedTool {
+	b.ensureStreamMsg(ts)
+	b.closeOpenBlock(ts)
+
+	tr, exists := ts.tools[callID]
+	if !exists {
+		tr = &trackedTool{name: toolName}
+		ts.tools[callID] = tr
+		idx := ts.blockIndex
+		ts.blockIndex++
+		b.emitStreamEvent(map[string]any{
+			"type":  "content_block_start",
+			"index": idx,
+			"content_block": map[string]any{
+				"type": "tool_use",
+				"id":   callID,
+				"name": toolName,
+			},
+		})
+	}
+	if !tr.inputSent {
+		tr.inputSent = true
+		if input == nil {
+			input = map[string]any{}
+		}
+		b.emitAssistantBlocks(ts.msgID, []any{
+			map[string]any{"type": "tool_use", "id": callID, "name": tr.name, "input": input},
+		})
+	}
+	return tr
+}
+
+func mapItemToTool(it codexItem) (string, map[string]any) {
+	switch it.Type {
+	case "commandExecution":
+		in := map[string]any{"command": it.Command}
+		if it.Cwd != "" {
+			in["cwd"] = it.Cwd
+		}
+		return "exec_command", in
+	case "fileChange":
+		in := map[string]any{}
+		if len(it.Changes) > 0 {
+			in["path"] = it.Changes[0].Path
+			if len(it.Changes) > 1 {
+				paths := make([]string, 0, len(it.Changes))
+				for _, ch := range it.Changes {
+					paths = append(paths, ch.Path)
+				}
+				in["paths"] = paths
+			}
+		}
+		return "file_change", in
+	case "mcpToolCall":
+		name := it.Tool
+		if it.Server != "" && it.Tool != "" {
+			name = "mcp__" + it.Server + "__" + it.Tool
+		}
+		var in map[string]any
+		if len(it.Arguments) > 0 {
+			_ = json.Unmarshal(it.Arguments, &in)
+		}
+		return cmp.Or(name, "mcp_tool"), in
+	case "webSearch":
+		return "web_search", map[string]any{"query": it.Query}
+	case "collabAgentToolCall":
+		return "spawn_agent", map[string]any{
+			"description": cmp.Or(it.Tool, "subagent"),
+			"prompt":      it.Prompt,
+		}
+	case "imageView":
+		return "view_image", map[string]any{"path": it.Path}
+	default:
+		return "", nil
+	}
+}
+
+func formatItemResult(it codexItem, streamedOut string) (string, bool) {
+	failed := it.Status == "failed" || it.Status == "declined"
+	switch it.Type {
+	case "commandExecution":
+		out := cmp.Or(it.AggregatedOutput, streamedOut)
+		if it.ExitCode != nil && *it.ExitCode != 0 {
+			failed = true
+			if out == "" {
+				out = fmt.Sprintf("exit code %d", *it.ExitCode)
+			}
+		}
+		return out, failed
+	case "fileChange":
+		if len(it.Changes) == 0 {
+			return streamedOut, failed
+		}
+		var sb strings.Builder
+		for i, ch := range it.Changes {
+			if i > 0 {
+				sb.WriteByte('\n')
+			}
+			sb.WriteString(ch.Path)
+			if ch.Diff != "" {
+				sb.WriteByte('\n')
+				sb.WriteString(ch.Diff)
+			}
+		}
+		return sb.String(), failed
+	case "mcpToolCall":
+		if len(it.Error) > 0 && string(it.Error) != "null" {
+			return stringifyRaw(it.Error), true
+		}
+		return stringifyRaw(it.Result), failed
+	case "webSearch":
+		if len(it.Results) > 0 && string(it.Results) != "null" {
+			return stringifyRaw(it.Results), failed
+		}
+		return it.Query, failed
+	case "collabAgentToolCall":
+		if len(it.AgentsStates) > 0 && string(it.AgentsStates) != "null" {
+			return stringifyRaw(it.AgentsStates), failed
+		}
+		if len(it.ReceiverThreadIDs) > 0 {
+			return strings.Join(it.ReceiverThreadIDs, ", "), failed
+		}
+		return "", failed
+	default:
+		return streamedOut, failed
+	}
+}
+
+func stringifyRaw(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	return string(raw)
+}
+
+func (b *bridge) onTurnPlanUpdated(raw json.RawMessage) {
+	var p struct {
+		TurnID      string `json:"turnId"`
+		Explanation string `json:"explanation"`
+		Plan        []struct {
+			Step   string `json:"step"`
+			Status string `json:"status"`
+		} `json:"plan"`
+	}
+	if json.Unmarshal(raw, &p) != nil || len(p.Plan) == 0 {
+		return
+	}
+	ts := b.curStream
+	if ts == nil {
+		return
+	}
+	steps := make([]map[string]any, 0, len(p.Plan))
+	for _, s := range p.Plan {
+		st := s.Status
+		if st == "inProgress" {
+			st = "in_progress"
+		}
+		steps = append(steps, map[string]any{"title": s.Step, "status": st})
+	}
+	b.planSeq++
+	callID := fmt.Sprintf("codex-plan-%d", b.planSeq)
+	tr := b.startToolBlock(ts, callID, "update_plan", map[string]any{"steps": steps})
+	tr.done = true
+	b.emit(map[string]any{
+		"type": "user",
+		"message": map[string]any{
+			"content": []any{
+				map[string]any{
+					"type":        "tool_result",
+					"tool_use_id": callID,
+					"is_error":    false,
+					"content":     cmp.Or(p.Explanation, "plan updated"),
+				},
+			},
+		},
+	})
+	ts.advanceMsg()
+}
+
+func (b *bridge) onTokenUsageUpdated(raw json.RawMessage) {
+	var p struct {
+		TokenUsage struct {
+			ModelContextWindow int64           `json:"modelContextWindow"`
+			Last               *tokenBreakdown `json:"last"`
+			Total              *tokenBreakdown `json:"total"`
+		} `json:"tokenUsage"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	if p.TokenUsage.ModelContextWindow > 0 {
+		b.windowSize = p.TokenUsage.ModelContextWindow
+	}
+	if p.TokenUsage.Last != nil {
+		b.lastUsage = p.TokenUsage.Last
+		used := p.TokenUsage.Last.InputTokens
+		if used <= 0 {
+			used = p.TokenUsage.Last.TotalTokens
+		}
+		if used > 0 {
+			b.contextTokens = used
+			b.emitStreamEvent(map[string]any{
+				"type":  "message_delta",
+				"usage": map[string]any{"input_tokens": used},
+			})
+		}
+	}
+	if p.TokenUsage.Total != nil {
+		b.totalUsage = p.TokenUsage.Total
+	}
+}
+
+func (b *bridge) onThreadNameUpdated(raw json.RawMessage) {
+	var p struct {
+		ThreadName string `json:"threadName"`
+		Name       string `json:"name"`
+	}
+	if json.Unmarshal(raw, &p) != nil {
+		return
+	}
+	title := strings.TrimSpace(cmp.Or(p.ThreadName, p.Name))
+	if title == "" {
+		return
+	}
+	b.title = title
+	b.emit(map[string]any{"type": "system", "subtype": "session_title_changed", "title": title})
+}
+
+func (b *bridge) ensureStreamMsg(ts *turnStream) {
+	if ts.startedMsg {
+		return
+	}
+	ts.startedMsg = true
+	b.emitStreamEvent(map[string]any{
+		"type":    "message_start",
+		"message": map[string]any{"id": ts.msgID, "model": b.currentModel},
+	})
+}
+
+func (b *bridge) closeOpenBlock(ts *turnStream) {
+	if ts.openKind == "" {
+		return
+	}
+	kind := ts.openKind
+	text := ts.openBuf.String()
+	idx := ts.blockIndex
+	ts.blockIndex++
+	ts.openKind = ""
+	ts.openBuf.Reset()
+
+	b.emitStreamEvent(map[string]any{"type": "content_block_stop", "index": idx})
+	block := map[string]any{"type": kind}
+	if kind == "thinking" {
+		block["thinking"] = text
+		block["fold"] = true
+	} else {
+		block["text"] = text
+	}
+	b.emitAssistantBlocks(ts.msgID, []any{block})
+}
+
+func (b *bridge) emitStreamEvent(ev map[string]any) {
+	b.emit(map[string]any{"type": "stream_event", "event": ev})
+}
+
+func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
+	b.emit(map[string]any{
+		"type": "assistant",
+		"message": map[string]any{
+			"id":      msgID,
+			"model":   b.currentModel,
+			"content": blocks,
+		},
+	})
+}
