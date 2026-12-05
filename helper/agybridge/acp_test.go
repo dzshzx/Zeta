@@ -6,8 +6,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -299,5 +301,40 @@ func TestReapLateOpenedSessionPreservesForkSource(t *testing.T) {
 	b.reapLateOpenedSession(rpcMsg{Result: json.RawMessage(`{"sessionId":"` + srcID + `"}`)}, "session/fork", srcID)
 	if _, err := os.Stat(srcPath); err != nil {
 		t.Fatalf("session/fork 返回源会话号时不应删除源文件：%v", err)
+	}
+}
+
+func TestACPCloseKillsStubbornProcessBeforeReturning(t *testing.T) {
+	origGrace := acpCloseGrace
+	acpCloseGrace = 80 * time.Millisecond
+	t.Cleanup(func() { acpCloseGrace = origGrace })
+
+	cmd := exec.Command("bash", "-c", `trap '' TERM; exec sleep 60`)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatalf("StdinPipe: %v", err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("StdoutPipe: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	pid := cmd.Process.Pid
+	t.Cleanup(func() {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	})
+
+	c := newACPClient(cmd, stdin, stdout, nil, nil)
+	c.close()
+
+	select {
+	case <-c.done:
+	default:
+		t.Fatal("acpClient.close 返回时读循环与子进程应已完全退出")
+	}
+	if err := syscall.Kill(pid, 0); err == nil {
+		t.Fatalf("acpClient.close 返回后子进程 %d 仍存活", pid)
 	}
 }

@@ -191,7 +191,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 		}
 		return New(s, &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}, run, post)
 	}
-	t.Cleanup(func() { hubtest.StopCore(server.Home, program) })
+	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e
 }
 

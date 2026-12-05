@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"syscall"
@@ -66,16 +65,19 @@ func (c *execChild) Wait() int {
 	return exitCode(c.cmd.Wait())
 }
 
-func (c *execChild) Terminate() { c.signalAll(syscall.SIGTERM) }
-func (c *execChild) Kill()      { c.signalAll(syscall.SIGKILL) }
+func (c *execChild) Terminate() {
+	_ = c.cmd.Process.Signal(syscall.SIGTERM)
+	signalMarked(c.mark, syscall.SIGTERM)
+}
 
-func (c *execChild) signalAll(sig syscall.Signal) {
-	pids := map[int]bool{c.cmd.Process.Pid: true}
-	for _, p := range findMarkedPIDs(c.mark) {
-		pids[p] = true
-	}
+func (c *execChild) Kill() {
+	_ = c.cmd.Process.Signal(syscall.SIGKILL)
+	signalMarked(c.mark, syscall.SIGKILL)
+}
+
+func signalMarked(mark string, sig syscall.Signal) {
 	self := os.Getpid()
-	for p := range pids {
+	for _, p := range findMarkedPIDs(mark) {
 		if p > 0 && p != self {
 			_ = syscall.Kill(p, sig)
 		}
@@ -106,11 +108,11 @@ func findMarkedPIDs(mark string) []int {
 }
 
 func procHasEnv(pid int, needle []byte) bool {
-	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 	if err != nil {
 		return false
 	}
-	for _, entry := range bytes.Split(data, []byte{0}) {
+	for entry := range bytes.SplitSeq(data, []byte{0}) {
 		if bytes.Equal(entry, needle) {
 			return true
 		}
@@ -123,12 +125,13 @@ type bridgeChild struct {
 	stdinW  *io.PipeWriter
 	stdoutR *io.PipeReader
 	cancel  context.CancelFunc
+	mark    string
 	done    chan int
 	once    sync.Once
 	code    int
 }
 
-func startBridgeChild(fn BridgeFunc, args []string, errLog io.Writer) *bridgeChild {
+func startBridgeChild(fn BridgeFunc, args []string, errLog io.Writer, mark string) *bridgeChild {
 	stdinR, stdinW := io.Pipe()
 	stdoutR, stdoutW := io.Pipe()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -136,6 +139,7 @@ func startBridgeChild(fn BridgeFunc, args []string, errLog io.Writer) *bridgeChi
 		stdinW:  stdinW,
 		stdoutR: stdoutR,
 		cancel:  cancel,
+		mark:    mark,
 		done:    make(chan int, 1),
 	}
 	go func() {
@@ -158,8 +162,16 @@ func (b *bridgeChild) Wait() int {
 	return b.code
 }
 
-func (b *bridgeChild) Terminate() { b.cancel() }
-func (b *bridgeChild) Kill()      { b.cancel(); _ = b.stdinW.Close() }
+func (b *bridgeChild) Terminate() {
+	b.cancel()
+	signalMarked(b.mark, syscall.SIGTERM)
+}
+
+func (b *bridgeChild) Kill() {
+	b.cancel()
+	_ = b.stdinW.Close()
+	signalMarked(b.mark, syscall.SIGKILL)
+}
 
 // ErrNoWorkDir 表示工作目录进不去：不存在、不是目录或没有进入权限。Manager.Start 在起 host-run 之前查，
 // 返回的错误包着它，对话（helper/conv）据此给出「去哪改工作目录」的提示，而不是笼统的启动失败。

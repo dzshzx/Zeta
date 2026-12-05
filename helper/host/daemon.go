@@ -219,7 +219,7 @@ func launchChild(home, name, cwd, harness, mark string, parsed parsedLaunchArgs,
 	if fn := bridges[harness]; fn != nil {
 		_ = os.Setenv("ZETA_HOST", mark)
 		_ = os.Setenv("LANG", lang)
-		return startBridgeChild(fn, parsed.args, errLog), nil
+		return startBridgeChild(fn, parsed.args, errLog, mark), nil
 	}
 	bin := harness
 	args := parsed.args
@@ -249,6 +249,7 @@ func (d *daemon) run() int {
 
 	<-d.stdoutDone
 	code := d.child.Wait()
+	signalMarked(d.name+"/"+d.key, syscall.SIGKILL)
 	d.closeInput()
 	_ = d.errFile.Close()
 	_ = archiveStderr(d.cacheDir, d.key, d.harness, code, d.errPath, time.Now())

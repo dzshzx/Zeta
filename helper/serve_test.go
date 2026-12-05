@@ -625,10 +625,14 @@ func evalSymlinksOrEmpty(p string) string {
 }
 
 func procUsesDir(pid int, inside func(string) bool) bool {
-	if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && inside(cwd) {
+	base := "/proc/" + strconv.Itoa(pid)
+	if cwd, err := os.Readlink(base + "/cwd"); err == nil && inside(strings.TrimSuffix(cwd, " (deleted)")) {
 		return true
 	}
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	if exe, err := os.Readlink(base + "/exe"); err == nil && inside(strings.TrimSuffix(exe, " (deleted)")) {
+		return true
+	}
+	data, err := os.ReadFile(base + "/environ")
 	if err != nil {
 		return false
 	}
