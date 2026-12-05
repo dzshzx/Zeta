@@ -474,7 +474,7 @@ var effortLevels = []struct {
 	label func() string
 }{
 	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
-	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax},
+	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
 }
 
 func effortLabel(v string) string {

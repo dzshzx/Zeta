@@ -1225,6 +1225,20 @@ func (msgs Messages) ClaudecfgEffortMax() string {
 	return Catalog.Format(msgs.locale, "claudecfgEffortMax", nil)
 }
 
+// ClaudecfgEffortUltra says "极致"
+// in the language the app shows.
+//
+// 思考强度的一档（Codex 最高思考与自动委派）。
+func ClaudecfgEffortUltra() string { return In(i18n.Locale()).ClaudecfgEffortUltra() }
+
+// ClaudecfgEffortUltra says "极致"
+// in the language of msgs.
+//
+// 思考强度的一档（Codex 最高思考与自动委派）。
+func (msgs Messages) ClaudecfgEffortUltra() string {
+	return Catalog.Format(msgs.locale, "claudecfgEffortUltra", nil)
+}
+
 // ClaudecfgBehaviorAllow says "允许"
 // in the language the app shows.
 //

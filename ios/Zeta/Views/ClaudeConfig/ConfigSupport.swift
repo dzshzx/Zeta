@@ -101,7 +101,7 @@ extension View {
 /// 界面上的说法：思考强度、权限模式、规则所在的表、闲置超时、token 数、文件大小（同桌面版 labels.go）。
 enum ConfigLabels {
     /// 认得的思考强度档位，从低到高：每个模型各有几档时按它排序、只列认得的。固定分档的几档在工具描述里（caps.effortLevels）。
-    static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
+    static let effortLevels = ["low", "medium", "high", "xhigh", "max", "ultra"]
 
     static func effort(_ value: String) -> String {
         switch value {
@@ -110,6 +110,7 @@ enum ConfigLabels {
         case "high": String(localized: "高")
         case "xhigh": String(localized: "超高")
         case "max": String(localized: "最高")
+        case "ultra": String(localized: "极致")
         default: value
         }
     }

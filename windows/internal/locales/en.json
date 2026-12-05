@@ -82,6 +82,7 @@
   "claudecfgEffortHigh": "High",
   "claudecfgEffortXHigh": "Extra high",
   "claudecfgEffortMax": "Max",
+  "claudecfgEffortUltra": "Ultra",
   "claudecfgBehaviorAllow": "Allow",
   "claudecfgBehaviorAsk": "Ask",
   "claudecfgBehaviorDeny": "Deny",

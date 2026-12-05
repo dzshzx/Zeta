@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
@@ -51,6 +52,7 @@ type queuedPrompt struct {
 	text    string
 	clear   bool
 	compact bool
+	review  bool
 	waitCh  <-chan struct{}
 }
 
@@ -99,9 +101,10 @@ type bridge struct {
 	contextNotes  []string
 	deniedTools   []string
 
-	promptSeq int
-	planSeq   int
-	prompts   []*pendingPrompt
+	promptSeq   int
+	planSeq     int
+	prompts     []*pendingPrompt
+	activeTasks map[string]*bgTask
 
 	turnSeq       int
 	activeTurn    *turnState
@@ -427,7 +430,7 @@ func (b *bridge) ensureThread() error {
 	params := map[string]any{
 		"cwd":            b.opts.cwd,
 		"approvalPolicy": threadApprovalPolicy(mode),
-		"sandbox":        threadSandboxMode(mode),
+		"sandbox":        threadSandboxMode(mode, b.opts.sandbox),
 	}
 	if model != "" && model != "default" {
 		params["model"] = model
@@ -460,10 +463,12 @@ func (b *bridge) ensureThread() error {
 	if json.Unmarshal(resRaw, &res) != nil || res.Thread.ID == "" {
 		return errors.New("codex app-server returned empty thread.id")
 	}
+	var initTitle string
 	b.runOnLoop(func() {
 		b.sessionID = res.Thread.ID
 		b.opts.resume = ""
 		b.opts.forkSession = false
+		initTitle = strings.TrimSpace(b.title)
 		if res.Model != "" {
 			if b.defaultModel == "" {
 				b.defaultModel = res.Model
@@ -476,6 +481,9 @@ func (b *bridge) ensureThread() error {
 			b.currentEffort = res.ReasoningEffort
 		}
 	})
+	if resume == "" && initTitle != "" {
+		_, _ = b.rpc.call("thread/name/set", map[string]any{"threadId": res.Thread.ID, "name": initTitle})
+	}
 	return nil
 }
 
@@ -614,6 +622,7 @@ func (b *bridge) controlInitialize(reqID string) {
 		}
 		cmds := []map[string]any{
 			{"name": "compact", "description": "Compact conversation context"},
+			{"name": "review", "description": "Run code review on current changes"},
 		}
 		resp := map[string]any{
 			"models":                  models,
@@ -649,6 +658,16 @@ func (b *bridge) controlContextUsage(reqID string) {
 }
 
 func (b *bridge) controlGetUsage(reqID string) {
+	// 优先复用当前 app-server 连接查询额度并转换为 accounts.ParseUsage 兼容格式，避免多起子进程。
+	if b.rpc != nil {
+		acctRaw, _ := b.rpc.call("account/read", map[string]any{"refreshToken": false})
+		if limitsRaw, err := b.rpc.call("account/rateLimits/read", map[string]any{}); err == nil {
+			if formatted, ferr := codexacct.FormatUsageFromRaw(acctRaw, limitsRaw); ferr == nil {
+				b.postToLoop(func() { b.replyControlSuccess(reqID, formatted) })
+				return
+			}
+		}
+	}
 	if UsageQueryFunc != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -660,12 +679,7 @@ func (b *bridge) controlGetUsage(reqID string) {
 		b.postToLoop(func() { b.replyControlSuccess(reqID, raw) })
 		return
 	}
-	raw, err := b.rpc.call("account/rateLimits/read", map[string]any{})
-	if err != nil {
-		b.postToLoop(func() { b.replyControlError(reqID, err.Error()) })
-		return
-	}
-	b.postToLoop(func() { b.replyControlSuccess(reqID, raw) })
+	b.postToLoop(func() { b.replyControlError(reqID, "quota query unavailable") })
 }
 
 func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
@@ -760,6 +774,12 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		b.scheduleNextLocked()
 		return
 	}
+	if (trimmed == "/review" || strings.HasPrefix(trimmed, "/review ")) && len(blocks) <= 1 {
+		q := queuedPrompt{uuid: uuid, text: trimmed, review: true}
+		b.queue = append(b.queue, q)
+		b.scheduleNextLocked()
+		return
+	}
 
 	// 若当前已有进行中的 turn 且拿到了 turnID，优先走 turn/steer 原生插话。
 	if b.activeTurn != nil && !b.activeTurn.finished && b.activeTurn.turnID != "" && b.sessionID != "" {
@@ -842,6 +862,12 @@ func (b *bridge) scheduleNextLocked() {
 		b.activeTurn = t
 		b.inFlightTurns++
 		go b.runCompactTurn(t)
+	case q.review:
+		b.turnSeq++
+		t := &turnState{seq: b.turnSeq, q: q, stream: newTurnStream(b.turnSeq), start: b.now()}
+		b.activeTurn = t
+		b.inFlightTurns++
+		go b.runReviewTurn(t)
 	default:
 		b.turnSeq++
 		t := &turnState{seq: b.turnSeq, q: q, stream: newTurnStream(b.turnSeq), start: b.now()}
@@ -916,7 +942,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		return
 	}
 
-	pol := buildTurnPolicy(mode, b.opts.cwd, b.opts.extraDirs, model, effort, b.opts.systemPrompt)
+	pol := buildTurnPolicy(mode, b.opts.cwd, b.opts.extraDirs, model, effort, b.opts.systemPrompt, b.opts.sandbox)
 	params := map[string]any{
 		"threadId":       sid,
 		"input":          inputs,
@@ -1094,6 +1120,65 @@ func (b *bridge) runCompactTurn(t *turnState) {
 		b.emit(map[string]any{"type": "system", "subtype": "compact_boundary", "session_id": sid})
 		b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": sid})
 	})
+}
+
+func (b *bridge) runReviewTurn(t *turnState) {
+	if t.q.uuid != "" {
+		b.runOnLoop(func() {
+			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.uuid, "state": "started"})
+		})
+	}
+	if err := b.ensureThread(); err != nil {
+		b.postToLoop(func() {
+			b.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
+			b.releaseTurnLocked(t)
+		})
+		return
+	}
+	var sid, model, mode string
+	if !b.runOnLoop(func() {
+		sid, model, mode = b.sessionID, b.currentModel, b.userMode
+		t.sid = sid
+		b.emit(map[string]any{
+			"type":           "system",
+			"subtype":        "init",
+			"session_id":     sid,
+			"model":          model,
+			"permissionMode": normalizePermissionMode(mode),
+		})
+		b.curStream = t.stream
+	}) {
+		return
+	}
+	resRaw, err := b.rpc.call("review/start", map[string]any{
+		"threadId": sid,
+		"delivery": "inline",
+		"target":   map[string]any{"type": "uncommittedChanges"},
+	})
+	if err != nil {
+		b.postToLoop(func() {
+			dur := max(int64(0), b.now().Sub(t.start).Milliseconds())
+			b.finishActiveTurnLocked("failed", err.Error(), dur)
+		})
+		return
+	}
+	var res struct {
+		Turn struct {
+			ID     string `json:"id"`
+			Status string `json:"status"`
+		} `json:"turn"`
+	}
+	if json.Unmarshal(resRaw, &res) == nil {
+		b.postToLoop(func() {
+			if res.Turn.ID != "" && t.turnID == "" {
+				t.turnID = res.Turn.ID
+			}
+			if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
+				dur := max(int64(0), b.now().Sub(t.start).Milliseconds())
+				b.finishActiveTurnLocked(res.Turn.Status, "", dur)
+			}
+		})
+	}
 }
 
 func (b *bridge) runBashCommand(uuid, command string) {

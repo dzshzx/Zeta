@@ -313,6 +313,7 @@
   "errAgyBlockedElsewhere": "{others, plural, one {# Antigravity session is} other {# Antigravity sessions are}} open elsewhere (such as agy in a terminal){othersBusy, plural, =0 {} one {, # in progress} other {, # in progress}}. Exit them first.",
   "errAgyBlockedBoth": "Another Zeta ({apps}) has {count, plural, one {# conversation} other {# conversations}} open{busy, plural, =0 {} one {, # in progress} other {, # in progress}}. End them there or close it. {others, plural, one {# Antigravity session is} other {# Antigravity sessions are}} also open elsewhere (such as agy in a terminal){othersBusy, plural, =0 {} one {, # in progress} other {, # in progress}}. Exit them first.",
   "errAgyLoginCodeEmpty": "Paste the authorization code or callback URL",
+  "errCodexLoginCodeEmpty": "Paste the authorization code, callback URL, or OpenAI API key",
   "errHarnessLocked": "The conversation has already started, so the harness can't be switched",
   "errAgyNoRewind": "Antigravity conversations don't support editing, dropping turns, code restore, or branching",
   "errAgyConfigUnsupported": "Antigravity doesn't support this setting",

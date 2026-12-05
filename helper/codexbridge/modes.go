@@ -19,12 +19,16 @@ func normalizePermissionMode(mode string) string {
 	return mode
 }
 
-// threadSandboxMode 返回 thread/start 与 thread/resume 使用的 sandbox 字符串。
-func threadSandboxMode(mode string) string {
+// threadSandboxMode 返回 thread/start 与 thread/resume 使用的 sandbox 字符串；
+// sandbox=true 时收紧策略，禁止 danger-full-access。
+func threadSandboxMode(mode string, sandbox bool) string {
 	switch normalizePermissionMode(mode) {
 	case "plan":
 		return "read-only"
 	case "bypassPermissions":
+		if sandbox {
+			return "workspace-write"
+		}
 		return "danger-full-access"
 	default:
 		return "workspace-write"
@@ -52,8 +56,8 @@ type turnPolicy struct {
 //   - acceptEdits:       approvalPolicy="on-request", sandboxPolicy=workspaceWrite（fileChange 审批自动 accept）
 //   - plan:              collaborationMode={mode:"plan", settings:{model,...}}, sandboxPolicy=readOnly
 //   - auto:              approvalPolicy="never", sandboxPolicy=workspaceWrite
-//   - bypassPermissions: approvalPolicy="never", sandboxPolicy=dangerFullAccess
-func buildTurnPolicy(mode, cwd string, extraDirs []string, model, effort, devInstr string) turnPolicy {
+//   - bypassPermissions: approvalPolicy="never", sandboxPolicy=dangerFullAccess（若 sandbox=true 则收紧为 workspaceWrite）
+func buildTurnPolicy(mode, cwd string, extraDirs []string, model, effort, devInstr string, sandbox bool) turnPolicy {
 	m := normalizePermissionMode(mode)
 	switch m {
 	case "plan":
@@ -81,9 +85,13 @@ func buildTurnPolicy(mode, cwd string, extraDirs []string, model, effort, devIns
 			sandboxPolicy:  workspaceWritePolicy(cwd, extraDirs),
 		}
 	case "bypassPermissions":
+		sp := map[string]any{"type": "dangerFullAccess"}
+		if sandbox {
+			sp = workspaceWritePolicy(cwd, extraDirs)
+		}
 		return turnPolicy{
 			approvalPolicy: "never",
-			sandboxPolicy:  map[string]any{"type": "dangerFullAccess"},
+			sandboxPolicy:  sp,
 		}
 	default:
 		// default 与 acceptEdits 的 turn/start 策略一致；差异在 fileChange 审批时自动 accept。

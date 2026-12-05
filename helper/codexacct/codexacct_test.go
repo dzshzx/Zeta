@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -310,5 +311,37 @@ func TestAppServerQueryAndQuotaStore(t *testing.T) {
 	writeAuthFile(t, home, `{"auth_mode":"api_key","OPENAI_API_KEY":"sk-dummy-only"}`)
 	if _, err := QueryUsageJSON(context.Background(), home); err == nil {
 		t.Fatalf("expected error for API key mode in QueryUsageJSON")
+	}
+}
+
+func TestFormatUsageFromRawAndAPIKeyLogin(t *testing.T) {
+	acctRaw := json.RawMessage(`{"account":{"type":"chatgpt","email":"a@b.com","planType":"plus"}}`)
+	rlRaw := json.RawMessage(`{"rateLimits":{"primary":{"usedPercent":12.5,"windowDurationMins":300},"planType":"plus"}}`)
+	out, err := FormatUsageFromRaw(acctRaw, rlRaw)
+	if err != nil {
+		t.Fatalf("FormatUsageFromRaw: %v", err)
+	}
+	if !strings.Contains(string(out), `"ChatGPT Plus"`) || !strings.Contains(string(out), `"rate_limits_available":true`) {
+		t.Fatalf("unexpected FormatUsageFromRaw output: %s", string(out))
+	}
+
+	// 验证 LoginFlow.Submit 提交 sk- API key 走 APIKeyLoginCommandFunc 并归档成功
+	home := t.TempDir()
+	host := NewAccountHost(home, "zh", "test", nil)
+	orig := APIKeyLoginCommandFunc
+	t.Cleanup(func() { APIKeyLoginCommandFunc = orig })
+	APIKeyLoginCommandFunc = func(h string) *exec.Cmd {
+		script := `mkdir -p "$HOME/.codex" && printf '{"auth_mode":"api_key","OPENAI_API_KEY":"sk-test-dummy"}' > "$HOME/.codex/auth.json"`
+		cmd := exec.Command("bash", "-c", script)
+		cmd.Env = append(os.Environ(), "HOME="+h)
+		return cmd
+	}
+	res, err := host.LoginSubmit(context.Background(), "sk-test-dummy")
+	if err != nil {
+		t.Fatalf("LoginSubmit api key: %v", err)
+	}
+	m, _ := res.(map[string]string)
+	if m["name"] == "" {
+		t.Fatalf("expected saved account name, got %v", res)
 	}
 }

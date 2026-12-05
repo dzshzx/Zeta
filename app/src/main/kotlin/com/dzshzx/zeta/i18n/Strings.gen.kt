@@ -5153,6 +5153,13 @@ object Strings {
     fun coreEffortMax(): String = catalog.say("coreEffortMax")
 
     /**
+     * 「极致」
+     *
+     * 思考强度的一档（Codex 最高思考与自动委派）。 ¦
+     */
+    fun coreEffortUltra(): String = catalog.say("coreEffortUltra")
+
+    /**
      * 「经手机 Debian」
      *
      * 远程设备的连法：经手机 Debian 里的 OpenSSH。也接在「已改成」「正在……连接」这类句子里。 ¦

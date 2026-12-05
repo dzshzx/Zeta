@@ -216,8 +216,8 @@ func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
 	return Caps{HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, InProcessQuota: true, CatalogModels: true,
-		Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
+		Sandbox: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
+		Effort: sessionproto.EffortPerModel,
 	}}
 }
 

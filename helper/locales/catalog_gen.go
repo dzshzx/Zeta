@@ -4650,6 +4650,22 @@ func (msgs Messages) ErrAgyLoginCodeEmpty() string {
 	return Catalog.Format(msgs.locale, "errAgyLoginCodeEmpty", nil)
 }
 
+// ErrCodexLoginCodeEmpty says "请粘贴授权码、回调网址或 OpenAI API 密钥"
+// in the language the app shows.
+//
+// 出错应答（code 是 login_incomplete）：Codex
+// 登录交授权码时输入为空。
+func ErrCodexLoginCodeEmpty() string { return In(i18n.Locale()).ErrCodexLoginCodeEmpty() }
+
+// ErrCodexLoginCodeEmpty says "请粘贴授权码、回调网址或 OpenAI API 密钥"
+// in the language of msgs.
+//
+// 出错应答（code 是 login_incomplete）：Codex
+// 登录交授权码时输入为空。
+func (msgs Messages) ErrCodexLoginCodeEmpty() string {
+	return Catalog.Format(msgs.locale, "errCodexLoginCodeEmpty", nil)
+}
+
 // ErrHarnessLocked says "对话已开始，无法再切换引擎"
 // in the language the app shows.
 //

@@ -260,15 +260,15 @@ func TestBuildAppServerArgsMCP(t *testing.T) {
 }
 
 func TestFiveTierPermissionModes(t *testing.T) {
-	pDef := buildTurnPolicy("default", "/repo", []string{"/extra"}, "gpt-5.4", "high", "")
+	pDef := buildTurnPolicy("default", "/repo", []string{"/extra"}, "gpt-5.4", "high", "", false)
 	if pDef.approvalPolicy != "on-request" || pDef.sandboxPolicy["type"] != "workspaceWrite" || pDef.collaborationMode != nil {
 		t.Fatalf("default policy mismatch: %+v", pDef)
 	}
-	pAcc := buildTurnPolicy("acceptEdits", "/repo", nil, "gpt-5.4", "high", "")
+	pAcc := buildTurnPolicy("acceptEdits", "/repo", nil, "gpt-5.4", "high", "", false)
 	if pAcc.approvalPolicy != "on-request" || pAcc.sandboxPolicy["type"] != "workspaceWrite" {
 		t.Fatalf("acceptEdits policy mismatch: %+v", pAcc)
 	}
-	pPlan := buildTurnPolicy("plan", "/repo", nil, "gpt-5.4", "high", "be concise")
+	pPlan := buildTurnPolicy("plan", "/repo", nil, "gpt-5.4", "high", "be concise", false)
 	if pPlan.sandboxPolicy["type"] != "readOnly" || pPlan.collaborationMode == nil || pPlan.collaborationMode["mode"] != "plan" {
 		t.Fatalf("plan policy mismatch: %+v", pPlan)
 	}
@@ -276,13 +276,21 @@ func TestFiveTierPermissionModes(t *testing.T) {
 	if settings["model"] != "gpt-5.4" || settings["reasoning_effort"] != "high" {
 		t.Fatalf("plan settings mismatch: %+v", settings)
 	}
-	pAuto := buildTurnPolicy("auto", "/repo", nil, "gpt-5.4", "", "")
+	pAuto := buildTurnPolicy("auto", "/repo", nil, "gpt-5.4", "", "", false)
 	if pAuto.approvalPolicy != "never" || pAuto.sandboxPolicy["type"] != "workspaceWrite" {
 		t.Fatalf("auto policy mismatch: %+v", pAuto)
 	}
-	pBypass := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "")
+	pBypass := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "", false)
 	if pBypass.approvalPolicy != "never" || pBypass.sandboxPolicy["type"] != "dangerFullAccess" {
 		t.Fatalf("bypassPermissions policy mismatch: %+v", pBypass)
+	}
+	// sandbox=true 时 bypassPermissions 强制收紧为 workspaceWrite
+	pBypassSandboxed := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "", true)
+	if pBypassSandboxed.approvalPolicy != "never" || pBypassSandboxed.sandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("sandboxed bypassPermissions mismatch: %+v", pBypassSandboxed)
+	}
+	if got := threadSandboxMode("bypassPermissions", true); got != "workspace-write" {
+		t.Fatalf("threadSandboxMode(bypassPermissions, true) = %q, want workspace-write", got)
 	}
 }
 

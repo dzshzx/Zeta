@@ -1265,6 +1265,10 @@
   "@errAgyLoginCodeEmpty": {
     "description": "出错应答（code 是 login_incomplete）：交授权码时输入为空。"
   },
+  "errCodexLoginCodeEmpty": "请粘贴授权码、回调网址或 OpenAI API 密钥",
+  "@errCodexLoginCodeEmpty": {
+    "description": "出错应答（code 是 login_incomplete）：Codex 登录交授权码时输入为空。"
+  },
   "errHarnessLocked": "对话已开始，无法再切换引擎",
   "@errHarnessLocked": {
     "description": "出错应答：已有消息、会话号或运行中进程时调用 conv.harness 切换引擎。"

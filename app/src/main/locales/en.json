@@ -735,6 +735,7 @@
   "coreEffortHigh": "High",
   "coreEffortXHigh": "Extra high",
   "coreEffortMax": "Max",
+  "coreEffortUltra": "Ultra",
   "coreHostViaDebian": "Via phone's Debian",
   "coreHostViaDirect": "Direct from Zeta",
   "coreHostNameTooLong": "The name is too long",
