@@ -36,6 +36,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import kotlinx.coroutines.flow.collectLatest
 
 /** 中间那一档在基础高度和最大高度之间的位置（照 Eta）。 */
 private const val MediumFraction = 0.58f
@@ -166,8 +167,12 @@ internal class SheetState(val metrics: SheetMetrics) {
     var height by mutableFloatStateOf(0f)
         private set
 
-    /** 拖动中的位置；没在拖时为 null。 */
+    /** 拖动中的位置；没在拖时为 null。每次手指移动都换新值，只在布局、绘制和 effect 里读。 */
     private var pull by mutableStateOf<SheetPull?>(null)
+
+    /** 正在拖：只在开始、结束拖动时改，组合阶段可以读。 */
+    var dragging by mutableStateOf(false)
+        private set
 
     /** 面板整体跟手的上下位移。 */
     var rubber by mutableFloatStateOf(0f)
@@ -187,9 +192,6 @@ internal class SheetState(val metrics: SheetMetrics) {
 
     private val heightAnim = Animatable(0f)
     private val rubberAnim = Animatable(0f)
-
-    val dragging: Boolean
-        get() = pull != null
 
     val max: Float
         get() = (room - (panel - frame)).toFloat().coerceAtLeast(0f)
@@ -241,6 +243,7 @@ internal class SheetState(val metrics: SheetMetrics) {
         val stops = stops
         val start = SheetPull(height.coerceIn(stops.lowest, stops.max))
         pull = start
+        dragging = true
         height = start.height
         rubber = 0f
     }
@@ -262,6 +265,7 @@ internal class SheetState(val metrics: SheetMetrics) {
                 else -> settled
             }
         pull = null
+        dragging = false
         return release
     }
 
@@ -293,14 +297,24 @@ private fun stiffness(response: Float): Float {
     return omega * omega
 }
 
-/** 回答面板的高度状态，跟着 [shown]（有没有回答）铺开；高度、整体位移和自动长高的动画都在这里接上。 */
+/**
+ * 回答面板的高度状态，跟着 [shown]（有没有回答）铺开；高度、整体位移和自动长高的动画都在这里接上。
+ *
+ * 目标高度取决于布局时量出的高度，拖动位置每次手指移动都变：都在 effect 里订阅，不在组合阶段读，调用方拖动和长高时不逐帧重组。
+ */
 @Composable
 internal fun rememberSheetState(shown: Boolean): SheetState {
     val density = LocalDensity.current
     val sheet = remember { SheetState(SheetMetrics.of(density)) }
     LaunchedEffect(shown) { if (shown) sheet.show() }
-    LaunchedEffect(sheet.target, sheet.dragging) { if (!sheet.dragging) sheet.follow(sheet.target) }
-    LaunchedEffect(sheet.dragging) { if (!sheet.dragging) sheet.settleRubber() }
+    LaunchedEffect(sheet) {
+        // 拖动中发 null：正在放的弹簧被取消，松手后从当前高度重新弹向目标
+        snapshotFlow { if (sheet.dragging) null else sheet.target }
+            .collectLatest { target -> target?.let { sheet.follow(it) } }
+    }
+    LaunchedEffect(sheet) {
+        snapshotFlow { sheet.dragging }.collectLatest { if (!it) sheet.settleRubber() }
+    }
     LaunchedEffect(sheet) { snapshotFlow { sheet.wanted() }.collect { it?.let(sheet::grow) } }
     return sheet
 }
