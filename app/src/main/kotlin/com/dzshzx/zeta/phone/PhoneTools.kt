@@ -481,8 +481,8 @@ class PhoneTools(
                     val params = message.obj("params")
                     val name = params?.str("name").orEmpty()
                     val arguments = params?.obj("arguments") ?: JsonObject(emptyMap())
-                    // Claude Code 在 _meta 里带上这次调用对应的 tool_use id，胶囊据此把描述对到聊天里正在跑的那一步
-                    val toolUseId = params?.obj("_meta")?.str("claudecode/toolUseId")
+                    // 从 _meta 或参数里取调用标识（兼容 Claude Code 与 agy/通用 MCP），胶囊据此把描述对到聊天里正在跑的那一步
+                    val toolUseId = extractToolUseId(params)
                     if (name in ENGAGING) engage()
                     if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
                     try {
@@ -617,4 +617,22 @@ class PhoneTools(
         }
             .toString()
     }
+}
+
+/** 从 MCP `tools/call` 参数中提取工具调用标识（兼容 Claude Code 与 agy/通用 MCP 字段）；缺失时返回 null，由胶囊按工具名兜底匹配。 */
+internal fun extractToolUseId(params: JsonObject?): String? {
+    val meta = params?.obj("_meta")
+    val candidates =
+        listOf(
+            meta?.str("claudecode/toolUseId"),
+            meta?.str("antigravity/toolCallId"),
+            meta?.str("antigravity/toolUseId"),
+            meta?.str("agy/toolCallId"),
+            meta?.str("agy/toolUseId"),
+            meta?.str("toolCallId"),
+            meta?.str("toolUseId"),
+            params?.str("toolCallId"),
+            params?.str("toolUseId"),
+        )
+    return candidates.firstOrNull { !it.isNullOrBlank() }
 }

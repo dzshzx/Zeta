@@ -290,6 +290,7 @@ internal fun backupSnapshot(hub: ConversationHub): Map<String, Any?> {
     out["autoCompact"] = localClaude.autoCompact
     localClaude.compactPercent?.let { out["autoCompactPercent"] = it }
     out["autoTitle"] = localClaude.autoTitle
+    out["defaultHarness"] = hub.defaultHarness(Backends.LOCAL)
     if (hub.settings.env != null) {
         out["cwd"] = localClaude.cwd.takeIf { it.isNotEmpty() } ?: hub.defaultCwd(Backends.LOCAL)
     }
@@ -422,7 +423,10 @@ internal fun writeBackup(
 /** [writes] 里有要写进中枢的项、而负责它的中枢桥还没挂上。 */
 private fun missingHubBridge(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
     val keys = writes.keys
-    val config = !hubPrefsPatch(writes).isEmpty || keys.any { it in HUB_CLAUDE_KEYS }
+    val config =
+        !hubPrefsPatch(writes).isEmpty ||
+            keys.any { it in HUB_CLAUDE_KEYS } ||
+            "defaultHarness" in keys
     return (config && hub.configBridge == null) ||
         (("sessionSort" in keys || "pinnedSessions" in keys) && hub.sessionList.bridge == null) ||
         (SavedPrompts.KEY in keys && hub.composerBridge == null) ||
@@ -459,6 +463,7 @@ private val HUB_STEPS =
     listOf(
         HubStep(setOf("dark", "autoLoadRemoteImages", "autoUpdateCheck"), ::restoreHubPrefs),
         HubStep(HUB_CLAUDE_KEYS, ::restoreHubClaude),
+        HubStep(setOf("defaultHarness"), ::restoreHubDefaultHarness),
         HubStep(setOf("sessionSort"), ::restoreHubSort),
         HubStep(setOf("pinnedSessions"), ::restoreHubPins),
         HubStep(setOf(SavedPrompts.KEY), ::restoreHubPrompts),
@@ -532,4 +537,9 @@ private fun restoreHubPrompts(hub: ConversationHub, writes: Map<String, Any?>): 
 private fun restoreHubCwd(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
     val cwd = writes["cwd"] as? String ?: return true
     return hub.deviceBridge?.setDeviceCwdSync(Backends.LOCAL, cwd) == true
+}
+
+private fun restoreHubDefaultHarness(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
+    val harness = writes["defaultHarness"] as? String ?: return true
+    return hub.configBridge?.setDefaultHarnessSync(Backends.LOCAL, harness) == true
 }

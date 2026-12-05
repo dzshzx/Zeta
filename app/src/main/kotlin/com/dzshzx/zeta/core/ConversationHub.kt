@@ -261,6 +261,9 @@ class ConversationHub(val platform: HubPlatform) {
                 )
         }
         (writes["cwd"] as? String)?.let { hubLocalDefaultCwd = it }
+        (writes["defaultHarness"] as? String)?.let {
+            hubDefaultHarnesses[Backends.LOCAL] = Harnesses.normalize(it)
+        }
     }
 
     /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装（文件浏览、共享文件夹与 `core-takeover`）。 */

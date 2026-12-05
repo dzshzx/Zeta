@@ -26,6 +26,7 @@ class SettingsBackupCoreTest {
                 "interfaceScale" to 0.9f,
                 "keepScreenOn" to false,
                 "sessionSort" to SessionSort.Created.key,
+                "defaultHarness" to Harnesses.AGY,
                 "autoCompactPercent" to 75,
                 "rootfs" to "/data/local/zeta/debian/rootfs",
             )
@@ -36,6 +37,7 @@ class SettingsBackupCoreTest {
         assertEquals(JsonPrimitive(true), parsed.values["dark"])
         assertEquals(JsonPrimitive(0.9f), parsed.values["interfaceScale"])
         assertEquals(JsonPrimitive(SessionSort.Created.key), parsed.values["sessionSort"])
+        assertEquals(JsonPrimitive(Harnesses.AGY), parsed.values["defaultHarness"])
 
         val currentPrefs = mapOf<String, Any?>("dark" to true, "keepScreenOn" to true)
         val plan =
@@ -48,10 +50,12 @@ class SettingsBackupCoreTest {
         assertTrue(plan.skipped.any { it.key == "interfaceScale" && it.reason == "skip-reason" })
         assertTrue(plan.changes.any { it.key == "keepScreenOn" })
         assertTrue(plan.changes.any { it.key == "sessionSort" })
+        assertTrue(plan.changes.any { it.key == "defaultHarness" })
 
         val writes = SettingsBackupCore.writes(parsed, plan)
         assertEquals(false, writes["keepScreenOn"])
         assertEquals(SessionSort.Created.key, writes["sessionSort"])
+        assertEquals(Harnesses.AGY, writes["defaultHarness"])
         assertEquals(75, writes["autoCompactPercent"])
         assertFalse("dark" in writes)
         assertFalse("interfaceScale" in writes)
@@ -69,6 +73,7 @@ class SettingsBackupCoreTest {
                 "interfaceScale": 2.5,
                 "autoCompactPercent": 150,
                 "assistantModel": "bad model with spaces",
+                "defaultHarness": "unknown-cli",
                 "rootfs": "/data/local/zeta/debian/rootfs",
                 "unknownKey": true
               }
@@ -79,7 +84,14 @@ class SettingsBackupCoreTest {
         assertEquals(JsonNull, parsed.values["dark"])
         val skippedKeys = parsed.skipped.map { it.key }.toSet()
         assertEquals(
-            setOf("interfaceScale", "autoCompactPercent", "assistantModel", "rootfs", "unknownKey"),
+            setOf(
+                "interfaceScale",
+                "autoCompactPercent",
+                "assistantModel",
+                "defaultHarness",
+                "rootfs",
+                "unknownKey",
+            ),
             skippedKeys,
         )
     }

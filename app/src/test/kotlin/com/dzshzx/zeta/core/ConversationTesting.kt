@@ -686,6 +686,8 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) = Unit
 
+    override fun setDefaultHarnessSync(backend: String, harness: String): Boolean = true
+
     override fun readAgySettings(backend: String): AgySettings {
         val params = buildJsonObject { put("backend", backend) }
         val obj =

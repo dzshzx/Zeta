@@ -729,7 +729,7 @@ object Strings {
     fun chatCpuUsage(percent: Int, cores: Int): String = catalog.say("chatCpuUsage", mapOf("percent" to percent, "cores" to cores))
 
     /**
-     * 「{host}：{reading} 统计整机所有进程的 CPU 占用率，算法与 Claude Code 状态栏中的 cpu% 一致（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。」
+     * 「{host}：{reading} 统计整机所有进程的 CPU 占用率（对比两次 /proc/stat 差值，等待磁盘 I/O 计为空闲）。聊天页打开时每 {seconds} 秒刷新一次。」
      *
      * 负载说明框的正文：host 是设备名，reading 是 chatCpuNotRead、chatCpuNoAccess 或 chatCpuUsage 之一。
      */
@@ -4138,7 +4138,7 @@ object Strings {
     fun coreStorageTmpTitle(): String = catalog.say("coreStorageTmpTitle")
 
     /**
-     * 「Debian 的 /tmp 目录中属于当前用户的临时文件，包括 Claude Code 的命令输出和草稿目录（/tmp/claude-<uid>）」
+     * 「Debian 的 /tmp 目录中属于当前用户的临时文件，包括命令输出与工具草稿目录」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
@@ -16738,7 +16738,7 @@ object Strings {
     fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
 
     /**
-     * 「只对这个对话生效。要长期增删服务器，去设置里这台设备的「Claude Code 配置 › MCP 服务器」。」
+     * 「只对这个对话生效。要长期增删服务器，去设置里这台设备的工具配置 › MCP 服务器。」
      *
      * MCP 服务器面板标题下的说明。
      */

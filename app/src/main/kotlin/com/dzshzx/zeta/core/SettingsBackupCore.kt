@@ -110,6 +110,7 @@ object SettingsBackupCore {
             "autoCompactPercent",
             "pinnedSessions",
             "sessionSort",
+            "defaultHarness",
             SavedPrompts.KEY,
         )
 
@@ -178,6 +179,14 @@ object SettingsBackupCore {
             boolSpec("phoneTools", default = true),
             boolSpec("backgroundScreen", default = true),
             boolSpec("accessibilityGuard", default = true),
+            BackupKeySpec(
+                key = "defaultHarness",
+                read = { prefs ->
+                    JsonPrimitive(Harnesses.normalize(prefs["defaultHarness"] as? String))
+                },
+                check = { v -> choice(v, Harnesses.ALL) },
+                write = { v -> v.text() },
+            ),
             optionalSpec("assistantHarness") { v -> choice(v, Harnesses.ALL) },
             optionalSpec("assistantModel", ::modelName),
             optionalSpec("assistantEffort") { v -> choice(v, EffortLevels.toMap().keys) },

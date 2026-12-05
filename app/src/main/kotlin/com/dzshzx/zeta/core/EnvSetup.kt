@@ -33,6 +33,9 @@ enum class InstallCli(val harness: String?) {
     Agy(Harnesses.AGY),
     Both(null);
 
+    /** 该安装选项包含的命令行工具（按顺序）。 */
+    fun harnesses(): List<String> = harness?.let(::listOf) ?: Harnesses.ALL
+
     fun steps(): List<InstallStep> = buildList {
         add(InstallStep.Check)
         add(InstallStep.Download)
