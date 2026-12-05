@@ -328,22 +328,6 @@ val zetaHubHost =
         linkVars.set(emptyMap())
     }
 
-/**
- * 单元测试里冒充主机上 claude 的假程序（helper/claudecfg/testdata/fakeclaude，核心的 Go 测试用的同一个）：照 Claude Code 的样子答
- * mcp list、add-json、remove，mcp-server 是一个 stdio 的 MCP 服务器。编这台机器的一份，经 zeta.programs.fakeclaude 传给测试。
- */
-val fakeClaudeHost =
-    tasks.register<GoProgramTask>("fakeClaudeHost") {
-        val arch =
-            if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
-        pkg.set("./claudecfg/testdata/fakeclaude")
-        module.set(helperModule)
-        sources.from(helperModule.dir("claudecfg/testdata/fakeclaude"), rootGoMod)
-        targets.put("linux/$arch", "fakeclaude")
-        outputDir.set(layout.buildDirectory.dir("generated/fakeclaude"))
-        linkVars.set(emptyMap())
-    }
-
 // Robolectric 的 Android 系统镜像（android-all，约 250 MB）交给 Gradle 下载，测试进程直接从 Gradle 缓存里离线取用：
 // 测试进程不走 Gradle 的代理和镜像设置，自己去 Maven Central 下载在本机和手机上都不可靠。
 val robolectricRuntime: Configuration by configurations.creating { isTransitive = false }
@@ -414,21 +398,7 @@ tasks.withType<Test>().configureEach {
             listOf("-Dzeta.programs.zeta-hub=" + zetaHubDir.get().asFile.resolve("zeta-hub").path)
         },
     )
-    // 假的 claude：「Claude Code 配置」经核心走的测试（ClaudeConfigCoreTest）把它放进临时 HOME 的 PATH
-    val fakeClaudeDir = fakeClaudeHost.flatMap { it.outputDir }
-    inputs
-        .dir(fakeClaudeDir)
-        .withPropertyName("fakeClaudeHost")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgumentProviders.add(
-        CommandLineArgumentProvider {
-            listOf(
-                "-Dzeta.programs.fakeclaude=" +
-                    fakeClaudeDir.get().asFile.resolve("fakeclaude").path,
-            )
-        },
-    )
-    // 真机测试用的假 Claude 也一样（FakeClaudeContractTest、HubConversationBridgeTest 直接跑它）
+    // 真机测试用的假 Claude 也一样（HubConversationBridgeTest 直接跑它）
     inputs
         .dir("../tools/fake-claude")
         .withPropertyName("fakeClaude")

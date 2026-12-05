@@ -19,8 +19,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * 单元测试里直接跑的随包程序：Gradle 的 GoProgramTask（zetaHelper、fakeClaudeHost 任务）编出的那几份 （目录由测试任务经
- * zeta.programs.<程序名> 传进来，见 app/build.gradle.kts）。 测试在临时 HOME 上跑它们，不碰任何人真实的 ~/.claude，也不依赖开发机上装了什么。
+ * 单元测试里直接跑的随包程序：Gradle 的 GoProgramTask（zetaHelper 任务）编出的那份 （目录由测试任务经 zeta.programs.<程序名> 传进来，见
+ * app/build.gradle.kts）。 测试在临时 HOME 上跑它们，不碰任何人真实的 ~/.claude，也不依赖开发机上装了什么。
  */
 object TestHelper {
     private val hostArch: String by lazy {
@@ -34,16 +34,6 @@ object TestHelper {
         File(dir("zeta-helper"), "linux-$hostArch").also {
             check(it.canExecute()) { "没有可执行的 $it" }
         }
-    }
-
-    /** 假的 claude（helper/claudecfg/testdata/fakeclaude，Gradle 的 fakeClaudeHost 任务编的这台机器的一份）。 */
-    val fakeClaude: File by lazy {
-        File(
-                checkNotNull(System.getProperty("zeta.programs.fakeclaude")) {
-                    "测试任务没有传 zeta.programs.fakeclaude（见 app/build.gradle.kts）"
-                },
-            )
-            .also { check(it.canExecute()) { "没有可执行的 $it" } }
     }
 
     /** 在临时 [home] 上起一个测试用 `zeta-helper serve` 子进程，直接走 JSON-RPC。 */
