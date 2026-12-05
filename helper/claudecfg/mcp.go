@@ -124,58 +124,72 @@ func (s *Store) claudeScanMcp(cwd string) ([]mcpEntry, error) {
 	return parseMcpEntries(claudeJSON, keys, files), nil
 }
 
+type mcpProjectFilter struct {
+	disabledAll     map[string]bool
+	disabledMcpjson map[string]bool
+	enabledMcpjson  map[string]bool
+}
+
+func (f *mcpProjectFilter) collect(p *object) {
+	for _, n := range stringItems(p.vals["disabledMcpServers"]) {
+		f.disabledAll[n] = true
+	}
+	for _, n := range stringItems(p.vals["disabledMcpjsonServers"]) {
+		f.disabledMcpjson[n] = true
+	}
+	for _, n := range stringItems(p.vals["enabledMcpjsonServers"]) {
+		f.enabledMcpjson[n] = true
+	}
+}
+
+func (f *mcpProjectFilter) isDisabled(scope, name string) bool {
+	if f.disabledAll[name] {
+		return true
+	}
+	return scope == "project" && f.disabledMcpjson[name] && !f.enabledMcpjson[name]
+}
+
+func appendMcpServers(found *[]mcpEntry, servers *object, scope string) {
+	if servers == nil {
+		return
+	}
+	for _, name := range servers.keys {
+		cfg := servers.obj(name)
+		if cfg == nil {
+			continue
+		}
+		if slices.ContainsFunc(*found, func(e mcpEntry) bool { return e.scope == scope && e.name == name }) {
+			continue
+		}
+		*found = append(*found, mcpEntry{name: name, scope: scope, config: cfg})
+	}
+}
+
 func parseMcpEntries(claudeJSON []byte, projectKeys []string, mcpJSON [][]byte) []mcpEntry {
 	var found []mcpEntry
-	has := func(scope, name string) bool {
-		return slices.ContainsFunc(found, func(e mcpEntry) bool { return e.scope == scope && e.name == name })
+	filter := mcpProjectFilter{
+		disabledAll:     map[string]bool{},
+		disabledMcpjson: map[string]bool{},
+		enabledMcpjson:  map[string]bool{},
 	}
-	add := func(servers *object, scope string) {
-		if servers == nil {
-			return
-		}
-		for _, name := range servers.keys {
-			if cfg := servers.obj(name); cfg != nil && !has(scope, name) {
-				found = append(found, mcpEntry{name: name, scope: scope, config: cfg})
-			}
-		}
-	}
-	disabledAll := map[string]bool{}
-	disabledMcpjson := map[string]bool{}
-	enabledMcpjson := map[string]bool{}
-	data, _ := parseObject(claudeJSON)
-	if data != nil {
-		add(data.obj("mcpServers"), "user")
+	if data, _ := parseObject(claudeJSON); data != nil {
+		appendMcpServers(&found, data.obj("mcpServers"), "user")
 		if projects := data.obj("projects"); projects != nil {
 			for _, key := range projectKeys {
 				if p := projects.obj(key); key != "" && p != nil {
-					add(p.obj("mcpServers"), "local")
-					for _, n := range stringItems(p.vals["disabledMcpServers"]) {
-						disabledAll[n] = true
-					}
-					for _, n := range stringItems(p.vals["disabledMcpjsonServers"]) {
-						disabledMcpjson[n] = true
-					}
-					for _, n := range stringItems(p.vals["enabledMcpjsonServers"]) {
-						enabledMcpjson[n] = true
-					}
+					appendMcpServers(&found, p.obj("mcpServers"), "local")
+					filter.collect(p)
 				}
 			}
 		}
 	}
 	for _, f := range mcpJSON {
 		if o, _ := parseObject(f); o != nil {
-			add(o.obj("mcpServers"), "project")
+			appendMcpServers(&found, o.obj("mcpServers"), "project")
 		}
 	}
 	for i := range found {
-		e := &found[i]
-		if disabledAll[e.name] {
-			e.disabled = true
-			continue
-		}
-		if e.scope == "project" && disabledMcpjson[e.name] && !enabledMcpjson[e.name] {
-			e.disabled = true
-		}
+		found[i].disabled = filter.isDisabled(found[i].scope, found[i].name)
 	}
 	return found
 }
