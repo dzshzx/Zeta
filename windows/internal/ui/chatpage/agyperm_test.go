@@ -88,13 +88,13 @@ func TestAgyModeMenuAllowAllLocked(t *testing.T) {
 	}
 }
 
-// Claude Code 对话的菜单不变：五项，没有分组标题和勾选项。
+// Claude Code 对话的菜单不变：六项，没有分组标题和勾选项。
 func TestClaudeModeMenuUnchanged(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	f.replay("turn")
 	f.click(t, "逐项确认")
-	if n := len(f.menuItems(ui.RoleMenuItemRadio)); n != 5 {
+	if n := len(f.menuItems(ui.RoleMenuItemRadio)); n != 6 {
 		t.Fatalf("模式 %d 项", n)
 	}
 	if items := f.menuItems(ui.RoleMenuItemCheckBox); len(items) != 0 {
