@@ -95,7 +95,7 @@ fun MiuixPageScaffold(
         bottomBar = {
             if (bottomBar != null) {
                 PageBlurHost(pageBackdrop) {
-                    WidePageContent { sidePadding ->
+                    WidePageContent(fillMaxHeight = false) { sidePadding ->
                         Box(
                             Modifier.padding(
                                 start = sidePadding,
