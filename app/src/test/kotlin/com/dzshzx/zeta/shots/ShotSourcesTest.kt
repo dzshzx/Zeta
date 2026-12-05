@@ -105,7 +105,7 @@ class ShotSourcesTest {
         val FINDER =
             Regex(
                 """\b(onNodeWithText|onAllNodesWithText|onNodeWithContentDescription|""" +
-                    """onAllNodesWithContentDescription|hasText|hasContentDescription|waitForText|awaitText|tap|longPress)""" +
+                    """onAllNodesWithContentDescription|hasText|hasContentDescription|waitForText|awaitText|tap|longPress|scrollListTo)""" +
                     """\("((?:[^"\\]|\\.)*)"""",
             )
         val PLACEHOLDER = Regex("""\{[^{}]*\}""")

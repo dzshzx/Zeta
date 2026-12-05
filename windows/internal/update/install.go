@@ -30,8 +30,16 @@ type launch struct {
 
 // plan 是装 msi 要写的脚本文件（路径、内容）和起它的命令行。self 是本进程（重开用），systemRoot 是 %SystemRoot%。
 func (in Installer) plan(msi string, pid int, self launch, systemRoot string) (script string, content []byte, argv []string) {
-	script = filepath.Join(filepath.Dir(msi), scriptName)
+	script = sibling(msi, scriptName)
 	return script, withBOM(installScript(pid, msi, in.Log, self)), powershell(systemRoot, script)
+}
+
+// sibling 返回与 path 同目录的 name，同时识别 Windows 反斜杠和 POSIX 斜杠。
+func sibling(path, name string) string {
+	if i := strings.LastIndexAny(path, `\/`); i >= 0 {
+		return path[:i+1] + name
+	}
+	return name
 }
 
 // installScript 是安装脚本：等进程 pid 退出，装 msi（记录写到 log），再执行 reopen。本进程过两分钟还没退出就不装了。

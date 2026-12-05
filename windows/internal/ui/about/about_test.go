@@ -1,13 +1,16 @@
 package about
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/testinput"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/update"
 	"github.com/egoist/mygo/ui"
@@ -176,6 +179,7 @@ func TestLicenses(t *testing.T) {
 // 许可证清单覆盖 Windows 程序和主机上的程序链接的每个模块：assets.sh 按实际链接的生成，这里再按 go list 对一遍，
 // 免得 gen/ 是旧的（加了依赖没重跑 assets.sh）。
 func TestLicensesCoverLinkedModules(t *testing.T) {
+	trackGoListInputs(t)
 	list, err := licenses()
 	if err != nil {
 		t.Fatal(err)
@@ -207,6 +211,7 @@ func TestLicensesCoverLinkedModules(t *testing.T) {
 
 // 包所在目录里另有许可证的（像 mygo 的 internal/shader 是 Apache-2.0），那个包也列在关于页里。
 func TestPackageLicenses(t *testing.T) {
+	trackGoListInputs(t)
 	list, err := licenses()
 	if err != nil {
 		t.Fatal(err)
@@ -227,6 +232,33 @@ func TestPackageLicenses(t *testing.T) {
 				t.Errorf("%s has its own licence %q, missing from the licenses; run hub/scripts/assets.sh", f[0], matches)
 			}
 		}
+	}
+}
+
+var (
+	trackInputsOnce sync.Once
+	trackInputsErr  error
+)
+
+// trackGoListInputs 让 go test 缓存感知子进程 go list 读取的 go.mod 与源码树。
+func trackGoListInputs(t *testing.T) {
+	t.Helper()
+	trackInputsOnce.Do(func() {
+		for _, f := range []string{"../../../../go.mod", "../../../../cli/go.mod"} {
+			if _, err := os.Stat(f); err != nil {
+				trackInputsErr = err
+				return
+			}
+		}
+		for _, dir := range []string{"../../../../windows", "../../../../helper", "../../../../cli"} {
+			if err := testinput.Tree(dir); err != nil {
+				trackInputsErr = err
+				return
+			}
+		}
+	})
+	if trackInputsErr != nil {
+		t.Fatal(trackInputsErr)
 	}
 }
 

@@ -178,7 +178,7 @@ class PromptsCompactShots : ShotTest() {
     fun settingsGroup() {
         val hub = Fixtures.readyHub(app)
         hub.setLocalClaude(Backends.LOCAL, compactPercent = 70)
-        shoot("settings-compact", prepare = { scrollListTo("压缩时机") }) {
+        shoot("settings-compact", prepare = { scrollListTo(Strings.settingsCompactTiming()) }) {
             HostSettingsScreen(
                 hub = hub,
                 backend = Backends.LOCAL,

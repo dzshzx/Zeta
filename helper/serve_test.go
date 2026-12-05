@@ -332,7 +332,7 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 func TestServeWatchCoalescesBursts(t *testing.T) {
 	e := testEnv(t)
 	a := writeSession(t, e, sessionA, "第一句")
-	inProcessCore(t, e, watchOptions{debounce: 300 * time.Millisecond, poll: time.Hour})
+	inProcessCore(t, e, watchOptions{debounce: 500 * time.Millisecond, poll: time.Hour})
 	c := startServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"sessions.watch"}`)
 	c.next("zeta_sessions")
@@ -345,10 +345,10 @@ func TestServeWatchCoalescesBursts(t *testing.T) {
 		if _, err := f.WriteString(filler(10) + "\n"); err != nil {
 			t.Fatal(err)
 		}
-		time.Sleep(10 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	c.next("zeta_sessions")
-	c.quiet(500 * time.Millisecond)
+	c.quiet(600 * time.Millisecond)
 }
 
 // 测试程序带上 testMainEnv=1 运行时就是 zeta-helper 本身：serve 拉起核心时执行的是测试程序自己（os.Executable），

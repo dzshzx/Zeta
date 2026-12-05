@@ -7,9 +7,12 @@ import Testing
 @MainActor
 struct CoreTests {
     private func core() throws -> Core {
-        let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return try Core.start(dir: dir, seed: Data(repeating: 7, count: 32), lang: "zh-Hans", device: "test") {}
+        try Core.start(
+            dir: FileManager.default.temporaryDirectory,
+            seed: Data(repeating: 7, count: 32),
+            lang: "zh-Hans",
+            device: "test"
+        ) {}
     }
 
     @Test func publicKeyAndState() throws {

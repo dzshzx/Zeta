@@ -4,7 +4,7 @@
 #   ipa        真机的 Release 构建，不签名（CODE_SIGNING_ALLOWED=NO），装进 Payload/ 打成 ios/build/Zeta-v<版本>.ipa，最后一行打印它的路径；
 #              装到手机上前由用户用自己的开发者账号重签。
 #   test       在 iOS 模拟器上跑 ZetaTests（核心桥的冒烟测试）；模拟器见 simulator.sh。
-#   simulator  模拟器的 Debug 构建，产物在 ios/build/sim/，给 CI 截图用；前面跑过 test 时直接用它编出来的。
+#   simulator  模拟器的 Debug 构建，产物在 ios/build/sim/，给 CI 截图用。
 # 版本名是干净的 X.Y.Z 时是正式版（Zeta，com.dzshzx.zeta），别的是测试版（Zeta Dev，com.dzshzx.zeta.dev），两个能同时装着，同桌面版和手机版的做法。
 # 要在装了 Xcode 和 XcodeGen（brew install xcodegen）的 macOS 上跑，先跑过 hub/scripts/assets.sh。
 set -euo pipefail
@@ -20,7 +20,6 @@ fi
 (cd "$ios" && xcodegen generate --quiet)
 settings=(ZETA_BUNDLE_ID="$bundle" ASSETCATALOG_COMPILER_APPICON_NAME="$icon" ZETA_DISPLAY_NAME="$name" MARKETING_VERSION="$short" CURRENT_PROJECT_VERSION="$code")
 xcodebuild -version
-tested=0
 for what in "${@:-ipa}"; do
   case $what in
     ipa)
@@ -39,14 +38,11 @@ for what in "${@:-ipa}"; do
       sim=$(bash "$ios/scripts/simulator.sh")
       xcodebuild -project "$ios/Zeta.xcodeproj" -scheme Zeta -configuration Debug -destination "platform=iOS Simulator,id=$sim" \
         -derivedDataPath "$ios/build/derived" "${settings[@]}" test
-      tested=1
       ;;
     simulator)
-      if [[ $tested == 0 ]]; then
-        sim=$(bash "$ios/scripts/simulator.sh")
-        xcodebuild -project "$ios/Zeta.xcodeproj" -scheme Zeta -configuration Debug -sdk iphonesimulator \
-          -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$ios/build/derived" "${settings[@]}" build
-      fi
+      sim=$(bash "$ios/scripts/simulator.sh")
+      xcodebuild -project "$ios/Zeta.xcodeproj" -scheme Zeta -configuration Debug -sdk iphonesimulator \
+        -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$ios/build/derived" "${settings[@]}" build
       rm -rf "$ios/build/sim"
       mkdir -p "$ios/build/sim"
       cp -R "$ios/build/derived/Build/Products/Debug-iphonesimulator/Zeta.app" "$ios/build/sim/"

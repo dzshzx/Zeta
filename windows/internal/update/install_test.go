@@ -16,8 +16,8 @@ func TestInstallPlan(t *testing.T) {
 	script, content, argv := in.plan(msi, 4242, self, `C:\Windows`)
 
 	// 安装脚本和 MSI 放在一起（下次启动清理下载目录时一并删掉）
-	if want := filepath.Join(filepath.Dir(msi), "install.ps1"); script != want {
-		t.Errorf("script at %q", script)
+	if want := `C:\Users\张三\AppData\Local\Zeta\update\install.ps1`; script != want {
+		t.Errorf("script at %q, want %q", script, want)
 	}
 	// 起 PowerShell 执行脚本文件，不用 -EncodedCommand、-WindowStyle Hidden（杀毒软件会拦）
 	wantArgv := []string{`C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe`, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script}

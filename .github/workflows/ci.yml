@@ -62,6 +62,10 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: 安装测试依赖
+        if: runner.environment == 'github-hosted'
+        run: sudo apt-get update && sudo apt-get install -y wixl msitools sqlite3 jq
+
       # 契约测试（helper/tests/contract 和 app 的各 ContractTest）起真的 Claude Code 对着本机的假接口跑，不用登录；
       # 找不到 claude 时它们在 CI 里只是跳过。装当时的最新版：Claude Code 升级后行为有变，最迟第二天在这里失败。
       # 官方安装脚本核对下载包的 SHA-256，装进这个 job 的新 HOME。安装目录要进 PATH：测试按 PATH 起 claude，
