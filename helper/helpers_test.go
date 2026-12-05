@@ -40,7 +40,9 @@ func age(t *testing.T, path string, ago time.Duration) {
 
 func testEnv(t *testing.T) *env {
 	t.Helper()
-	return newEnvAt(t.TempDir(), "zeta")
+	e := newEnvAt(t.TempDir(), "zeta")
+	e.tmpDir = t.TempDir()
+	return e
 }
 
 // call 跑一个命令，返回解析后的输出行。

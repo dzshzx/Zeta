@@ -42,7 +42,14 @@ func quoted(s string) string { return strconv.Quote(s) }
 
 func TestStorageMethodsOverServe(t *testing.T) {
 	e, c := startOneShots(t)
-	t.Setenv("ZETA_STORAGE_TEST_TMP", filepath.Join(t.TempDir(), "zeta-test-tmp"))
+	outside := t.TempDir()
+	writeFile(t, outside+"/x.jsonl", "{}\n")
+	if err := os.MkdirAll(e.root, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, e.root+"/escape"); err != nil {
+		t.Fatal(err)
+	}
 	writeSession(t, e, sessionA, "你好")
 	writeFile(t, e.claude+"/settings.json", `{"cleanupPeriodDays": 7}`)
 	debug := e.claude + "/debug/dddddddd-dddd-dddd-dddd-dddddddddddd.txt"
@@ -75,8 +82,16 @@ func TestStorageMethodsOverServe(t *testing.T) {
 		t.Fatalf("没删掉：%v", err)
 	}
 	refused(c, "storage.clean", `"kind":"apt"`)
+	refused(c, "storage.clean", `"kind":"nope"`)
+	refused(c, "storage.clean", `"kind":"tmp","keep":["../x"]`)
 	refused(c, "storage.sessions", `"project":".."`)
+	refused(c, "storage.sessions", `"project":"../../`+filepath.Base(outside)+`"`)
+	refused(c, "storage.sessions", `"project":"escape"`)
 	refused(c, "storage.scan", `"keep":["x y"]`)
+	refused(c, "storage.scan", `"keep":["$(id)"]`)
+	if _, err := os.Stat(outside + "/x.jsonl"); err != nil {
+		t.Fatalf("外部文件不应受影响：%v", err)
+	}
 }
 
 func TestFileMethodsOverServe(t *testing.T) {

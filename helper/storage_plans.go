@@ -385,7 +385,10 @@ type tmpPlanner struct {
 // planTmp：Debian 的 /tmp。本用户的、一天没动过的、没有进程在用（打开、当工作目录、映射）的、里面没有套接字和管道的。
 // Claude Code 自己的 claude-<uid>/<工作目录>/<会话 id> 按会话看：会话在进行就不删。
 func planTmp(ctx *storageCtx) *plan {
-	root := storageTmp()
+	root := ctx.e.tmpDir
+	if root == "" {
+		root = "/tmp"
+	}
 	t := &tmpPlanner{plan: newPlan(ctx), inUse: openPaths(root), uid: os.Getuid()}
 	mine := fmt.Sprintf("claude-%d", t.uid)
 	for _, name := range children(root) {

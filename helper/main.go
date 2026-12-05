@@ -19,8 +19,7 @@
 //
 // 参数不对时把用法写到标准错误、退出码 1；命令自己出错（文件不在等）也是退出码 1。
 // 用到的环境变量：HOME，ZETA_NAME（Zeta 自己的目录名，正式版 zeta、测试版 zeta-dev，默认 zeta），
-// ZETA_CORE_DIR（核心的套接字、锁、日志放在哪个目录，盖过 ~/.cache/<ZETA_NAME>/core，测试用），
-// ZETA_STORAGE_TEST_TMP（测试用的假 /tmp，见 storage.go）。
+// ZETA_CORE_DIR（核心的套接字、锁、日志放在哪个目录，盖过 ~/.cache/<ZETA_NAME>/core，测试用）。
 package main
 
 import (
