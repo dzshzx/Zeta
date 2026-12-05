@@ -96,6 +96,9 @@ type turnState struct {
 // bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
 var bridgeCapabilities = []string{"interrupt_send_now_v1"}
 
+// sessionOpenFailCooldown：session/new 刚失败时短暂复用本次错误，避免并发排队的初始化与首条消息背靠背各起一个孤儿 worker。
+var sessionOpenFailCooldown = 2 * time.Second
+
 // TierReporterFunc 允许测试经 Run 注入套餐展示名持久化回调；进程内调用使用 RunOptions.TierReporter。
 var TierReporterFunc func(home, tierName string)
 
@@ -114,9 +117,11 @@ type bridge struct {
 
 	// events 是单一有序事件循环，拥有下面全部对话/流式/确认/队列状态与 stdout 输出；
 	// configRPC 串行执行会发起 ACP RPC 的会话与配置控制请求，绝不阻塞 events 或 ACP 读循环。
-	events    *bridgekit.EventQueue
-	configRPC *bridgekit.EventQueue
-	sessMu    sync.Mutex
+	events       *bridgekit.EventQueue
+	configRPC    *bridgekit.EventQueue
+	sessMu       sync.Mutex
+	lastOpenFail time.Time
+	lastOpenErr  error
 
 	sessionID                  string
 	media                      toolMedia
@@ -424,12 +429,22 @@ func (b *bridge) ensureSession() error {
 	if alreadyReady {
 		return nil
 	}
+	if b.lastOpenErr != nil && time.Since(b.lastOpenFail) < sessionOpenFailCooldown {
+		return b.lastOpenErr
+	}
 
 	method, params := b.sessionOpenRequest(resume, forkSession)
-	resRaw, err := b.acp.call(method, params)
+	deleteLateEmpty := method == "session/new" || method == "session/fork"
+	resRaw, err := b.acp.callWithLateHandler(method, params, defaultRPCTimeout(method), func(m rpcMsg) {
+		b.reapLateOpenedSession(m, deleteLateEmpty)
+	})
 	if err != nil {
+		b.lastOpenFail = time.Now()
+		b.lastOpenErr = err
 		return err
 	}
+	b.lastOpenFail = time.Time{}
+	b.lastOpenErr = nil
 	var res acpSessionResult
 	if json.Unmarshal(resRaw, &res) != nil || res.SessionID == "" {
 		return errors.New("agy acp returned empty sessionId")
@@ -485,6 +500,22 @@ func (b *bridge) ensureSession() error {
 		Effort: appliedEffort,
 	})
 	return nil
+}
+
+func (b *bridge) reapLateOpenedSession(m rpcMsg, deleteEmpty bool) {
+	if m.Error != nil || len(m.Result) == 0 {
+		return
+	}
+	var res acpSessionResult
+	if json.Unmarshal(m.Result, &res) != nil || res.SessionID == "" {
+		return
+	}
+	if b.acp != nil {
+		_, _ = b.acp.call("session/close", map[string]any{"sessionId": res.SessionID})
+	}
+	if deleteEmpty {
+		_, _ = agystore.Delete(b.agyDir, res.SessionID)
+	}
 }
 
 func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, map[string]any) {

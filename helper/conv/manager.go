@@ -474,6 +474,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 	_, _ = c.Call(func() (any, error) {
 		delete(c.holders, client)
 		delete(c.options, client)
+		c.failPendingMCP()
 		c.unwatchSubagents(client)
 		c.unwatchTaskOutputs(client)
 		c.unwatchSwarm(client)

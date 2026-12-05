@@ -656,6 +656,10 @@ func (c *Conversation) handleResult(e event) bool {
 		c.r.AddNoticeMsg(locales.M("noticeStopped"), false)
 	case failed:
 		c.addFailure(e)
+		if c.session == "" && c.unopenedFirst != nil {
+			c.recalled = merge(c.recalled, c.unopenedFirst)
+			c.unopenedFirst = nil
+		}
 	}
 	stopped := c.interruptRequested
 	c.interruptRequested = false
@@ -776,6 +780,7 @@ func (c *Conversation) setSession(id string) {
 	}
 	before := c.session
 	c.session = id
+	c.unopenedFirst = nil
 	if before == "" {
 		c.openDesk()
 	}
@@ -805,9 +810,21 @@ func (c *Conversation) handleControlRequest(e event, line []byte) {
 		c.mcpReply(e.RequestID, mcpUnavailable(req.Message))
 		return
 	}
+	c.pendingMCP[e.RequestID] = slices.Clone(req.Message)
 	c.broadcast(func(name string) any {
 		return map[string]any{"type": "conv.mcp", "conv": name, "request_id": e.RequestID, "message": req.Message}
 	}, true)
+}
+
+// failPendingMCP 在失去所有能处理手机工具的客户端时，给仍在等待的 mcp_message 补回不可用应答，避免拖死对端握手。
+func (c *Conversation) failPendingMCP() {
+	if c.phoneHolder() || len(c.pendingMCP) == 0 {
+		return
+	}
+	for reqID, msg := range c.pendingMCP {
+		delete(c.pendingMCP, reqID)
+		c.mcpReply(reqID, mcpUnavailable(msg))
+	}
 }
 
 // mcpUnavailable 是没有客户端能处理手机工具时给 Claude Code 的 JSON-RPC 出错应答（通知不用应答，给空的）。
@@ -824,6 +841,7 @@ func mcpUnavailable(message json.RawMessage) json.RawMessage {
 
 // mcpReply 把手机工具的应答交回 Claude Code。
 func (c *Conversation) mcpReply(requestID string, response json.RawMessage) {
+	delete(c.pendingMCP, requestID)
 	if c.proc == nil {
 		return
 	}

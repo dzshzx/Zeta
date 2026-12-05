@@ -47,9 +47,10 @@ type acpClient struct {
 	stdin  io.WriteCloser
 	writeM sync.Mutex
 
-	seq     atomic.Int64
-	pendM   sync.Mutex
-	pending map[string]chan rpcMsg
+	seq          atomic.Int64
+	pendM        sync.Mutex
+	pending      map[string]chan rpcMsg
+	lateHandlers map[string]func(rpcMsg)
 
 	onNotify  func(method string, params json.RawMessage)
 	onRequest func(id json.RawMessage, method string, params json.RawMessage)
@@ -105,12 +106,13 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 // onNotify 与 onRequest 在读循环上按到达顺序同步回调，调用方只做入队等非阻塞动作，不得在回调里直接调用 call。
 func newACPClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) *acpClient {
 	c := &acpClient{
-		cmd:       cmd,
-		stdin:     stdin,
-		pending:   map[string]chan rpcMsg{},
-		onNotify:  onNotify,
-		onRequest: onReq,
-		done:      make(chan struct{}),
+		cmd:          cmd,
+		stdin:        stdin,
+		pending:      map[string]chan rpcMsg{},
+		lateHandlers: map[string]func(rpcMsg){},
+		onNotify:     onNotify,
+		onRequest:    onReq,
+		done:         make(chan struct{}),
 	}
 	go c.readLoop(stdout)
 	return c
@@ -156,9 +158,16 @@ func (c *acpClient) dispatchLine(line []byte) {
 		c.pendM.Lock()
 		ch := c.pending[key]
 		delete(c.pending, key)
+		var onLate func(rpcMsg)
+		if ch == nil {
+			onLate = c.lateHandlers[key]
+			delete(c.lateHandlers, key)
+		}
 		c.pendM.Unlock()
 		if ch != nil {
 			ch <- m
+		} else if onLate != nil {
+			go onLate(m)
 		}
 	}
 }
@@ -167,6 +176,7 @@ func (c *acpClient) failAllPending() {
 	c.pendM.Lock()
 	all := c.pending
 	c.pending = map[string]chan rpcMsg{}
+	c.lateHandlers = map[string]func(rpcMsg){}
 	c.pendM.Unlock()
 	for _, ch := range all {
 		ch <- rpcMsg{Error: &rpcError{Code: -32000, Message: "agy acp exited"}}
@@ -211,10 +221,10 @@ func defaultRPCTimeout(method string) time.Duration {
 }
 
 func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
-	return c.callWithTimeout(method, params, defaultRPCTimeout(method))
+	return c.callWithLateHandler(method, params, defaultRPCTimeout(method), nil)
 }
 
-func (c *acpClient) callWithTimeout(method string, params any, timeout time.Duration) (json.RawMessage, error) {
+func (c *acpClient) callWithLateHandler(method string, params any, timeout time.Duration, onLate func(rpcMsg)) (json.RawMessage, error) {
 	id := c.seq.Add(1)
 	rawID := json.RawMessage(strconv.FormatInt(id, 10))
 	key := strconv.FormatInt(id, 10)
@@ -256,7 +266,11 @@ func (c *acpClient) callWithTimeout(method string, params any, timeout time.Dura
 		return resp.Result, nil
 	case <-timeoutCh:
 		c.pendM.Lock()
+		_, stillPending := c.pending[key]
 		delete(c.pending, key)
+		if stillPending && onLate != nil {
+			c.lateHandlers[key] = onLate
+		}
 		c.pendM.Unlock()
 		return nil, fmt.Errorf("agy acp %s timed out after %s", method, timeout)
 	}
