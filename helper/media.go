@@ -20,10 +20,10 @@ type recordImage struct {
 	Data      any `json:"data"`
 }
 
-// sessionImage 按 history 给出的位置取回会话记录 path 里的一张图片，照记录所属的工具读（harness.image）。
+// sessionImage 按 history 给出的位置取回会话记录 path 里的一张图片，照记录所属的工具读（record.image）。
 // 核心的 sessions.image 用它。
 func sessionImage(path, position string) (recordImage, error) {
-	return recordHarness(path).image(path, position)
+	return openRecord(path).image(position)
 }
 
 // claudeImage 按位置（行号.块序号[.内层序号]）取回 Claude Code 记录 path 里的一张图片。

@@ -192,8 +192,8 @@ type titleFollower struct {
 	s    summaryScan
 }
 
-// read 读到 path 现在为止的标题，照记录所属的工具读（harness.title）。
-func (t *titleFollower) read(path string) string { return recordHarness(path).title(t, path) }
+// read 读到 path 现在为止的标题，照记录所属的工具读（record.title）。
+func (t *titleFollower) read(path string) string { return openRecord(path).title(t) }
 
 // readClaude 跟读 Claude Code 的记录 path；path 是空串或读不了时给出上次读到的。
 func (t *titleFollower) readClaude(path string) string {

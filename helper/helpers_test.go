@@ -145,16 +145,6 @@ func num(t *testing.T, v any) int64 {
 	return i
 }
 
-func textOf(e obj) string {
-	var parts []string
-	for _, b := range asList(asObj(e["message"])["content"]) {
-		if m := asObj(b); m["type"] == "text" {
-			parts = append(parts, asString(m["text"]))
-		}
-	}
-	return strings.Join(parts, "|")
-}
-
 // stub 起一个命令行里带 claude 的脚本 body（第一个参数是 dir），另加环境变量 env，返回 pid 和它退出后关闭的通道。
 // 测试本身跑在 Zeta 托管的 Claude Code 里时会继承它的记号（hostMark），这里去掉，只留 env 里给的。
 func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) {

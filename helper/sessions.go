@@ -103,9 +103,9 @@ func summarizeAfter(path string, known replyMark) (summary, bool, error) {
 	return scanSummary(path, &known)
 }
 
-// scanSummary 读概要，按记录所属的工具读（harness.summarize）；known 不为 nil 时再定下 replied。
+// scanSummary 读概要，按记录所属的工具读（record.summarize）；known 不为 nil 时再定下 replied。
 func scanSummary(path string, known *replyMark) (summary, bool, error) {
-	return recordHarness(path).summarize(path, known)
+	return openRecord(path).summarize(known)
 }
 
 // scanClaudeSummary 读 Claude Code 会话记录的头尾得出概要；known 不为 nil 时再定下 replied（findReply）。
@@ -550,7 +550,7 @@ func renameSession(path, title string) (string, error) {
 	if title == "" {
 		return "", errors.New("empty title")
 	}
-	return title, recordHarness(path).rename(path, title)
+	return title, openRecord(path).rename(title)
 }
 
 // appendCustomTitle 往 Claude Code 的会话记录 path 末尾追加一行 custom-title。
@@ -605,7 +605,7 @@ type deletedRecord struct {
 // deleteRecord 删会话记录 path 和它的同名目录（工具结果、子代理记录等）。目录用 removeTree，删到符号链接只删链接本身，不跟进去。
 // 记录已经不在不算出错。核心的 sessions.delete 用它。
 func deleteRecord(e *env, path string) (deletedRecord, error) {
-	return recordHarness(path).deleteRecord(e, path)
+	return openRecord(path).delete(e)
 }
 
 // deleteClaudeRecord 删 Claude Code 的会话记录 path 和它的同名目录。

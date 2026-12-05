@@ -359,9 +359,9 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	return done, nil
 }
 
-// file 在一份记录里找第一处命中，照记录所属的工具读（harness.search）；搜索该停时不再往下读，当没找到。
+// file 在一份记录里找第一处命中，照记录所属的工具读（record.search）；搜索该停时不再往下读，当没找到。
 func (s searcher) file(path string) (role, snip string, found bool) {
-	return recordHarness(path).search(s, path)
+	return openRecord(path).search(s)
 }
 
 func (s searcher) claudeFile(path string) (role, snip string, found bool) {

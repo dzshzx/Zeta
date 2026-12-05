@@ -24,9 +24,9 @@ import (
 )
 
 // harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
-// harnessdef.Harness，这里加上在这台主机上要做的事：账号与额度、配置、对话的部件、会话记录与会话。每种工具一个实现。
-// 按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；调用方只调方法，
-// 不按名字分支，加一种工具只加一个实现。
+// harnessdef.Harness，这里加上在这台主机上要做的事：账号与额度、配置、对话的部件、会话与记录目录。每种工具一个实现。
+// 按协议里的名字取（harnessFor），按会话号认出是哪种（sessionHarness），按会话记录路径打开记录对象（openRecord）；
+// 调用方只调方法，不按名字分支，加一种工具只加一个实现。
 //
 // 实现都是没有状态的值（只在 harnesses 里建）：要用这台主机的目录时传 e，要缓存的由调用方拿着（conversation 建的部件）。
 // 方法可以在几个 goroutine 里同时调。
@@ -50,14 +50,8 @@ type harness interface {
 	// debugLogs 是这种工具自己的调试或运行日志在 e 这台主机上的目录，和要算进来的文件名后缀（空是都算），诊断页列它们（diag.files）。
 	debugLogs(e *env) (dir, suffix string)
 
-	// ownsRecord：会话记录 path 带着这种工具的记号。没有自己记号的工具（默认工具 Claude Code）总是假，由 recordHarness 兜底认领。
-	ownsRecord(path string) bool
-	// summarize 读会话记录 path 的概要；known 不为 nil 时另定下最新回答时间 replied（见 summarizeAfter）。
-	summarize(path string, known *replyMark) (summary, bool, error)
-	// rename 把清理过的标题 title 写进会话记录 path。
-	rename(path, title string) error
-	// deleteRecord 删会话记录 path 和附带的东西；记录已经不在不算出错。
-	deleteRecord(e *env, path string) (deletedRecord, error)
+	// openRecord 按会话记录路径认领并打开一份记录对象；没有自己记号的默认工具总是返回假，由 openRecord(path) 兜底。
+	openRecord(path string) (record, bool)
 	// deleteUnrecorded 删会话 id 只存在这种工具自己存储里的数据（找不到会话记录文件时）；没有这样的数据时 ok 为假。
 	deleteUnrecorded(e *env, id string) (d deletedRecord, ok bool, err error)
 	// holdsRecord：真实路径 real 是 e 这台主机上这种工具存会话记录的地方里的一份记录（insideRoot）。
@@ -69,25 +63,6 @@ type harness interface {
 	// watchDirs 是会话列表要盯的这种工具的目录（sessionWatch.wantedDirs）：里面变了，会话列表或忙闲就可能变了。
 	// 还不在的也列上，调用方盯它的上级等它建出来。
 	watchDirs(e *env) []string
-	// sessionID 是会话记录 path 的会话号。
-	sessionID(path string) string
-	// readTimeline 把会话记录 path 读成要显示的事件（history）。
-	readTimeline(path string) (*timeline, error)
-	// exportBlocks 是会话记录 path 导出要的块和各工具调用的结果（按调用的 id）。
-	exportBlocks(path string) ([]exportBlock, map[string]obj, error)
-	// search 照 s 在会话记录 path 里找第一处命中（searcher.file）。
-	search(s searcher, path string) (role, snip string, found bool)
-	// title 读会话记录 path 现在的标题；跟读的状态记在 f 里（titleFollower.read）。
-	title(f *titleFollower, path string) string
-	// metaStamp 是会话记录 path 之外、改了会让概要变的东西的变化标记，没有这类东西时是空串；
-	// dbRows 由调用方在一次快照里共用（recordMetaStamp）。
-	metaStamp(path string, dbRows map[string]map[string]string) string
-	// image 按 history 给出的位置 position 取回会话记录 path 里的一张图片（sessionImage）。
-	image(path, position string) (recordImage, error)
-	// subagentUsages 是会话记录 path 里各子代理的用量（newSubagentUsages）。
-	subagentUsages(e *env, path string) subagentUsages
-	// subagentEvents 把子代理记录 path 从第 line 行起读到的整行 data 转成事件（格式同 history），返回事件和读完后的行号。
-	subagentEvents(path string, data []byte, line int64) ([]obj, int64)
 
 	// ownsSession：会话号 id 认得出是这种工具的，还没有会话记录（托管进程刚起）时也算。没有自己记号的工具（默认工具
 	// Claude Code）总是假，由 sessionHarness 兜底认领。
@@ -103,6 +78,37 @@ type harness interface {
 	// resume 在终端窗口里接着会话 id（工作目录 cwd），等它退出；起不了时说给 w。resumeCommand 是提示里给的那条命令。
 	resume(w io.Writer, e *env, id, cwd string)
 	resumeCommand(id string) string
+}
+
+// record 是一份已经定位到所属工具的会话记录（由 openRecord 打开），打开时只解析一次路径，后续方法不再重复传入路径。
+type record interface {
+	// harness 返回这份记录所属的工具实现。
+	harness() harness
+	// summarize 读这份记录的概要；known 不为 nil 时另定下最新回答时间 replied（见 summarizeAfter）。
+	summarize(known *replyMark) (summary, bool, error)
+	// rename 把清理过的标题 title 写进这份记录。
+	rename(title string) error
+	// delete 删这份记录和附带的东西；记录已经不在不算出错。
+	delete(e *env) (deletedRecord, error)
+	// sessionID 是这份记录的会话号。
+	sessionID() string
+	// readTimeline 把这份记录读成要显示的事件（readHistory）。
+	readTimeline() (*timeline, error)
+	// exportBlocks 是这份记录导出要的块和各工具调用的结果（按调用的 id）。
+	exportBlocks() ([]exportBlock, map[string]obj, error)
+	// search 照 s 在这份记录里找第一处命中（searcher.file）。
+	search(s searcher) (role, snip string, found bool)
+	// title 读这份记录现在的标题；跟读的状态记在 f 里（titleFollower.read）。
+	title(f *titleFollower) string
+	// metaStamp 是这份记录之外、改了会让概要变的东西的变化标记，没有这类东西时是空串；
+	// dbRows 由调用方在一次快照里共用（recordMetaStamp）。
+	metaStamp(dbRows map[string]map[string]string) string
+	// image 按 history 给出的位置 position 取回这份记录里的一张图片（sessionImage）。
+	image(position string) (recordImage, error)
+	// subagentUsages 是这份记录里各子代理的用量（newSubagentUsages）。
+	subagentUsages(e *env) subagentUsages
+	// subagentEvents 把子代理记录从第 line 行起读到的整行 data 转成事件（格式同 history），返回事件和读完后的行号。
+	subagentEvents(data []byte, line int64) ([]obj, int64)
 }
 
 // 会话的两种标记（harness.mark）。
@@ -122,10 +128,18 @@ func harnessOf(d harnessdef.Harness) harness {
 // harnessFor 是名字 name 的工具；空串和不认识的是默认工具（harnessdef.For）。
 func harnessFor(name string) harness { return harnessOf(harnessdef.For(name)) }
 
-// recordHarness 是会话记录 path 所属的工具。
-func recordHarness(path string) harness {
-	return pickHarness(func(h harness) bool { return h.ownsRecord(path) })
+// openRecord 按会话记录路径认领并打开对应的记录对象；都不认领时由默认工具（Claude Code）兜底。
+func openRecord(path string) record {
+	for _, h := range harnesses {
+		if r, ok := h.openRecord(path); ok {
+			return r
+		}
+	}
+	return claudeRecord{h: harnessOf(harnessdef.Default).(claudeHarness), path: path}
 }
+
+// recordHarness 是会话记录 path 所属的工具。
+func recordHarness(path string) harness { return openRecord(path).harness() }
 
 // sessionHarness 是会话号 id 所属的工具。
 func sessionHarness(e *env, id string) harness {
@@ -249,17 +263,7 @@ func (claudeHarness) ownsProcess(argv [][]byte) bool {
 
 func (claudeHarness) debugLogs(e *env) (string, string) { return e.claude + "/debug", "" }
 
-func (claudeHarness) ownsRecord(string) bool { return false }
-
-func (claudeHarness) summarize(path string, known *replyMark) (summary, bool, error) {
-	return scanClaudeSummary(path, known)
-}
-
-func (claudeHarness) rename(path, title string) error { return appendCustomTitle(path, title) }
-
-func (claudeHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
-	return deleteClaudeRecord(e, path)
-}
+func (claudeHarness) openRecord(string) (record, bool) { return nil, false }
 
 func (claudeHarness) deleteUnrecorded(*env, string) (deletedRecord, bool, error) {
 	return deletedRecord{}, false, nil
@@ -301,31 +305,43 @@ func (claudeHarness) watchDirs(e *env) []string {
 	return dirs
 }
 
-func (claudeHarness) sessionID(path string) string { return dropRunes(baseName(path), 6) }
-
-func (claudeHarness) readTimeline(path string) (*timeline, error) { return readClaudeEvents(path) }
-
-func (claudeHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	return exportClaudeBlocks(path)
+// claudeRecord 是 Claude Code 的一份会话记录（~/.claude/projects 下的一份 .jsonl）。
+type claudeRecord struct {
+	h    claudeHarness
+	path string
 }
 
-func (claudeHarness) search(s searcher, path string) (string, string, bool) {
-	return s.claudeFile(path)
+func (r claudeRecord) harness() harness { return r.h }
+
+func (r claudeRecord) summarize(known *replyMark) (summary, bool, error) {
+	return scanClaudeSummary(r.path, known)
 }
 
-func (claudeHarness) title(f *titleFollower, path string) string { return f.readClaude(path) }
+func (r claudeRecord) rename(title string) error { return appendCustomTitle(r.path, title) }
 
-func (claudeHarness) image(path, position string) (recordImage, error) {
-	return claudeImage(path, position)
+func (r claudeRecord) delete(e *env) (deletedRecord, error) { return deleteClaudeRecord(e, r.path) }
+
+func (r claudeRecord) sessionID() string { return dropRunes(baseName(r.path), 6) }
+
+func (r claudeRecord) readTimeline() (*timeline, error) { return readClaudeEvents(r.path) }
+
+func (r claudeRecord) exportBlocks() ([]exportBlock, map[string]obj, error) {
+	return exportClaudeBlocks(r.path)
 }
 
-func (claudeHarness) metaStamp(string, map[string]map[string]string) string { return "" }
+func (r claudeRecord) search(s searcher) (string, string, bool) { return s.claudeFile(r.path) }
 
-func (claudeHarness) subagentUsages(e *env, path string) subagentUsages {
-	return claudeSubagentUsages(e, path)
+func (r claudeRecord) title(f *titleFollower) string { return f.readClaude(r.path) }
+
+func (r claudeRecord) image(position string) (recordImage, error) {
+	return claudeImage(r.path, position)
 }
 
-func (claudeHarness) subagentEvents(_ string, data []byte, line int64) ([]obj, int64) {
+func (claudeRecord) metaStamp(map[string]map[string]string) string { return "" }
+
+func (r claudeRecord) subagentUsages(e *env) subagentUsages { return claudeSubagentUsages(e, r.path) }
+
+func (claudeRecord) subagentEvents(data []byte, line int64) ([]obj, int64) {
 	return claudeSubagentEvents(data, line)
 }
 
@@ -483,32 +499,19 @@ func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
 // debugLogs：agy 的运行日志（跳过 cli.log 这类符号链接由 newestFiles 管）。
 func (agyHarness) debugLogs(e *env) (string, string) { return e.agy + "/log", ".log" }
 
-func (agyHarness) ownsRecord(path string) bool {
-	_, _, ok := agystore.ParseTranscriptPath(path)
-	return ok
-}
-
-func (agyHarness) summarize(path string, _ *replyMark) (summary, bool, error) {
-	agyDir, _, _ := agystore.ParseTranscriptPath(path)
-	return summarizeAgy(agyDir, path)
-}
-
-func (agyHarness) rename(path, title string) error {
-	agyDir, id, _ := agystore.ParseTranscriptPath(path)
-	return agystore.Rename(agyDir, id, title)
-}
-
-func (agyHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
-	_, id, _ := agystore.ParseTranscriptPath(path)
-	had, err := agystore.Delete(e.agy, id)
-	return deletedRecord{File: path, Dir: had}, err
+func (h agyHarness) openRecord(path string) (record, bool) {
+	agyDir, id, ok := agystore.ParseTranscriptPath(path)
+	if !ok {
+		return nil, false
+	}
+	return agyRecord{h: h, path: path, agyDir: agyDir, id: id}, true
 }
 
 func (h agyHarness) deleteUnrecorded(e *env, id string) (deletedRecord, bool, error) {
 	if !agystore.HasSessionData(e.agy, id) {
 		return deletedRecord{}, false, nil
 	}
-	d, err := h.deleteRecord(e, agystore.TranscriptPath(e.agy, id))
+	d, err := agyRecord{h: h, path: agystore.TranscriptPath(e.agy, id), agyDir: e.agy, id: id}.delete(e)
 	return d, true, err
 }
 
@@ -568,61 +571,72 @@ func recentBrainDirs(brainRoot string, limit int) []string {
 	return out
 }
 
-func (agyHarness) sessionID(path string) string {
-	_, id, _ := agystore.ParseTranscriptPath(path)
-	return id
+// agyRecord 是 Antigravity 的一份会话记录，打开时已解析好 agy 目录和会话号。
+type agyRecord struct {
+	h      agyHarness
+	path   string
+	agyDir string
+	id     string
 }
 
-func (agyHarness) readTimeline(path string) (*timeline, error) {
-	tl, err := agystore.ReadTimeline(path)
+func (r agyRecord) harness() harness { return r.h }
+
+func (r agyRecord) summarize(*replyMark) (summary, bool, error) {
+	return summarizeAgy(r.agyDir, r.path)
+}
+
+func (r agyRecord) rename(title string) error { return agystore.Rename(r.agyDir, r.id, title) }
+
+func (r agyRecord) delete(e *env) (deletedRecord, error) {
+	had, err := agystore.Delete(e.agy, r.id)
+	return deletedRecord{File: r.path, Dir: had}, err
+}
+
+func (r agyRecord) sessionID() string { return r.id }
+
+func (r agyRecord) readTimeline() (*timeline, error) {
+	tl, err := agystore.ReadTimeline(r.path)
 	if err != nil {
 		return nil, err
 	}
-	agyDir, _, _ := agystore.ParseTranscriptPath(path)
 	return &timeline{
 		events:     tl.Events,
 		owners:     tl.Owners,
 		metaModel:  tl.Model,
 		metaEffort: tl.Effort,
-		usages: func(_ *env, p string) subagentUsages {
-			return subagentUsages{agySubagents{tl.HistoryUsage(agyDir, p)}}
+		usages: func(*env) subagentUsages {
+			return subagentUsages{agySubagents{tl.HistoryUsage(r.agyDir, r.path)}}
 		},
 	}, nil
 }
 
-func (agyHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	return exportAgyBlocks(path)
+func (r agyRecord) exportBlocks() ([]exportBlock, map[string]obj, error) {
+	return exportAgyBlocks(r.path)
 }
 
-func (agyHarness) search(s searcher, path string) (string, string, bool) { return s.agyFile(path) }
+func (r agyRecord) search(s searcher) (string, string, bool) { return s.agyFile(r.path) }
 
-func (agyHarness) title(_ *titleFollower, path string) string {
-	agyDir, id, _ := agystore.ParseTranscriptPath(path)
-	return agystore.ReadTitle(agyDir, id)
-}
+func (r agyRecord) title(*titleFollower) string { return agystore.ReadTitle(r.agyDir, r.id) }
 
 // image：读取 agy 会话里的图片。
-func (agyHarness) image(path, position string) (recordImage, error) {
-	agyDir, id, _ := agystore.ParseTranscriptPath(path)
-	mt, data, err := agystore.ReadSessionImage(agyDir, id, position)
+func (r agyRecord) image(position string) (recordImage, error) {
+	mt, data, err := agystore.ReadSessionImage(r.agyDir, r.id, position)
 	if err != nil {
 		return recordImage{}, err
 	}
 	return recordImage{MediaType: mt, Data: data}, nil
 }
 
-func (agyHarness) metaStamp(path string, dbRows map[string]map[string]string) string {
-	agyDir, id, _ := agystore.ParseTranscriptPath(path)
-	return agyMetaStamp(agyDir, id, dbRows)
+func (r agyRecord) metaStamp(dbRows map[string]map[string]string) string {
+	return agyMetaStamp(r.agyDir, r.id, dbRows)
 }
 
-func (agyHarness) subagentUsages(_ *env, path string) subagentUsages {
-	agyDir, _, _ := agystore.ParseTranscriptPath(path)
-	return subagentUsages{agySubagents{agystore.HistoryUsage(agyDir, path)}}
+func (r agyRecord) subagentUsages(*env) subagentUsages {
+	return subagentUsages{agySubagents{agystore.HistoryUsage(r.agyDir, r.path)}}
 }
 
-func (agyHarness) subagentEvents(path string, data []byte, line int64) ([]obj, int64) {
-	return agystore.SubagentChunkEventsWithSeed(path, data, line)
+func (r agyRecord) subagentEvents(data []byte, line int64) ([]obj, int64) {
+	return agystore.SubagentChunkEventsWithSeed(r.path, data, line)
 }
 
 func (agyHarness) ownsSession(e *env, id string) bool { return e.isAgyDeskSession(id) }

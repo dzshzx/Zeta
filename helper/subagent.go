@@ -224,7 +224,7 @@ func readSubagent(e *env, req conv.SubagentRequest, chunk int) (conv.SubagentRes
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
-	rawEvents, next := recordHarness(path).subagentEvents(path, read.data, read.line)
+	rawEvents, next := openRecord(path).subagentEvents(read.data, read.line)
 	skipped := max(0, len(rawEvents)-maxEvents)
 	events := make([]conv.SubagentEvent, 0, len(rawEvents)-skipped)
 	for _, ev := range rawEvents[skipped:] {

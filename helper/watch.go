@@ -304,9 +304,9 @@ func statStamp(path string) string {
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
-// recordMetaStamp 是会话记录 path 之外、改了会让概要变的东西的变化标记，照记录所属的工具算（harness.metaStamp）。
+// recordMetaStamp 是会话记录 path 之外、改了会让概要变的东西的变化标记，照记录所属的工具算（record.metaStamp）。
 func recordMetaStamp(path string, dbRows map[string]map[string]string) string {
-	return recordHarness(path).metaStamp(path, dbRows)
+	return openRecord(path).metaStamp(dbRows)
 }
 
 // agyMetaStamp 是 agy 目录 agyDir 里会话 id 的元数据（批注、Zeta 元数据、共用摘要库里它那一行）的变化标记；

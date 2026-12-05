@@ -219,7 +219,7 @@ func globNames(dir string, dirsOnly bool, match func(string) bool) []string {
 }
 
 // sessionIDOfPath 是会话记录 p 的会话号。
-func sessionIDOfPath(p string) string { return recordHarness(p).sessionID(p) }
+func sessionIDOfPath(p string) string { return openRecord(p).sessionID() }
 
 // sessionFiles 是全部会话记录：各工具的（harness.records）按 harnessdef.All 的先后接起来。
 func (e *env) sessionFiles() []string {

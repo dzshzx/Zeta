@@ -26,7 +26,8 @@ type exportBlock struct {
 
 // exportSession 导出会话记录 path：标题和 Markdown。核心自己写的字用语言 lang（发起导出的客户端的语言）。
 func exportSession(path, lang string) (markdown, title string, err error) {
-	s, _, err := summarize(path)
+	rec := openRecord(path)
+	s, _, err := rec.summarize(nil)
 	if err != nil {
 		return "", "", err
 	}
@@ -41,7 +42,7 @@ func exportSession(path, lang string) (markdown, title string, err error) {
 		title = locales.M("exportUntitled").In(lang)
 	}
 	title = squash(title)
-	blocks, results, err := recordHarness(path).exportBlocks(path)
+	blocks, results, err := rec.exportBlocks()
 	if err != nil {
 		return "", "", err
 	}
