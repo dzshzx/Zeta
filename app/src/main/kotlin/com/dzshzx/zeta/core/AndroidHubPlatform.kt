@@ -382,7 +382,9 @@ internal constructor(
         get() = environment
 
     /** 胶囊、结果卡片、对话那条通知。 */
-    override val alerts: TurnAlerts by lazy { TurnAlerts(hub, keepAliveNeeded = ::keepAliveNeeded) }
+    override val alerts: TurnAlerts by lazy {
+        TurnAlerts(hub, externalClientConnected = { bridge.connected > 0 })
+    }
 
     /** 定时任务与通知触发的后台运行协调器。 */
     val scheduleRunner: ScheduleRunner by lazy { ScheduleRunner(app, hub) }
@@ -636,44 +638,7 @@ internal constructor(
             .forEach { it.slot.releaseAsync() }
     }
 
-    /**
-     * 有事要 Zeta 自己在场时保持前台服务：有对话在忙（回答、等确认、后台任务，[Conversation.active]）、手机的 Linux 环境在装、
-     * 外部客户端连着。不然切到后台后系统很快回收或冻结本应用，完成和确认没人提醒，手机工具、外部客户端的调用没人答。 闲着的 Claude Code
-     * 进程不用它保着：托管的进程不在本应用的进程组里，应用被回收也照样活着，多久结束由那台主机的闲置超时定。
-     */
-    private fun keepAliveNeeded(): Boolean = environment.working || bridge.connected > 0
-
-    override fun activityChanged() {
-        val working = environment.working
-        val conversations = hub.liveConversations
-        val active = keepAliveNeeded() || conversations.any { it.active }
-        val busy = working || conversations.any { it.active && !it.offline }
-        // 正在回答（非等待用户确认）、有后台任务或正在执行手机工具时持唤醒锁；纯等确认和离线重连不持锁
-        val needWakeLock =
-            working ||
-                conversations.any {
-                    !it.offline && ((it.busy && it.pending == null) || it.backgroundTasks > 0)
-                } ||
-                phoneCallRunning()
-        val focus =
-            if (active) alerts.syncFocus(conversations) else null.also { alerts.clearFocus() }
-        // 仅在退回普通保活通知时才构造 running 列表，避免焦点态因无关对话变化触发多余前台通知重刷
-        val running =
-            if (active && focus == null) {
-                conversations
-                    .filter { it.busy }
-                    .map { conversation ->
-                        val title =
-                            conversation.title.ifBlank { Strings.coreUntitledConversation() }
-                        conversation.phone.agentDisplayApp?.let {
-                            Strings.coreStatusRunningInBackground(title, it)
-                        } ?: title
-                    }
-            } else {
-                emptyList()
-            }
-        AgentService.update(app, active, busy, running, wakeLock = needWakeLock, focus = focus)
-    }
+    override fun activityChanged() = alerts.sync()
 
     override fun unattendedName(conversation: Conversation): String? =
         scheduleRunner.taskName(conversation)

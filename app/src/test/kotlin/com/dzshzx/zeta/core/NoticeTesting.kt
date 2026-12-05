@@ -26,7 +26,6 @@ internal class NoticeTestDriver(private val app: Application) {
 
     fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        Notifier.forgetRings(emptySet())
         AgentService.forgetState()
     }
 

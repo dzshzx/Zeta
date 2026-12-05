@@ -280,7 +280,6 @@ class LiveNotificationTest {
         assertEquals(Step("正在压缩上下文", StepKind.STATUS), focus.stepInfo)
 
         conversation.core {
-            // 请求号别和别的测试撞上：哪些请求响过铃记在全进程共用的地方
             it.copy(prompts = listOf(PermissionRequest("step-r1", "Bash", JsonObject(emptyMap()))))
         }
         assertEquals(Step("需要你确认", StepKind.CONFIRMING), focus.stepInfo)
