@@ -36,8 +36,8 @@ const timeout = 30 * time.Second
 // Bundle 是诊断包（zip）：
 //
 //   - 环境.txt：开头是 header（哪一端的诊断包、打包时刻），再是 env 各行；
-//   - 每台连着的设备一个目录（设备名，重名的加序号）：running、finished、debug 下各文件的最后 64 KB（核心打过码），
-//     在跑的按托管目录名起名；读不到的写进这个目录的「读取失败.txt」；
+//   - 每台连着的设备一个目录（设备名，重名的加序号）：running、finished 与各工具的调试日志（<harness>-debug，
+//     无工具名时为 debug）下各文件的最后 64 KB（核心打过码），在跑的按托管目录名起名；读不到的写进这个目录的「读取失败.txt」；
 //   - 本机：dir 里的文件，运行日志整份、别的取最后 64 KB（这里打码）。
 //
 // 「连接」关着的设备只在环境里有一行。
@@ -103,7 +103,7 @@ func addDevice(ctx context.Context, add func(name, text string) error, dir strin
 		if tail.Truncated {
 			text = locales.DiagBundleTruncated(int(tail.Size)) + "\n" + text
 		}
-		if err := add(dir+"/"+f.Kind+"/"+safeName(name), text); err != nil {
+		if err := add(dir+"/"+fileSubdir(f)+"/"+safeName(name), text); err != nil {
 			return err
 		}
 	}
@@ -111,6 +111,16 @@ func addDevice(ctx context.Context, add func(name, text string) error, dir strin
 		return add(dir+"/读取失败.txt", redact.Text(strings.Join(failed, "\n")+"\n"))
 	}
 	return nil
+}
+
+// fileSubdir 是日志文件在设备目录下的子目录：调试日志带工具名时按工具分目录（<harness>-debug），无工具名或其他类别直接用 Kind。
+func fileSubdir(f coreapi.DiagFile) string {
+	if f.Kind == coreapi.DiagDebug && f.Harness != "" {
+		if h := safeName(f.Harness); h != "" {
+			return h + "-" + coreapi.DiagDebug
+		}
+	}
+	return f.Kind
 }
 
 // addLocal 放这台电脑上 Zeta 诊断目录里的文件（运行日志、崩溃记录、安装记录）：运行日志整份（它自己有上限），别的取最后 64 KB；

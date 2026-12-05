@@ -596,7 +596,7 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 	if u.Fraction != nil {
 		widget.ProgressBar(c, float32(*u.Fraction), contextColor(k, u.Level), locales.ComposerContextUsage())
 	}
-	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+	ui.Text(c, strings.Join(contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 	ui.Divider(c)
 	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(widget.SizeBodyS).Bold()
 	widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
@@ -614,9 +614,9 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 }
 
 // contextNotes 是用量弹出框里上下文一节的说明，一句一行（同手机版 UsageControls.kt 的 ContextSection）：按程度说现在怎样、
-// 数是估的还是实测的，自动压缩点和它占窗口的比例，压缩过几次，最后是「模型 · 思考强度」。
-func contextNotes(u usage.Usage, modelLists ...[]chat.ModelOption) []string {
-	off := u.AutoCompact != nil && !*u.AutoCompact
+// 数是估的还是实测的，自动压缩点和它占窗口的比例（仅 supportsAutoCompact 为真时提示），压缩过几次，最后是「模型 · 思考强度」。
+func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.ModelOption) []string {
+	off := supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact
 	var notes []string
 	switch {
 	case u.ContextTokens == nil:
@@ -632,7 +632,7 @@ func contextNotes(u usage.Usage, modelLists ...[]chat.ModelOption) []string {
 	default:
 		notes = append(notes, locales.ComposerContextMeasured())
 	}
-	if u.CompactAt != nil && !off {
+	if supportsAutoCompact && u.CompactAt != nil && !off {
 		at := locales.ComposerCompactAt(usage.FormatTokens(*u.CompactAt))
 		if u.CompactFraction != nil {
 			at = locales.ComposerCompactAtPercent(usage.FormatTokens(*u.CompactAt), int(*u.CompactFraction*100))

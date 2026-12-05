@@ -2,13 +2,13 @@ package coreapi
 
 import "context"
 
-// 这一组是 docs/core.md「诊断」的 diag.* 方法：这台主机上 Claude Code 那边的日志。
+// 这一组是 docs/core.md「诊断」的 diag.* 方法：这台主机上各工具的日志。
 
 // 日志文件的类别（DiagFile.Kind），diag.files 按这个顺序列。
 const (
 	DiagRunning  = "running"  // 在跑的对话进程的标准错误（托管目录的 err.log）
 	DiagFinished = "finished" // 结束的对话进程留下的那份（~/.cache/<名字>/stderr/）
-	DiagDebug    = "debug"    // Claude Code 的调试日志（~/.claude/debug/）
+	DiagDebug    = "debug"    // 各工具的调试日志（如 ~/.claude/debug/、~/.gemini/...）
 )
 
 // DiagTailBytes 是 diag.tail 最多取的字节数（文件的最后这么多）。
@@ -17,6 +17,7 @@ const DiagTailBytes = 64 * 1024
 // DiagFile 是一个能看的日志文件。
 type DiagFile struct {
 	Kind     string `json:"kind"`
+	Harness  string `json:"harness,omitempty"` // 调试日志所属的工具名，只有 debug 一类有
 	Path     string `json:"path"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"` // 毫秒

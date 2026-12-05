@@ -1508,7 +1508,7 @@
   "@claudecfgPermAddRule": {
     "description": "工具权限页右上角的按钮，也是添加规则对话框的标题。"
   },
-  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。完全放行模式下，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
+  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。即使开启全部放行，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
   "@claudecfgPermissionsIntro": {
     "description": "工具权限页顶上的说明。"
   },
@@ -2668,7 +2668,7 @@
   "@hostLoadUnknown": {
     "description": "顶栏 CPU 读数的悬停提示：还没读到。"
   },
-  "hostLoadTip": "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）",
+  "hostLoadTip": "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）",
   "@hostLoadTip": {
     "description": "顶栏 CPU 读数的悬停提示：name 是设备名。",
     "placeholders": {
@@ -4792,7 +4792,17 @@
   },
   "diagDebugGroup": "CLI 调试日志",
   "@diagDebugGroup": {
-    "description": "诊断页一台设备上的一组：Claude Code 的调试日志文件。"
+    "description": "诊断页一台设备上的一组：未按工具区分时的调试日志文件。"
+  },
+  "diagHarnessDebugGroup": "{name} 调试日志",
+  "@diagHarnessDebugGroup": {
+    "description": "诊断页按工具分组时的调试日志组标题。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "diagDebugFooter": "仅在开启调试时生成，最多列出最近 {count} 个。",
   "@diagDebugFooter": {
@@ -5950,6 +5960,14 @@
   "@claudecfgAgyPluginInstall": {
     "description": "安装插件按钮和弹窗标题。"
   },
+  "claudecfgAgyPluginTarget": "插件来源",
+  "@claudecfgAgyPluginTarget": {
+    "description": "安装插件弹窗中来源输入框的标签。"
+  },
+  "claudecfgAgyPluginTargetHint": "插件名称、路径或链接",
+  "@claudecfgAgyPluginTargetHint": {
+    "description": "安装插件弹窗中来源输入框的占位提示。"
+  },
   "claudecfgAgyPluginUninstall": "卸载该插件？",
   "@claudecfgAgyPluginUninstall": {
     "description": "卸载插件确认框标题。"
@@ -5988,9 +6006,57 @@
   "@claudecfgAgyHookReadOnly": {
     "description": "插件钩子的只读标记。"
   },
+  "claudecfgAgyHookScopeUser": "用户级",
+  "@claudecfgAgyHookScopeUser": {
+    "description": "钩子作用域：用户级。"
+  },
+  "claudecfgAgyHookScopeProject": "项目级",
+  "@claudecfgAgyHookScopeProject": {
+    "description": "钩子作用域：项目级。"
+  },
+  "claudecfgAgyHookScopePlugin": "插件",
+  "@claudecfgAgyHookScopePlugin": {
+    "description": "钩子作用域：插件。"
+  },
+  "claudecfgAgyHookFieldName": "名称",
+  "@claudecfgAgyHookFieldName": {
+    "description": "钩子编辑弹窗中名称字段标签。"
+  },
+  "claudecfgAgyHookFieldNameHint": "例如 pre-tool-check",
+  "@claudecfgAgyHookFieldNameHint": {
+    "description": "钩子编辑弹窗中名称输入框占位提示。"
+  },
+  "claudecfgAgyHookFieldScope": "作用域",
+  "@claudecfgAgyHookFieldScope": {
+    "description": "钩子编辑弹窗中作用域字段标签。"
+  },
+  "claudecfgAgyHookFieldEvent": "触发事件",
+  "@claudecfgAgyHookFieldEvent": {
+    "description": "钩子编辑弹窗中触发事件字段标签。"
+  },
+  "claudecfgAgyHookFieldMatcher": "匹配规则",
+  "@claudecfgAgyHookFieldMatcher": {
+    "description": "钩子编辑弹窗中匹配规则字段标签。"
+  },
+  "claudecfgAgyHookFieldCommand": "执行命令",
+  "@claudecfgAgyHookFieldCommand": {
+    "description": "钩子编辑弹窗中执行命令字段标签。"
+  },
+  "claudecfgAgyHookFieldCommandHint": "例如 echo ok",
+  "@claudecfgAgyHookFieldCommandHint": {
+    "description": "钩子编辑弹窗中执行命令输入框占位提示。"
+  },
+  "claudecfgAgyHookFieldTimeout": "超时（秒）",
+  "@claudecfgAgyHookFieldTimeout": {
+    "description": "钩子编辑弹窗中超时秒数字段标签。"
+  },
+  "claudecfgAgyHookOptionalHint": "可选",
+  "@claudecfgAgyHookOptionalHint": {
+    "description": "钩子编辑弹窗中选填输入框的占位提示。"
+  },
   "claudecfgAgyHookEnableOf": "启用：{name}（{scope}）",
   "@claudecfgAgyHookEnableOf": {
-    "description": "钩子一行开关的读屏名字：钩子名和它的范围（user、project 原样）。",
+    "description": "钩子一行开关的读屏名字：钩子名和它的本地化作用域。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -5998,7 +6064,7 @@
       },
       "scope": {
         "type": "String",
-        "example": "user"
+        "example": "用户级"
       }
     }
   },

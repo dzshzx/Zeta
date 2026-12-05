@@ -1,9 +1,12 @@
 package chatpage
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -78,5 +81,36 @@ func TestComposingSurvivesTurnEnd(t *testing.T) {
 	f.tt.Type("你好")
 	if got := f.app.pane.draft; got != "先打的你好" {
 		t.Fatalf("输入框里是 %q", got)
+	}
+}
+
+// contextNotes 按工具的 Caps.AutoCompact 决定是否展示自动压缩关闭提示和压缩点：不支持自动压缩的工具（如 agy）不显示不适用提示。
+func TestContextNotesAutoCompact(t *testing.T) {
+	tokens := int64(50000)
+	compactAt := int64(180000)
+	off := false
+	u := usage.Usage{
+		ContextTokens: &tokens,
+		AutoCompact:   &off,
+		CompactAt:     &compactAt,
+	}
+	withCap := contextNotes(u, true)
+	if !slices.Contains(withCap, locales.ComposerContextOff()) {
+		t.Fatalf("支持自动压缩时应提示已关闭：%q", withCap)
+	}
+	withoutCap := contextNotes(u, false)
+	if slices.Contains(withoutCap, locales.ComposerContextOff()) || slices.Contains(withoutCap, locales.ComposerContextFullOff()) {
+		t.Fatalf("不支持自动压缩时不应显示关闭提示：%q", withoutCap)
+	}
+	if !slices.Contains(withoutCap, locales.ComposerContextMeasured()) {
+		t.Fatalf("不支持自动压缩时应显示实测值提示：%q", withoutCap)
+	}
+	on := true
+	u.AutoCompact = &on
+	withoutCapOn := contextNotes(u, false)
+	for _, line := range withoutCapOn {
+		if strings.Contains(line, usage.FormatTokens(compactAt)) {
+			t.Fatalf("不支持自动压缩时不应显示自动压缩点：%q", withoutCapOn)
+		}
 	}
 }
