@@ -256,3 +256,18 @@ var (
 	agyManageTask     = Tool{Label: []string{"Action"}, Text: []string{"TaskId"}}
 	agyMcpResource    = Tool{Label: []string{"ServerName", "Uri"}}
 )
+
+// Tools：Codex CLI 的工具调用名。工具名与 Claude Code、Antigravity CLI 互不重复。
+func (codex) Tools() []Tool { return codexTools }
+
+var codexTools = []Tool{
+	tool("exec_command", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"cmd", "command"}}).called(locales.M("harnessToolBash"), true),
+	tool("apply_patch", ToolEdit, Tool{Path: []string{"path", "file_path"}, Edits: [][2]string{{"old_string", "new_string"}}}).called(locales.M("harnessToolEdit"), true),
+	tool("web_search", ToolWebSearch, Tool{Text: []string{"query"}}).called(locales.M("harnessToolWebSearch"), true),
+	tool("view_image", ToolRead, Tool{Path: []string{"path", "file_path"}, Image: true}).called(locales.M("harnessToolRead"), true),
+	tool("spawn_agent", ToolSubagent, Tool{Label: []string{"description", "prompt"}, Text: []string{"prompt", "message"}}).called(locales.M("harnessToolSubagent"), true),
+	tool("shell", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command", "cmd"}}).called(locales.M("harnessToolBash"), false),
+	tool("file_change", ToolEdit, Tool{Path: []string{"path", "file_path"}, Edits: [][2]string{{"old_string", "new_string"}}}).called(locales.M("harnessToolEdit"), false),
+	tool("request_user_input", ToolAsk, Tool{}).called(locales.M("harnessToolAsk"), false),
+	tool("update_plan", ToolSteps, Tool{}).called(locales.M("harnessToolSteps"), false),
+}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
@@ -47,6 +48,8 @@ type DeviceInfo struct {
 	ClaudeUsed  int    `json:"claude_used"`
 	AgyRelay    string `json:"agy_relay,omitempty"`
 	AgyUsed     int    `json:"agy_used"`
+	CodexRelay  string `json:"codex_relay,omitempty"`
+	CodexUsed   int    `json:"codex_used"`
 }
 
 func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
@@ -55,7 +58,7 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 	dh := c.hub.DefaultHarness(x.ID)
 	d := DeviceInfo{ID: x.ID, Name: x.Name(), CustomName: x.CustomName, Original: original.Name(), Target: x.Target,
 		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, HostKey: x.HostKey, Fingerprint: x.Fingerprint(), Off: x.Off,
-		DefaultHarness: dh, Used: -1, ClaudeUsed: -1, AgyUsed: -1}
+		DefaultHarness: dh, Used: -1, ClaudeUsed: -1, AgyUsed: -1, CodexUsed: -1}
 	r := c.hub.Remote(x.ID)
 	if r == nil {
 		return d
@@ -75,9 +78,13 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 	}
 	d.ClaudeRelay, d.ClaudeUsed = readQuota(sessionproto.HarnessClaude)
 	d.AgyRelay, d.AgyUsed = readQuota(sessionproto.HarnessAgy)
-	if dh == sessionproto.HarnessAgy {
+	d.CodexRelay, d.CodexUsed = readQuota(sessionproto.HarnessCodex)
+	switch dh {
+	case sessionproto.HarnessAgy:
 		d.Relay, d.Used = d.AgyRelay, d.AgyUsed
-	} else {
+	case sessionproto.HarnessCodex:
+		d.Relay, d.Used = d.CodexRelay, d.CodexUsed
+	default:
 		d.Relay, d.Used = d.ClaudeRelay, d.ClaudeUsed
 	}
 	return d
@@ -101,6 +108,7 @@ type (
 		Key      string `json:"key,omitempty"`
 		Claude   string `json:"claude,omitempty"`
 		Agy      string `json:"agy,omitempty"`
+		Codex    string `json:"codex,omitempty"`
 		System   string `json:"system,omitempty"`
 	}
 	deviceSetViaParams struct {
@@ -174,6 +182,7 @@ type DeviceCheck struct {
 	Home           string  `json:"home,omitempty"`
 	Claude         string  `json:"claude,omitempty"`
 	Agy            string  `json:"agy,omitempty"`
+	Codex          string  `json:"codex,omitempty"`
 	System         string  `json:"system,omitempty"`
 	HostKey        string  `json:"host_key,omitempty"`
 	Fingerprint    string  `json:"fingerprint,omitempty"`
@@ -363,6 +372,7 @@ func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
 		HostKey:    hostKey,
 		Claude:     strings.TrimSpace(p.Claude),
 		Agy:        strings.TrimSpace(p.Agy),
+		Codex:      strings.TrimSpace(p.Codex),
 		System:     strings.TrimSpace(p.System),
 		MatchedKey: key,
 	}
@@ -532,6 +542,7 @@ func (c *Core) checkDevice(id string) (DeviceCheck, error) {
 		Home:        f.Home,
 		Claude:      f.Claude,
 		Agy:         f.Agy,
+		Codex:       f.Codex,
 		System:      f.System,
 		HostKey:     f.HostKey,
 		Fingerprint: sshlink.Fingerprint(f.HostKey),
@@ -640,8 +651,9 @@ func (c *Core) setPrefs(p prefsParams) error {
 }
 
 func (c *Core) refreshDeviceAll(id string) {
-	c.refreshDeviceHarness(id, sessionproto.HarnessClaude)
-	c.refreshDeviceHarness(id, sessionproto.HarnessAgy)
+	for _, h := range harnessdef.All {
+		c.refreshDeviceHarness(id, h.Name())
+	}
 }
 
 func (c *Core) refreshDeviceDefault(id string) {

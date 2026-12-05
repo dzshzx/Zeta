@@ -321,6 +321,8 @@ var slowMethods = map[string]time.Duration{
 	"system.claude_install":    cfg.CLIActionTimeout,
 	"system.agy_update":        cfg.CLIActionTimeout,
 	"system.agy_install":       cfg.CLIActionTimeout,
+	"system.codex_update":      cfg.CLIActionTimeout,
+	"system.codex_install":     cfg.CLIActionTimeout,
 }
 
 type coreParams struct {

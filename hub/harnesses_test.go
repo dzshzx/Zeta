@@ -53,8 +53,8 @@ func TestHarnessesFromCore(t *testing.T) {
 	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
 		t.Errorf("核心没下发的工具应是零值：%+v", agy)
 	}
-	// 照编进去的订阅：claude 和 agy 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
-	if watches := l.QuotaWatches()[start:]; len(watches) != 2 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" {
+	// 照编进去的订阅：claude、agy、codex 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
+	if watches := l.QuotaWatches()[start:]; len(watches) != 3 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" || watches[2].Str("harness") != "codex" {
 		t.Fatalf("额度订阅：%+v", watches)
 	}
 

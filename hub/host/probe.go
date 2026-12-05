@@ -10,11 +10,12 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// ProbeScript 是加设备、检查连接时在那边查的几样：家目录、claude 与 agy 的版本、系统和 CPU、主机名。每样一行“zeta_<名字> <值>”，
+// ProbeScript 是加设备、检查连接时在那边查的几样：家目录、各 CLI 工具的版本、系统和 CPU、主机名。每样一行“zeta_<名字> <值>”，
 // 查不到的值是空的；登录 shell 打出来的别的行（欢迎语之类）跳过（同 RemoteHosts.ProbeScript）。
 const ProbeScript = `printf 'zeta_home %s\n' "$HOME"
 printf 'zeta_claude %s\n' "$(claude --version 2>/dev/null | head -n 1)"
 printf 'zeta_agy %s\n' "$(agy --version 2>/dev/null | head -n 1)"
+printf 'zeta_codex %s\n' "$(codex --version 2>/dev/null | head -n 1)"
 printf 'zeta_system %s\n' "$(uname -sm 2>/dev/null)"
 printf 'zeta_hostname %s\n' "$(uname -n 2>/dev/null)"`
 
@@ -23,6 +24,7 @@ type Found struct {
 	Home       string
 	Claude     string // 版本号
 	Agy        string // 版本号
+	Codex      string // 版本号
 	System     string // uname -sm
 	Hostname   string // 查不到是空
 	HostKey    string
@@ -31,7 +33,11 @@ type Found struct {
 
 // versions 是各工具探测到的版本，键是工具名。
 func (f Found) versions() map[string]string {
-	return map[string]string{sessionproto.HarnessClaude: f.Claude, sessionproto.HarnessAgy: f.Agy}
+	return map[string]string{
+		sessionproto.HarnessClaude: f.Claude,
+		sessionproto.HarnessAgy:    f.Agy,
+		sessionproto.HarnessCodex:  f.Codex,
+	}
 }
 
 // DefaultHarness 是根据探测结果推荐的默认 CLI 工具：按 harnessdef.All 的先后（默认工具在最前）第一个装了的，都没装时是默认工具。
@@ -105,6 +111,7 @@ func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error)
 	f := Found{Home: values["home"], System: values["system"], Hostname: values["hostname"]}
 	f.Claude = cleanCLIVersion(values["claude"], "claude")
 	f.Agy = cleanCLIVersion(values["agy"], "agy", "antigravity")
+	f.Codex = cleanCLIVersion(values["codex"], "codex-cli", "codex")
 	switch {
 	case r.TimedOut:
 		return f, sshlink.Problem(locales.HostProbeTimeout())
@@ -114,7 +121,7 @@ func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error)
 			reason = locales.HostProbeNotConnected()
 		}
 		return f, sshlink.Problem(reason)
-	case f.Claude == "" && f.Agy == "":
+	case f.Claude == "" && f.Agy == "" && f.Codex == "":
 		return f, sshlink.Problem(locales.HostProbeNoClaude())
 	case !hostlink.HelperRuns(f.System):
 		system := f.System

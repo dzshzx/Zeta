@@ -94,27 +94,36 @@ const (
 	AppZetaDev  = "zeta-dev" // Zeta 测试版托管的
 )
 
-// Harness 是会话和配置所属的 CLI 工具：Claude Code（默认）或 Antigravity CLI（agy）。
+// Harness 是会话和配置所属的 CLI 工具：Claude Code（默认）、Antigravity CLI（agy）或 Codex CLI（codex）。
 const (
 	HarnessClaude = "claude"
 	HarnessAgy    = "agy"
+	HarnessCodex  = "codex"
 )
 
 // NormalizeHarness 把空串或不认识的值归一到默认的 claude，旧客户端不传 harness 时保持兼容。
 func NormalizeHarness(h string) string {
-	if strings.EqualFold(strings.TrimSpace(h), HarnessAgy) {
+	switch strings.ToLower(strings.TrimSpace(h)) {
+	case HarnessAgy:
 		return HarnessAgy
+	case HarnessCodex:
+		return HarnessCodex
+	default:
+		return HarnessClaude
 	}
-	return HarnessClaude
 }
 
 // SessionLinkHead 是会话链接第一行里会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。
 // 链接给另一个会话里的模型读，用固定的英文写法。
 func SessionLinkHead(harness string) string {
-	if NormalizeHarness(harness) == HarnessAgy {
+	switch NormalizeHarness(harness) {
+	case HarnessAgy:
 		return "Antigravity conversation "
+	case HarnessCodex:
+		return "Codex session "
+	default:
+		return "Claude Code session "
 	}
-	return "Claude Code session "
 }
 
 // IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
