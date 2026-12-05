@@ -116,7 +116,6 @@ func (c *rpcClient) readLoop(r io.Reader) {
 			_ = c.cmd.Wait()
 		}
 		c.failAllPending()
-		close(c.done)
 	}()
 	br := bufio.NewReaderSize(r, 128*1024)
 	for {
@@ -160,6 +159,11 @@ func (c *rpcClient) dispatchLine(line []byte) {
 
 func (c *rpcClient) failAllPending() {
 	c.pendM.Lock()
+	select {
+	case <-c.done:
+	default:
+		close(c.done)
+	}
 	all := c.pending
 	c.pending = map[string]chan rpcMsg{}
 	c.pendM.Unlock()
@@ -236,11 +240,15 @@ func (c *rpcClient) call(method string, params any) (json.RawMessage, error) {
 		c.pendM.Unlock()
 		return nil, err
 	}
-	resp := <-ch
-	if resp.Error != nil {
-		return nil, errors.New(resp.Error.Message)
+	select {
+	case resp := <-ch:
+		if resp.Error != nil {
+			return nil, errors.New(resp.Error.Message)
+		}
+		return resp.Result, nil
+	case <-c.done:
+		return nil, errors.New("codex app-server exited")
 	}
-	return resp.Result, nil
 }
 
 func (c *rpcClient) reply(id json.RawMessage, result any) error {

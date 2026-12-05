@@ -16227,6 +16227,27 @@ object Strings {
     fun coreStorageAgyLogsKept(): String = catalog.say("coreStorageAgyLogsKept")
 
     /**
+     * 「Codex 日志」
+     *
+     * 存储页 Codex 组里日志清理项的标题。
+     */
+    fun coreStorageCodexLogsTitle(): String = catalog.say("coreStorageCodexLogsTitle")
+
+    /**
+     * 「Codex 运行日志（~/.codex/log）」
+     *
+     * 存储页清理 Codex 日志确认框的「删什么」。
+     */
+    fun coreStorageCodexLogsWhat(): String = catalog.say("coreStorageCodexLogsWhat")
+
+    /**
+     * 「对话记录、技能和账号配置均不受影响」
+     *
+     * 存储页清理 Codex 日志确认框的「什么不删」。
+     */
+    fun coreStorageCodexLogsKept(): String = catalog.say("coreStorageCodexLogsKept")
+
+    /**
      * 「Antigravity 孤立数据」
      *
      * 存储页 Antigravity 组里孤立脑图/会话目录清理项的标题。

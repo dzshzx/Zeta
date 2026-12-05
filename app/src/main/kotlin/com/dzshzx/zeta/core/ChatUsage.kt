@@ -78,11 +78,11 @@ val EffortLevels: List<Pair<String, String>>
             "high" to Strings.coreEffortHigh(),
             "xhigh" to Strings.coreEffortXHigh(),
             "max" to Strings.coreEffortMax(),
-            "ultra" to Strings.coreEffortUltra(),
         )
 
 fun effortLabel(effort: String?): String? = effort?.let { value ->
-    EffortLevels.firstOrNull { it.first == value }?.second ?: value
+    if (value == "ultra") Strings.coreEffortUltra()
+    else EffortLevels.firstOrNull { it.first == value }?.second ?: value
 }
 
 /** 1234 → 1.2K，26618 → 26.6K，123456 → 123K，1234567 → 1.23M。十万以内留一位小数，压缩前后差几百也看得出来。 */

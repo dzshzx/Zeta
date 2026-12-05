@@ -330,9 +330,9 @@ func TestFormatUsageFromRawAndAPIKeyLogin(t *testing.T) {
 	host := NewAccountHost(home, nil, nil)
 	orig := APIKeyLoginCommandFunc
 	t.Cleanup(func() { APIKeyLoginCommandFunc = orig })
-	APIKeyLoginCommandFunc = func(h string) *exec.Cmd {
+	APIKeyLoginCommandFunc = func(ctx context.Context, h string) *exec.Cmd {
 		script := `mkdir -p "$HOME/.codex" && printf '{"auth_mode":"api_key","OPENAI_API_KEY":"sk-test-dummy"}' > "$HOME/.codex/auth.json"`
-		cmd := exec.Command("bash", "-c", script)
+		cmd := exec.CommandContext(ctx, "bash", "-c", script)
 		cmd.Env = append(os.Environ(), "HOME="+h)
 		return cmd
 	}

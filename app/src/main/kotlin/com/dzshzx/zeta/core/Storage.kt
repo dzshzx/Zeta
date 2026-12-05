@@ -126,6 +126,13 @@ enum class StorageKind(
         Strings::coreStorageAgyOrphanWhat,
         Strings::coreStorageAgyOrphanKept,
     ),
+    CodexLogs(
+        "codex-logs",
+        StorageGroup.Codex,
+        Strings::coreStorageCodexLogsTitle,
+        Strings::coreStorageCodexLogsWhat,
+        Strings::coreStorageCodexLogsKept,
+    ),
     Apt(
         "apt",
         StorageGroup.Debian,

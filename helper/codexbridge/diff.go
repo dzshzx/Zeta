@@ -26,13 +26,18 @@ type fileChangeEntry struct {
 	Diff string `json:"diff"`
 }
 
-// buildFileChangePatch 把 Codex fileChange.changes 中的 unified diff 解析为 Zeta 识别的 structuredPatch。
+// buildFileChangePatch 把 Codex fileChange.changes 中主文件的 unified diff 解析为 Zeta 识别的 structuredPatch。
+// 多文件变更时仅在 changes 只含单个文件（或同路径）时生成，避免把其余文件的 hunk 错挂在 changes[0].Path 名下。
 func buildFileChangePatch(changes []fileChangeEntry) map[string]any {
 	if len(changes) == 0 {
 		return nil
 	}
+	primaryPath := changes[0].Path
 	var hunks []patchHunk
 	for _, ch := range changes {
+		if ch.Path != primaryPath {
+			return nil
+		}
 		hunks = append(hunks, parseUnifiedDiffHunks(ch.Diff)...)
 	}
 	if len(hunks) == 0 {

@@ -102,7 +102,12 @@ func (b *bridge) onTurnStarted(raw json.RawMessage) {
 		return
 	}
 	if b.activeTurn != nil && p.Turn.ID != "" {
+		first := b.activeTurn.turnID == ""
 		b.activeTurn.turnID = p.Turn.ID
+		if first && b.activeTurn.interrupted && b.sessionID != "" && !b.activeTurn.finished {
+			sid, tid := b.sessionID, b.activeTurn.turnID
+			go func() { _, _ = b.rpc.call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
+		}
 	}
 }
 
@@ -426,8 +431,10 @@ func (b *bridge) onSubAgentActivity(it codexItem) {
 	switch it.Kind {
 	case "started":
 		b.trackSubagentStarted(it.ID, it.AgentThreadID, cmp.Or(it.AgentPath, it.Model))
-	case "completed", "interrupted":
-		b.finishSubagentTask(it.AgentThreadID, it.Kind)
+	case "completed":
+		b.finishSubagentTask(it.AgentThreadID, "completed")
+	case "interrupted":
+		b.finishSubagentTask(it.AgentThreadID, "stopped")
 	}
 }
 

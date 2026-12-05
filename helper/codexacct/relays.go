@@ -177,7 +177,10 @@ func (h *Host) RemoveRelay(_ context.Context, name string) error {
 
 // RelayModels 请求 <baseUrl>/v1/models（默认 https://api.openai.com）拉取可用模型列表。
 func (h *Host) RelayModels(ctx context.Context, q accounts.ModelsQuery) ([]accounts.RelayModel, error) {
-	q.BaseURL, q.Key = strings.TrimSpace(q.BaseURL), strings.TrimSpace(q.Key)
+	q.BaseURL, q.Key, q.Name = strings.TrimSpace(q.BaseURL), strings.TrimSpace(q.Key), strings.TrimSpace(q.Name)
+	if q.Name != "" && !validAccountName(q.Name) {
+		return nil, accounts.ErrRelayMissing
+	}
 	if q.BaseURL == "" && q.Name != "" {
 		if rec, ok := readRelayRecord(h.Home, q.Name); ok {
 			q.BaseURL = strings.TrimSpace(rec.BaseURL)
@@ -189,6 +192,9 @@ func (h *Host) RelayModels(ctx context.Context, q accounts.ModelsQuery) ([]accou
 	}
 	key := q.Key
 	if key == "" {
+		if q.Name == "" {
+			return nil, locales.Err("errModelsNoKey")
+		}
 		var err error
 		key, err = accounts.ReadKeyFile(relayKeyPath(h.Home, q.Name))
 		if err != nil || key == "" {

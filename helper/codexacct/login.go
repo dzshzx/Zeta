@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -55,12 +56,20 @@ func defaultLoginCommand(home string) *exec.Cmd {
 // APIKeyLoginCommandFunc 生成执行 `codex login --with-api-key` 的子进程；单测可替换。
 var APIKeyLoginCommandFunc = defaultAPIKeyLoginCommand
 
-func defaultAPIKeyLoginCommand(home string) *exec.Cmd {
+func defaultAPIKeyLoginCommand(ctx context.Context, home string) *exec.Cmd {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" login --with-api-key`)
+	cmd := exec.CommandContext(ctx, "bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" login --with-api-key`)
 	cmd.Dir = home
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	cmd.WaitDelay = time.Second
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") {
@@ -124,12 +133,17 @@ func (f *LoginFlow) Submit(ctx context.Context, h *Host, code string) (map[strin
 }
 
 func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (map[string]string, error) {
+	if strings.ContainsAny(apiKey, "\r\n") {
+		return nil, locales.Err("errLoginRejected")
+	}
 	f.Cancel()
 	name, err := h.PrepareLogin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cmd := APIKeyLoginCommandFunc(h.Home)
+	runCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	cmd := APIKeyLoginCommandFunc(runCtx, h.Home)
 	cmd.Stdin = strings.NewReader(apiKey + "\n")
 	if err := cmd.Run(); err != nil {
 		h.restorePendingLogin()
