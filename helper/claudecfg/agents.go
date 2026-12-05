@@ -62,19 +62,20 @@ func (s *Store) agentsRoot() string { return s.spec.agentsDir(s.Home()) }
 // Agents 列出 ~/.claude/agents（或 ~/.gemini/config/agents）下（含子目录，跟着符号链接走）的 Subagent，按路径排。
 func (s *Store) Agents() []Subagent { return s.AgentsIn("") }
 
-// AgentsIn 列出 Subagent；agy 下若传入 cwd，则一并列出工作区 .agents/agents 里的定义（标为只读）。
+// AgentsIn 列出 Subagent；若传入 cwd，则一并列出工作区下的项目级 Subagent（.claude/agents 或 .agents/agents，标为只读）。
 func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
 	known := s.agentKeys()
 	out := readAgentDir(dir, "", "user", false, known)
-	if cwd != "" && s.spec.workspaceRoot != nil {
+	if cwd != "" && s.spec.workspaceRoot != nil && s.spec.workspaceAgentsRel != "" {
 		wsRoot := s.spec.workspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
 			seen := map[string]bool{}
 			for _, a := range out {
 				seen[a.Name] = true
 			}
-			for _, a := range readAgentDir(wsRoot+"/.agents/agents", ".agents/agents/", "project", true, known) {
+			rel := s.spec.workspaceAgentsRel
+			for _, a := range readAgentDir(wsRoot+"/"+rel, rel+"/", "project", true, known) {
 				if !seen[a.Name] {
 					out = append(out, a)
 				}

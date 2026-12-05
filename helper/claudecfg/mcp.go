@@ -30,12 +30,13 @@ type McpServer struct {
 	Bearer     bool     `json:"bearer"`
 	AuthHeader bool     `json:"authHeader"`
 	OAuth      bool     `json:"oauth"`
-	ShadowedBy string   `json:"shadowedBy"` // 同名的服务器在优先级更高的范围里也有（local 高于 project 高于 user），这一个实际不会用到
+	ShadowedBy string   `json:"shadowedBy"`         // 同名的服务器在优先级更高的范围里也有（local 高于 project 高于 user），这一个实际不会用到
+	Disabled   bool     `json:"disabled,omitempty"` // 在当前项目中被禁用（disabledMcpServers / disabledMcpjsonServers）
 }
 
 // McpState 是 claude mcp list 报的一个服务器的状态。
 type McpState struct {
-	State string `json:"state"` // connected、partial、failed、auth、pending、rejected、disabled、unconfigured、unknown
+	State string `json:"state"` // connected、partial、failed、auth、pending、rejected、disabled、unchecked、unconfigured、unknown
 	Issue string `json:"issue"` // 原因，网址换成了“…”
 }
 
@@ -66,6 +67,7 @@ var mcpScopes = []string{"local", "project", "user"}
 type mcpEntry struct {
 	name, scope string
 	config      *object
+	disabled    bool
 }
 
 func (e mcpEntry) String() string { return "mcpEntry(" + e.scope + "/" + e.name + ")" }
@@ -133,10 +135,13 @@ func parseMcpEntries(claudeJSON []byte, projectKeys []string, mcpJSON [][]byte) 
 		}
 		for _, name := range servers.keys {
 			if cfg := servers.obj(name); cfg != nil && !has(scope, name) {
-				found = append(found, mcpEntry{name, scope, cfg})
+				found = append(found, mcpEntry{name: name, scope: scope, config: cfg})
 			}
 		}
 	}
+	disabledAll := map[string]bool{}
+	disabledMcpjson := map[string]bool{}
+	enabledMcpjson := map[string]bool{}
 	data, _ := parseObject(claudeJSON)
 	if data != nil {
 		add(data.obj("mcpServers"), "user")
@@ -144,6 +149,15 @@ func parseMcpEntries(claudeJSON []byte, projectKeys []string, mcpJSON [][]byte) 
 			for _, key := range projectKeys {
 				if p := projects.obj(key); key != "" && p != nil {
 					add(p.obj("mcpServers"), "local")
+					for _, n := range stringItems(p.vals["disabledMcpServers"]) {
+						disabledAll[n] = true
+					}
+					for _, n := range stringItems(p.vals["disabledMcpjsonServers"]) {
+						disabledMcpjson[n] = true
+					}
+					for _, n := range stringItems(p.vals["enabledMcpjsonServers"]) {
+						enabledMcpjson[n] = true
+					}
 				}
 			}
 		}
@@ -151,6 +165,16 @@ func parseMcpEntries(claudeJSON []byte, projectKeys []string, mcpJSON [][]byte) 
 	for _, f := range mcpJSON {
 		if o, _ := parseObject(f); o != nil {
 			add(o.obj("mcpServers"), "project")
+		}
+	}
+	for i := range found {
+		e := &found[i]
+		if disabledAll[e.name] {
+			e.disabled = true
+			continue
+		}
+		if e.scope == "project" && disabledMcpjson[e.name] && !enabledMcpjson[e.name] {
+			e.disabled = true
 		}
 	}
 	return found
@@ -171,7 +195,7 @@ func (s *Store) McpServers(cwd string) ([]McpServer, error) {
 
 func describeMcp(e mcpEntry, all []mcpEntry) McpServer {
 	cfg := e.config
-	s := McpServer{Name: e.name, Scope: e.scope, Type: e.typ(), OAuth: cfg.obj("oauth") != nil, EnvKeys: []string{}, HeaderKeys: []string{}}
+	s := McpServer{Name: e.name, Scope: e.scope, Type: e.typ(), OAuth: cfg.obj("oauth") != nil, Disabled: e.disabled, EnvKeys: []string{}, HeaderKeys: []string{}}
 	u, _ := cfg.str("url")
 	s.URL = maskedURL(u)
 	s.Command, _ = cfg.str("command")
@@ -282,6 +306,7 @@ var statusPhrases = []struct{ phrase, state string }{
 	{"Pending approval", "pending"},
 	{"Rejected", "rejected"},
 	{"Disabled", "disabled"},
+	{"Not checked", "unchecked"},
 	{"Not configured", "unconfigured"},
 	{"Failed to connect", "failed"},
 	{"Connection error", "failed"},

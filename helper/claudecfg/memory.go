@@ -42,15 +42,19 @@ type MemoryEntry struct {
 
 // Memory 是记忆页要显示的全部内容。
 type Memory struct {
-	AutoMemory   bool            `json:"autoMemory"`
-	ForcedOff    bool            `json:"forcedOff"` // settings.json 的 env 里设了 CLAUDE_CODE_DISABLE_AUTO_MEMORY，开关不起作用
-	CustomDir    string          `json:"customDir"` // 设了 autoMemoryDirectory 时所有项目共用这个目录
-	Instructions ConfigFile      `json:"instructions"`
-	Projects     []MemoryProject `json:"projects"`
-	Selected     string          `json:"selected"` // 选中的项目
-	Dir          string          `json:"dir"`      // 显示的记忆目录；没有项目可选时为空
-	Index        *ConfigFile     `json:"index"`
-	Files        []MemoryEntry   `json:"files"`
+	AutoMemory          bool            `json:"autoMemory"`
+	AutoDream           bool            `json:"autoDream,omitempty"` // settings.json 的 autoDreamEnabled（自动整理记忆）
+	ForcedOff           bool            `json:"forcedOff"`           // settings.json 的 env 里设了 CLAUDE_CODE_DISABLE_AUTO_MEMORY，开关不起作用
+	CustomDir           string          `json:"customDir"`           // 设了 autoMemoryDirectory 时所有项目共用这个目录
+	Instructions        ConfigFile      `json:"instructions"`
+	ProjectInstructions []ConfigFile    `json:"projectInstructions,omitempty"` // 项目级 CLAUDE.md、.claude/CLAUDE.md、CLAUDE.local.md
+	UserRules           []MemoryEntry   `json:"userRules,omitempty"`           // ~/.claude/rules/*.md
+	ProjectRules        []MemoryEntry   `json:"projectRules,omitempty"`        // <project>/.claude/rules/*.md
+	Projects            []MemoryProject `json:"projects"`
+	Selected            string          `json:"selected"` // 选中的项目
+	Dir                 string          `json:"dir"`      // 显示的记忆目录；没有项目可选时为空
+	Index               *ConfigFile     `json:"index"`
+	Files               []MemoryEntry   `json:"files"`
 }
 
 // Memory 读记忆页：cwd 是默认工作目录（空是家目录），project 是要看的项目（空或不在列表里时选第一个）。
@@ -58,14 +62,33 @@ func (s *Store) Memory(cwd, project string) Memory {
 	return s.spec.memory(s, cwd, project)
 }
 
+func statConfigFile(path string) ConfigFile {
+	cf := ConfigFile{Path: path}
+	if _, size, ok := readHead(path, 0); ok {
+		cf.Exists, cf.Size = true, size
+	}
+	return cf
+}
+
 func (s *Store) claudeMemory(cwd, project string) Memory {
 	home := s.Home()
 	cwd = cmp.Or(cwd, home)
 	ms := memorySettingsOf(s.lenientSettings())
-	m := Memory{AutoMemory: ms.autoMemory, ForcedOff: ms.forcedOff, CustomDir: customMemoryDir(ms.customDir, home)}
-	m.Instructions = ConfigFile{Path: instructions(home)}
-	if _, size, ok := readHead(m.Instructions.Path, 0); ok {
-		m.Instructions.Exists, m.Instructions.Size = true, size
+	m := Memory{
+		AutoMemory:   ms.autoMemory,
+		AutoDream:    ms.autoDream,
+		ForcedOff:    ms.forcedOff,
+		CustomDir:    customMemoryDir(ms.customDir, home),
+		Instructions: statConfigFile(instructions(home)),
+		UserRules:    listMarkdownEntries(claudeRulesDir(home), ""),
+	}
+	if wsRoot := claudeWorkspaceRoot(cwd, home); wsRoot != "" && wsRoot != home {
+		m.ProjectInstructions = []ConfigFile{
+			statConfigFile(wsRoot + "/CLAUDE.md"),
+			statConfigFile(wsRoot + "/.claude/CLAUDE.md"),
+			statConfigFile(wsRoot + "/CLAUDE.local.md"),
+		}
+		m.ProjectRules = listMarkdownEntries(wsRoot+"/.claude/rules", "")
 	}
 	if m.CustomDir != "" {
 		// 设了 autoMemoryDirectory 时所有项目共用这一个目录，不用再选项目
@@ -300,6 +323,18 @@ func (s *Store) SetAutoMemory(on bool) error {
 	}
 	_, err := s.updateSettings(func(settings *object) error {
 		settings.set("autoMemoryEnabled", on)
+		return nil
+	})
+	return err
+}
+
+// SetAutoDream 打开或关掉自动整理记忆（settings.json 的 autoDreamEnabled，对所有项目生效）。
+func (s *Store) SetAutoDream(on bool) error {
+	if !s.spec.Caps().AutoMemory {
+		return locales.Err("errAgyConfigUnsupported")
+	}
+	_, err := s.updateSettings(func(settings *object) error {
+		settings.set("autoDreamEnabled", on)
 		return nil
 	})
 	return err

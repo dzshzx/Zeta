@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -65,16 +66,23 @@ func defaultRunAgyPluginCmd(ctx context.Context, home string, args ...string) ([
 	return stdout.Bytes(), nil
 }
 
-// ListPlugins 调用 `agy plugin list --json` 获取已安装的插件清单。
+// ListPlugins 按 harness 隔离调用对应 CLI 获取已安装的插件清单。
 func (s *Store) ListPlugins(ctx context.Context) ([]AgyPlugin, error) {
-	out, err := runAgyPluginCmd(ctx, s.Home(), "list", "--json")
-	if err != nil {
-		return nil, err
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudeListPlugins(ctx)
+	case harnessdef.Agy:
+		out, err := runAgyPluginCmd(ctx, s.Home(), "list", "--json")
+		if err != nil {
+			return nil, err
+		}
+		return parsePluginList(out)
+	default:
+		return nil, locales.Err("errAgyConfigUnsupported")
 	}
-	return parsePluginList(out)
 }
 
-// SetPluginEnabled 调用 `agy plugin enable|disable <name>` 启停插件并返回最新清单。
+// SetPluginEnabled 按 harness 启停插件并返回最新清单。
 func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
 	verb := "disable"
 	if enabled {
@@ -83,26 +91,38 @@ func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool)
 	return s.pluginOp(ctx, verb, name, locales.Err("cfgPluginNameEmpty"))
 }
 
-// InstallPlugin 调用 `agy plugin install <target>` 安装插件并返回最新清单。
+// InstallPlugin 按 harness 安装插件并返回最新清单。
 func (s *Store) InstallPlugin(ctx context.Context, target string) ([]AgyPlugin, error) {
 	return s.pluginOp(ctx, "install", target, locales.Err("cfgPluginTargetEmpty"))
 }
 
-// UninstallPlugin 调用 `agy plugin uninstall <name>` 卸载插件并返回最新清单。
+// UninstallPlugin 按 harness 卸载插件并返回最新清单。
 func (s *Store) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
 	return s.pluginOp(ctx, "uninstall", name, locales.Err("cfgPluginNameEmpty"))
 }
 
-// pluginOp 对 arg 执行 `agy plugin <verb> <arg>`，arg 为空时返回 emptyErr，成功后返回最新清单。
+// UpdatePlugin 按 harness 更新插件并返回最新清单。
+func (s *Store) UpdatePlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
+	return s.pluginOp(ctx, "update", name, locales.Err("cfgPluginNameEmpty"))
+}
+
+// pluginOp 按 harness 执行 `<cli> plugin <verb> <arg>`，arg 为空时返回 emptyErr，成功后返回最新清单。
 func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
-	arg = strings.TrimSpace(arg)
-	if arg == "" {
-		return nil, emptyErr
+	switch s.Harness() {
+	case harnessdef.Claude:
+		return s.claudePluginOp(ctx, verb, arg, emptyErr)
+	case harnessdef.Agy:
+		arg = strings.TrimSpace(arg)
+		if arg == "" {
+			return nil, emptyErr
+		}
+		if _, err := runAgyPluginCmd(ctx, s.Home(), verb, arg); err != nil {
+			return nil, err
+		}
+		return s.ListPlugins(ctx)
+	default:
+		return nil, locales.Err("errAgyConfigUnsupported")
 	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), verb, arg); err != nil {
-		return nil, err
-	}
-	return s.ListPlugins(ctx)
 }
 
 func parsePluginList(raw []byte) ([]AgyPlugin, error) {

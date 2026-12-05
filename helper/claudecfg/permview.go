@@ -13,6 +13,12 @@ type PermissionsView struct {
 	ServerTools []ToolView   `json:"serverTools"` // 请求里给了 server 和 tools 时，那个服务器的每个工具
 	// Focus 是请求里给的 server 整体的设置（同 Servers 的一项）；不在配置里的服务器（比如手机版自己接的 phone）也有，Scope 为空。没给 server 时为 null
 	Focus *ServerView `json:"focus"`
+	// AutoMode 是 settings.json 顶层 autoMode 规则集（仅 Claude Code）。
+	AutoMode *AutoModeConfig `json:"autoMode,omitempty"`
+	// AdditionalDirectories 是 permissions.additionalDirectories（仅 Claude Code）。
+	AdditionalDirectories []string `json:"additionalDirectories,omitempty"`
+	// DisableBypassPermissionsMode 是 permissions.disableBypassPermissionsMode（仅 Claude Code）。
+	DisableBypassPermissionsMode string `json:"disableBypassPermissionsMode,omitempty"`
 }
 
 // RuleView 是一条规则；Malformed 是括号不配对，Claude Code 认不出它。
@@ -58,6 +64,16 @@ func (s *Store) PermissionsView(rs Rules, cwd, server string, tools []string) Pe
 
 func (s *Store) claudePermissionsView(rs Rules, cwd, server string, tools []string) PermissionsView {
 	v := PermissionsView{Rules: []RuleView{}, Builtin: []ToolView{}, Servers: []ServerView{}, ServerTools: []ToolView{}}
+	settings := s.lenientSettings()
+	if am, err := autoModeOf(settings); err == nil {
+		v.AutoMode = am
+	}
+	if dirs, err := additionalDirectoriesOf(settings); err == nil && len(dirs) > 0 {
+		v.AdditionalDirectories = dirs
+	}
+	if db, err := disableBypassPermissionsModeOf(settings); err == nil {
+		v.DisableBypassPermissionsMode = db
+	}
 	for _, r := range rs {
 		v.Rules = append(v.Rules, RuleView{r, RuleMalformed(r.Text)})
 	}

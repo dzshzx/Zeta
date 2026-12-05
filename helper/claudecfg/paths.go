@@ -202,16 +202,33 @@ func isMemoryFileName(name string) bool {
 		!strings.HasPrefix(name, ".") && !hasControl(name)
 }
 
-func claudeDir(home string) string    { return resolve(home, ".claude") }
-func instructions(home string) string { return claudeDir(home) + "/CLAUDE.md" }
-func settingsPath(home string) string { return claudeDir(home) + "/settings.json" }
-func projectsDir(home string) string  { return claudeDir(home) + "/projects" }
-func agentsDir(home string) string    { return claudeDir(home) + "/agents" }
+func claudeDir(home string) string      { return resolve(home, ".claude") }
+func instructions(home string) string   { return claudeDir(home) + "/CLAUDE.md" }
+func claudeRulesDir(home string) string { return claudeDir(home) + "/rules" }
+func settingsPath(home string) string   { return claudeDir(home) + "/settings.json" }
+func projectsDir(home string) string    { return claudeDir(home) + "/projects" }
+func agentsDir(home string) string      { return claudeDir(home) + "/agents" }
+func commandsDir(home string) string    { return claudeDir(home) + "/commands" }
 
 func memoryDir(home, key string) string { return projectsDir(home) + "/" + key + "/memory" }
 
-// editableProblem：设置页能读写的文件只有 ~/.claude/CLAUDE.md、各项目 memory 目录里的 .md，以及设了
-// autoMemoryDirectory 时那个目录里的 .md。可以时返回 nil，否则是原因。
+func claudeWorkspaceRoot(cwd, home string) string {
+	real, g := probeGit(cwd)
+	if real == "" {
+		if strings.TrimSpace(cwd) == "" {
+			return ""
+		}
+		return resolve(home, cwd)
+	}
+	if root := canonicalRoot(g); root != "" {
+		return root
+	}
+	return real
+}
+
+// editableProblem：设置页能读写的文件包括 ~/.claude/CLAUDE.md、~/.claude/rules/*.md、项目级 CLAUDE.md / .claude/CLAUDE.md /
+// CLAUDE.local.md / .claude/rules/*.md、各项目 memory 目录里的 .md，以及设了 autoMemoryDirectory 时那个目录里的 .md。
+// 可以时返回 nil，否则是原因。
 func editableProblem(path, home, customDir string) error {
 	if path != resolve("/", path) {
 		return locales.Err("cfgBadPath")
@@ -219,15 +236,34 @@ func editableProblem(path, home, customDir string) error {
 	if path == instructions(home) {
 		return nil
 	}
-	if !isMemoryFileName(baseName(path)) {
+	name := baseName(path)
+	if !isMemoryFileName(name) {
 		return locales.Err("cfgOnlyMemoryFiles")
 	}
 	dir := parentDir(path)
+	if dir == claudeRulesDir(home) {
+		return nil
+	}
 	if customDir != "" && dir == customDir {
 		return nil
 	}
 	if rest, ok := strings.CutPrefix(dir, projectsDir(home)+"/"); ok {
 		if key, ok := strings.CutSuffix(rest, "/memory"); ok && keyName.MatchString(key) {
+			return nil
+		}
+	}
+	if name == "CLAUDE.md" || name == "CLAUDE.local.md" {
+		if st, err := os.Stat(dir); err == nil && st.IsDir() {
+			return nil
+		}
+		if name == "CLAUDE.md" && baseName(dir) == ".claude" {
+			if st, err := os.Stat(parentDir(dir)); err == nil && st.IsDir() {
+				return nil
+			}
+		}
+	}
+	if strings.HasSuffix(dir, "/.claude/rules") {
+		if st, err := os.Stat(parentDir(parentDir(dir))); err == nil && st.IsDir() {
 			return nil
 		}
 	}

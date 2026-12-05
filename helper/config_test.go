@@ -194,3 +194,41 @@ func TestServeRoutesConfig(t *testing.T) {
 		t.Errorf("error reply %v", r)
 	}
 }
+
+func TestConfigRPCNewMethodsAndIsolation(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	writeFile(t, filepath.Join(home, ".gemini", "config", "hooks.json"), `{"agy-hook":{"SessionStart":[{"type":"command","command":"echo agy"}]}}`)
+
+	// claude 上下文读写 hooks 走 ~/.claude/settings.json，不碰 agy hooks.json。
+	if out := mustConfig(t, `{"id":1,"method":"config.hooks.read"}`); strings.Contains(out, "agy-hook") {
+		t.Fatalf("claude hooks leaked agy hook: %s", out)
+	}
+	out := mustConfig(t, `{"id":2,"method":"config.hooks.save","draft":{"scope":"user","event":"PreToolUse","matcher":"Bash","command":"echo ok"}}`)
+	if !strings.Contains(out, `"name":"PreToolUse#1"`) {
+		t.Fatalf("save claude hook: %s", out)
+	}
+
+	// autoCompactEnabled 与 autoDreamEnabled。
+	if out := mustConfig(t, `{"id":3,"method":"config.defaults.setAutoCompact","value":false}`); !strings.Contains(out, `"autoCompactEnabled":false`) {
+		t.Fatalf("setAutoCompact: %s", out)
+	}
+	mustConfig(t, `{"id":4,"method":"config.memory.setAutoDream","on":true}`)
+	if out := mustConfig(t, `{"id":5,"method":"config.memory.read"}`); !strings.Contains(out, `"autoDream":true`) {
+		t.Fatalf("memory autoDream: %s", out)
+	}
+
+	// autoMode、additionalDirectories、disableBypassPermissionsMode。
+	out = mustConfig(t, `{"id":6,"method":"config.permissions.setAutoMode","autoMode":{"allow":["git status"],"hard_deny":["rm -rf"]}}`)
+	if !strings.Contains(out, `"hard_deny":["rm -rf"]`) {
+		t.Fatalf("setAutoMode: %s", out)
+	}
+	out = mustConfig(t, `{"id":7,"method":"config.permissions.setAdditionalDirectories","directories":["/opt/a"]}`)
+	if !strings.Contains(out, `"additionalDirectories":["/opt/a"]`) {
+		t.Fatalf("setAdditionalDirectories: %s", out)
+	}
+	out = mustConfig(t, `{"id":8,"method":"config.permissions.setDisableBypassPermissions","value":"disable"}`)
+	if !strings.Contains(out, `"disableBypassPermissionsMode":"disable"`) {
+		t.Fatalf("setDisableBypassPermissions: %s", out)
+	}
+}
