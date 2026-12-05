@@ -244,10 +244,15 @@ node)
   [ -n "$version" ] || fail "查不到 Node.js 的最新 LTS 版本，请检查网络后重试"
   file="node-$version-linux-$arch.tar.xz"
   if [ "$(/usr/local/node/bin/node --version 2>/dev/null)" != "$version" ]; then
+    # 校验和优先从官方源获取，不通时回退镜像；压缩包仍优先国内镜像下载并按该校验和核验
+    sum=
+    for base in https://nodejs.org/dist https://npmmirror.com/mirrors/node; do
+      sum=$(curl -fsSL --connect-timeout 15 --max-time 40 "$base/$version/SHASUMS256.txt" 2>/dev/null | awk -v f="$file" '$2 == f {print $1}')
+      [ -n "$sum" ] && break
+    done
+    [ -n "$sum" ] || fail "查不到 Node.js $version 的校验和，请检查网络后重试"
     got=
     for base in https://npmmirror.com/mirrors/node https://nodejs.org/dist; do
-      sum=$(curl -fsSL --connect-timeout 15 --max-time 40 "$base/$version/SHASUMS256.txt" 2>/dev/null | awk -v f="$file" '$2 == f {print $1}')
-      [ -n "$sum" ] || continue
       echo "下载 $base/$version/$file"
       rm -f /tmp/zeta-node.tar.xz
       curl -fsSL --connect-timeout 20 --max-time 1200 --retry 1 -o /tmp/zeta-node.tar.xz "$base/$version/$file" || continue
