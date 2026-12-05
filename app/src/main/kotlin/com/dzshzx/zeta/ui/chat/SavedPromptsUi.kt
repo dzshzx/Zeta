@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.PromptList
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.ToastSink
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
@@ -308,7 +309,7 @@ private fun PromptEditorDialog(ui: PromptsUi) {
         ) {
             DialogTextField(
                 value = name,
-                onValueChange = { name = it.take(SavedPrompts.MAX_NAME) },
+                onValueChange = { name = it.clipChars(SavedPrompts.MAX_NAME) },
                 title = Strings.composerPromptNameLabel(),
                 showClearButton = true,
             )

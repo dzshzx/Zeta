@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.notify.NotifyRecords
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -204,7 +205,7 @@ internal fun NotifyTriggerScreen(
             RuleEditor(
                 hub = hub,
                 backend = backend,
-                original = target.id?.let { id -> rules.firstOrNull { it.id == id } },
+                current = target.id?.let { id -> rules.firstOrNull { it.id == id } },
                 defaultHarness = defaultHarness,
                 onBack = { editing = null },
                 onOpenConversation = onOpenConversation,
@@ -290,18 +291,20 @@ private enum class RuleDialog {
     Delete,
 }
 
-/** 新建或编辑一条规则；编辑时下面还有运行记录和删除。 */
+/** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，保存或删除后停在关闭那一刻。 */
 @Composable
 private fun RuleEditor(
     hub: ConversationHub,
     backend: String,
-    original: NotifyRule?,
+    current: NotifyRule?,
     defaultHarness: String = Harnesses.DEFAULT,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
     val zone = ZoneId.systemDefault()
+    val closing = remember { EditorClosing<NotifyRule>() }
+    val original = closing.hold(current)
     var draft by remember {
         mutableStateOf(
             original?.let(NotifyRules::draftOf)
@@ -335,8 +338,10 @@ private fun RuleEditor(
 
     fun save() {
         if (problem != null) return
-        saveRule(app, backend, original, draft, now)
-        onBack()
+        closing.close(original) {
+            saveRule(app, backend, original, draft, now)
+            onBack()
+        }
     }
 
     MiuixPage(
@@ -346,7 +351,7 @@ private fun RuleEditor(
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
                 contentDescription = Strings.commonSave(),
-                enabled = problem == null,
+                enabled = problem == null && !closing.closing,
                 onClick = ::save,
             )
         },
@@ -362,8 +367,10 @@ private fun RuleEditor(
                 onClose = { dialog = null },
                 onDelete = {
                     dialog = null
-                    original?.let { deleteRule(app, it) }
-                    onBack()
+                    closing.close(original) {
+                        original?.let { deleteRule(app, it) }
+                        onBack()
+                    }
                 },
             )
         },
@@ -374,7 +381,7 @@ private fun RuleEditor(
                 TextField(
                     value = draft.name,
                     onValueChange = { text ->
-                        update { copy(name = text.take(NotifyRules.MAX_NAME)) }
+                        update { copy(name = text.clipChars(NotifyRules.MAX_NAME)) }
                     },
                     label = Strings.notifyNameExample(),
                     singleLine = true,

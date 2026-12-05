@@ -79,6 +79,7 @@ import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
@@ -251,7 +252,7 @@ fun SessionPane(
             toggle = { session -> selected = selected.toggled(session.id) },
             togglePin = hub.sessionList::togglePin,
             rename = { session ->
-                renameDraft = session.title.ifBlank { session.shownPreview.take(40) }
+                renameDraft = session.title.ifBlank { session.shownPreview.clipChars(40) }
                 renaming = session
             },
             copyLink = { session ->
