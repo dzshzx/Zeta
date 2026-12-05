@@ -3,6 +3,8 @@ package com.dzshzx.zeta.ui.overlay
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
@@ -102,6 +104,59 @@ class ResultCardTest : ShotTest() {
         compose.onNodeWithText(Strings.commonDone()).performClick()
         advance(100)
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun timeoutFollowsAccessibilitySetting() {
+        val manager = app.getSystemService(AccessibilityManager::class.java)
+        val shadow = Shadows.shadowOf(manager)
+        shadow.setInteractiveUiTimeout(30_000)
+        val text = "计算器打开了。"
+        val base = ResultCardPolicy.idleDismissMs(text)
+        val recommended = recommendedResultCardTimeoutMs(app, base)
+        assertEquals(30_000L, recommended)
+
+        var dismissed = 0
+        present(text) { dismissed++ }
+        advance(base + 2_000)
+        assertEquals("系统无障碍超时更长时未提前消失", 0, dismissed)
+        advance(recommended - base)
+        assertEquals("达到无障碍推荐时长后自动收起", 1, dismissed)
+    }
+
+    @Test
+    fun screenMetricsRecomputeAcrossRotation() {
+        val density = 3f
+        val portrait =
+            ResultCardHost.calculateResultCardMetrics(
+                screenWidthPx = 1080,
+                screenHeightPx = 2400,
+                navigationBottomPx = 72,
+                density = density,
+            )
+        assertEquals(WindowManager.LayoutParams.MATCH_PARENT, portrait.windowWidth)
+        assertEquals(400.dp, portrait.maxHeight)
+        assertEquals(24.dp, portrait.bottomInset)
+
+        val landscape =
+            ResultCardHost.calculateResultCardMetrics(
+                screenWidthPx = 2400,
+                screenHeightPx = 1080,
+                navigationBottomPx = 0,
+                density = density,
+            )
+        assertTrue("横屏宽屏时收窄为固定像素宽", landscape.windowWidth > 0)
+        assertEquals(180.dp, landscape.maxHeight)
+        assertEquals(0.dp, landscape.bottomInset)
+
+        val backToPortrait =
+            ResultCardHost.calculateResultCardMetrics(
+                screenWidthPx = 1080,
+                screenHeightPx = 2400,
+                navigationBottomPx = 72,
+                density = density,
+            )
+        assertEquals(portrait, backToPortrait)
     }
 
     /** hub 那边：卡片的内容跟着聊天记录；回到 Zeta、这个对话又开始一轮时卡片不再留。 */

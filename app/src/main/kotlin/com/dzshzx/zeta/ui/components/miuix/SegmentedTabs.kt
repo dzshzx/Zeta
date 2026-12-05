@@ -3,6 +3,8 @@ package com.dzshzx.zeta.ui.components.miuix
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import com.dzshzx.zeta.ui.components.fill16
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.tonalFill
@@ -41,7 +43,7 @@ fun SegmentedTabs(
                 selectedContentColor = scheme.disabledOnSecondaryVariant,
             )
         }
-    Box(modifier) {
+    Box(modifier.then(if (enabled) Modifier else Modifier.semantics { disabled() })) {
         TabRowWithContour(
             tabs = tabs,
             selectedTabIndex = selectedIndex,

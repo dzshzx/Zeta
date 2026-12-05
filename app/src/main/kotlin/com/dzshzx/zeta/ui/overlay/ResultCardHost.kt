@@ -1,12 +1,15 @@
 package com.dzshzx.zeta.ui.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.content.ComponentCallbacks
+import android.content.res.Configuration
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.WindowInsets
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -15,6 +18,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -172,16 +176,14 @@ object ResultCardHost {
                 .bottom
         }
             .getOrDefault(0)
-        val widest =
-            ((BottomSheetDefaults.maxWidth.value + 2 * WINDOW_SIDE_DP) * density).roundToInt()
-        window.params.width =
-            if (width > widest) widest else WindowManager.LayoutParams.MATCH_PARENT
-        state.maxHeight = (height * MAX_HEIGHT_FRACTION / density).dp
-        state.bottomInset = (navigation / density).dp
+        val layout = calculateResultCardMetrics(width, height, navigation, density)
+        window.params.width = layout.windowWidth
+        state.maxHeight = layout.maxHeight
+        state.bottomInset = layout.bottomInset
     }
 
     /** 转屏或屏幕尺寸变化时重新量窗口宽、最大高度与底部导航条高度。 */
-    private fun onScreenChanged() {
+    internal fun onScreenChanged() {
         val window = window ?: return
         measure(window)
         window.update()
@@ -209,10 +211,24 @@ object ResultCardHost {
     @Composable
     private fun Content() {
         val configuration = LocalConfiguration.current
+        val context = LocalContext.current
+        DisposableEffect(context) {
+            val callbacks =
+                object : ComponentCallbacks {
+                    override fun onConfigurationChanged(newConfig: Configuration) {
+                        onScreenChanged()
+                    }
+
+                    override fun onLowMemory() = Unit
+                }
+            context.registerComponentCallbacks(callbacks)
+            onDispose { context.unregisterComponentCallbacks(callbacks) }
+        }
         LaunchedEffect(
             configuration.orientation,
             configuration.screenWidthDp,
             configuration.screenHeightDp,
+            configuration.densityDpi,
         ) {
             onScreenChanged()
         }
@@ -233,6 +249,25 @@ object ResultCardHost {
         }
     }
 
+    /** 按屏幕尺寸、底部导航条高度与像素密度计算悬浮窗宽度、卡片最大高度和底部安全区。 */
+    internal fun calculateResultCardMetrics(
+        screenWidthPx: Int,
+        screenHeightPx: Int,
+        navigationBottomPx: Int,
+        density: Float,
+    ): ResultCardWindowMetrics {
+        val safeDensity = if (density > 0f) density else 1f
+        val widest =
+            ((BottomSheetDefaults.maxWidth.value + 2 * WINDOW_SIDE_DP) * safeDensity).roundToInt()
+        val windowWidth =
+            if (screenWidthPx > widest) widest else WindowManager.LayoutParams.MATCH_PARENT
+        return ResultCardWindowMetrics(
+            windowWidth = windowWidth,
+            maxHeight = (screenHeightPx * MAX_HEIGHT_FRACTION / safeDensity).dp,
+            bottomInset = (navigationBottomPx.coerceAtLeast(0) / safeDensity).dp,
+        )
+    }
+
     /** 卡片最高占屏幕高度的多少。 */
     private const val MAX_HEIGHT_FRACTION = 0.5f
 
@@ -241,3 +276,10 @@ object ResultCardHost {
 
     const val WINDOW_TITLE = "ZetaResultCard"
 }
+
+/** 悬浮结果卡按当前屏幕算出的窗口宽度、最大高度与底部安全区。 */
+internal data class ResultCardWindowMetrics(
+    val windowWidth: Int,
+    val maxHeight: Dp,
+    val bottomInset: Dp,
+)

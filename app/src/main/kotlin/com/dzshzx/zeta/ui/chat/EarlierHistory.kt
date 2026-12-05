@@ -3,7 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
@@ -64,12 +64,12 @@ fun EarlierHistoryRow(
         modifier =
             modifier
                 .fillMaxWidth()
-                .height(EarlierRowHeight)
+                .heightIn(min = EarlierRowHeight)
                 .then(
                     if (retry) Modifier.clickable(role = Role.Button, onClick = onLoad)
                     else Modifier,
                 )
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = 20.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         when (state) {

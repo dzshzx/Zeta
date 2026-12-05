@@ -17751,4 +17751,46 @@ object Strings {
      * 修改默认工作目录时设备「连接」开关关闭时的确认框正文。
      */
     fun dirPickerOffMessage(device: String, path: String): String = catalog.say("dirPickerOffMessage", mapOf("device" to device, "path" to path))
+
+    /**
+     * 「更多操作」
+     *
+     * 长按菜单给读屏用户提供的自定义无障碍操作标签。
+     */
+    fun commonMoreActions(): String = catalog.say("commonMoreActions")
+
+    /**
+     * 「开始语音输入」
+     *
+     * 输入栏按住说话按钮给读屏用户提供的开始语音输入自定义操作标签。
+     */
+    fun composerStartVoiceInput(): String = catalog.say("composerStartVoiceInput")
+
+    /**
+     * 「结束语音输入」
+     *
+     * 输入栏按住说话按钮录音中给读屏用户提供的结束并发送自定义操作标签。
+     */
+    fun composerFinishVoiceInput(): String = catalog.say("composerFinishVoiceInput")
+
+    /**
+     * 「取消语音输入」
+     *
+     * 输入栏按住说话按钮录音中给读屏用户提供的取消语音输入自定义操作标签。
+     */
+    fun composerCancelVoiceInput(): String = catalog.say("composerCancelVoiceInput")
+
+    /**
+     * 「上移」
+     *
+     * 侧栏调整顺序态下会话行给读屏用户提供的上移自定义操作标签。
+     */
+    fun sidebarMoveUp(): String = catalog.say("sidebarMoveUp")
+
+    /**
+     * 「下移」
+     *
+     * 侧栏调整顺序态下会话行给读屏用户提供的下移自定义操作标签。
+     */
+    fun sidebarMoveDown(): String = catalog.say("sidebarMoveDown")
 }

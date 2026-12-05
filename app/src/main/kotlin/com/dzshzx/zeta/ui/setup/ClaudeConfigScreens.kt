@@ -41,6 +41,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ConversationHub
@@ -266,7 +267,7 @@ internal fun stripFrontmatter(text: String): String {
     return if (end < 0) text else lines.drop(end + 2).joinToString("\n").trimStart('\n')
 }
 
-private enum class DocumentMode {
+internal enum class DocumentMode {
     Preview,
     Edit,
 }
@@ -616,7 +617,7 @@ private fun DocumentCard(
 
 /** 文件卡片的头：文件名、大小（超过上限标红）、预览 / 编辑切换。 */
 @Composable
-private fun DocumentCardHeader(
+internal fun DocumentCardHeader(
     fileLabel: String,
     sizeLine: String,
     overLimit: Boolean,
@@ -643,6 +644,7 @@ private fun DocumentCardHeader(
                 fontWeight = FontWeight.Medium,
                 color = colors.onBackground,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             Text(
                 text = if (overLimit) Strings.setupClaudeOverLimit(sizeLine) else sizeLine,
@@ -650,6 +652,7 @@ private fun DocumentCardHeader(
                 color = if (overLimit) colors.error else colors.onSurfaceVariantSummary,
             )
         }
+        Spacer(Modifier.width(8.dp))
         SegmentedTabs(
             tabs = listOf(Strings.setupClaudePreview(), Strings.setupClaudeEdit()),
             selectedIndex = DocumentMode.entries.indexOf(mode),

@@ -32,6 +32,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -160,6 +162,16 @@ internal class SessionReorderState(
     /** 仅当 [sessionKey] 正被拖着时清理状态（行离开组合被取消协程时兜底，防止状态锁死）。 */
     fun cancelIfDragging(sessionKey: String) {
         if (draggingKey == sessionKey) cancel()
+    }
+
+    /** 一步把 [group] 中的 [sessionKey] 移动 [delta] 格（-1 上移，+1 下移），供读屏等无障碍操作使用。 */
+    fun moveStep(group: List<SessionSummary>, sessionKey: String, delta: Int): Boolean {
+        if (draggingKey != null) return false
+        val from = group.indexOfFirst { it.pinKey == sessionKey }
+        val to = from + delta
+        if (from < 0 || to !in group.indices) return false
+        onCommit(group, from, to)
+        return true
     }
 
     /** 放弃本次拖动，恢复原位。 */
@@ -316,7 +328,10 @@ internal fun ReorderableRowFrame(
         if (started) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         started
     }
+    val latestGroup by rememberUpdatedState(group)
     val rowHint = Strings.sidebarReorderRow()
+    val moveUpLabel = Strings.sidebarMoveUp()
+    val moveDownLabel = Strings.sidebarMoveDown()
     Box(
         modifier =
             modifier
@@ -334,9 +349,15 @@ internal fun ReorderableRowFrame(
             background = look.background,
             elevation = look.elevation,
             modifier =
-                Modifier.semantics(mergeDescendants = true) {
-                        if (canDrag) onLongClick(label = rowHint, action = null)
-                    }
+                Modifier.reorderRowSemantics(
+                        canDrag = canDrag,
+                        rowHint = rowHint,
+                        state = state,
+                        group = latestGroup,
+                        sessionKey = sessionKey,
+                        moveUpLabel = moveUpLabel,
+                        moveDownLabel = moveDownLabel,
+                    )
                     .reorderRowDrag(
                         enabled = canDrag,
                         state = state,
@@ -345,6 +366,48 @@ internal fun ReorderableRowFrame(
                     ),
         ) {
             content(dragging, look.ringColor)
+        }
+    }
+}
+
+private fun Modifier.reorderRowSemantics(
+    canDrag: Boolean,
+    rowHint: String,
+    state: SessionReorderState,
+    group: List<SessionSummary>,
+    sessionKey: String,
+    moveUpLabel: String,
+    moveDownLabel: String,
+): Modifier {
+    val actions =
+        if (canDrag) {
+            reorderCustomActions(state, group, sessionKey, moveUpLabel, moveDownLabel)
+        } else {
+            emptyList()
+        }
+    return semantics(mergeDescendants = true) {
+        if (canDrag) {
+            onLongClick(label = rowHint, action = null)
+            if (actions.isNotEmpty()) customActions = actions
+        }
+    }
+}
+
+private fun reorderCustomActions(
+    state: SessionReorderState,
+    group: List<SessionSummary>,
+    sessionKey: String,
+    moveUpLabel: String,
+    moveDownLabel: String,
+): List<CustomAccessibilityAction> {
+    val index = group.indexOfFirst { it.pinKey == sessionKey }
+    if (index < 0 || group.size < 2) return emptyList()
+    return buildList(2) {
+        if (index > 0) {
+            add(CustomAccessibilityAction(moveUpLabel) { state.moveStep(group, sessionKey, -1) })
+        }
+        if (index < group.lastIndex) {
+            add(CustomAccessibilityAction(moveDownLabel) { state.moveStep(group, sessionKey, 1) })
         }
     }
 }

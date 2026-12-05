@@ -13170,5 +13170,29 @@
         "type": "String"
       }
     }
+  },
+  "commonMoreActions": "更多操作",
+  "@commonMoreActions": {
+    "description": "长按菜单给读屏用户提供的自定义无障碍操作标签。"
+  },
+  "composerStartVoiceInput": "开始语音输入",
+  "@composerStartVoiceInput": {
+    "description": "输入栏按住说话按钮给读屏用户提供的开始语音输入自定义操作标签。"
+  },
+  "composerFinishVoiceInput": "结束语音输入",
+  "@composerFinishVoiceInput": {
+    "description": "输入栏按住说话按钮录音中给读屏用户提供的结束并发送自定义操作标签。"
+  },
+  "composerCancelVoiceInput": "取消语音输入",
+  "@composerCancelVoiceInput": {
+    "description": "输入栏按住说话按钮录音中给读屏用户提供的取消语音输入自定义操作标签。"
+  },
+  "sidebarMoveUp": "上移",
+  "@sidebarMoveUp": {
+    "description": "侧栏调整顺序态下会话行给读屏用户提供的上移自定义操作标签。"
+  },
+  "sidebarMoveDown": "下移",
+  "@sidebarMoveDown": {
+    "description": "侧栏调整顺序态下会话行给读屏用户提供的下移自定义操作标签。"
   }
 }

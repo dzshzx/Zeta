@@ -2534,5 +2534,11 @@
   "dirPickerNotAbsolute": "Enter an absolute path starting with /",
   "dirPickerUncheckedTitle": "Couldn't check this directory",
   "dirPickerUncheckedMessage": "Couldn't connect to “{device}”, so it's unknown whether {path} can be opened there: {reason}.",
-  "dirPickerOffMessage": "Connection is turned off for “{device}”, so it's unknown whether {path} can be opened there."
+  "dirPickerOffMessage": "Connection is turned off for “{device}”, so it's unknown whether {path} can be opened there.",
+  "commonMoreActions": "More actions",
+  "composerStartVoiceInput": "Start voice input",
+  "composerFinishVoiceInput": "Finish voice input",
+  "composerCancelVoiceInput": "Cancel voice input",
+  "sidebarMoveUp": "Move up",
+  "sidebarMoveDown": "Move down"
 }
