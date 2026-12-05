@@ -220,6 +220,7 @@ struct LogChoice: Decodable, Sendable, Hashable {
 /// 核心的 diag.files 一项（docs/core.md「诊断」）。
 struct DiagFile: Decodable, Sendable, Hashable, Identifiable {
     let kind: String
+    let harness: String?
     let path: String
     let size: Int64
     let modified: Int64

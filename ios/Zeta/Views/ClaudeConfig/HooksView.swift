@@ -73,8 +73,18 @@ struct HooksView: View {
         }
     }
 
+    static func scopeLabel(_ scope: String) -> String {
+        switch scope {
+        case "user": String(localized: "用户级")
+        case "project": String(localized: "项目级")
+        case "plugin": String(localized: "插件")
+        default: scope
+        }
+    }
+
     private func summary(_ hook: AgyHookEntry) -> String {
-        var parts = [hook.plugin.map { "\(hook.scope) (\($0))" } ?? hook.scope]
+        let scopeText = Self.scopeLabel(hook.scope)
+        var parts = [hook.plugin.map { "\(scopeText) (\($0))" } ?? scopeText]
         if let events = hook.events, !events.isEmpty { parts.append(events.joined(separator: ", ")) }
         if !hook.command.isEmpty { parts.append(hook.command) }
         return parts.joined(separator: " · ")
@@ -163,11 +173,17 @@ private struct HookEditorSheet: View {
             Form {
                 TextField("钩子名称", text: $form.name)
                 Picker("范围", selection: $form.scope) {
-                    Text("user").tag("user")
-                    Text("project").tag("project")
+                    Text("用户级").tag("user")
+                    Text("项目级").tag("project")
+                    if form.scope != "user", form.scope != "project", !form.scope.isEmpty {
+                        Text(HooksView.scopeLabel(form.scope)).tag(form.scope)
+                    }
                 }
                 Picker("事件", selection: $form.event) {
                     ForEach(Self.events, id: \.self) { Text($0).tag($0) }
+                    if !form.event.isEmpty, !Self.events.contains(form.event) {
+                        Text(form.event).tag(form.event)
+                    }
                 }
                 if form.event == "PreToolUse" || form.event == "PostToolUse" {
                     TextField("Matcher（可选）", text: $form.matcher)

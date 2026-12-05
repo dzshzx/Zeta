@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 任务页里往下走的一页：任务详情或子代理。
+/// 任务页里往下走的一页：任务详情、子代理或协同工作板。
 enum TaskPage: Hashable {
     case task(String)
     case subagent(String)
+    case swarmBoard
 }
 
 private struct SwarmSection: View {
@@ -11,18 +12,31 @@ private struct SwarmSection: View {
 
     var body: some View {
         Section(headerText) {
+            NavigationLink(value: TaskPage.swarmBoard) {
+                Label("查看完整协同工作板", systemImage: "person.3")
+            }
             ForEach(swarm.members) { member in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(member.name)
-                        if let detail = subtitle(member) {
-                            Text(detail).font(.caption).foregroundStyle(.secondary)
-                        }
+                if let convID = member.conversationId, !convID.isEmpty {
+                    NavigationLink(value: TaskPage.subagent(convID)) {
+                        memberRow(member)
                     }
-                    Spacer()
-                    Text(member.statusLabel).font(.caption).foregroundStyle(.secondary)
+                } else {
+                    memberRow(member)
                 }
             }
+        }
+    }
+
+    private func memberRow(_ member: SwarmMember) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(member.name)
+                if let detail = subtitle(member) {
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text(member.statusLabel).font(.caption).foregroundStyle(.secondary)
         }
     }
 
@@ -40,12 +54,13 @@ private struct SwarmSection: View {
 }
 
 extension View {
-    /// 任务详情和子代理页的去处（放在任务页所在的 NavigationStack 里）。[close] 关掉任务面板、回到聊天（子代理页的「所属对话」）。
+    /// 任务详情、子代理与协同工作板页的去处（放在任务页所在的 NavigationStack 里）。[close] 关掉任务面板、回到聊天（子代理页的「所属对话」）。
     func taskPages(close: @escaping () -> Void) -> some View {
         navigationDestination(for: TaskPage.self) { page in
             switch page {
             case .task(let id): TaskDetailView(taskID: id)
             case .subagent(let id): SubagentView(toolUseID: id, openChat: close)
+            case .swarmBoard: SwarmBoardView(openChat: close)
             }
         }
     }

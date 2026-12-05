@@ -41,7 +41,7 @@ struct PluginsView: View {
                     LoadingRow()
                 }
             } footer: {
-                Text("通过本机 agy plugin 命令管理已安装的插件。")
+                Text("管理本机 \(calls.info.names.title) 已安装的插件。")
             }
         }
         .navigationTitle("插件")

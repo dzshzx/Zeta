@@ -182,24 +182,54 @@ private struct EntryRow: View {
     }
 }
 
-/// 一台设备上能看的日志：在跑的对话进程、结束的对话进程、Claude Code 的调试日志。
+/// 一台设备上能看的日志：在跑的对话进程、结束的对话进程、各工具的调试日志。
 private struct DeviceLogsView: View {
     @Environment(AppModel.self) private var model
     let device: DeviceInfo
     @State private var files: [DiagFile]?
     @State private var problem: String?
 
-    private struct Kind: Hashable {
-        let kind: String
+    private struct LogSection: Identifiable {
+        let id: String
         let title: String
+        let files: [DiagFile]
     }
 
-    private var kinds: [Kind] {
-        [
-            Kind(kind: "running", title: String(localized: "运行中的对话进程")),
-            Kind(kind: "finished", title: String(localized: "已结束的对话进程")),
-            Kind(kind: "debug", title: String(localized: "调试日志"))
+    private var sections: [LogSection] {
+        let all = files ?? []
+        var result: [LogSection] = []
+        let processKinds: [(String, String)] = [
+            ("running", String(localized: "运行中的对话进程")),
+            ("finished", String(localized: "已结束的对话进程"))
         ]
+        for (kind, title) in processKinds {
+            let list = all.filter { $0.kind == kind }
+            if !list.isEmpty {
+                result.append(LogSection(id: kind, title: title, files: list))
+            }
+        }
+        result.append(contentsOf: debugSections(all.filter { $0.kind == "debug" }))
+        return result
+    }
+
+    private func debugSections(_ debugFiles: [DiagFile]) -> [LogSection] {
+        guard !debugFiles.isEmpty else { return [] }
+        let grouped = Dictionary(grouping: debugFiles) { ($0.harness ?? "").trimmingCharacters(in: .whitespaces) }
+        let knownOrder = model.harnesses(on: device.id).map(\.name)
+        var orderedKeys: [String] = []
+        for name in knownOrder where grouped[name] != nil {
+            orderedKeys.append(name)
+        }
+        let extraKeys = grouped.keys.filter { !$0.isEmpty && !orderedKeys.contains($0) }.sorted()
+        orderedKeys.append(contentsOf: extraKeys)
+        if grouped[""] != nil { orderedKeys.append("") }
+        return orderedKeys.compactMap { key in
+            guard let list = grouped[key], !list.isEmpty else { return nil }
+            let title = key.isEmpty
+                ? String(localized: "调试日志")
+                : String(localized: "\(model.harness(key, on: device.id).names.title) 调试日志")
+            return LogSection(id: "debug:\(key)", title: title, files: list)
+        }
     }
 
     var body: some View {
@@ -207,19 +237,16 @@ private struct DeviceLogsView: View {
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
             }
-            ForEach(kinds, id: \.kind) { group in
-                let list = (files ?? []).filter { $0.kind == group.kind }
-                if !list.isEmpty {
-                    Section(group.title) {
-                        ForEach(list) { file in
-                            NavigationLink {
-                                LogTailView(backend: device.id, file: file)
-                            } label: {
-                                VStack(alignment: .leading) {
-                                    Text(file.title ?? file.name)
-                                    Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
-                                        .font(.caption).foregroundStyle(.secondary)
-                                }
+            ForEach(sections) { section in
+                Section(section.title) {
+                    ForEach(section.files) { file in
+                        NavigationLink {
+                            LogTailView(backend: device.id, file: file)
+                        } label: {
+                            VStack(alignment: .leading) {
+                                Text(file.title ?? file.name)
+                                Text(ByteCountFormatter.string(fromByteCount: file.size, countStyle: .file))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
