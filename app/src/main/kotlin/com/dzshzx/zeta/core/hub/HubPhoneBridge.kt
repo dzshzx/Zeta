@@ -29,13 +29,17 @@ internal class HubPhoneBridge(
     private val onConvClosed: (String) -> Unit = {},
 ) {
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机工具配置。 */
-    fun currentPhoneConfig(): PhoneConfigSpec {
-        val enabled = hub.settings.phoneTools
-        val mcpJson =
-            if (enabled)
-                runCatching { ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG) }.getOrNull()
-            else null
-        return PhoneConfigSpec(phone = true, mcpConfig = mcpJson)
+    fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(hub.settings.phoneTools)
+
+    companion object {
+        /** 按 [enabled] 构造手机工具配置：关闭时同时置 `phone = false` 并清空 `mcpConfig`。 */
+        fun phoneConfigFor(enabled: Boolean): PhoneConfigSpec {
+            val mcpJson =
+                if (enabled)
+                    runCatching { ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG) }.getOrNull()
+                else null
+            return PhoneConfigSpec(phone = enabled, mcpConfig = mcpJson)
+        }
     }
 
     /** 构造 `phone.set_config` RPC 参数。 */
