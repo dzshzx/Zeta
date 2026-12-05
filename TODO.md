@@ -62,10 +62,6 @@
 - [ ] **看图页图片没下完时没有加载提示。** `ImageViewer.kt`。
 - [ ] **只含图片或文件的用户消息长按没有菜单。** `ChatItems.kt`。
 - [ ] **协同看板转屏后，当前标签页、频道筛选和打开的成员详情会丢。** `SwarmBoardScreen.kt` 中 `memberFilter` 已用 `rememberSaveable`、`rememberLazyListState()` 也会保留滚动位置，但 `SwarmBoardUiState`（含 `tab`、`channelFilter`、`terminatedExpanded`、`followingLatest` 等）和 `openedMember` 仍用 `remember`。
-- [ ] **悬浮结果卡转屏后尺寸和安全区不重算，自动消失的时间没有跟随系统的无障碍超时设置。** `ResultCardHost.kt`、`ResultCard.kt`。
-- [ ] **长按菜单、按住说话、会话调序这几个手势没有给读屏用户的替代操作。** `LongPressMenu.kt`、`HoldToTalk.kt`、`SessionReorder.kt` 没有声明 `customActions` 或点击替代。
-- [ ] **分段标签栏禁用时缺少 `disabled()` 读屏语义。** `SegmentedTabs.kt`。
-- [ ] **大字号和窄屏下有几处文字被裁掉。** `EarlierHistory.kt`、`SessionSelection.kt`、`ChatFindBar.kt`、`ClaudeConfigScreens.kt` 的文件名标签。
 - [ ] **聊天页横屏时没有避开屏幕挖孔。** `ChatScreen.kt`。
 - [ ] **手机页的称呼写死成「Claude」，用 Antigravity 时也这么显示。** `PhoneScreen.kt`（`HostLoad.kt` 的 `chatCpuExplain` 仅说明算法与 Claude Code 状态栏 `cpu%` 一致，不属此类）。
 
