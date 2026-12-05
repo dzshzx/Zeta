@@ -271,7 +271,6 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
                 lead.title,
                 lead.overlay.stepInfo,
                 turnStarts.getValue(lead),
-                lead.todos,
                 runningCount = running.size,
             )
         throttle.offer(status, clock)?.let { currentFocus = AgentFocus.Progress(it) }

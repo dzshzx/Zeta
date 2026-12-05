@@ -44,14 +44,13 @@ class LiveNotificationTest {
 
     private fun service() = Robolectric.buildService(AgentService::class.java).create().get()
 
-    private fun live(progress: TodoProgress? = null, runningCount: Int = 1) =
+    private fun live(runningCount: Int = 1) =
         LiveStatus(
             "s1",
             "修 bug",
             "运行 ls",
             StepKind.TOOL,
             startedAt = 1_000L,
-            progress = progress,
             runningCount = runningCount,
         )
 
@@ -185,22 +184,12 @@ class LiveNotificationTest {
     }
 
     @Test
-    fun todoListBecomesProgressBar() {
-        val n = progress(live(progress = TodoProgress(2, 5)))
-        assertEquals(
-            Notification.ProgressStyle::class.java.name,
-            n.extras.getString(Notification.EXTRA_TEMPLATE),
-        )
-        assertEquals(2, n.extras.getInt(Notification.EXTRA_PROGRESS))
-        assertEquals(5, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+    fun progressNotificationCarriesNoProgressStyleOrProgressInfo() {
+        val n = progress(live())
+        assertNull(n.extras.getString(Notification.EXTRA_TEMPLATE))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        // 超级岛卡片正文附注任务进度，不混拼与 iconTextInfo 冲突的 progressInfo
         val focus = focus(n)
         assertNull(focus["progressInfo"])
-        assertEquals(
-            "运行 ls · 2/5",
-            focus["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
-        )
         assertEquals(false, focus["enableFloat"]?.jsonPrimitive?.boolean)
     }
 

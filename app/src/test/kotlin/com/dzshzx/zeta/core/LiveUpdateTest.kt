@@ -11,17 +11,11 @@ class LiveUpdateTest {
         key: String = "a",
         text: String = "正在思考",
         kind: StepKind = StepKind.THINKING,
-        progress: TodoProgress? = null,
-    ) = LiveStatus(key, "对话", text, kind, startedAt = 100L, progress = progress)
-
-    private fun todo(vararg statuses: TodoStatus) =
-        TodoList(
-            statuses.mapIndexed { i, status -> TodoEntry("$i", "第 $i 项", "正在做第 $i 项", status) },
-        )
+    ) = LiveStatus(key, "对话", text, kind, startedAt = 100L)
 
     @Test
     fun statusText() {
-        val status = LiveUpdate.status("s1", "", Step("运行 ls", StepKind.TOOL), 42, todo = null)
+        val status = LiveUpdate.status("s1", "", Step("运行 ls", StepKind.TOOL), 42)
         assertEquals("s1", status.key)
         assertEquals("新对话", status.title)
         assertEquals("运行 ls", status.text)
@@ -41,31 +35,9 @@ class LiveUpdateTest {
     }
 
     @Test
-    fun progressOnlyForUnfinishedList() {
-        fun status(todo: TodoList) =
-            LiveUpdate.status("a", "对话", Step("正在思考", StepKind.THINKING), 0L, todo)
-        val list = todo(TodoStatus.Completed, TodoStatus.InProgress, TodoStatus.Pending)
-        assertEquals(TodoProgress(1, 3), status(list).progress)
-        // 全部做完（多半是上一轮的清单）：不画进度条
-        assertNull(status(todo(TodoStatus.Completed, TodoStatus.Completed)).progress)
-        assertNull(status(TodoList(emptyList())).progress)
-    }
-
-    @Test
-    fun segmentsPerItemUntilTooMany() {
-        assertEquals(listOf(1, 1, 1), LiveUpdate.segments(3))
-        assertEquals(
-            List(LiveUpdate.MAX_SEGMENTS) { 1 },
-            LiveUpdate.segments(LiveUpdate.MAX_SEGMENTS),
-        )
-        assertEquals(listOf(30), LiveUpdate.segments(30))
-    }
-
-    @Test
     fun onlyStepChangesAreMinor() {
         val base = live()
         assertTrue(LiveUpdate.minorChange(base, live(text = "运行 ls", kind = StepKind.TOOL)))
-        assertTrue(LiveUpdate.minorChange(base, live(progress = TodoProgress(1, 2))))
         // 换了对话：马上更新
         assertFalse(LiveUpdate.minorChange(base, live(key = "b")))
         assertFalse(LiveUpdate.minorChange(base, base.copy(startedAt = 200L)))

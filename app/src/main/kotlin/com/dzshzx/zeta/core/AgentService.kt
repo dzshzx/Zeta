@@ -12,7 +12,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
-import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
@@ -375,18 +374,6 @@ class AgentService : Service() {
                 .setWhen(live.startedAt)
                 .setShowWhen(true)
                 .setUsesChronometer(true)
-        val progress = live.progress
-        if (progress != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
-            builder.setStyle(
-                Notification.ProgressStyle()
-                    .setProgressSegments(
-                        LiveUpdate.segments(progress.total).map {
-                            Notification.ProgressStyle.Segment(it)
-                        },
-                    )
-                    .setProgress(progress.done),
-            )
-        }
         Notifier.island(this, builder, FocusParam.of(live, text), emptyList())
         return builder.build()
     }

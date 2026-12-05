@@ -38,9 +38,6 @@ enum class StepKind(private val shortText: () -> String) {
 /** 胶囊上的一句当前步骤和它的类别。 */
 @Immutable data class Step(val text: String, val kind: StepKind)
 
-/** 任务清单的进度。 */
-@Immutable data class TodoProgress(val done: Int, val total: Int)
-
 /** 对话在回答时前台服务通知上的内容。 */
 @Immutable
 data class LiveStatus(
@@ -52,8 +49,6 @@ data class LiveStatus(
     val kind: StepKind,
     /** 这一轮开始的时间（墙上时钟），通知上据此走秒。 */
     val startedAt: Long,
-    /** 任务清单还没做完时的进度，进度条用；没有清单或已经做完时为 null。 */
-    val progress: TodoProgress?,
     /** 同时正在回答的对话总数（超过 1 个时在正文后附注）。 */
     val runningCount: Int = 1,
 ) {
@@ -63,16 +58,12 @@ data class LiveStatus(
 }
 
 internal object LiveUpdate {
-    /** 进度条按清单一项一段；项数多到分不清时（系统也有上限）画成一整段。 */
-    const val MAX_SEGMENTS = 12
-
-    /** 对话 [key]（标题 [title]）这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子；[todo] 是它的任务清单。 */
+    /** 对话 [key]（标题 [title]）这一轮从 [startedAt] 开始、当前步骤是 [step] 时通知上的样子。 */
     fun status(
         key: String,
         title: String,
         step: Step,
         startedAt: Long,
-        todo: TodoList?,
         runningCount: Int = 1,
     ) =
         LiveStatus(
@@ -81,16 +72,8 @@ internal object LiveUpdate {
             text = step.text,
             kind = step.kind,
             startedAt = startedAt,
-            progress =
-                todo
-                    ?.takeIf { it.total > 0 && !it.allDone }
-                    ?.let { TodoProgress(it.done, it.total) },
             runningCount = runningCount,
         )
-
-    /** 进度条各段的长度：一项一段，太多时一整段。 */
-    fun segments(total: Int): List<Int> =
-        if (total <= MAX_SEGMENTS) List(total) { 1 } else listOf(total)
 
     /** 从 [old] 到 [new] 只是步骤文字、进度变了（同一个对话的同一轮、前后都不是在等用户）： 这种变化一轮里一秒好几次，要节流；其余的变化马上更新。 */
     fun minorChange(old: LiveStatus, new: LiveStatus): Boolean =
