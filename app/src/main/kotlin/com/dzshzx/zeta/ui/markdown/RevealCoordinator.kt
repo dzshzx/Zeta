@@ -5,8 +5,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.text.TextLayoutResult
+import com.dzshzx.zeta.ui.components.currentMotionScale
 import com.dzshzx.zeta.ui.components.nextIndicatorDelayMs
 import java.text.BreakIterator
 import java.util.Locale
@@ -15,7 +15,6 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +55,7 @@ class RevealCoordinator internal constructor() {
         private set
 
     /**
-     * 系统动画时长倍率（开发者选项里的「动画程序时长缩放」），帧循环每次醒来从协程上下文的 [MotionDurationScale] 读。 为 0 时不逐字显现，到达的内容立即全部显示；
+     * 系统动画时长倍率（开发者选项里的「动画程序时长缩放」），帧循环每次醒来用 [currentMotionScale] 读。 为 0 时不逐字显现，到达的内容立即全部显示；
      * 否则显现时长按它缩放。
      */
     internal var durationScale: Float = 1f
@@ -68,9 +67,13 @@ class RevealCoordinator internal constructor() {
     /** 回到前台那一刻的内容；不在前台时为 null。 */
     private var resumedWith: String? = null
 
+    /** 系统关掉了动画（倍率为 0）：不逐字显现，到达的内容一步显现完。 */
+    private val motionOff: Boolean
+        get() = durationScale <= 0f
+
     /** 新到的内容是否立即算作显现完毕：在追平，或系统关掉了动画。 */
     internal val instant: Boolean
-        get() = catchingUp || durationScale <= 0f
+        get() = catchingUp || motionOff
 
     internal fun tracker(key: Int): RevealTracker =
         trackers[key]
@@ -159,7 +162,7 @@ class RevealCoordinator internal constructor() {
             syncDurationScale()
             wakeups.receive()
             syncDurationScale()
-            if (durationScale <= 0f) {
+            if (motionOff) {
                 completeAll()
                 continue
             }
@@ -177,7 +180,7 @@ class RevealCoordinator internal constructor() {
     }
 
     private suspend fun syncDurationScale() {
-        durationScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+        durationScale = currentMotionScale()
     }
 
     /** 这一帧能推进的积压总量：挂在界面上、排好了版、还没显现完的单位数。 */
@@ -189,7 +192,7 @@ class RevealCoordinator internal constructor() {
 
     /** 推进 [seconds] 秒：推进量按原文顺序分给各块，前面的块先显现完，剩下的给下一个块。倍率为 0 时一步显现完。 */
     internal fun step(seconds: Float) {
-        if (durationScale <= 0f) {
+        if (motionOff) {
             completeAll()
             return
         }
