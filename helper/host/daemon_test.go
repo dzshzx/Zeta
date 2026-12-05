@@ -1,0 +1,593 @@
+package host
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "host-run" {
+		cfg, err := ParseDaemonArgs(os.Args[2:])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		cfg.Bridges = map[string]BridgeFunc{
+			sessionproto.HarnessAgy: testEchoBridge,
+		}
+		os.Exit(RunDaemon(cfg))
+	}
+	os.Exit(m.Run())
+}
+
+// testEchoBridge 是用于测试进程内桥接的轻量替身：打印一条 init，之后回显收到的每行，收到 end_session 时退出。
+func testEchoBridge(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	_, _ = fmt.Fprintf(stdout, `{"type":"system","subtype":"init","session_id":"agy-sess-1","permissionMode":"default","args":%q}`+"\n", strings.Join(args, " "))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r := bufio.NewReader(stdin)
+		for {
+			line, err := r.ReadBytes('\n')
+			if len(line) > 0 {
+				s := strings.TrimSpace(string(line))
+				if strings.Contains(s, `"subtype":"end_session"`) {
+					_, _ = fmt.Fprintln(stderr, "bridge bye")
+					return
+				}
+				_, _ = fmt.Fprintf(stdout, `{"type":"bridge_echo","got":%s}`+"\n", s)
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+		return 0
+	case <-ctx.Done():
+		_, _ = fmt.Fprintln(stderr, "bridge canceled")
+		return 143
+	}
+}
+
+const daemonFakeCLI = `#!/bin/bash
+printf '{"type":"hello","args":"%s","t":"%s","login":"%s","host":"%s","todo":"%s","bad":%s}\n' \
+  "$*" "${ZETA_T-}" "${ZETA_LOGIN-}" "${ZETA_HOST-}" "${CLAUDE_CODE_ENABLE_TODO_TOOLS-}" "$(env | grep -c '^bad-name=')"
+while IFS= read -r line; do
+  case $line in
+    *'"subtype":"end_session"'*)
+      echo "bye 再见" >&2
+      exit 0
+      ;;
+    *'"cmd":"emit_state"'*)
+      echo '{"type":"system","subtype":"init","session_id":"sess-live","permissionMode":"acceptEdits"}'
+      echo '{"type":"assistant","timestamp":"2026-12-05T10:00:00.000Z","message":{"content":[{"type":"tool_use","id":"call-1","name":"Bash","input":{"command":"sleep 1"}}]}}'
+      echo '{"type":"system","subtype":"task_started","task_id":"t-1","tool_use_id":"call-1"}'
+      echo '{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t-1"}]}'
+      echo '{"type":"system","subtype":"task_progress","task_id":"t-1","status":"running"}'
+      echo '{"type":"control_request","request_id":"req-1","request":{"subtype":"can_use_tool","tool_use_id":"tu-1"}}'
+      ;;
+    *'"cmd":"finish_turn"'*)
+      echo '{"type":"system","subtype":"background_tasks_changed","tasks":[]}'
+      echo '{"type":"result","session_id":"sess-live"}'
+      ;;
+    *'"cmd":"stall_stdin"'*)
+      echo '{"type":"stalled"}'
+      sleep 60
+      exit 0
+      ;;
+    *'"cmd":"big_stderr"'*)
+      head -c 70000 /dev/zero | tr '\0' 'E' >&2
+      printf '\nTAIL_MARKER\n' >&2
+      exit 3
+      ;;
+    *)
+      printf '{"type":"echo","got":%s}\n' "$line"
+      ;;
+  esac
+done
+`
+
+func setupDaemonTest(t *testing.T, skipLogin bool) (*Manager, string) {
+	t.Helper()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "bin", "claude"), daemonFakeCLI, 0o755)
+	writeFile(t, filepath.Join(home, ".bash_profile"), "export ZETA_LOGIN=yes\necho 'login noise'\n", 0o644)
+	t.Setenv("HOME", home)
+	t.Setenv("PATH", filepath.Join(home, "bin")+":"+os.Getenv("PATH"))
+	t.Setenv("ZETA_NAME", testName)
+	t.Setenv("ZETA_IDLE_STEP", "1")
+	for _, k := range []string{"BASH_ENV", "ZETA_HOST", "ZETA_HELPER_BIN", "ZETA_STOP_GRACE", "ZETA_IDLE_LIMIT", "ANTHROPIC_BASE_URL"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+	mgr := &Manager{Home: home, Name: testName, SkipLoginShell: skipLogin}
+	t.Cleanup(func() {
+		for _, s := range mgr.List() {
+			_ = mgr.Stop(s.Key, true)
+		}
+	})
+	return mgr, home
+}
+
+func waitEvent(t *testing.T, ch <-chan Event) Event {
+	t.Helper()
+	select {
+	case ev, ok := <-ch:
+		if !ok {
+			t.Fatal("事件通道提前关闭")
+		}
+		return ev
+	case <-time.After(waitLimit):
+		t.Fatal("等待事件超时")
+		return nil
+	}
+}
+
+func TestDaemonStartAttachResume(t *testing.T) {
+	mgr, home := setupDaemonTest(t, false)
+	cwd := t.TempDir()
+
+	sess, err := mgr.Start(StartOptions{
+		Key:   "k1",
+		Cwd:   cwd,
+		Title: "初始标题",
+		Args:  []string{"--flag", "v1"},
+		Env: map[string]string{
+			"ZETA_T":   "ok",
+			"bad-name": "drop",
+		},
+	})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+
+	att, ok := waitEvent(t, sess.Events()).(Attached)
+	if !ok || att.Key != "k1" || att.From != 1 || att.Joined {
+		t.Fatalf("意外的 Attached: %#v", att)
+	}
+
+	helloLine, ok := waitEvent(t, sess.Events()).(Line)
+	if !ok || helloLine.N != 1 {
+		t.Fatalf("意外的首行: %#v", helloLine)
+	}
+	var hello struct {
+		Type  string `json:"type"`
+		Args  string `json:"args"`
+		T     string `json:"t"`
+		Login string `json:"login"`
+		Host  string `json:"host"`
+		Todo  string `json:"todo"`
+		Bad   int    `json:"bad"`
+	}
+	if err := json.Unmarshal(helloLine.Data, &hello); err != nil {
+		t.Fatalf("解析 hello: %v", err)
+	}
+	if hello.Login != "yes" || hello.T != "ok" || hello.Bad != 0 || hello.Todo != "1" || hello.Host != testName+"/k1" {
+		t.Fatalf("环境继承异常: %+v", hello)
+	}
+
+	// 验证托管目录文件收敛为 4 个固定文件
+	entries, err := os.ReadDir(HostDir(home, testName, "k1"))
+	if err != nil {
+		t.Fatalf("ReadDir: %v", err)
+	}
+	gotFiles := map[string]bool{}
+	for _, e := range entries {
+		gotFiles[e.Name()] = true
+	}
+	for _, want := range []string{SockFile, OutputFile, ErrFile, MetaFile} {
+		if !gotFiles[want] {
+			t.Fatalf("缺少托管文件 %s，实际：%v", want, gotFiles)
+		}
+	}
+	if len(gotFiles) != 4 {
+		t.Fatalf("托管目录包含多余文件：%v", gotFiles)
+	}
+
+	meta, err := ReadMeta(HostDir(home, testName, "k1"))
+	if err != nil || meta.PID <= 0 || meta.Cwd != cwd || meta.Title != "初始标题" || meta.Harness != "claude" {
+		t.Fatalf("meta.json 内容异常: meta=%+v err=%v", meta, err)
+	}
+
+	// 发第一条消息并收到回显（第 2 行）
+	sess.Send([]byte(`{"seq":1}`))
+	line2, ok := waitEvent(t, sess.Events()).(Line)
+	if !ok || line2.N != 2 || !strings.Contains(string(line2.Data), `"seq":1`) {
+		t.Fatalf("意外的第 2 行: %#v", line2)
+	}
+	sess.Leave()
+
+	// 重新 Attach 从第 3 行续传，不应重发第 1、2 行
+	sess2, err := mgr.Attach("k1", 3)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	att2, ok := waitEvent(t, sess2.Events()).(Attached)
+	if !ok || att2.From != 3 {
+		t.Fatalf("意外的 Attach: %#v", att2)
+	}
+	sess2.Send([]byte(`{"seq":2}`))
+	line3, ok := waitEvent(t, sess2.Events()).(Line)
+	if !ok || line3.N != 3 || !strings.Contains(string(line3.Data), `"seq":2`) {
+		t.Fatalf("意外的第 3 行: %#v", line3)
+	}
+
+	if err := mgr.Stop("k1", true); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	exitEv, ok := waitEvent(t, sess2.Events()).(Exit)
+	if !ok || exitEv.Code != 0 || exitEv.Reason != "" || !strings.Contains(exitEv.Stderr, "bye 再见") {
+		t.Fatalf("意外的 Exit: %#v", exitEv)
+	}
+	if !waitUntil(func() bool {
+		_, err := os.Stat(HostDir(home, testName, "k1"))
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("退出后未清理托管目录")
+	}
+}
+
+func TestDaemonJoinAndHeldElsewhere(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	s1, err := mgr.Start(StartOptions{Key: "first", Cwd: cwd, Args: []string{"--resume", "sess-join-1"}})
+	if err != nil {
+		t.Fatalf("Start first: %v", err)
+	}
+	_ = waitEvent(t, s1.Events()) // Attached
+	_ = waitEvent(t, s1.Events()) // hello
+
+	// 第二个 Start 带相同 --resume 应复用 first，并把 OnJoin 排在 Send 之前
+	s2, err := mgr.Start(StartOptions{
+		Key:    "second",
+		Cwd:    cwd,
+		Args:   []string{"--resume", "sess-join-1"},
+		OnJoin: [][]byte{[]byte(`{"order":"on_join"}`)},
+	})
+	if err != nil {
+		t.Fatalf("Start second: %v", err)
+	}
+	s2.Send([]byte(`{"order":"after_join"}`))
+
+	att2, ok := waitEvent(t, s2.Events()).(Attached)
+	if !ok || !att2.Joined || att2.Key != "first" || att2.From != 2 {
+		t.Fatalf("应 join 到 first 从第 2 行起，实际: %#v", att2)
+	}
+	l1, _ := waitEvent(t, s2.Events()).(Line)
+	l2, _ := waitEvent(t, s2.Events()).(Line)
+	if !strings.Contains(string(l1.Data), `"on_join"`) || !strings.Contains(string(l2.Data), `"after_join"`) {
+		t.Fatalf("OnJoin 顺序错误: l1=%s l2=%s", l1.Data, l2.Data)
+	}
+
+	// HeldElsewhere 返回真时直接报 ReasonHeldElsewhere 且不起进程
+	mgr.HeldElsewhere = func(harness, session string) bool { return session == "sess-elsewhere" }
+	s3, err := mgr.Start(StartOptions{Key: "third", Cwd: cwd, Args: []string{"--resume", "sess-elsewhere"}})
+	if err != nil {
+		t.Fatalf("Start third: %v", err)
+	}
+	ex, ok := waitEvent(t, s3.Events()).(Exit)
+	if !ok || ex.Reason != ReasonHeldElsewhere || ex.Code != 0 {
+		t.Fatalf("应返回 held_elsewhere，实际: %#v", ex)
+	}
+
+	s1.Leave()
+	s2.Leave()
+	_ = mgr.Stop("first", true)
+}
+
+func TestDaemonLargeMessageDoesNotBlockControl(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	t.Setenv("ZETA_STOP_GRACE", "0.3")
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{Key: "big", Cwd: cwd})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello
+
+	// 让假 CLI 进入 sleep 60 不再读 stdin
+	s.Send([]byte(`{"cmd":"stall_stdin"}`))
+	stalled, _ := waitEvent(t, s.Events()).(Line)
+	if !strings.Contains(string(stalled.Data), `"stalled"`) {
+		t.Fatalf("未进入阻塞态: %s", stalled.Data)
+	}
+
+	// 发送 2MB 大消息塞满管道写
+	bigPayload := `{"data":"` + strings.Repeat("x", 2*1024*1024) + `"}`
+	s.Send([]byte(bigPayload))
+
+	// 控制请求（Snapshot、UpdateMeta、Release）必须快速响应，不被大消息阻塞
+	start := time.Now()
+	if _, err := mgr.Snapshot("big"); err != nil {
+		t.Fatalf("Snapshot 被阻塞或失败: %v", err)
+	}
+	mode := "plan"
+	if m, err := mgr.UpdateMeta("big", MetaPatch{UserMode: &mode}); err != nil || m.UserMode != "plan" {
+		t.Fatalf("UpdateMeta 失败: meta=%+v err=%v", m, err)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Fatalf("控制请求耗时过长: %v", time.Since(start))
+	}
+
+	if err := mgr.Release("big", true); err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	ex, ok := waitEvent(t, s.Events()).(Exit)
+	if !ok || ex.Reason != ReasonReleased {
+		t.Fatalf("应收到 ReasonReleased，实际: %#v", ex)
+	}
+}
+
+func TestDaemonSnapshotAndMetaAtomicUpdate(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	// 在 hosts 目录下放一个坏的旧目录，验证 List() 会自动清理
+	staleDir := HostDir(home, testName, "stale-old")
+	if err := os.MkdirAll(staleDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := mgr.Start(StartOptions{Key: "snap1", Cwd: cwd, Title: "T1"})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello
+
+	s.Send([]byte(`{"cmd":"emit_state"}`))
+	// 等待 6 行状态事件全部被消费
+	for i := 0; i < 6; i++ {
+		_ = waitEvent(t, s.Events())
+	}
+
+	mode := "bypassPermissions"
+	allowAll := true
+	dev := Device{Name: "my-phone"}
+	if _, err := mgr.UpdateMeta("snap1", MetaPatch{UserMode: &mode, AllowAll: &allowAll, Client: &dev}); err != nil {
+		t.Fatalf("UpdateMeta: %v", err)
+	}
+
+	snap, err := mgr.Snapshot("snap1")
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+	if !snap.Busy || snap.Tasks != 1 || len(snap.Pending) != 1 || snap.Mode != "acceptEdits" || snap.Meta.Session != "sess-live" {
+		t.Fatalf("快照状态不对: %+v", snap)
+	}
+	if snap.Meta.UserMode != "bypassPermissions" || !snap.Meta.AllowAll || snap.Meta.Client.Name != "my-phone" {
+		t.Fatalf("快照元信息不对: %+v", snap.Meta)
+	}
+	if len(snap.TaskEvents) != 3 {
+		t.Fatalf("期望 3 条 task_events，实际 %d", len(snap.TaskEvents))
+	}
+	if snap.Attachers != 1 {
+		t.Fatalf("期望 attachers=1，实际 %d", snap.Attachers)
+	}
+
+	list := mgr.List()
+	if len(list) != 1 || list[0].Key != "snap1" {
+		t.Fatalf("List 结果异常: %+v", list)
+	}
+	if _, err := os.Stat(staleDir); !os.IsNotExist(err) {
+		t.Fatal("List 未清理无效旧目录")
+	}
+
+	// 结束一轮后 busy 应变为 false，tasks 变为 0，pending 清空
+	s.Send([]byte(`{"cmd":"finish_turn"}`))
+	_ = waitEvent(t, s.Events())
+	_ = waitEvent(t, s.Events())
+	snap2, err := mgr.Snapshot("snap1")
+	if err != nil {
+		t.Fatalf("Snapshot2: %v", err)
+	}
+	if snap2.Busy || snap2.Tasks != 0 || len(snap2.Pending) != 0 {
+		t.Fatalf("结束后快照未归零: %+v", snap2)
+	}
+
+	s.Leave()
+	_ = mgr.Stop("snap1", true)
+}
+
+func TestDaemonIdleExit(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	t.Setenv("ZETA_IDLE_STEP", "0.05")
+	writeFile(t, filepath.Join(home, ".config", testName, "idle-minutes"), "2\n", 0o644)
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{Key: "idle1", Cwd: cwd})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello
+
+	// 仍在 attach 时即使超过 2 个周期也不退出
+	time.Sleep(180 * time.Millisecond)
+	if _, err := mgr.Snapshot("idle1"); err != nil {
+		t.Fatalf("attach 期间不应闲置退出: %v", err)
+	}
+
+	// 进入 busy 状态后断开 attach，也不应闲置退出
+	s.Send([]byte(`{"cmd":"emit_state"}`))
+	for i := 0; i < 6; i++ {
+		_ = waitEvent(t, s.Events())
+	}
+	s.Leave()
+	time.Sleep(180 * time.Millisecond)
+	if _, err := mgr.Snapshot("idle1"); err != nil {
+		t.Fatalf("busy 期间不应闲置退出: %v", err)
+	}
+
+	// 结束这一轮后断开，应在闲置超时后自动退出并清理目录
+	s2, err := mgr.Attach("idle1", 8)
+	if err != nil {
+		t.Fatalf("Attach: %v", err)
+	}
+	_ = waitEvent(t, s2.Events())
+	s2.Send([]byte(`{"cmd":"finish_turn"}`))
+	_ = waitEvent(t, s2.Events())
+	_ = waitEvent(t, s2.Events())
+	s2.Leave()
+
+	if !waitUntil(func() bool {
+		_, err := os.Stat(HostDir(home, testName, "idle1"))
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("闲置超时后未自动退出清理目录")
+	}
+}
+
+func TestDaemonStderrArchive(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{Key: "errcase", Cwd: cwd})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	_ = waitEvent(t, s.Events()) // hello
+	s.Send([]byte(`{"cmd":"big_stderr"}`))
+
+	ex, ok := waitEvent(t, s.Events()).(Exit)
+	if !ok || ex.Code != 3 || !strings.Contains(ex.Stderr, "TAIL_MARKER") {
+		t.Fatalf("退出事件异常: %#v", ex)
+	}
+
+	stderrDir := filepath.Join(home, ".cache", testName, "stderr")
+	var archivePath string
+	if !waitUntil(func() bool {
+		entries, _ := os.ReadDir(stderrDir)
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), "-errcase.log") {
+				archivePath = filepath.Join(stderrDir, e.Name())
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Fatal("未生成 stderr 归档文件")
+	}
+	data, err := os.ReadFile(archivePath)
+	if err != nil {
+		t.Fatalf("ReadFile archive: %v", err)
+	}
+	if !strings.HasPrefix(string(data), "# zeta: claude 退出码 3") || !strings.Contains(string(data), "TAIL_MARKER") {
+		t.Fatalf("归档内容异常，开头=%q", string(data[:min(80, len(data))]))
+	}
+	if len(data) > archiveStderrMaxBytes+200 {
+		t.Fatalf("归档体积超过 64KB 上限: %d", len(data))
+	}
+
+	// 测试留存上限：再写 24 份后只保留 20 份
+	baseTime := time.Now().Add(time.Second)
+	for i := 0; i < 24; i++ {
+		tmpErr := filepath.Join(t.TempDir(), "e.log")
+		_ = os.WriteFile(tmpErr, []byte("err"), 0o644)
+		if err := archiveStderr(cacheRoot(home, testName), fmt.Sprintf("k%02d", i), "claude", 1, tmpErr, baseTime.Add(time.Duration(i)*time.Second)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	entries, _ := os.ReadDir(stderrDir)
+	if len(entries) != maxStderrArchives {
+		t.Fatalf("期望保留 %d 份 stderr 归档，实际 %d", maxStderrArchives, len(entries))
+	}
+}
+
+func TestDaemonInProcessBridge(t *testing.T) {
+	mgr, _ := setupDaemonTest(t, true)
+	cwd := t.TempDir()
+
+	s, err := mgr.Start(StartOptions{
+		Key:     "agy1",
+		Cwd:     cwd,
+		Harness: sessionproto.HarnessAgy,
+		Args:    []string{"--model", "pro"},
+	})
+	if err != nil {
+		t.Fatalf("Start agy bridge: %v", err)
+	}
+	_ = waitEvent(t, s.Events()) // Attached
+	initLine, ok := waitEvent(t, s.Events()).(Line)
+	if !ok || !strings.Contains(string(initLine.Data), `"agy-sess-1"`) {
+		t.Fatalf("未收到桥接 init: %#v", initLine)
+	}
+
+	s.Send([]byte(`{"hello":"bridge"}`))
+	echoLine, ok := waitEvent(t, s.Events()).(Line)
+	if !ok || !strings.Contains(string(echoLine.Data), `"bridge_echo"`) {
+		t.Fatalf("未收到桥接 echo: %#v", echoLine)
+	}
+
+	if err := mgr.Stop("agy1", true); err != nil {
+		t.Fatalf("Stop agy1: %v", err)
+	}
+	ex, ok := waitEvent(t, s.Events()).(Exit)
+	if !ok || ex.Code != 0 || !strings.Contains(ex.Stderr, "bridge bye") {
+		t.Fatalf("桥接退出异常: %#v", ex)
+	}
+}
+
+func TestEnvAndLaunchRules(t *testing.T) {
+	// ANTHROPIC_BASE_URL 存在时去掉开头的 --settings 对
+	p := parseLaunchArgs([]string{"--settings", "/tmp/s.json", "--resume", "s1"}, "https://proxy.example")
+	if len(p.args) != 2 || p.args[0] != "--resume" || p.resume != "s1" || p.relay {
+		t.Fatalf("parseLaunchArgs 异常: %+v", p)
+	}
+	// --fork-session 不算 resume
+	pFork := parseLaunchArgs([]string{"--resume", "s1", "--fork-session"}, "")
+	if pFork.resume != "" || !pFork.fork {
+		t.Fatalf("fork-session 应清空 resume: %+v", pFork)
+	}
+
+	// zeta-dev Haiku 默认模型与 fake-claude.sh 替换
+	home := t.TempDir()
+	bin, args := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
+	if bin != "claude" || len(args) != 3 || args[1] != "--model" || args[2] != devDefaultModel {
+		t.Fatalf("zeta-dev 应补默认 Haiku 模型: bin=%s args=%v", bin, args)
+	}
+	// 中转时不补 Haiku
+	_, relayArgs := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"--settings", "/tmp/s.json"}, ""))
+	if len(relayArgs) != 2 {
+		t.Fatalf("走中转时不应补 Haiku: %v", relayArgs)
+	}
+	// 有 scenario.jsonl 时换成 fake-claude.sh
+	writeFile(t, filepath.Join(home, ".config", zetaDevName, "fake-claude", "scenario.jsonl"), "{}\n", 0o644)
+	fakeBin, _ := resolveClaudeLaunch(home, zetaDevName, parseLaunchArgs([]string{"-p"}, ""))
+	if !strings.HasSuffix(fakeBin, "fake-claude.sh") {
+		t.Fatalf("应切换为 fake-claude.sh，实际: %s", fakeBin)
+	}
+
+	// resolveHostLang 校验与回退
+	installed := func() ([]string, error) { return []string{"C.UTF-8", "zh_CN.utf8"}, nil }
+	if got := resolveHostLang("zh_CN.UTF-8", "", installed); got != "zh_CN.UTF-8" {
+		t.Fatalf("已安装 locale 应保留，实际: %s", got)
+	}
+	if got := resolveHostLang("ja_JP.UTF-8", "", installed); got != "C.UTF-8" {
+		t.Fatalf("未安装 locale 应回退 C.UTF-8，实际: %s", got)
+	}
+	if got := resolveHostLang("POSIX", "", installed); got != "C.UTF-8" {
+		t.Fatalf("POSIX 应回退 C.UTF-8，实际: %s", got)
+	}
+	locFile := filepath.Join(t.TempDir(), "locale")
+	writeFile(t, locFile, "LANG=zh_CN.UTF-8\n", 0o644)
+	if got := resolveHostLang("", locFile, installed); got != "zh_CN.UTF-8" {
+		t.Fatalf("应从 default locale 读取，实际: %s", got)
+	}
+}
