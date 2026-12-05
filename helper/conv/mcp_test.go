@@ -311,3 +311,50 @@ func TestMCPRows(t *testing.T) {
 		t.Errorf("英文：%q", got)
 	}
 }
+
+func TestPendingMCPFailsWhenPhoneDisconnects(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "options": map[string]any{"phone": true}})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	l := h.waitLink(0)
+	c := h.conv(1, "a")
+
+	// 进程发出手机工具 MCP 请求，但手机端还没来得及回复就断开了。
+	h.feed(c, l, `{"type":"control_request","request_id":"agy-mcp-1","request":{"subtype":"mcp_message","message":{"jsonrpc":"2.0","id":2,"method":"initialize"}}}`)
+	h.m.Gone(1)
+
+	for _, resp := range l.lines("control_response") {
+		b, _ := json.Marshal(resp)
+		if strings.Contains(string(b), `"request_id":"agy-mcp-1"`) && strings.Contains(string(b), `-32000`) {
+			return
+		}
+	}
+	t.Fatalf("手机断开后未给挂起的 mcp_message 补回不可用应答：%v", l.lines("control_response"))
+}
+
+func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "帮我查一下"})
+	l := h.waitLink(0)
+	c := h.conv(1, "a")
+
+	// 未拿到 session_id 就收到错误结果：首条消息应放回 recalled，不随空会话一起丢失。
+	h.feed(c, l, `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"agy acp session/new timed out after 30s"}`)
+	recalled := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
+	b, _ := json.Marshal(recalled)
+	if !strings.Contains(string(b), "帮我查一下") {
+		t.Fatalf("建会话失败后首条消息应放回 recalled，实际：%s", b)
+	}
+
+	// 一旦拿到 session_id 再报错：会话已落盘，不再把首条消息放回 recalled。
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二次尝试"})
+	h.feed(c, l,
+		`{"type":"system","subtype":"init","session_id":"s-ok"}`,
+		`{"type":"result","subtype":"error_during_execution","is_error":true,"result":"rate limited"}`,
+	)
+	recalled2 := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
+	if b2, _ := json.Marshal(recalled2); string(b2) != "null" {
+		t.Fatalf("已有 session_id 后报错不应放回 recalled，实际：%s", b2)
+	}
+}

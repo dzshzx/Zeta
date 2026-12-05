@@ -11,9 +11,11 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 
 /**
  * 桥接 `zeta-hub` 推送的手机工具事件（`conv.mcp` / `conv.reply` / `conv.phone_cancel`）与生命周期清理 （`conv_rekey` /
@@ -80,20 +82,35 @@ internal class HubPhoneBridge(
         val requestId = payload.str("request_id")?.takeIf { it.isNotEmpty() } ?: return
         val message = payload["message"] as? JsonObject ?: return
         val conv = resolveConversation(event)
-        val phone = conv?.phoneSession ?: resolvePhoneFallback(event) ?: return
+        val phone = conv?.phoneSession ?: resolvePhoneFallback(event)
         val harness = conv?.harness ?: Harnesses.DEFAULT
         thread(name = "zeta-hub-phone", isDaemon = true) {
-            val reply: JsonElement = runCatching {
-                phone.handle(message, harness)
-            }
-                .getOrElse { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                    JsonObject(emptyMap())
+            val reply: JsonElement =
+                if (phone == null) {
+                    mcpUnavailableReply(message)
+                } else {
+                    runCatching { phone.handle(message, harness) }
+                        .getOrElse { err ->
+                            DiagLog.warn(
+                                DiagTopic.App,
+                                "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
+                            )
+                            mcpUnavailableReply(message)
+                        }
                 }
             sendMcpReply(event, requestId, reply)
+        }
+    }
+
+    private fun mcpUnavailableReply(message: JsonObject): JsonObject {
+        val id = message["id"]?.takeUnless { it is JsonNull } ?: return JsonObject(emptyMap())
+        return buildJsonObject {
+            put("jsonrpc", "2.0")
+            put("id", id)
+            putJsonObject("error") {
+                put("code", -32000)
+                put("message", "Phone tools unavailable")
+            }
         }
     }
 

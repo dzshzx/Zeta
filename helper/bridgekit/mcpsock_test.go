@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestMCPSockDiscoverAndRelay(t *testing.T) {
@@ -150,5 +151,61 @@ func TestExtractDeniedPhoneTools(t *testing.T) {
 	want := []string{"tap", "screen"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("ExtractDeniedPhoneTools = %v, want %v", got, want)
+	}
+}
+
+func TestMCPRelayHandshakeTimeout(t *testing.T) {
+	var relay *MCPRelay
+	var err error
+	callReqID := make(chan string, 1)
+	relay, err = StartMCPRelay("to-mcp-", func(v any) {
+		b, _ := json.Marshal(v)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		reqID, _ := m["request_id"].(string)
+		reqMap, _ := m["request"].(map[string]any)
+		msgBytes, _ := json.Marshal(reqMap["message"])
+		var msg struct {
+			Method string `json:"method"`
+		}
+		_ = json.Unmarshal(msgBytes, &msg)
+		if msg.Method == "tools/call" {
+			callReqID <- reqID
+		}
+	})
+	if err != nil {
+		t.Fatalf("StartMCPRelay: %v", err)
+	}
+	defer relay.Close()
+	relay.handshakeTimeout = 60 * time.Millisecond
+
+	conn, err := net.Dial("unix", relay.SockPath())
+	if err != nil {
+		t.Fatalf("dial unix: %v", err)
+	}
+	defer conn.Close()
+	br := bufio.NewReader(conn)
+
+	// initialize 无人回复时应在短超时内回 -32000，不阻塞建会话。
+	_, _ = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}` + "\n"))
+	initLine, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read initialize timeout reply: %v", err)
+	}
+	if !strings.Contains(initLine, "-32000") || !strings.Contains(initLine, `"id":1`) {
+		t.Fatalf("expected -32000 timeout reply for initialize, got %s", initLine)
+	}
+
+	// tools/call 不受握手短超时影响，等待超过 handshakeTimeout 后再回包仍能正常收到。
+	_, _ = conn.Write([]byte(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"screen"}}` + "\n"))
+	reqID := <-callReqID
+	time.Sleep(120 * time.Millisecond)
+	relay.HandleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":2,"result":{"ok":true}}`))
+	callLine, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read tools/call reply: %v", err)
+	}
+	if !strings.Contains(callLine, `"ok":true`) {
+		t.Fatalf("expected tools/call reply after handshake timeout window, got %s", callLine)
 	}
 }

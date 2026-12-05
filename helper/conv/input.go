@@ -175,6 +175,9 @@ func (c *Conversation) transmit(p *process, m *outgoing) {
 		return
 	}
 	c.unsent = append(c.unsent, m)
+	if c.session == "" && c.unopenedFirst == nil {
+		c.unopenedFirst = m
+	}
 	p.link.Send(m.line())
 }
 

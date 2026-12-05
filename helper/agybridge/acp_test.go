@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -164,4 +166,114 @@ func TestACPCallPromptHasNoDefaultTimeout(t *testing.T) {
 			t.Fatalf("%s 应设正数超时，实际 %s", m, d)
 		}
 	}
+}
+
+func TestEnsureSessionTimeoutReapsLateEmptySessionAndCooldown(t *testing.T) {
+	origOpen := rpcTimeoutSessionOpen
+	origClose := rpcTimeoutSessionClose
+	origCooldown := sessionOpenFailCooldown
+	rpcTimeoutSessionOpen = 50 * time.Millisecond
+	rpcTimeoutSessionClose = 500 * time.Millisecond
+	sessionOpenFailCooldown = 400 * time.Millisecond
+	t.Cleanup(func() {
+		rpcTimeoutSessionOpen = origOpen
+		rpcTimeoutSessionClose = origClose
+		sessionOpenFailCooldown = origCooldown
+	})
+
+	fromBridge, toACP := io.Pipe()
+	fromACP, toBridge := io.Pipe()
+	t.Cleanup(func() {
+		_ = fromBridge.Close()
+		_ = toACP.Close()
+		_ = fromACP.Close()
+		_ = toBridge.Close()
+	})
+
+	acp := newACPClient(nil, toACP, fromACP, nil, nil)
+	agyDir := t.TempDir()
+	sid := "071e239d-8eb4-4d60-b94c-595f9b62bc5e"
+	dbPath := filepath.Join(agyDir, "conversations", sid+".db")
+	if err := os.MkdirAll(filepath.Dir(dbPath), 0o755); err != nil {
+		t.Fatalf("mkdir conversations: %v", err)
+	}
+	if err := os.WriteFile(dbPath, []byte("empty"), 0o600); err != nil {
+		t.Fatalf("write empty db: %v", err)
+	}
+
+	b := &bridge{
+		acp:    acp,
+		agyDir: agyDir,
+		opts:   RunOptions{Cwd: t.TempDir()},
+		events: bridgekit.NewEventQueue(),
+	}
+	t.Cleanup(func() { b.events.Close() })
+
+	rd := bufio.NewReader(fromBridge)
+	newReqCh := make(chan string, 2)
+	closeReqCh := make(chan string, 1)
+	go func() {
+		for {
+			line, err := rd.ReadString('\n')
+			if err != nil {
+				return
+			}
+			if strings.Contains(line, `"method":"session/new"`) {
+				newReqCh <- line
+			} else if strings.Contains(line, `"method":"session/close"`) {
+				closeReqCh <- line
+				var req struct {
+					ID json.RawMessage `json:"id"`
+				}
+				if json.Unmarshal([]byte(line), &req) == nil {
+					_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{}}`+"\n")
+				}
+			}
+		}
+	}()
+
+	// 第 1 次 ensureSession 超时。
+	err := b.ensureSession()
+	if err == nil || !strings.Contains(err.Error(), "timed out") {
+		t.Fatalf("第 1 次 ensureSession 应超时，实际：%v", err)
+	}
+	firstLine := <-newReqCh
+
+	// 冷却期内第 2 次 ensureSession 应直接复用错误，不再发第二个 session/new。
+	err2 := b.ensureSession()
+	if err2 == nil || !strings.Contains(err2.Error(), "timed out") {
+		t.Fatalf("冷却期内 ensureSession 应直接返回超时错误，实际：%v", err2)
+	}
+	select {
+	case extra := <-newReqCh:
+		t.Fatalf("冷却期内不应发出第二个 session/new：%s", extra)
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// 模拟第 1 次 session/new 晚到返回 sessionId：应自动补发 session/close 并删掉空库。
+	var req struct {
+		ID json.RawMessage `json:"id"`
+	}
+	if err := json.Unmarshal([]byte(firstLine), &req); err != nil {
+		t.Fatalf("unmarshal session/new: %v", err)
+	}
+	_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{"sessionId":"`+sid+`"}}`+"\n")
+
+	select {
+	case closeLine := <-closeReqCh:
+		if !strings.Contains(closeLine, sid) {
+			t.Fatalf("session/close 应携带晚到 sessionId %s，实际：%s", sid, closeLine)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("未收到晚到会话的 session/close 清理请求")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, statErr := os.Stat(agystore.TranscriptPath(agyDir, sid)); os.IsNotExist(statErr) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("晚到空会话文件未被清理：%s", dbPath)
 }
