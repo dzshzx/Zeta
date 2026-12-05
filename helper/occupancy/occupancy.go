@@ -1,0 +1,355 @@
+// Package occupancy 统一管理 Claude Code、Antigravity 与 Codex 三种引擎的会话占用探测、
+// 设备归属识别、会话交接、托管释放与外部进程强杀。
+package occupancy
+
+import (
+	"cmp"
+	"path/filepath"
+	"slices"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	defaultHandoffGrace = 15 * time.Second
+	defaultReleaseGrace = 10 * time.Second
+	defaultEndGrace     = 10 * time.Second
+	defaultPollInterval = 100 * time.Millisecond
+	defaultReleasePoll  = time.Second
+	defaultSigtermWait  = 5 * time.Second
+	defaultSigkillWait  = 2 * time.Second
+)
+
+// Holder 表示一个正在占用某个会话的存活进程。
+type Holder struct {
+	PID        int
+	Start      string
+	Session    string
+	Status     string
+	WaitingFor string
+	HostDir    string
+	Entrypoint string
+	Harness    string
+	OwnHost    bool
+}
+
+// ScanOptions 控制扫描存活占用时的附加查询开关。
+type ScanOptions struct {
+	WithHost   bool
+	WithStatus bool
+}
+
+// HostedProcess 表示 Zeta 某个包正在运行的托管进程。
+type HostedProcess struct {
+	Dir     string
+	Package string
+	PID     int
+	Harness string
+	Session string
+	Device  Device
+}
+
+// HostBackend 抽象 Zeta 托管进程目录的读取、忙闲判断与释放动作。
+type HostBackend interface {
+	ListHosts() []HostedProcess
+	SessionOf(dir string) string
+	DeviceOf(dir string) Device
+	IsBusy(dir string) bool
+	RequestRelease(dir string) error
+}
+
+// Config 是创建 Manager 所需的目录、托管后端与超时参数。
+type Config struct {
+	Home              string
+	Package           string
+	ClaudeSessionsDir string
+	AgyDir            string
+	Host              HostBackend
+	Tailscale         *TailscaleResolver
+	HandoffGrace      time.Duration
+	ReleaseGrace      time.Duration
+	EndGrace          time.Duration
+}
+
+// Manager 是会话占用探测与交接模块的单一入口。
+type Manager struct {
+	cfg            Config
+	ownHostsPrefix string
+	tailscale      *TailscaleResolver
+
+	proc         procTable
+	agyStatus    func(agyDir, session string) string
+	now          func() time.Time
+	sleep        func(time.Duration)
+	pollInterval time.Duration
+	releasePoll  time.Duration
+	sigtermWait  time.Duration
+	sigkillWait  time.Duration
+}
+
+// New 根据 cfg 创建占用管理器，未指定的超时和依赖使用默认值。
+func New(cfg Config) *Manager {
+	cfg.Home = strings.TrimRight(cfg.Home, "/")
+	if cfg.Package == "" {
+		cfg.Package = "zeta"
+	}
+	if cfg.HandoffGrace <= 0 {
+		cfg.HandoffGrace = defaultHandoffGrace
+	}
+	if cfg.ReleaseGrace <= 0 {
+		cfg.ReleaseGrace = defaultReleaseGrace
+	}
+	if cfg.EndGrace <= 0 {
+		cfg.EndGrace = defaultEndGrace
+	}
+	ts := cfg.Tailscale
+	if ts == nil {
+		ts = DefaultTailscale
+	}
+	return &Manager{
+		cfg:            cfg,
+		ownHostsPrefix: filepath.Join(cfg.Home, ".cache", cfg.Package, "hosts") + string(filepath.Separator),
+		tailscale:      ts,
+		proc:           osProc{},
+		agyStatus:      agystore.SessionRunStatus,
+		now:            time.Now,
+		sleep:          time.Sleep,
+		pollInterval:   defaultPollInterval,
+		releasePoll:    defaultReleasePoll,
+		sigtermWait:    defaultSigtermWait,
+		sigkillWait:    defaultSigkillWait,
+	}
+}
+
+// Holders 返回当前存活的全部会话占用进程。
+func (m *Manager) Holders(opts ScanOptions) []Holder {
+	return m.scanHolders(opts)
+}
+
+// OutsideHolders 返回本包之外（终端或其他包托管）且带有会话号的占用进程。
+func (m *Manager) OutsideHolders(withStatus bool) []Holder {
+	var out []Holder
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true, WithStatus: withStatus}) {
+		if h.Session != "" && !h.OwnHost {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// HostedHolders 返回所有 Zeta 包托管的、占着会话 session 的进程。
+func (m *Manager) HostedHolders(session string) []Holder {
+	var out []Holder
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
+		if h.HostDir != "" && h.Session == session {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// LiveSessions 返回有存活进程占用的会话号集合，不查托管归属与忙闲状态。
+func (m *Manager) LiveSessions() map[string]bool {
+	live := map[string]bool{}
+	for _, h := range m.scanHolders(ScanOptions{}) {
+		if h.Session != "" {
+			live[h.Session] = true
+		}
+	}
+	return live
+}
+
+// SessionMarks 返回当前存活会话集合与被本包之外占用的会话集合。
+func (m *Manager) SessionMarks() (live, external map[string]bool) {
+	live, external = map[string]bool{}, map[string]bool{}
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true}) {
+		if h.Session == "" {
+			continue
+		}
+		live[h.Session] = true
+		if !h.OwnHost {
+			external[h.Session] = true
+		}
+	}
+	return live, external
+}
+
+// Query 查询会话 session 被本包之外占用的状态、应用与设备归属。
+func (m *Manager) Query(session string) sessionproto.Occupancy {
+	holders, top := m.occupied(session)
+	if len(holders) == 0 {
+		return sessionproto.Occupancy{HandsOver: true}
+	}
+	status := statusOf(top)
+	where := m.DeviceOf(top)
+	harness := sessionproto.NormalizeHarness(top.Harness)
+	res := sessionproto.Occupancy{
+		Status:    &status,
+		HandsOver: handsOver(harness, status),
+		App:       appOf(top),
+		Harness:   harness,
+		Device:    where.Name,
+		Local:     where.Local,
+	}
+	if status == sessionproto.StatusWaiting && top.WaitingFor != "" {
+		waiting := top.WaitingFor
+		res.WaitingFor = &waiting
+	}
+	return res
+}
+
+// HandOff 将会话 session 从本包之外接管到当前包：空闲或等确认时通知退出并等待，忙时不动。
+func (m *Manager) HandOff(session string) sessionproto.Handoff {
+	holders, top := m.occupied(session)
+	if len(holders) == 0 {
+		return sessionproto.Handoff{Handed: true}
+	}
+	status := statusOf(top)
+	if !handsOver(top.Harness, status) {
+		return sessionproto.Handoff{Status: &status}
+	}
+	var terminal, hosted []Holder
+	for _, h := range holders {
+		if h.HostDir != "" {
+			hosted = append(hosted, h)
+		} else {
+			terminal = append(terminal, h)
+		}
+	}
+	signaled := m.signalHolders(terminal, syscall.SIGINT)
+	m.endHosted(hosted)
+	if len(m.waitGone(signaled, m.cfg.HandoffGrace)) > 0 {
+		stuck := sessionproto.StatusStuck
+		return sessionproto.Handoff{Status: &stuck}
+	}
+	return sessionproto.Handoff{Handed: true}
+}
+
+// EndElsewhere 强制结束本包之外占着会话 session 的进程（先 SIGTERM，超时后 SIGKILL），返回发出信号的进程数。
+func (m *Manager) EndElsewhere(session string) int {
+	var holders []Holder
+	for _, h := range m.OutsideHolders(false) {
+		if h.Session == session {
+			holders = append(holders, h)
+		}
+	}
+	signaled := m.signalHolders(holders, syscall.SIGTERM)
+	m.escalate(signaled, m.cfg.EndGrace, syscall.SIGKILL)
+	return len(signaled)
+}
+
+// ReleaseHosted 释放所有 Zeta 包占着会话 session 的托管进程；若有在忙进程则轮询等待最多 wait，超时仍忙则不动。
+// 当前进程的祖先进程不会被释放。
+func (m *Manager) ReleaseHosted(session string, wait time.Duration) (released int, busy bool) {
+	deadline := m.now().Add(wait)
+	skip := m.ancestors(m.proc.SelfPID())
+	for {
+		holders := m.releasableHolders(session, skip)
+		busy = false
+		for _, h := range holders {
+			if m.cfg.Host != nil && m.cfg.Host.IsBusy(h.HostDir) {
+				busy = true
+				break
+			}
+		}
+		if !busy {
+			m.endHosted(holders)
+			return len(holders), false
+		}
+		if !m.now().Before(deadline) {
+			return 0, true
+		}
+		m.sleep(m.releasePoll)
+	}
+}
+
+func (m *Manager) releasableHolders(session string, skip map[int]bool) []Holder {
+	var out []Holder
+	for _, h := range m.HostedHolders(session) {
+		if !skip[h.PID] {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// EndOwnHosted 结束本包托管、占着会话 session 的进程并等待退出，返回结束的进程数。
+func (m *Manager) EndOwnHosted(session string) int {
+	own := slices.DeleteFunc(m.HostedHolders(session), func(h Holder) bool { return !h.OwnHost })
+	m.endHosted(own)
+	return len(own)
+}
+
+// Active 报告会话 session 是否被外部进程占用，或被本包托管进程占用且处于忙/等确认状态。
+func (m *Manager) Active(session string) bool {
+	for _, h := range m.scanHolders(ScanOptions{WithHost: true, WithStatus: true}) {
+		if h.Session == session && (!h.OwnHost || busyStatus(h.Status)) {
+			return true
+		}
+	}
+	return false
+}
+
+// DeviceOf 返回占用进程 h 所在的设备：托管进程读托管目录记录，外部进程按 SSH_CONNECTION 解析。
+func (m *Manager) DeviceOf(h Holder) Device {
+	if h.HostDir != "" {
+		if m.cfg.Host == nil {
+			return Device{}
+		}
+		return m.cfg.Host.DeviceOf(h.HostDir)
+	}
+	conn, _ := m.proc.Env(h.PID, "SSH_CONNECTION")
+	return m.tailscale.PlaceOf(conn, "")
+}
+
+// PlaceOf 根据 SSH_CONNECTION 与客户端上报设备名确定所在设备。
+func (m *Manager) PlaceOf(sshConnection, reported string) Device {
+	return m.tailscale.PlaceOf(sshConnection, reported)
+}
+
+// IntroducedDevice 根据客户端握手信息确定所在设备。
+func (m *Manager) IntroducedDevice(device, ssh string, ok bool) Device {
+	return m.tailscale.IntroducedDevice(device, ssh, ok)
+}
+
+func (m *Manager) occupied(session string) (holders []Holder, top Holder) {
+	for _, h := range m.OutsideHolders(true) {
+		if h.Session != session {
+			continue
+		}
+		if len(holders) == 0 || statusRank(statusOf(h)) > statusRank(statusOf(top)) {
+			top = h
+		}
+		holders = append(holders, h)
+	}
+	return holders, top
+}
+
+func (m *Manager) endHosted(holders []Holder) {
+	if len(holders) == 0 {
+		return
+	}
+	procs := make(map[int]string, len(holders))
+	for _, h := range holders {
+		var err error
+		if m.cfg.Host != nil {
+			err = m.cfg.Host.RequestRelease(h.HostDir)
+		}
+		if err != nil && m.running(h.PID, h.Start) {
+			_ = m.proc.Signal(h.PID, syscall.SIGTERM)
+		}
+		procs[h.PID] = cmp.Or(h.Start, m.currentStart(h.PID))
+	}
+	m.escalate(procs, m.cfg.ReleaseGrace, syscall.SIGTERM, syscall.SIGKILL)
+}
+
+func (m *Manager) currentStart(pid int) string {
+	if st, ok := m.proc.Stat(pid); ok {
+		return st.Start
+	}
+	return ""
+}

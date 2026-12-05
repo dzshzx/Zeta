@@ -76,11 +76,6 @@ type harness interface {
 	// mark 把会话 id 的归档或置顶（mark 是 markArchived 或 markPinned）记在这种工具自己的存储里，返回记了没有；
 	// 没记的由调用方记进 Zeta 的标记文件（markSessions）。
 	mark(e *env, id, mark string, on bool) (bool, error)
-	// registrations 是这种工具在跑的进程占着的会话；withHost 为假时不查托管目录，withStatus 为假时不查忙闲（查起来慢的）。
-	registrations(e *env, withHost, withStatus bool) []registered
-	// handsOver：这种工具在别处的进程报着忙闲 status（registered.status，见 statusOf）时能交给 Zeta
-	// （sessionproto.Occupancy 的 HandsOver）。
-	handsOver(status string) bool
 	// resume 在终端窗口里接着会话 id（工作目录 cwd），等它退出；起不了时说给 w。resumeCommand 是提示里给的那条命令。
 	resume(w io.Writer, e *env, id, cwd string)
 	resumeCommand(id string) string
@@ -354,15 +349,6 @@ func (claudeRecord) subagentEvents(data []byte, line int64) ([]obj, int64) {
 func (claudeHarness) ownsSession(*env, string) bool { return false }
 
 func (claudeHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
-
-func (claudeHarness) registrations(e *env, withHost, _ bool) []registered {
-	return e.claudeRegistrations(withHost)
-}
-
-// handsOver：旧版 Claude Code 不报忙闲（StatusUnknown）时也交。
-func (claudeHarness) handsOver(status string) bool {
-	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting || status == sessionproto.StatusUnknown
-}
 
 func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
 	runResume(w, id, cwd, accounts.Settings(e.tilde()))
@@ -657,15 +643,6 @@ func (agyHarness) mark(e *env, id, mark string, on bool) (bool, error) {
 	return true, agystore.SetAnnotationArchived(e.agy, id, on)
 }
 
-func (agyHarness) registrations(e *env, withHost, withStatus bool) []registered {
-	return e.agyRegistrations(withHost, withStatus)
-}
-
-// handsOver：看不出忙闲（StatusUnknown，没装 sqlite3 读不到运行态）时不交，免得中断正忙着的 agy。
-func (agyHarness) handsOver(status string) bool {
-	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
-}
-
 func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.tilde(), id, cwd) }
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
@@ -919,59 +896,6 @@ func (codexHarness) ownsSession(e *env, id string) bool {
 }
 
 func (codexHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
-
-func (codexHarness) registrations(e *env, withHost, _ bool) []registered {
-	var out []registered
-	seen := map[string]bool{}
-	for _, h := range codexstore.ActiveHolders() {
-		started, ok := procStart(h.PID)
-		if !ok {
-			continue
-		}
-		var host string
-		if withHost {
-			host, _ = e.hostDirOf(h.PID, h.Session)
-		}
-		out = append(out, registered{
-			pid:        h.PID,
-			start:      started,
-			session:    h.Session,
-			host:       host,
-			entrypoint: h.Entrypoint,
-			harness:    sessionproto.HarnessCodex,
-		})
-		if host != "" {
-			seen[host] = true
-		}
-	}
-	for _, dir := range e.allHostDirs() {
-		if seen[dir] || readText(joinPath(dir, "harness")) != sessionproto.HarnessCodex {
-			continue
-		}
-		pid, known := readPid(joinPath(dir, "pid"))
-		if !hostRunning(dir, pid, known) {
-			continue
-		}
-		session := hostSessionNow(dir)
-		started, ok := procStart(pid)
-		if session == "" || !ok {
-			continue
-		}
-		out = append(out, registered{
-			pid:        pid,
-			start:      started,
-			session:    session,
-			host:       dir,
-			entrypoint: "sdk-cli",
-			harness:    sessionproto.HarnessCodex,
-		})
-	}
-	return out
-}
-
-func (codexHarness) handsOver(status string) bool {
-	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
-}
 
 func (codexHarness) resume(w io.Writer, _ *env, id, cwd string) {
 	shell := os.Getenv("SHELL")

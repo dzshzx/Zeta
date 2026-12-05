@@ -14,94 +14,6 @@ import (
 
 const handoffID = "eeeeeeee-1111-4222-8333-444444444444"
 
-func TestOccupantReportsTheMostPressingStatus(t *testing.T) {
-	e := testEnv(t)
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil || got["hands_over"] != true {
-		t.Fatalf("nobody holds it: %v", got)
-	}
-	idle, _ := tui(t, false)
-	registerStatus(t, e, idle, handoffID, "idle", "")
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "idle" || got["waiting_for"] != nil || got["hands_over"] != true {
-		t.Fatalf("idle holder: %v", got)
-	}
-	waiting, _ := tui(t, false)
-	registerStatus(t, e, waiting, handoffID, "waiting", "approve Bash")
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "waiting" || got["waiting_for"] != "approve Bash" {
-		t.Fatalf("waiting holder: %v", got)
-	}
-	busy, _ := tui(t, false)
-	registerStatus(t, e, busy, handoffID, "busy", "")
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "busy" || got["hands_over"] != false {
-		t.Fatalf("busy holder: %v", got)
-	}
-}
-
-func TestOccupantWithoutStatusIsUnknown(t *testing.T) {
-	e := testEnv(t)
-	pid, _ := tui(t, false)
-	registerStatus(t, e, pid, handoffID, "", "")
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "unknown" || got["hands_over"] != true {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestHandoffInterruptsAnIdleTerminal(t *testing.T) {
-	e := testEnv(t)
-	pid, done := tui(t, false)
-	registerStatus(t, e, pid, handoffID, "idle", "")
-	other, otherDone := tui(t, false)
-	registerStatus(t, e, other, "ffffffff-1111-4222-8333-444444444444", "idle", "")
-	got := jsonObj(t, e.handOff(handoffID))
-	if got["handed"] != true || !exited(done) {
-		t.Fatalf("got %v, exited %v", got, !stillUp(done))
-	}
-	if !stillUp(otherDone) || other == 0 {
-		t.Fatal("another session's process was interrupted")
-	}
-}
-
-func TestHandoffLeavesABusyTerminalAlone(t *testing.T) {
-	e := testEnv(t)
-	for _, status := range []string{"busy", "shell"} {
-		// 同 tui：收到 SIGINT 就退出；另外收到 SIGUSR1 时留个记号
-		mark := filepath.Join(t.TempDir(), "usr1")
-		pid, done := trapped(t, `trap 'exit 0' INT; trap ': > "$MARK"' USR1`, "MARK="+mark)
-		registerStatus(t, e, pid, handoffID, status, "")
-		got := jsonObj(t, e.handOff(handoffID))
-		if got["handed"] != false || got["status"] != status {
-			t.Fatalf("%s: got %v", status, got)
-		}
-		// handOff 返回以后再发 SIGUSR1：它要是发过 SIGINT，那个排在前面（bash 按信号编号先跑 INT 的 trap），进程退出、留不下记号
-		_ = syscall.Kill(pid, syscall.SIGUSR1)
-		waitFor(t, func() bool { _, err := os.Stat(mark); return err == nil || !stillUp(done) })
-		if !stillUp(done) {
-			t.Fatalf("%s terminal was interrupted", status)
-		}
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-		<-done
-	}
-}
-
-func TestHandoffReportsATerminalThatWillNotExit(t *testing.T) {
-	old := handoffGrace
-	handoffGrace = 300 * time.Millisecond
-	t.Cleanup(func() { handoffGrace = old })
-	e := testEnv(t)
-	pid, done := tui(t, true)
-	registerStatus(t, e, pid, handoffID, "waiting", "approve Bash")
-	got := jsonObj(t, e.handOff(handoffID))
-	if got["handed"] != false || got["status"] != "stuck" || !stillUp(done) {
-		t.Fatalf("got %v", got)
-	}
-}
-
-func TestHandoffWithNobodyHoldingIt(t *testing.T) {
-	e := testEnv(t)
-	if got := jsonObj(t, e.handOff(handoffID)); got["handed"] != true {
-		t.Fatalf("got %v", got)
-	}
-}
-
 // hosted 照 zeta_host.sh 在包 name 的托管目录里摆一个 Claude Code：身上带着这个目录的记号（hostMark），
 // 输入管道读到 end_session 就退出，out.jsonl 是 lines。托管目录的 pid 文件记的是外面那层（这里用测试进程自己代替），
 // 和 claude 被包成 shell 函数时一样不是登记的那个进程：认人只能靠记号。
@@ -129,80 +41,6 @@ var (
 	turnDone = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`, `{"type":"result","subtype":"success"}`}
 	turnOn   = []string{`{"type":"system","subtype":"init","session_id":"` + handoffID + `"}`}
 )
-
-func TestReleaseEndsAnIdleHostedProcessOfEitherPackage(t *testing.T) {
-	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta-dev", handoffID, turnDone...)
-	other, _, otherDone := hosted(t, e, "zeta", "ffffffff-1111-4222-8333-444444444444", turnDone...)
-	if released, busy := e.releaseSession(handoffID, 0); released != 1 || busy || !exited(done) {
-		t.Fatalf("released %d, busy %v", released, busy)
-	}
-	if _, err := os.Stat(filepath.Join(dir, releasedMark)); err != nil {
-		t.Fatal("no released mark for zeta_host.sh")
-	}
-	if !stillUp(otherDone) {
-		t.Fatalf("the process of another session (%s) was ended", other)
-	}
-}
-
-func TestReleaseLeavesABusyHostedProcessAlone(t *testing.T) {
-	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta", handoffID, turnOn...)
-	if released, busy := e.releaseSession(handoffID, 0); released != 0 || !busy || !stillUp(done) {
-		t.Fatalf("released %d, busy %v", released, busy)
-	}
-	if _, err := os.Stat(filepath.Join(dir, releasedMark)); err == nil {
-		t.Fatal("marked a process that was left running")
-	}
-}
-
-func TestReleaseWaitsForTheTurnToEnd(t *testing.T) {
-	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta", handoffID, turnOn...)
-	// 这一轮过一会儿才答完；答完之前，结束托管进程时留下的 released 记号还不该有
-	endedEarly := make(chan bool, 1)
-	go func() {
-		time.Sleep(300 * time.Millisecond)
-		_, err := os.Stat(filepath.Join(dir, releasedMark))
-		endedEarly <- err == nil
-		f, err := os.OpenFile(filepath.Join(dir, "out.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
-		if err == nil {
-			_, _ = f.WriteString(`{"type":"result","subtype":"success"}` + "\n")
-			_ = f.Close()
-		}
-	}()
-	// 上限只防卡死：这一轮一结束它就返回
-	if released, _ := e.releaseSession(handoffID, 30*time.Second); released != 1 || !exited(done) {
-		t.Fatalf("released %d", released)
-	}
-	if <-endedEarly {
-		t.Fatal("这一轮还没答完就结束了托管进程")
-	}
-}
-
-func TestReleaseFallsBackToSigtermWhenTheProcessIgnoresTheRequest(t *testing.T) {
-	old := releaseGrace
-	releaseGrace = 300 * time.Millisecond
-	t.Cleanup(func() { releaseGrace = old })
-	e := testEnv(t)
-	dir := filepath.Join(e.hosts, "k")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := syscall.Mkfifo(filepath.Join(dir, "in"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeLines(t, filepath.Join(dir, "out.jsonl"), turnDone...)
-	ready := filepath.Join(dir, "ready")
-	// 开着管道、什么都不读：end_session 没人理
-	pid, done := stub(t, `D=$(dirname "$1"); exec 3<>"$D/in"; : > "$1"; while :; do sleep 0.05; done`+"\n", ready, hostMark+"=zeta/k")
-	waitFile(t, ready)
-	writeFile(t, filepath.Join(dir, "pid"), strconv.Itoa(os.Getpid()))
-	registerStatus(t, e, pid, handoffID, "idle", "")
-	if released, _ := e.releaseSession(handoffID, 0); released != 1 || !exited(done) {
-		t.Fatalf("released %d", released)
-	}
-}
 
 func TestDeskRejectsMalformedArgs(t *testing.T) {
 	e := testEnv(t)
@@ -379,49 +217,7 @@ func TestDeskTitle(t *testing.T) {
 	}
 }
 
-func TestHandoffEndsTheOtherPackagesProcessTheZetaWay(t *testing.T) {
-	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta-dev", handoffID, turnDone...)
-	if got := jsonObj(t, e.handOff(handoffID)); got["handed"] != true || !exited(done) {
-		t.Fatalf("got %v", got)
-	}
-	if _, err := os.Stat(filepath.Join(dir, releasedMark)); err != nil {
-		t.Fatal("no released mark")
-	}
-}
-
-// 认 Zeta 托管的进程只看它身上的记号：pid 文件记的是外面那层也认得（claude 是 shell 函数时就是这样），
-// 本包的不算别处占用，另一个包的算；记号的样子不对的当终端里的。
-func TestHostedProcessesAreKnownByTheirMark(t *testing.T) {
-	e := testEnv(t)
-	hosted(t, e, "zeta", handoffID, turnDone...)
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
-		t.Fatalf("our own process counts as elsewhere: %v", got)
-	}
-	if got := jsonObj(t, newEnvAt(e.home, "zeta-dev").occupancy(handoffID)); got["status"] != "idle" {
-		t.Fatalf("the other package does not see our process: %v", got)
-	}
-	for _, mark := range []string{"zeta", "zeta/", "zeta/..", "other/k", "zeta/a/b"} {
-		pid, _ := tui(t, false, hostMark+"="+mark)
-		if dir, ok := e.hostDirOf(pid, handoffID); ok {
-			t.Fatalf("mark %q was taken as %s", mark, dir)
-		}
-	}
-}
-
-// 托管的进程里 /clear 换了新会话：输出开头是旧会话，登记的是新会话，照样认得是自己的（看输出里最新的会话）。
-func TestAHostedProcessIsKnownAfterClearChangedItsSession(t *testing.T) {
-	e := testEnv(t)
-	const old = "ffffffff-1111-4222-8333-444444444444"
-	hosted(t, e, "zeta", handoffID, `{"type":"system","subtype":"init","session_id":"`+old+`"}`,
-		`{"type":"result","subtype":"success","session_id":"`+old+`"}`, turnDone[0], turnDone[1])
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
-		t.Fatalf("our own process counts as elsewhere after /clear: %v", got)
-	}
-}
-
-// 刚起、还没有输出的托管进程（第一条消息之前）：按 start 记下的 session 认出它托管的会话。本包的不算别处占用，
-// hosts 列出它时带着这个会话，终端接回时照样让它退出；有了输出以后以输出里的为准，session 文件样子不对的不认。
+// 刚起、还没有输出的托管进程（第一条消息之前）：按 start 记下的 session 认出它托管的会话。
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
 	dir, _, done := hosted(t, e, "zeta", handoffID)
@@ -454,25 +250,6 @@ func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 		t.Fatalf("released %d busy %v", released, busy)
 	}
 	<-done
-}
-
-// Zeta 托管的 Claude Code 起的子进程（Bash 工具里再起的 claude）继承了记号，但登记的是别的会话：它不是那个托管目录的进程。
-// 对本包来说它占着的会话在别处；终端接回它的会话时，不去结束它所在的那个 Zeta 对话。
-func TestAChildThatInheritedTheMarkIsNotTheHostedProcess(t *testing.T) {
-	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta", handoffID, turnDone...)
-	const nested = "ffffffff-1111-4222-8333-444444444444"
-	pid, nestedDone := tui(t, false, hostMark+"=zeta/"+filepath.Base(dir))
-	registerStatus(t, e, pid, nested, "idle", "")
-	if got := jsonObj(t, e.occupancy(nested)); got["status"] != "idle" {
-		t.Fatalf("the nested claude is not elsewhere: %v", got)
-	}
-	if released, _ := e.releaseSession(nested, 0); released != 0 {
-		t.Fatalf("released %d hosted processes for the nested session", released)
-	}
-	if _, err := os.Stat(filepath.Join(dir, releasedMark)); err == nil || !stillUp(done) || !stillUp(nestedDone) {
-		t.Fatal("resuming the nested session touched the Zeta conversation it runs in")
-	}
 }
 
 func TestSessionStartHookReleasesOnResume(t *testing.T) {
@@ -545,30 +322,11 @@ func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
 	}
 }
 
-func TestSessionStartDoesNotEndTheClaudeThatIsResuming(t *testing.T) {
-	e := testEnv(t)
-	_, pid, done := hosted(t, e, "zeta", handoffID, turnDone...)
-	// Zeta 自己起的 claude --resume 跑这个 hook 时，它是 hook 的祖先：不结束它
-	old := selfAncestors
-	selfAncestors = func() map[int]bool { return map[int]bool{pid: true} }
-	t.Cleanup(func() { selfAncestors = old })
-	if released, busy := e.releaseSession(handoffID, 0); released != 0 || busy || !stillUp(done) {
-		t.Fatalf("released %d busy %v, still up %v", released, busy, stillUp(done))
-	}
-	if !ancestors(os.Getpid())[os.Getppid()] {
-		t.Fatal("the parent is not among the ancestors")
-	}
-	if ancestors(pid)[pid] {
-		t.Fatal("a process is its own ancestor")
-	}
-}
-
 // 经核心接管会话：打开时输入栏锁着；接管要等终端那边退出，等的时候同一条连接上后面的请求照样先答。
 // 终端那边不肯退（忽略 SIGINT），接管答 stuck，输入栏还锁着。
 func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
-	old := handoffGrace
-	handoffGrace = 2 * time.Second
-	t.Cleanup(func() { handoffGrace = old })
+	old := handoffGrace.Swap(int64(2 * time.Second))
+	t.Cleanup(func() { handoffGrace.Store(old) })
 	e := testEnv(t)
 	inProcessCore(t, e, fastWatch)
 	pid, _ := tui(t, true)

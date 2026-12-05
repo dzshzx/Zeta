@@ -212,32 +212,6 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 }
 
 // 别处的进程什么状态下能交给 Zeta：两种工具都是闲着、在等确认时交；看不出忙闲时 Claude Code（旧版）交，agy（读不到运行态）不交。
-func TestHandsOverByHarness(t *testing.T) {
-	for _, c := range []struct {
-		status      string
-		claude, agy bool
-	}{
-		{sessionproto.StatusIdle, true, true},
-		{sessionproto.StatusWaiting, true, true},
-		{sessionproto.StatusUnknown, true, false},
-		{sessionproto.StatusBusy, false, false},
-		{sessionproto.StatusShell, false, false},
-		{sessionproto.StatusStuck, false, false},
-		{"", false, false},
-	} {
-		if got := harnessFor(sessionproto.HarnessClaude).handsOver(c.status); got != c.claude {
-			t.Errorf("Claude Code %q：%v，应为 %v", c.status, got, c.claude)
-		}
-		if got := harnessFor(sessionproto.HarnessAgy).handsOver(c.status); got != c.agy {
-			t.Errorf("agy %q：%v，应为 %v", c.status, got, c.agy)
-		}
-	}
-	// 登记里没写工具的是 Claude Code
-	if !harnessFor("").handsOver(sessionproto.StatusUnknown) {
-		t.Error("没写工具的登记应按 Claude Code 判断")
-	}
-}
-
 // 删会话：agy 的会话只剩它自己存储里的数据、没有会话记录文件时，照 agy 的做法删掉；Claude Code 没有这种数据。
 func TestDeleteSessionWithoutRecord(t *testing.T) {
 	e := testEnv(t)

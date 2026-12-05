@@ -27,16 +27,6 @@ func procStat(pid int) (start string, state byte, ok bool) {
 	return fields[19], fields[0][0], true
 }
 
-// procParent 是进程的父进程号（/proc/<pid>/stat 第 4 项）；进程不在了时 ok 为假。
-func procParent(pid int) (int, bool) {
-	fields := procStatFields(pid)
-	if len(fields) < 2 {
-		return 0, false
-	}
-	ppid, err := strconv.Atoi(fields[1])
-	return ppid, err == nil
-}
-
 // procStatFields 是 /proc/<pid>/stat 里进程名（括号）之后的各项：[0] 是第 3 项（状态）。读不了时是 nil。
 func procStatFields(pid int) []string {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")

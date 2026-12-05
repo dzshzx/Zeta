@@ -3,20 +3,18 @@ package main
 import (
 	"bytes"
 	"cmp"
-	"encoding/json"
 	"errors"
 	"io"
 	"maps"
-	"math"
 	"os"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -399,31 +397,15 @@ type sessionMarks struct {
 }
 
 func (e *env) sessionMarks() sessionMarks {
-	external, live := map[string]bool{}, map[string]bool{}
-	for _, r := range e.registeredSessions() {
-		id, ok := r.session.(string)
-		if !ok {
-			continue
-		}
-		live[id] = true
-		if !e.ownHost(r) {
-			external[id] = true
-		}
-	}
+	live, external := e.occupancyManager().SessionMarks()
 	return sessionMarks{external: external, live: live, archived: e.archivedSessions(), pinned: e.pinnedSessions(),
 		order: e.sessionOrder()}
 }
 
-// liveSessions 是有活着的进程的会话 id。不查进程归哪个托管目录（那要读进程的环境和记录末尾）：
+// liveSessions 是有活着的进程的会话 id。不查进程归哪个托管目录和忙闲：
 // 会话列表的订阅每 poll 拿它核对进程有没有起来、结束（sessionWatch.run）。
 func (e *env) liveSessions() map[string]bool {
-	live := map[string]bool{}
-	for _, r := range e.registrations(false, false) {
-		if id, ok := r.session.(string); ok {
-			live[id] = true
-		}
-	}
-	return live
+	return e.occupancyManager().LiveSessions()
 }
 
 // liveKey 是 live 里的会话 id 排好序连成的一串，比两次核对的结果用。
@@ -628,243 +610,14 @@ func deleteClaudeRecord(e *env, path string) (deletedRecord, error) {
 	return deletedRecord{File: path, Dir: cleaned}, nil
 }
 
-// registered 是 Claude Code 某个进程登记的会话。
-type registered struct {
-	pid     int
-	start   string // 进程的启动时刻（procStart）
-	session any
-	status  string // Claude Code 报的忙闲：idle、busy（正在跑一轮）、shell（在跑 ! 命令）、waiting（在等确认）；旧版没有，是空串
-	waiting string // status 是 waiting 时在等什么（waitingFor），没有是空串
-	host    string // 托管它的 Zeta 托管目录（hostDirOf），不是 Zeta 托管的是空串
-	// entrypoint 是 Claude Code 登记的入口：终端界面是 cli，被程序经 stream-json 托管的是 sdk-cli（Zeta 托管的就是），
-	// 还有 claude-vscode、claude-desktop、sdk-ts 等（2.1.330）；旧版没有，是空串
-	entrypoint string
-	harness    string // sessionproto.HarnessClaude（空串也按 claude）或 sessionproto.HarnessAgy
-}
+// hostMark 是托管进程环境变量名，值是 <包的目录名>/<托管目录名>（比如 zeta-dev/abc）。
+const hostMark = occupancy.HostMark
 
-// hostMark 是 zeta_host.sh 给它起的 Claude Code 设的环境变量，值是 <包的目录名>/<托管目录名>（比如 zeta-dev/abc），
-// 为什么按它认、不按 pid 文件认见 zeta_host.sh 开头 pid 一项。zeta_host.sh、helper/accounts 照同一个样子认：
-// 包名以 zeta 开头，托管目录名不空、不含 /、不以 . 开头。
-const hostMark = "ZETA_HOST"
+// hostSessionNow 是托管目录 dir 当前承载的会话号。
+func hostSessionNow(dir string) string { return occupancy.HostSessionNow(dir) }
 
-// hostDirOf 是登记的进程（pid、会话 session）所属的托管目录（~/.cache/<包>/hosts/<名字>，两个包都认）。
-// 记号会传给 Claude Code 起的子进程（Bash 工具里的命令、里面再起的 claude），所以还要会话对得上：
-// 托管目录现在的会话（hostSessionNow）就是登记的会话，才是那个目录托管的 Claude Code。不是时 ok 为假。
-func (e *env) hostDirOf(pid int, session any) (string, bool) {
-	mark, ok := procEnv(pid, hostMark)
-	if !ok {
-		return "", false
-	}
-	pkg, key, ok := strings.Cut(mark, "/")
-	if !ok || !strings.HasPrefix(pkg, "zeta") || key == "" || key[0] == '.' || strings.Contains(key, "/") {
-		return "", false
-	}
-	dir := joinPath(newEnvAt(e.home, pkg).hosts, key)
-	if s, _ := session.(string); s == "" || hostSessionNow(dir) != s {
-		return "", false
-	}
-	return dir, true
-}
-
-// hostSessionNow 是托管目录 dir 的 Claude Code 现在的会话：输出里最后一个 session_id（lastSessionID）；
-// 还没有输出（第一条消息之前）时是 start 记下的要接着的会话（startedSession）。都没有时是空串。
-func hostSessionNow(dir string) string {
-	if s := lastSessionID(joinPath(dir, "out.jsonl")); s != "" {
-		return s
-	}
-	return startedSession(dir)
-}
-
-// startedSession 是 zeta_host.sh start 接着旧会话（--resume、不分支）时在托管目录 dir 里写下的会话号（session 文件）；
-// 没有、样子不对时是空串。
-func startedSession(dir string) string {
-	if s := readText(joinPath(dir, "session")); isSessionID(s) {
-		return s
-	}
-	return ""
-}
-
-// lastSessionID 是输出日志 path 里最后一个 session_id。同一个进程里会换会话（/clear），所以取最后的、不取开头的；
-// 每个事件行都带 session_id，读最后 64 KB 就够。还没有输出、读不了时是空串。
-func lastSessionID(path string) string {
-	f, err := openFile(path)
-	if err != nil {
-		return ""
-	}
-	defer f.Close()
-	size, err := f.Seek(0, io.SeekEnd)
-	if err != nil {
-		return ""
-	}
-	start := max(0, size-65536)
-	buf := make([]byte, size-start)
-	n, err := f.ReadAt(buf, start)
-	if err != nil && err != io.EOF {
-		return ""
-	}
-	found := sessionInArgv.FindAllSubmatch(buf[:n], -1)
-	if len(found) == 0 {
-		return ""
-	}
-	return string(found[len(found)-1][1])
-}
-
-// ownHost：登记的进程是本包托管的。
-func (e *env) ownHost(r registered) bool {
-	return strings.HasPrefix(r.host, e.hosts+"/")
-}
-
-// registeredSessions：Claude Code 每个进程都在 ~/.claude/sessions/<pid>.json 登记自己的会话（stream-json 的也一样）。
-// 给出进程还活着的；pid 被别的进程复用了（启动时刻对不上）的不算。不查 agy 的 SQLite 忙闲。
-func (e *env) registeredSessions() []registered { return e.registrations(true, false) }
-
-// registeredSessionsWithStatus 同 registeredSessions，但会为 agy 进程查 SQLite 忙闲（仅 occupied、activeSession 需要）。
-func (e *env) registeredSessionsWithStatus() []registered { return e.registrations(true, true) }
-
-// registrations 同 registeredSessions；withHost 为假时不查 host，withStatus 为假时不查忙闲（agy 的要查 SQLite）。
-func (e *env) registrations(withHost, withStatus bool) []registered {
-	var out []registered
-	for _, h := range harnesses {
-		out = append(out, h.registrations(e, withHost, withStatus)...)
-	}
-	return out
-}
-
-// claudeRegistrations 是 Claude Code 在 ~/.claude/sessions 登记的、进程还在跑的会话。
-func (e *env) claudeRegistrations(withHost bool) []registered {
-	var out []registered
-	for _, name := range globNames(e.sessions, false, func(n string) bool { return strings.HasSuffix(n, ".json") }) {
-		info := readJSONObject(joinPath(e.sessions, name))
-		pid, ok := jsonInt(info["pid"])
-		if info == nil || !ok {
-			continue
-		}
-		started, ok := procStart(pid)
-		if !ok {
-			continue
-		}
-		if mark := info["procStart"]; truthy(mark) && plainText(mark) != started {
-			continue
-		}
-		var host string
-		if withHost {
-			host, _ = e.hostDirOf(pid, info["sessionId"])
-		}
-		out = append(out, registered{pid: pid, start: started, session: info["sessionId"],
-			status: asString(info["status"]), waiting: asString(info["waitingFor"]), host: host,
-			entrypoint: asString(info["entrypoint"])})
-	}
-	return out
-}
-
-// agyRegistrations 是在跑的 agy 进程占着的会话，两条来源并起来：
-//   - 开着 presence/<会话号>.lock 的进程（agystore.ActiveHolders）：终端里自己开的 agy 靠它认。
-//   - 两个包的托管记录里还在跑的 agy（hostedAgyRegistrations）：Zeta 经 ACP 起的 agy 不开 presence 下的任何文件
-//     （agy 1.5.20 实测，zeta-helper agy-bridge → agy acp → agy acp --worker 都没开），只能按 Zeta 自己的记录认。
-//
-// presence 那条已认出托管目录（withHost 为真时）的，不再按记录重复加；withHost 为假时同一个会话可能出现两次，只看会话号的用处不受影响。
-func (e *env) agyRegistrations(withHost, withStatus bool) []registered {
-	var out []registered
-	seen := map[string]bool{}
-	for _, h := range agystore.ActiveHolders(e.agy, "") {
-		var host string
-		if withHost {
-			host, _ = e.hostDirOf(h.PID, h.Session)
-		}
-		ep := h.Entrypoint
-		if host == "" && ep != "cli" {
-			ep = sessionproto.AppAgy
-		}
-		var status string
-		if withStatus {
-			status = agystore.SessionRunStatus(e.agy, h.Session)
-		}
-		out = append(out, registered{
-			pid:        h.PID,
-			start:      h.Start,
-			session:    h.Session,
-			status:     status,
-			host:       host,
-			entrypoint: ep,
-			harness:    sessionproto.HarnessAgy,
-		})
-		if host != "" {
-			seen[host] = true
-		}
-	}
-	for _, r := range e.hostedAgyRegistrations() {
-		if seen[r.host] {
-			continue
-		}
-		if withStatus {
-			r.status = agystore.SessionRunStatus(e.agy, r.session.(string))
-		}
-		out = append(out, r)
-	}
-	return out
-}
-
-// hostedAgyRegistrations 是两个包的托管目录（allHostDirs）里 harness 为 agy、pid 文件记的进程（zeta-helper agy-bridge）还在跑、
-// 没留下退出码的（hostRunning）；会话是托管目录现在的会话（hostSessionNow），还不知道会话号的（新对话还没有输出）不算。
-// zeta_host.sh 的 held_elsewhere_agy 认另一个包托管的 agy 时是同一口径。
-func (e *env) hostedAgyRegistrations() []registered {
-	var out []registered
-	for _, dir := range e.allHostDirs() {
-		if readText(joinPath(dir, "harness")) != sessionproto.HarnessAgy {
-			continue
-		}
-		pid, known := readPid(joinPath(dir, "pid"))
-		if !hostRunning(dir, pid, known) {
-			continue
-		}
-		session := hostSessionNow(dir)
-		started, ok := procStart(pid)
-		if session == "" || !ok {
-			continue
-		}
-		out = append(out, registered{pid: pid, start: started, session: session, host: dir,
-			entrypoint: "sdk-cli", harness: sessionproto.HarnessAgy})
-	}
-	return out
-}
-
-// jsonInt 把登记文件里的 pid 转成整数：整数、写成小数的数（取整数部分）、写成数字的字符串。
-func jsonInt(v any) (int, bool) {
-	switch t := v.(type) {
-	case string:
-		n, err := strconv.Atoi(strings.TrimSpace(t))
-		return n, err == nil
-	case json.Number:
-		if n, err := t.Int64(); err == nil {
-			return int(n), true
-		}
-		f, err := t.Float64()
-		if err != nil || math.Abs(f) > 1<<62 {
-			return 0, false
-		}
-		return int(f), true
-	}
-	return 0, false
-}
-
-// outsideRegistrations 是本包之外（终端里的、另一个包托管的）的进程登记的、带会话 id 的那些：侧栏标“在别处运行”、end 结束的都是它们。
-func (e *env) outsideRegistrations() []registered {
-	return e.outsideRegistrationsFrom(e.registeredSessions())
-}
-
-func (e *env) outsideRegistrationsWithStatus() []registered {
-	return e.outsideRegistrationsFrom(e.registeredSessionsWithStatus())
-}
-
-func (e *env) outsideRegistrationsFrom(all []registered) []registered {
-	var out []registered
-	for _, r := range all {
-		if _, ok := r.session.(string); ok && !e.ownHost(r) {
-			out = append(out, r)
-		}
-	}
-	return out
-}
+// startedSession 是托管目录 dir 启动时记下的会话号。
+func startedSession(dir string) string { return occupancy.StartedSession(dir) }
 
 // readJSONObject 读一个 JSON 对象文件；读不了、不是合法 UTF-8、不是对象时为 nil。
 func readJSONObject(path string) obj {
