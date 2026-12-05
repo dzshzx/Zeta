@@ -34,18 +34,14 @@ type pathResult struct {
 // pathCheckDelay 是输入停下来多久才查（同 Kotlin 版的 350 毫秒）；测试里是 0。
 var pathCheckDelay = 350 * time.Millisecond
 
-// pathCheckWait、pathCheckResolve 供测试替换以确定性验证防抖跳过旧校验。
-var (
-	pathCheckWait    func(context.Context, time.Duration) bool
-	pathCheckResolve = resolvePath
-)
+// pathCheckResolve 供测试替换以记录远端校验调用。
+var pathCheckResolve = resolvePath
 
 func (a *Page) openPathDialog() {
 	d := &a.path
 	d.scope.Close()
 	d.scope = a.scope.Child()
 	d.slot = d.scope.Slot()
-	d.slot.Wait = pathCheckWait
 	d.open = true
 	d.input = ""
 	d.checked = ""

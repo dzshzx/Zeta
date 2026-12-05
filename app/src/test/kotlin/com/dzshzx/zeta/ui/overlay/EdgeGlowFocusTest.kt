@@ -31,13 +31,13 @@ class EdgeGlowFocusTest {
     @Test
     fun glowsOnlyWhileActingOnTheMainScreen() {
         val hub = Fixtures.readyHub(app)
-        hub.openBridged("workstation") { false }
+        hub.phoneHost.openBridged("workstation") { false }
         val client = hub.bridgeFoci.single { it.key == "workstation" }
         val phone = client.phone
         fun glow() = EdgeGlowHost.glowPhase(hub.alerts.overlayFocus)
 
         assertNull("没有胶囊：不亮", glow())
-        hub.onBridgeCall("workstation", started = true)
+        hub.phoneHost.onBridgeCall("workstation", started = true)
         assertNull("还没动手：不亮", glow())
 
         phone.reportCall(null, "tap", JsonObject(emptyMap()))
@@ -60,7 +60,7 @@ class EdgeGlowFocusTest {
         assertEquals("暂停着：照亮", OverlayPhase.PAUSED, glow())
         client.resume()
 
-        hub.onBridgeCall("workstation", started = false)
+        hub.phoneHost.onBridgeCall("workstation", started = false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull("胶囊收起：灭", glow())
     }

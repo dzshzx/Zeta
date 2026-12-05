@@ -29,7 +29,7 @@ class BridgeFocusTest {
     private fun idle(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
     private fun ConversationHub.client(key: String = "workstation"): BridgeFocus {
-        openBridged(key) { false }
+        phoneHost.openBridged(key) { false }
         return bridgeFoci.single { it.key == key }
     }
 
@@ -38,7 +38,7 @@ class BridgeFocusTest {
         val hub = Fixtures.readyHub(app)
         val client = hub.client()
         assertNull("连上还没调用：不显示", hub.alerts.overlayFocus)
-        hub.onBridgeCall("workstation", started = true)
+        hub.phoneHost.onBridgeCall("workstation", started = true)
         val focus = hub.alerts.overlayFocus
         assertSame(client, focus)
         focus!!
@@ -46,7 +46,7 @@ class BridgeFocusTest {
         assertEquals("电脑正在操作", focus.thought)
         assertEquals(OverlayPhase.RUNNING, focus.phase)
         assertFalse("外部客户端不能补充、不能在 Zeta 里打开", focus.inZeta)
-        hub.onBridgeCall("workstation", started = false)
+        hub.phoneHost.onBridgeCall("workstation", started = false)
         assertSame("调用之间的空档里还在", client, hub.alerts.overlayFocus)
         assertEquals("等待下一步", focus.step)
         idle(BridgeFocus.LINGER_MS - 1_000)
@@ -59,11 +59,11 @@ class BridgeFocusTest {
     fun newCallRestartsTheLinger() {
         val hub = Fixtures.readyHub(app)
         val client = hub.client()
-        hub.onBridgeCall("workstation", true)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(20_000)
-        hub.onBridgeCall("workstation", true)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(20_000)
         assertSame("从最后一个调用结束算", client, hub.alerts.overlayFocus)
         idle(11_000)
@@ -74,12 +74,12 @@ class BridgeFocusTest {
     fun twoCallsAtOnceLingerAfterTheLast() {
         val hub = Fixtures.readyHub(app)
         val client = hub.client()
-        hub.onBridgeCall("workstation", true)
-        hub.onBridgeCall("workstation", true)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame("还有一个在处理", client, hub.alerts.overlayFocus)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull(hub.alerts.overlayFocus)
     }
@@ -88,9 +88,9 @@ class BridgeFocusTest {
     fun pausedStaysUntilResumedOrStopped() {
         val hub = Fixtures.readyHub(app)
         val client = hub.client()
-        hub.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", true)
         client.pause()
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame("暂停着：下一个调用会卡在闸门前，要一直看得到", client, hub.alerts.overlayFocus)
         assertEquals(OverlayPhase.PAUSED, client.phase)
@@ -98,8 +98,8 @@ class BridgeFocusTest {
         client.resume()
         assertNull("继续了、又没有调用：收起", hub.alerts.overlayFocus)
 
-        hub.onBridgeCall("workstation", true)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", false)
         client.pause()
         client.stop()
         assertNull("停止：暂停解除、不再停留", hub.alerts.overlayFocus)
@@ -114,9 +114,9 @@ class BridgeFocusTest {
         val client = hub.client()
         hub.current.phone.pauseByUser()
         assertSame(hub.current.overlay, hub.alerts.overlayFocus)
-        hub.onBridgeCall("workstation", true)
+        hub.phoneHost.onBridgeCall("workstation", true)
         assertSame("外部客户端刚调用过，比对话近", client, hub.alerts.overlayFocus)
-        hub.onBridgeCall("workstation", false)
+        hub.phoneHost.onBridgeCall("workstation", false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertSame(hub.current.overlay, hub.alerts.overlayFocus)
         hub.current.phone.resumeByUser()
@@ -132,14 +132,14 @@ class BridgeFocusTest {
         assertEquals("同一个标识重连不另建", 2, hub.bridgeFoci.size)
         a.clock = { 1_000L }
         b.clock = { 2_000L }
-        hub.onBridgeCall("a", true)
+        hub.phoneHost.onBridgeCall("a", true)
         assertSame(a, hub.alerts.overlayFocus)
-        hub.onBridgeCall("b", true)
+        hub.phoneHost.onBridgeCall("b", true)
         assertSame("最近调用的那个", b, hub.alerts.overlayFocus)
         a.clock = { 3_000L }
-        hub.onBridgeCall("a", true)
+        hub.phoneHost.onBridgeCall("a", true)
         assertSame("按调用的时刻挑，不按连上的先后", a, hub.alerts.overlayFocus)
-        hub.onBridgeCall("unknown", true)
+        hub.phoneHost.onBridgeCall("unknown", true)
         assertSame("没连过的标识不算", a, hub.alerts.overlayFocus)
     }
 

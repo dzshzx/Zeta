@@ -24,21 +24,21 @@ class BridgeClientsTest {
     @Test
     fun sameKeyGetsItsOwnPhoneToolsBackAcrossConnections() {
         val hub = Fixtures.readyHub(app)
-        val first = hub.openBridged("bridge-test") { false }
+        val first = hub.phoneHost.openBridged("bridge-test") { false }
         // 一次调用结束、连接断开后再连
-        hub.onBridgeCall("bridge-test", started = true)
-        hub.onBridgeCall("bridge-test", started = false)
-        assertSame(first, hub.openBridged("bridge-test") { false })
-        val other = hub.openBridged("other") { false }
+        hub.phoneHost.onBridgeCall("bridge-test", started = true)
+        hub.phoneHost.onBridgeCall("bridge-test", started = false)
+        assertSame(first, hub.phoneHost.openBridged("bridge-test") { false })
+        val other = hub.phoneHost.openBridged("other") { false }
         assertNotSame("换一个标识是另一份手机工具", first, other)
-        assertSame(other, hub.openBridged("other") { false })
+        assertSame(other, hub.phoneHost.openBridged("other") { false })
         assertEquals(listOf("bridge-test", "other"), hub.bridgeFoci.map { it.key })
     }
 
     @Test
     fun bridgedPhoneToolsAreNotTheConversationsOnes() {
         val hub = Fixtures.readyHub(app)
-        val bridged = hub.openBridged("workstation") { false }
+        val bridged = hub.phoneHost.openBridged("workstation") { false }
         assertNotSame(hub.current.phone, bridged)
     }
 }

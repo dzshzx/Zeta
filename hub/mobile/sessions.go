@@ -222,7 +222,7 @@ func (c *Core) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
 	if len(ids) > 0 {
 		c.sidebar.forgottenDrafts = append(c.sidebar.forgottenDrafts, ids...)
 	}
-	return c.comp().forgetDraftKeys(ids)
+	return c.comp().drafts().Forget(ids)
 }
 
 // find 找列着的会话（搜索结果、归档的也算）。

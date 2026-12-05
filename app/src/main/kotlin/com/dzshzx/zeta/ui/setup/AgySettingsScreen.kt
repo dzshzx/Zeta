@@ -25,12 +25,8 @@ import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -237,7 +233,6 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         rememberSaveable(backend, stateSaver = AgySettingsBaselineSaver) { mutableStateOf(null) }
     var draft by
         rememberSaveable(backend, stateSaver = AgySettingsDraftSaver) { mutableStateOf(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
 
     val models = hub.modelChoices(backend, Harnesses.AGY).models
     val candidates =
@@ -275,33 +270,15 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         }
     }
 
-    val leave = { if (dirty) confirmLeave = true else onBack() }
-    BackHandler(enabled = dirty && !confirmLeave) { confirmLeave = true }
-
-    MiuixPage(
+    EditorPage(
         title = Strings.setupAgySettingsTitle(),
-        onBack = leave,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Ok,
-                contentDescription = Strings.setupClaudeSave(),
-                enabled = dirty && !working,
-                busy = working,
-                onClick = ::save,
-            )
-        },
-        dialogs = {
-            AgySettingsDialogs(
-                notice = state.notice,
-                onDismissNotice = { state.notice = null },
-                confirmLeave = confirmLeave,
-                onConfirmLeave = {
-                    confirmLeave = false
-                    onBack()
-                },
-                onDismissLeave = { confirmLeave = false },
-            )
-        },
+        dirty = dirty,
+        canSave = dirty && !working,
+        saving = working,
+        onSave = ::save,
+        onBack = onBack,
+        saveDescription = Strings.setupClaudeSave(),
+        dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
         agySettingsBody(
             base = baseline,
@@ -329,26 +306,6 @@ private fun shouldSyncLoaded(
     draft: AgySettingsDraft?,
     dirty: Boolean,
 ): Boolean = loaded != null && (baseline == null || draft == null || (!dirty && loaded != baseline))
-
-@Composable
-private fun AgySettingsDialogs(
-    notice: ConfigNotice?,
-    onDismissNotice: () -> Unit,
-    confirmLeave: Boolean,
-    onConfirmLeave: () -> Unit,
-    onDismissLeave: () -> Unit,
-) {
-    ConfigNoticeDialog(notice, onDismissNotice)
-    ConfirmDialog(
-        show = confirmLeave,
-        title = Strings.setupClaudeDiscardTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
-        destructive = true,
-        onConfirm = onConfirmLeave,
-        onDismissRequest = onDismissLeave,
-    )
-}
 
 private fun LazyListScope.agySettingsBody(
     base: AgySettings?,

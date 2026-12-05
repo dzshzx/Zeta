@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
@@ -84,7 +85,7 @@ internal fun PermissionHealthScreen(
             }
         }
         item(key = "grant") {
-            // 一键授予经 root 逐项改系统设置（做法见 PermissionHealth.fixWithRoot）：电池白名单并解除后台限制、MIUI 后台弹出界面、
+            // 一键授予经 root 逐项改系统设置（做法见 PermissionHealthCore.fixWithRoot）：电池白名单并解除后台限制、MIUI 后台弹出界面、
             // 通知、无障碍（只在系统列表末尾加上 Zeta，别的服务原样保留）、通知历史、精确闹钟、自启动、通知使用权（有开着的通知触发规则时）、
             // 麦克风、健康连接的读权限。摘要只写几项，是哪几项看上面各行的状态
             PreferenceGroup(footer = Strings.settingsPermGrantFooter()) {
@@ -184,7 +185,8 @@ private suspend fun grantWithRoot(context: Context, fixable: List<PermissionItem
     withContext(Dispatchers.IO) {
         fixable
             .filterNot { entry ->
-                runCatching { PermissionHealth.fixWithRoot(context, entry.id) }.getOrDefault(false)
+                runCatching { PermissionHealthCore.fixWithRoot(context, entry.id) }
+                    .getOrDefault(false)
             }
             .size
     }
@@ -208,7 +210,7 @@ internal suspend fun fixPermission(context: Context, id: PermissionId, tryRoot: 
     val ok =
         tryRoot &&
             withContext(Dispatchers.IO) {
-                runCatching { PermissionHealth.fixWithRoot(context, id) }.getOrDefault(false)
+                runCatching { PermissionHealthCore.fixWithRoot(context, id) }.getOrDefault(false)
             }
     if (!ok) openPermissionSettings(context, id)
 }

@@ -290,7 +290,7 @@ func (c *Core) Close() {
 		<-c.loopDone
 		// 核心循环停了，不会再交新的存盘：等已经交出去的草稿写完，进程收掉时最后一次改动不丢、图片不写到一半
 		if c.composer != nil && c.composer.book != nil {
-			c.composer.book.writes.Wait()
+			c.composer.book.Wait()
 		}
 	})
 }

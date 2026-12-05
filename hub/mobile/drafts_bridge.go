@@ -97,7 +97,7 @@ func init() {
 	})
 	blocking("drafts.image", func(c *Core, p draftImageReadParams) (any, error) {
 		var store *settings.Drafts
-		c.Do(func() { store = c.comp().drafts().store })
+		c.Do(func() { store = c.comp().drafts().Store() })
 		data, err := store.Image(p.ID)
 		if err != nil {
 			return nil, err
@@ -124,10 +124,6 @@ func init() {
 func (m *composer) draftsReply() DraftsReply {
 	kept, previews := m.drafts().List()
 	return DraftsReply{Drafts: kept, Previews: previews}
-}
-
-func (m *composer) forgetDraftKeys(keys []string) (wait func()) {
-	return m.drafts().Forget(keys)
 }
 
 func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
@@ -210,7 +206,7 @@ func (c *Core) rekeyDraftBlocking(p draftRekeyParams) (DraftsReply, error) {
 }
 
 func (c *Core) forgetDraftsBlocking(keys []string) (DraftsReply, error) {
-	return c.draftOp(func(m *composer) func() { return m.forgetDraftKeys(keys) }), nil
+	return c.draftOp(func(m *composer) func() { return m.drafts().Forget(keys) }), nil
 }
 
 func (c *Core) uploadComposerFile(p composerUploadParams) (ComposerUploadReply, error) {

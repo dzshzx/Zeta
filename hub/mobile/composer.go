@@ -56,19 +56,9 @@ type composer struct {
 	taking bool   // 正在取撤回的那条
 	took   string // 取过的那条的 uuid
 
-	book        *draftBook
+	book        *comp.DraftBook
 	harnessTool string
 	harness     *hub.ModelHarness
-}
-
-type draftWrites struct{ book *comp.DraftBook }
-
-func (w draftWrites) Wait() { w.book.Wait() }
-
-type draftBook struct {
-	*comp.DraftBook
-	store  *settings.Drafts
-	writes draftWrites
 }
 
 func (m *composer) runner() comp.Runner {
@@ -204,18 +194,17 @@ func (m *composer) send(text string) bool {
 
 // ---- 草稿（复用 hub/composer.DraftBook）----
 
-func (m *composer) drafts() *draftBook {
+func (m *composer) drafts() *comp.DraftBook {
 	if m.book == nil {
 		store, err := settings.OpenDrafts(m.core.hub.Settings().DraftsDir())
 		if err != nil {
 			log.Printf("zeta: 读草稿：%v", err)
 		}
-		book := comp.NewDraftBook(comp.DraftBookOptions{
+		m.book = comp.NewDraftBook(comp.DraftBookOptions{
 			Store:     store,
 			Runner:    m.runner(),
 			AutoTimer: true,
 		})
-		m.book = &draftBook{DraftBook: book, store: store, writes: draftWrites{book: book}}
 	}
 	return m.book
 }

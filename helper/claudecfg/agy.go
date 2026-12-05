@@ -81,13 +81,9 @@ func agyDefaultsOf(s *object) Defaults {
 	}
 }
 
-func (st *Store) agyDefaults(ctx context.Context, s *object) Defaults {
+func agyDefaultsWithCatalog(s *object, cat agystore.ModelCatalog) Defaults {
 	d := agyDefaultsOf(s)
-	if d.Model == "" {
-		return d
-	}
-	cat := st.agyCatalog(ctx)
-	if len(cat.Models) == 0 {
+	if d.Model == "" || len(cat.Models) == 0 {
 		return d
 	}
 	if baseID, effort, known := cat.ResolveSetting(d.Model); known {
@@ -95,6 +91,14 @@ func (st *Store) agyDefaults(ctx context.Context, s *object) Defaults {
 		d.Effort = effort
 	}
 	return d
+}
+
+func (st *Store) agyDefaults(ctx context.Context, s *object) Defaults {
+	d := agyDefaultsOf(s)
+	if d.Model == "" {
+		return d
+	}
+	return agyDefaultsWithCatalog(s, st.agyCatalog(ctx))
 }
 
 // setAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。

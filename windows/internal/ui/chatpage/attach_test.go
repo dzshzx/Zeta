@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -309,19 +308,10 @@ func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
-	var waits atomic.Int32
-	origWait, origResolve := pathCheckWait, pathCheckResolve
+	origResolve := pathCheckResolve
 	t.Cleanup(func() {
-		pathCheckWait = origWait
 		pathCheckResolve = origResolve
 	})
-	pathCheckWait = func(ctx context.Context, _ time.Duration) bool {
-		if waits.Add(1) == 1 {
-			close(firstEntered)
-			<-releaseFirst
-		}
-		return ctx.Err() == nil
-	}
 	var mu sync.Mutex
 	var checked []string
 	pathCheckResolve = func(check func(string) (hostlink.PathKind, error), path string) pathResult {
@@ -332,8 +322,17 @@ func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 	}
 
 	var wg sync.WaitGroup
+	var runs atomic.Int32
 	postCh := make(chan func(), 4)
 	f.app.run = func(fn func()) {
+		if runs.Add(1) == 1 {
+			wg.Go(func() {
+				close(firstEntered)
+				<-releaseFirst
+				fn()
+			})
+			return
+		}
 		wg.Go(fn)
 	}
 	f.app.post = func(fn func()) {
@@ -345,13 +344,13 @@ func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 	f.tt.Frame()
 	<-firstEntered
 
-	// 在第一次防抖休眠期间输入新路径，第二次直接完成
+	// 第一次防抖尚未跑完时输入新路径，第二次取消第一次并完成校验
 	f.app.path.input = "/srv/new.md"
 	f.tt.Frame()
 	apply := <-postCh
 	apply()
 
-	// 放行第一次防抖，它应当核对序号后直接返回，不调用远端校验
+	// 放行第一次防抖，它应当发现 ctx 已取消而直接返回，不调用远端校验
 	close(releaseFirst)
 	wg.Wait()
 

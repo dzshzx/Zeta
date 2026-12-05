@@ -317,7 +317,7 @@ internal class AppUpdates private constructor(private val app: Context) {
 
     /** 有手机工具调用正在执行。 */
     private fun busy(): Boolean =
-        (app as? Application)?.let { ConversationHub.get(it).phoneCallRunning() } ?: false
+        (app as? Application)?.let { ConversationHub.get(it).phoneHost.phoneCallRunning() } ?: false
 
     /** 删掉 update/ 下的旧文件：装好以后剩下的、下到一半的。 */
     private fun cleanDownloads() {

@@ -66,8 +66,8 @@ func TestDraftBookDebouncePollAndAutoTimer(t *testing.T) {
 			Store:     store,
 			Delay:     time.Second,
 			AutoTimer: true,
-			AfterFunc: func(_ time.Duration, fn func()) { timers = append(timers, fn) },
 		})
+		b.after = func(_ time.Duration, fn func()) { timers = append(timers, fn) }
 		now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 		b.Track("s1", "一", nil, nil, now)
 		b.Track("s1", "一二", nil, nil, now)

@@ -156,8 +156,8 @@ func (s *Scope) Slot() *Slot {
 // Slot 是单飞异步请求槽：同一槽发起新请求时自动取消旧请求的上下文，并丢弃旧请求的晚到回调。
 type Slot struct {
 	scope *Scope
-	// Wait 可选，替换防抖等待以便测试确定性控制；返回 false 表示已取消，跳过后续执行。
-	Wait func(ctx context.Context, d time.Duration) bool
+	// wait 仅同包测试用于替换防抖等待；返回 false 表示已取消，跳过后续执行。
+	wait func(ctx context.Context, d time.Duration) bool
 
 	mu     sync.Mutex
 	gen    uint64
@@ -207,17 +207,20 @@ func (sl *Slot) Debounce(delay time.Duration, work func(ctx context.Context) fun
 	if !ok {
 		return
 	}
-	wait := sl.Wait
+	wait := sl.wait
 	sl.scope.runner(func() func() {
 		defer cancel()
 		if wait != nil {
-			if !wait(ctx, delay) || ctx.Err() != nil {
+			if !wait(ctx, delay) {
 				return nil
 			}
 		} else if delay > 0 {
-			if !waitTimer(ctx, delay) || ctx.Err() != nil {
+			if !waitTimer(ctx, delay) {
 				return nil
 			}
+		}
+		if ctx.Err() != nil {
+			return nil
 		}
 		apply := work(ctx)
 		if apply == nil {

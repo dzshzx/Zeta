@@ -165,7 +165,7 @@ func TestSlotDebounceCancelsPendingWait(t *testing.T) {
 	firstWaitCanceled := make(chan struct{})
 	secondWaitRelease := make(chan struct{})
 	var waitCalls atomic.Int32
-	sl.Wait = func(ctx context.Context, _ time.Duration) bool {
+	sl.wait = func(ctx context.Context, _ time.Duration) bool {
 		if waitCalls.Add(1) == 1 {
 			close(firstWaiting)
 			<-ctx.Done()

@@ -29,8 +29,6 @@ type DraftBookOptions struct {
 	// AutoTimer 为真时，草稿变更自动启动定时器并在到期后回主循环写盘（移动端）；
 	// 为假时由调用方按帧调用 PollSave 推进防抖（桌面端）。
 	AutoTimer bool
-	// AfterFunc 可选替换 time.AfterFunc（供测试确定性驱动定时器）。
-	AfterFunc func(time.Duration, func())
 }
 
 // RestoreOptions 配置从盘上草稿恢复附件与图片时的行为。
@@ -146,16 +144,12 @@ func NewDraftBook(opts DraftBookOptions) *DraftBook {
 	if delay <= 0 {
 		delay = DraftSaveDelay
 	}
-	after := opts.AfterFunc
-	if after == nil {
-		after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
-	}
 	b := &DraftBook{
 		store:     opts.Store,
 		runner:    opts.Runner,
 		delay:     delay,
 		autoTimer: opts.AutoTimer,
-		after:     after,
+		after:     func(d time.Duration, fn func()) { time.AfterFunc(d, fn) },
 		records:   map[string]drafts.Draft{},
 		images:    map[string][]byte{},
 		live:      map[string]DraftSnapshot{},
@@ -361,9 +355,36 @@ func loadRestoredImages(store *settings.Drafts, images []drafts.Image, buildThum
 
 func checkMissingPaths(paths []string, check func(string) (hostlink.PathKind, error)) map[string]bool {
 	missing := map[string]bool{}
-	for _, entry := range paths {
-		if kind, err := check(entry); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
-			missing[entry] = true
+	if len(paths) == 0 {
+		return missing
+	}
+	if len(paths) == 1 {
+		if kind, err := check(paths[0]); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
+			missing[paths[0]] = true
+		}
+		return missing
+	}
+	const maxCheckConcurrency = 4
+	sem := make(chan struct{}, min(maxCheckConcurrency, len(paths)))
+	found := make([]bool, len(paths))
+	var wg sync.WaitGroup
+	for i, entry := range paths {
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(idx int, p string) {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			if kind, err := check(p); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
+				found[idx] = true
+			}
+		}(i, entry)
+	}
+	wg.Wait()
+	for i, isMissing := range found {
+		if isMissing {
+			missing[paths[i]] = true
 		}
 	}
 	return missing

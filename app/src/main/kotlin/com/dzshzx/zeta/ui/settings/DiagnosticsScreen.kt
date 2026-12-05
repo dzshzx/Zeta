@@ -32,6 +32,7 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagScripts
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.diag.DiagnosticsCore
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.LinuxProbe
@@ -88,21 +89,23 @@ internal fun DiagnosticsScreen(
     onBack: () -> Unit,
     // 截图测试换成假数据；平时本机版本走 Debian 探测，日志文件走核心 diag.*
     probeLoader: suspend () -> LinuxProbe? = {
-        withContext(Dispatchers.IO) { Diagnostics.probe(hub) }
+        withContext(Dispatchers.IO) { DiagnosticsCore.probe(hub) }
     },
     filesLoader: suspend (String) -> Result<List<LogFile>> = { backend ->
-        withContext(Dispatchers.IO) { Diagnostics.files(hub, backend) }
+        withContext(Dispatchers.IO) { DiagnosticsCore.files(hub, backend) }
     },
     tailLoader: suspend (String, LogFile) -> String? = { backend, file ->
-        withContext(Dispatchers.IO) { Diagnostics.tail(hub, backend, file) }
+        withContext(Dispatchers.IO) { DiagnosticsCore.tail(hub, backend, file) }
     },
     hubExitLog: HubExitLog = HubExitLog.shared,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val backends = Diagnostics.logBackends(hub)
-    var selectedBackend by rememberSaveable { mutableStateOf(Diagnostics.defaultLogBackend(hub)) }
-    if (selectedBackend !in backends) selectedBackend = Diagnostics.defaultLogBackend(hub)
+    val backends = DiagnosticsCore.logBackends(hub)
+    var selectedBackend by rememberSaveable {
+        mutableStateOf(DiagnosticsCore.defaultLogBackend(hub))
+    }
+    if (selectedBackend !in backends) selectedBackend = DiagnosticsCore.defaultLogBackend(hub)
 
     var reloads by remember { mutableIntStateOf(0) }
     var probe by remember { mutableStateOf<LinuxProbe?>(null) }

@@ -28,7 +28,7 @@ class SessionRekeyTest {
     ) {
         assertSame("后台对话", chat, hub.findConversation(id))
         assertNull("旧号下不再登记", hub.findConversation(old))
-        assertSame("手机工具", chat.phone, hub.phoneFor(id, chat.backend))
+        assertSame("手机工具", chat.phone, hub.phoneHost.phoneFor(id, chat.backend))
         assertSame("输入栏草稿", draft, hub.drafts.of(chat))
     }
 
@@ -43,7 +43,7 @@ class SessionRekeyTest {
         core.next("conv.send")
         // 发出了、会话号还没来：草稿按对话的 key 放着
         val draft = hub.drafts.of(chat)
-        assertSame(chat.phone, hub.phoneFor(chat.key, chat.backend))
+        assertSame(chat.phone, hub.phoneHost.phoneFor(chat.key, chat.backend))
 
         // 核心报来会话号（新对话的第一轮）
         core.state(open.conv) { it.copy(session = "s-first") }

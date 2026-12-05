@@ -340,7 +340,7 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	r := a.hub.Remote(x.ID)
 	a.edit.remote = r
 	if r == nil {
-		a.chat.ForgetModels(x.ID)
+		a.hub.ForgetModels(x.ID)
 		a.cfg = nil
 		return
 	}
@@ -354,10 +354,10 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			Run:      a.run,
 			Post:     a.post,
 			OnDefaultModel: func(model string) {
-				a.chat.SetDefaultModel(x.ID, tool, r, model)
+				a.hub.SetDefaultModel(x.ID, tool, r, model)
 			},
 			OnCLIChanged: func() {
-				a.chat.ForgetModels(x.ID)
+				a.hub.ForgetModels(x.ID)
 				a.edit.toolState(tool).models = chatpage.DeviceModels{}
 			},
 		})
