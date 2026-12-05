@@ -48,6 +48,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -162,24 +163,20 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 正在编辑哪条规则；[id] 为 null 是新建，[openId] 每次打开递增。 */
-private data class RuleTarget(val openId: Int, val id: String?)
-
-private val RuleTargetSaver =
-    listSaver<RuleTarget?, Any?>(
-        save = { if (it == null) emptyList() else listOf(it.openId, it.id) },
-        restore = { if (it.isEmpty()) null else RuleTarget(it[0] as Int, it[1] as String?) },
-    )
+private fun decodeTimeWindow(startSec: Int?, endSec: Int?): TimeWindow? =
+    if (startSec != null && endSec != null) {
+        TimeWindow(
+            LocalTime.ofSecondOfDay(startSec.toLong()),
+            LocalTime.ofSecondOfDay(endSec.toLong()),
+        )
+    } else {
+        null
+    }
 
 private val TimeWindowSaver =
     listSaver<TimeWindow, Int>(
         save = { listOf(it.start.toSecondOfDay(), it.end.toSecondOfDay()) },
-        restore = {
-            TimeWindow(
-                LocalTime.ofSecondOfDay(it[0].toLong()),
-                LocalTime.ofSecondOfDay(it[1].toLong()),
-            )
-        },
+        restore = { requireNotNull(decodeTimeWindow(it[0], it[1])) },
     )
 
 private val RuleDraftSaver =
@@ -205,17 +202,7 @@ private val RuleDraftSaver =
             )
         },
         restore = { s ->
-            val startSec = s[4] as Int?
-            val endSec = s[5] as Int?
-            val window =
-                if (startSec != null && endSec != null) {
-                    TimeWindow(
-                        LocalTime.ofSecondOfDay(startSec.toLong()),
-                        LocalTime.ofSecondOfDay(endSec.toLong()),
-                    )
-                } else {
-                    null
-                }
+            val window = decodeTimeWindow(s[4] as Int?, s[5] as Int?)
             RuleDraft(
                 name = s[0] as String,
                 packageName = s[1] as String,
@@ -253,7 +240,7 @@ internal fun NotifyTriggerScreen(
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
-        rememberSaveable(stateSaver = RuleTargetSaver) { mutableStateOf<RuleTarget?>(null) }
+        rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
     val now = WallClock.millis()
     val zone = ZoneId.systemDefault()
 
@@ -266,7 +253,7 @@ internal fun NotifyTriggerScreen(
                 Strings.notifyNewRule(),
                 enabled = total < NotifyRules.MAX_RULES,
             ) {
-                editing = RuleTarget(++nextOpenId, null)
+                editing = OpenTarget(++nextOpenId, null)
             }
         },
     ) {
@@ -275,7 +262,7 @@ internal fun NotifyTriggerScreen(
         }
         item(key = "rules") {
             RulesGroup(rules, now, zone, app) { rule ->
-                editing = RuleTarget(++nextOpenId, rule.id)
+                editing = OpenTarget(++nextOpenId, rule.id)
             }
         }
     }
@@ -624,14 +611,10 @@ private fun RuleDialogs(
         onConfirm = onDelete,
         onDismissRequest = onClose,
     )
-    ConfirmDialog(
+    DiscardChangesDialog(
         show = dialog == RuleDialog.Leave,
-        title = Strings.setupClaudeDiscardTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
-        destructive = true,
-        onConfirm = onLeave,
-        onDismissRequest = onClose,
+        onDiscard = onLeave,
+        onDismiss = onClose,
     )
 }
 

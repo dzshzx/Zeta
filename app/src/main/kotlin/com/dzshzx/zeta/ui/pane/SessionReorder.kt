@@ -328,7 +328,6 @@ internal fun ReorderableRowFrame(
         if (started) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         started
     }
-    val latestGroup by rememberUpdatedState(group)
     val rowHint = Strings.sidebarReorderRow()
     val moveUpLabel = Strings.sidebarMoveUp()
     val moveDownLabel = Strings.sidebarMoveDown()
@@ -353,7 +352,7 @@ internal fun ReorderableRowFrame(
                         canDrag = canDrag,
                         rowHint = rowHint,
                         state = state,
-                        group = latestGroup,
+                        group = group,
                         sessionKey = sessionKey,
                         moveUpLabel = moveUpLabel,
                         moveDownLabel = moveDownLabel,
@@ -378,20 +377,14 @@ private fun Modifier.reorderRowSemantics(
     sessionKey: String,
     moveUpLabel: String,
     moveDownLabel: String,
-): Modifier {
-    val actions =
-        if (canDrag) {
-            reorderCustomActions(state, group, sessionKey, moveUpLabel, moveDownLabel)
-        } else {
-            emptyList()
-        }
-    return semantics(mergeDescendants = true) {
+): Modifier =
+    semantics(mergeDescendants = true) {
         if (canDrag) {
             onLongClick(label = rowHint, action = null)
+            val actions = reorderCustomActions(state, group, sessionKey, moveUpLabel, moveDownLabel)
             if (actions.isNotEmpty()) customActions = actions
         }
     }
-}
 
 private fun reorderCustomActions(
     state: SessionReorderState,

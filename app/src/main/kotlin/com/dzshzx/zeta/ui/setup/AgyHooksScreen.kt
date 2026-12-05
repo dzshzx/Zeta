@@ -66,31 +66,17 @@ internal fun AgyHooksScreen(
     val state = rememberConfigState<AgyHooksView>()
     val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value
-    var busyKeys by remember { mutableStateOf(emptySet<String>()) }
-    var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
-
-    fun runRow(key: String, op: () -> AgyHooksView) {
-        busyKeys = busyKeys + key
-        state.change(
-            key = key,
-            done = { busyKeys = busyKeys - key },
-            onError = { problem ->
-                busyKeys = busyKeys - key
-                state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
-            },
-            op = op,
-        )
-    }
 
     LaunchedEffect(backend, cwd) {
         state.load(Strings.setupAgyHooksLoadFailed()) { client.hooks(cwd) }
     }
 
     val shownDeleting = rememberRetained(deleting)
-    val editorBusy = editingKey?.let { it in busyKeys } ?: creating
+    val creating = state.isBusy(CreateHookKey)
+    val editorBusy = state.isBusy(editingKey ?: CreateHookKey)
     MiuixPage(
         title = Strings.setupAgyHooksTitle(),
         onBack = onBack,
@@ -114,24 +100,10 @@ internal fun AgyHooksScreen(
                     editingKey = null
                 },
                 onSave = { draft ->
-                    val key = editingKey
+                    val key = editingKey ?: CreateHookKey
                     editing = null
                     editingKey = null
-                    if (key != null) {
-                        runRow(key) { client.saveHook(cwd, draft) }
-                    } else {
-                        creating = true
-                        state.change(
-                            done = { creating = false },
-                            onError = { problem ->
-                                creating = false
-                                state.notice =
-                                    ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
-                            },
-                        ) {
-                            client.saveHook(cwd, draft)
-                        }
-                    }
+                    state.change(key = key) { client.saveHook(cwd, draft) }
                 },
             )
             ConfirmDialog(
@@ -139,13 +111,13 @@ internal fun AgyHooksScreen(
                 title = Strings.setupClaudeDelete(),
                 summary = shownDeleting?.name,
                 confirmText = Strings.setupClaudeDelete(),
-                confirmEnabled = shownDeleting?.let(::hookKey) !in busyKeys,
+                confirmEnabled = shownDeleting?.let { !state.isBusy(hookKey(it)) } ?: true,
                 destructive = true,
                 onConfirm = {
                     val h = deleting
                     deleting = null
                     if (h != null) {
-                        runRow(hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
+                        state.change(key = hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
                     }
                 },
                 onDismissRequest = { deleting = null },
@@ -172,9 +144,9 @@ internal fun AgyHooksScreen(
                             item(key = key) {
                                 HookRow(
                                     hook = hook,
-                                    busy = key in busyKeys,
+                                    busy = state.isBusy(key),
                                     onToggle = { on ->
-                                        runRow(key) {
+                                        state.change(key = key) {
                                             client.setHookEnabled(cwd, hook.scope, hook.name, on)
                                         }
                                     },
@@ -201,6 +173,8 @@ internal fun AgyHooksScreen(
         }
     }
 }
+
+private const val CreateHookKey = "__create__"
 
 private fun hookKey(hook: AgyHookEntry): String = "${hook.scope}:${hook.plugin}:${hook.name}"
 

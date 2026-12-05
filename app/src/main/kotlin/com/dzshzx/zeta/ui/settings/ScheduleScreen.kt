@@ -7,7 +7,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -61,15 +60,6 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 打开的编辑页；每次打开递增 [openId]，转屏时保持不变。[id] 为 null 是新建。 */
-private data class EditTarget(val openId: Int, val id: String?)
-
-private val EditTargetSaver =
-    listSaver<EditTarget?, Any?>(
-        save = { if (it == null) emptyList() else listOf(it.openId, it.id) },
-        restore = { if (it.isEmpty()) null else EditTarget(it[0] as Int, it[1] as String?) },
-    )
-
 /** 主机 [backend] 上的定时任务：列表、开关；「+」新建，点一个进去编辑。闹钟都在手机上排，到点在这台主机上起对话。 */
 @Composable
 internal fun ScheduleScreen(
@@ -87,7 +77,7 @@ internal fun ScheduleScreen(
     val exact = rememberPermissionState(ScheduleAlarms::exact)
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
-        rememberSaveable(stateSaver = EditTargetSaver) { mutableStateOf<EditTarget?>(null) }
+        rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
 
     MiuixPage(
         title = Strings.settingsTitleSchedules(),
@@ -98,7 +88,7 @@ internal fun ScheduleScreen(
                 Strings.settingsScheduleNew(),
                 enabled = total < Schedules.MAX_TASKS,
             ) {
-                editing = EditTarget(++nextOpenId, null)
+                editing = OpenTarget(++nextOpenId, null)
             }
         },
     ) {
@@ -113,7 +103,7 @@ internal fun ScheduleScreen(
                 )
             }
         }
-        item(key = "tasks") { TaskList(app, tasks) { editing = EditTarget(++nextOpenId, it.id) } }
+        item(key = "tasks") { TaskList(app, tasks) { editing = OpenTarget(++nextOpenId, it.id) } }
     }
 
     SlideInPage(editing, onBack = { editing = null }) { target ->

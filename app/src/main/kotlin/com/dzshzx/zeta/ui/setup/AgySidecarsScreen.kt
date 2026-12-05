@@ -2,10 +2,7 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyConfigCore
@@ -27,7 +24,6 @@ internal fun AgySidecarsScreen(
     val file = Harnesses.desc(harness).sidecarsFile
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val state = rememberConfigState<List<AgySidecar>>()
-    var busyKeys by remember { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(backend) {
         state.load(Strings.setupAgySidecarsLoadFailed()) { client.sidecars() }
@@ -55,23 +51,11 @@ internal fun AgySidecarsScreen(
                     else ->
                         current.forEach { sc ->
                             item(key = sc.id) {
-                                val busy = sc.id in busyKeys
+                                val busy = state.isBusy(sc.id)
                                 SwitchLoadingPreference(
                                     checked = sc.enabled,
                                     onCheckedChange = { on ->
-                                        busyKeys = busyKeys + sc.id
-                                        state.change(
-                                            key = sc.id,
-                                            done = { busyKeys = busyKeys - sc.id },
-                                            onError = { problem ->
-                                                busyKeys = busyKeys - sc.id
-                                                state.notice =
-                                                    ConfigNotice(
-                                                        Strings.setupClaudeChangeFailed(),
-                                                        problem,
-                                                    )
-                                            },
-                                        ) {
+                                        state.change(key = sc.id) {
                                             client.setSidecarEnabled(sc.id, on)
                                         }
                                     },

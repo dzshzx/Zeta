@@ -33,6 +33,7 @@ import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -456,14 +457,10 @@ private fun EditorDialogs(
         onDismissRequest = onClose,
         destructive = true,
     )
-    ConfirmDialog(
+    DiscardChangesDialog(
         show = dialog == EditorDialog.Leave,
-        title = Strings.setupClaudeDiscardTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
-        onConfirm = onLeave,
-        onDismissRequest = onClose,
-        destructive = true,
+        onDiscard = onLeave,
+        onDismiss = onClose,
     )
 }
 

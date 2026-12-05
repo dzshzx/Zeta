@@ -182,11 +182,12 @@ object ResultCardHost {
         state.bottomInset = layout.bottomInset
     }
 
-    /** 转屏或屏幕尺寸变化时重新量窗口宽、最大高度与底部导航条高度。 */
+    /** 转屏或屏幕尺寸变化时重新量窗口宽、最大高度与底部导航条高度；仅窗口宽度实际变化时才通知系统更新布局。 */
     internal fun onScreenChanged() {
         val window = window ?: return
+        val prevWidth = window.params.width
         measure(window)
-        window.update()
+        if (window.params.width != prevWidth) window.update()
     }
 
     /** 卡片报告的高度（像素）。这是在布局过程中回调的，窗口参数到下一轮再改。 */

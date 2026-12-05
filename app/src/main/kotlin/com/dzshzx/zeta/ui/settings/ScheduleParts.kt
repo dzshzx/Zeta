@@ -6,6 +6,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.ConversationHub
@@ -29,6 +30,15 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 // 定时任务页和通知触发页共用的摘要文字与界面零件。
+
+/** 打开的编辑页目标；每次打开递增 [openId]，转屏时保持不变。[id] 为 null 是新建。 */
+internal data class OpenTarget(val openId: Int, val id: String?)
+
+internal val OpenTargetSaver =
+    listSaver<OpenTarget?, Any?>(
+        save = { if (it == null) emptyList() else listOf(it.openId, it.id) },
+        restore = { if (it.isEmpty()) null else OpenTarget(it[0] as Int, it[1] as String?) },
+    )
 
 private const val Separator = " · "
 
