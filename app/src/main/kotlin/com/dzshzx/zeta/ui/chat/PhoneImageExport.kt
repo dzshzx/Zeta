@@ -22,24 +22,28 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-// 手机上全屏看图的平台部分：存进相册、交给系统分享面板、沉浸的窗口。经 AndroidChatPlatform 交给共用的 ImageViewer。
+// 手机上全屏看图的导出与窗口控制：存进相册、交给系统分享面板、沉浸窗口。
+
+/** 全屏看图底栏的“保存到相册”“分享”，在界面协程里跑，结果用 Toast 提示。 */
+internal class PhoneImageExporter(
+    private val context: Context,
+    private val scope: CoroutineScope,
+) {
+    fun save(image: ImageExport) {
+        scope.saveImage(context, image)
+    }
+
+    fun share(image: ImageExport) {
+        scope.shareImage(context, image)
+    }
+}
 
 /** 存相册、分享都在这个界面的协程里跑，结果用 Toast 说。 */
 @Composable
-internal fun rememberPhoneImageExporter(): ImageExporter {
+internal fun rememberPhoneImageExporter(): PhoneImageExporter {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    return remember(context, scope) {
-        object : ImageExporter {
-            override fun save(image: ImageExport) {
-                scope.saveImage(context, image)
-            }
-
-            override fun share(image: ImageExport) {
-                scope.shareImage(context, image)
-            }
-        }
-    }
+    return remember(context, scope) { PhoneImageExporter(context, scope) }
 }
 
 /** 存进相册，成没成都提示一句。 */

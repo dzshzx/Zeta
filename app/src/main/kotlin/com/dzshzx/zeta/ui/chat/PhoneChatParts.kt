@@ -1,5 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,17 +12,24 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.CameraPhotos
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.FileLimits
+import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.UriFile
 import com.dzshzx.zeta.core.alerts
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.overlay
 import com.dzshzx.zeta.core.phone
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -26,7 +37,67 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 
-// 手机上聊天页的两块：手机本机的 Debian 用不了时的说明，输入栏上方的后台屏幕条。经 AndroidChatPlatform 交给共用的聊天页。
+// 手机上聊天页的本地能力组件：本机 Debian 用不了时的说明、输入栏上方的后台屏幕条、系统附件选择器与相机。
+
+/** 附件菜单里“图片”“拍照”“文件”的系统选择器与相机入口。 */
+internal class AttachmentPickers(
+    val pickImages: () -> Unit,
+    val takePhoto: () -> Unit,
+    val pickFiles: () -> Unit,
+)
+
+/** 附件菜单里“图片”“拍照”“文件”用的系统选择器和相机，选好或拍好的文件统一交给 [onPicked]。 */
+@Composable
+internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): AttachmentPickers {
+    val context = LocalContext.current.applicationContext
+    val images =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.PickMultipleVisualMedia(FileLimits.MAX_FILES),
+        ) { uris ->
+            onPicked(uris.map { UriFile(context, it) })
+        }
+    val files =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            onPicked(uris.map { UriFile(context, it) })
+        }
+    // 相机正往哪个地址写；跟着界面状态存，拍照时进程被系统收走、回来时还认得
+    var shooting by rememberSaveable { mutableStateOf<Uri?>(null) }
+    val camera =
+        rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+            val target = shooting ?: return@rememberLauncherForActivityResult
+            shooting = null
+            if (saved) {
+                CameraPhotos.keep(target)
+                onPicked(listOf(UriFile(context, target)))
+            } else {
+                CameraPhotos.discard(context, target)
+            }
+        }
+    return remember(images, files, camera) {
+        AttachmentPickers(
+            pickImages = {
+                images.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                )
+            },
+            takePhoto = {
+                // 相机一次只开一个：菜单收起前连点两下时，第二下不再开
+                if (shooting == null) {
+                    val target = CameraPhotos.newTarget(context)
+                    shooting = target
+                    // 系统里没有相机应用能接手时 launch 抛 ActivityNotFoundException
+                    runCatching { camera.launch(target) }
+                        .onFailure {
+                            shooting = null
+                            CameraPhotos.discard(context, target)
+                            context.showToast(Strings.composerNoCameraApp(), long = true)
+                        }
+                }
+            },
+            pickFiles = { files.launch(arrayOf("*/*")) },
+        )
+    }
+}
 
 /** 手机本机的 Debian 用不了：在检查、没有 root、还没装。 */
 @Composable

@@ -117,7 +117,7 @@ internal fun AgentDisplayViewer(phone: PhoneTools, onDismiss: () -> Unit) {
         properties =
             DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
-        ChatPlatform.ImmersiveImageWindow()
+        ImmersiveWindow()
         var entered by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { entered = true }
         MiuixTheme(colors = dark) {

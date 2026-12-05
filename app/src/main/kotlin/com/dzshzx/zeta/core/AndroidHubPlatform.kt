@@ -378,7 +378,7 @@ internal constructor(
         EnvController(hub) { name -> app.assets.open(name).bufferedReader().use { it.readText() } }
     }
 
-    override val local: LocalEnvironment
+    override val local: EnvController
         get() = environment
 
     /** 胶囊、结果卡片、对话那条通知。 */

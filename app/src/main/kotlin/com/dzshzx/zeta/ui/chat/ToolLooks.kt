@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.toolDetail
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -44,12 +45,9 @@ fun ToolLook.iconVector(): ImageVector =
             else -> ZetaIcons.Wrench
         }
 
-/**
- * 一行标题：手机工具用手机工具目录里那一句（[ChatPlatform.phoneToolTitle]），参数取 [ToolLook.phoneArgs]、没有时取
- * [input]；别的照核心给的。
- */
+/** 一行标题：手机工具用手机工具目录里那一句（[PhoneToolCatalog.title]），参数取 [ToolLook.phoneArgs]、没有时取 [input]；别的照核心给的。 */
 fun ToolLook.titleFor(input: JsonObject?): String =
-    phoneTool.takeIf { it.isNotEmpty() }?.let { ChatPlatform.phoneToolTitle(it, phoneInput(input)) }
+    phoneTool.takeIf { it.isNotEmpty() }?.let { PhoneToolCatalog.title(it, phoneInput(input)) }
         ?: titleSaid()
 
 /** 这一步工具调用的一行标题（聊天列表、顶部胶囊、数字助理浮窗都用）。 */

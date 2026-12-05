@@ -22,18 +22,21 @@ enum class SetupState {
  * Linux 环境这一摊：检查 root 和环境、识别 Linux 用户、安装、修复与可选工具、SSH 服务、Claude 账号的登录状态。
  * 状态都可观察，在主线程上读写；查询和命令在后台线程上跑，结果投递回主线程。 和对话有关的事交回 [hub]：环境就绪后读会话列表、接回进程，换环境前收掉对话。
  */
-class EnvController constructor(private val hub: ConversationHub, assets: (String) -> String) :
-    LocalEnvironment {
-    override val ready: Boolean
+class EnvController constructor(private val hub: ConversationHub, assets: (String) -> String) {
+    /** 检查完了、就绪（可观察）。 */
+    val ready: Boolean
         get() = setup == SetupState.Ready
 
-    override fun loggedOut(harness: String): Boolean = account(harness)?.loggedIn == false
+    /** 查过登录状态、手机上的命令行工具 [harness] 没登录（聊天页的空对话里给登录入口）。 */
+    fun loggedOut(harness: String): Boolean = account(harness)?.loggedIn == false
 
-    override fun showAccount(harness: String, email: String, plan: String) {
+    /** 账号页切换后知道了 [harness] 登录着的是 [email]（订阅 [plan]）：聊天页的登录提示、设备页的账号入口跟着变。 */
+    fun showAccount(harness: String, email: String, plan: String) {
         setAccount(harness, AccountStatus(loggedIn = true, email = email, plan = plan))
     }
 
-    override fun showRelay(harness: String, name: String, baseUrl: String) {
+    /** 账号页让 [harness] 换到了中转 [name]（地址 [baseUrl]）：不算未登录，聊天页不给登录提示，账号入口写中转名。 */
+    fun showRelay(harness: String, name: String, baseUrl: String) {
         setAccount(harness, AccountStatus.relay(name, baseUrl))
     }
 
@@ -58,10 +61,12 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     /** 等着检查完再做的事（[whenChecked]）。只在主线程上碰。 */
     private val waiting = ArrayList<() -> Unit>()
 
-    override val checked: Boolean
+    /** 这个进程里查过一次了（不论结果）。闹钟、通知把被杀的 Zeta 拉起来、没有界面时没人去查，一直是 false。可观察。 */
+    val checked: Boolean
         get() = setup != SetupState.Checking
 
-    override fun whenChecked(action: () -> Unit) {
+    /** 查过了就马上做 [action]；还没查完时等查完（就绪、没 root、没环境都算）再做，没在查就先去查。在主线程上调用。 */
+    fun whenChecked(action: () -> Unit) {
         if (checked) return action()
         waiting += action
         if (!checking) checkSetup()
@@ -127,10 +132,11 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     var maintenance by mutableStateOf<Maintenance?>(null)
 
     /** 在装环境或做维护：前台服务据此保持。 */
-    override val working: Boolean
+    val working: Boolean
         get() = installer.running || maintenance?.running == true
 
-    override fun checkSetup() {
+    /** 还没检查或没就绪时去检查一次。 */
+    fun checkSetup() {
         setup = SetupState.Checking
         checking = true
         thread(name = "zeta-setup", isDaemon = true) {
@@ -225,7 +231,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         }
     }
 
-    override fun refreshAccount() {
+    /** 重新查一次登录着的账号。 */
+    fun refreshAccount() {
         val config = settings.env ?: return
         loadAccount("zeta-account", config, { readClaudeAccount(config) }) {
             setAccount(Harnesses.CLAUDE, it)

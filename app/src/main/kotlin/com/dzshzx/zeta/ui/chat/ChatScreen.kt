@@ -308,7 +308,7 @@ fun ChatScreen(
                                 hub.remoteHost(conversation.backend)?.connected == false ->
                                     DisconnectedMessage(hub, conversation.backend, padding)
                                 else ->
-                                    ChatPlatform.Unavailable(
+                                    PhoneUnavailable(
                                         hub,
                                         padding,
                                         onOpenInstall,
@@ -542,7 +542,7 @@ private fun ConversationBody(
     }
     // 编辑、重新生成、删除一轮、分支
     val actions = remember { MessageActions(hub, conversation, draft, scope) }
-    val pickers = ChatPlatform.rememberFilePickers(sink::addFiles)
+    val pickers = rememberAttachmentPickers(sink::addFiles)
     // 从外面送进来、定了放进这个对话的东西（分享、用 Zeta 打开、截屏）
     val incoming = hub.incoming
     LaunchedEffect(incoming) {
@@ -668,9 +668,9 @@ private fun ConversationBody(
                     follow = follow,
                     prompts = prompts,
                     pathAttach = pathAttach,
-                    onPickImages = pickers::pickImages,
-                    onTakePhoto = pickers::takePhoto,
-                    onPickFiles = pickers::pickFiles,
+                    onPickImages = pickers.pickImages,
+                    onTakePhoto = pickers.takePhoto,
+                    onPickFiles = pickers.pickFiles,
                     onRemoveFile = sink::remove,
                     onOpenTasks = onOpenTasks,
                     onOpenSwarm = onOpenSwarm,
@@ -1076,7 +1076,7 @@ private fun ConversationInput(
         // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
         val hasMessages = items.isNotEmpty()
         val hostCpu = rememberHostCpu(hub, conversation.backend, active = hasMessages)
-        ChatPlatform.ConversationStrip(hub, conversation, Modifier.padding(bottom = 6.dp))
+        AgentDisplayRow(hub, conversation, Modifier.padding(bottom = 6.dp))
         BackgroundTaskStrip(
             conversation,
             onOpen = { onOpenTasks(conversation.key) },
