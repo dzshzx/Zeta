@@ -59,7 +59,7 @@ const (
 // zeta_path <种类>。手机本机那台要比对进程看不看得到（hidden-*），远程主机上不会出现。
 const pathScript = `r=
 if [ -n "$1" ]; then
-  p=$(cat "$HOME/.cache/${ZETA_NAME:-zeta}/hosts/$1/pid" 2>/dev/null)
+  p=$(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "$HOME/.cache/${ZETA_NAME:-zeta}/hosts/$1/meta.json" 2>/dev/null)
   [ -n "$p" ] && [ -d "/proc/$p/root/" ] && r=/proc/$p/root
 fi
 shift

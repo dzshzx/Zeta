@@ -64,12 +64,12 @@ class HubAssetsTest {
         assertEquals(HubAssets.DEFAULT_ASSETS.size, opens.get())
 
         // 删掉一个必需文件：即使版本戳一致也要重新提取补全
-        val missing = File(target, "zeta_host.sh")
+        val missing = File(target, "zeta-helper/linux-amd64")
         assertTrue(missing.delete())
         HubAssets.extract(target, "stamp-1", ::open)
         assertEquals(HubAssets.DEFAULT_ASSETS.size * 2, opens.get())
         assertTrue(missing.isFile)
-        assertEquals("content:zeta_host.sh:v1", missing.readText())
+        assertEquals("content:zeta-helper/linux-amd64:v1", missing.readText())
 
         // 版本戳变更：全部原子更新为新版本内容
         version = "v2"

@@ -6,17 +6,34 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-// 对话（helper/conv）经 helper/host 起和接托管进程：这里把两边接起来。核心就在主机上，环境（HOME、ZETA_NAME）是自己的。
+// 对话（helper/conv）经 helper/host 起和接托管进程：这里把两边接起来。
 
 type hostLink struct{ *host.Link }
 
 func (l hostLink) Stop() { l.Link.Stop() }
 
+func (e *env) hostManager() *host.Manager {
+	return &host.Manager{
+		Home: e.home,
+		Name: e.name,
+		HeldElsewhere: func(_, session string) bool {
+			return e.occupancy(session).Status != nil
+		},
+	}
+}
+
 func startHost(e *env) func(conv.StartOptions, conv.Events) (conv.Link, error) {
 	return func(o conv.StartOptions, ev conv.Events) (conv.Link, error) {
-		args, env := prepareHostLaunch(e, o)
-		l, err := host.Start(host.StartOptions{Key: o.Key, Cwd: o.Cwd, Title: o.Title, Args: args, Harness: o.Harness, Env: env,
-			OnJoin: o.OnJoin})
+		args, envMap := prepareHostLaunch(e, o)
+		l, err := e.hostManager().Start(host.StartOptions{
+			Key:     o.Key,
+			Cwd:     o.Cwd,
+			Title:   o.Title,
+			Args:    args,
+			Harness: o.Harness,
+			Env:     envMap,
+			OnJoin:  o.OnJoin,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -39,9 +56,9 @@ func launchArgs(home string, args []string) []string {
 	return args
 }
 
-func attachHost(*env) func(string, int, conv.Events) (conv.Link, error) {
+func attachHost(e *env) func(string, int, conv.Events) (conv.Link, error) {
 	return func(key string, from int, ev conv.Events) (conv.Link, error) {
-		l, err := host.Attach(key, from)
+		l, err := e.hostManager().Attach(key, from)
 		if err != nil {
 			return nil, err
 		}
@@ -64,27 +81,25 @@ func pump(l *host.Link, ev conv.Events) {
 	}
 }
 
-// stopOwnHosts 结束本包托管、正跑着会话 session 的进程（zeta_host.sh stop，同对话结束自己接着的进程：发 end_session，不退再发信号），
-// 不等它们退出；给出有几个。核心里的对话没接着它们时用（conv.Deps.EndHosted）。
+// stopOwnHosts 结束本包托管、正跑着会话 session 的进程，不等它们退出；给出有几个。
 func stopOwnHosts(e *env, session string) int {
 	keys := e.ownHostKeys(session)
+	mgr := e.hostManager()
 	for _, key := range keys {
-		host.Stop(key)
+		go func(k string) { _ = mgr.Stop(k, false) }(key)
 	}
 	return len(keys)
 }
 
-// ownHostKeys 是本包正跑着会话 session 的托管目录（进程还在、没写 exit）的标识。
+// ownHostKeys 是本包正跑着会话 session 的托管目录标识。
 func (e *env) ownHostKeys(session string) []string {
 	if session == "" {
 		return nil
 	}
 	var keys []string
-	for _, key := range globNames(e.hosts, true, nil) {
-		dir := joinPath(e.hosts, key)
-		pid, known := readPid(joinPath(dir, "pid"))
-		if hostRunning(dir, pid, known) && hostSessionNow(dir) == session {
-			keys = append(keys, key)
+	for _, snap := range e.hostManager().List() {
+		if snap.Meta.Session == session {
+			keys = append(keys, snap.Key)
 		}
 	}
 	return keys

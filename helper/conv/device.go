@@ -1,10 +1,12 @@
 package conv
 
-// 哪台设备在用这个对话：最近一个发消息（或要起进程）的客户端是哪台（Deps.ClientDevice），记在托管进程的托管目录里
-// （Deps.KeepDevice，托管目录的 client），另一个包的核心查别处占用时读它，「别处运行」卡片的标题说「在哪台设备的 Zeta 里」。
+import "github.com/dzshzx/Zeta/helper/host"
+
+// 哪台设备在用这个对话：最近一个发消息（或要起进程）的客户端是哪台（Deps.ClientDevice），
+// 连同 user_mode 与 allow_all 一起经 Deps.UpdateMeta 原子写入托管目录的 meta.json。
 
 // Device 是一台设备：Local 为真是这台主机本机（客户端不经 SSH 连来，或从回环地址连来）；不是本机时 Name 是它的名字，
-// 不知道时为空。都是零值是不知道（旧客户端不报）。托管目录的 client 就是它的 JSON。
+// 不知道时为空。都是零值是不知道（旧客户端不报）。
 type Device struct {
 	Name  string `json:"name,omitempty"`
 	Local bool   `json:"local,omitempty"`
@@ -19,17 +21,43 @@ func (c *Conversation) startedBy(client int) {
 	}
 }
 
-// keepDevice 把设备记到接着的托管进程上，变了才写（进程换了、接上了本包现成的进程也算变）；没写成的下次推送时再写。
-func (c *Conversation) keepDevice() {
-	if c.proc == nil || c.deps.KeepDevice == nil {
+// syncHostMeta 将本对话有变化的 user_mode、allow_all、client 合并为单次原子元信息更新发给托管进程。
+func (c *Conversation) syncHostMeta() {
+	if c.proc == nil || c.deps.UpdateMeta == nil {
 		return
 	}
 	key := c.proc.link.Key()
-	if c.keptDev.key == key && c.keptDev.device == c.device {
+	sameKey := c.syncedMeta.valid && c.syncedMeta.key == key
+
+	var patch host.MetaPatch
+	changed := false
+
+	if c.modes.user != "" && (!sameKey || c.syncedMeta.userMode != c.modes.user) {
+		m := c.modes.user
+		patch.UserMode = &m
+		changed = true
+	}
+	if c.def().Caps().AllowAll {
+		if (!sameKey && c.allow.user) || (sameKey && c.syncedMeta.allowAll != c.allow.user) {
+			on := c.allow.user
+			patch.AllowAll = &on
+			changed = true
+		}
+	}
+	if !sameKey || c.syncedMeta.device != c.device {
+		dev := host.Device{Name: c.device.Name, Local: c.device.Local}
+		patch.Client = &dev
+		changed = true
+	}
+	if !changed {
 		return
 	}
-	if c.deps.KeepDevice(key, c.device) == nil {
-		c.keptDev.key, c.keptDev.device = key, c.device
+	if c.deps.UpdateMeta(key, patch) == nil {
+		c.syncedMeta.key = key
+		c.syncedMeta.userMode = c.modes.user
+		c.syncedMeta.allowAll = c.allow.user
+		c.syncedMeta.device = c.device
+		c.syncedMeta.valid = true
 	}
 }
 

@@ -182,7 +182,7 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 	}
 
 	sockPath := filepath.Join(dir, SockFile)
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := listenUnixSocket(sockPath)
 	if err != nil {
 		child.Kill()
 		_ = outFile.Close()
@@ -373,7 +373,7 @@ func (d *daemon) idleLoop() {
 				continue
 			}
 			idleTicks++
-			limit := readIdleLimit(d.home, d.name)
+			limit := ReadIdleLimit(d.home, d.name)
 			if limit > 0 && idleTicks >= limit {
 				d.requestStop(false)
 				return

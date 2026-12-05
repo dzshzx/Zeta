@@ -225,9 +225,6 @@ val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 /** 仓根 cmd/：claude-switch 与 agent-usage 两个命令行工具，zeta-helper 链接其中管账号、记读数的包。 */
 val cmdDir: Directory = rootProject.layout.projectDirectory.dir("cmd")
 
-/** 托管脚本 zeta_host.sh：放在 helper/host，zeta-helper 编进程序里；跑托管脚本的测试直接读它。 */
-val hostScriptFile: RegularFile = helperModule.file("host/zeta_host.sh")
-
 /**
  * APK 里带的 Linux 程序，程序名 → 编它的任务：
  * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。它链接 cmd/ 里的包，所以也读 cmd/ 的源码。
@@ -338,15 +335,11 @@ val noRootPath =
         providers.environmentVariable("PATH").getOrElse("")
 
 tasks.withType<Test>().configureEach {
-    // 有的测试在临时 HOME 上真跑 assets 里的脚本和托管脚本 zeta_host.sh：只改脚本时也要重跑，不能当成已是最新
+    // 有的测试在临时 HOME 上真跑 assets 里的脚本：只改脚本时也要重跑，不能当成已是最新
     inputs
         .dir("src/main/assets")
         .withPropertyName("assetScripts")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    inputs
-        .file(hostScriptFile)
-        .withPropertyName("hostScript")
-        .withPathSensitivity(PathSensitivity.NONE)
     // 单元测试直接读取的仓库文档与依赖清单：只改它们时也要重跑，避免本地增量执行误判 UP-TO-DATE
     inputs
         .file("../THIRD_PARTY.md")
@@ -542,7 +535,6 @@ licensee {
  * 把仓里别处的一个文件拷进 assets 的 [target]，仓里只放一份：
  * - zetaLicense：仓根的 LICENSE（Apache-2.0 全文）拷成 licenses/Apache-2.0.txt：设置「许可证」页显示它，以 Apache-2.0
  *   授权的依赖库也用这一份。
- * - zetaHostScript：托管脚本 helper/host/zeta_host.sh 拷成 zeta_host.sh，供 HubAssets 提取给 zeta-hub 读取。
  */
 @CacheableTask
 abstract class AssetFileTask : DefaultTask() {
@@ -567,11 +559,6 @@ val assetFiles: List<TaskProvider<AssetFileTask>> =
             source.set(rootProject.layout.projectDirectory.file("LICENSE"))
             target.set("licenses/Apache-2.0.txt")
             outputDir.set(layout.buildDirectory.dir("generated/zeta-license"))
-        },
-        tasks.register<AssetFileTask>("zetaHostScript") {
-            source.set(hostScriptFile)
-            target.set("zeta_host.sh")
-            outputDir.set(layout.buildDirectory.dir("generated/zeta-host-script"))
         },
     )
 

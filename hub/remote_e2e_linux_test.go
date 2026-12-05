@@ -2,6 +2,7 @@ package hub
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -123,10 +124,10 @@ func (e *e2e) reopened(n int) bool {
 	return e.connected && e.hub.ChatLinkProblem() == "" && e.fulls == n
 }
 
-// hostedPid 是那台设备上唯一一个托管目录里记的进程号（~/.cache/<ZETA_NAME>/hosts/<key>/pid）。
+// hostedPid 是那台设备上唯一一个托管目录里 meta.json 记的进程号。
 func (e *e2e) hostedPid(t *testing.T) int {
 	t.Helper()
-	files, err := filepath.Glob(filepath.Join(e.server.Home, ".cache", host.LinuxName, "hosts", "*", "pid"))
+	files, err := filepath.Glob(filepath.Join(e.server.Home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("托管目录应有一个：%v %v", files, err)
 	}
@@ -134,11 +135,13 @@ func (e *e2e) hostedPid(t *testing.T) int {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(b)))
-	if err != nil {
+	var meta struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(b, &meta); err != nil || meta.PID <= 0 {
 		t.Fatalf("%s：%v", files[0], err)
 	}
-	return pid
+	return meta.PID
 }
 
 // viaDebian 是经假 Debian 里真 OpenSSH 连的那一侧。

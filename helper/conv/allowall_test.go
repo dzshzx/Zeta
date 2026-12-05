@@ -6,6 +6,8 @@ import (
 	"slices"
 	"sync"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // agyInit 扮桥报的一行 system init（带模式和全部放行开关）。
@@ -66,7 +68,14 @@ func (k *keptAllowAll) get() []string {
 // 开关记在托管目录上（新进程关着时不写）。
 func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	kept := &keptAllowAll{}
-	h := newAgyHarness(t, func(d *Deps) { d.KeepAllowAll = kept.keep })
+	h := newAgyHarness(t, func(d *Deps) {
+		d.UpdateMeta = func(key string, patch host.MetaPatch) error {
+			if patch.AllowAll != nil {
+				return kept.keep(key, *patch.AllowAll)
+			}
+			return nil
+		}
+	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	wantAllowAllState(t, h, false, false)
 

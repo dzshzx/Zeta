@@ -8,7 +8,7 @@ enum class LogKind(val code: String) {
     /** 正在跑的对话进程的标准错误输出（`~/.cache/<名字>/hosts/<标识>/err.log`）。 */
     Running("running"),
 
-    /** 已经结束的对话进程留下的那份（zeta_host.sh 存到 `~/.cache/<名字>/stderr/`）。 */
+    /** 已经结束的对话进程留下的那份（host-run 存到 `~/.cache/<名字>/stderr/`）。 */
     Finished("finished"),
 
     /** 各工具的调试日志（核心 `diag.files` 给的，日志在哪由核心里各工具的实现定）。 */

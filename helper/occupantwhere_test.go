@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // serve 给 core.client 补上自己的 SSH_CONNECTION，客户端自己写的换掉；不经 SSH 时去掉。
@@ -23,7 +23,8 @@ func TestKeepHostClientRoundTrip(t *testing.T) {
 	e := testEnv(t)
 	dev, _, _ := hosted(t, e, "zeta-dev", handoffID, turnDone...)
 	other := newEnvAt(e.home, "zeta-dev")
-	if err := other.keepHostClient(filepath.Base(dev), conv.Device{Name: "work-pc"}); err != nil {
+	client := host.Device{Name: "work-pc"}
+	if _, err := other.hostManager().UpdateMeta(filepath.Base(dev), host.MetaPatch{Client: &client}); err != nil {
 		t.Fatal(err)
 	}
 	if got := e.occupancy(handoffID); got.App != "zeta-dev" || got.Device != "work-pc" || got.Local {

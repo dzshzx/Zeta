@@ -1,19 +1,21 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // 等着回应的请求：主对话和后台子代理的确认可以同时挂着，按到达顺序全列出来；有了结果、被撤回或这一轮结束（子代理的除外）就去掉。
-func TestScanHostListsEveryUnansweredPrompt(t *testing.T) {
+func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 	cases := []struct {
 		name  string
 		lines []string
@@ -53,15 +55,16 @@ func TestScanHostListsEveryUnansweredPrompt(t *testing.T) {
 		}, nil},
 	}
 	for _, c := range cases {
-		dir := t.TempDir()
-		writeFile(t, dir+"/out.jsonl", strings.Join(c.lines, "\n")+"\n")
-		scan, err := scanHost(dir)
-		if err != nil {
-			t.Fatal(err)
+		tr := host.NewTracker("")
+		for _, line := range c.lines {
+			tr.Observe([]byte(line))
 		}
+		snap := tr.Snapshot("k", host.Meta{}, 0)
 		var got []string
-		for _, p := range scan.pending {
-			got = append(got, asString(asObj(p)["request_id"]))
+		for _, p := range snap.Pending {
+			var o map[string]any
+			_ = json.Unmarshal(p, &o)
+			got = append(got, asString(o["request_id"]))
 		}
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("%s: pending = %v, want %v", c.name, got, c.want)
@@ -69,61 +72,15 @@ func TestScanHostListsEveryUnansweredPrompt(t *testing.T) {
 	}
 }
 
-// endedHost 摆一个 Claude Code 已经退出（有 exit，pid 文件记的进程不在了）的托管目录，返回它的路径。
-func endedHost(t *testing.T, e *env, key string) string {
-	t.Helper()
-	dir := filepath.Join(e.hosts, key)
-	writeLines(t, filepath.Join(dir, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"s"}`)
-	writeFile(t, filepath.Join(dir, "pid"), "0")
-	writeFile(t, filepath.Join(dir, "exit"), "0")
-	return dir
-}
-
-// attachRecord 照 zeta_host.sh 记下接着的一方 pid：attach.d/<pid>，内容是启动时刻 start。
-func attachRecord(t *testing.T, dir string, pid int, start string) {
-	t.Helper()
-	writeFile(t, filepath.Join(dir, "attach.d", strconv.Itoa(pid)), start+"\n")
-}
-
-// 进程已经退出的托管目录：还有接着的一方时 hosts 不删（它还要读 exit 报 zeta_exit），也不列出来；都走了才删。
-// 接着的一方的记录要进程还在、启动时刻对得上才算，进程号被复用了的（启动时刻不对）不算。
-func TestHostsDoesNotRemoveAnEndedHostSomeoneIsStillAttachedTo(t *testing.T) {
-	e := testEnv(t)
-	me := os.Getpid()
-	start, ok := procStart(me)
-	if !ok {
-		t.Skip("要 /proc")
-	}
-	attached := endedHost(t, e, "k-attached")
-	attachRecord(t, attached, me, start)
-	reused := endedHost(t, e, "k-reused")
-	attachRecord(t, reused, me, start+"0")
-	if out := hostedProcesses(e); len(out) != 0 {
-		t.Fatalf("listed an ended host: %v", out)
-	}
-	if !lexists(attached) {
-		t.Fatal("removed a host dir someone is still attached to")
-	}
-	if lexists(reused) {
-		t.Fatal("a record whose pid was reused kept the dir")
-	}
-	if err := os.Remove(filepath.Join(attached, "attach.d", strconv.Itoa(me))); err != nil {
-		t.Fatal(err)
-	}
-	hostedProcesses(e)
-	if lexists(attached) {
-		t.Fatal("the last one left but the dir stayed")
-	}
-}
-
-// 存储页只清托管目录，不清 start 用的锁 hosts/.lock。
+// 存储页只清无效托管目录，不清 start 用的锁 hosts/.lock。
 func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	e := testEnv(t)
 	lock := filepath.Join(e.hosts, ".lock")
 	writeFile(t, lock, "")
 	age(t, lock, 48*time.Hour)
-	ended := endedHost(t, e, "k-old")
-	for _, p := range []string{ended, filepath.Join(ended, "out.jsonl"), filepath.Join(ended, "pid"), filepath.Join(ended, "exit")} {
+	ended := filepath.Join(e.hosts, "k-old")
+	writeLines(t, filepath.Join(ended, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"s"}`)
+	for _, p := range []string{ended, filepath.Join(ended, "out.jsonl")} {
 		age(t, p, 48*time.Hour)
 	}
 	p := planZetaHosts(newStorageCtx(e, nil))
@@ -136,38 +93,22 @@ func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	}
 }
 
-// 核心把用户的权限模式记进托管目录的 user_mode，hosts 列出来（接回时恢复）；目录没了不另建，标识不对的不写。
-func TestKeepHostModeIsListedByHosts(t *testing.T) {
+// hostItem 从 host.Snapshot 映射 user_mode、mode、allow_all。
+func TestHostItemMapsSnapshotFields(t *testing.T) {
 	e := testEnv(t)
-	dir := filepath.Join(e.hosts, "k1")
-	writeLines(t, filepath.Join(dir, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"s","permissionMode":"acceptEdits"}`)
-	if err := e.keepHostMode("k1", "plan"); err != nil {
-		t.Fatal(err)
+	snap := host.Snapshot{
+		Key:  "k1",
+		Mode: "acceptEdits",
+		Meta: host.Meta{
+			Harness:  "agy",
+			Session:  "s",
+			UserMode: "plan",
+			AllowAll: true,
+		},
 	}
-	scan, err := scanHost(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	item := e.hostItem(dir, scan)
-	if item.UserMode != "plan" || item.Mode != "acceptEdits" || item.AllowAll {
-		t.Fatalf("user_mode %v，mode %v，allow_all %v", item.UserMode, item.Mode, item.AllowAll)
-	}
-	// Antigravity 对话的本对话全部放行同样记在托管目录里
-	for _, on := range []bool{true, false} {
-		if err := e.keepHostAllowAll("k1", on); err != nil {
-			t.Fatal(err)
-		}
-		if item := e.hostItem(dir, scan); item.AllowAll != on {
-			t.Fatalf("allow_all 记的是 %v，列出来是 %v", on, item.AllowAll)
-		}
-	}
-	if err := e.keepHostMode("gone", "plan"); !errors.Is(err, fs.ErrNotExist) || lexists(filepath.Join(e.hosts, "gone")) {
-		t.Fatalf("目录没了时：%v", err)
-	}
-	for _, key := range []string{"", ".lock", "../x"} {
-		if err := e.keepHostMode(key, "plan"); err == nil {
-			t.Fatalf("标识 %q 也写了", key)
-		}
+	item := e.hostItem(snap)
+	if item.UserMode != "plan" || item.Mode != "acceptEdits" || !item.AllowAll || item.Harness != "agy" {
+		t.Fatalf("hostItem 映射异常：%+v", item)
 	}
 }
 
@@ -195,7 +136,7 @@ func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
 	}
 }
 
-// zeta_host.sh start 建了目录、还没写下 pid 时（这期间持着 hosts/.lock），hosts 不把它当结束了的删掉；锁放开以后照常删。
+// Start 正在建目录且持着 hosts/.lock 时，hostedProcesses 不把它当残留删掉；锁放开以后照常删。
 func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	e := testEnv(t)
 	dir := filepath.Join(e.hosts, "k-starting")
@@ -217,27 +158,29 @@ func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	}
 	hostedProcesses(e)
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("锁放开以后没有 pid 的目录还在：%v", err)
+		t.Fatalf("锁放开以后无 host.sock 的目录还在：%v", err)
 	}
 }
 
 // 续派的子代理同一个任务有两条 task_started：重放第一条，它带着发起它的 Agent 调用。
-func TestScanHostReplaysTheFirstTaskStarted(t *testing.T) {
-	dir := filepath.Join(t.TempDir(), "k1")
-	writeLines(t, filepath.Join(dir, "out.jsonl"),
+func TestTrackerReplaysTheFirstTaskStarted(t *testing.T) {
+	tr := host.NewTracker("")
+	for _, line := range []string{
 		`{"type":"system","subtype":"init","session_id":"s"}`,
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_agent","name":"Agent","input":{"prompt":"build it"}}]}}`,
 		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_agent","task_type":"local_agent"}`,
 		`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_send","name":"SendMessage","input":{"to":"a1","message":"go on"}}]}}`,
 		`{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`,
-		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent"}]}`)
-	scan, err := scanHost(dir)
-	if err != nil {
-		t.Fatal(err)
+		`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1","task_type":"local_agent"}]}`,
+	} {
+		tr.Observe([]byte(line))
 	}
+	snap := tr.Snapshot("k1", host.Meta{}, 0)
 	var uses []any
-	for _, e := range scan.events {
-		if o, _ := e.(obj); o["subtype"] == "task_started" {
+	for _, raw := range snap.TaskEvents {
+		var o map[string]any
+		_ = json.Unmarshal(raw, &o)
+		if o["subtype"] == "task_started" {
 			uses = append(uses, o["tool_use_id"])
 		}
 	}

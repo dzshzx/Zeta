@@ -1,4 +1,4 @@
-// Package assets 是客户端带到主机上的东西：zeta-helper 的 linux arm64、amd64 两份，托管脚本 zeta_host.sh，
+// Package assets 是客户端带到主机上的东西：zeta-helper 的 linux arm64、amd64 两份，
 // 排公式的 RaTeX（ratex/ratex.wasm 和 ratex/fonts/ 下的 KaTeX 字体，见 mathtex），以及关于页列的开源许可全文 licenses/。
 //
 // 默认构建（桌面版与 iOS 版）经 //go:embed gen 编进二进制（assets_embed.go）；
@@ -27,7 +27,7 @@ func SetExternalDir(dir string) {
 	extMu.Unlock()
 }
 
-// SetFile 为单个资产逻辑名（如 "zeta-helper/linux-arm64"、"zeta_host.sh"）指定外部绝对路径；path 为空时删除映射。
+// SetFile 为单个资产逻辑名（如 "zeta-helper/linux-arm64"）指定外部绝对路径；path 为空时删除映射。
 func SetFile(name, filePath string) {
 	clean, ok := cleanName(name)
 	if !ok {
@@ -53,7 +53,7 @@ func ResetExternal() {
 	extMu.Unlock()
 }
 
-// Read 读一样东西，name 是 gen 下的相对路径，比如 "zeta-helper/linux-amd64"、"zeta_host.sh"。
+// Read 读一样东西，name 是 gen 下的相对路径，比如 "zeta-helper/linux-amd64"。
 // 优先查找 SetFile 显式映射的文件，其次查找 SetExternalDir 目录下的同名相对路径，最后回退到内嵌资源（若当前构建包含内嵌资源）。
 func Read(name string) ([]byte, error) {
 	clean, ok := cleanName(name)

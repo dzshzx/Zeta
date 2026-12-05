@@ -256,9 +256,8 @@ func (e *env) isAgyDeskSession(id string) bool {
 	if agystore.HasSessionData(e.agy, id) {
 		return true
 	}
-	for _, key := range globNames(e.hosts, true, nil) {
-		dir := joinPath(e.hosts, key)
-		if readText(joinPath(dir, "harness")) == sessionproto.HarnessAgy && hostSessionNow(dir) == id {
+	for _, snap := range e.hostManager().List() {
+		if snap.Meta.Harness == sessionproto.HarnessAgy && snap.Meta.Session == id {
 			return true
 		}
 	}

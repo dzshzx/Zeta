@@ -31,7 +31,7 @@ func diagHome(t *testing.T) *env {
 		}
 	}
 	write(e.hosts+"/a1/err.log", "older running", base)
-	write(e.hosts+"/a1/title", "修\t好\n登录", base)
+	write(e.hosts+"/a1/meta.json", `{"pid":1,"harness":"claude","title":"修\t好\n登录"}`, base)
 	write(e.hosts+"/b2/err.log", "newer running", base.Add(time.Minute))
 	for i := range 25 {
 		write(e.diagCache()+"/stderr/"+strings.Repeat("x", i+1)+".log", "finished", base.Add(time.Duration(i)*time.Second))

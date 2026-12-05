@@ -3,30 +3,30 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// agyHosted 在包 name 的托管目录里摆一个 Zeta 托管、正跑着会话 session 的 agy 进程：harness、session、pid 照 zeta_host.sh start 写，
-// pid 记的进程命令行是 agy（isAgyArgv 认的样子），身上带托管记号。它不开 presence 下的任何文件：
-// agy 1.5.20 经 ACP 起的进程（zeta-helper agy-bridge → agy acp → agy acp --worker）在本机实测就是这样。
-func agyHosted(t *testing.T, e *env, name, session string) (dir string, pid int) {
+// agyHosted 在包 name 的托管目录里摆一个 Zeta 托管、正跑着会话 session 的 agy 进程：通过 mockHost 提供 host.sock 与 meta.json。
+func agyHosted(t *testing.T, e *env, name, session string) (*mockHost, int) {
 	t.Helper()
-	dir = filepath.Join(newEnvAt(e.home, name).hosts, "agy-"+name)
-	writeFile(t, filepath.Join(dir, "harness"), sessionproto.HarnessAgy)
-	writeFile(t, filepath.Join(dir, "session"), session)
-	writeFile(t, filepath.Join(dir, "out.jsonl"), "")
+	dir := filepath.Join(newEnvAt(e.home, name).hosts, "agy-"+name)
 	if err := os.MkdirAll(filepath.Join(e.agy, "presence"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, _ = stub(t, "exec -a agy sleep 300\n", dir, hostMark+"="+name+"/"+filepath.Base(dir))
+	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, hostMark+"="+name+"/"+filepath.Base(dir))
 	waitFor(t, func() bool { a, _ := procArgv(pid); return len(a) > 0 && string(a[0]) == "agy" })
-	writeFile(t, filepath.Join(dir, "pid"), strconv.Itoa(pid))
-	return dir, pid
+	mh := startMockHost(t, dir, host.Meta{
+		PID:     pid,
+		Harness: sessionproto.HarnessAgy,
+		Session: session,
+		Cwd:     e.home,
+	}, nil, nil)
+	return mh, pid
 }
 
 // presenceHolder 起一个开着 presence/<session>.lock 的 agy 进程（终端里的 agy 就这样占着会话），带记号 mark（空串时不带）。
@@ -59,7 +59,7 @@ func agyHeldBy(e *env, pid int) []string {
 // 交接看得到它（app 是托管它的包名）。进程留下退出码后就不算了。
 func TestAHostedAgyProcessWithoutAPresenceLockIsLive(t *testing.T) {
 	e := testEnv(t)
-	dir, _ := agyHosted(t, e, "zeta", handoffID)
+	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	marks := e.sessionMarks()
 	if !marks.live[handoffID] || marks.external[handoffID] {
 		t.Fatalf("own hosted agy: live %v external %v", marks.live[handoffID], marks.external[handoffID])
@@ -77,22 +77,22 @@ func TestAHostedAgyProcessWithoutAPresenceLockIsLive(t *testing.T) {
 	if got := other.occupancy(handoffID); got.Status == nil || got.App != "zeta" {
 		t.Fatalf("other package occupancy: %+v", got)
 	}
-	writeFile(t, filepath.Join(dir, "exit"), "0")
+	mh.close()
 	if e.sessionMarks().live[handoffID] || e.liveSessions()[handoffID] {
-		t.Fatal("a hosted agy that left an exit code is still live")
+		t.Fatal("a hosted agy whose host.sock closed is still live")
 	}
 }
 
-// 托管目录现在的会话以输出里最新的 session_id 为准（同 hostSessionNow），不是托管 agy 的目录不算。
+// 托管目录现在的会话以最新快照的 session 为准，不是托管 agy 的目录不算。
 func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 	e := testEnv(t)
-	dir, _ := agyHosted(t, e, "zeta", handoffID)
+	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	const next = "ffffffff-1111-4222-8333-444444444444"
-	writeLines(t, filepath.Join(dir, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"`+next+`"}`)
+	mh.setMeta(func(m *host.Meta) { m.Session = next })
 	if live := e.liveSessions(); live[handoffID] || !live[next] {
 		t.Fatalf("live %v", live)
 	}
-	writeFile(t, filepath.Join(dir, "harness"), sessionproto.HarnessClaude)
+	mh.setMeta(func(m *host.Meta) { m.Harness = sessionproto.HarnessClaude })
 	if e.liveSessions()[next] {
 		t.Fatal("a Claude Code host dir was taken as a hosted agy")
 	}
@@ -101,15 +101,15 @@ func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 // 托管的 agy 进程也开着 presence 锁时（终端方式的 agy、别的版本）只算一个：presence 那条认出托管目录的，托管记录那条不再加。
 func TestAHostedAgyHoldingThePresenceLockIsCountedOnce(t *testing.T) {
 	e := testEnv(t)
-	dir, _ := agyHosted(t, e, "zeta", handoffID)
-	presenceHolder(t, e, handoffID, "zeta/"+filepath.Base(dir))
+	mh, _ := agyHosted(t, e, "zeta", handoffID)
+	presenceHolder(t, e, handoffID, "zeta/"+filepath.Base(mh.dir))
 	var got []occupancy.Holder
 	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
 		if h.Session == handoffID {
 			got = append(got, h)
 		}
 	}
-	if len(got) != 1 || got[0].HostDir != dir {
+	if len(got) != 1 || got[0].HostDir != mh.dir {
 		t.Fatalf("registrations %+v", got)
 	}
 }

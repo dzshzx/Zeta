@@ -12,8 +12,8 @@
   - exe 的版本资源：名字 Zeta Dev、identifier `com.dzshzx.zeta.desktop.dev`（同 mygo dev 给开发版的身份）。mygo 在 Windows 上从这里读名字和 identifier，单实例锁（两个能同时开着）、mygo 自己存窗口位置和所选语言的目录 `%APPDATA%\Zeta Dev` 都按它们分开；通知、任务栏分组跟着 exe 的路径，本来就分开。
   - Zeta 自己：设置目录 `%APPDATA%\Zeta Dev`（第一次打开是空的，设备要重新加，或者把正式版的 `zeta.json` 拷过去），更新下载目录 `%LOCALAPPDATA%\Zeta Dev\update`（测试版不查更新），窗口标题、托盘的提示文字是 Zeta Dev、托盘图标橙色。
   - 在主机上是 `zeta-dev` 包，见下一条。
-- 在主机上和手机版用同一个包：正式版是 `zeta`，和手机正式版同包；测试版（不是干净 X.Y.Z 的构建）是 `zeta-dev`，和手机测试版同包（见 `AppVariant.linuxName`、`hub/host` 的 `LinuxName`）。同一个包在一台主机上只有一份 zeta-helper 和一个核心，同一个会话可以电脑和手机同时接着、看到的是同一份状态。托管脚本 `zeta_host.sh`、zeta-helper 都是手机版那几份（构建时编进程序），按内容哈希装到主机上，和手机版装的是同一份。装 zeta-helper 时主机先自己下载：正式版的客户端把这个版本 Release 里的 `zeta-helper-linux-<架构>.gz` 的地址交给主机，主机在登录 shell 里（代理设置在登录配置里）用 curl 或 wget 下载、解开，按客户端带的那一份的哈希核对后装上；下不动（主机连不上 GitHub、速度不到 64 KB/s、哈希对不上）或客户端是测试版（没有 Release）时，改由客户端把带着的那一份压缩后经 SSH 传过去，时限跟着大小走。同一台主机上同时要装的排队，只装一次（`client/hostlink` 的 `Program.Ensure`）。
-- 和 Claude Code、Antigravity CLI 说话（起进程的参数、stream-json 输入或 `agy-bridge` 的 ACP 桥接、控制请求、确认的应答格式）由 serve 做，桌面版不直接碰底层流协议。
+- 在主机上和手机版用同一个包：正式版是 `zeta`，和手机正式版同包；测试版（不是干净 X.Y.Z 的构建）是 `zeta-dev`，和手机测试版同包（见 `AppVariant.linuxName`、`hub/host` 的 `LinuxName`）。同一个包在一台主机上只有一份 zeta-helper 和一个核心，同一个会话可以电脑和手机同时接着、看到的是同一份状态。zeta-helper 与手机版是同一份（构建时编进程序），按内容哈希装到主机上。装 zeta-helper 时主机先自己下载：正式版的客户端把这个版本 Release 里的 `zeta-helper-linux-<架构>.gz` 的地址交给主机，主机在登录 shell 里（代理设置在登录配置里）用 curl 或 wget 下载、解开，按客户端带的那一份的哈希核对后装上；下不动（主机连不上 GitHub、速度不到 64 KB/s、哈希对不上）或客户端是测试版（没有 Release）时，改由客户端把带着的那一份压缩后经 SSH 传过去，时限跟着大小走。同一台主机上同时要装的排队，只装一次（`client/hostlink` 的 `Program.Ensure`）。
+- 和 Claude Code、Antigravity CLI、Codex CLI 说话（起进程的参数、stream-json 输入或 `host-run` 进程内桥接、控制请求、确认的应答格式）由核心与 `host-run` 做，桌面版不直接碰底层流协议。
 
 ## 结构
 

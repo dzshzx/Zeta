@@ -115,11 +115,14 @@ type Conversation struct {
 
 	options map[int]Options // 各客户端给的设置
 	starter int             // 起进程用谁的设置：最近一个发消息（或要起进程）的客户端
-	device  Device          // starter 是哪台设备（Deps.ClientDevice）；记到托管进程上见 device.go
-	// keptDev 是上次记到托管进程上的：哪个进程（托管标识）、哪台设备
-	keptDev struct {
-		key    string
-		device Device
+	device  Device          // starter 是哪台设备（Deps.ClientDevice）；原子同步到托管元信息见 device.go
+	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
+	syncedMeta struct {
+		key      string
+		userMode string
+		allowAll bool
+		device   Device
+		valid    bool
 	}
 	holders  map[int]string // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
 	idleFrom time.Time      // 没人拿着、又闲着的起点；不是这样时为零
@@ -254,9 +257,7 @@ func (c *Conversation) flush() {
 		c.flushTimer = nil
 	}
 	c.dirty = false
-	c.keepUserMode()
-	c.keepAllowAll()
-	c.keepDevice()
+	c.syncHostMeta()
 	c.markRounds()
 	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {

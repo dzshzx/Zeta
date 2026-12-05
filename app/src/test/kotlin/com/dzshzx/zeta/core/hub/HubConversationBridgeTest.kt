@@ -296,8 +296,6 @@ class HubConversationBridgeTest {
                                 mapOf(
                                     "zeta-helper/linux-amd64" to helperBin.path,
                                     "zeta-helper/linux-arm64" to helperBin.path,
-                                    "zeta_host.sh" to
-                                        File("../helper/host/zeta_host.sh").absoluteFile.path,
                                 ),
                             timeZone = "UTC",
                             trackRunning = trackRunning,

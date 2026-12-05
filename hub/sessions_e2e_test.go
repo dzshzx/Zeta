@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -261,13 +262,19 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 // hostedArgs 是 home 那边托管目录里、命令行带着会话号 session 的那个活进程的参数；没有时测试失败。
 func hostedArgs(t *testing.T, home, session string) []string {
 	t.Helper()
-	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "pid"))
+	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
 	for _, f := range files {
 		data, err := os.ReadFile(f)
 		if err != nil {
 			continue
 		}
-		cmdline, err := os.ReadFile("/proc/" + strings.TrimSpace(string(data)) + "/cmdline")
+		var meta struct {
+			PID int `json:"pid"`
+		}
+		if json.Unmarshal(data, &meta) != nil || meta.PID <= 0 {
+			continue
+		}
+		cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(meta.PID) + "/cmdline")
 		if err != nil {
 			continue
 		}
@@ -276,26 +283,28 @@ func hostedArgs(t *testing.T, home, session string) []string {
 			return args
 		}
 	}
-	t.Fatalf("%s 的托管目录里没有接着 %s 的活进程（pid 文件 %v）", home, session, files)
+	t.Fatalf("%s 的托管目录里没有接着 %s 的活进程（meta.json 文件 %v）", home, session, files)
 	return nil
 }
 
-// hostedPID 是唯一一个托管目录里记的进程号（zeta_host.sh 写的 pid 文件）。
+// hostedPID 是唯一一个托管目录里 meta.json 记的进程号。
 func hostedPID(t *testing.T, home string) int {
 	t.Helper()
-	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "pid"))
+	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
 	if len(files) != 1 {
-		t.Fatalf("托管目录的 pid 文件：%v", files)
+		t.Fatalf("托管目录的 meta.json 文件：%v", files)
 	}
 	data, err := os.ReadFile(files[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil || !running(pid) {
+	var meta struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(data, &meta); err != nil || meta.PID <= 0 || !running(meta.PID) {
 		t.Fatalf("托管进程 %q 不在：%v", data, err)
 	}
-	return pid
+	return meta.PID
 }
 
 // terminalClaude 起一个像终端里的 Claude Code 的进程（命令行里有 claude，收到 SIGINT 照 /exit 退出），

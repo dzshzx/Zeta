@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // 整条链路：客户端经 serve 发 conv.*，核心起 zeta_host.sh，托管脚本起按剧本回话的假 Claude（tools/fake-claude），
@@ -48,10 +50,10 @@ func TestConversationThroughCore(t *testing.T) {
 	if view.state["busy"] != false || view.state["process"] != true || view.state["session"] == "" {
 		t.Fatalf("状态：busy %v process %v session %v", view.state["busy"], view.state["process"], view.state["session"])
 	}
-	// 发消息的客户端报的设备名记在托管目录里，另一个包查别处占用时说得出在哪台设备上
+	// 发消息的客户端报的设备名记在托管目录的 meta.json 里，另一个包查别处占用时说得出在哪台设备上
 	key, _ := view.state["host_key"].(string)
-	if got := readText(filepath.Join(e.hosts, key, hostClientFile)); key == "" || got != `{"name":"Xiaomi 17"}` {
-		t.Fatalf("托管目录 %q 里记的设备：%q", key, got)
+	if meta, err := host.ReadMeta(filepath.Join(e.hosts, key)); key == "" || err != nil || meta.Client.Name != "Xiaomi 17" {
+		t.Fatalf("托管目录 %q 里记的设备：meta=%+v err=%v", key, meta, err)
 	}
 
 	// 改名：核心往会话记录里追加 custom-title，推新标题（假 Claude 不写会话记录，这里先摆一份）

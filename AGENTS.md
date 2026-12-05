@@ -55,5 +55,4 @@
 - 应用进程无法直接给 `su` 子进程发信号（uid 不同），必须通过 root 结束（`RootExec.kill`）。
 - Android 上 `Process.waitFor(timeout)` 轮询间隔为 100 ms，等待进程结束统一使用 `Process.exitsWithin`（`core/ProcessWait.kt`）。
 - Compose 在界面退到后台后仍会重组，流式高频状态须通过 `whileStarted`（`ui/components/Remembered.kt`）订阅。
-- `zeta_host.sh` 看门狗运行在 `setsid bash -c '…'` 中，该代码段内禁止出现单引号。
 - Kotlin 在 `VirtualDisplay.() -> Unit` 等带接收者的 lambda 中裸写 `surface` 会解析为 `VirtualDisplay.getSurface()`，而非外层字段。

@@ -26,10 +26,7 @@ func (e *env) occupancyManager() *occupancy.Manager {
 		Package:           e.name,
 		ClaudeSessionsDir: e.sessions,
 		AgyDir:            e.agy,
-		Host: &occupancy.LegacyHostBackend{
-			Home:       e.home,
-			IsBusyFunc: hostBusy,
-		},
+		Host:              &occupancy.HostSocketBackend{Home: e.home},
 		HandoffGrace: time.Duration(handoffGrace.Load()),
 		ReleaseGrace: releaseGrace,
 		EndGrace:     endGrace,
@@ -55,12 +52,6 @@ func (e *env) waitOwnHostGone(id string, wait time.Duration) {
 	for (slices.ContainsFunc(m.HostedHolders(id), func(h occupancy.Holder) bool { return h.OwnHost }) || len(e.ownHostKeys(id)) > 0) && time.Now().Before(deadline) {
 		time.Sleep(100 * time.Millisecond)
 	}
-}
-
-// hostBusy 报告传统托管目录中的进程这一轮是否还在进行或有后台任务；读不了日志时当它忙。
-func hostBusy(dir string) bool {
-	scan, err := scanHost(dir)
-	return err != nil || scan.busy || scan.tasks > 0
 }
 
 const (

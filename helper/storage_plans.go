@@ -9,6 +9,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // 存储页的各类：每类列出能删的候选，规矩见 storage.go。
@@ -33,7 +35,7 @@ func planZetaFiles(ctx *storageCtx) *plan {
 	return p
 }
 
-// planZetaHosts：后台对话的输出目录，进程和接入脚本都已经不在的。点开头的（zeta_host.sh start 用的锁 .lock）不是托管目录。
+// planZetaHosts：后台对话的输出目录，host.sock 不可达（无有效守护进程）的旧目录直接列为可清理。点开头的（hosts/.lock）不是托管目录。
 func planZetaHosts(ctx *storageCtx) *plan {
 	p := newPlan(ctx)
 	root := ctx.e.hosts
@@ -50,13 +52,10 @@ func planZetaHosts(ctx *storageCtx) *plan {
 	return p
 }
 
-// hostAlive：Zeta 托管的一个对话还在：Claude Code 进程活着，或者还有应用那头的接入脚本连着（liveAttachers）。
+// hostAlive：托管目录 dir 的 host-run 守护进程仍在运行（能连上 host.sock 并返回快照）。
 func hostAlive(dir string) bool {
-	pid, known := readPid(joinPath(dir, "pid"))
-	if _, alive := sessionArgv(pid, known); alive {
-		return true
-	}
-	return len(liveAttachers(dir)) > 0
+	_, err := host.SnapshotDir(dir)
+	return err == nil
 }
 
 // residuePlaces 是 Claude Code 按会话 id 存的东西：~/.claude 下的目录、名字的样子（第一组是会话 id）、是不是目录。

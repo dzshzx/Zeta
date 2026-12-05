@@ -886,9 +886,8 @@ func (codexHarness) ownsSession(e *env, id string) bool {
 	if codexstore.HasRecordNamed(codexstore.Dir(e.home), id) {
 		return true
 	}
-	for _, key := range globNames(e.hosts, true, nil) {
-		dir := joinPath(e.hosts, key)
-		if readText(joinPath(dir, "harness")) == sessionproto.HarnessCodex && hostSessionNow(dir) == id {
+	for _, snap := range e.hostManager().List() {
+		if snap.Meta.Harness == sessionproto.HarnessCodex && snap.Meta.Session == id {
 			return true
 		}
 	}

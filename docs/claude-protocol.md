@@ -28,7 +28,7 @@
 - **默认值**：不带 `--permission-mode`、`--model` 启动时读取 `settings.json` 的 `permissions.defaultMode` 与 `model`；`update_settings`（`source: userSettings`）把思考强度写入 `modelSettings.<完整模型 ID>.effortLevel`。使用已保存中转时，默认模型改写该中转配置。
 
 ### 会话结束、插话与轮次边界（2.1.329–330）
-- `-p` 模式不识别 `/exit`，须发控制请求 `end_session`：返回 `success`，进行中的轮次按打断收尾，正常触发 `SessionEnd` hook（`reason=other`），即使输入管道未关也会自行退出（空闲退出码 0，中途停止退出码 1）。`zeta_host.sh` 先发 `end_session`，超时未退再依次 `SIGTERM`、`SIGKILL`（`helper/tests/contract/code`）。
+- `-p` 模式不识别 `/exit`，须发控制请求 `end_session`：返回 `success`，进行中的轮次按打断收尾，正常触发 `SessionEnd` hook（`reason=other`），即使输入管道未关也会自行退出（空闲退出码 0，中途停止退出码 1）。`host-run` 先发 `end_session`，超时未退再依次 `SIGTERM`、`SIGKILL`（`helper/tests/contract/code`）。
 - 交互式终端中的 `claude` 收到 `SIGINT` 行为等同 `/exit`（退出码 0，打印 `claude --resume <id>`；`SIGTERM`/`SIGHUP` 退出码分别为 143/129）。`~/.claude/sessions/<pid>.json` 的 `status` 包括 `idle`、`busy`、`shell`（跑 `!` 命令）、`waiting`（带 `waitingFor`）。
 - 轮次进行中发来的消息会触发 `command_lifecycle started` 并在下一个工具边界并入当前轮次，两条消息只产出一个 `result`。`interrupt` 回应包含 `still_queued`；`cancel_async_message` 可撤回排队消息。在 `initialize` 中声明 `perTaskStopAffordance` 后，`interrupt` 只停当前轮次，不连带杀掉后台子代理（`helper/tests/contract/task`）。
 - `result` 行 JSON 键序不固定，且其后仍可能出现 `command_lifecycle`、`task_notification`、`background_tasks_changed`；判断轮次起止看最后一个开始/结束事件，不看最后一行。后台任务结束时 Claude Code 会主动发起新一轮（无前置用户消息的 `system init`）。

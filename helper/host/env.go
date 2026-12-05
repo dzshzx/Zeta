@@ -3,15 +3,52 @@ package host
 import (
 	"bufio"
 	"cmp"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
+
+// envName 匹配合法的环境变量名。
+var envName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// utf8Text 把 b 当作 UTF-8 文本：去掉开头半个字符的残余字节，其余非法字节替换为替换字符。
+func utf8Text(b []byte) string {
+	start := 0
+	for start < len(b) && !utf8.RuneStart(b[start]) {
+		start++
+	}
+	return strings.ToValidUTF8(string(b[start:]), "")
+}
+
+// withNewline 返回末尾带换行的行副本。
+func withNewline(line []byte) []byte {
+	out := make([]byte, 0, len(line)+1)
+	return append(append(out, line...), '\n')
+}
+
+// exitCode 提取进程退出码；被信号终止时按 shell 惯例返回 128 加信号值，无法获取时返回 -1。
+func exitCode(err error) int {
+	if err == nil {
+		return 0
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		return -1
+	}
+	if status, ok := exitErr.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return exitErr.ExitCode()
+}
 
 const (
 	defaultIdleMinutes = 10
@@ -159,9 +196,9 @@ func systemLocales() ([]string, error) {
 	return strings.Split(string(out), "\n"), nil
 }
 
-// readIdleLimit 读取闲置轮数上限（0 表示永不自动退出）。
+// ReadIdleLimit 读取闲置轮数上限（0 表示永不自动退出）。
 // 优先读 ~/.config/<name>/idle-minutes，无效时回退到 ZETA_IDLE_LIMIT，最后默认 10。
-func readIdleLimit(home, name string) int {
+func ReadIdleLimit(home, name string) int {
 	p := filepath.Join(home, ".config", cmp.Or(name, "zeta"), "idle-minutes")
 	if data, err := os.ReadFile(p); err == nil {
 		if n, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && n >= 0 && n <= maxIdleMinutes {

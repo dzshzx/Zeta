@@ -15,6 +15,32 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
+const (
+	testName  = "zeta-gotest"
+	waitLimit = 15 * time.Second
+)
+
+func writeFile(t *testing.T, path, content string, mode os.FileMode) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), mode); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func waitUntil(ok func() bool) bool {
+	deadline := time.Now().Add(waitLimit)
+	for time.Now().Before(deadline) {
+		if ok() {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	return ok()
+}
+
 func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		cfg, err := ParseDaemonArgs(os.Args[2:])
