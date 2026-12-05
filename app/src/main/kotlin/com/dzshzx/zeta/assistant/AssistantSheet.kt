@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,11 +31,11 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
 import kotlinx.coroutines.flow.collectLatest
+import top.yukonga.miuix.kmp.anim.folmeSpring
 
 /** 中间那一档在基础高度和最大高度之间的位置（照 Eta）。 */
 private const val MediumFraction = 0.58f
@@ -278,7 +277,7 @@ internal class SheetState(val metrics: SheetMetrics) {
     suspend fun follow(target: Float) {
         if (abs(heightAnim.value - height) > 0.5f) heightAnim.snapTo(height)
         val response = if (autoExpand) 0.44f else 0.36f
-        heightAnim.animateTo(target, spring(dampingRatio = 1f, stiffness = stiffness(response))) {
+        heightAnim.animateTo(target, folmeSpring(damping = 1f, response = response)) {
             if (!dragging) height = value
         }
     }
@@ -290,16 +289,10 @@ internal class SheetState(val metrics: SheetMetrics) {
             return
         }
         rubberAnim.snapTo(rubber)
-        rubberAnim.animateTo(0f, spring(dampingRatio = 0.94f, stiffness = stiffness(0.30f))) {
+        rubberAnim.animateTo(0f, folmeSpring(damping = 0.94f, response = 0.30f)) {
             if (!dragging) rubber = value
         }
     }
-}
-
-/** 照 Eta 的弹簧写法（阻尼、响应时间）换算出 Compose 的刚度。 */
-private fun stiffness(response: Float): Float {
-    val omega = 2f * PI.toFloat() / response
-    return omega * omega
 }
 
 /**
@@ -345,7 +338,7 @@ internal fun Modifier.sheetDrag(
     val drag = remember(sheet, scroll) { SheetDrag(sheet, scroll, release) }
     val pass = if (scroll == null) PointerEventPass.Main else PointerEventPass.Initial
     return onGloballyPositioned { anchor.coords = it }
-        .pointerInput(drag) { rootVerticalDrag(anchor, pass, drag) }
+        .pointerInput(drag) { detectRootVerticalDrag(anchor, pass, drag) }
 }
 
 /** 一处拖动接到面板状态上。 */
@@ -353,17 +346,18 @@ private class SheetDrag(
     private val sheet: SheetState,
     private val scroll: ScrollState?,
     private val release: State<(SheetRelease) -> Unit>,
-) {
+) : VerticalDragSink {
     private val fromHandle = scroll == null
 
-    fun shouldStart(totalDy: Float): Boolean =
+    override fun shouldStart(totalDy: Float): Boolean =
         fromHandle || sheet.claims(totalDy, scroll?.canScrollBackward != true)
 
-    fun start() = sheet.startDrag()
+    override fun start() = sheet.startDrag()
 
-    fun drag(delta: Float) = sheet.dragBy(delta, allowHandoff = fromHandle)
+    override fun drag(delta: Float) = sheet.dragBy(delta, allowHandoff = fromHandle)
 
-    fun end(commit: Boolean) = release.value(sheet.finishDrag(commit, allowHandoff = fromHandle))
+    override fun end(commit: Boolean) =
+        release.value(sheet.finishDrag(commit, allowHandoff = fromHandle))
 }
 
 /** 把本地坐标换成根坐标。面板拖动时自己在动，本地坐标的位移会抖，按根坐标算才稳；布局没挂上时只能用本地坐标。 */
@@ -388,25 +382,6 @@ internal interface VerticalDragSink {
     /** [commit] 为 true 表示手指干净地抬起，false 表示被取消或被别人接走。 */
     fun end(commit: Boolean)
 }
-
-private suspend fun PointerInputScope.rootVerticalDrag(
-    anchor: RootAnchor,
-    pass: PointerEventPass,
-    drag: SheetDrag,
-) =
-    detectRootVerticalDrag(
-        anchor,
-        pass,
-        object : VerticalDragSink {
-            override fun shouldStart(totalDy: Float) = drag.shouldStart(totalDy)
-
-            override fun start() = drag.start()
-
-            override fun drag(delta: Float) = drag.drag(delta)
-
-            override fun end(commit: Boolean) = drag.end(commit)
-        },
-    )
 
 /**
  * 竖直拖动识别：每次手势只跟第一根按下的手指，按根坐标判方向。竖向越过 touch slop 且 [VerticalDragSink.shouldStart] 同意后才算这次拖动归面板，

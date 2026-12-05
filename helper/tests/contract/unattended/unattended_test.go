@@ -3,7 +3,6 @@ package unattended
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -121,18 +120,8 @@ func (f *fixture) promptAt(i int) promptSnapshot {
 }
 
 func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
-	if !harness.IsMessagesRequest(r) {
-		w.WriteHeader(http.StatusNotFound)
-		return
-	}
-	raw, err := io.ReadAll(r.Body)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-	body, ok := harness.ParseObj(string(raw))
+	body, ok := harness.ReadMessagesRequest(w, r)
 	if !ok {
-		w.WriteHeader(http.StatusInternalServerError)
 		return
 	}
 	block, stop := f.replyTo(body)
@@ -344,35 +333,19 @@ func (d *driver) answer(o map[string]any) {
 }
 
 func (d *driver) handleMCP(m map[string]any) map[string]any {
-	mid, hasID := m["id"]
-	if !hasID || mid == nil {
-		return map[string]any{"mcp_response": map[string]any{}}
-	}
-	var result map[string]any
-	switch harness.Str(m, "method") {
-	case "initialize":
-		result = map[string]any{
-			"protocolVersion": "2025-06-18",
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "phone", "version": "1"},
+	return harness.MCPResponse(m, func(method string) map[string]any {
+		switch method {
+		case "tools/list":
+			d.toolLists++
+			return map[string]any{"tools": scheduleToolDefs()}
+		case "tools/call":
+			name := harness.Str(harness.Obj(m, "params"), "name")
+			d.calls = append(d.calls, name)
+			return map[string]any{"content": []map[string]any{harness.TextBlock("called " + name)}}
+		default:
+			return map[string]any{}
 		}
-	case "tools/list":
-		d.toolLists++
-		result = map[string]any{"tools": scheduleToolDefs()}
-	case "tools/call":
-		name := harness.Str(harness.Obj(m, "params"), "name")
-		d.calls = append(d.calls, name)
-		result = map[string]any{"content": []map[string]any{harness.TextBlock("called " + name)}}
-	default:
-		result = map[string]any{}
-	}
-	return map[string]any{
-		"mcp_response": map[string]any{
-			"jsonrpc": "2.0",
-			"id":      mid,
-			"result":  result,
-		},
-	}
+	})
 }
 
 func scheduleToolDefs() []map[string]any {

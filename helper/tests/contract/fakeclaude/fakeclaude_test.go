@@ -350,14 +350,7 @@ func (d *driver) user(uuid, text string) {
 }
 
 func (d *driver) answer(id string, resp map[string]any) {
-	d.send(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": id,
-			"response":   resp,
-		},
-	})
+	d.send(harness.ControlResponse(id, resp))
 }
 
 func (d *driver) handle(o map[string]any) {
@@ -391,38 +384,33 @@ func (d *driver) handleMCP(id string, m map[string]any) {
 		d.answer(id, map[string]any{"mcp_response": map[string]any{}})
 		return
 	}
-	reply := func(result map[string]any) {
-		d.answer(id, map[string]any{
-			"mcp_response": map[string]any{
-				"jsonrpc": "2.0",
-				"id":      mid,
-				"result":  result,
-			},
-		})
-	}
-	switch harness.Str(m, "method") {
-	case "initialize":
-		reply(map[string]any{
-			"protocolVersion": "2025-06-18",
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "phone", "version": "1"},
-		})
-	case "tools/list":
-		reply(map[string]any{
-			"tools": []map[string]any{{
-				"name":        "open_app",
-				"description": "Open an app",
-				"inputSchema": map[string]any{
-					"type":       "object",
-					"properties": map[string]any{"app": map[string]any{"type": "string"}},
+	if harness.Str(m, "method") == "tools/call" {
+		d.handleToolsCall(func(result map[string]any) {
+			d.answer(id, map[string]any{
+				"mcp_response": map[string]any{
+					"jsonrpc": "2.0",
+					"id":      mid,
+					"result":  result,
 				},
-			}},
+			})
 		})
-	case "tools/call":
-		d.handleToolsCall(reply)
-	default:
-		reply(map[string]any{})
+		return
 	}
+	d.answer(id, harness.MCPResponse(m, func(method string) map[string]any {
+		if method == "tools/list" {
+			return map[string]any{
+				"tools": []map[string]any{{
+					"name":        "open_app",
+					"description": "Open an app",
+					"inputSchema": map[string]any{
+						"type":       "object",
+						"properties": map[string]any{"app": map[string]any{"type": "string"}},
+					},
+				}},
+			}
+		}
+		return map[string]any{}
+	}))
 }
 
 func (d *driver) handleToolsCall(reply func(map[string]any)) {

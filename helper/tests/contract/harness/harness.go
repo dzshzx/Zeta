@@ -286,6 +286,63 @@ func IsMessagesRequest(r *http.Request) bool {
 		!strings.Contains(r.URL.Path, "count_tokens")
 }
 
+// ReadMessagesRequest 校验并读取 /v1/messages JSON 请求体；失败时写回对应状态码并返回 false。
+func ReadMessagesRequest(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	if !IsMessagesRequest(r) {
+		w.WriteHeader(http.StatusNotFound)
+		return nil, false
+	}
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		w.WriteHeader(http.StatusInternalServerError)
+		return nil, false
+	}
+	body, ok := ParseObj(string(raw))
+	if !ok {
+		w.WriteHeader(http.StatusInternalServerError)
+		return nil, false
+	}
+	return body, true
+}
+
+// MCPResponse 按 JSON-RPC 2.0 规则构造 mcp_message 的 control_response 载荷。
+// 若消息无 id（通知）返回空 mcp_response；否则处理 initialize 或交给 handler 产生 result。
+func MCPResponse(msg map[string]any, handler func(method string) map[string]any) map[string]any {
+	mid, hasID := msg["id"]
+	if !hasID || mid == nil {
+		return map[string]any{"mcp_response": map[string]any{}}
+	}
+	var result map[string]any
+	if method := Str(msg, "method"); method == "initialize" {
+		result = map[string]any{
+			"protocolVersion": "2025-06-18",
+			"capabilities":    map[string]any{"tools": map[string]any{}},
+			"serverInfo":      map[string]any{"name": "phone", "version": "1"},
+		}
+	} else {
+		result = handler(method)
+	}
+	return map[string]any{
+		"mcp_response": map[string]any{
+			"jsonrpc": "2.0",
+			"id":      mid,
+			"result":  result,
+		},
+	}
+}
+
+// ControlResponse 构造成功回复 control_request 的消息信封。
+func ControlResponse(requestID string, response map[string]any) map[string]any {
+	return map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"subtype":    "success",
+			"request_id": requestID,
+			"response":   response,
+		},
+	}
+}
+
 // TextBlock 构造一个文本内容块。
 func TextBlock(text string) map[string]any {
 	return map[string]any{"type": "text", "text": text}
@@ -624,14 +681,7 @@ func (c *Claude) User(text, uuid string, shouldQuery *bool) {
 // Respond 回复一个 control_request。
 func (c *Claude) Respond(requestID string, response map[string]any) {
 	c.t.Helper()
-	c.Send(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": requestID,
-			"response":   response,
-		},
-	})
+	c.Send(ControlResponse(requestID, response))
 }
 
 // Control 发送一个控制请求，返回 control_response 里外层 response 对象（含 subtype、request_id、response）。

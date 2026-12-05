@@ -6,8 +6,7 @@ import androidx.compose.ui.text.AnnotatedString
 /**
  * 解析好的一段 Markdown：顶层块按原文顺序排列。块对象不可变，同一个解析会话里没变的块复用同一个对象，Compose 据此跳过它们。
  *
- * 每个块都带 [MarkdownBlock.start]：块在消息原文里的起始字符偏移。它是块的身份（逐字显现的进度、懒加载列表的键）， 文字块的
- * [MarkdownTextBlock.offset] 也就是它，同一文档里按画出的顺序递增，查找据此排先后。
+ * 每个块都带 [MarkdownBlock.start]：块在消息原文里的起始字符偏移。它是块的身份（逐字显现的进度、懒加载列表的键），同一文档里按画出的顺序递增，查找据此排先后。
  */
 @Immutable class MarkdownDocument internal constructor(val blocks: List<MarkdownBlock>)
 
@@ -19,17 +18,11 @@ sealed interface MarkdownBlock {
 
 /** 画成一段富文本的块：段落、标题、代码块正文、表格单元格。 */
 sealed interface MarkdownTextBlock : MarkdownBlock {
-    /** 查找用的块编号，同时是交给 FindableText 的 block；就是块在原文里的起始偏移。 */
-    val offset: Int
-
     /** 画出来的文字：不含 Markdown 记号，行内公式处是公式原文。 */
     val text: AnnotatedString
 
     /** 段落里的行内公式，按出现顺序；排版失败的公式不在这里，按原文显示。 */
     val maths: List<InlineMath>
-
-    override val start: Int
-        get() = offset
 }
 
 /**
@@ -54,7 +47,7 @@ internal constructor(
 @Immutable
 class MarkdownParagraph
 internal constructor(
-    override val offset: Int,
+    override val start: Int,
     override val text: AnnotatedString,
     override val maths: List<InlineMath>,
 ) : MarkdownTextBlock
@@ -62,7 +55,7 @@ internal constructor(
 @Immutable
 class MarkdownHeading
 internal constructor(
-    override val offset: Int,
+    override val start: Int,
     val level: Int,
     override val text: AnnotatedString,
     override val maths: List<InlineMath>,
@@ -70,7 +63,7 @@ internal constructor(
 
 @Immutable
 class MarkdownCodeBlock
-internal constructor(override val offset: Int, val language: String?, val code: String) :
+internal constructor(override val start: Int, val language: String?, val code: String) :
     MarkdownTextBlock {
     override val text: AnnotatedString = AnnotatedString(code)
     override val maths: List<InlineMath>
@@ -80,7 +73,7 @@ internal constructor(override val offset: Int, val language: String?, val code: 
 @Immutable
 class MarkdownTableCell
 internal constructor(
-    override val offset: Int,
+    override val start: Int,
     override val text: AnnotatedString,
     override val maths: List<InlineMath>,
 ) : MarkdownTextBlock

@@ -24,6 +24,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -189,7 +190,8 @@ internal fun DateDialog(
     // 范围只在打开那一刻定下：开着时跨过午夜，已经滚好的日期不被重置
     val window = remember(opening) { DateWindow(today) }
     var date by remember(opening) { mutableStateOf(window.clamp(initial)) }
-    val locale = Locale.forLanguageTag(UiLanguage.current)
+    val language = UiLanguage.current
+    val locale = remember(language) { Locale.forLanguageTag(language) }
     WheelDialog(
         visible = visible,
         title = Strings.settingsSchedulePickDate(),
@@ -216,12 +218,18 @@ internal fun DateDialog(
     }
 }
 
+private val dateFormatters = ConcurrentHashMap<Pair<String, String>, DateTimeFormatter>()
+
 /** 日期的写法：今年的不写年份，后面接星期几；今天、明天前面再加上「今天」「明天」。 */
 internal fun scheduleDateText(date: LocalDate, today: LocalDate): String {
     val pattern =
         if (date.year == today.year) Strings.settingsScheduleDatePattern()
         else Strings.settingsScheduleDatePatternYear()
-    val formatter = DateTimeFormatter.ofPattern(pattern, Locale.forLanguageTag(UiLanguage.current))
+    val language = UiLanguage.current
+    val formatter =
+        dateFormatters.computeIfAbsent(pattern to language) { (p, lang) ->
+            DateTimeFormatter.ofPattern(p, Locale.forLanguageTag(lang))
+        }
     val text =
         Strings.settingsScheduleDateWeekday(
             date.format(formatter),

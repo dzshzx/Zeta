@@ -205,12 +205,16 @@ internal fun Density.pxPlaceholder(
 
 /** 独立的块级公式：排版成功画公式，失败或字体加载失败时显示原文。 */
 @Composable
-internal fun BlockMathView(block: MarkdownMath, scope: MarkdownScope) {
+internal fun BlockMathView(
+    block: MarkdownMath,
+    scope: MarkdownScope,
+    modifier: Modifier = Modifier,
+) {
     val layout = block.layout
     val context = LocalContext.current
     if (layout != null) SideEffect { MathFonts.ensureLoaded(context) }
     if (layout == null || MathFonts.failed) {
-        MathSource(block, scope)
+        MathSource(block, scope, modifier)
         return
     }
     val style = scope.style
@@ -237,7 +241,10 @@ internal fun BlockMathView(block: MarkdownMath, scope: MarkdownScope) {
     val revealModifier =
         if (reveal != null) Modifier.revealAtomic(reveal.tracker(block.start)) else Modifier
     val firstLine = remember { FirstLineHeight() }
-    Box(Modifier.fillMaxWidth().then(revealModifier), contentAlignment = Alignment.Center) {
+    Box(
+        modifier.fillMaxWidth().then(revealModifier),
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.horizontalScrollOnOverflow(rememberScrollState())) {
             Text(
                 text = text,
@@ -300,11 +307,15 @@ private val PlaceholderOnly = TextStyle(fontSize = 1.sp)
 
 /** 排版失败或引擎不可用：原文（含原定界符）按代码样式、次要色显示，不折行，超宽时横向滚动。 */
 @Composable
-private fun MathSource(block: MarkdownMath, scope: MarkdownScope) {
+private fun MathSource(
+    block: MarkdownMath,
+    scope: MarkdownScope,
+    modifier: Modifier = Modifier,
+) {
     val style = scope.style
     val text = remember(block.source) { AnnotatedString(block.source) }
     val textStyle = remember(style) { codeTextStyle(style.tone, style.secondaryColor) }
-    Box(Modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState())) {
+    Box(modifier.fillMaxWidth().horizontalScrollOnOverflow(rememberScrollState())) {
         MarkdownPlainText(
             text = text,
             key = block.start,

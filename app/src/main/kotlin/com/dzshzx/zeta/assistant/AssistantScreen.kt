@@ -429,28 +429,33 @@ private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
         onOpen: () -> Unit,
         onDismiss: () -> Unit,
     ) {
-        input.detectVerticalDragGestures(
-            onDragStart = {
-                // 归位途中又按住：从此刻的位置接着跟手
-                settling?.cancel()
-                val now = offset
-                returning = false
-                dragged = now
-                raw = if (now < 0f) now / IdleLiftRatio else now
-                armed = now < -openAt
-            },
-            onDragEnd = {
-                val at = dragged
-                when {
-                    at < -openAt -> onOpen()
-                    at > dismissAt -> onDismiss()
-                }
-                settle(scope)
-            },
-            onDragCancel = { settle(scope) },
-        ) { change, dy ->
-            change.consume()
-            follow(dy)
+        try {
+            input.detectVerticalDragGestures(
+                onDragStart = {
+                    // 归位途中又按住：从此刻的位置接着跟手
+                    settling?.cancel()
+                    val now = offset
+                    returning = false
+                    dragged = now
+                    raw = if (now < 0f) now / IdleLiftRatio else now
+                    armed = now < -openAt
+                },
+                onDragEnd = {
+                    val at = dragged
+                    when {
+                        at < -openAt -> onOpen()
+                        at > dismissAt -> onDismiss()
+                    }
+                    settle(scope)
+                },
+                onDragCancel = { settle(scope) },
+            ) { change, dy ->
+                change.consume()
+                follow(dy)
+            }
+        } finally {
+            // 拖动途中回复到达导致 pointerInput 卸载时，onDragCancel 不会被回调，主动归位避免面板卡在偏移上
+            if (dragged != 0f && !returning) settle(scope)
         }
     }
 

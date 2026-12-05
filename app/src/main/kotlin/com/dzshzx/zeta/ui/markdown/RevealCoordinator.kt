@@ -338,6 +338,10 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
     }
 }
 
+private val graphemeBreakIterator = ThreadLocal.withInitial {
+    BreakIterator.getCharacterInstance(Locale.ROOT)
+}
+
 /**
  * 第 i 个字素结束处的偏移。结束处在新旧文字公共前缀以内（不含前缀末尾）的字素原样保留：字素边界由它之前的字符和紧跟其后的一个字符决定，
  * 这些都在公共前缀里，边界不变。从前缀末尾所在的字素起重算， 组合字符、ZWJ、旗帜、CRLF 可能把它延长。
@@ -350,7 +354,7 @@ internal fun graphemeEnds(old: String, oldEnds: IntArray, new: String): IntArray
     val out = IntArrayBuilder(keep + (new.length - from) + 1)
     for (i in 0 until keep) out.add(oldEnds[i])
     if (from < new.length) {
-        val iterator = BreakIterator.getCharacterInstance(Locale.ROOT)
+        val iterator = graphemeBreakIterator.get()!!
         iterator.setText(new)
         var boundary = from
         while (boundary < new.length) {

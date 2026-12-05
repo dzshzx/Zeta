@@ -134,8 +134,12 @@ internal fun DiscardFinishedAnswers(
     // 按值比较：逐字增长时集合不变，清理协程不重启
     val streaming =
         remember(entries) {
-            entries.orEmpty().mapNotNullTo(HashSet()) {
-                (it as? ReplyEntry.Answer)?.item?.takeIf { answer -> answer.streaming }?.id
+            entries.orEmpty().mapNotNullTo(HashSet()) { entry ->
+                when (entry) {
+                    is ReplyEntry.Answer -> entry.item.id.takeIf { entry.item.streaming }
+                    is ReplyEntry.Thought -> entry.item.id.takeIf { entry.item.streaming }
+                    else -> null
+                }
             }
         }
     LaunchedEffect(cache, streaming) { cache.discardWhenUnused(streaming) }

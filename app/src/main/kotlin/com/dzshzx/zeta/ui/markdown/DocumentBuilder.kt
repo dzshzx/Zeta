@@ -157,7 +157,9 @@ internal class DocumentBuilder(private val context: InlineContext) {
             return MarkdownCodeBlock(node.startOffset, lang, "")
         }
         val end = node.children.firstOrNull { it.type == MarkdownTokenTypes.CODE_FENCE_END }
-        var bodyEnd = end?.let { it.startOffset - 1 } ?: node.endOffset
+        var bodyEnd =
+            end?.let { source.lastIndexOf('\n', it.startOffset - 1).coerceAtLeast(openEnd) }
+                ?: node.endOffset
         if (end == null && bodyEnd > openEnd + 1 && source[bodyEnd - 1] == '\n') bodyEnd--
         val lines = linesOf(node, MarkdownTokenTypes.CODE_FENCE_CONTENT, openEnd + 1, bodyEnd)
         val code = if (bodyEnd <= openEnd) "" else lines.joinToString("\n")

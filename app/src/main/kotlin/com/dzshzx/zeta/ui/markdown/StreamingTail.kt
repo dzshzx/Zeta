@@ -236,18 +236,14 @@ private class TailLines(private val text: String) {
 
     private fun pendingMathLine(start: Int, end: Int, content: Int): MathLine {
         if (fenceMarkerAt(text, start, end).isOpen) return MathLine.NotFormula
-        var trimmed = end
-        while (
-            trimmed > content && text[trimmed - 1].let { it == ' ' || it == '\t' || it == '\r' }
-        ) {
-            trimmed--
+        val closeAt = closingDollars(text, content, end)
+        return when {
+            closeAt == null ->
+                if (findUnescapedDollars(text, content, end) >= 0) MathLine.NotFormula
+                else MathLine.Continues
+            closeAt >= 0 -> MathLine.Closes
+            else -> MathLine.NotFormula
         }
-        if (trimmed - content < 2 || !text.startsWith("$$", trimmed - 2)) {
-            val dollars = findUnescapedDollars(text, content, end)
-            return if (dollars >= 0) MathLine.NotFormula else MathLine.Continues
-        }
-        return if (closesBlockMath(text, content, trimmed - 2)) MathLine.Closes
-        else MathLine.NotFormula
     }
 
     /**
@@ -267,17 +263,6 @@ private class TailLines(private val text: String) {
             else -> end
         }
     }
-}
-
-/**
- * 行尾 [at] 处的 `$$`（已去掉其后的空格、制表符、`\r`）能关上块级公式，规则和解析器认块级公式结尾的一致：前面不紧挨 `$`、没被奇数个反斜杠转义、 从内容起点 [content]
- * 到它之间也不另夹未转义的 `$$`。
- */
-private fun closesBlockMath(text: String, content: Int, at: Int): Boolean {
-    if (at > content && text[at - 1] == '$') return false
-    var backslashes = 0
-    while (at - backslashes - 1 >= content && text[at - backslashes - 1] == '\\') backslashes++
-    return backslashes % 2 == 0 && findUnescapedDollars(text, content, at) < 0
 }
 
 /** 这一行（从内容起点 [content] 到 [end]）开启一个多行块级公式：恰好两个 `$` 开头，同一行剩下的部分里没有别的 `$$`。 */
@@ -501,18 +486,6 @@ private fun nextDollar(text: String, from: Int): Int {
         when (text[i]) {
             '\\' -> i += 2
             '$' -> return i
-            else -> i++
-        }
-    }
-    return -1
-}
-
-private fun findUnescapedDollars(text: String, from: Int, to: Int = text.length): Int {
-    var i = from
-    while (i < to - 1) {
-        when {
-            text[i] == '\\' -> i += 2
-            text[i] == '$' && text[i + 1] == '$' -> return i
             else -> i++
         }
     }
