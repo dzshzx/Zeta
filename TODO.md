@@ -69,14 +69,6 @@
 - [ ] **聊天页横屏时没有避开屏幕挖孔。** `ChatScreen.kt`。
 - [ ] **手机页的称呼写死成「Claude」，用 Antigravity 时也这么显示。** `PhoneScreen.kt`（`HostLoad.kt` 的 `chatCpuExplain` 仅说明算法与 Claude Code 状态栏 `cpu%` 一致，不属此类）。
 
-### 桌面端界面审查读代码发现的功能缺陷
-
-下面几条来自桌面端界面审查，都是读代码得出的，还没逐条在真窗口复现。动手前先在当前代码上确认问题还在，再定改法。
-
-- [ ] **子代理编辑页仅关闭「全部工具」开关时离开不提示未保存。** `windows/internal/ui/claudecfg/agents.go` 的 `agentDraftEqual` 因 `slices.Equal(nil, []string{}) == true` 漏判开关改动。
-- [ ] **工具配置页钩子超时校验忽略非数字错误，且初始 `modelSource` 与注释不符。** `claudecfg/hooks.go` 输入非数字时 `strconv.Atoi` 的报错被忽略、直接当成 0；`claudecfg/page.go` 初始 `modelSource` 设成 `ModelSourceHarness`，与注释不符。
-- [ ] **桌面端主窗口与侧栏状态清理与并发隐患。** `ui/sessionops.go` 归档清空时「暂无归档对话」只闪一帧即跳回全部对话；`ui/device.go` 改名与信任指纹保存旧副本有并发覆盖隐患（注意与「排队」中「本机设备区分用户设置的目录与当前生效的目录」同文件）；`ui/sidebar.go` 对已结束对话二次调用 `row.Description`，覆盖了前面设好的目录与草稿读屏描述。
-
 ## 排队
 
 以下三条涉及核心取图协议（`sessions.image` / `images.file`）、`ArtifactsScreen.kt` 与三端图片缓存（「聊天里按路径引用的图片被覆写后，仍显示旧图」「正常渲染产物文档中嵌入的图片」「MCP 工具返回结果里的图片无法在聊天中显示」），按顺序依次做，不要并行修改（「先核实」中的产物页长条缩略图模糊项核实后也应与本组错开）。
@@ -106,8 +98,6 @@
 - [ ] **`helper/tests/contract/fakeclaude/fakeclaude_test.go` 中的固定 `settle` 改为等事件。** `play()` 中多处固定等待（300 到 1500 毫秒，另有 `exitCode()` 一处 15 秒）改为按实际事件等待，消除时序敏感等待。
 - [ ] **合并各处重复的测试辅助代码。** 目前已发现的重复包括：「限时等条件成立」在 `helper/` 各包、`hub/`、`windows/` 里有十几份（`helper/helpers_test.go` 的 `waitFor`、`helper/tests/contract/harness` 的 `WaitUntil`、`helper/conv` 里四个不同名字的，`hub/mobile` 已有按事件等的 `until`，`windows` 有 `uitest.Until`）；扫 `/proc` 清理滞留进程写了三份（`helper/serve_test.go`、`helper/hosttest`、`harness`，合并前需与「接下来做」的 agy 残留进程条目衔接）；`helper/agybridge` 里应答 initialize 的假 agy 脚本有 12 份；Kotlin 里 sh 写的假中枢模板在 `core/hub/` 四个测试类里抄了 15 份（计入 `silent-hub.sh` 共 16 份）；`helper/coreapi` 一个包里有 4 个假 Caller。按目录分几次做，每次只收一种，不一次全动。
 - [ ] **由中枢状态统一下发是否依赖 Debian 的标记，Android 端不再自行判断。** 中枢的 `NeedsDebian`（`hub/`）和 Android 的 `ConversationHub.needsDebian` 是同一个条件：手机本机，或经 Debian 连的远程主机。Android 留着自己这份，是因为换环境时界面要同步换掉当前对话，中枢的调用是异步的，离线模式下也没有中枢可问；它在 Kotlin 里还用在 `usable`、`conversationsWorking`、读模型等六处。做法：中枢状态的设备信息（`hub/mobile/state.go`，现在只带 `via`、`unavailable`）带上这台设备是否依赖 Debian，Android 的 `needsDebian`、`usable` 改读状态，`hub/mobile/testdata` 的契约样例跟着加字段。另外换环境时 `local.clear_env` 已经让中枢收掉 Debian 上的对话，Android 随后又调一次 `local.drop_conversations`，重复的那次可以去掉。注意与本节 `HubConversationBridge` / `hub/mobile` 状态协议组协同设计或串行修改。
-- [ ] **桌面版配置页异步结果返回前先核对当前页，保存期间禁用控件防重复操作。** `windows/internal/ui/claudecfg` 里删 MCP 服务器、存或删子代理、删记忆这 4 处（`agents.go`、`memory.go`、`mcp.go`），异步结果返回后会直接调用 `p.back()` 返回上一页；用户这时已经离开的话，退的是别的页。做法：返回上一页前先核对当前页仍是发起操作的那一页（参照 `page.go` 的 `latest` 思路）。另外，`device.go` 闲置超时下拉连选两次以及 `skills.go` 的开关/删除都缺少 `working` 锁防重，核心执行顺序不确定，显示可能与最终生效值不符：保存期间将控件置灰以防重复提交。
-- [ ] **桌面版配置页的钩子行和插件行按钮补充区分行的读屏名称。** `windows/internal/ui/claudecfg` 里钩子行的编辑、删除按钮以及插件的删除按钮目前缺少区分行的读屏名称（删除可复用现成的 `claudecfgDeleteItem`，编辑需新加一条文案），测试仍只能按位置点击。
 - [ ] **Windows 与 Android 自更新清单增加数字签名并收紧正式包下载源。** `windows/internal/update/fetch.go` 在直连 GitHub 失败后会自动回退到 `https://gh-proxy.com/` 拉取 `update.json` 与 MSI，`manifest.go` 不校验清单签名且 `msiUrl` 仅校验 `^https?://`，MSI 本身也没有代码签名；若第三方代理被劫持或网络层诱导回退，攻击者可替换清单与安装包并在用户点击更新后执行恶意 MSI。Android 的 `UpdateManifest.kt` 校验安装包 `url` 时同样允许 `http://`（用于本地测试覆盖）。做法：在 `.github/workflows/release.yml` 的 `sign` 任务中用独立 Ed25519 私钥对 `update.json` 签名，桌面端内置公钥验签；两端校验清单内安装包下载地址（`url`、`msiUrl`）时统一收紧为 `https://github.com/dzshzx/Zeta/releases/download/`（仅在测试覆盖开关下放行 `http://`，正式版清单地址继续固定为 `LatestURL` / `LATEST_URL`）。开工前先由维护者确认验签落地前是否保留 `gh-proxy.com` 回退、是否与 Android 共用验签以及是否评估 MSI 代码签名。
 - [ ] **`helper/conv/manager.go` 的 `time.Tick` 改为可关闭的 `time.NewTicker`。** `NewManager` 直接用无停止控制的 `time.Tick(5 * time.Second)` 起清扫 goroutine，`Release()` 不会停止它，在单测进程内会持续泄漏 goroutine（生产环境为进程级单例，不累积）。做法：改为 `time.NewTicker` 配合停止通道，在 `Release()` 中停止。
 - [ ] **三端添加远程主机统一改为先确认指纹再认证的两步 TOFU。** `hub/host/probe.go` 与 `client/sshlink/links.go` 在预期主机公钥为空时会放行任意主机公钥并随即完成私钥认证与远端探测；Windows 桌面端手动添加与从 SSH 配置导入（`windows/internal/ui/devices.go`）、Android 手动添加（`ui/setup/RemoteHostsScreen.kt`）均无确认步骤即落盘锁定该 `HostKey`，iOS（`ios/Zeta/Views/Settings/AddDeviceViews.swift`）落盘前虽展示指纹但探测阶段已完成认证与脚本执行。做法：在 `client/sshlink/links.go` 与 `hub/host/probe.go` 下沉通用的「先握手取指纹、再带预期 `HostKey` 认证探测」原语（不强行复用面向 Debian 多候选私钥迁移的 `client/sshlink/direct.go`），由用户确认 SHA-256 指纹后再认证、探测与保存。
