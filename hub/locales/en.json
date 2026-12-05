@@ -22,6 +22,7 @@
   "claudecfgModeAcceptEdits": "Accept edits",
   "claudecfgModePlan": "Plan mode",
   "claudecfgModeAuto": "Auto mode",
+  "claudecfgModeDontAsk": "Don't ask",
   "composerModeBypass": "Bypass permissions",
   "chatNewTitle": "New conversation",
   "hubSessionActive": "The conversation is in progress. End it before deleting.",

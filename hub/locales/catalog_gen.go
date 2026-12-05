@@ -381,6 +381,20 @@ func (msgs Messages) ClaudecfgModeAuto() string {
 	return Catalog.Format(msgs.locale, "claudecfgModeAuto", nil)
 }
 
+// ClaudecfgModeDontAsk says "不再询问"
+// in the language the app shows.
+//
+// 权限模式：Claude Code 的 dontAsk。
+func ClaudecfgModeDontAsk() string { return In(i18n.Locale()).ClaudecfgModeDontAsk() }
+
+// ClaudecfgModeDontAsk says "不再询问"
+// in the language of msgs.
+//
+// 权限模式：Claude Code 的 dontAsk。
+func (msgs Messages) ClaudecfgModeDontAsk() string {
+	return Catalog.Format(msgs.locale, "claudecfgModeDontAsk", nil)
+}
+
 // ComposerModeBypass says "完全放行"
 // in the language the app shows.
 //
