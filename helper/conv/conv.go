@@ -70,6 +70,7 @@ type Conversation struct {
 	liveUsage          liveUsageState       // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
 	steering           bool
+	steeringUUID       string
 	recalled           *outgoing
 	recalling          map[string]bool // 撤回时要放回输入框的排队消息
 	interruptRequested bool

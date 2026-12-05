@@ -296,8 +296,9 @@ func (c *Conversation) handleLifecycle(e event) bool {
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
 		delete(c.recalling, id)
-		if len(c.queued) == 0 {
+		if len(c.queued) == 0 || id == c.steeringUUID {
 			c.steering = false
+			c.steeringUUID = ""
 		}
 		m.item = c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
 		return true
@@ -311,8 +312,9 @@ func (c *Conversation) handleLifecycle(e event) bool {
 			delete(c.recalling, id)
 			c.recalled = merge(c.recalled, m)
 		}
-		if len(c.queued) == 0 {
+		if len(c.queued) == 0 || id == c.steeringUUID {
 			c.steering = false
+			c.steeringUUID = ""
 		}
 		c.changed()
 	}

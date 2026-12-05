@@ -32,8 +32,10 @@ type Harness interface {
 // 各端也要知道的那些就是工具描述里的能力（sessionproto.HarnessCaps，原样下发），这里另加只有核心用的几项。
 type Caps struct {
 	sessionproto.HarnessCaps
-	// Rewind：编辑、重新生成、删一轮、还原代码、分支
+	// Rewind：编辑、重新生成、删一轮、还原代码
 	Rewind bool
+	// Fork：从对话分支出新会话
+	Fork bool
 	// ShellContext：! 命令的输出交回给进程，进上下文
 	ShellContext bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
@@ -126,7 +128,7 @@ func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, ShellContext: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Rewind: true, Fork: true, ShellContext: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
 		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
 		SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
 	}}
@@ -167,7 +169,7 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{HarnessCaps: sessionproto.HarnessCaps{
+	return Caps{Fork: true, HarnessCaps: sessionproto.HarnessCaps{
 		Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort: sessionproto.EffortPerModel,
 		Pages:  []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
@@ -180,8 +182,11 @@ func (agy) LaunchArgs(l Launch) []string {
 	if l.Cwd != "" {
 		args = append(args, "--cwd", l.Cwd)
 	}
-	if l.Session != "" {
+	switch {
+	case l.Session != "":
 		args = append(args, "--resume", l.Session)
+	case l.ForkSource != "":
+		args = append(args, "--resume", l.ForkSource, "--fork-session")
 	}
 	args = common(args, l, imagesNote("read_file"))
 	if strings.TrimSpace(l.Title) != "" {

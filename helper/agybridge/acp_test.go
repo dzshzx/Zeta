@@ -112,8 +112,8 @@ func TestACPCallTimeoutAndRecovery(t *testing.T) {
 	c := newACPClient(nil, fromBridge, fromAgy, nil, nil)
 	rd := bufio.NewReader(toAgy)
 
-	// 1) session/new、session/set_config_option、session/close 在对端无响应时都应按超时返回，不永久阻塞
-	for _, method := range []string{"session/new", "session/set_config_option", "session/close"} {
+	// 1) session/new、session/fork、session/set_config_option、session/close 在对端无响应时都应按超时返回，不永久阻塞
+	for _, method := range []string{"session/new", "session/fork", "session/set_config_option", "session/close"} {
 		reqCh := make(chan string, 1)
 		go func() {
 			line, _ := rd.ReadString('\n')
@@ -159,7 +159,7 @@ func TestACPCallPromptHasNoDefaultTimeout(t *testing.T) {
 	if d := defaultRPCTimeout("session/prompt"); d != 0 {
 		t.Fatalf("session/prompt 不应设默认超时，实际 %s", d)
 	}
-	for _, m := range []string{"initialize", "session/new", "session/resume", "session/set_config_option", "session/close"} {
+	for _, m := range []string{"initialize", "session/new", "session/resume", "session/fork", "session/set_config_option", "session/close"} {
 		if d := defaultRPCTimeout(m); d <= 0 {
 			t.Fatalf("%s 应设正数超时，实际 %s", m, d)
 		}

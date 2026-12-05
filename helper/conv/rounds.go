@@ -28,19 +28,21 @@ func roundLast(rest []*transcript.Item) string {
 	return ""
 }
 
-// markRounds 给各条用户消息算好这一轮能做什么，变了的随下次推送出去。分支还要有会话号（forkPlan 的核对）。
+// markRounds 给各条用户消息算好这一轮能做什么，变了的随下次推送出去。分支还要有会话号（forkPlan 的核对）；
+// 不支持剪会话的工具（如 Antigravity）只能从最后一轮末尾分支。
 func (c *Conversation) markRounds() {
 	items := c.r.Items
-	rewind := c.def().Caps().Rewind
+	caps := c.def().Caps()
 	start := -1
 	for i := 0; i <= len(items); i++ {
 		if i < len(items) && !isUser(items[i]) {
 			continue
 		}
 		if start >= 0 {
+			canCut := i == len(items) || (caps.Rewind && cuttableAt(items, i))
 			items[start].SetRound(transcript.Round{
-				Rewindable: rewind && rewindable(items[start]),
-				Forkable:   rewind && c.session != "" && cuttableAt(items, i),
+				Rewindable: caps.Rewind && rewindable(items[start]),
+				Forkable:   caps.Fork && c.session != "" && canCut,
 				Last:       roundLast(items[start+1 : i]),
 			})
 		}

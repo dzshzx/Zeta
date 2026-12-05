@@ -60,6 +60,17 @@ func TestLaunchArgs(t *testing.T) {
 	if p := prompt(got); !strings.Contains(p, "read_file") {
 		t.Errorf("Antigravity 追加的提示：%q", p)
 	}
+
+	got = Agy.LaunchArgs(fork)
+	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") || strings.Contains(s, "--phone-mcp") {
+		t.Errorf("Antigravity 分支的参数：%q", got)
+	}
+	if !Agy.Caps().Fork || Agy.Caps().Rewind {
+		t.Errorf("Antigravity 能力应为 Fork=true Rewind=false：%+v", Agy.Caps())
+	}
+	if !Claude.Caps().Fork || !Claude.Caps().Rewind {
+		t.Errorf("Claude 能力应为 Fork=true Rewind=true：%+v", Claude.Caps())
+	}
 }
 
 // 描述自洽：能力照 Caps，叫法的种类码都在核心文字表里，各张表彼此对得上。

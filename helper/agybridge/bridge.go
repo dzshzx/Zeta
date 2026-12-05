@@ -26,6 +26,7 @@ import (
 type options struct {
 	cwd            string
 	resume         string
+	forkSession    bool
 	model          string
 	permissionMode string
 	effort         string
@@ -100,9 +101,13 @@ type turnState struct {
 	stream   *turnStream
 	start    time.Time
 	sid      string
+	steered  bool // 已被后续 steering prompt 接管，本 prompt 返回时不收尾整轮
 	finished bool
 	released bool
 }
+
+// bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
+var bridgeCapabilities = []string{"interrupt_send_now_v1"}
 
 // UsageQueryFunc 由外部（如 agyacct）提供订阅额度查询结果，供 get_usage 控制请求返回。
 var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
@@ -330,6 +335,8 @@ func parseArgs(args []string) options {
 			o.cwd = next()
 		case "--resume":
 			o.resume = next()
+		case "--fork-session":
+			o.forkSession = true
 		case "--model":
 			o.model = next()
 		case "--permission-mode":
@@ -454,12 +461,14 @@ func (b *bridge) ensureSession() error {
 
 	var alreadyReady bool
 	var resume string
+	var forkSession bool
 	if !b.runOnLoop(func() {
 		if b.sessionID != "" {
 			alreadyReady = true
 			return
 		}
 		resume = b.opts.resume
+		forkSession = b.opts.forkSession
 	}) {
 		return errors.New("agy bridge closed")
 	}
@@ -467,24 +476,7 @@ func (b *bridge) ensureSession() error {
 		return nil
 	}
 
-	params := map[string]any{
-		"cwd":        b.opts.cwd,
-		"mcpServers": b.mcpServersParam(),
-	}
-	sysPrompt := strings.TrimSpace(b.opts.systemPrompt)
-	withMetaPrompt := b.supportsAppendSystemPrompt && sysPrompt != ""
-	if withMetaPrompt {
-		params["_meta"] = map[string]any{
-			"antigravity": map[string]any{
-				"systemPrompt": map[string]any{"append": sysPrompt},
-			},
-		}
-	}
-	method := "session/new"
-	if resume != "" {
-		method = "session/resume"
-		params["sessionId"] = resume
-	}
+	method, params := b.sessionOpenRequest(resume, forkSession)
 	resRaw, err := b.acp.call(method, params)
 	if err != nil {
 		return err
@@ -493,13 +485,10 @@ func (b *bridge) ensureSession() error {
 	if json.Unmarshal(resRaw, &res) != nil || res.SessionID == "" {
 		return errors.New("agy acp returned empty sessionId")
 	}
-	if res.Meta != nil && res.Meta.Antigravity != nil && res.Meta.Antigravity.Tier != nil {
-		if tier := strings.TrimSpace(res.Meta.Antigravity.Tier.Name); tier != "" && TierReporterFunc != nil {
-			TierReporterFunc(b.home, tier)
-		}
-	}
+	b.reportSessionTier(res)
 	cat := buildCatalogFromSession(res)
-	resumed := resume != ""
+	inherited := resume != ""
+	resumed := resume != "" && (!forkSession || res.SessionID == resume)
 	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
@@ -517,6 +506,7 @@ func (b *bridge) ensureSession() error {
 		b.resumed = resumed
 		b.media.baseline(mediaBefore)
 		b.opts.resume = ""
+		b.opts.forkSession = false
 		if b.defaultModel == "" {
 			b.defaultModel = b.currentModel
 		}
@@ -531,7 +521,7 @@ func (b *bridge) ensureSession() error {
 		return errors.New("agy bridge closed")
 	}
 
-	if !resumed && !relay {
+	if !inherited && !relay {
 		b.syncSettingsDefault(initModel, settingsModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
@@ -546,6 +536,37 @@ func (b *bridge) ensureSession() error {
 		Effort: appliedEffort,
 	})
 	return nil
+}
+
+func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, map[string]any) {
+	params := map[string]any{
+		"cwd":        b.opts.cwd,
+		"mcpServers": b.mcpServersParam(),
+	}
+	if sysPrompt := strings.TrimSpace(b.opts.systemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
+		params["_meta"] = map[string]any{
+			"antigravity": map[string]any{
+				"systemPrompt": map[string]any{"append": sysPrompt},
+			},
+		}
+	}
+	if resume == "" {
+		return "session/new", params
+	}
+	params["sessionId"] = resume
+	if forkSession {
+		return "session/fork", params
+	}
+	return "session/resume", params
+}
+
+func (b *bridge) reportSessionTier(res acpSessionResult) {
+	if TierReporterFunc == nil || res.Meta == nil || res.Meta.Antigravity == nil || res.Meta.Antigravity.Tier == nil {
+		return
+	}
+	if tier := strings.TrimSpace(res.Meta.Antigravity.Tier.Name); tier != "" {
+		TierReporterFunc(b.home, tier)
+	}
 }
 
 // syncSettingsDefault 在新会话启动时把 ~/.gemini/antigravity-cli/settings.json 的 model 同步到 ACP。
@@ -899,6 +920,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		Title       string          `json:"title"`
 		TaskID      string          `json:"task_id"`
 		MessageUUID string          `json:"message_uuid"`
+		SendNow     bool            `json:"send_now"`
 		Settings    json.RawMessage `json:"settings"`
 		AllowAll    bool            `json:"allow_all"`
 	}
@@ -928,7 +950,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "apply_flag_settings":
 		b.controlApplyFlagSettings(reqID, req.Settings)
 	case "interrupt":
-		b.controlInterrupt(reqID)
+		b.controlInterrupt(reqID, req.SendNow, req.MessageUUID)
 	case "cancel_async_message":
 		b.cancelQueuedMessage(req.MessageUUID)
 		b.replyControlSuccess(reqID, map[string]any{})
@@ -1010,7 +1032,7 @@ func (b *bridge) controlInitialize(reqID string) {
 			"current_permission_mode": b.effectiveMode(),
 			"allow_all":               allowAll,
 			"allow_all_locked":        allowAllLocked,
-			"capabilities":            []string{},
+			"capabilities":            bridgeCapabilities,
 		}
 		b.emit(map[string]any{
 			"type": "control_response",
@@ -1202,7 +1224,11 @@ func extractNonEmptyRules(rules []string) []string {
 	return out
 }
 
-func (b *bridge) controlInterrupt(reqID string) {
+func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
+	if sendNow {
+		b.controlSteer(reqID, msgUUID)
+		return
+	}
 	b.cancelPendingPrompts(true)
 	if b.curStream != nil && b.curStream.outOfTurn {
 		b.finishOutOfTurnLocked("cancelled")
@@ -1216,6 +1242,105 @@ func (b *bridge) controlInterrupt(reqID string) {
 		_ = b.acp.notify("session/cancel", map[string]any{"sessionId": sid})
 		b.postToLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
 	}()
+}
+
+func (b *bridge) controlSteer(reqID, msgUUID string) {
+	idx := b.findQueuedPrompt(msgUUID)
+	if idx < 0 || !b.canSteerActiveTurnLocked() {
+		b.replyControlSuccess(reqID, map[string]any{"send_now": "nothing_waiting"})
+		return
+	}
+	q := b.queue[idx]
+	b.queue = slices.Delete(b.queue, idx, idx+1)
+	b.startSteeringTurnLocked(reqID, q)
+}
+
+func (b *bridge) findQueuedPrompt(msgUUID string) int {
+	if msgUUID != "" {
+		return slices.IndexFunc(b.queue, func(q queuedPrompt) bool {
+			return !q.clear && q.uuid == msgUUID
+		})
+	}
+	return slices.IndexFunc(b.queue, func(q queuedPrompt) bool {
+		return !q.clear
+	})
+}
+
+// canSteerActiveTurnLocked 判断当前是否可以向进行中的轮次并发发送 steering prompt：
+// 要求已有活跃非 /clear 轮次、会话已就绪、未排队 /clear、且不在 swarm 抢占交接期间。
+func (b *bridge) canSteerActiveTurnLocked() bool {
+	if b.activeTurn == nil || b.activeTurn.q.clear || b.activeTurn.finished {
+		return false
+	}
+	if b.sessionID == "" || b.hasQueuedClear() {
+		return false
+	}
+	if b.preemptedTurn != nil || b.pendingTurn != nil {
+		return false
+	}
+	ts := b.curStream
+	return ts != nil && !ts.outOfTurn && ts == b.activeTurn.stream
+}
+
+// startSteeringTurnLocked 将当前活跃轮次的归属交棒给 steering prompt：
+// 原 prompt 继续在后台等到 ACP 返回 end_turn（不收尾整轮），共享同一条 turnStream 以承接进行中的工具结果，
+// 先关闭当前文字/思考块并推进消息号，使插话后的模型输出排在插话用户消息之后。
+func (b *bridge) startSteeringTurnLocked(reqID string, q queuedPrompt) {
+	prev := b.activeTurn
+	prev.steered = true
+	b.closeOpenBlock(prev.stream)
+	prev.stream.advanceMsg()
+	b.replyControlSuccess(reqID, map[string]any{"send_now": "delivering"})
+	if q.uuid != "" {
+		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "started"})
+	}
+	t := &turnState{
+		seq:    prev.seq,
+		q:      q,
+		stream: prev.stream,
+		start:  prev.start,
+		sid:    b.sessionID,
+	}
+	b.activeTurn = t
+	b.inFlightTurns++
+	go b.runSteeringTurn(t)
+}
+
+func (b *bridge) runSteeringTurn(t *turnState) {
+	defer func() {
+		b.postToLoop(func() { b.releaseTurnLocked(t) })
+	}()
+	if !b.waitConfigBarrier(t.q.waitCh) {
+		return
+	}
+	var (
+		sid       string
+		notes     []string
+		cancelled bool
+	)
+	if !b.runOnLoop(func() {
+		b.prompted = true
+		sid = b.sessionID
+		t.sid = sid
+		notes = b.contextNotes
+		b.contextNotes = nil
+		if b.hasQueuedClear() {
+			cancelled = true
+		}
+	}) {
+		return
+	}
+	if cancelled {
+		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil)
+		return
+	}
+	blocks := prependPromptContext(t.q.blocks, notes, "")
+	b.savePromptImages(sid, t.q.blocks)
+	resRaw, err := b.acp.call("session/prompt", map[string]any{
+		"sessionId": sid,
+		"prompt":    blocks,
+	})
+	b.completePromptTurn(t, resRaw, err)
 }
 
 func (b *bridge) controlRename(reqID, title string) {
@@ -1457,10 +1582,11 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			sysPrompt = ""
 		}
 		b.emit(b.withModeFields(map[string]any{
-			"type":       "system",
-			"subtype":    "init",
-			"session_id": sid,
-			"model":      model,
+			"type":         "system",
+			"subtype":      "init",
+			"session_id":   sid,
+			"model":        model,
+			"capabilities": bridgeCapabilities,
 		}))
 		if b.hasQueuedClear() {
 			t.finished = true
@@ -1541,6 +1667,15 @@ func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err er
 	// 先在事件队列里关闭本轮的流（并仅在 curStream 仍指向本轮时置 nil），绝不误关新轮的流。
 	var alreadyFinished bool
 	if !b.runOnLoop(func() {
+		if t.steered {
+			// 本 prompt 已将活跃轮次交棒给后续 steering prompt：只累计用量并释放占位，
+			// 不关闭共享流、不取消进行中的权限确认、也不提前发出整轮 result。
+			alreadyFinished = true
+			t.finished = true
+			b.accumulateUsageLocked(pr)
+			b.releaseTurnLocked(t)
+			return
+		}
 		if t.finished {
 			alreadyFinished = true
 			b.accumulateUsageLocked(pr)
@@ -1645,10 +1780,11 @@ func (b *bridge) activatePendingTurnLocked() {
 		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": next.q.uuid, "state": "started"})
 	}
 	b.emit(b.withModeFields(map[string]any{
-		"type":       "system",
-		"subtype":    "init",
-		"session_id": cmp.Or(next.sid, b.sessionID),
-		"model":      b.currentModel,
+		"type":         "system",
+		"subtype":      "init",
+		"session_id":   cmp.Or(next.sid, b.sessionID),
+		"model":        b.currentModel,
+		"capabilities": bridgeCapabilities,
 	}))
 	b.curStream = next.stream
 	updates := b.pendingUpdates
@@ -1823,7 +1959,13 @@ func (b *bridge) runClear(uuid string) {
 		newID := b.sessionID
 		curModel := cmp.Or(b.currentModel, model)
 		b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-		b.emit(b.withModeFields(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel}))
+		b.emit(b.withModeFields(map[string]any{
+			"type":         "system",
+			"subtype":      "init",
+			"session_id":   newID,
+			"model":        curModel,
+			"capabilities": bridgeCapabilities,
+		}))
 		b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})
 }

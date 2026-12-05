@@ -68,6 +68,7 @@ type forkPlan struct {
 	items    []*transcript.Item
 	cwd      string
 	title    string
+	harness  string
 
 	earlier       int
 	earlierAnchor string
@@ -78,6 +79,10 @@ type forkPlan struct {
 	shownModel string
 	effort     string
 	mode       string
+	agent      string
+	extraDirs  []string
+	sandbox    bool
+	allowUser  bool
 	options    Options // 发起分支的客户端给原对话的设置
 }
 
@@ -88,15 +93,16 @@ var (
 
 // forkPlan 从条目 last 所在那一轮的末尾分支：那一轮之后的内容丢掉。
 func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
+	caps := c.def().Caps()
 	switch {
-	case !c.def().Caps().Rewind:
+	case !caps.Fork:
 		return nil, locales.Err("errAgyNoRewind")
 	case c.session == "":
 		return nil, errForkNoSession
 	case !c.canRewind():
 		return nil, errNotNow
 	}
-	end, cut, ok := branchEnd(c.r.Items, last)
+	end, cut, ok := branchEnd(c.r.Items, last, caps.Rewind)
 	if !ok {
 		return nil, errForkHere
 	}
@@ -106,10 +112,12 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	}
 	return &forkPlan{
 		source: c.session, cut: cut, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
-		cwd: c.cwd, title: c.title,
+		cwd: c.cwd, title: c.title, harness: c.harness,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
 		hookSeen:   maps.Clone(c.hookSeen),
-		shownModel: shown, effort: c.effort, mode: c.modes.user, options: c.options[client],
+		shownModel: shown, effort: c.effort, mode: c.modes.user,
+		agent: c.agent, extraDirs: slices.Clone(c.extraDirs), sandbox: c.sandbox, allowUser: c.allow.user,
+		options: c.options[client],
 	}, nil
 }
 
@@ -127,18 +135,23 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.todoSeed = plan.todoSeed
 	c.hookSeen = plan.hookSeen
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
+	c.agent, c.extraDirs, c.sandbox, c.allow.user = plan.agent, plan.extraDirs, plan.sandbox, plan.allowUser
 	c.changed()
 }
 
 // branchEnd 找条目 last 所在那一轮的末尾（下一条用户消息的位置，没有下一轮时是列表长度）和要剪掉的下一条用户消息的 uuid。
-// 第一条用户消息之前的内容不属于任何一轮；下一条用户消息没有 uuid（剪不准）时 ok 为假。
-func branchEnd(items []*transcript.Item, last string) (end int, cut string, ok bool) {
+// 第一条用户消息之前的内容不属于任何一轮；不支持剪会话的工具（canRewind 为假）只能从最后一轮末尾分支；
+// 下一条用户消息没有 uuid（剪不准）时 ok 为假。
+func branchEnd(items []*transcript.Item, last string, canRewind bool) (end int, cut string, ok bool) {
 	i := slices.IndexFunc(items, func(it *transcript.Item) bool { return it.ID == last })
 	if i < 0 || !slices.ContainsFunc(items[:i+1], isUser) {
 		return 0, "", false
 	}
 	end = len(items)
 	if next := slices.IndexFunc(items[i+1:], isUser); next >= 0 {
+		if !canRewind {
+			return 0, "", false
+		}
 		end = i + 1 + next
 		if !cuttableAt(items, end) {
 			return 0, "", false
@@ -199,7 +212,7 @@ func (m *Manager) fork(client int, r request, src *Conversation) error {
 	m.seq++
 	id := "c" + strconv.Itoa(m.seq)
 	m.mu.Unlock()
-	c := New(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.langOf(client))}, m.deps, m.send)
+	c := New(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.langOf(client)), Harness: plan.harness}, m.deps, m.send)
 	if _, err := c.Call(func() (any, error) { c.startFork(plan); return nil, nil }); err != nil {
 		return err
 	}
