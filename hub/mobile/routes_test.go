@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -65,5 +66,32 @@ func TestCoreForwardsSlowMethods(t *testing.T) {
 	}
 	if slowMethods["config.mcp.tools"] <= coreTimeout {
 		t.Fatal("连 MCP 服务器的方法该比一般的等得久")
+	}
+}
+
+// CallValueWith 直接交付类型化结果与原始 error，跳过中间 JSON 序列化与错误字段反解。
+func TestCallValueWithTypedResultAndError(t *testing.T) {
+	c, _ := newCore(t)
+
+	var gotVal any
+	var gotErr error
+	c.CallValueWith("state", nil, func(v any, err error) {
+		gotVal, gotErr = v, err
+	})
+	if gotErr != nil {
+		t.Fatalf("state 返回错误：%v", gotErr)
+	}
+	if _, ok := gotVal.(State); !ok {
+		t.Fatalf("state 应返回类型化 State，实际 %T", gotVal)
+	}
+
+	c.CallValueWith("no.such.method", nil, func(v any, err error) {
+		gotVal, gotErr = v, err
+	})
+	if !errors.Is(gotErr, errUnknown) {
+		t.Fatalf("未知方法应返回 errUnknown，实际 %v", gotErr)
+	}
+	if gotVal != nil {
+		t.Fatalf("出错时结果应为 nil，实际 %#v", gotVal)
 	}
 }

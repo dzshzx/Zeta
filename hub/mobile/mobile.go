@@ -414,26 +414,31 @@ func (c *Core) Call(method string, params []byte) (out []byte) {
 // CallWith 同 Call，只是通过 deliver 交付应答：对于在核心 goroutine 上完成的方法，deliver 在核心 goroutine 本次任务返回前调用，
 // 从而在写出通道应答时严格早于本批结束的 changed 通知和后续推送。
 func (c *Core) CallWith(method string, params []byte, deliver func([]byte)) {
+	c.CallValueWith(method, params, func(result any, err error) {
+		deliver(marshalReply(result, err))
+	})
+}
+
+// CallValueWith 同 CallWith，但直接交付类型化的 (result, err)，供同进程调用方跳过中间 JSON 编解码与错误字段反解。
+func (c *Core) CallValueWith(method string, params []byte, deliver func(any, error)) {
 	var once sync.Once
-	finish := func(out []byte) {
-		once.Do(func() { deliver(out) })
+	finish := func(result any, err error) {
+		once.Do(func() { deliver(result, err) })
 	}
 	defer func() {
 		if r := recover(); r != nil {
 			sshlink.LogPanic("mobile.Call:"+method, r)
-			finish(marshalReply(nil, fmt.Errorf("internal panic: %v", r)))
+			finish(nil, fmt.Errorf("internal panic: %v", r))
 		}
 	}()
 	if len(params) == 0 {
 		params = []byte("{}")
 	}
 	if !json.Valid(params) {
-		finish(marshalReply(nil, errors.New("params are not JSON")))
+		finish(nil, errors.New("params are not JSON"))
 		return
 	}
-	c.dispatchWith(method, params, func(result any, err error) {
-		finish(marshalReply(result, err))
-	})
+	c.dispatchWith(method, params, finish)
 }
 
 func marshalReply(result any, err error) []byte {

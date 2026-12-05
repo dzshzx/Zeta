@@ -34,11 +34,16 @@ type Devices struct {
 
 // NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Config、Device 由调用方填。
 func NewDevices(auth sshlink.Resolver) (*Devices, error) {
+	return NewDevicesWithLinks(sshlink.NewLinks(auth, time.Minute))
+}
+
+// NewDevicesWithLinks 用已建好的 SSH 连接池 links 建 Devices，复用调用方配置的拨号器与回调；Config、Device 由调用方填。
+func NewDevicesWithLinks(links *sshlink.Links) (*Devices, error) {
 	helper, err := LoadProgram(hostlink.ZetaHelper)
 	if err != nil {
 		return nil, err
 	}
-	return &Devices{Links: sshlink.NewLinks(auth, time.Minute), Helper: helper}, nil
+	return &Devices{Links: links, Helper: helper}, nil
 }
 
 // LocalEnv 返回当前配置的本机 Debian 环境；未配置时为 nil。

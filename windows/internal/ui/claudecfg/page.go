@@ -187,8 +187,8 @@ func (p *Page) harness() sessionproto.HarnessInfo {
 
 // timeout 是一次操作最多等多久（健康检查、取工具清单要跑 claude 或连服务器，那边自己也有时限）。
 const (
-	timeout          = 3 * time.Minute
-	cliActionTimeout = 6 * time.Minute
+	timeout          = cfg.SlowCallTimeout
+	cliActionTimeout = cfg.CLIActionTimeout
 )
 
 // async 在页面级作用域的后台跑 work，它返回的函数交回主线程跑。

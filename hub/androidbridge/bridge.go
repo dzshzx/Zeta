@@ -29,6 +29,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/egoist/mygo/i18n"
@@ -52,7 +53,7 @@ type DevicesFactory func(
 type Options struct {
 	// Idle 是直连 SSH 连接最后一个通道关闭后的闲置断开时长；0 时默认 1 分钟。
 	Idle time.Duration
-	// NewDevices 可选的自定义设备层工厂；为 nil 时使用真实的 host.NewDevices。
+	// NewDevices 可选的自定义设备层工厂；为 nil 时使用真实的 host.NewDevicesWithLinks。
 	NewDevices DevicesFactory
 }
 
@@ -260,7 +261,7 @@ func (s *server) sendReply(id int64, result any, err error) {
 		msg.Result = raw
 	}
 	if err != nil {
-		msg.Result, msg.Error = nil, err.Error()
+		msg.Result, msg.Error = nil, locales.ErrorText(err)
 	}
 	_ = s.send(msg)
 }
@@ -393,15 +394,13 @@ func (s *server) buildDevices(deviceName string) (hub.Devices, *sshlink.Links, e
 	if s.opts.NewDevices != nil {
 		return s.opts.NewDevices(appAuth{s}, s.dial, s.onKeyMatched)
 	}
-	set, err := host.NewDevices(appAuth{s})
+	links := s.currentLinks()
+	set, err := host.NewDevicesWithLinks(links)
 	if err != nil {
 		return nil, nil, err
 	}
 	set.Device = deviceName
-	// 复用 Run 启动时已挂好 dial 与 onKeyMatched 的 Links（避免 DropKey/ProbeCandidates 指向旧实例）
-	set.Links.DropAll()
-	set.Links = s.currentLinks()
-	return set, set.Links, nil
+	return set, links, nil
 }
 
 func (s *server) handleCall(r request) {
@@ -415,13 +414,11 @@ func (s *server) handleCall(r request) {
 		s.sendReply(r.ID, nil, errors.New("missing call method"))
 		return
 	}
-	c.CallWith(method, r.Params, func(out []byte) {
-		var errReply mobile.ErrorReply
-		if json.Unmarshal(out, &errReply) == nil && errReply.Error != "" {
-			s.sendReply(r.ID, nil, errors.New(errReply.Error))
-			return
+	c.CallValueWith(method, r.Params, func(result any, err error) {
+		if err == nil && result == nil {
+			result = json.RawMessage("null")
 		}
-		s.sendReply(r.ID, json.RawMessage(out), nil)
+		s.sendReply(r.ID, result, err)
 	})
 }
 

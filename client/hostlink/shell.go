@@ -101,10 +101,10 @@ func remoteLinkProblem(hostName string, r sshlink.Result) string {
 	return "连不上 " + hostName + "：" + why
 }
 
-// Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件，命令都经 Transport 执行。
+// Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件，命令都经嵌入的 Transport 执行。
 type Shell struct {
-	Name      string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
-	Transport Transport
+	Transport
+	Name string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
 	// SameDevice：那边就在这台设备上（本机 Debian），传过去不走网络。装程序时直接传，不让它去下载（见 Program.Ensure）。
 	SameDevice bool
 }
@@ -118,25 +118,6 @@ func NewDirectShell(links *sshlink.Links, h sshlink.Host, name, tz string) Shell
 func NewShellWithTransport(t Transport, name string) Shell {
 	return Shell{Name: name, Transport: t}
 }
-
-// DisplayName 返回这台设备在错误提示里显示的名字。
-func (s Shell) DisplayName() string { return s.Transport.DisplayName() }
-
-// Start 在那边的登录 shell 里起 command。
-func (s Shell) Start(command string) (*sshlink.Process, error) { return s.Transport.Start(command) }
-
-// StartPlain 同 Start，只是不起登录 shell（见 RemoteCommand）。
-func (s Shell) StartPlain(command string) (*sshlink.Process, error) {
-	return s.Transport.StartPlain(command)
-}
-
-// Run 跑完 command 收齐输出：stdin 写进标准输入后关掉，到 timeout 还没结束就关掉通道、结果标成超时。plain 时不起登录 shell。
-func (s Shell) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
-	return s.Transport.Run(command, stdin, timeout, plain)
-}
-
-// LinkProblem：命令以 r 结束时是连接断了的话给一句话（形如 `连不上 名字：原因`；名字不加「」，全角引号和前后的全角冒号挨着会空出一大截），别的情况是空。
-func (s Shell) LinkProblem(r sshlink.Result) string { return s.Transport.LinkProblem(r) }
 
 // LocalTimeZone 是交给那边的时区：TZ 环境变量，或系统时区的 IANA 名字；Windows 上 Go 拿不到 IANA 名字，
 // 换成 POSIX 写法的固定偏移（如 <+08>-8），时刻对、夏令时不跟。
