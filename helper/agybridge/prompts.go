@@ -291,12 +291,7 @@ func findPermOption(opts []acpPermOpt, kinds ...string) *acpPermOpt {
 }
 
 func metaAgentID(meta map[string]any) string {
-	for _, k := range []string{"agentId", "agent_id", "subagentId", "subagent_id"} {
-		if s, ok := meta[k].(string); ok && strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
-		}
-	}
-	return ""
+	return firstMetaString(meta, "agentId", "agent_id", "subagentId", "subagent_id")
 }
 
 func isToolDenied(toolName string, denied []string) bool {
@@ -381,8 +376,8 @@ func formatAutoReviewReason(meta map[string]any) string {
 	if len(ar) == 0 {
 		return ""
 	}
-	mode := trimmedMetaString(ar, "mode")
-	decision := trimmedMetaString(ar, "decision")
+	mode := firstMetaString(ar, "mode")
+	decision := firstMetaString(ar, "decision")
 	directReason := firstMetaString(ar, "reason", "message")
 
 	var triggerReason, triggerType, triggerTarget string
@@ -391,7 +386,7 @@ func formatAutoReviewReason(meta map[string]any) string {
 		triggerType = strings.TrimSpace(trig)
 	case map[string]any:
 		triggerReason = firstMetaString(trig, "reason", "message", "detail")
-		triggerType = trimmedMetaString(trig, "type")
+		triggerType = firstMetaString(trig, "type")
 		triggerTarget = firstMetaString(trig, "rule", "path", "command", "tool")
 	}
 
@@ -417,15 +412,10 @@ func formatAutoReviewReason(meta map[string]any) string {
 	return detail
 }
 
-func trimmedMetaString(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return strings.TrimSpace(s)
-}
-
 func firstMetaString(m map[string]any, keys ...string) string {
 	for _, k := range keys {
-		if s := trimmedMetaString(m, k); s != "" {
-			return s
+		if s, _ := m[k].(string); strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
 		}
 	}
 	return ""
