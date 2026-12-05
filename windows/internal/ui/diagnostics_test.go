@@ -46,7 +46,7 @@ func showDiag(t *testing.T, f *settingsFixture) {
 func TestDiagnosticsPage(t *testing.T) {
 	f := newSettingsFixture(t)
 	openDiag(t, f)
-	f.see(t, "对话进程的错误输出", "CLI 调试日志", "old.log", "d1.txt", "导出诊断包")
+	f.see(t, "对话进程的错误输出", "Claude Code 调试日志", "old.log", "d1.txt", "导出诊断包")
 	f.notSee(t, "box · 对话进程的错误输出") // 只有一台时组名不带设备名
 
 	// 点开在跑的那个：看到的先打了码（同手机版），Esc 先回到清单
@@ -106,7 +106,7 @@ func TestDiagnosticsExport(t *testing.T) {
 		names = append(names, name)
 	}
 	slices.Sort(names)
-	want := []string{"box/debug/d1.txt", "box/finished/old.log", "box/running/k1.log", "本机/msi-install.log", "环境.txt"}
+	want := []string{"box/claude-debug/d1.txt", "box/finished/old.log", "box/running/k1.log", "本机/msi-install.log", "环境.txt"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("包里的文件：%q，要 %q", names, want)
 	}

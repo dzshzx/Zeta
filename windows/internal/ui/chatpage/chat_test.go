@@ -630,22 +630,22 @@ func TestHostLoad(t *testing.T) {
 	f.replay("turn")
 	f.tt.Frame()
 	f.tt.Frame()
-	f.see(t, "box 的 CPU 使用率为 93%，8 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）")
+	f.see(t, "box 的 CPU 使用率为 93%，8 核平均（整机所有进程）")
 	f.answers["system.cpu"] = `{"percent":12,"cores":8}`
 	f.tt.Advance(hostLoadEvery)
 	f.tt.Frame()
 	f.tt.Frame()
-	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）")
+	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程）")
 	// 窗口失焦时暂停轮询，不更新 CPU 读数；回到前台后恢复轮询
 	f.win.front = false
 	f.answers["system.cpu"] = `{"percent":55,"cores":8}`
 	f.tt.Advance(hostLoadEvery * 2)
 	f.tt.Frame()
-	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）")
+	f.see(t, "box 的 CPU 使用率为 12%，8 核平均（整机所有进程）")
 	f.win.front = true
 	f.tt.Frame()
 	f.tt.Frame()
-	f.see(t, "box 的 CPU 使用率为 55%，8 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）")
+	f.see(t, "box 的 CPU 使用率为 55%，8 核平均（整机所有进程）")
 }
 
 // manyTurnsUsage 是有 n 轮明细的 conv.state 用量片段。

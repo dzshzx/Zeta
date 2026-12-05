@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/hub/diagbundle"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -215,10 +216,61 @@ func (p *Page) deviceGroups(c *ui.Context, d Device, named bool) {
 		widget.Group(c, title(locales.DiagStderrGroup()), stderr, func(l *widget.List) {
 			p.fileRows(l, d, s.files, locales.DiagStderrEmpty(), coreapi.DiagRunning, coreapi.DiagFinished)
 		})
-		widget.Group(c, title(locales.DiagDebugGroup()), debug, func(l *widget.List) {
-			p.fileRows(l, d, s.files, locales.DiagDebugEmpty(), coreapi.DiagDebug)
-		})
+		for _, g := range debugGroups(s.files) {
+			widget.Group(c.Key("debug/"+g.harness), title(g.title), debug, func(l *widget.List) {
+				p.fileRows(l, d, g.files, locales.DiagDebugEmpty(), coreapi.DiagDebug)
+			})
+		}
 	}
+}
+
+type debugGroup struct {
+	harness string
+	title   string
+	files   []coreapi.DiagFile
+}
+
+// debugGroups 按工具把调试日志分组：带工具名时按 Claude Code、Antigravity 等顺序分拆，没有工具名（旧核心）或为空时保留单个通用分组。
+func debugGroups(files []coreapi.DiagFile) []debugGroup {
+	var all []coreapi.DiagFile
+	byHarness := map[string][]coreapi.DiagFile{}
+	var order []string
+	hasHarness := false
+	for _, f := range files {
+		if f.Kind != coreapi.DiagDebug {
+			continue
+		}
+		all = append(all, f)
+		if f.Harness != "" {
+			hasHarness = true
+			if _, ok := byHarness[f.Harness]; !ok {
+				order = append(order, f.Harness)
+			}
+		}
+		byHarness[f.Harness] = append(byHarness[f.Harness], f)
+	}
+	if !hasHarness {
+		return []debugGroup{{title: locales.DiagDebugGroup(), files: all}}
+	}
+	var out []debugGroup
+	added := map[string]bool{}
+	for _, h := range harnessdef.All {
+		name := h.Name()
+		if fs := byHarness[name]; len(fs) > 0 {
+			out = append(out, debugGroup{harness: name, title: locales.DiagHarnessDebugGroup(h.DisplayName()), files: fs})
+			added[name] = true
+		}
+	}
+	for _, name := range order {
+		if added[name] {
+			continue
+		}
+		out = append(out, debugGroup{harness: name, title: locales.DiagHarnessDebugGroup(name), files: byHarness[name]})
+	}
+	if fs := byHarness[""]; len(fs) > 0 {
+		out = append(out, debugGroup{title: locales.DiagDebugGroup(), files: fs})
+	}
+	return out
 }
 
 // 和核心里的份数一致（helper/diag.go），只用在说明里。

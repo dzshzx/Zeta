@@ -2,7 +2,28 @@ package diagbundle
 
 import (
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
 )
+
+func TestFileSubdir(t *testing.T) {
+	for _, c := range []struct {
+		f    coreapi.DiagFile
+		want string
+	}{
+		{coreapi.DiagFile{Kind: coreapi.DiagRunning}, "running"},
+		{coreapi.DiagFile{Kind: coreapi.DiagFinished}, "finished"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug}, "debug"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "claude"}, "claude-debug"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "agy"}, "agy-debug"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: "a/b"}, "a_b-debug"},
+		{coreapi.DiagFile{Kind: coreapi.DiagDebug, Harness: " . "}, "debug"},
+	} {
+		if got := fileSubdir(c.f); got != c.want {
+			t.Errorf("fileSubdir(%+v) = %q，要 %q", c.f, got, c.want)
+		}
+	}
+}
 
 func TestUniqueDir(t *testing.T) {
 	used := map[string]bool{}

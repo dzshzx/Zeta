@@ -115,21 +115,6 @@ func (f *fixture) switchOn(name string) bool {
 	return false
 }
 
-// typeIntoPlaceholder 把 text 打进占位字是 placeholder 的输入框（钩子对话框里的输入框只有占位字）。
-func (f *fixture) typeIntoPlaceholder(placeholder, text string) {
-	f.t.Helper()
-	f.tt.Frame()
-	for _, a := range f.tt.AccessAll() {
-		if a.Role == ui.RoleTextField && a.Placeholder == placeholder {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			f.tt.Type(text)
-			f.tt.Frame()
-			return
-		}
-	}
-	f.t.Fatalf("没有占位字是 %q 的输入框", placeholder)
-}
-
 // 钩子页：列出用户的和插件带来的钩子，插件的只读、没有开关和按钮；开关、新建、删除（先确认）都交给核心，页面换成核心回的清单。
 func TestAgyHooksPage(t *testing.T) {
 	a := &fakeAgy{hooks: []coreapi.AgyHookEntry{
@@ -138,8 +123,10 @@ func TestAgyHooksPage(t *testing.T) {
 	}}
 	f := newAgyFixture(t, a)
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
-	f.see("lint", "user · npm run lint", "fmt", "plugin (acme) · Stop", locales.ClaudecfgAgyHookReadOnly())
-	lint := locales.ClaudecfgAgyHookEnableOf("lint", "user")
+	userScope := locales.ClaudecfgAgyHookScopeUser()
+	pluginScope := locales.ClaudecfgAgyHookScopePlugin()
+	f.see("lint", userScope+" · npm run lint", "fmt", pluginScope+" (acme) · Stop", locales.ClaudecfgAgyHookReadOnly())
+	lint := locales.ClaudecfgAgyHookEnableOf("lint", userScope)
 	if got := f.switchNames(); !slices.Equal(got, []string{lint}) {
 		t.Fatalf("开关只该有 lint 的一个，只读的钩子没有：%q", got)
 	}
@@ -153,18 +140,18 @@ func TestAgyHooksPage(t *testing.T) {
 	}
 
 	f.click(locales.ClaudecfgAgyHookAdd())
-	f.typeIntoPlaceholder("hook-name", "notify")
-	f.typeIntoPlaceholder("command", "notify-send done")
-	f.typeIntoPlaceholder("timeout seconds (optional)", "30")
+	f.typeInto(locales.ClaudecfgAgyHookFieldName(), "notify")
+	f.typeInto(locales.ClaudecfgAgyHookFieldCommand(), "notify-send done")
+	f.typeInto(locales.ClaudecfgAgyHookFieldTimeout(), "30")
 	f.click(locales.CommonSave())
 	m, p := a.last(t)
 	if m != "config.hooks.save" || p != `{"cwd":"","draft":{"name":"notify","scope":"user","enabled":true,"event":"PreToolUse","command":"notify-send done","timeout":30},"harness":"agy"}` {
 		t.Errorf("新建：%s %s", m, p)
 	}
-	f.see("notify", "user · notify-send done")
+	f.see("notify", userScope+" · notify-send done")
 
 	f.press(locales.ClaudecfgEditItem("lint"))
-	f.typeIntoPlaceholder("timeout seconds (optional)", "45")
+	f.typeInto(locales.ClaudecfgAgyHookFieldTimeout(), "45")
 	f.click(locales.CommonSave())
 	if m, p := a.last(t); m != "config.hooks.save" || p != `{"cwd":"","draft":{"originalName":"lint","name":"lint","scope":"user","enabled":false,"event":"PreToolUse","command":"npm run lint","timeout":45},"harness":"agy"}` {
 		t.Errorf("编辑：%s %s", m, p)
@@ -176,19 +163,19 @@ func TestAgyHooksPage(t *testing.T) {
 	if m, p := a.last(t); m != "config.hooks.delete" || p != `{"cwd":"","harness":"agy","name":"lint","scope":"user"}` {
 		t.Errorf("删除：%s %s", m, p)
 	}
-	if f.tt.HasText("user · npm run lint") {
+	if f.tt.HasText(userScope + " · npm run lint") {
 		t.Errorf("删掉的还在：%q", f.tt.Texts())
 	}
 }
 
-// 钩子超时只接受留空或非负整数：非数字与负数禁用保存按钮，且直接调用 saveHook 也不会提交。
+// 钩子超时只接受留空或非负整数：非数字与负数禁用保存按钮，且直接调用 saveHook 也不会提交；提交中禁用保存与取消按钮。
 func TestAgyHookTimeoutValidation(t *testing.T) {
 	a := &fakeAgy{}
 	f := newAgyFixture(t, a)
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
 	f.click(locales.ClaudecfgAgyHookAdd())
-	f.typeIntoPlaceholder("hook-name", "check")
-	f.typeIntoPlaceholder("command", "echo ok")
+	f.typeInto(locales.ClaudecfgAgyHookFieldName(), "check")
+	f.typeInto(locales.ClaudecfgAgyHookFieldCommand(), "echo ok")
 
 	for _, bad := range []string{"abc", "-5", "12s"} {
 		f.page.hooks.timeoutIn = bad
@@ -204,6 +191,20 @@ func TestAgyHookTimeoutValidation(t *testing.T) {
 	}
 
 	f.page.hooks.timeoutIn = ""
+	f.page.hooks.working = true
+	f.tt.Frame()
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave()); !ok || !btn.Disabled {
+		t.Fatalf("提交中保存按钮应置灰：ok=%v disabled=%v", ok, btn.Disabled)
+	}
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonCancel()); !ok || !btn.Disabled {
+		t.Fatalf("提交中取消按钮应置灰：ok=%v disabled=%v", ok, btn.Disabled)
+	}
+	f.page.saveHook()
+	if len(a.calls) != 0 {
+		t.Fatalf("提交中不应重复提交：%v", a.calls)
+	}
+
+	f.page.hooks.working = false
 	f.tt.Frame()
 	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave()); !ok || btn.Disabled {
 		t.Fatalf("留空超时时保存按钮应可用：ok=%v disabled=%v", ok, btn.Disabled)
@@ -227,7 +228,7 @@ func TestAgyPluginsPage(t *testing.T) {
 	}
 
 	f.click(locales.ClaudecfgAgyPluginInstall())
-	f.typeIntoPlaceholder("plugin-name / path / URL", "  lint-kit  ")
+	f.typeInto(locales.ClaudecfgAgyPluginTarget(), "  lint-kit  ")
 	f.clickButtonN(locales.ClaudecfgAgyPluginInstall(), 0) // 对话框开着时只按得到它里面的按钮
 	if m, p := a.last(t); m != "config.plugins.install" || p != `{"harness":"agy","target":"lint-kit"}` {
 		t.Errorf("安装：%s %s", m, p)

@@ -6673,7 +6673,7 @@ func (msgs Messages) HostLoadUnknown() string {
 	return Catalog.Format(msgs.locale, "hostLoadUnknown", nil)
 }
 
-// HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）"
+// HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）"
 // in the language the app shows.
 //
 // 顶栏 CPU 读数的悬停提示：name 是设备名。
@@ -6681,7 +6681,7 @@ func HostLoadTip(name string, percent int, cores int) string {
 	return In(i18n.Locale()).HostLoadTip(name, percent, cores)
 }
 
-// HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程，同 Claude Code 状态栏的 cpu%）"
+// HostLoadTip says "{name} 的 CPU 使用率为 {percent}%，{cores} 核平均（整机所有进程）"
 // in the language of msgs.
 //
 // 顶栏 CPU 读数的悬停提示：name 是设备名。
@@ -12086,15 +12086,29 @@ func (msgs Messages) DiagStderrEmpty() string {
 // DiagDebugGroup says "CLI 调试日志"
 // in the language the app shows.
 //
-// 诊断页一台设备上的一组：Claude Code 的调试日志文件。
+// 诊断页一台设备上的一组：未按工具区分时的调试日志文件。
 func DiagDebugGroup() string { return In(i18n.Locale()).DiagDebugGroup() }
 
 // DiagDebugGroup says "CLI 调试日志"
 // in the language of msgs.
 //
-// 诊断页一台设备上的一组：Claude Code 的调试日志文件。
+// 诊断页一台设备上的一组：未按工具区分时的调试日志文件。
 func (msgs Messages) DiagDebugGroup() string {
 	return Catalog.Format(msgs.locale, "diagDebugGroup", nil)
+}
+
+// DiagHarnessDebugGroup says "{name} 调试日志"
+// in the language the app shows.
+//
+// 诊断页按工具分组时的调试日志组标题。
+func DiagHarnessDebugGroup(name string) string { return In(i18n.Locale()).DiagHarnessDebugGroup(name) }
+
+// DiagHarnessDebugGroup says "{name} 调试日志"
+// in the language of msgs.
+//
+// 诊断页按工具分组时的调试日志组标题。
+func (msgs Messages) DiagHarnessDebugGroup(name string) string {
+	return Catalog.Format(msgs.locale, "diagHarnessDebugGroup", map[string]any{"name": name})
 }
 
 // DiagDebugFooter says "仅在开启调试时生成，最多列出最近 {count} 个。"
@@ -15125,6 +15139,34 @@ func (msgs Messages) ClaudecfgAgyPluginInstall() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPluginInstall", nil)
 }
 
+// ClaudecfgAgyPluginTarget says "插件来源"
+// in the language the app shows.
+//
+// 安装插件弹窗中来源输入框的标签。
+func ClaudecfgAgyPluginTarget() string { return In(i18n.Locale()).ClaudecfgAgyPluginTarget() }
+
+// ClaudecfgAgyPluginTarget says "插件来源"
+// in the language of msgs.
+//
+// 安装插件弹窗中来源输入框的标签。
+func (msgs Messages) ClaudecfgAgyPluginTarget() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyPluginTarget", nil)
+}
+
+// ClaudecfgAgyPluginTargetHint says "插件名称、路径或链接"
+// in the language the app shows.
+//
+// 安装插件弹窗中来源输入框的占位提示。
+func ClaudecfgAgyPluginTargetHint() string { return In(i18n.Locale()).ClaudecfgAgyPluginTargetHint() }
+
+// ClaudecfgAgyPluginTargetHint says "插件名称、路径或链接"
+// in the language of msgs.
+//
+// 安装插件弹窗中来源输入框的占位提示。
+func (msgs Messages) ClaudecfgAgyPluginTargetHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyPluginTargetHint", nil)
+}
+
 // ClaudecfgAgyPluginUninstall says "卸载该插件？"
 // in the language the app shows.
 //
@@ -15229,11 +15271,180 @@ func (msgs Messages) ClaudecfgAgyHookReadOnly() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyHookReadOnly", nil)
 }
 
+// ClaudecfgAgyHookScopeUser says "用户级"
+// in the language the app shows.
+//
+// 钩子作用域：用户级。
+func ClaudecfgAgyHookScopeUser() string { return In(i18n.Locale()).ClaudecfgAgyHookScopeUser() }
+
+// ClaudecfgAgyHookScopeUser says "用户级"
+// in the language of msgs.
+//
+// 钩子作用域：用户级。
+func (msgs Messages) ClaudecfgAgyHookScopeUser() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopeUser", nil)
+}
+
+// ClaudecfgAgyHookScopeProject says "项目级"
+// in the language the app shows.
+//
+// 钩子作用域：项目级。
+func ClaudecfgAgyHookScopeProject() string { return In(i18n.Locale()).ClaudecfgAgyHookScopeProject() }
+
+// ClaudecfgAgyHookScopeProject says "项目级"
+// in the language of msgs.
+//
+// 钩子作用域：项目级。
+func (msgs Messages) ClaudecfgAgyHookScopeProject() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopeProject", nil)
+}
+
+// ClaudecfgAgyHookScopePlugin says "插件"
+// in the language the app shows.
+//
+// 钩子作用域：插件。
+func ClaudecfgAgyHookScopePlugin() string { return In(i18n.Locale()).ClaudecfgAgyHookScopePlugin() }
+
+// ClaudecfgAgyHookScopePlugin says "插件"
+// in the language of msgs.
+//
+// 钩子作用域：插件。
+func (msgs Messages) ClaudecfgAgyHookScopePlugin() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookScopePlugin", nil)
+}
+
+// ClaudecfgAgyHookFieldName says "名称"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中名称字段标签。
+func ClaudecfgAgyHookFieldName() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldName() }
+
+// ClaudecfgAgyHookFieldName says "名称"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中名称字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldName() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldName", nil)
+}
+
+// ClaudecfgAgyHookFieldNameHint says "例如 pre-tool-check"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中名称输入框占位提示。
+func ClaudecfgAgyHookFieldNameHint() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldNameHint() }
+
+// ClaudecfgAgyHookFieldNameHint says "例如 pre-tool-check"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中名称输入框占位提示。
+func (msgs Messages) ClaudecfgAgyHookFieldNameHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldNameHint", nil)
+}
+
+// ClaudecfgAgyHookFieldScope says "作用域"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中作用域字段标签。
+func ClaudecfgAgyHookFieldScope() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldScope() }
+
+// ClaudecfgAgyHookFieldScope says "作用域"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中作用域字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldScope() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldScope", nil)
+}
+
+// ClaudecfgAgyHookFieldEvent says "触发事件"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中触发事件字段标签。
+func ClaudecfgAgyHookFieldEvent() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldEvent() }
+
+// ClaudecfgAgyHookFieldEvent says "触发事件"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中触发事件字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldEvent() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldEvent", nil)
+}
+
+// ClaudecfgAgyHookFieldMatcher says "匹配规则"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中匹配规则字段标签。
+func ClaudecfgAgyHookFieldMatcher() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldMatcher() }
+
+// ClaudecfgAgyHookFieldMatcher says "匹配规则"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中匹配规则字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldMatcher() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldMatcher", nil)
+}
+
+// ClaudecfgAgyHookFieldCommand says "执行命令"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中执行命令字段标签。
+func ClaudecfgAgyHookFieldCommand() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldCommand() }
+
+// ClaudecfgAgyHookFieldCommand says "执行命令"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中执行命令字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldCommand() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldCommand", nil)
+}
+
+// ClaudecfgAgyHookFieldCommandHint says "例如 echo ok"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中执行命令输入框占位提示。
+func ClaudecfgAgyHookFieldCommandHint() string {
+	return In(i18n.Locale()).ClaudecfgAgyHookFieldCommandHint()
+}
+
+// ClaudecfgAgyHookFieldCommandHint says "例如 echo ok"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中执行命令输入框占位提示。
+func (msgs Messages) ClaudecfgAgyHookFieldCommandHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldCommandHint", nil)
+}
+
+// ClaudecfgAgyHookFieldTimeout says "超时（秒）"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中超时秒数字段标签。
+func ClaudecfgAgyHookFieldTimeout() string { return In(i18n.Locale()).ClaudecfgAgyHookFieldTimeout() }
+
+// ClaudecfgAgyHookFieldTimeout says "超时（秒）"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中超时秒数字段标签。
+func (msgs Messages) ClaudecfgAgyHookFieldTimeout() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookFieldTimeout", nil)
+}
+
+// ClaudecfgAgyHookOptionalHint says "可选"
+// in the language the app shows.
+//
+// 钩子编辑弹窗中选填输入框的占位提示。
+func ClaudecfgAgyHookOptionalHint() string { return In(i18n.Locale()).ClaudecfgAgyHookOptionalHint() }
+
+// ClaudecfgAgyHookOptionalHint says "可选"
+// in the language of msgs.
+//
+// 钩子编辑弹窗中选填输入框的占位提示。
+func (msgs Messages) ClaudecfgAgyHookOptionalHint() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookOptionalHint", nil)
+}
+
 // ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
 // in the language the app shows.
 //
-// 钩子一行开关的读屏名字：钩子名和它的范围（user、project
-// 原样）。
+// 钩子一行开关的读屏名字：钩子名和它的本地化作用域。
 func ClaudecfgAgyHookEnableOf(name string, scope string) string {
 	return In(i18n.Locale()).ClaudecfgAgyHookEnableOf(name, scope)
 }
@@ -15241,8 +15452,7 @@ func ClaudecfgAgyHookEnableOf(name string, scope string) string {
 // ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
 // in the language of msgs.
 //
-// 钩子一行开关的读屏名字：钩子名和它的范围（user、project
-// 原样）。
+// 钩子一行开关的读屏名字：钩子名和它的本地化作用域。
 func (msgs Messages) ClaudecfgAgyHookEnableOf(name string, scope string) string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyHookEnableOf", map[string]any{"name": name, "scope": scope})
 }

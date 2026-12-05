@@ -121,6 +121,9 @@ func (p *Page) togglePlugin(name string, enabled bool) {
 }
 
 func (p *Page) installPlugin() {
+	if p.plugins.working {
+		return
+	}
 	target := strings.TrimSpace(p.plugins.addTarget)
 	if target == "" {
 		return
@@ -141,11 +144,17 @@ func (p *Page) pluginDialogs(c *ui.Context) {
 	s := &p.plugins
 	if s.addOpen {
 		dialog(c, &s.addOpen, locales.ClaudecfgAgyPluginInstall(), func() {
-			widget.Input(c.Key("pl-target"), &s.addTarget).Placeholder("plugin-name / path / URL").FillWidth()
+			widget.FormField(c, locales.ClaudecfgAgyPluginTarget(), "", "", func() {
+				widget.Input(c.Key("pl-target"), &s.addTarget).
+					Label(locales.ClaudecfgAgyPluginTarget()).
+					Placeholder(locales.ClaudecfgAgyPluginTargetHint()).
+					Disabled(s.working).
+					FillWidth()
+			})
 		}, func() {
-			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.addOpen = false })
+			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).Disabled(s.working).OnClick(func() { s.addOpen = false })
 			widget.DialogButton(c, locales.ClaudecfgAgyPluginInstall(), widget.Recommend).
-				Disabled(strings.TrimSpace(s.addTarget) == "").OnClick(p.installPlugin)
+				Disabled(s.working || strings.TrimSpace(s.addTarget) == "").OnClick(p.installPlugin)
 		})
 	}
 	if s.removing != nil {
