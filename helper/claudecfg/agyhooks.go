@@ -102,13 +102,13 @@ func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 		ProjectPath: projectPath,
 		Hooks:       []AgyHookEntry{},
 	}
-	userHooks, err := loadHooksFile(userPath, "user", "", false)
+	userHooks, err := s.loadHooksFile(userPath, "user", "", false)
 	if err != nil {
 		return out, err
 	}
 	out.Hooks = append(out.Hooks, userHooks...)
 	if projectPath != "" {
-		projHooks, err := loadHooksFile(projectPath, "project", "", false)
+		projHooks, err := s.loadHooksFile(projectPath, "project", "", false)
 		if err != nil {
 			return out, err
 		}
@@ -128,7 +128,7 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 	if name == "" {
 		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
 	}
-	err = mutateJSONMap(path, func(m map[string]any) error {
+	err = s.mutateJSONMap(path, func(m map[string]any) error {
 		entry := subMap(m, name)
 		if entry == nil {
 			return locales.Err("cfgHookNotFound", "name", name)
@@ -157,7 +157,7 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 	if !slices.Contains(AgyHookEvents, event) {
 		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
-	err = mutateJSONMap(path, func(m map[string]any) error {
+	err = s.mutateJSONMap(path, func(m map[string]any) error {
 		if orig := strings.TrimSpace(draft.OriginalName); orig != "" && orig != name {
 			delete(m, orig)
 		}
@@ -180,7 +180,7 @@ func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 	if name == "" {
 		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
 	}
-	err = mutateJSONMap(path, func(m map[string]any) error {
+	err = s.mutateJSONMap(path, func(m map[string]any) error {
 		delete(m, name)
 		return nil
 	})
@@ -216,7 +216,7 @@ func (s *Store) loadPluginHooks() []AgyHookEntry {
 		if !de.IsDir() {
 			continue
 		}
-		hooks, err := loadHooksFile(filepath.Join(dir, de.Name(), "hooks.json"), "plugin", de.Name(), true)
+		hooks, err := s.loadHooksFile(filepath.Join(dir, de.Name(), "hooks.json"), "plugin", de.Name(), true)
 		if err == nil {
 			out = append(out, hooks...)
 		}
@@ -224,8 +224,8 @@ func (s *Store) loadPluginHooks() []AgyHookEntry {
 	return out
 }
 
-func loadHooksFile(path, scope, plugin string, readOnly bool) ([]AgyHookEntry, error) {
-	m, err := readJSONMap(path)
+func (s *Store) loadHooksFile(path, scope, plugin string, readOnly bool) ([]AgyHookEntry, error) {
+	m, err := s.readJSONMap(path)
 	if err != nil {
 		return nil, err
 	}
