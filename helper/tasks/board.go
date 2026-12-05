@@ -13,7 +13,7 @@ const maxRemembered = 64
 
 // taskTools 是会起后台任务的工具。Task 是 Agent 的旧名；同时兼容 Antigravity 工具名。
 var taskTools = map[string]bool{
-	"Bash": true, "Monitor": true, "Agent": true, "Task": true,
+	"Bash": true, "Monitor": true, "Agent": true, "Task": true, "Workflow": true,
 	"run_command": true, "invoke_subagent": true, "run_workflow": true, "manage_task": true,
 }
 
@@ -444,7 +444,10 @@ func kindOf(taskType, tool string) Kind {
 			return KindMonitor
 		}
 		return KindCommand
-	case "local_agent":
+	case "local_agent", "remote_agent", "in_process_teammate", "workflow_subagent", "workflow":
+		return KindAgent
+	}
+	if strings.HasSuffix(taskType, "_agent") || strings.HasSuffix(taskType, "_subagent") || tool == "Workflow" {
 		return KindAgent
 	}
 	return KindOther
@@ -467,7 +470,7 @@ func commandOf(c call) string {
 		if command == nil && in.WS != nil {
 			command = in.WS.URL
 		}
-	case "run_workflow":
+	case "run_workflow", "Workflow":
 		command = firstNonBlankPtr(in.ScriptPath, in.PromptUpper, in.Prompt)
 	default:
 		command = firstNonBlankPtr(in.Prompt, in.PromptUpper, in.Role)

@@ -445,3 +445,45 @@ func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
 		t.Fatalf("各条结果带的 tool_use_result：%+v", agents)
 	}
 }
+
+func TestHistoryServerToolsUsageFieldsToolReferenceAndTurnDuration(t *testing.T) {
+	e := testEnv(t)
+	file := e.root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
+	writeLines(t, file,
+		`{"type":"user","uuid":"u1","message":{"content":[{"type":"document","title":"spec.pdf","source":{"media_type":"application/pdf"}},{"type":"text","text":"check"}]}}`,
+		`{"type":"assistant","uuid":"a1","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":40},"speed":"fast"},"content":[`+
+			`{"type":"redacted_thinking","data":"opaque"},`+
+			`{"type":"server_tool_use","id":"srv_1","name":"advisor","input":{"q":"x"}},`+
+			`{"type":"advisor_tool_result","tool_use_id":"srv_1","content":{"type":"advisor_result","text":"advice"}},`+
+			`{"type":"tool_use","id":"ts_1","name":"ToolSearch","input":{"query":"demo"}}]}}`,
+		`{"type":"user","uuid":"u2","message":{"content":[{"type":"tool_result","tool_use_id":"ts_1","content":[`+
+			`{"type":"tool_reference","tool_name":"mcp__demo__fetch"},`+
+			`{"type":"document","source":{"media_type":"application/pdf"}}]}]}}`,
+		`{"type":"system","subtype":"turn_duration","durationMs":3456,"uuid":"d1"}`,
+	)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if len(res.Events) != 4 {
+		t.Fatalf("events = %d, want 4", len(res.Events))
+	}
+	// 用户消息保留 document 提示与正文
+	if got := res.Events[0].Message.Content.Flatten(); got != "[Document: spec.pdf]\ncheck" {
+		t.Errorf("user content = %q", got)
+	}
+	// assistant 保留 redacted_thinking、server_tool_use、advisor_tool_result，且 Raw 保留 cache_creation 与 speed
+	aBlocks := res.Events[1].Message.Content.Blocks
+	if len(aBlocks) != 4 || aBlocks[0].Type != "redacted_thinking" || aBlocks[1].Type != "server_tool_use" || aBlocks[2].Type != "advisor_tool_result" {
+		t.Fatalf("assistant blocks = %+v", aBlocks)
+	}
+	if !strings.Contains(string(res.Events[1].Raw), `"ephemeral_5m_input_tokens":40`) || !strings.Contains(string(res.Events[1].Raw), `"speed":"fast"`) {
+		t.Errorf("assistant raw usage lost fields: %s", res.Events[1].Raw)
+	}
+	// tool_result 保留 tool_reference 与 document
+	trBlocks := res.Events[2].Message.Content.Blocks
+	if len(trBlocks) != 1 || trBlocks[0].Content.Flatten() != "mcp__demo__fetch\n[Document: application/pdf]" {
+		t.Errorf("tool_result flatten = %q", trBlocks[0].Content.Flatten())
+	}
+	// turn_duration 转成 system 事件并携带 duration_ms
+	if res.Events[3].Type != "system" || res.Events[3].Subtype != "turn_duration" || !strings.Contains(string(res.Events[3].Raw), `"duration_ms":3456`) {
+		t.Errorf("turn_duration event = %+v raw=%s", res.Events[3], res.Events[3].Raw)
+	}
+}

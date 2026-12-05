@@ -29,7 +29,7 @@ const (
 	maxPatchLines = 2000 // 改文件结果里的对比超过这么多行就不带，界面改用参数里的新旧内容自己比
 )
 
-var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
+var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "speed"}
 
 // rewindCut 认 Claude Code 剪会话（改写、删除之前的消息，stream-json 的 rewind_conversation 或终端里的 /rewind）时
 // 追加的记号：一行 last-prompt，explicit 且 rewound。被剪掉的内容还留在文件里，只是不在当前这条线上了。
@@ -122,10 +122,11 @@ type historyReader struct {
 	compacted bool          // 刚读到压缩提示，后面紧跟的 /compact 命令不再显示
 	hooks     []pendingHook // 还没接上的 hook 附加上下文，见 hookContext
 
-	path    string            // 会话记录，找在子代理里跑的命令的记录用
-	prompt  string            // 最近一条主线上用户消息的 promptId（没有时为空）
-	command string            // 同一条消息是斜杠命令时的命令名
-	forked  map[string]string // 在子代理里跑的命令：promptId → 子代理 id，用到时才读（forkedAgents）
+	path       string            // 会话记录，找在子代理里跑的命令的记录用
+	prompt     string            // 最近一条主线上用户消息的 promptId（没有时为空）
+	command    string            // 同一条消息是斜杠命令时的命令名
+	forked     map[string]string // 在子代理里跑的命令：promptId → 子代理 id，用到时才读（forkedAgents）
+	seenAgents map[string]bool   // 已在时间线上挂了入口的子代理 id（含 forkedCommand 与 tool_use_result.agentId）
 }
 
 // readClaudeEvents 把 Claude Code 的会话记录 path 读成要显示的事件。
@@ -142,7 +143,7 @@ func readClaudeEvents(path string) (*timeline, error) {
 		if !ok {
 			break
 		}
-		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"rewound":true`, `"compact_boundary"`, `"hook_additional_context"`) {
+		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"rewound":true`, `"compact_boundary"`, `"hook_additional_context"`, `"turn_duration"`) {
 			continue
 		}
 		if cut, leaf, ok := rewindCut(line); ok {
@@ -157,6 +158,7 @@ func readClaudeEvents(path string) (*timeline, error) {
 		return nil, lr.err
 	}
 	r.flushHooks() // 一条用户消息都没有的会话：hook 信息照样显示
+	r.appendOrphanSubagents()
 	return &r.timeline, nil
 }
 
@@ -265,6 +267,10 @@ func (r *historyReader) system(o obj, row any) {
 		if text := commandOutput(asString(o["content"])); text != "" {
 			r.add(obj{"type": "assistant", "message": obj{"id": o["uuid"], "content": []any{obj{"type": "text", "text": clipText(text)}}}}, row)
 		}
+	case "turn_duration":
+		if ms := toInt64(o["durationMs"]); ms > 0 {
+			r.add(obj{"type": "system", "subtype": "turn_duration", "duration_ms": ms}, row)
+		}
 	}
 }
 
@@ -280,9 +286,71 @@ func (r *historyReader) forkedCommand(row any) {
 		return
 	}
 	delete(r.forked, r.prompt)
+	r.markSeenAgent(agent)
 	call, result := transcript.ForkedCommandEvents(agent, r.command, false)
 	r.add(call, row)
 	r.add(result, row)
+}
+
+func (r *historyReader) markSeenAgent(agent string) {
+	if agent == "" {
+		return
+	}
+	if r.seenAgents == nil {
+		r.seenAgents = map[string]bool{}
+	}
+	r.seenAgents[agent] = true
+}
+
+// appendOrphanSubagents 把会话目录里没有 toolUseId、又没挂到任何已有步骤上的子代理（如 workflow-subagent）
+// 补成 Agent 步骤和带 agentId 的结果，让用户在聊天历史里能直接点进子代理查看页。
+func (r *historyReader) appendOrphanSubagents() {
+	if r.path == "" {
+		return
+	}
+	session := realPath(strings.TrimSuffix(r.path, ".jsonl"))
+	dir := joinPath(session, "subagents")
+	if !isDirFollow(dir) || !strings.HasPrefix(realPath(dir), session+"/") {
+		return
+	}
+	_ = eachSubagent(dir, func(agent, _ string, meta obj) bool {
+		if meta["toolUseId"] != nil || r.seenAgents[agent] {
+			return true
+		}
+		agentType := asString(meta["agentType"])
+		if agentType != "workflow-subagent" && !truthy(meta["parentAgentId"]) {
+			return true
+		}
+		id := "zeta-subagent-" + agent
+		input := obj{}
+		if desc := asString(meta["description"]); desc != "" {
+			input["description"] = desc
+		}
+		if agentType != "" {
+			input["subagent_type"] = agentType
+		}
+		call := obj{
+			"type": "assistant",
+			"message": obj{
+				"id": id,
+				"content": []any{
+					obj{"type": "tool_use", "id": id, "name": "Agent", "input": input},
+				},
+			},
+		}
+		result := obj{
+			"type": "user",
+			"message": obj{
+				"content": []any{
+					obj{"type": "tool_result", "tool_use_id": id, "content": "", "is_error": false},
+				},
+			},
+			"tool_use_result": obj{"agentId": agent},
+		}
+		r.add(call, nil)
+		r.add(result, nil)
+		return true
+	})
 }
 
 // forkedAgents 是这个会话里不是 Agent 一类工具发起的子代理（meta 里没有 toolUseId）：第一条记录的 promptId → 子代理 id。
@@ -309,19 +377,26 @@ func (r *historyReader) forkedAgents() map[string]string {
 	return r.forked
 }
 
-// firstPromptID 是记录 path 第一行的 promptId，读不到时为空。
+// firstPromptID 是记录 path 前几行里第一个带 promptId 的值（跳过 launched 等元数据行），读不到时为空。
 func firstPromptID(path string) string {
 	f, err := openFile(path)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	line, ok := newLineReader(f).next()
-	if !ok {
-		return ""
+	lr := newLineReader(f)
+	for range 8 {
+		line, ok := lr.next()
+		if !ok {
+			break
+		}
+		if o, ok := parseObject(line); ok {
+			if p := asString(o["promptId"]); p != "" {
+				return p
+			}
+		}
 	}
-	o, _ := parseObject(line)
-	return asString(o["promptId"])
+	return ""
 }
 
 func commandOutput(content string) string {
@@ -334,7 +409,11 @@ func commandOutput(content string) string {
 
 func (r *historyReader) user(o obj, content any, number int, row any) {
 	if hasToolResult(content) {
-		r.add(toolResultEvent(o, asList(content), number), row)
+		ev := toolResultEvent(o, asList(content), number)
+		if res := asObj(ev["tool_use_result"]); truthy(res["agentId"]) {
+			r.markSeenAgent(asString(res["agentId"]))
+		}
+		r.add(ev, row)
 		return
 	}
 	if truthy(o["isCompactSummary"]) {
@@ -364,6 +443,7 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 		}
 	}
 	blocks := imageRefs(content, number)
+	blocks = append(blocks, documentRefs(content)...)
 	if text != "" {
 		blocks = append(blocks, obj{"type": "text", "text": text})
 	}
@@ -379,17 +459,27 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 	r.flushHooks()
 }
 
-// assistantBlocks 是回答里要显示的块（文字、思考、工具调用），长字符串截断，去掉签名。
+// assistantBlocks 是回答里要显示的块（文字、思考、工具调用及服务端工具调用/结果），长字符串截断，去掉签名。
 func assistantBlocks(content any) []any {
 	blocks := []any{}
 	for _, b := range asList(content) {
 		m, ok := b.(obj)
-		if !ok || (m["type"] != "text" && m["type"] != "thinking" && m["type"] != "tool_use") {
+		if !ok {
+			continue
+		}
+		kind := asString(m["type"])
+		switch {
+		case kind == "redacted_thinking":
+			blocks = append(blocks, obj{"type": "redacted_thinking"})
+			continue
+		case kind == "text" || kind == "thinking" || kind == "tool_use" || kind == "server_tool_use":
+		case truthy(m["tool_use_id"]) && strings.HasSuffix(kind, "_tool_result"):
+		default:
 			continue
 		}
 		c := clip(m).(obj)
 		delete(c, "signature")
-		if m["type"] == "tool_use" && !reflect.DeepEqual(c["input"], m["input"]) {
+		if (kind == "tool_use" || kind == "server_tool_use") && !reflect.DeepEqual(c["input"], m["input"]) {
 			c["clipped"] = true // 参数不全：客户端据此知道改文件的对比画不全，不去认截断的尾巴
 		}
 		blocks = append(blocks, c)
@@ -447,9 +537,32 @@ func toolResultEvent(o obj, content []any, number int) obj {
 	return e
 }
 
+// documentRefs 是用户消息里的文档块（如 PDF），转为简短提示文本以免整块静默丢失。
+func documentRefs(content any) []any {
+	var blocks []any
+	for _, b := range asList(content) {
+		if m, ok := b.(obj); ok && m["type"] == "document" {
+			blocks = append(blocks, obj{"type": "text", "text": documentLabel(m)})
+		}
+	}
+	return blocks
+}
+
+func documentLabel(m obj) string {
+	if title := strings.TrimSpace(asString(m["title"])); title != "" {
+		return "[Document: " + title + "]"
+	}
+	if src, ok := m["source"].(obj); ok {
+		if mt := strings.TrimSpace(asString(src["media_type"])); mt != "" {
+			return "[Document: " + mt + "]"
+		}
+	}
+	return "[Document]"
+}
+
 func hasToolUse(blocks []any) bool {
 	for _, b := range blocks {
-		if m, ok := b.(obj); ok && m["type"] == "tool_use" {
+		if m, ok := b.(obj); ok && (m["type"] == "tool_use" || m["type"] == "server_tool_use") {
 			return true
 		}
 	}
@@ -478,6 +591,12 @@ func resultContent(content any, position string) any {
 			blocks = append(blocks, obj{"type": "image", "ref": fmt.Sprintf("%s.%d", position, index)})
 		case "text":
 			blocks = append(blocks, obj{"type": "text", "text": clip(orValue(m["text"], ""))})
+		case "tool_reference":
+			if name := asString(m["tool_name"]); name != "" {
+				blocks = append(blocks, obj{"type": "tool_reference", "tool_name": name})
+			}
+		case "document":
+			blocks = append(blocks, obj{"type": "text", "text": documentLabel(m)})
 		}
 	}
 	return blocks
@@ -573,7 +692,7 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 
 func historySubagents(e *env, t *timeline, rec record, page []obj, atEnd bool) subagentUsages {
 	if !atEnd && !pageHasToolUse(page) {
-		return subagentUsages{claudeSubagents(nil)}
+		return subagentUsages{(*claudeSubagents)(nil)}
 	}
 	if t.usages != nil {
 		return t.usages(e)
@@ -609,11 +728,14 @@ func pageStarts(events []obj) pageBounds {
 		results := 0
 		for _, b := range asList(asObj(e["message"])["content"]) {
 			m, _ := b.(obj)
+			btype := asString(m["type"])
 			switch {
-			case e["type"] == "assistant" && m["type"] == "tool_use" && truthy(m["id"]):
+			case e["type"] == "assistant" && (btype == "tool_use" || btype == "server_tool_use") && truthy(m["id"]):
 				calls[valueKey(m["id"])] = i
-			case m["type"] == "tool_result":
-				results++
+			case btype == "tool_result" || (truthy(m["tool_use_id"]) && strings.HasSuffix(btype, "_tool_result")):
+				if btype == "tool_result" {
+					results++
+				}
 				if start, ok := calls[valueKey(m["tool_use_id"])]; ok {
 					delete(calls, valueKey(m["tool_use_id"]))
 					spans[start+1]++
@@ -621,7 +743,7 @@ func pageStarts(events []obj) pageBounds {
 				}
 			}
 		}
-		turn[i] = e["type"] == "system" || (e["type"] == "user" && results == 0)
+		turn[i] = (e["type"] == "system" && e["subtype"] != "turn_duration") || (e["type"] == "user" && results == 0)
 	}
 	b := pageBounds{turn: make([]bool, len(events)), safe: make([]bool, len(events))}
 	depth := 0
@@ -728,12 +850,21 @@ func toHistoryEvent(ev obj) conv.HistoryEvent {
 	out.ToolUseResult = toToolUseResult(ev["tool_use_result"])
 	switch out.Type {
 	case "system":
-		if out.Subtype == "compact_boundary" {
+		switch out.Subtype {
+		case "compact_boundary":
 			out.Raw = marshalRaw(obj{
 				"type":             "system",
 				"subtype":          "compact_boundary",
 				"compact_metadata": ev["compact_metadata"],
 			})
+		case "turn_duration":
+			if ms := toInt64(ev["duration_ms"]); ms > 0 {
+				out.Raw = marshalRaw(obj{
+					"type":        "system",
+					"subtype":     "turn_duration",
+					"duration_ms": ms,
+				})
+			}
 		}
 	case "assistant":
 		if m, ok := ev["message"].(obj); ok && (asString(m["model"]) != "" || m["usage"] != nil) {
@@ -800,6 +931,10 @@ func toContent(v any) transcript.Content {
 			}
 		}
 		return transcript.Content{Blocks: blocks}
+	case obj:
+		if b := toBlock(c); b.Type != "" {
+			return transcript.Content{Blocks: []transcript.Block{b}}
+		}
 	}
 	return transcript.Content{}
 }
@@ -814,6 +949,10 @@ func toBlock(m obj) transcript.Block {
 		Name:      asString(m["name"]),
 		Clipped:   truthy(m["clipped"]),
 		ToolUseID: asString(m["tool_use_id"]),
+		ToolName:  asString(m["tool_name"]),
+		Title:     asString(m["title"]),
+		URL:       asString(m["url"]),
+		ErrorCode: asString(m["error_code"]),
 		IsError:   truthy(m["is_error"]),
 		Ref:       asString(m["ref"]),
 	}

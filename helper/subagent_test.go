@@ -137,3 +137,30 @@ func TestSubagentFindsTheLogAndResetsWhenTheFileShrinks(t *testing.T) {
 		t.Errorf("meta %+v", res.Meta)
 	}
 }
+
+func TestSubagentPromptAfterLaunchedAndCompactAndQueued(t *testing.T) {
+	e := testEnv(t)
+	subagentLog(t, e, "a4", "toolu_4",
+		`{"type":"launched","timestamp":"2026-12-01T00:00:00Z"}`,
+		`{"type":"user","message":{"content":"initial prompt"}}`,
+		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"auto","preTokens":120000,"postTokens":30000}}`,
+		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"follow-up note"}}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"done"}]}}`,
+	)
+	res := mustSubagent(t, e, conv.SubagentRequest{ToolUse: "toolu_4", Sessions: []string{testSession}})
+	if len(res.Events) != 4 {
+		t.Fatalf("events = %d (%+v), want 4", len(res.Events), res.Events)
+	}
+	if !res.Events[0].Prompt || msgText(&res.Events[0].Message) != "initial prompt" {
+		t.Errorf("first event should keep prompt mark: %+v", res.Events[0])
+	}
+	if res.Events[1].Type != "system" {
+		t.Errorf("expected compact_boundary system event, got %+v", res.Events[1])
+	}
+	if res.Events[2].Type != "user" || res.Events[2].Prompt || msgText(&res.Events[2].Message) != "follow-up note" {
+		t.Errorf("queued_command event = %+v", res.Events[2])
+	}
+	if res.Events[3].Type != "assistant" || msgText(&res.Events[3].Message) != "done" {
+		t.Errorf("assistant event = %+v", res.Events[3])
+	}
+}

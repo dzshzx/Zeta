@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -364,6 +365,27 @@ func (s searcher) file(path string) (role, snip string, found bool) {
 	return openRecord(path).search(s)
 }
 
+type searchHit struct {
+	pos  int
+	role string
+	snip string
+}
+
+// lineUUID 从一行 JSON 里快速取顶层 "uuid":"..." 的值（用于 rewindCut 对齐）；没有时返回 nil。
+func lineUUID(line []byte) any {
+	const prefix = `"uuid":"`
+	i := bytes.Index(line, []byte(prefix))
+	if i < 0 {
+		return nil
+	}
+	rest := line[i+len(prefix):]
+	end := bytes.IndexByte(rest, '"')
+	if end <= 0 {
+		return nil
+	}
+	return string(rest[:end])
+}
+
 func (s searcher) claudeFile(path string) (role, snip string, found bool) {
 	f, err := openFile(path)
 	if err != nil {
@@ -371,14 +393,34 @@ func (s searcher) claudeFile(path string) (role, snip string, found bool) {
 	}
 	defer f.Close()
 	lr := newLineReader(f)
+	var owners []any
+	var hit *searchHit
 	n := 0
 	for line, ok := lr.next(); ok; line, ok = lr.next() {
 		if n++; n%searchCheckEvery == 0 && s.ctx.Err() != nil {
 			return "", "", false
 		}
-		if role, snip, found := s.line(line); found {
-			return role, snip, true
+		if cut, leaf, ok := rewindCut(line); ok {
+			keep := cutAt(owners, cut, leaf)
+			owners = owners[:keep]
+			if hit != nil && hit.pos >= keep {
+				hit = nil
+			}
+			continue
 		}
+		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"queued_command"`, `"compact_boundary"`, `"local_command"`) {
+			continue
+		}
+		pos := len(owners)
+		owners = append(owners, lineUUID(line))
+		if hit == nil {
+			if role, snip, ok := s.line(line); ok {
+				hit = &searchHit{pos: pos, role: role, snip: snip}
+			}
+		}
+	}
+	if hit != nil {
+		return hit.role, hit.snip, true
 	}
 	return "", "", false
 }
@@ -396,9 +438,6 @@ func (s searcher) agyFile(path string) (role, snip string, found bool) {
 func (s searcher) line(line []byte) (role, snip string, found bool) {
 	switch {
 	case has(line, `"type":"user"`):
-		if has(line, `"tool_result"`) {
-			return "", "", false
-		}
 	case has(line, `"type":"assistant"`):
 		if !has(line, `"type":"text"`) {
 			return "", "", false

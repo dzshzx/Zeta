@@ -136,3 +136,24 @@ func TestSessionTitlesOfOneCwd(t *testing.T) {
 		t.Fatalf("标题：%v", got)
 	}
 }
+
+func TestSummarizeFallsBackToAgentName(t *testing.T) {
+	e := testEnv(t)
+	onlyAgent := e.root + "/-p/77777777-7777-7777-7777-777777777771.jsonl"
+	writeLines(t, onlyAgent,
+		`{"type":"user","message":{"content":"hi"}}`,
+		`{"type":"agent-name","agentName":"review-bot"}`,
+	)
+	if got := summaryOf(t, onlyAgent); got["title"] != "review-bot" {
+		t.Errorf("agent-name fallback title = %v, want review-bot", got["title"])
+	}
+	withAI := e.root + "/-p/77777777-7777-7777-7777-777777777772.jsonl"
+	writeLines(t, withAI,
+		`{"type":"user","message":{"content":"hi"}}`,
+		`{"type":"ai-title","aiTitle":"Auto Title"}`,
+		`{"type":"agent-name","agentName":"review-bot"}`,
+	)
+	if got := summaryOf(t, withAI); got["title"] != "Auto Title" {
+		t.Errorf("ai-title should take precedence over agent-name: %v", got["title"])
+	}
+}

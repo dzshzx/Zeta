@@ -230,3 +230,9 @@ func TestDecodeTextFallsBackFromUTF8ToGB18030(t *testing.T) {
 		}
 	}
 }
+
+func TestUserTextIgnoresPastedContent(t *testing.T) {
+	if got := userText(`<pasted_content id="1">blob</pasted_content>`); got != "" {
+		t.Errorf("pasted_content should be ignored, got %q", got)
+	}
+}

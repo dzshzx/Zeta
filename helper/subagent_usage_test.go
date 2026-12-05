@@ -93,3 +93,62 @@ func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 		t.Errorf("synthetic answer carries an effort: %+v", res.Events[1])
 	}
 }
+
+func TestSubagentUsagePreservesCacheCreationSpeedAndUnmatched(t *testing.T) {
+	e := testEnv(t)
+	file := e.root + "/-p/" + testSession + ".jsonl"
+	writeLines(t, file,
+		userLine("u1", "run workflow"),
+		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{}}]},"uuid":"a1"}`,
+		answerLine("a2", "done"))
+	// 有 toolUseId 的子代理：同时含 5m 缓存写入与 fast 速率请求
+	subagentLog(t, e, "aa", "toolu_a",
+		`{"type":"assistant","message":{"id":"s1","model":"claude-sonnet-5-5","content":[{"type":"text","text":"x"}],`+
+			`"usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":40}}}}`,
+		`{"type":"assistant","message":{"id":"s2","model":"claude-sonnet-5-5","content":[{"type":"text","text":"y"}],`+
+			`"usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8,"cache_creation":{"ephemeral_1h_input_tokens":8},"speed":"fast"}}}`)
+	// 无 toolUseId 的 workflow-subagent：应通过 unmatchedEvent 纳入历史用量，且在历史中补出入口
+	dir := e.root + "/-p/" + testSession + "/subagents"
+	writeLines(t, dir+"/agent-wf1.jsonl",
+		`{"type":"user","message":{"content":"workflow step"}}`,
+		`{"type":"assistant","message":{"id":"w1","model":"claude-haiku-5-5","content":[{"type":"text","text":"ok"}],`+
+			`"usage":{"input_tokens":100,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":200,"cache_creation":{"ephemeral_5m_input_tokens":200}}}}`)
+	writeFile(t, dir+"/agent-wf1.meta.json", `{"agentType":"workflow-subagent","description":"lint","finished":true}`)
+
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	var matched, unmatched *conv.HistoryEvent
+	foundWorkflowEntry := false
+	for i := range res.Events {
+		ev := &res.Events[i]
+		if ev.Type == "subagent_usage" && ev.ToolUseID == "toolu_a" {
+			matched = ev
+		}
+		if ev.Type == "subagent_usage" && ev.ToolUseID == "claude-subagents" {
+			unmatched = ev
+		}
+		if ev.ToolUseResult != nil && ev.ToolUseResult.AgentID == "wf1" {
+			foundWorkflowEntry = true
+		}
+	}
+	if matched == nil || len(matched.Models) != 2 {
+		t.Fatalf("matched subagent usage = %+v", matched)
+	}
+	if matched.Models[0].Usage.Speed != "" || matched.Models[0].Usage.CacheCreation == nil || matched.Models[0].Usage.CacheCreation.Ephemeral5m != 40 {
+		t.Errorf("standard bucket = %+v", matched.Models[0])
+	}
+	if matched.Models[1].Usage.Speed != "fast" || matched.Models[1].Usage.CacheCreation == nil || matched.Models[1].Usage.CacheCreation.Ephemeral1h != 8 {
+		t.Errorf("fast bucket = %+v", matched.Models[1])
+	}
+	if unmatched == nil || len(unmatched.Models) != 1 || unmatched.Models[0].Model != "claude-haiku-5-5" ||
+		unmatched.Models[0].Usage.Input != 100 || unmatched.Models[0].Usage.CacheCreation == nil || unmatched.Models[0].Usage.CacheCreation.Ephemeral5m != 200 {
+		t.Fatalf("unmatched subagent usage = %+v", unmatched)
+	}
+	if !foundWorkflowEntry {
+		t.Errorf("workflow-subagent entry not added to history")
+	}
+	// 能通过 agentId 读到 workflow-subagent 的记录
+	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: "zeta-subagent-wf1", AgentID: "wf1", Sessions: []string{testSession}}, subagentChunk)
+	if err != nil || subRes.Missing || subRes.Meta.AgentID != "wf1" {
+		t.Fatalf("read workflow subagent: %v %+v", err, subRes)
+	}
+}
