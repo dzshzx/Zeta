@@ -116,11 +116,14 @@ type daemon struct {
 	cond       *sync.Cond
 	meta       Meta
 	tracker    *Tracker
+	written    int // 已成功写入 out.jsonl 的完整行数
 	attachers  int
 	released   bool
 	exited     bool
 	exitCode   int
 	exitStderr string
+
+	metaWriteMu sync.Mutex
 
 	inMu     sync.Mutex
 	inCond   *sync.Cond
@@ -247,8 +250,8 @@ func (d *daemon) run() int {
 	go d.idleLoop()
 	go d.acceptLoop()
 
-	code := d.child.Wait()
 	<-d.stdoutDone
+	code := d.child.Wait()
 	d.closeInput()
 	_ = d.errFile.Close()
 	_ = archiveStderr(d.cacheDir, d.key, d.harness, code, d.errPath, time.Now())
@@ -332,19 +335,20 @@ func (d *daemon) stdoutLoop() {
 	for {
 		raw, err := r.ReadBytes('\n')
 		if len(raw) > 0 && raw[len(raw)-1] == '\n' {
-			_, _ = d.outFile.Write(raw)
-			line := raw[:len(raw)-1]
-			d.mu.Lock()
-			sessionChanged := d.tracker.Observe(line)
-			if sessionChanged {
-				d.meta.Session = d.tracker.Session()
-				metaCopy := d.meta
-				d.mu.Unlock()
-				_ = WriteMeta(d.dir, metaCopy)
+			if _, werr := d.outFile.Write(raw); werr == nil {
+				line := raw[:len(raw)-1]
 				d.mu.Lock()
+				sessionChanged := d.tracker.Observe(line)
+				d.written++
+				if sessionChanged {
+					d.meta.Session = d.tracker.Session()
+				}
+				d.cond.Broadcast()
+				d.mu.Unlock()
+				if sessionChanged {
+					_, _ = d.persistMeta()
+				}
 			}
-			d.cond.Broadcast()
-			d.mu.Unlock()
 		}
 		if err != nil {
 			return
@@ -460,10 +464,19 @@ func (d *daemon) handleMeta(conn net.Conn, patch *MetaPatch) {
 }
 
 func (d *daemon) applyMetaPatch(patch *MetaPatch) (Meta, error) {
-	d.mu.Lock()
 	if patch != nil {
+		d.mu.Lock()
 		d.meta.Apply(*patch)
+		d.mu.Unlock()
 	}
+	return d.persistMeta()
+}
+
+// persistMeta 在独立写盘锁下串行读取最新 Meta 并原子落盘，避免并发写入时旧快照覆盖新补丁。
+func (d *daemon) persistMeta() (Meta, error) {
+	d.metaWriteMu.Lock()
+	defer d.metaWriteMu.Unlock()
+	d.mu.Lock()
 	d.meta.Session = d.tracker.Session()
 	metaCopy := d.meta
 	d.mu.Unlock()
@@ -511,6 +524,8 @@ func (d *daemon) handleAttach(conn net.Conn, r *bufio.Reader, from int) {
 	go d.readAttachInput(r, clientGone)
 
 	d.streamOutput(from, clientGone, send)
+	_ = conn.Close()
+	<-clientGone
 }
 
 func (d *daemon) readAttachInput(r *bufio.Reader, clientGone chan struct{}) {
@@ -550,15 +565,19 @@ func (d *daemon) streamOutput(from int, clientGone <-chan struct{}, send func(so
 	defer f.Close()
 
 	br := bufio.NewReaderSize(f, 64<<10)
-	cur := 0 // 已经从文件消费掉的行数
+	cur := 0  // 已从文件消费掉的行数
+	seen := 0 // 上一次唤醒时观察到的 d.written，防止文件短读时无等待空转
 	for {
-		total, exited, code, reason, stderr := d.waitForLine(cur, clientGone)
+		total, exited, code, reason, stderr := d.waitForLine(seen, clientGone)
 		if isClosed(clientGone) {
 			return
 		}
+		seen = total
+		eof := false
 		for cur < total {
 			line, err := br.ReadBytes('\n')
 			if err != nil {
+				eof = true
 				break
 			}
 			cur++
@@ -572,23 +591,23 @@ func (d *daemon) streamOutput(from int, clientGone <-chan struct{}, send func(so
 				}
 			}
 		}
-		if exited && cur >= total {
+		if exited && (cur >= total || eof) {
 			_ = send(sockResp{Type: frameExit, Code: code, Reason: reason, Stderr: stderr})
 			return
 		}
 	}
 }
 
-func (d *daemon) waitForLine(cur int, clientGone <-chan struct{}) (total int, exited bool, code int, reason, stderr string) {
+func (d *daemon) waitForLine(seen int, clientGone <-chan struct{}) (total int, exited bool, code int, reason, stderr string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	for d.tracker.Lines() <= cur && !d.exited && !isClosed(clientGone) {
+	for d.written <= seen && !d.exited && !isClosed(clientGone) {
 		d.cond.Wait()
 	}
 	if d.released {
 		reason = ReasonReleased
 	}
-	return d.tracker.Lines(), d.exited, d.exitCode, reason, d.exitStderr
+	return d.written, d.exited, d.exitCode, reason, d.exitStderr
 }
 
 func isClosed(ch <-chan struct{}) bool {
