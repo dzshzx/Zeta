@@ -1,12 +1,13 @@
 package chatpage
 
 import (
+	"context"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,8 +17,9 @@ import (
 type pathAttach struct {
 	open    bool
 	input   string
-	checked string       // 查过、正在查的输入
-	seq     atomic.Int64 // 第几次查：输入又变了或关窗后，旧的等待直接放弃，不再发远端校验
+	checked string // 查过、正在查的输入
+	scope   *async.Scope
+	slot    *async.Slot
 	result  pathResult
 }
 
@@ -32,19 +34,22 @@ type pathResult struct {
 // pathCheckDelay 是输入停下来多久才查（同 Kotlin 版的 350 毫秒）；测试里是 0。
 var pathCheckDelay = 350 * time.Millisecond
 
-// pathCheckSleep、pathCheckResolve 供测试替换以确定性验证防抖跳过旧校验。
+// pathCheckWait、pathCheckResolve 供测试替换以确定性验证防抖跳过旧校验。
 var (
-	pathCheckSleep   = time.Sleep
+	pathCheckWait    func(context.Context, time.Duration) bool
 	pathCheckResolve = resolvePath
 )
 
 func (a *Page) openPathDialog() {
 	d := &a.path
+	d.scope.Close()
+	d.scope = a.scope.Child()
+	d.slot = d.scope.Slot()
+	d.slot.Wait = pathCheckWait
 	d.open = true
 	d.input = ""
 	d.checked = ""
 	d.result = pathResult{}
-	d.seq.Add(1)
 }
 
 // pathDialog 画「输入路径」的对话框。
@@ -83,7 +88,7 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 		})
 	})
 	if !d.open {
-		d.seq.Add(1)
+		d.scope.Close()
 	}
 }
 
@@ -104,18 +109,19 @@ func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, ui.Col
 	return "", k.Text
 }
 
-// checkPath 输入变了：停一会儿再查，休眠后先核对序号再发起远端校验，查完时输入还是那个才用结果。
+// checkPath 输入变了：停一会儿再查，防抖期间若输入又变或关窗则取消等待并跳过远端校验。
 func (a *Page) checkPath(p *chatPane, d *pathAttach) {
 	d.checked = d.input
-	seq := d.seq.Add(1)
 	d.result = pathResult{}
 	input := d.input
 	if strings.TrimSpace(input) == "" {
+		d.slot.Cancel()
 		return
 	}
 	x, _ := a.hub.Host(p.src.Backend)
 	path, ok := hostlink.NormalizePath(input, x.Home)
 	if !ok {
+		d.slot.Cancel()
 		d.result.problem = locales.PathDialogNotAbsolute()
 		if t := strings.TrimSpace(input); strings.HasPrefix(t, "/") || strings.HasPrefix(t, "~") {
 			d.result.problem = locales.PathDialogBadChars()
@@ -124,17 +130,11 @@ func (a *Page) checkPath(p *chatPane, d *pathAttach) {
 	}
 	d.result.checking = true
 	check := a.hub.PathChecker(p.src.Backend)
-	a.run(func() {
-		pathCheckSleep(pathCheckDelay)
-		if d.seq.Load() != seq {
-			return
-		}
+	d.slot.Debounce(pathCheckDelay, func(context.Context) func() {
 		r := pathCheckResolve(check, path)
-		a.post(func() {
-			if d.seq.Load() == seq {
-				d.result = r
-			}
-		})
+		return func() {
+			d.result = r
+		}
 	})
 }
 

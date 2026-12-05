@@ -36,17 +36,14 @@ type hooksState struct {
 
 func (p *Page) openHooks() {
 	p.hooks = hooksState{}
+	p.hooks.load.bind(p.topScope())
 	p.reloadHooks()
 }
 
 func (p *Page) reloadHooks() {
-	current := p.hooks.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.hooks.load.goLoad(func(ctx context.Context) func() {
 		v, err := p.opts.Core.Hooks(ctx, p.opts.Cwd)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.hooks.load.fail(p, locales.ClaudecfgAgyHooksLoadFailed(), err)
 				return
@@ -136,7 +133,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 // hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
-	current := p.latest(&p.hooks.load.round)
+	current := p.hooks.load.replace()
 	p.async(func(ctx context.Context) func() {
 		v, err := do(ctx)
 		return func() {

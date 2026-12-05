@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -17,18 +18,18 @@ type permState struct {
 	cwd      string // MCP 查询用的目录，不改变持久权限规则的用户级作用域
 	data     *coreapi.Permissions
 	loadErr  string
-	round    uint64 // 最近一次读或改整页的流水号
+	slot     *async.Slot // 整页读取的单飞槽
 	working  bool
 	showMore bool
 	bulk     *bulkRequest
 	edit     *ruleEdit
 	deleting *coreapi.Rule
 
-	server     coreapi.ServerView // 点进去的那个 MCP 服务器
-	tools      []coreapi.McpTool
-	toolsBusy  bool
-	toolsErr   string
-	toolsRound uint64 // 最近一次取工具的流水号
+	server    coreapi.ServerView // 点进去的那个 MCP 服务器
+	tools     []coreapi.McpTool
+	toolsBusy bool
+	toolsErr  string
+	toolsSlot *async.Slot // 服务器工具列表的单飞槽
 }
 
 // bulkRequest 是点了“全部开启”或“全部关闭”、等确认的那一组（group.Server 为空是内置工具）。
@@ -63,8 +64,8 @@ func choiceLabels() []string {
 
 // OpenPermissions 打开工具权限页，按 cwd 查 MCP 服务器和工具。
 func (p *Page) OpenPermissions(cwd string) {
-	p.push(viewPermissions)
-	p.perm = permState{cwd: cwd}
+	sc := p.push(viewPermissions)
+	p.perm = permState{cwd: cwd, slot: sc.Slot()}
 	p.reloadPermissions()
 }
 
@@ -81,40 +82,56 @@ func (p *Page) permView() coreapi.PermissionView {
 }
 
 func (p *Page) reloadPermissions() {
-	p.applyPermissions(func(ctx context.Context, pv coreapi.PermissionView) (coreapi.Permissions, error) {
-		return p.opts.Core.Permissions(ctx, pv)
-	}, nil)
-}
-
-// applyPermissions 在后台改规则（或只读），拿回新的页面。done 不为 nil 时成败都交给它（失败时页面不变），为 nil 时出错弹出来。
-// 整页以最后发起的那次为准：之后又发起了一次或页面重新打开过，这次的结果就不写。
-func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error), done func(error)) {
 	s := &p.perm
+	if s.slot == nil {
+		s.slot = p.topScope().Slot()
+	}
 	pv := p.permView()
 	s.working = true
-	current := p.latest(&s.round)
+	s.slot.GoTimeout(timeout, func(ctx context.Context) func() {
+		v, err := p.opts.Core.Permissions(ctx, pv)
+		return func() { p.finishPermissions(v, err, nil) }
+	})
+}
+
+// applyPermissions 在后台改规则并拿回新的页面。done 不为 nil 时成败都交给它（失败时页面不变），为 nil 时出错弹出来。
+// 写操作挂在页面级作用域继续完成，同时取消在途旧读，整页以最后发起的读或改为准。
+func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error), done func(error)) {
+	s := &p.perm
+	if s.slot == nil {
+		s.slot = p.topScope().Slot()
+	}
+	pv := p.permView()
+	s.working = true
+	s.slot.Cancel()
+	current := s.slot.Pin()
 	p.async(func(ctx context.Context) func() {
 		v, err := op(ctx, pv)
 		return func() {
 			if !current() {
 				return
 			}
-			s.working = false
-			if err == nil {
-				s.data, s.loadErr = &v, ""
-				p.syncServer()
-			}
-			switch {
-			case done != nil:
-				done(err)
-			case err == nil:
-			case s.data == nil:
-				s.loadErr = err.Error()
-			default:
-				p.failed(locales.ClaudecfgChangeFailed(), err)
-			}
+			p.finishPermissions(v, err, done)
 		}
 	})
+}
+
+func (p *Page) finishPermissions(v coreapi.Permissions, err error, done func(error)) {
+	s := &p.perm
+	s.working = false
+	if err == nil {
+		s.data, s.loadErr = &v, ""
+		p.syncServer()
+	}
+	switch {
+	case done != nil:
+		done(err)
+	case err == nil:
+	case s.data == nil:
+		s.loadErr = err.Error()
+	default:
+		p.failed(locales.ClaudecfgChangeFailed(), err)
+	}
 }
 
 // syncServer 让点进去的那个服务器跟上新读到的状态。
@@ -435,9 +452,9 @@ func (p *Page) bulkDialog(c *ui.Context) {
 
 func (p *Page) openPermServer(sv coreapi.ServerView) {
 	s := &p.perm
+	sc := p.push(viewPermServer)
 	s.server, s.tools, s.toolsErr, s.toolsBusy = sv, nil, "", false
-	p.latest(&s.toolsRound)
-	p.push(viewPermServer)
+	s.toolsSlot = sc.Slot()
 	// 和 MCP 页一样：项目里的 .mcp.json 可能来自别人的仓库，不自动替它启动命令
 	if sv.Scope != "project" && !sv.OAuth {
 		p.loadServerTools()
@@ -449,13 +466,9 @@ func (p *Page) loadServerTools() {
 	server := coreapi.McpServer{Name: s.server.Name, Scope: s.server.Scope}
 	cwd := s.cwd
 	s.toolsBusy, s.toolsErr = true, ""
-	current := p.latest(&s.toolsRound)
-	p.async(func(ctx context.Context) func() {
+	s.toolsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, cwd, server)
 		return func() {
-			if !current() {
-				return
-			}
 			s.toolsBusy = false
 			if err != nil {
 				s.toolsErr = err.Error()

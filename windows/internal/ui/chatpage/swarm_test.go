@@ -411,27 +411,27 @@ func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
 	f.click(t, "消息板 (20)")
 	v := f.app.pane.pages.stack[0].swarm
 
-	// 发起一次定位后，在回调回到主线程前又发起新定位：先发起的旧回调应因序号过期被忽略。
+	// 发起一次定位后，在回调回到主线程前又发起新定位：先发起的旧槽占用应被取消并失效。
 	f.app.locateSwarmSeq(f.app.pane, v, 5)
 	if v.highlightSeq != 5 {
 		t.Fatalf("定位 #5 后 highlightSeq = %d，期望 5", v.highlightSeq)
 	}
-	req5 := v.locateReq
+	pin5 := v.locate.Pin()
 	f.app.locateSwarmSeq(f.app.pane, v, 10)
-	if v.locateReq <= req5 || v.highlightSeq != 10 {
-		t.Fatalf("定位 #10 后 locateReq=%d (旧 %d) highlightSeq=%d", v.locateReq, req5, v.highlightSeq)
+	if pin5() || v.highlightSeq != 10 {
+		t.Fatalf("定位 #10 后旧槽未失效或高亮未更新: pin5=%v highlightSeq=%d", pin5(), v.highlightSeq)
 	}
 
-	// 切换筛选或开启跟随最新都会递增 locateReq，使在途定位回调失效。
-	before := v.locateReq
+	// 切换筛选或开启跟随最新都会取消在途定位槽，使旧回调失效。
+	before := v.locate.Pin()
 	v.setFilter("alpha", "")
-	if v.locateReq == before {
-		t.Fatal("setFilter 未递增 locateReq")
+	if before() {
+		t.Fatal("setFilter 未取消在途定位槽")
 	}
-	before = v.locateReq
+	before = v.locate.Pin()
 	v.setFollowLatest(true)
-	if v.locateReq == before {
-		t.Fatal("setFollowLatest(true) 未递增 locateReq")
+	if before() {
+		t.Fatal("setFollowLatest(true) 未取消在途定位槽")
 	}
 }
 

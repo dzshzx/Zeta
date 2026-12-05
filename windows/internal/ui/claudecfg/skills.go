@@ -7,6 +7,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -19,7 +20,7 @@ type skillsState struct {
 	load      loadState
 	importing bool
 	working   bool
-	workRound uint64
+	scope     *async.Scope
 	pending   *pendingZip // 已经有同名的，正问着替换不替换
 	deleting  *coreapi.Skill
 	showing   *notice // 看说明
@@ -33,18 +34,16 @@ type pendingZip struct {
 }
 
 func (p *Page) openSkills() {
-	p.skills = skillsState{}
+	sc := p.topScope()
+	p.skills = skillsState{scope: sc}
+	p.skills.load.bind(sc)
 	p.reloadSkills()
 }
 
 func (p *Page) reloadSkills() {
-	current := p.skills.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.skills.load.goLoad(func(ctx context.Context) func() {
 		s, err := p.opts.Core.Skills(ctx)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.skills.load.fail(p, locales.ClaudecfgSkillsLoadFailed(), err)
 				return
@@ -213,11 +212,11 @@ func (p *Page) toggleSkill(sk coreapi.Skill, on bool) {
 		return
 	}
 	p.skills.working = true
-	current := p.latest(&p.skills.workRound)
+	stay := p.skills.scope
 	p.async(func(ctx context.Context) func() {
 		err := p.opts.Core.SetSkillEnabled(ctx, sk, on)
 		return func() {
-			if current() {
+			if stay.Alive() {
 				p.skills.working = false
 			}
 			if err != nil {
@@ -257,11 +256,11 @@ func (p *Page) skillDialogs(c *ui.Context) {
 			}
 			name := d.Name
 			s.working = true
-			current := p.latest(&s.workRound)
+			stay := s.scope
 			p.async(func(ctx context.Context) func() {
 				err := p.opts.Core.DeleteSkill(ctx, name)
 				return func() {
-					if current() {
+					if stay.Alive() {
 						p.skills.working = false
 					}
 					if err != nil {

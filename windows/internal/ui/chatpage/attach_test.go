@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -306,17 +307,18 @@ func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
 
 	firstEntered := make(chan struct{})
 	releaseFirst := make(chan struct{})
-	var sleeps atomic.Int32
-	origSleep, origResolve := pathCheckSleep, pathCheckResolve
+	var waits atomic.Int32
+	origWait, origResolve := pathCheckWait, pathCheckResolve
 	t.Cleanup(func() {
-		pathCheckSleep = origSleep
+		pathCheckWait = origWait
 		pathCheckResolve = origResolve
 	})
-	pathCheckSleep = func(time.Duration) {
-		if sleeps.Add(1) == 1 {
+	pathCheckWait = func(ctx context.Context, _ time.Duration) bool {
+		if waits.Add(1) == 1 {
 			close(firstEntered)
 			<-releaseFirst
 		}
+		return ctx.Err() == nil
 	}
 	var mu sync.Mutex
 	var checked []string

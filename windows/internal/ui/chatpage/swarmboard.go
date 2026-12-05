@@ -102,7 +102,7 @@ func (v *swarmView) setFilter(member, channel string) {
 	v.filterMember, v.filterChannel = member, channel
 	v.locateError = ""
 	v.pendingScrollSeq = 0
-	v.locateReq++
+	v.locate.Cancel()
 }
 
 func (v *swarmView) setFollowLatest(on bool) {
@@ -111,7 +111,7 @@ func (v *swarmView) setFollowLatest(on bool) {
 	if on {
 		// 跟随最新优先于尚未完成的 #序号 定位。
 		v.pendingScrollSeq = 0
-		v.locateReq++
+		v.locate.Cancel()
 		v.scrollPending = true
 		v.msgList.ScrollToEnd()
 	} else {
@@ -474,13 +474,17 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 	if seq <= 0 || p.src.Conv == nil {
 		return
 	}
-	v.locateReq++
-	req := v.locateReq
+	ctx, current, release := v.locate.Begin()
 	v.locateError = ""
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
-		res, err := conv.LocateSwarmSeq(ctx, seq)
+	a.hub.RunChatThen(func(hubCtx context.Context, conv *chat.Conversation) func() {
+		defer release()
+		callCtx, cancel := context.WithCancel(hubCtx)
+		defer cancel()
+		stop := context.AfterFunc(ctx, cancel)
+		defer stop()
+		res, err := conv.LocateSwarmSeq(callCtx, seq)
 		return func() {
-			if v.locateReq != req {
+			if !current() {
 				return
 			}
 			if err != nil {

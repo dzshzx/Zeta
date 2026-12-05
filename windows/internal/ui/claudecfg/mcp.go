@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -15,22 +16,22 @@ import (
 // 密钥只说有没有，不显示；Token 只在改的时候输入。
 
 type mcpState struct {
-	servers    []coreapi.McpServer
-	load       loadState
-	status     *coreapi.McpStatus
-	checking   bool
-	statusErr  string
-	checkRound uint64 // 最近一次健康检查的流水号
+	servers   []coreapi.McpServer
+	load      loadState
+	status    *coreapi.McpStatus
+	checking  bool
+	statusErr string
+	checkSlot *async.Slot
 
 	adding bool
 	form   serverForm
 
 	detail      coreapi.McpServer // 详情页的那个
-	detailRound uint64            // 详情页的打开流水号
+	detailScope *async.Scope      // 详情页这一轮打开的作用域
 	tools       []coreapi.McpTool
 	toolsBusy   bool
 	toolsErr    string
-	toolsRound  uint64 // 最近一次取工具的流水号
+	toolsSlot   *async.Slot
 	tokenOpen   bool
 	token       string
 	showToken   bool
@@ -115,19 +116,17 @@ func (m *mcpState) stateOf(s coreapi.McpServer) *coreapi.McpState {
 }
 
 func (p *Page) openMcp() {
-	p.mcp = mcpState{}
+	sc := p.topScope()
+	p.mcp = mcpState{checkSlot: sc.Slot()}
+	p.mcp.load.bind(sc)
 	p.reloadMcp(true)
 }
 
 // reloadMcp 重读配置；check 时接着做一遍健康检查（慢）。
 func (p *Page) reloadMcp(check bool) {
-	current := p.mcp.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.mcp.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.mcp.load.fail(p, locales.ClaudecfgMcpLoadFailed(), err)
 				return
@@ -144,13 +143,9 @@ func (p *Page) reloadMcp(check bool) {
 func (p *Page) checkMcp() {
 	m := &p.mcp
 	m.checking, m.status, m.statusErr = true, nil, ""
-	current := p.latest(&m.checkRound)
-	p.async(func(ctx context.Context) func() {
+	m.checkSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		st, err := p.opts.Core.McpStatus(ctx, p.opts.Cwd)
 		return func() {
-			if !current() {
-				return
-			}
 			m.checking = false
 			if err != nil {
 				m.statusErr = err.Error()
@@ -365,10 +360,9 @@ func (p *Page) addServer() {
 
 func (p *Page) openMcpServer(s coreapi.McpServer) {
 	m := &p.mcp
+	sc := p.push(viewMcpServer)
 	m.detail, m.tools, m.toolsErr, m.toolsBusy, m.working = s, nil, "", false, false
-	p.latest(&m.detailRound)
-	p.latest(&m.toolsRound)
-	p.push(viewMcpServer)
+	m.detailScope, m.toolsSlot = sc, sc.Slot()
 	if s.Scope != "project" && !s.OAuth {
 		p.loadTools()
 	}
@@ -378,13 +372,9 @@ func (p *Page) loadTools() {
 	m := &p.mcp
 	s := m.detail
 	m.toolsBusy, m.toolsErr = true, ""
-	current := p.latest(&m.toolsRound)
-	p.async(func(ctx context.Context) func() {
+	m.toolsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, p.opts.Cwd, s)
 		return func() {
-			if !current() {
-				return
-			}
 			m.toolsBusy = false
 			if err != nil {
 				m.toolsErr = err.Error()
@@ -506,12 +496,12 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 	}, func() {
 		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { m.tokenOpen, m.token, m.showToken = false, "", false })
 		widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() {
-			token, round := m.token, m.detailRound
+			token, stay := m.token, m.detailScope
 			m.tokenOpen, m.token, m.showToken, m.working = false, "", false, true
 			p.async(func(ctx context.Context) func() {
 				err := p.opts.Core.SetMcpToken(ctx, p.opts.Cwd, s, token)
 				return func() {
-					same := m.detailRound == round
+					same := stay.Alive()
 					if same {
 						m.working = false
 					}
@@ -532,20 +522,19 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 	}
 	if alert(c, &m.removing, locales.ClaudecfgMcpDelete(), locales.ClaudecfgMcpDeleteMessage(s.Name), widget.Destructive,
 		locales.CommonCancel(), locales.CommonDelete()) == 1 {
-		round := m.detailRound
+		stay := m.detailScope
 		m.working = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.RemoveMcp(ctx, p.opts.Cwd, s)
 			return func() {
-				same := m.detailRound == round
-				if same {
+				if stay.Alive() {
 					m.working = false
 				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 					return
 				}
-				p.backIf(viewMcpServer, same)
+				p.backScope(stay)
 				p.reloadMcp(true)
 			}
 		})

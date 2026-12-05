@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -57,6 +58,7 @@ type Page struct {
 	hub   *hub.Hub
 	run   func(func()) // 在后台跑
 	post  func(func()) // 交回主线程跑（窗口的 Update）
+	scope *async.Scope // 页面级异步作用域
 	now   func() time.Time
 	shell Shell
 
@@ -80,7 +82,9 @@ type Page struct {
 // New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；
 // 碰系统经 sys（真的是 OSSystem），图片的临时文件写在 tempImages（真的是 SystemTempImages）。
 func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, sys System, tempImages string) *Page {
-	return &Page{hub: h, run: run, post: post, now: now, shell: shell, sys: sys, images: newImageFiles(tempImages, sys)}
+	a := &Page{hub: h, run: run, post: post, now: now, shell: shell, sys: sys, images: newImageFiles(tempImages, sys)}
+	a.scope = async.NewScope(async.FromRunPost(func(fn func()) { a.run(fn) }, func(fn func()) { a.post(fn) }))
+	return a
 }
 
 // async 在后台跑 work，它返回的函数交回主线程跑。

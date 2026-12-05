@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -38,7 +39,8 @@ type swarmView struct {
 	msgList             ui.ListState
 	loadingEarlier      bool
 	earlierError        string
-	locateReq           int
+	scope               *async.Scope
+	locate              *async.Slot
 	locateError         string
 	pendingScrollSeq    int
 	highlightSeq        int
@@ -55,15 +57,15 @@ type swarmView struct {
 	tokenCache          map[int]swarmTokenCacheEntry
 }
 
-func newSwarmView() *swarmView {
-	v := &swarmView{followLatest: true}
+func newSwarmView(sc *async.Scope) *swarmView {
+	v := &swarmView{scope: sc, locate: sc.Slot(), followLatest: true}
 	v.msgList.FollowEnd = true
 	return v
 }
 
 // openSwarm 压栈打开协同工作板看板，并开始订阅 conv.swarm 实时推送。
 func (a *Page) openSwarm(p *chatPane) {
-	v := newSwarmView()
+	v := newSwarmView(a.scope.Child())
 	p.pages.stack = append(p.pages.stack, subpage{swarm: v})
 	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, chat.SwarmTarget(), true)

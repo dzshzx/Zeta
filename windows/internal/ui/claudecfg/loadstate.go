@@ -1,22 +1,36 @@
 package claudecfg
 
 import (
+	"context"
+
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
 
-// loadState 管配置子页首次读取与重试的状态：用流水号挡住晚到的旧请求，首次失败原地留错和重试，
+// loadState 管配置子页首次读取与重试的状态：用单飞槽挡住晚到的旧请求，首次失败原地留错和重试，
 // 已有数据时再读失败走弹窗提示，不抹掉已有列表。
 type loadState struct {
-	round  uint64
+	slot   *async.Slot
 	loaded bool
 	err    string
 }
 
-// begin 开始一次读取：占下最新流水号并清掉上次原地错误。
-func (s *loadState) begin(p *Page) func() bool {
+// bind 把读取槽绑定到当前子页的作用域，离页关闭时自动取消在途读取。
+func (s *loadState) bind(sc *async.Scope) {
+	s.slot = sc.Slot()
+}
+
+// goLoad 开始一次只读读取：清掉上次原地错误并经单飞槽执行。
+func (s *loadState) goLoad(work func(ctx context.Context) func()) {
 	s.err = ""
-	return p.latest(&s.round)
+	s.slot.GoTimeout(timeout, work)
+}
+
+// replace 取消在途读取并返回当前代数守卫，供回传整份列表的写操作屏蔽晚到的旧读。
+func (s *loadState) replace() func() bool {
+	s.slot.Cancel()
+	return s.slot.Pin()
 }
 
 // succeed 标记已读到数据并清掉原地错误。
