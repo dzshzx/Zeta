@@ -64,9 +64,8 @@ class ThirdPartyTest {
     @Test
     fun licencesAreAllowedAndNoticesPresent() {
         for (c in all) {
-            val allowed = PERMISSIVE
             val usable =
-                Licenses.alternatives(c.license).filter { alt -> alt.all { it in allowed } }
+                Licenses.alternatives(c.license).filter { alt -> alt.all { it in PERMISSIVE } }
             assertTrue("${c.name} 是 ${c.license}，不在允许名单里", usable.isNotEmpty())
             // 由几部分组成的，版权行按部分附（下面核对）
             if (c.parts.isEmpty() && usable.all { alt -> alt.any { it in NEEDS_NOTICE } }) {

@@ -1,0 +1,1 @@
+# claude-switch 只用标准库，不链接第三方 Go 模块；检查 gate_go_deps 按本清单核对，多一个都失败。

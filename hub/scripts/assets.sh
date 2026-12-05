@@ -73,8 +73,8 @@ wait_all "${pids[@]}"
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 cp "$root/LICENSE" "$lic/Zeta"
-go_version=$(cd "$root/windows" && go env GOVERSION)
-cp "$(cd "$root/windows" && go env GOROOT)/LICENSE" "$lic/Go"
+{ read -r go_version; read -r go_root; } < <(cd "$root/windows" && go env GOVERSION GOROOT)
+cp "$go_root/LICENSE" "$lic/Go"
 printf '%s\tGo\t%s\tGo\n' app "$go_version" ios "$go_version" host "$go_version" >"$lic/index.tsv"
 
 list_licenses() { # <模块目录> <GOOS> <包模式...>
@@ -86,10 +86,17 @@ list_licenses() { # <模块目录> <GOOS> <包模式...>
     sed '/^$/d' | LC_ALL=C sort -u
 }
 
+declare -A license_file_cache=()
+
 write_licenses() { # <用在哪> <列表文件>
   local where=$1 list=$2 path version from kind file name
   while read -r path version from kind; do
-    file=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) | LC_ALL=C sort | head -1)
+    if [[ -v license_file_cache[$from] ]]; then
+      file=${license_file_cache[$from]}
+    else
+      file=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) | LC_ALL=C sort | head -1)
+      license_file_cache[$from]=$file
+    fi
     if [[ -z $file ]]; then
       [[ $kind == package ]] && continue
       echo "assets.sh: $path $version 里没有许可证文件" >&2
@@ -112,11 +119,10 @@ pids+=("$!")
 wait_all "${pids[@]}"
 
 write_licenses app "$tmp/app.list"
-# widget/icons.go 里照搬了 COUI 2 自带图标（coui-icons）的路径数据，它是 Apache-2.0：许可全文就是仓根 LICENSE；
+# widget/icons.go 里照搬了 COUI 2 自带图标（coui-icons）的路径数据，它是 Apache-2.0：许可全文直接复用仓根 LICENSE（Zeta）；
 # 版本是照搬时的 coui-icons 版本，重新照搬图标时跟着改
 coui_version=2.1.0
-cp "$root/LICENSE" "$lic/coui-icons"
-printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tcoui-icons\n' "$coui_version" >>"$lic/index.tsv"
+printf 'app\tgithub.com/suqi8/coui（coui-icons 图标）\t%s\tZeta\n' "$coui_version" >>"$lic/index.tsv"
 # 排公式的 RaTeX（wasm，MIT；它静态链接的 Rust 标准库和 crate 见它的 Cargo.lock）和它用的 KaTeX 字体（OFL-1.1，版权行同 THIRD_PARTY.md）
 {
   tar -xzf "$tgz" -O package/LICENSE
