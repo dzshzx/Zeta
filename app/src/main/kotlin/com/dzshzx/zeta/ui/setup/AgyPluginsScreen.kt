@@ -28,24 +28,10 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val state = rememberConfigState<List<AgyPlugin>>()
     val list = state.value
-    var busyKeys by remember { mutableStateOf(emptySet<String>()) }
-    var installing by remember { mutableStateOf(false) }
+    val installing = state.isBusy(InstallPluginKey)
     var showInstall by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<AgyPlugin?>(null) }
-
-    fun runRow(key: String, op: () -> List<AgyPlugin>) {
-        busyKeys = busyKeys + key
-        state.change(
-            key = key,
-            done = { busyKeys = busyKeys - key },
-            onError = { problem ->
-                busyKeys = busyKeys - key
-                state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
-            },
-            op = op,
-        )
-    }
 
     LaunchedEffect(backend) {
         state.load(Strings.setupAgyPluginsLoadFailed()) { client.plugins() }
@@ -76,16 +62,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 onConfirm = {
                     val t = target.trim()
                     showInstall = false
-                    installing = true
-                    state.change(
-                        done = { installing = false },
-                        onError = { problem ->
-                            installing = false
-                            state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
-                        },
-                    ) {
-                        client.installPlugin(t)
-                    }
+                    state.change(key = InstallPluginKey) { client.installPlugin(t) }
                 },
                 onDismissRequest = { showInstall = false },
             ) {
@@ -102,13 +79,13 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 title = Strings.setupAgyPluginUninstall(),
                 summary = shownRemoving?.name,
                 confirmText = Strings.setupClaudeDelete(),
-                confirmEnabled = shownRemoving?.name !in busyKeys,
+                confirmEnabled = shownRemoving?.name?.let { !state.isBusy(it) } ?: true,
                 destructive = true,
                 onConfirm = {
                     val name = removing?.name
                     removing = null
                     if (name != null) {
-                        runRow(name) { client.uninstallPlugin(name) }
+                        state.change(key = name) { client.uninstallPlugin(name) }
                     }
                 },
                 onDismissRequest = { removing = null },
@@ -134,9 +111,9 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                             item(key = plugin.name) {
                                 PluginRow(
                                     plugin = plugin,
-                                    busy = plugin.name in busyKeys,
+                                    busy = state.isBusy(plugin.name),
                                     onToggle = { on ->
-                                        runRow(plugin.name) {
+                                        state.change(key = plugin.name) {
                                             client.setPluginEnabled(plugin.name, on)
                                         }
                                     },
@@ -149,6 +126,8 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
         }
     }
 }
+
+private const val InstallPluginKey = "__install__"
 
 @Composable
 private fun PluginRow(

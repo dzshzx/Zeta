@@ -36,6 +36,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -450,17 +451,13 @@ private fun AgentEditor(
             )
         },
         dialogs = {
-            ConfirmDialog(
+            DiscardChangesDialog(
                 show = confirmLeave,
-                title = Strings.setupClaudeDiscardTitle(),
-                summary = null,
-                confirmText = Strings.setupClaudeDiscard(),
-                destructive = true,
-                onConfirm = {
+                onDiscard = {
                     confirmLeave = false
                     onBack()
                 },
-                onDismissRequest = { confirmLeave = false },
+                onDismiss = { confirmLeave = false },
             )
         },
     ) {

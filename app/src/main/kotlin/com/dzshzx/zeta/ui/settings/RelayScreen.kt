@@ -28,6 +28,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
+import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -218,17 +219,13 @@ private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
         },
         onDismiss = { fetch.models = null },
     )
-    ConfirmDialog(
+    DiscardChangesDialog(
         show = editor.confirmLeave,
-        title = Strings.setupClaudeDiscardTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
-        destructive = true,
-        onConfirm = {
+        onDiscard = {
             editor.confirmLeave = false
             onBack()
         },
-        onDismissRequest = { editor.confirmLeave = false },
+        onDismiss = { editor.confirmLeave = false },
     )
     val relay = editor.original ?: return
     ConfirmDialog(

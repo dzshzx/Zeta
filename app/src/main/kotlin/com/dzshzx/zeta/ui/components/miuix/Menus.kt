@@ -181,7 +181,6 @@ private fun BoxScope.anchoredMenu(
                         containerHeightPx = hostHeightPx,
                         gapPx = MenuBelowAnchorGap.toPx(),
                         safeMarginPx = GlassPopupDefaults.SafeMargin.toPx(),
-                        bottomReservedPx = 0f,
                         defaultMaxHeightPx = sizing.maxHeight.toPx(),
                         minMaxHeightPx = MenuMinMaxHeight.toPx(),
                     )
@@ -220,15 +219,14 @@ private fun BoxScope.anchoredMenu(
 internal data class BelowAnchorPopupSpec(val anchor: Rect, val maxHeightPx: Float)
 
 /**
- * 计算锚在触发控件下方时的弹窗锚点与最大高度：顶边落在触发控件底边往下 [gapPx]，避免盖住顶栏； 高度限制在可用空间（扣除 [bottomReservedPx] 与
- * [safeMarginPx]）与 [defaultMaxHeightPx] 之间，避免伸到底栏下面。
+ * 计算锚在触发控件下方时的弹窗锚点与最大高度：顶边落在触发控件底边往下 [gapPx]，避免盖住顶栏； 高度限制在可用空间（扣除 [safeMarginPx]）与
+ * [defaultMaxHeightPx] 之间，避免伸到底栏下面。
  */
 internal fun belowAnchorPopupSpec(
     anchorBounds: Rect,
     containerHeightPx: Float,
     gapPx: Float,
     safeMarginPx: Float,
-    bottomReservedPx: Float,
     defaultMaxHeightPx: Float,
     minMaxHeightPx: Float,
 ): BelowAnchorPopupSpec {
@@ -236,7 +234,7 @@ internal fun belowAnchorPopupSpec(
     val ceiling = defaultMaxHeightPx.coerceAtLeast(minMaxHeightPx)
     val maxHeight =
         if (containerHeightPx > 0f) {
-            (containerHeightPx - top - bottomReservedPx - safeMarginPx).coerceIn(
+            (containerHeightPx - top - safeMarginPx).coerceIn(
                 minMaxHeightPx,
                 ceiling,
             )

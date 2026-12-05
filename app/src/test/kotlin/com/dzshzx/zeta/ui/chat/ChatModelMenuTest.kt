@@ -60,10 +60,9 @@ class ChatModelMenuTest : ShotTest() {
         val clamped =
             belowAnchorPopupSpec(
                 anchorBounds = trigger,
-                containerHeightPx = 800f,
+                containerHeightPx = 650f,
                 gapPx = 10f,
                 safeMarginPx = 20f,
-                bottomReservedPx = 150f,
                 defaultMaxHeightPx = 600f,
                 minMaxHeightPx = 120f,
             )
@@ -73,10 +72,9 @@ class ChatModelMenuTest : ShotTest() {
         val tiny =
             belowAnchorPopupSpec(
                 anchorBounds = trigger,
-                containerHeightPx = 260f,
+                containerHeightPx = 110f,
                 gapPx = 10f,
                 safeMarginPx = 20f,
-                bottomReservedPx = 150f,
                 defaultMaxHeightPx = 600f,
                 minMaxHeightPx = 120f,
             )

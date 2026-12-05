@@ -529,13 +529,13 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 
 	nameLists := modelNameLists(latest, older, in)
 	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
-		spec.InUse = ModelName(reported, nameLists...)
+		spec.InUse = resolveModelName(reported, nameLists, in.Catalog.Models)
 		spec.InUseIsDefault = IsDefaultTarget(reported, in.HarnessModels, latest, older)
 	}
 	if in.State.Model != nil && *in.State.Model != DefaultModel {
 		spec.Chosen = *in.State.Model
 		if spec.Chosen != "" {
-			spec.ChosenName = ModelName(spec.Chosen, nameLists...)
+			spec.ChosenName = resolveModelName(spec.Chosen, nameLists, in.Catalog.Models)
 		}
 	}
 	sub, flat := SplitOrchestrators(latest, func(o ModelOption) string { return o.Value })
@@ -554,7 +554,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 }
 
 // modelNameLists 汇总用于解析 InUse / ChosenName 显示名的候选模型清单：
-// 即使 Ready 尚未为真（重开对话首帧目录仍在加载），也优先从对话初始快照自带的 Models、已缓存的 HarnessModels 与 Catalog.Models 中查找显示名。
+// 即使 Ready 尚未为真（重开对话首帧目录仍在加载），也优先从对话初始快照自带的 Models 与已缓存的 HarnessModels 中查找显示名。
 func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOption {
 	var lists [][]ModelOption
 	if len(latest) > 0 {
@@ -569,10 +569,46 @@ func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOpt
 	if len(in.HarnessModels) > 0 {
 		lists = append(lists, in.HarnessModels)
 	}
-	if len(in.Catalog.Models) > 0 {
-		lists = append(lists, CatalogModelOptions(in.Catalog.Models))
-	}
 	return lists
+}
+
+// resolveModelName 优先从已展开的选项列表查显示名，未命中时再只读扫描 Catalog.Models，避免每次状态推送无条件复制整份目录。
+func resolveModelName(id string, lists [][]ModelOption, catalog []coreapi.RelayModel) string {
+	trimmed := strings.TrimSpace(id)
+	if trimmed == "" {
+		return ""
+	}
+	if name, ok := lookupModelName(trimmed, lists...); ok {
+		return name
+	}
+	if name, ok := lookupCatalogModelName(trimmed, catalog); ok {
+		return name
+	}
+	if base, _, ok := sessionproto.SplitEffortVariant(trimmed); ok {
+		if name, ok := lookupModelName(base, lists...); ok {
+			return name
+		}
+		if name, ok := lookupCatalogModelName(base, catalog); ok {
+			return name
+		}
+		if readable := ReadableModel(base); readable != base {
+			return readable
+		}
+	}
+	return ReadableModel(trimmed)
+}
+
+func lookupCatalogModelName(id string, catalog []coreapi.RelayModel) (string, bool) {
+	for _, m := range catalog {
+		if m.ID == id {
+			name := m.DisplayName
+			if name == "" {
+				name = m.ID
+			}
+			return sessionproto.StripDisplayEffortSuffix(name), true
+		}
+	}
+	return "", false
 }
 
 func nonDefaultMenuChoices(list []ModelOption) []MenuChoice {

@@ -28,6 +28,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -108,9 +109,11 @@ internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> U
 @Stable
 internal class ConfigState<T>(private val scope: CoroutineScope) {
     var value by mutableStateOf<T?>(null)
-    var working by mutableStateOf(false)
-    var busyKey by mutableStateOf<String?>(null)
-        private set
+    private val activeOps = mutableStateMapOf<Int, String?>()
+    private var opSeq = 0
+
+    val working: Boolean
+        get() = activeOps.isNotEmpty()
 
     var notice by mutableStateOf<ConfigNotice?>(null)
     var loadError by mutableStateOf<String?>(null)
@@ -119,7 +122,7 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
     private var latest = 0
 
     /** [key] 对应的行是否正在执行改动。 */
-    fun isBusy(key: String): Boolean = working && busyKey == key
+    fun isBusy(key: String): Boolean = key in activeOps.values
 
     /** 读取；已经读到过内容（刷新没成）时告知框标题用 [failTitle]。 */
     fun load(failTitle: String, op: () -> T) {
@@ -152,12 +155,11 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         onError: ((String) -> Unit)? = null,
         op: () -> T,
     ) {
-        working = true
-        busyKey = key
+        val opId = ++opSeq
+        activeOps[opId] = key
         val ticket = ++latest
         scope.runConfig(op) { res ->
-            working = false
-            busyKey = null
+            activeOps.remove(opId)
             res.onSuccess {
                     if (ticket == latest) value = it
                     done()
@@ -178,11 +180,10 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         done: () -> Unit = {},
         op: () -> Unit,
     ) {
-        working = true
-        busyKey = key
+        val opId = ++opSeq
+        activeOps[opId] = key
         scope.runConfig(op) { res ->
-            working = false
-            busyKey = null
+            activeOps.remove(opId)
             res.onSuccess { done() }.onFailure { notice = ConfigNotice(failTitle, it.problem()) }
             reload()
         }

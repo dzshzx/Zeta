@@ -449,3 +449,17 @@ fun DialogTextField(
         )
     }
 }
+
+/** 放弃未保存改动的统一确认对话框：用于编辑页拦截返回时让用户确认是否丢弃修改。 */
+@Composable
+fun DiscardChangesDialog(show: Boolean, onDiscard: () -> Unit, onDismiss: () -> Unit) {
+    ConfirmDialog(
+        show = show,
+        title = Strings.setupClaudeDiscardTitle(),
+        summary = null,
+        confirmText = Strings.setupClaudeDiscard(),
+        destructive = true,
+        onConfirm = onDiscard,
+        onDismissRequest = onDismiss,
+    )
+}
