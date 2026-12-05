@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"archive/zip"
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
@@ -19,14 +21,17 @@ import (
 type fixture struct {
 	t     *testing.T
 	serve *cfgtest.Serve
-	prefs *fakePrefs
+	prefs *settings.Store
 	page  *Page
 	tt    *ui.Tester
 }
 
 func newFixture(t *testing.T, opts Options) *fixture {
 	serve := cfgtest.Start(t)
-	prefs := &fakePrefs{strings: map[string][]string{}}
+	prefs, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	opts.Core = coreapi.New(serve).WithHarness(opts.Harness)
 	opts.Device = cfg.DeviceSettings(prefs, "dev1")
 	opts.Run = func(f func()) { f() }
@@ -102,24 +107,6 @@ func (f *fixture) see(texts ...string) {
 	}
 }
 
-type fakePrefs struct {
-	strings map[string][]string
-}
-
-func (p *fakePrefs) BoolOr(_ string, def bool) bool  { return def }
-func (p *fakePrefs) IntOr(_ string, def int64) int64 { return def }
-func (p *fakePrefs) StringsOr(key string, def []string) []string {
-	if v, ok := p.strings[key]; ok {
-		return v
-	}
-	return def
-}
-
-func (p *fakePrefs) SetStrings(key string, v []string) error {
-	p.strings[key] = v
-	return nil
-}
-
 func TestDefaultsAndDeviceSettings(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/settings.json", "{\n  \"model\": \"sonnet\"\n}\n")
@@ -137,7 +124,7 @@ func TestDefaultsAndDeviceSettings(t *testing.T) {
 
 	f.press("自动压缩上下文")
 	f.press("自动生成对话标题")
-	got := strings.Join(f.prefs.strings["remoteClaude"], ",")
+	got := strings.Join(f.prefs.StringsOr("remoteClaude", nil), ",")
 	if got != "dev1/autoCompact=false,dev1/autoTitle=false" {
 		t.Errorf("remoteClaude %q", got)
 	}

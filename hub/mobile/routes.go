@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -307,19 +308,19 @@ var forwardedExact = map[string]bool{
 const coreTimeout = 60 * time.Second
 
 var slowMethods = map[string]time.Duration{
-	"config.mcp.status":        3 * time.Minute,
-	"config.mcp.tools":         3 * time.Minute,
-	"config.mcp.addHttp":       3 * time.Minute,
-	"config.mcp.addStdio":      3 * time.Minute,
-	"config.mcp.remove":        3 * time.Minute,
-	"config.mcp.setToken":      3 * time.Minute,
-	"config.plugins.install":   3 * time.Minute,
-	"config.plugins.uninstall": 3 * time.Minute,
+	"config.mcp.status":        cfg.SlowCallTimeout,
+	"config.mcp.tools":         cfg.SlowCallTimeout,
+	"config.mcp.addHttp":       cfg.SlowCallTimeout,
+	"config.mcp.addStdio":      cfg.SlowCallTimeout,
+	"config.mcp.remove":        cfg.SlowCallTimeout,
+	"config.mcp.setToken":      cfg.SlowCallTimeout,
+	"config.plugins.install":   cfg.SlowCallTimeout,
+	"config.plugins.uninstall": cfg.SlowCallTimeout,
 	"sessions.export":          2 * time.Minute,
-	"system.claude_update":     6 * time.Minute,
-	"system.claude_install":    6 * time.Minute,
-	"system.agy_update":        6 * time.Minute,
-	"system.agy_install":       6 * time.Minute,
+	"system.claude_update":     cfg.CLIActionTimeout,
+	"system.claude_install":    cfg.CLIActionTimeout,
+	"system.agy_update":        cfg.CLIActionTimeout,
+	"system.agy_install":       cfg.CLIActionTimeout,
 }
 
 type coreParams struct {

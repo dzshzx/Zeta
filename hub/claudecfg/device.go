@@ -7,22 +7,19 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
-// Prefs 是客户端本地存的设置（%APPDATA%\Zeta 下的设置文件，格式见 settings 包），方法和 *settings.Store 的一样，
-// 可以直接把它传进来。键和取值同 app/.../core/Settings.kt。
-type Prefs interface {
-	// BoolOr 是布尔值，没设过时是 def。
-	BoolOr(key string, def bool) bool
-	// IntOr 是整数，没设过时是 def。
-	IntOr(key string, def int64) int64
-	// StringsOr 是字符串集合，没设过时是 def。
-	StringsOr(key string, def []string) []string
-	// SetStrings 整个换掉一个字符串集合，存到文件里。
-	SetStrings(key string, v []string) error
-}
+// 客户端调用远端配置与 CLI 慢操作时的共享超时，供移动端转发（hub/mobile）与桌面端配置页（windows/internal/ui/claudecfg）共用。
+const (
+	// SlowCallTimeout 是连 MCP 服务器、装卸插件等配置类慢请求的超时。
+	SlowCallTimeout = 3 * time.Minute
+	// CLIActionTimeout 是安装或更新 CLI（claude/agy install、update）的超时（核心端自身上限 5 分钟）。
+	CLIActionTimeout = 6 * time.Minute
+)
 
 // 用到的键（Settings.kt）：远程设备设过的项存在 remoteClaude（「设备编号/项=值」的集合）；没设过的照手机本机的
 // autoCompact（默认 true）、autoCompactPercent（1…100，没设是 Claude Code 自己的）、autoTitle（默认 true）。
@@ -42,12 +39,12 @@ var CompactPercents = []int{50, 60, 70, 80, 90}
 // Device 是一台远程设备上 Zeta 起的对话的自动压缩、压缩时机和自动标题，各台各设各的。只影响 Zeta 在那台上起的 Claude Code
 // 进程（起进程时带上），不改 Claude Code 自己的配置；已经在跑的对话下次起进程时生效。
 type Device struct {
-	prefs   Prefs
+	prefs   *settings.Store
 	backend string
 }
 
 // DeviceSettings 是设备 backend（远程设备的编号）的这几项。
-func DeviceSettings(p Prefs, backend string) Device { return Device{p, backend} }
+func DeviceSettings(p *settings.Store, backend string) Device { return Device{p, backend} }
 
 func (d Device) remote() map[string]string {
 	m := map[string]string{}

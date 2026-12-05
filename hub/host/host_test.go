@@ -324,3 +324,18 @@ func TestParseNormalizedSessions(t *testing.T) {
 		}
 	}
 }
+
+// NewDevicesWithLinks 直接复用调用方传入的 *sshlink.Links，不另建也不替换。
+func TestNewDevicesWithLinksReusesProvidedLinks(t *testing.T) {
+	links := sshlink.NewLinks(stubMultiAuth{}, time.Minute)
+	d, err := NewDevicesWithLinks(links)
+	if err != nil {
+		t.Fatalf("NewDevicesWithLinks: %v", err)
+	}
+	if d.Links != links {
+		t.Fatalf("期望直接复用传入的 Links (%p)，实际 %p", links, d.Links)
+	}
+	if d.Helper == nil {
+		t.Fatal("Helper 不应为 nil")
+	}
+}

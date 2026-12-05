@@ -1222,3 +1222,49 @@ func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
 		h.waitChangedAfter(0)
 	}
 }
+
+// handleCall 经 CallValueWith 直接按 err 分流：正常 JSON 载荷中带 error 字段时不被误判为调用失败，
+// 远端核心拒绝错误（*hostlink.ReplyError）则按当前语言本地化返回 error 字段。
+func TestBridgeCallValuePreservesPayloadErrorFieldAndLocalizesReplyError(t *testing.T) {
+	h := startHarness(t)
+	h.dev.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			switch req.Method {
+			case "diag.status":
+				return json.RawMessage(`{"ok":true,"error":"payload field not rpc failure"}`), nil
+			case "diag.fail":
+				return nil, &hostlink.ReplyError{
+					Message: "fallback message",
+				}
+			default:
+				return json.RawMessage(`{}`), nil
+			}
+		})
+	}
+	h.initDefault(nil)
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	h.call("add", map[string]any{"token": p.Token})
+	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+
+	got := decodeAs[map[string]any](t, h.call("core", map[string]any{
+		"backend": hostID,
+		"method":  "diag.status",
+	}))
+	if got["error"] != "payload field not rpc failure" {
+		t.Fatalf("正常载荷里的 error 字段被篡改或误判：%+v", got)
+	}
+
+	raw := h.requestRaw(map[string]any{
+		"method": "call",
+		"call":   "core",
+		"params": map[string]any{"backend": hostID, "method": "diag.fail"},
+	})
+	var rep replyMsg
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatalf("decode reply: %v", err)
+	}
+	if rep.Error != "fallback message" || len(rep.Result) != 0 {
+		t.Fatalf("出错应只返回 error 字段，实际 %+v", rep)
+	}
+}
