@@ -72,17 +72,21 @@ class AgySupportTest {
         assertEquals(InstallStep.entries, InstallCli.Both.steps())
         assertEquals(listOf(Harnesses.CLAUDE), InstallCli.Claude.harnesses())
         assertEquals(listOf(Harnesses.AGY), InstallCli.Agy.harnesses())
-        assertEquals(listOf(Harnesses.CLAUDE, Harnesses.AGY), InstallCli.Both.harnesses())
+        assertEquals(listOf(Harnesses.CODEX), InstallCli.Codex.harnesses())
         assertEquals(
-            listOf(Harnesses.CLAUDE, Harnesses.AGY),
+            listOf(Harnesses.CLAUDE, Harnesses.AGY, Harnesses.CODEX),
+            InstallCli.Both.harnesses(),
+        )
+        assertEquals(
+            listOf(Harnesses.CLAUDE, Harnesses.AGY, Harnesses.CODEX),
             pendingLoginHarnesses(InstallCli.Both) { false },
         )
         assertEquals(
-            listOf(Harnesses.AGY),
+            listOf(Harnesses.AGY, Harnesses.CODEX),
             pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.CLAUDE },
         )
         assertEquals(
-            listOf(Harnesses.CLAUDE),
+            listOf(Harnesses.CLAUDE, Harnesses.CODEX),
             pendingLoginHarnesses(InstallCli.Both) { it == Harnesses.AGY },
         )
         assertTrue(pendingLoginHarnesses(InstallCli.Both) { true }.isEmpty())
