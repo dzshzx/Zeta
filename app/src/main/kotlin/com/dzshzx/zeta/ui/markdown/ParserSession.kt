@@ -22,8 +22,14 @@ internal constructor(
  * [isComplete] 为 false 表示流式中途：解析的是在原文末尾补齐或藏起半截语法之后的文本，且不解析引用式链接。
  */
 class StreamingGfmParserSession {
-    /** 上一次解析的顶层块：起始位置 → （那一块的原文片段，块）。 */
-    private var previous: Map<Int, Pair<String, MarkdownBlock>> = emptyMap()
+    /**
+     * 上一次解析的顶层块，按起始位置递增：第 k 块在 [previousSource] 里占 `[previousStarts[k], previousEnds[k])`。
+     * 只记区间、引用上一次的原文，比对时按区间直接比字符，不为每块另存一份原文片段。
+     */
+    private var previousStarts = IntArrayList()
+    private var previousEnds = IntArrayList()
+    private var previousBlocks = ArrayList<MarkdownBlock>()
+    private var previousSource = ""
     private var previousStyle: MarkdownInlineStyle? = null
     private var previousLinks: Map<String, String> = emptyMap()
 
@@ -64,24 +70,53 @@ class StreamingGfmParserSession {
         val reusable = style == previousStyle && links == previousLinks
         val builder =
             DocumentBuilder(InlineContext(original, style, if (isComplete) links else null))
+        val starts = IntArrayList()
+        val ends = IntArrayList()
         val blocks = ArrayList<MarkdownBlock>()
-        val next = HashMap<Int, Pair<String, MarkdownBlock>>()
+        // 顶层节点按起始位置递增，和上一次的块并排往前走就能按起始位置配对
+        var k = 0
         for (node in root.children) {
-            val slice = original.substring(node.startOffset, node.endOffset)
-            val old = previous[node.startOffset]?.takeIf { reusable && it.first == slice }
-            val block = old?.second ?: builder.block(node) ?: continue
+            val start = node.startOffset
+            val end = node.endOffset
+            while (k < previousStarts.size && previousStarts[k] < start) k++
+            val old =
+                if (reusable && k < previousStarts.size && sameSlice(k, original, start, end)) {
+                    previousBlocks[k]
+                } else {
+                    null
+                }
+            val block = old ?: builder.block(node) ?: continue
+            starts.add(start)
+            ends.add(end)
             blocks += block
-            next[node.startOffset] = slice to block
         }
-        previous = next
+        remember(starts, ends, blocks, original)
         previousStyle = style
         previousLinks = links
         return MarkdownDocument(blocks)
     }
 
+    /** 上一次的第 [k] 块和这一次 `[start, end)` 起点相同、原文片段一字不差。 */
+    private fun sameSlice(k: Int, source: String, start: Int, end: Int): Boolean =
+        previousStarts[k] == start &&
+            previousEnds[k] == end &&
+            source.regionMatches(start, previousSource, start, end - start)
+
+    private fun remember(
+        starts: IntArrayList,
+        ends: IntArrayList,
+        blocks: ArrayList<MarkdownBlock>,
+        source: String,
+    ) {
+        previousStarts = starts
+        previousEnds = ends
+        previousBlocks = blocks
+        previousSource = source
+    }
+
     /** 解析器自身出错时不丢内容：整段原文当一个段落，下一次不复用这一次之前的块。 */
     private fun fallback(source: String): MarkdownDocument {
-        previous = emptyMap()
+        remember(IntArrayList(), IntArrayList(), ArrayList(), "")
         return fallbackDocument(source)
     }
 
