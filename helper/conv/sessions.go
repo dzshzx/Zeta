@@ -7,7 +7,7 @@ import (
 )
 
 // 按会话号操作的入口：侧栏的 sessions.rename、sessions.handoff、sessions.delete 不知道哪个客户端开着这个会话，
-// 由核心看它这里开着没有。开着就走对话自己的改名、接管、结束（和 conv.title、conv.handoff、conv.end 同一条路），
+// 由核心看它这里开着没有。开着就走对话自己的改名、接管、结束，
 // 没开着时调用方照旧改文件。
 
 // openSession 是核心里开着的会话 session 的对话；没有时为 nil。
@@ -20,7 +20,7 @@ func (m *Manager) openSession(session string) *Conversation {
 	return m.bySession[session]
 }
 
-// RenameSession 给会话 session 改名。核心里开着这个会话时同 conv.title（写会话记录、换对话的标题、让开着的 Claude Code 自己也改名），
+// RenameSession 给会话 session 改名。核心里开着这个会话时写会话记录、换对话的标题并让开着的 Claude Code 自己也改名，
 // open 为真，written 是实际写下的标题；没开着（或正好收掉了）时什么也不做，open 为假，由调用方自己写会话记录。
 func (m *Manager) RenameSession(session, title string) (written string, open bool, err error) {
 	c := m.openSession(session)

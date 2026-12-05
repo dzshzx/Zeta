@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.hub.HubPrefs
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.phoneCallRunning
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.MainActivity

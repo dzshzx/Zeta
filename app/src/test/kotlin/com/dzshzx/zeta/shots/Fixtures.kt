@@ -18,7 +18,6 @@ import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.ui.components.ProcessHub

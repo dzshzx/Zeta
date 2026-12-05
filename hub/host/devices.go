@@ -175,7 +175,7 @@ func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
 	return hostlink.NewDirectShell(d.Links, h, LinuxName, d.timeZone()), nil
 }
 
-// Probe 见 host.Probe。
+// Probe 见 host.ProbeWithTZ。
 func (d *Devices) Probe(target, expected, key string) (Found, error) {
 	return ProbeWithTZ(d.Links, target, expected, key, d.timeZone())
 }

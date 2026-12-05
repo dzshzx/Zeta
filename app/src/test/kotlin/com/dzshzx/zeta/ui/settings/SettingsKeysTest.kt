@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -213,7 +212,7 @@ class SettingsKeysTest {
                 "PrefsListStore.kt",
                 "ScheduleAlarms.kt",
                 "ScheduleStore.kt",
-                "SettingsOf.kt",
+                "Settings.kt",
             ),
             writers,
         )
