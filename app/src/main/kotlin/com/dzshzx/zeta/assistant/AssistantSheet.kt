@@ -346,90 +346,123 @@ private class SheetDrag(
     fun end(commit: Boolean) = release.value(sheet.finishDrag(commit, allowHandoff = fromHandle))
 }
 
-/** 拖动区域的布局坐标，用来把手指位置换成根坐标。 */
-private class RootAnchor {
+/** 把本地坐标换成根坐标。面板拖动时自己在动，本地坐标的位移会抖，按根坐标算才稳；布局没挂上时只能用本地坐标。 */
+internal class RootAnchor {
     var coords: LayoutCoordinates? = null
 
-    fun toRoot(local: Offset): Offset =
-        coords?.takeIf { it.isAttached }?.localToRoot(local) ?: local
+    fun toRoot(local: Offset): Offset {
+        val current = coords
+        return if (current != null && current.isAttached) current.localToRoot(local) else local
+    }
 }
 
-/** 按根坐标跟一次竖直拖动（照 Eta 的 handleRootVerticalDrag，精简成只跟按下的那根手指）：面板自己在动，局部坐标的位移会抖。 */
+/** 竖直拖动识别器对外报告的四件事，和 [SheetDrag] 的四个方法一一对应。 */
+internal interface VerticalDragSink {
+    /** 手指刚竖着越过 touch slop 时问一次；[totalDy] 是从按下算起的根坐标竖直位移，向下为正。 */
+    fun shouldStart(totalDy: Float): Boolean
+
+    fun start()
+
+    fun drag(delta: Float)
+
+    /** [commit] 为 true 表示手指干净地抬起，false 表示被取消或被别人接走。 */
+    fun end(commit: Boolean)
+}
+
 private suspend fun PointerInputScope.rootVerticalDrag(
     anchor: RootAnchor,
     pass: PointerEventPass,
     drag: SheetDrag,
+) =
+    detectRootVerticalDrag(
+        anchor,
+        pass,
+        object : VerticalDragSink {
+            override fun shouldStart(totalDy: Float) = drag.shouldStart(totalDy)
+
+            override fun start() = drag.start()
+
+            override fun drag(delta: Float) = drag.drag(delta)
+
+            override fun end(commit: Boolean) = drag.end(commit)
+        },
+    )
+
+/**
+ * 竖直拖动识别：每次手势只跟第一根按下的手指，按根坐标判方向。竖向越过 touch slop 且 [VerticalDragSink.shouldStart] 同意后才算这次拖动归面板，
+ * 从此消费这根手指的移动；横向先越过 slop 的手势整个放弃。在 [PointerEventPass.Main] 阶段，别人先消费了移动就算被接走。
+ *
+ * 开始以后不论怎样结束（抬手、手指事件不见、被接走、协程被取消），都恰好调用一次 [VerticalDragSink.end]。
+ */
+internal suspend fun PointerInputScope.detectRootVerticalDrag(
+    anchor: RootAnchor,
+    pass: PointerEventPass,
+    sink: VerticalDragSink,
 ) {
-    val slop = viewConfiguration.touchSlop
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = pass)
-        val start = anchor.toRoot(down.position)
-        val total =
-            awaitVerticalSlop(down.id, start, anchor, pass, slop, drag::shouldStart)
-                ?: return@awaitEachGesture
-        drag.start()
-        var clean = false
+        val origin = anchor.toRoot(down.position)
+        val totalDy =
+            awaitVerticalSlop(down.id, origin, anchor, pass, sink) ?: return@awaitEachGesture
+        sink.start()
+        var commit = false
         try {
-            val overSlop = total - sign(total) * slop
-            if (overSlop != 0f) drag.drag(overSlop)
-            clean = followVertical(down.id, start.y + total, anchor, pass, drag::drag)
+            // 补上 slop 以内没跟手的那一段，面板在越过 slop 那一刻不跳
+            val catchUp = totalDy - sign(totalDy) * viewConfiguration.touchSlop
+            if (catchUp != 0f) sink.drag(catchUp)
+            commit = followVerticalDrag(down.id, origin.y + totalDy, anchor, pass, sink)
         } finally {
-            drag.end(clean)
+            sink.end(commit)
         }
     }
 }
 
-/** 等手指竖着移过 touch slop：返回这时的竖直总位移；横着走、松手、被别人接走或 [shouldStart] 不要时返回 null。 */
+/**
+ * 等手指越过 touch slop：竖向且 [VerticalDragSink.shouldStart] 同意时消费这次移动、返回竖直总位移；横向、被拒、抬手、事件不见或被接走时返回 null。
+ */
 private suspend fun AwaitPointerEventScope.awaitVerticalSlop(
     id: PointerId,
-    start: Offset,
+    origin: Offset,
     anchor: RootAnchor,
     pass: PointerEventPass,
-    slop: Float,
-    shouldStart: (Float) -> Boolean,
+    sink: VerticalDragSink,
 ): Float? {
+    val slop = viewConfiguration.touchSlop
     while (true) {
-        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id }
-        if (change == null || !change.pressed) return null
+        val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id } ?: return null
+        if (change.changedToUpIgnoreConsumed()) return null
         if (pass == PointerEventPass.Main && change.isConsumed) return null
-        val total = anchor.toRoot(change.position) - start
-        val vertical = slopCrossed(total, slop) ?: continue
-        if (!vertical || !shouldStart(total.y)) return null
-        change.consume()
-        return total.y
+        val total = anchor.toRoot(change.position) - origin
+        val dx = abs(total.x)
+        val dy = abs(total.y)
+        if (dx > slop && dx > dy) return null
+        if (dy > slop && dy >= dx) {
+            if (!sink.shouldStart(total.y)) return null
+            change.consume()
+            return total.y
+        }
     }
 }
 
-/** 手指移了 [total] 以后：竖着过了 slop 为 true，横着过了为 false，都还没过为 null。 */
-private fun slopCrossed(total: Offset, slop: Float): Boolean? {
-    val dx = abs(total.x)
-    val dy = abs(total.y)
-    return when {
-        dx > slop && dx > dy -> false
-        dy > slop && dy >= dx -> true
-        else -> null
-    }
-}
-
-/** 过了 slop 以后跟手，直到松手：干净地松手返回 true，被取消返回 false。 */
-private suspend fun AwaitPointerEventScope.followVertical(
+/** 拖动开始后跟手，按根坐标 y 的差值报告位移；返回这次结束是不是干净的抬手。 */
+private suspend fun AwaitPointerEventScope.followVerticalDrag(
     id: PointerId,
     startY: Float,
     anchor: RootAnchor,
     pass: PointerEventPass,
-    onDrag: (Float) -> Unit,
+    sink: VerticalDragSink,
 ): Boolean {
     var lastY = startY
     while (true) {
         val change = awaitPointerEvent(pass).changes.firstOrNull { it.id == id } ?: return false
-        if (!change.pressed) {
-            return change.changedToUpIgnoreConsumed() &&
-                (pass == PointerEventPass.Initial || !change.isConsumed)
+        if (change.changedToUpIgnoreConsumed()) {
+            return pass == PointerEventPass.Initial || !change.isConsumed
         }
         if (pass == PointerEventPass.Main && change.isConsumed) return false
         val y = anchor.toRoot(change.position).y
-        change.consume()
-        if (y != lastY) onDrag(y - lastY)
+        val delta = y - lastY
+        if (delta != 0f) sink.drag(delta)
         lastY = y
+        change.consume()
     }
 }
