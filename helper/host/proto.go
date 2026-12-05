@@ -12,8 +12,8 @@ import (
 
 const maxDirectSockPath = 104
 
-// listenUnixSocket 在 sockPath 上监听 Unix 套接字；路径超过 sun_path 限制时经 /proc/self/fd/<dirfd> 绕开长度上限。
-func listenUnixSocket(sockPath string) (net.Listener, error) {
+// ListenUnixSocket 在 sockPath 上监听 Unix 套接字；路径超过 sun_path 限制时经 /proc/self/fd/<dirfd> 绕开长度上限。
+func ListenUnixSocket(sockPath string) (net.Listener, error) {
 	if len(sockPath) <= maxDirectSockPath {
 		return net.Listen("unix", sockPath)
 	}
