@@ -105,6 +105,28 @@ class ScheduleEditorClosingTest {
     }
 
     @Test
+    fun tappingSaveTwiceBeforeTheNextFrameAddsTheTaskOnce() {
+        ScheduleStore.update(app) { emptyList() }
+        showScreen()
+        compose.onNode(hasContentDescription(Strings.settingsScheduleNew())).performClick()
+        advance(600)
+        val fields = compose.onAllNodes(hasSetTextAction())
+        fields[0].performTextInput("日报")
+        fields[1].performTextInput("汇总今天的进展")
+        compose.onNodeWithText(Strings.settingsScheduleName()).performClick()
+        compose.mainClock.autoAdvance = false
+        // 两下在同一次注入里、事件时间不往前走，中间不出帧：页面还没重组成退场状态，挡输入的那一层还没装上
+        compose.onNode(hasContentDescription(Strings.commonSave())).performTouchInput {
+            down(center)
+            up()
+            down(center)
+            up()
+        }
+        advance(600)
+        assertEquals(1, ScheduleStore.observed.count { it.name == "日报" })
+    }
+
+    @Test
     fun deletingKeepsTheEditPageWhileItSlidesOut() {
         ScheduleStore.update(app) {
             listOf(

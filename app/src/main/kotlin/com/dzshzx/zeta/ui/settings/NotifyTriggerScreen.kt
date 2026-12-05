@@ -291,7 +291,7 @@ private enum class RuleDialog {
     Delete,
 }
 
-/** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，保存或删除后停在关闭那一刻。 */
+/** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，页面退场期间停在退场前那一刻。 */
 @Composable
 private fun RuleEditor(
     hub: ConversationHub,
@@ -303,8 +303,8 @@ private fun RuleEditor(
 ) {
     val app = LocalContext.current.applicationContext as Application
     val zone = ZoneId.systemDefault()
-    val closing = remember { EditorClosing<NotifyRule>() }
-    val original = closing.hold(current)
+    val closing = remember { CloseOnce() }
+    val original = heldWhileLeaving(current)
     var draft by remember {
         mutableStateOf(
             original?.let(NotifyRules::draftOf)
@@ -338,7 +338,7 @@ private fun RuleEditor(
 
     fun save() {
         if (problem != null) return
-        closing.close(original) {
+        closing.run {
             saveRule(app, backend, original, draft, now)
             onBack()
         }
@@ -351,7 +351,7 @@ private fun RuleEditor(
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
                 contentDescription = Strings.commonSave(),
-                enabled = problem == null && !closing.closing,
+                enabled = problem == null && !closing.done,
                 onClick = ::save,
             )
         },
@@ -367,7 +367,7 @@ private fun RuleEditor(
                 onClose = { dialog = null },
                 onDelete = {
                     dialog = null
-                    closing.close(original) {
+                    closing.run {
                         original?.let { deleteRule(app, it) }
                         onBack()
                     }

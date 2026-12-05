@@ -74,7 +74,7 @@ private enum class EditorDialog {
 }
 
 /**
- * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），保存或删除后停在关闭那一刻；输入框的值只在打开时取一次；返回直接丢掉没保存的修改。
+ * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），页面退场期间停在退场前那一刻；输入框的值只在打开时取一次；返回直接丢掉没保存的修改。
  * 编辑时下面还有运行记录和删除。
  */
 @Composable
@@ -87,9 +87,9 @@ internal fun TaskEditor(
     onOpenConversation: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
-    val closing = remember { EditorClosing<ScheduledTask>() }
+    val closing = remember { CloseOnce() }
     val original =
-        closing.hold(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
+        heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
     val form = remember { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     // 点「立即运行一次」的返回信息，保留到编辑页关闭
@@ -109,7 +109,7 @@ internal fun TaskEditor(
 
     fun save() {
         if (problem != null) return
-        closing.close(original) {
+        closing.run {
             saveTask(app, backend, original, edited.draft, now)
             onBack()
         }
@@ -123,7 +123,7 @@ internal fun TaskEditor(
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
                 contentDescription = Strings.commonSave(),
-                enabled = problem == null && !closing.closing,
+                enabled = problem == null && !closing.done,
                 onClick = ::save,
             )
         },
@@ -136,7 +136,7 @@ internal fun TaskEditor(
                 onClose = { dialog = null },
                 onDelete = {
                     dialog = null
-                    closing.close(original) {
+                    closing.run {
                         original?.let { deleteTask(app, it) }
                         onBack()
                     }
