@@ -28,7 +28,7 @@ func TestPreviews(t *testing.T) {
 		}
 		page := func(f *fixture) *ui.Tester {
 			return ui.NewTesterWith(func(c *ui.Context) {
-				// 和设置页里一样：COUI 的主题，卡片后面是浅灰的页面底
+				// 和设置页里一样：使用 widget 主题，卡片后面是浅灰的页面底
 				c.SetTheme(widget.Theme(c.Theme().Dark))
 				ui.Scroll(c).Fill().Padding(16, 0).Background(widget.Of(c).Page).Children(func() { f.page.View(c) })
 			}, 640, 720, ui.TesterOptions{Dark: look.Dark})

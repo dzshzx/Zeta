@@ -7,9 +7,9 @@ import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
 
 /**
- * 一台远程主机：上面装着 Claude Code。怎么连见 [via]：经手机 Debian 里的 OpenSSH（[DebianSshShell]）， [target] 是 ssh
- * 认的目的地（~/.ssh/config 里的别名、host、user@host 或 ssh://user@host:port）；或 Zeta 直连（[DirectSshShell]），
- * [target] 是 `用户@主机[:端口]`（[SshTarget]），[hostKey] 是加主机时记下的主机公钥（SSH 线上格式的 base64），以后只认它。 加主机时默认 Zeta
+ * 一台远程主机。怎么连见 [via]：经手机 Debian 里的 OpenSSH（[Via.Debian]），[target] 是 ssh 认的目的地（~/.ssh/config
+ * 里的别名、host、user@host 或 ssh://user@host:port）；或 Zeta 直连（[Via.Direct]）， [target] 是
+ * `用户@主机[:端口]`（[SshTarget]），[hostKey] 是加主机时记下的主机公钥（SSH 线上格式的 base64），以后只认它。 加主机时默认 Zeta
  * 直连（[ConversationHub.defaultVia]），已有主机保持原连法不动，加好以后能改（[ConversationHub.changeViaRemote]）。 [home]
  * 是连上时查到的家目录，[defaultCwd] 是在这台主机上开新对话的默认工作目录。界面上叫它 [name]：用户起的 [customName]，没起时是它自己报的主机名
  * [hostname]（`uname -n`，连上时记下），还没记下时是地址。[connected] 是主机页上的「连接」开关：关着时 Zeta 不连它

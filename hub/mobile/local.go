@@ -85,9 +85,6 @@ func init() {
 		c.SetTimeZone(p.TimeZone)
 		return ok, nil
 	})
-	reading("local.status", func(c *Core, _ none) (any, error) {
-		return c.localStatus(), nil
-	})
 	reading("device.usable", func(c *Core, p idParams) (any, error) {
 		return DeviceUsable{
 			ID:          p.ID,
@@ -104,10 +101,6 @@ func init() {
 	})
 	blocking("probe.via", func(c *Core, p probeViaParams) (any, error) {
 		return c.probeVia(p)
-	})
-	blocking("drop_all", func(c *Core, _ none) (any, error) {
-		c.DropAll()
-		return ok, nil
 	})
 }
 

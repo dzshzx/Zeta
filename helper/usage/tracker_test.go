@@ -202,7 +202,7 @@ func TestHistoryRestoresContextAndTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := known.Learn("claude-opus-5-5", 400_000); err != nil {
+	if err := known.LearnFor("", "claude-opus-5-5", 400_000); err != nil {
 		t.Fatal(err)
 	}
 	history := readHistory(historyLines)
@@ -491,30 +491,30 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	dir := t.TempDir()
 	local, _ := LoadWindows(filepath.Join(dir, "local", "context-windows.json"))
 	remote, _ := LoadWindows(filepath.Join(dir, "r-00000001", "context-windows.json"))
-	if err := local.Learn("claude-fable-5-2", 400_000); err != nil {
+	if err := local.LearnFor("", "claude-fable-5-2", 400_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := remote.Learn("claude-fable-5-2", 500_000); err != nil {
+	if err := remote.LearnFor("", "claude-fable-5-2", 500_000); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := local.Window("claude-fable-5-2"); w != 400_000 {
+	if w, _ := local.WindowFor("", "claude-fable-5-2"); w != 400_000 {
 		t.Errorf("local = %d", w)
 	}
-	if w, _ := remote.Window("claude-fable-5-2"); w != 500_000 {
+	if w, _ := remote.WindowFor("", "claude-fable-5-2"); w != 500_000 {
 		t.Errorf("remote = %d", w)
 	}
 	other, err := LoadWindows(filepath.Join(dir, "r-00000002", "context-windows.json"))
-	if _, ok := other.Window("claude-fable-5-2"); ok || err != nil {
+	if _, ok := other.WindowFor("", "claude-fable-5-2"); ok || err != nil {
 		t.Errorf("别的主机不该有：%v", err)
 	}
 
 	// 同一个文件：另一个进程先写了别的模型，这边再写时并上，不丢它那一项
 	path := filepath.Join(dir, "local", "context-windows.json")
 	second, _ := LoadWindows(path)
-	if err := second.Learn("claude-opus-5-5", 1_000_000); err != nil {
+	if err := second.LearnFor("", "claude-opus-5-5", 1_000_000); err != nil {
 		t.Fatal(err)
 	}
-	if err := local.Learn("claude-sonnet-5-5", 200_000); err != nil {
+	if err := local.LearnFor("", "claude-sonnet-5-5", 200_000); err != nil {
 		t.Fatal(err)
 	}
 	reloaded, err := LoadWindows(path)
@@ -538,7 +538,7 @@ func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	if err == nil {
 		t.Error("坏文件应当报出原因")
 	}
-	if _, ok := broken.Window("claude-fable-5-2"); ok {
+	if _, ok := broken.WindowFor("", "claude-fable-5-2"); ok {
 		t.Error("坏文件应当当空的用")
 	}
 }

@@ -151,7 +151,7 @@ func (a *App) SetFocused(focused bool) { widget.SetAnimationsSlow(!focused) }
 // DiagOpen 报告当前是否正显示诊断页，供日志变更回调判断是否需要触发界面重绘（并发安全）。
 func (a *App) DiagOpen() bool { return a.diagOpen.Load() }
 
-// View 是窗口的内容：COUI 的配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
+// View 是窗口的内容：黑白灰配色（跟着系统的深浅色），左边侧栏（能拖宽、能收起，layout.go），右边是在看的那一页。
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
 	widget.SetTranslucent(a.hub.Settings().Translucent())

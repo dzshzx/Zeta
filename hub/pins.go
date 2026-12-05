@@ -69,14 +69,10 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 	}, failed)
 }
 
-// 本机置顶的迁移：从前置顶只记在本机设置里（settings.Pins，键是 settings.PinKey），现在记在核心里。
-// 每台设备的会话列表订阅连上（收到 zeta_hello）时，本机设置里还有这台的置顶就逐个发 sessions.pin，答成功或答 no_session 的
-// 从本机设置里删掉；同一个进程里每台只迁一次，没迁成的留到下次启动再迁。迁完之前置顶取列表项的 pinned 和本机记的并集（Pinned）。
-//
-// 什么时候删：带这段迁移的 Windows 版发出后的下一次发版时删掉。连同 localPins、loadPins、migratePins、dropLocalPins、
-// Hub.pins、Pinned 里的 h.pins.has、TogglePin 里的 dropLocalPins、greeted 里的 migratePins，和 settings 的 keyPins、Pins、
-// SetPins、PinKey 及它们的测试（settings_test 里「置顶不跟着删」那句断言）一起删。到那时没连过的设备上的置顶会丢，
-// 只是标记，会话不丢。
+// 本机待同步置顶：置顶以核心侧记录为准，本机设置（settings.Pins，键是 settings.PinKey）暂存尚未同步到核心的置顶
+// （包括通过设置备份恢复的离线设备置顶）。每台设备的会话列表订阅连上（收到 zeta_hello）时，逐个发 sessions.pin，
+// 答成功或答 no_session 的从本机设置里删掉；同一个进程里每台只同步一次，未成功的留待下次启动。
+// 同步完成前，Pinned 取列表项 pinned 与本机暂存的并集。
 
 // localPins 是本机设置里还没迁到核心的置顶。
 type localPins struct {

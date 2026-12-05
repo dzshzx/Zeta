@@ -62,7 +62,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `archive`、`delete`、`end` | `sessions`（`[{backend, id}]`），`archive` 另有 `archived` | 归档或取消、删除、结束 Claude Code 进程（Zeta 的经 `sessions.end`，别处运行的经 `sessions.end_elsewhere`）；没成的原因在下一次 `state` 的 `side.failed` |
 | `export` | `sessions` | `{name, content}`：导出成的 Markdown；阻塞，等各台答来 |
 | `search`、`sort` | `query`；`sort`（`replied`、`created`、`manual`） | 搜索框的字（在搜时 `sessions` 换成搜索结果，行上带 `snippet`）、排序 |
-| `canmove`、`move` | `backend`、`id`、`target`（`{backend, id}`）、`below` | 手动排序时能不能、把会话拖到 target 的上半或下半；答 `{ok}` |
+| `move` | `backend`、`id`、`target`（`{backend, id}`）、`below` | 手动排序时把会话拖到 target 的上半或下半；答 `{ok}` |
 | `alerts` | | 开始收别的会话的提醒（`side.alerts`：`finished`、`waiting`、`settled`），起核心后调一次 |
 | `stoptask` | `task` | 停聊天页对话的一个后台任务（后台做） |
 | `watch` | `kind`（`output`、`subagent`、`swarm`）、`id`、`on` | 开始或停止看着后台命令的输出、子代理的记录、协同工作板（后台做） |
@@ -77,7 +77,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `chat.mcp_status` | | 聊天页对话的进程连着的 MCP 服务器 `{servers: [{name, status, action, can_logout, builtin, summary}]}`（核心的 `conv.mcp_status`，每行给什么操作、能不能退出登录、是不是 Zeta 自己挂的、小字都由核心定好；还没起进程时核心起一个）；阻塞，最多 `chat.MCPTimeout` |
 | `chat.mcp_toggle`、`chat.mcp_reconnect`、`chat.mcp_logout` | `name`（`toggle` 另有 `enabled`） | 只对这个对话开关、重连、退出登录，答之后的整份状态（同 `chat.mcp_status`）；阻塞，同上 |
 | `chat.mcp_login`、`chat.mcp_login_callback` | `name`（`callback` 另有 `callback_url`） | 开始登录：`{auth_url, callback_expected, servers?}`，`auth_url` 空时已连好、`servers` 是新状态；交回浏览器最后的网址，答整份状态。出错的文字核心已按语言写好，照原样显示；阻塞，同上 |
-| `chat.artifacts`、`chat.artifact_read` | `artifact_read` 有 `name` | Antigravity 对话的产物：整份列表（同 `state` 聊天页的 `artifacts`），和一份文档或文字产物的正文（核心的 `conv.artifacts`、`conv.artifact_read`，字段见 `docs/core.md`）；阻塞，等核心答来 |
+| `chat.artifact_read` | `name` | 读取 Antigravity 对话中一份文档或文字产物的正文（核心的 `conv.artifact_read`，字段见 `docs/core.md`；产物列表已随 `state` 聊天页的 `artifacts` 下发）；阻塞，等核心答来 |
 | `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式（取 `chat.composer.modes` 里的一项：Claude Code 五种，Antigravity 四种；按钮文案由 `chat.composer.mode_label` 给） |
 | `composer.set_allow_all` | `allow_all` | Antigravity 对话的「本对话全部放行」开或关，只管这个对话、不改设置；`chat.composer.allow_all`（`{on, locked}`，Claude 对话没有）是现在的样子，`locked` 时关不掉，界面不另做判断 |
 | `composer.steer`、`composer.cancel`、`composer.compact` | 无；`uuid`、`recall` | 立即插话；撤回一条排队的（`recall` 时核心把它放进聊天页的 `recalled`）；压缩上下文 |

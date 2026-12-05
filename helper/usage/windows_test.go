@@ -39,7 +39,7 @@ func TestWindowsAreKeptPerHarness(t *testing.T) {
 	if v, _ := w.WindowFor("agy", "claude-opus-5-5"); v != 200_000 {
 		t.Errorf("agy = %d", v)
 	}
-	if v, _ := w.Window("claude-opus-5-5"); v != 1_000_000 {
+	if v, _ := w.WindowFor("", "claude-opus-5-5"); v != 1_000_000 {
 		t.Errorf("Claude 的被改成了 %d", v)
 	}
 	if _, ok := w.WindowFor("agy", "claude-sonnet-5-5"); ok {

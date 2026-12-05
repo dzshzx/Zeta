@@ -1,6 +1,6 @@
 // Package widget 是桌面版的外观：浅色、深色两套配色，字号，和界面常用的几样组件（页面与卡片分组、列表行、开关、按钮、
 // 输入框、菜单、对话框、提示条）。配色和交互照 ChatGPT 的 Windows 客户端（黑白灰，主按钮黑底白字，蓝色只给链接），
-// 尺寸是鼠标用的桌面尺寸；槽位名和图标沿用 COUI 2 的（槽位后面括号里是 COUI 的名字），手机版的规矩不管这里。
+// 尺寸是鼠标用的桌面尺寸；图标路径沿用 COUI 2（见 icons.go），手机版的规矩不管这里。
 //
 // 组件只管样子，行为用 mygo 的 base（ButtonBase、SwitchBase、MenuBase、DialogBase……），文字、读屏名字照调用方给的。
 package widget
@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Colors 是一套配色（浅色或深色），名字按用途起，括号里是 COUI 的槽位名。
+// Colors 是一套配色（浅色或深色），名字按用途起。
 type Colors struct {
 	Dark bool
 
@@ -42,15 +42,15 @@ type Colors struct {
 	// Primary 是主按钮、开着的开关和勾选标记的底色（浅色黑、深色白）；PrimaryText 是链接和进行中主题蓝；
 	// OnPrimary 是主按钮底上的反色字；OnDanger 是红底危险按钮上的字；Halftone 是主色淡底。
 	Primary, PrimaryText, OnPrimary, OnDanger, Halftone ui.Color
-	// Track 是关着的开关的轨道（dragHandle）。
+	// Track 是关着的开关的轨道。
 	Track ui.Color
-	// Error 是出错的红（error），Warning 是要注意的黄（Zeta 的 StatusColors），Success 是成功的绿（success）。
+	// Error 是出错的红，Warning 是要注意的黄，Success 是成功的绿。
 	Error, Warning, Success ui.Color
 	// 色板：行首图标、权限模式的盾牌。
 	Red, Orange, Yellow, Green, Blue, Cyan, Purple ui.Color
 	// FindMatch、FindCurrent 是页内查找的高亮底色（普通命中、当前命中）。
 	FindMatch, FindCurrent ui.Color
-	// Mask 是对话框后面的遮罩（mask），Shadow 是浮起元素的阴影色，PanelShadow 是输入栏、上方条、确认卡的统一阴影色。
+	// Mask 是对话框后面的遮罩，Shadow 是浮起元素的阴影色，PanelShadow 是输入栏、上方条、确认卡的统一阴影色。
 	Mask, Shadow, PanelShadow ui.Color
 	// PopupGlass 是菜单的底色（不透明）。
 	PopupGlass ui.Color
@@ -210,7 +210,7 @@ func WindowBackground(dark *bool) string {
 
 func darkColorsWindow() ui.Color { return dark.Window }
 
-// argb 是 Android、Compose 写法的颜色 0xAARRGGBB（透明度在前），COUI 的配色表照这样写，抄过来不用换位。
+// argb 是 0xAARRGGBB 写法（透明度在前）的十六进制颜色值。
 func argb(v uint32) ui.Color {
 	return ui.Color{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: uint8(v >> 24)}
 }

@@ -28,9 +28,6 @@ interface HubPlatform {
     /** SSH 密钥管理、主机探测、配置解析与连接回收入口（由 `zeta-hub` 实现）。 */
     val ssh: SshBridge
 
-    /** 追加给 Claude Code 的一句说明：对面是什么界面、怎样把图片给用户看。 */
-    val clientHint: String
-
     /** 弹一句不用回应的提示（手机上是 Toast）。常规状态与成功提示默认短时，错误或需读完的说明设 [long] 为 true。 */
     fun toast(text: String, long: Boolean = false)
 
@@ -138,9 +135,6 @@ interface Unattended {
 
 /** 一个对话的手机工具（SDK 类型的 MCP 服务器 phone，消息走控制通道）。 */
 interface PhoneSession {
-    /** 起进程时交给 --mcp-config 的配置。 */
-    val mcpConfig: String
-
     /** 对话正被后台运行跑着时挂上（工具调用据此认出后台运行）。 */
     var unattended: Unattended?
 
@@ -162,10 +156,3 @@ interface PhoneSession {
     /** 对话的进程没了：放开暂停、接管这些和进程连着的状态。 */
     fun detach()
 }
-
-/** [HubPlatform.clientHint] 的写法：两端只差 [app]（什么设备上的什么应用）和看远程图片的动作 [tap]。 */
-fun clientHint(app: String, tap: String): String =
-    "The user is reading this conversation in Zeta, $app. It renders Markdown. " +
-        "To show the user an image file from this machine, include it in your reply as a Markdown image with an absolute path, " +
-        "for example ![chart](/home/user/out/chart.png); the app displays it inline. Remote (http/https) Markdown images are shown too, after the user ${tap}s them. " +
-        "Lines of the form [Attached file: /path] at the start of a user message are files the user attached; read them with your tools."
