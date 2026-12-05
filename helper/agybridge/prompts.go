@@ -9,9 +9,10 @@ import (
 )
 
 type acpPermParams struct {
-	SessionID string        `json:"sessionId"`
-	ToolCall  acpToolUpdate `json:"toolCall"`
-	Options   []acpPermOpt  `json:"options"`
+	SessionID string         `json:"sessionId"`
+	ToolCall  acpToolUpdate  `json:"toolCall"`
+	Options   []acpPermOpt   `json:"options"`
+	Meta      map[string]any `json:"_meta"`
 }
 
 type acpPermOpt struct {
@@ -95,7 +96,11 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 			reqBody["agent_label"] = label
 		}
 	}
-	if p.ToolCall.Title != "" && p.ToolCall.Title != toolName {
+	if reason := formatAutoReviewReason(p.Meta); reason != "" {
+		reqBody["decision_reason"] = reason
+	} else if reason := formatAutoReviewReason(p.ToolCall.Meta); reason != "" {
+		reqBody["decision_reason"] = reason
+	} else if p.ToolCall.Title != "" && p.ToolCall.Title != toolName {
 		reqBody["decision_reason"] = p.ToolCall.Title
 	}
 	if alwaysOpt := findPermOption(p.Options, "allow_always"); alwaysOpt != nil {
@@ -367,4 +372,61 @@ func normalizeInputObj(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return json.RawMessage(`{}`)
+}
+
+// formatAutoReviewReason 从 agy 1.5.25+ 的 _meta.antigravity.autoReview 中提取升级确认原因。
+func formatAutoReviewReason(meta map[string]any) string {
+	ag, _ := meta["antigravity"].(map[string]any)
+	ar, _ := ag["autoReview"].(map[string]any)
+	if len(ar) == 0 {
+		return ""
+	}
+	mode := trimmedMetaString(ar, "mode")
+	decision := trimmedMetaString(ar, "decision")
+	directReason := firstMetaString(ar, "reason", "message")
+
+	var triggerReason, triggerType, triggerTarget string
+	switch trig := ar["trigger"].(type) {
+	case string:
+		triggerType = strings.TrimSpace(trig)
+	case map[string]any:
+		triggerReason = firstMetaString(trig, "reason", "message", "detail")
+		triggerType = trimmedMetaString(trig, "type")
+		triggerTarget = firstMetaString(trig, "rule", "path", "command", "tool")
+	}
+
+	var detail string
+	switch {
+	case triggerReason != "":
+		detail = triggerReason
+	case directReason != "":
+		detail = directReason
+	case triggerType != "":
+		detail = strings.ReplaceAll(triggerType, "_", " ")
+		if triggerTarget != "" {
+			detail += " (" + triggerTarget + ")"
+		}
+	case decision != "":
+		detail = decision
+	default:
+		return ""
+	}
+	if mode != "" && !strings.Contains(detail, mode) {
+		return mode + ": " + detail
+	}
+	return detail
+}
+
+func trimmedMetaString(m map[string]any, key string) string {
+	s, _ := m[key].(string)
+	return strings.TrimSpace(s)
+}
+
+func firstMetaString(m map[string]any, keys ...string) string {
+	for _, k := range keys {
+		if s := trimmedMetaString(m, k); s != "" {
+			return s
+		}
+	}
+	return ""
 }
