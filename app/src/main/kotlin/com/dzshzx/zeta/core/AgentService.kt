@@ -47,7 +47,6 @@ internal object Notifier {
     /** 只留还在等的请求号 [waiting]，别的忘掉。 */
     fun forgetRings(waiting: Set<String>) {
         rung.retainAll(waiting)
-        AgentService.retainRungShown(waiting)
     }
 
     /** 不提醒的那几条通知归的组（单条通知不会触发系统自动分组）。 */
@@ -153,7 +152,7 @@ internal object Notifier {
             .forEach { manager.cancel(it.tag, it.id) }
     }
 
-    /** 撤掉所有对话完成提醒（含按对话 tag 留下的），保证前台服务活跃或用户已读时绝不并存多条。 */
+    /** 撤掉通知栏里所有对话完成提醒（含跨进程或升级遗留的带 tag 通知）。 */
     fun clearAlerts(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.cancel(null, ID_ALERT)
@@ -224,6 +223,7 @@ class AgentService : Service() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        Notifier.ensureChannels(this)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -255,9 +255,9 @@ class AgentService : Service() {
                     running = emptyList(),
                 )
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
-        // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉；此时不清完成通知，免得误删刚发出的完成/中断提醒
+        // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉
         if (!state.active) {
-            show(state.copy(active = true, busy = false, wakeLock = false), clearAlerts = false)
+            show(state.copy(active = true, busy = false, wakeLock = false))
             if (instance === this) instance = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
@@ -265,14 +265,13 @@ class AgentService : Service() {
         }
         // 服务刚被 stopService 又迅速 startForegroundService 时系统可能复用原实例（不重跑 onCreate）
         instance = this
-        show(state, clearAlerts = true)
+        show(state)
         return START_NOT_STICKY
     }
 
     /** 按 [state] 发前台服务那唯一一条通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
-    private fun show(state: StatusNotice, clearAlerts: Boolean = true) {
-        if (clearAlerts) Notifier.clearAlerts(this)
-        val effective = dedupeWaitingRing(state)
+    private fun show(state: StatusNotice) {
+        val effective = resolveWaitingRing(state)
         startForeground(
             Notifier.ID_STATUS,
             notification(effective),
@@ -291,17 +290,20 @@ class AgentService : Service() {
         }
     }
 
-    /** 同一个等待请求首次真正发出后记下，后续因其他字段变化重刷通知时自动降为静默，不再重复响铃或弹岛。 */
-    private fun dedupeWaitingRing(state: StatusNotice): StatusNotice {
+    /** 同一个等待请求仅首次真正发出时响铃弹岛，后续重刷或再次离开统一降为静默。 */
+    private fun resolveWaitingRing(state: StatusNotice): StatusNotice {
         val waiting = state.focus as? AgentFocus.Waiting ?: return state
         if (waiting.silent) return state
-        return if (rungShown.add(waiting.requestId)) state
+        return if (Notifier.firstRing(waiting.requestId)) state
         else state.copy(focus = waiting.copy(silent = true))
     }
 
     /** 前台服务那唯一一条通知：优先承接对话超级岛（等你确认 / 进行中），没有时退回普通保活通知。 */
     internal fun notification(state: StatusNotice): Notification {
-        Notifier.ensureChannels(this)
+        val manager = getSystemService(NotificationManager::class.java)
+        val neededChannel =
+            if (state.focus != null) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
+        if (manager.getNotificationChannel(neededChannel) == null) Notifier.ensureChannels(this)
         return when (val focus = state.focus) {
             is AgentFocus.Waiting -> waitingNotification(focus)
             is AgentFocus.Progress -> progressNotification(focus.live)
@@ -309,54 +311,16 @@ class AgentService : Service() {
         }
     }
 
-    private fun waitingNotification(focus: AgentFocus.Waiting): Notification {
-        val actions =
-            focus.replies.mapIndexed { index, reply ->
-                AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
-            }
-        // HyperOS 焦点通知插件只渲染默认及以上重要度渠道的卡片，因此等待与进行中均走 CHANNEL_ALERT，靠静音组控制不出声
-        val builder =
-            Notification.Builder(this, Notifier.CHANNEL_ALERT)
-                .setSmallIcon(R.drawable.ic_stat_zeta)
-                .setOngoing(true)
-                .setOnlyAlertOnce(focus.silent)
-                .apply {
-                    if (focus.silent) {
-                        setGroup(Notifier.SILENT_GROUP)
-                            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
-                    }
-                }
-                .setContentTitle(AppVariant.current.notificationTitle(focus.title))
-                .setContentText(focus.text)
-                .setContentIntent(Notifier.conversationOpen(this, focus.key))
-        if (focus.detail.isNotBlank()) {
-            builder.setStyle(Notification.BigTextStyle().bigText(focus.detail))
-        }
-        actions.forEach(builder::addAction)
-        Notifier.island(
-            this,
-            builder,
-            FocusParam.waiting(
-                focus.title,
-                focus.text,
-                focus.short,
-                focus.right,
-                actions.map { it.title.toString() },
-                focus.silent,
-            ),
-            actions,
-        )
-        return builder.build()
-    }
-
-    private fun progressNotification(live: LiveStatus): Notification {
-        val text =
-            if (live.runningCount > 1) {
-                "${live.text} · ${Strings.coreStatusRunningCount(live.runningCount)}"
-            } else {
-                live.text
-            }
-        val silent = !live.kind.needsUser
+    /** 构建挂在前台服务上的焦点通知（统一走 CHANNEL_ALERT，静音时入静音组并设 onlyAlertOnce）。 */
+    private fun focusNotification(
+        key: String,
+        title: String,
+        text: String,
+        silent: Boolean,
+        island: IslandContent,
+        actions: List<Notification.Action> = emptyList(),
+        configure: Notification.Builder.() -> Unit = {},
+    ): Notification {
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
@@ -368,14 +332,58 @@ class AgentService : Service() {
                             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                     }
                 }
-                .setContentTitle(AppVariant.current.notificationTitle(live.title))
+                .setContentTitle(AppVariant.current.notificationTitle(title))
                 .setContentText(text)
-                .setContentIntent(Notifier.conversationOpen(this, live.key))
-                .setWhen(live.startedAt)
-                .setShowWhen(true)
-                .setUsesChronometer(true)
-        Notifier.island(this, builder, FocusParam.of(live, text), emptyList())
+                .setContentIntent(Notifier.conversationOpen(this, key))
+                .apply(configure)
+        actions.forEach(builder::addAction)
+        Notifier.island(this, builder, island, actions)
         return builder.build()
+    }
+
+    private fun waitingNotification(focus: AgentFocus.Waiting): Notification {
+        val actions =
+            focus.replies.mapIndexed { index, reply ->
+                AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+            }
+        return focusNotification(
+            key = focus.key,
+            title = focus.title,
+            text = focus.text,
+            silent = focus.silent,
+            island =
+                FocusParam.waiting(
+                    focus.title,
+                    focus.text,
+                    focus.short,
+                    focus.right,
+                    actions.map { it.title.toString() },
+                    focus.silent,
+                ),
+            actions = actions,
+        ) {
+            if (focus.detail.isNotBlank()) {
+                setStyle(Notification.BigTextStyle().bigText(focus.detail))
+            }
+        }
+    }
+
+    private fun progressNotification(live: LiveStatus): Notification {
+        val text =
+            if (live.runningCount > 1) {
+                "${live.text} · ${Strings.coreStatusRunningCount(live.runningCount)}"
+            } else {
+                live.text
+            }
+        return focusNotification(
+            key = live.key,
+            title = live.title,
+            text = text,
+            silent = !live.kind.needsUser,
+            island = FocusParam.of(live, text),
+        ) {
+            setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
+        }
     }
 
     private fun serviceNotification(state: StatusNotice): Notification {
@@ -441,6 +449,7 @@ class AgentService : Service() {
         if (instance === this) {
             instance = null
             starting = false
+            published = null
         }
         releaseWakeLock()
         super.onDestroy()
@@ -467,13 +476,6 @@ class AgentService : Service() {
         /** 最近发出的状态。 */
         private var published: StatusNotice? = null
 
-        /** 已在前台服务通知上实际响铃/弹岛展示过的等待请求号：防止同一请求因其他字段重刷再次响铃。 */
-        private val rungShown = HashSet<String>()
-
-        internal fun retainRungShown(waiting: Set<String>) {
-            rungShown.retainAll(waiting)
-        }
-
         /**
          * 清空进程里记着的服务状态。只给测试用：Robolectric 不会真把叫起的服务起来（没有 onStartCommand），同一个测试进程里前面的用例
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
@@ -482,7 +484,6 @@ class AgentService : Service() {
             instance = null
             starting = false
             published = null
-            rungShown.clear()
         }
 
         /**
@@ -511,7 +512,6 @@ class AgentService : Service() {
                 if (!starting) context.stopService(Intent(context, AgentService::class.java))
                 return
             }
-            Notifier.clearAlerts(context)
             // 服务已经在跑就直接换通知，不再一次次 startForegroundService
             instance?.let { service ->
                 service.show(state)

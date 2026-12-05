@@ -1,16 +1,12 @@
 package com.dzshzx.zeta.core
 
-import android.Manifest
 import android.app.Application
 import android.app.Notification
-import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,89 +30,31 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class TurnAlertsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val driver = NoticeTestDriver(app)
     private val manager
-        get() = app.getSystemService(NotificationManager::class.java)
+        get() = driver.manager
 
-    private var serviceController:
-        org.robolectric.android.controller.ServiceController<AgentService>? =
-        null
+    @Before fun setUp() = driver.setUp()
 
-    @Before
-    fun grantNotifications() {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        Notifier.forgetRings(emptySet())
-        AgentService.forgetState()
-    }
+    @After fun tearDown() = driver.tearDown()
 
-    @After
-    fun tearDown() {
-        serviceController?.destroy()
-        serviceController = null
-        AgentService.forgetState()
-    }
+    private fun statusNotification(): Notification? = driver.statusNotification()
 
-    private fun driveService() {
-        while (true) {
-            val stopped = shadowOf(app).nextStoppedService
-            if (stopped != null) {
-                serviceController?.get()?.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
-                serviceController?.destroy()
-                serviceController = null
-                continue
-            }
-            val started = shadowOf(app).nextStartedService ?: break
-            if (serviceController == null) {
-                serviceController =
-                    Robolectric.buildService(AgentService::class.java, started)
-                        .create()
-                        .startCommand(0, 1)
-            }
-        }
-    }
+    private fun completedNotification(): Notification? = driver.completedNotification()
 
-    private fun statusNotification(): Notification? {
-        driveService()
-        val service = serviceController?.get() ?: return null
-        val shadow = shadowOf(service)
-        return if (shadow.isForegroundStopped) null else shadow.lastForegroundNotification
-    }
+    private fun allNotifications(): List<Notification> = driver.allNotifications()
 
-    private fun completedNotification(): Notification? {
-        driveService()
-        return shadowOf(manager).getNotification(Notifier.ID_ALERT)
-    }
+    private fun alerts(): List<String> = allNotifications().map { notificationText(it).orEmpty() }
 
-    private fun allNotifications(): List<Notification> {
-        driveService()
-        return shadowOf(manager).allNotifications
-    }
+    private fun clear() = driver.clear()
 
-    private fun alerts(): List<String> =
-        allNotifications().map {
-            it.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-        }
-
-    private fun clear() = manager.cancelAll()
-
-    private fun text(n: Notification?): String? =
-        n?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+    private fun text(n: Notification?): String? = notificationText(n)
 
     private fun conversation(hub: ConversationHub, title: String) =
         Conversation(hub, "/workspace/claude", sessionId = null, title = title, historyFile = null)
 
     /** Claude Code 要批准一次 Bash（核心推来的样子）。 */
-    private fun bash(id: String) =
-        PermissionRequest(
-            requestId = id,
-            toolName = "Bash",
-            input =
-                buildJsonObject {
-                    put("command", "ls")
-                    put("description", "列出文件")
-                },
-            notice = "Claude 想用 Bash",
-            look = ToolLook(icon = "terminal", title = "列出文件"),
-        )
+    private fun bash(id: String) = bashPermissionRequest(id)
 
     /** Claude Code 问一道单选题。 */
     private fun running(i: Int) =
@@ -209,7 +147,7 @@ class TurnAlertsTest {
         assertEquals(listOf("需要你确认：列出文件"), alerts())
     }
 
-    /** 请求在用户看着时来、用户随后离开：照样提醒，第一次响铃；回来看过再离开只在低重要度渠道静默更新、不响铃。 */
+    /** 请求在用户看着时来、用户随后离开：照样提醒，第一次响铃；回来看过再离开只入静音组更新、不响铃。 */
     @Test
     fun leavingAWaitingConversationAlerts() {
         val hub = Fixtures.readyHub(app)
@@ -264,6 +202,20 @@ class TurnAlertsTest {
         hub.current.core { it.copy(busy = true) }
         hub.alerts.sync()
         assertNull("新对话启动后清掉旧完成通知", completedNotification())
+        assertEquals("全应用最多 1 条", 1, allNotifications().size)
+    }
+
+    /** 跨进程重启后通知栏遗留的完成通知（含旧版带 tag 的），在新进程首次启动前台服务时自动清理，绝不并存 2 条。 */
+    @Test
+    fun firstActiveTurnClearsStaleCompletedNoticeFromPreviousProcess() {
+        Notifier.completed(app, "stale-key", "旧进程对话", "已完成")
+        assertEquals(1, shadowOf(manager).allNotifications.size)
+
+        val hub = Fixtures.readyHub(app)
+        hub.foreground = false
+        hub.current.core { it.copy(busy = true) }
+        hub.alerts.sync()
+        assertNull("跨进程遗留的完成通知应被清理", completedNotification())
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
     }
 

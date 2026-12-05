@@ -158,10 +158,7 @@ class LiveNotificationTest {
             .content
 
     /** 通知里超级岛焦点参数的 param_v2。 */
-    private fun focus(n: Notification): JsonObject =
-        Json.parseToJsonElement(n.extras.getString(FocusParam.EXTRA)!!)
-            .jsonObject["param_v2"]!!
-            .jsonObject
+    private fun focus(n: Notification): JsonObject = focusParamV2(n)
 
     /** 不用了的渠道还在就删掉（含旧的常驻通知渠道“status”），不在时不去删（删渠道会顺带清一遍这个应用的通知）。 */
     @Test

@@ -5,7 +5,7 @@ import com.dzshzx.zeta.i18n.Strings
 
 /*
  * 对话在回答或等待确认时，前台服务那唯一一条通知上显示的内容（由 TurnAlerts 选出，AgentService 发出）：
- * 显示当前步骤（和顶部胶囊同一句）并上小米超级岛（[FocusParam]），大岛左边是一个很短的词，有任务清单时带进度条。
+ * 显示当前步骤（和顶部胶囊同一句）并上小米超级岛（[FocusParam]），大岛左边是一个很短的词。
  * 这里是不碰 Android 的部分：写什么字、多久更新一次。
  */
 
@@ -103,7 +103,7 @@ internal sealed interface AgentFocus {
         val silent: Boolean,
     ) : AgentFocus
 
-    /** 回答进行中（上超级岛、走秒、有任务清单时带进度条）。 */
+    /** 回答进行中（上超级岛、走秒）。 */
     data class Progress(val live: LiveStatus) : AgentFocus {
         override val key: String
             get() = live.key

@@ -18,7 +18,11 @@ import com.dzshzx.zeta.ui.overlay.ScreenLock
  * 唯一的前台服务通知直接承接超级岛（优先等你确认，其次正在进行，都没要看的则退回普通保活通知）；
  * 全部对话都结束后，才发最多一条普通完成通知（[Notifier.completed]）。在主线程上调用。
  */
-class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEvents {
+class TurnAlerts
+internal constructor(
+    private val hub: ConversationHub,
+    private val keepAliveNeeded: () -> Boolean = { false },
+) : TurnEvents {
     private val app
         get() = hub.context
 
@@ -107,7 +111,7 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         endingWithPhone = null
         val key = conversation.openKey
         val othersActive = hub.liveConversations.any { it !== conversation && it.active }
-        val stillActive = conversation.active || othersActive || hub.platform.keepAliveNeeded
+        val stillActive = conversation.active || othersActive || keepAliveNeeded()
         // 后台运行起的对话由 ScheduleRunner 自己提醒；还有其他活跃对话、后台任务或后台保活需求时由前台服务唯一通知承接，不另发完成通知
         if (!stopped && !quiet(conversation) && !stillActive) {
             completedKey = key
@@ -119,20 +123,22 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         if (!stopped) autoRead(conversation)
     }
 
-    /** 当前挂在前台服务上的「等你确认」状态：记录异步取回的工具详情，真正产出焦点时才消耗首次响铃计数。 */
+    /** 当前挂在前台服务上的「等你确认」状态：记录异步取回的工具详情，响铃去重由 [AgentService] 真正发出时统一判断。 */
     private data class WaitingState(
         val key: String,
         val requestId: String,
         val detail: String?,
-        val silent: Boolean? = null,
     )
 
     private var waiting: WaitingState? = null
     private var progressThrottle: Throttle<LiveStatus>? = null
-    private var currentFocus: AgentFocus? = null
+    private var lastProgress: AgentFocus.Progress? = null
 
     /** 当前通知栏里那唯一一条普通完成通知对应的对话标识；没有时为 null。 */
     private var completedKey: String? = null
+
+    /** 本进程是否已清理过跨进程/升级遗留的完成通知：首次激活清一次，后续高频刷新不再扫通知栏。 */
+    private var clearedStaleAlerts = false
 
     /** 对话等着的请求变了（来了一个、处理掉了、Claude Code 撤回了、进程没了）：忘掉不再等的请求响过的记录，并刷新前台服务唯一通知。 */
     override fun pendingChanged(conversation: Conversation) {
@@ -167,14 +173,17 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
     /**
      * 算出前台服务那唯一一条通知当前要承接的对话焦点（由 [AndroidHubPlatform.activityChanged] 统一调用）：
      * - 最高优先级：未静默且停下来等用户确认/回答的对话（上超级岛、带操作按钮，同一请求只响一次）。
-     * - 次优先级：未静默、正在回答且没被顶部胶囊占着的对话（上超级岛、走秒、带进度条，多对话时附注总数，带节流）。
+     * - 次优先级：未静默、正在回答且没被顶部胶囊占着的对话（上超级岛、走秒，多对话时附注总数，带节流）。
      * - 都没有：返回 null，前台服务退回安静的普通保活通知。
      */
-    internal fun syncFocus(): AgentFocus? {
-        val conversations = hub.liveConversations
+    internal fun syncFocus(conversations: List<Conversation> = hub.liveConversations): AgentFocus? {
+        if (completedKey != null || !clearedStaleAlerts) {
+            clearedStaleAlerts = true
+            clearCompleted()
+        }
         val answering = conversations.filter { it.busy }
         val now = System.currentTimeMillis()
-        turnStarts.keys.retainAll(answering.toSet())
+        turnStarts.keys.removeAll { !it.busy || it !in conversations }
         answering.forEach { turnStarts.putIfAbsent(it, now) }
         main.removeCallbacks(liveTick)
         val capsule = OverlayBridge.capsuleBounds != null
@@ -185,7 +194,7 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         val visible = conversations.filterNot(::quiet)
         val waitingConv = visible.firstOrNull { it.pending != null }
         if (waitingConv != null) {
-            return resolveWaiting(waitingConv, waitingConv.pending!!)
+            return resolveWaiting(waitingConv, waitingConv.pending!!, visible)
         }
         val capsuleKey =
             (overlayFocus as? ConversationFocus)?.conversation?.openKey?.takeIf { capsule }
@@ -195,7 +204,7 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         }
         clearProgressState()
         waiting = null
-        currentFocus = null
+        lastProgress = null
         return null
     }
 
@@ -204,36 +213,37 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         main.removeCallbacks(liveTick)
         clearProgressState()
         waiting = null
-        currentFocus = null
+        lastProgress = null
         turnStarts.clear()
     }
 
-    private fun resolveWaiting(conversation: Conversation, request: UserPrompt): AgentFocus? {
+    private fun resolveWaiting(
+        conversation: Conversation,
+        request: UserPrompt,
+        visible: List<Conversation>,
+    ): AgentFocus? {
         clearProgressState()
         val key = conversation.openKey
         val existing = waiting?.takeIf { it.key == key && it.requestId == request.requestId }
         val state = existing ?: startWaiting(conversation, request)
         val detail =
-            state.detail ?: return (currentFocus as? AgentFocus.Progress).also { currentFocus = it }
-        // 直到详情就绪、真正产出等待焦点时才消耗首次响铃，避免中途被切走导致后续静默
-        val silent =
-            state.silent
-                ?: (!Notifier.firstRing(request.requestId)).also {
-                    waiting = state.copy(silent = it)
-                }
+            state.detail
+                ?: return lastProgress
+                    ?.takeIf { lp -> visible.any { it.openKey == lp.key && it.busy } }
+                    .also { lastProgress = it }
+        lastProgress = null
         val notice = AlertNotice.waiting(request, detail)
         return AgentFocus.Waiting(
-                key = key,
-                requestId = request.requestId,
-                title = title(conversation),
-                text = notice.text,
-                short = AlertNotice.waitingStep(request).kind.short,
-                right = notice.subject,
-                detail = notice.detail,
-                replies = notice.replies,
-                silent = silent,
-            )
-            .also { currentFocus = it }
+            key = key,
+            requestId = request.requestId,
+            title = title(conversation),
+            text = notice.text,
+            short = AlertNotice.waitingStep(request).kind.short,
+            right = notice.subject,
+            detail = notice.detail,
+            replies = notice.replies,
+            silent = false,
+        )
     }
 
     private fun startWaiting(conversation: Conversation, request: UserPrompt): WaitingState {
@@ -257,7 +267,7 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         return waiting ?: pending
     }
 
-    private fun resolveProgress(running: List<Conversation>, clock: Long): AgentFocus? {
+    private fun resolveProgress(running: List<Conversation>, clock: Long): AgentFocus {
         waiting = null
         val lead = running.first()
         val throttle =
@@ -273,10 +283,16 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
                 turnStarts.getValue(lead),
                 runningCount = running.size,
             )
-        throttle.offer(status, clock)?.let { currentFocus = AgentFocus.Progress(it) }
-            ?: throttle.published?.let { currentFocus = AgentFocus.Progress(it) }
+        val next = throttle.offer(status, clock)
+        val focus =
+            when {
+                next != null -> AgentFocus.Progress(next).also { lastProgress = it }
+                else ->
+                    lastProgress?.takeIf { it.live == throttle.published }
+                        ?: AgentFocus.Progress(throttle.published!!).also { lastProgress = it }
+            }
         scheduleFlush(clock)
-        return currentFocus
+        return focus
     }
 
     private fun clearProgressState() {
@@ -383,9 +399,7 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
     /** 节流记下的那份到点了就刷新前台服务通知。 */
     private val flushProgress = Runnable {
         val now = SystemClock.elapsedRealtime()
-        val flushed = progressThrottle?.poll(now)
-        if (flushed != null) {
-            currentFocus = AgentFocus.Progress(flushed)
+        if (progressThrottle?.poll(now) != null) {
             hub.onActivityChanged()
         }
         scheduleFlush(now)

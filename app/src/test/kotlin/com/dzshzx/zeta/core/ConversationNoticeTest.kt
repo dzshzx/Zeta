@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import android.Manifest
 import android.app.Application
 import android.app.Notification
-import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Rect
@@ -11,12 +10,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.force
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.boolean
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -26,13 +21,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 全应用唯一通知在一轮里的流转：有对话在忙时前台服务通知（id=1）直接承接超级岛（进行中带进度条与 colorProgress、等你确认自动弹岛并带回答按钮）；
+ * 全应用唯一通知在一轮里的流转：有对话在忙时前台服务通知（id=1）直接承接超级岛（进行中走秒、等你确认自动弹岛并带回答按钮）；
  * 全部结束后前台服务停掉，换成唯一一条普通完成通知（id=2，不上岛、不带按钮）；哪一条都不申请 Android 16 实时通知；
  * 顶部胶囊显示着这个对话时退回普通保活通知、不上岛。任意时刻全应用最多 1 条通知。
  */
@@ -40,86 +34,29 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class ConversationNoticeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val driver = NoticeTestDriver(app)
     private val manager
-        get() = app.getSystemService(NotificationManager::class.java)
+        get() = driver.manager
 
-    private var serviceController:
-        org.robolectric.android.controller.ServiceController<AgentService>? =
-        null
-
-    @Before
-    fun grantNotifications() {
-        shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        Notifier.forgetRings(emptySet())
-        AgentService.forgetState()
-    }
+    @Before fun setUp() = driver.setUp()
 
     @After
     fun tearDown() {
         OverlayBridge.capsuleBounds = null
-        serviceController?.destroy()
-        serviceController = null
-        AgentService.forgetState()
+        driver.tearDown()
     }
 
-    /** Robolectric 不自动拉起 startForegroundService：按队列顺序驱动真实前台服务的启停。 */
-    private fun driveService() {
-        while (true) {
-            val stopped = shadowOf(app).nextStoppedService
-            if (stopped != null) {
-                serviceController?.get()?.stopForeground(android.app.Service.STOP_FOREGROUND_REMOVE)
-                serviceController?.destroy()
-                serviceController = null
-                continue
-            }
-            val started = shadowOf(app).nextStartedService ?: break
-            if (serviceController == null) {
-                serviceController =
-                    Robolectric.buildService(AgentService::class.java, started)
-                        .create()
-                        .startCommand(0, 1)
-            }
-        }
-    }
+    private fun statusNotification(): Notification? = driver.statusNotification()
 
-    private fun statusNotification(): Notification? {
-        driveService()
-        val service = serviceController?.get() ?: return null
-        val shadow = shadowOf(service)
-        return if (shadow.isForegroundStopped) null else shadow.lastForegroundNotification
-    }
+    private fun completedNotification(): Notification? = driver.completedNotification()
 
-    private fun completedNotification(): Notification? {
-        driveService()
-        return shadowOf(manager).getNotification(Notifier.ID_ALERT)
-    }
+    private fun allNotifications(): List<Notification> = driver.allNotifications()
 
-    private fun allNotifications(): List<Notification> {
-        driveService()
-        return shadowOf(manager).allNotifications
-    }
+    private fun text(n: Notification?) = notificationText(n)
 
-    private fun text(n: Notification?) =
-        n?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+    private fun focus(n: Notification) = focusParamV2(n)
 
-    /** 通知里超级岛焦点参数的 param_v2。 */
-    private fun focus(n: Notification) =
-        Json.parseToJsonElement(n.extras.getString(FocusParam.EXTRA)!!)
-            .jsonObject["param_v2"]!!
-            .jsonObject
-
-    private fun bash(id: String) =
-        PermissionRequest(
-            requestId = id,
-            toolName = "Bash",
-            input =
-                buildJsonObject {
-                    put("command", "ls")
-                    put("description", "列出文件")
-                },
-            notice = "Claude 想用 Bash",
-            look = ToolLook(icon = "terminal", title = "列出文件"),
-        )
+    private fun bash(id: String) = bashPermissionRequest(id)
 
     private fun todos(vararg statuses: TodoStatus) =
         TodoList(statuses.mapIndexed { i, s -> TodoEntry("$i", "第 $i 项", "正在做第 $i 项", s) })
@@ -149,7 +86,7 @@ class ConversationNoticeTest {
         assertEquals("allow", answered.params.obj("reply")?.str("kind"))
     }
 
-    /** 等你那一次要提醒：首次在「对话进展」渠道、超级岛自己弹出；同一个请求再发时退到低重要度渠道、不弹岛。 */
+    /** 等你那一次要提醒：首次在「对话进展」渠道响铃并弹岛；同一个请求再发时入静音组、不弹岛。 */
     @Test
     fun waitingAlertsAndFloatsTheIsland() {
         val hub = Fixtures.readyHub(app)
@@ -172,9 +109,7 @@ class ConversationNoticeTest {
         assertFalse(focus(again)["enableFloat"]!!.jsonPrimitive.boolean)
     }
 
-    /**
-     * 一轮从进行中（有任务清单时带进度条与 colorProgress）、等你确认（带按钮）、又进行中，到全部结束换成普通「已完成」通知； 全程任意时刻最多 1 条通知，且不申请实时通知。
-     */
+    /** 一轮从进行中、等你确认（带按钮）、又进行中，到全部结束换成普通「已完成」通知；全程任意时刻最多 1 条通知，且不申请实时通知。 */
     @Test
     fun oneTurnOnOneNotificationWithoutPromotion() {
         val hub = Fixtures.readyHub(app)
