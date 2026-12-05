@@ -186,6 +186,19 @@ internal object ThirdParty {
                     note = Strings.thirdPartyMygoNote(),
                 ),
                 Component(
+                    name = "github.com/klauspost/compress",
+                    version = "v1.20.5",
+                    license = "BSD-3-Clause",
+                    url = "https://github.com/klauspost/compress",
+                    copyright =
+                        listOf(
+                            "Copyright (c) 2012 The Go Authors. All rights reserved.",
+                            "Copyright (c) 2019 Klaus Post. All rights reserved.",
+                        ),
+                    note =
+                        "压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+                ),
+                Component(
                     name = "github.com/pelletier/go-toml/v2",
                     version = "v2.4.3",
                     license = "MIT",

@@ -253,12 +253,34 @@ type codexItem struct {
 
 	// webSearch
 	Query   string          `json:"query"`
+	Action  json.RawMessage `json:"action"`
 	Results json.RawMessage `json:"results"`
 
 	// collabAgentToolCall
 	Prompt            string          `json:"prompt"`
 	ReceiverThreadIDs []string        `json:"receiverThreadIds"`
 	AgentsStates      json.RawMessage `json:"agentsStates"`
+
+	// dynamicToolCall
+	Namespace    string          `json:"namespace"`
+	ContentItems json.RawMessage `json:"contentItems"`
+	Success      *bool           `json:"success"`
+
+	// imageGeneration
+	RevisedPrompt string `json:"revisedPrompt"`
+	SavedPath     string `json:"savedPath"`
+	Failure       string `json:"failure"`
+
+	// sleep
+	DurationMs int64 `json:"durationMs"`
+
+	// enteredReviewMode / exitedReviewMode
+	Review string `json:"review"`
+
+	// subAgentActivity
+	Kind          string `json:"kind"`
+	AgentPath     string `json:"agentPath"`
+	AgentThreadID string `json:"agentThreadId"`
 
 	// imageView
 	Path string `json:"path"`
@@ -318,7 +340,7 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 		}
 		b.closeOpenBlock(ts)
 		return
-	case "contextCompaction", "userMessage":
+	case "contextCompaction", "userMessage", "subAgentActivity":
 		return
 	}
 
@@ -412,16 +434,100 @@ func mapItemToTool(it codexItem) (string, map[string]any) {
 		}
 		return cmp.Or(name, "mcp_tool"), in
 	case "webSearch":
-		return "web_search", map[string]any{"query": it.Query}
-	case "collabAgentToolCall":
-		return "spawn_agent", map[string]any{
-			"description": cmp.Or(it.Tool, "subagent"),
-			"prompt":      it.Prompt,
+		var act struct {
+			Type    string `json:"type"`
+			URL     string `json:"url"`
+			Pattern string `json:"pattern"`
+			Query   string `json:"query"`
 		}
+		if len(it.Action) > 0 {
+			_ = json.Unmarshal(it.Action, &act)
+		}
+		switch act.Type {
+		case "openPage":
+			return "_fetch", map[string]any{"url": cmp.Or(act.URL, it.Query)}
+		case "findInPage":
+			in := map[string]any{"query": cmp.Or(act.Pattern, it.Query)}
+			if act.URL != "" {
+				in["url"] = act.URL
+			}
+			if act.Pattern != "" {
+				in["pattern"] = act.Pattern
+			}
+			return "web_search", in
+		default:
+			return "web_search", map[string]any{"query": cmp.Or(it.Query, act.Query)}
+		}
+	case "collabAgentToolCall":
+		toolName := mapCollabToolName(it.Tool)
+		in := map[string]any{}
+		if it.Prompt != "" {
+			in["prompt"] = it.Prompt
+			in["message"] = it.Prompt
+		}
+		if len(it.ReceiverThreadIDs) > 0 {
+			in["target"] = it.ReceiverThreadIDs[0]
+			in["id"] = it.ReceiverThreadIDs[0]
+		}
+		if toolName == "spawn_agent" {
+			in["description"] = cmp.Or(it.Tool, "subagent")
+		}
+		return toolName, in
+	case "dynamicToolCall":
+		name := it.Tool
+		if it.Namespace != "" && it.Tool != "" {
+			name = "mcp__" + it.Namespace + "__" + it.Tool
+		}
+		var in map[string]any
+		if len(it.Arguments) > 0 {
+			_ = json.Unmarshal(it.Arguments, &in)
+		}
+		return cmp.Or(name, "dynamic_tool"), in
+	case "imageGeneration":
+		in := map[string]any{}
+		if it.Prompt != "" {
+			in["prompt"] = it.Prompt
+		}
+		if it.RevisedPrompt != "" {
+			in["revisedPrompt"] = it.RevisedPrompt
+		}
+		if it.SavedPath != "" {
+			in["savedPath"] = it.SavedPath
+		}
+		return "image_generation", in
+	case "sleep":
+		return "sleep", map[string]any{"duration_ms": fmt.Sprintf("%dms", it.DurationMs)}
+	case "enteredReviewMode", "exitedReviewMode":
+		return "review_mode", map[string]any{"review": cmp.Or(it.Review, it.Type)}
 	case "imageView":
 		return "view_image", map[string]any{"path": it.Path}
 	default:
 		return "", nil
+	}
+}
+
+func mapCollabToolName(tool string) string {
+	switch tool {
+	case "spawnAgent", "spawn_agent":
+		return "spawn_agent"
+	case "sendInput", "send_input":
+		return "send_input"
+	case "resumeAgent", "resume_agent":
+		return "resume_agent"
+	case "wait", "waitAgent", "wait_agent":
+		return "wait_agent"
+	case "closeAgent", "close_agent":
+		return "close_agent"
+	case "sendMessage", "send_message":
+		return "send_message"
+	case "followupTask", "followup_task":
+		return "followup_task"
+	case "interruptAgent", "interrupt_agent":
+		return "interrupt_agent"
+	case "listAgents", "list_agents":
+		return "list_agents"
+	default:
+		return cmp.Or(tool, "spawn_agent")
 	}
 }
 
@@ -471,6 +577,23 @@ func formatItemResult(it codexItem, streamedOut string) (string, bool) {
 			return strings.Join(it.ReceiverThreadIDs, ", "), failed
 		}
 		return "", failed
+	case "dynamicToolCall":
+		if it.Success != nil && !*it.Success {
+			failed = true
+		}
+		if len(it.ContentItems) > 0 && string(it.ContentItems) != "null" {
+			return stringifyRaw(it.ContentItems), failed
+		}
+		return stringifyRaw(it.Result), failed
+	case "imageGeneration":
+		if it.Failure != "" {
+			return it.Failure, true
+		}
+		return cmp.Or(it.SavedPath, it.RevisedPrompt), failed
+	case "sleep":
+		return fmt.Sprintf("slept %dms", it.DurationMs), failed
+	case "enteredReviewMode", "exitedReviewMode":
+		return cmp.Or(it.Review, it.Type), failed
 	default:
 		return streamedOut, failed
 	}

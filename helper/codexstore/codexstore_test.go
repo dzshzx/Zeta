@@ -192,3 +192,49 @@ func TestCmdlineMatching(t *testing.T) {
 		}
 	}
 }
+
+func TestReadTimelineSpecialItemsAndRawTools(t *testing.T) {
+	home := t.TempDir()
+	p := filepath.Join(Dir(home), "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	content := strings.Join([]string{
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:00Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c1","name":"exec","input":"ls -la"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-05T10:00:01Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"c2","name":"apply_patch","input":"*** Begin Patch\n*** Update File: foo/bar.go\n@@\n-a\n+b\n*** End Patch"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-05T10:00:02Z","type":"response_item","payload":{"type":"web_search_call","call_id":"c3","action":{"type":"open_page","url":"https://example.com"}}}`,
+		`{"ordinal":4,"timestamp":"2026-12-05T10:00:03Z","type":"response_item","payload":{"type":"local_shell_call","call_id":"c4","action":{"command":["git","diff"],"working_directory":"/repo"}}}`,
+		`{"ordinal":5,"timestamp":"2026-12-05T10:00:04Z","type":"response_item","payload":{"type":"image_generation_call","call_id":"c5","revised_prompt":"blue sky","result":"/tmp/sky.png"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(p)
+	if err != nil {
+		t.Fatalf("ReadTimeline: %v", err)
+	}
+	// 5 tool_use + 1 tool_result for image_generation_call = 6 events
+	if len(tl.Events) != 6 {
+		t.Fatalf("got %d events, want 6: %+v", len(tl.Events), tl.Events)
+	}
+	toolInput := func(idx int) (string, map[string]any) {
+		msg := tl.Events[idx]["message"].(map[string]any)
+		blk := msg["content"].([]any)[0].(map[string]any)
+		return blk["name"].(string), blk["input"].(map[string]any)
+	}
+	if name, in := toolInput(0); name != "exec" || in["command"] != "ls -la" {
+		t.Errorf("event 0 = (%q, %+v)", name, in)
+	}
+	if name, in := toolInput(1); name != "apply_patch" || in["path"] != "foo/bar.go" {
+		t.Errorf("event 1 = (%q, %+v)", name, in)
+	}
+	if name, in := toolInput(2); name != "_fetch" || in["url"] != "https://example.com" {
+		t.Errorf("event 2 = (%q, %+v)", name, in)
+	}
+	if name, in := toolInput(3); name != "shell_command" || in["command"] != "git diff" {
+		t.Errorf("event 3 = (%q, %+v)", name, in)
+	}
+	if name, in := toolInput(4); name != "image_generation" || in["revisedPrompt"] != "blue sky" {
+		t.Errorf("event 4 = (%q, %+v)", name, in)
+	}
+}
