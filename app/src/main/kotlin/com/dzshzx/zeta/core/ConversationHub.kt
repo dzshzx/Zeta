@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.core
 
+import android.app.Application
+import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -21,28 +23,127 @@ import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.hub.RemoteCwdCheck
 import com.dzshzx.zeta.core.hub.RemoteDirListing
 import com.dzshzx.zeta.core.hub.RemoteDirShortcuts
+import com.dzshzx.zeta.core.hub.ZetaHubClient
+import com.dzshzx.zeta.core.schedule.ScheduleRunner
+import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshBridge
+import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PhoneTools
+import java.io.File
 import java.util.IdentityHashMap
 import kotlin.concurrent.thread
 import kotlin.reflect.KMutableProperty1
 
 /**
- * 应用级的单例：当前对话和切到后台还在跑的对话（打开、切换、分支、收掉，跟上核心里在跑的），界面前后台，各台主机，以及挂在它上面的几块： 设置 [settings]、会话列表
- * [sessionList]、额度 [quota]、账号 [accounts]。碰 Android 的（手机本机的 Linux 环境、 各会话的手机工具、胶囊与提醒、前台服务）在平台
- * [platform] 里，见 [HubPlatform]。
+ * 应用级的单例：当前对话和切到后台还在跑的对话（打开、切换、分支、收掉，跟上核心里在跑的），界面前后台，各台主机，以及挂在它上面的几块： 设置 [settings]、本机 Linux 环境
+ * [environment]、手机工具宿主 [phoneHost]、胶囊与焦点通知 [alerts]、后台运行 [scheduleRunner]、 会话列表 [sessionList]、额度
+ * [quota]、账号 [accounts] 与中枢宿主 [host]。
  *
  * hub 是对话事件的入口：Conversation 的事件（一轮就要结束、结束了、等确认、后台任务做完、活动变化）都调 hub 上的 on… 方法， 由 hub
  * 分给上面这几块，Conversation 不直接找它们。只转给一处的（[onTurnEnding]）也照样经 hub 转。
  */
-class ConversationHub(val platform: HubPlatform) {
+class ConversationHub
+internal constructor(
+    val context: Application,
+    keyFactory: () -> SshKey = HubHost.zetaKey(context),
+    keyStore: ImportedKeyStore = HubHost.importedKeys(context),
+    attachHubBridges: Boolean = true,
+    hubProgram: () -> File = {
+        ZetaHubClient.selectBinary(File(context.applicationInfo.nativeLibraryDir.orEmpty()))
+    },
+    turnEventsOverride: TurnEvents? = null,
+    phoneRegistryOverride: PhoneRegistry? = null,
+    focusCoordinator: FocusCoordinator = FocusCoordinator(),
+    syncActivity: (() -> Unit)? = null,
+) {
+    /** Zeta 自己的设置（全进程一份，界面也读写同一份）。 */
+    val settings: Settings = Settings.of(context)
+
+    /** 应用自己的私有目录：输入草稿里的图片、诊断日志放这里。 */
+    val filesDir: File
+        get() = context.filesDir
+
+    /** Android 运行期宿主：`zeta-hub` 子进程、五类桥接、SSH 代理与网络/生命周期监听。 */
+    internal val host =
+        HubHost(context, settings, this, keyFactory, keyStore, hubProgram, attachHubBridges)
+
     init {
-        platform.attach(this)
+        host.initDiagnostics()
     }
+
+    /** 这台机器自己的名字（手机是系统设置里的设备名），手机本机那台的显示名用它。 */
+    val deviceName: String
+        get() = host.deviceName
+
+    /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
+    val hubDir: File
+        get() = host.hubDir
+
+    /** 惰性持有的 `zeta-hub` 客户端实例（首次访问时创建）。 */
+    val zetaHub: ZetaHubClient
+        get() = host.zetaHub
 
     /** SSH 密钥管理、主机探测、配置解析与连接回收（由 `zeta-hub` 实现）。 */
     val ssh: SshBridge
-        get() = platform.ssh
+        get() = host.ssh
+
+    /** Linux 环境：检查、安装、维护、SSH、Claude 账号的登录状态。 */
+    val environment: EnvController =
+        EnvController(this) { name ->
+            context.assets.open(name).bufferedReader().use { it.readText() }
+        }
+
+    /** 手机工具与后台虚拟屏宿主。 */
+    internal val phoneHost = PhoneHost(context, settings, this)
+
+    /** 会话级手机工具登记入口（真机为 [phoneHost]，端到端测试可注入假 [PhoneRegistry]）。 */
+    internal val phoneRegistry: PhoneRegistry = phoneRegistryOverride ?: phoneHost
+
+    /** 胶囊、结果卡片与唯一保活/超级岛焦点协调器适配器。 */
+    val alerts: TurnAlerts = TurnAlerts(this, focusCoordinator)
+
+    private val turnEvents: TurnEvents = turnEventsOverride ?: alerts
+    private val syncActivityFn: () -> Unit = syncActivity ?: alerts::sync
+
+    /** 定时任务与通知触发的后台运行协调器。 */
+    val scheduleRunner: ScheduleRunner by lazy { ScheduleRunner(context, this) }
+
+    /** Zeta 之外经 root 连进来用手机工具的客户端（[PhoneHost.bridgeFoci]）。 */
+    internal val bridgeFoci: List<BridgeFocus>
+        get() = phoneHost.bridgeFoci
+
+    /** 弹一句不用回应的提示（常规状态与成功提示默认短时，错误或需读完的说明设 [long] 为 true）。 */
+    fun toast(text: String, long: Boolean = false) = context.showToast(text, long)
+
+    /** 外面送进来的一个文件地址 [uri]（分享来的 content://）。 */
+    fun sharedFile(uri: String): PickedFile = UriFile(context, Uri.parse(uri))
+
+    /** 起了对话 [conversation]、还在跑的定时任务或通知触发规则叫什么；不是后台运行起的为 null。 */
+    fun unattendedName(conversation: Conversation): String? = scheduleRunner.taskName(conversation)
+
+    /** 通知运行中的 `zeta-hub` 更新界面语言（未运行时跳过）。 */
+    fun setHubLanguage(lang: String) = host.setLanguage(lang)
+
+    /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
+    internal fun flushHubSync(timeoutMs: Long = 10_000L) = host.flushSync(timeoutMs)
+
+    /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
+    fun shutdownHub() = host.shutdown()
+
+    /** 主机 [backend] 上会话 [key] 的手机工具（[PhoneHost.phoneFor]）。 */
+    internal fun phoneFor(key: String, backend: String): PhoneTools =
+        phoneHost.phoneFor(key, backend)
+
+    /** 外部客户端 [key] 连上了（[PhoneHost.openBridged]）。 */
+    internal fun openBridged(key: String, busy: () -> Boolean): PhoneTools =
+        phoneHost.openBridged(key, busy)
+
+    /** 外部客户端 [key] 的一个工具调用开始或结束了（[PhoneHost.onBridgeCall]）。 */
+    internal fun onBridgeCall(key: String, started: Boolean) = phoneHost.onBridgeCall(key, started)
+
+    /** 有手机工具调用正在处理（[PhoneHost.phoneCallRunning]）。 */
+    internal fun phoneCallRunning(): Boolean = phoneHost.phoneCallRunning()
 
     /** Go 共用中枢对话桥接。 */
     @Volatile
@@ -81,7 +182,7 @@ class ConversationHub(val platform: HubPlatform) {
     private var hubLocalDefaultCwd by mutableStateOf<String?>(null)
     private var rawBackend by mutableStateOf(Backends.LOCAL)
     private var rawPaneAll by mutableStateOf(false)
-    private var hubDarkTheme by mutableStateOf(platform.settings.darkThemeCache)
+    private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
     private var hubAutoLoadRemoteImages by mutableStateOf(false)
     private var hubAutoUpdateCheck by mutableStateOf(true)
     private var hubUpdateCheckedAt by mutableStateOf(0L)
@@ -104,9 +205,6 @@ class ConversationHub(val platform: HubPlatform) {
         devicesSynced = false
         previous.close()
     }
-
-    val settings: Settings
-        get() = platform.settings
 
     /** 当前所有远程主机（由中枢 state.devices 投影；离线单测经 [updateRemoteHosts] 注入）。 */
     val remoteHosts: List<RemoteHost>
@@ -287,11 +385,9 @@ class ConversationHub(val platform: HubPlatform) {
     val listedBackends: List<String>
         get() = if (allHosts) backends else listOf(backend)
 
-    /** 全部主机：手机本机在前（有这一台时，见 [HubPlatform.local]），然后是各台远程主机。 */
+    /** 全部主机：手机本机在前，然后是各台远程主机。 */
     val backends: List<String>
-        get() =
-            (if (platform.local != null) listOf(Backends.LOCAL) else emptyList()) +
-                remoteHosts.map { it.id }
+        get() = listOf(Backends.LOCAL) + remoteHosts.map { it.id }
 
     /** 远程主机 [id]；手机本机、已经删掉的是 null。 */
     fun remoteHost(id: String): RemoteHost? = remoteHosts.firstOrNull { it.id == id }
@@ -307,7 +403,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun usable(backend: String): Boolean {
         if (backend !in backends) return false
         if (remoteHost(backend)?.connected == false) return false
-        return !needsDebian(backend) || (settings.env != null && platform.local?.ready == true)
+        return !needsDebian(backend) || (settings.env != null && environment.ready)
     }
 
     /** 手机本机 Debian 单次执行命令的入口（[EnvShell]）；仅对 [Backends.LOCAL] 返回实例，远程主机由 Go `zeta-hub` 接管。 */
@@ -319,9 +415,8 @@ class ConversationHub(val platform: HubPlatform) {
      * 去查，查完再做 [action]，返回 true。查过了、或不靠 Debian 的，不用等，返回 false。在主线程上调用。
      */
     fun whenLocalChecked(backend: String, action: () -> Unit): Boolean {
-        val local = platform.local ?: return false
-        if (local.checked || !needsDebian(backend)) return false
-        local.whenChecked(action)
+        if (environment.checked || !needsDebian(backend)) return false
+        environment.whenChecked(action)
         return true
     }
 
@@ -334,7 +429,6 @@ class ConversationHub(val platform: HubPlatform) {
         if (usable(backend)) return null
         val host = remoteHost(backend)
         return when {
-            backend == Backends.LOCAL && platform.local == null -> Strings.coreHubNoRemote()
             backend == Backends.LOCAL -> Strings.coreHubNoLinuxEnv()
             host == null -> Strings.coreHubHostRemoved()
             !host.connected -> Strings.coreHubHostOff(host.name)
@@ -517,12 +611,12 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 界面上设备 [backend] 的名字：用户起的，没起时是它自己的名字（[originalName]）。 */
     fun backendName(backend: String): String =
-        if (backend == Backends.LOCAL) customName(Backends.LOCAL) ?: platform.deviceName
+        if (backend == Backends.LOCAL) customName(Backends.LOCAL) ?: deviceName
         else remoteHost(backend)?.name ?: Strings.coreHubDeletedDevice()
 
     /** 设备 [backend] 自己的名字（用户没起名字时显示它）：手机是系统里的设备名，远程设备是它报的主机名，还没记下时是地址。 */
     fun originalName(backend: String): String {
-        val host = remoteHost(backend) ?: return platform.deviceName
+        val host = remoteHost(backend) ?: return deviceName
         return host.hostname ?: RemoteHosts.displayTarget(host.target)
     }
 
@@ -748,7 +842,7 @@ class ConversationHub(val platform: HubPlatform) {
         there.forEach { it.detachLocally() }
         conversationBridge?.detachBackend(id)
         parked.removeAll(there.toSet())
-        platform.prunePhones()
+        phoneRegistry.prune()
     }
 
     /**
@@ -863,7 +957,7 @@ class ConversationHub(val platform: HubPlatform) {
         get() = currentState
         private set(value) {
             currentState = value
-            platform.alerts.watchChanged()
+            turnEvents.watchChanged()
         }
 
     private var currentState by mutableStateOf(blank())
@@ -963,7 +1057,7 @@ class ConversationHub(val platform: HubPlatform) {
             if (value) sessionList.resume() else sessionList.pause()
             quotas.values.forEach { if (value) it.resume() else it.pause() }
             if (!value) retireWhenIdle(current)
-            platform.alerts.watchChanged()
+            turnEvents.watchChanged()
         }
 
     /** 用户正看着这个对话（Zeta 在前台、显示的就是它）：完成、确认都不用另外提醒。 */
@@ -977,7 +1071,7 @@ class ConversationHub(val platform: HubPlatform) {
      * 直连的主机不用等 Debian：第一次时侧栏正看着其中一台的话就读会话列表和默认值。 和手机本机一样等界面起来才做，系统为无障碍服务、定时任务拉起应用时不去连远程主机。在主线程上调用。
      */
     fun onUiStarted() {
-        platform.local?.takeIf { !it.ready }?.checkSetup()
+        environment.takeIf { !it.ready }?.checkSetup()
         if (directStarted) return
         directStarted = true
         sessionList.refresh()
@@ -1031,7 +1125,7 @@ class ConversationHub(val platform: HubPlatform) {
      * [onUiStarted] 管。在主线程上调用。
      */
     fun onEnvironmentReady() {
-        platform.onLocalEnvironmentReady()
+        host.onLocalEnvironmentReady()
         if (needsDebian(backend)) {
             renewBlank()
             sessionList.refresh()
@@ -1118,7 +1212,7 @@ class ConversationHub(val platform: HubPlatform) {
         val listed = patch.listed ?: return
         val hasDevices =
             if (patch.remoteHosts != null) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
-            else hubRemoteHosts.isNotEmpty() || platform.local != null
+            else true
         if (hasDevices) rawPaneAll = listed.isEmpty()
     }
 
@@ -1188,7 +1282,7 @@ class ConversationHub(val platform: HubPlatform) {
             for (conversation in gone) parked.remove(conversation)
             gone.forEach { it.shutdown() }
             if (current.backend !in ids) current = blank()
-            platform.prunePhones()
+            phoneRegistry.prune()
         }
         modelStates.keys.retainAll { it.backend in ids }
         quotas.filterKeys { it.backend !in ids }.values.forEach(QuotaService::close)
@@ -1196,7 +1290,7 @@ class ConversationHub(val platform: HubPlatform) {
         accountServices.keys.retainAll { it.backend in ids }
         hubClaudeLocals.keys.retainAll { it == Backends.LOCAL || it in ids }
         hubDefaultHarnesses.keys.retainAll { it == Backends.LOCAL || it in ids }
-        platform.hostsRemoved(ids)
+        host.hostsRemoved(ids)
         if (rawBackend !in ids) {
             selectBackend(backends.firstOrNull() ?: Backends.LOCAL)
         } else {
@@ -1236,7 +1330,7 @@ class ConversationHub(val platform: HubPlatform) {
         dropped.forEach { it.detachLocally() }
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
-        platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
+        phoneRegistry.dropExcept(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
         conversationBridge?.dropDebianConversations(::needsDebian)
         if (needsDebian(backend)) sessionList.clear()
         // 账号清单是旧环境里的：留着的话，本机读不到账号时账号入口、登录页会显示旧环境的号
@@ -1258,7 +1352,7 @@ class ConversationHub(val platform: HubPlatform) {
         val there = parked.filter(matches)
         there.forEach { it.shutdown() }
         parked.removeAll(there)
-        platform.prunePhones()
+        phoneRegistry.prune()
         return true
     }
 
@@ -1269,7 +1363,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun canChangeLogin(backend: String, harness: String? = null): Boolean {
         val matches = onHost(backend, harness)
         return liveConversations.none { it.active && matches(it) } &&
-            (backend != Backends.LOCAL || platform.local?.working != true)
+            (backend != Backends.LOCAL || !environment.working)
     }
 
     /** 挑出主机 [backend] 上的对话；给了 [harness] 时只要用它的。 */
@@ -1419,7 +1513,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (request.unattended != null && conversation.unattended === request.unattended) {
             conversation.unattended = null
         }
-        platform.prunePhones()
+        phoneRegistry.prune()
     }
 
     private fun addBackgroundObserver(
@@ -1466,14 +1560,14 @@ class ConversationHub(val platform: HubPlatform) {
             }
         }
         if (batchForHub.isNotEmpty()) sessionList.end(batchForHub)
-        platform.prunePhones()
+        phoneRegistry.prune()
     }
 
     /** 会话 [ids] 要删了（[SessionList.delete]）：开着的对话收掉，后台屏幕一并收掉。在主线程上调用。 */
     fun closeSessions(ids: Set<String>) {
         if (current.sessionId in ids) replaceCurrent(blank(), end = true)
         parked.filter { it.openKey in ids }.forEach(::closeParked)
-        platform.prunePhones(ids)
+        phoneRegistry.prune(ids)
     }
 
     /** 结束切到后台的对话 [conversation] 的进程，不再拿着它。在主线程上调用。 */
@@ -1496,7 +1590,7 @@ class ConversationHub(val platform: HubPlatform) {
         }
         parked.remove(next)
         current = next
-        platform.prunePhones()
+        phoneRegistry.prune()
     }
 
     /**
@@ -1505,15 +1599,15 @@ class ConversationHub(val platform: HubPlatform) {
      * 新加按会话登记的东西也在这里跟着换（SessionRekeyTest 核对）。在主线程上调用。
      */
     fun sessionChanged(conversation: Conversation, from: String, to: String) {
-        conversation.phoneSession?.let { platform.rekeyPhone(it, from, to) }
+        conversation.phoneSession?.let { phoneRegistry.rekey(it, from, to) }
         drafts.rekey(conversation, from, to)
-        platform.alerts.sessionChanged(from, to)
+        turnEvents.sessionChanged(from, to)
         notifyBackgroundObservers(conversation) { it.onSessionChanged(from, to) }
     }
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态），[text] 是胶囊上停留的那一句（“已完成”）。在主线程上调用。 */
     fun onTurnEnding(conversation: Conversation, text: String) =
-        platform.alerts.turnEnding(conversation, text)
+        turnEvents.turnEnding(conversation, text)
 
     /**
      * 一轮结束了：切走的对话闲下来就收掉，提醒交给 [alerts]，通知后台运行观察者收敛，会话列表里这个会话重读。[stopped]：这一轮是用户叫停的；[text]
@@ -1526,7 +1620,7 @@ class ConversationHub(val platform: HubPlatform) {
         answer: String = "",
     ) {
         retireWhenIdle(conversation)
-        platform.alerts.turnFinished(conversation, stopped, text)
+        turnEvents.turnFinished(conversation, stopped, text)
         notifyBackgroundObservers(conversation) { it.onTurnFinished(stopped, text, answer) }
         // 侧栏列的是别的主机的话，这一轮没改到它
         if (conversation.backend !in listedBackends) return
@@ -1549,7 +1643,7 @@ class ConversationHub(val platform: HubPlatform) {
                 if (!isWatching(conversation) && !conversation.active) {
                     if (conversation !== current) parked.remove(conversation)
                     conversation.leave()
-                    platform.prunePhones()
+                    phoneRegistry.prune()
                 }
             },
             RETIRE_DELAY_MS,
@@ -1558,7 +1652,7 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 对话等着用户回答的请求变了（来了、处理掉了、撤回了）：提醒交给 [alerts]，并通知后台运行观察者。在主线程上调用。 */
     fun onPendingChanged(conversation: Conversation) {
-        platform.alerts.pendingChanged(conversation)
+        turnEvents.pendingChanged(conversation)
         notifyBackgroundObservers(conversation) { it.onPendingChanged() }
     }
 
@@ -1567,14 +1661,14 @@ class ConversationHub(val platform: HubPlatform) {
         notifyBackgroundObservers(conversation) { it.onStateChanged() }
     }
 
-    /** 对话的活动变了：交给平台（手机上据此保持前台服务、更新对话那条通知和胶囊）。 */
-    fun onActivityChanged() = platform.activityChanged()
+    /** 对话的活动变了：统一交给焦点协调器同步前台服务与超级岛通知。 */
+    fun onActivityChanged() = syncActivityFn()
 
     init {
-        // 放在各项之后：平台这时才开始监听网络、生命周期并挂载中枢桥接，它们可能马上回调 hub
-        platform.started()
+        // 放在各项之后：宿主这时才开始监听网络、生命周期并挂载中枢桥接，它们可能马上回调 hub
+        host.start()
         // 离线/单测模式（无中枢桥接）启动时即清理残留定时任务与通知规则；有中枢桥接时待首份 state.devices 到达后清理
-        if (deviceBridge == null) platform.hostsRemoved(backends.toSet())
+        if (deviceBridge == null) host.hostsRemoved(backends.toSet())
     }
 
     /** 通知栏的“停止”：打断所有正在回答的对话，和聊天页的停止键一样。 */
@@ -1602,5 +1696,14 @@ class ConversationHub(val platform: HubPlatform) {
     companion object {
         /** 没人看着又闲着的对话等多久再放开（[retireWhenIdle]）。 */
         const val RETIRE_DELAY_MS = 5_000L
+
+        /** Zeta 直连用的公钥那一行写在应用私有目录 files/ 下的这个文件里。 */
+        const val PUBLIC_KEY_FILE: String = HubHost.PUBLIC_KEY_FILE
+
+        /** 本进程的那个 hub。 */
+        fun get(app: Application): ConversationHub = HubHost.hub(app)
+
+        /** 本进程的 hub 已经有了就马上做 [action]，还没有就等它建出来后在主线程上做；自己不去建它。在主线程上调用。 */
+        fun whenHubCreated(action: () -> Unit) = HubHost.whenHubCreated(action)
     }
 }

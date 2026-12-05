@@ -6,7 +6,6 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.ui.components.ProcessHub
 import kotlin.concurrent.thread
 
@@ -57,7 +56,7 @@ object AppLanguage {
     /** 语言变更后的通知钩子，默认同步给运行中的 `zeta-hub`；单元测试可替换。 */
     @Volatile
     internal var onLanguageChanged: (String) -> Unit = { lang ->
-        (ProcessHub.current?.platform as? AndroidHubPlatform)?.setHubLanguage(lang)
+        ProcessHub.current?.setHubLanguage(lang)
     }
 
     private fun manager(context: Context): LocaleManager =

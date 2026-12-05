@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** 系统默认网络的回调里哪几次要让中枢断开重连（[AndroidHubPlatform] 的 watchNetwork）。网络用字符串代替。 */
+/** 系统默认网络的回调里哪几次要让中枢断开重连（[HubHost] 的 watchNetwork）。网络用字符串代替。 */
 class NetworkChangeTest {
     @Test
     fun firstNetworkIsOnlyRemembered() {

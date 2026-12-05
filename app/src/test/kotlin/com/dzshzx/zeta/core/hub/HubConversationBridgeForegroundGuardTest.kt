@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -39,7 +38,6 @@ class HubConversationBridgeForegroundGuardTest {
         get() = tempDirRule.file
 
     private lateinit var rpcLog: File
-    private lateinit var platform: AndroidHubPlatform
     private lateinit var hub: ConversationHub
     private lateinit var client: ZetaHubClient
     private lateinit var bridge: HubConversationBridge
@@ -52,14 +50,13 @@ class HubConversationBridgeForegroundGuardTest {
         rpcLog = File(tempDir, "rpc.jsonl")
         val script = writeFakeHubScript(File(tempDir, "fake-hub.sh"), rpcLog)
         val key = SshKey.generate("zeta-conv-guard")
-        platform =
-            AndroidHubPlatform(
-                app = app,
+        hub =
+            ConversationHub(
+                context = app,
                 keyFactory = { key },
                 keyStore = MemorySshKeyStore(),
                 attachHubBridges = false,
             )
-        hub = ConversationHub(platform)
         client =
             ZetaHubClient(
                 ownKey = { key },
@@ -85,7 +82,7 @@ class HubConversationBridgeForegroundGuardTest {
         onFlushSettings = null
         runCatching { bridge.close() }
         runCatching { client.shutdown() }
-        runCatching { platform.shutdownHub() }
+        runCatching { hub.shutdownHub() }
     }
 
     @Test

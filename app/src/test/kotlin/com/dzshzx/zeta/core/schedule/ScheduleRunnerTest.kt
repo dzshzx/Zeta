@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolLook
-import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.ScheduleTools
 import com.dzshzx.zeta.shots.Fixtures

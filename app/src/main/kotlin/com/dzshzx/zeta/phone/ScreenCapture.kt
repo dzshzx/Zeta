@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.fromBitmap
-import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings

@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage

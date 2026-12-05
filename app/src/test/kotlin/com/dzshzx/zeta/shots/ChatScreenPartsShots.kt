@@ -41,8 +41,6 @@ import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.core.environment
-import com.dzshzx.zeta.core.phone
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen

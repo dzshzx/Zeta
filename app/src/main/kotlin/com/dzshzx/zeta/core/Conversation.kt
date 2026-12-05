@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PhoneTools
 import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicLong
@@ -350,11 +351,18 @@ class Conversation(
     val canRewind: Boolean
         get() = !released && state.canRewind
 
-    /** 这个会话的手机工具（各有各的后台屏幕）；没有时是 null。向 hub 要：重新打开的会话接着用原来那份， 进程结束过屏幕也还在。 */
-    val phoneSession: PhoneSession? = hub.platform.phoneFor(openKey, backend)
+    /** 这个会话的手机工具（各有各的后台屏幕）；真机上始终是 [PhoneTools]，测试可经 [PhoneRegistry] 注入假 [PhoneSession]。 */
+    val phoneSession: PhoneSession? = hub.phoneRegistry.phoneFor(openKey, backend)
 
-    /** 平台给这个对话附的东西（手机上是顶部状态胶囊看到的这个对话），见 [HubPlatform.attachConversation]。 */
-    val platformState: Any? = hub.platform.attachConversation(this)
+    /** 若 [phoneSession] 为 [PhoneTools] 则缓存其类型化引用，供悬浮胶囊与界面直接访问。 */
+    internal val phoneTools: PhoneTools? = phoneSession as? PhoneTools
+
+    /** 这个对话的手机工具：手机端每个对话都有。 */
+    val phone: PhoneTools
+        get() = checkNotNull(phoneTools) { "Conversation is not bound to PhoneTools" }
+
+    /** 顶部状态胶囊看到的这个对话（真机对话非空；注入假 [PhoneSession] 的测试为 null）。 */
+    internal val overlay: ConversationFocus? = phoneTools?.let { ConversationFocus(hub, this, it) }
 
     /** 接着 Claude Code 进程。 */
     val isProcessAlive: Boolean

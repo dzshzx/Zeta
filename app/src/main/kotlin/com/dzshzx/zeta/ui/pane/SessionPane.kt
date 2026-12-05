@@ -650,12 +650,12 @@ private suspend fun findRevealTarget(
         val who =
             if (backend == Backends.LOCAL) Strings.sidebarLookupLinux()
             else Strings.sidebarLookupDevice(hub.backendName(backend))
-        hub.platform.toast(Strings.sidebarLookupNoResponse(who), long = true)
+        hub.toast(Strings.sidebarLookupNoResponse(who), long = true)
         return null
     }
     val target = found.firstOrNull()
     if (target == null) {
-        hub.platform.toast(Strings.sidebarLookupEmpty())
+        hub.toast(Strings.sidebarLookupEmpty())
         return null
     }
     onFetched(target)
@@ -1147,7 +1147,7 @@ private fun askBatchDelete(
 ) {
     val removable = deletable(chosen, hub::isActive)
     if (removable.isEmpty()) {
-        hub.platform.toast(Strings.sidebarAllRunning())
+        hub.toast(Strings.sidebarAllRunning())
     } else {
         onConfirm(removable)
     }
@@ -1161,7 +1161,7 @@ private fun confirmDelete(
 ) {
     val target = confirmedDeletion(prompt, hub::isActive)
     if (target != null) onDelete(target)
-    else if (prompt != null) hub.platform.toast(Strings.sidebarRunningNotDeleted())
+    else if (prompt != null) hub.toast(Strings.sidebarRunningNotDeleted())
 }
 
 /**

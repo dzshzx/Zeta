@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -62,7 +61,7 @@ class HubSessionBridgeTest {
     private val clients = mutableListOf<ZetaHubClient>()
     private val bridges = mutableListOf<HubSessionBridge>()
     private val servers = mutableListOf<TestSshServer>()
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -75,8 +74,8 @@ class HubSessionBridgeTest {
     fun tearDown() {
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
-        platforms.forEach { runCatching { it.shutdownHub() } }
-        platforms.clear()
+        hubs.forEach { runCatching { it.shutdownHub() } }
+        hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -108,18 +107,15 @@ class HubSessionBridgeTest {
     private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(key, assetsDir, dir, "Pixel-Bridge", realHelperAssets()).also(clients::add)
 
-    private fun newOfflineHub(): ConversationHub {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    // 跳过自动挂桥，由测试用例显式挂载受控桥接
-                    attachHubBridges = false,
-                )
-                .also(platforms::add)
-        return ConversationHub(platform)
-    }
+    private fun newOfflineHub(): ConversationHub =
+        ConversationHub(
+                context = app,
+                keyFactory = { key },
+                keyStore = MemorySshKeyStore(),
+                // 跳过自动挂桥，由测试用例显式挂载受控桥接
+                attachHubBridges = false,
+            )
+            .also(hubs::add)
 
     /** 会话列表的增量格式不对（`sessions` 不是数组）：不当成空列表照上去，请中枢整份重发。 */
     @Test
@@ -365,18 +361,17 @@ class HubSessionBridgeTest {
         val srv = TestSshServer(key, remoteHome).also(servers::add)
         val target = "zeta-test@127.0.0.1:${srv.target.port}"
         val keyStore = MemorySshKeyStore()
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = keyStore,
                     hubProgram = ::hubBinary,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         hub.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
-        assertTrue(platform.zetaHub.start() > 0L)
+        assertTrue(hub.zetaHub.start() > 0L)
 
         // 1. 经 probe.via → add(token) 添加远程直连设备（不写 zeta.xml 的 remoteHosts）
         val probed = hub.probeRemote(target, RemoteHost.Via.Direct) as RemoteHosts.Probe.Ok
@@ -394,7 +389,7 @@ class HubSessionBridgeTest {
         hub.setDefaultCwd(added.id, "${remoteHome.path}/work")
         hub.rename(Backends.LOCAL, "我的测试机")
         hub.setDefaultCwd(Backends.LOCAL, "/home/zeta/proj")
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain {
             hub.backendName(added.id) == "工作站甲" &&
                 hub.defaultCwd(added.id) == "${remoteHome.path}/work" &&
@@ -404,10 +399,10 @@ class HubSessionBridgeTest {
 
         // 清空本机自定义名应回退到平台真实设备名
         hub.rename(Backends.LOCAL, "")
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain {
             hub.customName(Backends.LOCAL) == null &&
-                hub.backendName(Backends.LOCAL) == platform.deviceName
+                hub.backendName(Backends.LOCAL) == hub.deviceName
         }
 
         val tmpKey = File(tempDir, "imp_ed25519")
@@ -418,8 +413,7 @@ class HubSessionBridgeTest {
                 .waitFor(),
         )
         val parsedKey =
-            platform.zetaHub.parseKey(tmpKey.readText())
-                as com.dzshzx.zeta.core.ssh.KeyParseResult.Ok
+            hub.zetaHub.parseKey(tmpKey.readText()) as com.dzshzx.zeta.core.ssh.KeyParseResult.Ok
         val savedKey =
             keyStore.save(
                 "工作密钥",
@@ -429,18 +423,18 @@ class HubSessionBridgeTest {
                 parsedKey.algorithm,
             )
         hub.setHostKey(added.id, savedKey.id)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id)?.key == savedKey.id }
 
         hub.deleteImportedKey(savedKey.id)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id)?.key == null }
 
         hub.setConnected(added.id, false)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id)?.connected == false }
         hub.setConnected(added.id, true)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id)?.connected == true }
 
         // 3. device.check 正常探测并返回结果
@@ -450,7 +444,7 @@ class HubSessionBridgeTest {
         // 4. device.trust_hostkey 写入新主机公钥并同步投影
         val newHostKey = RemoteHosts.encodeKey(SshKey.generate("new-host").blob)
         hub.trustHostKey(added.id, newHostKey)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id)?.hostKey == newHostKey }
 
         // 5. device.setvia 切换连法为经 Debian
@@ -504,7 +498,7 @@ class HubSessionBridgeTest {
         }
         hub.selectBackend(added.id)
         hub.removeRemoteHost(added.id)
-        platform.flushHubSync()
+        hub.flushHubSync()
         awaitMain { hub.remoteHost(added.id) == null && hub.backend == Backends.LOCAL }
         assertNull(hub.remoteHost(added.id))
         assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })

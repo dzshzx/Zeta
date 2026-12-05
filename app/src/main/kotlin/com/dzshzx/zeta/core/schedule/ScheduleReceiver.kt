@@ -6,8 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.get
-import com.dzshzx.zeta.core.scheduleRunner
 
 /**
  * 定时任务的闹钟到点（[ScheduleAlarms.ACTION_FIRE]），以及要重排闹钟的几种系统广播：

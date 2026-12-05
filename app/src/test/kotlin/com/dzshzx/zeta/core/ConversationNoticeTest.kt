@@ -187,6 +187,6 @@ class ConversationNoticeTest {
         hub.alerts.sync()
         val restored = statusNotification()!!
         assertTrue("胶囊退场：恢复上岛", restored.extras.containsKey(FocusParam.EXTRA))
-        assertEquals("胶囊退场：恢复步骤", chat.overlay.stepInfo.text, text(restored))
+        assertEquals("胶囊退场：恢复步骤", chat.overlay!!.stepInfo.text, text(restored))
     }
 }

@@ -3,7 +3,6 @@ package com.dzshzx.zeta.shots
 import com.dzshzx.zeta.core.DiskImageOp
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.core.InstallStep
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.ui.setup.DiskImageScreen
 import com.dzshzx.zeta.ui.setup.EnvInstallScreen

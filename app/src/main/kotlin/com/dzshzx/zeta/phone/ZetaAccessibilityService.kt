@@ -20,7 +20,7 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import com.dzshzx.zeta.core.AndroidHubPlatform
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SwipedAway
 import com.dzshzx.zeta.core.diag.DiagLog
@@ -61,7 +61,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (ProcessHub.current == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
-            AndroidHubPlatform.whenHubCreated(attachWhenHubCreated)
+            ConversationHub.whenHubCreated(attachWhenHubCreated)
         } else {
             attachOverlays()
         }

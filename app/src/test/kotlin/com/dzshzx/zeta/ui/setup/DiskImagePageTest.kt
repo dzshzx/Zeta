@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.DiskImageStatus
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.force

@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.DiskImageOp
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.WallClock
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog

@@ -137,7 +137,7 @@ class MessageActions(
                 if (editing !== turn) return@launch
                 draft.attachments.addAll(draft.putBackImages(restored.filterNotNull()))
                 if (restored.any { it == null }) {
-                    hub.platform.toast(Strings.composerImagesNotRestored(), long = true)
+                    hub.toast(Strings.composerImagesNotRestored(), long = true)
                 }
             }
     }
@@ -157,7 +157,7 @@ class MessageActions(
     fun submitEdit(text: String, attachments: List<Attachment>, files: List<String>): Boolean {
         val turn = editing ?: return false
         if (!conversation.canRewind) {
-            hub.platform.toast(Strings.composerWaitTurnEnd())
+            hub.toast(Strings.composerWaitTurnEnd())
             return false
         }
         editing = null

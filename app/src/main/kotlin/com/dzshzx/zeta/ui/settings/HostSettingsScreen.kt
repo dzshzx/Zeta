@@ -22,7 +22,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage

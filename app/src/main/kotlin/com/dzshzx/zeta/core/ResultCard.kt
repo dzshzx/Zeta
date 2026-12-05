@@ -31,7 +31,9 @@ internal constructor(
         get() = outcome.value.failed
 
     /** “回到对话”：打开 Zeta 并定位到这个对话（和胶囊上点标题一样）。 */
-    fun openInZeta() = conversation.overlay.openInZeta()
+    fun openInZeta() {
+        conversation.overlay?.openInZeta()
+    }
 }
 
 /** 结果卡片什么时候弹、什么时候收起、显示什么。都是纯函数，输入由 ConversationHub 从可观察的状态里取。 */

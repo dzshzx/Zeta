@@ -533,7 +533,7 @@ class HubSessionBridge(
         sessionList.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
         if (failed != null && hub.foreground) {
-            hub.platform.toast(failed, long = true)
+            hub.toast(failed, long = true)
         }
     }
 
@@ -616,7 +616,7 @@ class HubSessionBridge(
         if (resyncOnError) client.requestSnapshot()
         if (!notifyOnError) return
         main.post {
-            if (!closed.get() && hub.foreground) hub.platform.toast(detail, long = true)
+            if (!closed.get() && hub.foreground) hub.toast(detail, long = true)
         }
     }
 

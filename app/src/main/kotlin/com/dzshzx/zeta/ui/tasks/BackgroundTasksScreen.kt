@@ -248,7 +248,7 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
                         c.busy,
                         c.pending != null,
                         c.backgroundTasks,
-                        hub.platform.unattendedName(c),
+                        hub.unattendedName(c),
                     )
                 val summary = "${com.dzshzx.zeta.core.Harnesses.title(c.harness)} · $baseSummary"
                 ListRow(

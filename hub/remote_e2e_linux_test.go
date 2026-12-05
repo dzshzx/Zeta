@@ -51,7 +51,7 @@ func TestDirectReconnectKeepsHostedProcess(t *testing.T) {
 // 经 Debian 的 OpenSSH（这台电脑上真的 ssh 客户端，ControlMaster=auto）连测试 SSH 服务器：
 //  1. 结束 Zeta 底下的 ssh 客户端进程（主连接自己在后台，不动它）：自动重连走原来的主连接、不新连 SSH，
 //     第二轮答完，还是同一个托管进程；
-//  2. 中枢断开全部连接（手机换网络时 AndroidHubPlatform 调 drop_all）：ControlMaster 主连接真的被关掉，
+//  2. 中枢断开全部连接（手机换网络时 HubHost 调 drop_all）：ControlMaster 主连接真的被关掉，
 //     重连新起一条，第三轮答完，还是同一个托管进程。
 func TestConversationViaDebianOpenSSH(t *testing.T) {
 	e, d := newDebianE2E(t, threeTurns)

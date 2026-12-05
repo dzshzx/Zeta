@@ -402,7 +402,7 @@ class TurnAlertsTest {
         chat.core { it.copy(busy = true) }
         hub.alerts.sync()
         val progress = statusNotification()!!
-        assertEquals(chat.overlay.stepInfo.text, text(progress))
+        assertEquals(chat.overlay!!.stepInfo.text, text(progress))
         assertEquals("进行中在对话进展渠道静默更新", Notifier.CHANNEL_ALERT, progress.channelId)
         assertEquals(Notifier.SILENT_GROUP, progress.group)
         assertTrue(progress.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
@@ -420,7 +420,7 @@ class TurnAlertsTest {
 
         chat.withdraw("one-r1")
         hub.alerts.sync()
-        assertEquals("请求没了，接着显示进行中", chat.overlay.stepInfo.text, text(statusNotification()))
+        assertEquals("请求没了，接着显示进行中", chat.overlay!!.stepInfo.text, text(statusNotification()))
 
         chat.core { it.copy(busy = false) }
         hub.alerts.turnFinished(chat, stopped = false)

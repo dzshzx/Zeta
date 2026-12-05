@@ -2,6 +2,12 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 
+/** 对话正被一次后台运行（定时任务、通知触发）跑着的标记，见 [Conversation.unattended]。 */
+interface Unattended {
+    /** 这次运行不出声：完成和确认提醒都不响。 */
+    val quiet: Boolean
+}
+
 /**
  * 后台运行一个对话的请求（定时任务、通知触发、数字助理共用）： 经 [ConversationHub.runInBackground] 统一完成停放、挂接无人值守标记、按需订阅实时内容、
  * 刷新保活活动状态与发起后台发送。

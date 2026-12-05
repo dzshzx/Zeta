@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.awaitMain
@@ -31,21 +30,19 @@ import org.robolectric.annotation.Config
 class HubConversationBridgeUnavailableTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val providerCalls = AtomicInteger()
-    private lateinit var platform: AndroidHubPlatform
     private lateinit var hub: ConversationHub
     private lateinit var bridge: HubConversationBridge
 
     @Before
     fun setUp() {
         val key = SshKey.generate("zeta-conv-unavailable-test")
-        platform =
-            AndroidHubPlatform(
-                app = app,
+        hub =
+            ConversationHub(
+                context = app,
                 keyFactory = { key },
                 keyStore = MemorySshKeyStore(),
                 attachHubBridges = false,
             )
-        hub = ConversationHub(platform)
         bridge =
             HubConversationBridge(
                 hub,
@@ -60,7 +57,7 @@ class HubConversationBridgeUnavailableTest {
     @After
     fun tearDown() {
         runCatching { bridge.close() }
-        runCatching { platform.shutdownHub() }
+        runCatching { hub.shutdownHub() }
     }
 
     @Test

@@ -147,7 +147,7 @@ class BridgeFocusTest {
     @Test
     fun choosePrefersControllingThenRecent() {
         val hub = Fixtures.readyHub(app)
-        val older = hub.current.overlay
+        val older = hub.current.overlay!!
         val newer = hub.client()
         fun choose(older: OverlayFocus) =
             TurnAlerts.choose(

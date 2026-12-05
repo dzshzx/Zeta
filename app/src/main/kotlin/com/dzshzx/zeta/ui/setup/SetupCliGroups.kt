@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EnvHealth
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InstallCli
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry

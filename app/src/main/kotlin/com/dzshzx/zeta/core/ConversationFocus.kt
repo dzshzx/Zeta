@@ -15,8 +15,11 @@ import kotlin.concurrent.thread
  * 每个对话一个，随对话在主线程上建好（不能等到组合里才建：快照里新建的状态在别处读会出错）。
  */
 @Stable
-internal class ConversationFocus(private val hub: ConversationHub, val conversation: Conversation) :
-    PhoneFocus(conversation.phone) {
+internal class ConversationFocus(
+    private val hub: ConversationHub,
+    val conversation: Conversation,
+    phone: PhoneTools,
+) : PhoneFocus(phone) {
     /** 这一轮刚结束、胶囊还停留着时的那句（“已完成”）；其余时候为 null。 */
     private val finishing: String?
         get() = hub.alerts.finishingText(this)

@@ -104,7 +104,7 @@ class PromptsCompactShots : ShotTest() {
     private fun withPrompts(hub: ConversationHub, open: PromptsUi.() -> Unit) =
         @Composable {
             val ui = remember {
-                PromptsUi(hub.prompts, hub.platform::toast, TextFieldState()).apply(open)
+                PromptsUi(hub.prompts, hub::toast, TextFieldState()).apply(open)
             }
             Scaffold {
                 ChatScreen(
