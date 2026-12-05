@@ -89,11 +89,13 @@ type Hub struct {
 	search   search                                  // 侧栏的搜索（search.go）
 	view     view                                    // 侧栏的分组和归档，算好的（Groups）
 
-	chat    *Chat                // 聊天窗格里的对话
-	conns   map[string]*chatConn // 各台给对话用的 serve 连接
-	bulks   map[string]*bulkLink // 各台取大块数据的 serve 连接（bulk.go）
-	remotes map[string]*Remote   // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
-	alerted func(Alert)          // 收提醒的（notify.go）
+	chat       *Chat                     // 聊天窗格里的对话
+	conns      map[string]*chatConn      // 各台给对话用的 serve 连接
+	bulks      map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
+	remotes    map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
+	modelLists map[modelKey]*ModelSource // 各台设备各工具的模型来源缓存（models.go）
+	modelSeq   uint64                    // 模型来源唯一键序号
+	alerted    func(Alert)               // 收提醒的（notify.go）
 
 	phoneCfg        chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
 	onConvEvent     func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
@@ -109,6 +111,8 @@ type Hub struct {
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
+	// Now 是模型缓存有效期使用的时钟（nil 时用 time.Now）；测试可替换。
+	Now func() time.Time
 	// bulkIdle 是取大块数据的连接闲多久关掉；测试里改短。
 	bulkIdle time.Duration
 	// reconnectRetry 是重连后 Reconnected 失败的重试间隔（nil 时走 defaultReconnectRetry）；测试里改短。
@@ -119,7 +123,8 @@ type Hub struct {
 func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 	return &Hub{settings: s, devices: gated{d}, run: safeWrap("hub.run", run), post: safeWrap("hub.post", post), hosts: s.Hosts(), pins: loadPins(s),
 		watches: map[string]io.Closer{}, problems: map[string]func() string{}, conns: map[string]*chatConn{}, remotes: map[string]*Remote{},
-		activity: map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
+		modelLists: map[modelKey]*ModelSource{},
+		activity:   map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
 		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle,
 		bg: map[string]*BackgroundSession{}, convs: map[*chat.Conversation]*convMeta{}}
 }
@@ -660,6 +665,7 @@ func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 		h.closeConn(x.ID)
 		h.closeBulk(x.ID)
 		delete(h.remotes, x.ID)
+		h.ForgetModels(x.ID)
 		if old.Via != x.Via || old.Key != x.Key || (old.Via == sshlink.ViaDebian && old.Target != x.Target) {
 			other := slices.DeleteFunc(h.connectedIDs(), func(id string) bool { return id == x.ID })
 			var dropDebian []string
@@ -717,6 +723,7 @@ func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	// 没存上时内存里已经删掉这台（见 setHosts）：订阅、对话和连接照样收掉
 	saveErr := h.setHosts(hosts)
 	h.unwatch(id)
+	h.ForgetModels(id)
 	h.Refresh()
 	if c := h.chat; c != nil && c.Backend == id {
 		h.closeChatWithReason("host_removed")

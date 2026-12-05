@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -363,7 +364,7 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 }
 
 type modelMenuCacheKey struct {
-	source         *modelSource
+	source         *hub.ModelSource
 	sourceGen      uint64
 	ready          bool
 	accountWorking bool
@@ -384,8 +385,8 @@ type modelMenuCache struct {
 func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	id := p.src.Backend
 	tool := p.tool()
-	s := a.modelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
-	s.useConversation(p)
+	s := a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
+	s.ObserveConversation(&p.harness, tool, p.state.Models)
 	key := "model/" + id
 	cacheKey := modelMenuCacheKey{
 		source:        s,
@@ -398,23 +399,16 @@ func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 		cacheKey.chosenSet = true
 	}
 	if s != nil {
-		key = s.key
-		cacheKey.sourceGen = s.gen
-		cacheKey.ready = s.ready
-		cacheKey.accountWorking = s.remote.AccountsFor(s.tool).Working() != ""
+		key = s.Key()
+		cacheKey.sourceGen = s.Gen()
+		cacheKey.ready = s.Ready()
+		cacheKey.accountWorking = s.AccountWorking()
 	}
 	var spec chat.ModelMenuSpec
 	if p.modelMenu.valid && p.modelMenu.key == cacheKey {
 		spec = p.modelMenu.spec
 	} else {
-		in := chat.ModelMenuInput{State: p.state, Tool: tool}
-		if s != nil {
-			in.Catalog = s.catalog
-			in.HarnessModels = s.harness.list
-			in.Ready = cacheKey.ready
-			in.AccountWorking = cacheKey.accountWorking
-		}
-		spec = chat.BuildModelMenu(in)
+		spec = s.BuildMenu(tool, p.state)
 		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
 	}
 	label := modelButtonLabel(spec)

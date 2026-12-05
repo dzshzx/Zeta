@@ -4,12 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/accounts"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // modelsFixture：这台的对话连接上，conv.prepare 由 prepared 推来要推的（拿到这次的对话名），别的方法照常答空；记下发来的方法。
@@ -88,5 +96,406 @@ func TestRemoteModelsStartFailure(t *testing.T) {
 	cancel()
 	if _, err := f2.hub.Remote(f2.id).ModelsFor(ctx, "/home/box", ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("到期：%v", err)
+	}
+}
+
+func newModelCacheHub(t *testing.T, run, post func(func())) (*Hub, *hubtest.Devices) {
+	t.Helper()
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	h := New(s, d, run, post)
+	h.Start()
+	return h, d
+}
+
+// 切换中转或编辑中转后 ModelRevision 递增，必须重建 ModelSource；晚到的旧回包只能落到旧对象，不能污染当前来源或别的设备。
+func TestModelSourceLateCatalogCannotReplaceCurrent(t *testing.T) {
+	var apply []func()
+	deferPost := false
+	h, d := newModelCacheHub(t, func(fn func()) { fn() }, func(fn func()) {
+		if deferPost {
+			apply = append(apply, fn)
+			return
+		}
+		fn()
+	})
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := h.AddHost("lab", "", d.Found("lab"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	otherRemote := h.Remote(y.ID)
+	catalog := `{"relay":"before"}`
+	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		switch c.Method {
+		case "config.models.read":
+			return json.RawMessage(catalog), nil
+		case "accounts.list":
+			return json.RawMessage(`{}`), nil
+		case "accounts.switch":
+			catalog = `{"relay":"after"}`
+		case "accounts.relay_save":
+			catalog = `{"relay":"after","models":[{"id":"new-id"}]}`
+		}
+		return nil, nil
+	})
+	d.Chat(y.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
+		return json.RawMessage(`{"relay":"other"}`), nil
+	})
+
+	deferPost = true
+	old := h.ModelSourceFor(x.ID, "", r, false)
+	other := h.ModelSourceFor(y.ID, "", otherRemote, false)
+	deferPost = false
+	r.AccountsFor("").SwitchRelay(coreapi.Relay{Name: "after"})
+	deferPost = true
+	switched := h.ModelSourceFor(x.ID, "", r, false)
+	deferPost = false
+	r.AccountsFor("").SaveRelay(accounts.EditRelayDraftFor("", coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
+	deferPost = true
+	current := h.ModelSourceFor(x.ID, "", r, false)
+
+	if len(apply) != 4 {
+		t.Fatalf("切换和编辑应该各启动一次新请求，两台设备共四个回包，拿到 %d 个", len(apply))
+	}
+	for i := len(apply) - 1; i >= 0; i-- {
+		apply[i]()
+	}
+	if old.Catalog().Relay != "before" || switched.Catalog().Relay != "after" {
+		t.Fatalf("测试没有收到新旧中转的回包：old=%+v switched=%+v", old.Catalog(), switched.Catalog())
+	}
+	if got := h.ModelSourceFor(y.ID, "", otherRemote, false); got != other || got.Catalog().Relay != "other" {
+		t.Fatal("另一台设备的中转回包被覆盖")
+	}
+	if got := h.ModelSourceFor(x.ID, "", r, false); got != current || len(got.Catalog().Models) != 1 || got.Catalog().Models[0].ID != "new-id" {
+		t.Fatalf("过时的中转回包污染了当前模型清单：%+v", got.Catalog())
+	}
+}
+
+// RPC 失败时不能当成已就绪；常规刷新在重试间隔内不重复请求，reopen 或到期后重试。
+func TestModelSourceFailedCatalogRetriesOnReopenAndRetryTTL(t *testing.T) {
+	syncFn := func(fn func()) { fn() }
+	h, d := newModelCacheHub(t, syncFn, syncFn)
+	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	h.Now = func() time.Time { return clock }
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	calls := 0
+	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method != "config.models.read" {
+			t.Fatalf("意外调用：%s", c.Method)
+		}
+		calls++
+		if calls <= 2 {
+			return nil, errors.New("temporary")
+		}
+		return json.RawMessage(`{"relay":"gw"}`), nil
+	})
+
+	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() {
+		t.Fatal("RPC 失败时不能标为就绪")
+	}
+	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 1 {
+		t.Fatalf("重试间隔内不应重复请求：ready=%v calls=%d", s.Ready(), calls)
+	}
+	// 到 ModelsRetry 后自动重试
+	clock = clock.Add(ModelsRetry)
+	if s := h.ModelSourceFor(x.ID, "", r, false); s.Ready() || calls != 2 {
+		t.Fatalf("到期后应重试一次：ready=%v calls=%d", s.Ready(), calls)
+	}
+	// reopen 立即重试
+	if s := h.ModelSourceFor(x.ID, "", r, true); !s.Ready() || s.Catalog().Relay != "gw" || calls != 3 {
+		t.Fatalf("重开时应重试读取模型来源：ready=%v relay=%q calls=%d", s.Ready(), s.Catalog().Relay, calls)
+	}
+}
+
+// 模型目录到期后原地更新（不换 ModelSource 指针）；中转切回订阅时换新 ModelHarness 防止旧对话清单回写；
+// 订阅原地续期时保留同一 ModelHarness。
+func TestModelSourceExpiresInPlaceAndHarnessTokenIsolation(t *testing.T) {
+	syncFn := func(fn func()) { fn() }
+	h, d := newModelCacheHub(t, syncFn, syncFn)
+	clock := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	h.Now = func() time.Time { return clock }
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := h.Remote(x.ID)
+	calls := 0
+	relayOn := true
+	d.Chat(x.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
+		calls++
+		if relayOn {
+			return json.RawMessage(fmt.Sprintf(`{"relay":"gw","models":[{"id":"model-%d"}]}`, calls)), nil
+		}
+		return json.RawMessage(`{"relay":"","models":[]}`), nil
+	})
+
+	first := h.ModelSourceFor(x.ID, "", r, false)
+	var oldConvToken *ModelHarness
+	first.ObserveConversation(&oldConvToken, "", []chat.ModelOption{{Value: "stale"}})
+	if len(first.HarnessModels()) != 0 {
+		t.Fatalf("中转生效时不应采纳对话自报清单：%+v", first.HarnessModels())
+	}
+
+	clock = clock.Add(ModelsTTL - time.Nanosecond)
+	if got := h.ModelSourceFor(x.ID, "", r, false); got != first || calls != 1 {
+		t.Fatalf("未过期不应重查：same=%v calls=%d", got == first, calls)
+	}
+
+	clock = clock.Add(time.Nanosecond)
+	second := h.ModelSourceFor(x.ID, "", r, false)
+	if second != first || calls != 2 || len(second.Catalog().Models) != 1 || second.Catalog().Models[0].ID != "model-2" {
+		t.Fatalf("到期应原地更新：same=%v calls=%d catalog=%+v", second == first, calls, second.Catalog())
+	}
+
+	// 从中转回到订阅（reopen=true 触发重读）：换新 ModelHarness，旧对话 token 不能写入
+	relayOn = false
+	third := h.ModelSourceFor(x.ID, "", r, true)
+	if third != first || third.Catalog().Relay != "" {
+		t.Fatalf("回到订阅应原地更新：same=%v catalog=%+v", third == first, third.Catalog())
+	}
+	third.ObserveConversation(&oldConvToken, "", []chat.ModelOption{{Value: "stale"}})
+	if len(third.HarnessModels()) != 0 {
+		t.Fatalf("切过中转后旧对话清单不应写回：%+v", third.HarnessModels())
+	}
+
+	// 新对话绑定当前订阅来源的 ModelHarness；订阅到期重查后仍保持同一实例
+	var newConvToken *ModelHarness
+	third.ObserveConversation(&newConvToken, "", nil)
+	clock = clock.Add(ModelsTTL)
+	fourth := h.ModelSourceFor(x.ID, "", r, false)
+	if fourth != third || calls != 4 {
+		t.Fatalf("订阅到期重查应原地更新：same=%v calls=%d", fourth == third, calls)
+	}
+	fourth.ObserveConversation(&newConvToken, "", []chat.ModelOption{{Value: "opus", ResolvedModel: "claude-opus-5-5"}})
+	if got := fourth.HarnessModels(); len(got) != 1 || got[0].Value != "opus" {
+		t.Fatalf("订阅原地重查后应仍接受活跃对话的清单：%+v", got)
+	}
+}
+
+// 工具描述声明目录即工具清单（caps.catalog_models）时，无中转且尚无对话自报清单时先拿目录顶上；
+// 中转、其他工具或已有对话自报清单时不覆盖。
+func TestModelSourceCatalogStandsInForHarnessModels(t *testing.T) {
+	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
+	for _, c := range []struct {
+		tool, relay string
+		had         []chat.ModelOption
+		want        []string
+	}{
+		{sessionproto.HarnessAgy, "", nil, []string{"gemini-4-neon"}},
+		{sessionproto.HarnessAgy, "r", nil, nil},
+		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-flash"}},
+		{sessionproto.HarnessClaude, "", nil, nil},
+	} {
+		s := &ModelSource{tool: c.tool, harness: &ModelHarness{list: c.had}}
+		s.setCatalog(coreapi.ModelCatalog{
+			Relay:  c.relay,
+			Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
+		}, nil, time.Now())
+		var got []string
+		for _, m := range s.HarnessModels() {
+			got = append(got, m.Value)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s relay=%q had=%v: got %v, want %v", c.tool, c.relay, c.had, got, c.want)
+		}
+	}
+
+	// 中转模型下拉保留原 ID 与显示名
+	s := &ModelSource{tool: sessionproto.HarnessClaude, harness: &ModelHarness{}}
+	s.setCatalog(coreapi.ModelCatalog{Relay: "r", Models: []coreapi.RelayModel{
+		{ID: "gpt-x", DisplayName: "GPT X"}, {ID: "claude-opus-5-5", DisplayName: "Opus"},
+	}}, nil, time.Now())
+	var got []string
+	for _, m := range s.BuildChoices() {
+		got = append(got, m.Value+"/"+m.ID+"/"+m.Label)
+	}
+	if want := []string{"gpt-x/gpt-x/GPT X", "claude-opus-5-5/claude-opus-5-5/Opus"}; !slices.Equal(got, want) {
+		t.Fatalf("BuildChoices = %v, want %v", got, want)
+	}
+}
+
+// ForgetModels 丢掉指定设备下所有工具的模型缓存，不动别的设备；SetDefaultModel 只在连接与版本匹配且值变化时更新并递增 Gen；
+// ModelLists 按对话清单→缓存工具清单→目录清单顺序返回且不触发网络请求。
+func TestModelSourceForgetSetDefaultAndModelLists(t *testing.T) {
+	syncFn := func(fn func()) { fn() }
+	h, d := newModelCacheHub(t, syncFn, syncFn)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := h.AddHost("lab", "", d.Found("lab"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rx, ry := h.Remote(x.ID), h.Remote(y.ID)
+	d.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" {
+			return json.RawMessage(`{"relay":"gw","model":"m1","models":[{"id":"m1","displayName":"Model One"}]}`), nil
+		}
+		return nil, nil
+	})
+	d.Chat(y.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" {
+			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+		}
+		return nil, nil
+	})
+
+	sxClaude := h.ModelSourceFor(x.ID, sessionproto.HarnessClaude, rx, false)
+	h.ModelSourceFor(x.ID, sessionproto.HarnessAgy, rx, false)
+	syClaude := h.ModelSourceFor(y.ID, sessionproto.HarnessClaude, ry, false)
+
+	genBefore := sxClaude.Gen()
+	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, rx, "m1")
+	if sxClaude.Gen() != genBefore {
+		t.Fatal("默认值未变不应递增 Gen")
+	}
+	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, rx, "m2")
+	if sxClaude.Catalog().Model != "m2" || sxClaude.Gen() != genBefore+1 {
+		t.Fatalf("SetDefaultModel 未更新：model=%q gen=%d", sxClaude.Catalog().Model, sxClaude.Gen())
+	}
+	// 用错 Remote 不生效
+	h.SetDefaultModel(x.ID, sessionproto.HarnessClaude, ry, "m3")
+	if sxClaude.Catalog().Model != "m2" {
+		t.Fatal("不匹配的 Remote 不应修改默认模型")
+	}
+
+	// ModelLists 不触发 RPC，按优先级拼出清单
+	lists := h.ModelLists(x.ID, sessionproto.HarnessClaude, []chat.ModelOption{{Value: "conv-m", DisplayName: "Conv M"}})
+	if len(lists) != 2 || lists[0][0].Value != "conv-m" || lists[1][0].Value != "m1" {
+		t.Fatalf("ModelLists = %+v", lists)
+	}
+
+	h.ForgetModels(x.ID)
+	if h.CachedModelSource(x.ID, sessionproto.HarnessClaude) != nil || h.CachedModelSource(x.ID, sessionproto.HarnessAgy) != nil {
+		t.Fatal("ForgetModels 应清掉该设备全部工具缓存")
+	}
+	if h.CachedModelSource(y.ID, sessionproto.HarnessClaude) != syClaude {
+		t.Fatal("ForgetModels 不应影响别的设备")
+	}
+}
+
+// Probe 通过临时 conv.prepare 探测工具模型清单，同时并发调用去重共用同一完成通道，探测成功后更新 HarnessModels 与 Gen。
+func TestModelSourceProbeDeduplicatesAndUpdatesHarness(t *testing.T) {
+	// 用独立主循环 goroutine 模拟真实并发调度（同 mobile.Core / 桌面窗口）
+	var loopMu sync.Mutex
+	var loopClosed bool
+	loopCh := make(chan func(), 64)
+	doneLoop := make(chan struct{})
+	go func() {
+		defer close(doneLoop)
+		for fn := range loopCh {
+			fn()
+		}
+	}()
+	post := func(fn func()) {
+		loopMu.Lock()
+		defer loopMu.Unlock()
+		if loopClosed {
+			return
+		}
+		loopCh <- fn
+	}
+	do := func(fn func()) {
+		ch := make(chan struct{})
+		post(func() {
+			fn()
+			close(ch)
+		})
+		<-ch
+	}
+	h, d := newModelCacheHub(t, func(fn func()) { go fn() }, post)
+	t.Cleanup(func() {
+		loopMu.Lock()
+		loopClosed = true
+		close(loopCh)
+		loopMu.Unlock()
+		<-doneLoop
+	})
+
+	var xID string
+	var r *Remote
+	do(func() {
+		x, err := h.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		xID = x.ID
+		r = h.Remote(xID)
+	})
+
+	prepareGate := make(chan struct{})
+	var prepareCalls atomic.Int32
+	d.Chat(xID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		switch c.Method {
+		case "config.models.read":
+			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+		case "conv.open":
+			pushAll(d.Chat(xID), hubtest.Recorded("open", c.Conv()))
+		case "conv.prepare":
+			prepareCalls.Add(1)
+			<-prepareGate
+			d.Chat(xID).Push(`{"type":"conv.state","conv":"` + c.Conv() + `","models":[{"value":"opus","resolvedModel":"claude-opus-5-5"}]}`)
+		}
+		return nil, nil
+	})
+
+	// 先并发拉取模型目录并等待 CatalogDone
+	var wg sync.WaitGroup
+	var s *ModelSource
+	var catWait <-chan struct{}
+	do(func() {
+		s = h.ModelSourceFor(xID, sessionproto.HarnessClaude, r, true)
+		catWait = s.CatalogDone()
+	})
+	if catWait != nil {
+		<-catWait
+	}
+
+	// 连续两次 Probe 复用同一个在途探测通道
+	var w1, w2 <-chan struct{}
+	do(func() {
+		w1 = s.Probe("/home/box")
+		w2 = s.Probe("/home/box")
+	})
+	if w1 == nil || w1 != w2 {
+		t.Fatalf("并发 Probe 应共用同一完成通道：w1=%v w2=%v", w1, w2)
+	}
+	// 同时多个阻塞调用方等待探测结束
+	for range 4 {
+		wg.Go(func() { <-w1 })
+	}
+	close(prepareGate)
+	wg.Wait()
+
+	var got []chat.ModelOption
+	var probing bool
+	var probeAgain <-chan struct{}
+	do(func() {
+		got = s.HarnessModels()
+		probing = s.Probing()
+		probeAgain = s.Probe("/home/box")
+	})
+	if probing || len(got) != 1 || got[0].Value != "opus" {
+		t.Fatalf("探测完成后状态不对：probing=%v models=%+v", probing, got)
+	}
+	if probeAgain != nil {
+		t.Fatal("已有工具模型清单后不应再次探测")
+	}
+	if n := prepareCalls.Load(); n != 1 {
+		t.Fatalf("conv.prepare 应只调用一次，实际 %d 次", n)
 	}
 }

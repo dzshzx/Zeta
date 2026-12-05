@@ -97,8 +97,8 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 	x.push(t, `"harness":"agy"`)
 	id := call[State](t, x.c, "state", nil).Devices[0].ID // 触发 modelMenu 启动 agy 的 ModelCatalog 查询
 	until(t, x.c, x.changed, func() bool {
-		s := x.c.comp().models[id+":agy"]
-		return s != nil && s.ready
+		s := x.c.hub.CachedModelSource(id, "agy")
+		return s != nil && s.Ready()
 	})
 	rawState := string(x.c.Call("state", nil))
 	if !strings.Contains(rawState, `"effort_levels":[]`) {
@@ -133,8 +133,8 @@ func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
 	x.push(t, `"harness":"agy","model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
 	id := call[State](t, x.c, "state", nil).Devices[0].ID
 	until(t, x.c, x.changed, func() bool {
-		s := x.c.comp().models[id+":agy"]
-		return s != nil && s.ready
+		s := x.c.hub.CachedModelSource(id, "agy")
+		return s != nil && s.Ready()
 	})
 	comp := composerOf(t, x.c)
 	if len(comp.Model.Orchestrators) != 2 || comp.Model.Orchestrators[0].Name != "Neon" || comp.Model.Orchestrators[1].Name != "Carbon" {

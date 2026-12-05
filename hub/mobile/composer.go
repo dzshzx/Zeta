@@ -43,7 +43,7 @@ import (
 // comp 是聊天页的输入栏，第一次用时建（核心 goroutine 上）。
 func (c *Core) comp() *composer {
 	if c.composer == nil {
-		c.composer = &composer{core: c, models: map[string]*modelSource{}}
+		c.composer = &composer{core: c}
 	}
 	return c.composer
 }
@@ -67,8 +67,9 @@ type composer struct {
 	taking bool   // 正在取撤回的那条
 	took   string // 取过的那条的 uuid
 
-	book   *draftBook
-	models map[string]*modelSource
+	book        *draftBook
+	harnessTool string
+	harness     *hub.ModelHarness
 }
 
 // upFile 是一个待发的文件：正在传、传好了（entry 是消息里带的主机路径）或没传成；图片另有缩小图（shrunk）。
@@ -455,6 +456,7 @@ func (m *composer) leave() {
 		m.save()
 	}
 	m.conv, m.files, m.images, m.problems, m.tooLarge, m.typing = nil, nil, nil, nil, false, false
+	m.harnessTool, m.harness = "", nil
 	// 取到一半就离开的对话，取的结果中枢不再交回来（RunChatThen）：标记不清的话换到哪个对话都当成还在取
 	m.taking, m.took = false, ""
 	m.setText("")
@@ -680,46 +682,7 @@ func (m *composer) typed(text string, caret int) SlashView {
 	return out
 }
 
-// ---- 模型（复用 hub 与 hub/chat 模型清单规则）----
-
-// modelSource 是一台设备一个工具（claude 或 agy）的模型来源：生效中转的目录（config.models.read）和工具报的清单。账号设置换了版本就换新的。
-type modelSource struct {
-	tool        string
-	revision    uint64
-	ready       bool
-	pending     bool
-	readAt      time.Time
-	catalog     coreapi.ModelCatalog
-	catalogOpts []chat.ModelOption
-	harness     []chat.ModelOption
-}
-
-func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
-	h := sessionproto.NormalizeHarness(tool)
-	key := hub.ModelListKey(backend, h)
-	acct := r.AccountsFor(h)
-	s := m.models[key]
-	if s == nil || s.revision != acct.ModelRevision() {
-		s = &modelSource{tool: h, revision: acct.ModelRevision()}
-		m.models[key] = s
-	}
-	if s.pending || hub.ModelCatalogFresh(s.ready, s.catalog, s.readAt, time.Now()) {
-		return s
-	}
-	s.pending = true
-	core, c := r.CoreFor(h), m.core
-	sshlink.Go("mobile.composer.modelCatalog", func() {
-		ctx, cancel := context.WithTimeout(context.Background(), hub.ModelsTimeout)
-		defer cancel()
-		catalog, err := core.ModelCatalog(ctx)
-		c.post(func() {
-			s.catalog, s.pending, s.readAt = catalog, false, time.Now()
-			s.catalogOpts = chat.CatalogModelOptions(catalog.Models)
-			s.ready = hub.ModelCatalogReady(catalog, err)
-		})
-	})
-	return s
-}
+// ---- 模型（复用 hub 模型缓存与 hub/chat 模型清单规则）----
 
 // Choice 是菜单里的一项（复用 hub/composer.Choice）。
 type Choice = comp.Choice
@@ -746,18 +709,12 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 		return out, "", nil, nil
 	}
 	h := sessionproto.NormalizeHarness(s.Harness)
-	src := m.source(backend, h, r)
-	if src.ready && src.catalog.Relay == "" && len(s.Models) > 0 {
-		src.harness = s.Models
+	if m.harnessTool != h {
+		m.harnessTool, m.harness = h, nil
 	}
-	spec := chat.BuildModelMenu(chat.ModelMenuInput{
-		State:          s,
-		Catalog:        src.catalog,
-		HarnessModels:  src.harness,
-		Tool:           h,
-		Ready:          src.ready,
-		AccountWorking: r.AccountsFor(h).Working() != "",
-	})
+	src := m.core.hub.ModelSourceFor(backend, h, r, m.harness == nil)
+	src.ObserveConversation(&m.harness, h, s.Models)
+	spec := src.BuildMenu(h, s)
 	out.Available = spec.Available
 	out.CanOpen = spec.CanOpen
 	out.Harness = spec.Harness
@@ -774,24 +731,7 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 // modelLists 返回用于解析模型显示名的有序候选列表（对话已报清单与已缓存的设备目录/清单），不触发新的网络请求。
 // 只能在核心 goroutine 上调用。
 func (c *Core) modelLists(backend string, s chat.State) [][]chat.ModelOption {
-	var lists [][]chat.ModelOption
-	if len(s.Models) > 0 {
-		lists = append(lists, s.Models)
-	}
-	if c.composer != nil && backend != "" {
-		h := sessionproto.NormalizeHarness(s.Harness)
-		if src := c.composer.models[hub.ModelListKey(backend, h)]; src != nil {
-			if len(src.harness) > 0 {
-				lists = append(lists, src.harness)
-			}
-			if len(src.catalogOpts) > 0 {
-				lists = append(lists, src.catalogOpts)
-			} else if len(src.catalog.Models) > 0 {
-				lists = append(lists, chat.CatalogModelOptions(src.catalog.Models))
-			}
-		}
-	}
-	return lists
+	return c.hub.ModelLists(backend, s.Harness, s.Models)
 }
 
 // convModelLists 返回对话 conv 的模型候选列表（核心 goroutine 上调用）。

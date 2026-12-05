@@ -2,8 +2,6 @@ package chatpage
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -11,117 +9,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/accounts"
-	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
-
-func TestLateCatalogCannotReplaceCurrentSource(t *testing.T) {
-	f := newFixture(t)
-	f.devices.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
-	hosts := f.withHosts(t, "box", "lab")
-	x, y := hosts[0], hosts[1]
-	// 两台设备的回包按相反顺序应用；box 另外还保留切换和保存前的回包。
-	var apply []func()
-	f.app.post = func(fn func()) { apply = append(apply, fn) }
-	r := f.hub.Remote(x.ID)
-	catalog := `{"relay":"before"}`
-	f.devices.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		switch c.Method {
-		case "config.models.read":
-			return json.RawMessage(catalog), nil
-		case "accounts.list":
-			return json.RawMessage(`{}`), nil
-		case "accounts.switch":
-			catalog = `{"relay":"after"}`
-		case "accounts.relay_save":
-			catalog = `{"relay":"after","models":[{"id":"new-id"}]}`
-		}
-		return nil, nil
-	})
-	otherRemote := f.hub.Remote(y.ID)
-	f.devices.Chat(y.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
-		return json.RawMessage(`{"relay":"other"}`), nil
-	})
-	old := f.app.modelSource(x.ID, r, false)
-	other := f.app.modelSource(y.ID, otherRemote, false)
-	r.AccountsFor("").SwitchRelay(coreapi.Relay{Name: "after"})
-	switched := f.app.modelSource(x.ID, r, false)
-	r.AccountsFor("").SaveRelay(accounts.EditRelayDraftFor("", coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
-	current := f.app.modelSource(x.ID, r, false)
-	if len(apply) != 4 {
-		t.Fatalf("切换和编辑应该各启动一次新请求，两台设备共四个回包，拿到 %d 个", len(apply))
-	}
-	for i := len(apply) - 1; i >= 0; i-- {
-		apply[i]()
-	}
-	if old.catalog.Relay != "before" || switched.catalog.Relay != "after" {
-		t.Fatal("测试没有收到新旧中转的回包")
-	}
-	if got := f.app.modelSource(y.ID, otherRemote, false); got != other || got.catalog.Relay != "other" {
-		t.Fatal("另一台设备的中转回包被覆盖")
-	}
-	if got := f.app.modelSource(x.ID, r, false); got != current || len(got.catalog.Models) != 1 || got.catalog.Models[0].ID != "new-id" {
-		t.Fatal("过时的中转回包污染了当前模型清单")
-	}
-}
-
-func TestFailedModelCatalogRetriesOnReopen(t *testing.T) {
-	f := newFixture(t)
-	f.devices.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
-	x := f.withHosts(t, "box")[0]
-	r := f.hub.Remote(x.ID)
-	calls := 0
-	f.devices.Chat(x.ID).OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-		if c.Method != "config.models.read" {
-			t.Fatalf("意外调用：%s", c.Method)
-		}
-		calls++
-		if calls == 1 {
-			return nil, errors.New("temporary")
-		}
-		return json.RawMessage(`{"relay":"gw"}`), nil
-	})
-	if s := f.app.modelSource(x.ID, r, false); s.ready {
-		t.Fatal("RPC 失败时不能当成 Claude Code 订阅")
-	}
-	if s := f.app.modelSource(x.ID, r, false); s.ready || calls != 1 {
-		t.Fatal("不应在每一帧重试")
-	}
-	if s := f.app.modelSource(x.ID, r, true); !s.ready || s.catalog.Relay != "gw" || calls != 2 {
-		t.Fatal("重开时应重试读取模型来源")
-	}
-}
-
-func TestRelayModelsExpire(t *testing.T) {
-	f := newFixture(t)
-	f.devices.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
-	x := f.withHosts(t, "box")[0]
-	r := f.hub.Remote(x.ID)
-	clock := now
-	f.app.now = func() time.Time { return clock }
-	calls := 0
-	f.devices.Chat(x.ID).OnCall(func(hubtest.Call) (json.RawMessage, error) {
-		calls++
-		return json.RawMessage(fmt.Sprintf(`{"relay":"gw","models":[{"id":"model-%d"}]}`, calls)), nil
-	})
-	first := f.app.modelSource(x.ID, r, false)
-	clock = now.Add(modelsTTL - time.Nanosecond)
-	if got := f.app.modelSource(x.ID, r, false); got != first {
-		t.Fatal("还没过期不应重查")
-	}
-	clock = now.Add(modelsTTL)
-	second := f.app.modelSource(x.ID, r, false)
-	if calls != 2 || len(second.catalog.Models) != 1 || second.catalog.Models[0].ID != "model-2" {
-		t.Fatal("过期后应更新仍在用的中转清单")
-	}
-	if second != first {
-		t.Fatal("同一来源到期重查应原地更新，不换对象（设备页见换了对象会重读默认值）")
-	}
-}
 
 func TestComposerUsesRelayModelIDs(t *testing.T) {
 	f := newChatFixture(t)
@@ -142,7 +34,7 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
 	// 空白对话停留到模型目录重读后，启动 Claude Code 仍能收下它报来的清单。
-	f.app.now = func() time.Time { return now.Add(modelsTTL) }
+	f.app.now = func() time.Time { return now.Add(hub.ModelsTTL) }
 	f.push(`"process":true,"models":` + uitest.ReportedModels)
 	if calls := f.sent("config.models.read"); len(calls) != 1 {
 		t.Fatalf("模型目录过期后未重读：%q", calls)
@@ -165,61 +57,6 @@ func TestComposerModelMenuSplitsOlder(t *testing.T) {
 	}
 	if n < 0 || n+1 >= len(texts) || texts[n+1] != "Opus 4.6" {
 		t.Fatalf("更多模型旁边没写选中的旧版本：%q", texts)
-	}
-}
-
-// 交给设备设置页的模型带上思考强度按它设的 ID：中转报的 ID 就是它自己（不论像不像 Claude 的完整 ID），名字用它报的。
-func TestDeviceModelChoicesRelayID(t *testing.T) {
-	s := &modelSource{harness: &harnessModels{}}
-	s.setCatalog(coreapi.ModelCatalog{Relay: "r", Models: []coreapi.RelayModel{
-		{ID: "gpt-x", DisplayName: "GPT X"}, {ID: "claude-opus-5-5", DisplayName: "Opus"},
-	}}, nil, time.Now())
-	var got []string
-	for _, m := range deviceModelChoices(s) {
-		got = append(got, m.Value+"/"+m.ID+"/"+m.Label)
-	}
-	if want := []string{"gpt-x/gpt-x/GPT X", "claude-opus-5-5/claude-opus-5-5/Opus"}; !slices.Equal(got, want) {
-		t.Fatalf("得到 %v，要 %v", got, want)
-	}
-}
-
-// 工具描述说模型目录就是工具自己的清单（caps.catalog_models）的，还没有对话报过清单时先拿目录当清单；
-// 走中转的、描述没这么说的、对话已经报过清单的都不拿。
-func TestCatalogStandsInForHarnessModels(t *testing.T) {
-	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
-	for _, c := range []struct {
-		tool, relay string
-		had         []chat.ModelOption
-		want        []string
-	}{
-		{sessionproto.HarnessAgy, "", nil, []string{"gemini-4-neon"}},
-		{sessionproto.HarnessAgy, "r", nil, nil},
-		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-flash"}},
-		{sessionproto.HarnessClaude, "", nil, nil},
-	} {
-		s := &modelSource{tool: c.tool, harness: &harnessModels{list: c.had}}
-		s.setCatalog(coreapi.ModelCatalog{Relay: c.relay, Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}},
-			nil, time.Now())
-		var got []string
-		for _, m := range s.harness.list {
-			got = append(got, m.Value)
-		}
-		if !slices.Equal(got, c.want) {
-			t.Errorf("%s 中转 %q 原有 %v：清单 %v，要 %v", c.tool, c.relay, c.had, got, c.want)
-		}
-	}
-}
-
-// 丢掉一台设备的模型来源时每种工具的都丢，别的设备的不动。
-func TestForgetModelsDropsBothHarnesses(t *testing.T) {
-	a := &Page{modelLists: map[string]*modelSource{
-		modelListKey("d", sessionproto.HarnessClaude): {},
-		modelListKey("d", sessionproto.HarnessAgy):    {},
-		modelListKey("e", sessionproto.HarnessClaude): {},
-	}}
-	a.ForgetModels("d")
-	if _, kept := a.modelLists[modelListKey("e", sessionproto.HarnessClaude)]; len(a.modelLists) != 1 || !kept {
-		t.Fatalf("modelLists = %v", a.modelLists)
 	}
 }
 
@@ -314,6 +151,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 	f := &chatFixture{fixture: newWindow(t, h, run, post, 860), answers: map[string]string{}}
 	f.devices, f.win = d, f.shell.window
 	f.app.now = func() time.Time { return now }
+	h.Now = func() time.Time { return f.app.now() }
 	h.Start()
 	uitest.ServeChats(f.devices, f.answers)
 	f.id = f.withHosts(t, "box")[0].ID
@@ -392,7 +230,7 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 	}
 }
 
-// SetDefaultModel 变更中转默认模型后，必须递增 source.gen 以刷新缓存的 ModelMenuSpec 按钮文案。
+// SetDefaultModel 变更中转默认模型后，必须递增 source.Gen 以刷新缓存的 ModelMenuSpec 按钮文案。
 func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f := newChatFixture(t)
 	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`

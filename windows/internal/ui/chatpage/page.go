@@ -62,9 +62,8 @@ type Page struct {
 	now   func() time.Time
 	shell Shell
 
-	pane       *chatPane               // 聊天窗格，跟着中枢的对话
-	drafts     *draftBook              // 各对话没发的输入（drafts.go），只在主线程访问
-	modelLists map[string]*modelSource // 各台设备的模型来源（models.go）
+	pane   *chatPane  // 聊天窗格，跟着中枢的对话
+	drafts *draftBook // 各对话没发的输入（drafts.go），只在主线程访问
 
 	path    pathAttach // 「输入路径」的对话框
 	prompts promptsUI  // 常用指令的对话框
