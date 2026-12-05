@@ -166,7 +166,8 @@ class ConversationNoticeTest {
         hub.foreground = true
         hub.foreground = false
         val again = statusNotification()!!
-        assertEquals(Notifier.CHANNEL_SERVICE, again.channelId)
+        assertEquals(Notifier.CHANNEL_ALERT, again.channelId)
+        assertEquals(Notifier.SILENT_GROUP, again.group)
         assertTrue(again.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
         assertFalse(focus(again)["enableFloat"]!!.jsonPrimitive.boolean)
     }

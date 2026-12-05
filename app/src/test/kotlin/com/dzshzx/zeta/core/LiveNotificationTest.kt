@@ -74,9 +74,9 @@ class LiveNotificationTest {
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertNull(n.shortCriticalText)
         assertEquals("执行中", focus(n)["aodTitle"]!!.jsonPrimitive.content)
-        // 进行中挂在前台服务的低重要度渠道上，天然静音不弹横幅，不进自动分组
-        assertEquals(Notifier.CHANNEL_SERVICE, n.channelId)
-        assertNull(n.group)
+        // 进行中走 CHANNEL_ALERT 以便 HyperOS 焦点插件渲染，靠静音组不出声不弹横幅
+        assertEquals(Notifier.CHANNEL_ALERT, n.channelId)
+        assertEquals(Notifier.SILENT_GROUP, n.group)
         assertEquals(
             AppVariant.current.notificationTitle("修 bug"),
             n.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
