@@ -30,8 +30,9 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	ctx := context.Background()
 	s := New(home).ForHarness("agy")
-	got, err := s.ReadAgySettings()
+	got, err := s.ReadAgySettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +48,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	sandbox := true
 	policy := "agent-decides"
 	httpURL := "http://127.0.0.1:8080"
-	updated, err := s.UpdateAgySettings(AgySettingsPatch{
+	updated, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		EnableTerminalSandbox: &sandbox,
 		ArtifactReviewPolicy:  &policy,
 		SandboxProxy:          &AgySandboxProxyPatch{HTTP: &httpURL},
@@ -70,7 +71,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	}
 
 	// 显式清除密码。
-	cleared, err := s.UpdateAgySettings(AgySettingsPatch{
+	cleared, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		SandboxProxy: &AgySandboxProxyPatch{ClearPassword: true},
 	})
 	if err != nil {
@@ -82,7 +83,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 
 	// 可信工作区更新后返回值必须立刻反映新列表；未传时保留原列表；传空切片时清空。
 	ws := []string{"/w/a", " /w/b ", "/w/a"}
-	withWS, err := s.UpdateAgySettings(AgySettingsPatch{TrustedWorkspaces: &ws})
+	withWS, err := s.UpdateAgySettings(ctx, AgySettingsPatch{TrustedWorkspaces: &ws})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +91,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatalf("expected updated TrustedWorkspaces returned immediately, got %+v", withWS.TrustedWorkspaces)
 	}
 	g1 := true
-	keptWS, err := s.UpdateAgySettings(AgySettingsPatch{UseG1Credits: &g1})
+	keptWS, err := s.UpdateAgySettings(ctx, AgySettingsPatch{UseG1Credits: &g1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +99,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatalf("expected TrustedWorkspaces preserved when nil, got %+v", keptWS)
 	}
 	emptyWS := []string{}
-	clearedWS, err := s.UpdateAgySettings(AgySettingsPatch{TrustedWorkspaces: &emptyWS})
+	clearedWS, err := s.UpdateAgySettings(ctx, AgySettingsPatch{TrustedWorkspaces: &emptyWS})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +304,11 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	s := New(home).ForHarness("agy").WithAgyCatalog(testOrchestratorCatalog)
-	got, err := s.ReadAgySettings()
+	ctx := context.Background()
+	s := NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) { return testOrchestratorCatalog(), nil },
+	}).ForHarness("agy")
+	got, err := s.ReadAgySettings(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +322,7 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 
 	// 单改 executorModel 不覆盖 planner；从未解析状态选 carbon 默认走 high。
-	updated, err := s.UpdateAgySettings(AgySettingsPatch{
+	updated, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{ExecutorModel: strPtr("gemini-4-carbon")},
 	})
 	if err != nil {
@@ -332,7 +336,7 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 
 	// 改 plannerModel 为 carbon，沿用原兼容 effort (medium)。
-	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-carbon")},
 	})
 	if err != nil {
@@ -343,7 +347,7 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 
 	// 单改 plannerEffort 为 low。
-	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerEffort: strPtr("low")},
 	})
 	if err != nil {
@@ -354,14 +358,14 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 
 	// 拒绝把 Orchestrator 预设设为 plannerModel。
-	if _, err := s.UpdateAgySettings(AgySettingsPatch{
+	if _, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-pro-orchestrator-neon")},
 	}); err == nil {
 		t.Fatal("expected orchestrator preset to be rejected as plannerModel")
 	}
 
 	// 置空 plannerModel 删除 planner，executor 保留；再置空 executorModel 删除顶层 orchestrator 键。
-	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("")},
 	})
 	if err != nil {
@@ -370,7 +374,7 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	if updated.Orchestrator.Planner != "" || updated.Orchestrator.Executor != "Gemini 4 Carbon (High)" {
 		t.Fatalf("after clearing planner: %+v", updated.Orchestrator)
 	}
-	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{ExecutorModel: strPtr("")},
 	})
 	if err != nil {
@@ -385,7 +389,7 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 	}
 
 	// 兼容旧式原始 planner/executor 字符串 patch。
-	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+	updated, err = s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{Planner: strPtr("Gemini 4 Neon (High)")},
 	})
 	if err != nil {
@@ -398,22 +402,25 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 
 func TestAgySettingsCatalogLoadedLazily(t *testing.T) {
 	home := t.TempDir()
+	ctx := context.Background()
 	calls := 0
-	s := New(home).ForHarness("agy").WithAgyCatalog(func() agystore.ModelCatalog {
-		calls++
-		return testOrchestratorCatalog()
-	})
-	if _, err := s.ReadAgySettings(); err != nil {
+	s := NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) {
+			calls++
+			return testOrchestratorCatalog(), nil
+		},
+	}).ForHarness("agy")
+	if _, err := s.ReadAgySettings(ctx); err != nil {
 		t.Fatal(err)
 	}
 	sandbox := true
-	if _, err := s.UpdateAgySettings(AgySettingsPatch{EnableTerminalSandbox: &sandbox}); err != nil {
+	if _, err := s.UpdateAgySettings(ctx, AgySettingsPatch{EnableTerminalSandbox: &sandbox}); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 0 {
 		t.Fatalf("expected 0 catalog loads when orchestrator untouched/empty, got %d", calls)
 	}
-	if _, err := s.UpdateAgySettings(AgySettingsPatch{
+	if _, err := s.UpdateAgySettings(ctx, AgySettingsPatch{
 		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-carbon")},
 	}); err != nil {
 		t.Fatal(err)

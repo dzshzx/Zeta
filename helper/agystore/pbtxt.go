@@ -10,7 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // Annotation 是 ~/.gemini/antigravity-cli/annotations/<id>.pbtxt 里 Zeta 用到的用户批注字段。
@@ -83,7 +83,7 @@ func writePbtxtField(agyDir, id, key, valueLiteral string) error {
 	path := filepath.Join(dir, id+".pbtxt")
 	existing, _ := os.ReadFile(path)
 	updated := replacePbtxtField(string(existing), key, valueLiteral)
-	return accounts.WriteFileAtomic(path, []byte(updated), 0o644)
+	return atomicfile.Write(path, []byte(updated), 0o644)
 }
 
 func replacePbtxtField(content, key, valueLiteral string) string {

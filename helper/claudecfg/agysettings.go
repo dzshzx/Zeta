@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -90,24 +91,24 @@ type AgySettingsPatch struct {
 type catalogLoader func() agystore.ModelCatalog
 
 // ReadAgySettings 读取 ~/.gemini/antigravity-cli/settings.json 的 Antigravity 专有设置。
-func (s *Store) ReadAgySettings() (AgySettings, error) {
+func (s *Store) ReadAgySettings(ctx context.Context) (AgySettings, error) {
 	path := agySettingsPath(s.home)
 	raw, err := s.readJSONMap(path)
 	if err != nil {
 		return AgySettings{}, err
 	}
-	return parseAgySettings(raw, s.AgyCatalog), nil
+	return parseAgySettings(raw, func() agystore.ModelCatalog { return s.agyCatalog(ctx) }), nil
 }
 
 // UpdateAgySettings 按 patch 局部更新 ~/.gemini/antigravity-cli/settings.json，保留未知字段。
-func (s *Store) UpdateAgySettings(patch AgySettingsPatch) (AgySettings, error) {
+func (s *Store) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch) (AgySettings, error) {
 	path := agySettingsPath(s.home)
 	var (
 		once sync.Once
 		cat  agystore.ModelCatalog
 	)
 	loadCatalog := func() agystore.ModelCatalog {
-		once.Do(func() { cat = s.AgyCatalog() })
+		once.Do(func() { cat = s.agyCatalog(ctx) })
 		return cat
 	}
 	var out AgySettings

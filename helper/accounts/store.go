@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -126,7 +127,7 @@ func (s QuotaStore) save(account string, snap Snapshot) error {
 	if err != nil {
 		return err
 	}
-	return WriteFileAtomic(s.path(account), data, 0o600)
+	return atomicfile.Write(s.path(account), data, 0o600)
 }
 
 // MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并（未取到窗口时保留旧值，沿用被拒状态并按 now 归零过期窗口）。

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -127,40 +128,41 @@ func TestDefaults(t *testing.T) {
 	home, c := newHost(t)
 	path := filepath.Join(home, ".claude", "settings.json")
 	write(t, path, `{"modelSettings":{"claude-opus-5-5":{"maxEffortLevel":"max"}},"autoCompactWindow":50000}`)
-	d, err := c.Defaults()
+	ctx := context.Background()
+	d, err := c.Defaults(ctx)
 	if err != nil || d.CompactWindow != 0 || len(d.Efforts) != 0 {
 		t.Fatalf("%+v %v", d, err)
 	}
-	if d, err = c.SetDefaultEffort("claude-opus-5-5", "xhigh"); err != nil || d.Efforts[0] != (ModelEffort{"claude-opus-5-5", "xhigh"}) {
+	if d, err = c.SetDefaultEffort(ctx, "claude-opus-5-5", "xhigh"); err != nil || d.Efforts[0] != (ModelEffort{"claude-opus-5-5", "xhigh"}) {
 		t.Fatalf("effort %+v %v", d, err)
 	}
-	if d, err = c.SetDefaultEffort("claude-opus-5-5", ""); err != nil || len(d.Efforts) != 0 {
+	if d, err = c.SetDefaultEffort(ctx, "claude-opus-5-5", ""); err != nil || len(d.Efforts) != 0 {
 		t.Fatalf("effort removed %+v %v", d, err)
 	}
 	if !strings.Contains(read(t, path), "maxEffortLevel") {
 		t.Error("other keys of the model dropped")
 	}
-	if _, err = c.SetDefaultEffort("claude-haiku-4-5", ""); err != nil || strings.Contains(read(t, path), "haiku") {
+	if _, err = c.SetDefaultEffort(ctx, "claude-haiku-4-5", ""); err != nil || strings.Contains(read(t, path), "haiku") {
 		t.Errorf("deleting unset effort created keys: %v", err)
 	}
-	if d, err = c.SetDefaultEffort("", "high"); err != nil || d.Effort != "high" {
+	if d, err = c.SetDefaultEffort(ctx, "", "high"); err != nil || d.Effort != "high" {
 		t.Errorf("top effort %+v", d)
 	}
-	if d, err = c.SetDefaultModel("opus"); err != nil || d.Model != "opus" {
+	if d, err = c.SetDefaultModel(ctx, "opus"); err != nil || d.Model != "opus" {
 		t.Errorf("model %+v", d)
 	}
-	if d, err = c.SetCompactWindow(400_000); err != nil || d.CompactWindow != 400_000 {
+	if d, err = c.SetCompactWindow(ctx, 400_000); err != nil || d.CompactWindow != 400_000 {
 		t.Errorf("window %+v", d)
 	}
-	if _, err = c.SetCompactWindow(50_000); err == nil {
+	if _, err = c.SetCompactWindow(ctx, 50_000); err == nil {
 		t.Error("tiny window accepted")
 	}
 	for _, mode := range []string{"acceptEdits", "bypassPermissions"} {
-		if d, err = c.SetDefaultPermissionMode(mode); err != nil || d.PermissionMode != mode {
+		if d, err = c.SetDefaultPermissionMode(ctx, mode); err != nil || d.PermissionMode != mode {
 			t.Errorf("set mode %q: %+v, %v", mode, d, err)
 		}
 	}
-	if d, err = c.SetDefaultModel(""); err != nil || d.Model != "" || strings.Contains(read(t, path), `"model"`) {
+	if d, err = c.SetDefaultModel(ctx, ""); err != nil || d.Model != "" || strings.Contains(read(t, path), `"model"`) {
 		t.Errorf("model removed %+v", d)
 	}
 }

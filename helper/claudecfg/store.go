@@ -24,7 +24,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -69,15 +68,26 @@ const defaultTimeout = time.Minute
 
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
-	home        string
-	lang        string                       // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
-	spec        *harnessSpec                 // specs 里的一份
-	loadCatalog func() agystore.ModelCatalog // 延迟加载 Antigravity 模型目录，见 WithAgyCatalog
+	home     string
+	lang     string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
+	spec     *harnessSpec      // specs 里的一份
+	opts     Options           // 外层注入的中转与探测回调
+	agyProbe *agyCatalogProber // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
 }
 
 // New 是家目录 home 下默认工具（harnessdef.Default）的配置。
 func New(home string) *Store {
-	return &Store{home: strings.TrimRight(home, "/"), spec: specs[harnessdef.Default]}
+	return NewWithOptions(home, Options{})
+}
+
+// NewWithOptions 是带外层回调选项的配置存储。
+func NewWithOptions(home string, opts Options) *Store {
+	return &Store{
+		home:     strings.TrimRight(home, "/"),
+		spec:     specs[harnessdef.Default],
+		opts:     opts,
+		agyProbe: newAgyCatalogProber(opts.ProbeAgyModels),
+	}
 }
 
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：
@@ -93,21 +103,6 @@ func (s *Store) ForHarness(harness string) *Store {
 	c := *s
 	c.spec = specs[harnessdef.For(harness)]
 	return &c
-}
-
-// WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
-func (s *Store) WithAgyCatalog(load func() agystore.ModelCatalog) *Store {
-	c := *s
-	c.loadCatalog = load
-	return &c
-}
-
-// AgyCatalog 返回已绑定的 Antigravity 模型目录；未绑定时返回空目录。
-func (s *Store) AgyCatalog() agystore.ModelCatalog {
-	if s.loadCatalog == nil {
-		return agystore.ModelCatalog{}
-	}
-	return s.loadCatalog()
 }
 
 // Harness 是这份配置所属的工具。

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -15,9 +16,10 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 	s := New(home).ForHarness("agy")
 	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 
+	ctx := context.Background()
 	// 省略 agentMode 时是 agy 的默认 auto
 	write(t, settingsFile, `{"model":"gemini-4-neon-high","effortLevel":"high","autoCompactWindow":400000}`)
-	d, err := s.Defaults()
+	d, err := s.Defaults(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +29,7 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 
 	// 显式设置 default 写 agentMode=""，toolPermission 不动
 	write(t, settingsFile, `{"toolPermission":"proceed-in-sandbox"}`)
-	if d, err = s.SetDefaultPermissionMode("default"); err != nil || d.PermissionMode != "default" {
+	if d, err = s.SetDefaultPermissionMode(ctx, "default"); err != nil || d.PermissionMode != "default" {
 		t.Fatalf("set default mode: %+v %v", d, err)
 	}
 	got := read(t, settingsFile)
@@ -39,10 +41,10 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 	}
 
 	// Claude 专有配置方法对 agy 必须拒绝且不写脏 settings.json
-	if _, err := s.SetDefaultEffort("", "high"); err == nil {
+	if _, err := s.SetDefaultEffort(ctx, "", "high"); err == nil {
 		t.Error("SetDefaultEffort should fail for agy")
 	}
-	if _, err := s.SetCompactWindow(300_000); err == nil {
+	if _, err := s.SetCompactWindow(ctx, 300_000); err == nil {
 		t.Error("SetCompactWindow should fail for agy")
 	}
 	if err := s.SetAutoMemory(false); err == nil {
@@ -84,19 +86,22 @@ func sampleAgyCatalog() agystore.ModelCatalog {
 
 func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	home := t.TempDir()
+	ctx := context.Background()
 	cat := sampleAgyCatalog()
-	s := New(home).ForHarness("agy").WithAgyCatalog(func() agystore.ModelCatalog { return cat })
+	s := NewWithOptions(home, Options{
+		ProbeAgyModels: func(context.Context, string) (agystore.ModelCatalog, error) { return cat, nil },
+	}).ForHarness("agy")
 	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 
 	// 兼容旧版变体 ID，并在下次保存时改写成原生展示名。
 	write(t, settingsFile, `{"model":"gemini-4-neon-xhigh"}`)
-	d, err := s.Defaults()
+	d, err := s.Defaults(ctx)
 	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "xhigh" {
 		t.Fatalf("legacy ID resolve = %+v, err=%v", d, err)
 	}
 
 	// 改档位：只改 model 键为原生展示名，不写 effortLevel / modelSettings。
-	d, err = s.SetDefaultEffort("", "low")
+	d, err = s.SetDefaultEffort(ctx, "", "low")
 	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "low" {
 		t.Fatalf("SetDefaultEffort(low) = %+v, err=%v", d, err)
 	}
@@ -111,7 +116,7 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	}
 
 	// 切到 Claude Opus 5.5：沿用当前 low 档位。
-	d, err = s.SetDefaultModel("claude-opus-5-5")
+	d, err = s.SetDefaultModel(ctx, "claude-opus-5-5")
 	if err != nil || d.Model != "claude-opus-5-5" || d.Effort != "low" {
 		t.Fatalf("SetDefaultModel(claude) = %+v, err=%v", d, err)
 	}
@@ -120,24 +125,24 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	}
 
 	// Claude 不支持 xhigh，必须拒绝。
-	if _, err := s.SetDefaultEffort("", "xhigh"); err == nil {
+	if _, err := s.SetDefaultEffort(ctx, "", "xhigh"); err == nil {
 		t.Fatal("Claude Opus 5.5 不应接受 xhigh")
 	}
 
 	// 切到不可调模型 Orchestrator：effort 置空，写入原生展示名；调档位拒绝。
-	d, err = s.SetDefaultModel("gemini-pro-orchestrator-neon")
+	d, err = s.SetDefaultModel(ctx, "gemini-pro-orchestrator-neon")
 	if err != nil || d.Model != "gemini-pro-orchestrator-neon" || d.Effort != "" {
 		t.Fatalf("SetDefaultModel(orchestrator) = %+v, err=%v", d, err)
 	}
 	if raw = read(t, settingsFile); !strings.Contains(raw, `"model": "Orchestrator (Neon)"`) {
 		t.Fatalf("Orchestrator 展示名不对：\n%s", raw)
 	}
-	if _, err := s.SetDefaultEffort("", "high"); err == nil {
+	if _, err := s.SetDefaultEffort(ctx, "", "high"); err == nil {
 		t.Fatal("不可调模型不应允许设置思考强度")
 	}
 
 	// 切回内置默认：删掉 model 键。
-	d, err = s.SetDefaultModel("")
+	d, err = s.SetDefaultModel(ctx, "")
 	if err != nil || d.Model != "" || d.Effort != "" {
 		t.Fatalf("SetDefaultModel(empty) = %+v, err=%v", d, err)
 	}
@@ -269,28 +274,29 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	write(t, settingsFile, `{"agentMode":"auto","toolPermission":"always-proceed","model":"m"}`)
 
-	d, err := s.Defaults()
+	ctx := context.Background()
+	d, err := s.Defaults(ctx)
 	if err != nil || d.PermissionMode != "auto" || d.ToolPermission != "always-proceed" {
 		t.Fatalf("读到 %+v %v，应为 auto、always-proceed", d, err)
 	}
 	for _, mode := range []string{"default", "acceptEdits", "plan", "auto"} {
-		if d, err = s.SetDefaultPermissionMode(mode); err != nil || d.PermissionMode != mode || d.ToolPermission != "always-proceed" {
+		if d, err = s.SetDefaultPermissionMode(ctx, mode); err != nil || d.PermissionMode != mode || d.ToolPermission != "always-proceed" {
 			t.Fatalf("改默认模式为 %s：%+v %v", mode, d, err)
 		}
 		if got := AgyToolPermissionFromSettings([]byte(read(t, settingsFile))); got != "always-proceed" {
 			t.Fatalf("改默认模式为 %s 动了 toolPermission：%s", mode, read(t, settingsFile))
 		}
 	}
-	if _, err := s.SetDefaultPermissionMode("bypassPermissions"); err == nil {
+	if _, err := s.SetDefaultPermissionMode(ctx, "bypassPermissions"); err == nil {
 		t.Fatal("agy 的默认模式不该收 bypassPermissions")
 	}
 
 	for _, perm := range harnessdef.Agy.Info().ToolPermissions {
-		if d, err = s.SetDefaultToolPermission(perm); err != nil || d.ToolPermission != perm || d.PermissionMode != "auto" {
+		if d, err = s.SetDefaultToolPermission(ctx, perm); err != nil || d.ToolPermission != perm || d.PermissionMode != "auto" {
 			t.Fatalf("改默认工具放行为 %s：%+v %v", perm, d, err)
 		}
 	}
-	if _, err := s.SetDefaultToolPermission("yolo"); err == nil {
+	if _, err := s.SetDefaultToolPermission(ctx, "yolo"); err == nil {
 		t.Fatal("不认识的工具放行取值应出错")
 	}
 	got := read(t, settingsFile)
@@ -300,10 +306,10 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 
 	// 没写 toolPermission 时读作 request-review；Claude Code 没有这一项
 	write(t, settingsFile, `{}`)
-	if d, err = s.Defaults(); err != nil || d.ToolPermission != "request-review" {
+	if d, err = s.Defaults(ctx); err != nil || d.ToolPermission != "request-review" {
 		t.Fatalf("没写时读到 %+v %v", d, err)
 	}
-	if _, err := New(home).SetDefaultToolPermission("strict"); err == nil {
+	if _, err := New(home).SetDefaultToolPermission(ctx, "strict"); err == nil {
 		t.Fatal("Claude Code 设默认工具放行应出错")
 	}
 }

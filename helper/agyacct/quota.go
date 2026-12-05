@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -165,10 +166,10 @@ func (s QuotaStore) save(fp string, snap accounts.Snapshot) error {
 	if err != nil {
 		return err
 	}
-	if err := accounts.WriteFileAtomic(s.slotPath(fp), data, 0o600); err != nil {
+	if err := atomicfile.Write(s.slotPath(fp), data, 0o600); err != nil {
 		return err
 	}
-	return accounts.WriteFileAtomic(s.activePath(), data, 0o600)
+	return atomicfile.Write(s.activePath(), data, 0o600)
 }
 
 // migrateQuotaSlot 在 OAuth 令牌刷新后把旧指纹的额度槽位迁移到新指纹，保留既有额度缓存。
@@ -191,7 +192,7 @@ func migrateQuotaSlot(home, oldFP, newFP string) {
 	}
 	c.Account = newKey
 	if updated, err := json.Marshal(c); err == nil {
-		if accounts.WriteFileAtomic(s.slotPath(newFP), updated, 0o600) == nil {
+		if atomicfile.Write(s.slotPath(newFP), updated, 0o600) == nil {
 			_ = accounts.Removed(oldPath)
 		}
 	}
@@ -203,7 +204,7 @@ func syncQuotaCache(home string) {
 	s := QuotaStore{Home: home}
 	if fp, _, ok := s.activeOAuth(); ok {
 		if data, err := os.ReadFile(s.slotPath(fp)); err == nil {
-			_ = accounts.WriteFileAtomic(s.activePath(), data, 0o600)
+			_ = atomicfile.Write(s.activePath(), data, 0o600)
 			return
 		}
 	}

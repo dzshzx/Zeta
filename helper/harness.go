@@ -11,7 +11,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"sync"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
@@ -40,10 +39,8 @@ type harness interface {
 
 	// launch 是起托管进程前对参数和环境的最后一步（在用中转时带上中转的设置）。不改传进来的 env。
 	launch(e *env, args []string, env map[string]string) ([]string, map[string]string)
-	// config 是 config.* 方法要用的配置 s（已经是这种工具的）：要在请求里按需取的东西绑上去（ctx 是这个请求的）。
-	config(ctx context.Context, s *claudecfg.Store) *claudecfg.Store
-	// relayModels 是配置 s 所属的这种工具在中转上的模型目录和默认模型（config.models 等）。
-	relayModels(s *claudecfg.Store) relayModelOps
+	// relayOps 是这种工具在中转上的模型目录与默认模型回调（注入给 claudecfg.Store）。
+	relayOps(home string) claudecfg.RelayOps
 	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存，
 	// 额度存了以后调 quotaChanged。
 	conversation(e *env, quotaChanged func()) *conv.Harness
@@ -207,14 +204,31 @@ func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]str
 	return launchArgs(e.tilde(), args), env
 }
 
-func (claudeHarness) config(_ context.Context, s *claudecfg.Store) *claudecfg.Store { return s }
+func toConfigCatalog(cat accounts.ModelCatalog) claudecfg.ModelCatalog {
+	models := make([]claudecfg.RelayModel, len(cat.Models))
+	for i, m := range cat.Models {
+		models[i] = claudecfg.RelayModel{
+			ID:                    m.ID,
+			DisplayName:           m.DisplayName,
+			SupportsEffort:        m.SupportsEffort,
+			SupportedEffortLevels: m.SupportedEffortLevels,
+		}
+	}
+	return claudecfg.ModelCatalog{Relay: cat.Relay, Model: cat.Model, Models: models}
+}
 
-func (claudeHarness) relayModels(s *claudecfg.Store) relayModelOps {
-	home := s.Home()
-	return relayModelOps{
-		readCatalog:     func(ctx context.Context) (accounts.ModelCatalog, error) { return accounts.ReadModelCatalog(ctx, home) },
-		defaultModel:    func(ctx context.Context) (string, error) { return accounts.RelayDefaultModel(ctx, home) },
-		setDefaultModel: func(ctx context.Context, v string) (bool, error) { return accounts.SetRelayDefaultModel(ctx, home, v) },
+func (claudeHarness) relayOps(home string) claudecfg.RelayOps {
+	return claudecfg.RelayOps{
+		Active: func() bool { return accounts.CurrentRelay(home) != "" },
+		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+			cat, err := accounts.ReadModelCatalog(ctx, home)
+			if err != nil {
+				return claudecfg.ModelCatalog{}, err
+			}
+			return toConfigCatalog(cat), nil
+		},
+		DefaultModel:    func(ctx context.Context) (string, error) { return accounts.RelayDefaultModel(ctx, home) },
+		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return accounts.SetRelayDefaultModel(ctx, home, v) },
 	}
 }
 
@@ -383,50 +397,18 @@ func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string
 	return args, env
 }
 
-// config 给 s 绑上按需探测的模型目录（新对话默认模型与思考强度读写共用，一个请求里最多探测一次；在用中转时不探测）。
-func (agyHarness) config(ctx context.Context, s *claudecfg.Store) *claudecfg.Store {
-	home := s.Home()
-	var once sync.Once
-	var cached agystore.ModelCatalog
-	return s.WithAgyCatalog(func() agystore.ModelCatalog {
-		once.Do(func() {
-			if agyacct.CurrentRelay(home) != "" {
-				return
+func (agyHarness) relayOps(home string) claudecfg.RelayOps {
+	return claudecfg.RelayOps{
+		Active: func() bool { return agyacct.CurrentRelay(home) != "" },
+		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+			cat, err := agyacct.ReadModelCatalog(ctx, home)
+			if err != nil {
+				return claudecfg.ModelCatalog{}, err
 			}
-			if cat, err := getAgyModelCatalog(ctx, home); err == nil {
-				cached = cat
-			}
-		})
-		return cached
-	})
-}
-
-// relayModels：不在用中转时模型目录取探测到的（s 上绑的，见 config），目录的默认模型取新对话默认值里的。
-func (agyHarness) relayModels(s *claudecfg.Store) relayModelOps {
-	home := s.Home()
-	return relayModelOps{
-		readCatalog: func(ctx context.Context) (accounts.ModelCatalog, error) {
-			out, err := agyacct.ReadModelCatalog(ctx, home)
-			if err != nil || out.Relay != "" {
-				return out, err
-			}
-			cat := s.AgyCatalog()
-			models := make([]accounts.RelayModel, len(cat.Models))
-			for i, m := range cat.Models {
-				supports := len(m.SupportedEffortLevels) > 0
-				models[i] = accounts.RelayModel{
-					ID:                    m.ID,
-					DisplayName:           m.DisplayName,
-					SupportsEffort:        &supports,
-					SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
-				}
-			}
-			// 用户级设置读不到时仍可列出模型，只是没有默认模型
-			d, _ := s.Defaults()
-			return accounts.ModelCatalog{Models: models, Model: d.Model}, nil
+			return toConfigCatalog(cat), nil
 		},
-		defaultModel:    func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
-		setDefaultModel: func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
+		DefaultModel:    func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
+		SetDefaultModel: func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
 	}
 }
 

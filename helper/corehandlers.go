@@ -53,7 +53,7 @@ func newCoreHandler(e *env, watch watchOptions) core.Handler {
 	m.HandleAsync("accounts.", accounts)
 	m.HandleAsync("quota.", accounts)
 	// 标「慢」的几个要跑 claude、连 MCP 服务器，十几秒到一分钟
-	m.HandleAsync("config.", configHandler{claudecfg.New(e.home)})
+	m.HandleAsync("config.", configHandler{newConfigStore(e.home)})
 	return &m
 }
 

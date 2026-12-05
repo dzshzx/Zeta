@@ -1,9 +1,11 @@
 package claudecfg
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -52,21 +54,45 @@ func defaultsOf(s *object) Defaults {
 	return d
 }
 
-// Defaults 读新对话的默认值。
-func (st *Store) Defaults() (Defaults, error) {
+// localDefaults 读本地 settings.json 中的新对话默认值（不含中转默认模型覆盖）。
+func (st *Store) localDefaults(ctx context.Context) (Defaults, error) {
 	s, err := st.readSettings()
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.defaults(st, s), nil
+	return st.spec.defaults(ctx, st, s), nil
 }
 
-func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
+func (st *Store) withEffectiveModel(ctx context.Context, fn func() (Defaults, error)) (Defaults, error) {
+	var model string
+	if ops := st.relayOps(); ops.DefaultModel != nil {
+		var err error
+		model, err = ops.DefaultModel(ctx)
+		if err != nil {
+			return Defaults{}, err
+		}
+	}
+	d, err := fn()
+	if err != nil {
+		return Defaults{}, err
+	}
+	if model != "" {
+		d.Model = model
+	}
+	return d, nil
+}
+
+// Defaults 读真实生效的新对话默认值（在用中转且中转设了默认模型时覆盖 Model）。
+func (st *Store) Defaults(ctx context.Context) (Defaults, error) {
+	return st.withEffectiveModel(ctx, func() (Defaults, error) { return st.localDefaults(ctx) })
+}
+
+func (st *Store) editDefaults(ctx context.Context, edit func(*object) error) (Defaults, error) {
 	s, err := st.updateSettings(edit)
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.defaults(st, s), nil
+	return st.spec.defaults(ctx, st, s), nil
 }
 
 // setOrDelete 把 key 设成 v，v 为 nil 时删掉。
@@ -78,39 +104,60 @@ func setOrDelete(o *object, key string, v any) {
 	}
 }
 
-// SetDefaultModel 设默认模型；空是删掉，回到内置默认。
-func (st *Store) SetDefaultModel(model string) (Defaults, error) {
-	return st.spec.setDefaultModel(st, model)
+// SetDefaultModel 设默认模型；在用中转时改写中转默认模型，否则改写用户级设置（空是删掉，回到内置默认）。
+func (st *Store) SetDefaultModel(ctx context.Context, model string) (Defaults, error) {
+	if ops := st.relayOps(); ops.SetDefaultModel != nil {
+		// 先读用户设置：读不了就什么都不写，不留下只改了中转的一半。
+		d, err := st.localDefaults(ctx)
+		if err != nil {
+			return Defaults{}, err
+		}
+		changed, err := ops.SetDefaultModel(ctx, model)
+		if err != nil {
+			return Defaults{}, err
+		}
+		if changed {
+			if trimmed := strings.TrimSpace(model); trimmed != "" {
+				d.Model = trimmed
+			}
+			return d, nil
+		}
+	}
+	return st.spec.setDefaultModel(ctx, st, model)
 }
 
-func (st *Store) claudeSetDefaultModel(model string) (Defaults, error) {
-	return st.editDefaults(func(s *object) error {
+func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defaults, error) {
+	return st.editDefaults(ctx, func(s *object) error {
 		setOrDelete(s, "model", optional(model))
 		return nil
 	})
 }
 
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
-func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
+func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, error) {
 	if !st.spec.Caps().ContextWindow {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
 		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(MinCompactWindow))
 	}
-	return st.editDefaults(func(s *object) error {
-		var v any
-		if tokens != 0 {
-			v = json.Number(strconv.FormatInt(tokens, 10))
-		}
-		setOrDelete(s, "autoCompactWindow", v)
-		return nil
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			var v any
+			if tokens != 0 {
+				v = json.Number(strconv.FormatInt(tokens, 10))
+			}
+			setOrDelete(s, "autoCompactWindow", v)
+			return nil
+		})
 	})
 }
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
-func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
-	return st.editDefaults(func(s *object) error { return st.spec.applyDefaultMode(s, mode) })
+func (st *Store) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error { return st.spec.applyDefaultMode(s, mode) })
+	})
 }
 
 // applyDefaultMode 把 Claude Code 设置 s 的默认权限模式设成 mode。
@@ -125,27 +172,31 @@ func applyDefaultMode(s *object, mode string) error {
 
 // SetDefaultToolPermission 设默认工具放行（settings.json 的 toolPermission，st.spec.Info().ToolPermissions 之一），其余键原样留着。
 // 工具没有这一项（harnessdef.Caps.ToolPermission）时出错。
-func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
+func (st *Store) SetDefaultToolPermission(ctx context.Context, value string) (Defaults, error) {
 	if !st.spec.Caps().ToolPermission {
 		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
 	}
 	if !slices.Contains(st.spec.Info().ToolPermissions, value) {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
-	return st.editDefaults(func(s *object) error {
-		s.set("toolPermission", value)
-		return nil
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.editDefaults(ctx, func(s *object) error {
+			s.set("toolPermission", value)
+			return nil
+		})
 	})
 }
 
 // SetDefaultEffort 设默认思考强度（level 为空是删掉）。model 是完整模型 ID 时改 modelSettings.<model>.effortLevel，和 /effort
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
-func (st *Store) SetDefaultEffort(model, level string) (Defaults, error) {
-	return st.spec.setDefaultEffort(st, model, level)
+func (st *Store) SetDefaultEffort(ctx context.Context, model, level string) (Defaults, error) {
+	return st.withEffectiveModel(ctx, func() (Defaults, error) {
+		return st.spec.setDefaultEffort(ctx, st, model, level)
+	})
 }
 
-func (st *Store) claudeSetDefaultEffort(model, level string) (Defaults, error) {
-	return st.editDefaults(func(s *object) error {
+func (st *Store) claudeSetDefaultEffort(ctx context.Context, model, level string) (Defaults, error) {
+	return st.editDefaults(ctx, func(s *object) error {
 		if model == "" {
 			setOrDelete(s, "effortLevel", optional(level))
 			return nil

@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const imageTestSID = "0a1b2c3d-0000-4000-8000-000000000001"
@@ -57,7 +58,7 @@ func TestArtifactKinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]string{"mockup.png": coreapi.ArtifactImage, "plan.md": coreapi.ArtifactMarkdown, "notes.txt": coreapi.ArtifactText, "dump.bin": coreapi.ArtifactBinary, "long.txt": coreapi.ArtifactText, "mixed.log": coreapi.ArtifactText} {
+	for name, want := range map[string]string{"mockup.png": sessionproto.ArtifactImage, "plan.md": sessionproto.ArtifactMarkdown, "notes.txt": sessionproto.ArtifactText, "dump.bin": sessionproto.ArtifactBinary, "long.txt": sessionproto.ArtifactText, "mixed.log": sessionproto.ArtifactText} {
 		if kinds[name].Kind != want {
 			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
 		}
@@ -89,17 +90,17 @@ func TestArtifactKinds(t *testing.T) {
 }
 
 // 产物的分组由核心按种类给：带位置的图片、能读成文字的、其余。没带位置的图片归其余（界面取不到图）。
-// 清单经 coreapi.ArtifactInfo 解出再编回来不丢字段：中枢和桌面版都经它拿清单。
+// 清单经 sessionproto.ArtifactInfo 解出再编回来不丢字段：中枢和桌面版都经它拿清单。
 func TestArtifactGroups(t *testing.T) {
 	_, _, _, kinds := artifactKindsFixture(t)
-	for name, want := range map[string]string{"mockup.png": coreapi.ArtifactGroupImage, "plan.md": coreapi.ArtifactGroupDocument, "notes.txt": coreapi.ArtifactGroupDocument,
-		"dump.bin": coreapi.ArtifactGroupOther, "long.txt": coreapi.ArtifactGroupDocument, "mixed.log": coreapi.ArtifactGroupDocument} {
+	for name, want := range map[string]string{"mockup.png": sessionproto.ArtifactGroupImage, "plan.md": sessionproto.ArtifactGroupDocument, "notes.txt": sessionproto.ArtifactGroupDocument,
+		"dump.bin": sessionproto.ArtifactGroupOther, "long.txt": sessionproto.ArtifactGroupDocument, "mixed.log": sessionproto.ArtifactGroupDocument} {
 		if kinds[name].Group != want {
 			t.Errorf("%s 的分组 = %q，应为 %q", name, kinds[name].Group, want)
 		}
 	}
-	if got := artifactGroup(ArtifactInfo{Kind: coreapi.ArtifactImage}); got != coreapi.ArtifactGroupOther {
-		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, coreapi.ArtifactGroupOther)
+	if got := artifactGroup(ArtifactInfo{Kind: sessionproto.ArtifactImage}); got != sessionproto.ArtifactGroupOther {
+		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, sessionproto.ArtifactGroupOther)
 	}
 	// 每个字段都有值的几份（长文字的开头一段太长，出错时不好看，不放进来）
 	list := []ArtifactInfo{kinds["mockup.png"], kinds["plan.md"], kinds["dump.bin"]}
@@ -126,14 +127,14 @@ func TestReadArtifactByKind(t *testing.T) {
 			t.Errorf("%s 不该带正文：%+v err=%v", name, got, err)
 		}
 	}
-	if got, err := ReadArtifact(agyDir, imageTestSID, "plan.md"); err != nil || got.Kind != coreapi.ArtifactMarkdown || got.Content != "# 计划\n正文" || got.Truncated {
+	if got, err := ReadArtifact(agyDir, imageTestSID, "plan.md"); err != nil || got.Kind != sessionproto.ArtifactMarkdown || got.Content != "# 计划\n正文" || got.Truncated {
 		t.Errorf("plan.md：%+v err=%v", got, err)
 	}
 	got, err := ReadArtifact(agyDir, imageTestSID, "long.txt")
-	if err != nil || got.Kind != coreapi.ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
+	if err != nil || got.Kind != sessionproto.ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
 		t.Errorf("long.txt：种类 %q，截断 %v，长度 %d，合法 UTF-8 %v，err=%v", got.Kind, got.Truncated, len(got.Content), utf8.ValidString(got.Content), err)
 	}
-	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != coreapi.ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
+	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != sessionproto.ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
 		t.Errorf("mixed.log：种类 %q，正文长 %d，合法 UTF-8 %v，err=%v", got.Kind, len(got.Content), utf8.ValidString(got.Content), err)
 	}
 }

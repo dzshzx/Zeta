@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -176,7 +177,7 @@ func (h *Host) SaveRelay(_ context.Context, in accounts.RelayInput) error {
 		}
 		if in.Key != "" {
 			kp := relayKeyPath(h.Home, in.Name)
-			if err := accounts.WriteFileAtomic(kp, []byte(in.Key+"\n"), 0o600); err != nil {
+			if err := atomicfile.Write(kp, []byte(in.Key+"\n"), 0o600); err != nil {
 				return locales.Err("errRelayWrite", "path", kp)
 			}
 		}
@@ -377,7 +378,7 @@ func writeRelayRecord(home string, rec relayRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := accounts.WriteFileAtomic(path, append(data, '\n'), 0o600); err != nil {
+	if err := atomicfile.Write(path, append(data, '\n'), 0o600); err != nil {
 		return locales.Err("errRelayWrite", "path", path)
 	}
 	return nil
@@ -501,7 +502,7 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 	if err != nil {
 		return err
 	}
-	return accounts.WriteFileAtomic(path, append(encoded, '\n'), 0o644)
+	return atomicfile.Write(path, append(encoded, '\n'), 0o644)
 }
 
 func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {

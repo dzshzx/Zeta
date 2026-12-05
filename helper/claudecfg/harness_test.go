@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -24,17 +25,18 @@ func TestEveryHarnessHasASpec(t *testing.T) {
 
 // 工具没有的能力（harnessdef.Caps），对应的设置方法出错、不写文件。
 func TestMissingCapsRefuse(t *testing.T) {
+	ctx := context.Background()
 	for _, h := range harnessdef.All {
 		s := New(t.TempDir()).ForHarness(h.Name())
 		caps := h.Caps()
-		if _, err := s.SetCompactWindow(0); (err == nil) != caps.ContextWindow {
+		if _, err := s.SetCompactWindow(ctx, 0); (err == nil) != caps.ContextWindow {
 			t.Errorf("%s 设上下文窗口：%v", h.Name(), err)
 		}
 		if err := s.SetAutoMemory(true); (err == nil) != caps.AutoMemory {
 			t.Errorf("%s 设自动记忆：%v", h.Name(), err)
 		}
 		if !caps.ToolPermission {
-			if _, err := s.SetDefaultToolPermission("always-proceed"); err == nil {
+			if _, err := s.SetDefaultToolPermission(ctx, "always-proceed"); err == nil {
 				t.Errorf("%s 不该能设默认工具放行", h.Name())
 			}
 		}

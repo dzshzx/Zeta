@@ -13,7 +13,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -28,7 +27,7 @@ type ArtifactInfo struct {
 	Name       string `json:"name"`
 	Path       string `json:"path,omitempty"`
 	Kind       string `json:"kind"`
-	Group      string `json:"group"` // coreapi.ArtifactGroup* 之一，由种类定（artifactGroup）
+	Group      string `json:"group"` // sessionproto.ArtifactGroup* 之一，由种类定（artifactGroup）
 	Summary    string `json:"summary,omitempty"`
 	UserFacing bool   `json:"userFacing,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
@@ -91,7 +90,7 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 	}
 	head := readHead(path)
 	h := artifactHead{size: info.Size(), modTime: info.ModTime(), kind: artifactKind(name, head)}
-	if h.kind == coreapi.ArtifactMarkdown || h.kind == coreapi.ArtifactText {
+	if h.kind == sessionproto.ArtifactMarkdown || h.kind == sessionproto.ArtifactText {
 		h.preview = artifactPreview(head)
 	}
 	if r.heads == nil || len(r.heads) >= maxArtifactHeads {
@@ -133,7 +132,7 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 			Size:       info.Size(),
 			Preview:    head.preview,
 		}
-		if item.Kind == coreapi.ArtifactImage {
+		if item.Kind == sessionproto.ArtifactImage {
 			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name + "/" + artifactVersion(info)}
 		}
 		item.Group = artifactGroup(item)
@@ -172,7 +171,7 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 		buf = trimPartialRune(buf[:maxArtifactBytes])
 	}
 	head := trimPartialRune(buf[:min(len(buf), artifactHeadBytes)])
-	if out.Kind = artifactKind(name, head); out.Kind == coreapi.ArtifactMarkdown || out.Kind == coreapi.ArtifactText {
+	if out.Kind = artifactKind(name, head); out.Kind == sessionproto.ArtifactMarkdown || out.Kind == sessionproto.ArtifactText {
 		out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
 	}
 	return out, nil
@@ -240,26 +239,26 @@ func readHead(path string) []byte {
 func artifactKind(name string, head []byte) string {
 	switch {
 	case sessionproto.ImageMime(head) != "":
-		return coreapi.ArtifactImage
+		return sessionproto.ArtifactImage
 	case !utf8.Valid(head) || strings.IndexByte(string(head), 0) >= 0:
-		return coreapi.ArtifactBinary
+		return sessionproto.ArtifactBinary
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown":
-		return coreapi.ArtifactMarkdown
+		return sessionproto.ArtifactMarkdown
 	}
-	return coreapi.ArtifactText
+	return sessionproto.ArtifactText
 }
 
 // artifactGroup 是产物在界面上归哪一组（界面按它把产物分成几块画，组内保持清单的顺序）：带着取图位置的图片、能读成文字的、其余。
 func artifactGroup(a ArtifactInfo) string {
 	switch {
-	case a.Kind == coreapi.ArtifactImage && a.Image != nil:
-		return coreapi.ArtifactGroupImage
-	case a.Kind == coreapi.ArtifactMarkdown || a.Kind == coreapi.ArtifactText:
-		return coreapi.ArtifactGroupDocument
+	case a.Kind == sessionproto.ArtifactImage && a.Image != nil:
+		return sessionproto.ArtifactGroupImage
+	case a.Kind == sessionproto.ArtifactMarkdown || a.Kind == sessionproto.ArtifactText:
+		return sessionproto.ArtifactGroupDocument
 	}
-	return coreapi.ArtifactGroupOther
+	return sessionproto.ArtifactGroupOther
 }
 
 // trimPartialRune 去掉 buf 末尾被截断的半个字（最多 3 字节）；末尾本来就是坏字节的不动，留给 utf8.Valid 判成二进制。

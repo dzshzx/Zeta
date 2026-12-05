@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestArtifactsListReadAndSecurity(t *testing.T) {
@@ -64,7 +64,7 @@ func TestArtifactReaderRereadsHeadOnlyWhenFileChanged(t *testing.T) {
 	preview := func() string {
 		t.Helper()
 		list := r.List(agyDir, sessionID)
-		if len(list) != 1 || list[0].Kind != coreapi.ArtifactMarkdown {
+		if len(list) != 1 || list[0].Kind != sessionproto.ArtifactMarkdown {
 			t.Fatalf("产物清单不对：%+v", list)
 		}
 		return list[0].Preview

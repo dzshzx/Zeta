@@ -31,6 +31,7 @@ import (
 	"unicode"
 
 	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -375,7 +376,7 @@ func writeTarget(path string, settings any) error {
 	if err != nil {
 		return err
 	}
-	if err := WriteFileAtomic(path, data, 0o600); err != nil {
+	if err := atomicfile.Write(path, data, 0o600); err != nil {
 		return locales.Err("errRelayWrite", "path", path)
 	}
 	return nil
@@ -395,7 +396,7 @@ func (h *Host) writeKey(settings, env map[string]any, name, key string) error {
 	case file == "":
 		return locales.Err("errRelayKeyReadOnly")
 	}
-	if err := WriteFileAtomic(file, []byte(key+"\n"), 0o600); err != nil {
+	if err := atomicfile.Write(file, []byte(key+"\n"), 0o600); err != nil {
 		return locales.Err("errRelayWrite", "path", file)
 	}
 	return nil
@@ -457,33 +458,4 @@ func keyShared(home string, relays []Relay, name, key string) bool {
 		}
 	}
 	return false
-}
-
-// WriteFileAtomic 先写同目录的临时文件（权限 mode）、落盘，再改名成 path；目录不在时按 0700 建。
-func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }

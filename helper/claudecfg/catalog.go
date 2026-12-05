@@ -1,0 +1,181 @@
+package claudecfg
+
+import (
+	"context"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+)
+
+// RelayModel 是中转或模型目录报的一个模型。
+type RelayModel struct {
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName"`
+	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
+}
+
+// ModelCatalog 是生效中转的名称、默认模型和可用模型列表。
+type ModelCatalog struct {
+	Relay  string       `json:"relay"`
+	Model  string       `json:"model"`
+	Models []RelayModel `json:"models"`
+}
+
+// RelayOps 注入当前工具的中转状态与模型操作（由外层按工具绑定，避免 claudecfg 反向依赖 accounts/agyacct）。
+// 任一回调为空时按无中转处理。
+type RelayOps struct {
+	Active          func() bool
+	ReadCatalog     func(ctx context.Context) (ModelCatalog, error)
+	DefaultModel    func(ctx context.Context) (string, error)
+	SetDefaultModel func(ctx context.Context, model string) (bool, error)
+}
+
+// Options 是建 Store 时由外层注入的可选能力（中转读写与 Antigravity 模型目录探测）。
+// 零值合法：未注入时只读写本地配置文件，不联网、不探测。
+type Options struct {
+	// Relay 返回指定工具在这台主机上的中转读写回调；nil 表示无中转。
+	Relay func(harness harnessdef.Harness, home string) RelayOps
+	// ProbeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；nil 时只读磁盘缓存。
+	ProbeAgyModels func(ctx context.Context, home string) (agystore.ModelCatalog, error)
+}
+
+const (
+	agyCatalogTTL          = 24 * time.Hour
+	agyCatalogProbeTimeout = 20 * time.Second
+)
+
+type agyProbeCall struct {
+	done chan struct{}
+	cat  agystore.ModelCatalog
+	err  error
+}
+
+// agyCatalogProber 负责按家目录去重 Antigravity 模型目录探测（同一 Store 及其派生副本共用）。
+type agyCatalogProber struct {
+	probe func(ctx context.Context, home string) (agystore.ModelCatalog, error)
+	mu    sync.Mutex
+	calls map[string]*agyProbeCall
+}
+
+func newAgyCatalogProber(probe func(ctx context.Context, home string) (agystore.ModelCatalog, error)) *agyCatalogProber {
+	return &agyCatalogProber{
+		probe: probe,
+		calls: map[string]*agyProbeCall{},
+	}
+}
+
+func (p *agyCatalogProber) get(ctx context.Context, home string) (agystore.ModelCatalog, error) {
+	if cat, ok := agystore.LoadModelCatalog(home, agyCatalogTTL); ok {
+		return cat, nil
+	}
+	if p == nil || p.probe == nil {
+		if stale, ok := agystore.LoadModelCatalog(home, 0); ok {
+			return stale, nil
+		}
+		return agystore.ModelCatalog{}, nil
+	}
+
+	p.mu.Lock()
+	if call, ok := p.calls[home]; ok {
+		p.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.cat, call.err
+		case <-ctx.Done():
+			return agystore.ModelCatalog{}, ctx.Err()
+		}
+	}
+	call := &agyProbeCall{done: make(chan struct{})}
+	p.calls[home] = call
+	p.mu.Unlock()
+
+	probeCtx, cancel := context.WithTimeout(context.Background(), agyCatalogProbeTimeout)
+	cat, err := p.probe(probeCtx, home)
+	cancel()
+	if err != nil || len(cat.Models) == 0 {
+		if stale, ok := agystore.LoadModelCatalog(home, 0); ok {
+			cat, err = stale, nil
+		}
+	}
+	call.cat, call.err = cat, err
+	close(call.done)
+
+	p.mu.Lock()
+	delete(p.calls, home)
+	p.mu.Unlock()
+
+	return cat, err
+}
+
+func (st *Store) relayOps() RelayOps {
+	if st.opts.Relay == nil {
+		return RelayOps{}
+	}
+	return st.opts.Relay(st.Harness(), st.Home())
+}
+
+func (st *Store) relayActive() bool {
+	ops := st.relayOps()
+	return ops.Active != nil && ops.Active()
+}
+
+// agyCatalog 按需返回 Antigravity 模型目录；当前处于中转模式时不探测，返回空目录。
+func (st *Store) agyCatalog(ctx context.Context) agystore.ModelCatalog {
+	if st.relayActive() {
+		return agystore.ModelCatalog{}
+	}
+	cat, err := st.agyProbe.get(ctx, st.Home())
+	if err != nil {
+		return agystore.ModelCatalog{}
+	}
+	return cat
+}
+
+// ModelCatalog 返回当前工具真实生效的模型目录与默认模型：
+// 在用中转时返回中转目录（中转未设默认模型时继承用户级默认模型）；不在用中转时按工具返回本地探测目录。
+func (st *Store) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
+	out := ModelCatalog{Models: []RelayModel{}}
+	if ops := st.relayOps(); ops.ReadCatalog != nil {
+		var err error
+		out, err = ops.ReadCatalog(ctx)
+		if err != nil {
+			return ModelCatalog{}, err
+		}
+		if out.Models == nil {
+			out.Models = []RelayModel{}
+		}
+	}
+	if out.Relay != "" {
+		if out.Model == "" {
+			// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
+			d, _ := st.localDefaults(ctx)
+			out.Model = d.Model
+		}
+		return out, nil
+	}
+	if st.spec.localModelCatalog != nil {
+		return st.spec.localModelCatalog(ctx, st), nil
+	}
+	return out, nil
+}
+
+func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
+	cat := st.agyCatalog(ctx)
+	models := make([]RelayModel, len(cat.Models))
+	for i, m := range cat.Models {
+		supports := len(m.SupportedEffortLevels) > 0
+		models[i] = RelayModel{
+			ID:                    m.ID,
+			DisplayName:           m.DisplayName,
+			SupportsEffort:        &supports,
+			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+		}
+	}
+	// 用户级设置读不到时仍可列出模型，只是没有默认模型
+	d, _ := st.localDefaults(ctx)
+	return ModelCatalog{Models: models, Model: d.Model}
+}

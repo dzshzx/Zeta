@@ -454,17 +454,17 @@ func (cl *Client) WatchActivity(ctx context.Context, watch bool) error {
 
 // 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
 const (
-	ArtifactImage    = "image"    // 图片：按 ArtifactInfo.Image 经 sessions.image 取
-	ArtifactMarkdown = "markdown" // Markdown 文字
-	ArtifactText     = "text"     // 别的文字
-	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
+	ArtifactImage    = sessionproto.ArtifactImage    // 图片：按 ArtifactInfo.Image 经 sessions.image 取
+	ArtifactMarkdown = sessionproto.ArtifactMarkdown // Markdown 文字
+	ArtifactText     = sessionproto.ArtifactText     // 别的文字
+	ArtifactBinary   = sessionproto.ArtifactBinary   // 认不出的二进制，不能预览
 )
 
 // 产物的分组（ArtifactInfo.Group），界面按它把产物分成几块画，组内保持清单的顺序；不认识的分组按 ArtifactGroupOther 处理。
 const (
-	ArtifactGroupImage    = "image"    // 带着取图位置（Image）的图片
-	ArtifactGroupDocument = "document" // 能读成文字的：Markdown 和别的文字
-	ArtifactGroupOther    = "other"    // 其余：认不出的文件
+	ArtifactGroupImage    = sessionproto.ArtifactGroupImage    // 带着取图位置（Image）的图片
+	ArtifactGroupDocument = sessionproto.ArtifactGroupDocument // 能读成文字的：Markdown 和别的文字
+	ArtifactGroupOther    = sessionproto.ArtifactGroupOther    // 其余：认不出的文件
 )
 
 // ArtifactInfo 是 Antigravity 会话的一份产物摘要。

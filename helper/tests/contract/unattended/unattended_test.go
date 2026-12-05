@@ -2,6 +2,7 @@
 package unattended
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -583,7 +584,7 @@ func TestDefaultsLiveWhereZetaReadsThem(t *testing.T) {
 	d.close()
 
 	store := claudecfg.New(f.home)
-	defaults, err := store.Defaults()
+	defaults, err := store.Defaults(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
