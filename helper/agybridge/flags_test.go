@@ -8,12 +8,14 @@ import (
 func TestParseArgsAndBuildACPArgs(t *testing.T) {
 	opts := parseArgs([]string{
 		"--cwd", "/work/app",
+		"--resume", "src-sid",
+		"--fork-session",
 		"--agent", "reviewer",
 		"--add-dir", "/extra/one",
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 	})
-	if opts.agent != "reviewer" || !opts.sandbox || len(opts.extraDirs) != 2 {
+	if opts.resume != "src-sid" || !opts.forkSession || opts.agent != "reviewer" || !opts.sandbox || len(opts.extraDirs) != 2 {
 		t.Fatalf("unexpected opts: %+v", opts)
 	}
 	got := buildACPArgs(opts.extraDirs, opts.agent, opts.sandbox)

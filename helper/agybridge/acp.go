@@ -197,7 +197,7 @@ func defaultRPCTimeout(method string) time.Duration {
 	switch method {
 	case "initialize":
 		return rpcTimeoutInitialize
-	case "session/new", "session/resume":
+	case "session/new", "session/resume", "session/fork":
 		return rpcTimeoutSessionOpen
 	case "session/set_config_option":
 		return rpcTimeoutSetConfig

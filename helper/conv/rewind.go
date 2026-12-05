@@ -35,7 +35,8 @@ type pendingRewind struct {
 
 // canRewind：现在能编辑、重新生成、删除一轮、还原代码或分支。这一轮已经结束，也没有别的事在等。
 func (c *Conversation) canRewind() bool {
-	if !c.def().Caps().Rewind {
+	caps := c.def().Caps()
+	if !caps.Rewind && !caps.Fork {
 		return false
 	}
 	return !c.busy && len(c.prompts) == 0 && c.rewind == nil && !c.loadingHistory && !c.blocked && len(c.queued) == 0

@@ -188,6 +188,7 @@ func (c *Conversation) interrupt() {
 		c.cancelQueued(m.uuid, true)
 	}
 	c.steering = false
+	c.steeringUUID = ""
 	c.interruptRequested = true
 	p.request(control("interrupt"), nil)
 	c.dismissPrompts()
@@ -207,14 +208,16 @@ func (c *Conversation) steer() {
 	if p == nil || !c.busy || len(c.queued) == 0 || c.steering {
 		return
 	}
+	targetUUID := c.queued[0].uuid
 	c.steering = true
+	c.steeringUUID = targetUUID
 	c.changed()
 	if !c.sendNow {
 		c.stopForSteer()
 		p.request(control("interrupt"), nil)
 		return
 	}
-	body := control("interrupt", "send_now", true, "message_uuid", c.queued[0].uuid)
+	body := control("interrupt", "send_now", true, "message_uuid", targetUUID)
 	p.request(body, func(r controlResponse) {
 		var answer struct {
 			SendNow string `json:"send_now"`
@@ -228,6 +231,7 @@ func (c *Conversation) steer() {
 			}
 		default: // nothing_waiting（已经开始了，或已被撤回）、出错
 			c.steering = false
+			c.steeringUUID = ""
 		}
 		c.changed()
 	})

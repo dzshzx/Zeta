@@ -3,6 +3,7 @@ package conv
 import (
 	"cmp"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -275,6 +276,7 @@ type initializeResponse struct {
 	Models                []json.RawMessage `json:"models"`
 	Commands              json.RawMessage   `json:"commands"`
 	CurrentPermissionMode string            `json:"current_permission_mode"`
+	Capabilities          []string          `json:"capabilities"`
 	// AllowAllLocked 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
 	AllowAllLocked *bool `json:"allow_all_locked"`
 }
@@ -291,6 +293,9 @@ func (c *Conversation) initialized(r controlResponse) {
 		}
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)
+		}
+		if slices.Contains(body.Capabilities, "interrupt_send_now_v1") {
+			c.sendNow = true
 		}
 		c.observeAllowAllLocked(body.AllowAllLocked)
 	}
@@ -363,6 +368,7 @@ func (c *Conversation) endTurnState() {
 	c.queued = nil
 	clear(c.recalling)
 	c.steering = false
+	c.steeringUUID = ""
 	c.busy = false
 	c.backgroundTasks = 0
 	c.tasks.ProcessEnded(c.deps.now())

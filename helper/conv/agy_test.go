@@ -107,7 +107,7 @@ func TestAgyHarnessSwitchBeforeStart(t *testing.T) {
 	}
 
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
-	if h.state(1, "harness") != "agy" || !strings.Contains(stringify(h.state(1, "mode")), "auto") || h.state(1, "can_rewind") != false {
+	if h.state(1, "harness") != "agy" || !strings.Contains(stringify(h.state(1, "mode")), "auto") || h.state(1, "can_rewind") != true {
 		t.Fatalf("切到 agy 后状态不对：harness=%v mode=%v rewind=%v",
 			h.state(1, "harness"), h.state(1, "mode"), h.state(1, "can_rewind"))
 	}
@@ -187,8 +187,8 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	}
 	u := h.item(1, "user", "执行计划")
 	a := h.item(1, "answer", "全部就绪")
-	if u["rewindable"] == true || a["forkable"] == true {
-		t.Fatalf("agy 条目不应标记可撤回或可分支：u=%v a=%v", u, a)
+	if u["rewindable"] == true || u["forkable"] != true {
+		t.Fatalf("agy 最后一轮应仅标记可分支不可撤回：u=%v", u)
 	}
 	uid, _ := u["id"].(string)
 	aid, _ := a["id"].(string)
@@ -198,11 +198,125 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	}{
 		{"conv.rewrite", map[string]any{"conv": "a", "target": uid, "text": "改"}},
 		{"conv.drop", map[string]any{"conv": "a", "target": uid}},
-		{"conv.fork", map[string]any{"conv": "a", "as": "b", "last": aid}},
 	} {
 		if err := callConvErr(t, h, call.method, call.params); err == nil {
 			t.Fatalf("agy 对话调用 %s 应当返回不支持错误", call.method)
 		}
+	}
+
+	// 再跑一轮：第一轮不再可分支（agy 不支持中间剪会话），只有最后一轮可分支
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第二步"})
+	h.feed(c, l, initLine(sid))
+	h.feed(c, l, answerLines("m3", "完成")...)
+	h.feed(c, l, resultOK)
+
+	u1 := h.item(1, "user", "执行计划")
+	u2 := h.item(1, "user", "第二步")
+	a2 := h.item(1, "answer", "完成")
+	if u1["forkable"] == true || u1["rewindable"] == true {
+		t.Fatalf("agy 非最后一轮不应标记可分支或可撤回：u1=%v", u1)
+	}
+	if u2["forkable"] != true || u2["rewindable"] == true {
+		t.Fatalf("agy 最后一轮应仅标记可分支：u2=%v", u2)
+	}
+	if err := callConvErr(t, h, "conv.fork", map[string]any{"conv": "a", "as": "mid", "last": aid}); err == nil {
+		t.Fatal("agy 从中间轮分支应当失败")
+	}
+
+	// 从最后一轮分支：保留 agy 引擎，发第一条消息时带 --resume <原会话> --fork-session 且不发 rewind_conversation
+	h.call(1, "conv.fork", map[string]any{"conv": "a", "as": "b", "last": a2["id"]})
+	b := h.conv(1, "b")
+	if h.clientState(1, "b")["harness"] != "agy" {
+		t.Fatalf("分支对话未继承 agy 引擎：%v", h.clientState(1, "b")["harness"])
+	}
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "分支里接着问"})
+	if len(h.starts) != 2 {
+		t.Fatalf("启动次数不对：%d", len(h.starts))
+	}
+	st := h.starts[1]
+	if st.Harness != "agy" {
+		t.Fatalf("分支启动引擎 = %q，应为 agy", st.Harness)
+	}
+	if args := strings.Join(st.Args, " "); !strings.Contains(args, "--resume "+sid+" --fork-session") {
+		t.Fatalf("agy 分支启动参数缺 --resume/--fork-session：%s", args)
+	}
+	bl := h.link(1)
+	if n := len(bl.lines("control_request/rewind_conversation")); n != 0 {
+		t.Fatalf("agy 分支不应发 rewind_conversation，发了 %d 次", n)
+	}
+	const sid2 = "22222222-3333-4444-5555-666666666666"
+	h.feed(b, bl, initLine(sid2))
+	h.feed(b, bl, answerLines("m4", "分支回答")...)
+	h.feed(b, bl, resultOK)
+	if h.clientState(1, "b")["session"] != sid2 || b.forkSource != sid {
+		t.Fatalf("分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "b")["session"], b.forkSource)
+	}
+	// 退出重连后直接 --resume 新会话号，不再带 --fork-session
+	bl.events.Exit(Exit{Code: 0})
+	h.settle(b)
+	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再问"})
+	if args := strings.Join(h.starts[2].Args, " "); !strings.Contains(args, "--resume "+sid2) || strings.Contains(args, "--fork-session") {
+		t.Fatalf("分支重连参数不对：%s", args)
+	}
+}
+
+func TestAgySteerViaSendNowAndConsecutiveQueue(t *testing.T) {
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "第一问"})
+	c, l := h.conv(1, "a"), h.link(0)
+	// initialize 应答带 interrupt_send_now_v1 时即刻识别 send_now 能力
+	initReqs := l.lines("control_request/initialize")
+	if len(initReqs) == 0 {
+		t.Fatal("未发出 initialize 控制请求")
+	}
+	initReqID := initReqs[0]["request_id"].(string)
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"capabilities":["interrupt_send_now_v1"]}}}`)
+
+	// 连续排队两条消息，先 steer 第一条，不应打断原轮次；第一条 started 后 steering 复位，允许继续 steer 第二条
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话一"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "插话二"})
+	h.call(1, "conv.steer", map[string]any{"conv": "a"})
+
+	reqs := l.lines("control_request/interrupt")
+	if len(reqs) != 1 {
+		t.Fatalf("interrupt 请求数 = %d，期望 1", len(reqs))
+	}
+	body1 := reqs[0]["request"].(map[string]any)
+	if body1["send_now"] != true || body1["message_uuid"] == nil {
+		t.Fatalf("第一次 steer 请求不对：%v", reqs[0])
+	}
+	u1 := body1["message_uuid"].(string)
+	h.feed(c, l,
+		`{"type":"control_response","response":{"subtype":"success","request_id":"`+reqs[0]["request_id"].(string)+`","response":{"send_now":"delivering"}}}`,
+		lifecycle(u1, "started"),
+	)
+	if h.state(1, "steering") != false {
+		t.Fatalf("插话一已 started 后 steering 应复位，实际 %v", h.state(1, "steering"))
+	}
+
+	// 继续 steer 第二条
+	h.call(1, "conv.steer", map[string]any{"conv": "a"})
+	reqs = l.lines("control_request/interrupt")
+	if len(reqs) != 2 {
+		t.Fatalf("第二次 steer 未发出 interrupt，请求数 = %d", len(reqs))
+	}
+	body2 := reqs[1]["request"].(map[string]any)
+	u2 := body2["message_uuid"].(string)
+	if u2 == u1 {
+		t.Fatalf("第二次 steer 应指向第二条排队消息，仍指向 %s", u1)
+	}
+	h.feed(c, l,
+		`{"type":"control_response","response":{"subtype":"success","request_id":"`+reqs[1]["request_id"].(string)+`","response":{"send_now":"delivering"}}}`,
+		lifecycle(u2, "started"),
+		resultOK,
+	)
+	got := h.texts(1)
+	if slices.Contains(got, "notice:已打断，先处理插话") {
+		t.Fatalf("并发 steering 不应提示已打断：%v", got)
+	}
+	if !slices.Contains(got, "user:插话一") || !slices.Contains(got, "user:插话二") {
+		t.Fatalf("插话消息未写入列表：%v", got)
 	}
 }
 
