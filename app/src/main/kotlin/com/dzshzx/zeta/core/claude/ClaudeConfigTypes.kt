@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.i18n.Strings
+import kotlinx.serialization.Serializable
 
 /*
  * 「Claude Code 配置」各页显示的东西：核心 config.* 方法的结果（docs/core.md「Claude Code 配置」，Go 里是 helper/claudecfg），
@@ -93,6 +94,7 @@ sealed interface SkillImport {
 
 // ---------- Subagent ----------
 
+@Serializable
 data class Subagent(
     /** 相对 ~/.claude/agents 的路径。 */
     val file: String,

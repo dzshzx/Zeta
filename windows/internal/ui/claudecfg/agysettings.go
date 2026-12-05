@@ -275,11 +275,14 @@ func (p *Page) saveAgySettings() {
 		return
 	}
 	s.working = true
-	current := s.load.replace()
+	inView, reportErr := s.load.replace(p)
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
 		return func() {
-			if !current() {
+			if !inView() {
+				if err != nil && reportErr() {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
 				return
 			}
 			p.agySet.working = false

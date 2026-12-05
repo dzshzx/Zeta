@@ -19,6 +19,7 @@ type permState struct {
 	data     *coreapi.Permissions
 	loadErr  string
 	slot     *async.Slot // 整页读取的单飞槽
+	writeGen uint64
 	working  bool
 	showMore bool
 	bulk     *bulkRequest
@@ -87,6 +88,7 @@ func (p *Page) reloadPermissions() {
 		s.slot = p.topScope().Slot()
 	}
 	pv := p.permView()
+	s.writeGen++
 	s.working = true
 	s.slot.GoTimeout(timeout, func(ctx context.Context) func() {
 		v, err := p.opts.Core.Permissions(ctx, pv)
@@ -102,6 +104,8 @@ func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView)
 		s.slot = p.topScope().Slot()
 	}
 	pv := p.permView()
+	s.writeGen++
+	g := s.writeGen
 	s.working = true
 	s.slot.Cancel()
 	current := s.slot.Pin()
@@ -109,6 +113,9 @@ func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView)
 		v, err := op(ctx, pv)
 		return func() {
 			if !current() {
+				if err != nil && done == nil && s.writeGen == g && p.scope.Alive() {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
 				return
 			}
 			p.finishPermissions(v, err, done)

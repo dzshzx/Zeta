@@ -733,3 +733,29 @@ func TestComposerDraftMovesToSession(t *testing.T) {
 	}
 	assertDraftImageBytes(t, y.c, "img-1", "abc")
 }
+
+// Core.Close() 后滞后到达的草稿与附件路由必须返回错误而非空指针 panic。
+func TestDraftsAndComposerRoutesReturnErrorAfterClose(t *testing.T) {
+	c, _ := newCore(t)
+	c.Close()
+	cases := []struct {
+		method string
+		params any
+	}{
+		{"drafts.image", map[string]string{"id": "img1"}},
+		{"drafts.save", map[string]any{"key": "s1", "text": "x"}},
+		{"drafts.rekey", map[string]string{"from": "a", "to": "b"}},
+		{"drafts.forget", map[string]any{"keys": []string{"s1"}}},
+		{"composer.upload", map[string]any{"backend": "local", "local": "/tmp/a", "name": "a"}},
+		{"composer.remove_upload", map[string]string{"backend": "local", "path": "/tmp/a"}},
+		{"composer.check_paths", map[string]any{"backend": "local", "paths": []string{"/tmp/a"}}},
+	}
+	for _, tc := range cases {
+		var gotErr error
+		raw, _ := json.Marshal(tc.params)
+		c.CallValueWith(tc.method, raw, func(_ any, err error) { gotErr = err })
+		if gotErr == nil {
+			t.Errorf("%s 在 Core.Close() 后应返回错误", tc.method)
+		}
+	}
+}

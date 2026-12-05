@@ -147,11 +147,14 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 // hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
-	current := p.hooks.load.replace()
+	inView, reportErr := p.hooks.load.replace(p)
 	p.async(func(ctx context.Context) func() {
 		v, err := do(ctx)
 		return func() {
-			if !current() {
+			if !inView() {
+				if err != nil && reportErr() {
+					p.failed(locales.ClaudecfgChangeFailed(), err)
+				}
 				return
 			}
 			p.hooks.working = false

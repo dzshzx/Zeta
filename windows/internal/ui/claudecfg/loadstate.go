@@ -11,9 +11,10 @@ import (
 // loadState 管配置子页首次读取与重试的状态：用单飞槽挡住晚到的旧请求，首次失败原地留错和重试，
 // 已有数据时再读失败走弹窗提示，不抹掉已有列表。
 type loadState struct {
-	slot   *async.Slot
-	loaded bool
-	err    string
+	slot     *async.Slot
+	writeGen uint64
+	loaded   bool
+	err      string
 }
 
 // bind 把读取槽绑定到当前子页的作用域，离页关闭时自动取消在途读取。
@@ -23,14 +24,18 @@ func (s *loadState) bind(sc *async.Scope) {
 
 // goLoad 开始一次只读读取：清掉上次原地错误并经单飞槽执行。
 func (s *loadState) goLoad(work func(ctx context.Context) func()) {
+	s.writeGen++
 	s.err = ""
 	s.slot.GoTimeout(timeout, work)
 }
 
-// replace 取消在途读取并返回当前代数守卫，供回传整份列表的写操作屏蔽晚到的旧读。
-func (s *loadState) replace() func() bool {
+// replace 取消在途读取并返回两个守卫：inView 守卫子页字段更新（离页或有更新读/写时失效），
+// reportErr 守卫离页后仍向 Page 报告该次已提交写操作的失败（仅在页关闭或被同页更新操作覆盖时失效）。
+func (s *loadState) replace(p *Page) (inView func() bool, reportErr func() bool) {
+	s.writeGen++
+	g := s.writeGen
 	s.slot.Cancel()
-	return s.slot.Pin()
+	return s.slot.Pin(), func() bool { return s.writeGen == g && p.scope.Alive() }
 }
 
 // succeed 标记已读到数据并清掉原地错误。

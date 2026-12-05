@@ -661,4 +661,53 @@ class BackgroundRunEventDrivenTest {
         assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
         assertEquals("s-bridge-rekey", records.record.lastRun?.sessionId)
     }
+
+    /** 回归：后台发送失败时，观测器的 `onSendDone(error)` 须先于状态收敛回调执行，保留真实失败原因且不误判成功。 */
+    @Test
+    fun backgroundSendFailurePreservesRealErrorBeforeStateChanged() {
+        val hub = Fixtures.readyHub(app)
+        val bridge = DeferredBackgroundBridge()
+        hub.attachConversationBridge(bridge)
+        val runner = ScheduleRunner(app, hub, nowMs = { 12_000L })
+        val records = MemoryRecords("发错保真")
+
+        // 先放一个带历史回答的已连接对话在 hub.current（模拟复用现有对话）
+        val existing = hub.current
+        existing.applyHubSession("s-keep")
+        existing.applyHubTurnFinished(stopped = false, text = "完成", answer = "上一轮旧回答")
+
+        assertNull(
+            runner.start(records, spec(newSession = false, sessionId = "s-keep"), manual = false),
+        )
+        assertSame(existing, bridge.lastConversation)
+
+        bridge.lastOnDone!!.invoke(null, "远端认证已失效")
+        assertFalse(runner.isRunning(records, "t1"))
+        assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
+        assertEquals("远端认证已失效", records.record.lastRun?.summary)
+    }
+
+    /** 回归：`hub.current` 被 `retireWhenIdle` 释放后留在 `current` 槽位时，`ScheduleRunner` 不得复用该已释放对象。 */
+    @Test
+    fun dispatchStartSkipsReleasedCurrentConversation() {
+        val hub = Fixtures.readyHub(app)
+        val bridge = DeferredBackgroundBridge()
+        hub.attachConversationBridge(bridge)
+        val runner = ScheduleRunner(app, hub, nowMs = { 13_000L })
+        val records = MemoryRecords("不复用已释放")
+
+        val retired = hub.current
+        retired.applyHubSession("s-retired")
+        retired.detachLocally()
+        assertTrue(retired.isReleased)
+
+        assertNull(
+            runner.start(
+                records,
+                spec(newSession = false, sessionId = "s-retired"),
+                manual = false,
+            ),
+        )
+        assertNull("命中已释放 current 时不应直接复用它发起后台发送", bridge.lastConversation)
+    }
 }

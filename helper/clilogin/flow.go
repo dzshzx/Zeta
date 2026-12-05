@@ -206,7 +206,9 @@ func (f *Flow) waitResult(run *loginRun) error {
 		f.end(run)
 		return locales.Err("errLoginCodeTimeout")
 	}
-	f.end(run)
+	if !f.end(run) {
+		return Problem{CodeNoLogin, locales.Err("errLoginEnded")}
+	}
 	if run.cmd.ProcessState == nil || run.cmd.ProcessState.ExitCode() != 0 {
 		return run.failure(locales.Err("errLoginFailed"))
 	}
@@ -312,7 +314,7 @@ func (r *loginRun) scanStream(rd io.Reader, scanURL, isErr bool) {
 			continue
 		}
 		lineBuf.WriteByte(b)
-		if b == '>' || b == ':' || b == ' ' {
+		if b == '>' || b == ' ' || b == '\t' || b == '\r' {
 			tryURL()
 		}
 	}

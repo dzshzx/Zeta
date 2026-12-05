@@ -705,13 +705,19 @@ class Conversation(
         sending = true
     }
 
-    /** 后台发送请求完成后清除发送中标记，必要时补记错误提示并在忙闲变化时触发状态收敛。 */
-    internal fun finishBackgroundSend(error: String?, recordErrorNotice: Boolean) {
+    /** 后台发送请求完成后清除发送中标记，必要时补记错误提示；返回忙闲状态是否变化（[notify] 为 true 时立即广播）。 */
+    internal fun finishBackgroundSend(
+        error: String?,
+        recordErrorNotice: Boolean,
+        notify: Boolean = true,
+    ): Boolean {
         val wasBusy = busy
         sending = false
         activeBackgroundEpoch = null
         if (error != null && recordErrorNotice) notice(Strings.coreConvNotSent(error))
-        if (wasBusy != busy) hub.onConversationStateChanged(this)
+        val changed = wasBusy != busy
+        if (notify && changed) hub.onConversationStateChanged(this)
+        return changed
     }
 
     /** 后台发送未能发起（如中枢未挂载）时记录错误提示。 */

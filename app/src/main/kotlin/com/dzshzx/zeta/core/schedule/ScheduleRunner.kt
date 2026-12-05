@@ -178,7 +178,7 @@ class ScheduleRunner(
             )
             return null
         }
-        val open = hub.findConversation(session)
+        val open = hub.findConversation(session)?.takeIf { !it.isReleased }
         if (open != null) {
             if (!idle(open)) {
                 releaseWakeLock(key)
