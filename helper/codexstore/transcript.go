@@ -55,15 +55,20 @@ type turnContextPayload struct {
 }
 
 type responseItemPayload struct {
-	Type      string          `json:"type"`
-	Role      string          `json:"role"`
-	Content   json.RawMessage `json:"content"`
-	Summary   json.RawMessage `json:"summary"`
-	CallID    string          `json:"call_id"`
-	Name      string          `json:"name"`
-	Arguments string          `json:"arguments"`
-	Input     json.RawMessage `json:"input"`
-	Output    json.RawMessage `json:"output"`
+	Type          string          `json:"type"`
+	Role          string          `json:"role"`
+	Content       json.RawMessage `json:"content"`
+	Summary       json.RawMessage `json:"summary"`
+	CallID        string          `json:"call_id"`
+	ID            string          `json:"id"`
+	Name          string          `json:"name"`
+	Arguments     string          `json:"arguments"`
+	Input         json.RawMessage `json:"input"`
+	Output        json.RawMessage `json:"output"`
+	Action        json.RawMessage `json:"action"`
+	Query         string          `json:"query"`
+	RevisedPrompt string          `json:"revised_prompt"`
+	Result        string          `json:"result"`
 }
 
 type eventMsgPayload struct {
@@ -71,7 +76,7 @@ type eventMsgPayload struct {
 	Message          string `json:"message"`
 	LastAgentMessage string `json:"last_agent_message"`
 	Info             *struct {
-		LastTokenUsage *tokenUsageFields `json:"last_token_usage"`
+		LastTokenUsage  *tokenUsageFields `json:"last_token_usage"`
 		TotalTokenUsage *tokenUsageFields `json:"total_token_usage"`
 	} `json:"info"`
 }
@@ -339,7 +344,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 				})
 			case "function_call", "custom_tool_call":
 				callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", seq+1))
-				input := decodeToolInput(ri.Arguments, ri.Input)
+				input := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
 				addEvent(map[string]any{
 					"type":      "assistant",
 					"timestamp": rl.Timestamp,
@@ -374,6 +379,89 @@ func ReadTimeline(path string) (*Timeline, error) {
 						},
 					},
 				})
+			case "web_search_call":
+				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-ws-%d", seq+1))
+				var act struct {
+					Type  string `json:"type"`
+					Query string `json:"query"`
+					URL   string `json:"url"`
+				}
+				if len(ri.Action) > 0 {
+					_ = json.Unmarshal(ri.Action, &act)
+				}
+				toolName := "web_search"
+				in := map[string]any{"query": cmp.Or(act.Query, ri.Query)}
+				if act.Type == "open_page" || act.Type == "openPage" {
+					toolName = "_fetch"
+					in = map[string]any{"url": cmp.Or(act.URL, ri.Query)}
+				}
+				addEvent(map[string]any{
+					"type":      "assistant",
+					"timestamp": rl.Timestamp,
+					"message": map[string]any{
+						"role":        "assistant",
+						"model":       currentModel,
+						"stop_reason": "tool_use",
+						"content": []any{
+							map[string]any{"type": "tool_use", "id": callID, "name": toolName, "input": in},
+						},
+					},
+				})
+			case "local_shell_call":
+				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-sh-%d", seq+1))
+				var act struct {
+					Command []string `json:"command"`
+					Workdir string   `json:"working_directory"`
+				}
+				if len(ri.Action) > 0 {
+					_ = json.Unmarshal(ri.Action, &act)
+				}
+				in := map[string]any{"command": strings.Join(act.Command, " ")}
+				if act.Workdir != "" {
+					in["workdir"] = act.Workdir
+				}
+				addEvent(map[string]any{
+					"type":      "assistant",
+					"timestamp": rl.Timestamp,
+					"message": map[string]any{
+						"role":        "assistant",
+						"model":       currentModel,
+						"stop_reason": "tool_use",
+						"content": []any{
+							map[string]any{"type": "tool_use", "id": callID, "name": "shell_command", "input": in},
+						},
+					},
+				})
+			case "image_generation_call":
+				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-img-%d", seq+1))
+				in := map[string]any{}
+				if ri.RevisedPrompt != "" {
+					in["revisedPrompt"] = ri.RevisedPrompt
+				}
+				addEvent(map[string]any{
+					"type":      "assistant",
+					"timestamp": rl.Timestamp,
+					"message": map[string]any{
+						"role":        "assistant",
+						"model":       currentModel,
+						"stop_reason": "tool_use",
+						"content": []any{
+							map[string]any{"type": "tool_use", "id": callID, "name": "image_generation", "input": in},
+						},
+					},
+				})
+				if ri.Result != "" {
+					addEvent(map[string]any{
+						"type":      "user",
+						"timestamp": rl.Timestamp,
+						"message": map[string]any{
+							"role": "user",
+							"content": []any{
+								map[string]any{"type": "tool_result", "tool_use_id": callID, "content": ri.Result},
+							},
+						},
+					})
+				}
 			}
 		}
 	}
@@ -447,27 +535,52 @@ func extractContentText(raw json.RawMessage) string {
 	return strings.TrimSpace(strings.Join(texts, "\n"))
 }
 
-func decodeToolInput(arguments string, rawInput json.RawMessage) map[string]any {
+func decodeToolInputFor(name, arguments string, rawInput json.RawMessage) map[string]any {
 	out := map[string]any{}
+	var rawStr string
 	if len(rawInput) > 0 {
 		if json.Unmarshal(rawInput, &out) == nil {
 			return out
 		}
-		var s string
-		if json.Unmarshal(rawInput, &s) == nil && s != "" {
-			if json.Unmarshal([]byte(s), &out) == nil {
+		if json.Unmarshal(rawInput, &rawStr) == nil && rawStr != "" {
+			if json.Unmarshal([]byte(rawStr), &out) == nil {
 				return out
 			}
-			return map[string]any{"input": s}
 		}
 	}
-	if arguments != "" {
+	if rawStr == "" && arguments != "" {
 		if json.Unmarshal([]byte(arguments), &out) == nil {
 			return out
 		}
-		return map[string]any{"input": arguments}
+		rawStr = arguments
 	}
-	return out
+	if rawStr == "" {
+		return out
+	}
+	switch name {
+	case "exec":
+		return map[string]any{"command": rawStr}
+	case "apply_patch":
+		m := map[string]any{"patch": rawStr}
+		if p := extractApplyPatchPath(rawStr); p != "" {
+			m["path"] = p
+		}
+		return m
+	default:
+		return map[string]any{"input": rawStr}
+	}
+}
+
+func extractApplyPatchPath(patch string) string {
+	for _, line := range strings.Split(patch, "\n") {
+		line = strings.TrimSpace(line)
+		for _, prefix := range []string{"*** Update File: ", "*** Add File: ", "*** Delete File: "} {
+			if p, ok := strings.CutPrefix(line, prefix); ok {
+				return strings.TrimSpace(p)
+			}
+		}
+	}
+	return ""
 }
 
 func decodeToolOutput(raw json.RawMessage) string {

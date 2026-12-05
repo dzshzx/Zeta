@@ -113,6 +113,17 @@ zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按�
 
     Copyright (c) 2026 MyGo contributors
 
+### github.com/klauspost/compress
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v1.20.5 | BSD-3-Clause | https://github.com/klauspost/compress |
+
+压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2012 The Go Authors. All rights reserved.
+    Copyright (c) 2019 Klaus Post. All rights reserved.
+
 ### github.com/pelletier/go-toml/v2
 
 | 版本 | 许可证 | 上游 |

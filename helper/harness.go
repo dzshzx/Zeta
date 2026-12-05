@@ -14,7 +14,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -22,6 +21,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -670,53 +670,34 @@ func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, 
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
 
-// codexHarness 是 Codex CLI（codex）的底座占位实现，由 Phase 2 接入 codexstore / codexacct / codexbridge。
+// codexHarness 是 Codex CLI（codex）的核心实现：会话存储由 helper/codexstore 管，账号与额度由 helper/codexacct 管，
+// 对话经 zeta-helper codex-bridge 起。
 type codexHarness struct{ harnessdef.Harness }
 
 var errCodexNotImplemented = errors.New("codex backend not yet implemented")
 
-type codexStubAccounts struct{}
-
-func (codexStubAccounts) List(context.Context) (accounts.State, error) { return accounts.State{}, nil }
-func (codexStubAccounts) Switch(context.Context, string) error         { return errCodexNotImplemented }
-func (codexStubAccounts) Save(context.Context) (string, error)         { return "", errCodexNotImplemented }
-func (codexStubAccounts) PrepareLogin(context.Context) (string, error) { return "", errCodexNotImplemented }
-func (codexStubAccounts) Remove(context.Context, string) error         { return errCodexNotImplemented }
-func (codexStubAccounts) SaveRelay(context.Context, accounts.RelayInput) error {
-	return errCodexNotImplemented
-}
-func (codexStubAccounts) RemoveRelay(context.Context, string) error { return errCodexNotImplemented }
-func (codexStubAccounts) RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error) {
-	return nil, errCodexNotImplemented
-}
-func (codexStubAccounts) LoginStart(context.Context) (any, error)          { return nil, errCodexNotImplemented }
-func (codexStubAccounts) LoginSubmit(context.Context, string) (any, error) { return nil, errCodexNotImplemented }
-func (codexStubAccounts) LoginCancel()                                     {}
-func (codexStubAccounts) LoginActive() bool                                { return false }
-func (codexStubAccounts) Logout(context.Context) error                     { return errCodexNotImplemented }
-
-type codexStubQuotaStore struct{}
-
-func (codexStubQuotaStore) Get() (*accounts.Snapshot, error) { return nil, nil }
-func (codexStubQuotaStore) Usage([]byte, time.Time) (accounts.Snapshot, bool, error) {
-	return accounts.Snapshot{}, false, nil
-}
-func (codexStubQuotaStore) Event([]byte, time.Time) (accounts.Snapshot, bool, error) {
-	return accounts.Snapshot{}, false, nil
+func (codexHarness) accounts(e *env, lang string) accountHost {
+	return codexacct.NewAccountHost(e.tilde(), lang, e.name, func() { endIdleHosted(e) })
 }
 
-func (codexHarness) accounts(*env, string) accountHost { return codexStubAccounts{} }
-
-func (h codexHarness) quota(*env) quotaBackend {
+func (h codexHarness) quota(e *env) quotaBackend {
+	home := e.tilde()
+	store := codexacct.NewQuotaStore(home)
 	return quotaBackend{
 		harness:      h.Name(),
-		store:        codexStubQuotaStore{},
-		currentRelay: func() string { return "" },
-		fetchUsage:   func(context.Context) (json.RawMessage, error) { return nil, nil },
+		store:        store,
+		currentRelay: func() string { return codexacct.CurrentRelay(home) },
+		loginStamp:   store.LoginStamp,
+		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+			if store.LoginStamp() == "" {
+				return nil, nil
+			}
+			return codexacct.QueryUsageJSON(ctx, home)
+		},
 	}
 }
 
-func (codexHarness) launch(_ *env, args []string, env map[string]string) ([]string, map[string]string) {
+func (codexHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
 	env = maps.Clone(env)
 	if env == nil {
 		env = map[string]string{}
@@ -724,16 +705,36 @@ func (codexHarness) launch(_ *env, args []string, env map[string]string) ([]stri
 	if exe, err := os.Executable(); err == nil && exe != "" {
 		env["ZETA_HELPER_BIN"] = exe
 	}
+	for k, v := range codexacct.ActiveRelayEnv(e.tilde()) {
+		if env[k] == "" {
+			env[k] = v
+		}
+	}
 	return args, env
 }
 
-func (codexHarness) relayOps(string) claudecfg.RelayOps { return claudecfg.RelayOps{} }
+func (codexHarness) relayOps(home string) claudecfg.RelayOps {
+	return claudecfg.RelayOps{
+		Active: func() bool { return codexacct.CurrentRelay(home) != "" },
+		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
+			cat, err := codexacct.ReadModelCatalog(ctx, home)
+			if err != nil {
+				return claudecfg.ModelCatalog{}, err
+			}
+			return toConfigCatalog(cat), nil
+		},
+		DefaultModel:    func(context.Context) (string, error) { return codexacct.RelayDefaultModel(home), nil },
+		SetDefaultModel: func(_ context.Context, v string) (bool, error) { return codexacct.SetRelayDefaultModel(home, v) },
+	}
+}
 
 func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	quota := h.quota(e)
+	cfgPath := codexstore.Dir(e.home) + "/config.toml"
 	return &conv.Harness{
-		Quota:      newQuotaSink(quota, quotaChanged),
-		QueryQuota: func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
+		DefaultMode: (&defaultModeCache{path: cfgPath, parse: claudecfg.CodexDefaultModeFromConfig}).get,
+		Quota:       newQuotaSink(quota, quotaChanged),
+		QueryQuota:  func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
 	}
 }
 
@@ -747,7 +748,9 @@ func (codexHarness) ownsProcess(argv [][]byte) bool {
 	return codexstore.IsCodexSessionCmdline(args)
 }
 
-func (codexHarness) debugLogs(e *env) (string, string) { return codexstore.Dir(e.home) + "/log", ".log" }
+func (codexHarness) debugLogs(e *env) (string, string) {
+	return codexstore.Dir(e.home) + "/log", ".log"
+}
 
 func (codexHarness) ownsRecord(path string) bool {
 	_, _, ok := codexstore.ParseTranscriptPath(path)

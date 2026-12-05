@@ -228,7 +228,7 @@ func parseOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &payload); err != nil {
-		return nil, locales.Err("errModelsBadJSON")
+		return nil, locales.Err("errModelsNotJSON")
 	}
 	out := make([]accounts.RelayModel, 0, len(payload.Data))
 	seen := map[string]bool{}
@@ -251,7 +251,7 @@ func parseOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 
 func validCodexRelay(in accounts.RelayInput) error {
 	if !validAccountName(in.Name) {
-		return locales.Err("errRelayNameInvalid")
+		return locales.Err("errAgyRelayName")
 	}
 	if in.BaseURL != "" {
 		if err := accounts.ValidBaseURL(in.BaseURL); err != nil {
@@ -262,7 +262,7 @@ func validCodexRelay(in accounts.RelayInput) error {
 		return err
 	}
 	if strings.ContainsAny(in.Key, "\r\n") {
-		return locales.Err("errRelayKeyInvalid")
+		return locales.Err("errRelayKey")
 	}
 	return nil
 }

@@ -579,7 +579,7 @@ func (h *Host) Remove(_ context.Context, name string) error {
 			return accounts.ErrMissing
 		}
 		if snap.Current != nil && snap.Current.Name == name {
-			return locales.Err("errAccountInUse")
+			return locales.Err("errAgyAccountInUse")
 		}
 		if !accounts.Removed(authSlotPath(h.Home, name)) {
 			return locales.Err("errRelayWrite", "path", authSlotPath(h.Home, name))

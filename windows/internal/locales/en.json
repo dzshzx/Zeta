@@ -346,6 +346,8 @@
   "aboutCreditKatexFonts": "KaTeX fonts",
   "aboutCreditKatex": "Fonts for math (OFL-1.1)",
   "aboutCreditWazero": "Runs RaTeX's WebAssembly (Apache-2.0)",
+  "aboutCreditCompress": "Decompresses Codex zstd session transcripts (BSD-3-Clause)",
+  "aboutCreditGoToml": "Reads and writes Codex config.toml (MIT)",
   "trayOpen": "Open Zeta",
   "commonDelete": "Delete",
   "commonOk": "OK",

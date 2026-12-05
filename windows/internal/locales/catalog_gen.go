@@ -5103,6 +5103,34 @@ func (msgs Messages) AboutCreditWazero() string {
 	return Catalog.Format(msgs.locale, "aboutCreditWazero", nil)
 }
 
+// AboutCreditCompress says "用于解压 Codex zstd 会话记录的压缩库（BSD-3-Clause）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 klauspost/compress 的介绍。
+func AboutCreditCompress() string { return In(i18n.Locale()).AboutCreditCompress() }
+
+// AboutCreditCompress says "用于解压 Codex zstd 会话记录的压缩库（BSD-3-Clause）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 klauspost/compress 的介绍。
+func (msgs Messages) AboutCreditCompress() string {
+	return Catalog.Format(msgs.locale, "aboutCreditCompress", nil)
+}
+
+// AboutCreditGoToml says "用于读写 Codex config.toml 的 TOML 库（MIT）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 go-toml 的介绍。
+func AboutCreditGoToml() string { return In(i18n.Locale()).AboutCreditGoToml() }
+
+// AboutCreditGoToml says "用于读写 Codex config.toml 的 TOML 库（MIT）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 go-toml 的介绍。
+func (msgs Messages) AboutCreditGoToml() string {
+	return Catalog.Format(msgs.locale, "aboutCreditGoToml", nil)
+}
+
 // TrayOpen says "打开 Zeta"
 // in the language the app shows.
 //

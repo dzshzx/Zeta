@@ -2018,6 +2018,14 @@
   "@aboutCreditWazero": {
     "description": "关于页鸣谢里 wazero 的介绍。"
   },
+  "aboutCreditCompress": "用于解压 Codex zstd 会话记录的压缩库（BSD-3-Clause）",
+  "@aboutCreditCompress": {
+    "description": "关于页鸣谢里 klauspost/compress 的介绍。"
+  },
+  "aboutCreditGoToml": "用于读写 Codex config.toml 的 TOML 库（MIT）",
+  "@aboutCreditGoToml": {
+    "description": "关于页鸣谢里 go-toml 的介绍。"
+  },
   "trayOpen": "打开 Zeta",
   "@trayOpen": {
     "description": "托盘图标右键菜单里把窗口叫回来的那一项。"

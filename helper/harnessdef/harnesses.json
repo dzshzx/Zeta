@@ -559,7 +559,27 @@
           "common": true
         },
         {
+          "name": "exec",
+          "label": "执行命令",
+          "label_code": "harnessToolBash"
+        },
+        {
           "name": "shell",
+          "label": "执行命令",
+          "label_code": "harnessToolBash"
+        },
+        {
+          "name": "shell_command",
+          "label": "执行命令",
+          "label_code": "harnessToolBash"
+        },
+        {
+          "name": "write_stdin",
+          "label": "管理任务",
+          "label_code": "harnessToolManageTask"
+        },
+        {
+          "name": "js_repl",
           "label": "执行命令",
           "label_code": "harnessToolBash"
         },
@@ -569,7 +589,57 @@
           "label_code": "harnessToolEdit"
         },
         {
+          "name": "wait_agent",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "wait",
+          "label": "管理任务",
+          "label_code": "harnessToolManageTask"
+        },
+        {
+          "name": "list_agents",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "followup_task",
+          "label": "发送消息",
+          "label_code": "harnessToolSendMessage"
+        },
+        {
+          "name": "send_input",
+          "label": "发送消息",
+          "label_code": "harnessToolSendMessage"
+        },
+        {
+          "name": "resume_agent",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "close_agent",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "interrupt_agent",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "sleep",
+          "label": "定时计划",
+          "label_code": "harnessToolSchedule"
+        },
+        {
           "name": "request_user_input",
+          "label": "向用户提问",
+          "label_code": "harnessToolAsk"
+        },
+        {
+          "name": "request_user_input_async",
           "label": "向用户提问",
           "label_code": "harnessToolAsk"
         },
@@ -577,6 +647,51 @@
           "name": "update_plan",
           "label": "更新任务步骤",
           "label_code": "harnessToolSteps"
+        },
+        {
+          "name": "_web_run",
+          "label": "网络搜索",
+          "label_code": "harnessToolWebSearch"
+        },
+        {
+          "name": "_fetch",
+          "label": "抓取网页",
+          "label_code": "harnessToolWebFetch"
+        },
+        {
+          "name": "search_contents",
+          "label": "在文件中搜索",
+          "label_code": "harnessToolGrep"
+        },
+        {
+          "name": "list_items",
+          "label": "列出目录",
+          "label_code": "harnessToolListDir"
+        },
+        {
+          "name": "list_files_by_prefix",
+          "label": "按文件名查找",
+          "label_code": "harnessToolGlob"
+        },
+        {
+          "name": "list_mcp_resources",
+          "label": "列出资源",
+          "label_code": "harnessToolListResources"
+        },
+        {
+          "name": "read_mcp_resource",
+          "label": "读取资源",
+          "label_code": "harnessToolReadResource"
+        },
+        {
+          "name": "image_generation",
+          "label": "读取文件",
+          "label_code": "harnessToolRead"
+        },
+        {
+          "name": "review_mode",
+          "label": "提交计划",
+          "label_code": "harnessToolSubmitPlan"
         }
       ]
     }
