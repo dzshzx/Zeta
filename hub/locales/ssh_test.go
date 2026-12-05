@@ -91,7 +91,6 @@ func TestSSHLinkHelpersAndDescribeFollowLocale(t *testing.T) {
 		en   string
 	}{
 		{"ConfigHint", sshlink.ConfigHint, "输入 SSH 配置中的主机名，或 用户@主机[:端口]。", "Enter a host from your SSH config, or user@host[:port]."},
-		{"DirectHint", sshlink.DirectHint, "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口", "Use user@host, or user@host:port if the port isn't 22"},
 		{"NameTooLong", func() string { return sshlink.NameProblem(strings.Repeat("a", 41), nil) }, "名字太长了", "Name is too long"},
 		{"NameTaken", func() string { return sshlink.NameProblem("lab", []string{"lab"}) }, "已经有叫「lab」的设备了", "A device named “lab” already exists"},
 		{"HostKeyChanged", func() string { return sshlink.Describe(&sshlink.HostKeyChangedError{Seen: "abc"}) }, "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）", "The host key fingerprint doesn't match the saved one (the device may have been reinstalled, or this may be a different machine)"},

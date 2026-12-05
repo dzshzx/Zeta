@@ -142,14 +142,8 @@ func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Proc
 	return p, nil
 }
 
-// Probe 连一次 target 跑 command（加设备、检查连接时用），连接用完就断，不进连接池：只认主机公钥 expected（base64，空时谁都认），
-// 返回对方的主机公钥（base64）和命令的结果。指纹不对时是 *HostKeyChangedError，别的连不上是 Problem。阻塞。
-func (l *Links) Probe(target, key, expected, command string, timeout time.Duration) (seen string, r Result, err error) {
-	seen, _, r, err = l.ProbeWithKey(target, key, expected, command, timeout)
-	return seen, r, err
-}
-
-// ProbeWithKey 同 Probe，并额外返回这次实际通过认证的私钥标识（Route.SignerIDs 里对应的项；未指定或为空时返回空串）。
+// ProbeWithKey 连一次 target 跑 command（加设备、检查连接时用），连接用完就断，不进连接池：只认主机公钥 expected（base64，空时谁都认），
+// 返回对方的主机公钥（base64）、实际通过认证的私钥标识和命令的结果。指纹不对时是 *HostKeyChangedError，别的连不上是 Problem。阻塞。
 func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time.Duration) (seen, matchedKey string, r Result, err error) {
 	var want []byte
 	if expected != "" {

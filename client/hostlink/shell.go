@@ -109,12 +109,7 @@ type Shell struct {
 	SameDevice bool
 }
 
-// NewShell 是设备 h 上的直连 Shell，目录名是 name（ZETA_NAME），时区照这台电脑的。
-func NewShell(links *sshlink.Links, h sshlink.Host, name string) Shell {
-	return NewDirectShell(links, h, name, "")
-}
-
-// NewDirectShell 同 NewShell，允许显式传入 IANA 时区 tz（为空时回退 LocalTimeZone）。
+// NewDirectShell 是设备 h 上的直连 Shell，目录名是 name（ZETA_NAME），允许显式传入 IANA 时区 tz（为空时回退 LocalTimeZone）。
 func NewDirectShell(links *sshlink.Links, h sshlink.Host, name, tz string) Shell {
 	return NewShellWithTransport(DirectTransport{Links: links, Host: h, Name: name, TZ: tz}, name)
 }

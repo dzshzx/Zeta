@@ -312,11 +312,6 @@ func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func(
 	}
 }
 
-// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭不再保留的主机以及 dropDebianTargets 的 ControlMaster。
-func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
-	d.PrepareRetain(ids, dropDebianTargets...)()
-}
-
 // closeDebianMasters 经本机 Debian local 关闭 targets 的 OpenSSH ControlMaster（尽力而为）；local 为 nil 或没有目标时不做事。
 func closeDebianMasters(local *hostlink.DebianEnv, targets []string) {
 	if local != nil && len(targets) > 0 {

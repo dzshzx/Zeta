@@ -1015,7 +1015,7 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
         }
         Spacer(Modifier.width(10.dp))
         Text(
-            text = AppPackage.current.appName,
+            text = AppPackage.appName,
             style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
             color = colors.onBackground,
             modifier = Modifier.weight(1f),

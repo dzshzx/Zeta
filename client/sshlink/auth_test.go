@@ -95,12 +95,12 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 		t.Errorf("route %s, keys %q", got, route.Keys)
 	}
 	links := NewLinks(f.auth, time.Minute)
-	seen, r, err := links.Probe("box", "", "", "echo ok", 10*time.Second)
+	seen, _, r, err := links.ProbeWithKey("box", "", "", "echo ok", 10*time.Second)
 	if err != nil || r.Stdout != "ok\n" || seen == "" {
 		t.Fatalf("alias: %v %+v", err, r)
 	}
 	// 写明用户和端口的地址：用户、端口照写的，私钥照配置里那个主机的
-	_, r, err = links.Probe("zeta@127.0.0.1:"+strconv.Itoa(f.server.Port), "", seen, "echo ok", 10*time.Second)
+	_, _, r, err = links.ProbeWithKey("zeta@127.0.0.1:"+strconv.Itoa(f.server.Port), "", seen, "echo ok", 10*time.Second)
 	if err != nil || r.Stdout != "ok\n" {
 		t.Fatalf("address: %v %+v", err, r)
 	}
@@ -108,7 +108,7 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 
 func TestKeyTheHostDoesNotTrustIsExplained(t *testing.T) {
 	f := newSSHConfigFixture(t)
-	_, _, err := NewLinks(f.auth, time.Minute).Probe("other", "", "", "echo ok", 10*time.Second)
+	_, _, _, err := NewLinks(f.auth, time.Minute).ProbeWithKey("other", "", "", "echo ok", 10*time.Second)
 	var sshErr *Error
 	if !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("err %v", err)
@@ -125,12 +125,12 @@ func TestChosenKeyReplacesTheConfiguredOne(t *testing.T) {
 	}
 	links := NewLinks(f.auth, time.Minute)
 	// 配置里给 other 的是对方不认的 stranger，选了 k 就只用 k
-	if _, r, err := links.Probe("other", "~/.ssh/k", "", "echo ok", 10*time.Second); err != nil || r.Stdout != "ok\n" {
+	if _, _, r, err := links.ProbeWithKey("other", "~/.ssh/k", "", "echo ok", 10*time.Second); err != nil || r.Stdout != "ok\n" {
 		t.Errorf("chosen k: %v %+v", err, r)
 	}
 	// 选了对方不认的那把：配置里的好钥匙也不再试
 	var sshErr *Error
-	if _, _, err := links.Probe("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
+	if _, _, _, err := links.ProbeWithKey("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("chosen stranger: %v", err)
 	}
 	sshErr = nil

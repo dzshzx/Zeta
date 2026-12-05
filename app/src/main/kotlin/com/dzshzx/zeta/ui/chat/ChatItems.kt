@@ -711,7 +711,7 @@ private fun WorkStepHeaderRow(
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
         ToolStatusTrail(step)
-        if (step is ToolStep) ChatPlatform.current.ToolStepAction(step)
+        if (step is ToolStep) ChatPlatform.ToolStepAction(step)
         if (subagent != null) SubagentOpener { subagent(step.id) }
     }
 }

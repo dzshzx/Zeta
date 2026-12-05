@@ -53,7 +53,7 @@ func newBox(t *testing.T) *box {
 	h := sshlink.Host{ID: "r-test", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
 		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	links := sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute)
-	return &box{server: server, links: links, host: h, shell: hostlink.NewShell(links, h, LinuxName)}
+	return &box{server: server, links: links, host: h, shell: hostlink.NewDirectShell(links, h, LinuxName, "")}
 }
 
 // file 在设备的家目录里写一个文件，mode 是权限。
@@ -87,7 +87,7 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	b := newBox(t)
 	b.fakeClaude(t)
 	b.file(t, ".profile", "echo 'Welcome!'\n", 0o644)
-	f, err := Probe(b.links, b.host.Target, "", "")
+	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestProbeReportsTheDevice(t *testing.T) {
 		t.Errorf("summary %q", f.Summary())
 	}
 	// 记下的指纹对得上才连
-	if _, err := Probe(b.links, b.host.Target, b.host.HostKey, ""); err != nil {
+	if _, err := ProbeWithTZ(b.links, b.host.Target, b.host.HostKey, "", ""); err != nil {
 		t.Errorf("expected key: %v", err)
 	}
 	// 自动探测带回通过认证的私钥标识
@@ -108,12 +108,12 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	authBox := &box{server: authServer}
 	authBox.fakeClaude(t)
 	authTarget := "zeta@127.0.0.1:" + strconv.Itoa(authServer.Port)
-	mf, err := Probe(authLinks, authTarget, "", "")
+	mf, err := ProbeWithTZ(authLinks, authTarget, "", "", "")
 	if err != nil || mf.MatchedKey != "k-good" {
 		t.Fatalf("auto Probe MatchedKey = %q, err = %v", mf.MatchedKey, err)
 	}
 	other := newBox(t)
-	_, err = Probe(b.links, b.host.Target, other.host.HostKey, "")
+	_, err = ProbeWithTZ(b.links, b.host.Target, other.host.HostKey, "", "")
 	var changed *sshlink.HostKeyChangedError
 	if !errors.As(err, &changed) || changed.Seen != b.host.HostKey {
 		t.Errorf("changed: %v", err)
@@ -122,7 +122,7 @@ func TestProbeReportsTheDevice(t *testing.T) {
 
 func TestProbeExplainsAMissingClaude(t *testing.T) {
 	b := newBox(t)
-	_, err := Probe(b.links, b.host.Target, "", "")
+	_, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err == nil || !strings.Contains(err.Error(), "未找到 Claude Code") {
 		t.Errorf("err %v", err)
 	}
@@ -131,7 +131,7 @@ func TestProbeExplainsAMissingClaude(t *testing.T) {
 func TestProbeSupportsAntigravity(t *testing.T) {
 	b := newBox(t)
 	b.fakeAgy(t)
-	f, err := Probe(b.links, b.host.Target, "", "")
+	f, err := ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +142,7 @@ func TestProbeSupportsAntigravity(t *testing.T) {
 		t.Errorf("summary %q", f.Summary())
 	}
 	b.fakeClaude(t)
-	f, err = Probe(b.links, b.host.Target, "", "")
+	f, err = ProbeWithTZ(b.links, b.host.Target, "", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

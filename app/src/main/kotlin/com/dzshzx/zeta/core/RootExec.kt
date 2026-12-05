@@ -56,7 +56,7 @@ object RootExec {
      * /data/user/<n>、/data/media/<n> 用。
      */
     val androidUser: Int
-        get() = AppPackage.current.androidUser
+        get() = AppPackage.androidUser
 
     fun quote(s: String): String = "'" + s.replace("'", "'\\''") + "'"
 

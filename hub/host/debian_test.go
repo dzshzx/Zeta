@@ -177,7 +177,7 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	if err := os.WriteFile(f.sshLog, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	devices.Retain([]string{b.host.ID})
+	devices.PrepareRetain([]string{b.host.ID})()
 	logged, err = os.ReadFile(f.sshLog)
 	if err != nil {
 		t.Fatal(err)
@@ -289,7 +289,7 @@ func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 
 	// 2. 本进程从未打开过连接的 ViaDebian 目标，Retain 传入 dropDebianTargets 时仍必须关闭其 ControlMaster
 	_ = os.Remove(f.sshLog)
-	devices.Retain(nil, "stale-prev-proc")
+	devices.PrepareRetain(nil, "stale-prev-proc")()
 	logged, err := os.ReadFile(f.sshLog)
 	if err != nil {
 		t.Fatal(err)

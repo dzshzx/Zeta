@@ -49,9 +49,8 @@ fun ToolLook.iconVector(): ImageVector =
  * [input]；别的照核心给的。
  */
 fun ToolLook.titleFor(input: JsonObject?): String =
-    phoneTool
-        .takeIf { it.isNotEmpty() }
-        ?.let { ChatPlatform.current.phoneToolTitle(it, phoneInput(input)) } ?: titleSaid()
+    phoneTool.takeIf { it.isNotEmpty() }?.let { ChatPlatform.phoneToolTitle(it, phoneInput(input)) }
+        ?: titleSaid()
 
 /** 这一步工具调用的一行标题（聊天列表、顶部胶囊、数字助理浮窗都用）。 */
 fun ToolStep.titleSaid(): String = look.titleFor(input)

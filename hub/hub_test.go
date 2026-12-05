@@ -304,10 +304,6 @@ func (d *retainLogDevices) PrepareRetain(ids []string, dropDebianTargets ...stri
 	return d.Devices.PrepareRetain(ids, dropDebianTargets...)
 }
 
-func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
-	d.PrepareRetain(ids, dropDebianTargets...)()
-}
-
 func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 	d := &retainLogDevices{Devices: hubtest.NewDevices()}
 	s, err := settings.Load(t.TempDir())

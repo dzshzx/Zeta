@@ -197,7 +197,7 @@ class SettingsKeysTest {
                 .walk()
                 .filter { it.isFile && it.extension == "kt" }
                 .associate { it.name to it.readText() }
-        val opener = Regex("(getSharedPreferences|SharedPrefStore)\\((\\w+, )?(\\w+\\.)?FILE\\b")
+        val opener = Regex("getSharedPreferences\\((\\w+, )?(\\w+\\.)?FILE\\b")
         val writers =
             sources
                 .filter { (_, text) ->

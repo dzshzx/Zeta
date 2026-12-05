@@ -35,7 +35,7 @@ object Attachments {
         bytes: ByteArray,
         original: String? = null,
     ): Attachment? = runCatching {
-        val preview = ImageCodec.current.decodeWithin(bytes, PREVIEW_EDGE)
+        val preview = ImageCodec.decodeWithin(bytes, PREVIEW_EDGE)
         Attachment(
             id,
             preview,

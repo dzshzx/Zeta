@@ -444,15 +444,21 @@ func TestPatchIsOnlyWhatClaudeCodeGave(t *testing.T) {
 		t.Fatalf("还在跑的 Edit：patch 该没有、diff 该有：patch=%+v diff=%+v", s.Patch, s.Diff)
 	}
 	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":40,"oldLines":1,"newStart":40,"newLines":1,"lines":["-b","+c"]}]}`, false)
-	if got, want := string(stepJSON(s)["patch"]), `{"hunks":[{"lines":[{"kind":"removed","text":"b","old":40},{"kind":"added","text":"c","new":40}]}]}`; got != want {
-		t.Fatalf("Edit 有结果时 patch = %s，想要 %s", got, want)
+	if _, ok := stepJSON(s)["patch"]; ok {
+		t.Fatalf("Edit 有结果时不应再下发 patch：%s", stepJSON(s)["patch"])
+	}
+	if s.Patch == nil || len(s.Patch.Hunks) != 1 || s.Diff == nil || !s.Diff.Numbered {
+		t.Fatalf("Edit 有结果时内部 Patch 与 Diff 不对：patch=%+v diff=%+v", s.Patch, s.Diff)
 	}
 
-	// Write 新建：Claude Code 给的是空的 structuredPatch，整份内容只在 diff 里
+	// Write 新建：Claude Code 给的是空的 structuredPatch，整份内容只在 diff 里，不下发 patch
 	r, s = toolCall(t, "Write", `{"file_path":"/w/n.txt","content":"one\ntwo"}`, false)
 	finishTool(r, `{"type":"create","structuredPatch":[]}`, false)
-	if got := string(stepJSON(s)["patch"]); got != `{"created":true,"hunks":[]}` {
-		t.Fatalf("Write 新建时 patch = %s", got)
+	if _, ok := stepJSON(s)["patch"]; ok {
+		t.Fatalf("Write 新建时不应再下发 patch：%s", stepJSON(s)["patch"])
+	}
+	if s.Patch == nil || !s.Patch.Created {
+		t.Fatalf("Write 新建时内部 Patch 不对：%+v", s.Patch)
 	}
 	assertDiff(t, "Write 新建", s.Diff, diffWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
 

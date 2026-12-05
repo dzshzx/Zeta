@@ -131,7 +131,7 @@ fun ImageViewer(refs: List<ImageRef>, start: Int, onDismiss: (Int) -> Unit) {
         onDismissRequest = close,
         properties = fullScreenDialogProperties(),
     ) {
-        ChatPlatform.current.ImmersiveImageWindow()
+        ChatPlatform.ImmersiveImageWindow()
         MiuixTheme(colors = dark) {
             val pageBackdrop = rememberPageBackdrop()
             AnimatedVisibility(shown, enter = fadeIn(tween(220)), exit = fadeOut(tween(180))) {
@@ -235,7 +235,7 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
  */
 @Composable
 private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?) {
-    val exporter = ChatPlatform.current.rememberImageExporter()
+    val exporter = ChatPlatform.rememberImageExporter()
     val export = remember(ref, bytes) { ImageExport.of(ref, bytes, LocalDateTime.now()) }
     val backdrop = LocalPageBackdrop.current
     val glass = backdrop?.let { rememberBottomBarGlass(it) }

@@ -50,7 +50,7 @@ func TestLateCatalogCannotReplaceCurrentSource(t *testing.T) {
 	other := f.app.modelSource(y.ID, otherRemote, false)
 	r.AccountsFor("").SwitchRelay(coreapi.Relay{Name: "after"})
 	switched := f.app.modelSource(x.ID, r, false)
-	r.AccountsFor("").SaveRelay(accounts.EditRelayDraft(coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
+	r.AccountsFor("").SaveRelay(accounts.EditRelayDraftFor("", coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
 	current := f.app.modelSource(x.ID, r, false)
 	if len(apply) != 4 {
 		t.Fatalf("切换和编辑应该各启动一次新请求，两台设备共四个回包，拿到 %d 个", len(apply))

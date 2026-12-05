@@ -33,7 +33,7 @@ func newBox(t *testing.T) *box {
 	h := sshlink.Host{ID: "r-test", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
 		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	links := sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute)
-	return &box{server: server, links: links, host: h, shell: NewShell(links, h, testName)}
+	return &box{server: server, links: links, host: h, shell: NewDirectShell(links, h, testName, "")}
 }
 
 // file 在设备的家目录里写一个文件，mode 是权限。

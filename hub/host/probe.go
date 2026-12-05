@@ -60,13 +60,8 @@ func (f Found) Summary() string {
 	return strings.Join(parts, " · ")
 }
 
-// Probe 直连地址 target（私钥 key，空照 ~/.ssh/config）查一次。expected 是记下的主机公钥（重新检查时），加设备时是空：谁都认，
-// 看到的放进结果。指纹不对时返回 *sshlink.HostKeyChangedError，别的问题是一句给人看的话。阻塞。
-func Probe(links *sshlink.Links, target, expected, key string) (Found, error) {
-	return ProbeWithTZ(links, target, expected, key, hostlink.LocalTimeZone())
-}
-
-// ProbeWithTZ 同 Probe，允许指定交给对端的 IANA 时区 tz。
+// ProbeWithTZ 直连地址 target（私钥 key，空照 ~/.ssh/config）查一次，允许指定交给对端的 IANA 时区 tz（为空时回退本机时区）。
+// expected 是记下的主机公钥（重新检查时），加设备时是空：谁都认，看到的放进结果。指纹不对时返回 *sshlink.HostKeyChangedError，别的问题是一句给人看的话。阻塞。
 func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found, error) {
 	if tz == "" {
 		tz = hostlink.LocalTimeZone()

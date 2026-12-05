@@ -18,7 +18,7 @@ class SessionExporter(
 fun rememberSessionExporter(
     hub: ConversationHub,
     onSavedMany: () -> Unit = {},
-): SessionExporter = ChatPlatform.current.rememberSessionExporter(hub, onSavedMany)
+): SessionExporter = ChatPlatform.rememberSessionExporter(hub, onSavedMany)
 
 /** 导出完的提示：[saved] 个导出成了，一共 [total] 个。 */
 fun exportedMessage(saved: Int, total: Int): String =
