@@ -7,7 +7,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,9 +34,11 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import com.dzshzx.zeta.ui.settings.harnessFollowLabel
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -56,6 +57,7 @@ private val AgyQueuePols: List<Pair<String, String>>
             "send-immediately" to Strings.setupAgyQueueSend(),
         )
 
+@Serializable
 internal data class AgySettingsDraft(
     val enableTerminalSandbox: Boolean = false,
     val allowNonWorkspaceAccess: Boolean = false,
@@ -101,120 +103,9 @@ internal data class AgySettingsDraft(
     }
 }
 
-private val AgySettingsDraftSaver =
-    listSaver<AgySettingsDraft?, Any>(
-        save = { d ->
-            if (d == null) emptyList()
-            else
-                listOf(
-                    d.enableTerminalSandbox,
-                    d.allowNonWorkspaceAccess,
-                    d.artifactReviewPolicy,
-                    d.useG1Credits,
-                    d.queuedMessages,
-                    d.plannerModel,
-                    d.plannerEffort,
-                    d.executorModel,
-                    d.executorEffort,
-                    d.customModels,
-                    d.gcpProject,
-                    d.gcpLocation,
-                    d.proxyHttp,
-                    d.proxyHttps,
-                    d.proxyNo,
-                    d.proxyUser,
-                    d.proxyPass,
-                    d.clearProxyPass,
-                    d.workspaces,
-                )
-        },
-        restore = { list ->
-            if (list.isEmpty()) null
-            else
-                AgySettingsDraft(
-                    enableTerminalSandbox = list[0] as Boolean,
-                    allowNonWorkspaceAccess = list[1] as Boolean,
-                    artifactReviewPolicy = list[2] as String,
-                    useG1Credits = list[3] as Boolean,
-                    queuedMessages = list[4] as String,
-                    plannerModel = list[5] as String,
-                    plannerEffort = list[6] as String,
-                    executorModel = list[7] as String,
-                    executorEffort = list[8] as String,
-                    customModels = list[9] as String,
-                    gcpProject = list[10] as String,
-                    gcpLocation = list[11] as String,
-                    proxyHttp = list[12] as String,
-                    proxyHttps = list[13] as String,
-                    proxyNo = list[14] as String,
-                    proxyUser = list[15] as String,
-                    proxyPass = list[16] as String,
-                    clearProxyPass = list[17] as Boolean,
-                    workspaces = list[18] as String,
-                )
-        },
-    )
+private val AgySettingsDraftSaver = nullableJsonSaver<AgySettingsDraft>()
 
-private val AgySettingsBaselineSaver =
-    listSaver<AgySettings?, Any>(
-        save = { s ->
-            if (s == null) emptyList()
-            else
-                listOf(
-                    s.enableTerminalSandbox,
-                    s.allowNonWorkspaceAccess,
-                    s.artifactReviewPolicy,
-                    s.useG1Credits,
-                    s.queuedMessages,
-                    s.orchestrator.planner,
-                    s.orchestrator.executor,
-                    s.orchestrator.plannerModel,
-                    s.orchestrator.plannerEffort,
-                    s.orchestrator.executorModel,
-                    s.orchestrator.executorEffort,
-                    s.sandboxProxy.http,
-                    s.sandboxProxy.https,
-                    s.sandboxProxy.noProxy,
-                    s.sandboxProxy.username,
-                    s.sandboxProxy.hasPassword,
-                    ArrayList(s.trustedWorkspaces),
-                    s.customModelsConfig,
-                    s.gcp.project,
-                    s.gcp.location,
-                )
-        },
-        restore = { list ->
-            if (list.isEmpty()) null
-            else
-                AgySettings(
-                    enableTerminalSandbox = list[0] as Boolean,
-                    allowNonWorkspaceAccess = list[1] as Boolean,
-                    artifactReviewPolicy = list[2] as String,
-                    useG1Credits = list[3] as Boolean,
-                    queuedMessages = list[4] as String,
-                    orchestrator =
-                        AgyOrchestrator(
-                            planner = list[5] as String,
-                            executor = list[6] as String,
-                            plannerModel = list[7] as String,
-                            plannerEffort = list[8] as String,
-                            executorModel = list[9] as String,
-                            executorEffort = list[10] as String,
-                        ),
-                    sandboxProxy =
-                        AgySandboxProxy(
-                            http = list[11] as String,
-                            https = list[12] as String,
-                            noProxy = list[13] as String,
-                            username = list[14] as String,
-                            hasPassword = list[15] as Boolean,
-                        ),
-                    trustedWorkspaces = (list[16] as List<*>).filterIsInstance<String>(),
-                    customModelsConfig = list[17] as String,
-                    gcp = AgyGCP(project = list[18] as String, location = list[19] as String),
-                )
-        },
-    )
+private val AgySettingsBaselineSaver = nullableJsonSaver<AgySettings>()
 
 internal fun parseTrustedWorkspaces(raw: String): List<String> =
     raw.lines().map { it.trim() }.filter { it.isNotEmpty() }

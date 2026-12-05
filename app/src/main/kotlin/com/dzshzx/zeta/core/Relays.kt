@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.i18n.CoreStrings
 import java.net.URI
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -51,6 +52,7 @@ fun relayModel(item: JsonElement): RelayModel? {
  * validRelay），话用核心文字表里的同一句，核心还会再核对一次。
  */
 @Immutable
+@Serializable
 data class RelayDraft(
     val name: String = "",
     val baseUrl: String = "",

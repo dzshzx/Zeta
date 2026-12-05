@@ -16,7 +16,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -43,14 +42,14 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -117,65 +116,9 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-private fun decodeTimeWindow(startSec: Int?, endSec: Int?): TimeWindow? =
-    if (startSec != null && endSec != null) {
-        TimeWindow(
-            LocalTime.ofSecondOfDay(startSec.toLong()),
-            LocalTime.ofSecondOfDay(endSec.toLong()),
-        )
-    } else {
-        null
-    }
+private val TimeWindowSaver = jsonSaver<TimeWindow>()
 
-private val TimeWindowSaver =
-    listSaver<TimeWindow, Int>(
-        save = { listOf(it.start.toSecondOfDay(), it.end.toSecondOfDay()) },
-        restore = { requireNotNull(decodeTimeWindow(it[0], it[1])) },
-    )
-
-private val RuleDraftSaver =
-    listSaver<RuleDraft, Any?>(
-        save = { d ->
-            listOf(
-                d.name,
-                d.packageName,
-                d.appLabel,
-                d.keywords,
-                d.window?.start?.toSecondOfDay(),
-                d.window?.end?.toSecondOfDay(),
-                d.prompt,
-                d.cwd,
-                d.model,
-                d.permissionMode,
-                d.cooldownMinutes,
-                d.dailyLimit,
-                d.enabled,
-                d.onlyOnChange,
-                d.harness,
-                d.allowAll,
-            )
-        },
-        restore = { s ->
-            val window = decodeTimeWindow(s[4] as Int?, s[5] as Int?)
-            RuleDraft(
-                name = s[0] as String,
-                packageName = s[1] as String,
-                appLabel = s[2] as String,
-                keywords = s[3] as String,
-                window = window,
-                prompt = s[6] as String,
-                cwd = s[7] as String?,
-                model = s[8] as String?,
-                permissionMode = s[9] as String,
-                cooldownMinutes = s[10] as Int,
-                dailyLimit = s[11] as Int,
-                enabled = s[12] as Boolean,
-                onlyOnChange = s[13] as Boolean,
-                harness = s[14] as String,
-                allowAll = s[15] as Boolean,
-            )
-        },
-    )
+private val RuleDraftSaver = jsonSaver<RuleDraft>()
 
 /** 主机 [backend] 上的“通知触发”：列出规则、开关；点一条进去编辑、删除。通知都在手机上收，命中后在那台上起对话。 */
 @Composable
@@ -310,7 +253,6 @@ private enum class RuleDialog {
     End,
     Cwd,
     Delete,
-    Leave,
 }
 
 /** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，页面退场期间停在退场前那一刻。 */
@@ -362,11 +304,6 @@ private fun RuleEditor(
     val visibleProblem = problem?.takeIf { draftStarted(draft) || original != null }
     val defaultCwd = hub.defaultCwd(backend)
     val now = WallClock.millis()
-    val leave = { if (dirty) dialog = RuleDialog.Leave else onBack() }
-    BackHandler(enabled = dirty && dialog != RuleDialog.Leave && !picking) {
-        dialog = RuleDialog.Leave
-    }
-
     fun save() {
         if (problem != null) return
         closing.run {
@@ -375,17 +312,13 @@ private fun RuleEditor(
         }
     }
 
-    MiuixPage(
+    EditorPage(
         title = if (original == null) Strings.notifyNewTitle() else Strings.notifyEditTitle(),
-        onBack = leave,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Ok,
-                contentDescription = Strings.commonSave(),
-                enabled = problem == null && !closing.done,
-                onClick = ::save,
-            )
-        },
+        dirty = dirty,
+        canSave = problem == null && !closing.done,
+        onSave = ::save,
+        onBack = onBack,
+        interceptBack = !picking,
         dialogs = {
             RuleDialogs(
                 dialog = dialog,
@@ -396,10 +329,6 @@ private fun RuleEditor(
                 update = update,
                 onWindow = ::setWindow,
                 onClose = { dialog = null },
-                onLeave = {
-                    dialog = null
-                    onBack()
-                },
                 onDelete = {
                     dialog = null
                     closing.run {
@@ -447,7 +376,7 @@ private fun RuleEditor(
         }
         item(key = "limits") { RuleLimitsGroup(draft, update) }
         item(key = "run") {
-            RuleRunGroup(hub, backend, draft, defaultCwd, update) { dialog = RuleDialog.Cwd }
+            RuleRunGroup(hub, backend, draft, update) { dialog = RuleDialog.Cwd }
         }
         item(key = "alert") {
             OnlyOnChangeGroup(hub, draft.onlyOnChange) { on -> update { copy(onlyOnChange = on) } }
@@ -510,7 +439,6 @@ private fun RuleDialogs(
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onWindow: (TimeWindow) -> Unit,
     onClose: () -> Unit,
-    onLeave: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var keywordsInput by remember(dialog) { mutableStateOf(draft.keywords) }
@@ -564,11 +492,6 @@ private fun RuleDialogs(
         destructive = true,
         onConfirm = onDelete,
         onDismissRequest = onClose,
-    )
-    DiscardChangesDialog(
-        show = dialog == RuleDialog.Leave,
-        onDiscard = onLeave,
-        onDismiss = onClose,
     )
 }
 
@@ -723,55 +646,36 @@ private fun RuleRunGroup(
     hub: ConversationHub,
     backend: String,
     draft: RuleDraft,
-    defaultCwd: String,
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onPickCwd: () -> Unit,
 ) {
-    PreferenceGroup(
-        title = Strings.settingsScheduleRunGroup(),
-        footer = Strings.notifyRunFooter(),
-    ) {
-        item(key = "harness") {
-            HarnessPreference(draft.harness) { chosen ->
-                if (chosen != draft.harness) {
-                    val (nextMode, nextAllowAll) =
-                        migratePermissionForHarness(chosen, draft.permissionMode, draft.allowAll)
-                    update {
-                        copy(
-                            harness = chosen,
-                            model = null,
-                            permissionMode = nextMode,
-                            allowAll = nextAllowAll,
-                        )
-                    }
-                }
-            }
-        }
-        item(key = "cwd") {
-            BasicComponent(
-                title = Strings.commonWorkingDir(),
-                summary =
-                    draft.cwd.orEmpty().ifBlank { Strings.settingsScheduleDefaultCwd(defaultCwd) },
-                onClick = onPickCwd,
-            )
-        }
-        item(key = "model") {
-            ModelPreference(hub, backend, draft.model, draft.harness) { model ->
-                update { copy(model = model) }
-            }
-        }
-        val mode = draft.permissionMode
-        item(key = "mode") {
-            PermissionModePreference(
+    UnattendedRunGroup(
+        hub = hub,
+        backend = backend,
+        params =
+            RunParams(
                 harness = draft.harness,
-                mode = mode,
+                cwd = draft.cwd.orEmpty(),
+                model = draft.model,
+                mode = draft.permissionMode,
                 allowAll = draft.allowAll,
-                onMode = { chosen -> update { copy(permissionMode = chosen) } },
-                onAllowAll = { on -> update { copy(allowAll = on) } },
-            )
-        }
-        if (NotifyRules.hasRisk(draft.harness, mode, draft.allowAll)) {
-            item(key = "risk") { RuleRiskRow(draft.harness, mode, draft.allowAll) }
+            ),
+        footer = Strings.notifyRunFooter(),
+        onChange = { next ->
+            update {
+                copy(
+                    harness = next.harness,
+                    cwd = next.cwd,
+                    model = next.model,
+                    permissionMode = next.mode,
+                    allowAll = next.allowAll,
+                )
+            }
+        },
+        onPickCwd = onPickCwd,
+    ) {
+        if (NotifyRules.hasRisk(draft.harness, draft.permissionMode, draft.allowAll)) {
+            item(key = "risk") { RuleRiskRow(draft.harness, draft.permissionMode, draft.allowAll) }
         }
     }
 }

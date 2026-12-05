@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -28,15 +27,15 @@ import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
+import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -49,6 +48,10 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
+import com.dzshzx.zeta.ui.settings.OpenTarget
+import com.dzshzx.zeta.ui.settings.OpenTargetSaver
+import com.dzshzx.zeta.ui.settings.heldWhileLeaving
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
@@ -85,7 +88,7 @@ internal fun ClaudeAgentsScreen(
     // 编辑器：null 关着；agent 为 null 是新建。openId 每次打开递增，快关快开新建页时重置表单，转屏时保持同一个 openId 恢复输入。
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editor by
-        rememberSaveable(stateSaver = EditorTargetSaver) { mutableStateOf<EditorTarget?>(null) }
+        rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
@@ -102,7 +105,7 @@ internal fun ClaudeAgentsScreen(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
                     enabled = !state.working,
-                    onClick = { editor = EditorTarget(++nextOpenId, null) },
+                    onClick = { editor = OpenTarget(++nextOpenId, null) },
                 )
             }
         },
@@ -121,7 +124,7 @@ internal fun ClaudeAgentsScreen(
                         desc = desc,
                         onEdit = {
                             inspected = null
-                            editor = EditorTarget(++nextOpenId, agent)
+                            editor = OpenTarget(++nextOpenId, agent.file)
                         },
                         onDelete = {
                             inspected = null
@@ -197,7 +200,7 @@ internal fun ClaudeAgentsScreen(
                 hub = hub,
                 backend = backend,
                 harness = harness,
-                original = target.agent,
+                current = target.id?.let { file -> state.value?.firstOrNull { it.file == file } },
                 onBack = { editor = null },
                 onSaved = {
                     editor = null
@@ -207,69 +210,6 @@ internal fun ClaudeAgentsScreen(
         }
     }
 }
-
-private data class EditorTarget(val openId: Int, val agent: Subagent?)
-
-private val EditorTargetSaver =
-    listSaver<EditorTarget?, Any?>(
-        save = { target ->
-            if (target == null) {
-                emptyList()
-            } else {
-                val a = target.agent
-                if (a == null) {
-                    listOf(target.openId, false)
-                } else {
-                    listOf(
-                        target.openId,
-                        true,
-                        a.file,
-                        a.name,
-                        a.description,
-                        a.model,
-                        a.tools != null,
-                        a.tools.orEmpty(),
-                        a.toolLabels,
-                        a.prompt,
-                        a.extraKeys,
-                        a.sha,
-                        a.effort,
-                    )
-                }
-            }
-        },
-        restore = { saved ->
-            if (saved.isEmpty()) {
-                null
-            } else {
-                val openId = saved[0] as Int
-                val hasAgent = saved[1] as Boolean
-                if (!hasAgent) {
-                    EditorTarget(openId, null)
-                } else {
-                    val toolsList = (saved[7] as List<*>).filterIsInstance<String>()
-                    val toolLabels = (saved[8] as List<*>).filterIsInstance<String>()
-                    val extraKeys = (saved[10] as List<*>).filterIsInstance<String>()
-                    val hasTools = saved[6] as Boolean
-                    EditorTarget(
-                        openId,
-                        Subagent(
-                            file = saved[2] as String,
-                            name = saved[3] as String,
-                            description = saved[4] as String,
-                            model = saved[5] as String,
-                            tools = if (hasTools) toolsList else null,
-                            toolLabels = toolLabels,
-                            prompt = saved[9] as String,
-                            extraKeys = extraKeys,
-                            sha = saved[11] as String,
-                            effort = saved[12] as String,
-                        ),
-                    )
-                }
-            }
-        },
-    )
 
 /** 详情里列的已选工具：用核心给的叫法（和 tools 同下标），没给时照工具名；没写 tools 是全部工具，空清单是没有工具。 */
 private fun shownTools(agent: Subagent): List<String> {
@@ -342,6 +282,7 @@ private fun AgentDetail(
 
 private val AgentName = Regex("[a-z0-9][a-z0-9-]{0,63}")
 
+@Serializable
 internal data class AgentFormState(
     val name: String,
     val description: String,
@@ -367,33 +308,7 @@ internal data class AgentFormState(
     }
 }
 
-private val AgentFormSaver =
-    listSaver<AgentFormState, Any?>(
-        save = {
-            listOf(
-                it.name,
-                it.description,
-                it.model,
-                it.effort,
-                it.allTools,
-                it.checked.toList(),
-                it.others,
-                it.prompt,
-            )
-        },
-        restore = {
-            AgentFormState(
-                name = it[0] as String,
-                description = it[1] as String,
-                model = it[2] as String,
-                effort = it[3] as String,
-                allTools = it[4] as Boolean,
-                checked = (it[5] as List<*>).filterIsInstance<String>().toSet(),
-                others = it[6] as String,
-                prompt = it[7] as String,
-            )
-        },
-    )
+private val AgentFormSaver = jsonSaver<AgentFormState>()
 
 /** 新建或编辑一个 Subagent：名称、什么时候用、模型、工具、系统提示词。 */
 @Composable
@@ -401,23 +316,21 @@ private fun AgentEditor(
     hub: ConversationHub,
     backend: String,
     harness: String,
-    original: Subagent?,
+    current: Subagent?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val desc = Harnesses.desc(harness)
+    val original = heldWhileLeaving(current)
     val commonNames = remember(desc) { desc.commonTools.map { it.name }.toSet() }
     val initial = remember(original, commonNames) { AgentFormState.of(original, commonNames) }
     var form by rememberSaveable(stateSaver = AgentFormSaver) { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    var confirmLeave by remember { mutableStateOf(false) }
     val dirty = form != initial
     val valid = AgentName.matches(form.name.trim()) && form.description.isNotBlank()
-    val leave = { if (dirty) confirmLeave = true else onBack() }
-    BackHandler(enabled = dirty && !confirmLeave) { confirmLeave = true }
 
     fun save() {
         val tools = if (form.allTools) null else chosenTools(form.checked, form.others, desc)
@@ -438,28 +351,14 @@ private fun AgentEditor(
         }
     }
 
-    MiuixPage(
+    EditorPage(
         title = if (original == null) Strings.setupAgentsNew() else Strings.setupAgentsEdit(),
-        onBack = leave,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Ok,
-                contentDescription = Strings.setupClaudeSave(),
-                onClick = ::save,
-                enabled = valid,
-                busy = saving,
-            )
-        },
-        dialogs = {
-            DiscardChangesDialog(
-                show = confirmLeave,
-                onDiscard = {
-                    confirmLeave = false
-                    onBack()
-                },
-                onDismiss = { confirmLeave = false },
-            )
-        },
+        dirty = dirty,
+        canSave = valid,
+        saving = saving,
+        saveDescription = Strings.setupClaudeSave(),
+        onSave = ::save,
+        onBack = onBack,
     ) {
         item(key = "name") {
             // 保存为 ~/.claude/agents/<名称>.md

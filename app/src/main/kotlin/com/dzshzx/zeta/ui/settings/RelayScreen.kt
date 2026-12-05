@@ -8,7 +8,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -21,18 +20,15 @@ import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
-import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
+import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -75,11 +71,7 @@ private class ModelFetch {
     }
 }
 
-private val RelayDraftSaver =
-    listSaver<RelayDraft, String>(
-        save = { listOf(it.name, it.baseUrl, it.key, it.model) },
-        restore = { RelayDraft(it[0], it[1], it[2], it[3]) },
-    )
+private val RelayDraftSaver = jsonSaver<RelayDraft>()
 
 /** 编辑页的状态：草稿、保存中、没做成的原因、删除确认框、拉模型列表。 */
 private class RelayEditor(
@@ -99,7 +91,6 @@ private class RelayEditor(
     var saving by mutableStateOf(false)
     var failure by mutableStateOf<String?>(null)
     var confirmDelete by mutableStateOf(false)
-    var confirmLeave by mutableStateOf(false)
     val fetch = ModelFetch()
 
     val dirty: Boolean
@@ -164,20 +155,13 @@ internal fun RelayScreen(
     val editor =
         remember(service, original?.name, draftState) { RelayEditor(service, original, draftState) }
     val draft = editor.draft
-    val leave = { if (editor.dirty) editor.confirmLeave = true else onBack() }
-    BackHandler(enabled = editor.dirty && !editor.confirmLeave) { editor.confirmLeave = true }
-    MiuixPage(
+    EditorPage(
         title = if (editor.create) Strings.settingsRelaysAdd() else Strings.relayEditTitle(),
-        onBack = leave,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Ok,
-                contentDescription = Strings.commonSave(),
-                enabled = editor.canSave,
-                busy = editor.saving,
-                onClick = { editor.save(onBack) },
-            )
-        },
+        dirty = editor.dirty,
+        canSave = editor.canSave,
+        saving = editor.saving,
+        onSave = { editor.save(onBack) },
+        onBack = onBack,
         dialogs = { RelayDialogs(editor, onBack) },
     ) {
         item(key = "name") { NameField(draft, editor.create, editor::update) }
@@ -218,14 +202,6 @@ private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
             fetch.models = null
         },
         onDismiss = { fetch.models = null },
-    )
-    DiscardChangesDialog(
-        show = editor.confirmLeave,
-        onDiscard = {
-            editor.confirmLeave = false
-            onBack()
-        },
-        onDismiss = { editor.confirmLeave = false },
     )
     val relay = editor.original ?: return
     ConfirmDialog(

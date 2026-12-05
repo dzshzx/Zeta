@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.jsonStrings
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -18,6 +19,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
+@Serializable
 data class AgyOrchestrator(
     val planner: String = "",
     val executor: String = "",
@@ -44,6 +46,7 @@ data class AgyOrchestratorPatch(
     }
 }
 
+@Serializable
 data class AgySandboxProxy(
     val http: String = "",
     val https: String = "",
@@ -61,8 +64,9 @@ data class AgySandboxProxyPatch(
     val clearPassword: Boolean = false,
 )
 
-data class AgyGCP(val project: String = "", val location: String = "")
+@Serializable data class AgyGCP(val project: String = "", val location: String = "")
 
+@Serializable
 data class AgySettings(
     val enableTerminalSandbox: Boolean = false,
     val allowNonWorkspaceAccess: Boolean = false,
