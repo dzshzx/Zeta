@@ -61,7 +61,6 @@ func TestLaunchArgs(t *testing.T) {
 		t.Errorf("Antigravity 追加的提示：%q", p)
 	}
 
-<<<<<<< HEAD
 	got = Agy.LaunchArgs(fork)
 	if s := strings.Join(got, " "); !strings.Contains(s, "--resume src --fork-session") || strings.Contains(s, "--phone-mcp") {
 		t.Errorf("Antigravity 分支的参数：%q", got)
@@ -71,8 +70,8 @@ func TestLaunchArgs(t *testing.T) {
 	}
 	if !Claude.Caps().Fork || !Claude.Caps().Rewind {
 		t.Errorf("Claude 能力应为 Fork=true Rewind=true：%+v", Claude.Caps())
-||||||| parent of c70e7e9ae (feat(core): 新增 Codex harness 底座定义、CLI 探测与中枢适配)
-=======
+	}
+
 	got = Codex.LaunchArgs(l)
 	want = []string{"--cwd", "/w", "--resume", "s1", "--model", "m", "--permission-mode", "plan", "--effort", "high",
 		"--append-system-prompt", prompt(got), "--title", "标题", "--agent", "rev", "--add-dir", "/a",
@@ -82,7 +81,6 @@ func TestLaunchArgs(t *testing.T) {
 	}
 	if p := prompt(got); !strings.Contains(p, "view_image") {
 		t.Errorf("Codex 追加的提示：%q", p)
->>>>>>> c70e7e9ae (feat(core): 新增 Codex harness 底座定义、CLI 探测与中枢适配)
 	}
 }
 
