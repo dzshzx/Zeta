@@ -42,6 +42,9 @@ func readWindows(path string) (map[string]int64, error) {
 	if err := json.Unmarshal(data, &known); err != nil {
 		return nil, err
 	}
+	if known == nil {
+		known = map[string]int64{}
+	}
 	return known, nil
 }
 

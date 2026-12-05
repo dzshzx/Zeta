@@ -356,3 +356,79 @@ func TestDraftBookConcurrentForgetPreviewAndBackgroundWrites(t *testing.T) {
 		t.Fatal("s-19 的最新修改未落盘")
 	}
 }
+
+func TestDraftBookAsyncRestoreKeepsImagesDuringEditAndLeave(t *testing.T) {
+	store, _ := openTestDraftStore(t)
+	if err := store.Save([]drafts.Draft{{
+		Key:    "s1",
+		Text:   "原文",
+		At:     100,
+		Images: []drafts.Image{{ID: "img-1", Type: "image/png", Bytes: 9}},
+	}}, func(id string) []byte {
+		if id == "img-1" {
+			return []byte("png-bytes")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var jobs []func()
+	var posts []func()
+	b := NewDraftBook(DraftBookOptions{
+		Store: store,
+		Runner: Runner{
+			Run:  func(fn func()) { jobs = append(jobs, fn) },
+			Post: func(fn func()) { posts = append(posts, fn) },
+		},
+	})
+
+	// 场景 1：异步读图完成前用户改字并离开，图片记录不得被抹掉，下次切回仍可完整恢复
+	var att Attachments
+	text, restored := b.Enter("s1", "local", &att, RestoreOptions{SyncImages: false})
+	if !restored || text != "原文" || att.Loading != 1 || len(att.Images) != 0 {
+		t.Fatalf("Enter 初始状态不对：restored=%v text=%q loading=%d imgs=%d", restored, text, att.Loading, len(att.Images))
+	}
+	b.Track("s1", "改过的正文", att.Images, att.Files, time.Unix(200, 0))
+	b.Leave("s1", "local", DraftSnapshot{Text: "改过的正文", Att: att.Snapshot()}, time.Unix(201, 0))
+	// 放行旧的异步恢复任务（att.Gen() 已失效）
+	att.BumpGen()
+	for len(jobs) > 0 {
+		j := jobs[0]
+		jobs = jobs[1:]
+		j()
+	}
+	for len(posts) > 0 {
+		p := posts[0]
+		posts = posts[1:]
+		p()
+	}
+	rec, ok := b.Record("s1")
+	if !ok || rec.Text != "改过的正文" || len(rec.Images) != 1 || rec.Images[0].ID != "img-1" {
+		t.Fatalf("离开后草稿图片丢失：ok=%v rec=%+v", ok, rec)
+	}
+
+	// 场景 2：再次切回并正常完成异步读图后，下一帧 Track 不应误标脏
+	var att2 Attachments
+	text2, restored2 := b.Enter("s1", "local", &att2, RestoreOptions{SyncImages: false})
+	if !restored2 || text2 != "改过的正文" {
+		t.Fatalf("二次 Enter 状态不对：restored=%v text=%q", restored2, text2)
+	}
+	for len(jobs) > 0 {
+		j := jobs[0]
+		jobs = jobs[1:]
+		j()
+	}
+	for len(posts) > 0 {
+		p := posts[0]
+		posts = posts[1:]
+		p()
+	}
+	if len(att2.Images) != 1 || att2.Images[0].ContentHash() != "img-1" {
+		t.Fatalf("异步恢复后应含 1 张图，实际 %d", len(att2.Images))
+	}
+	b.Track("s1", text2, att2.Images, att2.Files, time.Unix(300, 0))
+	if b.Dirty() {
+		t.Fatal("异步回填图片完成后内容未变，不应误标脏")
+	}
+}

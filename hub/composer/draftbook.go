@@ -125,6 +125,10 @@ type DraftBook struct {
 	key, sig, dropped string
 	tracked           trackedDraft
 
+	pendingRestoreKey    string
+	pendingRestoreGen    int
+	pendingRestoreImages []drafts.Image
+
 	changed    bool
 	due        time.Time
 	timerArmed bool
@@ -224,6 +228,13 @@ func (b *DraftBook) Track(key, text string, images []*InlineImage, files []*Queu
 			delete(b.liveOn, old)
 		}
 		b.key, b.sig = key, "\x00"
+		if b.pendingRestoreKey != "" {
+			if key != "" {
+				b.pendingRestoreKey = key
+			} else {
+				b.clearPendingRestore()
+			}
+		}
 	}
 	b.tracked.set(key, text, images, files)
 	if key == "" {
@@ -235,7 +246,11 @@ func (b *DraftBook) Track(key, text string, images []*InlineImage, files []*Queu
 		return
 	}
 	b.sig = sig
-	if r := BuildAttachmentsDraft(key, text, now, images, files); r.Empty() {
+	r := BuildAttachmentsDraft(key, text, now, images, files)
+	if key == b.pendingRestoreKey && len(b.pendingRestoreImages) > 0 {
+		r.Images = mergeDraftImages(b.pendingRestoreImages, r.Images)
+	}
+	if r.Empty() {
 		delete(b.records, key)
 	} else {
 		b.records[key] = r
@@ -247,11 +262,36 @@ func (b *DraftBook) Track(key, text string, images []*InlineImage, files []*Queu
 	b.markDirty()
 }
 
+func (b *DraftBook) clearPendingRestore() {
+	b.pendingRestoreKey = ""
+	b.pendingRestoreGen = 0
+	b.pendingRestoreImages = nil
+}
+
+func mergeDraftImages(pending, current []drafts.Image) []drafts.Image {
+	out := make([]drafts.Image, 0, len(pending)+len(current))
+	seen := make(map[string]struct{}, len(pending)+len(current))
+	for _, im := range pending {
+		if _, ok := seen[im.ID]; !ok {
+			seen[im.ID] = struct{}{}
+			out = append(out, im)
+		}
+	}
+	for _, im := range current {
+		if _, ok := seen[im.ID]; !ok {
+			seen[im.ID] = struct{}{}
+			out = append(out, im)
+		}
+	}
+	return out
+}
+
 // Enter 切入对话 key 时把它的内存快照或盘上草稿恢复到 att，并返回恢复后的正文及是否发生过恢复。
 func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOptions) (text string, restored bool) {
 	b.dropped = ""
 	b.key = key
 	b.tracked.reset()
+	b.clearPendingRestore()
 	if liveSnap, hasLive := b.live[key]; hasLive {
 		if b.liveOn[key] != backend {
 			liveSnap.Att.Files = nil // 换了设备时，传到上一台的文件路径带不过去
@@ -260,7 +300,7 @@ func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOpt
 		text, restored = liveSnap.Text, true
 	} else if rec, hasRec := b.records[key]; hasRec {
 		text, restored = rec.Text, true
-		b.restoreFromDisk(att, rec, opts)
+		b.restoreFromDisk(key, att, rec, opts)
 	}
 	sig := ""
 	if key != "" {
@@ -271,7 +311,7 @@ func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOpt
 	return text, restored
 }
 
-func (b *DraftBook) restoreFromDisk(att *Attachments, r drafts.Draft, opts RestoreOptions) {
+func (b *DraftBook) restoreFromDisk(key string, att *Attachments, r drafts.Draft, opts RestoreOptions) {
 	var uploaded []string
 	for _, f := range r.Files {
 		att.EntryFile(f.Entry, f.Label)
@@ -280,13 +320,13 @@ func (b *DraftBook) restoreFromDisk(att *Attachments, r drafts.Draft, opts Resto
 		}
 	}
 	if opts.SyncImages {
-		b.restoreSyncImages(att, r.Images, uploaded, opts)
+		b.restoreSyncImages(key, att, r.Images, uploaded, opts)
 		return
 	}
-	b.restoreAsync(att, r.Images, uploaded, opts)
+	b.restoreAsync(key, att, r.Images, uploaded, opts)
 }
 
-func (b *DraftBook) restoreSyncImages(att *Attachments, images []drafts.Image, uploaded []string, opts RestoreOptions) {
+func (b *DraftBook) restoreSyncImages(key string, att *Attachments, images []drafts.Image, uploaded []string, opts RestoreOptions) {
 	for _, d := range loadRestoredImages(b.store, images, opts.BuildThumb) {
 		att.AddImage(d.Image, d.ContentHash(), d.Thumb)
 		b.images[d.ContentHash()] = d.Image.Data
@@ -299,18 +339,23 @@ func (b *DraftBook) restoreSyncImages(att *Attachments, images []drafts.Image, u
 	b.runner.run(func() {
 		missing := checkMissingPaths(uploaded, check)
 		b.runner.post(func() {
-			b.applyRestored(att, gen, nil, missing, stillValid)
+			b.applyRestored(key, att, gen, nil, missing, stillValid)
 		})
 	})
 }
 
-func (b *DraftBook) restoreAsync(att *Attachments, rawImages []drafts.Image, uploaded []string, opts RestoreOptions) {
+func (b *DraftBook) restoreAsync(key string, att *Attachments, rawImages []drafts.Image, uploaded []string, opts RestoreOptions) {
 	if len(rawImages) == 0 && (len(uploaded) == 0 || opts.CheckPath == nil) {
 		return
 	}
 	images := slices.Clone(rawImages)
 	gen := att.Gen()
 	att.Loading += len(images)
+	if len(images) > 0 {
+		b.pendingRestoreKey = key
+		b.pendingRestoreGen = gen
+		b.pendingRestoreImages = slices.Clone(images)
+	}
 	store, check, buildThumb, stillValid := b.store, opts.CheckPath, opts.BuildThumb, opts.StillValid
 	b.runner.run(func() {
 		restored := loadRestoredImages(store, images, buildThumb)
@@ -320,12 +365,15 @@ func (b *DraftBook) restoreAsync(att *Attachments, rawImages []drafts.Image, upl
 		}
 		b.runner.post(func() {
 			att.Loading -= len(images)
-			b.applyRestored(att, gen, restored, missing, stillValid)
+			b.applyRestored(key, att, gen, restored, missing, stillValid)
 		})
 	})
 }
 
-func (b *DraftBook) applyRestored(att *Attachments, gen int, restored []*InlineImage, missing map[string]bool, stillValid func() bool) {
+func (b *DraftBook) applyRestored(key string, att *Attachments, gen int, restored []*InlineImage, missing map[string]bool, stillValid func() bool) {
+	if b.pendingRestoreKey == key && b.pendingRestoreGen == gen {
+		b.clearPendingRestore()
+	}
 	if att.Gen() != gen || (stillValid != nil && !stillValid()) {
 		return
 	}
@@ -335,6 +383,11 @@ func (b *DraftBook) applyRestored(att *Attachments, gen int, restored []*InlineI
 	}
 	if len(missing) > 0 {
 		att.RemoveWhereFiles(func(f *QueuedFile) bool { return missing[f.Entry] })
+	}
+	// 仅在无缺失文件需要回写磁盘且仍是当前打开的草稿时同步签名，避免异步回填图片触发虚假脏写
+	if b.key == key && len(restored) > 0 && len(missing) == 0 {
+		b.sig = AttachmentsSignature(b.tracked.text, att.Images, att.Files)
+		b.tracked.set(key, b.tracked.text, att.Images, att.Files)
 	}
 }
 
@@ -399,9 +452,16 @@ func (b *DraftBook) Leave(key, backend string, snap DraftSnapshot, now time.Time
 	}
 	b.Track(key, snap.Text, snap.Att.Images, snap.Att.Files, now)
 	if b.key != "" {
-		b.live[b.key], b.liveOn[b.key] = snap, backend
+		if b.key == b.pendingRestoreKey && len(b.pendingRestoreImages) > 0 {
+			// 图片仍在异步恢复中：不把未含图的残缺内存快照写入 live，下次切回继续从磁盘记录完整恢复
+			delete(b.live, b.key)
+			delete(b.liveOn, b.key)
+		} else {
+			b.live[b.key], b.liveOn[b.key] = snap, backend
+		}
 		b.key = ""
 		b.tracked.reset()
+		b.clearPendingRestore()
 	}
 	if b.Dirty() {
 		b.FlushAsync(nil)
@@ -435,6 +495,9 @@ func (b *DraftBook) SaveRecord(rec drafts.Draft, extra map[string][]byte) (wait 
 		delete(b.records, rec.Key)
 		delete(b.live, rec.Key)
 		delete(b.liveOn, rec.Key)
+		if b.pendingRestoreKey == rec.Key {
+			b.clearPendingRestore()
+		}
 		if b.key == rec.Key {
 			b.key, b.sig = "", ""
 			b.tracked.reset()
@@ -469,6 +532,9 @@ func (b *DraftBook) Rekey(from, to string) (wait func()) {
 			b.liveOn[to] = on
 		}
 	}
+	if b.pendingRestoreKey == from {
+		b.pendingRestoreKey = to
+	}
 	if b.key == from {
 		b.key = to
 		b.tracked.reset()
@@ -493,6 +559,9 @@ func (b *DraftBook) Forget(keys []string) (wait func()) {
 		}
 		delete(b.live, id)
 		delete(b.liveOn, id)
+		if b.pendingRestoreKey == id {
+			b.clearPendingRestore()
+		}
 		if b.key == id {
 			b.key, b.sig, b.dropped = "", "", id
 			b.tracked.reset()

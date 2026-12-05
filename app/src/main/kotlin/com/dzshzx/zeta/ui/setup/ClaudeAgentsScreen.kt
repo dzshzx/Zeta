@@ -30,7 +30,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -46,10 +45,10 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextTag
+import com.dzshzx.zeta.ui.components.nullableJsonSaver
+import com.dzshzx.zeta.ui.components.rememberJsonState
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
-import com.dzshzx.zeta.ui.settings.OpenTarget
-import com.dzshzx.zeta.ui.settings.OpenTargetSaver
 import com.dzshzx.zeta.ui.settings.heldWhileLeaving
 import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -74,6 +73,10 @@ private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
  * 照 Eta：列表点开先看详情，再编辑或删除。Eta 的“Subagent 模型”是全局的一项，Claude Code 里每个 Subagent 自己写 model。 Claude Code
  * 自带的 general-purpose、Explore、Plan 等不在这个目录里，这里不列出。
  */
+@Serializable private data class AgentEditorTarget(val openId: Int, val agent: Subagent? = null)
+
+private val AgentEditorTargetSaver = nullableJsonSaver<AgentEditorTarget>()
+
 @Composable
 internal fun ClaudeAgentsScreen(
     hub: ConversationHub,
@@ -85,10 +88,12 @@ internal fun ClaudeAgentsScreen(
     val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
-    // 编辑器：null 关着；agent 为 null 是新建。openId 每次打开递增，快关快开新建页时重置表单，转屏时保持同一个 openId 恢复输入。
+    // 编辑器：null 关着；agent 为 null 是新建。openId 每次打开递增，快关快开新建页时重置表单，进程重建时保留完整 Subagent 快照。
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editor by
-        rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
+        rememberSaveable(stateSaver = AgentEditorTargetSaver) {
+            mutableStateOf<AgentEditorTarget?>(null)
+        }
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
@@ -105,7 +110,7 @@ internal fun ClaudeAgentsScreen(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
                     enabled = !state.working,
-                    onClick = { editor = OpenTarget(++nextOpenId, null) },
+                    onClick = { editor = AgentEditorTarget(++nextOpenId, null) },
                 )
             }
         },
@@ -124,7 +129,7 @@ internal fun ClaudeAgentsScreen(
                         desc = desc,
                         onEdit = {
                             inspected = null
-                            editor = OpenTarget(++nextOpenId, agent.file)
+                            editor = AgentEditorTarget(++nextOpenId, agent)
                         },
                         onDelete = {
                             inspected = null
@@ -200,7 +205,7 @@ internal fun ClaudeAgentsScreen(
                 hub = hub,
                 backend = backend,
                 harness = harness,
-                current = target.id?.let { file -> state.value?.firstOrNull { it.file == file } },
+                current = target.agent,
                 onBack = { editor = null },
                 onSaved = {
                     editor = null
@@ -308,8 +313,6 @@ internal data class AgentFormState(
     }
 }
 
-private val AgentFormSaver = jsonSaver<AgentFormState>()
-
 /** 新建或编辑一个 Subagent：名称、什么时候用、模型、工具、系统提示词。 */
 @Composable
 private fun AgentEditor(
@@ -326,7 +329,7 @@ private fun AgentEditor(
     val original = heldWhileLeaving(current)
     val commonNames = remember(desc) { desc.commonTools.map { it.name }.toSet() }
     val initial = remember(original, commonNames) { AgentFormState.of(original, commonNames) }
-    var form by rememberSaveable(stateSaver = AgentFormSaver) { mutableStateOf(initial) }
+    var form by rememberJsonState { initial }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val dirty = form != initial

@@ -63,3 +63,21 @@ func TestFlowZeroValueSafe(t *testing.T) {
 		}
 	}
 }
+
+func TestFlowPreservesURLWithPortAndNestedColon(t *testing.T) {
+	const want = "https://accounts.google.com:8443/o/oauth2/auth?redirect_uri=http://localhost:12345/cb"
+	var f Flow
+	defer f.Cancel()
+	res, err := f.Start(context.Background(), Hooks{
+		Prepare: func(context.Context) (string, error) { return "acct-port", nil },
+		Command: func() *exec.Cmd {
+			return exec.Command("bash", "-c", `printf "Open %s\n" "$1"; IFS= read -r _`, "_", want)
+		},
+	}, Timeouts{URLWait: 5 * time.Second, CodeWait: 5 * time.Second, Life: time.Minute})
+	if err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if res["url"] != want {
+		t.Fatalf("url = %q, want %q", res["url"], want)
+	}
+}

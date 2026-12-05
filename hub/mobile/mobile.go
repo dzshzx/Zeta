@@ -344,9 +344,20 @@ func (c *Core) loop() {
 }
 
 // Do 在核心的 goroutine 上跑 f，等它跑完。不能在核心 goroutine 上调（会等自己）。
-func (c *Core) Do(f func()) { _ = c.wait(f, false) }
+func (c *Core) Do(f func()) { _, _ = c.waitRan(f, false) }
+
+// doOK 同 Do，但返回 f 是否真正执行（核心已关闭时返回 false）。
+func (c *Core) doOK(f func()) bool {
+	ran, _ := c.waitRan(f, false)
+	return ran
+}
 
 func (c *Core) wait(f func(), quiet bool) (panicked any) {
+	_, panicked = c.waitRan(f, quiet)
+	return panicked
+}
+
+func (c *Core) waitRan(f func(), quiet bool) (ran bool, panicked any) {
 	done := make(chan struct{})
 	if !c.enqueue(job{run: func() {
 		defer func() {
@@ -358,10 +369,10 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 		}()
 		f()
 	}, quiet: quiet}) {
-		return nil
+		return false, nil
 	}
 	<-done
-	return panicked
+	return true, panicked
 }
 
 // errClosed 是核心已经关掉、方法等不到结果时答的。

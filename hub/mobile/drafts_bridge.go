@@ -97,7 +97,9 @@ func init() {
 	})
 	blocking("drafts.image", func(c *Core, p draftImageReadParams) (any, error) {
 		var store *settings.Drafts
-		c.Do(func() { store = c.comp().drafts().Store() })
+		if !c.doOK(func() { store = c.comp().drafts().Store() }) {
+			return nil, errClosed
+		}
 		data, err := store.Image(p.ID)
 		if err != nil {
 			return nil, err
@@ -112,7 +114,9 @@ func init() {
 	})
 	blocking("composer.remove_upload", func(c *Core, p composerRemoveUploadParams) (any, error) {
 		var remove func(string)
-		c.Do(func() { remove = c.hub.UploadRemover(p.Backend) })
+		if !c.doOK(func() { remove = c.hub.UploadRemover(p.Backend) }) {
+			return nil, errClosed
+		}
 		remove(p.Path)
 		return ok, nil
 	})
@@ -136,24 +140,26 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 	}
 	return c.draftOp(func(m *composer) func() {
 		return m.drafts().SaveRecord(record, extra)
-	}), nil
+	})
 }
 
 // draftOp 在核心 goroutine 上对输入栏的草稿簿做 change，等它定下的存盘（返回的 wait，可以是 nil）写完，答改完以后的草稿。
-func (c *Core) draftOp(change func(m *composer) (wait func())) DraftsReply {
+func (c *Core) draftOp(change func(m *composer) (wait func())) (DraftsReply, error) {
 	var (
 		wait  func()
 		reply DraftsReply
 	)
-	c.Do(func() {
+	if !c.doOK(func() {
 		m := c.comp()
 		wait = change(m)
 		reply = m.draftsReply()
-	})
+	}) {
+		return DraftsReply{}, errClosed
+	}
 	if wait != nil {
 		wait()
 	}
-	return reply
+	return reply, nil
 }
 
 func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, error) {
@@ -202,11 +208,11 @@ func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, 
 func (c *Core) rekeyDraftBlocking(p draftRekeyParams) (DraftsReply, error) {
 	return c.draftOp(func(m *composer) func() {
 		return m.drafts().Rekey(p.From, p.To)
-	}), nil
+	})
 }
 
 func (c *Core) forgetDraftsBlocking(keys []string) (DraftsReply, error) {
-	return c.draftOp(func(m *composer) func() { return m.drafts().Forget(keys) }), nil
+	return c.draftOp(func(m *composer) func() { return m.drafts().Forget(keys) })
 }
 
 func (c *Core) uploadComposerFile(p composerUploadParams) (ComposerUploadReply, error) {
@@ -223,7 +229,9 @@ func (c *Core) uploadComposerFile(p composerUploadParams) (ComposerUploadReply, 
 		u.Local = ""
 	}
 	var upload func(context.Context, host.Upload, func(int64)) (string, error)
-	c.Do(func() { upload = c.hub.Uploader(p.Backend) })
+	if !c.doOK(func() { upload = c.hub.Uploader(p.Backend) }) {
+		return ComposerUploadReply{}, errClosed
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	path, err := upload(ctx, u, nil)
@@ -241,7 +249,9 @@ func (c *Core) checkComposerPaths(p composerCheckPathsParams) (ComposerCheckPath
 		return ComposerCheckPathsReply{Kinds: []string{}}, nil
 	}
 	var check func(string) (hostlink.PathKind, error)
-	c.Do(func() { check = c.hub.PathChecker(p.Backend) })
+	if !c.doOK(func() { check = c.hub.PathChecker(p.Backend) }) {
+		return ComposerCheckPathsReply{}, errClosed
+	}
 	kinds := make([]string, len(p.Paths))
 	resolve := func(path string) string {
 		kind, err := check(path)

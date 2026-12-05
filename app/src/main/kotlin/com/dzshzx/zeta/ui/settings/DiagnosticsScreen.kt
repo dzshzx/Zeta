@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
 import android.content.Context
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -62,6 +63,7 @@ import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -143,18 +145,14 @@ internal fun DiagnosticsScreen(
             val targetBackend = selectedBackend
             scope.launch {
                 val result =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            Diagnostics.export(
-                                context.applicationContext,
-                                hub,
-                                uri,
-                                backend = targetBackend,
-                                knownProbe = knownProbe,
-                                knownFiles = knownFiles,
-                            )
-                        }
-                    }
+                    exportDiagnostics(
+                        context.applicationContext,
+                        hub,
+                        uri,
+                        targetBackend,
+                        knownProbe,
+                        knownFiles,
+                    )
                 exporting = false
                 reportExport(context, result)
             }
@@ -581,3 +579,30 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         }
     }
 }
+
+private suspend fun exportDiagnostics(
+    appContext: Context,
+    hub: ConversationHub,
+    uri: Uri,
+    backend: String,
+    knownProbe: LinuxProbe?,
+    knownFiles: List<LogFile>?,
+): Result<Int> =
+    withContext(Dispatchers.IO) {
+        try {
+            Result.success(
+                Diagnostics.export(
+                    appContext,
+                    hub,
+                    uri,
+                    backend = backend,
+                    knownProbe = knownProbe,
+                    knownFiles = knownFiles,
+                ),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+    }

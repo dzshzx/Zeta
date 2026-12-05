@@ -45,7 +45,6 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -66,6 +65,7 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.textBlock
+import com.dzshzx.zeta.ui.components.rememberJsonState
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalTime
@@ -115,10 +115,6 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
         onClick = onOpen,
     )
 }
-
-private val TimeWindowSaver = jsonSaver<TimeWindow>()
-
-private val RuleDraftSaver = jsonSaver<RuleDraft>()
 
 /** 主机 [backend] 上的“通知触发”：列出规则、开关；点一条进去编辑、删除。通知都在手机上收，命中后在那台上起对话。 */
 @Composable
@@ -269,28 +265,24 @@ private fun RuleEditor(
     val zone = ZoneId.systemDefault()
     val closing = remember { CloseOnce() }
     val original = heldWhileLeaving(current)
-    val initialDraft by
-        rememberSaveable(stateSaver = RuleDraftSaver) {
-            mutableStateOf(
-                original?.let(NotifyRules::draftOf)
-                    ?: RuleDraft(
-                        "",
-                        "",
-                        "",
-                        "",
-                        null,
-                        "",
-                        harness = Harnesses.normalize(defaultHarness),
-                    ),
+    val initialDraft by rememberJsonState {
+        original?.let(NotifyRules::draftOf)
+            ?: RuleDraft(
+                "",
+                "",
+                "",
+                "",
+                null,
+                "",
+                harness = Harnesses.normalize(defaultHarness),
             )
-        }
-    var draft by rememberSaveable(stateSaver = RuleDraftSaver) { mutableStateOf(initialDraft) }
+    }
+    var draft by rememberJsonState { initialDraft }
     val update: (RuleDraft.() -> RuleDraft) -> Unit = { change -> draft = draft.change() }
     // 关掉“只在某个时段触发”时 draft 里没有时段：记着上次的，再打开时还是它
-    var lastWindow by
-        rememberSaveable(stateSaver = TimeWindowSaver) {
-            mutableStateOf(original?.window ?: TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0)))
-        }
+    var lastWindow by rememberJsonState {
+        original?.window ?: TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0))
+    }
     fun setWindow(value: TimeWindow) {
         lastWindow = value
         draft = draft.copy(window = value)
@@ -665,7 +657,7 @@ private fun RuleRunGroup(
             update {
                 copy(
                     harness = next.harness,
-                    cwd = next.cwd,
+                    cwd = next.cwd.ifEmpty { null },
                     model = next.model,
                     permissionMode = next.mode,
                     allowAll = next.allowAll,

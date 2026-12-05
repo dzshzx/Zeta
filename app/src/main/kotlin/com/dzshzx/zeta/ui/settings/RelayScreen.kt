@@ -8,7 +8,6 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -22,7 +21,6 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.jsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -32,6 +30,7 @@ import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
+import com.dzshzx.zeta.ui.components.rememberJsonState
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
 /** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
@@ -70,8 +69,6 @@ private class ModelFetch {
         error = null
     }
 }
-
-private val RelayDraftSaver = jsonSaver<RelayDraft>()
 
 /** 编辑页的状态：草稿、保存中、没做成的原因、删除确认框、拉模型列表。 */
 private class RelayEditor(
@@ -148,10 +145,7 @@ internal fun RelayScreen(
     onBack: () -> Unit,
 ) {
     val initialDraft = remember(original?.name) { original?.let(RelayDraft::of) ?: RelayDraft() }
-    val draftState =
-        rememberSaveable(original?.name, stateSaver = RelayDraftSaver) {
-            mutableStateOf(initialDraft)
-        }
+    val draftState = rememberJsonState(original?.name) { initialDraft }
     val editor =
         remember(service, original?.name, draftState) { RelayEditor(service, original, draftState) }
     val draft = editor.draft

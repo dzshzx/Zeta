@@ -47,6 +47,9 @@ func (s *CommandStore) load() {
 	data, err := os.ReadFile(s.path)
 	if err == nil {
 		_ = json.Unmarshal(data, &s.byCwd)
+		if s.byCwd == nil {
+			s.byCwd = map[string]*commandEntry{}
+		}
 	}
 }
 

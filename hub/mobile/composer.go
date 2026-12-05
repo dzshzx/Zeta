@@ -56,9 +56,10 @@ type composer struct {
 	taking bool   // 正在取撤回的那条
 	took   string // 取过的那条的 uuid
 
-	book        *comp.DraftBook
-	harnessTool string
-	harness     *hub.ModelHarness
+	book           *comp.DraftBook
+	harnessBackend string
+	harnessTool    string
+	harness        *hub.ModelHarness
 }
 
 func (m *composer) runner() comp.Runner {
@@ -97,6 +98,14 @@ func (m *composer) sync() *hub.Chat {
 		conv = ch.Conv
 	}
 	if m.core.uiDrafts {
+		if conv != m.conv {
+			m.conv = conv
+			m.backend = ""
+			if ch != nil {
+				m.backend = ch.Backend
+			}
+			m.harnessBackend, m.harnessTool, m.harness = "", "", nil
+		}
 		key := ""
 		if conv != nil {
 			key = draftKey(ch, conv.State())
@@ -227,7 +236,7 @@ func (m *composer) leave() {
 	}
 	m.conv, m.typing = nil, false
 	m.att = comp.Attachments{}
-	m.harnessTool, m.harness = "", nil
+	m.harnessBackend, m.harnessTool, m.harness = "", "", nil
 	// 取到一半就离开的对话，取的结果中枢不再交回来（RunChatThen）：标记不清的话换到哪个对话都当成还在取
 	m.taking, m.took = false, ""
 	m.setText("")
@@ -325,8 +334,8 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 		return out, "", nil, nil
 	}
 	h := sessionproto.NormalizeHarness(s.Harness)
-	if m.harnessTool != h {
-		m.harnessTool, m.harness = h, nil
+	if m.harnessBackend != backend || m.harnessTool != h {
+		m.harnessBackend, m.harnessTool, m.harness = backend, h, nil
 	}
 	src := m.core.hub.ModelSourceFor(backend, h, r, m.harness == nil)
 	src.ObserveConversation(&m.harness, h, s.Models)

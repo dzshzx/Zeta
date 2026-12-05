@@ -1479,12 +1479,14 @@ internal constructor(
         conversation.beginBackgroundSend()
         onActivityChanged()
         bridge.openBackgroundAndSend(conversation, request.spec) { convId, error ->
-            conversation.finishBackgroundSend(error, request.recordErrorNotice)
+            val busyChanged =
+                conversation.finishBackgroundSend(error, request.recordErrorNotice, notify = false)
             if (error != null) cleanupFailedBackgroundRun(request, adopt)
-            onActivityChanged()
             if (observer != null && isBackgroundObserverActive(conversation, observer)) {
                 observer.onSendDone(convId, error)
             }
+            if (busyChanged) onConversationStateChanged(conversation)
+            onActivityChanged()
         }
         return handle
     }
