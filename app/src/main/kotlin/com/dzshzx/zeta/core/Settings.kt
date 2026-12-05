@@ -8,6 +8,13 @@ import com.dzshzx.zeta.BuildConfig
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
+const val MIN_INTERFACE_SCALE = 0.8f
+const val MAX_INTERFACE_SCALE = 1.1f
+
+/** 界面缩放比例（[Settings.interfaceScale]）收到允许的范围里；读写都经它。 */
+fun normalizeInterfaceScale(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(MIN_INTERFACE_SCALE, MAX_INTERFACE_SCALE) else 1f
+
 /**
  * Android 端独有的设置（存在 SharedPreferences [FILE] 里）：Linux 环境、共享文件夹、 手机工具与后台屏开关、数字助理、界面缩放、屏幕常亮和朗读等。
  * 归属共用中枢的跨端设置（设备清单、主题、网络图、更新偏好、Claude 本地选项、排序、置顶、常用指令）均由 `zeta-hub` 持久化在 `files/hub/zeta.json`；这里仅为

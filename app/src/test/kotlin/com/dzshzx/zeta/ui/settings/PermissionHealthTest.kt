@@ -5,6 +5,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PermissionId
+import com.dzshzx.zeta.core.PermissionSnapshot
+import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.notify.NotifyRule

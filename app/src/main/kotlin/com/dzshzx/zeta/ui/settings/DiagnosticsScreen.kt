@@ -25,6 +25,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.diag.DiagEntries
 import com.dzshzx.zeta.core.diag.DiagEntry
 import com.dzshzx.zeta.core.diag.DiagLevel

@@ -9,10 +9,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.MAX_INTERFACE_SCALE
+import com.dzshzx.zeta.core.MIN_INTERFACE_SCALE
+import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.app.MAX_INTERFACE_SCALE
-import com.dzshzx.zeta.ui.app.MIN_INTERFACE_SCALE
-import com.dzshzx.zeta.ui.app.normalizeInterfaceScale
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup

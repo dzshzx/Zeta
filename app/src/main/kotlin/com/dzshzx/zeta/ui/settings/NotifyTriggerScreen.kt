@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.notify.NotifyRecords
@@ -94,53 +95,6 @@ internal var rulePreviewNonce: () -> String = NotifyRules::nonce
  * （[NotifyRules.render]，分隔符里的随机串每次运行都不一样，通知里的文字仿造不出来）。
  */
 private fun promptFooter() = Strings.notifyPromptFooter("{title}", "{text}", "{app}")
-
-/** 权限健康页上的“通知使用权”：有开着的规则时缺了算问题，没有规则时只是提示。 */
-internal fun notificationListenerItem(
-    snapshot: PermissionSnapshot?,
-    root: Boolean?,
-): PermissionItem {
-    val id = PermissionId.NotificationListener
-    val title = Strings.notifyListenerTitle()
-    return when {
-        snapshot == null ->
-            PermissionItem(
-                id,
-                title,
-                null,
-                Strings.commonChecking(),
-                PermissionStatus.Checking,
-                false,
-            )
-        snapshot.notificationListener ->
-            PermissionItem(
-                id,
-                title,
-                Strings.notifyListenerReady(),
-                Strings.commonAllowed(),
-                PermissionStatus.Ready,
-                false,
-            )
-        NotifyRuleStore.observed.any { it.enabled } ->
-            PermissionItem(
-                id,
-                title,
-                Strings.notifyListenerNeeded(),
-                Strings.commonNotAllowed(),
-                PermissionStatus.Missing,
-                root == true,
-            )
-        else ->
-            PermissionItem(
-                id,
-                title,
-                Strings.notifyListenerIdle(),
-                Strings.commonNotAllowed(),
-                PermissionStatus.Idle,
-                false,
-            )
-    }
-}
 
 /** 设备页上的入口：主机 [backend] 上的规则几条开着。 */
 @Composable
