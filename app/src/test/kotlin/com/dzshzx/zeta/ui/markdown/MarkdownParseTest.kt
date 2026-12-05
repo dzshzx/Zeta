@@ -1,0 +1,290 @@
+package com.dzshzx.zeta.ui.markdown
+
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import com.dzshzx.zeta.ui.components.INLINE_CODE_TAG
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** 解析成文档模型：块结构、公式识别、行内样式与链接、流式中途、块复用。公式用认得所有写法的假引擎。 */
+class MarkdownParseTest {
+    private class Case(val source: String, val expected: String)
+
+    @Before
+    fun useFakeEngine() {
+        MathTypesetter.engine = fakeMathEngine("x^2", "y")
+    }
+
+    @After
+    fun restoreEngine() {
+        MathTypesetter.engine = RaTeXMathEngine
+    }
+
+    private fun check(cases: List<Case>, complete: Boolean = true) {
+        for (case in cases) {
+            assertEquals(case.source, case.expected, describe(parseBlocks(case.source, complete)))
+        }
+    }
+
+    @Test
+    fun blockStructure() =
+        check(
+            listOf(
+                Case("# 一\n## 二\n三\n===\n四\n---", "标题1\"一\", 标题2\"二\", 标题1\"三\", 标题2\"四\""),
+                Case("```kotlin title\nval x = 1\n```", "代码(kotlin)\"val x = 1\""),
+                Case("```\na\n\nb\n```", "代码(无)\"a\n\nb\""),
+                Case("    code\n      more", "代码(无)\"code\n  more\""),
+                Case("3. a\n4. b", "有序[3:[段落\"a\"], 4:[段落\"b\"]]"),
+                Case("- a\n- b", "无序[-:[段落\"a\"], -:[段落\"b\"]]"),
+                Case("- a\n\n- b", "无序(松散)[-:[段落\"a\"], -:[段落\"b\"]]"),
+                Case("- a\n- b\n\n后文", "无序[-:[段落\"a\"], -:[段落\"b\"]], 段落\"后文\""),
+                Case("- [x] 做完\n- [ ] 没做", "无序[-[x]:[段落\"做完\"], -[ ]:[段落\"没做\"]]"),
+                Case("1. [X] 有序也认", "有序[1[x]:[段落\"有序也认\"]]"),
+                Case("- 外\n  - 内", "无序[-:[段落\"外\", 无序[-:[段落\"内\"]]]]"),
+                Case(
+                    "| a | b | c |\n|:-|:-:|-:|\n| 1 | 2 |\n| 1 | 2 | 3 | 4 |",
+                    "表格 对齐[左,中,右] 表头[\"a\",\"b\",\"c\"] 行[[\"1\",\"2\",\"\"], [\"1\",\"2\",\"3\"]]",
+                ),
+                Case("> [!WARNING]\n> 小心", "提示(Warning)[段落\"小心\"]"),
+                Case("> [!tip]\n> 提示", "提示(Tip)[段落\"提示\"]"),
+                Case("> 引用\n>\n> 第二段", "引用[段落\"引用\", 段落\"第二段\"]"),
+                Case("***", "分隔线"),
+                Case("<div>html</div>", "段落\"<div>html</div>\""),
+                Case("[文档][1]\n\n[1]: https://x", "段落\"文档\""),
+                Case("```kotlin\nval x", "代码(kotlin)\"val x\""),
+                Case("", "（无块）"),
+            ),
+        )
+
+    @Test
+    fun formulas() =
+        check(
+            listOf(
+                Case("\$\$x^2\$\$", "公式\"x^2\""),
+                Case("\\[\nx^2\n\\]", "公式\"x^2\""),
+                Case("说明：\n\$\$\na=b\n\$\$", "段落\"说明：\", 公式\"a=b\""),
+                Case("\$\$\n- a\n= b\n\$\$", "公式\"- a\n= b\""),
+                Case("\$\$\nx", "段落\"\$\$\nx\""),
+                Case("\$\$ \$\$", "段落\"\$\$ \$\$\""),
+                Case("\$\$\n\$\$", "段落\"\$\$\n\$\$\""),
+                Case("\$\$\na\n```\n\$\$", "段落\"\$\$\na\", 代码(无)\"\$\$\""),
+                Case("> \$\$\n> a\n> \$\$", "引用[公式\"a\"]"),
+                Case("- \$\$\n  a\n  \$\$", "无序[-:[公式\"a\"]]"),
+                Case("面积 \$\\pi r^2\$ 平方", "段落\"面积 \$\\pi r^2\$ 平方\" 公式=[\\pi r^2]"),
+                Case("紧贴中文\$x\$字", "段落\"紧贴中文\$x\$字\" 公式=[x]"),
+                Case("\$4 和 \$20", "段落\"\$4 和 \$20\""),
+                Case("\$4-\$20", "段落\"\$4-\$20\""),
+                Case("\$4 和 \$x\$", "段落\"\$4 和 \$x\$\" 公式=[x]"),
+                Case("a\$x\$b", "段落\"a\$x\$b\""),
+                Case("cost\$x\$ 后", "段落\"cost\$x\$ 后\""),
+                Case("\$ x\$ 和", "段落\"\$ x\$ 和\""),
+                Case("\\(x\\)", "段落\"\\(x\\)\" 公式=[x]"),
+                Case("前 \\(x\\) 后", "段落\"前 \\(x\\) 后\" 公式=[x]"),
+                Case("行内 \$\$c\$\$ 块", "段落\"行内 \$\$c\$\$ 块\" 公式=[c]"),
+                Case("[价格 \$5\$](https://x)", "段落\"价格 \$5\$\""),
+                Case("`\$x\$` 后", "段落\"\u2009\$x\$\u2009 后\""),
+                Case("看 \\(y\\) 和 \$z\$", "段落\"看 \\(y\\) 和 \$z\$\" 公式=[z]"),
+                Case("转义 \\\$5 和 \$6", "段落\"转义 \$5 和 \$6\""),
+            ),
+        )
+
+    @Test
+    fun formulaSourceKeepsDelimiters() {
+        val failed = parseBlocks("\$\$x^2\$\$").single() as MarkdownMath
+        assertEquals("x^2", failed.latex)
+        assertEquals("\$\$x^2\$\$", failed.source)
+        assertNull("排不了的公式没有排版结果", failed.layout)
+
+        val display = parseBlocks("\\[\nx^2\n\\]").single() as MarkdownMath
+        assertEquals("\\[\nx^2\n\\]", display.source)
+
+        val multi = parseBlocks("> \$\$\n> a\n> b\n> \$\$").single() as MarkdownQuote
+        val formula = multi.blocks.single() as MarkdownMath
+        assertEquals("a\nb", formula.latex)
+        assertEquals("\$\$\na\nb\n\$\$", formula.source)
+    }
+
+    @Test
+    fun inlineFormulaSpacingAndPlaceholder() {
+        val paragraph = parseBlocks("中\$x\$文 和 \$y_1\$ end").single() as MarkdownParagraph
+        val (cjk, latin) = paragraph.maths
+        assertTrue(cjk.padStart && cjk.padEnd)
+        assertTrue(!latin.padStart && !latin.padEnd)
+        assertEquals("\$x\$", paragraph.text.text.substring(cjk.start, cjk.end))
+        val placeholders =
+            paragraph.text.getStringAnnotations(0, paragraph.text.length).map { it.item }
+        assertTrue("行内公式挂着占位键", cjk.id in placeholders && latin.id in placeholders)
+    }
+
+    @Test
+    fun inlineText() =
+        check(
+            listOf(
+                Case("第一行\n第二行", "段落\"第一行\n第二行\""),
+                Case("硬换行  \n下一行", "段落\"硬换行\n下一行\""),
+                Case("反斜杠\\\n下一行", "段落\"反斜杠\n下一行\""),
+                Case("> 引用\n> 续行", "引用[段落\"引用\n续行\"]"),
+                Case("- 项\n  续行", "无序[-:[段落\"项\n续行\"]]"),
+                Case("\\*不是强调\\* \\_", "段落\"*不是强调* _\""),
+                Case(
+                    "&amp; &lt;b&gt; &#123; &#x1F600; &#0; &bogus; &copy;",
+                    "段落\"& <b> { \uD83D\uDE00 &#0; &bogus; ©\"",
+                ),
+                Case("==高亮==", "段落\"==高亮==\""),
+                Case("~/a 和 ~/b", "段落\"~/a 和 ~/b\""),
+                Case("价格 * 2 * 3", "段落\"价格 * 2 * 3\""),
+                Case("**加粗。**接下文", "段落\"加粗。接下文\""),
+                Case("~~删掉。~~后面", "段落\"删掉。后面\""),
+                Case(
+                    "按 <kbd>Ctrl</kbd> 和 <KBD >S</kbd>",
+                    "段落\"按 \u2009Ctrl\u2009 和 \u2009S\"",
+                ),
+                Case("落单 <kbd> 原样", "段落\"落单 <kbd> 原样\""),
+                Case("a<br>b<BR />c", "段落\"a\nb\nc\""),
+                Case("<span>x</span>", "段落\"<span>x</span>\""),
+                Case("`` a `b` ``", "段落\"\u2009a `b`\""),
+                Case("[文字 **粗**](https://a.b)", "段落\"文字 粗\""),
+                Case("见 <https://q.r>", "段落\"见 https://q.r\""),
+                Case("![替代](a.png) ![](https://x/i.png)", "段落\"替代 https://x/i.png\""),
+                Case("[文档][1]", "段落\"[文档][1]\""),
+            ),
+        )
+
+    @Test
+    fun blockEndInlineCodeLosesItsTrailingThinSpace() {
+        check(
+            listOf(
+                Case("### 改 `README.md`", "标题3\"改 \u2009README.md\""),
+                Case("- 正式版 `assembleDebug`", "无序[-:[段落\"正式版 \u2009assembleDebug\"]]"),
+                Case(
+                    "| 文件 |\n| --- |\n| `README.md` |",
+                    "表格 对齐[左] 表头[\"文件\"] 行[[\"\u2009README.md\"]]",
+                ),
+                Case("再用 `tools/gradle` 构建", "段落\"再用 \u2009tools/gradle\u2009 构建\""),
+            ),
+        )
+        val heading = parseBlocks("### 改 `README.md`").single() as MarkdownHeading
+        val code =
+            heading.text.getStringAnnotations(INLINE_CODE_TAG, 0, heading.text.length).single()
+        assertEquals("行内代码的注解跟着收到文字末尾", heading.text.length, code.end)
+    }
+
+    @Test
+    fun inlineStyles() {
+        val style = TestInlineStyle.copy(emphasisColor = Color.Green, codeColor = Color.Blue)
+        val text =
+            (StreamingGfmParserSession()
+                    .parse("**粗** *斜* ~~删~~ `码` **加粗。**接", true, style)
+                    .document
+                    .blocks
+                    .single() as MarkdownParagraph)
+                .text
+        fun spansAt(fragment: String) =
+            text.spanStyles
+                .filter { text.text.indexOf(fragment) in it.start until it.end }
+                .map { it.item }
+        assertTrue(spansAt("粗").any { it.fontWeight == FontWeight.Bold && it.color == Color.Green })
+        assertTrue(spansAt("斜").any { it.fontStyle == FontStyle.Italic })
+        assertTrue(spansAt("删").any { it.textDecoration == TextDecoration.LineThrough })
+        assertTrue(spansAt("码").any { it.color == Color.Blue })
+        assertTrue(text.hasStringAnnotations(INLINE_CODE_TAG, 0, text.length))
+        assertTrue("宽松配对的加粗", spansAt("加粗。").any { it.fontWeight == FontWeight.Bold })
+        assertTrue(spansAt("接").none { it.fontWeight == FontWeight.Bold })
+    }
+
+    @Test
+    fun linksOnlyWhenAllowed() {
+        fun urls(source: String): List<String> {
+            val text = (parseBlocks(source).single() as MarkdownParagraph).text
+            return text.getLinkAnnotations(0, text.length).map {
+                (it.item as LinkAnnotation.Url).url
+            }
+        }
+        assertEquals(listOf("https://a.b/c"), urls("[x](https://a.b/c)"))
+        assertEquals(listOf("https://a.b/c"), urls("[x](<https://a.b/c>)"))
+        assertEquals(emptyList<String>(), urls("[x](javascript:alert(1))"))
+        assertEquals(emptyList<String>(), urls("[x](a.png)"))
+        assertEquals(listOf("https://www.x.com"), urls("看 www.x.com 吧"))
+        assertEquals(listOf("https://x"), urls("[文档][1]\n\n[1]: https://x"))
+        assertEquals(listOf("file:///a/b.go#L1"), urls("[f](file:///a/b.go#L1)"))
+    }
+
+    @Test
+    fun streamingParsesTheVirtualEnd() {
+        fun same(streaming: String, complete: String) {
+            val session = StreamingGfmParserSession()
+            val snapshot = session.parse(streaming, false, TestInlineStyle)
+            assertEquals(streaming, snapshot.originalSource)
+            assertEquals(false, snapshot.isComplete)
+            assertEquals(
+                streaming,
+                describe(parseBlocks(complete)),
+                describe(snapshot.document.blocks),
+            )
+        }
+        same("看 `foo", "看 `foo`")
+        same("**粗", "**粗**")
+        same("```kotlin\nval x", "```kotlin\nval x\n```")
+        same("看 [文档](https://exa", "看 ")
+        same("**粗 \\(*x", "**粗 \\(*x**")
+        check(
+            listOf(
+                Case("看 `foo", "段落\"看 `foo\""),
+                Case("**粗", "段落\"**粗\""),
+                Case("| a | b |", "段落\"| a | b |\""),
+                Case("面积 \\(x\\)", "段落\"面积 \\(x\\)\" 公式=[x]"),
+            ),
+        )
+        check(
+            listOf(
+                Case("| a | b |", "（无块）"),
+                Case("[文档][1]\n\n[1]: https://x", "段落\"[文档][1]\""),
+            ),
+            complete = false,
+        )
+    }
+
+    @Test
+    fun unchangedBlocksAreReusedUntilTheStyleChanges() {
+        val session = StreamingGfmParserSession()
+        val first = session.parse("第一段\n\n第二", false, TestInlineStyle).document.blocks
+        val second = session.parse("第一段\n\n第二段写完了", false, TestInlineStyle).document.blocks
+        assertSame(first[0], second[0])
+        assertNotSame(first[1], second[1])
+        assertEquals("段落\"第一段\", 段落\"第二段写完了\"", describe(second))
+        val red = session.parse("第一段\n\n第二段写完了", false, TestInlineStyle.copy(linkColor = Color.Red))
+        assertNotSame(second[0], red.document.blocks[0])
+    }
+
+    @Test
+    fun offsetsAreSourcePositionsInDrawingOrder() {
+        val source = "# 标题\n\n段落\n\n- 项\n\n| a |\n|---|\n| 1 |"
+        val segments =
+            StreamingGfmParserSession().parse(source, true, TestInlineStyle).document.findSegments()
+        assertEquals(listOf("标题", "段落", "项", "a", "1"), segments.map { it.second })
+        val offsets = segments.map { it.first }
+        assertEquals(offsets.sorted(), offsets)
+        assertEquals(source.indexOf("段落"), offsets[1])
+        val again =
+            StreamingGfmParserSession().parse(source, true, TestInlineStyle).document.findSegments()
+        assertEquals(segments, again)
+    }
+
+    @Test
+    fun parsingDoesNotTouchTheStaticCache() {
+        val source = "只解析、不进缓存的一段话 ${System.nanoTime()}"
+        StreamingGfmParserSession().parse(source, true, TestInlineStyle)
+        assertNull(staticMarkdownDocumentCache.get(source, TestInlineStyle))
+        parseStaticDocument(source, TestInlineStyle)
+        assertTrue(staticMarkdownDocumentCache.get(source, TestInlineStyle) != null)
+    }
+}

@@ -9,7 +9,7 @@ import (
 )
 
 // Source 把回答里的公式写法换成 mygo 的 Markdown 认的（桌面版直接交给 mygo；iOS 版经 hub/mobile 的 math.source 拿去，再自己认 \( \) 和块公式），哪些算公式照手机版
-// （app/.../ui/markdown/ 的 TexMathDelimiters 和 MarkdownMathParser 的 ChatMathSequentialParser）：
+// （app/.../ui/markdown/ 的 TexMathDelimiters 和 ChatGfmFlavourDescriptor 里的行内公式识别）：
 //
 //   - 单个 $ 包的行内公式：左边的 $ 后面不是空白、前面不是英文字母、数字、_ 或 $；右边的 $ 前面不是空白、后面不是英文字母、数字、_ 或 $；
 //     中间不全是空白；而且只和紧接着的下一个 $ 配，那个配不上（像「$4 和 $x$」里 4 后面那个）就放弃这个开头，
