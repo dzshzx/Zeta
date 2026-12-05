@@ -120,6 +120,7 @@ func newHarness(t *testing.T) *harness {
 		h.client(client).receive(t, m)
 	})
 	t.Cleanup(func() {
+		h.m.stopSweeper()
 		h.m.mu.Lock()
 		all := make([]*Conversation, 0, len(h.m.all))
 		for c := range h.m.all {
@@ -489,4 +490,23 @@ func TestReleaseWhenIdle(t *testing.T) {
 	if !releasable(start.Add(releaseAfter)) || !l.left || l.stopped {
 		t.Fatalf("闲满了没断开：left %v stopped %v", l.left, l.stopped)
 	}
+}
+
+func TestManagerReleaseStopsSweeper(t *testing.T) {
+	m := NewManager(Deps{}, func(int, any) {})
+	select {
+	case <-m.sweepDone:
+		t.Fatal("Release 前清扫 goroutine 已提前退出")
+	default:
+	}
+
+	m.Release()
+	select {
+	case <-m.sweepDone:
+	default:
+		t.Fatal("Release 返回后清扫 goroutine 未退出")
+	}
+
+	// 重复调用 Release 应安全返回，不 panic。
+	m.Release()
 }

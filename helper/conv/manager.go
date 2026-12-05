@@ -37,21 +37,39 @@ type Manager struct {
 
 	activity         map[*Conversation]sessionActivity // 有会话号、有东西可报的对话的忙闲
 	activityWatchers map[int]bool                      // 订阅了 conv.activity 的客户端
+
+	stopOnce  sync.Once
+	stopSweep chan struct{}
+	sweepDone chan struct{}
 }
 
 // NewManager 建一个空的对话表，并开始定时收掉没人拿着的闲对话。
 func NewManager(deps Deps, send Send) *Manager {
 	m := &Manager{deps: deps, send: send, all: map[*Conversation]bool{}, bySession: map[string]*Conversation{},
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
-		activityWatchers: map[int]bool{}}
+		activityWatchers: map[int]bool{}, stopSweep: make(chan struct{}), sweepDone: make(chan struct{})}
 	m.deps.SessionChanged = m.sessionChanged
 	m.deps.ActivityChanged = m.activityChanged
 	go func() {
-		for range time.Tick(5 * time.Second) {
-			m.sweep()
+		defer close(m.sweepDone)
+		t := time.NewTicker(5 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				m.sweep()
+			case <-m.stopSweep:
+				return
+			}
 		}
 	}()
 	return m
+}
+
+// stopSweeper 停止定时清扫 goroutine 并等它退出；重复调用安全。
+func (m *Manager) stopSweeper() {
+	m.stopOnce.Do(func() { close(m.stopSweep) })
+	<-m.sweepDone
 }
 
 // request 是 conv.* 请求的参数，和 id、method 平级（见 docs/core.md）。
