@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -27,6 +28,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.ExternalResource
@@ -231,6 +233,48 @@ class AssistantScreenTest {
         }
         compose.waitForIdle()
         assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun answerArrivingMidIdleDragReturnsTheColumn() {
+        var reply by mutableStateOf<ReplyView?>(null)
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                AssistantScreen(
+                    screen = ScreenChip("设置", null, removed = false),
+                    reply = reply,
+                    draft = remember { TextFieldState() },
+                    suggestions = emptyList(),
+                    sending = false,
+                    problem = null,
+                    visible = true,
+                    onSend = {},
+                    onToggleScreen = {},
+                    onOpen = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        // 回答出来后屏幕标签会收起，量位置用一直都在的发送键
+        val send = compose.onNode(sendKey)
+        val rest = send.getBoundsInRoot().top
+        compose.onNodeWithText("设置").performTouchInput {
+            down(center)
+            moveBy(Offset(0f, 30f))
+            moveBy(Offset(0f, 30f))
+        }
+        compose.waitForIdle()
+        assertTrue("整列在跟手", send.getBoundsInRoot().top > rest)
+        // 手指还按着时回答来了：唤起态的拖动识别器被移走，协程取消时框架回调 onDragCancel，整列回到原位
+        reply =
+            AssistantReplies.view(
+                listOf(UserItem("u1", "问"), AnswerItem("a1", "答", streaming = false)),
+                busy = false,
+                waitingFor = null,
+            )
+        compose.waitForIdle()
+        assertEquals(rest.value, send.getBoundsInRoot().top.value, 0.5f)
     }
 
     @Test

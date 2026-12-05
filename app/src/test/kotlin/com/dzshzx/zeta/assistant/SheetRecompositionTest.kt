@@ -97,6 +97,21 @@ class SheetRecompositionTest {
     }
 
     @Test
+    fun dragStartedAndReleasedBetweenNotificationsStillSettles() {
+        show()
+        val rest = sheet.height
+        // 开始、拖动、松手落在同一次快照通知之间：订阅只看到 dragging 一直为假
+        compose.runOnIdle {
+            sheet.startDrag()
+            sheet.dragBy(40f, allowHandoff = false)
+            sheet.finishDrag(commit = true, allowHandoff = false)
+        }
+        compose.waitForIdle()
+        assertEquals("高度回到停靠点", rest, sheet.height, 1f)
+        assertEquals("整体位移弹回 0", 0f, sheet.rubber, 0.5f)
+    }
+
+    @Test
     fun growingDoesNotRecomposeEveryFrame() {
         show()
         val before = compositions
