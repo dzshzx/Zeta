@@ -455,12 +455,13 @@ func (d *driver) until(timeout time.Duration, done func(map[string]any) bool) er
 	return nil
 }
 
-func (d *driver) settle(timeout time.Duration) {
+// drainUntilEOF 持续读取输出直到进程关闭标准输出或超时，用于等待进程退出并收齐尾部事件。
+func (d *driver) drainUntilEOF(timeout time.Duration) {
 	d.read(timeout, func(map[string]any) bool { return false })
 }
 
 func (d *driver) waitExit() int {
-	d.settle(15 * time.Second)
+	d.drainUntilEOF(15 * time.Second)
 	if code, ok := d.claude.ExitCode(5 * time.Second); ok {
 		return code
 	}
@@ -481,8 +482,54 @@ func isFirstDelta(o map[string]any) bool {
 	return harness.Str(o, "type") == "stream_event" && harness.Str(harness.Obj(o, "event"), "type") == "content_block_delta"
 }
 
+func isMessageStop(o map[string]any) bool {
+	return harness.Str(o, "type") == "stream_event" && harness.Str(harness.Obj(o, "event"), "type") == "message_stop"
+}
+
 func isToolsCall(o map[string]any) bool {
 	return harness.Str(harness.Obj(harness.Obj(o, "request"), "message"), "method") == "tools/call"
+}
+
+func isMCPMethod(method string) func(map[string]any) bool {
+	return func(o map[string]any) bool {
+		if harness.Str(o, "type") != "control_request" {
+			return false
+		}
+		req := harness.Obj(o, "request")
+		return harness.Str(req, "subtype") == "mcp_message" && harness.Str(harness.Obj(req, "message"), "method") == method
+	}
+}
+
+func isLifecycle(uuid, state string) func(map[string]any) bool {
+	return func(o map[string]any) bool {
+		return harness.Str(o, "type") == "command_lifecycle" &&
+			harness.Str(o, "command_uuid") == uuid &&
+			harness.Str(o, "state") == state
+	}
+}
+
+func isTurnLifecycleDone(uuid string) func(map[string]any) bool {
+	return func(o map[string]any) bool {
+		if harness.Str(o, "type") != "command_lifecycle" || harness.Str(o, "command_uuid") != uuid {
+			return false
+		}
+		st := harness.Str(o, "state")
+		return st == "completed" || st == "cancelled"
+	}
+}
+
+func (d *driver) hasEvent(pred func(map[string]any) bool) bool {
+	return slices.ContainsFunc(d.events, pred)
+}
+
+func (d *driver) waitTurnEnd(uuid string) error {
+	if err := d.until(60*time.Second, isResult); err != nil {
+		return err
+	}
+	if d.hasEvent(isTurnLifecycleDone(uuid)) {
+		return nil
+	}
+	return d.until(15*time.Second, isTurnLifecycleDone(uuid))
 }
 
 func (d *driver) play() runResult {
@@ -493,24 +540,30 @@ func (d *driver) play() runResult {
 
 	startup := []string{initID, ctxID, setID}
 	if err := d.until(60*time.Second, func(map[string]any) bool {
-		return d.allResponded(startup)
+		return d.allResponded(startup) && d.hasEvent(isMCPMethod("tools/list"))
 	}); err != nil {
 		return runResult{err: err}
 	}
-	d.settle(1500 * time.Millisecond)
-	d.user("11111111-2222-4333-8444-555555555555", "hi")
+	const firstUUID = "11111111-2222-4333-8444-555555555555"
+	d.user(firstUUID, "hi")
 
 	if err := d.runModeAction(); err != nil {
 		return runResult{err: err}
 	}
-	if err := d.until(60*time.Second, isResult); err != nil {
-		return runResult{err: err}
-	}
 	if strings.HasPrefix(d.mode, "end") {
+		if err := d.until(60*time.Second, isResult); err != nil {
+			return runResult{err: err}
+		}
 		code := d.waitExit()
 		return runResult{events: d.events, requests: d.requests, exit: &code}
 	}
-	d.settle(1500 * time.Millisecond)
+	turnUUID := firstUUID
+	if d.mode == "queue" {
+		turnUUID = "33333333-2222-4333-8444-555555555555"
+	}
+	if err := d.waitTurnEnd(turnUUID); err != nil {
+		return runResult{err: err}
+	}
 	if d.mode == "text" {
 		return d.playTextControls()
 	}
@@ -529,20 +582,24 @@ func (d *driver) allResponded(ids []string) bool {
 func (d *driver) runModeAction() error {
 	type action struct {
 		wait    func(map[string]any) bool
-		settle  time.Duration
+		after   func(map[string]any) bool
 		subtype string
 	}
 	actions := map[string]action{
-		"slow":    {isFirstDelta, 500 * time.Millisecond, "interrupt"},
-		"toolint": {isToolsCall, 1000 * time.Millisecond, "interrupt"},
-		"endslow": {isFirstDelta, 500 * time.Millisecond, "end_session"},
-		"endtool": {isToolsCall, 1000 * time.Millisecond, "end_session"},
+		"slow":    {wait: isFirstDelta, subtype: "interrupt"},
+		"toolint": {wait: isToolsCall, after: isMessageStop, subtype: "interrupt"},
+		"endslow": {wait: isFirstDelta, subtype: "end_session"},
+		"endtool": {wait: isToolsCall, after: isMessageStop, subtype: "end_session"},
 	}
 	if act, ok := actions[d.mode]; ok {
 		if err := d.until(30*time.Second, act.wait); err != nil {
 			return err
 		}
-		d.settle(act.settle)
+		if act.after != nil {
+			if err := d.until(15*time.Second, act.after); err != nil {
+				return err
+			}
+		}
 		d.control(map[string]any{"subtype": act.subtype})
 		return nil
 	}
@@ -556,18 +613,26 @@ func (d *driver) runQueueAction() error {
 	if err := d.until(30*time.Second, isFirstDelta); err != nil {
 		return err
 	}
-	d.user("33333333-2222-4333-8444-555555555555", "B")
-	d.user("44444444-2222-4333-8444-555555555555", "C")
-	d.settle(500 * time.Millisecond)
+	const (
+		queuedB = "33333333-2222-4333-8444-555555555555"
+		queuedC = "44444444-2222-4333-8444-555555555555"
+	)
+	d.user(queuedB, "B")
+	d.user(queuedC, "C")
+	if err := d.until(15*time.Second, func(map[string]any) bool {
+		return d.hasEvent(isLifecycle(queuedB, "queued")) && d.hasEvent(isLifecycle(queuedC, "queued"))
+	}); err != nil {
+		return err
+	}
 	cancelID := d.control(map[string]any{
 		"subtype":      "cancel_async_message",
-		"message_uuid": "44444444-2222-4333-8444-555555555555",
+		"message_uuid": queuedC,
 	})
 	if err := d.until(5*time.Second, isResponse(cancelID)); err != nil {
 		return err
 	}
 	d.control(map[string]any{"subtype": "interrupt"})
-	return d.until(60*time.Second, isResult)
+	return d.waitTurnEnd("11111111-2222-4333-8444-555555555555")
 }
 
 func (d *driver) playTextControls() runResult {
@@ -591,12 +656,11 @@ func (d *driver) playTextControls() runResult {
 			return runResult{err: err}
 		}
 	}
-	d.settle(300 * time.Millisecond)
-	d.user("21111111-2222-4333-8444-555555555555", "again")
-	if err := d.until(60*time.Second, isResult); err != nil {
+	const secondUUID = "21111111-2222-4333-8444-555555555555"
+	d.user(secondUUID, "again")
+	if err := d.waitTurnEnd(secondUUID); err != nil {
 		return runResult{err: err}
 	}
-	d.settle(1500 * time.Millisecond)
 	d.control(map[string]any{"subtype": "end_session"})
 	code := d.waitExit()
 	return runResult{events: d.events, requests: d.requests, exit: &code}
