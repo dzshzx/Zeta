@@ -89,7 +89,7 @@ list_licenses() { # <模块目录> <GOOS> <包模式...>
 declare -A license_file_cache=()
 
 write_licenses() { # <用在哪> <列表文件>
-  local where=$1 list=$2 path version from kind file name
+  local where=$1 list=$2 path version from kind file name notice
   while read -r path version from kind; do
     if [[ -v license_file_cache[$from] ]]; then
       file=${license_file_cache[$from]}
@@ -103,8 +103,15 @@ write_licenses() { # <用在哪> <列表文件>
       exit 1
     fi
     name=$(tr / _ <<<"$path@$version")
-    # 两边用同一个模块的同一个版本时文件只放一份（模块缓存里的文件只读，再 cp 一次会失败）
-    [[ -e $lic/$name ]] || cp "$file" "$lic/$name"
+    # 两边用同一个模块的同一个版本时文件只放一份；模块根目录带 NOTICE 的（如 wazero）接在许可证后面，Apache-2.0 第 4(d) 条要求随分发附上
+    if [[ ! -e $lic/$name ]]; then
+      notice=$(find "$from" -maxdepth 1 -type f -name 'NOTICE*' | LC_ALL=C sort | head -1)
+      cat "$file" >"$lic/$name"
+      if [[ -n $notice ]]; then
+        printf '\n\n' >>"$lic/$name"
+        cat "$notice" >>"$lic/$name"
+      fi
+    fi
     printf '%s\t%s\t%s\t%s\n' "$where" "$path" "$version" "$name" >>"$lic/index.tsv"
   done <"$list"
 }
