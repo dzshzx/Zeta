@@ -29,3 +29,26 @@ zeta_aapt2() {
 EMU_SERIAL=emulator-5554
 # shellcheck disable=SC2034
 ADB=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
+
+# 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错。tools/emu、tools/phone-lock 共用。
+zeta_proc_start() {
+  local s fields
+  [[ -r /proc/$1/stat ]] || return 0
+  IFS= read -r s 2>/dev/null <"/proc/$1/stat" || return 0
+  read -ra fields <<<"${s##*) }"
+  printf '%s' "${fields[19]:-}"
+}
+
+# zeta_install_emu_apk <包名> <APK>：模拟器上装的和这份不一样才装（覆盖安装，允许降级）。tools/install.sh、tools/devicetest 共用。
+zeta_install_emu_apk() {
+  local pkg=$1 apk=$2 want have='' path size
+  want=$(sha256sum "$apk" | cut -d' ' -f1)
+  path=$("$ADB" -s "$EMU_SERIAL" shell "pm path $pkg" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)
+  [[ -z $path ]] || have=$("$ADB" -s "$EMU_SERIAL" shell "sha256sum $path" | cut -d' ' -f1)
+  if [[ $have == "$want" ]]; then
+    echo "$pkg 没变，不重装"
+    return
+  fi
+  size=$(stat -c %s "$apk")
+  "$ADB" -s "$EMU_SERIAL" shell -T "timeout 300 pm install -r -d -S $size" <"$apk"
+}

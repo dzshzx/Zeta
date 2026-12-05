@@ -82,22 +82,13 @@ hold_name() {
   n=${n//[^A-Za-z0-9_.-]/-}
   printf '%s' "${n:0:64}"
 }
-# 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错
-proc_start() {
-  local s fields
-  [[ -r /proc/$1/stat ]] || return 0
-  IFS= read -r s 2>/dev/null <"/proc/$1/stat" || return 0
-  read -ra fields <<<"${s##*) }"
-  printf '%s' "${fields[19]:-}"
-}
-
 hold_until() { # hold_until <名字>
   mkdir -p "$holds"
   echo "until $((EPOCHSECONDS + hold_min * 60))" >"$holds/$1"
 }
 hold_pid() { # hold_pid <名字> <进程号>
   local st
-  st=$(proc_start "$2")
+  st=$(zeta_proc_start "$2")
   [[ -n $st ]] || return 1
   mkdir -p "$holds"
   echo "pid $2 $st" >"$holds/$1"
@@ -118,7 +109,7 @@ prune_holds() {
     [[ -f $f ]] || continue
     kind='' a='' b=''
     read -r kind a b 2>/dev/null <"$f" || continue
-    if [[ $kind == pid && -n $a && -n $b && $(proc_start "$a") == "$b" ]]; then
+    if [[ $kind == pid && -n $a && -n $b && $(zeta_proc_start "$a") == "$b" ]]; then
       live_pids=$((live_pids + 1))
     elif [[ $kind == until && $a =~ ^[0-9]+$ ]] && ((a > EPOCHSECONDS)); then
       ((a <= last_until)) || last_until=$a
@@ -305,7 +296,7 @@ status() {
     [[ -f $f ]] || continue
     kind='' a='' b=''
     read -r kind a b 2>/dev/null <"$f" || continue
-    if [[ $kind == pid && -n $a && -n $b && $(proc_start "$a") == "$b" ]]; then
+    if [[ $kind == pid && -n $a && -n $b && $(zeta_proc_start "$a") == "$b" ]]; then
       live_lines+=("$(printf '  %-36s 进程 %s' "$(basename "$f")" "$a")")
     elif [[ $kind == until && $a =~ ^[0-9]+$ ]] && ((a > EPOCHSECONDS)); then
       live_lines+=("$(printf '  %-36s 到 %(%H:%M)T' "$(basename "$f")" "$a")")

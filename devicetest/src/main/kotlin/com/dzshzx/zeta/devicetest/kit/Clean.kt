@@ -25,6 +25,9 @@ object Clean {
     /** Zeta 自己的悬浮窗口在窗口列表里的标题。 */
     val OVERLAYS = listOf("ZetaCapsule", "ZetaResultCard", "ZetaEdgeGlow", "ZetaGestureIndicator")
 
+    /** 直连测试（RemoteDirectTest）备份 ~/.ssh/config 与 authorized_keys 的目录。 */
+    const val REMOTE_DIRECT_SSH_BACKUP = "/data/local/tmp/zeta-rd-ssh-bak"
+
     private const val FAKE = "fake-claude/fake-claude.sh"
 
     fun fakeClaudeRunning(): Boolean = Device.run("pgrep -f $FAKE >/dev/null").ok
@@ -40,6 +43,8 @@ object Clean {
         val overlays: List<String>,
         val tasks: List<String>,
         val resumed: Boolean,
+        val hubNotExecutable: Boolean,
+        val sshBackup: Boolean,
     )
 
     private fun state(): State {
@@ -49,6 +54,8 @@ object Clean {
                     pgrep -f $FAKE >/dev/null && echo fake
                     [ -e ${FakeClaude.dir} ] && echo scenario
                     for f in /data/local/tmp/${Zeta.PKG}-prefs-orig.json /data/local/tmp/${Zeta.PKG}-hub-prefs-*; do [ -e "${'$'}f" ] && echo "prefs ${'$'}f"; done
+                    for f in ${'$'}(dirname ${Zeta.APK})/lib/*/libzeta_hub*.so; do [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && echo hub_noexec && break; done
+                    [ -d $REMOTE_DIRECT_SSH_BACKUP ] && echo ssh_backup
                     dumpsys window windows | grep -E 'Window\{' | sed 's/^/window /'
                     ${TASKS.replace("print d", "print \"task\", d")}
                     dumpsys activity activities | grep -E 'ResumedActivity' | grep -q '${Zeta.PKG}/' && echo resumed
@@ -67,6 +74,8 @@ object Clean {
             overlays = OVERLAYS.filter { it in windows.overlays },
             tasks = tagged("task"),
             resumed = "resumed" in lines,
+            hubNotExecutable = "hub_noexec" in lines,
+            sshBackup = "ssh_backup" in lines,
         )
     }
 
@@ -95,19 +104,53 @@ object Clean {
     /** 剩下的、不干净的东西，一样一行；干净时为空。[chat] 为 false 时不看测试版的界面（它没在跑时）。 */
     fun leftovers(chat: Boolean = true): List<String> {
         val s = state()
-        return buildList {
-            if (s.fakeRunning) add("还有在跑的假 Claude（上个对话没结束）")
-            if (s.prefs.isNotEmpty()) add("改过的设置没改回：${s.prefs.joinToString()}")
-            if (s.overlays.isNotEmpty()) add("悬浮窗口还挂着：${s.overlays.joinToString()}")
-            if (s.tasks.isNotEmpty()) add("主屏以外还有任务（屏号 任务号 Activity）：${s.tasks.joinToString("；")}")
-            if (chat && !(s.resumed && emptyChatShown())) add("测试版没停在主屏前台的空新对话上")
-        }
+        return listOfNotNull(
+            "还有在跑的假 Claude（上个对话没结束）".takeIf { s.fakeRunning },
+            "改过的设置没改回：${s.prefs.joinToString()}".takeIf { s.prefs.isNotEmpty() },
+            "测试版的 libzeta_hub*.so 缺少可执行权限".takeIf { s.hubNotExecutable },
+            "直连测试的 SSH 备份目录未清理：$REMOTE_DIRECT_SSH_BACKUP".takeIf { s.sshBackup },
+            "悬浮窗口还挂着：${s.overlays.joinToString()}".takeIf { s.overlays.isNotEmpty() },
+            "主屏以外还有任务（屏号 任务号 Activity）：${s.tasks.joinToString("；")}"
+                .takeIf {
+                    s.tasks.isNotEmpty()
+                },
+            "测试版没停在主屏前台的空新对话上".takeIf { chat && !(s.resumed && emptyChatShown()) },
+        )
+    }
+
+    /** 恢复被测试去掉可执行权限的 libzeta_hub*.so，并结束测试版让后续冷启动拉起中枢。 */
+    private fun restoreHubExecutable() {
+        Device.sh(
+            """
+            for f in ${'$'}(dirname ${Zeta.APK})/lib/*/libzeta_hub*.so; do
+              [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && chmod 755 "${'$'}f"
+            done
+            true
+            """
+                .trimIndent(),
+        )
+        Zeta.forceStop()
+    }
+
+    /** 还原直连测试备份的 ~/.ssh/config 与 authorized_keys，并删除备份目录。 */
+    fun restoreRemoteDirectSshBackup() {
+        val sshDir = "${Zeta.home}/.ssh"
+        Device.run(
+            """
+            if [ -d $REMOTE_DIRECT_SSH_BACKUP ]; then
+              if [ -f $REMOTE_DIRECT_SSH_BACKUP/config ]; then cat $REMOTE_DIRECT_SSH_BACKUP/config > $sshDir/config; else rm -f $sshDir/config; fi
+              if [ -f $REMOTE_DIRECT_SSH_BACKUP/authorized_keys ]; then cat $REMOTE_DIRECT_SSH_BACKUP/authorized_keys > $sshDir/authorized_keys; fi
+              rm -rf $REMOTE_DIRECT_SSH_BACKUP
+            fi
+            """
+                .trimIndent(),
+        )
     }
 
     /**
-     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，移走主屏以外的任务；测试版在跑、没停在空的新对话上时
-     * 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。 [ui] 为 false
-     * 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
+     * 把状态收回干净，只收拾不干净的那几样（先读一遍状态）：撤下假 Claude 并等它退出，改回设置，恢复被改权限的 libzeta_hub*.so 与直连测试的 SSH
+     * 备份，移走主屏以外的任务；测试版在跑、没停在空的新对话上时 开一个新对话（顺带拉回前台）；悬浮窗口还挂着时等它收起。改回设置会结束测试版（改设置都是先停再写），这时下一个测试冷启动。
+     * [ui] 为 false 时不碰测试版的界面（测试失败后、运行开头）。返回收拾过测试版的界面没有：测试版没在跑时没收拾，之后核对也不该看界面（[leftovers] 的 chat）——
      * 测试版停着时系统随时可能把它的进程拉起来（无障碍服务、通知监听重新绑定），起来的只有进程、没有界面。
      */
     fun reset(ui: Boolean = true): Boolean {
@@ -118,6 +161,8 @@ object Clean {
             ZetaPrefs.restore()
             HubPrefs.restore()
         }
+        if (s.hubNotExecutable) restoreHubExecutable()
+        if (s.sshBackup) restoreRemoteDirectSshBackup()
         for (task in s.tasks) {
             trace("移走", android.os.SystemClock.uptimeMillis(), "主屏以外的任务 $task")
             Device.run("am stack remove ${task.split(' ')[1]}")

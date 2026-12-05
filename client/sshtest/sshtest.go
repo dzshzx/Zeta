@@ -47,6 +47,22 @@ type Server struct {
 	wg      sync.WaitGroup
 }
 
+// ShortHome 是测试用 SSH 服务器那边的家目录。不用 t.TempDir()：它的路径带着测试名，核心的套接字
+// （home/.cache/<包名>/core/core.sock）会超过 Linux Unix socket 107 字节的上限。
+func ShortHome(t testing.TB) string {
+	t.Helper()
+	home, err := os.MkdirTemp("", "e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(home); err != nil {
+			t.Errorf("删不掉测试的家目录：%v", err)
+		}
+	})
+	return home
+}
+
 // Start 在 127.0.0.1 的随机端口上起一个服务器，只认 authorized 这几把公钥；测试结束时关掉。
 func Start(t testing.TB, home string, authorized ...ssh.PublicKey) *Server {
 	t.Helper()

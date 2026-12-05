@@ -17,6 +17,7 @@
 # --check <种类> 只核对这条、不拿租约：install.sh 在构建前先问一次，免得构建完才被拒绝；不拿租约的地方（手机 Debian 里、
 # phone-run 里）碰正式版前，install.sh 和 vd 也先问它。
 set -euo pipefail
+source "$(dirname "$0")/config.sh"
 owner=${ZETA_PHONE_OWNER:-main}
 ticket=${ZETA_PHONE_TICKET:-}
 dir=${XDG_RUNTIME_DIR:-/tmp}
@@ -46,21 +47,13 @@ file() { case $1 in main) echo "$dir/zeta-phone-main.lease" ;; emu) echo "$dir/z
 exec 9>"$dir/zeta-phone.lease.lock"
 flock 9
 now=$(date +%s)
-# 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错
-proc_start() {
-  local s fields
-  [[ -r /proc/$1/stat ]] || return 0
-  IFS= read -r s 2>/dev/null <"/proc/$1/stat" || return 0
-  read -ra fields <<<"${s##*) }"
-  printf '%s' "${fields[19]:-}"
-}
 ticket_start=''
-[[ -z $ticket ]] || ticket_start=$(proc_start "$ticket")
+[[ -z $ticket ]] || ticket_start=$(zeta_proc_start "$ticket")
 # alive <进程号> [启动时刻]：给了启动时刻时核对是不是同一个进程；旧格式没有时退回 kill -0
 alive() {
   [[ -n ${1:-} ]] || return 1
   if [[ -n ${2:-} ]]; then
-    [[ $(proc_start "$1") == "$2" ]]
+    [[ $(zeta_proc_start "$1") == "$2" ]]
   else
     kill -0 "$1" 2>/dev/null
   fi

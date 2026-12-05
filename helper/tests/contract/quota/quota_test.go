@@ -265,6 +265,7 @@ func countRateLimitEvents(events []map[string]any) (int, map[string]any) {
 }
 
 func TestRateLimitEventsAndGetUsageCarryTheWindows(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.login("a")
 	claude := f.startClaude(false)
@@ -334,6 +335,7 @@ func TestRateLimitEventsAndGetUsageCarryTheWindows(t *testing.T) {
 }
 
 func TestProbeAnswersWithoutLeavingASession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.login("a")
 
@@ -388,6 +390,7 @@ func accountNames(list []accounts.Account) []string {
 }
 
 func TestSwitchedLoginIsWhatTheNextProcessUses(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.login("a")
 	host := f.accountHost()
@@ -432,6 +435,7 @@ func TestSwitchedLoginIsWhatTheNextProcessUses(t *testing.T) {
 }
 
 func TestAnOpenProcessFollowsASwitchedLogin(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.login("a")
 	claude := f.startClaude(false)

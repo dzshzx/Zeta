@@ -4,6 +4,7 @@ import android.graphics.Rect
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
+import com.dzshzx.zeta.devicetest.kit.Clean
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
@@ -65,8 +66,6 @@ class RemoteDirectTest {
 
     /** 在 Debian 里生成临时测试私钥，~/.ssh/config 里加一台指向回环 sshd 的主机，known_hosts 记着 sshd 真的主机公钥。 */
     private fun prepareDebianKey() {
-        // 上次超时中断留下备份目录时先恢复原始配置，避免二次备份覆盖原始 authorized_keys
-        if (Device.run("[ -d $BACKUP ]").ok) restoreSsh()
         val hostKey =
             Device.run("cut -d' ' -f2 ${Zeta.ROOTFS}/etc/ssh/ssh_host_ed25519_key.pub").out.trim()
         assertTrue("读不到 sshd 的 Ed25519 主机密钥", hostKey.isNotEmpty())
@@ -189,15 +188,10 @@ class RemoteDirectTest {
 
     /** 换回 ~/.ssh/config 和 authorized_keys，删掉临时私钥、known_hosts 和导入的密文。 */
     private fun restoreSsh() {
+        Clean.restoreRemoteDirectSshBackup()
         Device.run(
             """
-            rm -f $MARK
-            if [ -d $BACKUP ]; then
-              if [ -f $BACKUP/config ]; then cat $BACKUP/config > $sshDir/config; else rm -f $sshDir/config; fi
-              if [ -f $BACKUP/authorized_keys ]; then cat $BACKUP/authorized_keys > $sshDir/authorized_keys; fi
-              rm -rf $BACKUP
-            fi
-            rm -f $sshDir/$KEY $sshDir/$KEY.pub $sshDir/$KNOWN
+            rm -f $MARK $sshDir/$KEY $sshDir/$KEY.pub $sshDir/$KNOWN
             rm -rf $keyStoreDir
             """
                 .trimIndent(),
@@ -210,7 +204,7 @@ class RemoteDirectTest {
         const val ALIAS = "zeta-e2e-loopback"
         const val KEY = "zeta_e2e_ed25519"
         const val KNOWN = "zeta_e2e_kh"
-        const val BACKUP = "/data/local/tmp/zeta-rd-ssh-bak"
+        const val BACKUP = Clean.REMOTE_DIRECT_SSH_BACKUP
         const val MARK = "/data/local/tmp/zeta-remote-direct.mark"
     }
 }

@@ -90,8 +90,9 @@ func RequireJq(t *testing.T) {
 	Require(t, "jq", OnPath("jq"))
 }
 
-// NewHome 建临时隔离 HOME（含 .claude、proj 与空 settings.json），收尾时杀掉仍占用该目录的进程。
-func NewHome(t *testing.T) string {
+// InitHome 建临时隔离 HOME（含 .claude、proj 与空 settings.json），不注册进程清理。
+// 需要批量统一调用 CleanupDirProcesses 的测试用它，避免每个场景单独扫一次 /proc。
+func InitHome(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	if realDir, err := filepath.EvalSymlinks(dir); err == nil {
@@ -103,10 +104,49 @@ func NewHome(t *testing.T) string {
 		}
 	}
 	WriteFile(t, filepath.Join(dir, ".claude", "settings.json"), "{}", 0o644)
+	return dir
+}
+
+// NewHome 建临时隔离 HOME（含 .claude、proj 与空 settings.json），收尾时杀掉仍占用该目录的进程。
+func NewHome(t *testing.T) string {
+	t.Helper()
+	dir := InitHome(t)
 	t.Cleanup(func() {
 		CleanupDirProcesses(t, dir)
 	})
 	return dir
+}
+
+// LoadUnattendedRules 读取 helper/testdata/unattended-rules.json（从 helper/tests/contract/<pkg> 调用）。
+func LoadUnattendedRules(t *testing.T) map[string]any {
+	t.Helper()
+	path := filepath.Join("..", "..", "..", "testdata", "unattended-rules.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读取 %s 失败：%v", path, err)
+	}
+	obj, parsed := ParseObj(string(raw))
+	if !parsed {
+		t.Fatalf("解析 %s 失败", path)
+	}
+	return obj
+}
+
+// CountToolResults 统计 messages 中所有 tool_result 内容块的数量。
+func CountToolResults(messages []any) int {
+	total := 0
+	for _, raw := range messages {
+		m, ok := raw.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, item := range Arr(m, "content") {
+			if b, ok := item.(map[string]any); ok && Str(b, "type") == "tool_result" {
+				total++
+			}
+		}
+	}
+	return total
 }
 
 // WriteFile 写文件并自动创建父目录。
@@ -266,12 +306,13 @@ func BuildMessage(msgID, model string, inputTokens int64, blocks []map[string]an
 		content = []map[string]any{}
 	}
 	return map[string]any{
-		"id":          msgID,
-		"type":        "message",
-		"role":        "assistant",
-		"model":       model,
-		"content":     content,
-		"stop_reason": stopReason,
+		"id":            msgID,
+		"type":          "message",
+		"role":          "assistant",
+		"model":         model,
+		"content":       content,
+		"stop_reason":   stopReason,
+		"stop_sequence": nil,
 		"usage": map[string]any{
 			"input_tokens":                inputTokens,
 			"output_tokens":               5,
@@ -339,8 +380,9 @@ func WriteMessagesResponse(w http.ResponseWriter, stream bool, msgID, model stri
 	_, _ = io.WriteString(w, MustJSON(BuildMessage(msgID, model, inputTokens, blocks, stopReason)))
 }
 
-// ClaudeOptions 是启动真 claude 进程的参数。
+// ClaudeOptions 是启动 claude（或假 claude）进程的参数。
 type ClaudeOptions struct {
+	Bin       string
 	Home      string
 	BaseURL   string
 	Settings  string
@@ -351,9 +393,10 @@ type ClaudeOptions struct {
 
 // lineQueue 是无界行队列，避免 stdout 读协程在测试未消费时阻塞。
 type lineQueue struct {
-	mu    sync.Mutex
-	items []string
-	ready chan struct{}
+	mu     sync.Mutex
+	items  []string
+	closed bool
+	ready  chan struct{}
 }
 
 func newLineQueue() *lineQueue {
@@ -363,6 +406,16 @@ func newLineQueue() *lineQueue {
 func (q *lineQueue) push(line string) {
 	q.mu.Lock()
 	q.items = append(q.items, line)
+	q.mu.Unlock()
+	select {
+	case q.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (q *lineQueue) close() {
+	q.mu.Lock()
+	q.closed = true
 	q.mu.Unlock()
 	select {
 	case q.ready <- struct{}{}:
@@ -381,6 +434,10 @@ func (q *lineQueue) pop(timeout time.Duration) (string, bool) {
 			q.mu.Unlock()
 			return s, true
 		}
+		if q.closed {
+			q.mu.Unlock()
+			return "", false
+		}
 		q.mu.Unlock()
 		select {
 		case <-q.ready:
@@ -390,7 +447,7 @@ func (q *lineQueue) pop(timeout time.Duration) (string, bool) {
 	}
 }
 
-// Claude 封装一个隔离的 stream-json 真 claude 进程。
+// Claude 封装一个隔离的 stream-json claude 进程。
 type Claude struct {
 	t         *testing.T
 	cmd       *exec.Cmd
@@ -401,29 +458,34 @@ type Claude struct {
 	waitDone chan struct{}
 	exitCode int
 
+	sendMu sync.Mutex
 	mu     sync.Mutex
 	seq    int
 	events []map[string]any
 	closed bool
 }
 
-// StartClaude 在隔离 HOME 下启动一个真 claude stream-json 进程。
-func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
+func resolveClaudeBin(t *testing.T, bin string) string {
 	t.Helper()
-	if opts.Settings != "" {
-		WriteFile(t, filepath.Join(opts.Home, ".claude", "settings.json"), opts.Settings, 0o644)
+	if bin != "" {
+		return bin
 	}
+	found, ok := LookPath("claude")
+	if !ok {
+		t.Fatal("SearchPath 中找不到 claude 命令")
+	}
+	return found
+}
+
+func buildClaudeCmd(t *testing.T, opts ClaudeOptions) *exec.Cmd {
+	t.Helper()
 	args := append([]string{
 		"-p",
 		"--input-format", "stream-json",
 		"--output-format", "stream-json",
 		"--verbose",
 	}, opts.Args...)
-	claudeBin, ok := LookPath("claude")
-	if !ok {
-		t.Fatal("SearchPath 中找不到 claude 命令")
-	}
-	cmd := exec.Command(claudeBin, args...)
+	cmd := exec.Command(resolveClaudeBin(t, opts.Bin), args...)
 	cmd.Dir = filepath.Join(opts.Home, "proj")
 	cmd.Stderr = io.Discard
 	vars := map[string]string{
@@ -437,13 +499,51 @@ func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
 		"DISABLE_ERROR_REPORTING": "1",
 		"DISABLE_AUTOUPDATER":     "1",
 	}
-	for k, v := range opts.Env {
-		vars[k] = v
-	}
+	maps.Copy(vars, opts.Env)
 	cmd.Env = make([]string, 0, len(vars))
 	for k, v := range vars {
 		cmd.Env = append(cmd.Env, k+"="+v)
 	}
+	return cmd
+}
+
+func (c *Claude) pumpStdout(stdout io.Reader, readDone chan<- struct{}) {
+	defer close(readDone)
+	defer c.queue.close()
+	r := bufio.NewReaderSize(stdout, 64*1024)
+	for {
+		line, err := r.ReadString('\n')
+		if line != "" {
+			c.queue.push(strings.TrimRight(line, "\r\n"))
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (c *Claude) waitExit(readDone <-chan struct{}) {
+	<-readDone
+	err := c.cmd.Wait()
+	code := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			code = -1
+		}
+	}
+	c.exitCode = code
+	close(c.waitDone)
+}
+
+// StartClaude 在隔离 HOME 下启动一个 stream-json claude 进程。
+func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
+	t.Helper()
+	if opts.Settings != "" {
+		WriteFile(t, filepath.Join(opts.Home, ".claude", "settings.json"), opts.Settings, 0o644)
+	}
+	cmd := buildClaudeCmd(t, opts)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -464,33 +564,8 @@ func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
 		waitDone:  make(chan struct{}),
 	}
 	readDone := make(chan struct{})
-	go func() {
-		defer close(readDone)
-		r := bufio.NewReaderSize(stdout, 64*1024)
-		for {
-			line, rerr := r.ReadString('\n')
-			if line != "" {
-				c.queue.push(strings.TrimRight(line, "\r\n"))
-			}
-			if rerr != nil {
-				break
-			}
-		}
-	}()
-	go func() {
-		<-readDone
-		err := cmd.Wait()
-		code := 0
-		if err != nil {
-			if ee, ok := err.(*exec.ExitError); ok {
-				code = ee.ExitCode()
-			} else {
-				code = -1
-			}
-		}
-		c.exitCode = code
-		close(c.waitDone)
-	}()
+	go c.pumpStdout(stdout, readDone)
+	go c.waitExit(readDone)
 	t.Cleanup(c.Close)
 	return c
 }
@@ -501,9 +576,24 @@ func (c *Claude) Send(obj map[string]any) {
 	c.SendRaw(MustJSON(obj))
 }
 
+// TrySend 尝试发送一个 JSON 对象到 claude 标准输入；进程已关闭或写入失败时静默忽略（供异步回复使用）。
+func (c *Claude) TrySend(obj map[string]any) {
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed {
+		return
+	}
+	_, _ = io.WriteString(c.stdin, MustJSON(obj)+"\n")
+}
+
 // SendRaw 发送一行原始 JSON 文本到 claude 标准输入。
 func (c *Claude) SendRaw(raw string) {
 	c.t.Helper()
+	c.sendMu.Lock()
+	defer c.sendMu.Unlock()
 	if _, err := io.WriteString(c.stdin, raw+"\n"); err != nil {
 		c.t.Fatal(err)
 	}
@@ -628,14 +718,17 @@ func (c *Claude) ExitCode(timeout time.Duration) (int, bool) {
 
 // Close 关闭输入管道并等待退出，超时强杀。
 func (c *Claude) Close() {
+	c.sendMu.Lock()
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
+		c.sendMu.Unlock()
 		return
 	}
 	c.closed = true
 	c.mu.Unlock()
 	_ = c.stdin.Close()
+	c.sendMu.Unlock()
 	if c.fastClose && c.cmd.Process != nil {
 		_ = c.cmd.Process.Signal(syscall.SIGTERM)
 	}
