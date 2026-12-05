@@ -267,29 +267,23 @@ class SessionPaneSortTest : ShotTest() {
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         settle()
         // 主菜单：置顶、选择、结束、归档 | 更多
-        val mainOrder =
-            listOf(
-                Strings.sidebarPin(),
-                Strings.sidebarSelect(),
-                Strings.sidebarEnd(),
-                Strings.sidebarArchive(),
-                Strings.componentsMore(),
-            )
-        mainOrder.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
-        assertEquals(mainOrder, mainOrder.sortedBy(::top))
+        assertOrder(
+            Strings.sidebarPin(),
+            Strings.sidebarSelect(),
+            Strings.sidebarEnd(),
+            Strings.sidebarArchive(),
+            Strings.componentsMore(),
+        )
 
         // 展开二级菜单「更多」：重命名、复制链接、导出、分享 | 删除
         compose.tap(Strings.componentsMore())
-        val moreOrder =
-            listOf(
-                Strings.sidebarRename(),
-                Strings.sidebarCopyLink(),
-                Strings.sidebarExport(),
-                Strings.sidebarShare(),
-                Strings.sidebarDelete(),
-            )
-        moreOrder.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
-        assertEquals(moreOrder, moreOrder.sortedBy(::top))
+        assertOrder(
+            Strings.sidebarRename(),
+            Strings.sidebarCopyLink(),
+            Strings.sidebarExport(),
+            Strings.sidebarShare(),
+            Strings.sidebarDelete(),
+        )
 
         compose.tap(Strings.sidebarCopyLink())
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
