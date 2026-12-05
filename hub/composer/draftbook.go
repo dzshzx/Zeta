@@ -1,0 +1,605 @@
+package composer
+
+import (
+	"log"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/client/drafts"
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/settings"
+)
+
+// DraftSnapshot 是离开对话时收起的内存态输入栏快照。
+type DraftSnapshot struct {
+	Text string
+	Att  AttachmentSnapshot
+}
+
+// DraftBookOptions 配置草稿簿的持久化存储、异步调度与防抖策略。
+type DraftBookOptions struct {
+	Store  *settings.Drafts
+	Runner Runner
+	// Delay 是防抖写盘间隔；非正值时默认使用 DraftSaveDelay。
+	Delay time.Duration
+	// AutoTimer 为真时，草稿变更自动启动定时器并在到期后回主循环写盘（移动端）；
+	// 为假时由调用方按帧调用 PollSave 推进防抖（桌面端）。
+	AutoTimer bool
+	// AfterFunc 可选替换 time.AfterFunc（供测试确定性驱动定时器）。
+	AfterFunc func(time.Duration, func())
+}
+
+// RestoreOptions 配置从盘上草稿恢复附件与图片时的行为。
+type RestoreOptions struct {
+	// SyncImages 为真时同步读取盘上图片字节（无位图解码开销）；
+	// 为假时在后台读图并计入 Attachments.Loading，完成后回主循环写回。
+	SyncImages bool
+	BuildThumb func(coreapi.Image) any
+	CheckPath  func(string) (hostlink.PathKind, error)
+	// StillValid 是后台恢复回调落回主循环时的额外有效性检查（已内置 Attachments.Gen 校验）。
+	StillValid func() bool
+}
+
+type trackedFile struct {
+	file  *QueuedFile
+	entry string
+	name  string
+}
+
+type trackedDraft struct {
+	valid  bool
+	key    string
+	text   string
+	images []*InlineImage
+	files  []trackedFile
+}
+
+func (t *trackedDraft) reset() {
+	t.valid = false
+	t.key = ""
+	t.text = ""
+	clear(t.images)
+	t.images = t.images[:0]
+	clear(t.files)
+	t.files = t.files[:0]
+}
+
+func (t *trackedDraft) matches(key, text string, images []*InlineImage, files []*QueuedFile) bool {
+	if !t.valid || t.key != key || t.text != text || len(t.images) != len(images) || len(t.files) != len(files) {
+		return false
+	}
+	for i, im := range images {
+		if t.images[i] != im {
+			return false
+		}
+	}
+	for i, f := range files {
+		if t.files[i].file != f || t.files[i].entry != f.Entry || t.files[i].name != f.Name {
+			return false
+		}
+	}
+	return true
+}
+
+func (t *trackedDraft) set(key, text string, images []*InlineImage, files []*QueuedFile) {
+	t.valid = true
+	t.key = key
+	t.text = text
+	clear(t.images)
+	t.images = append(t.images[:0], images...)
+	clear(t.files)
+	t.files = t.files[:0]
+	for _, f := range files {
+		t.files = append(t.files, trackedFile{file: f, entry: f.Entry, name: f.Name})
+	}
+}
+
+type draftWrite struct {
+	gen    int
+	list   []drafts.Draft
+	images map[string][]byte
+}
+
+type pendingImage struct {
+	data []byte
+	gen  int
+}
+
+// DraftBook 保管各对话的草稿（内存快照、防抖写盘、图片内容同步、rekey 与 forget）。
+// 内存状态只在主循环读写；写盘队列由内部互斥锁串行合并并在后台执行，Wait 可在任意 goroutine 上调用。
+type DraftBook struct {
+	store     *settings.Drafts
+	runner    Runner
+	delay     time.Duration
+	autoTimer bool
+	after     func(time.Duration, func())
+
+	records map[string]drafts.Draft
+	images  map[string][]byte // 主循环维护的待落盘图片字节（按内容哈希，随 records 裁剪）
+	live    map[string]DraftSnapshot
+	liveOn  map[string]string
+	// key 是当前正打开对话的草稿键（空表示不存）；sig 是上次记录时的签名；
+	// dropped 是当前正打开却刚被删掉的会话键，防止离开时把已删草稿写回。
+	key, sig, dropped string
+	tracked           trackedDraft
+
+	changed    bool
+	due        time.Time
+	timerArmed bool
+	timerGen   uint64
+
+	mu      sync.Mutex
+	idle    *sync.Cond
+	writing bool
+	gen     int
+	queued  *draftWrite
+	pending map[string]pendingImage
+}
+
+// NewDraftBook 创建草稿簿并加载 store 中已有的草稿记录。
+func NewDraftBook(opts DraftBookOptions) *DraftBook {
+	delay := opts.Delay
+	if delay <= 0 {
+		delay = DraftSaveDelay
+	}
+	after := opts.AfterFunc
+	if after == nil {
+		after = func(d time.Duration, fn func()) { time.AfterFunc(d, fn) }
+	}
+	b := &DraftBook{
+		store:     opts.Store,
+		runner:    opts.Runner,
+		delay:     delay,
+		autoTimer: opts.AutoTimer,
+		after:     after,
+		records:   map[string]drafts.Draft{},
+		images:    map[string][]byte{},
+		live:      map[string]DraftSnapshot{},
+		liveOn:    map[string]string{},
+	}
+	b.idle = sync.NewCond(&b.mu)
+	if b.store != nil {
+		for _, r := range b.store.Load() {
+			b.records[r.Key] = r
+		}
+	}
+	return b
+}
+
+// Store 返回底层草稿存储（用于直接读图或测试检查）。
+func (b *DraftBook) Store() *settings.Drafts { return b.store }
+
+// ActiveKey 返回当前活跃对话的草稿键。
+func (b *DraftBook) ActiveKey() string { return b.key }
+
+// SetActiveKey 只更新当前活跃对话的草稿键，不改动任何草稿记录（供 UIDrafts 模式下排除当前会话的侧栏预览）。
+func (b *DraftBook) SetActiveKey(key string) { b.key = key }
+
+// Record 读取 key 对应的草稿记录。
+func (b *DraftBook) Record(key string) (drafts.Draft, bool) {
+	r, ok := b.records[key]
+	return r, ok
+}
+
+// List 返回按上限裁切后的草稿快照及各非新对话的侧栏预览。
+func (b *DraftBook) List() ([]drafts.Draft, map[string]string) {
+	kept := drafts.Fit(slices.Collect(maps.Values(b.records)))
+	if kept == nil {
+		kept = []drafts.Draft{}
+	}
+	previews := make(map[string]string, len(kept))
+	for _, r := range kept {
+		if r.Key != drafts.NewKey {
+			if line := drafts.Preview(r); line != "" {
+				previews[r.Key] = line
+			}
+		}
+	}
+	return kept, previews
+}
+
+// RowPreview 返回会话列表行尾的草稿单行预览；当前活跃会话不重复展示。
+func (b *DraftBook) RowPreview(sessionID string) (string, bool) {
+	return RowDraftPreview(b.records, b.key, sessionID)
+}
+
+// Dirty 报告是否存在尚未提交后台写盘的草稿变更。
+func (b *DraftBook) Dirty() bool {
+	return b.changed || !b.due.IsZero() || b.timerArmed
+}
+
+// Track 跟踪当前对话的草稿内容：键变化时丢掉旧键并按新键重记；内容变化时更新记录并触发防抖。
+func (b *DraftBook) Track(key, text string, images []*InlineImage, files []*QueuedFile, now time.Time) {
+	if key != "" && key == b.dropped {
+		return
+	}
+	if b.tracked.valid && b.tracked.key == b.key && b.tracked.matches(key, text, images, files) {
+		return
+	}
+	if key != b.key {
+		if old := b.key; old != "" {
+			if _, stored := b.records[old]; stored {
+				b.markDirty()
+			}
+			delete(b.records, old)
+			delete(b.live, old)
+			delete(b.liveOn, old)
+		}
+		b.key, b.sig = key, "\x00"
+	}
+	b.tracked.set(key, text, images, files)
+	if key == "" {
+		b.pruneImages()
+		return
+	}
+	sig := AttachmentsSignature(text, images, files)
+	if sig == b.sig {
+		return
+	}
+	b.sig = sig
+	if r := BuildAttachmentsDraft(key, text, now, images, files); r.Empty() {
+		delete(b.records, key)
+	} else {
+		b.records[key] = r
+		for _, im := range images {
+			b.images[im.ContentHash()] = im.Image.Data
+		}
+	}
+	b.pruneImages()
+	b.markDirty()
+}
+
+// Enter 切入对话 key 时把它的内存快照或盘上草稿恢复到 att，并返回恢复后的正文及是否发生过恢复。
+func (b *DraftBook) Enter(key, backend string, att *Attachments, opts RestoreOptions) (text string, restored bool) {
+	b.dropped = ""
+	b.key = key
+	b.tracked.reset()
+	if liveSnap, hasLive := b.live[key]; hasLive {
+		if b.liveOn[key] != backend {
+			liveSnap.Att.Files = nil // 换了设备时，传到上一台的文件路径带不过去
+		}
+		att.RestoreSnapshot(liveSnap.Att)
+		text, restored = liveSnap.Text, true
+	} else if rec, hasRec := b.records[key]; hasRec {
+		text, restored = rec.Text, true
+		b.restoreFromDisk(att, rec, opts)
+	}
+	sig := ""
+	if key != "" {
+		sig = AttachmentsSignature(text, att.Images, att.Files)
+	}
+	b.sig = sig
+	b.tracked.set(key, text, att.Images, att.Files)
+	return text, restored
+}
+
+func (b *DraftBook) restoreFromDisk(att *Attachments, r drafts.Draft, opts RestoreOptions) {
+	var uploaded []string
+	for _, f := range r.Files {
+		att.EntryFile(f.Entry, f.Label)
+		if !strings.HasPrefix(f.Entry, "@") {
+			uploaded = append(uploaded, f.Entry)
+		}
+	}
+	if opts.SyncImages {
+		b.restoreSyncImages(att, r.Images, uploaded, opts)
+		return
+	}
+	b.restoreAsync(att, r.Images, uploaded, opts)
+}
+
+func (b *DraftBook) restoreSyncImages(att *Attachments, images []drafts.Image, uploaded []string, opts RestoreOptions) {
+	for _, d := range loadRestoredImages(b.store, images, opts.BuildThumb) {
+		att.AddImage(d.Image, d.ContentHash(), d.Thumb)
+		b.images[d.ContentHash()] = d.Image.Data
+	}
+	if len(uploaded) == 0 || opts.CheckPath == nil {
+		return
+	}
+	gen := att.Gen()
+	check, stillValid := opts.CheckPath, opts.StillValid
+	b.runner.run(func() {
+		missing := checkMissingPaths(uploaded, check)
+		b.runner.post(func() {
+			b.applyRestored(att, gen, nil, missing, stillValid)
+		})
+	})
+}
+
+func (b *DraftBook) restoreAsync(att *Attachments, rawImages []drafts.Image, uploaded []string, opts RestoreOptions) {
+	if len(rawImages) == 0 && (len(uploaded) == 0 || opts.CheckPath == nil) {
+		return
+	}
+	images := slices.Clone(rawImages)
+	gen := att.Gen()
+	att.Loading += len(images)
+	store, check, buildThumb, stillValid := b.store, opts.CheckPath, opts.BuildThumb, opts.StillValid
+	b.runner.run(func() {
+		restored := loadRestoredImages(store, images, buildThumb)
+		var missing map[string]bool
+		if len(uploaded) > 0 && check != nil {
+			missing = checkMissingPaths(uploaded, check)
+		}
+		b.runner.post(func() {
+			att.Loading -= len(images)
+			b.applyRestored(att, gen, restored, missing, stillValid)
+		})
+	})
+}
+
+func (b *DraftBook) applyRestored(att *Attachments, gen int, restored []*InlineImage, missing map[string]bool, stillValid func() bool) {
+	if att.Gen() != gen || (stillValid != nil && !stillValid()) {
+		return
+	}
+	for _, d := range restored {
+		att.AddImage(d.Image, d.ContentHash(), d.Thumb)
+		b.images[d.ContentHash()] = d.Image.Data
+	}
+	if len(missing) > 0 {
+		att.RemoveWhereFiles(func(f *QueuedFile) bool { return missing[f.Entry] })
+	}
+}
+
+func loadRestoredImages(store *settings.Drafts, images []drafts.Image, buildThumb func(coreapi.Image) any) []*InlineImage {
+	if store == nil || len(images) == 0 {
+		return nil
+	}
+	out := make([]*InlineImage, 0, len(images))
+	for _, im := range images {
+		data, err := store.Image(im.ID)
+		if err != nil {
+			continue
+		}
+		out = append(out, NewInlineImage(coreapi.Image{MediaType: im.Type, Data: data}, im.ID, buildThumb))
+	}
+	return out
+}
+
+func checkMissingPaths(paths []string, check func(string) (hostlink.PathKind, error)) map[string]bool {
+	missing := map[string]bool{}
+	for _, entry := range paths {
+		if kind, err := check(entry); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
+			missing[entry] = true
+		}
+	}
+	return missing
+}
+
+// Leave 离开对话时收起内存快照并立即排盘写下尚未落盘的变更。
+func (b *DraftBook) Leave(key, backend string, snap DraftSnapshot, now time.Time) {
+	if key != "" && key == b.dropped {
+		b.dropped = ""
+		b.tracked.reset()
+		return
+	}
+	b.Track(key, snap.Text, snap.Att.Images, snap.Att.Files, now)
+	if b.key != "" {
+		b.live[b.key], b.liveOn[b.key] = snap, backend
+		b.key = ""
+		b.tracked.reset()
+	}
+	if b.Dirty() {
+		b.FlushAsync(nil)
+	}
+}
+
+// PollSave 供帧驱动的界面（桌面端）在每帧末尾推进防抖：尚未到期返回还需等待的时长，到期则排一次后台写盘并返回 0。
+func (b *DraftBook) PollSave(now time.Time) time.Duration {
+	if b.changed {
+		b.changed, b.due = false, now.Add(b.delay)
+	}
+	if b.due.IsZero() {
+		return 0
+	}
+	if wait := b.due.Sub(now); wait > 0 {
+		return wait
+	}
+	b.FlushAsync(nil)
+	return 0
+}
+
+// SaveRecord 直接写入或清空一条草稿记录并立即排后台写盘（供 UIDrafts 模式的 drafts.save 路由使用）。
+func (b *DraftBook) SaveRecord(rec drafts.Draft, extra map[string][]byte) (wait func()) {
+	if rec.Key == "" {
+		return nil
+	}
+	if b.dropped == rec.Key {
+		b.dropped = ""
+	}
+	if rec.Empty() {
+		delete(b.records, rec.Key)
+		delete(b.live, rec.Key)
+		delete(b.liveOn, rec.Key)
+		if b.key == rec.Key {
+			b.key, b.sig = "", ""
+			b.tracked.reset()
+		}
+	} else {
+		b.records[rec.Key] = rec
+	}
+	b.pruneImages()
+	return b.FlushAsync(extra)
+}
+
+// Rekey 把 from 对应的草稿改记到 to 下；有存盘记录迁移时立即排后台写盘并返回等待函数。
+func (b *DraftBook) Rekey(from, to string) (wait func()) {
+	if from == "" || to == "" || from == to {
+		return nil
+	}
+	if b.dropped == to {
+		b.dropped = ""
+	}
+	if rec, ok := b.records[from]; ok {
+		delete(b.records, from)
+		rec.Key = to
+		b.records[to] = rec
+		b.pruneImages()
+		wait = b.FlushAsync(nil)
+	}
+	if snap, ok := b.live[from]; ok {
+		delete(b.live, from)
+		b.live[to] = snap
+		if on, ok := b.liveOn[from]; ok {
+			delete(b.liveOn, from)
+			b.liveOn[to] = on
+		}
+	}
+	if b.key == from {
+		b.key = to
+		b.tracked.reset()
+	}
+	return wait
+}
+
+// Forget 丢掉 keys 在内存与盘上的草稿；当前正打开的键被删时会记入 dropped 防止离开时写回。
+// 若盘上草稿有变化，排一次后台写盘并返回等待写完的函数；否则返回 nil。
+func (b *DraftBook) Forget(keys []string) (wait func()) {
+	if len(keys) == 0 {
+		return nil
+	}
+	changed := false
+	for _, id := range keys {
+		if id == "" {
+			continue
+		}
+		if _, ok := b.records[id]; ok {
+			delete(b.records, id)
+			changed = true
+		}
+		delete(b.live, id)
+		delete(b.liveOn, id)
+		if b.key == id {
+			b.key, b.sig, b.dropped = "", "", id
+			b.tracked.reset()
+		} else if b.tracked.key == id {
+			b.tracked.reset()
+		}
+	}
+	if !changed {
+		return nil
+	}
+	b.pruneImages()
+	return b.FlushAsync(nil)
+}
+
+// FlushAsync 立即把当前全部草稿及额外图片字节 extra 排进后台写盘队列，返回等待写盘完成的函数。
+func (b *DraftBook) FlushAsync(extra map[string][]byte) (wait func()) {
+	b.clearSchedule()
+	if b.scheduleSave(extra) {
+		b.runner.run(b.writeQueued)
+	}
+	return b.Wait
+}
+
+// FlushSync 立即写完当前草稿并阻塞直到落盘结束（关窗退出时调用）。
+func (b *DraftBook) FlushSync() {
+	b.clearSchedule()
+	if b.scheduleSave(nil) {
+		b.writeQueued()
+	} else {
+		b.Wait()
+	}
+}
+
+// Wait 阻塞直到当前所有已排队的写盘全部完成；可在任意 goroutine 调用。
+func (b *DraftBook) Wait() {
+	b.mu.Lock()
+	for b.writing {
+		b.idle.Wait()
+	}
+	b.mu.Unlock()
+}
+
+func (b *DraftBook) markDirty() {
+	b.changed = true
+	if !b.autoTimer || b.timerArmed {
+		return
+	}
+	b.timerArmed = true
+	b.timerGen++
+	gen := b.timerGen
+	b.after(b.delay, func() {
+		b.runner.post(func() {
+			if b.timerArmed && b.timerGen == gen {
+				b.timerArmed = false
+				if b.changed || !b.due.IsZero() {
+					b.FlushAsync(nil)
+				}
+			}
+		})
+	})
+}
+
+func (b *DraftBook) clearSchedule() {
+	b.changed = false
+	b.due = time.Time{}
+	b.timerArmed = false
+	b.timerGen++
+}
+
+func (b *DraftBook) pruneImages() {
+	if len(b.images) == 0 {
+		return
+	}
+	keep := map[string]bool{}
+	for _, r := range b.records {
+		for _, im := range r.Images {
+			keep[im.ID] = true
+		}
+	}
+	for id := range b.images {
+		if !keep[id] {
+			delete(b.images, id)
+		}
+	}
+}
+
+func (b *DraftBook) scheduleSave(extra map[string][]byte) bool {
+	list := slices.Collect(maps.Values(b.records))
+	images := maps.Clone(b.images)
+	b.mu.Lock()
+	b.gen++
+	for id, data := range extra {
+		if b.pending == nil {
+			b.pending = map[string]pendingImage{}
+		}
+		b.pending[id] = pendingImage{data: data, gen: b.gen}
+	}
+	b.queued = &draftWrite{gen: b.gen, list: list, images: images}
+	start := !b.writing
+	b.writing = true
+	b.mu.Unlock()
+	return start
+}
+
+func (b *DraftBook) writeQueued() {
+	b.mu.Lock()
+	for b.queued != nil {
+		w := b.queued
+		b.queued = nil
+		pending := maps.Clone(b.pending)
+		b.mu.Unlock()
+		var err error
+		if b.store != nil {
+			err = b.store.Save(w.list, func(id string) []byte {
+				if data := w.images[id]; data != nil {
+					return data
+				}
+				return pending[id].data
+			})
+		}
+		b.mu.Lock()
+		if err != nil {
+			log.Printf("zeta: 存草稿：%v", err)
+		} else {
+			maps.DeleteFunc(b.pending, func(_ string, p pendingImage) bool { return p.gen <= w.gen })
+		}
+	}
+	b.writing = false
+	b.idle.Broadcast()
+	b.mu.Unlock()
+}

@@ -50,7 +50,7 @@ type chatPane struct {
 	form   promptForm
 	usage  bool // 用量弹出框开着
 	// att 是输入栏里待发的图和文件；insert 是要插进输入框光标处的字（常用指令），下一帧建输入框时插进去。
-	att    attachments
+	att    comp.Attachments
 	insert string
 	// acts 是消息操作（编辑、确认框，msgactions.go）。
 	acts msgActions

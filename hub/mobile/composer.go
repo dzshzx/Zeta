@@ -1,30 +1,25 @@
 package mobile
 
 // 输入栏（docs/ios.md「输入栏」）：草稿、附件、斜杠命令、模型与思考强度与权限模式、排队、用量与额度、常用指令。
-// 规矩照桌面版（windows/internal/ui 的 composer.go、attachments.go、drafts.go、slash.go、models.go、savedprompts.go、usageturns.go），
-// 这里只把它们调中枢的那一半搬过来；画法在 Swift 的 Views/Composer。
+// 有状态的草稿簿、附件上传与缩图字节队列复用 hub/composer；模型目录缓存复用 hub.Hub；
+// 这里保留移动端核心桥的 JSON 投影与临时缩略图路径适配，画法在 Swift 的 Views/Composer。
 //
 // 输入框里的字归 Swift 管：每改一次经 composer.draft 交过来（不算变化），这边记下当草稿存盘、算斜杠命令的提示；
 // 这边改了字（撤回的消息放回来、没发出去放回来、换了对话恢复草稿）时 rev 加一，界面见 rev 变了就换上 text。
 // 光标都按 UTF-16 算（Swift 的 String.utf16，也是草稿存盘的单位）。
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"log"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/client/drafts"
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -35,7 +30,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
-	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -54,14 +48,9 @@ type composer struct {
 	conv    *chat.Conversation // 现在跟着的对话
 	backend string
 
-	text   string
-	rev    int
-	files  []*upFile
-	images []*inlineImage
-	next   int
-	// problems 是没收进来的原因，界面弹一次（composer.problems 清掉）。
-	problems []string
-	tooLarge bool
+	text string
+	rev  int
+	att  comp.Attachments
 
 	typing bool   // 上一次光标前是「/…」（只在从不是变成是时让核心起进程）
 	taking bool   // 正在取撤回的那条
@@ -72,87 +61,35 @@ type composer struct {
 	harness     *hub.ModelHarness
 }
 
-// upFile 是一个待发的文件：正在传、传好了（entry 是消息里带的主机路径）或没传成；图片另有缩小图（shrunk）。
-type upFile struct {
-	id    int
-	name  string
-	size  int64 // 不知道是 -1
-	local string
-	entry string
-	// uploaded 是这份草稿自己传到设备上的路径（撤回放回的、存盘恢复的没有）：没发就移除时把那边的删掉。
-	uploaded string
-	failed   string
-	sent     int64
-	encoding bool
-	shrunk   *inlineImage
-	cancel   context.CancelFunc
+type draftWrites struct{ book *comp.DraftBook }
+
+func (w draftWrites) Wait() { w.book.Wait() }
+
+type draftBook struct {
+	*comp.DraftBook
+	store  *settings.Drafts
+	writes draftWrites
 }
 
-func (f *upFile) uploading() bool { return f.entry == "" && f.failed == "" }
-
-// inlineImage 是随消息内联发的一张图：单独的（撤回的消息、草稿里的），或图片文件的缩小图。
-type inlineImage struct {
-	id    int
-	image coreapi.Image
-	hash  string
-}
-
-// contentHash 复用 hub/composer.ContentHash。
-func (im *inlineImage) contentHash() string {
-	if im.hash == "" {
-		im.hash = comp.ContentHash(im.image.Data)
+func (m *composer) runner() comp.Runner {
+	c := m.core
+	return comp.Runner{
+		Run:  func(fn func()) { sshlink.Go("mobile.composer", fn) },
+		Post: c.post,
 	}
-	return im.hash
 }
 
 // thumbPath 把图写进临时目录，答路径给界面画缩略图（同一张只写一次）。写不成时为空，界面画灰块。
-func (im *inlineImage) thumbPath() string {
+func thumbPath(im *comp.InlineImage) string {
 	dir := filepath.Join(os.TempDir(), "zeta-composer")
-	file := filepath.Join(dir, im.contentHash())
+	file := filepath.Join(dir, im.ContentHash())
 	if _, err := os.Stat(file); err == nil {
 		return file
 	}
-	if os.MkdirAll(dir, 0o700) != nil || os.WriteFile(file, im.image.Data, 0o600) != nil {
+	if os.MkdirAll(dir, 0o700) != nil || os.WriteFile(file, im.Image.Data, 0o600) != nil {
 		return ""
 	}
 	return file
-}
-
-func (m *composer) id() int { m.next++; return m.next }
-
-func (m *composer) report(why string, tooLarge bool) {
-	m.problems = append(m.problems, why)
-	m.tooLarge = m.tooLarge || tooLarge
-}
-
-func (m *composer) uploading() bool {
-	return slices.ContainsFunc(m.files, func(f *upFile) bool { return f.uploading() || f.encoding })
-}
-
-func (m *composer) entries() []string {
-	var out []string
-	for _, f := range m.files {
-		if f.entry != "" {
-			out = append(out, f.entry)
-		}
-	}
-	return out
-}
-
-// pictures 同桌面版：单独的图，和传好了的图片文件的缩小图（Original 是它的主机路径）。
-func (m *composer) pictures() []coreapi.Image {
-	var out []coreapi.Image
-	for _, im := range m.images {
-		out = append(out, im.image)
-	}
-	for _, f := range m.files {
-		if f.entry != "" && f.shrunk != nil {
-			img := f.shrunk.image
-			img.Original = f.entry
-			out = append(out, img)
-		}
-	}
-	return out
 }
 
 // setText 是这边改了输入框里的字：界面见 rev 变了就换上。
@@ -170,11 +107,11 @@ func (m *composer) sync() *hub.Chat {
 		conv = ch.Conv
 	}
 	if m.core.uiDrafts {
-		b := m.drafts()
-		b.key = ""
+		key := ""
 		if conv != nil {
-			b.key = draftKey(ch, conv.State())
+			key = draftKey(ch, conv.State())
 		}
+		m.drafts().SetActiveKey(key)
 		return ch
 	}
 	if conv != m.conv {
@@ -182,30 +119,17 @@ func (m *composer) sync() *hub.Chat {
 		m.enter(ch)
 	}
 	if conv != nil {
-		m.book.track(m, ch, conv.State())
+		m.track(ch, conv.State())
 	}
 	return ch
 }
 
 // remove 从输入栏拿掉一个待发的：在传的取消，这份草稿自己传好的那份在后台从设备上删掉。
 func (m *composer) remove(id int) {
-	m.images = slices.DeleteFunc(m.images, func(im *inlineImage) bool { return im.id == id })
-	m.files = slices.DeleteFunc(m.files, func(f *upFile) bool {
-		if f.id != id {
-			return false
-		}
-		if f.cancel != nil {
-			f.cancel()
-		}
-		if f.uploaded != "" {
-			backend, path := m.backend, f.uploaded
-			sshlink.Go("mobile.composer.removeUpload", func() { m.core.hub.UploadRemover(backend)(path) })
-		}
-		return true
-	})
+	m.att.Remove(id, m.runner(), m.core.hub.UploadRemover(m.backend))
 }
 
-// ---- 附件（同桌面版 attachments.go）----
+// ---- 附件（复用 hub/composer.Attachments）----
 
 // pickedFile 是界面选好、写进 App 临时目录的一个文件：Path 的最后一段就是传上去的名字。
 type pickedFile struct {
@@ -213,92 +137,14 @@ type pickedFile struct {
 }
 
 func (m *composer) addPaths(list []pickedFile) {
-	if len(list) > attach.MaxFiles {
-		m.report(locales.MobileAttachTooMany(attach.MaxFiles, len(list)-attach.MaxFiles), false)
-		list = list[:attach.MaxFiles]
+	paths := make([]string, len(list))
+	for i, p := range list {
+		paths[i] = p.Path
 	}
-	for _, p := range list {
-		name := filepath.Base(p.Path)
-		st, err := os.Stat(p.Path)
-		if err != nil || st.IsDir() {
-			m.report(locales.MobileAttachUnreadable(name), false)
-			continue
-		}
-		m.uploadFile(p.Path, name, st.Size())
-	}
-}
-
-func (m *composer) uploadFile(local, name string, size int64) {
-	if attach.TooLarge(size) {
-		m.report(attach.TooLargeReason(name, size), true)
-		return
-	}
-	f := &upFile{name: name, size: size, local: local, encoding: attach.IsImage(name)}
-	m.startUpload(f)
-	if !f.encoding {
-		return
-	}
-	c := m.core
-	sshlink.Go("mobile.composer.shrink", func() {
-		im, err := shrink(local)
-		c.post(func() {
-			f.encoding = false
-			if err == nil {
-				f.shrunk = im
-			}
-		})
+	m.att.AddPaths(paths, false, comp.UploadOptions{
+		Runner: m.runner(),
+		Upload: m.core.hub.Uploader(m.backend),
 	})
-}
-
-// encodeSlots 同桌面版：同时最多做两张缩小图，免得一次选很多大图时整张解码占满内存。
-var encodeSlots = make(chan struct{}, 2)
-
-func shrink(local string) (*inlineImage, error) {
-	encodeSlots <- struct{}{}
-	defer func() { <-encodeSlots }()
-	data, err := os.ReadFile(local)
-	if err != nil {
-		return nil, err
-	}
-	img, err := attach.EncodeImage(data)
-	if err != nil {
-		return nil, err
-	}
-	return &inlineImage{image: img}, nil
-}
-
-func (m *composer) startUpload(f *upFile) {
-	c := m.core
-	ctx, cancel := context.WithCancel(context.Background())
-	f.id, f.cancel = m.id(), cancel
-	m.files = append(m.files, f)
-	upload := c.hub.Uploader(m.backend)
-	u := host.Upload{Local: f.local, Limit: attach.MaxBytes}
-	sshlink.Go("mobile.composer.upload", func() {
-		shown := int64(-1)
-		path, err := upload(ctx, u, func(n int64) {
-			// 按百分之一报回来，大文件不每一块都叫界面重画
-			if f.size > 0 && n*100/f.size != shown {
-				shown = n * 100 / f.size
-				c.post(func() { f.sent = n })
-			}
-		})
-		c.post(func() { m.uploaded(f, path, err) })
-	})
-}
-
-func (m *composer) uploaded(f *upFile, path string, err error) {
-	f.cancel()
-	switch {
-	case errors.Is(err, context.Canceled):
-	case errors.Is(err, hostlink.ErrTooLarge):
-		m.remove(f.id)
-		m.report(attach.TooLargeReason(f.name, -1), true)
-	case err != nil:
-		f.failed = locales.ErrorText(err)
-	default:
-		f.entry, f.uploaded = path, path
-	}
 }
 
 // putBack 同桌面版：撤回的、没发出去的一条放回输入栏，字接在已有的前面。
@@ -306,29 +152,7 @@ func (m *composer) putBack(msg coreapi.Message) {
 	if msg.Text != "" {
 		m.setText(comp.MergePutBackText(msg.Text, m.text))
 	}
-	for _, entry := range msg.Files {
-		m.entryFile(entry, "")
-	}
-	for _, img := range msg.Images {
-		if img.Original != "" {
-			if f := m.entryFile(img.Original, ""); f.shrunk == nil {
-				f.shrunk = &inlineImage{image: img}
-			}
-			continue
-		}
-		if len(m.images) < attach.MaxImages {
-			m.images = append(m.images, &inlineImage{id: m.id(), image: img})
-		}
-	}
-}
-
-func (m *composer) entryFile(entry, name string) *upFile {
-	if i := slices.IndexFunc(m.files, func(f *upFile) bool { return f.entry == entry }); i >= 0 {
-		return m.files[i]
-	}
-	f := &upFile{id: m.id(), name: cmp.Or(name, attach.EntryName(entry)), size: -1, entry: entry}
-	m.files = append(m.files, f)
-	return f
+	m.att.PutBack(msg, nil)
 }
 
 // takeRecalled 同桌面版：核心说有一条撤回放回输入框的，取走放进中枢的输入栏（同一条只取一次）。只由 composer.take_recalled
@@ -361,11 +185,12 @@ func (m *composer) takeRecalled(s chat.State) {
 func (m *composer) send(text string) bool {
 	ch := m.core.hub.Chat()
 	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == nil
-	msg := coreapi.Message{Text: text, Images: m.pictures(), Files: m.entries()}
-	if !comp.CanSend(ready, m.uploading(), text, len(msg.Images), len(msg.Files)) {
+	msg := coreapi.Message{Text: text, Images: m.att.Pictures(), Files: m.att.Entries()}
+	if !comp.CanSend(ready, m.att.Uploading(), text, len(msg.Images), len(msg.Files)) {
 		return false
 	}
-	m.images, m.files, m.text = nil, nil, ""
+	m.att.Clear()
+	m.text = ""
 	c := m.core
 	c.problem = ""
 	c.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
@@ -377,40 +202,7 @@ func (m *composer) send(text string) bool {
 	return true
 }
 
-// ---- 草稿（复用 hub/composer 草稿规则）----
-
-type snapshot struct {
-	text   string
-	files  []*upFile
-	images []*inlineImage
-}
-
-func (m *composer) snapshot() snapshot { return snapshot{m.text, m.files, m.images} }
-
-type draftBook struct {
-	store   *settings.Drafts
-	records map[string]drafts.Draft
-	live    map[string]snapshot
-	liveOn  map[string]string
-	key     string
-	sig     string
-	due     bool // 定了一次存盘，还没存
-
-	mu      sync.Mutex // 写盘：gen 是最后一次交出去的，written 是已经写下的（晚到的旧的不写）
-	gen     int
-	written int
-	// pending 是界面随某次存盘交来、还没写成文件的图片（按图片 ID）。几次存盘各起一个 goroutine、谁先拿到 mu 不一定，
-	// 所以不跟着交它来的那一次走：哪一次写盘都从这里取，写成的那一次把它交出时已经有的清掉。
-	pending map[string]pendingImage
-	// writes 数着还没写完的存盘，Core.Close 等它们写完。
-	writes sync.WaitGroup
-}
-
-// pendingImage 是一张等着写成文件的草稿图片：gen 是交它来的那一次存盘。
-type pendingImage struct {
-	data []byte
-	gen  int
-}
+// ---- 草稿（复用 hub/composer.DraftBook）----
 
 func (m *composer) drafts() *draftBook {
 	if m.book == nil {
@@ -418,11 +210,12 @@ func (m *composer) drafts() *draftBook {
 		if err != nil {
 			log.Printf("zeta: 读草稿：%v", err)
 		}
-		b := &draftBook{store: store, records: map[string]drafts.Draft{}, live: map[string]snapshot{}, liveOn: map[string]string{}}
-		for _, r := range store.Load() {
-			b.records[r.Key] = r
-		}
-		m.book = b
+		book := comp.NewDraftBook(comp.DraftBookOptions{
+			Store:     store,
+			Runner:    m.runner(),
+			AutoTimer: true,
+		})
+		m.book = &draftBook{DraftBook: book, store: store, writes: draftWrites{book: book}}
 	}
 	return m.book
 }
@@ -435,27 +228,16 @@ func draftKey(ch *hub.Chat, s chat.State) string {
 	return comp.DraftKey(ch.Session.ID, s.Session, count)
 }
 
-// forget 丢掉 key 的草稿：存盘的那份和离开时收着的。
-func (b *draftBook) forget(key string) {
-	delete(b.records, key)
-	delete(b.live, key)
-	delete(b.liveOn, key)
-	if b.key == key {
-		b.key = ""
-	}
-}
-
 // leave 收起正跟着的对话的草稿，马上存盘。
 func (m *composer) leave() {
 	b := m.drafts()
-	if m.conv != nil && b.key != "" {
-		b.live[b.key], b.liveOn[b.key] = m.snapshot(), m.backend
+	if m.conv != nil {
+		b.Leave(b.ActiveKey(), m.backend, comp.DraftSnapshot{Text: m.text, Att: m.att.Snapshot()}, time.Now())
+	} else if b.Dirty() {
+		b.FlushAsync(nil)
 	}
-	b.key = ""
-	if b.due {
-		m.save()
-	}
-	m.conv, m.files, m.images, m.problems, m.tooLarge, m.typing = nil, nil, nil, nil, false, false
+	m.conv, m.typing = nil, false
+	m.att = comp.Attachments{}
 	m.harnessTool, m.harness = "", nil
 	// 取到一半就离开的对话，取的结果中枢不再交回来（RunChatThen）：标记不清的话换到哪个对话都当成还在取
 	m.taking, m.took = false, ""
@@ -469,182 +251,27 @@ func (m *composer) enter(ch *hub.Chat) {
 	}
 	b := m.drafts()
 	m.conv, m.backend = ch.Conv, ch.Backend
-	b.key = draftKey(ch, ch.Conv.State())
-	if s, ok := b.live[b.key]; ok {
-		if b.liveOn[b.key] != ch.Backend {
-			s.files = nil // 新对话换了设备：传到上一台的附件带不过去
-		}
-		m.files, m.images = s.files, s.images
-		m.setText(s.text)
-	} else if r, ok := b.records[b.key]; ok {
-		m.restore(r)
-	}
-	b.sig = m.signature()
-}
-
-func (m *composer) restore(r drafts.Draft) {
-	m.setText(r.Text)
-	var uploaded []string
-	for _, f := range r.Files {
-		m.files = append(m.files, &upFile{id: m.id(), name: cmp.Or(f.Label, attach.EntryName(f.Entry)), size: -1, entry: f.Entry})
-		if !strings.HasPrefix(f.Entry, "@") {
-			uploaded = append(uploaded, f.Entry)
-		}
-	}
-	for _, im := range r.Images {
-		if data, err := m.book.store.Image(im.ID); err == nil {
-			m.images = append(m.images, &inlineImage{id: m.id(), image: coreapi.Image{MediaType: im.Type, Data: data}, hash: im.ID})
-		}
-	}
-	if len(uploaded) == 0 {
-		return
-	}
-	check, conv, c := m.core.hub.PathChecker(m.backend), m.conv, m.core
-	sshlink.Go("mobile.composer.restore", func() {
-		missing := map[string]bool{}
-		for _, entry := range uploaded {
-			if kind, err := check(entry); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
-				missing[entry] = true
-			}
-		}
-		c.post(func() {
-			if m.conv == conv {
-				m.files = slices.DeleteFunc(m.files, func(f *upFile) bool { return missing[f.entry] })
-			}
-		})
+	conv := m.conv
+	text, restored := b.Enter(draftKey(ch, ch.Conv.State()), ch.Backend, &m.att, comp.RestoreOptions{
+		SyncImages: true,
+		CheckPath:  m.core.hub.PathChecker(ch.Backend),
+		StillValid: func() bool { return m.conv == conv },
 	})
-}
-
-func (m *composer) signature() string {
-	imageHashes := make([]string, 0, len(m.images))
-	for _, im := range m.images {
-		imageHashes = append(imageHashes, im.contentHash())
+	if restored {
+		m.setText(text)
 	}
-	return comp.DraftSignature(m.text, imageHashes, m.entries())
 }
 
-// track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就去掉原来那条、照输入栏手里的重记，样子变了就记下、约一秒后存盘。
-// 字、图片和附件都在输入栏手里，重记不丢东西。草稿归界面管时（Config.UIDrafts）不记。
-func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
+func (m *composer) track(ch *hub.Chat, s chat.State) {
 	if m.core.uiDrafts {
 		return
 	}
-	key := draftKey(ch, s)
-	if key != b.key {
-		if old := b.key; old != "" {
-			if _, stored := b.records[old]; stored {
-				b.saveSoon(m)
-			}
-			b.forget(old)
-		}
-		b.key, b.sig = key, "\x00"
-	}
-	if key == "" {
-		return
-	}
-	sig := m.signature()
-	if sig == b.sig {
-		return
-	}
-	b.sig = sig
-	var imgs []drafts.Image
-	for _, im := range m.images {
-		imgs = append(imgs, drafts.Image{ID: im.contentHash(), Type: im.image.MediaType, Bytes: int64(len(im.image.Data))})
-	}
-	var files []drafts.File
-	for _, f := range m.files {
-		if f.entry != "" {
-			files = append(files, drafts.File{Entry: f.entry, Label: f.name})
-		}
-	}
-	r := comp.BuildDraftRecord(key, m.text, time.Now(), imgs, files)
-	if r.Empty() {
-		delete(b.records, key)
-	} else {
-		b.records[key] = r
-	}
-	b.saveSoon(m)
-}
-
-// saveSoon 定一次约一秒后的存盘；已经定了的不再定。
-func (b *draftBook) saveSoon(m *composer) {
-	if !b.due {
-		b.due = true
-		time.AfterFunc(comp.DraftSaveDelay, func() { m.core.post(m.saveIfDue) })
-	}
-}
-
-func (m *composer) saveIfDue() {
-	if m.book != nil && m.book.due {
-		m.save()
-	}
+	m.drafts().Track(draftKey(ch, s), m.text, m.att.Images, m.att.Files, time.Now())
 }
 
 // save 把整份草稿交给后台写盘（核心 goroutine 上调），返回等它写完的办法。
 func (m *composer) save() (wait func()) {
-	return m.saveWithExtra(nil)
-}
-
-// saveWithExtra 同 save，另带界面这次交来的图片 extra（按图片 ID；不在输入栏里的草稿的图，中枢手里没有内容）。
-func (m *composer) saveWithExtra(extra map[string][]byte) (wait func()) {
-	b := m.drafts()
-	b.due = false
-	images := map[string][]byte{}
-	add := func(list []*inlineImage) {
-		for _, im := range list {
-			images[im.contentHash()] = im.image.Data
-		}
-	}
-	add(m.images)
-	for _, s := range b.live {
-		add(s.images)
-	}
-	list := slices.Collect(maps.Values(b.records))
-	gen := b.queue(extra)
-	done := make(chan struct{})
-	b.writes.Add(1)
-	sshlink.Go("mobile.composer.saveDrafts", func() {
-		defer b.writes.Done()
-		defer close(done)
-		b.write(gen, list, images)
-	})
-	return func() { <-done }
-}
-
-// queue 给一次存盘排号，把界面随它交来的图片 extra 记进 pending。
-func (b *draftBook) queue(extra map[string][]byte) (gen int) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	b.gen++
-	for id, data := range extra {
-		if b.pending == nil {
-			b.pending = map[string]pendingImage{}
-		}
-		b.pending[id] = pendingImage{data: data, gen: b.gen}
-	}
-	return b.gen
-}
-
-// write 写下排号为 gen 的那次存盘：list 是当时的全部草稿，images 是当时中枢手里的图片内容（按图片 ID），
-// 这里没有的图向 pending 要。比已经写下的还旧的不写。
-func (b *draftBook) write(gen int, list []drafts.Draft, images map[string][]byte) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if gen < b.written {
-		return
-	}
-	b.written = gen
-	err := b.store.Save(list, func(id string) []byte {
-		if data := images[id]; data != nil {
-			return data
-		}
-		return b.pending[id].data
-	})
-	if err != nil {
-		log.Printf("zeta: 存草稿：%v", err)
-		return
-	}
-	maps.DeleteFunc(b.pending, func(_ string, p pendingImage) bool { return p.gen <= gen })
+	return m.drafts().FlushAsync(nil)
 }
 
 // ---- 斜杠命令（复用 hub/composer 光标换算与补全规则）----
@@ -669,7 +296,7 @@ func (m *composer) typed(text string, caret int) SlashView {
 		return out
 	}
 	s := ch.Conv.State()
-	m.book.track(m, ch, s)
+	m.track(ch, s)
 	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
 	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, locales.ErrorText(ch.CwdProblem), s)
 	m.typing = typing
@@ -903,26 +530,23 @@ type Queued struct {
 
 func (m *composer) attachments() []Attachment {
 	out := []Attachment{}
-	for _, f := range m.files {
-		a := Attachment{ID: f.id, Name: attach.Label(f.name, f.size), Picture: f.encoding || f.shrunk != nil, Uploading: f.uploading(),
-			Percent: -1, Failed: f.failed}
+	for _, f := range m.att.Files {
+		a := Attachment{ID: f.ID, Name: attach.Label(f.Name, f.Size), Picture: f.Picture(), Uploading: f.Uploading(),
+			Percent: f.Percent(), Failed: f.Failed}
 		if a.Picture {
-			a.Thumb = f.local
-			if a.Thumb == "" && f.shrunk != nil {
-				a.Thumb = f.shrunk.thumbPath()
+			a.Thumb = f.Local
+			if a.Thumb == "" && f.Shrunk != nil {
+				a.Thumb = thumbPath(f.Shrunk)
 			}
-		} else if strings.HasPrefix(f.entry, "@") && strings.HasSuffix(f.entry, "/") {
+		} else if strings.HasPrefix(f.Entry, "@") && strings.HasSuffix(f.Entry, "/") {
 			a.Icon = "folder"
 		} else {
-			a.Icon = string(transcript.FileIcon(f.name))
-		}
-		if a.Uploading && f.size > 0 {
-			a.Percent = int(min(f.sent*100/f.size, 99))
+			a.Icon = string(transcript.FileIcon(f.Name))
 		}
 		out = append(out, a)
 	}
-	for _, im := range m.images {
-		out = append(out, Attachment{ID: im.id, Picture: true, Thumb: im.thumbPath(), Percent: -1})
+	for _, im := range m.att.Images {
+		out = append(out, Attachment{ID: im.ID, Picture: true, Thumb: thumbPath(im), Percent: -1})
 	}
 	return out
 }
@@ -944,21 +568,22 @@ func (c *Core) fillComposer(out *Chat, ch *hub.Chat, locale string) {
 	s := ch.Conv.State()
 	menu, fallbackModel, latest, older := m.modelMenu(ch.Backend, s)
 	effort := chat.BuildEffortSpec(s, fallbackModel, latest, older)
+	uploading := m.att.Uploading()
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:        true,
 		Connected:      out.Connected,
 		CwdProblem:     locales.ErrorText(ch.CwdProblem),
-		Uploading:      m.uploading(),
+		Uploading:      uploading,
 		Text:           m.text,
-		ImageCount:     len(m.images),
-		FileEntryCount: len(m.entries()),
+		ImageCount:     len(m.att.Images),
+		FileEntryCount: len(m.att.Entries()),
 		EmptySession:   ch.Session.ID == "",
 		ConvCanSwitch:  ch.Conv.CanSwitchHarness(),
 		Harness:        ch.Harness(),
 		State:          s,
 	})
-	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: m.uploading(), Attachments: m.attachments(),
-		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
+	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: uploading, Attachments: m.attachments(),
+		Problems: slices.Clone(m.att.Problems), TooLarge: m.att.TooLarge, Process: s.Process, Model: menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
 		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
@@ -1087,8 +712,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("composer.problems", func(c *Core, _ none) (any, error) {
-		m := c.comp()
-		m.problems, m.tooLarge = nil, false
+		c.comp().att.ClearProblems()
 		return ok, nil
 	})
 	blocking("composer.flush", func(c *Core, _ none) (any, error) {
@@ -1098,7 +722,9 @@ func init() {
 			m.sync()
 			wait = m.save()
 		})
-		wait()
+		if wait != nil {
+			wait()
+		}
 		return ok, nil
 	})
 	onLoop("composer.quota", func(c *Core, p forceParams) (any, error) {
@@ -1196,8 +822,7 @@ func newPromptID() string {
 	return hex.EncodeToString(b)
 }
 
-// rowDraft 是会话列表一行要标的草稿（复用 hub/composer.RowDraftPreview）。
+// rowDraft 是会话列表一行要标的草稿（复用 hub/composer.DraftBook.RowPreview）。
 func (m *composer) rowDraft(id string) (string, bool) {
-	b := m.drafts()
-	return comp.RowDraftPreview(b.records, b.key, id)
+	return m.drafts().RowPreview(id)
 }

@@ -108,7 +108,7 @@ func insertPending(in ui.Element, p *chatPane) {
 // sendable：复用 hub/composer.CanSend。
 func sendable(p *chatPane, text string) bool {
 	at := &p.att
-	return comp.CanSend(true, at.uploading(), text, len(at.images), len(at.entries()))
+	return comp.CanSend(true, at.Uploading(), text, len(at.Images), len(at.Entries()))
 }
 
 // attachMenu 是左下角的「+」（同 Composer.kt 的 attachMenu）：图片、文件、文件夹、输入路径一组，常用指令单独一组。
@@ -137,23 +137,23 @@ func (a *Page) attachMenu(c *ui.Context) {
 // 没传成的注明）和图片缩略图（点一下看大图），各带移除键，放不下时横着滚。
 func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 	at := &p.att
-	if len(at.files) == 0 && len(at.images) == 0 && at.loading == 0 {
+	if len(at.Files) == 0 && len(at.Images) == 0 && at.Loading == 0 {
 		return
 	}
 	ui.ScrollHorizontal(c.Key("attachments")).FillWidth().Children(func() {
 		ui.Row(c).Padding(2, 4, 6, 4).Gap(8).AlignItems(ui.Center).Children(func() {
-			for _, f := range at.files {
-				fc, remove := c.Key("file/"+strconv.Itoa(f.id)), func() { a.removeFile(p, f.id) }
-				if f.picture() {
+			for _, f := range at.Files {
+				fc, remove := c.Key("file/"+strconv.Itoa(f.ID)), func() { a.removeFile(p, f.ID) }
+				if f.Picture() {
 					attachedPicture(fc, f, func() { a.viewPicture(p, f) }, remove)
 				} else {
 					attachedFile(fc, f, remove)
 				}
 			}
-			for _, im := range at.images {
-				attachedImage(c.Key("image/"+strconv.Itoa(im.id)), im, func() { a.viewDraftImage(p, im) }, func() { at.removeImage(im.id) })
+			for _, im := range at.Images {
+				attachedImage(c.Key("image/"+strconv.Itoa(im.ID)), im, func() { a.viewDraftImage(p, im) }, func() { at.RemoveImage(im.ID) })
 			}
-			for i := range at.loading {
+			for i := range at.Loading {
 				ui.Box(c.Key("loading/"+strconv.Itoa(i))).Size(64, 64).Radius(widget.RadiusLG).Background(widget.Of(c).Chip).Center().
 					Children(func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) })
 			}
@@ -162,49 +162,45 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 }
 
 // attachedFile 是一个待发文件的小标签：图标、名字（最宽 240），右边移除。没传成的把原因放在悬停提示里。
-func attachedFile(c *ui.Context, f *draftFile, remove func()) {
+func attachedFile(c *ui.Context, f *comp.QueuedFile, remove func()) {
 	k := widget.Of(c)
 	icon := widget.IconFolder
-	if !f.folder {
-		icon = chatview.FileIcon(f.name)
+	if !f.Folder {
+		icon = chatview.FileIcon(f.Name)
 	}
 	// 同 Compose 的 FileChip：输入栏底色上一层淡淡的灰，主题色的文件图标
 	chip := widget.Surface{Shape: widget.Rounded(12, 2.5), Fill: k.Text.Alpha(0.055)}.Paint(ui.Row(c)).Height(36).MaxWidth(240).Padding(0, 4, 0, 10).
 		Gap(6).AlignItems(ui.Center)
-	if f.failed != "" {
-		chip.Tooltip(f.failed)
+	if f.Failed != "" {
+		chip.Tooltip(f.Failed)
 	}
 	chip.Children(func() {
 		color := k.PrimaryText
-		if f.failed != "" {
+		if f.Failed != "" {
 			color = k.Error
 		}
 		ui.Icon(c, icon).Size(16, 16).TextColor(color).Shrink(0)
-		ui.Text(c, f.label()).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
+		ui.Text(c, fileLabel(f)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 		widget.FlatButton(c, widget.IconClose, locales.CommonRemove(), widget.FlatSM, widget.FlatIconSM).OnClick(remove)
 	})
 }
 
 // attachedImage 是一张待发的内联图（旧消息、草稿里存着的）的缩略图，点了看大图（view），右上角是移除键。
-func attachedImage(c *ui.Context, im *draftImage, view, remove func()) {
-	thumbTile(c, im.thumb, locales.ComposerImageAttachment(), "", nil, view, remove)
+func attachedImage(c *ui.Context, im *comp.InlineImage, view, remove func()) {
+	thumbTile(c, draftThumb(im), locales.ComposerImageAttachment(), "", nil, view, remove)
 }
 
 // attachedPicture 是一张要传到设备上的图片：缩略图（缩小图还没做好时是灰块），正在传、正在做缩小图时上面转圈，没传成时标红、原因放在悬停提示里。
 // 缩略图有了以后点一下看大图（view）。
-func attachedPicture(c *ui.Context, f *draftFile, view, remove func()) {
+func attachedPicture(c *ui.Context, f *comp.QueuedFile, view, remove func()) {
 	var overlay func()
 	switch {
-	case f.failed != "":
+	case f.Failed != "":
 		overlay = func() { ui.Icon(c, widget.IconClose).Size(18, 18).TextColor(widget.Of(c).Error) }
-	case f.uploading() || f.encoding:
+	case f.Uploading() || f.Encoding:
 		overlay = func() { widget.Spinner(c).Size(widget.SpinnerMD, widget.SpinnerMD) }
 	}
-	var thumb *ui.Bitmap
-	if f.shrunk != nil {
-		thumb = f.shrunk.thumb
-	}
-	thumbTile(c, thumb, f.label(), f.failed, overlay, view, remove)
+	thumbTile(c, draftThumb(f.Shrunk), fileLabel(f), f.Failed, overlay, view, remove)
 }
 
 // thumbTile 是输入栏里的一块缩略图（64，12 的圆角）：thumb 是 nil 时是灰块，overlay 不是 nil 时盖一层半透明画上它，右上角是移除键。
@@ -254,11 +250,11 @@ func (a *Page) sendWith(text string, clear func()) bool {
 		}
 		return ok
 	}
-	m := coreapi.Message{Text: text, Images: p.att.pictures(), Files: p.att.entries()}
+	m := coreapi.Message{Text: text, Images: p.att.Pictures(), Files: p.att.Entries()}
 	if clear != nil {
 		clear()
 	}
-	p.att.clear()
+	p.att.Clear()
 	p.list.ScrollToEnd()
 	p.failed = nil
 	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {

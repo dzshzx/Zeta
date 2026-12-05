@@ -225,7 +225,7 @@ func TestEditBringsBackImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.tt.Frame()
-	if n := len(f.app.pane.att.images); n != 1 {
+	if n := len(f.app.pane.att.Images); n != 1 {
 		t.Fatalf("输入栏里 %d 张图", n)
 	}
 	f.click(t, "发送")

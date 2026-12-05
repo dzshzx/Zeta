@@ -164,7 +164,7 @@ func (a *Page) attachPath(p *chatPane) {
 		return
 	}
 	entry := hostlink.Reference(r.path, r.folder)
-	p.att.entryFile(entry)
+	p.att.EntryFile(entry, "")
 	d.open = false
 }
 

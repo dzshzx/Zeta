@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
@@ -62,8 +63,8 @@ type Page struct {
 	now   func() time.Time
 	shell Shell
 
-	pane   *chatPane  // 聊天窗格，跟着中枢的对话
-	drafts *draftBook // 各对话没发的输入（drafts.go），只在主线程访问
+	pane   *chatPane       // 聊天窗格，跟着中枢的对话
+	drafts *comp.DraftBook // 各对话没发的输入（drafts.go），只在主线程访问
 
 	path    pathAttach // 「输入路径」的对话框
 	prompts promptsUI  // 常用指令的对话框
