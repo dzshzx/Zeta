@@ -29,7 +29,6 @@ import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 import java.util.IdentityHashMap
 import kotlin.concurrent.thread
@@ -55,7 +54,6 @@ internal constructor(
     turnEventsOverride: TurnEvents? = null,
     phoneRegistryOverride: PhoneRegistry? = null,
     focusCoordinator: FocusCoordinator = FocusCoordinator(),
-    syncActivity: (() -> Unit)? = null,
 ) {
     /** Zeta 自己的设置（全进程一份，界面也读写同一份）。 */
     val settings: Settings = Settings.of(context)
@@ -104,7 +102,6 @@ internal constructor(
     val alerts: TurnAlerts = TurnAlerts(this, focusCoordinator)
 
     private val turnEvents: TurnEvents = turnEventsOverride ?: alerts
-    private val syncActivityFn: () -> Unit = syncActivity ?: alerts::sync
 
     /** 定时任务与通知触发的后台运行协调器。 */
     val scheduleRunner: ScheduleRunner by lazy { ScheduleRunner(context, this) }
@@ -130,20 +127,6 @@ internal constructor(
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
     fun shutdownHub() = host.shutdown()
-
-    /** 主机 [backend] 上会话 [key] 的手机工具（[PhoneHost.phoneFor]）。 */
-    internal fun phoneFor(key: String, backend: String): PhoneTools =
-        phoneHost.phoneFor(key, backend)
-
-    /** 外部客户端 [key] 连上了（[PhoneHost.openBridged]）。 */
-    internal fun openBridged(key: String, busy: () -> Boolean): PhoneTools =
-        phoneHost.openBridged(key, busy)
-
-    /** 外部客户端 [key] 的一个工具调用开始或结束了（[PhoneHost.onBridgeCall]）。 */
-    internal fun onBridgeCall(key: String, started: Boolean) = phoneHost.onBridgeCall(key, started)
-
-    /** 有手机工具调用正在处理（[PhoneHost.phoneCallRunning]）。 */
-    internal fun phoneCallRunning(): Boolean = phoneHost.phoneCallRunning()
 
     /** Go 共用中枢对话桥接。 */
     @Volatile
@@ -1663,7 +1646,7 @@ internal constructor(
     }
 
     /** 对话的活动变了：统一交给焦点协调器同步前台服务与超级岛通知。 */
-    fun onActivityChanged() = syncActivityFn()
+    fun onActivityChanged() = turnEvents.activityChanged()
 
     init {
         // 放在各项之后：宿主这时才开始监听网络、生命周期并挂载中枢桥接，它们可能马上回调 hub

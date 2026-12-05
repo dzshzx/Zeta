@@ -265,6 +265,24 @@ object PermissionHealthCore {
                 SetupState.NoRoot -> false
                 else -> true
             }
+        if (snapshot == null) {
+            val pendingIds =
+                listOf(
+                    PermissionId.Accessibility,
+                    PermissionId.Battery,
+                    PermissionId.BackgroundStart,
+                    PermissionId.Notifications,
+                    PermissionId.Microphone,
+                    PermissionId.NotificationHistory,
+                    PermissionId.Health,
+                    PermissionId.ExactAlarm,
+                    PermissionId.NotificationListener,
+                )
+            return listOf(evalRoot(root), evalLinux(input)) +
+                pendingIds.map {
+                    PermissionCheck(it, PermissionStatus.Checking, false, PermissionDetail.Checking)
+                }
+        }
         return listOfNotNull(
             evalRoot(root),
             evalLinux(input),
@@ -351,18 +369,11 @@ object PermissionHealthCore {
         }
 
     private fun evalAccessibility(
-        snapshot: PermissionSnapshot?,
+        snapshot: PermissionSnapshot,
         phoneTools: Boolean,
         root: Boolean?,
     ): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.Accessibility,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             snapshot.accessibilityConnected ->
                 PermissionCheck(
                     PermissionId.Accessibility,
@@ -400,15 +411,8 @@ object PermissionHealthCore {
                 )
         }
 
-    private fun evalBattery(snapshot: PermissionSnapshot?, root: Boolean?): PermissionCheck =
+    private fun evalBattery(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.Battery,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             !snapshot.ignoringBatteryOptimizations ->
                 PermissionCheck(
                     PermissionId.Battery,
@@ -433,19 +437,11 @@ object PermissionHealthCore {
         }
 
     private fun evalBackgroundStart(
-        snapshot: PermissionSnapshot?,
+        snapshot: PermissionSnapshot,
         root: Boolean?,
     ): PermissionCheck? =
-        when (snapshot?.backgroundStart) {
-            null ->
-                if (snapshot == null)
-                    PermissionCheck(
-                        PermissionId.BackgroundStart,
-                        PermissionStatus.Checking,
-                        false,
-                        PermissionDetail.Checking,
-                    )
-                else null
+        when (snapshot.backgroundStart) {
+            null -> null
             true ->
                 PermissionCheck(
                     PermissionId.BackgroundStart,
@@ -463,15 +459,8 @@ object PermissionHealthCore {
                 )
         }
 
-    private fun evalNotifications(snapshot: PermissionSnapshot?, root: Boolean?): PermissionCheck =
+    private fun evalNotifications(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.Notifications,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             !snapshot.notificationsGranted ->
                 PermissionCheck(
                     PermissionId.Notifications,
@@ -495,15 +484,8 @@ object PermissionHealthCore {
                 )
         }
 
-    private fun evalMicrophone(snapshot: PermissionSnapshot?, root: Boolean?): PermissionCheck =
+    private fun evalMicrophone(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.Microphone,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             snapshot.microphone ->
                 PermissionCheck(
                     PermissionId.Microphone,
@@ -521,17 +503,10 @@ object PermissionHealthCore {
         }
 
     private fun evalNotificationHistory(
-        snapshot: PermissionSnapshot?,
+        snapshot: PermissionSnapshot,
         root: Boolean?,
     ): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.NotificationHistory,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             snapshot.notificationHistory == true ->
                 PermissionCheck(
                     PermissionId.NotificationHistory,
@@ -548,17 +523,9 @@ object PermissionHealthCore {
                 )
         }
 
-    private fun evalHealth(snapshot: PermissionSnapshot?, root: Boolean?): PermissionCheck? =
-        when (snapshot?.health) {
-            null ->
-                if (snapshot == null)
-                    PermissionCheck(
-                        PermissionId.Health,
-                        PermissionStatus.Checking,
-                        false,
-                        PermissionDetail.Checking,
-                    )
-                else null
+    private fun evalHealth(snapshot: PermissionSnapshot, root: Boolean?): PermissionCheck? =
+        when (snapshot.health) {
+            null -> null
             true ->
                 PermissionCheck(
                     PermissionId.Health,
@@ -576,21 +543,11 @@ object PermissionHealthCore {
         }
 
     private fun evalSchedules(
-        snapshot: PermissionSnapshot?,
+        snapshot: PermissionSnapshot,
         needed: Boolean,
         root: Boolean?,
     ): List<PermissionCheck> {
         val missing = if (needed) PermissionStatus.Missing else PermissionStatus.Idle
-        if (snapshot == null) {
-            return listOf(
-                PermissionCheck(
-                    PermissionId.ExactAlarm,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                ),
-            )
-        }
         val exact =
             if (snapshot.exactAlarms) {
                 PermissionCheck(
@@ -629,18 +586,11 @@ object PermissionHealthCore {
     }
 
     private fun evalNotificationListener(
-        snapshot: PermissionSnapshot?,
+        snapshot: PermissionSnapshot,
         needed: Boolean,
         root: Boolean?,
     ): PermissionCheck =
         when {
-            snapshot == null ->
-                PermissionCheck(
-                    PermissionId.NotificationListener,
-                    PermissionStatus.Checking,
-                    false,
-                    PermissionDetail.Checking,
-                )
             snapshot.notificationListener ->
                 PermissionCheck(
                     PermissionId.NotificationListener,

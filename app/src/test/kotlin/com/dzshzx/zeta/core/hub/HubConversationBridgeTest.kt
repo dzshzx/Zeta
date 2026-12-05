@@ -274,7 +274,6 @@ class HubConversationBridgeTest {
                     turnEventsOverride = alerts,
                     phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
                     focusCoordinator = FocusCoordinator(),
-                    syncActivity = {},
                 )
                 .also(hubs::add)
         hub.updateRemoteHosts(allHosts)
@@ -832,7 +831,6 @@ class HubConversationBridgeTest {
                     turnEventsOverride = alerts,
                     phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
                     focusCoordinator = FocusCoordinator(),
-                    syncActivity = {},
                 )
                 .also(hubs::add)
         hub.updateRemoteHosts(listOf(host))

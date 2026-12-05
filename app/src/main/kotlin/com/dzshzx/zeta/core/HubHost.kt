@@ -388,7 +388,7 @@ internal class HubHost(
                     hub.phoneHost.sleepIdleScreens()
                     val anyBusy =
                         hub.liveConversations.any { it.active && !it.offline } ||
-                            hub.phoneCallRunning()
+                            hub.phoneHost.phoneCallRunning()
                     if (!anyBusy) AgentBrowser.releaseIfIdleNow()
                 }
             }

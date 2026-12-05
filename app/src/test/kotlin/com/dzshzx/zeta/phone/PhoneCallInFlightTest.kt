@@ -36,18 +36,19 @@ class PhoneCallInFlightTest {
         hub.park(chat)
         chat.send("先问一句")
         assertTrue(chat.busy)
-        assertFalse("对话在回答，没有手机工具调用", hub.phoneCallRunning())
+        assertFalse("对话在回答，没有手机工具调用", hub.phoneHost.phoneCallRunning())
 
         // 暂停着：调用停在闸门前，算正在处理
         chat.phone.pauseByUser()
         val worker = thread { chat.phone.handle(call) }
         val deadline = System.currentTimeMillis() + 5_000
-        while (!hub.phoneCallRunning() && System.currentTimeMillis() < deadline) Thread.sleep(10)
-        assertTrue(hub.phoneCallRunning())
+        while (!hub.phoneHost.phoneCallRunning() && System.currentTimeMillis() < deadline) Thread
+            .sleep(10)
+        assertTrue(hub.phoneHost.phoneCallRunning())
 
         chat.phone.cancelWaiting()
         worker.join(5_000)
-        assertFalse(hub.phoneCallRunning())
+        assertFalse(hub.phoneHost.phoneCallRunning())
     }
 
     @Test

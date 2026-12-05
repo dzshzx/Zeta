@@ -32,6 +32,9 @@ interface TurnEvents {
 
     /** 对话的标识从 [from] 换成了 [to]（新对话拿到会话号）。 */
     fun sessionChanged(from: String, to: String) {}
+
+    /** 活跃对话、环境维护或手机工具状态发生变化，需刷新保活与焦点状态。 */
+    fun activityChanged() {}
 }
 
 /**
@@ -151,6 +154,9 @@ internal constructor(
     /** 用户看着的对话变了（回到前台、切到后台、切了对话）：看着的那个的完成通知撤掉，并刷新前台服务唯一通知。 */
     override fun watchChanged() = sync()
 
+    /** 活跃对话、环境维护或手机工具状态发生变化，统一经协调器刷新保活与焦点状态。 */
+    override fun activityChanged() = sync()
+
     /** 新对话拿到正式会话号时，把记录的完成通知、结果卡片标记与轮次开始时间一并换键，避免点击跳转和已读清理对不上。 */
     override fun sessionChanged(from: String, to: String) {
         if (carded == from) carded = to
@@ -190,7 +196,8 @@ internal constructor(
     private fun snapshot(): FocusSnapshot {
         val capsuleVisible = OverlayBridge.capsuleBounds != null
         val capsuleKey =
-            (overlayFocus as? ConversationFocus)?.conversation?.openKey?.takeIf { capsuleVisible }
+            if (capsuleVisible) (overlayFocus as? ConversationFocus)?.conversation?.openKey
+            else null
         val watchingKey = if (hub.foreground) hub.current.openKey else null
         val conversations =
             hub.liveConversations.map { conv ->
@@ -211,7 +218,7 @@ internal constructor(
             conversations = conversations,
             environmentWorking = hub.environment.working,
             externalClientConnected = hub.phoneHost.externalClientConnected,
-            phoneCallRunning = hub.phoneCallRunning(),
+            phoneCallRunning = hub.phoneHost.phoneCallRunning(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
             watchingKey = watchingKey,

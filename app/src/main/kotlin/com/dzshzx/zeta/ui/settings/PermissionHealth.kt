@@ -44,13 +44,8 @@ internal data class PermissionItem(
 
 /** 权限检查与修复的界面适配层：核心检查与 `RootExec` 修复在 [PermissionHealthCore]，这里负责文案映射与系统设置页跳转。 */
 internal object PermissionHealth {
-    fun snapshot(context: Context): PermissionSnapshot = PermissionHealthCore.snapshot(context)
-
     fun items(snapshot: PermissionSnapshot?, hub: ConversationHub): List<PermissionItem> =
         PermissionHealthCore.evaluate(snapshot, PermissionHealthCore.input(hub)).map(::toItem)
-
-    fun fixWithRoot(context: Context, id: PermissionId): Boolean =
-        PermissionHealthCore.fixWithRoot(context, id)
 
     /** 修不了时去的系统设置页。 */
     fun settingsIntent(context: Context, id: PermissionId): Intent? {
@@ -240,7 +235,7 @@ internal fun rememberPermissionSnapshot(): PermissionSnapshot? {
             while (true) {
                 snapshot =
                     withContext(Dispatchers.IO) {
-                        runCatching { PermissionHealth.snapshot(app) }.getOrNull()
+                        runCatching { PermissionHealthCore.snapshot(app) }.getOrNull()
                     }
                 delay(1_000)
             }

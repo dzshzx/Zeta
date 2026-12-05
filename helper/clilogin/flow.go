@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -93,6 +94,7 @@ type loginRun struct {
 	stdin      io.WriteCloser
 	url        chan string
 	urlOnce    sync.Once
+	urlSent    atomic.Bool
 	complaints chan string
 	done       chan struct{}
 	life       *time.Timer
@@ -120,15 +122,11 @@ func (f *Flow) Start(ctx context.Context, hooks Hooks, timeouts Timeouts) (map[s
 	if err != nil {
 		return nil, err
 	}
-	var abortOnce sync.Once
-	abort := func() {
-		if hooks.OnAbort != nil {
-			abortOnce.Do(hooks.OnAbort)
-		}
-	}
 	run, err := startRun(name, hooks, timeouts)
 	if err != nil {
-		abort()
+		if hooks.OnAbort != nil {
+			hooks.OnAbort()
+		}
 		return nil, err
 	}
 	select {
@@ -285,22 +283,28 @@ func (r *loginRun) scanStream(rd io.Reader, scanURL, isErr bool) {
 	br := bufio.NewReader(rd)
 	var lineBuf strings.Builder
 	var allBuf strings.Builder
+	tryURL := func() {
+		if !scanURL || r.urlSent.Load() {
+			return
+		}
+		if r.trySendURL(allBuf.String()) {
+			allBuf.Reset()
+		}
+	}
 	for {
 		b, err := br.ReadByte()
 		if err != nil {
-			if scanURL {
-				r.trySendURL(allBuf.String(), true)
-			}
+			tryURL()
 			if isErr {
 				r.recordComplaint(lineBuf.String())
 			}
 			return
 		}
-		allBuf.WriteByte(b)
+		if scanURL && !r.urlSent.Load() {
+			allBuf.WriteByte(b)
+		}
 		if b == '\n' {
-			if scanURL {
-				r.trySendURL(allBuf.String(), false)
-			}
+			tryURL()
 			if isErr {
 				r.recordComplaint(lineBuf.String())
 			}
@@ -308,16 +312,13 @@ func (r *loginRun) scanStream(rd io.Reader, scanURL, isErr bool) {
 			continue
 		}
 		lineBuf.WriteByte(b)
-		if scanURL && (b == '>' || b == ':' || b == ' ') {
-			r.trySendURL(allBuf.String(), false)
+		if b == '>' || b == ':' || b == ' ' {
+			tryURL()
 		}
 	}
 }
 
-func (r *loginRun) trySendURL(text string, eof bool) {
-	if !eof && !strings.Contains(text, "\n") && !strings.HasSuffix(text, " ") && !strings.HasSuffix(text, ">") && !strings.HasSuffix(text, ":") {
-		return
-	}
+func (r *loginRun) trySendURL(text string) bool {
 	var u string
 	if r.hooks.ExtractURL != nil {
 		u = r.hooks.ExtractURL(text)
@@ -326,9 +327,13 @@ func (r *loginRun) trySendURL(text string, eof bool) {
 	}
 	u = strings.TrimRight(u, ".,;)>'\"")
 	if u == "" {
-		return
+		return false
 	}
-	r.urlOnce.Do(func() { r.url <- u })
+	r.urlOnce.Do(func() {
+		r.urlSent.Store(true)
+		r.url <- u
+	})
+	return true
 }
 
 func (r *loginRun) recordComplaint(raw string) {

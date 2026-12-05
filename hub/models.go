@@ -395,8 +395,6 @@ func (s *ModelSource) ModelLists(reported []chat.ModelOption) [][]chat.ModelOpti
 	}
 	if len(s.catalogOpts) > 0 {
 		lists = append(lists, s.catalogOpts)
-	} else if len(s.catalog.Models) > 0 {
-		lists = append(lists, chat.CatalogModelOptions(s.catalog.Models))
 	}
 	return lists
 }

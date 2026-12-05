@@ -176,6 +176,9 @@ func (st *Store) agyModelCatalog(ctx context.Context) ModelCatalog {
 		}
 	}
 	// 用户级设置读不到时仍可列出模型，只是没有默认模型
-	d, _ := st.localDefaults(ctx)
-	return ModelCatalog{Models: models, Model: d.Model}
+	var model string
+	if s, err := st.readSettings(); err == nil {
+		model = agyDefaultsWithCatalog(s, cat).Model
+	}
+	return ModelCatalog{Models: models, Model: model}
 }

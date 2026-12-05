@@ -237,7 +237,7 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.newChat(t)
 	f.see(t, "默认（Relay A）")
 
-	f.app.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
+	f.hub.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
 	f.tt.Frame()
 	f.see(t, "默认（Relay B）")
 }

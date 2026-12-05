@@ -4,7 +4,6 @@ import com.dzshzx.zeta.core.BackupChange
 import com.dzshzx.zeta.core.BackupKeySpec
 import com.dzshzx.zeta.core.BackupPlan
 import com.dzshzx.zeta.core.BackupSkip
-import com.dzshzx.zeta.core.Checked
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ParsedBackup
@@ -34,18 +33,6 @@ internal class BackupItem(
     val key: String
         get() = spec.key
 
-    val nullable: Boolean
-        get() = spec.nullable
-
-    val read: (Map<String, *>) -> JsonElement
-        get() = spec.read
-
-    val check: (JsonElement) -> Checked
-        get() = spec.check
-
-    val write: (JsonElement) -> Any?
-        get() = spec.write
-
     /** 给人看的名字：按界面语言现取。 */
     val label: String
         get() = labelOf()
@@ -68,6 +55,7 @@ internal sealed interface BackupFile {
         val exportedAt: String?,
         val values: Map<String, JsonElement>,
         val skipped: List<SkippedItem>,
+        internal val core: ParsedBackup.Valid,
     ) : BackupFile
 }
 
@@ -76,6 +64,7 @@ internal data class ImportPlan(
     val changes: List<ItemChange>,
     val unchanged: List<String>,
     val skipped: List<SkippedItem>,
+    internal val core: BackupPlan,
 )
 
 /**
@@ -201,6 +190,7 @@ internal object SettingsBackup {
                     exportedAt = parsed.exportedAt,
                     values = parsed.values,
                     skipped = parsed.skipped.map(::toSkippedItem),
+                    core = parsed,
                 )
         }
 
@@ -209,49 +199,17 @@ internal object SettingsBackup {
         prefs: Map<String, *>,
         extraSkips: Map<String, String> = emptyMap(),
     ): ImportPlan {
-        val corePlan =
-            SettingsBackupCore.plan(
-                ParsedBackup.Valid(
-                    version = backup.version,
-                    app = backup.app,
-                    exportedAt = backup.exportedAt,
-                    values = backup.values,
-                    skipped = backup.skipped.map { BackupSkip(it.key, it.reason) },
-                ),
-                prefs,
-                extraSkips,
-            )
+        val corePlan = SettingsBackupCore.plan(backup.core, prefs, extraSkips)
         return ImportPlan(
             changes = corePlan.changes.map(::toItemChange),
             unchanged = corePlan.unchangedKeys.map { byKey.getValue(it).label },
             skipped = corePlan.skipped.map(::toSkippedItem),
+            core = corePlan,
         )
     }
 
-    fun writes(backup: BackupFile.Valid, plan: ImportPlan): Map<String, Any?> {
-        val coreBackup =
-            ParsedBackup.Valid(
-                version = backup.version,
-                app = backup.app,
-                exportedAt = backup.exportedAt,
-                values = backup.values,
-                skipped = emptyList(),
-            )
-        val corePlan =
-            BackupPlan(
-                changes =
-                    plan.changes.map {
-                        BackupChange(
-                            it.key,
-                            backup.values.getValue(it.key),
-                            backup.values.getValue(it.key),
-                        )
-                    },
-                unchangedKeys = emptyList(),
-                skipped = emptyList(),
-            )
-        return SettingsBackupCore.writes(coreBackup, corePlan)
-    }
+    fun writes(backup: BackupFile.Valid, plan: ImportPlan): Map<String, Any?> =
+        SettingsBackupCore.writes(backup.core, plan.core)
 
     private fun toSkippedItem(skip: BackupSkip): SkippedItem =
         SkippedItem(skip.key, byKey[skip.key]?.label ?: skip.key, skip.reason)

@@ -213,7 +213,7 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 	until(t, c, changed, func() bool { failed = c.sidebar.failed; return failed != "" })
 	// 报原因排在草稿存盘之后：这时盘上已经只剩 s1 的
 	var store *settings.Drafts
-	c.Do(func() { store = c.comp().drafts().store })
+	c.Do(func() { store = c.comp().drafts().Store() })
 	if got := keys(store.Load()); !slices.Equal(got, []string{"s1"}) {
 		t.Errorf("盘上的草稿 %v", got)
 	}

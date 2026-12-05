@@ -81,13 +81,3 @@ func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, availab
 		cfg.SetModelChoices(deviceModelChoices(s), claudecfg.ModelSourceHarness, feed.probe)
 	}
 }
-
-// ForgetModels 丢掉设备 id 的模型来源（设备页打开时那台没有连接）。
-func (a *Page) ForgetModels(id string) {
-	a.hub.ForgetModels(id)
-}
-
-// SetDefaultModel 是设备页的配置页改了设备 id 上工具 tool 的默认模型：那份模型来源还对应连接 r 时记下 model。
-func (a *Page) SetDefaultModel(id, tool string, r *hub.Remote, model string) {
-	a.hub.SetDefaultModel(id, tool, r, model)
-}

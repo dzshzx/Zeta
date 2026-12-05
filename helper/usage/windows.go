@@ -5,8 +5,9 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"sync"
+
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // Windows 是这台主机上从 Claude Code 学到的各模型的上下文窗口（模型 → 窗口），记在一个 JSON 文件里，
@@ -76,32 +77,9 @@ func (w *Windows) LearnFor(harness, model string, window int64) error {
 		w.known = fresh
 	}
 	w.known[key] = window
-	return writeAtomic(w.path, w.known)
-}
-
-// writeAtomic 把 v 的 JSON 写到同目录的临时文件再改名替换 path，读的一方不会看到写了一半的文件。
-func writeAtomic(path string, v any) error {
-	data, err := json.Marshal(v)
+	data, err := json.Marshal(w.known)
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if closeErr := f.Close(); err == nil {
-		err = closeErr
-	}
-	if err == nil {
-		err = os.Rename(f.Name(), path)
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
+	return atomicfile.Write(w.path, data, 0o600)
 }
