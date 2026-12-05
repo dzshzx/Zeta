@@ -59,10 +59,16 @@ object Backends {
 
 object RemoteHosts {
     /** 将已探测到的命令行工具版本与系统信息拼成一行摘要。 */
-    fun probeSummary(claude: String, agy: String, system: String): String =
+    fun probeSummary(
+        claude: String,
+        agy: String,
+        system: String,
+        codex: String = "",
+    ): String =
         listOfNotNull(
                 claude.takeIf { it.isNotBlank() }?.let { "Claude Code $it" },
                 agy.takeIf { it.isNotBlank() }?.let { "Antigravity $it" },
+                codex.takeIf { it.isNotBlank() }?.let { "Codex $it" },
                 system.takeIf { it.isNotBlank() },
             )
             .joinToString(" · ")
@@ -94,6 +100,7 @@ object RemoteHosts {
         printf 'zeta_home %s\n' "${'$'}HOME"
         printf 'zeta_claude %s\n' "${'$'}(claude --version 2>/dev/null | head -n 1)"
         printf 'zeta_agy %s\n' "${'$'}({ agy --version 2>/dev/null || "${'$'}HOME/.local/bin/agy" --version 2>/dev/null; } | head -n 1)"
+        printf 'zeta_codex %s\n' "${'$'}(codex --version 2>/dev/null | head -n 1)"
         printf 'zeta_system %s\n' "${'$'}(uname -sm 2>/dev/null)"
         printf 'zeta_hostname %s\n' "${'$'}(uname -n 2>/dev/null)"
         """
@@ -115,6 +122,7 @@ object RemoteHosts {
             val agy: String = "",
             val matchedKey: String? = null,
             val token: String? = null,
+            val codex: String = "",
         ) : Probe
 
         data class Failed(val reason: String) : Probe
@@ -140,12 +148,14 @@ object RemoteHosts {
         val home = values["home"].orEmpty()
         val claude = values["claude"].orEmpty().substringBefore(" (").trim()
         val agy = extractVersion(values["agy"].orEmpty())
+        val codex = extractVersion(values["codex"].orEmpty())
         val system = values["system"].orEmpty()
         return when {
             result.timedOut -> Probe.Failed(Strings.coreConnectionTimeout())
             result.exitCode == SSH_CONNECTION_FAILED || home.isEmpty() ->
                 Probe.Failed(sshProblem(result.stderr))
-            claude.isEmpty() && agy.isEmpty() -> Probe.Failed(Strings.coreHostNoClaude())
+            claude.isEmpty() && agy.isEmpty() && codex.isEmpty() ->
+                Probe.Failed(Strings.coreHostNoClaude())
             !helperRuns(system) ->
                 Probe.Failed(
                     Strings.coreHostUnsupported(system.ifEmpty { Strings.coreHostUnknownSystem() }),
@@ -159,6 +169,7 @@ object RemoteHosts {
                     values["hostname"]?.ifEmpty { null },
                     agy,
                     matchedKey,
+                    codex = codex,
                 )
         }
     }

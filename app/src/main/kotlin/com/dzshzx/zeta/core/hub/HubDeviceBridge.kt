@@ -98,6 +98,7 @@ interface DeviceHubBridge {
         key: String?,
         claude: String = "",
         agy: String = "",
+        codex: String = "",
         system: String = "",
     ): Result<AddedHost>
 
@@ -266,6 +267,7 @@ internal object HubDevicesDecoder {
                     claude = obj.str("claude").orEmpty(),
                     agy = obj.str("agy").orEmpty(),
                     system = obj.str("system").orEmpty(),
+                    codex = obj.str("codex").orEmpty(),
                 )
             }
         return DeviceCheckResult.Ok(summary = summary)

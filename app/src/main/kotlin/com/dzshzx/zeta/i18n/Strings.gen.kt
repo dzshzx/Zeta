@@ -5195,7 +5195,7 @@ object Strings {
     fun coreHostOffNote(): String = catalog.say("coreHostOffNote")
 
     /**
-     * 「该设备上未找到 claude 或 agy（登录 shell 的 PATH 与 ~/.local/bin 中均不存在）」
+     * 「该设备上未找到 claude、agy 或 codex（登录 shell 的 PATH 与 ~/.local/bin 中均不存在）」
      *
      * 检查远程设备时没找到 claude。 ¦
      */
@@ -5797,7 +5797,7 @@ object Strings {
     fun setupInstallDebian(): String = catalog.say("setupInstallDebian")
 
     /**
-     * 「含常用工具与 Claude Code 或 Antigravity CLI，约占 1 GB」
+     * 「含常用工具与 Claude Code、Antigravity CLI 或 Codex CLI，约占 1 GB」
      *
      * Linux 环境页安装入口的说明。
      */
@@ -6161,7 +6161,7 @@ object Strings {
     fun setupInstallPrepare(): String = catalog.say("setupInstallPrepare")
 
     /**
-     * 「先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code 或 Antigravity CLI，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。」
+     * 「先下载约 35 MB 的基础系统，再联网安装常用工具与所选 CLI 工具，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。」
      *
      * 安装向导「准备」一组下面的说明。
      */
@@ -8429,14 +8429,14 @@ object Strings {
     fun setupToolPermNoToolsWarning(): String = catalog.say("setupToolPermNoToolsWarning")
 
     /**
-     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
      * 添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。
      */
     fun setupRemoteAddFooter(): String = catalog.say("setupRemoteAddFooter")
 
     /**
-     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
      * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。
      */
@@ -11516,7 +11516,7 @@ object Strings {
     fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
-     * 「手机端的 Claude Code 或 Antigravity CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
+     * 「手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
      *
      * 手机的设备页「设备」一组下面的说明。
      */
@@ -14792,7 +14792,14 @@ object Strings {
     fun aboutCreditAntigravity(): String = catalog.say("aboutCreditAntigravity")
 
     /**
-     * 「Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google 没有关联。」
+     * 「OpenAI 的编程代理，Zeta 可接入」
+     *
+     * 鸣谢页里 Codex CLI 一行的介绍。
+     */
+    fun aboutCreditCodex(): String = catalog.say("aboutCreditCodex")
+
+    /**
+     * 「Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google、OpenAI 没有关联。」
      *
      * 「关于」一组和鸣谢页下面的非官方声明。
      */
@@ -16045,6 +16052,13 @@ object Strings {
     fun coreInstallAgy(): String = catalog.say("coreInstallAgy")
 
     /**
+     * 「安装 Codex CLI」
+     *
+     * 安装向导里安装 Codex CLI 那一步的标题。
+     */
+    fun coreInstallCodex(): String = catalog.say("coreInstallCodex")
+
+    /**
      * 「安装 Claude Code」
      *
      * 在已有 Linux 环境里补装 Claude Code 时的维护卡片标题。
@@ -16059,6 +16073,13 @@ object Strings {
     fun coreMaintainInstallAgy(): String = catalog.say("coreMaintainInstallAgy")
 
     /**
+     * 「安装 Codex CLI」
+     *
+     * 在已有 Linux 环境里安装 Codex CLI 时的维护卡片标题。
+     */
+    fun coreMaintainInstallCodex(): String = catalog.say("coreMaintainInstallCodex")
+
+    /**
      * 「更新 Antigravity CLI」
      *
      * 在 Linux 环境里更新 Antigravity CLI 时的维护卡片标题。
@@ -16066,14 +16087,21 @@ object Strings {
     fun coreMaintainUpdateAgy(): String = catalog.say("coreMaintainUpdateAgy")
 
     /**
+     * 「更新 Codex CLI」
+     *
+     * 在 Linux 环境里更新 Codex CLI 时的维护卡片标题。
+     */
+    fun coreMaintainUpdateCodex(): String = catalog.say("coreMaintainUpdateCodex")
+
+    /**
      * 「命令行工具」
      *
-     * 安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装的一行标题。
+     * 安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。
      */
     fun setupInstallCli(): String = catalog.say("setupInstallCli")
 
     /**
-     * 「安装后也可在「Linux 环境」中补装另一个」
+     * 「安装后也可在「Linux 环境」中补装其他工具」
      *
      * 安装向导命令行工具选择行下面的小字说明。
      */
@@ -16087,16 +16115,16 @@ object Strings {
     fun setupInstallCliInstalling(): String = catalog.say("setupInstallCliInstalling")
 
     /**
-     * 「已安装，可在「Linux 环境」中补装另一个」
+     * 「已安装，可在「Linux 环境」中补装其他工具」
      *
      * 安装向导命令行工具选择行在装好后、不能再选时的说明。
      */
     fun setupInstallCliInstalled(): String = catalog.say("setupInstallCliInstalled")
 
     /**
-     * 「两者都装」
+     * 「全部安装」
      *
-     * 安装向导同时安装 Claude Code 与 Antigravity CLI 的选项。
+     * 安装向导同时安装全部命令行工具的选项。
      */
     fun setupInstallCliBoth(): String = catalog.say("setupInstallCliBoth")
 

@@ -303,6 +303,7 @@ class HubSessionBridge(
         key: String?,
         claude: String,
         agy: String,
+        codex: String,
         system: String,
     ): Result<AddedHost> =
         callAddHost(
@@ -316,6 +317,7 @@ class HubSessionBridge(
                 if (!key.isNullOrEmpty()) put("key", key)
                 if (claude.isNotEmpty()) put("claude", claude)
                 if (agy.isNotEmpty()) put("agy", agy)
+                if (codex.isNotEmpty()) put("codex", codex)
                 if (system.isNotEmpty()) put("system", system)
             },
         )

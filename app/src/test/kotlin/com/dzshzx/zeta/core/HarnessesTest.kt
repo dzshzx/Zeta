@@ -50,8 +50,21 @@ class HarnessesTest {
         assertEquals(".agents/hooks.json", agy.projectHooksFile)
         assertEquals("~/.gemini/config/config.json", agy.sidecarsFile)
 
+        val codex = Harnesses.desc(Harnesses.CODEX)
+        assertEquals("Codex", Harnesses.title(Harnesses.CODEX))
+        assertEquals("Codex CLI", Harnesses.cliName(Harnesses.CODEX))
+        assertEquals("codex", codex.command)
+        assertEquals("OpenAI", codex.provider)
+        assertTrue(codex.caps.sandbox)
+        assertEquals(HarnessCaps.EFFORT_FIXED, codex.caps.effort)
+        assertTrue("bypassPermissions" in codex.permissionModes)
+        assertTrue(codex.relayUrlOptional)
+        assertTrue(codex.loginTakesUrl)
+        assertEquals("~/.codex/AGENTS.md", codex.globalRulesFile)
+        assertEquals(listOf(".agents/skills", "~/.agents/skills"), codex.readonlySkillDirs)
+
         // 不认识的名字按默认工具
-        assertEquals(Harnesses.DEFAULT, Harnesses.desc("codex").name)
+        assertEquals(Harnesses.DEFAULT, Harnesses.desc("other").name)
         assertEquals(Harnesses.DEFAULT, Harnesses.desc(null).name)
     }
 
@@ -75,13 +88,13 @@ class HarnessesTest {
                   {"name": "agy", "future": {"x": 1}, "names": {"title": "Antigravity", "nick": "A"},
                    "caps": {"sandbox": true, "teleport": true, "effort": "per_model"},
                    "subagent_models": [{"value": "pro", "label": "Pro", "extra": 1}, {"label": "没有值"}]},
-                  {"name": "codex", "names": {"title": "Codex"}},
+                  {"name": "other", "names": {"title": "Other"}},
                   {"names": {"title": "没有名字"}},
                   "不是对象"
                 ], "more": true}
                 """,
             )
-        assertEquals(listOf("agy", "codex"), list.map { it.name })
+        assertEquals(listOf("agy", "other"), list.map { it.name })
         val known = Harnesses.known(list)
         assertEquals(setOf("agy"), known.keys)
         val agy = known.getValue("agy")
@@ -123,9 +136,10 @@ class HarnessesTest {
     @Test
     fun defaultForInstalled() {
         assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.AGY)))
+        assertEquals(Harnesses.CODEX, Harnesses.defaultFor(listOf(Harnesses.CODEX)))
         assertNull(Harnesses.defaultFor(listOf(Harnesses.CLAUDE)))
         assertNull(Harnesses.defaultFor(listOf(Harnesses.AGY, Harnesses.CLAUDE)))
         assertNull(Harnesses.defaultFor(emptyList()))
-        assertNull(Harnesses.defaultFor(listOf("codex")))
+        assertNull(Harnesses.defaultFor(listOf("other")))
     }
 }

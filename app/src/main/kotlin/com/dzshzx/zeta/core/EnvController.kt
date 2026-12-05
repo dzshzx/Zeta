@@ -237,7 +237,12 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         loadAccount("zeta-account", config, { readClaudeAccount(config) }) {
             setAccount(Harnesses.CLAUDE, it)
         }
-        loadAccount("zeta-agy-account", config, ::readAgyAccount) { setAccount(Harnesses.AGY, it) }
+        loadAccount("zeta-agy-account", config, { readHubAccount(Harnesses.AGY) }) {
+            setAccount(Harnesses.AGY, it)
+        }
+        loadAccount("zeta-codex-account", config, { readHubAccount(Harnesses.CODEX) }) {
+            setAccount(Harnesses.CODEX, it)
+        }
     }
 
     /** 另起线程 [read]，读到了、且环境还是 [config] 那一个时在主线程上 [apply]。 */
@@ -276,8 +281,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             },
         )
 
-    private fun readAgyAccount(): AccountStatus? {
-        val state = runCatching { requestAccountState(Harnesses.AGY)() }.getOrNull() ?: return null
+    private fun readHubAccount(harness: String): AccountStatus? {
+        val state = runCatching { requestAccountState(harness)() }.getOrNull() ?: return null
         return state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
             ?: AccountStatus(
                 loggedIn = state.loggedIn,
@@ -368,6 +373,17 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             Strings.coreMaintainInstallAgy(),
             asRoot = false,
             command = installer.optionalCommand("install-agy"),
+        ) {
+            refreshOwnStatus()
+            checkHealth()
+            refreshAccount()
+        }
+
+    fun installCodex() =
+        runMaintenance(
+            Strings.coreMaintainInstallCodex(),
+            asRoot = false,
+            command = installer.optionalCommand("install-codex"),
         ) {
             refreshOwnStatus()
             checkHealth()

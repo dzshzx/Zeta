@@ -18,19 +18,26 @@ data class EnvStatus(
     val home: String? = null,
     val claude: Boolean = false,
     val agy: Boolean = false,
+    val codex: Boolean = false,
 ) {
     val complete: Boolean
-        get() = base && tools && user != null && (claude || agy)
+        get() = base && tools && user != null && (claude || agy || codex)
 
     /** 装好了的工具（工具名）。 */
     val harnesses: List<String>
-        get() = listOfNotNull(Harnesses.CLAUDE.takeIf { claude }, Harnesses.AGY.takeIf { agy })
+        get() =
+            listOfNotNull(
+                Harnesses.CLAUDE.takeIf { claude },
+                Harnesses.AGY.takeIf { agy },
+                Harnesses.CODEX.takeIf { codex },
+            )
 }
 
-/** 本机 Debian 要装的命令行工具；[harness] 是装的那一种的工具名，两种都装时为 null。 */
+/** 本机 Debian 要装的命令行工具；[harness] 是装的那一种的工具名，全部安装时为 null。 */
 enum class InstallCli(val harness: String?) {
     Claude(Harnesses.CLAUDE),
     Agy(Harnesses.AGY),
+    Codex(Harnesses.CODEX),
     Both(null);
 
     /** 该安装选项包含的命令行工具（按顺序）。 */
@@ -43,8 +50,16 @@ enum class InstallCli(val harness: String?) {
         add(InstallStep.Image)
         add(InstallStep.Tools)
         add(InstallStep.User)
-        if (this@InstallCli != Agy) add(InstallStep.Claude)
-        if (this@InstallCli != Claude) add(InstallStep.Agy)
+        when (this@InstallCli) {
+            Claude -> add(InstallStep.Claude)
+            Agy -> add(InstallStep.Agy)
+            Codex -> add(InstallStep.Codex)
+            Both -> {
+                add(InstallStep.Claude)
+                add(InstallStep.Agy)
+                add(InstallStep.Codex)
+            }
+        }
     }
 }
 
@@ -56,7 +71,8 @@ enum class InstallStep(private val titleText: () -> String) {
     Tools(Strings::coreInstallTools),
     User(Strings::coreInstallUser),
     Claude(Strings::coreInstallClaude),
-    Agy(Strings::coreInstallAgy);
+    Agy(Strings::coreInstallAgy),
+    Codex(Strings::coreInstallCodex);
 
     /** 安装页上这一步的名字。 */
     val title: String
@@ -72,6 +88,7 @@ data class EnvHealth(
     val debian: String,
     val claude: String,
     val agy: String = "",
+    val codex: String = "",
     /** 可选工具的版本，没装是空的。 */
     val uv: String = "",
     val node: String = "",
@@ -183,6 +200,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
                 "tools" -> status = status.copy(tools = value == "1")
                 "claude" -> status = status.copy(claude = value == "1")
                 "agy" -> status = status.copy(agy = value == "1")
+                "codex" -> status = status.copy(codex = value == "1")
                 "user" ->
                     value
                         .split(":")
@@ -302,17 +320,18 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         ready: EnvStatus,
         config: LinuxEnvConfig,
     ): String? {
-        if (cli != InstallCli.Agy) {
-            if (ready.claude) markDone(InstallStep.Claude)
+        val plans =
+            listOf(
+                Triple(InstallStep.Claude, ready.claude, "claude"),
+                Triple(InstallStep.Agy, ready.agy, "install-agy"),
+                Triple(InstallStep.Codex, ready.codex, "install-codex"),
+            )
+        val wanted = cli.steps()
+        for ((step, doneAlready, cmd) in plans) {
+            if (step !in wanted) continue
+            if (doneAlready) markDone(step)
             else
-                runDebian(InstallStep.Claude, config, "claude")?.let {
-                    return it
-                }
-        }
-        if (cli != InstallCli.Claude) {
-            if (ready.agy) markDone(InstallStep.Agy)
-            else
-                runDebian(InstallStep.Agy, config, "install-agy")?.let {
+                runDebian(step, config, cmd)?.let {
                     return it
                 }
         }
@@ -411,13 +430,14 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         val script =
             """
             for c in bash git rg fd curl jq sudo; do command -v ${'$'}c >/dev/null 2>&1 || echo "missing=${'$'}c"; done
-            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/agy" ] || echo "missing=claude / agy"
+            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/agy" ] || command -v codex >/dev/null 2>&1 || echo "missing=claude / agy / codex"
             [ -d "${'$'}1" ] && [ -w "${'$'}1" ] && echo workspace=1
-            { getent hosts api.anthropic.com >/dev/null 2>&1 || getent hosts antigravity.google >/dev/null 2>&1; } && echo network=1
+            { getent hosts api.anthropic.com >/dev/null 2>&1 || getent hosts antigravity.google >/dev/null 2>&1 || getent hosts api.openai.com >/dev/null 2>&1; } && echo network=1
             echo "free=${'$'}(df -k / | awk 'NR==2 {print ${'$'}4}')"
             echo "debian=${'$'}(cat /etc/debian_version 2>/dev/null)"
             echo "claude=${'$'}(claude --version 2>/dev/null | head -n 1)"
             echo "agy=${'$'}({ agy --version 2>/dev/null || "${'$'}HOME/.local/bin/agy" --version 2>/dev/null; } | head -n 1)"
+            echo "codex=${'$'}(codex --version 2>/dev/null | head -n 1)"
             echo "uv=${'$'}(uv --version 2>/dev/null | head -n 1)"
             echo "node=${'$'}(node --version 2>/dev/null | head -n 1)"
             echo "go=${'$'}(go env GOVERSION 2>/dev/null | head -n 1)"
@@ -459,6 +479,12 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
             debian = value("debian"),
             claude = value("claude").substringBefore(" ("),
             agy = value("agy").removePrefix("agy ").substringBefore(" (").trim(),
+            codex =
+                value("codex")
+                    .removePrefix("codex-cli ")
+                    .removePrefix("codex ")
+                    .substringBefore(" (")
+                    .trim(),
             uv = value("uv").removePrefix("uv ").substringBefore(" ("),
             node = value("node").removePrefix("v"),
             go = value("go").removePrefix("go"),

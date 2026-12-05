@@ -264,6 +264,7 @@ class ZetaHubClient(
             agy = reply.str("agy").orEmpty(),
             matchedKey = reply.str("matched_key")?.ifEmpty { null } ?: key?.ifEmpty { null },
             token = reply.str("token")?.ifEmpty { null },
+            codex = reply.str("codex").orEmpty(),
         )
     }
 

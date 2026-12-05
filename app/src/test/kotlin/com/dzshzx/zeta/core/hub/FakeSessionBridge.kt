@@ -92,6 +92,7 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
         key: String?,
         claude: String,
         agy: String,
+        codex: String,
         system: String,
     ): Result<AddedHost> =
         Result.success(

@@ -2157,6 +2157,20 @@ object CoreStrings {
     fun errAgyInstallVerify(): String = catalog.say("errAgyInstallVerify")
 
     /**
+     * 「当前主机正在安装或更新 Codex」
+     *
+     * 出错应答：已经有一次 Codex 安装或更新在跑。
+     */
+    fun errCodexUpdating(): String = catalog.say("errCodexUpdating")
+
+    /**
+     * 「Codex CLI 安装完成，但未能检测到可执行文件」
+     *
+     * 安装命令退出码为 0，但安装后仍读不到 codex 版本。
+     */
+    fun errCodexInstallVerify(): String = catalog.say("errCodexInstallVerify")
+
+    /**
      * 「当前正在使用该账号，请先切换到其他账号或中转后再删除」
      *
      * 出错应答：要删的 agy 账号正在用。

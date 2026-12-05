@@ -91,7 +91,8 @@ class SessionHandoffTest {
                 Case(null, null, true, null),
                 // 工具自己的应用照工具描述的命令行名说，认不出是哪种工具时说不出
                 Case("agy", "work-pc", false, "work-pc 的 Antigravity CLI 里", harness = "agy"),
-                Case("agy", null, true, null, harness = "codex"),
+                Case("agy", "work-pc", false, "work-pc 的 Codex CLI 里", harness = "codex"),
+                Case("agy", null, true, null, harness = "other"),
                 Case("agy", null, true, null),
             )
             .forEach {

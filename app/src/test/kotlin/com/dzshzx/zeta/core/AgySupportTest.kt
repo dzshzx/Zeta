@@ -49,19 +49,25 @@ class AgySupportTest {
         assertFalse(base.complete)
         assertTrue(base.copy(claude = true).complete)
         assertTrue(base.copy(agy = true).complete)
+        assertTrue(base.copy(codex = true).complete)
         assertTrue(base.copy(claude = true, agy = true).complete)
         assertEquals(listOf(Harnesses.AGY), base.copy(agy = true).harnesses)
+        assertEquals(listOf(Harnesses.CODEX), base.copy(codex = true).harnesses)
         assertEquals(
             listOf(Harnesses.CLAUDE, Harnesses.AGY),
             base.copy(claude = true, agy = true).harnesses,
         )
         assertEquals(
-            InstallStep.entries.filter { it != InstallStep.Agy },
+            InstallStep.entries.filter { it !in setOf(InstallStep.Agy, InstallStep.Codex) },
             InstallCli.Claude.steps(),
         )
         assertEquals(
-            InstallStep.entries.filter { it != InstallStep.Claude },
+            InstallStep.entries.filter { it !in setOf(InstallStep.Claude, InstallStep.Codex) },
             InstallCli.Agy.steps(),
+        )
+        assertEquals(
+            InstallStep.entries.filter { it !in setOf(InstallStep.Claude, InstallStep.Agy) },
+            InstallCli.Codex.steps(),
         )
         assertEquals(InstallStep.entries, InstallCli.Both.steps())
         assertEquals(listOf(Harnesses.CLAUDE), InstallCli.Claude.harnesses())

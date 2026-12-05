@@ -6,6 +6,7 @@
 #   user <用户名>  （root）建一个普通用户，Claude Code 以它的身份运行
 #   claude         （那个用户）用官方安装脚本装 Claude Code
 #   install-agy    （那个用户）用官方安装脚本安装 Antigravity CLI，并合并 SessionStart hook
+#   install-codex  （那个用户）用 npm 安装 Codex CLI（@openai/codex@latest）
 #   python         （那个用户）可选：装 uv 和它管理的最新 Python，并设为这个用户的 python3
 #   node           （root）可选：装官方发布的最新 LTS 版 Node.js（带 npm）
 #   go             （root）可选：装官方发布的最新稳定版 Go
@@ -200,6 +201,16 @@ agy|install-agy)
     rm -f "$agy_cfg.tmp"
     fail "写入 Antigravity CLI SessionStart 配置失败"
   fi
+  ;;
+
+codex|install-codex)
+  [ "$(id -u)" != 0 ] || fail "这一步要以普通用户执行"
+  export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
+  if [ "$cmd" = "install-codex" ] || ! command -v codex >/dev/null 2>&1; then
+    command -v npm >/dev/null 2>&1 || fail "未找到 npm，请先在可选工具中安装 Node.js"
+    npm install -g @openai/codex@latest || fail "安装 Codex CLI 失败，请检查网络与 npm 权限后重试"
+  fi
+  codex --version || fail "Codex CLI 装上了但运行不起来"
   ;;
 
 python)

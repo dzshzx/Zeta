@@ -275,6 +275,11 @@ private val CREDITS =
             Strings::aboutCreditAntigravity,
             "https://antigravity.google",
         ),
+        Credit(
+            "Codex CLI",
+            Strings::aboutCreditCodex,
+            "https://github.com/openai/codex",
+        ),
     )
 
 /** 一种许可证的全文：分类标题，下面一张卡片里分段排；还没读出来时转圈，读不出时说一声。 */
