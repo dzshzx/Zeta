@@ -168,6 +168,18 @@ fun SubagentPage(
     rememberFollowBottom(listState, following = false)
     // 子代理还在跑时步骤随时变；界面看不见时这一页不跟着重组、测量
     val items = whileStarted { log.items }
+    // 和聊天页一样：不在流式、也没有条目占着的流式状态随时删掉，终态结果交给静态缓存
+    val streamingIds =
+        remember(items) {
+            items.mapNotNullTo(HashSet()) { item ->
+                when (item) {
+                    is AnswerItem -> item.id.takeIf { item.streaming }
+                    is ThoughtItem -> item.id.takeIf { item.streaming }
+                    else -> null
+                }
+            }
+        }
+    LaunchedEffect(markdownCache, streamingIds) { markdownCache.discardWhenUnused(streamingIds) }
     MiuixPage(
         title = Strings.chatSubagent(),
         onBack = onBack,

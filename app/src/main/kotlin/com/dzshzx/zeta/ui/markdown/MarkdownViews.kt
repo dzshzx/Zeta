@@ -74,7 +74,9 @@ fun LazyStaticMarkdown(
                 contentPadding = contentPadding,
                 overscrollEffect = null,
             ) {
-                items(entries, key = { it.key }) { entry -> LazyEntryView(entry, scope) }
+                items(entries, key = { it.key }, contentType = { it.contentType }) { entry ->
+                    LazyEntryView(entry, scope)
+                }
             }
         }
     }
@@ -179,7 +181,11 @@ private class LazyEntry(
     val item: MarkdownListItem?,
     val gapSp: Float,
     val gapDp: Dp?,
-)
+) {
+    /** 按块的种类复用条目的组合：段落只和段落、代码块只和代码块互相复用。 */
+    val contentType: Any
+        get() = block?.let { it::class } ?: MarkdownListItem::class
+}
 
 private fun lazyEntries(document: MarkdownDocument, style: MarkdownStyle): List<LazyEntry> {
     val out = ArrayList<LazyEntry>()

@@ -12,7 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,7 +32,8 @@ import top.yukonga.miuix.kmp.basic.Text
 @Composable
 internal fun CodeBlockView(block: MarkdownCodeBlock, scope: MarkdownScope, modifier: Modifier) {
     val style = scope.style
-    var wrap by remember(scope.wrapCode) { mutableStateOf(scope.wrapCode) }
+    // 懒加载列表里条目滚出视野会离开组合，可保存的状态由列表按条目键留着，滚回来还是原来的折行状态
+    var wrap by rememberSaveable(scope.wrapCode) { mutableStateOf(scope.wrapCode) }
     Column(modifier.fillMaxWidth().nestedBlock()) {
         Row(
             modifier =

@@ -31,14 +31,22 @@ private const val TAG = "ZetaMath"
  */
 private const val DEFAULT_INK = 0xFF010203.toInt()
 
-/** RaTeX 排版引擎（[MathTypesetter] 的默认引擎）。解析报错、参数非法时这一个公式失败；原生库加载失败时记一条警告， 本进程之后全部按失败处理。 */
-internal object RaTeXMathEngine : MathEngine {
+/** RaTeX 排版引擎（[MathTypesetter] 的默认引擎），用法见 [NativeMathEngine]。 */
+internal object RaTeXMathEngine :
+    MathEngine by NativeMathEngine(
+        { latex, display ->
+            RaTeXEngine.parseBlocking(latex, display, DEFAULT_INK)
+        },
+    )
+
+/** 调原生排版库排公式。解析报错、参数非法以及原生层抛出的其他运行时异常（结果解码失败等）都只算这一个公式失败； 原生库加载失败时记一条警告，本进程之后全部按失败处理。 */
+internal class NativeMathEngine(private val parse: (String, Boolean) -> DisplayList) : MathEngine {
     private val unavailable = AtomicBoolean(false)
 
     override fun layout(latex: String, display: Boolean): MathLayout? {
         if (unavailable.get() || latex.isBlank() || '\u0000' in latex) return null
         return try {
-            val list = RaTeXEngine.parseBlocking(latex, display, DEFAULT_INK)
+            val list = parse(latex, display)
             MathLayout(
                 widthEm = list.width.toFloat(),
                 heightEm = list.height.toFloat(),
@@ -47,7 +55,7 @@ internal object RaTeXMathEngine : MathEngine {
             )
         } catch (_: RaTeXException) {
             null
-        } catch (_: IllegalArgumentException) {
+        } catch (_: RuntimeException) {
             null
         } catch (e: LinkageError) {
             // 原生库没装上（UnsatisfiedLinkError，或静态初始化失败后的 NoClassDefFoundError）：之后的公式不再试
@@ -57,7 +65,10 @@ internal object RaTeXMathEngine : MathEngine {
     }
 }
 
-/** RaTeX 画公式用的 KaTeX 字体。第一次要画公式时在 IO 线程加载，进程内只加载一次；就绪前公式照常占位但不画。 */
+/**
+ * RaTeX 画公式用的 KaTeX 字体。第一次要画公式时在 IO 线程加载，进程内只加载一次；就绪前公式照常占位但不画。 一个 KaTeX
+ * 字体都没加载上时算加载失败：这时按系统默认字体画出来的是乱码， 公式改为显示原文（[failed]）。
+ */
 internal object MathFonts {
     private const val ASSET_DIR = "fonts"
 
@@ -72,22 +83,29 @@ internal object MathFonts {
     var ready by mutableStateOf(false)
         private set
 
+    /** 字体加载失败，公式一律显示原文。快照状态：组合时读，失败时自动换成原文。 */
+    var failed by mutableStateOf(false)
+        private set
+
     fun ensureLoaded(context: Context) {
         if (!started.compareAndSet(false, true)) return
         val app = context.applicationContext
         scope.launch {
-            runCatching { RaTeXFontLoader.loadFromAssets(app, ASSET_DIR) }
+            val loaded = runCatching {
+                RaTeXFontLoader.loadFromAssets(app, ASSET_DIR)
+            }
                 .onFailure { Log.w(TAG, "KaTeX fonts: $it") }
+                .getOrDefault(0)
             for ((name, path) in Extra) {
                 runCatching { Typeface.createFromAsset(app.assets, path) }
                     .onSuccess { extra[name] = it }
                     .onFailure { Log.w(TAG, "font $path: $it") }
             }
-            ready = true
+            if (loaded > 0) ready = true else failed = true
         }
     }
 
-    /** 按字体名取字体，找不到时用系统默认字体。 */
+    /** 按字体名取字体；个别字体名找不到时用系统默认字体。 */
     fun typeface(name: String): Typeface =
         extra[name]
             ?: runCatching { RaTeXFontLoader.getTypeface(name) }.getOrNull()

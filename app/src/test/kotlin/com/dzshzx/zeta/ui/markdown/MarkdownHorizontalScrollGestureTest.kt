@@ -23,7 +23,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
-/** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
+/** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑并在块内滚动；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
 class MarkdownHorizontalScrollGestureTest : ShotTest() {
     private var outer = 0f
 
@@ -87,12 +87,32 @@ class MarkdownHorizontalScrollGestureTest : ShotTest() {
         assertTrue("不超宽的表格不该吞掉右滑：外层位移 $outer", outer > 40f)
     }
 
+    /** [text] 那个节点在根坐标里的左边缘：块内横向滚动后它往左移。 */
+    private fun leftOf(text: String) =
+        compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.left
+
     @Test
     fun wideCodeBlockConsumesSwipe() {
         val line = "val longValue = \"" + "abcdefghij".repeat(12) + "\""
         show("```kotlin\n$line\n```", line, padded = true)
+        val before = leftOf(line)
         swipeAcross(line, fromLeft = false)
         assertTrue("超宽代码块要自己消费左滑：外层位移 $outer", outer > -5f)
+        assertTrue("代码块自己滚动了：左边缘 $before → ${leftOf(line)}", leftOf(line) < before - 40f)
+    }
+
+    @Test
+    fun wideTableConsumesSwipe() {
+        val columns = (1..12).map { "列$it" + "宽".repeat(6) }
+        val table =
+            columns.joinToString(" | ", "| ", " |\n") +
+                columns.joinToString(" | ", "| ", " |\n") { "-" } +
+                columns.indices.joinToString(" | ", "| ", " |\n") { "值$it" }
+        show(table, columns.first(), padded = false)
+        val before = leftOf("值0")
+        swipeAcross("值0", fromLeft = false)
+        assertTrue("超宽表格要自己消费左滑：外层位移 $outer", outer > -5f)
+        assertTrue("表格自己滚动了：左边缘 $before → ${leftOf("值0")}", leftOf("值0") < before - 40f)
     }
 
     private companion object {
