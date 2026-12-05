@@ -14,6 +14,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/occupancy"
 )
 
 // 存储：设置里“存储”页的统计和清理
@@ -102,8 +103,8 @@ func newStorageCtx(e *env, keep []string) *storageCtx {
 	for _, id := range keep {
 		ctx.keep[id] = true
 	}
-	for _, r := range e.registeredSessions() {
-		ctx.live(r.pid, r.session)
+	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
+		ctx.live(h.PID, h.Session)
 	}
 	// Zeta 托管的对话，两个包的目录都看：登记文件还没写出来时也认得
 	for _, dir := range e.allHostDirs() {

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
-	"slices"
 	"sync"
 	"time"
 
@@ -289,9 +288,7 @@ func (h sessionOps) endOwn(session string) int {
 		h.e.waitOwnHostGone(session, releaseGrace+6*time.Second)
 		return 1
 	}
-	own := slices.DeleteFunc(h.e.hostedHolders(session), func(r registered) bool { return !h.e.ownHost(r) })
-	endHosted(own)
-	return len(own)
+	return h.e.occupancyManager().EndOwnHosted(session)
 }
 
 // activeSession：会话 session 正在进行，sessions.delete 不删它。正在进行指：核心里开着它的对话在回答、等确认或有后台任务；
@@ -300,17 +297,7 @@ func (h sessionOps) activeSession(session string) bool {
 	if state := h.convs.SessionActivity(session).State; state != "" && state != "idle" {
 		return true
 	}
-	for _, r := range h.e.registeredSessionsWithStatus() {
-		if r.session == session && (!h.e.ownHost(r) || busyStatus(r.status)) {
-			return true
-		}
-	}
-	return false
-}
-
-// busyStatus：Claude Code 在 ~/.claude/sessions 登记的这个忙闲算正在进行。
-func busyStatus(status string) bool {
-	return status == sessionproto.StatusBusy || status == sessionproto.StatusShell || status == sessionproto.StatusWaiting
+	return h.e.occupancyManager().Active(session)
 }
 
 func (h sessionOps) export(q sessionParams) (any, error) {

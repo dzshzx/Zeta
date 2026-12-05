@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -46,9 +47,9 @@ func presenceHolder(t *testing.T, e *env, session, mark string) int {
 
 func agyHeldBy(e *env, pid int) []string {
 	var out []string
-	for _, r := range e.registrations(false, false) {
-		if r.pid == pid {
-			out = append(out, r.session.(string))
+	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{}) {
+		if h.PID == pid {
+			out = append(out, h.Session)
 		}
 	}
 	return out
@@ -102,13 +103,13 @@ func TestAHostedAgyHoldingThePresenceLockIsCountedOnce(t *testing.T) {
 	e := testEnv(t)
 	dir, _ := agyHosted(t, e, "zeta", handoffID)
 	presenceHolder(t, e, handoffID, "zeta/"+filepath.Base(dir))
-	var got []registered
-	for _, r := range e.registeredSessions() {
-		if r.session == handoffID {
-			got = append(got, r)
+	var got []occupancy.Holder
+	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
+		if h.Session == handoffID {
+			got = append(got, h)
 		}
 	}
-	if len(got) != 1 || got[0].host != dir {
+	if len(got) != 1 || got[0].HostDir != dir {
 		t.Fatalf("registrations %+v", got)
 	}
 }
