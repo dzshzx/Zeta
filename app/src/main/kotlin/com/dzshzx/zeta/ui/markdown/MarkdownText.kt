@@ -45,7 +45,7 @@ internal fun MarkdownTextView(
     if (reveal == null) {
         FindableText(
             text = block.text,
-            block = block.offset,
+            block = block.start,
             style = style,
             modifier = modifier,
             softWrap = softWrap,

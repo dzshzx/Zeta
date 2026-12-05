@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -40,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.AttachedPaths
+import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.ThinkingStep
@@ -319,6 +321,25 @@ private fun userMenuEntries(
             emptyList()
         }
     return listOf(MenuEntry(items = main), MenuEntry(items = danger))
+}
+
+/** 不在流式、也没有条目占着的 Markdown 流式状态随时删掉，终态结果交给静态缓存。 */
+@Composable
+fun DiscardFinishedMarkdownStates(
+    cache: StreamingMarkdownStateCache,
+    items: List<ChatItem>,
+) {
+    val streamingIds =
+        remember(items) {
+            items.mapNotNullTo(HashSet()) { item ->
+                when (item) {
+                    is AnswerItem -> item.id.takeIf { item.streaming }
+                    is ThoughtItem -> item.id.takeIf { item.streaming }
+                    else -> null
+                }
+            }
+        }
+    LaunchedEffect(cache, streamingIds) { cache.discardWhenUnused(streamingIds) }
 }
 
 @Composable

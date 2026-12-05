@@ -106,7 +106,7 @@ internal object AssistantReplies {
             entries = entries,
             busy = busy,
             answerLength =
-                tail.filterIsInstance<ReplyEntry.Answer>().sumOf { it.item.text.trim().length },
+                tail.filterIsInstance<ReplyEntry.Answer>().sumOf { trimmedLength(it.item.text) },
             questions = entries.count { it is ReplyEntry.Question },
         )
     }
@@ -170,4 +170,13 @@ internal object WorkSummary {
         }
         return if (parts.isEmpty()) Strings.assistantAnalyzed() else parts.joinToString(" · ")
     }
+}
+
+/** 去掉首尾空白后的字符数，不分配新串。 */
+private fun trimmedLength(text: String): Int {
+    var start = 0
+    var end = text.length
+    while (start < end && text[start] <= ' ') start++
+    while (end > start && text[end - 1] <= ' ') end--
+    return end - start
 }

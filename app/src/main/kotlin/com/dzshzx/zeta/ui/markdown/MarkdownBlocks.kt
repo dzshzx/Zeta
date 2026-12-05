@@ -92,7 +92,7 @@ internal fun MarkdownBlockView(
         is MarkdownAlert -> AlertView(block, scope, modifier)
         is MarkdownList -> ListView(block, scope, modifier)
         is MarkdownTable -> TableView(block, scope, modifier)
-        is MarkdownMath -> Column(modifier) { BlockMathView(block, scope) }
+        is MarkdownMath -> BlockMathView(block, scope, modifier)
         is MarkdownRule -> RuleView(style, modifier)
     }
 }

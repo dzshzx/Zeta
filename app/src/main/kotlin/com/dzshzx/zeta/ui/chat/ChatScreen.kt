@@ -548,15 +548,7 @@ private fun ConversationBody(
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
     }
-    val streamingAnswers =
-        remember(items) {
-            items.mapNotNullTo(HashSet()) {
-                (it as? AnswerItem)?.takeIf { answer -> answer.streaming }?.id
-            }
-        }
-    LaunchedEffect(markdownCache, streamingAnswers) {
-        markdownCache.discardWhenUnused(streamingAnswers)
-    }
+    DiscardFinishedMarkdownStates(markdownCache, items)
     SaveDraft(hub.drafts, draft, actions)
     val prompts = rememberPromptsUi(input)
     // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组

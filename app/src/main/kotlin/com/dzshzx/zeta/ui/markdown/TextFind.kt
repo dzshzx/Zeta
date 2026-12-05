@@ -65,13 +65,13 @@ fun MarkdownDocument.findSegments(): List<Pair<Int, String>> =
 private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<Int, String>>) {
     for (block in blocks) {
         when (block) {
-            is MarkdownTextBlock -> into += block.offset to block.text.searchableText()
+            is MarkdownTextBlock -> into += block.start to block.text.searchableText()
             is MarkdownQuote -> collectSegments(block.blocks, into)
             is MarkdownAlert -> collectSegments(block.blocks, into)
             is MarkdownList -> block.items.forEach { collectSegments(it.blocks, into) }
             is MarkdownTable ->
                 (block.header + block.rows.flatten()).forEach {
-                    into += it.offset to it.text.searchableText()
+                    into += it.start to it.text.searchableText()
                 }
             is MarkdownMath,
             is MarkdownRule -> Unit

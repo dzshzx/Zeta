@@ -2,7 +2,6 @@ package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -35,9 +34,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.isDark
-import kotlin.math.PI
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -162,14 +161,8 @@ internal val EmphasizedEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 /** 出场的曲线：越走越快。 */
 internal val ExitEasing = CubicBezierEasing(0.3f, 0f, 1f, 1f)
 
-/** 按「阻尼比、响应时间（秒）」写的弹簧换算成 Compose 的刚度。 */
-internal fun springStiffness(response: Float): Float {
-    val omega = 2f * PI.toFloat() / response
-    return omega * omega
-}
-
-private val PressDownStiffness = springStiffness(0.25f)
-private val PressUpStiffness = springStiffness(0.5f)
+private val PressDownSpring = folmeSpring<Float>(damping = 1f, response = 0.25f)
+private val PressUpSpring = folmeSpring<Float>(damping = 0.45f, response = 0.5f)
 
 /** 按下时缩到多少：越小的控件缩得越多，38dp 的圆键约 0.867。 */
 internal fun pressedScale(shortSideDp: Float): Float =
@@ -188,11 +181,9 @@ internal fun Modifier.pressScale(): Modifier {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     val target = pressedScale(minOf(size.width, size.height) / density)
-                    launch {
-                        scale.animateTo(target, spring(1f, PressDownStiffness))
-                    }
+                    launch { scale.animateTo(target, PressDownSpring) }
                     waitForUpOrCancellation()
-                    launch { scale.animateTo(1f, spring(0.45f, PressUpStiffness)) }
+                    launch { scale.animateTo(1f, PressUpSpring) }
                 }
             }
         }

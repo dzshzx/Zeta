@@ -128,6 +128,10 @@ private class BlockMathPlan(
  */
 private class BlockMathProvider(private val original: String) :
     MarkerBlockProvider<MarkerProcessor.StateInfo> {
+    private var cachedOffset = Int.MIN_VALUE
+    private var cachedConstraints: MarkdownConstraints? = null
+    private var cachedPlan: BlockMathPlan? = null
+
     override fun createMarkerBlocks(
         pos: LookaheadText.Position,
         productionHolder: ProductionHolder,
@@ -156,6 +160,18 @@ private class BlockMathProvider(private val original: String) :
         pos: LookaheadText.Position,
         constraints: MarkdownConstraints,
     ): BlockMathPlan? {
+        if (pos.offset == cachedOffset && constraints == cachedConstraints) return cachedPlan
+        val computed = computePlan(pos, constraints)
+        cachedOffset = pos.offset
+        cachedConstraints = constraints
+        cachedPlan = computed
+        return computed
+    }
+
+    private fun computePlan(
+        pos: LookaheadText.Position,
+        constraints: MarkdownConstraints,
+    ): BlockMathPlan? {
         if (!MarkerBlockProvider.isStartOfLineWithConstraints(pos, constraints)) return null
         val line = pos.currentLineFromPosition
         val lead = MarkerBlockProvider.passSmallIndent(line)
@@ -171,7 +187,7 @@ private class BlockMathProvider(private val original: String) :
             if (rest.subSequence(0, closeAt).isBlank()) return null
             return BlockMathPlan(open, listOf(piece), restStart + closeAt, pos.nextLineOrEofOffset)
         }
-        if (hasUnescapedDollars(rest)) return null
+        if (findUnescapedDollars(rest) >= 0) return null
         return planLines(
             pos,
             constraints,
@@ -204,7 +220,7 @@ private class BlockMathProvider(private val original: String) :
                     null
                 }
             }
-            if (hasUnescapedDollars(content)) return null
+            if (findUnescapedDollars(content) >= 0) return null
             pieces += start..linePos.nextLineOrEofOffset
             filled = filled || content.isNotBlank()
             linePos = linePos.nextLinePosition()
@@ -229,39 +245,39 @@ private class BlockMathProvider(private val original: String) :
             line[lead] == '$' &&
             line[lead + 1] == '$' &&
             line.getOrNull(lead + 2) != '$'
-
-    /**
-     * 这一行（去掉开头记号后剩下的部分，或后续的一整行）是不是以闭合的 `$$` 结尾：不是时 null；以 `$$` 结尾但条件不满足（前面紧挨 `$`、 被转义、中间夹着 `$$`）时
-     * -1；满足时返回结尾 `$$` 的位置。
-     */
-    private fun closingDollars(text: CharSequence): Int? {
-        var end = text.length
-        while (end > 0 && text[end - 1].let { it == ' ' || it == '\t' || it == '\r' }) end--
-        if (end < 2 || text[end - 1] != '$' || text[end - 2] != '$') return null
-        val at = end - 2
-        if (at > 0 && text[at - 1] == '$') return -1
-        if (backslashesBefore(text, at) % 2 == 1) return -1
-        if (hasUnescapedDollars(text.subSequence(0, at))) return -1
-        return at
-    }
 }
 
-/** [text] 里有没有未转义的 `$$`。 */
-internal fun hasUnescapedDollars(text: CharSequence): Boolean {
-    var i = 0
-    while (i < text.length - 1) {
+/**
+ * 这一行（[from]..[to] 区间）是不是以闭合的 `$$` 结尾：不是时 null；以 `$$` 结尾但条件不满足（前面紧挨 `$`、被转义、中间夹着 `$$`）时 -1；满足时返回结尾
+ * `$$` 在 [text] 里的位置。
+ */
+internal fun closingDollars(text: CharSequence, from: Int = 0, to: Int = text.length): Int? {
+    var end = to
+    while (end > from && text[end - 1].let { it == ' ' || it == '\t' || it == '\r' }) end--
+    if (end - from < 2 || text[end - 1] != '$' || text[end - 2] != '$') return null
+    val at = end - 2
+    if (at > from && text[at - 1] == '$') return -1
+    if (backslashesBefore(text, from, at) % 2 == 1) return -1
+    if (findUnescapedDollars(text, from, at) >= 0) return -1
+    return at
+}
+
+/** 在 [text] 的 `[from, to)` 里找第一处未转义的 `$$`，没有时返回 -1。 */
+internal fun findUnescapedDollars(text: CharSequence, from: Int = 0, to: Int = text.length): Int {
+    var i = from
+    while (i < to - 1) {
         when {
             text[i] == '\\' -> i += 2
-            text[i] == '$' && text[i + 1] == '$' -> return true
+            text[i] == '$' && text[i + 1] == '$' -> return i
             else -> i++
         }
     }
-    return false
+    return -1
 }
 
-private fun backslashesBefore(text: CharSequence, at: Int): Int {
+private fun backslashesBefore(text: CharSequence, from: Int, at: Int): Int {
     var n = 0
-    while (at - n - 1 >= 0 && text[at - n - 1] == '\\') n++
+    while (at - n - 1 >= from && text[at - n - 1] == '\\') n++
     return n
 }
 
@@ -302,20 +318,52 @@ private class ChatMathParser : SequentialParser {
         rangesToGlue: List<IntRange>,
     ): SequentialParser.ParsingResult {
         val result = SequentialParser.ParsingResultBuilder()
+        if (!hasAtLeastTwoDollars(tokens, rangesToGlue)) {
+            return result.withFurtherProcessing(rangesToGlue)
+        }
+        val all = collectTokens(tokens, rangesToGlue)
+        val links = linkRanges(tokens, rangesToGlue)
+        val dollars = all.filter {
+            it.type == GFMTokenTypes.DOLLAR && links.none { r -> it.index in r }
+        }
+        val consumed = consumeMathPairs(tokens.originalText, dollars, result)
+        val delegate = RangesListBuilder()
+        for (token in all) if (token.index !in consumed) delegate.put(token.index)
+        return result.withFurtherProcessing(delegate.get())
+    }
+
+    private fun hasAtLeastTwoDollars(tokens: TokensCache, rangesToGlue: List<IntRange>): Boolean {
+        var seen = 0
+        var probe: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
+        while (probe.type != null) {
+            if (probe.type == GFMTokenTypes.DOLLAR && ++seen >= 2) return true
+            probe = probe.advance()
+        }
+        return false
+    }
+
+    private fun collectTokens(
+        tokens: TokensCache,
+        rangesToGlue: List<IntRange>,
+    ): List<TokensCache.Iterator> {
         val all = ArrayList<TokensCache.Iterator>()
         var iterator: TokensCache.Iterator = tokens.RangesListIterator(rangesToGlue)
         while (iterator.type != null) {
             all += iterator
             iterator = iterator.advance()
         }
-        val links = linkRanges(tokens, rangesToGlue)
-        val dollars = all.filter {
-            it.type == GFMTokenTypes.DOLLAR && links.none { r -> it.index in r }
-        }
+        return all
+    }
+
+    private fun consumeMathPairs(
+        text: CharSequence,
+        dollars: List<TokensCache.Iterator>,
+        result: SequentialParser.ParsingResultBuilder,
+    ): Set<Int> {
         val consumed = HashSet<Int>()
         var d = 0
         while (d < dollars.size) {
-            val close = closerFor(tokens.originalText, dollars, d)
+            val close = closerFor(text, dollars, d)
             if (close < 0) {
                 d++
                 continue
@@ -328,9 +376,7 @@ private class ChatMathParser : SequentialParser {
             for (k in open.index..end.index) consumed += k
             d = close + 1
         }
-        val delegate = RangesListBuilder()
-        for (token in all) if (token.index !in consumed) delegate.put(token.index)
-        return result.withFurtherProcessing(delegate.get())
+        return consumed
     }
 
     /** 第 [d] 个美元记号配上的结尾在 [dollars] 里的下标，配不上时 -1。 */

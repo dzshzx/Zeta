@@ -42,6 +42,10 @@ class MarkdownParseTest {
                 Case("# 一\n## 二\n三\n===\n四\n---", "标题1\"一\", 标题2\"二\", 标题1\"三\", 标题2\"四\""),
                 Case("```kotlin title\nval x = 1\n```", "代码(kotlin)\"val x = 1\""),
                 Case("```\na\n\nb\n```", "代码(无)\"a\n\nb\""),
+                Case("```\na\n  ```", "代码(无)\"a\""),
+                Case("> ```\n> a\n> ```", "引用[代码(无)\"a\"]"),
+                Case("> ```\n> ```", "引用[代码(无)\"\"]"),
+                Case("- ```\n  a\n  ```", "无序[-:[代码(无)\"a\"]]"),
                 Case("    code\n      more", "代码(无)\"code\n  more\""),
                 Case("3. a\n4. b", "有序[3:[段落\"a\"], 4:[段落\"b\"]]"),
                 Case("- a\n- b", "无序[-:[段落\"a\"], -:[段落\"b\"]]"),
@@ -332,7 +336,7 @@ class MarkdownParseTest {
         val separator = (1..columns).joinToString("|", "|", "|") { "---" }
         val source = "$header\n$separator\n|a\n|b\n|c"
         val table = parseBlocks(source).single() as MarkdownTable
-        val keys = (table.header + table.rows.flatten()).map { it.offset }
+        val keys = (table.header + table.rows.flatten()).map { it.start }
         assertEquals(keys.size, keys.toSet().size)
         assertEquals(columns * 4, keys.size)
     }
