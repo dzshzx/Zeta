@@ -607,9 +607,49 @@ private fun inlineClosers(text: String, code: CodeLines): String {
 private fun emphasisAt(text: String, at: Int, stack: MutableList<String>): Int {
     val c = text[at]
     if (c != '*' && c != '_' && c != '~') return at + 1
-    val length = if (runOf(text, at, c) >= 2) 2 else 1
+    val run = runOf(text, at, c)
+    if (run >= 3 && c != '~') {
+        if (!ruleLine(text, at, c)) longRun(text, at, run, stack)
+        return at + run
+    }
+    val length = if (run >= 2) 2 else 1
     if (c != '~' || length == 2) emphasis(text, at, text.substring(at, at + length), stack)
     return at + length
+}
+
+/**
+ * 三个及以上连写的 `*`/`_`（如 `***粗斜***`）：整串先按后开先闭依次闭合栈顶能配上的记号，余下的再整体开启。 逐段切成 `**`+`*` 各自比对时，闭合处的 `***`
+ * 会因为和栈顶对不上被当成新的开启。
+ */
+private fun longRun(text: String, at: Int, run: Int, stack: MutableList<String>) {
+    var left = run
+    val prev = text.getOrNull(at - 1)
+    if (prev != null && !prev.isWhitespace()) {
+        while (left > 0) {
+            val top = stack.lastOrNull() ?: break
+            if (top[0] != text[at] || top.length > left) break
+            stack.removeAt(stack.lastIndex)
+            left -= top.length
+        }
+    }
+    val next = text.getOrNull(at + run)
+    val midWord =
+        text[at] == '_' && prev?.isLetterOrDigit() == true && next?.isLetterOrDigit() == true
+    if (left == 0 || next == null || next.isWhitespace() || midWord) return
+    val c = text[at].toString()
+    if (left % 2 == 1) stack += c
+    repeat(left / 2) { stack += c + c }
+}
+
+/** [at] 所在行只由 [c] 和空白组成（`***`、`___` 分隔线），这行的记号不是强调。 */
+private fun ruleLine(text: String, at: Int, c: Char): Boolean {
+    val start = text.lastIndexOf('\n', at) + 1
+    val end = text.indexOf('\n', at).let { if (it < 0) text.length else it }
+    for (i in start until end) if (
+        text[i] != c && text[i] != ' ' && text[i] != '\t' && text[i] != '\r'
+    )
+        return false
+    return true
 }
 
 private fun emphasis(text: String, at: Int, token: String, stack: MutableList<String>) {
