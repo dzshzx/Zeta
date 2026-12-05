@@ -203,7 +203,7 @@ class ScheduleToolsTest {
         )
         assertEquals(custom, update(custom, """{"id":"t1","cwd":null}"""))
         assertEquals(
-            "permission_mode 只能是 default、acceptEdits、plan、auto、bypassPermissions",
+            "permission_mode 只能是 default、acceptEdits、plan、auto、dontAsk、bypassPermissions",
             runCatching { update(daily, """{"id":"t1","permission_mode":"yolo"}""") }
                 .exceptionOrNull()
                 ?.message,

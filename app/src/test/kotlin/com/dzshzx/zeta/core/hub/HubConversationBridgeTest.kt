@@ -752,7 +752,7 @@ class HubConversationBridgeTest {
         val hub = env.hub
         hub.startNew()
         val conv = hub.current
-        awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 5 }
+        awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 6 }
         assertEquals(null, conv.allowAll)
 
         conv.setHarness(Harnesses.AGY)
