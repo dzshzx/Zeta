@@ -150,6 +150,10 @@
   "@claudecfgModeAuto": {
     "description": "权限模式：Claude Code 的 auto。"
   },
+  "claudecfgModeDontAsk": "不再询问",
+  "@claudecfgModeDontAsk": {
+    "description": "权限模式：Claude Code 的 dontAsk。"
+  },
   "composerModeBypass": "完全放行",
   "@composerModeBypass": {
     "description": "权限模式的一项：所有操作都不问（Claude Code 的 bypassPermissions）。"

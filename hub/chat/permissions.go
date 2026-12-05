@@ -2,12 +2,10 @@ package chat
 
 import (
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/hub/locales"
-	"github.com/egoist/mygo/i18n"
 )
 
 // PermissionMode 是一种权限模式：Label 在显示时按当前语言取字。
@@ -24,20 +22,13 @@ func NormalizePermissionMode(mode string) string {
 	return mode
 }
 
-func dontAskModeLabel() string {
-	if strings.HasPrefix(strings.ToLower(i18n.Locale()), "en") {
-		return "Don't ask"
-	}
-	return "不再询问"
-}
-
 // PermissionModes 是输入栏与设备设置页共用的权限模式选项和叫法，按菜单先后；各工具有哪几个见 PermissionModesFor。
 var PermissionModes = []PermissionMode{
 	{"default", locales.ClaudecfgModeDefault},
 	{"acceptEdits", locales.ClaudecfgModeAcceptEdits},
 	{"plan", locales.ClaudecfgModePlan},
 	{"auto", locales.ClaudecfgModeAuto},
-	{"dontAsk", dontAskModeLabel},
+	{"dontAsk", locales.ClaudecfgModeDontAsk},
 	{"bypassPermissions", locales.ComposerModeBypass},
 }
 
