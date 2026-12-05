@@ -301,7 +301,9 @@ class AgentService : Service() {
                 )
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
         // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉，否则整个应用被系统结束
-        show(state.takeIf { it.active } ?: state.copy(active = true, busy = false))
+        show(
+            state.takeIf { it.active } ?: state.copy(active = true, busy = false, wakeLock = false),
+        )
         if (!state.active) {
             if (instance === this) instance = null
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -310,16 +312,17 @@ class AgentService : Service() {
         return START_NOT_STICKY
     }
 
-    /** 按 [state] 发前台服务那条保活的通知，一轮进行中持有唤醒锁。在主线程上调用。 */
+    /** 按 [state] 发前台服务那条保活的通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
     private fun show(state: StatusNotice) {
         startForeground(
             Notifier.ID_STATUS,
             notification(state),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
-        // 只在一轮进行中持有唤醒锁：息屏后设备休眠会把进程一起挂起
-        if (state.busy) {
-            if (wakeLock == null) {
+        // 只在需要防止息屏休眠挂起时持有唤醒锁；1 小时超时到期后重新申请
+        if (state.wakeLock) {
+            if (wakeLock?.isHeld != true) {
+                releaseWakeLock()
                 wakeLock =
                     getSystemService(PowerManager::class.java)
                         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:turn")
@@ -431,9 +434,15 @@ class AgentService : Service() {
             published = null
         }
 
-        /** [running] 是正在回答的对话标题，非空时通知上带“停止”。和上次一样就不动。在主线程上调用。 */
-        fun update(context: Context, active: Boolean, busy: Boolean, running: List<String>) {
-            val state = StatusNotice(active, busy, running)
+        /** [running] 是正在回答的对话标题，非空时通知上带“停止”；[wakeLock] 决定是否持有唤醒锁。和上次一样就不动。在主线程上调用。 */
+        fun update(
+            context: Context,
+            active: Boolean,
+            busy: Boolean,
+            running: List<String>,
+            wakeLock: Boolean = busy,
+        ) {
+            val state = StatusNotice(active, busy, running, wakeLock)
             if (state == published) return
             published = state
             publish(context.applicationContext, state)

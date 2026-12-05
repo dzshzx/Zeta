@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.drawable.Icon
 import android.net.Uri
+import android.os.PowerManager
 import com.dzshzx.zeta.R
 
 /**
@@ -20,6 +21,13 @@ class AlertReplyReceiver : BroadcastReceiver() {
         val key = intent.getStringExtra(EXTRA_KEY) ?: return
         val requestId = intent.getStringExtra(EXTRA_REQUEST) ?: return
         val index = intent.getIntExtra(EXTRA_INDEX, -1)
+        // 锁屏快捷回复发出后给异步回传留出短暂唤醒窗口，防止设备在写入中枢前立刻休眠
+        runCatching {
+            context.applicationContext
+                .getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:alert-reply")
+                .acquire(15_000L)
+        }
         ConversationHub.get(context.applicationContext as Application)
             .alerts
             .reply(key, requestId, index)

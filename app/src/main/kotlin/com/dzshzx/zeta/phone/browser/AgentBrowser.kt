@@ -819,6 +819,16 @@ internal object AgentBrowser {
         main.postDelayed(idleRelease, IDLE_RELEASE_MS)
     }
 
+    /** 物理息屏时若浏览器页未打开且无工具操作在途，立刻保存记录并收掉离屏 WebView。 */
+    fun releaseIfIdleNow() {
+        main.post {
+            if (view != null && host == null && !op.isLocked) {
+                main.removeCallbacks(idleRelease)
+                releaseIfIdle()
+            }
+        }
+    }
+
     /** 闲置太久：存下浏览记录，收掉 WebView（连同它的渲染进程），下次要用时恢复。浏览器页开着或正在操作时不收。 */
     private fun releaseIfIdle() {
         val v = view ?: return

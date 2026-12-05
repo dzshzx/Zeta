@@ -174,9 +174,10 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         answering.forEach { turnStarts.getOrPut(it) { now } }
         main.removeCallbacks(liveTick)
         val capsule = OverlayBridge.capsuleBounds != null
-        // 都停下来等用户时步骤不会自己变（请求来了、没了另有通知），不必每秒再看；胶囊显示着时照看，好在它退场时接上
-        if (answering.isNotEmpty() && (capsule || answering.any { it.pending == null }))
-            main.postDelayed(liveTick, LIVE_TICK_MS)
+        // 都停下来等用户时步骤不会自己变（请求来了、没了另有通知），不必再轮询；胶囊显示着时每秒看一次以便退场即接上，否则放宽间隔省电
+        if (answering.isNotEmpty() && (capsule || answering.any { it.pending == null })) {
+            main.postDelayed(liveTick, if (capsule) LIVE_TICK_MS else BACKGROUND_TICK_MS)
+        }
         val capsuleKey =
             (overlayFocus as? ConversationFocus)?.conversation?.openKey?.takeIf { capsule }
         val clock = SystemClock.elapsedRealtime()
@@ -381,11 +382,14 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
                 )
                 ?.focus
 
-        /** 对话在回答时多久看一次当前步骤（发不发通知另由 [LIVE_INTERVAL_MS] 节流）。 */
+        /** 悬浮胶囊显示时多久看一次当前步骤，以便退场时及时由通知接上。 */
         private const val LIVE_TICK_MS = 1_000L
 
+        /** 退后台或息屏后由通知承接时的轮询间隔。 */
+        private const val BACKGROUND_TICK_MS = 2_000L
+
         /** 同一个对话的通知上只是步骤、进度变了时，两次更新至少隔这么久。 */
-        private const val LIVE_INTERVAL_MS = 2_000L
+        private const val LIVE_INTERVAL_MS = 5_000L
 
         /** 一轮结束后胶囊停留显示“已完成”多久。 */
         private const val FINISHED_LINGER_MS = 2_000L

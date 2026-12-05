@@ -91,8 +91,13 @@ internal object LiveUpdate {
             !new.kind.needsUser
 }
 
-/** 前台服务那条通知（只为保活）要显示的状态：有进程在就常驻，[busy] 时持有唤醒锁，[running] 是正在回答的对话。 */
-internal data class StatusNotice(val active: Boolean, val busy: Boolean, val running: List<String>)
+/** 前台服务那条通知（只为保活）要显示的状态：有进程在就常驻，[busy] 决定通知标题，[wakeLock] 决定是否持有唤醒锁，[running] 是正在回答的对话。 */
+internal data class StatusNotice(
+    val active: Boolean,
+    val busy: Boolean,
+    val running: List<String>,
+    val wakeLock: Boolean = busy,
+)
 
 /** 通知更新的节流：小变化（[minor] 判断）离上次发出不到 [intervalMs] 时先记下，到点再发最新的那份； 其余的变化马上发，和已发出的一样就不发。只在一个线程上用。 */
 internal class Throttle<T : Any>(

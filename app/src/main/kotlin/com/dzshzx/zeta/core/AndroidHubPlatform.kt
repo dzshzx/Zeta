@@ -576,6 +576,12 @@ internal constructor(
         synchronized(phones) { phones.values.any { it.inCall } } ||
             bridgeFoci.any { it.phone.inCall }
 
+    /** 物理息屏时让闲置的后台虚拟屏立即休眠，避免继续向 ImageReader 出帧耗电。在主线程上调用。 */
+    internal fun sleepIdleScreens() {
+        val all = synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
+        all.forEach { it.slot.sleepIfIdle() }
+    }
+
     override fun dropPhones(kept: Set<PhoneSession>) {
         synchronized(phones) {
                 phones.values.filter { it !in kept }.also { phones.values.removeAll(it.toSet()) }
@@ -610,8 +616,14 @@ internal constructor(
         val working = environment.working
         val conversations = hub.liveConversations
         val active = working || conversations.any { it.active } || bridge.connected > 0
-        // 后台任务跑着也要持有唤醒锁，否则息屏休眠时任务会被挂起；和远程主机断了连接、正在重连的不算（那边照样在跑）
         val busy = working || conversations.any { it.active && !it.offline }
+        // 正在回答（非等待用户确认）、有后台任务或正在执行手机工具时持唤醒锁；纯等确认和离线重连不持锁
+        val needWakeLock =
+            working ||
+                conversations.any {
+                    !it.offline && ((it.busy && it.pending == null) || it.backgroundTasks > 0)
+                } ||
+                phoneCallRunning()
         val answering = conversations.filter { it.busy }
         val running = answering.map { conversation ->
             val title = conversation.title.ifBlank { Strings.coreUntitledConversation() }
@@ -619,7 +631,7 @@ internal constructor(
                 Strings.coreStatusRunningInBackground(title, it)
             } ?: title
         }
-        AgentService.update(app, active, busy, running)
+        AgentService.update(app, active, busy, running, wakeLock = needWakeLock)
         alerts.sync()
     }
 
