@@ -3,6 +3,7 @@ package chatpage
 import (
 	"context"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -20,6 +21,7 @@ type launchState struct {
 	agent   string
 	dirsRaw string
 	sandbox bool
+	agents  []string
 }
 
 // launchSet：对话已经设了启动项（胶囊上标 ●）；工具没有启动沙箱时只看子代理和附加目录。
@@ -44,8 +46,44 @@ func (a *Page) launchButton(c *ui.Context, p *chatPane) {
 		if p.state.Agent != nil {
 			s.agent = *p.state.Agent
 		}
+		a.loadLaunchAgents(p)
 	})
 	a.launchDialog(c, p)
+}
+
+// loadLaunchAgents 拉取设备已有 Subagent 名称列表供 --agent 候选点选；不支持或拉取失败时静默留空，不影响手填。
+func (a *Page) loadLaunchAgents(p *chatPane) {
+	h := a.harness(p)
+	if h.Files.Agents == "" || p.src == nil {
+		return
+	}
+	r := a.hub.Remote(p.src.Backend)
+	if r == nil {
+		return
+	}
+	core := r.CoreFor(h.Name)
+	a.async(func() func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		list, err := core.Agents(ctx)
+		if err != nil {
+			return func() {}
+		}
+		seen := make(map[string]bool, len(list))
+		names := make([]string, 0, len(list))
+		for _, item := range list {
+			name := strings.TrimSpace(item.Name)
+			if name != "" && !seen[name] {
+				seen[name] = true
+				names = append(names, name)
+			}
+		}
+		return func() {
+			if a.pane == p && p.launch.open {
+				p.launch.agents = names
+			}
+		}
+	})
 }
 
 func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
@@ -67,6 +105,7 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 				if widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth().AutoFocus().Submitted() {
 					save = true
 				}
+				agentCandidates(c, s.agents, &s.agent)
 			})
 			widget.FormField(c, "--add-dir", "", "", func() {
 				widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
@@ -106,5 +145,29 @@ func (a *Page) applyLaunch(p *chatPane) {
 			return nil
 		}
 		return conv.SetSandbox(ctx, sandbox)
+	})
+}
+
+// agentCandidates 在 --agent 输入框下方画出已有 Subagent 候选按钮，点选填入输入框，再点已选中的清空。
+func agentCandidates(c *ui.Context, agents []string, target *string) {
+	if len(agents) == 0 {
+		return
+	}
+	cur := strings.TrimSpace(*target)
+	ui.Row(c.Key("launch-agent-candidates")).FillWidth().Wrap().Gap(6).Margin(6, 0, 0, 0).Children(func() {
+		for _, name := range agents {
+			active := cur == name
+			btn := widget.SmallButton(c.Key("agent:"+name), name)
+			if active {
+				btn = widget.SmallPrimaryButton(c.Key("agent:"+name), name)
+			}
+			btn.OnClick(func() {
+				if active {
+					*target = ""
+				} else {
+					*target = name
+				}
+			})
+		}
 	})
 }

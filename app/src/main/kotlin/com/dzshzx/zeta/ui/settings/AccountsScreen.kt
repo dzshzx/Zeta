@@ -151,6 +151,7 @@ internal fun AccountsScreen(
     var confirming by remember { mutableStateOf<ClaudeAccount?>(null) }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var switchingRelay by remember { mutableStateOf<ClaudeRelay?>(null) }
+    var confirmingLogout by remember { mutableStateOf(false) }
     var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
     var editing by
         rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
@@ -201,8 +202,25 @@ internal fun AccountsScreen(
                     },
                     onDismissRequest = { switchingRelay = null },
                 )
+                ConfirmDialog(
+                    show = confirmingLogout,
+                    title = Strings.setupLogout(),
+                    summary = Strings.setupLogoutSummary(Harnesses.cliName(harness)),
+                    confirmText = Strings.setupLogoutConfirm(),
+                    destructive = true,
+                    onConfirm = {
+                        service.logout()
+                        confirmingLogout = false
+                    },
+                    onDismissRequest = { confirmingLogout = false },
+                )
             },
         ) {
+            service.state?.blocker?.let { blocker ->
+                item(key = "blocker") {
+                    ListNotice(blocker, StatusTone.Warning)
+                }
+            }
             item(key = "quota") {
                 QuotaGroup(quota)
             }
@@ -212,6 +230,7 @@ internal fun AccountsScreen(
                     onSwitch = { confirming = it },
                     onRemove = { removing = it },
                     onAdd = { service.prepareLogin { adding = true } },
+                    onLogout = { confirmingLogout = true },
                 )
             }
             item(key = "relays") {
@@ -327,6 +346,7 @@ private fun AccountsGroup(
     onSwitch: (ClaudeAccount) -> Unit,
     onRemove: (ClaudeAccount) -> Unit,
     onAdd: () -> Unit,
+    onLogout: () -> Unit,
 ) {
     val state = service.state
     val working = service.working
@@ -362,6 +382,15 @@ private fun AccountsGroup(
                 enabled = working == null,
                 onClick = onAdd,
             )
+        }
+        if (state?.loggedIn == true && state.relay == null) {
+            item(key = "logout") {
+                BasicComponent(
+                    title = Strings.setupLogout(),
+                    enabled = working == null,
+                    onClick = onLogout,
+                )
+            }
         }
     }
 }

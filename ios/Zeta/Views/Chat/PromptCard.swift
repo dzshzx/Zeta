@@ -192,6 +192,8 @@ private struct QuestionsPrompt: View {
         HStack {
             Button("先讨论") { submit("clarify") }
                 .buttonStyle(.glass)
+            Button("跳过") { answer(["kind": "deny"]) }
+                .buttonStyle(.glass)
             Spacer()
             Button("提交") { submit("answer") }
                 .buttonStyle(.glassProminent)

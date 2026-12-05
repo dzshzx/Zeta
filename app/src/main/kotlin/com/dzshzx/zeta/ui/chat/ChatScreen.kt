@@ -868,6 +868,7 @@ private fun ChatScreenSheets(
     )
     McpSheet(show = viewingMcp, state = mcp, onDismissRequest = onDismissMcp)
     ConversationLaunchDialog(
+        hub = hub,
         conversation = conversation,
         open = editingLaunch,
         available = usable,

@@ -81,6 +81,8 @@ type chatPane struct {
 	launch launchState
 	// mcp 是对话菜单里打开的 MCP 服务器面板（mcp.go）。
 	mcp mcpPanel
+	// askEnd 是顶栏菜单点「结束对话」后的确认框。
+	askEnd bool
 }
 
 // newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取，回答里写的图（主机上的文件、网址）经 loadLinked 取。
@@ -586,6 +588,9 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat(), Shortcut: "Ctrl+N"}) {
 				a.shell.NewChat()
 			}
+			if (p.state.Process || p.state.Blocked) && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
+				p.askEnd = true
+			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
 			}
@@ -601,4 +606,28 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 		})
 	})
+	a.endChatAlert(c, p)
+}
+
+func (a *Page) endChatAlert(c *ui.Context, p *chatPane) {
+	if !p.askEnd {
+		return
+	}
+	what := locales.SessionEndIdle()
+	if p.state.Busy || len(p.state.Prompts) > 0 || p.hasRunningTasks() {
+		what = locales.SessionEndBusy()
+	}
+	if widget.Alert(c, &p.askEnd, locales.SessionEndTitle(), locales.SessionEndConfirm(what),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.SessionEndButton(), Style: widget.Destructive}) == 1 {
+		a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.End(ctx) })
+	}
+}
+
+func (p *chatPane) hasRunningTasks() bool {
+	for _, t := range p.state.Tasks {
+		if t.Running() {
+			return true
+		}
+	}
+	return false
 }

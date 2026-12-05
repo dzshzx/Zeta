@@ -24,12 +24,16 @@ type Page struct {
 	Accounts *acct.Service
 	Quota    *acct.Quota
 	Harness  sessionproto.HarnessInfo // 这一页是哪种工具的（那台设备的工具描述）；零值是默认工具、什么能力都没有
+	Logout   func(done func(error))   // 退出当前在用的登录（核心 accounts.logout）；为 nil 时不显示退出入口
 
 	code        string    // 登录时输入框里的授权码
 	copiedURLAt time.Time // 最近一次复制授权网址的时间
 
 	switching, removing  coreapi.Account
 	askSwitch, askRemove bool
+	askLogout            bool
+	loggingOut           bool
+	logoutProblem        string
 
 	// 中转：要换过去的、在编辑的（草稿开着时整页换成编辑页）、编辑页上的模型筛选和密钥显不显示、要删的。
 	switchingRelay coreapi.Relay
@@ -50,16 +54,26 @@ func (p *Page) View(c *ui.Context) {
 		p.Quota.Refresh(false)
 		return true
 	})
-	page.OnUnmount(p.Accounts.DismissProblem)
+	page.OnUnmount(func() {
+		p.logoutProblem = ""
+		p.Accounts.DismissProblem()
+	})
 	page.Children(func() {
 		if p.edit != nil {
 			p.editor(c, p.edit)
 			return
 		}
+		if st, loaded := p.Accounts.State(); loaded && st.Blocker != "" {
+			ui.Column(c).Padding(16, 16, 0, 16).Children(func() { widget.Notice(c, st.Blocker, widget.Caution) })
+		}
 		p.quota(c)
 		p.accounts(c)
 		p.relays(c)
-		if problem := p.Accounts.Problem(); problem != "" {
+		problem := p.Accounts.Problem()
+		if problem == "" {
+			problem = p.logoutProblem
+		}
+		if problem != "" {
 			ui.Column(c).Padding(0, 16, 16, 16).Children(func() { widget.Notice(c, problem, widget.Failure) })
 		}
 	})
@@ -70,6 +84,10 @@ func (p *Page) View(c *ui.Context) {
 	if widget.Alert(c, &p.askRemove, locales.AccountsRemoveTitle(p.removing.Title()), locales.AccountsRemoveMessage(),
 		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonRemove(), Style: widget.Destructive}) == 1 {
 		p.Accounts.Remove(p.removing)
+	}
+	if widget.Alert(c, &p.askLogout, locales.AccountsLogout(), locales.AccountsLogoutMessage(p.Harness.Names.CLI),
+		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsLogout(), Style: widget.Destructive}) == 1 {
+		p.runLogout()
 	}
 	p.relayAlerts(c)
 }
@@ -123,17 +141,34 @@ func (p *Page) accounts(c *ui.Context) {
 		for _, a := range st.Accounts {
 			p.row(l, a, st.IsCurrent(a), c.Now())
 		}
+		busy := svc.Working() != "" || p.loggingOut
 		if _, logging := svc.Login(); loaded && !logging {
 			l.Row(widget.Row{
 				Key:   "account-add",
 				Title: locales.AccountsAdd(),
 				End: func() {
-					widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(p.startLogin)
+					widget.SmallButton(c, locales.CommonAdd()).Disabled(busy).OnClick(p.startLogin)
 				},
 			})
+			if p.Logout != nil && st.Current != nil && st.CurrentRelay() == nil {
+				l.Row(widget.Row{
+					Key:   "account-logout",
+					Title: locales.AccountsLogout(),
+					OnClick: func() {
+						if !busy {
+							p.askLogout = true
+						}
+					},
+					End: func() {
+						widget.SmallDangerButton(c, locales.AccountsLogout()).Disabled(busy).OnClick(func() { p.askLogout = true })
+					},
+				})
+			}
 		}
 		if w := svc.Working(); w != "" {
 			widget.LoadingRow(l, w)
+		} else if p.loggingOut {
+			widget.LoadingRow(l, locales.AccountsLoggingOut())
 		}
 	})
 	if l, ok := svc.Login(); ok {
@@ -170,7 +205,23 @@ func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Tim
 // startLogin 开始登录（添加账号、重新登录失效的号）：清掉上次输入的授权码，请主机起登录命令。
 func (p *Page) startLogin() {
 	p.code = ""
+	p.logoutProblem = ""
 	p.Accounts.StartLogin()
+}
+
+// runLogout 退出当前在用的登录：退完由外层刷新账号与额度，出错时留在页面底部显示原因。
+func (p *Page) runLogout() {
+	if p.Logout == nil || p.loggingOut {
+		return
+	}
+	p.loggingOut = true
+	p.logoutProblem = ""
+	p.Logout(func(err error) {
+		p.loggingOut = false
+		if err != nil {
+			p.logoutProblem = err.Error()
+		}
+	})
 }
 
 // summary 是账号一行的说明：名字（和终端里 claude-switch 列的一样）、组织、套餐，末尾是登录失效了没有。

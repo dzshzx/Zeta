@@ -144,6 +144,20 @@ class AccountServiceTest {
         assertEquals("gw", bridge.removedRelay)
     }
 
+    @Test
+    fun logoutDelegatesToBridgeAndHandlesFailure() {
+        service.logout()
+        assertEquals(1, bridge.logoutCalls)
+        assertNull(service.working)
+        assertNull(service.problem)
+
+        bridge.logoutError = "busy process"
+        service.logout()
+        assertEquals(2, bridge.logoutCalls)
+        assertNull(service.working)
+        assertEquals("busy process", service.problem)
+    }
+
     private fun patch(
         state: AccountsState? = service.state,
         working: String? = null,
@@ -267,7 +281,13 @@ internal class FakeAccountsBridge : AccountsHubBridge {
 
     override fun closeQuota(backend: String, harness: String) = Unit
 
-    override fun logout(backend: String, harness: String) = Unit
+    var logoutCalls = 0
+    var logoutError: String? = null
+
+    override fun logout(backend: String, harness: String) {
+        logoutCalls++
+        logoutError?.let { error(it) }
+    }
 
     override fun close() = Unit
 }
