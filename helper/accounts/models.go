@@ -51,19 +51,28 @@ func ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error) {
 		return out, nil
 	}
 	models, _ := fetchAuthenticatedModels(ctx, baseURL, auth)
-	for _, m := range models {
-		// 上游可能在成功响应里回显鉴权信息；这类条目不往客户端发。
-		if !auth.reflectedIn(m.ID) && !auth.reflectedIn(m.DisplayName) {
-			out.Models = append(out.Models, m)
-		}
-	}
+	out.Models = models
 	return out, nil
 }
 
 type modelAuth struct{ apiKey, token string }
 
-func (a modelAuth) reflectedIn(s string) bool {
-	return (a.apiKey != "" && strings.Contains(s, a.apiKey)) || (a.token != "" && strings.Contains(s, a.token))
+// FilterReflectedModels 过滤掉 ID 或 DisplayName 回显了任意非空密钥的模型条目。
+func FilterReflectedModels(models []RelayModel, secrets ...string) []RelayModel {
+	out := make([]RelayModel, 0, len(models))
+	for _, m := range models {
+		reflected := false
+		for _, secret := range secrets {
+			if secret != "" && (strings.Contains(m.ID, secret) || strings.Contains(m.DisplayName, secret)) {
+				reflected = true
+				break
+			}
+		}
+		if !reflected {
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // catalogTarget 用同一份目标设置取模型、地址和密钥，和目标编辑串行，但不持锁联网。
@@ -143,8 +152,13 @@ func readStoredKey(home, helper string) (string, error) {
 	if file == "" {
 		return "", locales.Err("errModelsNoKey")
 	}
-	// 自动拉取时持有目标锁：不能让特殊文件或过大的文件挡住其他配置操作。
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	return ReadKeyFile(file)
+}
+
+// ReadKeyFile 安全读取中转密钥文件：非阻塞打开普通文件，限制 64 KiB，读不到或为空时返回 errModelsNoKey。
+func ReadKeyFile(path string) (string, error) {
+	// 自动拉取时可能持有锁：不能让特殊文件或过大的文件挡住其他配置操作。
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return "", locales.Err("errModelsNoKey")
 	}
@@ -166,20 +180,19 @@ func fetchModels(ctx context.Context, q ModelsQuery) ([]RelayModel, error) {
 	return fetchAuthenticatedModels(ctx, q.BaseURL, modelAuth{apiKey: q.Key, token: q.Key})
 }
 
-func fetchAuthenticatedModels(ctx context.Context, baseURL string, auth modelAuth) ([]RelayModel, error) {
+// FetchModelsJSON 安全地以 GET 请求中转模型列表接口：20s 超时、4MB 响应限流、禁止跨源重定向并统一映射错误。
+func FetchModelsJSON(ctx context.Context, endpoint string, headers map[string]string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(baseURL, "/")+"/v1/models?limit=1000", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return nil, locales.Err("errRelayURL")
 	}
-	req.Header.Set("anthropic-version", anthropicVersion)
 	req.Header.Set("Accept", "application/json")
-	if auth.apiKey != "" {
-		req.Header.Set("x-api-key", auth.apiKey)
-	}
-	if auth.token != "" {
-		req.Header.Set("Authorization", "Bearer "+auth.token)
+	for k, v := range headers {
+		if v != "" {
+			req.Header.Set(k, v)
+		}
 	}
 	resp, err := modelsClient.Do(req)
 	if err != nil {
@@ -200,7 +213,28 @@ func fetchAuthenticatedModels(ctx context.Context, baseURL string, auth modelAut
 	case len(body) > modelsLimit:
 		return nil, locales.Err("errModelsTooLarge")
 	}
-	return parseModels(body)
+	return body, nil
+}
+
+func fetchAuthenticatedModels(ctx context.Context, baseURL string, auth modelAuth) ([]RelayModel, error) {
+	headers := map[string]string{
+		"anthropic-version": anthropicVersion,
+	}
+	if auth.apiKey != "" {
+		headers["x-api-key"] = auth.apiKey
+	}
+	if auth.token != "" {
+		headers["Authorization"] = "Bearer " + auth.token
+	}
+	body, err := FetchModelsJSON(ctx, strings.TrimRight(baseURL, "/")+"/v1/models?limit=1000", headers)
+	if err != nil {
+		return nil, err
+	}
+	models, err := parseModels(body)
+	if err != nil {
+		return nil, err
+	}
+	return FilterReflectedModels(models, auth.apiKey, auth.token), nil
 }
 
 // requestError 把请求没成的原因说成一句：超时、连不上。Go 的出错里有地址，没有请求头，所以不会带出密钥。

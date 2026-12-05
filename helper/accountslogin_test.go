@@ -57,13 +57,17 @@ func loginCode(t *testing.T, err error) string {
 func TestAccountsLogin(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)
-	t.Cleanup(logins.cancel)
+	t.Cleanup(e.claudeLogin.Cancel)
+
+	if !(accountsHandler{}).Idle() {
+		t.Fatal("零值 accountsHandler 应视为空闲")
+	}
 
 	start := mustAccounts(t, e, "accounts.login_start", ``)
 	if start["url"] != "https://claude.ai/oauth/authorize?code=true&state=fake" || start["name"] != "claude-b" {
 		t.Fatalf("开始登录：%v", start)
 	}
-	if !logins.active() || (accountsHandler{}).Idle() {
+	if !e.claudeLogin.Active() || (accountsHandler{e: e}).Idle() {
 		t.Fatal("等授权码时核心不算闲着")
 	}
 	// 在用的号已经存档并退出登录
@@ -81,7 +85,7 @@ func TestAccountsLogin(t *testing.T) {
 	if got["name"] != "claude-b" {
 		t.Fatalf("登录成功：%v", got)
 	}
-	if logins.active() {
+	if e.claudeLogin.Active() || !(accountsHandler{e: e}).Idle() {
 		t.Fatal("登录完了还挂着")
 	}
 	list := mustAccounts(t, e, "accounts.list", ``)
@@ -96,21 +100,21 @@ func TestAccountsLogin(t *testing.T) {
 func TestAccountsLoginRejected(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)
-	t.Cleanup(logins.cancel)
+	t.Cleanup(e.claudeLogin.Cancel)
 
 	mustAccounts(t, e, "accounts.login_start", ``)
 	_, err := callAccounts(t, e, "accounts.login_code", `{"code":"bad#code"}`)
 	if code := loginCode(t, err); err == nil || code == codeLoginIncomplete || code == codeNoLogin || !strings.Contains(err.Error(), "未被接受") {
 		t.Fatalf("码不对：%v", err)
 	}
-	if logins.active() {
+	if e.claudeLogin.Active() {
 		t.Fatal("登录命令退出后还挂着")
 	}
 
 	// 取消：登录命令结束，再交码时说登录已经结束
 	mustAccounts(t, e, "accounts.login_start", ``)
 	mustAccounts(t, e, "accounts.login_cancel", ``)
-	if logins.active() {
+	if e.claudeLogin.Active() {
 		t.Fatal("取消后还挂着")
 	}
 	if _, err := callAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); loginCode(t, err) != codeNoLogin {

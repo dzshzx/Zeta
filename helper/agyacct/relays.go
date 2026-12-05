@@ -6,16 +6,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
@@ -25,11 +19,6 @@ import (
 
 // DefaultGeminiBaseURL 是 Gemini API 默认的上游地址。
 const DefaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
-
-const (
-	modelsLimit   = 4 << 20
-	modelsTimeout = 20 * time.Second
-)
 
 type relayRecord struct {
 	Name    string `json:"name"`
@@ -72,7 +61,7 @@ func ActiveRelayEnv(home string) map[string]string {
 	if !ok {
 		return nil
 	}
-	key, err := readKeyFile(relayKeyPath(home, name))
+	key, err := accounts.ReadKeyFile(relayKeyPath(home, name))
 	if err != nil || key == "" {
 		return nil
 	}
@@ -137,7 +126,7 @@ func ReadModelCatalog(ctx context.Context, home string) (accounts.ModelCatalog, 
 	}
 	out.Relay = name
 	out.Model = strings.TrimSpace(rec.Model)
-	key, err := readKeyFile(relayKeyPath(home, name))
+	key, err := accounts.ReadKeyFile(relayKeyPath(home, name))
 	if err != nil || key == "" {
 		return out, nil
 	}
@@ -228,7 +217,7 @@ func (h *Host) RelayModels(ctx context.Context, q accounts.ModelsQuery) ([]accou
 	key := q.Key
 	if key == "" {
 		var err error
-		key, err = readKeyFile(relayKeyPath(h.Home, q.Name))
+		key, err = accounts.ReadKeyFile(relayKeyPath(h.Home, q.Name))
 		if err != nil || key == "" {
 			return nil, locales.Err("errModelsNoKey")
 		}
@@ -236,56 +225,18 @@ func (h *Host) RelayModels(ctx context.Context, q accounts.ModelsQuery) ([]accou
 	return fetchGeminiModels(ctx, base, key)
 }
 
-var modelsClient = &http.Client{
-	CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		first := via[0].URL
-		if req.URL.Scheme != first.Scheme || req.URL.Host != first.Host || len(via) >= 5 {
-			return locales.Err("errModelsRedirect", "host", req.URL.Host)
-		}
-		return nil
-	},
-}
-
 func fetchGeminiModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
-	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
-	defer cancel()
-	endpoint := geminiModelsEndpoint(baseURL)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	body, err := accounts.FetchModelsJSON(ctx, geminiModelsEndpoint(baseURL), map[string]string{
+		"x-goog-api-key": key,
+	})
 	if err != nil {
-		return nil, locales.Err("errRelayURL")
-	}
-	req.Header.Set("x-goog-api-key", key)
-	req.Header.Set("Accept", "application/json")
-	resp, err := modelsClient.Do(req)
-	if err != nil {
-		return nil, requestError(ctx, err)
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, modelsLimit+1))
-	if err != nil {
-		return nil, requestError(ctx, err)
-	}
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return nil, locales.Err("errModelsAuth", "status", strconv.Itoa(resp.StatusCode))
-	case resp.StatusCode == http.StatusNotFound:
-		return nil, locales.Err("errModelsNotFound")
-	case resp.StatusCode/100 != 2:
-		return nil, locales.Err("errModelsStatus", "status", strconv.Itoa(resp.StatusCode))
-	case len(body) > modelsLimit:
-		return nil, locales.Err("errModelsTooLarge")
+		return nil, err
 	}
 	models, err := parseGeminiOrOpenAIModels(body)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]accounts.RelayModel, 0, len(models))
-	for _, m := range models {
-		if !strings.Contains(m.ID, key) && !strings.Contains(m.DisplayName, key) {
-			out = append(out, m)
-		}
-	}
-	return out, nil
+	return accounts.FilterReflectedModels(models, key), nil
 }
 
 func geminiModelsEndpoint(baseURL string) string {
@@ -324,18 +275,6 @@ func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
 		add(strings.TrimSpace(m.ID), m.DisplayName)
 	}
 	return out, nil
-}
-
-func requestError(ctx context.Context, err error) error {
-	var said *locales.Error
-	var netErr net.Error
-	switch {
-	case errors.As(err, &said):
-		return said
-	case errors.Is(ctx.Err(), context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
-		return locales.Err("errModelsTimeout")
-	}
-	return locales.Err("errModelsNetwork", "detail", err.Error())
 }
 
 // ---------- 中转文件与 settings.json 同步 ----------
@@ -400,24 +339,6 @@ func loadRelays(home string, names []string, current string) []accounts.Relay {
 		})
 	}
 	return out
-}
-
-func readKeyFile(path string) (string, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return "", locales.Err("errModelsNoKey")
-	}
-	defer f.Close()
-	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
-		return "", locales.Err("errModelsNoKey")
-	}
-	const keyLimit = 64 << 10
-	data, err := io.ReadAll(io.LimitReader(f, keyLimit+1))
-	key := strings.TrimSpace(string(data))
-	if err != nil || len(data) > keyLimit || key == "" {
-		return "", locales.Err("errModelsNoKey")
-	}
-	return key, nil
 }
 
 func validAgyRelay(in accounts.RelayInput) error {

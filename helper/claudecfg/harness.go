@@ -62,8 +62,10 @@ var (
 		agentKeys:      agentKnown,
 		reservedSkills: []string{"synced"},
 
-		defaults:         func(_ context.Context, _ *Store, s *object) Defaults { return defaultsOf(s) },
-		setDefaultModel:  func(ctx context.Context, st *Store, model string) (Defaults, error) { return st.claudeSetDefaultModel(ctx, model) },
+		defaults: func(_ context.Context, _ *Store, s *object) Defaults { return defaultsOf(s) },
+		setDefaultModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
+			return st.claudeSetDefaultModel(ctx, model)
+		},
 		applyDefaultMode: applyDefaultMode,
 		setDefaultEffort: func(ctx context.Context, st *Store, model, level string) (Defaults, error) {
 			return st.claudeSetDefaultEffort(ctx, model, level)
@@ -98,11 +100,15 @@ var (
 		agentKeys:     agyAgentKnown,
 		workspaceRoot: agyWorkspaceRoot,
 
-		defaults:         func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
-		setDefaultModel:  func(ctx context.Context, st *Store, model string) (Defaults, error) { return st.setAgyDefaultModel(ctx, model) },
+		defaults: func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
+		setDefaultModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
+			return st.setAgyDefaultModel(ctx, model)
+		},
 		applyDefaultMode: applyAgyDefaultMode,
 		// agy 的思考强度不分模型存
-		setDefaultEffort:  func(ctx context.Context, st *Store, _, level string) (Defaults, error) { return st.setAgyDefaultEffort(ctx, level) },
+		setDefaultEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
+			return st.setAgyDefaultEffort(ctx, level)
+		},
 		localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.agyModelCatalog(ctx) },
 
 		scanMcp:   (*Store).scanAgyMcp,
