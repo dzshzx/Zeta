@@ -4,9 +4,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
@@ -18,6 +21,7 @@ import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -70,18 +74,35 @@ private class ModelFetch {
     }
 }
 
+private val RelayDraftSaver =
+    listSaver<RelayDraft, String>(
+        save = { listOf(it.name, it.baseUrl, it.key, it.model) },
+        restore = { RelayDraft(it[0], it[1], it[2], it[3]) },
+    )
+
 /** 编辑页的状态：草稿、保存中、没做成的原因、删除确认框、拉模型列表。 */
-private class RelayEditor(val service: AccountService, val original: ClaudeRelay?) {
+private class RelayEditor(
+    val service: AccountService,
+    val original: ClaudeRelay?,
+    private val draftState: MutableState<RelayDraft>,
+) {
     val create = original == null
     val keyEditable = original?.keyEditable ?: true
     val initial = original?.let(RelayDraft::of) ?: RelayDraft()
-    var draft by mutableStateOf(initial)
-        private set
+    var draft: RelayDraft
+        get() = draftState.value
+        private set(value) {
+            draftState.value = value
+        }
 
     var saving by mutableStateOf(false)
     var failure by mutableStateOf<String?>(null)
     var confirmDelete by mutableStateOf(false)
+    var confirmLeave by mutableStateOf(false)
     val fetch = ModelFetch()
+
+    val dirty: Boolean
+        get() = draft != initial
 
     val problem: String?
         get() =
@@ -93,11 +114,11 @@ private class RelayEditor(val service: AccountService, val original: ClaudeRelay
             )
 
     val canSave: Boolean
-        get() = problem == null && !saving && draft != initial
+        get() = problem == null && !saving && dirty
 
     /** 页面底下的红字：草稿哪里不对（动过以后才说），或保存、删除没成的原因。 */
     val notice: String?
-        get() = failure ?: problem?.takeIf { draft != initial }
+        get() = failure ?: problem?.takeIf { dirty }
 
     fun update(next: RelayDraft) {
         if (next.baseUrl != draft.baseUrl || next.key != draft.key) fetch.invalidate()
@@ -134,11 +155,19 @@ internal fun RelayScreen(
     original: ClaudeRelay?,
     onBack: () -> Unit,
 ) {
-    val editor = remember(service, original?.name) { RelayEditor(service, original) }
+    val initialDraft = remember(original?.name) { original?.let(RelayDraft::of) ?: RelayDraft() }
+    val draftState =
+        rememberSaveable(original?.name, stateSaver = RelayDraftSaver) {
+            mutableStateOf(initialDraft)
+        }
+    val editor =
+        remember(service, original?.name, draftState) { RelayEditor(service, original, draftState) }
     val draft = editor.draft
+    val leave = { if (editor.dirty) editor.confirmLeave = true else onBack() }
+    BackHandler(enabled = editor.dirty && !editor.confirmLeave) { editor.confirmLeave = true }
     MiuixPage(
         title = if (editor.create) Strings.settingsRelaysAdd() else Strings.relayEditTitle(),
-        onBack = onBack,
+        onBack = leave,
         actions = {
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
@@ -188,6 +217,18 @@ private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
             fetch.models = null
         },
         onDismiss = { fetch.models = null },
+    )
+    ConfirmDialog(
+        show = editor.confirmLeave,
+        title = Strings.setupClaudeDiscardTitle(),
+        summary = null,
+        confirmText = Strings.setupClaudeDiscard(),
+        destructive = true,
+        onConfirm = {
+            editor.confirmLeave = false
+            onBack()
+        },
+        onDismissRequest = { editor.confirmLeave = false },
     )
     val relay = editor.original ?: return
     ConfirmDialog(
