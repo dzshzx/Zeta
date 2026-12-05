@@ -1,20 +1,11 @@
 package com.dzshzx.zeta.ui.components
 
-import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
-import androidx.compose.foundation.gestures.AnchoredDraggableState
-import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
-import androidx.compose.foundation.gestures.animateTo
-import androidx.compose.foundation.interaction.DragInteraction
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
@@ -22,75 +13,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.MeasurePolicy
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.navigationevent.NavigationEventInfo
-import androidx.navigationevent.compose.NavigationBackHandler
-import androidx.navigationevent.compose.rememberNavigationEventState
+import androidx.lifecycle.compose.currentStateAsState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
-
-private object ConversationPaneMetrics {
-    val PaneMaxWidth = 340.dp
-    val PaneWidthFraction = 0.84f
-    const val ChatScrimAlpha = 0.16f
-    val ShadowWidth = 20.dp
-    const val ShadowAlpha = 0.12f
-    const val SettleDampingRatio = 1f
-    const val SettleStiffness = 146f
-    const val SettleVisibilityThresholdPx = 0.5f
-    const val SettlePositionThresholdFraction = 0.5f
-}
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
- * 聊天页和左侧会话栏的推移容器：两边并排，由同一个位移推着走。
+ * 聊天页和左侧会话栏的推移抽屉。不论窗口多宽都是同一种形态：侧栏贴在聊天页左边，由同一个横向位移一起推动；整个容器都能横向拖（子级的滚动和文字选择先处理）， 越过一半去下一个停靠点。
+ * - [visible]：侧栏该开还是收，由调用方保存；首次组合直接停在对应位置，之后变化时用归位动画移过去。
+ * - [backHandlerEnabled]：聊天页上面没盖别的页面。它为假或界面不在 RESUMED 时不能拖、返回键也不归这一层；拖到一半变成不可用时归位到 [visible] 对应的位置。
+ * - [onOpen]、[onDismiss]：侧栏真正静止下来、停的位置和 [visible] 不一致时调用（手势打开或收起）；点聊天页遮罩、按返回也调用 [onDismiss]。
+ * - [pane]：侧栏槽位，拿到侧栏宽、是否露出，和必须加在根节点上的 modifier（收起时屏蔽焦点和读屏）。
+ * - [content]：聊天页槽位，始终铺满容器。
  *
- * 外面包一层 Miuix 的 [Scaffold]，当整个窗口的弹窗宿主：侧栏里的对话框、长按菜单（Miuix 的 Overlay 组件）要在 Scaffold
- * 里才显示，而且要盖住整个屏幕，不能只在侧栏那一条里。聊天页里的 Miuix 页面若再套 Scaffold，会把弹窗交给这一层。
- * 侧栏和聊天页一起录进一张背景图，交给侧栏里弹出的对话框、菜单做毛玻璃（弹窗宿主在录制范围之外）。
+ * 外面一层 Miuix `Scaffold` 是整个窗口的弹窗宿主：侧栏里弹出的对话框、菜单盖住整个屏幕。系统栏和键盘留白由两个槽位各自处理。
  */
 @Composable
 fun ConversationSidePaneScaffold(
@@ -102,332 +67,229 @@ fun ConversationSidePaneScaffold(
     pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val sceneLifecycleState by
-        LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-    val navigationEventState = rememberNavigationEventState(NavigationEventInfo.None)
-    val pageBackdrop = rememberPageBackdrop()
-    // 两个槽位各自处理系统栏留白，这一层不给内容加留白
     Scaffold(
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier,
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
-    ) {
-        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val density = LocalDensity.current
-            val paneWidth =
-                minOf(
-                    maxWidth * ConversationPaneMetrics.PaneWidthFraction,
-                    ConversationPaneMetrics.PaneMaxWidth,
-                )
-            val paneWidthPx = with(density) { paneWidth.toPx() }
-            val resumed = sceneLifecycleState == Lifecycle.State.RESUMED
-            val dragEnabled = backHandlerEnabled && resumed
-            val pushed =
-                rememberPushedPane(
-                    paneWidthPx = paneWidthPx,
-                    visible = visible,
-                    dragEnabled = dragEnabled,
-                    onOpen = onOpen,
-                    onDismiss = onDismiss,
-                )
-            val isRevealed = pushed.isRevealed
-
-            // 只在聊天页已稳定显示（RESUMED）、上面没盖着别的页面（backHandlerEnabled）时用返回键收起侧栏，
-            // 免得抢在盖着的页面之前消费掉第一次返回。
-            NavigationBackHandler(
-                state = navigationEventState,
-                isBackEnabled = isRevealed && dragEnabled,
-                onBackCompleted = pushed.close,
+    ) { _ ->
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            SidePaneDrawer(
+                visible = visible,
+                backHandlerEnabled = backHandlerEnabled,
+                onOpen = onOpen,
+                onDismiss = onDismiss,
+                paneWidth = paneWidthFor(maxWidth),
+                pane = pane,
+                content = content,
             )
+        }
+    }
+}
 
+@Composable
+private fun SidePaneDrawer(
+    visible: Boolean,
+    backHandlerEnabled: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    paneWidth: Dp,
+    pane: @Composable (width: Dp, isRevealed: Boolean, modifier: Modifier) -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val drawer = remember { PaneDrawerState(initiallyOpen = visible) }
+    val paneWidthPx = with(LocalDensity.current) { paneWidth.roundToPx() }
+    val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val dragEnabled = backHandlerEnabled && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
+    val releaseFocus = rememberReleaseFocus()
+    val dismiss = rememberDismiss(drawer, visible, onDismiss, releaseFocus)
+
+    SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, onOpen, onDismiss, releaseFocus)
+    val revealed = drawer.revealed
+    // 先于侧栏注册：侧栏里后注册的返回处理（比如清搜索）优先；只在露出且可拖时启用，不和盖在上面的页面抢返回
+    BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
+
+    val backdrop = rememberPageBackdrop()
+    val recording = rememberBlurRecording(drawer, visible)
+    val indicatorsActive = LocalIndicatorsActive.current
+    RecordedArea(backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
+        PaneDrawerLayout(
+            drawer = drawer,
+            paneWidthPx = paneWidthPx,
+            modifier =
+                Modifier.fillMaxSize()
+                    .background(paneBaseColor())
+                    .anchoredDraggable(
+                        state = drawer.anchored,
+                        reverseDirection = false,
+                        orientation = Orientation.Horizontal,
+                        enabled = dragEnabled,
+                        interactionSource = drawer.interactions,
+                        flingBehavior =
+                            AnchoredDraggableDefaults.flingBehavior(
+                                drawer.anchored,
+                                animationSpec = PaneSettleSpec,
+                            ),
+                    ),
+            pane = {
+                PageBlurHost(backdrop) {
+                    CompositionLocalProvider(
+                        LocalIndicatorsActive provides (indicatorsActive && revealed),
+                    ) {
+                        pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
+                    }
+                }
+            },
+            content = { ChatStage(drawer, revealed, dismiss, content) },
+        )
+    }
+}
+
+/** 聊天页槽位：底色、遮罩与影子；侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
+@Composable
+private fun ChatStage(
+    drawer: PaneDrawerState,
+    revealed: Boolean,
+    dismiss: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Box(Modifier.fillMaxSize().background(baseSurfaceColor()).paneScrim(drawer::progress)) {
+        Box(Modifier.fillMaxSize().shieldedWhen(revealed)) { content() }
+        if (revealed) {
             Box(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .clipToBounds()
-                        .background(paneBaseColor())
-                        // 手势由共同容器拥有，侧栏和聊天舞台均可拖动；子级先处理滚动与选择。
-                        .anchoredDraggable(
-                            state = pushed.drag,
-                            reverseDirection = false,
-                            orientation = Orientation.Horizontal,
-                            enabled = dragEnabled,
-                            flingBehavior = pushed.fling,
-                            interactionSource = pushed.interactions,
-                        ),
-                contentAlignment = AbsoluteAlignment.TopLeft,
-            ) {
-                val blurCaptureActive = rememberBlurCaptureActive(visible, pushed)
-                val measurePolicy =
-                    remember(pushed.drag, paneWidthPx) { sidePaneMeasure(pushed.drag, paneWidthPx) }
-                Layout(
-                    modifier =
-                        Modifier.fillMaxSize()
-                            .pageBlurSource(pageBackdrop.takeIf { blurCaptureActive }),
-                    content = {
-                        // 只给侧栏：聊天页有自己的 Scaffold 和背景图，外面提供了它的弹窗宿主就不给毛玻璃了；
-                        // 侧栏收起时停掉屏外循环提示动画，避免触发父级 pageBlurSource 重录。
-                        CompositionLocalProvider(
-                            LocalIndicatorsActive provides
-                                (LocalIndicatorsActive.current && isRevealed),
-                        ) {
-                            PageBlurHost(pageBackdrop) {
-                                pane(
-                                    paneWidth,
-                                    isRevealed,
-                                    Modifier.pushedSlot { !pushed.isRevealed },
-                                )
-                            }
-                        }
-                        ChatSlot(pushed, paneWidthPx, content)
-                    },
-                    measurePolicy = measurePolicy,
-                )
-            }
+                Modifier.fillMaxSize()
+                    .clickable(
+                        interactionSource = null,
+                        indication = null,
+                        onClickLabel = Strings.commonClose(),
+                        onClick = dismiss,
+                    ),
+            )
+        }
+    }
+}
+
+/** [shielded] 时这一块焦点进不去、读屏整体跳过。 */
+private fun Modifier.shieldedWhen(shielded: Boolean): Modifier =
+    if (shielded) {
+        clearAndSetSemantics {}.focusProperties { onEnter = { cancelFocusChange() } }.focusGroup()
+    } else {
+        this
+    }
+
+/** 清除焦点并收起软键盘。 */
+@Composable
+private fun rememberReleaseFocus(): () -> Unit {
+    val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    return remember(focusManager, keyboard) {
+        {
+            focusManager.clearFocus(force = true)
+            keyboard?.hide()
         }
     }
 }
 
 /**
- * 外层毛玻璃背景录制开关：仅在侧栏打开、露出或刚触碰拖动时开启，收起后宽限 450 ms（按系统动画倍率缩放）覆盖菜单与对话框退场， 平时收起时不把已有独立背景的聊天页再全屏录第二遍；通过
- * snapshotFlow 读取拖拽态避免起手/松手触发容器重组。
+ * 收起操作（按返回、点聊天页遮罩）：触感反馈并收起键盘；[visible] 为真时交给调用方 [onDismiss]，侧栏随 visible
+ * 变化收起；已经是假（侧栏只是被拖出来一部分）时直接归位。
  */
 @Composable
-private fun rememberBlurCaptureActive(visible: Boolean, pushed: PushedPane): Boolean {
+private fun rememberDismiss(
+    drawer: PaneDrawerState,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+    releaseFocus: () -> Unit,
+): () -> Unit {
+    val haptic = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
     val currentVisible by rememberUpdatedState(visible)
-    var active by remember { mutableStateOf(visible || pushed.isRevealed) }
-    LaunchedEffect(pushed) {
-        snapshotFlow { currentVisible || pushed.isRevealed || pushed.isDragging }
-            .distinctUntilChanged()
-            .collectLatest { needed ->
-                if (needed) {
-                    active = true
-                } else {
-                    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-                    val graceMs = (450L * scale).toLong()
-                    if (graceMs > 0L) delay(graceMs)
-                    active = false
-                }
-            }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    return remember(drawer, haptic, scope, releaseFocus) {
+        {
+            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+            releaseFocus()
+            if (currentVisible) currentOnDismiss()
+            else scope.launch { drawer.settleTo(PaneStop.Closed) }
+        }
     }
-    return active
-}
-
-/** 推移容器里随手势和 [visible] 变的那些：拖动状态、甩动、拖动的交互、露没露出侧栏、怎么收起。 */
-@Stable
-private class PushedPane(
-    val drag: AnchoredDraggableState<ConversationPaneAnchor>,
-    val fling: FlingBehavior,
-    val interactions: MutableInteractionSource,
-    revealed: State<Boolean>,
-    dragging: State<Boolean>,
-    val close: () -> Unit,
-) {
-    val isRevealed by revealed
-    val isDragging by dragging
 }
 
 /**
- * 侧栏的拖动状态和它跟 [visible] 的同步：外面改了 [visible] 就推过去；手势停在另一头时报给 [onOpen]、[onDismiss]。
- * 侧栏一露出来就收起键盘、清掉焦点，拖动结束时震一下。
+ * 抽屉和 [visible] 的双向同步：
+ * - visible、侧栏宽、拖动可用性任一变化，都检查一遍，没停在 visible 对应的停靠点上就归位过去。
+ * - 侧栏真正静止时拿停的位置和 visible 比：停在打开处而 visible 为假，调用 [onOpen]；停在收起处而 visible 为真，先收起键盘再调用 [onDismiss]。
+ * - 侧栏一露出、或 visible 变假而侧栏还露着时，清除焦点、收起键盘。
+ * - 每次拖动结束给一次触感反馈。
  */
 @Composable
-private fun rememberPushedPane(
-    paneWidthPx: Float,
+private fun SyncWithVisible(
+    drawer: PaneDrawerState,
     visible: Boolean,
+    paneWidthPx: Int,
     dragEnabled: Boolean,
     onOpen: () -> Unit,
     onDismiss: () -> Unit,
-): PushedPane {
-    val anchors = remember(paneWidthPx) { paneAnchors(paneWidthPx) }
-    val paneDragState = remember {
-        AnchoredDraggableState(initialValue = paneAnchor(visible), anchors = anchors)
-    }
-    val settleAnimation = remember {
-        spring<Float>(
-            dampingRatio = ConversationPaneMetrics.SettleDampingRatio,
-            stiffness = ConversationPaneMetrics.SettleStiffness,
-            visibilityThreshold = ConversationPaneMetrics.SettleVisibilityThresholdPx,
-        )
-    }
-    val flingBehavior =
-        AnchoredDraggableDefaults.flingBehavior(
-            state = paneDragState,
-            positionalThreshold = { distance ->
-                distance * ConversationPaneMetrics.SettlePositionThresholdFraction
-            },
-            animationSpec = settleAnimation,
-        )
+    releaseFocus: () -> Unit,
+) {
+    val haptic = LocalHapticFeedback.current
     val currentVisible by rememberUpdatedState(visible)
     val currentOnOpen by rememberUpdatedState(onOpen)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val hapticFeedback = LocalHapticFeedback.current
-    val currentHapticFeedback by rememberUpdatedState(hapticFeedback)
-    val dragInteractions = remember { MutableInteractionSource() }
-    val dragging = dragInteractions.collectIsDraggedAsState()
-    val isDragging by dragging
-    LaunchedEffect(dragInteractions) {
-        dragInteractions.interactions.collect { interaction ->
-            if (interaction is DragInteraction.Stop) {
-                currentHapticFeedback.performHapticFeedback(HapticFeedbackType.GestureEnd)
-            }
-        }
-    }
-    val revealed = remember(paneDragState) { derivedStateOf { isRevealedAt(paneDragState.offset) } }
-    val isRevealed by revealed
-    val scope = rememberCoroutineScope()
-    val focusManager = LocalFocusManager.current
-    val keyboard = LocalSoftwareKeyboardController.current
-    val hideInput: () -> Unit = {
-        focusManager.clearFocus()
-        keyboard?.hide()
-    }
-    val closePane: () -> Unit = {
-        currentHapticFeedback.performHapticFeedback(HapticFeedbackType.GestureEnd)
-        hideInput()
-        if (currentVisible) {
-            currentOnDismiss()
-        } else {
-            scope.launch { paneDragState.animateTo(ConversationPaneAnchor.Closed, settleAnimation) }
-        }
-    }
-    LaunchedEffect(isRevealed) { if (isRevealed) hideInput() }
-
-    SideEffect { paneDragState.updateAnchors(anchors) }
-
+    val currentReleaseFocus by rememberUpdatedState(releaseFocus)
     LaunchedEffect(visible, paneWidthPx, dragEnabled) {
-        if (!visible && isRevealed) hideInput()
-        settleTo(paneDragState, paneAnchor(visible), settleAnimation)
+        drawer.settleTo(if (visible) PaneStop.Open else PaneStop.Closed)
     }
-
-    LaunchedEffect(paneDragState) {
-        conversationPaneSettledValues(paneDragState) { isDragging }
-            .collectLatest { settledValue ->
-                reportSettled(
-                    settledOpen = settledValue == ConversationPaneAnchor.Open,
-                    visible = currentVisible,
-                    onOpen = currentOnOpen,
-                    onDismiss = {
-                        hideInput()
-                        currentOnDismiss()
-                    },
-                )
+    LaunchedEffect(visible) { if (!visible && drawer.revealed) currentReleaseFocus() }
+    LaunchedEffect(drawer) {
+        snapshotFlow { drawer.revealed }.collect { if (it) currentReleaseFocus() }
+    }
+    LaunchedEffect(drawer) {
+        snapshotFlow { drawer.restingStop() }
+            .collect { stop ->
+                if (stop == PaneStop.Open && !currentVisible) {
+                    currentOnOpen()
+                } else if (stop == PaneStop.Closed && currentVisible) {
+                    currentReleaseFocus()
+                    currentOnDismiss()
+                }
             }
     }
-    return remember(paneDragState, flingBehavior, dragInteractions, revealed, dragging) {
-        PushedPane(paneDragState, flingBehavior, dragInteractions, revealed, dragging, closePane)
+    LaunchedEffect(drawer, haptic) {
+        drawer.trackDrags { haptic.performHapticFeedback(HapticFeedbackType.GestureEnd) }
     }
 }
 
-private fun paneAnchors(paneWidthPx: Float): DraggableAnchors<ConversationPaneAnchor> =
-    DraggableAnchors {
-        ConversationPaneAnchor.Closed at 0f
-        ConversationPaneAnchor.Open at paneWidthPx
-    }
+/** 录制在不需要后还保留这么久，让菜单和对话框的退场动画还有背景可模糊。 */
+private const val RecordingLingerMs = 450L
 
-private fun paneAnchor(visible: Boolean): ConversationPaneAnchor =
-    if (visible) ConversationPaneAnchor.Open else ConversationPaneAnchor.Closed
-
-/** 侧栏露出来了没有：位移有效且超过半个像素。 */
-private fun isRevealedAt(offset: Float): Boolean = !offset.isNaN() && offset > 0.5f
-
-/** 没在 [target] 上（或正往别处去，或拖动被打断停在半途）时推过去。 */
-private suspend fun settleTo(
-    state: AnchoredDraggableState<ConversationPaneAnchor>,
-    target: ConversationPaneAnchor,
-    animation: AnimationSpec<Float>,
-) {
-    val targetOffset = state.anchors.positionOf(target)
-    val displaced =
-        !state.offset.isNaN() &&
-            !targetOffset.isNaN() &&
-            abs(state.offset - targetOffset) >= ConversationPaneMetrics.SettleVisibilityThresholdPx
-    if (state.targetValue != target || state.settledValue != target || displaced) {
-        state.animateTo(target, animation)
-    }
-}
-
-/** 手势停下的那一头和外面的 [visible] 不一致时，报给外面：停在打开处是 [onOpen]，停在收起处是 [onDismiss]。 */
-private fun reportSettled(
-    settledOpen: Boolean,
-    visible: Boolean,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    if (settledOpen == visible) return
-    if (settledOpen) onOpen() else onDismiss()
-}
-
-/** 推到一边的那个槽位（[hidden] 为真时）：焦点进不去，读屏也跳过它。 */
-private fun Modifier.pushedSlot(hidden: () -> Boolean): Modifier = focusProperties {
-    onEnter = { if (hidden()) cancelFocusChange() }
-}
-    .focusGroup()
-    .then(if (hidden()) Modifier.clearAndSetSemantics {} else Modifier)
-
-/** 聊天页那个槽位：随侧栏露出蒙一层暗色、左缘画侧栏投过来的淡阴影（照 HyperOS 抽屉，从屏幕顶到底），侧栏露着时点聊天页收起侧栏。 */
+/**
+ * 侧栏和聊天页要不要录进页面背景图：visible 为真、侧栏露出或正在拖动时录；三者都不成立后再等 450ms（乘系统动画倍率，倍率为 0 立即停）。 平时侧栏收着时不录，
+ * 免得把已经有自己背景图的聊天页再全屏录一遍。
+ */
 @Composable
-private fun ChatSlot(pushed: PushedPane, paneWidthPx: Float, content: @Composable () -> Unit) {
-    val shadowWidth = with(LocalDensity.current) { ConversationPaneMetrics.ShadowWidth.toPx() }
-    val shadow = remember(shadowWidth) { paneShadow(shadowWidth) }
-    Box(
-        modifier =
-            Modifier.fillMaxSize()
-                .drawWithContent {
-                    drawContent()
-                    val progress = conversationPaneMotion(pushed.drag.offset, paneWidthPx).progress
-                    drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
-                    if (progress > 0f) {
-                        drawRect(
-                            shadow,
-                            size = Size(shadowWidth, size.height),
-                            alpha = progress,
-                        )
-                    }
+private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): State<Boolean> {
+    val wanted = rememberUpdatedState(visible)
+    val recording = remember { mutableStateOf(visible || drawer.revealed) }
+    LaunchedEffect(drawer) {
+        snapshotFlow { wanted.value || drawer.revealed || drawer.dragging }
+            .collectLatest { want ->
+                if (!want) {
+                    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                    if (scale > 0f) delay((RecordingLingerMs * scale).toLong())
                 }
-                .background(baseSurfaceColor()),
-    ) {
-        Box(modifier = Modifier.pushedSlot { pushed.isRevealed }) { content() }
-        if (pushed.isRevealed) {
-            Box(
-                modifier =
-                    Modifier.fillMaxSize()
-                        .clickable(
-                            interactionSource = null,
-                            indication = null,
-                            onClickLabel = Strings.commonClose(),
-                            onClick = pushed.close,
-                        ),
-            )
-        }
+                recording.value = want
+            }
     }
+    return recording
 }
 
-/** 侧栏右缘的阴影：贴边最深，往右 [width] 像素内先快后慢地散掉。 */
-private fun paneShadow(width: Float): Brush {
-    val alpha = ConversationPaneMetrics.ShadowAlpha
-    return Brush.horizontalGradient(
-        0f to Color.Black.copy(alpha = alpha),
-        0.3f to Color.Black.copy(alpha = alpha * 0.45f),
-        0.6f to Color.Black.copy(alpha = alpha * 0.15f),
-        1f to Color.Transparent,
-        startX = 0f,
-        endX = width,
-    )
-}
-
-/** 两个槽位并排：侧栏固定宽度，聊天页占满；物理左侧是会话区，不随 RTL 改变两个槽位的关系。 */
-private fun sidePaneMeasure(
-    state: AnchoredDraggableState<ConversationPaneAnchor>,
-    paneWidthPx: Float,
-): MeasurePolicy = MeasurePolicy { measurables, constraints ->
-    val panel =
-        measurables[0].measure(Constraints.fixed(paneWidthPx.roundToInt(), constraints.maxHeight))
-    val page =
-        measurables[1].measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
-    layout(constraints.maxWidth, constraints.maxHeight) {
-        val motion = conversationPaneMotion(state.offset, paneWidthPx)
-        val offset = motion.foregroundOffset.roundToInt()
-        panel.placeWithLayer(offset - panel.width, 0)
-        page.placeWithLayer(offset, 0)
-    }
+/** 录制范围。开关录制只让这一层重组，里面的两个槽位不跟着重组。 */
+@Composable
+private fun RecordedArea(
+    backdrop: LayerBackdrop?,
+    recording: State<Boolean>,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Box(modifier.pageBlurSource(backdrop.takeIf { recording.value })) { content() }
 }

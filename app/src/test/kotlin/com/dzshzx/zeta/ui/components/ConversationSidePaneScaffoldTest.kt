@@ -1,0 +1,164 @@
+package com.dzshzx.zeta.ui.components
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Text
+
+/** 聊天页侧栏抽屉经公开接口的行为：首帧位置、拖动打开与回弹、点遮罩和返回键收起、读屏屏蔽。 */
+class ConversationSidePaneScaffoldTest : ShotTest() {
+    private var visible by mutableStateOf(false)
+    private var backEnabled by mutableStateOf(true)
+    private var opened by mutableIntStateOf(0)
+    private var dismissed by mutableIntStateOf(0)
+    private var outerBack by mutableIntStateOf(0)
+    private var chatLeftPx by mutableFloatStateOf(-1f)
+    private var paneWidth: Dp = Dp.Unspecified
+    private var revealed = false
+
+    private fun show(initiallyVisible: Boolean) {
+        visible = initiallyVisible
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                BackHandler(enabled = true) { outerBack++ }
+                ConversationSidePaneScaffold(
+                    visible = visible,
+                    backHandlerEnabled = backEnabled,
+                    onOpen = {
+                        opened++
+                        visible = true
+                    },
+                    onDismiss = {
+                        dismissed++
+                        visible = false
+                    },
+                    pane = { width, isRevealed, modifier ->
+                        paneWidth = width
+                        revealed = isRevealed
+                        Box(modifier.width(width).fillMaxSize()) { Text("会话栏") }
+                    },
+                    content = {
+                        Box(
+                            Modifier.fillMaxSize().onGloballyPositioned {
+                                chatLeftPx = it.positionInRoot().x
+                            },
+                        ) {
+                            Text("聊天页")
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    private fun paneWidthPx(): Float = with(compose.density) { paneWidth.toPx() }
+
+    private fun drag(byPx: Float) {
+        compose.onRoot().performTouchInput {
+            down(Offset(40f, center.y))
+            // 分小步慢慢拖，松手时速度低于甩动阈值，只看位置
+            val steps = 40
+            repeat(steps) {
+                moveBy(Offset(byPx / steps, 0f), delayMillis = 50)
+            }
+            up()
+        }
+        settle(800)
+    }
+
+    @Test
+    fun openAtFirstFrameWithoutAnimation() {
+        show(initiallyVisible = true)
+        compose.waitForIdle()
+        val containerDp =
+            with(compose.density) { compose.onRoot().fetchSemanticsNode().size.width.toDp() }
+        assertEquals(minOf(containerDp * 0.84f, 340.dp).value, paneWidth.value, 0.5f)
+        assertEquals(paneWidthPx(), chatLeftPx, 1f)
+        assertTrue(revealed)
+        assertEquals(0, opened + dismissed)
+    }
+
+    @Test
+    fun dragPastHalfOpensAndCallsOnOpenOnce() {
+        show(initiallyVisible = false)
+        settle(300)
+        assertTrue(chatLeftPx < 0.5f)
+        drag(paneWidthPx() * 0.7f)
+        assertEquals(1, opened)
+        assertEquals(0, dismissed)
+        assertEquals(paneWidthPx(), chatLeftPx, 1f)
+    }
+
+    @Test
+    fun shortDragSettlesBackWithoutCallbacks() {
+        show(initiallyVisible = false)
+        settle(300)
+        drag(paneWidthPx() * 0.3f)
+        assertTrue(chatLeftPx < 0.5f)
+        assertFalse(revealed)
+        assertEquals(0, opened + dismissed)
+    }
+
+    @Test
+    fun tapOnChatClosesPane() {
+        show(initiallyVisible = true)
+        settle(300)
+        compose.onRoot().performTouchInput { click(Offset(right - 10f, center.y)) }
+        settle(800)
+        assertEquals(1, dismissed)
+        assertTrue(chatLeftPx < 0.5f)
+        assertFalse(revealed)
+    }
+
+    @Test
+    fun backClosesPaneOnlyWhenEnabled() {
+        show(initiallyVisible = true)
+        settle(300)
+        backEnabled = false
+        settle(300)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle(300)
+        assertEquals(1, outerBack)
+        assertEquals(0, dismissed)
+        backEnabled = true
+        settle(300)
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        settle(800)
+        assertEquals(1, dismissed)
+        assertTrue(chatLeftPx < 0.5f)
+    }
+
+    @Test
+    fun hiddenSlotIsSkippedByScreenReaders() {
+        show(initiallyVisible = true)
+        settle(300)
+        compose.onNodeWithText("会话栏").assertExists()
+        compose.onNodeWithText("聊天页").assertDoesNotExist()
+        visible = false
+        settle(800)
+        compose.onNodeWithText("聊天页").assertExists()
+        compose.onNodeWithText("会话栏").assertDoesNotExist()
+    }
+}
