@@ -13,7 +13,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -195,14 +194,12 @@ class LiveNotificationTest {
         assertEquals(2, n.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals(5, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        // 超级岛上同一份进度（百分比），必填 colorProgress（缺此字段 HyperOS 插件会拒收整张卡片）
+        // 超级岛卡片正文附注任务进度，不混拼与 iconTextInfo 冲突的 progressInfo
         val focus = focus(n)
-        val info = focus["progressInfo"]!!.jsonObject
-        assertEquals(40, info["progress"]!!.jsonPrimitive.int)
-        assertEquals(FocusParam.COLOR_PROGRESS, info["colorProgress"]!!.jsonPrimitive.content)
+        assertNull(focus["progressInfo"])
         assertEquals(
-            FocusParam.COLOR_PROGRESS_DARK,
-            info["colorProgressDark"]!!.jsonPrimitive.content,
+            "运行 ls · 2/5",
+            focus["iconTextInfo"]!!.jsonObject["content"]!!.jsonPrimitive.content,
         )
         assertEquals(false, focus["enableFloat"]?.jsonPrimitive?.boolean)
     }

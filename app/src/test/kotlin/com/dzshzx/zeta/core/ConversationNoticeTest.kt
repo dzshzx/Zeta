@@ -196,9 +196,13 @@ class ConversationNoticeTest {
         )
         assertEquals(1, progress.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals(3, progress.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
-        assertEquals(
-            FocusParam.COLOR_PROGRESS,
-            focus(progress)["progressInfo"]!!.jsonObject["colorProgress"]!!.jsonPrimitive.content,
+        assertNull(focus(progress)["progressInfo"])
+        assertTrue(
+            focus(progress)["iconTextInfo"]!!
+                .jsonObject["content"]!!
+                .jsonPrimitive
+                .content
+                .endsWith("· 1/3"),
         )
 
         chat.core { it.copy(prompts = listOf(bash("turn-r1"))) }
