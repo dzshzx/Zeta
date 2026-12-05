@@ -44,11 +44,12 @@ func (r Reply) StopsTurn() bool {
 
 // Response 是 can_use_tool 应答里的 response（behavior 那一层）。
 type Response struct {
-	Behavior           string            `json:"behavior"` // allow 或 deny
-	UpdatedInput       json.RawMessage   `json:"updatedInput,omitempty"`
-	UpdatedPermissions []json.RawMessage `json:"updatedPermissions,omitempty"`
-	Message            string            `json:"message,omitempty"`
-	Interrupt          bool              `json:"interrupt,omitempty"`
+	Behavior               string            `json:"behavior"` // allow 或 deny
+	UpdatedInput           json.RawMessage   `json:"updatedInput,omitempty"`
+	UpdatedPermissions     []json.RawMessage `json:"updatedPermissions,omitempty"`
+	Message                string            `json:"message,omitempty"`
+	Interrupt              bool              `json:"interrupt,omitempty"`
+	DecisionClassification string            `json:"decisionClassification,omitempty"`
 }
 
 // RejectWithFeedback 是 TUI 拒绝并写了理由时交给模型的话，后面接用户写的。
@@ -61,32 +62,32 @@ func (p *Prompt) Respond(r Reply) (Response, error) {
 	}
 	switch r.Kind {
 	case ReplyAllow:
-		return allow(p.Input), nil
+		return allow(p.Input, "user_temporary"), nil
 	case ReplyAllowAlways:
-		resp := allow(p.Input)
+		resp := allow(p.Input, "user_permanent")
 		resp.UpdatedPermissions = p.Suggestions
 		return resp, nil
 	case ReplyApprovePlan:
 		return approvePlan(p.Input, r.Mode)
 	case ReplyAnswer:
 		input, err := p.answered(r.Answers, r.Notes)
-		return allow(input), err
+		return allow(input, "user_temporary"), err
 	case ReplyDeny:
 		feedback := strings.TrimSpace(r.Feedback)
 		if feedback == "" {
 			// 带 interrupt 时 Claude Code 用它自己的那句（STOP … wait for the user），message 不交给模型
-			return Response{Behavior: "deny", Message: "User rejected tool use", Interrupt: true}, nil
+			return Response{Behavior: "deny", Message: "User rejected tool use", Interrupt: true, DecisionClassification: "user_reject"}, nil
 		}
-		return Response{Behavior: "deny", Message: RejectWithFeedback + feedback}, nil
+		return Response{Behavior: "deny", Message: RejectWithFeedback + feedback, DecisionClassification: "user_reject"}, nil
 	case ReplyClarify:
-		return Response{Behavior: "deny", Message: RejectWithFeedback + clarifyText(p.Questions, r.Answers, r.Notes)}, nil
+		return Response{Behavior: "deny", Message: RejectWithFeedback + clarifyText(p.Questions, r.Answers, r.Notes), DecisionClassification: "user_reject"}, nil
 	default:
 		return Response{}, fmt.Errorf("认不出的回应 %q", r.Kind)
 	}
 }
 
-func allow(input json.RawMessage) Response {
-	return Response{Behavior: "allow", UpdatedInput: input}
+func allow(input json.RawMessage, classification string) Response {
+	return Response{Behavior: "allow", UpdatedInput: input, DecisionClassification: classification}
 }
 
 // approvePlan 批准计划，并把这个对话的权限模式改成 mode。
@@ -99,7 +100,7 @@ func approvePlan(input json.RawMessage, mode string) (Response, error) {
 		Mode        string `json:"mode"`
 		Destination string `json:"destination"`
 	}{"setMode", mode, "session"})
-	resp := allow(input)
+	resp := allow(input, "user_permanent")
 	resp.UpdatedPermissions = []json.RawMessage{setMode}
 	return resp, err
 }

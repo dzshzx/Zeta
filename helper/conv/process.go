@@ -56,8 +56,9 @@ type controlResponse struct {
 	RequestID string          `json:"request_id"`
 	Error     string          `json:"error"`
 	Response  json.RawMessage `json:"response"`
-	// initialize 的应答：还没答的工具确认（接回进程时以它为准）
-	PendingPermissionRequests []json.RawMessage `json:"pending_permission_requests"`
+	// initialize 的应答：还没答的工具确认与 MCP 表单（接回进程时以它们为准）
+	PendingPermissionRequests  []json.RawMessage `json:"pending_permission_requests"`
+	PendingElicitationRequests []json.RawMessage `json:"pending_elicitation_requests"`
 }
 
 func (r controlResponse) ok() bool { return r.Subtype == "success" }
@@ -273,10 +274,12 @@ func (c *Conversation) autoQueryQuota(p *process) {
 
 // initializeResponse 是 initialize 应答里用到的部分。
 type initializeResponse struct {
-	Models                []json.RawMessage `json:"models"`
-	Commands              json.RawMessage   `json:"commands"`
-	CurrentPermissionMode string            `json:"current_permission_mode"`
-	Capabilities          []string          `json:"capabilities"`
+	Models                 []json.RawMessage `json:"models"`
+	Commands               json.RawMessage   `json:"commands"`
+	CurrentPermissionMode  string            `json:"current_permission_mode"`
+	Capabilities           []string          `json:"capabilities"`
+	FastModeState          string            `json:"fast_mode_state"`
+	FastModeDisabledReason string            `json:"fast_mode_disabled_reason"`
 	// AllowAllLocked 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
 	AllowAllLocked *bool `json:"allow_all_locked"`
 }
@@ -297,30 +300,41 @@ func (c *Conversation) initialized(r controlResponse) {
 		if slices.Contains(body.Capabilities, "interrupt_send_now_v1") {
 			c.sendNow = true
 		}
+		if body.FastModeState != "" {
+			c.fastModeState = body.FastModeState
+			c.fastModeDisabledReason = body.FastModeDisabledReason
+		}
 		c.observeAllowAllLocked(body.AllowAllLocked)
 	}
-	// 接回进程时：还在等的工具确认以 Claude Code 报的为准（输出里看不出答没答过）。MCP 表单不在这份清单里，照读到的留着
+	// 接回进程时：还在等的工具确认与 MCP 表单以 Claude Code 报的为准（输出里看不出答没答过）
 	if r.PendingPermissionRequests != nil {
-		listed := map[string]bool{}
-		var waiting []*prompt.Prompt
-		for _, line := range r.PendingPermissionRequests {
-			if p := prompt.Parse(line); p != nil && p.Kind == prompt.KindPermission {
-				listed[p.RequestID] = true
-				waiting = append(waiting, p)
-			}
-		}
-		kept := c.prompts[:0]
-		for _, p := range c.prompts {
-			if p.Kind != prompt.KindPermission || listed[p.RequestID] {
-				kept = append(kept, p)
-			}
-		}
-		c.prompts = kept
-		for _, p := range waiting {
-			c.enqueuePrompt(p)
-		}
+		c.reconcilePrompts(prompt.KindPermission, r.PendingPermissionRequests)
+	}
+	if r.PendingElicitationRequests != nil {
+		c.reconcilePrompts(prompt.KindElicitation, r.PendingElicitationRequests)
 	}
 	c.changed()
+}
+
+func (c *Conversation) reconcilePrompts(kind prompt.Kind, lines []json.RawMessage) {
+	listed := map[string]bool{}
+	var waiting []*prompt.Prompt
+	for _, line := range lines {
+		if p := prompt.Parse(line); p != nil && p.Kind == kind {
+			listed[p.RequestID] = true
+			waiting = append(waiting, p)
+		}
+	}
+	kept := c.prompts[:0]
+	for _, p := range c.prompts {
+		if p.Kind != kind || listed[p.RequestID] {
+			kept = append(kept, p)
+		}
+	}
+	c.prompts = kept
+	for _, p := range waiting {
+		c.enqueuePrompt(p)
+	}
 }
 
 // queryUsage 问 Claude Code 上下文窗口和实际生效的思考强度。

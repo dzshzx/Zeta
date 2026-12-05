@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"regexp"
 )
 
 // controlRequest 是 Claude Code 发来的一行 control_request。
@@ -35,14 +36,22 @@ type requestBody struct {
 	PropertyOrder   []scalar `json:"property_order"`
 }
 
+// ansiEscape 匹配终端 ANSI 转义序列（CSI、OSC 与常见单字符 ESC 序列）。
+var ansiEscape = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])`)
+
+func stripANSI(s string) string {
+	return ansiEscape.ReplaceAllString(s, "")
+}
+
 // decisionReason 是 Claude Code 说明为什么要问。它有时写成一个字符串，有时写成带 reason 的对象；只有空白时当作没有。
 type decisionReason string
 
-// UnmarshalJSON 认字符串和带 reason 的对象，别的当作没有。
+// UnmarshalJSON 认字符串和带 reason 的对象，别的当作没有；清理其中可能夹带的 ANSI 转义符。
 func (r *decisionReason) UnmarshalJSON(data []byte) error {
 	*r = ""
 	var text string
 	if json.Unmarshal(data, &text) == nil {
+		text = stripANSI(text)
 		if notBlank(text) {
 			*r = decisionReason(text)
 		}
@@ -51,8 +60,11 @@ func (r *decisionReason) UnmarshalJSON(data []byte) error {
 	var obj struct {
 		Reason string `json:"reason"`
 	}
-	if decode(data, &obj) && notBlank(obj.Reason) {
-		*r = decisionReason(obj.Reason)
+	if decode(data, &obj) {
+		reason := stripANSI(obj.Reason)
+		if notBlank(reason) {
+			*r = decisionReason(reason)
+		}
 	}
 	return nil
 }

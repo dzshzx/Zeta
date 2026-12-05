@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -42,11 +43,49 @@ type event struct {
 	CommandUUID string `json:"command_uuid"`
 	State       string `json:"state"`
 
+	// system status（压缩结果）
+	CompactResult string `json:"compact_result"`
+	CompactError  string `json:"compact_error"`
+
+	// system session_writes_lost
+	ErrorCode string   `json:"error_code"`
+	Lost      []string `json:"lost"`
+
+	// system model_fallback 与 instruction_size_warning
+	Trigger       string `json:"trigger"`
+	OriginalModel string `json:"original_model"`
+	FallbackModel string `json:"fallback_model"`
+	Content       string `json:"content"`
+
+	// system api_error
+	Error         *apiErrorDetail `json:"error"`
+	IsNetworkDown bool            `json:"is_network_down"`
+	Connection    *apiErrorConn   `json:"connection"`
+	RateLimits    *apiRateLimits  `json:"rate_limits"`
+
+	// system permission_denied
+	ToolName     string `json:"tool_name"`
+	DenialReason string `json:"denial_reason"`
+	ReasonCode   string `json:"reason_code"`
+
+	// system elicitation_complete
+	MCPServerName string `json:"mcp_server_name"`
+	ElicitationID string `json:"elicitation_id"`
+
+	// system instruction_size_warning
+	FilePath string `json:"file_path"`
+	Size     int    `json:"size"`
+	Limit    int    `json:"limit"`
+
+	// apply_flag_settings（输出方向）
+	Settings map[string]json.RawMessage `json:"settings"`
+
 	// result
 	UserMessageUUIDs []string          `json:"user_message_uuids"`
 	IsError          bool              `json:"is_error"`
 	Result           json.RawMessage   `json:"result"`
 	Errors           []json.RawMessage `json:"errors"`
+	FastModeState    string            `json:"fast_mode_state"`
 
 	// control_request、control_cancel_request、control_response
 	RequestID string `json:"request_id"`
@@ -65,6 +104,19 @@ type event struct {
 	HookEvent string `json:"hook_event"`
 	HookName  string `json:"hook_name"`
 	Stdout    string `json:"stdout"`
+}
+
+type apiErrorDetail struct {
+	Formatted string `json:"formatted"`
+	Message   string `json:"message"`
+}
+
+type apiErrorConn struct {
+	IsSSLError bool `json:"is_ssl_error"`
+}
+
+type apiRateLimits struct {
+	ResetsAt string `json:"resets_at"`
 }
 
 // receive 处理托管进程输出的一行。
@@ -155,8 +207,47 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		if q := c.quotaSink(); q != nil && len(e.RateLimitInfo) > 0 {
 			q.RateLimit(e.RateLimitInfo)
 		}
+	case "apply_flag_settings":
+		c.handleApplyFlagSettings(e.Settings)
 	}
 	return false
+}
+
+// handleApplyFlagSettings 同步进程通过斜杠命令（如 /effort、/fast）发回的 flag settings 变更。
+func (c *Conversation) handleApplyFlagSettings(settings map[string]json.RawMessage) {
+	if len(settings) == 0 {
+		return
+	}
+	changed := false
+	if rawEffort, ok := settings["effortLevel"]; ok {
+		var lv *string
+		if json.Unmarshal(rawEffort, &lv) == nil {
+			next := ""
+			if lv != nil {
+				next = *lv
+			}
+			if next != c.effort {
+				c.effort = next
+				changed = true
+			}
+		}
+	}
+	if rawFast, ok := settings["fastMode"]; ok {
+		var on *bool
+		if json.Unmarshal(rawFast, &on) == nil {
+			next := "off"
+			if on != nil && *on {
+				next = "on"
+			}
+			if next != c.fastModeState {
+				c.fastModeState = next
+				changed = true
+			}
+		}
+	}
+	if changed {
+		c.changed()
+	}
 }
 
 func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
@@ -184,9 +275,20 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 			c.modes.reported(e.PermissionMode)
 		}
 		c.observeAllowAllLocked(e.AllowAllLocked)
+		if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
+			c.status = locales.Msg{}
+			msg := "压缩上下文失败"
+			if detail := strings.TrimSpace(e.CompactError); detail != "" {
+				msg += "：" + detail
+			}
+			c.r.AddNotice(msg, true)
+			return true
+		}
 		if e.Status != nil && *e.Status == "compacting" {
 			c.status = locales.M("statusCompacting")
 			c.lastActivity = c.deps.now()
+		} else if e.Status == nil && c.status.Key == "statusCompacting" {
+			c.status = locales.Msg{}
 		}
 		c.changed()
 	case "compact_boundary":
@@ -200,7 +302,7 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 			c.title = e.Title
 			c.changed()
 		}
-	case "commands_updated":
+	case "commands_changed", "commands_updated":
 		if len(e.Commands) > 0 {
 			c.commands = visibleCommands(e.Commands)
 			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
@@ -210,8 +312,165 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		c.status = locales.M("statusRetrying", "attempt", max(e.Attempt, 0))
 		c.lastActivity = c.deps.now()
 		c.changed()
+	case "session_writes_lost":
+		c.r.AddNotice(formatSessionWritesLost(e), true)
+		return true
+	case "model_fallback":
+		if e.FallbackModel != "" {
+			c.reportedModel = e.FallbackModel
+		}
+		c.r.AddNotice(formatModelFallback(e), true)
+		return true
+	case "api_error":
+		c.status = locales.Msg{}
+		c.r.AddNotice(formatAPIError(e), true)
+		return true
+	case "permission_denied":
+		c.r.AddNotice(formatPermissionDenied(e), true)
+		return true
+	case "elicitation_complete":
+		if e.ElicitationID != "" {
+			c.dropPrompt(e.ElicitationID)
+		}
+		msg := "MCP 授权已完成"
+		if srv := strings.TrimSpace(e.MCPServerName); srv != "" {
+			msg = fmt.Sprintf("MCP 服务器 %s 授权已完成", srv)
+		}
+		c.r.AddNotice(msg, false)
+		return true
+	case "session_state_changed":
+		switch e.State {
+		case "running":
+			if !c.onlyContextNotes(e.UserMessageUUIDs) {
+				c.setBusy()
+			}
+		case "idle", "requires_action":
+			if c.status.Key != "" {
+				c.status = locales.Msg{}
+			}
+			c.changed()
+		}
+	case "instruction_size_warning":
+		c.r.AddNotice(formatInstructionSizeWarning(e), true)
+		return true
 	}
 	return false
+}
+
+func formatSessionWritesLost(e event) string {
+	reason := "写入失败"
+	switch e.ErrorCode {
+	case "ENOSPC":
+		reason = "磁盘空间不足"
+	case "EDQUOT":
+		reason = "磁盘配额已满"
+	default:
+		if code := strings.TrimSpace(e.ErrorCode); code != "" {
+			reason = code
+		}
+	}
+	var targets []string
+	for _, item := range e.Lost {
+		switch item {
+		case "transcript":
+			targets = append(targets, "会话记录")
+		case "global_config":
+			targets = append(targets, "全局配置")
+		default:
+			if item != "" {
+				targets = append(targets, item)
+			}
+		}
+	}
+	if len(targets) > 0 {
+		return fmt.Sprintf("本地持久化写入丢失（%s）：%s", reason, strings.Join(targets, "、"))
+	}
+	return fmt.Sprintf("本地持久化写入丢失（%s）", reason)
+}
+
+func formatModelFallback(e event) string {
+	if content := strings.TrimSpace(e.Content); content != "" {
+		return content
+	}
+	var base string
+	switch {
+	case e.OriginalModel != "" && e.FallbackModel != "":
+		base = fmt.Sprintf("模型已从 %s 降级为 %s", e.OriginalModel, e.FallbackModel)
+	case e.FallbackModel != "":
+		base = fmt.Sprintf("模型已降级为 %s", e.FallbackModel)
+	default:
+		base = "模型已触发降级"
+	}
+	if trigger := strings.TrimSpace(e.Trigger); trigger != "" {
+		return fmt.Sprintf("%s（%s）", base, trigger)
+	}
+	return base
+}
+
+func formatAPIError(e event) string {
+	var detail string
+	if e.Error != nil {
+		detail = strings.TrimSpace(e.Error.Formatted)
+		if detail == "" {
+			detail = strings.TrimSpace(e.Error.Message)
+		}
+	}
+	var hints []string
+	if e.IsNetworkDown {
+		hints = append(hints, "网络连接断开")
+	}
+	if e.Connection != nil && e.Connection.IsSSLError {
+		hints = append(hints, "SSL 证书校验失败")
+	}
+	if e.RateLimits != nil && strings.TrimSpace(e.RateLimits.ResetsAt) != "" {
+		hints = append(hints, "触发限流，恢复时间 "+strings.TrimSpace(e.RateLimits.ResetsAt))
+	}
+	switch {
+	case detail != "" && len(hints) > 0:
+		return fmt.Sprintf("接口请求出错（%s）：%s", strings.Join(hints, "，"), detail)
+	case detail != "":
+		return detail
+	case len(hints) > 0:
+		return "接口请求出错：" + strings.Join(hints, "，")
+	default:
+		return "接口请求出错"
+	}
+}
+
+func formatPermissionDenied(e event) string {
+	reason := strings.TrimSpace(e.DenialReason)
+	if reason == "" {
+		reason = strings.TrimSpace(e.Reason)
+	}
+	if reason == "" {
+		reason = strings.TrimSpace(e.ReasonCode)
+	}
+	tool := strings.TrimSpace(e.ToolName)
+	switch {
+	case tool != "" && reason != "":
+		return fmt.Sprintf("工具 %s 已被拒绝：%s", tool, reason)
+	case tool != "":
+		return fmt.Sprintf("工具 %s 已被权限规则拒绝", tool)
+	case reason != "":
+		return "工具调用已被拒绝：" + reason
+	default:
+		return "工具调用已被权限规则拒绝"
+	}
+}
+
+func formatInstructionSizeWarning(e event) string {
+	if content := strings.TrimSpace(e.Content); content != "" {
+		return content
+	}
+	file := strings.TrimSpace(e.FilePath)
+	switch {
+	case file != "" && e.Size > 0 && e.Limit > 0:
+		return fmt.Sprintf("指令文件 %s 过大（%d / %d 字符），部分内容可能被截断", file, e.Size, e.Limit)
+	case file != "":
+		return fmt.Sprintf("指令文件 %s 过大，部分内容可能被截断", file)
+	default:
+		return "指令文件过大，部分内容可能被截断"
+	}
 }
 
 func (c *Conversation) handleInit(e event) {
@@ -360,6 +619,9 @@ func (c *Conversation) finishShell() {
 
 // handleResult：一轮结束。收尾这一轮的列表，说明停止或出错；还有排队的消息时 Claude Code 会接着另起一轮。
 func (c *Conversation) handleResult(e event) bool {
+	if e.FastModeState != "" {
+		c.fastModeState = e.FastModeState
+	}
 	notes := c.onlyContextNotes(e.UserMessageUUIDs)
 	for _, id := range e.UserMessageUUIDs {
 		delete(c.contextNotes, id)

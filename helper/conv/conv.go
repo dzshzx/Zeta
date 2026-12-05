@@ -82,11 +82,13 @@ type Conversation struct {
 	prompts            []*prompt.Prompt
 	launchHint         string
 
-	model              *string // 这个对话指定的模型；nil 是不指定
-	reportedModel      string  // Claude Code 报的、实际在用的模型
-	switchedInTerminal string  // 终端里 /model 换的、之后还没回答过的模型
-	effort             string
-	agent              string
+	model                  *string // 这个对话指定的模型；nil 是不指定
+	reportedModel          string  // Claude Code 报的、实际在用的模型
+	switchedInTerminal     string  // 终端里 /model 换的、之后还没回答过的模型
+	effort                 string
+	fastModeState          string
+	fastModeDisabledReason string
+	agent                  string
 	extraDirs          []string
 	sandbox            bool
 	modes              modes

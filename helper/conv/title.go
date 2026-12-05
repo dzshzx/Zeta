@@ -151,7 +151,7 @@ func (c *Conversation) rename(title string) (string, error) {
 	c.autoName = autoTitle{}
 	c.userRenamed = true
 	if p := c.proc; p != nil {
-		p.request(control("rename_session", "title", written), nil)
+		p.request(control("rename_session", "title", written, "source", "host", "session_id", c.session), nil)
 	}
 	c.changed()
 	return written, nil
