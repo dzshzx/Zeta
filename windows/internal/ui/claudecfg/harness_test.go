@@ -66,6 +66,7 @@ func labels(list []option) []string {
 func TestConfigTextsFollowDescriptor(t *testing.T) {
 	claude := builtin(t, sessionproto.HarnessClaude)
 	agy := builtin(t, sessionproto.HarnessAgy)
+	codex := builtin(t, sessionproto.HarnessCodex)
 	var future sessionproto.HarnessInfo
 	if err := json.Unmarshal([]byte(futureDescriptor), &future); err != nil {
 		t.Fatal(err)
@@ -79,6 +80,8 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Claude")},
 		{agy, "规则与指令", "~/.gemini/config/rules/AGENTS.md 用于存放给 Antigravity 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
 			"工作区与规则文件", "所选工作区的 .agents/rules 下的 .md 规则文件和 AGENTS.md（或 GEMINI.md）。"},
+		{codex, "记忆", "~/.codex/AGENTS.md 用于存放给 Codex 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
+			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Codex")},
 		{future, "规则与指令", "", "工作区与规则文件", ""},
 	} {
 		title, inst, second, secondFtr := memoryHeaders(c.h)
@@ -94,6 +97,8 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 		{claude, "安装在 ~/.claude/skills 中，修改对后续新建的对话生效。停用后文件会保留，Claude 不再调用。",
 			"账号同步 · 2", "由 claude.ai 管理，此处仅可查看。"},
 		{agy, "安装在 ~/.gemini/config/skills 中，修改对后续新建的对话生效。",
+			"其他目录 · 2", "来自 .agents/skills、~/.agents/skills 等处，此处仅可查看。"},
+		{codex, "安装在 ~/.codex/skills 中，修改对后续新建的对话生效。",
 			"其他目录 · 2", "来自 .agents/skills、~/.agents/skills 等处，此处仅可查看。"},
 		{future, "安装在 ~/.foo/skills 中，修改对后续新建的对话生效。", "其他目录 · 2", ""},
 	} {

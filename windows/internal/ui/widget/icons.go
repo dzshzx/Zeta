@@ -83,6 +83,7 @@ var (
 	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
 	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
+	IconHarnessCodex  = icon("harness-codex")  // Codex 工具标识
 	IconWrapText      = icon("wrap-text")      // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
 	IconVideo         = icon("video")          // 视频文件（同 MiuixSymbolIcons.Video）
 	IconAudio         = icon("audio")          // 音频文件（同 MiuixSymbolIcons.Music1）

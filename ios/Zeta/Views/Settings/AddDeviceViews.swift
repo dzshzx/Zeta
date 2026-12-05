@@ -48,7 +48,7 @@ struct AddDeviceView: View {
             } footer: {
                 Text("""
                     请先将设置中 Zeta 的公钥添加到目标设备的 ~/.ssh/authorized_keys。\
-                    设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code 或 Antigravity CLI。
+                    设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code、Antigravity CLI 或 Codex CLI。
                     """)
             }
             if let problem {

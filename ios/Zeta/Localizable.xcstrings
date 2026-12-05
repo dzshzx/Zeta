@@ -6756,18 +6756,18 @@
         }
       }
     },
-    "添加已安装 Claude Code 或 Antigravity CLI 的 Linux 设备，通过 SSH 发起对话。": {
+    "添加已安装 Claude Code、Antigravity CLI 或 Codex CLI 的 Linux 设备，通过 SSH 发起对话。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a Linux device with Claude Code or Antigravity CLI installed to start conversations over SSH."
+            "value": "Add a Linux device with Claude Code, Antigravity CLI or Codex CLI installed to start conversations over SSH."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加已安装 Claude Code 或 Antigravity CLI 的 Linux 设备，通过 SSH 发起对话。"
+            "value": "添加已安装 Claude Code、Antigravity CLI 或 Codex CLI 的 Linux 设备，通过 SSH 发起对话。"
           }
         }
       }
@@ -7180,18 +7180,18 @@
         }
       }
     },
-    "请先将设置中 Zeta 的公钥添加到目标设备的 ~/.ssh/authorized_keys。设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code 或 Antigravity CLI。": {
+    "请先将设置中 Zeta 的公钥添加到目标设备的 ~/.ssh/authorized_keys。设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code、Antigravity CLI 或 Codex CLI。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "First add Zeta’s public key from Settings to ~/.ssh/authorized_keys on the device. It must be arm64 or x86-64 Linux with bash and either Claude Code or Antigravity CLI installed."
+            "value": "First add Zeta’s public key from Settings to ~/.ssh/authorized_keys on the device. It must be arm64 or x86-64 Linux with bash and Claude Code, Antigravity CLI or Codex CLI installed."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请先将设置中 Zeta 的公钥添加到目标设备的 ~/.ssh/authorized_keys。设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code 或 Antigravity CLI。"
+            "value": "请先将设置中 Zeta 的公钥添加到目标设备的 ~/.ssh/authorized_keys。设备须为 arm64 或 x86-64 架构的 Linux，并已安装 bash 及 Claude Code、Antigravity CLI 或 Codex CLI。"
           }
         }
       }
@@ -7224,6 +7224,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Google DeepMind 的 Code Agent，Zeta 支持接入"
+          }
+        }
+      }
+    },
+    "OpenAI 的 Code Agent，Zeta 支持接入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI’s Code Agent, supported by Zeta"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "OpenAI 的 Code Agent，Zeta 支持接入"
           }
         }
       }

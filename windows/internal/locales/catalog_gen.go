@@ -4963,6 +4963,20 @@ func (msgs Messages) AboutCreditAntigravity() string {
 	return Catalog.Format(msgs.locale, "aboutCreditAntigravity", nil)
 }
 
+// AboutCreditCodex says "OpenAI 的 Code Agent，Zeta 支持接入"
+// in the language the app shows.
+//
+// 关于页鸣谢里 Codex CLI 的介绍。
+func AboutCreditCodex() string { return In(i18n.Locale()).AboutCreditCodex() }
+
+// AboutCreditCodex says "OpenAI 的 Code Agent，Zeta 支持接入"
+// in the language of msgs.
+//
+// 关于页鸣谢里 Codex CLI 的介绍。
+func (msgs Messages) AboutCreditCodex() string {
+	return Catalog.Format(msgs.locale, "aboutCreditCodex", nil)
+}
+
 // AboutCreditMygo says "桌面版的界面框架：窗口、控件、排版和绘制（MIT）"
 // in the language the app shows.
 //
@@ -8739,13 +8753,13 @@ func (msgs Messages) TasksSummaryFinishedTasks(count int) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryFinishedTasks", map[string]any{"count": count})
 }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta …"
+// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI …"
 // in the language the app shows.
 //
 // 设置「关于」页最下面的一段说明。
 func SettingsUnofficial() string { return In(i18n.Locale()).SettingsUnofficial() }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta …"
+// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI …"
 // in the language of msgs.
 //
 // 设置「关于」页最下面的一段说明。
@@ -9349,13 +9363,13 @@ func (msgs Messages) AppSaveImage() string {
 	return Catalog.Format(msgs.locale, "appSaveImage", nil)
 }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code 或 A…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code、Ant…"
 // in the language the app shows.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。
 func DevicesFooter() string { return In(i18n.Locale()).DevicesFooter() }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code 或 A…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code、Ant…"
 // in the language of msgs.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。

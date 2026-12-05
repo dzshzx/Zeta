@@ -8,7 +8,24 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
+
+// HarnessIcon 按工具名返回各自图标，未知或空名字回退 Claude Code。
+func TestHarnessIcon(t *testing.T) {
+	if got := HarnessIcon(sessionproto.HarnessClaude); got != widget.IconHarnessClaude {
+		t.Errorf("claude 图标不对")
+	}
+	if got := HarnessIcon(sessionproto.HarnessAgy); got != widget.IconHarnessAgy {
+		t.Errorf("agy 图标不对")
+	}
+	if got := HarnessIcon(sessionproto.HarnessCodex); got != widget.IconHarnessCodex {
+		t.Errorf("codex 图标不对")
+	}
+	if got := HarnessIcon(""); got != widget.IconHarnessClaude {
+		t.Errorf("空工具名应回退 claude 图标")
+	}
+}
 
 // 没有连接的设备用中枢编进去的描述：每种工具都有界面上的名字，空的工具名是默认工具。
 func TestHarnessFallsBackToBuiltin(t *testing.T) {
@@ -43,5 +60,9 @@ func TestHarnessKeepsNameWhenCoreOmitsTool(t *testing.T) {
 	agy := Harness(f.hub, f.id, sessionproto.HarnessAgy)
 	if agy.Name != sessionproto.HarnessAgy || agy.Names.Title == "" || agy.Caps.Sandbox || len(agy.Tools) > 0 {
 		t.Fatalf("核心没下发的工具：%+v", agy)
+	}
+	codex := Harness(f.hub, f.id, sessionproto.HarnessCodex)
+	if codex.Name != sessionproto.HarnessCodex || codex.Names.Title == "" || codex.Caps.Sandbox || len(codex.Tools) > 0 {
+		t.Fatalf("核心没下发的 Codex 工具：%+v", codex)
 	}
 }
