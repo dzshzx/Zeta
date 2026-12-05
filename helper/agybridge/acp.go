@@ -55,6 +55,8 @@ type acpClient struct {
 	onNotify  func(method string, params json.RawMessage)
 	onRequest func(id json.RawMessage, method string, params json.RawMessage)
 	done      chan struct{}
+	closeOnce sync.Once
+	closedCh  chan struct{}
 }
 
 func buildACPArgs(extraDirs []string, agent string, sandbox bool) []string {
@@ -86,7 +88,7 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 		env = bridgekit.ReplaceEnvHome(env, home)
 	}
 	cmd.Env = env
-	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGTERM}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -113,6 +115,7 @@ func newACPClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, onNotif
 		onNotify:     onNotify,
 		onRequest:    onReq,
 		done:         make(chan struct{}),
+		closedCh:     make(chan struct{}),
 	}
 	go c.readLoop(stdout)
 	return c
@@ -203,6 +206,8 @@ var (
 	rpcTimeoutSessionOpen  = 30 * time.Second
 	rpcTimeoutSetConfig    = 15 * time.Second
 	rpcTimeoutSessionClose = 5 * time.Second
+	acpCloseGrace          = 2 * time.Second
+	acpKillWait            = 2 * time.Second
 )
 
 func defaultRPCTimeout(method string) time.Duration {
@@ -360,11 +365,44 @@ func (c *acpClient) sendRaw(msg rpcMsg) error {
 }
 
 func (c *acpClient) close() {
-	if c.stdin != nil {
-		_ = c.stdin.Close()
-	}
-	if c.cmd != nil && c.cmd.Process != nil {
+	c.closeOnce.Do(func() {
+		defer close(c.closedCh)
+		if c.stdin != nil {
+			_ = c.stdin.Close()
+		}
+		if c.cmd == nil || c.cmd.Process == nil {
+			return
+		}
+		select {
+		case <-c.done:
+			return
+		default:
+		}
+		pid := c.cmd.Process.Pid
+		if pid > 0 {
+			_ = syscall.Kill(-pid, syscall.SIGTERM)
+		}
 		_ = c.cmd.Process.Signal(syscall.SIGTERM)
+		timer := time.NewTimer(acpCloseGrace)
+		defer timer.Stop()
+		select {
+		case <-c.done:
+			return
+		case <-timer.C:
+		}
+		if pid > 0 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+		}
+		_ = c.cmd.Process.Kill()
+		killTimer := time.NewTimer(acpKillWait)
+		defer killTimer.Stop()
+		select {
+		case <-c.done:
+		case <-killTimer.C:
+		}
+	})
+	if c.closedCh != nil {
+		<-c.closedCh
 	}
 }
 

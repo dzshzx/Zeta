@@ -8,9 +8,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -647,4 +649,42 @@ func TestStartRejectsUnenterableWorkDir(t *testing.T) {
 			t.Fatalf("%s: 不该建托管目录：%v", cwd, statErr)
 		}
 	}
+}
+
+// 进程内桥接（如 agybridge）拉起的子孙进程带有 ZETA_HOST=<mark>；桥接被 Kill 时须一并清掉，不能残留孤儿进程。
+func TestBridgeChildKillReapsMarkedDescendants(t *testing.T) {
+	mark := "zeta-test-reap/" + t.Name()
+	pidCh := make(chan int, 1)
+	bc := startBridgeChild(func(ctx context.Context, _ []string, _ io.Reader, _, _ io.Writer) int {
+		cmd := exec.Command("bash", "-c", `trap '' TERM; exec sleep 60`)
+		cmd.Env = append(os.Environ(), "ZETA_HOST="+mark)
+		if err := cmd.Start(); err != nil {
+			pidCh <- 0
+			return 1
+		}
+		pidCh <- cmd.Process.Pid
+		<-ctx.Done()
+		// 模拟桥接退出或被强杀前未等子孙退出的情形：直接返回，交由 bridgeChild.Kill 兜底清掉。
+		_ = cmd.Wait()
+		return 0
+	}, nil, io.Discard, mark)
+
+	childPID := <-pidCh
+	if childPID <= 0 {
+		t.Fatal("未能拉起测试子进程")
+	}
+	t.Cleanup(func() {
+		_ = syscall.Kill(childPID, syscall.SIGKILL)
+	})
+
+	bc.Kill()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(findMarkedPIDs(mark)) == 0 {
+			bc.Wait()
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("bridgeChild.Kill 后仍残留带 ZETA_HOST=%s 的子进程：%v", mark, findMarkedPIDs(mark))
 }

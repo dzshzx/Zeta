@@ -195,7 +195,7 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	devices := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
 	e.hub = New(s, devices, func(f func()) { go f() }, func(f func()) { e.posts <- f })
 	e.hub.SetLocalEnv(env)
-	t.Cleanup(func() { hubtest.StopCore(server.Home, program) })
+	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e, d
 }
 

@@ -48,7 +48,7 @@ func NewCore(t *testing.T) *Core {
 	posts := make(chan func(), 1000)
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
-	t.Cleanup(func() { hubtest.StopCore(server.Home, helper) })
+	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return &Core{Server: server, Host: x, Hub: hub.New(s, devices, run, post), Posts: posts, Run: run, Post: post}
 }
 
