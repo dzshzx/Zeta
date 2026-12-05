@@ -113,6 +113,16 @@ zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按�
 
     Copyright (c) 2026 MyGo contributors
 
+### github.com/pelletier/go-toml/v2
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v2.4.3 | MIT | https://github.com/pelletier/go-toml |
+
+TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
+
+    Copyright (c) 2021 - 2023 Thomas Pelletier
+
 ### golang.org/x/text
 
 | 版本 | 许可证 | 上游 |

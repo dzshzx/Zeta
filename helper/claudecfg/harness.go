@@ -11,6 +11,7 @@ import (
 // Claude Code 的读写函数在各功能文件里（claude 开头），Antigravity 的在 agy*.go 里。
 type harnessSpec struct {
 	harnessdef.Harness
+	tomlSettings    bool
 	settingsPath    func(home string) string
 	agentsDir       func(home string) string
 	skillsDir       func(home string) string
@@ -136,7 +137,57 @@ var (
 		withBulk:        agyWithBulk,
 		ruleProblem:     agyRuleProblem,
 	}
+	codexSpec = harnessSpec{
+		Harness:      harnessdef.Codex,
+		tomlSettings: true,
+		settingsPath: codexSettingsPath,
+		agentsDir:    codexAgentsDir,
+		skillsDir:    codexSkillsDir,
+		commonTools:  CodexCommonTools,
+		otherTools:   CodexOtherTools,
+		builtinGroup: CodexBuiltinGroup,
+		protectedMemory: func(home, path, name string) bool {
+			return name == "AGENTS.md" || path == codexInstructionsPath(home)
+		},
+		agentKeys:     codexAgentKnown,
+		workspaceRoot: agyWorkspaceRoot,
+
+		defaults: func(_ context.Context, _ *Store, s *object) Defaults { return codexDefaultsOf(s) },
+		setDefaultModel: func(ctx context.Context, st *Store, model string) (Defaults, error) {
+			return st.setCodexDefaultModel(ctx, model)
+		},
+		applyDefaultMode: applyCodexDefaultMode,
+		setDefaultEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
+			return st.setCodexDefaultEffort(ctx, level)
+		},
+		localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.codexModelCatalog(ctx) },
+
+		scanMcp:   (*Store).scanCodexMcp,
+		mcpStatus: (*Store).codexMcpStatus,
+		addMcpJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
+			return s.addCodexMcpJSON(scope, name, cfg)
+		},
+		removeMcp: func(s *Store, _ context.Context, scope, name, _ string) error {
+			return s.removeCodexMcp(scope, name)
+		},
+		setMcpToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
+			return s.setCodexMcpToken(scope, name, cwd, token)
+		},
+
+		memory:        (*Store).codexMemory,
+		checkEditable: (*Store).checkCodexEditable,
+		skills:        (*Store).codexSkills,
+
+		permissionsView: (*Store).codexPermissionsView,
+		withTool:        withTool,
+		withBulk:        withBulk,
+		ruleProblem:     codexRuleProblem,
+	}
 )
 
 // specs 是每种工具的配置，按 harnessdef 里的工具取。
-var specs = map[harnessdef.Harness]*harnessSpec{harnessdef.Claude: &claudeSpec, harnessdef.Agy: &agySpec}
+var specs = map[harnessdef.Harness]*harnessSpec{
+	harnessdef.Claude: &claudeSpec,
+	harnessdef.Agy:    &agySpec,
+	harnessdef.Codex:  &codexSpec,
+}
