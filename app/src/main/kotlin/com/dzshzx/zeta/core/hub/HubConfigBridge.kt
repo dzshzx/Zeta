@@ -375,44 +375,40 @@ class HubConfigBridge(
 
     override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) {
         if (closed.get()) return
-        val normalized = Harnesses.normalize(harness)
-        val params = buildJsonObject {
-            put("id", backend)
-            put("harness", normalized)
-            if (ifUnset) put("if_unset", true)
-        }
-        submitAsync(trackWrite = true) { client ->
-            runCatching { client.call("device.setharness", params) }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "zeta-hub 写入默认工具失败（$backend）：${err.message}",
-                    )
-                }
-        }
+        val params = defaultHarnessParams(backend, harness, ifUnset)
+        submitAsync(trackWrite = true) { client -> writeDefaultHarness(client, backend, params) }
     }
 
     override fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
         if (closed.get()) return false
-        val normalized = Harnesses.normalize(harness)
-        val params = buildJsonObject {
-            put("id", backend)
-            put("harness", normalized)
-        }
+        val params = defaultHarnessParams(backend, harness, ifUnset = false)
         return runSync(false, trackWrite = true) { client ->
-            runCatching {
-                    client.call("device.setharness", params)
-                    true
-                }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "zeta-hub 写入默认工具失败（$backend）：${err.message}",
-                    )
-                }
-                .getOrDefault(false)
+            writeDefaultHarness(client, backend, params)
         }
     }
+
+    private fun defaultHarnessParams(backend: String, harness: String, ifUnset: Boolean) =
+        buildJsonObject {
+            put("id", backend)
+            put("harness", Harnesses.normalize(harness))
+            if (ifUnset) put("if_unset", true)
+        }
+
+    private fun writeDefaultHarness(
+        client: ZetaHubClient,
+        backend: String,
+        params: JsonObject,
+    ): Boolean = runCatching {
+        client.call("device.setharness", params)
+        true
+    }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 写入默认工具失败（$backend）：${err.message}",
+            )
+        }
+        .getOrDefault(false)
 
     override fun readAgySettings(backend: String): AgySettings =
         callAgySettings("claudecfg.agy.read", buildJsonObject { put("backend", backend) })

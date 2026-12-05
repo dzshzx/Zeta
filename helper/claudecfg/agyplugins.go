@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -26,29 +24,12 @@ type AgyPlugin struct {
 var runAgyPluginCmd = defaultRunAgyPluginCmd
 
 func defaultRunAgyPluginCmd(ctx context.Context, home string, args ...string) ([]byte, error) {
-	if home == "" {
-		home = "/"
-	}
 	const script = `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" plugin "$@"`
-	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, "zeta"}, args...)...)
-	env := make([]string, 0, len(os.Environ())+3)
-	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, "HOME=") || strings.HasPrefix(kv, "BROWSER=") || strings.HasPrefix(kv, "ZETA_AGY_BIN=") {
-			continue
-		}
-		env = append(env, kv)
-	}
-	env = append(env, "HOME="+home, "BROWSER=true")
+	extraEnv := []string{"BROWSER=true"}
 	if bin := strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")); bin != "" {
-		env = append(env, "ZETA_AGY_BIN="+bin)
+		extraEnv = append(extraEnv, "ZETA_AGY_BIN="+bin)
 	}
-	cmd.Env = env
-	if st, err := os.Stat(home); err == nil && st.IsDir() {
-		cmd.Dir = home
-	} else {
-		cmd.Dir = os.TempDir()
-	}
-	cmd.WaitDelay = 2 * time.Second
+	cmd := loginShellCommand(ctx, home, script, args, extraEnv, []string{"BROWSER", "ZETA_AGY_BIN"})
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

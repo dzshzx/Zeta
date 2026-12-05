@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 )
 
 type acpPermParams struct {
@@ -60,7 +62,8 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 
 	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）与计划审批（ExitPlanMode、exit_plan_mode）照常交给用户
 	allowAll := b.allowAll || b.allowAllLocked
-	denied := matchesPermRules(toolName, input, b.deniedTools)
+	inCache := lazyPermInput{raw: input}
+	denied := matchesParsedPermRules(toolName, &inCache, b.deniedTools)
 	b.promptSeq++
 	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
 
@@ -73,7 +76,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		return
 	}
 
-	if (allowAll && !isUserDecisionTool(toolName)) || matchesPermRules(toolName, input, b.allowedTools) {
+	if (allowAll && !isUserDecisionTool(toolName)) || matchesParsedPermRules(toolName, &inCache, b.allowedTools) {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
 			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
@@ -303,119 +306,131 @@ func isUserDecisionTool(toolName string) bool {
 	return false
 }
 
+type permRule struct {
+	name       string
+	pattern    string
+	hasPattern bool
+	isAction   bool
+}
+
+type lazyPermInput struct {
+	raw    json.RawMessage
+	parsed bool
+	m      map[string]any
+}
+
+func (l *lazyPermInput) get() map[string]any {
+	if !l.parsed {
+		l.parsed = true
+		if len(l.raw) > 0 {
+			_ = json.Unmarshal(l.raw, &l.m)
+		}
+	}
+	return l.m
+}
+
+func parsePermRules(rules []string) []permRule {
+	if len(rules) == 0 {
+		return nil
+	}
+	out := make([]permRule, 0, len(rules))
+	for _, r := range rules {
+		name, pattern, hasPattern, ok := parsePermRule(r)
+		if !ok {
+			continue
+		}
+		out = append(out, permRule{
+			name:       name,
+			pattern:    pattern,
+			hasPattern: hasPattern,
+			isAction:   hasPattern && isAgyPermAction(name),
+		})
+	}
+	return out
+}
+
 // matchesPermRules 判断某次工具调用是否命中权限规则表（支持裸工具名、Tool(参数模式) 与 agy 原生 action(target) 语法）。
 func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string) bool {
 	if len(rules) == 0 {
 		return false
 	}
-	var input map[string]any
-	if len(rawInput) > 0 {
-		_ = json.Unmarshal(rawInput, &input)
-	}
+	inCache := lazyPermInput{raw: rawInput}
+	return matchesParsedPermRules(toolName, &inCache, parsePermRules(rules))
+}
+
+func matchesParsedPermRules(toolName string, inCache *lazyPermInput, rules []permRule) bool {
 	for _, rule := range rules {
-		if matchPermRule(rule, toolName, input) {
+		if matchParsedPermRule(rule, toolName, inCache) {
 			return true
 		}
 	}
 	return false
 }
 
-func matchPermRule(rule, toolName string, input map[string]any) bool {
-	name, pattern, hasPattern, ok := parsePermRule(rule)
-	if !ok {
-		return false
-	}
-	if !hasPattern {
-		if toolName == name {
+func matchParsedPermRule(rule permRule, toolName string, inCache *lazyPermInput) bool {
+	if !rule.hasPattern {
+		if toolName == rule.name {
 			return true
 		}
 		// MCP 服务器级简写（mcp__<server>）匹配该服务器下的全部工具
-		if strings.HasPrefix(name, "mcp__") && strings.Count(name, "__") == 1 && strings.HasPrefix(toolName, name+"__") {
+		if strings.HasPrefix(rule.name, "mcp__") && strings.Count(rule.name, "__") == 1 && strings.HasPrefix(toolName, rule.name+"__") {
 			return true
 		}
 		return false
 	}
-	if isAgyPermAction(name) {
-		return matchAgyActionRule(name, pattern, toolName, input)
+	if rule.isAction {
+		return matchAgyActionRule(rule.name, rule.pattern, toolName, inCache)
 	}
-	if toolName != name {
+	if toolName != rule.name {
 		return false
 	}
-	if pattern == "" || pattern == "*" {
+	if rule.pattern == "" || rule.pattern == "*" {
 		return true
 	}
-	return matchToolInputPattern(toolName, pattern, input)
+	return matchToolInputPattern(toolName, rule.pattern, inCache.get())
 }
 
 func isAgyPermAction(name string) bool {
-	switch name {
-	case "command", "read_file", "write_file", "read_url", "execute_url", "download_url", "unsandboxed", "mcp":
-		return true
-	}
-	return false
+	return slices.Contains(claudecfg.AgyPermActions, name)
 }
 
-func matchAgyActionRule(action, target, toolName string, input map[string]any) bool {
+func matchAgyActionRule(action, target, toolName string, inCache *lazyPermInput) bool {
 	target = strings.TrimSpace(target)
 	if target == "" {
 		return false
 	}
+	if action == "mcp" {
+		return matchMCPActionTarget(target, toolName, inCache.get())
+	}
+	if !toolMatchesAgyAction(action, toolName, inCache) {
+		return false
+	}
+	if target == "*" {
+		return true
+	}
+	if action == "command" || action == "unsandboxed" {
+		return matchCommandPattern(target, extractCommandInput(inCache.get()))
+	}
+	return matchToolInputPattern(toolName, target, inCache.get())
+}
+
+func toolMatchesAgyAction(action, toolName string, inCache *lazyPermInput) bool {
 	switch action {
 	case "command":
-		if !isCommandTool(toolName) {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchCommandPattern(target, extractCommandInput(input))
+		return isCommandTool(toolName)
 	case "read_file":
-		if !isReadFileTool(toolName) {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchGlobInput(target, extractPathInput(input))
+		return isReadFileTool(toolName)
 	case "write_file":
-		if !isWriteFileTool(toolName) {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchGlobInput(target, extractPathInput(input))
+		return isWriteFileTool(toolName)
 	case "read_url":
-		if !isReadURLTool(toolName) {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchGlobInput(target, extractURLInput(input))
+		return isReadURLTool(toolName)
 	case "execute_url", "download_url":
-		if toolName != action {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchGlobInput(target, extractURLInput(input))
+		return toolName == action
 	case "unsandboxed":
-		if toolName == "unsandboxed" {
-			return target == "*" || matchCommandPattern(target, extractCommandInput(input))
-		}
-		if !isCommandTool(toolName) || !isUnsandboxedInput(input) {
-			return false
-		}
-		if target == "*" {
-			return true
-		}
-		return matchCommandPattern(target, extractCommandInput(input))
-	case "mcp":
-		return matchMCPActionTarget(target, toolName, input)
+		return toolName == "unsandboxed" || (isCommandTool(toolName) && isUnsandboxedInput(inCache.get()))
+	default:
+		return false
 	}
-	return false
 }
 
 func matchToolInputPattern(toolName, pattern string, input map[string]any) bool {
@@ -499,13 +514,10 @@ func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
 	if srv != "" {
 		return wildcardMatch(wantSrv, srv) && wildcardMatch(wantTool, tool)
 	}
-	// 未经服务器列表归一化成双下划线的 mcp_<server>_<tool> 兜底按前缀匹配
+	// 未经服务器列表归一化成双下划线的 mcp_<server>_<tool> 兜底按通配匹配
 	rest, ok := strings.CutPrefix(toolName, "mcp_")
 	if !ok {
 		return false
-	}
-	if wantTool == "*" {
-		return strings.HasPrefix(rest, wantSrv+"_")
 	}
 	return wildcardMatch(wantSrv+"_"+wantTool, rest)
 }
@@ -555,49 +567,7 @@ func matchGlobInput(pattern, val string) bool {
 
 // parsePermRule 解析权限规则：Tool 或 Tool(pattern)，括号未配对或格式非法时返回 ok=false。
 func parsePermRule(rule string) (name, pattern string, hasPattern, ok bool) {
-	rule = strings.TrimSpace(rule)
-	if rule == "" {
-		return "", "", false, false
-	}
-	if !strings.ContainsAny(rule, "()") {
-		return rule, "", false, true
-	}
-	open := firstUnescapedByte(rule, '(')
-	closeIdx := lastUnescapedByte(rule, ')')
-	if open < 0 && closeIdx < 0 {
-		return rule, "", false, true
-	}
-	if open <= 0 || closeIdx <= open || closeIdx != len(rule)-1 || strings.ContainsAny(rule[:open], "()") {
-		return "", "", false, false
-	}
-	content := strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`).Replace(rule[open+1 : closeIdx])
-	return rule[:open], content, true, true
-}
-
-func escapedByteAt(s string, i int) bool {
-	n := 0
-	for j := i - 1; j >= 0 && s[j] == '\\'; j-- {
-		n++
-	}
-	return n%2 == 1
-}
-
-func firstUnescapedByte(s string, c byte) int {
-	for i := 0; i < len(s); i++ {
-		if s[i] == c && !escapedByteAt(s, i) {
-			return i
-		}
-	}
-	return -1
-}
-
-func lastUnescapedByte(s string, c byte) int {
-	for i := len(s) - 1; i >= 0; i-- {
-		if s[i] == c && !escapedByteAt(s, i) {
-			return i
-		}
-	}
-	return -1
+	return claudecfg.SplitRulePattern(strings.TrimSpace(rule))
 }
 
 // wildcardMatch 判断 s 是否匹配通配模式 pattern（* 匹配任意长度字符）。

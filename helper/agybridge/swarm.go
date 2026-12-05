@@ -76,13 +76,7 @@ func (b *bridge) startOutOfTurnStreamLocked() *turnStream {
 	ts.outOfTurn = true
 	ts.startedAt = b.now()
 	b.curStream = ts
-	b.emit(b.withModeFields(map[string]any{
-		"type":         "system",
-		"subtype":      "init",
-		"session_id":   b.sessionID,
-		"model":        b.currentModel,
-		"capabilities": bridgeCapabilities,
-	}))
+	b.emitSystemInitLocked(b.sessionID, b.currentModel)
 	return ts
 }
 

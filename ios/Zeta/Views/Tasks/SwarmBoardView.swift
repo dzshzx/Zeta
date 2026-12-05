@@ -39,6 +39,7 @@ struct SwarmBoardView: View {
     }
 
     var body: some View {
+        let feedMessages = tab == .feed ? displayedMessages : []
         ScrollViewReader { proxy in
             List {
                 headerSection
@@ -50,7 +51,7 @@ struct SwarmBoardView: View {
                 } else {
                     SwarmFeedSections(
                         board: activeBoard,
-                        messages: displayedMessages,
+                        messages: feedMessages,
                         memberFilter: memberFilter,
                         channelFilter: channelFilter,
                         followingLatest: followingLatest,
@@ -61,22 +62,18 @@ struct SwarmBoardView: View {
                         onSelectChannel: selectChannel,
                         onToggleFollow: { toggleFollow(proxy: proxy) },
                         onLoadEarlier: loadEarlier,
-                        onLocateSeq: { locateSeq($0, proxy: proxy) })
+                        onLocateSeq: locateSeq)
                 }
             }
-            .onChange(of: displayedMessages.last?.seq) { _, lastSeq in
+            .onChange(of: feedMessages.last?.seq) { _, lastSeq in
                 guard tab == .feed, followingLatest, let lastSeq else { return }
                 withAnimation { proxy.scrollTo("swarm-msg-\(lastSeq)", anchor: .bottom) }
             }
-            .onChange(of: pendingLocateSeq) { _, target in
-                guard let target, displayedMessages.contains(where: { $0.seq == target }) else { return }
-                pendingLocateSeq = nil
-                highlightedSeq = target
-                withAnimation { proxy.scrollTo("swarm-msg-\(target)", anchor: .center) }
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    if highlightedSeq == target { highlightedSeq = nil }
-                }
+            .onChange(of: pendingLocateSeq) { _, _ in
+                consumePendingLocate(in: feedMessages, proxy: proxy)
+            }
+            .onChange(of: feedMessages.map(\.seq)) { _, _ in
+                consumePendingLocate(in: feedMessages, proxy: proxy)
             }
         }
         .navigationTitle(activeBoard.title.isEmpty ? String(localized: "协同工作板") : activeBoard.title)
@@ -141,12 +138,27 @@ struct SwarmBoardView: View {
         }
     }
 
+    private func consumePendingLocate(in messages: [SwarmMessage], proxy: ScrollViewProxy) {
+        guard let target = pendingLocateSeq, messages.contains(where: { $0.seq == target }) else { return }
+        pendingLocateSeq = nil
+        highlightedSeq = target
+        withAnimation { proxy.scrollTo("swarm-msg-\(target)", anchor: .center) }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if highlightedSeq == target { highlightedSeq = nil }
+        }
+    }
+
     private func reload() async {
+        let filter = memberFilter
         do {
-            let params: [String: any Sendable] = memberFilter.isEmpty ? [:] : ["member": memberFilter]
-            board = try await model.request("swarm", params, as: SwarmPage.self)
+            let params: [String: any Sendable] = filter.isEmpty ? [:] : ["member": filter]
+            let next = try await model.request("swarm", params, as: SwarmPage.self)
+            guard filter == memberFilter else { return }
+            board = next
             loadError = ""
         } catch {
+            guard filter == memberFilter else { return }
             loadError = error.localizedDescription
         }
     }
@@ -181,22 +193,26 @@ struct SwarmBoardView: View {
                 if firstSeq > 0 { params["before_seq"] = firstSeq }
                 if !filter.isEmpty { params["member"] = filter }
                 let reply = try await model.request("swarm.earlier", params, as: SwarmEarlierReply.self)
+                guard filter == memberFilter else { return }
                 board = reply.board
             } catch {
+                guard filter == memberFilter else { return }
                 statusHint = error.localizedDescription
             }
         }
     }
 
-    private func locateSeq(_ seq: Int, proxy: ScrollViewProxy) {
+    private func locateSeq(_ seq: Int) {
         followingLatest = false
         statusHint = nil
+        pendingLocateSeq = nil
         let filter = memberFilter
         Task {
             do {
                 var params: [String: any Sendable] = ["locate_seq": seq]
                 if !filter.isEmpty { params["member"] = filter }
                 let reply = try await model.request("swarm.earlier", params, as: SwarmEarlierReply.self)
+                guard filter == memberFilter else { return }
                 board = reply.board
                 if !reply.found {
                     statusHint = String(localized: "未找到 #\(seq) 号消息")
@@ -211,9 +227,6 @@ struct SwarmBoardView: View {
                     channelFilter = ""
                 }
                 pendingLocateSeq = seq
-                if displayedMessages.contains(where: { $0.seq == seq }) {
-                    withAnimation { proxy.scrollTo("swarm-msg-\(seq)", anchor: .center) }
-                }
             } catch {
                 statusHint = error.localizedDescription
             }

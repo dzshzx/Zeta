@@ -69,7 +69,6 @@ type Conversation struct {
 	swarmWatch         swarmWatchState      // 看板实时订阅与统一落盘轮询（conv.swarm，见 swarm.go）
 	liveUsage          liveUsageState       // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
-	steering           bool
 	steeringUUID       string
 	recalled           *outgoing
 	recalling          map[string]bool // 撤回时要放回输入框的排队消息

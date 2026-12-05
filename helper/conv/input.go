@@ -219,7 +219,6 @@ func (c *Conversation) interrupt() {
 	for _, m := range c.queued {
 		c.cancelQueued(m.uuid, true)
 	}
-	c.steering = false
 	c.steeringUUID = ""
 	c.interruptRequested = true
 	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
@@ -237,11 +236,10 @@ func (c *Conversation) cancelPhone() {
 // 挪不了就停下这一轮，排队的消息接着开始（stopped、interrupted），这时才提示「已打断」。不认的只能发普通的 interrupt。
 func (c *Conversation) steer() {
 	p := c.proc
-	if p == nil || !c.busy || len(c.queued) == 0 || c.steering {
+	if p == nil || !c.busy || len(c.queued) == 0 || c.steeringUUID != "" {
 		return
 	}
 	targetUUID := c.queued[0].uuid
-	c.steering = true
 	c.steeringUUID = targetUUID
 	c.changed()
 	if !c.sendNow {
@@ -262,7 +260,6 @@ func (c *Conversation) steer() {
 				c.stopForSteer()
 			}
 		default: // nothing_waiting（已经开始了，或已被撤回）、出错
-			c.steering = false
 			c.steeringUUID = ""
 		}
 		c.changed()

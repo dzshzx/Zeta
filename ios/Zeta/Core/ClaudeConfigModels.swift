@@ -16,6 +16,9 @@ struct OrEmpty<Element: Decodable & Sendable>: Decodable, Sendable {
     }
 }
 
+extension OrEmpty: Equatable where Element: Equatable {}
+extension OrEmpty: Hashable where Element: Hashable {}
+
 extension KeyedDecodingContainer {
     func decode<T: Decodable & Sendable>(_ type: OrEmpty<T>.Type, forKey key: Key) throws -> OrEmpty<T> {
         try decodeIfPresent(type, forKey: key) ?? OrEmpty()
@@ -27,17 +30,11 @@ protocol ZeroValue {
     static var zero: Self { get }
 }
 
-extension String: ZeroValue {
-    static var zero: String { "" }
-}
-
-extension Bool: ZeroValue {
-    static var zero: Bool { false }
-}
-
-extension Array: ZeroValue {
-    static var zero: Array { [] }
-}
+extension String: ZeroValue { static var zero: String { "" } }
+extension Bool: ZeroValue { static var zero: Bool { false } }
+extension Array: ZeroValue { static var zero: Array { [] } }
+extension Int: ZeroValue { static var zero: Int { 0 } }
+extension Int64: ZeroValue { static var zero: Int64 { 0 } }
 
 /// 解缺省或 null 的字段成零值（同 OrEmpty，不只管数组）：比自己新的核心可能少给认识的字段（工具描述，Harnesses.swift）。
 @propertyWrapper

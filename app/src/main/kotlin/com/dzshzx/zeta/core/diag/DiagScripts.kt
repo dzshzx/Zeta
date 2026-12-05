@@ -125,17 +125,11 @@ object DiagBundle {
         return out.mapValues { (_, text) -> Redact.text(text) }
     }
 
-    private fun entryDir(file: LogFile): String =
-        when (file.kind) {
-            LogKind.Running ->
-                listOf(file.harness, "stderr").filter { it.isNotEmpty() }.joinToString("-") +
-                    "/running"
-            LogKind.Finished ->
-                listOf(file.harness, "stderr").filter { it.isNotEmpty() }.joinToString("-")
-            // 各工具的调试日志按核心给的工具名分开放：<工具名>-debug
-            LogKind.Debug ->
-                listOf(file.harness, "debug").filter { it.isNotEmpty() }.joinToString("-")
-        }
+    private fun entryDir(file: LogFile): String {
+        val base = if (file.kind == LogKind.Debug) "debug" else "stderr"
+        val prefixed = if (file.harness.isNotEmpty()) "${file.harness}-$base" else base
+        return if (file.kind == LogKind.Running) "$prefixed/running" else prefixed
+    }
 
     private fun uniqueEntryName(out: Map<String, String>, dir: String, safe: String): String {
         var name = "$dir/$safe"

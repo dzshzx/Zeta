@@ -158,18 +158,20 @@ struct AgySettingsView: View {
         let allowed = matched.effortLevels ?? []
         let levels = ConfigLabels.effortLevels.filter { allowed.contains($0) }
         if !levels.isEmpty {
-            let fallback = levels.contains("high") ? "high" : levels[0]
-            let selected = role.resolvedEffort.isEmpty ? fallback : role.resolvedEffort
+            let current = role.resolvedEffort
             let effortBinding = Binding<String>(
-                get: { selected },
+                get: { current },
                 set: { next in
-                    guard next != selected, !next.isEmpty else { return }
+                    guard next != current, !next.isEmpty else { return }
                     patch(AgySettingsPatch(orchestrator: role.makePatch(matched.value, next)))
                 })
             Picker(role.effortTitle, selection: effortBinding) {
+                if current.isEmpty {
+                    Text("默认").tag("")
+                }
                 ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
-                if !levels.contains(selected) {
-                    Text(ConfigLabels.effort(selected)).tag(selected)
+                if !current.isEmpty, !levels.contains(current) {
+                    Text(ConfigLabels.effort(current)).tag(current)
                 }
             }
         }

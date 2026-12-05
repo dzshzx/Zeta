@@ -143,6 +143,20 @@ func TestMatchesPermRules(t *testing.T) {
 			want:  false,
 		},
 		{
+			name:  "未归一化 mcp 工具名支持服务通配符",
+			tool:  "mcp_github_create_issue",
+			input: `{}`,
+			rules: []string{"mcp(git*)"},
+			want:  true,
+		},
+		{
+			name:  "未归一化 mcp 工具名支持全通配符",
+			tool:  "mcp_github_create_issue",
+			input: `{}`,
+			rules: []string{"mcp(*/*)"},
+			want:  true,
+		},
+		{
 			name:  "畸形规则不匹配",
 			tool:  "run_command",
 			input: `{"CommandLine":"ls"}`,

@@ -573,10 +573,7 @@ func (c *Conversation) handleLifecycle(e event) bool {
 		m := c.queued[i]
 		c.queued = slices.Delete(c.queued, i, i+1)
 		delete(c.recalling, id)
-		if len(c.queued) == 0 || id == c.steeringUUID {
-			c.steering = false
-			c.steeringUUID = ""
-		}
+		c.clearSteeringIfDone(id)
 		m.item = c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
 		return true
 	case "cancelled":
@@ -589,13 +586,16 @@ func (c *Conversation) handleLifecycle(e event) bool {
 			delete(c.recalling, id)
 			c.recalled = merge(c.recalled, m)
 		}
-		if len(c.queued) == 0 || id == c.steeringUUID {
-			c.steering = false
-			c.steeringUUID = ""
-		}
+		c.clearSteeringIfDone(id)
 		c.changed()
 	}
 	return false
+}
+
+func (c *Conversation) clearSteeringIfDone(id string) {
+	if len(c.queued) == 0 || id == c.steeringUUID {
+		c.steeringUUID = ""
+	}
 }
 
 // shellIntoContext 照终端版把 ! 命令的两行交回去：命令那行 shouldQuery 为假，只进上下文，不算一轮；输出那行是普通的
@@ -650,7 +650,7 @@ func (c *Conversation) handleResult(e event) bool {
 	c.r.FinishTurnAt(false, c.deps.now())
 	failed := e.IsError || e.Subtype != "success"
 	switch {
-	case c.interruptRequested && c.steering:
+	case c.interruptRequested && c.steeringUUID != "":
 		c.r.AddNoticeMsg(locales.M("noticeSteered"), false)
 	case c.interruptRequested:
 		c.r.AddNoticeMsg(locales.M("noticeStopped"), false)

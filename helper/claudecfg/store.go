@@ -259,20 +259,41 @@ func hasControl(s string) bool {
 	return false
 }
 
-// loginCommand 是经登录 shell（bash -lc）跑的 script：要用登录配置里的 PATH 和环境变量（claude 命令、MCP 配置引用的
+// loginCommand 是经登录 shell（bash -lc）跑的 script：要用登录配置里的 PATH 和环境变量（claude/agy 命令、MCP 配置引用的
 // 变量）。$1… 是 args；HOME 是这份配置的家目录，extraEnv 追加在后面。
 func (s *Store) loginCommand(ctx context.Context, script string, args []string, extraEnv []string) *exec.Cmd {
+	return loginShellCommand(ctx, s.Home(), script, args, extraEnv, nil)
+}
+
+func loginShellCommand(ctx context.Context, home, script string, args, extraEnv, dropEnvKeys []string) *exec.Cmd {
+	if home == "" {
+		home = "/"
+	}
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, "zeta"}, args...)...)
 	env := make([]string, 0, len(os.Environ())+len(extraEnv)+1)
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "HOME=") {
-			env = append(env, kv)
+		if strings.HasPrefix(kv, "HOME=") || hasEnvKeyPrefix(kv, dropEnvKeys) {
+			continue
 		}
+		env = append(env, kv)
 	}
-	cmd.Env = append(append(env, "HOME="+s.Home()), extraEnv...)
-	cmd.Dir = s.Home()
+	cmd.Env = append(append(env, "HOME="+home), extraEnv...)
+	if st, err := os.Stat(home); err == nil && st.IsDir() {
+		cmd.Dir = home
+	} else {
+		cmd.Dir = os.TempDir()
+	}
 	cmd.WaitDelay = 2 * time.Second
 	return cmd
+}
+
+func hasEnvKeyPrefix(kv string, keys []string) bool {
+	for _, k := range keys {
+		if strings.HasPrefix(kv, k+"=") {
+			return true
+		}
+	}
+	return false
 }
 
 // run 跑 cmd，标准输入是 stdin，返回合在一起的输出和退出码。
