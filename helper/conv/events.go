@@ -259,38 +259,9 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 	case "hook_response":
 		p.collectHookContext(e)
 	case "background_tasks_changed":
-		// 每次都是完整的清单（不含前台运行的命令），数一下就是还在跑的
-		if n := len(e.Tasks); n != c.backgroundTasks {
-			finished := n < c.backgroundTasks
-			c.backgroundTasks = n
-			if finished {
-				c.refreshLiveUsage()
-			} else {
-				c.syncLiveUsagePoll()
-			}
-			c.changed()
-		}
+		c.handleBackgroundTasksChanged(len(e.Tasks))
 	case "status":
-		if e.PermissionMode != "" {
-			c.modes.reported(e.PermissionMode)
-		}
-		c.observeAllowAllLocked(e.AllowAllLocked)
-		if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
-			c.status = locales.Msg{}
-			msg := "压缩上下文失败"
-			if detail := strings.TrimSpace(e.CompactError); detail != "" {
-				msg += "：" + detail
-			}
-			c.r.AddNotice(msg, true)
-			return true
-		}
-		if e.Status != nil && *e.Status == "compacting" {
-			c.status = locales.M("statusCompacting")
-			c.lastActivity = c.deps.now()
-		} else if e.Status == nil && c.status.Key == "statusCompacting" {
-			c.status = locales.Msg{}
-		}
-		c.changed()
+		return c.handleSystemStatus(e)
 	case "compact_boundary":
 		c.r.AddNoticeMsg(usage.CompactNotice(line), false)
 		c.hookContextCompacted(p)
@@ -329,32 +300,79 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		c.r.AddNotice(formatPermissionDenied(e), true)
 		return true
 	case "elicitation_complete":
-		if e.ElicitationID != "" {
-			c.dropPrompt(e.ElicitationID)
-		}
-		msg := "MCP 授权已完成"
-		if srv := strings.TrimSpace(e.MCPServerName); srv != "" {
-			msg = fmt.Sprintf("MCP 服务器 %s 授权已完成", srv)
-		}
-		c.r.AddNotice(msg, false)
-		return true
+		return c.handleElicitationComplete(e)
 	case "session_state_changed":
-		switch e.State {
-		case "running":
-			if !c.onlyContextNotes(e.UserMessageUUIDs) {
-				c.setBusy()
-			}
-		case "idle", "requires_action":
-			if c.status.Key != "" {
-				c.status = locales.Msg{}
-			}
-			c.changed()
-		}
+		c.handleSessionStateChanged(e)
 	case "instruction_size_warning":
 		c.r.AddNotice(formatInstructionSizeWarning(e), true)
 		return true
 	}
 	return false
+}
+
+func (c *Conversation) handleBackgroundTasksChanged(n int) {
+	// 每次都是完整的清单（不含前台运行的命令），数一下就是还在跑的
+	if n == c.backgroundTasks {
+		return
+	}
+	finished := n < c.backgroundTasks
+	c.backgroundTasks = n
+	if finished {
+		c.refreshLiveUsage()
+	} else {
+		c.syncLiveUsagePoll()
+	}
+	c.changed()
+}
+
+func (c *Conversation) handleSystemStatus(e event) bool {
+	if e.PermissionMode != "" {
+		c.modes.reported(e.PermissionMode)
+	}
+	c.observeAllowAllLocked(e.AllowAllLocked)
+	if e.CompactResult == "failed" || strings.TrimSpace(e.CompactError) != "" {
+		c.status = locales.Msg{}
+		msg := "压缩上下文失败"
+		if detail := strings.TrimSpace(e.CompactError); detail != "" {
+			msg += "：" + detail
+		}
+		c.r.AddNotice(msg, true)
+		return true
+	}
+	if e.Status != nil && *e.Status == "compacting" {
+		c.status = locales.M("statusCompacting")
+		c.lastActivity = c.deps.now()
+	} else if e.Status == nil && c.status.Key == "statusCompacting" {
+		c.status = locales.Msg{}
+	}
+	c.changed()
+	return false
+}
+
+func (c *Conversation) handleElicitationComplete(e event) bool {
+	if e.ElicitationID != "" {
+		c.dropPrompt(e.ElicitationID)
+	}
+	msg := "MCP 授权已完成"
+	if srv := strings.TrimSpace(e.MCPServerName); srv != "" {
+		msg = fmt.Sprintf("MCP 服务器 %s 授权已完成", srv)
+	}
+	c.r.AddNotice(msg, false)
+	return true
+}
+
+func (c *Conversation) handleSessionStateChanged(e event) {
+	switch e.State {
+	case "running":
+		if !c.onlyContextNotes(e.UserMessageUUIDs) {
+			c.setBusy()
+		}
+	case "idle", "requires_action":
+		if c.status.Key != "" {
+			c.status = locales.Msg{}
+		}
+		c.changed()
+	}
 }
 
 func formatSessionWritesLost(e event) string {

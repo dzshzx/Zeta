@@ -267,7 +267,7 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	})
 	got := composerOf(t, x.c)
 	if !got.Model.Available || !got.Model.Harness || len(got.Model.Latest) != 1 || got.Model.Latest[0].Value != "opus" ||
-		len(got.Model.Older) != 1 || got.Mode != "plan" || len(got.Modes) != 5 {
+		len(got.Model.Older) != 1 || got.Mode != "plan" || len(got.Modes) != 6 {
 		t.Fatalf("模型 %+v 模式 %q", got.Model, got.Mode)
 	}
 	call[map[string]bool](t, x.c, "composer.model", map[string]any{"value": "opus"})
