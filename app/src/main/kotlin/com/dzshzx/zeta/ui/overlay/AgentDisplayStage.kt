@@ -12,7 +12,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -25,7 +24,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +63,6 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -82,6 +79,7 @@ import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.fill8
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import kotlin.math.hypot
 import kotlinx.coroutines.delay
@@ -283,24 +281,20 @@ private fun StageControls(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        StagePill(
-            label = if (held) Strings.overlayResume() else Strings.overlayTakeOver(),
-            highlighted = held,
-            accent = accent,
-        ) {
-            when (phase) {
-                OverlayPhase.CONTROLLING -> focus.resumeAuto()
-                OverlayPhase.PAUSED -> focus.resume()
-                else -> onTakeOver()
-            }
-        }
-        Spacer(Modifier.width(6.dp))
-        StagePill(
-            label = Strings.overlayFullscreen(),
-            highlighted = false,
-            accent = accent,
-            onClick = onFullscreen,
+        ActionPill(
+            text = if (held) Strings.overlayResume() else Strings.overlayTakeOver(),
+            primary = held,
+            primaryColor = accent,
+            onClick = {
+                when (phase) {
+                    OverlayPhase.CONTROLLING -> focus.resumeAuto()
+                    OverlayPhase.PAUSED -> focus.resume()
+                    else -> onTakeOver()
+                }
+            },
         )
+        Spacer(Modifier.width(6.dp))
+        ActionPill(text = Strings.overlayFullscreen(), onClick = onFullscreen)
     }
 }
 
@@ -374,36 +368,6 @@ private suspend fun AwaitPointerEventScope.followStroke(
         }
     } while (event.changes.any { it.pressed })
     return last to dragged
-}
-
-@Composable
-private fun StagePill(
-    label: String,
-    highlighted: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier =
-            Modifier.height(27.dp)
-                .clip(CircleShape)
-                .background(
-                    // 停着等用户时「继续」是这里的主操作：阶段色实底加反白字（淡底上的阶段色字在深色下读不清）
-                    if (highlighted) accent else colors.secondaryVariant,
-                )
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            color = if (highlighted) colors.onPrimary else colors.onBackground,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-        )
-    }
 }
 
 /** 画面里的触摸光效：点按是两层阻尼水波纹，滑动是流光尾迹。Claude 的和用户接管时的都画。 */

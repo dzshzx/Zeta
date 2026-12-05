@@ -1,10 +1,8 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,12 +22,10 @@ import com.dzshzx.zeta.core.claude.AgyHookEntry
 import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.DropdownPill
+import com.dzshzx.zeta.ui.components.miuix.DropdownField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.FieldLabel
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -40,7 +36,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
@@ -296,7 +291,13 @@ internal fun HookEditorDialog(
                 enabled = !saving,
                 showClearButton = true,
             )
-            HookEventDropdown(value = event, enabled = !saving, onSelect = { event = it })
+            DropdownField(
+                title = Strings.setupAgyHookFieldEvent(),
+                value = event,
+                options = HookEvents,
+                enabled = !saving,
+                onSelect = { event = it },
+            )
             DialogTextField(
                 value = matcher,
                 onValueChange = { matcher = it },
@@ -320,44 +321,6 @@ internal fun HookEditorDialog(
                 hint = Strings.setupAgyHookOptionalHint(),
                 enabled = !saving,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-        }
-    }
-}
-
-@Composable
-private fun HookEventDropdown(value: String, enabled: Boolean, onSelect: (String) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    val entries =
-        remember(value) {
-            listOf(
-                MenuEntry(
-                    items =
-                        HookEvents.map { item ->
-                            MenuItem(
-                                text = item,
-                                selected = item == value,
-                                onClick = { onSelect(item) },
-                            )
-                        },
-                ),
-            )
-        }
-    Column(Modifier.fillMaxWidth()) {
-        FieldLabel(Strings.setupAgyHookFieldEvent(), Modifier.padding(bottom = 4.dp))
-        Box(Modifier.fillMaxWidth()) {
-            DropdownPill(
-                text = value,
-                chevronDescription = Strings.setupAgyHookFieldEvent(),
-                onClick = { if (enabled) expanded = true },
-                cornerRadius = ZetaCorner.M,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            AnchoredMenu(
-                show = expanded && enabled,
-                entries = entries,
-                onDismiss = { expanded = false },
-                coverAnchor = true,
             )
         }
     }

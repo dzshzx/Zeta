@@ -1,25 +1,11 @@
 package com.dzshzx.zeta.ui.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.ZetaInfo
@@ -30,17 +16,19 @@ import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.ProgressCapsule
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -216,64 +204,3 @@ internal fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, 
                 0f,
             )
     }
-
-/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度从左往右填主题色）。 */
-internal enum class CapsuleLook {
-    Idle,
-    Loading,
-}
-
-/**
- * 新版本一行右边的胶囊按钮：两个字或百分比，进行中时从左往右按 [progress] 填主题色。字画两层：底下一层主题色，上面一层白字只露出填了色的那一截，
- * 填充边线压在字中间时，左右两半各自看得清。
- */
-@Composable
-internal fun ProgressCapsule(
-    text: String,
-    look: CapsuleLook,
-    progress: Float,
-    onClick: (() -> Unit)?,
-) {
-    val colors = MiuixTheme.colorScheme
-    val filled = if (look == CapsuleLook.Loading) progress else 0f
-    val clickModifier =
-        if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
-    Box(
-        Modifier.widthIn(min = 72.dp)
-            .height(32.dp)
-            .clip(CircleShape)
-            .background(colors.tertiaryContainer)
-            .drawBehind {
-                drawRect(colors.primary, size = size.copy(width = size.width * filled))
-            }
-            .then(clickModifier),
-        contentAlignment = Alignment.Center,
-    ) {
-        CapsuleText(text, colors.primary)
-        if (filled > 0f) {
-            Box(
-                Modifier.matchParentSize()
-                    .clearAndSetSemantics {}
-                    .drawWithContent {
-                        clipRect(right = size.width * filled) {
-                            this@drawWithContent.drawContent()
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                CapsuleText(text, colors.onPrimary)
-            }
-        }
-    }
-}
-
-@Composable
-private fun CapsuleText(text: String, color: Color) {
-    Text(
-        text = text,
-        modifier = Modifier.padding(horizontal = 14.dp),
-        style = MiuixTheme.textStyles.button,
-        color = color,
-        maxLines = 1,
-    )
-}

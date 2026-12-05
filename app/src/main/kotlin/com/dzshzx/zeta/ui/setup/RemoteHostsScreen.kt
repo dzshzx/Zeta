@@ -30,6 +30,7 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -39,13 +40,12 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.rememberRetained
-import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.DeviceNameDialog
 import com.dzshzx.zeta.ui.settings.DeviceNameRow
 import com.dzshzx.zeta.ui.settings.OwnKeyDialog
 import com.dzshzx.zeta.ui.settings.OwnKeyGroup
-import com.dzshzx.zeta.ui.settings.ValueRow
 import com.dzshzx.zeta.ui.settings.shortFingerprint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers

@@ -90,6 +90,7 @@ fun ActionPill(
     enabled: Boolean = true,
     loading: Boolean = false,
     primary: Boolean = false,
+    primaryColor: Color = MiuixTheme.colorScheme.primary,
 ) {
     val colors = MiuixTheme.colorScheme
     val tint =
@@ -103,7 +104,7 @@ fun ActionPill(
     val background =
         when {
             !primary -> colors.tonalFill
-            enabled && !loading -> colors.primary
+            enabled && !loading -> primaryColor
             else -> colors.disabledPrimaryButton
         }
     PillFrame(

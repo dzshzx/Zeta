@@ -6,7 +6,6 @@ import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,7 +22,6 @@ import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.update.AppUpdates
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -31,7 +29,9 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSection
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -136,12 +136,12 @@ internal fun OpenSourceScreen(onBack: () -> Unit) {
             if (list == null) {
                 item(key = "maven-loading") { PreferenceGroup { item { LoadingRow() } } }
             } else {
-                itemsIndexed(list, key = { _, c -> "m:${c.artifacts.first()}:${c.version}" }) {
-                    index,
-                    component ->
-                    CardListSegment(index, list.size, footerBelow = true) {
-                        ComponentRow(component) { open = component }
-                    }
+                cardSection(
+                    list,
+                    key = { _, c -> "m:${c.artifacts.first()}:${c.version}" },
+                    footerBelow = true,
+                ) { _, component ->
+                    ComponentRow(component) { open = component }
                 }
                 item(key = "maven-footer") {
                     FooterHint(

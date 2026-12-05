@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
@@ -68,6 +69,7 @@ fun MiuixPageScaffold(
     topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
+    bottomBar: (@Composable () -> Unit)? = null,
     isContentScrolled: Boolean = false,
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
@@ -76,6 +78,8 @@ fun MiuixPageScaffold(
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
     // 键盘弹出时页面已经让到键盘上面，导航栏在键盘后面，底部不再留导航栏的高度
     val imeShown = windowFocused && WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val bottomInset = if (imeShown) 0.dp else navBottom
     Scaffold(
         modifier = modifier.fillMaxSize().then(imePadding),
         topBar = {
@@ -88,14 +92,29 @@ fun MiuixPageScaffold(
                 bottomContent = topBarBottomContent,
             )
         },
+        bottomBar = {
+            if (bottomBar != null) {
+                PageBlurHost(pageBackdrop) {
+                    WidePageContent { sidePadding ->
+                        Box(
+                            Modifier.padding(
+                                start = sidePadding,
+                                end = sidePadding,
+                                bottom = bottomInset,
+                            ),
+                        ) {
+                            bottomBar()
+                        }
+                    }
+                }
+            }
+        },
     ) { innerPadding ->
         val layoutDirection = LocalLayoutDirection.current
-        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop)) {
             WidePageContent { sidePadding ->
                 val top = innerPadding.calculateTopPadding() + 12.dp
-                val bottom =
-                    if (imeShown) 0.dp else max(innerPadding.calculateBottomPadding(), navBottom)
+                val bottom = max(innerPadding.calculateBottomPadding(), bottomInset)
                 val start = innerPadding.calculateStartPadding(layoutDirection) + sidePadding
                 val end = innerPadding.calculateEndPadding(layoutDirection) + sidePadding
                 val scope =
@@ -123,6 +142,7 @@ fun MiuixPage(
     topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
+    bottomBar: (@Composable () -> Unit)? = null,
     listState: LazyListState = rememberLazyListState(),
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
@@ -136,6 +156,7 @@ fun MiuixPage(
         topBarStyle = topBarStyle,
         actions = actions,
         topBarBottomContent = topBarBottomContent,
+        bottomBar = bottomBar,
         isContentScrolled = scrolled,
     ) { scope ->
         KeepTopOnPrepend(listState)

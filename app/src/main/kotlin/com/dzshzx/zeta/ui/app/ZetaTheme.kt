@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.app
 
+import android.content.Context
+import android.content.res.Configuration
 import android.util.DisplayMetrics
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -36,6 +38,7 @@ import top.yukonga.miuix.kmp.theme.ThemeController
 fun ZetaTheme(
     darkTheme: Boolean? = null,
     windowBackdrop: Boolean = true,
+    fillMaxSize: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -43,11 +46,45 @@ fun ZetaTheme(
     val settings = remember(context) { Settings.of(context) }
     val activity = remember(context) { context.findActivity() }
     val isDark = darkTheme ?: isSystemInDarkTheme()
+    val (platformDensity, appDensity) =
+        rememberScaledDensity(
+            context = context,
+            configuration = configuration,
+            settings = settings,
+            scaled = activity != null,
+        )
 
-    // —— 界面缩放（照 Eta）：以 densityDpi / 160 为 100% 基准，乘上缩放比例 ——
+    val controller =
+        remember(isDark) {
+            ThemeController(
+                colorSchemeMode = if (isDark) ColorSchemeMode.Dark else ColorSchemeMode.Light,
+            )
+        }
+    CompositionLocalProvider(
+        LocalPlatformDensity provides platformDensity,
+        LocalDensity provides appDensity,
+    ) {
+        MiuixTheme(controller = controller) {
+            CompositionLocalProvider(LocalMiuixBlurEnabled provides windowBackdrop) {
+                ProvideIndicatorClock {
+                    if (fillMaxSize) Box(Modifier.fillMaxSize()) { content() } else content()
+                }
+            }
+        }
+    }
+    if (activity != null) KeepScreenOnWhileRunning(activity, settings)
+}
+
+/** 界面缩放（照 Eta）：以 densityDpi / 160 为 100% 基准，乘上缩放比例；悬浮窗保持系统密度。 */
+@Composable
+private fun rememberScaledDensity(
+    context: Context,
+    configuration: Configuration,
+    settings: Settings,
+    scaled: Boolean,
+): Pair<Density, Density> {
     val initialDensity = remember(context) { context.resources.displayMetrics.density }
     val baseDensity = baseDensity(configuration.densityDpi, initialDensity)
-    val scaled = activity != null
     val targetDensity =
         baseDensity * (if (scaled) normalizeInterfaceScale(settings.interfaceScale) else 1f)
     val platformDensity =
@@ -71,24 +108,7 @@ fun ZetaTheme(
         remember(context, targetDensity, configuration.fontScale, platformDensity) {
             if (scaled) Density(context) else platformDensity
         }
-
-    val controller =
-        remember(isDark) {
-            ThemeController(
-                colorSchemeMode = if (isDark) ColorSchemeMode.Dark else ColorSchemeMode.Light,
-            )
-        }
-    CompositionLocalProvider(
-        LocalPlatformDensity provides platformDensity,
-        LocalDensity provides appDensity,
-    ) {
-        MiuixTheme(controller = controller) {
-            CompositionLocalProvider(LocalMiuixBlurEnabled provides windowBackdrop) {
-                ProvideIndicatorClock { Box(Modifier.fillMaxSize()) { content() } }
-            }
-        }
-    }
-    if (activity != null) KeepScreenOnWhileRunning(activity, settings)
+    return platformDensity to appDensity
 }
 
 /** 100% 缩放的基准密度：densityDpi / 160，配置里没有 densityDpi 时用初始密度。 */

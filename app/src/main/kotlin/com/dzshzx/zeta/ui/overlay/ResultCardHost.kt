@@ -46,8 +46,7 @@ private class ResultCardState {
 /**
  * 一轮结束后屏幕底部的结果卡片（[ResultCard]）的窗口：和顶部胶囊一样挂在 Zeta 的无障碍服务上（TYPE_ACCESSIBILITY_OVERLAY）， 服务连上时
  * [attach]，断开时 [detach]。弹哪一轮、什么时候收起由 TurnAlerts 定（`hub.alerts.resultCard`，见 ResultCardPolicy），
- * 这里只管窗口：贴着屏幕底边，宽同屏（宽屏时收窄居中），高随卡片（卡片报告自己多高，不用 WRAP_CONTENT： ZetaTheme 的 fillMaxSize
- * 会把它撑满整屏），窗口以外的触摸照常落到下面的应用上。 窗口可获焦点，才收得到系统返回（返回关掉卡片）；不接输入法。
+ * 这里只管窗口：贴着屏幕底边，宽同屏（宽屏时收窄居中），高随卡片（WRAP_CONTENT），窗口以外的触摸照常落到下面的应用上。 窗口可获焦点，才收得到系统返回（返回关掉卡片）；不接输入法。
  */
 object ResultCardHost {
     private val main = Handler(Looper.getMainLooper())
@@ -118,8 +117,7 @@ object ResultCardHost {
         val params =
             OverlayWindow.params(
                     width = WindowManager.LayoutParams.MATCH_PARENT,
-                    // 先给 1 像素，卡片量出自己多高再撑开（onContentHeight）
-                    height = 1,
+                    height = WindowManager.LayoutParams.WRAP_CONTENT,
                     gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL,
                 )
                 .apply {
@@ -136,7 +134,14 @@ object ResultCardHost {
                     title = WINDOW_TITLE
                 }
         val window =
-            OverlayWindow(service, OverlayWindow.mainDisplay(service), params) { Content() }
+            OverlayWindow(
+                service,
+                OverlayWindow.mainDisplay(service),
+                params,
+                fillMaxSize = false,
+            ) {
+                Content()
+            }
         measure(window)
         this.window = window
         if (!window.show()) {
@@ -188,16 +193,6 @@ object ResultCardHost {
         if (window.params.width != prevWidth) window.update()
     }
 
-    /** 卡片报告的高度（像素）。这是在布局过程中回调的，窗口参数到下一轮再改。 */
-    private fun onContentHeight(px: Int) {
-        main.post {
-            val window = window ?: return@post
-            if (px <= 0 || window.params.height == px) return@post
-            window.params.height = px
-            window.update()
-        }
-    }
-
     private fun onExitSettled() {
         // 这是在窗口自己的组合里回调的，移除窗口放到下一轮
         main.post {
@@ -243,7 +238,6 @@ object ResultCardHost {
                 maxHeight = state.maxHeight,
                 bottomInset = state.bottomInset,
                 onExitSettled = ::onExitSettled,
-                onHeight = ::onContentHeight,
             )
         }
     }

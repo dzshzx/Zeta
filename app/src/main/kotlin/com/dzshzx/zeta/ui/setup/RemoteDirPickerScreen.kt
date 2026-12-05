@@ -5,7 +5,6 @@ import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,7 +38,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteDirConfirmOutcome
@@ -75,6 +72,8 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSection
+import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -174,6 +173,7 @@ internal fun RemoteDirPickerScreen(
                 onToggleHidden = state::toggleShowHidden,
             )
         },
+        bottomBar = { BottomConfirmBar(enabled = state.canConfirm, onClick = confirm) },
     ) { pageScope ->
         SyncMiuixTopBar(pageScope, listState)
         Box(Modifier.fillMaxSize()) {
@@ -183,7 +183,6 @@ internal fun RemoteDirPickerScreen(
                 subtitle = pickerSubtitle(mode, deviceName),
                 state = state,
                 onLoad = load,
-                onConfirm = confirm,
             )
             UncheckedCwdDialog(
                 hub = hub,
@@ -274,7 +273,6 @@ private fun PickerScaffoldBody(
     subtitle: String,
     state: RemoteDirPickerState,
     onLoad: (RemoteDirRequest?) -> Unit,
-    onConfirm: () -> Unit,
 ) {
     val dir = LocalLayoutDirection.current
     val listPadding =
@@ -282,51 +280,44 @@ private fun PickerScaffoldBody(
             start = pageScope.contentPadding.calculateLeftPadding(dir),
             top = pageScope.contentPadding.calculateTopPadding(),
             end = pageScope.contentPadding.calculateRightPadding(dir),
-            bottom = 12.dp,
+            bottom = pageScope.contentPadding.calculateBottomPadding() + 12.dp,
         )
-    Column(Modifier.fillMaxSize()) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().miuixPageScroll(pageScope),
-                contentPadding = listPadding,
-            ) {
-                item(key = "subtitle") { FooterHint(subtitle) }
-                item(key = "path_bar") {
-                    PathInputBar(
-                        value = state.input,
-                        dirty = state.dirty,
-                        enabled = !state.checking,
-                        onValueChange = state::updateInput,
-                        onSubmit = { onLoad(state.submitInput()) },
-                    )
-                }
-                if (state.shortcuts.isNotEmpty()) {
-                    item(key = "shortcuts") {
-                        ShortcutChipsRow(
-                            shortcuts = state.shortcuts,
-                            enabled = !state.checking,
-                            onSelect = { onLoad(state.beginLoad(it)) },
-                        )
-                    }
-                }
-                pickerBodyItems(
-                    state = state,
-                    onGoUp = { onLoad(state.goUp()) },
-                    onEnter = { name -> onLoad(state.enter(name)) },
-                    onRetry = { onLoad(state.reload()) },
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().miuixPageScroll(pageScope),
+            contentPadding = listPadding,
+        ) {
+            item(key = "subtitle") { FooterHint(subtitle) }
+            item(key = "path_bar") {
+                PathInputBar(
+                    value = state.input,
+                    dirty = state.dirty,
+                    enabled = !state.checking,
+                    onValueChange = state::updateInput,
+                    onSubmit = { onLoad(state.submitInput()) },
                 )
             }
-            VerticalScrollBar(
-                adapter = rememberScrollBarAdapter(listState),
-                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
-                trackPadding = listPadding,
+            if (state.shortcuts.isNotEmpty()) {
+                item(key = "shortcuts") {
+                    ShortcutChipsRow(
+                        shortcuts = state.shortcuts,
+                        enabled = !state.checking,
+                        onSelect = { onLoad(state.beginLoad(it)) },
+                    )
+                }
+            }
+            pickerBodyItems(
+                state = state,
+                onGoUp = { onLoad(state.goUp()) },
+                onEnter = { name -> onLoad(state.enter(name)) },
+                onRetry = { onLoad(state.reload()) },
             )
         }
-        BottomConfirmBar(
-            enabled = state.canConfirm,
-            bottomInset = pageScope.contentPadding.calculateBottomPadding(),
-            onClick = onConfirm,
+        VerticalScrollBar(
+            adapter = rememberScrollBarAdapter(listState),
+            modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight(),
+            trackPadding = listPadding,
         )
     }
 }
@@ -538,10 +529,13 @@ private fun LazyListScope.folderListItems(
             }
         }
     }
-    itemsIndexed(entries, key = { index, entry -> "d$index:${entry.name}" }) { index, entry ->
-        CardListSegment(index = offset + index, count = count) {
-            Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
-        }
+    cardSection(
+        entries,
+        key = { index, entry -> "d$index:${entry.name}" },
+        leading = offset,
+        total = count,
+    ) { _, entry ->
+        Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
     }
     if (entries.isEmpty()) {
         item(key = "empty") {
@@ -586,12 +580,13 @@ private fun UnreachableGroup(reason: String, onRetry: () -> Unit) {
 }
 
 @Composable
-private fun BottomConfirmBar(enabled: Boolean, bottomInset: Dp, onClick: () -> Unit) {
+private fun BottomConfirmBar(enabled: Boolean, onClick: () -> Unit) {
     Box(
         modifier =
             Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .padding(top = 8.dp, bottom = bottomInset + 12.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .glassFloatSurface(ZetaCorner.L)
+                .padding(8.dp),
     ) {
         ButtonBar(
             ButtonBarAction(

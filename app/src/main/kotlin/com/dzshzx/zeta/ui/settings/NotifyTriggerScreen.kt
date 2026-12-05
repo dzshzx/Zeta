@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,6 +43,7 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -61,7 +61,9 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSection
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberJsonState
 import java.text.Collator
@@ -865,10 +867,13 @@ private fun LazyListScope.appCard(
         item(key = "$key:head") {
             CardListSegment(0, count, footerBelow = footer != null) { ManualRow(cards, prefill) }
         }
-    itemsIndexed(entries, key = { _, entry -> "$key:${entry.packageName}" }) { index, entry ->
-        CardListSegment(index + offset, count, footerBelow = footer != null) {
-            AppRow(entry, cards)
-        }
+    cardSection(
+        entries,
+        key = { _, entry -> "$key:${entry.packageName}" },
+        leading = offset,
+        footerBelow = footer != null,
+    ) { _, entry ->
+        AppRow(entry, cards)
     }
     if (footer != null) item(key = "$key:footer") { FooterHint(summary = footer) }
 }

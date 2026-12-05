@@ -1,9 +1,17 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -12,7 +20,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.VerticalDivider
 
-// Miuix 没有的几种设置行和编辑页的输入项：编辑页里的一个输入框、右边带竖线和开关的行、开关在转圈的行。
+// Miuix 没有的几种设置行和输入项：编辑页里的一个输入框、对话框表单里的下拉选择、右边带竖线和开关的行、开关在转圈的行。
 
 /**
  * 编辑页里的一个输入项（照 Eta 角色编辑页的 CharacterTextField）：分类小标题 [title]、直接放在页面上的输入框、下面的说明 [footer]。
@@ -109,4 +117,54 @@ fun SwitchLoadingPreference(
         onClick = if (isLoading || !enabled) null else ({ onCheckedChange(!checked) }),
         enabled = enabled,
     )
+}
+
+/**
+ * 对话框表单里从固定几项里选一项的输入项：上面是和 [DialogTextField] 同款的小标题 [title]，下面是撑满一行的下拉入口（[DropdownPill]），点开的菜单
+ * 盖在入口上，当前值 [value] 打勾。[enabled] 为 false 时点了不展开。
+ */
+@Composable
+fun DropdownField(
+    title: String,
+    value: String,
+    options: List<String>,
+    onSelect: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val select by rememberUpdatedState(onSelect)
+    val entries =
+        remember(value, options) {
+            listOf(
+                MenuEntry(
+                    items =
+                        options.map { item ->
+                            MenuItem(
+                                text = item,
+                                selected = item == value,
+                                onClick = { select(item) },
+                            )
+                        },
+                ),
+            )
+        }
+    Column(modifier.fillMaxWidth()) {
+        FieldLabel(title, Modifier.padding(bottom = 4.dp))
+        Box(Modifier.fillMaxWidth()) {
+            DropdownPill(
+                text = value,
+                chevronDescription = title,
+                onClick = { if (enabled) expanded = true },
+                cornerRadius = ZetaCorner.M,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnchoredMenu(
+                show = expanded && enabled,
+                entries = entries,
+                onDismiss = { expanded = false },
+                coverAnchor = true,
+            )
+        }
+    }
 }
