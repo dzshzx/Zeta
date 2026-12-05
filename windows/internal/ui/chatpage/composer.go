@@ -46,9 +46,7 @@ func (a *Page) composer(c *ui.Context, p *chatPane) {
 				if tk.Key != ui.KeyEnter || tk.Mods != 0 {
 					return false // Shift+Enter 换行
 				}
-				if a.send(tk.Text()) {
-					tk.SetText("")
-				}
+				a.sendWith(tk.Text(), func() { tk.SetText("") })
 				return true
 			})
 		insertPending(in, p)
@@ -86,9 +84,7 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				})
 			}
 			widget.SendButton(c, locales.ComposerSend(), ready && sendable(p, p.draft)).OnClick(func() {
-				if a.send(p.draft) {
-					p.draft = ""
-				}
+				a.sendWith(p.draft, func() { p.draft = "" })
 			})
 		})
 	})
@@ -239,18 +235,28 @@ func thumbTile(c *ui.Context, thumb *ui.Bitmap, label, tooltip string, overlay f
 
 // send 处理裸设置命令，或发出输入框里的 text 和待发的附件：没东西可发、对话没打开或起不了进程时不发，返回 false（输入框不清）。
 // 发出去的附件从输入栏拿掉；没发出去时原因显示在输入栏上方，字和附件放回输入栏。
-func (a *Page) send(text string) bool {
+func (a *Page) send(text string) bool { return a.sendWith(text, nil) }
+
+// sendWith 在校验通过、发起异步发送之前先调用 clear 清空输入框，避免发送同步失败回填后又被外层清空。
+func (a *Page) sendWith(text string, clear func()) bool {
 	p := a.pane
 	if p == nil || p.src.Conv == nil || p.src.CwdProblem != "" || !sendable(p, text) {
 		return false
 	}
 	if p.acts.editing != nil {
-		return a.submitEdit(p, text)
+		return a.submitEdit(p, text, clear)
 	}
 	if cmd := settingsCommand(p, text); cmd != "" {
-		return a.shell.OpenDeviceSettings(p.src.Backend, p.tool(), cmd == chat.PermissionsCommand, a.chatCwd(p))
+		ok := a.shell.OpenDeviceSettings(p.src.Backend, p.tool(), cmd == chat.PermissionsCommand, a.chatCwd(p))
+		if ok && clear != nil {
+			clear()
+		}
+		return ok
 	}
 	m := coreapi.Message{Text: text, Images: p.att.pictures(), Files: p.att.entries()}
+	if clear != nil {
+		clear()
+	}
 	p.att.clear()
 	p.list.ScrollToEnd()
 	p.failed = nil

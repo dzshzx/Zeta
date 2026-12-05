@@ -35,9 +35,10 @@ type msgActions struct {
 
 // edit 是正在编辑的那条用户消息、它之后还有几轮，和开始编辑前输入栏里的（取消编辑时放回去）。
 type edit struct {
-	user  items.Item
-	later int
-	saved composerSnapshot
+	user       items.Item
+	later      int
+	saved      composerSnapshot
+	submitting bool
 }
 
 // confirmKind 是等确认的是哪样操作。
@@ -246,23 +247,39 @@ func (p *chatPane) cancelEdit() {
 }
 
 // submitEdit 发出改好的消息（输入栏的 text 和附件）：剪掉被编辑的那条和之后的，再发它。现在还不能改（这一轮没结束之类）时
-// 不发，返回 false，字留在输入栏。
-func (a *Page) submitEdit(p *chatPane, text string) bool {
+// 不发，返回 false，字留在输入栏。等发送成功再清理编辑态，失败时保持编辑态与编辑前暂存的草稿。
+func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
+	editing := p.acts.editing
+	if editing == nil || editing.submitting {
+		return false
+	}
 	if !p.connected || !p.state.CanRewind {
 		p.failed = clientlocales.Err(locales.MessageWaitRound)
 		return false
 	}
-	target := p.acts.editing.user.ID
+	target := editing.user.ID
 	m := coreapi.Message{Text: text, Images: p.att.pictures(), Files: p.att.entries()}
+	if clear != nil {
+		clear()
+	}
 	p.att.clear()
-	p.acts.editing = nil
+	editing.submitting = true
 	p.list.ScrollToEnd()
 	p.failed = nil
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Rewrite(ctx, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
-	}, func(err error) {
-		p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
-		p.putBack(m)
+	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+		err := conv.Rewrite(ctx, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
+		return func() {
+			if p.acts.editing != editing {
+				return
+			}
+			editing.submitting = false
+			if err != nil {
+				p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)
+				p.putBack(m)
+				return
+			}
+			p.acts.editing = nil
+		}
 	})
 	return true
 }

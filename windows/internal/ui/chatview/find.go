@@ -323,8 +323,13 @@ func markSource(t *findText, ms []Match, cur int) (string, int) {
 		text string
 		open bool
 	}
+	type codeWrap struct {
+		src, end int
+		current  bool
+	}
 	var ins []insert
-	wrapped := map[int]bool{} // 包过的行内代码（按原文的起点）
+	var codes []codeWrap
+	codeIdx := map[int]int{} // 已命中的行内代码（按原文起点索引到 codes）
 	wrap := func(from, to int, current bool) {
 		open, end := "<mark>", "</mark>"
 		if current {
@@ -341,13 +346,20 @@ func markSource(t *findText, ms []Match, cur int) (string, int) {
 			lo, hi := max(m.Start, p.at), min(m.End, p.at+p.n)
 			switch {
 			case lo >= hi:
-			case p.code && !wrapped[p.src]:
-				wrapped[p.src] = true
-				wrap(p.src, p.srcEnd, i == cur)
+			case p.code:
+				if idx, ok := codeIdx[p.src]; ok {
+					codes[idx].current = codes[idx].current || i == cur
+				} else {
+					codeIdx[p.src] = len(codes)
+					codes = append(codes, codeWrap{src: p.src, end: p.srcEnd, current: i == cur})
+				}
 			case p.exact:
 				wrap(p.src+lo-p.at, p.src+hi-p.at, i == cur)
 			}
 		}
+	}
+	for _, c := range codes {
+		wrap(c.src, c.end, c.current)
 	}
 	// 按位置从前往后写；同一处先收尾再开头，得到 </mark><mark>，不会搅在一起
 	slices.SortStableFunc(ins, func(a, b insert) int {

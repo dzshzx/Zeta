@@ -165,7 +165,7 @@ func (s *mcpPanel) mark(name string, on bool) {
 	delete(s.busy, name)
 }
 
-// settle 套上对服务器 name 的一次操作的结果：成了整份换上 servers，没成时记下原因。
+// settle 套上对服务器 name 的一次操作的结果：成了整份换上 servers 并清理各行旧报错，没成时记下原因。
 func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 	if err != nil {
 		if s.rowFailed == nil {
@@ -174,7 +174,7 @@ func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 		s.rowFailed[name] = err
 		return
 	}
-	s.servers = servers
+	s.servers, s.rowFailed = servers, nil
 }
 
 // mcpDialog 画开着的 MCP 面板：列表或登录视图。

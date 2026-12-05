@@ -151,6 +151,67 @@ func TestEditAndResend(t *testing.T) {
 	f.see(t, "发送失败：现在不能改：等这一轮结束、回应完等着的请求再试")
 }
 
+// 编辑消息提交失败时，保持编辑态与编辑前暂存的原草稿：再次发送仍走 conv.rewrite，取消编辑能还原原草稿。
+func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
+	f := openedForActions(t)
+	f.click(t, "消息")
+	f.tt.Type("还没发的原草稿")
+	if err := f.tt.RightClick("看看有什么文件"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	f.app.pane.draft = "改后的提问"
+	f.tt.Frame()
+
+	f.failOn("conv.rewrite", "网络暂时中断")
+	f.click(t, "发送")
+	f.see(t, "发送失败：网络暂时中断", "编辑消息")
+	if f.app.pane.acts.editing == nil {
+		t.Fatal("提交失败后丢失了编辑态")
+	}
+	if f.app.pane.draft != "改后的提问" {
+		t.Fatalf("提交失败后输入栏 = %q，期望回填改后的提问", f.app.pane.draft)
+	}
+
+	// 取消编辑应能找回编辑前的原草稿
+	f.click(t, "取消编辑")
+	if f.app.pane.draft != "还没发的原草稿" || f.app.pane.acts.editing != nil {
+		t.Fatalf("取消编辑后未还原原草稿：draft=%q editing=%v", f.app.pane.draft, f.app.pane.acts.editing)
+	}
+
+	// 再次进入编辑，先失败再重试成功：第二次发送仍应走 conv.rewrite 而非 conv.send
+	if err := f.tt.RightClick("看看有什么文件"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tt.ChooseMenuItem("编辑"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	f.app.pane.draft = "重试后的提问"
+	f.tt.Frame()
+	f.failOn("conv.rewrite", "临时失败")
+	f.click(t, "发送")
+	f.link().Took()
+	if f.app.pane.acts.editing == nil {
+		t.Fatal("失败后应保持编辑态")
+	}
+
+	f.failWith("conv.rewrite", nil)
+	f.click(t, "发送")
+	if got := f.sent("conv.rewrite"); len(got) != 1 || got[0] != `{"conv":"w1","target":"u-2","text":"重试后的提问"}` {
+		t.Fatalf("重试应走 conv.rewrite：%v", got)
+	}
+	if got := f.sent("conv.send"); len(got) != 0 {
+		t.Fatalf("重试不应变成发新消息 conv.send：%v", got)
+	}
+	if f.app.pane.acts.editing != nil {
+		t.Fatal("重试成功后未清理编辑态")
+	}
+}
+
 // 编辑带图的消息：会话记录里的图取回来放进输入栏，发出时一起带上。
 func TestEditBringsBackImages(t *testing.T) {
 	f := openedForActions(t)

@@ -129,6 +129,28 @@ func TestMCPPanelListsAndActs(t *testing.T) {
 	f.notSee(t, "github")
 }
 
+// 任一服务器操作成功并整份替换 servers 后，应清理其他行残留的旧报错。
+func TestMCPSettleClearsOtherRowErrors(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	m := f.fakeMCP()
+	f.openMCPPanel(t)
+
+	// 先让 local-db 重连失败，界面出现它的行级报错
+	m.fail["conv.mcp_reconnect"] = hubtest.Refuse("重连没成：connection refused", "errMcpFailed")
+	f.click(t, "重连")
+	f.see(t, "重连没成：connection refused")
+
+	// 接着操作 github 成功，返回整份最新状态：local-db 的旧报错应一并清除
+	m.answers["conv.mcp_toggle"] = mcpWith("github", coreapi.MCPServer{Name: "github", Status: "disabled", Action: coreapi.MCPActionToggle, Summary: "已关闭 · 用户级"})
+	f.clickRole(t, ui.RoleSwitch, "github")
+	f.see(t, "已关闭 · 用户级")
+	f.notSee(t, "重连没成：connection refused")
+	if len(f.app.pane.mcp.rowFailed) != 0 {
+		t.Fatalf("操作成功后 rowFailed 未清空：%v", f.app.pane.mcp.rowFailed)
+	}
+}
+
 // 列表为空时说一句。
 func TestMCPPanelEmpty(t *testing.T) {
 	f := newChatFixture(t)

@@ -113,7 +113,7 @@ func (p *Page) releaseSection(c *ui.Context, st update.Status) {
 		l.Row(row)
 		if st.Step == update.Downloading {
 			l.Custom(func() {
-				widget.ProgressBar(c, float32(st.Done)/float32(m.MSI.Size), ui.Color{}, locales.AboutDownloadProgress()).Grow(1)
+				widget.ProgressBar(c, downloadProgress(st.Done, m.MSI.Size), ui.Color{}, locales.AboutDownloadProgress()).Grow(1)
 			})
 		}
 	})
@@ -221,6 +221,17 @@ func (p *Page) license(l *widget.List, key, title string, text func() string) {
 		})
 	})
 	p.open[key] = open
+}
+
+// downloadProgress 把已下载字节数换算成 0 到 1 的进度；总大小未知（<=0）时返回 0，避免除零。
+func downloadProgress(done, total int64) float32 {
+	if total <= 0 || done <= 0 {
+		return 0
+	}
+	if done >= total {
+		return 1
+	}
+	return float32(done) / float32(total)
 }
 
 // formatBytes 把字节数写成 12.3 MB 这样。

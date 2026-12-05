@@ -38,6 +38,7 @@ type swarmView struct {
 	msgList             ui.ListState
 	loadingEarlier      bool
 	earlierError        string
+	locateReq           int
 	locateError         string
 	pendingScrollSeq    int
 	highlightSeq        int

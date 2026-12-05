@@ -160,6 +160,28 @@ func TestAvailable(t *testing.T) {
 	}
 }
 
+func TestDownloadProgressZeroSize(t *testing.T) {
+	m := manifest()
+	m.MSI.Size = 0
+	_, u, _, tt := newPage(release, update.Status{
+		Phase:    update.Available,
+		Step:     update.Downloading,
+		Manifest: m,
+	})
+	tt.Frame()
+	if bar, ok := tt.AccessByRole(ui.RoleProgress, "下载进度"); !ok || bar.Now != 0 {
+		t.Fatalf("总大小为 0、已下 0 时进度 %+v, found %v", bar, ok)
+	}
+	u.status.Done = 1024
+	tt.Frame()
+	if bar, ok := tt.AccessByRole(ui.RoleProgress, "下载进度"); !ok || bar.Now != 0 {
+		t.Fatalf("总大小为 0、已下 1024 时进度 %+v, found %v", bar, ok)
+	}
+	if got := downloadProgress(20, 10); got != 1 {
+		t.Fatalf("超额下载进度 = %v, 期望 1", got)
+	}
+}
+
 func TestLicenses(t *testing.T) {
 	_, _, _, tt := newPage(release, update.Status{})
 	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v0.11.1", "主机端 zeta-helper 依赖的组件"} {

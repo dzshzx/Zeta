@@ -15,7 +15,7 @@ import (
 )
 
 // userMessage 画用户发的一条消息（第 row 个条目），靠右：带的图（最多四张缩略图，只有一张时大些）、附带的文件和文字气泡。
-// 缩略图画出来了的图片文件（图的 Original）不再画文件小标签。
+// 已附在图片里的图片文件（图的 Original）不再画文件小标签。
 func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 	shown := it.Images[:min(len(it.Images), 4)]
 	ui.Column(c).FillWidth().AlignItems(ui.End).Gap(6).Padding(16, 0, 6, 0).Children(func() {
@@ -32,7 +32,7 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 			})
 		}
 		for _, f := range it.Files {
-			if !slices.ContainsFunc(shown, func(im items.Image) bool { return im.Original == f }) {
+			if !slices.ContainsFunc(it.Images, func(im items.Image) bool { return im.Original == f }) {
 				fileChip(c, f)
 			}
 		}

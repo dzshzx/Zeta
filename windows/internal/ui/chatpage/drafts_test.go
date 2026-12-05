@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/attach"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -290,5 +291,73 @@ func TestDraftTracksInPlaceFileUploadEntry(t *testing.T) {
 	saved := drafts.Decode(draftsOnDisk(t, f))
 	if len(saved) != 1 || len(saved[0].Files) != 1 || saved[0].Files[0].Entry != pending.entry {
 		t.Fatalf("上传完成后草稿未更新：%+v", saved)
+	}
+}
+
+// 恢复草稿的后台读图回调晚到时，若中途已发送消息或进入编辑模式，不得将旧草稿图片混入当前输入栏，且 loading 计数应归零。
+func TestRestoreDraftIgnoresStaleAsyncCallback(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	f.click(t, "消息")
+	f.tt.Type("带图草稿")
+	jpeg := picture(24, 24, color.NRGBA{0x28, 0x78, 0xDC, 255}, color.NRGBA{0xFA, 0xD2, 0x78, 255})
+	f.app.pane.att.images = append(f.app.pane.att.images, &draftImage{id: f.app.pane.att.id(), image: coreapi.Image{MediaType: "image/png", Data: jpeg}})
+	f.tt.Frame()
+	f.tt.Advance(draftSaveDelay)
+	f.app.SaveDrafts()
+
+	// 清空内存快照，强迫再次打开会话时走盘上 restoreDraft 异步读图
+	f.newChat(t)
+	delete(f.app.draftBook().live, "s1")
+	delete(f.app.draftBook().liveOn, "s1")
+
+	var pending []func()
+	origPost := f.app.post
+	f.app.post = func(fn func()) { pending = append(pending, fn) }
+	t.Cleanup(func() { f.app.post = origPost })
+
+	// 场景 1：中途发送消息后，晚到的 restoreDraft 回调不得污染输入栏
+	f.click(t, "修登录页")
+	if len(pending) == 0 || f.app.pane.att.loading != 1 {
+		t.Fatalf("应已发起 restoreDraft 异步读图：pending=%d loading=%d", len(pending), f.app.pane.att.loading)
+	}
+	if !f.app.send("先发一条新消息") {
+		t.Fatal("发送失败")
+	}
+	for _, fn := range pending {
+		fn()
+	}
+	pending = nil
+	if f.app.pane.att.loading != 0 {
+		t.Fatalf("回调后 loading 应归零，实际 %d", f.app.pane.att.loading)
+	}
+	if len(f.app.pane.att.images) != 0 {
+		t.Fatalf("已发送消息后，晚到的草稿图片不应混入输入栏：%d 张", len(f.app.pane.att.images))
+	}
+
+	// 场景 2：中途进入编辑模式后，晚到的 restoreDraft 回调同样不得混入输入栏
+	f.app.post = origPost
+	f.click(t, "消息")
+	f.tt.Type("第二份带图草稿")
+	f.app.pane.att.images = append(f.app.pane.att.images, &draftImage{id: f.app.pane.att.id(), image: coreapi.Image{MediaType: "image/png", Data: jpeg}})
+	f.tt.Frame()
+	f.tt.Advance(draftSaveDelay)
+	f.app.SaveDrafts()
+	f.newChat(t)
+	delete(f.app.draftBook().live, "s1")
+	delete(f.app.draftBook().liveOn, "s1")
+
+	f.app.post = func(fn func()) { pending = append(pending, fn) }
+	f.click(t, "修登录页")
+	f.push(`"can_rewind":true`)
+	f.app.beginEdit(f.app.pane, items.Item{ID: "u-2", Kind: items.User, Text: "编辑原文", Rewindable: true}, 1)
+	for _, fn := range pending {
+		fn()
+	}
+	if f.app.pane.att.loading != 0 {
+		t.Fatalf("编辑态回调后 loading 应归零，实际 %d", f.app.pane.att.loading)
+	}
+	if len(f.app.pane.att.images) != 0 {
+		t.Fatalf("进入编辑态后，晚到的草稿图片不应混入输入栏：%d 张", len(f.app.pane.att.images))
 	}
 }
