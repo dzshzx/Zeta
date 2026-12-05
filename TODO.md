@@ -48,16 +48,6 @@
 - [ ] **`new` 请求返回成功但缺少对话 ID 时，空白新对话的「正在打开」标记不会复位。** 仅通过读代码发现：在 Android 与中枢对设备列表状态不一致的边界下，若 `new` 返回成功但缺少对话 ID，`Conversation` 的 `blankOpening` 会一直保持为 `true`，直到首份设备快照换上新的空白对话才被清除。先核实实际触发边界，并确定由中枢保证返回 ID 还是在客户端复位 `blankOpening`（可与「排队」中「手机版对『聊天窗格当前是哪个对话』只保留一处状态维护」一并考虑）。
 - [ ] **读取配置失败后不会自动重试。** 仅通过读代码发现，尚未在设备上验证：聊天页的 `refreshClaudeDefaults` 在本机 Debian 上读取失败后，必须等到可用状态、设备或引擎发生变化才会重读（首份设备快照只为不依赖 Debian 的直连设备补读一次）；设置里的几个页面（如 `HostSettingsScreen`）读取失败后，需要退出并重新进入页面才会重读。先在设备上确认失败时的实际表现，再确定重试时机或交互方案。
 
-### Android 界面审查读代码发现的功能缺陷
-
-下面几条来自一次 Android 界面审查，都是读代码和看截图得出的，还没逐条在设备上复现。动手前先在当前代码上确认问题还在，再定改法。
-
-- [ ] **模型切换弹窗盖在顶栏上，内容多时伸到底栏下面。** 做法：锚在触发控件下方并限高。
-- [ ] **看图页图片没下完时没有加载提示。** `ImageViewer.kt`。
-- [ ] **只含图片或文件的用户消息长按没有菜单。** `ChatItems.kt`。
-- [ ] **协同看板转屏后，当前标签页、频道筛选和打开的成员详情会丢。** `SwarmBoardScreen.kt` 中 `memberFilter` 已用 `rememberSaveable`、`rememberLazyListState()` 也会保留滚动位置，但 `SwarmBoardUiState`（含 `tab`、`channelFilter`、`terminatedExpanded`、`followingLatest` 等）和 `openedMember` 仍用 `remember`。
-- [ ] **聊天页横屏时没有避开屏幕挖孔。** `ChatScreen.kt`。
-
 ## 排队
 
 以下三条涉及核心取图协议（`sessions.image` / `images.file`）、`ArtifactsScreen.kt` 与三端图片缓存（「聊天里按路径引用的图片被覆写后，仍显示旧图」「正常渲染产物文档中嵌入的图片」「MCP 工具返回结果里的图片无法在聊天中显示」），按顺序依次做，不要并行修改（「先核实」中的产物页长条缩略图模糊项核实后也应与本组错开）。
