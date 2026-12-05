@@ -79,7 +79,14 @@ class ZetaRecognitionServiceTest {
         pm.addIntentFilterForService(component, IntentFilter(RecognitionService.SERVICE_INTERFACE))
     }
 
+    /** 像基类的 Handler 那样在主线程上调用回调，再把主线程排着的消息跑完。 */
     private fun call(name: String, vararg args: Any) {
+        invoke(name, *args)
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** 只调用回调，不跑主线程排着的消息。 */
+    private fun invoke(name: String, vararg args: Any) {
         val types = args.map {
             if (it is Intent) Intent::class.java else RecognitionService.Callback::class.java
         }
@@ -88,7 +95,6 @@ class ZetaRecognitionServiceTest {
             .getDeclaredMethod(name, *types.toTypedArray())
             .apply { isAccessible = true }
             .invoke(service, *args)
-        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private val downstream: ShadowSpeechRecognizer
@@ -182,6 +188,31 @@ class ZetaRecognitionServiceTest {
         call("onCancel", caller.callback)
         assertTrue(downstream.isDestroyed)
         assertEquals(emptyList<String>(), caller.events)
+    }
+
+    @Test
+    fun destroyRightAfterStartLeavesNoLiveDownstream() {
+        install(ComponentName("com.example.asr", "com.example.asr.AsrService"))
+        val caller = Caller()
+        // 系统把开始送到主线程后、主线程还没轮到别的消息时，服务就被销毁了
+        invoke("onStartListening", request, caller.callback)
+        controller.destroy()
+        shadowOf(Looper.getMainLooper()).idle()
+        val latest = ShadowSpeechRecognizer.getLatestSpeechRecognizer()
+        assertTrue(
+            "销毁以后不能留下还活着的下游",
+            latest == null || Shadow.extract<ShadowSpeechRecognizer>(latest).isDestroyed,
+        )
+    }
+
+    @Test
+    fun aStartArrivingAfterDestroyCreatesNothing() {
+        install(ComponentName("com.example.asr", "com.example.asr.AsrService"))
+        controller.destroy()
+        val caller = Caller()
+        call("onStartListening", request, caller.callback)
+        assertEquals(null, ShadowSpeechRecognizer.getLatestSpeechRecognizer())
+        assertEquals(listOf("onError:${SpeechRecognizer.ERROR_CLIENT}"), caller.events)
     }
 
     @Test

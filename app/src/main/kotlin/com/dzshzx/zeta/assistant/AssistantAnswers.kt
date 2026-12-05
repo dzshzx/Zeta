@@ -78,6 +78,7 @@ internal fun ReplyArea(
     // 整个回答区共用一个 Markdown 缓存，回答区存活期间不换
     val cache = remember { StreamingMarkdownStateCache() }
     val view = reply()
+    DiscardFinishedAnswers(cache, view?.entries)
     val follow = rememberFollowBottom(scroll, active = view?.busy == true)
     val questions = view?.questions ?: 0
     LaunchedEffect(questions) { follow.resume() }
@@ -120,6 +121,24 @@ internal fun ReplyArea(
             AccentTextButton(Strings.assistantContinueInZeta(), onOpen)
         }
     }
+}
+
+/**
+ * 回答答完、逐字显现收尾以后，把它的流式状态从 [cache] 里清掉：清掉了回答才换成可选中的静态视图，不清的话一直走流式分支， 条目重组或回收后还会先显示一段流式视图。正在流式输出的回答留着。
+ */
+@Composable
+internal fun DiscardFinishedAnswers(
+    cache: StreamingMarkdownStateCache,
+    entries: List<ReplyEntry>?,
+) {
+    // 按值比较：逐字增长时集合不变，清理协程不重启
+    val streaming =
+        remember(entries) {
+            entries.orEmpty().mapNotNullTo(HashSet()) {
+                (it as? ReplyEntry.Answer)?.item?.takeIf { answer -> answer.streaming }?.id
+            }
+        }
+    LaunchedEffect(cache, streaming) { cache.discardWhenUnused(streaming) }
 }
 
 @Composable

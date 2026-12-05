@@ -4,7 +4,13 @@ import android.app.Application
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
@@ -14,6 +20,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
@@ -130,6 +138,98 @@ class AssistantScreenTest {
         compose.onNodeWithText("设置").performTouchInput { click(Offset(1f, 1f)) }
         assertEquals("点屏幕行不关", 0, dismissed)
         compose.onRoot().performTouchInput { click(Offset(centerX, 40f)) }
+        assertEquals(1, dismissed)
+    }
+
+    /** 建议列表：每次组合都是新的一份（和调用方一样），记下建议行读了它几次。 */
+    private class CountingSuggestions(
+        private val items: List<String>,
+        private val reads: IntArray,
+    ) : java.util.AbstractList<String>() {
+        override val size: Int
+            get() = items.size
+
+        override fun get(index: Int): String = items[index]
+
+        override fun isEmpty(): Boolean {
+            reads[0]++
+            return items.isEmpty()
+        }
+    }
+
+    @Test
+    fun streamingTheAnswerSkipsTheSuggestionRow() {
+        val reads = IntArray(1)
+        var answer by mutableStateOf("答")
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                AssistantScreen(
+                    screen = ScreenChip("设置", null, removed = false),
+                    reply =
+                        AssistantReplies.view(
+                            listOf(UserItem("u1", "问"), AnswerItem("a1", answer, streaming = true)),
+                            busy = true,
+                            waitingFor = null,
+                        ),
+                    draft = remember { TextFieldState() },
+                    suggestions = CountingSuggestions(listOf("这页讲了什么", "总结要点"), reads),
+                    sending = false,
+                    problem = null,
+                    visible = true,
+                    onSend = {},
+                    onToggleScreen = {},
+                    onOpen = {},
+                    onDismiss = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        val before = reads[0]
+        repeat(5) {
+            answer += "字"
+            compose.waitForIdle()
+        }
+        compose.onNodeWithText("答字字字字字", substring = true).assertExists()
+        assertEquals("流式出字时建议行不重组", before, reads[0])
+    }
+
+    @Test
+    fun idleDragThresholdFollowsDensityChanges() {
+        var density by mutableStateOf(0.5f)
+        compose.setContent {
+            // ZetaTheme 自己按界面缩放提供密度，测试的密度要放在它里面
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalDensity provides Density(density)) {
+                    AssistantScreen(
+                        screen = ScreenChip("设置", null, removed = false),
+                        reply = null,
+                        draft = remember { TextFieldState() },
+                        suggestions = emptyList(),
+                        sending = false,
+                        problem = null,
+                        visible = true,
+                        onSend = {},
+                        onToggleScreen = {},
+                        onOpen = { opened++ },
+                        onDismiss = { dismissed++ },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        // 密度换成 1 以后下拉关闭要拖 96dp = 96 像素；拖 70 像素不够（按旧密度 0.5 算的 48 像素就够了）
+        density = 1f
+        compose.waitForIdle()
+        compose.onNodeWithText("设置").performTouchInput {
+            swipe(center, center + Offset(0f, 70f), durationMillis = 300)
+        }
+        compose.waitForIdle()
+        assertEquals(0, dismissed)
+        // 再多拖一些，过了 96 像素就关
+        compose.onNodeWithText("设置").performTouchInput {
+            swipe(center, center + Offset(0f, 130f), durationMillis = 300)
+        }
+        compose.waitForIdle()
         assertEquals(1, dismissed)
     }
 
