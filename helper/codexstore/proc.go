@@ -1,0 +1,96 @@
+package codexstore
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// Holder 表示通过 /proc 识别到的正在运行的 Codex 会话进程。
+type Holder struct {
+	PID        int
+	Session    string
+	Entrypoint string
+}
+
+// IsCodexSessionCmdline 判断命令行 argv 是否为活着的 Codex 会话进程（交互式 codex、codex app-server、zeta-helper codex-bridge），
+// 排除短命令（--version、help、login、mcp、features、completion）。
+func IsCodexSessionCmdline(argv []string) bool {
+	if len(argv) == 0 {
+		return false
+	}
+	base := filepath.Base(argv[0])
+	// zeta-helper codex-bridge
+	if strings.HasPrefix(base, "zeta-helper") && len(argv) >= 2 && argv[1] == "codex-bridge" {
+		return true
+	}
+	if base != "codex" && !strings.HasPrefix(base, "codex-") {
+		return false
+	}
+	for i := 1; i < len(argv); i++ {
+		arg := argv[i]
+		switch arg {
+		case "-V", "--version", "-h", "--help", "help", "login", "logout", "mcp", "features", "completion", "generate-ts", "generate-json-schema":
+			return false
+		case "app-server", "resume":
+			return true
+		}
+	}
+	return true
+}
+
+// SessionIDFromCmdline 尝试从 codex 命令行参数中提取显式恢复的会话号（--resume <id> 或 resume <id>）。
+func SessionIDFromCmdline(argv []string) string {
+	for i := 1; i < len(argv)-1; i++ {
+		if argv[i] == "--resume" || argv[i] == "resume" {
+			if IsSessionID(argv[i+1]) {
+				return argv[i+1]
+			}
+		}
+	}
+	return ""
+}
+
+// ActiveHolders 扫描 /proc 中显式携带会话号的 Codex 进程。
+func ActiveHolders() []Holder {
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	var out []Holder
+	for _, ent := range entries {
+		if !ent.IsDir() {
+			continue
+		}
+		pid, err := strconv.Atoi(ent.Name())
+		if err != nil || pid <= 0 {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join("/proc", ent.Name(), "cmdline"))
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		parts := bytes.Split(bytes.TrimRight(raw, "\x00"), []byte{0})
+		argv := make([]string, 0, len(parts))
+		for _, p := range parts {
+			if len(p) > 0 {
+				argv = append(argv, string(p))
+			}
+		}
+		if !IsCodexSessionCmdline(argv) {
+			continue
+		}
+		sid := SessionIDFromCmdline(argv)
+		if sid == "" {
+			continue
+		}
+		ep := "cli"
+		if strings.HasPrefix(filepath.Base(argv[0]), "zeta-helper") {
+			ep = "sdk-cli"
+		}
+		out = append(out, Holder{PID: pid, Session: sid, Entrypoint: ep})
+	}
+	return out
+}
