@@ -21,6 +21,9 @@ import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -104,5 +107,16 @@ class HubPhoneBridgeTest {
         assertEquals("2.0", obj["jsonrpc"]?.jsonPrimitive?.content)
         assertEquals(2, obj["id"]?.jsonPrimitive?.int)
         assertEquals(-32000, obj["error"]?.jsonObject?.get("code")?.jsonPrimitive?.int)
+    }
+
+    @Test
+    fun phoneConfigFollowsPhoneToolsToggle() {
+        val disabled = HubPhoneBridge.phoneConfigFor(false)
+        assertFalse(disabled.phone)
+        assertNull(disabled.mcpConfig)
+
+        val enabled = HubPhoneBridge.phoneConfigFor(true)
+        assertTrue(enabled.phone)
+        assertNotNull(enabled.mcpConfig)
     }
 }

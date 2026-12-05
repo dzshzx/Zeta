@@ -23,12 +23,11 @@ import com.dzshzx.zeta.core.hub.HubComposerBridge
 import com.dzshzx.zeta.core.hub.HubConfigBridge
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
+import com.dzshzx.zeta.core.hub.HubPhoneBridge
 import com.dzshzx.zeta.core.hub.HubSessionBridge
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
-import com.dzshzx.zeta.core.hub.PhoneConfigSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.AndroidSshKeyStore
@@ -39,7 +38,6 @@ import com.dzshzx.zeta.core.ssh.keystore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.AccessibilityGuard
-import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.settings.hubExitCause
@@ -357,14 +355,7 @@ internal class HubHost(
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
             conversationBridge?.currentPhoneConfig()
-                ?: PhoneConfigSpec(
-                    phone = true,
-                    mcpConfig =
-                        if (settings.phoneTools)
-                            runCatching { ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG) }
-                                .getOrNull()
-                        else null,
-                )
+                ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools)
         return HubInitConfig(
             dir = hubDir.path,
             device = deviceName,

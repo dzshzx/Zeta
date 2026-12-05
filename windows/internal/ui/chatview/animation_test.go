@@ -55,7 +55,11 @@ func TestRunningWorkAndTypingDotsDoNotRebuildView(t *testing.T) {
 // 等待权限审批时，运行中的文件编辑步骤（editStepRow）应暂停图标呼吸重绘。
 func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 	widget.SetAnimationsPaused(false)
-	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
+	widget.SetAnimationsSlow(false)
+	t.Cleanup(func() {
+		widget.SetAnimationsPaused(false)
+		widget.SetAnimationsSlow(false)
+	})
 
 	fixedNow := time.UnixMilli(100_000)
 	ch := New()
@@ -101,7 +105,8 @@ func TestEditStepPausesAnimationWhileWaitingPrompt(t *testing.T) {
 	ch.WaitingPrompt = false
 	tt.Frame()
 	beforeRun := append([]byte(nil), tt.Image().Pix...)
-	tt.Advance(400 * time.Millisecond)
+	// 呼吸动画是 16 步对称三角波，推进奇数步（3 * StepTick）保证不会落到与起始相位对称的相同透明度。
+	tt.Advance(3 * widget.StepTick)
 	afterRun := tt.Image().Pix
 	if bytes.Equal(beforeRun, afterRun) {
 		t.Fatal("WaitingPrompt=false 时，运行中的文件编辑步骤图标应恢复呼吸重绘")
