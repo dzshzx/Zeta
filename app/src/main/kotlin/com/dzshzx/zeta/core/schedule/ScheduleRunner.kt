@@ -153,7 +153,7 @@ object ScheduleRunner {
                 hub.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
             )
         val defaultCwd = hub.defaultCwd(backend)
-        keepAwake(app)
+        keepAwake(app, key)
         val session = spec.sessionId
         if (spec.newSession || session == null) {
             launch(
@@ -178,7 +178,7 @@ object ScheduleRunner {
         val open = hub.findConversation(session)
         if (open != null) {
             if (!idle(open)) {
-                releaseWakeLock()
+                releaseWakeLock(key)
                 return skip(app, records, spec.id, Strings.scheduleSkipBusy())
             }
             launch(hub, records, spec, manual, now, open, fresh = false)
@@ -206,18 +206,19 @@ object ScheduleRunner {
         now: Long,
         found: List<SessionSummary>?,
     ) {
+        val key = key(records, spec.id)
         val named =
             spec.copy(
                 name =
                     records.name(app, spec.id)
                         ?: run {
-                            releaseWakeLock()
+                            releaseWakeLock(key)
                             return
                         },
             )
         // 没查成不等于被删了：这次不跑，下次再查，不另开对话
         if (found == null) {
-            releaseWakeLock()
+            releaseWakeLock(key)
             fail(app, records, named, manual, now, Strings.scheduleResumeLookupFailed())
             return
         }
@@ -258,10 +259,11 @@ object ScheduleRunner {
         fresh: Boolean,
     ) {
         val app = hub.context
+        val key = key(records, spec.id)
         val bridge =
             hub.conversationBridge
                 ?: run {
-                    releaseWakeLock()
+                    releaseWakeLock(key)
                     fail(app, records, spec, manual, now, hub.unavailableReason(spec.backend))
                     return
                 }
@@ -321,7 +323,7 @@ object ScheduleRunner {
                     ),
             )
         bridge.openBackgroundAndSend(conversation, bgSpec) { _, error ->
-            releaseWakeLock()
+            releaseWakeLock(key)
             if (error != null) {
                 finish(run)
             } else {
@@ -516,10 +518,12 @@ object ScheduleRunner {
 
     // ---- 小工具 ----
 
+    private val wakeHolders = HashSet<String>()
     private var scheduleWakeLock: PowerManager.WakeLock? = null
 
     /** 闹钟送达到前台服务拿到自己的唤醒锁之间，别让设备睡回去。 */
-    private fun keepAwake(context: Context) {
+    private fun keepAwake(context: Context, holder: String) {
+        wakeHolders.add(holder)
         runCatching {
             val current = scheduleWakeLock
             if (current?.isHeld == true) {
@@ -530,12 +534,16 @@ object ScheduleRunner {
                 context
                     .getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:schedule")
-                    .apply { acquire(2 * 60_000L) }
+                    .apply {
+                        setReferenceCounted(false)
+                        acquire(2 * 60_000L)
+                    }
         }
     }
 
-    private fun releaseWakeLock() {
-        if (starting.isNotEmpty()) return
+    private fun releaseWakeLock(holder: String) {
+        wakeHolders.remove(holder)
+        if (wakeHolders.isNotEmpty() || starting.isNotEmpty()) return
         runCatching { scheduleWakeLock?.let { if (it.isHeld) it.release() } }
         scheduleWakeLock = null
     }

@@ -2,7 +2,10 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -42,6 +45,7 @@ import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.phone.ScreenRoom
+import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
@@ -272,8 +276,14 @@ internal constructor(
         composerBridge?.flush(timeoutMs)
     }
 
+    private var screenOffReceiver: BroadcastReceiver? = null
+
     /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
     fun shutdownHub() {
+        screenOffReceiver?.let {
+            runCatching { app.unregisterReceiver(it) }
+            screenOffReceiver = null
+        }
         val attached = ::hub.isInitialized
         detachAllBridges(attached)
         if (zetaHubLazy.isInitialized()) {
@@ -384,6 +394,25 @@ internal constructor(
 
     override fun started() {
         activateHubBridges()
+        if (screenOffReceiver == null) {
+            val receiver =
+                object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        if (intent.action != Intent.ACTION_SCREEN_OFF) return
+                        sleepIdleScreens()
+                        val anyBusy =
+                            hub.liveConversations.any { it.active && !it.offline } ||
+                                phoneCallRunning()
+                        if (!anyBusy) AgentBrowser.releaseIfIdleNow()
+                    }
+                }
+            app.registerReceiver(
+                receiver,
+                IntentFilter(Intent.ACTION_SCREEN_OFF),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+            screenOffReceiver = receiver
+        }
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
@@ -571,15 +600,15 @@ internal constructor(
         unused.forEach { it.destroy() }
     }
 
+    private fun allPhones(): List<PhoneTools> =
+        synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
+
     /** 有手机工具调用正在处理（对话的，或 Zeta 之外的客户端的）：这时结束本应用，那次调用会失败。在主线程上调用。 */
-    internal fun phoneCallRunning(): Boolean =
-        synchronized(phones) { phones.values.any { it.inCall } } ||
-            bridgeFoci.any { it.phone.inCall }
+    internal fun phoneCallRunning(): Boolean = allPhones().any { it.inCall }
 
     /** 物理息屏时让闲置的后台虚拟屏立即休眠，避免继续向 ImageReader 出帧耗电。在主线程上调用。 */
     internal fun sleepIdleScreens() {
-        val all = synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
-        all.forEach { it.slot.sleepIfIdle() }
+        allPhones().forEach { it.slot.sleepIfIdle() }
     }
 
     override fun dropPhones(kept: Set<PhoneSession>) {
@@ -595,8 +624,7 @@ internal constructor(
      * 的锁，两个对话同时建屏也不会互相卡住。
      */
     private fun makeRoom(phone: PhoneTools) {
-        val all = synchronized(phones) { phones.values.toList() } + bridgeFoci.map { it.phone }
-        val others = all.filter { it !== phone && it.slot.alive != null }
+        val others = allPhones().filter { it !== phone && it.slot.alive != null }
         ScreenRoom.toFree(
                 others,
                 MAX_SCREENS,

@@ -9,9 +9,6 @@ import android.content.IntentFilter
 import android.os.PowerManager
 import android.view.Display
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.AndroidHubPlatform
-import com.dzshzx.zeta.phone.browser.AgentBrowser
-import com.dzshzx.zeta.ui.components.ProcessHub
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -34,13 +31,7 @@ internal object ScreenLock {
 
     private val receiver =
         object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                refresh()
-                if (intent.action == Intent.ACTION_SCREEN_OFF) {
-                    (ProcessHub.current?.platform as? AndroidHubPlatform)?.sleepIdleScreens()
-                    AgentBrowser.releaseIfIdleNow()
-                }
-            }
+            override fun onReceive(context: Context, intent: Intent) = refresh()
         }
 
     fun attach(context: Context) {

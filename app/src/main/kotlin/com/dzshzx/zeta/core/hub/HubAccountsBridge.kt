@@ -146,19 +146,28 @@ class HubAccountsBridge(
         Thread(r, "zeta-hub-accounts-read").apply { isDaemon = true }
     }
 
+    private val throttledSyncScheduled = AtomicBoolean(false)
+    private val throttledSyncTask = Runnable {
+        throttledSyncScheduled.set(false)
+        if (!closed.get()) scheduleSyncWatched()
+    }
+
     private val deltaListener: (HubDelta) -> Unit = { delta ->
-        if (!closed.get() && !isChatOnlyDelta(delta)) {
+        if (!closed.get()) {
             notifyDeltaSignal()
-            scheduleSyncWatched()
+            when {
+                mayAffectAccounts(delta) -> scheduleSyncWatched()
+                activeTargets().isNotEmpty() && throttledSyncScheduled.compareAndSet(false, true) ->
+                    main.postDelayed(throttledSyncTask, THROTTLED_SYNC_MS)
+            }
         }
     }
 
-    /** 仅包含聊天流式增量的 delta 不会改变账号页，跳过无谓的全量账号刷新。 */
-    private fun isChatOnlyDelta(delta: HubDelta): Boolean {
-        if (delta.full) return false
+    /** 只对全量对齐、设备变化或无载荷推进（账号变更广播）触发账号页同步，跳过聊天/会话等无关增量。 */
+    private fun mayAffectAccounts(delta: HubDelta): Boolean {
+        if (delta.full) return true
         val keys = delta.raw.keys
-        if ("chat" !in keys && "background" !in keys) return false
-        return keys.all { it in CHAT_ONLY_DELTA_KEYS }
+        return "devices" in keys || keys.all { it in EMPTY_DELTA_KEYS }
     }
 
     private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
@@ -657,7 +666,10 @@ class HubAccountsBridge(
 
         /** 未收到新 delta 时的兜底重查间隔，避免 100ms 级别高频空转 RPC。 */
         private const val FALLBACK_POLL_MS = 2_000L
-        private val CHAT_ONLY_DELTA_KEYS = setOf("seq", "base_seq", "full", "chat", "background")
+
+        /** 聊天/会话等非空增量合并携带账号变更时的节流同步间隔。 */
+        private const val THROTTLED_SYNC_MS = 1_500L
+        private val EMPTY_DELTA_KEYS = setOf("seq", "base_seq", "full")
     }
 }
 

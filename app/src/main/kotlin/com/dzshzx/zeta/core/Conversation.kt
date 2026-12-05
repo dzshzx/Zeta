@@ -942,25 +942,26 @@ class Conversation(
         hub.onActivityChanged()
     }
 
-    /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清掉遗留的忙碌和等待态，避免后台对话滞留唤醒锁。 */
+    /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清零随连接失效的运行态，保留对象本身供离线提示或继续发送。 */
     internal fun applyHubClosed() {
         val wasActive = active || opening || connectedState
         opening = false
         sending = false
         turnRunning = false
         val st = view.state
-        if (st.busy || st.prompts.isNotEmpty() || st.tasks.any { it.running } || connectedState) {
-            updateView(
-                view.copy(
-                    state =
-                        st.copy(
-                            busy = false,
-                            prompts = emptyList(),
-                            tasks = st.tasks.filterNot { it.running },
-                        ),
-                    connected = false,
-                ),
+        val cleared =
+            st.copy(
+                process = false,
+                busy = false,
+                prompts = emptyList(),
+                tasks = st.tasks.filterNot { it.running },
+                swarm = null,
+                hostKey = null,
+                rewinding = false,
+                canRewind = false,
             )
+        if (cleared != st || connectedState) {
+            updateView(view.copy(state = cleared, connected = false))
         }
         if (wasActive) hub.onActivityChanged()
     }

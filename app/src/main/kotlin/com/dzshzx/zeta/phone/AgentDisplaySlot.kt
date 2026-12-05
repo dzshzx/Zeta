@@ -175,7 +175,8 @@ internal class AgentDisplaySlot(
 
     /** 物理息屏时若没有对话或工具在忙，立刻让后台屏幕休眠，不等闲置计时。 */
     fun sleepIfIdle() {
-        if (current == null || busy()) return
+        val screen = current ?: return
+        if (!screen.alive || screen.asleep.value || busy()) return
         main.removeCallbacks(idleCheck)
         thread(name = "zeta-phone-screenoff", isDaemon = true) {
             synchronized(lock) { if (!busy()) current?.sleep() }
