@@ -86,7 +86,6 @@ class PaneEndTest : ShotTest() {
     fun endSelectedAsksOnceForAll() {
         show()
         longPress("pane end bravo")
-        compose.tap(Strings.componentsMore())
         compose.tap(Strings.sidebarSelect())
         compose.onNodeWithText("pane end charlie").performClick()
         compose.waitForIdle()

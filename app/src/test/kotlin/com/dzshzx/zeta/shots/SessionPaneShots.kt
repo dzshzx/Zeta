@@ -157,7 +157,7 @@ class SessionPaneShots : ShotTest() {
         shoot("pane-menu", prepare = { longPress("整理下载目录") }) { Pane() }
     }
 
-    /** 长按菜单展开「更多」二级菜单：选择、复制链接、导出、分享与分隔线下的删除。 */
+    /** 长按菜单展开「更多」二级菜单：重命名、复制链接、导出、分享与分隔线下的删除。 */
     @Test
     fun menuMore() {
         val hub = hub()
@@ -204,7 +204,6 @@ class SessionPaneShots : ShotTest() {
             "pane-select",
             prepare = {
                 longPress("整理下载目录")
-                tap(Strings.componentsMore())
                 tap(Strings.sidebarSelect())
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
             },
@@ -236,7 +235,6 @@ class SessionPaneShots : ShotTest() {
             "pane-end-many",
             prepare = {
                 longPress("侧栏迁到 Miuix")
-                tap(Strings.componentsMore())
                 tap(Strings.sidebarSelect())
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
                 onNodeWithText(Strings.sidebarEnd()).performClick()
@@ -268,6 +266,7 @@ class SessionPaneShots : ShotTest() {
             "pane-rename",
             prepare = {
                 longPress("修复登录页的布局")
+                tap(Strings.componentsMore())
                 onNodeWithText(Strings.sidebarRename()).performClick()
             },
         ) {
