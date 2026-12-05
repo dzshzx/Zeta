@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 )
 
 // 存储：设置里“存储”页的统计和清理
@@ -340,6 +341,7 @@ var storagePlans = []struct {
 	}},
 	{"agy-logs", planAgyLogs},
 	{"agy-orphan", planAgyOrphan},
+	{"codex-logs", planCodexLogs},
 	{"apt", planApt},
 	{"npm", planNpm},
 	{"pip", planPip},
@@ -400,10 +402,16 @@ func scanStorage(e *env, keep []string) storageReport {
 	if p, ok := scanAgyProject(e, ctx); ok {
 		r.Projects = append(r.Projects, p)
 	}
+	if p, ok := scanCodexProject(e, ctx); ok {
+		r.Projects = append(r.Projects, p)
+	}
 	return r
 }
 
-const agyStorageProjectDir = "__agy__"
+const (
+	agyStorageProjectDir   = "__agy__"
+	codexStorageProjectDir = "__codex__"
+)
 
 func scanAgyProject(e *env, ctx *storageCtx) (storageProject, bool) {
 	brainRoot := joinPath(e.agy, "brain")
@@ -434,6 +442,20 @@ func scanAgyProject(e *env, ctx *storageCtx) (storageProject, bool) {
 		return storageProject{}, false
 	}
 	return storageProject{Dir: agyStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: sessions, Cwd: "Antigravity"}, true
+}
+
+func scanCodexProject(e *env, ctx *storageCtx) (storageProject, bool) {
+	files := codexstore.ListedTranscriptFiles(codexstore.Dir(e.home))
+	if len(files) == 0 {
+		return storageProject{}, false
+	}
+	var totalBytes, totalFiles int64
+	for _, f := range files {
+		u := measure(f, ctx.seen)
+		totalBytes += u.bytes
+		totalFiles += u.files
+	}
+	return storageProject{Dir: codexStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: len(files), Cwd: "Codex"}, true
 }
 
 // safeReport 统计一类；一类没统计成不影响别的。
@@ -504,6 +526,9 @@ func storageSessions(e *env, project string, keep []string) (projectUsage, error
 	if project == agyStorageProjectDir {
 		return storageAgySessions(e, keep), nil
 	}
+	if project == codexStorageProjectDir {
+		return storageCodexSessions(e, keep), nil
+	}
 	dir, ok := safeChild(e.root, project, true)
 	if !ok {
 		return projectUsage{}, errors.New("no such project")
@@ -565,6 +590,27 @@ func storageAgySessions(e *env, keep []string) projectUsage {
 			File:    file,
 			Bytes:   size,
 			Updated: updated,
+			Live:    ctx.keep[id],
+		})
+	}
+	return u
+}
+
+func storageCodexSessions(e *env, keep []string) projectUsage {
+	ctx := newStorageCtx(e, keep)
+	files := codexstore.ListedTranscriptFiles(codexstore.Dir(e.home))
+	u := projectUsage{Sessions: []sessionUsage{}}
+	for _, f := range files {
+		_, id, ok := codexstore.ParseTranscriptPath(f)
+		if !ok {
+			continue
+		}
+		m := measure(f, ctx.seen)
+		u.Sessions = append(u.Sessions, sessionUsage{
+			ID:      id,
+			File:    f,
+			Bytes:   m.bytes,
+			Updated: millis(mtimeFollow(f)),
 			Live:    ctx.keep[id],
 		})
 	}

@@ -1,0 +1,194 @@
+package codexstore
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/klauspost/compress/zstd"
+)
+
+const (
+	testSID1 = "019b1234-5678-7abc-def0-111111111111"
+	testSID2 = "019b1234-5678-7abc-def0-222222222222"
+)
+
+func sampleRolloutLines(sid, cwd, userText, assistantText string) string {
+	lines := []string{
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:00.000Z","type":"session_meta","payload":{"id":"` + sid + `","session_id":"` + sid + `","cwd":"` + cwd + `","timestamp":"2026-12-05T10:00:00.000Z","cli_version":"0.174.0"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-05T10:00:01.000Z","type":"turn_context","payload":{"turn_id":"t1","cwd":"` + cwd + `","model":"gpt-5.4","effort":"high"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-05T10:00:01.100Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context>ignored</environment_context>"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-05T10:00:02.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"` + userText + `"}]}}`,
+		`{"ordinal":5,"timestamp":"2026-12-05T10:00:03.000Z","type":"response_item","payload":{"type":"reasoning","summary":[{"type":"summary_text","text":"Checking repo files"}]}}`,
+		`{"ordinal":6,"timestamp":"2026-12-05T10:00:04.000Z","type":"response_item","payload":{"type":"custom_tool_call","call_id":"call_1","name":"exec_command","input":{"cmd":"git status"}}}`,
+		`{"ordinal":7,"timestamp":"2026-12-05T10:00:05.000Z","type":"response_item","payload":{"type":"custom_tool_call_output","call_id":"call_1","output":"On branch master"}}`,
+		`{"ordinal":8,"timestamp":"2026-12-05T10:00:06.000Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":1200,"cached_input_tokens":300,"output_tokens":150,"reasoning_output_tokens":50,"total_tokens":1700}}}}`,
+		`{"ordinal":9,"timestamp":"2026-12-05T10:00:07.000Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"` + assistantText + `"}]}}`,
+		`{"ordinal":10,"timestamp":"2026-12-05T10:00:08.000Z","type":"compacted","payload":{}}`,
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+func writeZst(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	enc, err := zstd.NewWriter(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer enc.Close()
+	if err := os.WriteFile(path, enc.EncodeAll([]byte(content), nil), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestParseAndListRollouts(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+
+	p1 := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+	p2 := filepath.Join(codexDir, "sessions", "2026", "12", "04", "rollout-2026-12-04T09-00-00-"+testSID2+".jsonl.zst")
+
+	if err := os.MkdirAll(filepath.Dir(p1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p1, []byte(sampleRolloutLines(testSID1, "/work/a", "Fix bug alpha", "Fixed alpha")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeZst(t, p2, sampleRolloutLines(testSID2, "/work/b", "Explain zstd rollout", "Compressed response beta"))
+
+	for _, tc := range []struct {
+		path string
+		id   string
+	}{
+		{p1, testSID1},
+		{p2, testSID2},
+	} {
+		dir, id, ok := ParseTranscriptPath(tc.path)
+		if !ok || dir != codexDir || id != tc.id {
+			t.Fatalf("ParseTranscriptPath(%q) = (%q, %q, %v), want (%q, %q, true)", tc.path, dir, id, ok, codexDir, tc.id)
+		}
+		if gotID, ok := SessionIDFromTranscript(codexDir, tc.path); !ok || gotID != tc.id {
+			t.Fatalf("SessionIDFromTranscript = (%q, %v)", gotID, ok)
+		}
+	}
+
+	if _, _, ok := ParseTranscriptPath("/tmp/not-codex/foo.jsonl"); ok {
+		t.Fatal("unexpected parse success for non-codex path")
+	}
+
+	listed := ListedTranscriptFiles(codexDir)
+	if len(listed) != 2 {
+		t.Fatalf("ListedTranscriptFiles = %v, want 2 files", listed)
+	}
+	if named := RecordsNamed(codexDir, testSID2); len(named) != 1 || named[0] != p2 {
+		t.Fatalf("RecordsNamed(%s) = %v, want [%s]", testSID2, named, p2)
+	}
+	if dirs := WatchDirs(codexDir, 10); len(dirs) < 4 {
+		t.Fatalf("WatchDirs too short: %v", dirs)
+	}
+}
+
+func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+
+	p1 := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+testSID1+".jsonl")
+	p2 := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T11-00-00-"+testSID2+".jsonl.zst")
+
+	if err := os.MkdirAll(filepath.Dir(p1), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p1, []byte(sampleRolloutLines(testSID1, "/work/plain", "Hello plain jsonl", "Plain reply")), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	writeZst(t, p2, sampleRolloutLines(testSID2, "/work/zst", "Hello compressed zstd", "Compressed reply"))
+
+	// Rename writes session_index.jsonl and updates title & IndexStamp.
+	if err := Rename(codexDir, testSID2, "My Custom Codex Title"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got := ReadTitle(codexDir, testSID2); got != "My Custom Codex Title" {
+		t.Fatalf("ReadTitle = %q", got)
+	}
+	if IndexStamp(codexDir) == "" {
+		t.Fatal("expected non-empty IndexStamp after Rename")
+	}
+
+	for _, tc := range []struct {
+		path    string
+		id      string
+		cwd     string
+		title   string
+		preview string
+		needle  string
+		role    string
+	}{
+		{p1, testSID1, "/work/plain", "", "Hello plain jsonl", "plain reply", "assistant"},
+		{p2, testSID2, "/work/zst", "My Custom Codex Title", "Hello compressed zstd", "compressed zstd", "user"},
+	} {
+		sum, ok, err := Summarize(codexDir, tc.path)
+		if err != nil || !ok {
+			t.Fatalf("Summarize(%s) = %+v, %v, %v", tc.path, sum, ok, err)
+		}
+		if sum.ID != tc.id || sum.Cwd != tc.cwd || sum.Title != tc.title || sum.Preview != tc.preview || sum.Model != "gpt-5.4" {
+			t.Fatalf("unexpected Summary: %+v", sum)
+		}
+		if sum.Created == 0 || sum.Replied < sum.Created {
+			t.Fatalf("unexpected timestamps: created=%d replied=%d", sum.Created, sum.Replied)
+		}
+
+		tl, err := ReadTimeline(tc.path)
+		if err != nil {
+			t.Fatalf("ReadTimeline(%s): %v", tc.path, err)
+		}
+		if tl.Model != "gpt-5.4" || tl.Effort != "high" {
+			t.Fatalf("unexpected timeline meta: model=%q effort=%q", tl.Model, tl.Effort)
+		}
+		// user + reasoning + tool_use + tool_result + assistant + compact_boundary = 6 events
+		if len(tl.Events) != 6 || len(tl.Owners) != 6 {
+			t.Fatalf("got %d events (owners %d), want 6: %+v", len(tl.Events), len(tl.Owners), tl.Events)
+		}
+
+		role, text, found := SearchTranscript(context.Background(), tc.path, tc.needle)
+		if !found || role != tc.role || !strings.Contains(strings.ToLower(text), tc.needle) {
+			t.Fatalf("SearchTranscript(%q) = (%q, %q, %v)", tc.needle, role, text, found)
+		}
+	}
+
+	had, err := Delete(codexDir, testSID2)
+	if err != nil || !had {
+		t.Fatalf("Delete = (%v, %v), want (true, nil)", had, err)
+	}
+	if len(RecordsNamed(codexDir, testSID2)) != 0 {
+		t.Fatal("expected deleted session to have no remaining records")
+	}
+}
+
+func TestCmdlineMatching(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+		sid  string
+	}{
+		{[]string{"codex"}, true, ""},
+		{[]string{"/usr/local/bin/codex", "app-server", "--listen", "stdio://"}, true, ""},
+		{[]string{"codex", "resume", testSID1}, true, testSID1},
+		{[]string{"/path/to/zeta-helper", "codex-bridge", "--resume", testSID2}, true, testSID2},
+		{[]string{"codex", "--version"}, false, ""},
+		{[]string{"codex", "login", "status"}, false, ""},
+		{[]string{"claude", "-p"}, false, ""},
+	}
+	for _, tc := range cases {
+		if got := IsCodexSessionCmdline(tc.argv); got != tc.want {
+			t.Errorf("IsCodexSessionCmdline(%v) = %v, want %v", tc.argv, got, tc.want)
+		}
+		if got := SessionIDFromCmdline(tc.argv); got != tc.sid {
+			t.Errorf("SessionIDFromCmdline(%v) = %q, want %q", tc.argv, got, tc.sid)
+		}
+	}
+}

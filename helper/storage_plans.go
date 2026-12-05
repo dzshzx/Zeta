@@ -301,6 +301,27 @@ func planAgyOrphan(ctx *storageCtx) *plan {
 	return p
 }
 
+// planCodexLogs：Codex CLI 的运行日志（~/.codex/log/*.log 普通文件，跳过符号链接；绝不触碰会话数据）。
+func planCodexLogs(ctx *storageCtx) *plan {
+	p := newPlan(ctx)
+	root := joinPath(ctx.e.home, ".codex/log")
+	for _, name := range children(root) {
+		if !strings.HasSuffix(name, ".log") {
+			continue
+		}
+		path := joinPath(root, name)
+		fi, err := os.Lstat(path)
+		if err != nil || !fi.Mode().IsRegular() {
+			continue
+		}
+		u := p.count(path)
+		if ctx.now-u.newest >= freshSeconds {
+			p.add(root, name, false, u.bytes, "")
+		}
+	}
+	return p
+}
+
 // planApt：apt 下载的软件包和包索引缓存（apt-get clean 删的那些）。要 root 删，由应用以 root 执行 apt-get clean，这里只统计。
 func planApt(ctx *storageCtx) *plan {
 	p := newPlan(ctx)
