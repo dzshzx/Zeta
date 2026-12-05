@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
 import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -25,6 +24,7 @@ import com.dzshzx.zeta.core.SharedAccess
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
+import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
@@ -160,18 +160,6 @@ private fun folderState(
         else -> Strings.setupSharedUnknown()
     }
 
-/** 系统文件选择器从哪里开始：当前选到的内部存储目录。 */
-private fun initialTreeUri(path: String): Uri? {
-    val bind = SharedFolders.bindSource(path)
-    val rest =
-        Regex("/data/media/\\d+(/.*)?").matchEntire(bind)?.groupValues?.get(1)?.trim('/')
-            ?: return null
-    return DocumentsContract.buildDocumentUri(
-        "com.android.externalstorage.documents",
-        "primary:$rest",
-    )
-}
-
 /** 共享文件夹：把 Android 侧的目录挂到 Linux 环境的 /mnt/shared/<名字>。 */
 @Composable
 internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
@@ -260,7 +248,7 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                     FolderPickerContent(
                         current,
                         onSystemPicker = {
-                            runCatching { treeLauncher.launch(initialTreeUri(current.path)) }
+                            runCatching { treeLauncher.launch(SharedFolders.treeUri(current.path)) }
                         },
                     )
                 }

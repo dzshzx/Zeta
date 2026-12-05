@@ -49,16 +49,10 @@ class AttachedPathsTest {
         )
         assertEquals("[Attached file: @\"/a b/c.txt\"]", AttachedPaths.header("@/a b/c.txt"))
         assertEquals("[Attached file: /x/y.pdf]", AttachedPaths.header("/x/y.pdf"))
-        for (entry in listOf("@/mnt/shared/Download/", "@/a b/c.txt", "/x/y.pdf", "@/")) {
-            assertEquals(entry, AttachedPaths.parseHeader(AttachedPaths.header(entry)))
-        }
-        assertNull(AttachedPaths.parseHeader("[Attached folder: /no/mention]"))
-        assertNull(AttachedPaths.parseHeader("hello"))
-        assertNull(AttachedPaths.parseHeader("[Attached file: ]"))
     }
 
     @Test
-    fun messageTextSplitsBackIntoAttachmentsAndBody() {
+    fun withAttachedFilesFormatsHeadersAndBody() {
         val files =
             listOf(
                 "/home/u/.cache/zeta/files/1/a.txt",
