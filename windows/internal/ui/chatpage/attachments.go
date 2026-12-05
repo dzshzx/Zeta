@@ -99,6 +99,7 @@ type attachments struct {
 	files    []*draftFile
 	loading  int // 正在读、正在编码的图（占着名额）
 	next     int
+	gen      int // 附件世代号：清空、恢复快照或离开对话时递增，屏蔽晚到的异步恢复回调
 	problems []string
 	tooLarge bool // problems 里有因为太大没收的
 }
@@ -174,10 +175,14 @@ func (p *chatPane) restore(s composerSnapshot) {
 	p.draft = s.text
 	p.att.images, p.att.files = slices.Clone(s.att.images), slices.Clone(s.att.files)
 	p.att.next = max(p.att.next, s.att.next)
+	p.att.gen++
 }
 
 // clear 发出去以后清掉图和文件（没收进来的说明留着）。
-func (at *attachments) clear() { at.images, at.files = nil, nil }
+func (at *attachments) clear() {
+	at.images, at.files = nil, nil
+	at.gen++
+}
 
 func (at *attachments) removeImage(id int) {
 	at.images = removeWhere(at.images, func(im *draftImage) bool { return im.id == id })

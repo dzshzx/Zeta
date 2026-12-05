@@ -145,6 +145,7 @@ func (a *Page) leaveDraft(p *chatPane) {
 		return
 	}
 	p.cancelEdit()
+	p.att.gen++
 	key := draftKey(p)
 	snap := p.snapshot()
 	now := a.now()
@@ -210,6 +211,7 @@ func (a *Page) restoreDraft(p *chatPane, store *settings.Drafts, r drafts.Draft)
 	}
 	images := r.Images
 	check := a.hub.PathChecker(p.src.Backend)
+	gen := p.att.gen
 	p.att.loading += len(images)
 	a.async(func() func() {
 		var restored []*draftImage
@@ -231,6 +233,9 @@ func (a *Page) restoreDraft(p *chatPane, store *settings.Drafts, r drafts.Draft)
 		}
 		return func() {
 			p.att.loading -= len(images)
+			if a.pane != p || p.att.gen != gen || p.acts.editing != nil {
+				return
+			}
 			for _, d := range restored {
 				d.id = p.att.id()
 				p.att.images = append(p.att.images, d)

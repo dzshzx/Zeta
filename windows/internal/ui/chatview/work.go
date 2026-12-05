@@ -35,7 +35,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 				ic = stepIcon(*running)
 			}
 			stepLeadIcon(c, ic, running != nil && !ch.WaitingPrompt)
-			stepTitleText(c, workTitle(it.Steps, running)).Grow(1)
+			stepTitleText(c, workTitle(it.Steps, running, c.Locale())).Grow(1)
 			ch.runningStepElapsed(c, running)
 			if *open {
 				ui.Box(c).Size(16, 16).Shrink(0) // 给同一位置的整组收起按钮留空
@@ -85,7 +85,7 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 }
 
 // workTitle 是工作组标题行的字：在跑的是哪一步，或者做完了几步。
-func workTitle(steps []items.Step, running *items.Step) string {
+func workTitle(steps []items.Step, running *items.Step, locale string) string {
 	tools := 0
 	for _, s := range steps {
 		if s.Kind == items.Tool {
@@ -94,7 +94,7 @@ func workTitle(steps []items.Step, running *items.Step) string {
 	}
 	switch {
 	case running != nil && running.Kind == items.Tool:
-		return locales.ChatWorkRunningStep(tools, lookOf(*running).title)
+		return locales.ChatWorkRunningStep(tools, lookOf(*running, locale).title)
 	case running != nil:
 		return locales.ChatThinking()
 	case tools > 0:
@@ -117,7 +117,7 @@ func stepIcon(s items.Step) *ui.SVG {
 	if s.Kind == items.Thinking {
 		return iconThinking
 	}
-	return lookOf(s).icon
+	return toolIcon(s.Icon)
 }
 
 // stepRow 画时间线里的一步：改文件的直接是红绿对比；发起子代理的点了进子代理查看页；别的点开看详情。
@@ -186,7 +186,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, s.Text != ""
 	}
-	return lookOf(s).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
+	return lookOf(s, locale).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
 }
 
 // detailText 是按界面语言 locale 算好的展开后的文字。
@@ -211,7 +211,7 @@ func stepBody(s items.Step, locale string) string {
 	if s.Kind == items.Thinking {
 		return s.Text
 	}
-	return stepDetail(ToolDetail(s.Name, s.Input), s.ResultSaid(locale))
+	return stepDetail(ToolDetail(s.Name, s.Input, locale), s.ResultSaid(locale))
 }
 
 // stepDetailView 是一步展开后的样子：思考按 Markdown 排成淡色字，工具调用是等宽字的灰底块（结果里的图在卡片下面，见 workImages）；

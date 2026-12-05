@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -294,6 +296,70 @@ func TestEnteringAPathOnTheDevice(t *testing.T) {
 		t.Errorf("引用了 %v", got)
 	}
 	f.see(t, "notes", "a.md")
+}
+
+// 连续修改路径输入时，防抖休眠后发现序号已过期应直接跳过远端校验，只对最后一次输入发起一次远端校验。
+func TestPathDialogDebounceSkipsStaleRemoteCheck(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.devices.Paths = map[string]hostlink.PathKind{"/srv/old.md": hostlink.PathFile, "/srv/new.md": hostlink.PathFile}
+
+	firstEntered := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var sleeps atomic.Int32
+	origSleep, origResolve := pathCheckSleep, pathCheckResolve
+	t.Cleanup(func() {
+		pathCheckSleep = origSleep
+		pathCheckResolve = origResolve
+	})
+	pathCheckSleep = func(time.Duration) {
+		if sleeps.Add(1) == 1 {
+			close(firstEntered)
+			<-releaseFirst
+		}
+	}
+	var mu sync.Mutex
+	var checked []string
+	pathCheckResolve = func(check func(string) (hostlink.PathKind, error), path string) pathResult {
+		mu.Lock()
+		checked = append(checked, path)
+		mu.Unlock()
+		return origResolve(check, path)
+	}
+
+	var wg sync.WaitGroup
+	postCh := make(chan func(), 4)
+	f.app.run = func(fn func()) {
+		wg.Go(fn)
+	}
+	f.app.post = func(fn func()) {
+		postCh <- fn
+	}
+
+	f.attach(t, "输入路径")
+	f.app.path.input = "/srv/old.md"
+	f.tt.Frame()
+	<-firstEntered
+
+	// 在第一次防抖休眠期间输入新路径，第二次直接完成
+	f.app.path.input = "/srv/new.md"
+	f.tt.Frame()
+	apply := <-postCh
+	apply()
+
+	// 放行第一次防抖，它应当核对序号后直接返回，不调用远端校验
+	close(releaseFirst)
+	wg.Wait()
+
+	mu.Lock()
+	gotChecked := slices.Clone(checked)
+	mu.Unlock()
+	if !slices.Equal(gotChecked, []string{"/srv/new.md"}) {
+		t.Fatalf("远端校验调用记录 = %v，期望仅校验 [/srv/new.md]", gotChecked)
+	}
+	if f.app.path.result.path != "/srv/new.md" {
+		t.Fatalf("最终校验结果 = %+v，期望 /srv/new.md", f.app.path.result)
+	}
 }
 
 func TestSavedPrompts(t *testing.T) {

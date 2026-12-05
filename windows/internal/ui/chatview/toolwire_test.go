@@ -34,14 +34,21 @@ func TestLookFollowsPushedLook(t *testing.T) {
 		{"SomethingNew", `{}`},
 	}
 	for _, lang := range []string{"en", "zh-Hans"} {
-		i18n.SetLocaleFunc(func() string { return lang })
 		for _, c := range cases {
 			want := transcript.PresentTool(c.name, json.RawMessage(c.input), lang)
-			got := lookOf(pushedStep(t, c.name, c.input))
+			got := lookOf(pushedStep(t, c.name, c.input), lang)
 			if got.title != want.Title || got.icon != toolIcons[want.Icon] {
 				t.Errorf("%s %s：标题 %q，应为 %q；图标对不上类别 %q", lang, c.name, got.title, want.Title, want.Icon)
 			}
 		}
+	}
+	// 即使全局语言固定为中文，显式传入英文仍应按传入的语言出字
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	if got, want := lookOf(pushedStep(t, "Read", `{"file_path":"/w/dir/a.go"}`), "en").title, transcript.PresentTool("Read", json.RawMessage(`{"file_path":"/w/dir/a.go"}`), "en").Title; got != want {
+		t.Errorf("lookOf 未跟随传入语言：%q，应为 %q", got, want)
+	}
+	if got, want := ToolDetail("Grep", map[string]any{"pattern": "x", "path": "/w"}, "en"), transcript.PresentToolMap("Grep", map[string]any{"pattern": "x", "path": "/w"}, "en").Detail; got != want {
+		t.Errorf("ToolDetail 未跟随传入语言：%q，应为 %q", got, want)
 	}
 }
 
@@ -54,10 +61,10 @@ func TestLookIgnoresToolName(t *testing.T) {
 	if err != nil || len(list) != 1 || len(list[0].Steps) != 2 {
 		t.Fatalf("解码带新字段的条目：%v %+v", err, list)
 	}
-	if got := lookOf(list[0].Steps[0]); got.title != "核心给的标题" || got.icon != iconTerminal {
+	if got := lookOf(list[0].Steps[0], "zh-Hans"); got.title != "核心给的标题" || got.icon != iconTerminal {
 		t.Errorf("样子 = %+v", got)
 	}
-	if got := lookOf(list[0].Steps[1]); got.icon != iconWrench {
+	if got := lookOf(list[0].Steps[1], "zh-Hans"); got.icon != iconWrench {
 		t.Errorf("认不出的图标类别：%+v", got)
 	}
 }
@@ -72,7 +79,7 @@ func TestStepBody(t *testing.T) {
 	if _, ok := stepText(grep, "en"); !ok {
 		t.Error("有参数的一步应能展开")
 	}
-	want := transcript.PresentToolMap("Grep", grep.Input, "").Detail
+	want := transcript.PresentToolMap("Grep", grep.Input, "en").Detail
 	if got := stepBody(grep, "en"); got != want || got == "" {
 		t.Errorf("Grep 展开后 %q，应为 %q", got, want)
 	}

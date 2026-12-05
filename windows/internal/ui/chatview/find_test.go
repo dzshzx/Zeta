@@ -90,6 +90,35 @@ func TestAnswerSourceMarksHits(t *testing.T) {
 	}
 }
 
+// 同一行内代码多次命中时，后续命中仍能标出当前项下划线并算出定位偏移。
+func TestMarkSourceInlineCodeMultipleHits(t *testing.T) {
+	ch := New()
+	answer := items.Item{Kind: items.Answer, ID: "a1", Text: "检查 `foo bar foo` 和 baz"}
+	ch.SetItems([]items.Item{answer})
+	ch.SetFind("foo")
+	index, count := ch.FindCount()
+	if count != 2 || index != 1 {
+		t.Fatalf("命中：%d/%d，期望 1/2", index, count)
+	}
+	var got string
+	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
+	tt.Frame()
+	want := "检查 <mark><u>`foo bar foo`</u></mark> 和 baz"
+	if got != want {
+		t.Fatalf("第 2 次命中为当前项：\n得到 %q\n期望 %q", got, want)
+	}
+	if ch.find.at < 0 {
+		t.Fatalf("第 2 次命中定位偏移为 %d，期望 >= 0", ch.find.at)
+	}
+	// 切回第 1 次命中同样带当前项高亮与定位
+	ch.FindStep(1)
+	ch.FindCount()
+	tt.Frame()
+	if got != want || ch.find.at < 0 {
+		t.Fatalf("切回第 1 次命中：%q (at=%d)", got, ch.find.at)
+	}
+}
+
 func TestReselectKeepsPlace(t *testing.T) {
 	order := map[string]int{"u1": 0, "a1": 1, "u2": 2}
 	before := Match{Item: "a1", Block: 1, Start: 6, End: 9}

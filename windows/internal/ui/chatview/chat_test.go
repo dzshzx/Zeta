@@ -703,6 +703,32 @@ func TestCodeBlockWrapToggle(t *testing.T) {
 	}
 }
 
+// 超过 4 张图时，第 5 张及以后的图片虽然缩略图未全部平铺，仍应与 Files 去重，不重复显示为文件标签。
+func TestUserMessageDeduplicatesFilesBeyondFourImages(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{{
+		Kind: items.User,
+		ID:   "u-5img",
+		Text: "五张图加一个文档",
+		Images: []items.Image{
+			{Kind: items.Inline, Key: "i1", Original: "/tmp/p1.png"},
+			{Kind: items.Inline, Key: "i2", Original: "/tmp/p2.png"},
+			{Kind: items.Inline, Key: "i3", Original: "/tmp/p3.png"},
+			{Kind: items.Inline, Key: "i4", Original: "/tmp/p4.png"},
+			{Kind: items.Inline, Key: "i5", Original: "/tmp/p5.png"},
+		},
+		Files: []string{"/tmp/p1.png", "/tmp/p5.png", "/tmp/report.pdf"},
+	}})
+	tt := newTester(ch, 800, 600, false)
+	tt.Frame()
+	if tt.HasText("p1.png") || tt.HasText("p5.png") {
+		t.Fatalf("已作为图片附带的文件不应再显示为文件标签：%q", tt.Texts())
+	}
+	if !tt.HasText("report.pdf") {
+		t.Fatalf("非图片附件未显示：%q", tt.Texts())
+	}
+}
+
 // firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
 func firstLine(text string, limit int) string {
 	for line := range strings.Lines(text) {

@@ -394,6 +394,47 @@ func TestTokenizeSwarmText(t *testing.T) {
 	}
 }
 
+// 连续点击不同 #序号 定位，或中途切换筛选/开启跟随最新时，晚到的旧定位回调应被序号保护忽略。
+func TestLocateSwarmSeqIgnoresStaleCallback(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,` + sampleSwarmStateJSON)
+	f.click(t, "查看协同工作板")
+	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+		"head":20,"boardEpoch":1,"omitted":0,"total":20,"lastPostTime":"21:53",
+		"members":[{"name":"alpha","role":"worker","status":"working"}],
+		"messages":[
+			{"seq":5,"agent":"alpha","text":"Message 5","time":"21:50"},
+			{"seq":10,"agent":"alpha","text":"Message 10","time":"21:51"},
+			{"seq":20,"agent":"alpha","text":"See #5 and #10","time":"21:53","seqRefs":[5,10]}
+		]}`)
+	f.click(t, "消息板 (20)")
+	v := f.app.pane.pages.stack[0].swarm
+
+	// 发起一次定位后，在回调回到主线程前又发起新定位：先发起的旧回调应因序号过期被忽略。
+	f.app.locateSwarmSeq(f.app.pane, v, 5)
+	if v.highlightSeq != 5 {
+		t.Fatalf("定位 #5 后 highlightSeq = %d，期望 5", v.highlightSeq)
+	}
+	req5 := v.locateReq
+	f.app.locateSwarmSeq(f.app.pane, v, 10)
+	if v.locateReq <= req5 || v.highlightSeq != 10 {
+		t.Fatalf("定位 #10 后 locateReq=%d (旧 %d) highlightSeq=%d", v.locateReq, req5, v.highlightSeq)
+	}
+
+	// 切换筛选或开启跟随最新都会递增 locateReq，使在途定位回调失效。
+	before := v.locateReq
+	v.setFilter("alpha", "")
+	if v.locateReq == before {
+		t.Fatal("setFilter 未递增 locateReq")
+	}
+	before = v.locateReq
+	v.setFollowLatest(true)
+	if v.locateReq == before {
+		t.Fatal("setFollowLatest(true) 未递增 locateReq")
+	}
+}
+
 // TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的浅色与深色 PNG 预览图。
 func TestSwarmBoardPreviews(t *testing.T) {
 	dir := uitest.PreviewDir()

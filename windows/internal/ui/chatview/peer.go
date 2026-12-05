@@ -19,9 +19,8 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 	k := widget.Of(c)
 	long := peerLong(it.Text)
 	open := ch.flag("peer:"+it.ID, false)
-	if ms, _ := ch.find.matchesIn(it.ID); len(ms) > 0 {
-		*open = true
-	}
+	ms, _ := ch.find.matchesIn(it.ID)
+	expanded := *open || len(ms) > 0
 	text := it.Text
 	ui.Column(c).FillWidth().AlignItems(ui.End).Padding(16, 0, 6, 0).Children(func() {
 		card := widget.Surface{Shape: widget.ShapeRow, Edge: k.Divider}.Paint(ui.Column(c)).MaxWidthPercent(bubbleWidthPercent).Clip()
@@ -41,12 +40,12 @@ func (ch *Chat) peerMessage(c *ui.Context, it items.Item) {
 				ui.Icon(c, iconAgent).Size(15, 15).TextColor(k.Tertiary)
 				ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Secondary).SingleLine().Ellipsis("…").Shrink(1).Grow(1)
 				if long {
-					widget.FoldChevron(c, *open, 16)
+					widget.FoldChevron(c, expanded, 16)
 				}
 			})
 			body := ch.bubbleText(c, it).Selectable().FontSize(widget.SizeBodyL).LineHeight(1.44).TextColor(k.Text).
 				Padding(0, 14, 10, 14).ContextMenu(func(m *ui.Menu) { widget.CopyItem(c, m, text) })
-			if long && !*open {
+			if long && !expanded {
 				body.MaxLines(peerLines).Ellipsis("…")
 			}
 		})

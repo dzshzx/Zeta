@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,10 +19,10 @@ type toolLook struct {
 // maxResultRunes：展开后结果最多显示这么多字，再多的截掉。
 const maxResultRunes = 3000
 
-// lookOf 是一步工具调用的样子，照核心随步骤下发的（docs/core.md「工具调用的样子」）：标题有种类码时按当前界面语言出字，
+// lookOf 是一步工具调用的样子，照核心随步骤下发的（docs/core.md「工具调用的样子」）：标题有种类码时按界面语言 locale 出字，
 // 图标类别换成桌面版的图标。
-func lookOf(s items.Step) toolLook {
-	return toolLook{toolIcon(s.Icon), s.TitleSaid(i18n.Locale())}
+func lookOf(s items.Step, locale string) toolLook {
+	return toolLook{toolIcon(s.Icon), s.TitleSaid(locale)}
 }
 
 // toolIcon 是图标类别 kind 在桌面版的图标；认不出的是扳手。
@@ -39,10 +38,10 @@ func FileIcon(name string) *ui.SVG {
 	return toolIcon(string(transcript.FileIcon(name)))
 }
 
-// ToolDetail 是一次工具调用（工具名 name、参数 input）展开后先显示的参数说明，按当前界面语言。
+// ToolDetail 是一次工具调用（工具名 name、参数 input）展开后先显示的参数说明，按界面语言 locale 出字。
 // 桌面版和核心在同一个进程里，直接调核心的 transcript.PresentToolMap；要显示时才算（整份参数、Write 的整个文件可能很长）。
-func ToolDetail(name string, input map[string]any) string {
-	return transcript.PresentToolMap(name, input, i18n.Locale()).Detail
+func ToolDetail(name string, input map[string]any, locale string) string {
+	return transcript.PresentToolMap(name, input, locale).Detail
 }
 
 // toolIcons 把核心的图标类别对应到桌面版的图标。

@@ -148,7 +148,7 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 	}
 	f := &p.form
 	widget.Panel(c, locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, chatview.ToolDetail(pr.ToolName, input))
+		detailBlock(c, chatview.ToolDetail(pr.ToolName, input, c.Locale()))
 		if len(pr.SuggestionLines) > 0 {
 			widget.Choice(c, locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, f.remember).
 				OnClick(func() { f.remember = !f.remember })

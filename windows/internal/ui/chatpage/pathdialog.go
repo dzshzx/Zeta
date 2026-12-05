@@ -2,6 +2,7 @@ package chatpage
 
 import (
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -15,8 +16,8 @@ import (
 type pathAttach struct {
 	open    bool
 	input   string
-	checked string // 查过、正在查的输入
-	seq     int    // 第几次查：输入又变了时，旧的结果不要
+	checked string       // 查过、正在查的输入
+	seq     atomic.Int64 // 第几次查：输入又变了或关窗后，旧的等待直接放弃，不再发远端校验
 	result  pathResult
 }
 
@@ -31,7 +32,20 @@ type pathResult struct {
 // pathCheckDelay 是输入停下来多久才查（同 Kotlin 版的 350 毫秒）；测试里是 0。
 var pathCheckDelay = 350 * time.Millisecond
 
-func (a *Page) openPathDialog() { a.path = pathAttach{open: true} }
+// pathCheckSleep、pathCheckResolve 供测试替换以确定性验证防抖跳过旧校验。
+var (
+	pathCheckSleep   = time.Sleep
+	pathCheckResolve = resolvePath
+)
+
+func (a *Page) openPathDialog() {
+	d := &a.path
+	d.open = true
+	d.input = ""
+	d.checked = ""
+	d.result = pathResult{}
+	d.seq.Add(1)
+}
 
 // pathDialog 画「输入路径」的对话框。
 func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
@@ -68,6 +82,9 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 			}
 		})
 	})
+	if !d.open {
+		d.seq.Add(1)
+	}
 }
 
 // pathKindLabel 是跟在输入框后面的查询结果：文件、文件夹、正在查…、不可用；还没输入时没有。
@@ -87,12 +104,12 @@ func pathKindLabel(k *widget.Colors, r pathResult, input string) (string, ui.Col
 	return "", k.Text
 }
 
-// checkPath 输入变了：停一会儿再查，查完时输入还是那个才用结果。
+// checkPath 输入变了：停一会儿再查，休眠后先核对序号再发起远端校验，查完时输入还是那个才用结果。
 func (a *Page) checkPath(p *chatPane, d *pathAttach) {
 	d.checked = d.input
-	d.seq++
+	seq := d.seq.Add(1)
 	d.result = pathResult{}
-	input, seq := d.input, d.seq
+	input := d.input
 	if strings.TrimSpace(input) == "" {
 		return
 	}
@@ -107,14 +124,17 @@ func (a *Page) checkPath(p *chatPane, d *pathAttach) {
 	}
 	d.result.checking = true
 	check := a.hub.PathChecker(p.src.Backend)
-	a.async(func() func() {
-		time.Sleep(pathCheckDelay)
-		r := resolvePath(check, path)
-		return func() {
-			if d.seq == seq {
+	a.run(func() {
+		pathCheckSleep(pathCheckDelay)
+		if d.seq.Load() != seq {
+			return
+		}
+		r := pathCheckResolve(check, path)
+		a.post(func() {
+			if d.seq.Load() == seq {
 				d.result = r
 			}
-		}
+		})
 	})
 }
 

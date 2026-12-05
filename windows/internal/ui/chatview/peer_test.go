@@ -69,3 +69,42 @@ func TestPeerMessage(t *testing.T) {
 		t.Errorf("复制了 %q", got)
 	}
 }
+
+// 查找命中长会话消息时临时展开，取消查找后恢复原折叠状态；用户手动展开的不受影响。
+func TestPeerMessageFindExpandsTemporarily(t *testing.T) {
+	long := strings.Repeat("一行说明\n", 6) + "独一无二的尾行"
+	ch := New()
+	ch.SetItems(decodeItems(t, `[{"kind":"user","id":"p1","peer":"fleet-state-1","text":`+quote(long)+`}]`))
+	tt := newTester(ch, 900, 1400, false)
+	tt.Frame()
+	folded, _ := tt.Access(long)
+
+	ch.SetFind("独一无二的尾行")
+	tt.Frame()
+	hit, _ := tt.Access(long)
+	if hit.Bounds.H <= folded.Bounds.H {
+		t.Fatalf("查找命中时未展开：%v → %v", folded.Bounds, hit.Bounds)
+	}
+
+	ch.SetFind("")
+	tt.Frame()
+	restored, _ := tt.Access(long)
+	if restored.Bounds.H != folded.Bounds.H {
+		t.Fatalf("取消查找后未恢复折叠：%v → %v", folded.Bounds, restored.Bounds)
+	}
+
+	// 用户手动展开后，即使再经历查找与取消查找，仍保持展开
+	if err := tt.Click("来自对话 fleet-state-1"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	manual, _ := tt.Access(long)
+	ch.SetFind("独一无二的尾行")
+	tt.Frame()
+	ch.SetFind("")
+	tt.Frame()
+	after, _ := tt.Access(long)
+	if after.Bounds.H != manual.Bounds.H {
+		t.Fatalf("手动展开的消息被意外折叠：%v → %v", manual.Bounds, after.Bounds)
+	}
+}
