@@ -89,15 +89,15 @@ type Conversation struct {
 	fastModeState          string
 	fastModeDisabledReason string
 	agent                  string
-	extraDirs          []string
-	sandbox            bool
-	modes              modes
-	allow              allowAll
-	commands           json.RawMessage
-	models             json.RawMessage
-	usage              *usage.Tracker
-	tasks              *tasks.Board
-	backgroundTasks    int
+	extraDirs              []string
+	sandbox                bool
+	modes                  modes
+	allow                  allowAll
+	commands               json.RawMessage
+	models                 json.RawMessage
+	usage                  *usage.Tracker
+	tasks                  *tasks.Board
+	backgroundTasks        int
 
 	proc      *process
 	lastReply string // 最近一条回复的消息 id，手机工具据此换控件编号
