@@ -1502,9 +1502,8 @@ class ConversationHub(val platform: HubPlatform) {
         )
     }
 
-    /** 对话等着用户回答的请求变了（来了、处理掉了、撤回了）：提醒交给 [alerts]，胶囊和对话那条通知跟着更新。在主线程上调用。 */
+    /** 对话等着用户回答的请求变了（来了、处理掉了、撤回了）：提醒交给 [alerts]，由它清理响铃记录并触发一次活动同步。在主线程上调用。 */
     fun onPendingChanged(conversation: Conversation) {
-        onActivityChanged()
         platform.alerts.pendingChanged(conversation)
     }
 
