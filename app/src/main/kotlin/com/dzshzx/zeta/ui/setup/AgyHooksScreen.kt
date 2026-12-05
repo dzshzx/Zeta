@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
@@ -20,9 +24,12 @@ import com.dzshzx.zeta.core.claude.AgyHookEntry
 import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FieldLabel
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -33,11 +40,14 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
-private val HookEvents =
+internal val HookEvents =
     listOf("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
+
+private val HookScopeValues = listOf("user", "project")
 
 /** 钩子页下面的说明：用户级、项目级钩子文件照工具描述说，描述里没给时不说。 */
 private fun hooksFooter(desc: HarnessDesc): String? =
@@ -56,16 +66,31 @@ internal fun AgyHooksScreen(
     val state = rememberConfigState<AgyHooksView>()
     val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value
-    val working = state.working
+    var busyKeys by remember { mutableStateOf(emptySet<String>()) }
+    var creating by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var editingKey by remember { mutableStateOf<String?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
+
+    fun runRow(key: String, op: () -> AgyHooksView) {
+        busyKeys = busyKeys + key
+        state.change(
+            key = key,
+            done = { busyKeys = busyKeys - key },
+            onError = { problem ->
+                busyKeys = busyKeys - key
+                state.notice = ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
+            },
+            op = op,
+        )
+    }
 
     LaunchedEffect(backend, cwd) {
         state.load(Strings.setupAgyHooksLoadFailed()) { client.hooks(cwd) }
     }
 
     val shownDeleting = rememberRetained(deleting)
+    val editorBusy = editingKey?.let { it in busyKeys } ?: creating
     MiuixPage(
         title = Strings.setupAgyHooksTitle(),
         onBack = onBack,
@@ -73,7 +98,7 @@ internal fun AgyHooksScreen(
             IconActionButton(
                 MiuixSymbolIcons.Add,
                 Strings.setupAgyHookAdd(),
-                enabled = !working,
+                enabled = !creating,
             ) {
                 editingKey = null
                 editing = AgyHookDraft("", "", "user", true, "PreToolUse", "", "", 0)
@@ -83,7 +108,7 @@ internal fun AgyHooksScreen(
             ConfigNoticeDialog(state.notice) { state.notice = null }
             HookEditorDialog(
                 draft = editing,
-                working = working,
+                saving = editorBusy,
                 onDismiss = {
                     editing = null
                     editingKey = null
@@ -92,7 +117,21 @@ internal fun AgyHooksScreen(
                     val key = editingKey
                     editing = null
                     editingKey = null
-                    state.change(key = key) { client.saveHook(cwd, draft) }
+                    if (key != null) {
+                        runRow(key) { client.saveHook(cwd, draft) }
+                    } else {
+                        creating = true
+                        state.change(
+                            done = { creating = false },
+                            onError = { problem ->
+                                creating = false
+                                state.notice =
+                                    ConfigNotice(Strings.setupClaudeChangeFailed(), problem)
+                            },
+                        ) {
+                            client.saveHook(cwd, draft)
+                        }
+                    }
                 },
             )
             ConfirmDialog(
@@ -100,13 +139,13 @@ internal fun AgyHooksScreen(
                 title = Strings.setupClaudeDelete(),
                 summary = shownDeleting?.name,
                 confirmText = Strings.setupClaudeDelete(),
-                confirmEnabled = !working,
+                confirmEnabled = shownDeleting?.let(::hookKey) !in busyKeys,
                 destructive = true,
                 onConfirm = {
                     val h = deleting
                     deleting = null
                     if (h != null) {
-                        state.change(key = hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
+                        runRow(hookKey(h)) { client.deleteHook(cwd, h.scope, h.name) }
                     }
                 },
                 onDismissRequest = { deleting = null },
@@ -133,10 +172,9 @@ internal fun AgyHooksScreen(
                             item(key = key) {
                                 HookRow(
                                     hook = hook,
-                                    working = working,
-                                    busy = state.isBusy(key),
+                                    busy = key in busyKeys,
                                     onToggle = { on ->
-                                        state.change(key = key) {
+                                        runRow(key) {
                                             client.setHookEnabled(cwd, hook.scope, hook.name, on)
                                         }
                                     },
@@ -169,7 +207,6 @@ private fun hookKey(hook: AgyHookEntry): String = "${hook.scope}:${hook.plugin}:
 @Composable
 private fun HookRow(
     hook: AgyHookEntry,
-    working: Boolean,
     busy: Boolean,
     onToggle: (Boolean) -> Unit,
     onEdit: () -> Unit,
@@ -194,7 +231,7 @@ private fun HookRow(
         title = hook.name,
         summary = summary.clipLine(120),
         isLoading = busy,
-        enabled = !working,
+        enabled = !busy,
         endActions = {
             RowMoreMenu(
                 contentDescription = Strings.setupClaudeMoreFor(hook.name),
@@ -205,12 +242,12 @@ private fun HookRow(
                                 listOf(
                                     MenuItem(
                                         text = Strings.setupClaudeEdit(),
-                                        enabled = !working,
+                                        enabled = !busy,
                                         onClick = onEdit,
                                     ),
                                     MenuItem(
                                         text = Strings.setupClaudeDelete(),
-                                        enabled = !working,
+                                        enabled = !busy,
                                         onClick = onDelete,
                                         alert = true,
                                     ),
@@ -223,9 +260,9 @@ private fun HookRow(
 }
 
 @Composable
-private fun HookEditorDialog(
+internal fun HookEditorDialog(
     draft: AgyHookDraft?,
-    working: Boolean,
+    saving: Boolean,
     onDismiss: () -> Unit,
     onSave: (AgyHookDraft) -> Unit,
 ) {
@@ -251,7 +288,7 @@ private fun HookEditorDialog(
         title = Strings.setupAgyHooksTitle(),
         summary = null,
         confirmText = Strings.setupClaudeSave(),
-        confirmEnabled = name.isNotBlank() && command.isNotBlank() && !working,
+        confirmEnabled = name.isNotBlank() && command.isNotBlank() && !saving,
         onConfirm = {
             val cur = shown ?: return@ConfirmDialog
             onSave(
@@ -271,46 +308,82 @@ private fun HookEditorDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            val scopes = listOf("user", "project")
             SegmentedTabs(
-                tabs = scopes,
-                selectedIndex = scopes.indexOf(scope).coerceAtLeast(0),
-                onSelect = { i -> scopes.getOrNull(i)?.let { scope = it } },
+                tabs = listOf(Strings.setupAgyHookScopeUser(), Strings.setupAgyHookScopeProject()),
+                selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
+                onSelect = { i -> HookScopeValues.getOrNull(i)?.let { scope = it } },
                 modifier = Modifier.fillMaxWidth(),
             )
             DialogTextField(
                 value = name,
                 onValueChange = { name = it },
-                title = "Name",
-                hint = "hook-name",
+                title = Strings.setupAgyHookFieldName(),
+                hint = Strings.setupAgyHookFieldNameHint(),
+                enabled = !saving,
                 showClearButton = true,
             )
-            DialogTextField(
-                value = event,
-                onValueChange = { event = it },
-                title = "Event",
-                hint = HookEvents.joinToString(" / "),
-                showClearButton = true,
-            )
+            HookEventDropdown(value = event, enabled = !saving, onSelect = { event = it })
             DialogTextField(
                 value = matcher,
                 onValueChange = { matcher = it },
-                title = "Matcher",
-                hint = "optional",
+                title = Strings.setupAgyHookFieldMatcher(),
+                hint = Strings.setupAgyHookOptionalHint(),
+                enabled = !saving,
                 showClearButton = true,
             )
             DialogTextField(
                 value = command,
                 onValueChange = { command = it },
-                title = "Command",
-                hint = "echo ok",
+                title = Strings.setupAgyHookFieldCommand(),
+                hint = Strings.setupAgyHookFieldCommandHint(),
+                enabled = !saving,
                 showClearButton = true,
             )
             DialogTextField(
                 value = timeout,
                 onValueChange = { timeout = it },
-                title = "Timeout (s)",
-                hint = "optional",
+                title = Strings.setupAgyHookFieldTimeout(),
+                hint = Strings.setupAgyHookOptionalHint(),
+                enabled = !saving,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HookEventDropdown(value: String, enabled: Boolean, onSelect: (String) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    val entries =
+        remember(value) {
+            listOf(
+                MenuEntry(
+                    items =
+                        HookEvents.map { item ->
+                            MenuItem(
+                                text = item,
+                                selected = item == value,
+                                onClick = { onSelect(item) },
+                            )
+                        },
+                ),
+            )
+        }
+    Column(Modifier.fillMaxWidth()) {
+        FieldLabel(Strings.setupAgyHookFieldEvent(), Modifier.padding(bottom = 4.dp))
+        Box(Modifier.fillMaxWidth()) {
+            DropdownPill(
+                text = value,
+                chevronDescription = Strings.setupAgyHookFieldEvent(),
+                onClick = { if (enabled) expanded = true },
+                cornerRadius = ZetaCorner.M,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            AnchoredMenu(
+                show = expanded && enabled,
+                entries = entries,
+                onDismiss = { expanded = false },
+                coverAnchor = true,
             )
         }
     }

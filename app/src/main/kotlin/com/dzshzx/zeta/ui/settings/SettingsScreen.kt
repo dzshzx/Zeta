@@ -10,7 +10,10 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -21,12 +24,14 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.pane.hostIcon
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -317,19 +322,41 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
 @Composable
 private fun PermissionHealthEntry(hub: ConversationHub, onOpen: () -> Unit) {
     val items = PermissionHealth.items(rememberPermissionSnapshot(), hub)
+    PermissionHealthRow(items, onOpen)
+}
+
+internal fun permissionHealthSummaryTone(items: List<PermissionItem>): StatusTone? =
+    when {
+        items.any { it.status == PermissionStatus.Missing } -> StatusTone.Error
+        items.any { it.needsAttention } -> StatusTone.Warning
+        else -> null
+    }
+
+@Composable
+internal fun PermissionHealthRow(items: List<PermissionItem>, onOpen: () -> Unit) {
     val issues = items.count { it.needsAttention }
     val checking = items.any { it.status == PermissionStatus.Checking }
+    val tone = permissionHealthSummaryTone(items)
+    val valueText =
+        when {
+            issues > 0 -> Strings.settingsHomeIssues(issues)
+            checking -> Strings.commonChecking()
+            else -> Strings.settingsHomeHealthy()
+        }
+    val alertColor = statusTextColor(tone, Color.Unspecified)
     ArrowPreference(
         title = Strings.settingsPermTitle(),
-        startAction = { SettingsIcon(ZetaIcons.ShieldCheck) },
+        modifier = Modifier.semantics { stateDescription = valueText },
+        startAction = {
+            SettingsIcon(
+                icon = if (issues > 0) ZetaIcons.ShieldAlert else ZetaIcons.ShieldCheck,
+                tint = alertColor,
+            )
+        },
         endActions = {
             PreferenceValue(
-                text =
-                    when {
-                        issues > 0 -> Strings.settingsHomeIssues(issues)
-                        checking -> Strings.commonChecking()
-                        else -> Strings.settingsHomeHealthy()
-                    },
+                text = valueText,
+                color = alertColor,
             )
         },
         onClick = onOpen,

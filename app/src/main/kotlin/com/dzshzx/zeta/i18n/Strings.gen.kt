@@ -16836,6 +16836,76 @@ object Strings {
     fun setupAgyHookReadOnly(): String = catalog.say("setupAgyHookReadOnly")
 
     /**
+     * 「用户级」
+     *
+     * 钩子作用域分段选项卡：用户级。
+     */
+    fun setupAgyHookScopeUser(): String = catalog.say("setupAgyHookScopeUser")
+
+    /**
+     * 「项目级」
+     *
+     * 钩子作用域分段选项卡：项目级。
+     */
+    fun setupAgyHookScopeProject(): String = catalog.say("setupAgyHookScopeProject")
+
+    /**
+     * 「名称」
+     *
+     * 钩子编辑弹窗：名称字段标题。
+     */
+    fun setupAgyHookFieldName(): String = catalog.say("setupAgyHookFieldName")
+
+    /**
+     * 「例如 pre-tool-check」
+     *
+     * 钩子编辑弹窗：名称字段占位提示。
+     */
+    fun setupAgyHookFieldNameHint(): String = catalog.say("setupAgyHookFieldNameHint")
+
+    /**
+     * 「触发事件」
+     *
+     * 钩子编辑弹窗：触发事件下拉标题。
+     */
+    fun setupAgyHookFieldEvent(): String = catalog.say("setupAgyHookFieldEvent")
+
+    /**
+     * 「匹配规则」
+     *
+     * 钩子编辑弹窗：匹配规则字段标题。
+     */
+    fun setupAgyHookFieldMatcher(): String = catalog.say("setupAgyHookFieldMatcher")
+
+    /**
+     * 「执行命令」
+     *
+     * 钩子编辑弹窗：执行命令字段标题。
+     */
+    fun setupAgyHookFieldCommand(): String = catalog.say("setupAgyHookFieldCommand")
+
+    /**
+     * 「例如 echo ok」
+     *
+     * 钩子编辑弹窗：执行命令字段占位提示。
+     */
+    fun setupAgyHookFieldCommandHint(): String = catalog.say("setupAgyHookFieldCommandHint")
+
+    /**
+     * 「超时（秒）」
+     *
+     * 钩子编辑弹窗：超时秒数字段标题。
+     */
+    fun setupAgyHookFieldTimeout(): String = catalog.say("setupAgyHookFieldTimeout")
+
+    /**
+     * 「可选」
+     *
+     * 钩子编辑弹窗：可选字段占位提示。
+     */
+    fun setupAgyHookOptionalHint(): String = catalog.say("setupAgyHookOptionalHint")
+
+    /**
      * 「读取 Sidecars 失败」
      *
      * 读取 Sidecars 失败提示。

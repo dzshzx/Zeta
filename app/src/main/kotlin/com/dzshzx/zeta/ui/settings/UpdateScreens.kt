@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.ZetaInfo
@@ -171,22 +172,23 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
                 if (step.root) Strings.updateInstallingRoot() else Strings.updateInstallingSystem()
         }
     val (label, look, progress) = capsule(step, manifest.size)
-    val onCapsuleClick = {
+    val onCapsuleClick: (() -> Unit)? =
         when (step) {
-            UpdateStep.Ready -> updates.start()
-            is UpdateStep.Failed ->
-                if (step.retryable) updates.start()
-                else openLink(context, ZetaInfo.releaseUrl(manifest.versionName))
+            UpdateStep.Ready -> ({ updates.start() })
+            is UpdateStep.Failed -> ({
+                    if (step.retryable) updates.start()
+                    else openLink(context, ZetaInfo.releaseUrl(manifest.versionName))
+                })
             is UpdateStep.Downloading,
-            UpdateStep.WaitingIdle -> updates.cancel()
-            UpdateStep.Downloaded -> updates.installNow()
-            UpdateStep.NeedsPermission ->
-                if (UpdateInstaller.canRequestInstalls(context)) updates.installNow()
-                else UpdateInstaller.openInstallPermission(context)
+            UpdateStep.WaitingIdle -> ({ updates.cancel() })
+            UpdateStep.Downloaded -> ({ updates.installNow() })
+            UpdateStep.NeedsPermission -> ({
+                    if (UpdateInstaller.canRequestInstalls(context)) updates.installNow()
+                    else UpdateInstaller.openInstallPermission(context)
+                })
             UpdateStep.Verifying,
-            is UpdateStep.Installing -> Unit
+            is UpdateStep.Installing -> null
         }
-    }
     BasicComponent(
         title = "Zeta ${manifest.versionName}",
         summary = summary,
@@ -195,11 +197,11 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
 }
 
 /** 胶囊按钮的字（两个字放得下）、样子和进度：点了做什么见 [ReleaseRow]。 */
-private fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, Float> =
+internal fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, Float> =
     when (step) {
         UpdateStep.Ready -> Triple(Strings.updateActionUpdate(), CapsuleLook.Idle, 0f)
         is UpdateStep.Downloading -> {
-            val fraction = (step.done.toFloat() / size).coerceIn(0f, 1f)
+            val fraction = if (size > 0L) (step.done.toFloat() / size).coerceIn(0f, 1f) else 0f
             Triple("${(fraction * 100).toInt()}%", CapsuleLook.Loading, fraction)
         }
         UpdateStep.Verifying -> Triple(Strings.updateActionVerify(), CapsuleLook.Loading, 1f)
@@ -216,7 +218,7 @@ private fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, F
     }
 
 /** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度从左往右填主题色）。 */
-private enum class CapsuleLook {
+internal enum class CapsuleLook {
     Idle,
     Loading,
 }
@@ -226,9 +228,16 @@ private enum class CapsuleLook {
  * 填充边线压在字中间时，左右两半各自看得清。
  */
 @Composable
-private fun ProgressCapsule(text: String, look: CapsuleLook, progress: Float, onClick: () -> Unit) {
+internal fun ProgressCapsule(
+    text: String,
+    look: CapsuleLook,
+    progress: Float,
+    onClick: (() -> Unit)?,
+) {
     val colors = MiuixTheme.colorScheme
     val filled = if (look == CapsuleLook.Loading) progress else 0f
+    val clickModifier =
+        if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier
     Box(
         Modifier.widthIn(min = 72.dp)
             .height(32.dp)
@@ -237,15 +246,19 @@ private fun ProgressCapsule(text: String, look: CapsuleLook, progress: Float, on
             .drawBehind {
                 drawRect(colors.primary, size = size.copy(width = size.width * filled))
             }
-            .clickable(role = Role.Button, onClick = onClick),
+            .then(clickModifier),
         contentAlignment = Alignment.Center,
     ) {
         CapsuleText(text, colors.primary)
         if (filled > 0f) {
             Box(
-                Modifier.matchParentSize().drawWithContent {
-                    clipRect(right = size.width * filled) { this@drawWithContent.drawContent() }
-                },
+                Modifier.matchParentSize()
+                    .clearAndSetSemantics {}
+                    .drawWithContent {
+                        clipRect(right = size.width * filled) {
+                            this@drawWithContent.drawContent()
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 CapsuleText(text, colors.onPrimary)

@@ -5,6 +5,8 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -15,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.showToast
@@ -41,8 +44,10 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -51,24 +56,55 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /** 等待输入私钥口令的待导入内容（仅驻留内存，不持久化）。 */
-private class PendingKeyImport(val name: String, val rawText: String)
+internal class PendingKeyImport(val name: String, val rawText: String)
 
 /** 管理导入私钥过程中的异步读取、口令重试与落盘状态。 */
-private class SshKeyImportController(
-    private val context: Context,
-    private val hub: ConversationHub,
+internal class SshKeyImportController(
     private val scope: CoroutineScope,
+    private val readUri: suspend (Uri) -> Result<Pair<String, String>>,
+    private val readDebian: suspend (String) -> Result<String>,
+    private val parseKey: (rawText: String, passphrase: String) -> KeyParseResult,
+    private val saveKey: (name: String, parsed: KeyParseResult.Ok) -> ImportedKey,
+    private val onImported: (ImportedKey) -> Unit,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
+    constructor(
+        context: Context,
+        hub: ConversationHub,
+        scope: CoroutineScope,
+    ) : this(
+        scope = scope,
+        readUri = { uri -> readKeyFromUri(context, uri) },
+        readDebian = { fileName ->
+            runCatching {
+                val local = hub.shell(Backends.LOCAL) ?: error(Strings.setupRemoteDebianNotReady())
+                DebianSshKeys.read(local, fileName)
+            }
+        },
+        parseKey = { raw, pass -> hub.ssh.parseKey(raw, pass) },
+        saveKey = { name, parsed ->
+            hub.ssh.keyStore.save(
+                name = DebianSshKeys.defaultName(name),
+                pem = parsed.pem,
+                publicKey = parsed.publicKey,
+                fingerprint = parsed.fingerprint,
+                algorithm = parsed.algorithm,
+            )
+        },
+        onImported = { context.showToast(Strings.sshKeyImportSuccess(it.name)) },
+    )
+
     var busy by mutableStateOf(false)
     var pendingPassphrase by mutableStateOf<PendingKeyImport?>(null)
     var passphraseDraft by mutableStateOf("")
+    var passphraseError by mutableStateOf<String?>(null)
     var errorNotice by mutableStateOf<String?>(null)
 
     fun importFromUri(uri: Uri) {
         if (busy) return
         busy = true
         scope.launch {
-            readKeyFromUri(context, uri)
+            withContext(ioDispatcher) { readUri(uri) }
                 .onSuccess { (name, text) -> importRaw(name, text, "") }
                 .onFailure { fail(it.message) }
         }
@@ -78,65 +114,66 @@ private class SshKeyImportController(
         if (busy) return
         busy = true
         scope.launch {
-            runCatching {
-                withContext(Dispatchers.IO) {
-                    val local =
-                        hub.shell(Backends.LOCAL) ?: error(Strings.setupRemoteDebianNotReady())
-                    DebianSshKeys.read(local, fileName)
-                }
-            }
+            withContext(ioDispatcher) { readDebian(fileName) }
                 .onSuccess { text -> importRaw(fileName, text, "") }
                 .onFailure { fail(it.message) }
         }
+    }
+
+    fun updatePassphraseDraft(value: String) {
+        passphraseDraft = value
+        if (passphraseError != null) passphraseError = null
     }
 
     fun submitPassphrase() {
         val pending = pendingPassphrase ?: return
         val secret = passphraseDraft
         passphraseDraft = ""
-        importRaw(pending.name, pending.rawText, secret)
+        passphraseError = null
+        importRaw(pending.name, pending.rawText, secret, fromPassphrase = true)
     }
 
     fun dismissPassphrase() {
         pendingPassphrase = null
         passphraseDraft = ""
+        passphraseError = null
     }
 
-    private fun importRaw(name: String, rawText: String, passphrase: String) {
+    internal fun importRaw(
+        name: String,
+        rawText: String,
+        passphrase: String,
+        fromPassphrase: Boolean = false,
+    ) {
         busy = true
         scope.launch {
-            when (
-                val parsed = withContext(Dispatchers.IO) { hub.ssh.parseKey(rawText, passphrase) }
-            ) {
+            when (val parsed = withContext(ioDispatcher) { parseKey(rawText, passphrase) }) {
                 is KeyParseResult.Ok -> saveParsed(name, parsed)
                 KeyParseResult.NeedsPassphrase -> {
                     busy = false
                     pendingPassphrase = PendingKeyImport(name, rawText)
                     passphraseDraft = ""
+                    passphraseError = if (fromPassphrase) Strings.sshKeyImportFailed() else null
                 }
-                is KeyParseResult.Failed -> fail(parsed.reason)
+                is KeyParseResult.Failed -> {
+                    if (fromPassphrase && pendingPassphrase != null) {
+                        busy = false
+                        passphraseError = parsed.reason.ifBlank { Strings.sshKeyImportFailed() }
+                    } else {
+                        fail(parsed.reason)
+                    }
+                }
             }
         }
     }
 
     private suspend fun saveParsed(name: String, parsed: KeyParseResult.Ok) {
-        val saved =
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    hub.ssh.keyStore.save(
-                        name = DebianSshKeys.defaultName(name),
-                        pem = parsed.pem,
-                        publicKey = parsed.publicKey,
-                        fingerprint = parsed.fingerprint,
-                        algorithm = parsed.algorithm,
-                    )
-                }
-            }
+        val saved = withContext(ioDispatcher) { runCatching { saveKey(name, parsed) } }
         busy = false
         saved
             .onSuccess {
                 dismissPassphrase()
-                context.showToast(Strings.sshKeyImportSuccess(it.name))
+                onImported(it)
             }
             .onFailure { fail(it.message) }
     }
@@ -276,7 +313,8 @@ private fun SshKeysDialogs(
         name = lastPending?.name.orEmpty(),
         value = importer.passphraseDraft,
         enabled = !importer.busy,
-        onValueChange = { importer.passphraseDraft = it },
+        error = importer.passphraseError,
+        onValueChange = importer::updatePassphraseDraft,
         onConfirm = importer::submitPassphrase,
         onDismiss = importer::dismissPassphrase,
     )
@@ -487,6 +525,7 @@ internal fun PassphraseDialog(
     onValueChange: (String) -> Unit,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
+    error: String? = null,
 ) {
     ConfirmDialog(
         show = show,
@@ -497,13 +536,16 @@ internal fun PassphraseDialog(
         onConfirm = onConfirm,
         onDismissRequest = onDismiss,
     ) {
-        DialogTextField(
-            value = value,
-            onValueChange = onValueChange,
-            hint = Strings.sshKeyPassphraseHint(),
-            enabled = enabled,
-            password = true,
-        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            DialogTextField(
+                value = value,
+                onValueChange = onValueChange,
+                hint = Strings.sshKeyPassphraseHint(),
+                enabled = enabled,
+                password = true,
+            )
+            error?.let { SmallNote(it, error = true) }
+        }
     }
 }
 
