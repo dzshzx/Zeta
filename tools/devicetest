@@ -128,26 +128,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# install_changed <包名> <APK>：设备上装的和这份不一样才装（覆盖安装，可以比设备上的旧）
-install_changed() {
-  local want have path
-  want=$(sha256sum "$2" | cut -d' ' -f1)
-  path=$(adb shell "pm path $1" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)
-  [[ -z $path ]] || have=$(adb shell "sha256sum $path" | cut -d' ' -f1)
-  if [[ ${have:-} == "$want" ]]; then
-    echo "$1 没变，不重装"
-    return
-  fi
-  adb shell -T "timeout 300 pm install -r -d -S $(stat -c %s "$2")" <"$2"
-}
 t0=$(t)
 aapt2=$(zeta_aapt2)
 if [[ -n $aapt2 && $("$aapt2" dump packagename "$APP_APK") != "$PKG" ]]; then
   echo "$APP_APK 不是测试版的包：去掉 --no-build 重新构建" >&2
   exit 1
 fi
-install_changed $PKG $APP_APK
-install_changed $TEST_PKG $TEST_APK
+zeta_install_emu_apk "$PKG" "$APP_APK"
+zeta_install_emu_apk "$TEST_PKG" "$TEST_APK"
 # 新装的测试版没有通知权限时冷启动会弹窗挡住输入框
 adb shell "pm grant $PKG android.permission.POST_NOTIFICATIONS" || true
 echo "装包 $(took "$t0") 秒"

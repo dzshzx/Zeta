@@ -347,7 +347,7 @@ tasks.withType<Test>().configureEach {
         .file(hostScriptFile)
         .withPropertyName("hostScript")
         .withPathSensitivity(PathSensitivity.NONE)
-    // 单元测试直接读取的仓库文档、依赖清单与版本环境变量：只改它们时也要重跑，避免本地增量执行误判 UP-TO-DATE
+    // 单元测试直接读取的仓库文档与依赖清单：只改它们时也要重跑，避免本地增量执行误判 UP-TO-DATE
     inputs
         .file("../THIRD_PARTY.md")
         .withPropertyName("thirdPartyDoc")
@@ -361,10 +361,6 @@ tasks.withType<Test>().configureEach {
         .file("../hub/go-deps-allowlist.txt")
         .withPropertyName("hubGoDepsAllowlist")
         .withPathSensitivity(PathSensitivity.NONE)
-    inputs.property(
-        "zetaClaudeVersion",
-        providers.environmentVariable("ZETA_CLAUDE_VERSION").orElse(""),
-    )
     // 单元测试和 Go 那边对照用的共用用例（client、helper、hub 下的 testdata，如安装命令、输入框的 Markdown 用例、会话记录、中枢状态的契约样例）：
     // 只改了用例时也要重跑，新加的用例不用再来这里登记
     inputs
@@ -427,7 +423,7 @@ tasks.withType<Test>().configureEach {
     // 结尾的）。
     // 它们占单元测试一半的时间，改由全量检查（每晚的 CI、打开 gate 的发版）跑。不传时全跑。
     // 别的测试不往合入前检查之外挪，除非两条都成立：它慢不是在白等（连接超时、宽限期、等一个不会来的事件，是就改掉等待）；
-    // 全量检查所在的 CI 上它真的跑（固定真 claude 命令行行为的各 ContractTest 只在 CI 上没有 claude 命令时跳过，挪出去就没有地方跑）
+    // 全量检查所在的 CI 上它真的跑
     val gate = providers.gradleProperty("zeta.gate").orNull
     require(gate == null || gate == "fast") { "zeta.gate 只认 fast（现在是 $gate）" }
     if (gate == "fast") filter { excludeTestsMatching("com.dzshzx.zeta.shots.*Shots") }
@@ -445,8 +441,8 @@ tasks.withType<Test>().configureEach {
     environment("PATH", noRootPath)
     // 测试结果不进构建缓存（编译结果照常进）。版本号随提交变、写进 BuildConfig 和清单，换个提交测试的输入就跟着变，
     // 能命中的只有同一个提交在别的树里重跑；只改文档和设备脚本的提交，检查已经不跑测试（scripts/check.sh）。
-    // 要缓存还得先声明一串本机输入：截图目录 app/build/shots，契约测试用的 claude 命令行，bash、jq、ssh 等系统命令
-    outputs.cacheIf("版本号随提交变，换个提交就不命中；截图目录和本机的 claude、jq 等命令行都没声明") { false }
+    // 要缓存还得先声明一串本机输入：截图目录 app/build/shots，bash、jq、ssh 等系统命令
+    outputs.cacheIf("版本号随提交变，换个提交就不命中；截图目录和本机的 jq、ssh 等命令行都没声明") { false }
     // 失败时在构建输出里打出完整的异常：断言的期望值与实际值、原因链、测试代码里的栈。不打时只有一行
     // 「ComparisonFailure at Xxx.kt:423」，细节只在检查目录的 HTML 报告里，下一次合入就被覆盖。
     // 跳过的也打：本机缺依赖时测试是失败，只有 CI 上会跳过（见测试里的 TestDeps）

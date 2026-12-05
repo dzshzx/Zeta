@@ -159,7 +159,7 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 		t.Fatal(err)
 	}
 	key, keyPEM := sshtest.NewKeyPEM(t, "")
-	server := sshtest.Start(t, shortHome(t), key.PublicKey())
+	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	installFakeClaude(t, server.Home, scenario)
 
 	d := &viaDebian{debiantest.New(t)}

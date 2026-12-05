@@ -151,7 +151,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 		t.Fatal(err)
 	}
 	key := sshtest.NewKey(t)
-	server := sshtest.Start(t, shortHome(t), key.PublicKey())
+	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	fake, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -361,21 +361,4 @@ func (e *e2e) flush(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-}
-
-// shortHome 是测试用 SSH 服务器那边的家目录。不用 t.TempDir()：它的路径带着测试名，核心的套接字
-// （home/.cache/<包名>/core/core.sock）会超过 unix 套接字 107 字节的上限，核心连不上、订阅全被拒（合入前检查的
-// TMPDIR 是 /run/gotest/<uid>，比 /tmp 长，名字长的测试在那里必然超）。
-func shortHome(t *testing.T) string {
-	t.Helper()
-	home, err := os.MkdirTemp("", "e2e")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(home); err != nil {
-			t.Errorf("删不掉测试的家目录：%v", err)
-		}
-	})
-	return home
 }

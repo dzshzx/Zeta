@@ -100,7 +100,7 @@ func (f *fixture) serve(w http.ResponseWriter, r *http.Request) {
 func (f *fixture) replyTo(body map[string]any) ([]map[string]any, string) {
 	messages := harness.Arr(body, "messages")
 	tools := harness.Arr(body, "tools")
-	results := countToolResults(messages)
+	results := harness.CountToolResults(messages)
 	var firstText string
 	if len(messages) > 0 {
 		if m0, ok := messages[0].(map[string]any); ok {
@@ -124,22 +124,6 @@ func (f *fixture) replyTo(body map[string]any) ([]map[string]any, string) {
 		return []map[string]any{harness.ToolUseBlock(fmt.Sprintf("toolu_%d", results), next.name, next.input)}, "tool_use"
 	}
 	return []map[string]any{harness.TextBlock("done")}, "end_turn"
-}
-
-func countToolResults(messages []any) int {
-	total := 0
-	for _, raw := range messages {
-		m, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-		for _, item := range harness.Arr(m, "content") {
-			if b, ok := item.(map[string]any); ok && harness.Str(b, "type") == "tool_result" {
-				total++
-			}
-		}
-	}
-	return total
 }
 
 func waitGate(ch <-chan struct{}) {

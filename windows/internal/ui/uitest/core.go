@@ -33,7 +33,7 @@ func NewCore(t *testing.T) *Core {
 	t.Helper()
 	helper := LoadProgram(t, hostlink.ZetaHelper)
 	key := sshtest.NewKey(t)
-	server := sshtest.Start(t, shortHome(t), key.PublicKey())
+	server := sshtest.Start(t, sshtest.ShortHome(t), key.PublicKey())
 	x := sshlink.Host{ID: "r-e2e", Target: "zeta@127.0.0.1:" + strconv.Itoa(server.Port), Home: server.Home,
 		DefaultCwd: server.Home, Via: sshlink.ViaDirect, HostKey: sshlink.EncodeHostKey(server.HostKey.PublicKey())}
 	s, err := settings.Load(t.TempDir())
@@ -85,21 +85,6 @@ func (c *Core) FakeClaude(t *testing.T, script, scenario string) {
 	if err := os.WriteFile(filepath.Join(bin, "scenario.jsonl"), []byte(scenario), 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// shortHome 是测试用 SSH 服务器那边的家目录：不用 t.TempDir()，避免核心套接字路径超过 Linux Unix socket 107 字节上限。
-func shortHome(t *testing.T) string {
-	t.Helper()
-	home, err := os.MkdirTemp("", "e2e")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := os.RemoveAll(home); err != nil {
-			t.Errorf("remove test home: %v", err)
-		}
-	})
-	return home
 }
 
 // noSSHConfig 是测试用的真设备：这台电脑的 SSH 配置和私钥不去读（设备页打开时会列私钥），当作没有。

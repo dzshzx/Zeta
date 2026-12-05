@@ -32,59 +32,26 @@ func (a *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(harness.Arr(body, "tools")) == 0 {
-		reply := a.baseMessage("end_turn")
-		reply["content"] = []map[string]any{harness.TextBlock(`{"title":"Fake title"}`)}
-		writeJSON(w, http.StatusOK, harness.MustJSON(reply))
+		id := fmt.Sprintf("msg_fake_%d", a.msgSeq.Add(1))
+		harness.WriteMessagesResponse(w, false, id, "claude-fake", 10, []map[string]any{harness.TextBlock(`{"title":"Fake title"}`)}, "end_turn")
 		return
 	}
 	if a.mode == "error" {
-		writeJSON(w, http.StatusBadRequest, `{"type":"error","error":{"type":"invalid_request_error","message":"fake bad request"}}`)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"type":"error","error":{"type":"invalid_request_error","message":"fake bad request"}}`)
 		return
 	}
-	results := countToolResults(harness.Arr(body, "messages"))
+	results := harness.CountToolResults(harness.Arr(body, "messages"))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	flusher, _ := w.(http.Flusher)
 	a.streamReply(w, r, flusher, results)
 }
 
-func writeJSON(w http.ResponseWriter, status int, text string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_, _ = io.WriteString(w, text)
-}
-
-func countToolResults(messages []any) int {
-	total := 0
-	for _, m := range messages {
-		msgObj, _ := m.(map[string]any)
-		for _, item := range harness.Arr(msgObj, "content") {
-			block, _ := item.(map[string]any)
-			if harness.Str(block, "type") == "tool_result" {
-				total++
-			}
-		}
-	}
-	return total
-}
-
-func (a *fakeAPI) baseMessage(stop any) map[string]any {
+func (a *fakeAPI) nextMessageStart() map[string]any {
 	id := fmt.Sprintf("msg_fake_%d", a.msgSeq.Add(1))
-	return map[string]any{
-		"id":            id,
-		"type":          "message",
-		"role":          "assistant",
-		"model":         "claude-fake",
-		"content":       []map[string]any{},
-		"stop_reason":   stop,
-		"stop_sequence": nil,
-		"usage": map[string]any{
-			"input_tokens":                10,
-			"output_tokens":               1,
-			"cache_creation_input_tokens": 0,
-			"cache_read_input_tokens":     0,
-		},
-	}
+	return harness.BuildMessage(id, "claude-fake", 10, nil, nil)
 }
 
 func writeSSE(w http.ResponseWriter, flusher http.Flusher, eventType string, data map[string]any) bool {
@@ -134,7 +101,7 @@ func isPhoneToolMode(mode string) bool {
 }
 
 func (a *fakeAPI) streamReply(w http.ResponseWriter, r *http.Request, flusher http.Flusher, results int) {
-	writeSSE(w, flusher, "message_start", map[string]any{"message": a.baseMessage(nil)})
+	writeSSE(w, flusher, "message_start", map[string]any{"message": a.nextMessageStart()})
 	if results == 0 && isPhoneToolMode(a.mode) {
 		writeBlock(w, flusher, 0, harness.TextBlock(""), map[string]any{"type": "text_delta", "text": "Opening it."})
 		writeBlock(

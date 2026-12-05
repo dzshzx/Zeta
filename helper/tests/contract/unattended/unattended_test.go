@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -76,20 +75,6 @@ func newFixture(t *testing.T) *fixture {
 	f.server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.server.Close)
 	return f
-}
-
-func loadUnattendedRules(t *testing.T) map[string]any {
-	t.Helper()
-	path := filepath.Join("..", "..", "..", "testdata", "unattended-rules.json")
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("读取 %s 失败：%v", path, err)
-	}
-	obj, ok := harness.ParseObj(string(raw))
-	if !ok {
-		t.Fatalf("解析 %s 失败", path)
-	}
-	return obj
 }
 
 func stringSlice(v any) []string {
@@ -344,25 +329,17 @@ func (d *driver) observe(o map[string]any) {
 }
 
 func (d *driver) answer(o map[string]any) {
+	if asked := harness.AskedOf(o); asked != nil {
+		d.asks = append(d.asks, strings.TrimPrefix(asked.ToolName, "mcp__phone__"))
+		d.claude.Respond(asked.RequestID, harness.Allow(asked))
+		return
+	}
 	if harness.Str(o, "type") != "control_request" {
 		return
 	}
-	id := harness.Str(o, "request_id")
 	req := harness.Obj(o, "request")
-	switch harness.Str(req, "subtype") {
-	case "mcp_message":
-		d.claude.Respond(id, d.handleMCP(harness.Obj(req, "message")))
-	case "can_use_tool":
-		name := strings.TrimPrefix(harness.Str(req, "tool_name"), "mcp__phone__")
-		d.asks = append(d.asks, name)
-		input := req["input"]
-		if input == nil {
-			input = map[string]any{}
-		}
-		d.claude.Respond(id, map[string]any{
-			"behavior":     "allow",
-			"updatedInput": input,
-		})
+	if harness.Str(req, "subtype") == "mcp_message" {
+		d.claude.Respond(harness.Str(o, "request_id"), d.handleMCP(harness.Obj(req, "message")))
 	}
 }
 
@@ -454,8 +431,9 @@ func assertStringSlice(t *testing.T, name string, got, want []string) {
 }
 
 func TestUnattendedRulesBlockOnlyThisLayer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
-	rules := loadUnattendedRules(t)
+	rules := harness.LoadUnattendedRules(t)
 	denied := stringSlice(rules["deny"])
 	allowed := stringSlice(rules["allow"])
 
@@ -518,6 +496,7 @@ func TestUnattendedRulesBlockOnlyThisLayer(t *testing.T) {
 }
 
 func TestRevokingWithoutRulesChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	d := f.startDriver("default", false)
 	defer d.close()
@@ -545,32 +524,16 @@ func TestRevokingWithoutRulesChangesNothing(t *testing.T) {
 
 	lifted := f.resultsFrom(1)
 	assertPromptEqual(t, f.promptAt(0), f.promptAt(seen))
-	after := d.effective()
-	if got := harness.Str(after, "effortLevel"); got != "low" {
-		t.Fatalf("effortLevel = %q, want low", got)
-	}
-	if got := stringSlice(harness.Obj(after, "permissions")["deny"]); !slices.Equal(got, []string{"WebSearch"}) {
-		t.Fatalf("deny = %v, want [WebSearch]", got)
-	}
-	if got := stringSlice(harness.Obj(after, "permissions")["allow"]); !slices.Equal(got, []string{"mcp__phone__run_scheduled_task"}) {
-		t.Fatalf("allow = %v, want [mcp__phone__run_scheduled_task]", got)
-	}
-	for _, r := range lifted {
-		if r.isError {
-			t.Fatalf("工具不应出错：%+v", r)
-		}
-	}
-	if !slices.Equal(d.asks, []string{"create_scheduled_task", "create_scheduled_task"}) {
-		t.Fatalf("asks = %v", d.asks)
-	}
-	if !slices.Equal(d.calls, []string{"create_scheduled_task", "create_scheduled_task", "run_scheduled_task"}) {
-		t.Fatalf("calls = %v", d.calls)
-	}
+	assertEffectiveSettings(t, d.effective(), "low", []string{"WebSearch"}, []string{"mcp__phone__run_scheduled_task"})
+	assertAllSucceeded(t, lifted)
+	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "create_scheduled_task"})
+	assertStringSlice(t, "calls", d.calls, []string{"create_scheduled_task", "create_scheduled_task", "run_scheduled_task"})
 }
 
 func TestModeFollowsTheSender(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
-	rules := loadUnattendedRules(t)
+	rules := harness.LoadUnattendedRules(t)
 	d := f.startDriver("acceptEdits", true)
 	defer d.close()
 
@@ -593,19 +556,14 @@ func TestModeFollowsTheSender(t *testing.T) {
 	if got := harness.Str(d.response(backID), "subtype"); got != "success" {
 		t.Fatalf("back subtype = %q, want success", got)
 	}
-	if !slices.Equal(d.modes, []string{"acceptEdits", "bypassPermissions", "acceptEdits"}) {
-		t.Fatalf("modes = %v", d.modes)
-	}
-	if !slices.Equal(d.asks, []string{"create_scheduled_task", "create_scheduled_task"}) {
-		t.Fatalf("asks = %v", d.asks)
-	}
-	if !slices.Equal(d.calls, []string{"create_scheduled_task", "report_scheduled_run", "create_scheduled_task"}) {
-		t.Fatalf("calls = %v", d.calls)
-	}
+	assertStringSlice(t, "modes", d.modes, []string{"acceptEdits", "bypassPermissions", "acceptEdits"})
+	assertStringSlice(t, "asks", d.asks, []string{"create_scheduled_task", "create_scheduled_task"})
+	assertStringSlice(t, "calls", d.calls, []string{"create_scheduled_task", "report_scheduled_run", "create_scheduled_task"})
 	assertPromptEqual(t, f.promptAt(mine), f.promptAt(byHand))
 }
 
 func TestLaunchWithoutModeReportsTheSettingsDefault(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	harness.WriteFile(
 		t,
@@ -627,6 +585,7 @@ func TestLaunchWithoutModeReportsTheSettingsDefault(t *testing.T) {
 }
 
 func TestDefaultsLiveWhereZetaReadsThem(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	harness.WriteFile(
 		t,

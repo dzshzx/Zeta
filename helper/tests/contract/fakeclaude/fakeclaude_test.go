@@ -2,13 +2,10 @@
 package fakeclaude
 
 import (
-	"bufio"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -88,16 +85,7 @@ func loadExternalInputs(t *testing.T) (string, map[string]any) {
 	if _, err := os.ReadFile(fakeScript); err != nil {
 		t.Fatalf("读取 %s 失败：%v", fakeScript, err)
 	}
-	rulesPath := filepath.Join("..", "..", "..", "testdata", "unattended-rules.json")
-	rulesRaw, err := os.ReadFile(rulesPath)
-	if err != nil {
-		t.Fatalf("读取 %s 失败：%v", rulesPath, err)
-	}
-	rules, ok := harness.ParseObj(string(rulesRaw))
-	if !ok {
-		t.Fatalf("解析 %s 失败", rulesPath)
-	}
-	return fakeScript, rules
+	return fakeScript, harness.LoadUnattendedRules(t)
 }
 
 type runResult struct {
@@ -275,17 +263,8 @@ func controlRequestShape(r map[string]any) string {
 	return "control_request:" + sub
 }
 
-type procLine struct {
-	text string
-	eof  bool
-}
-
 type driver struct {
-	cmd      *exec.Cmd
-	stdin    io.WriteCloser
-	lines    chan procLine
-	waitDone chan struct{}
-	exitCode int
+	claude *harness.Claude
 
 	mode     string
 	rules    map[string]any
@@ -293,13 +272,12 @@ type driver struct {
 	requests map[string]string
 	seq      int
 
-	sendMu sync.Mutex
-	stopCh chan struct{}
-	closed bool
+	stopOnce sync.Once
+	stopCh   chan struct{}
 }
 
-func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[string]any, useFake bool) runResult {
-	home := harness.NewHome(t)
+func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[string]any, useFake bool) (runResult, string) {
+	home := harness.InitHome(t)
 	api := &fakeAPI{mode: tc.mode}
 	srv := httptest.NewServer(http.HandlerFunc(api.serve))
 	defer srv.Close()
@@ -307,15 +285,7 @@ func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[stri
 	scenarioPath := filepath.Join(home, "scenario.jsonl")
 	harness.WriteFile(t, scenarioPath, strings.Join(tc.scenario, "\n")+"\n", 0o644)
 
-	bin := "claude"
-	if useFake {
-		bin = fakeScript
-	}
 	args := []string{
-		"-p",
-		"--input-format", "stream-json",
-		"--output-format", "stream-json",
-		"--verbose",
 		"--include-partial-messages",
 		"--permission-prompt-tool", "stdio",
 		"--append-system-prompt", "test",
@@ -324,114 +294,36 @@ func recordCase(t *testing.T, tc scenarioCase, fakeScript string, rules map[stri
 	if tc.permissionMode != "" {
 		args = append(args, "--permission-mode", tc.permissionMode)
 	}
-
-	d, err := startDriver(bin, args, home, srv.URL, scenarioPath, tc.mode, rules)
-	if err != nil {
-		return runResult{err: err}
+	opts := harness.ClaudeOptions{
+		Home:    home,
+		BaseURL: srv.URL,
+		Args:    args,
+		Env: map[string]string{
+			"CLAUDE_CODE_ENABLE_TODO_TOOLS": "1",
+			"FAKE_CLAUDE_SCENARIO":          scenarioPath,
+		},
 	}
-	defer d.close()
-	return d.play()
-}
-
-func startDriver(bin string, args []string, home, baseURL, scenarioPath, mode string, rules map[string]any) (*driver, error) {
-	cmd := exec.Command(bin, args...)
-	cmd.Dir = filepath.Join(home, "proj")
-	cmd.Stderr = io.Discard
-	cmd.Env = []string{
-		"HOME=" + home,
-		"PATH=" + harness.SearchPath(),
-		"LANG=C.UTF-8",
-		"ANTHROPIC_API_KEY=fake-key-1",
-		"ANTHROPIC_BASE_URL=" + baseURL,
-		"NO_PROXY=127.0.0.1,localhost",
-		"DISABLE_TELEMETRY=1",
-		"DISABLE_ERROR_REPORTING=1",
-		"DISABLE_AUTOUPDATER=1",
-		"CLAUDE_CODE_ENABLE_TODO_TOOLS=1",
-		"FAKE_CLAUDE_SCENARIO=" + scenarioPath,
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	if err := cmd.Start(); err != nil {
-		return nil, err
+	if useFake {
+		opts.Bin = fakeScript
 	}
 	d := &driver{
-		cmd:      cmd,
-		stdin:    stdin,
-		lines:    make(chan procLine, 1024),
-		waitDone: make(chan struct{}),
-		mode:     mode,
+		claude:   harness.StartClaude(t, opts),
+		mode:     tc.mode,
 		rules:    rules,
 		requests: make(map[string]string),
 		stopCh:   make(chan struct{}),
 	}
-	go d.readStdout(stdout)
-	go d.waitProc()
-	return d, nil
-}
-
-func (d *driver) readStdout(stdout io.Reader) {
-	r := bufio.NewReaderSize(stdout, 64*1024)
-	for {
-		line, err := r.ReadString('\n')
-		if line != "" {
-			d.lines <- procLine{text: strings.TrimRight(line, "\r\n")}
-		}
-		if err != nil {
-			d.lines <- procLine{eof: true}
-			return
-		}
-	}
-}
-
-func (d *driver) waitProc() {
-	err := d.cmd.Wait()
-	code := 0
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		} else {
-			code = -1
-		}
-	}
-	d.exitCode = code
-	close(d.waitDone)
+	defer d.close()
+	return d.play(), home
 }
 
 func (d *driver) close() {
-	d.sendMu.Lock()
-	if d.closed {
-		d.sendMu.Unlock()
-		return
-	}
-	d.closed = true
-	close(d.stopCh)
-	_ = d.stdin.Close()
-	d.sendMu.Unlock()
-
-	select {
-	case <-d.waitDone:
-	case <-time.After(10 * time.Second):
-		if d.cmd.Process != nil {
-			_ = d.cmd.Process.Kill()
-		}
-		<-d.waitDone
-	}
+	d.stopOnce.Do(func() { close(d.stopCh) })
+	d.claude.Close()
 }
 
 func (d *driver) send(o map[string]any) {
-	d.sendMu.Lock()
-	defer d.sendMu.Unlock()
-	if d.closed {
-		return
-	}
-	_, _ = io.WriteString(d.stdin, harness.MustJSON(o)+"\n")
+	d.claude.TrySend(o)
 }
 
 func (d *driver) control(req map[string]any) string {
@@ -469,27 +361,27 @@ func (d *driver) answer(id string, resp map[string]any) {
 }
 
 func (d *driver) handle(o map[string]any) {
+	if asked := harness.AskedOf(o); asked != nil {
+		d.handleCanUseTool(asked)
+		return
+	}
 	if harness.Str(o, "type") != "control_request" {
 		return
 	}
-	id := harness.Str(o, "request_id")
 	req := harness.Obj(o, "request")
-	switch harness.Str(req, "subtype") {
-	case "mcp_message":
-		d.handleMCP(id, harness.Obj(req, "message"))
-	case "can_use_tool":
-		d.handleCanUseTool(id, req)
+	if harness.Str(req, "subtype") == "mcp_message" {
+		d.handleMCP(harness.Str(o, "request_id"), harness.Obj(req, "message"))
 	}
 }
 
-func (d *driver) handleCanUseTool(id string, req map[string]any) {
+func (d *driver) handleCanUseTool(asked *harness.Asked) {
 	switch d.mode {
 	case "deny":
-		d.answer(id, map[string]any{"behavior": "deny", "message": "用户拒绝了这次操作"})
+		d.answer(asked.RequestID, map[string]any{"behavior": "deny", "message": "用户拒绝了这次操作"})
 	case "denystop":
-		d.answer(id, map[string]any{"behavior": "deny", "message": "User rejected tool use", "interrupt": true})
+		d.answer(asked.RequestID, harness.Deny(""))
 	default:
-		d.answer(id, map[string]any{"behavior": "allow", "updatedInput": req["input"]})
+		d.answer(asked.RequestID, harness.Allow(asked))
 	}
 }
 
@@ -560,27 +452,12 @@ func (d *driver) handleToolsCall(reply func(map[string]any)) {
 }
 
 func (d *driver) read(timeout time.Duration, done func(map[string]any) bool) map[string]any {
-	deadline := time.NewTimer(timeout)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-deadline.C:
-			return nil
-		case item := <-d.lines:
-			if item.eof {
-				return nil
-			}
-			o, ok := harness.ParseObj(item.text)
-			if !ok {
-				continue
-			}
-			d.events = append(d.events, o)
-			d.handle(o)
-			if done(o) {
-				return o
-			}
-		}
-	}
+	matched, _ := d.claude.Poll(timeout, func(o map[string]any) bool {
+		d.events = append(d.events, o)
+		d.handle(o)
+		return done(o)
+	})
+	return matched
 }
 
 func (d *driver) until(timeout time.Duration, done func(map[string]any) bool) error {
@@ -596,12 +473,10 @@ func (d *driver) settle(timeout time.Duration) {
 
 func (d *driver) waitExit() int {
 	d.settle(15 * time.Second)
-	select {
-	case <-d.waitDone:
-		return d.exitCode
-	case <-time.After(5 * time.Second):
-		return -1
+	if code, ok := d.claude.ExitCode(5 * time.Second); ok {
+		return code
 	}
+	return -1
 }
 
 func isResponse(id string) func(map[string]any) bool {
@@ -664,32 +539,26 @@ func (d *driver) allResponded(ids []string) bool {
 }
 
 func (d *driver) runModeAction() error {
-	switch d.mode {
-	case "slow":
-		if err := d.until(30*time.Second, isFirstDelta); err != nil {
+	type action struct {
+		wait    func(map[string]any) bool
+		settle  time.Duration
+		subtype string
+	}
+	actions := map[string]action{
+		"slow":    {isFirstDelta, 500 * time.Millisecond, "interrupt"},
+		"toolint": {isToolsCall, 1000 * time.Millisecond, "interrupt"},
+		"endslow": {isFirstDelta, 500 * time.Millisecond, "end_session"},
+		"endtool": {isToolsCall, 1000 * time.Millisecond, "end_session"},
+	}
+	if act, ok := actions[d.mode]; ok {
+		if err := d.until(30*time.Second, act.wait); err != nil {
 			return err
 		}
-		d.settle(500 * time.Millisecond)
-		d.control(map[string]any{"subtype": "interrupt"})
-	case "toolint":
-		if err := d.until(30*time.Second, isToolsCall); err != nil {
-			return err
-		}
-		d.settle(1000 * time.Millisecond)
-		d.control(map[string]any{"subtype": "interrupt"})
-	case "endslow":
-		if err := d.until(30*time.Second, isFirstDelta); err != nil {
-			return err
-		}
-		d.settle(500 * time.Millisecond)
-		d.control(map[string]any{"subtype": "end_session"})
-	case "endtool":
-		if err := d.until(30*time.Second, isToolsCall); err != nil {
-			return err
-		}
-		d.settle(1000 * time.Millisecond)
-		d.control(map[string]any{"subtype": "end_session"})
-	case "queue":
+		d.settle(act.settle)
+		d.control(map[string]any{"subtype": act.subtype})
+		return nil
+	}
+	if d.mode == "queue" {
 		return d.runQueueAction()
 	}
 	return nil
@@ -802,25 +671,25 @@ func TestFakeMatchesRealClaudeCode(t *testing.T) {
 		faked runResult
 	}
 	results := make([]pair, len(cases))
+	homes := make([]string, len(cases)*2)
 
 	sem := make(chan struct{}, 6)
 	var wg sync.WaitGroup
+	run := func(slot *runResult, homeSlot *string, tc scenarioCase, useFake bool) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			*slot, *homeSlot = recordCase(t, tc, fakeScript, rules, useFake)
+		}()
+	}
 	for i, tc := range cases {
-		wg.Add(2)
-		go func(idx int, c scenarioCase) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			results[idx].real = recordCase(t, c, fakeScript, rules, false)
-		}(i, tc)
-		go func(idx int, c scenarioCase) {
-			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
-			results[idx].faked = recordCase(t, c, fakeScript, rules, true)
-		}(i, tc)
+		run(&results[i].real, &homes[i*2], tc, false)
+		run(&results[i].faked, &homes[i*2+1], tc, true)
 	}
 	wg.Wait()
+	t.Cleanup(func() { harness.CleanupDirProcesses(t, homes...) })
 
 	realPaths := make(map[string]map[string]bool)
 	fakePaths := make(map[string]map[string]bool)

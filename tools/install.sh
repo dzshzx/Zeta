@@ -65,15 +65,7 @@ if [[ -n $on_phone ]]; then
 elif [[ $device == emu ]]; then
   tools/phone-lock "$lease" # 先构建，装之前才拿租约：构建的几分钟不占设备；拿到再开模拟器
   tools/emu start
-  want=$(sha256sum "$APK" | cut -d' ' -f1)
-  path=$("$ADB" -s "$EMU_SERIAL" shell "pm path com.dzshzx.zeta.dev" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)
-  have=
-  [[ -z $path ]] || have=$("$ADB" -s "$EMU_SERIAL" shell "sha256sum $path" | cut -d' ' -f1)
-  if [[ $have == "$want" ]]; then
-    echo "com.dzshzx.zeta.dev 没变，不重装"
-  else
-    "$ADB" -s "$EMU_SERIAL" shell -T "timeout 300 $cmd" <"$APK"
-  fi
+  zeta_install_emu_apk com.dzshzx.zeta.dev "$APK"
 else
   tools/phone-lock "$lease"
   ssh "$phone" "${root[*]@Q}" <"$APK"
