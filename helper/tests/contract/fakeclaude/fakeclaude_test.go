@@ -690,6 +690,9 @@ func TestFakeMatchesRealClaudeCode(t *testing.T) {
 	}
 	wg.Wait()
 	t.Cleanup(func() { harness.CleanupDirProcesses(t, homes...) })
+	if t.Failed() {
+		return
+	}
 
 	realPaths := make(map[string]map[string]bool)
 	fakePaths := make(map[string]map[string]bool)

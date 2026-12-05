@@ -54,7 +54,8 @@ object Clean {
                     pgrep -f $FAKE >/dev/null && echo fake
                     [ -e ${FakeClaude.dir} ] && echo scenario
                     for f in /data/local/tmp/${Zeta.PKG}-prefs-orig.json /data/local/tmp/${Zeta.PKG}-hub-prefs-*; do [ -e "${'$'}f" ] && echo "prefs ${'$'}f"; done
-                    for f in ${'$'}(dirname ${Zeta.APK})/lib/*/libzeta_hub*.so; do [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && echo hub_noexec && break; done
+                    apk=${Zeta.APK}
+                    if [ -n "${'$'}apk" ]; then for f in "${'$'}(dirname "${'$'}apk")"/lib/*/libzeta_hub*.so; do [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && echo hub_noexec && break; done; fi
                     [ -d $REMOTE_DIRECT_SSH_BACKUP ] && echo ssh_backup
                     dumpsys window windows | grep -E 'Window\{' | sed 's/^/window /'
                     ${TASKS.replace("print d", "print \"task\", d")}
@@ -122,9 +123,12 @@ object Clean {
     private fun restoreHubExecutable() {
         Device.sh(
             """
-            for f in ${'$'}(dirname ${Zeta.APK})/lib/*/libzeta_hub*.so; do
-              [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && chmod 755 "${'$'}f"
-            done
+            apk=${Zeta.APK}
+            if [ -n "${'$'}apk" ]; then
+              for f in "${'$'}(dirname "${'$'}apk")"/lib/*/libzeta_hub*.so; do
+                [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ] && chmod 755 "${'$'}f"
+              done
+            fi
             true
             """
                 .trimIndent(),
@@ -135,8 +139,9 @@ object Clean {
     /** 还原直连测试备份的 ~/.ssh/config 与 authorized_keys，并删除备份目录。 */
     fun restoreRemoteDirectSshBackup() {
         val sshDir = "${Zeta.home}/.ssh"
-        Device.run(
+        Device.sh(
             """
+            set -e
             if [ -d $REMOTE_DIRECT_SSH_BACKUP ]; then
               if [ -f $REMOTE_DIRECT_SSH_BACKUP/config ]; then cat $REMOTE_DIRECT_SSH_BACKUP/config > $sshDir/config; else rm -f $sshDir/config; fi
               if [ -f $REMOTE_DIRECT_SSH_BACKUP/authorized_keys ]; then cat $REMOTE_DIRECT_SSH_BACKUP/authorized_keys > $sshDir/authorized_keys; fi

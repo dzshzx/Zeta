@@ -219,7 +219,7 @@ else
   tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then
-  # 单元测试里一个用例超过 60 秒就失败：正常时最慢的约 20 秒（拿真 claude 跑的契约测试），超过的多半在白等一个不会来的事件。
+  # 单元测试里一个用例超过 60 秒就失败：超过的多半在白等一个不会来的事件。
   # 一个结果都没读到也失败
   awk -v dir="$results" '
     match($0, /<testcase name="[^"]*" classname="[^"]*" time="[0-9.]+"/) {
