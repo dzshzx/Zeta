@@ -112,7 +112,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 		if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, h.Scope)).Disabled(s.working).Changed() {
 			p.setHookEnabled(h.Scope, h.Name, on)
 		}
-		widget.SmallButton(c.Key("hke-"+h.Scope+"-"+h.Name), locales.CommonEdit()).Disabled(s.working).OnClick(func() {
+		widget.SmallButton(c.Key("hke-"+h.Scope+"-"+h.Name), locales.CommonEdit()).Label(locales.ClaudecfgEditItem(h.Name)).Disabled(s.working).OnClick(func() {
 			s.draft = coreapi.AgyHookDraft{
 				OriginalName: h.Name, Name: h.Name, Scope: h.Scope, Enabled: h.Enabled,
 				Event: h.Event, Matcher: h.Matcher, Command: h.Command, Timeout: h.Timeout,
@@ -126,7 +126,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 			}
 			s.editOpen = true
 		})
-		widget.SmallDangerButton(c.Key("hkd-"+h.Scope+"-"+h.Name), locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+		widget.SmallDangerButton(c.Key("hkd-"+h.Scope+"-"+h.Name), locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(h.Name)).Disabled(s.working).OnClick(func() {
 			cp := h
 			s.deleting, s.deleteAsk = &cp, true
 		})
@@ -163,11 +163,27 @@ func (p *Page) setHookEnabled(scope, name string, enabled bool) {
 	})
 }
 
+// parseHookTimeout 解析钩子超时秒数：留空视为 0 且合法，非负整数合法，非数字或负数非法。
+func parseHookTimeout(raw string) (int, bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, true
+	}
+	t, err := strconv.Atoi(trimmed)
+	if err != nil || t < 0 {
+		return 0, false
+	}
+	return t, true
+}
+
 func (p *Page) saveHook() {
 	s := &p.hooks
 	d := s.draft
-	t, _ := strconv.Atoi(strings.TrimSpace(s.timeoutIn))
-	d.Timeout = max(t, 0)
+	t, ok := parseHookTimeout(s.timeoutIn)
+	if !ok {
+		return
+	}
+	d.Timeout = t
 	s.editOpen = false
 	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
 		return p.opts.Core.SaveHook(ctx, p.opts.Cwd, d)
@@ -201,7 +217,8 @@ func (p *Page) hookDialogs(c *ui.Context) {
 			widget.Input(c.Key("hk-timeout"), &s.timeoutIn).Placeholder("timeout seconds (optional)").FillWidth()
 		}, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.editOpen = false })
-			valid := strings.TrimSpace(s.draft.Name) != "" && strings.TrimSpace(s.draft.Command) != ""
+			_, timeoutOK := parseHookTimeout(s.timeoutIn)
+			valid := strings.TrimSpace(s.draft.Name) != "" && strings.TrimSpace(s.draft.Command) != "" && timeoutOK
 			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).Disabled(!valid).OnClick(p.saveHook)
 		})
 	}

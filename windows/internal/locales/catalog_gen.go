@@ -867,6 +867,20 @@ func (msgs Messages) CommonConnecting() string {
 	return Catalog.Format(msgs.locale, "commonConnecting", nil)
 }
 
+// ClaudecfgEditItem says "编辑：{name}"
+// in the language the app shows.
+//
+// 一行右边编辑按钮的读屏名字。
+func ClaudecfgEditItem(name string) string { return In(i18n.Locale()).ClaudecfgEditItem(name) }
+
+// ClaudecfgEditItem says "编辑：{name}"
+// in the language of msgs.
+//
+// 一行右边编辑按钮的读屏名字。
+func (msgs Messages) ClaudecfgEditItem(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgEditItem", map[string]any{"name": name})
+}
+
 // ClaudecfgDeleteItem says "删除：{name}"
 // in the language the app shows.
 //
@@ -7535,20 +7549,6 @@ func SessionArchivedCount(count int) string { return In(i18n.Locale()).SessionAr
 // 是归档的对话数。
 func (msgs Messages) SessionArchivedCount(count int) string {
 	return Catalog.Format(msgs.locale, "sessionArchivedCount", map[string]any{"count": count})
-}
-
-// SessionNoArchived says "暂无归档对话"
-// in the language the app shows.
-//
-// 看归档时一个都没有了的灰字。
-func SessionNoArchived() string { return In(i18n.Locale()).SessionNoArchived() }
-
-// SessionNoArchived says "暂无归档对话"
-// in the language of msgs.
-//
-// 看归档时一个都没有了的灰字。
-func (msgs Messages) SessionNoArchived() string {
-	return Catalog.Format(msgs.locale, "sessionNoArchived", nil)
 }
 
 // SessionRenamePlaceholder says "对话标题"

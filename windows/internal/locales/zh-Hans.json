@@ -390,6 +390,16 @@
   "@commonConnecting": {
     "description": "正在连设备或服务器（添加设备、检查连接、MCP 服务器取工具清单）。"
   },
+  "claudecfgEditItem": "编辑：{name}",
+  "@claudecfgEditItem": {
+    "description": "一行右边编辑按钮的读屏名字。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "lint"
+      }
+    }
+  },
   "claudecfgDeleteItem": "删除：{name}",
   "@claudecfgDeleteItem": {
     "description": "一行右边删除按钮的读屏名字。",
@@ -3004,10 +3014,6 @@
         "example": "4"
       }
     }
-  },
-  "sessionNoArchived": "暂无归档对话",
-  "@sessionNoArchived": {
-    "description": "看归档时一个都没有了的灰字。"
   },
   "sessionRenamePlaceholder": "对话标题",
   "@sessionRenamePlaceholder": {

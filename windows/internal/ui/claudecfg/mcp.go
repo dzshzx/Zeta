@@ -25,16 +25,17 @@ type mcpState struct {
 	adding bool
 	form   serverForm
 
-	detail     coreapi.McpServer // 详情页的那个
-	tools      []coreapi.McpTool
-	toolsBusy  bool
-	toolsErr   string
-	toolsRound uint64 // 最近一次取工具的流水号
-	tokenOpen  bool
-	token      string
-	showToken  bool
-	removing   bool
-	working    bool
+	detail      coreapi.McpServer // 详情页的那个
+	detailRound uint64            // 详情页的打开流水号
+	tools       []coreapi.McpTool
+	toolsBusy   bool
+	toolsErr    string
+	toolsRound  uint64 // 最近一次取工具的流水号
+	tokenOpen   bool
+	token       string
+	showToken   bool
+	removing    bool
+	working     bool
 }
 
 type serverForm struct {
@@ -364,7 +365,8 @@ func (p *Page) addServer() {
 
 func (p *Page) openMcpServer(s coreapi.McpServer) {
 	m := &p.mcp
-	m.detail, m.tools, m.toolsErr, m.toolsBusy = s, nil, "", false
+	m.detail, m.tools, m.toolsErr, m.toolsBusy, m.working = s, nil, "", false, false
+	p.latest(&m.detailRound)
 	p.latest(&m.toolsRound)
 	p.push(viewMcpServer)
 	if s.Scope != "project" && !s.OAuth {
@@ -504,18 +506,23 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 	}, func() {
 		widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { m.tokenOpen, m.token, m.showToken = false, "", false })
 		widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() {
-			token := m.token
+			token, round := m.token, m.detailRound
 			m.tokenOpen, m.token, m.showToken, m.working = false, "", false, true
 			p.async(func(ctx context.Context) func() {
 				err := p.opts.Core.SetMcpToken(ctx, p.opts.Cwd, s, token)
 				return func() {
-					m.working = false
+					same := m.detailRound == round
+					if same {
+						m.working = false
+					}
 					if err != nil {
 						p.failed(locales.ClaudecfgChangeFailed(), err)
 						return
 					}
 					p.reloadMcp(true)
-					p.loadTools()
+					if same && p.top() == viewMcpServer {
+						p.loadTools()
+					}
 				}
 			})
 		})
@@ -525,16 +532,20 @@ func (p *Page) mcpServerDialogs(c *ui.Context) {
 	}
 	if alert(c, &m.removing, locales.ClaudecfgMcpDelete(), locales.ClaudecfgMcpDeleteMessage(s.Name), widget.Destructive,
 		locales.CommonCancel(), locales.CommonDelete()) == 1 {
+		round := m.detailRound
 		m.working = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.RemoveMcp(ctx, p.opts.Cwd, s)
 			return func() {
-				m.working = false
+				same := m.detailRound == round
+				if same {
+					m.working = false
+				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 					return
 				}
-				p.back()
+				p.backIf(viewMcpServer, same)
 				p.reloadMcp(true)
 			}
 		})

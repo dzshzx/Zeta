@@ -355,15 +355,15 @@ func (a *App) deviceDialogs(c *ui.Context, x sshlink.Host) {
 		summary = locales.DeviceNameHint(original(x))
 	}
 	if widget.InputDialog(c, &a.edit.naming, locales.DeviceCustomName(), summary, &a.edit.name, original(x), locales.CommonOk(), nameOK) {
-		x.CustomName = strings.TrimSpace(a.edit.name)
-		a.save(x)
+		name := strings.TrimSpace(a.edit.name)
+		a.updateHost(x.ID, func(h *sshlink.Host) { h.CustomName = name })
 	}
 	a.cwdDialogs(c, x)
 	message := locales.DeviceFingerprintMessage(x.Fingerprint(), sshlink.Fingerprint(a.edit.changedKey))
 	if widget.Alert(c, &a.edit.trusting, locales.DeviceFingerprintTitle(), message, widget.Action{Label: locales.CommonCancel()},
 		widget.Action{Label: locales.DeviceTrustNew(), Style: widget.Recommend}) == 1 {
-		x.HostKey = a.edit.changedKey
-		a.save(x)
+		key := a.edit.changedKey
+		a.updateHost(x.ID, func(h *sshlink.Host) { h.HostKey = key })
 		a.edit.check = locales.DeviceTrusted
 	}
 	if !a.edit.trusting {
@@ -414,12 +414,17 @@ func (a *App) cwdDialogs(c *ui.Context, x sshlink.Host) {
 	}
 }
 
+// updateHost 按此刻的最新主机信息改一项并保存，避免拿帧初旧副本覆盖并发改动。
+func (a *App) updateHost(id string, mutate func(*sshlink.Host)) {
+	if cur, ok := a.hub.Host(id); ok {
+		mutate(&cur)
+		a.save(cur)
+	}
+}
+
 // setCwd 存设备 id 的默认工作目录（按此刻的设置改这一项）。
 func (a *App) setCwd(id, cwd string) {
-	if x, ok := a.hub.Host(id); ok {
-		x.DefaultCwd = cwd
-		a.save(x)
-	}
+	a.updateHost(id, func(h *sshlink.Host) { h.DefaultCwd = cwd })
 }
 
 // syncDeviceModels 把设备页上那台、在看的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。

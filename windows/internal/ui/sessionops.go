@@ -316,8 +316,8 @@ func (a *App) archiveToggle(c *ui.Context) {
 func (a *App) archivedGroup(c *ui.Context, add addRow) {
 	list := a.hub.Archived(a.now(), a.currentSession())
 	if len(list) == 0 {
-		a.ops.archived = false // 都取消归档了：回到全部对话
-		add("message", func() { paneMessage(c, locales.SessionNoArchived()) })
+		a.ops.archived = false // 都取消归档了：当帧直接回到全部对话，不闪空提示
+		a.sessionGroups(c, add)
 		return
 	}
 	add("title", func() { sectionTitle(c, locales.SessionArchivedCount(len(list)), true) })

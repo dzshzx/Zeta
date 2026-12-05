@@ -216,6 +216,12 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if hasDraft {
 		place += "\n" + locales.SidebarDraftLine(draft)
 	}
+	if s.Ended {
+		if place != "" {
+			place += "\n"
+		}
+		place += locales.SidebarEnded()
+	}
 	key := hub.Key(s)
 	row := ui.Row(c.Key(key)).Margin(0.5, 10).MinHeight(36).Padding(0, 6, 0, 10).Gap(8).AlignItems(ui.Center).
 		Focusable().Label(chatpage.RowTitle(s)).Description(place).Role(ui.RoleButton).Cursor(ui.CursorPointer)
@@ -235,9 +241,6 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	titleWeight := 0
 	if emphasized {
 		titleWeight = widget.Medium
-	}
-	if s.Ended {
-		row.Description(locales.SidebarEnded())
 	}
 	rowBg := k.Sidebar
 	switch {

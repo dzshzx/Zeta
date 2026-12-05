@@ -273,7 +273,7 @@ func (p *Page) openDocument(d document) {
 			}
 			p.doc.loading = false
 			if err != nil {
-				p.back()
+				p.backIf(viewDocument, true)
 				p.failed(locales.ClaudecfgReadFailed(), err)
 				return
 			}
@@ -477,14 +477,19 @@ func (p *Page) documentDialogs(c *ui.Context) {
 	}
 	message := locales.ClaudecfgMemoryDeleteMessage(s.doc.file)
 	if alert(c, &s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message, widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
-		path := s.doc.path
+		path, round := s.doc.path, s.round
+		s.saving = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.DeleteMemory(ctx, path)
 			return func() {
+				same := p.doc.round == round
+				if same {
+					p.doc.saving = false
+				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 				} else {
-					p.back()
+					p.backIf(viewDocument, same)
 				}
 				p.reloadMemory()
 			}
