@@ -11,19 +11,17 @@ package main
 import (
 	"fmt"
 	"os"
-	"runtime/debug"
 
 	"github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch"
+	"github.com/dzshzx/Zeta/cmd/internal/buildver"
 )
-
-const modulePath = "github.com/dzshzx/Zeta"
 
 // version 可在构建时经 -ldflags "-X main.version=…" 注入；没注入时取构建信息里本模块的版本。
 var version = ""
 
 func main() {
 	if len(os.Args) == 2 && os.Args[1] == "version" {
-		fmt.Println("claude-switch", buildVersion(version))
+		fmt.Println("claude-switch", buildver.Resolve(version))
 		return
 	}
 	home, err := os.UserHomeDir()
@@ -32,29 +30,4 @@ func main() {
 		os.Exit(2)
 	}
 	os.Exit(claudeswitch.New(home).Run(os.Args[1:], os.Stdout, os.Stderr))
-}
-
-// buildVersion 是打印的版本：注入的优先；go install …@版本 时是主模块的版本，作为别的模块的依赖编出来时
-// （go build github.com/dzshzx/Zeta/cmd/claude-switch）是依赖里本模块的版本；都没有时是 dev。
-func buildVersion(injected string) string {
-	if injected != "" {
-		return injected
-	}
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "dev"
-	}
-	mods := append([]*debug.Module{&info.Main}, info.Deps...)
-	for _, m := range mods {
-		if m.Path != modulePath {
-			continue
-		}
-		if m.Replace != nil {
-			m = m.Replace
-		}
-		if m.Version != "" && m.Version != "(devel)" {
-			return m.Version
-		}
-	}
-	return "dev"
 }

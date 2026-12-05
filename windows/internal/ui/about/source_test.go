@@ -30,23 +30,25 @@ func TestSourceAndCreditsOpenLinks(t *testing.T) {
 	}
 }
 
-// 鸣谢里的 Go 依赖就是仓根 go.mod 直接依赖中，Windows 桌面版或 zeta-helper 实际链接的第三方模块
-// （只给独立命令行工具 cmd/ 用的不进桌面版鸣谢）：加了、去掉一个而鸣谢没跟着改，这里失败。
-// COUI 2 那一项靠图标还照搬着 coui-icons，图标换掉时也失败。
+// 鸣谢里的 Go 依赖就是 Windows 桌面版与 zeta-helper 的本仓代码实际直接导入的第三方模块：
+// 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。COUI 2 那一项靠图标还照搬着 coui-icons，图标换掉时也失败。
 func TestCreditsMatchGoMod(t *testing.T) {
-	data, err := os.ReadFile("../../../../go.mod")
-	if err != nil {
-		t.Fatal(err)
-	}
-	linkedByApp := readAllowlists(t, "../../../go-deps-allowlist.txt", "../../../../helper/go-deps-allowlist.txt")
-	var direct []string
-	for _, m := range directRequires(string(data)) {
-		if linkedByApp[m] {
-			direct = append(direct, m)
+	trackGoListInputs(t)
+	directSet := map[string]bool{}
+	for _, target := range []struct{ dir, goos string }{
+		{"../../..", "windows"},
+		{"../../../../helper", "linux"},
+	} {
+		for _, m := range directLinkedModules(t, target.dir, target.goos) {
+			directSet[m] = true
 		}
 	}
+	var direct []string
+	for m := range directSet {
+		direct = append(direct, m)
+	}
 	if len(direct) == 0 {
-		t.Fatal("go.mod 里没读出直接依赖")
+		t.Fatal("go list 没读出直接依赖")
 	}
 	var listed []string
 	for _, c := range credits {
@@ -57,7 +59,7 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	slices.Sort(direct)
 	slices.Sort(listed)
 	if !slices.Equal(direct, listed) {
-		t.Errorf("go.mod 直接依赖 %q，鸣谢列的是 %q", direct, listed)
+		t.Errorf("实际直接依赖 %q，鸣谢列的是 %q", direct, listed)
 	}
 	icons, err := os.ReadFile("../widget/icons.go")
 	if err != nil {
@@ -68,38 +70,34 @@ func TestCreditsMatchGoMod(t *testing.T) {
 	}
 }
 
-func readAllowlists(t *testing.T, paths ...string) map[string]bool {
+// directLinkedModules 返回 dir 下本仓主模块包直接导入的第三方模块路径列表。
+func directLinkedModules(t *testing.T, dir, goos string) []string {
 	t.Helper()
-	out := map[string]bool{}
-	for _, p := range paths {
-		b, err := os.ReadFile(p)
-		if err != nil {
-			t.Fatal(err)
+	out := goList(t, dir, goos, "-f",
+		`{{.ImportPath}}`+"\t"+`{{with .Module}}{{if .Main}}MAIN{{else}}{{.Path}}{{end}}{{end}}`+"\t"+`{{range .Imports}}{{.}} {{end}}`,
+		"./...")
+	pkgMod := map[string]string{}
+	var mainImports []string
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 2 {
+			continue
 		}
-		for _, line := range strings.Split(string(b), "\n") {
-			line = strings.TrimSpace(line)
-			if line != "" && !strings.HasPrefix(line, "#") {
-				out[line] = true
+		if parts[1] == "MAIN" {
+			if len(parts) == 3 {
+				mainImports = append(mainImports, strings.Fields(parts[2])...)
 			}
+		} else if parts[1] != "" {
+			pkgMod[parts[0]] = parts[1]
 		}
 	}
-	return out
-}
-
-// directRequires 是 go.mod 的 require 块里直接依赖的第三方模块（不带 // indirect 的行）。
-func directRequires(gomod string) []string {
-	var out []string
-	in := false
-	for _, line := range strings.Split(gomod, "\n") {
-		line = strings.TrimSpace(line)
-		switch {
-		case line == "require (":
-			in = true
-		case line == ")":
-			in = false
-		case in && line != "" && !strings.Contains(line, "// indirect"):
-			out = append(out, strings.Fields(line)[0])
+	seen := map[string]bool{}
+	var mods []string
+	for _, imp := range mainImports {
+		if m := pkgMod[imp]; m != "" && !seen[m] {
+			seen[m] = true
+			mods = append(mods, m)
 		}
 	}
-	return out
+	return mods
 }

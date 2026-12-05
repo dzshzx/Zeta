@@ -141,7 +141,7 @@ check_main_deps() {
       index($0, prefix) == 1 {
         rest = substr($0, length(prefix) + 1)
         n = split(rest, p, "/")
-        if (p[1] == "tools" && n >= 2) print p[1] "/" p[2]
+        if ((p[1] == "tools" || p[1] == "cmd") && n >= 2) print p[1] "/" p[2]
         else if (n >= 1) print p[1]
       }
     ' | LC_ALL=C sort -u)
@@ -160,8 +160,9 @@ par_start gate_go_goos windows ./client/... ./hub/... ./windows/...
 par_start gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./cmd/... ./helper/... ./client/... ./hub/...
 par_start gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
 par_start gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
-par_start check_main_deps cmd linux cmd
-par_start check_main_deps helper linux helper cmd
+par_start check_main_deps cmd/claude-switch linux cmd/claude-switch cmd/internal
+par_start check_main_deps cmd/agent-usage linux cmd/agent-usage cmd/claude-switch cmd/internal
+par_start check_main_deps helper linux helper cmd/claude-switch cmd/agent-usage
 par_start check_main_deps tools/release linux tools/release
 par_start check_main_deps tools/vdisplay linux tools/vdisplay
 par_start check_main_deps client linux client
