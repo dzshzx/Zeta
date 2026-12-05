@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -25,7 +26,7 @@ type agentsState struct {
 	problem   string // 保存没成功的原因
 	leaving   bool
 	delete    bool
-	editRound uint64 // 当前编辑页的打开流水号
+	editScope *async.Scope // 当前编辑页的作用域
 }
 
 // agentDraft 是编辑页上的内容；tools 只在 allTools 为假时用。
@@ -124,17 +125,14 @@ func (d agentDraft) missing() string {
 
 func (p *Page) openAgents() {
 	p.agents = agentsState{}
+	p.agents.load.bind(p.topScope())
 	p.reloadAgents()
 }
 
 func (p *Page) reloadAgents() {
-	current := p.agents.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.agents.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Agents(ctx)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.agents.load.fail(p, locales.ClaudecfgAgentsLoadFailed(), err)
 				return
@@ -176,8 +174,7 @@ func (p *Page) agentsPage(c *ui.Context) {
 
 func (p *Page) openAgent(a *coreapi.Subagent) {
 	p.agents.editing, p.agents.draft, p.agents.problem, p.agents.saving = a, draftOfTools(a, p.agentToolList()), "", false
-	p.latest(&p.agents.editRound)
-	p.push(viewAgent)
+	p.agents.editScope = p.push(viewAgent)
 }
 
 func (p *Page) saveAgent() {
@@ -188,12 +185,12 @@ func (p *Page) saveAgent() {
 	d := a.draft
 	draft := coreapi.SubagentDraft{Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description), Model: d.model, Effort: strings.TrimSpace(d.effort), Tools: d.tools(), Prompt: d.prompt}
 	original := a.editing
-	round := a.editRound
+	stay := a.editScope
 	a.saving, a.problem = true, ""
 	p.async(func(ctx context.Context) func() {
 		_, err := p.opts.Core.SaveAgent(ctx, original, draft)
 		return func() {
-			same := a.editRound == round
+			same := stay.Alive()
 			if same {
 				a.saving = false
 			}
@@ -203,7 +200,7 @@ func (p *Page) saveAgent() {
 				}
 				return
 			}
-			p.backIf(viewAgent, same)
+			p.backScope(stay)
 			p.reloadAgents()
 		}
 	})
@@ -349,20 +346,19 @@ func (p *Page) agentDialogs(c *ui.Context) {
 	file, name := a.editing.File, a.editing.Name
 	if alert(c, &a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name), widget.Destructive,
 		locales.CommonCancel(), locales.CommonDelete()) == 1 {
-		round := a.editRound
+		stay := a.editScope
 		a.saving = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.DeleteAgent(ctx, file)
 			return func() {
-				same := a.editRound == round
-				if same {
+				if stay.Alive() {
 					a.saving = false
 				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 					return
 				}
-				p.backIf(viewAgent, same)
+				p.backScope(stay)
 				p.reloadAgents()
 			}
 		})

@@ -18,17 +18,14 @@ type sidecarsState struct {
 
 func (p *Page) openSidecars() {
 	p.sidecars = sidecarsState{}
+	p.sidecars.load.bind(p.topScope())
 	p.reloadSidecars()
 }
 
 func (p *Page) reloadSidecars() {
-	current := p.sidecars.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.sidecars.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Sidecars(ctx)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.sidecars.load.fail(p, locales.ClaudecfgAgySidecarsLoadFailed(), err)
 				return
@@ -74,7 +71,7 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 // toggleSidecar 启停一个 Sidecar，页面换成核心回的整份清单；清单以最后发起的读或改为准。
 func (p *Page) toggleSidecar(id string, enabled bool) {
 	p.sidecars.working = true
-	current := p.latest(&p.sidecars.load.round)
+	current := p.sidecars.load.replace()
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.SetSidecarEnabled(ctx, id, enabled, nil)
 		return func() {

@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -28,18 +29,15 @@ type memoryState struct {
 
 func (p *Page) openMemory() {
 	p.memory = memoryState{project: p.memory.project}
+	p.memory.load.bind(p.topScope())
 	p.reloadMemory()
 }
 
 func (p *Page) reloadMemory() {
 	project := p.memory.project
-	current := p.memory.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.memory.load.goLoad(func(ctx context.Context) func() {
 		m, err := p.opts.Core.Memory(ctx, p.opts.Cwd, project)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.memory.load.fail(p, locales.ClaudecfgMemoryLoadFailed(), err)
 				return
@@ -258,22 +256,19 @@ type documentState struct {
 	noWrapEdit      bool // 编辑模式：输入框是否关闭折行（默认 false，即默认折行）
 	copiedAt        time.Time
 	md              *chatview.Document
-	round           uint64 // 这次打开的流水号：离开再打开（哪怕是同一份文件）就换一个
+	scope           *async.Scope // 这次打开的作用域：离开再打开就换一个新的
+	readSlot        *async.Slot
 }
 
 func (p *Page) openDocument(d document) {
-	p.doc = documentState{doc: d, loading: true, md: chatview.NewDocument()}
-	p.push(viewDocument)
-	current := p.latest(&p.doc.round)
-	p.async(func(ctx context.Context) func() {
+	sc := p.push(viewDocument)
+	p.doc = documentState{doc: d, loading: true, md: chatview.NewDocument(), scope: sc, readSlot: sc.Slot()}
+	p.doc.readSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		got, err := p.opts.Core.ReadMemoryFile(ctx, d.path)
 		return func() {
-			if !current() {
-				return
-			}
 			p.doc.loading = false
 			if err != nil {
-				p.backIf(viewDocument, true)
+				p.backScope(sc)
 				p.failed(locales.ClaudecfgReadFailed(), err)
 				return
 			}
@@ -289,14 +284,14 @@ func (p *Page) openDocument(d document) {
 func (p *Page) saveDocument(force bool) {
 	s := &p.doc
 	s.saving = true
-	path, content, sha, round := s.doc.path, s.draft, s.sha, s.round
+	path, content, sha, stay := s.doc.path, s.draft, s.sha, s.scope
 	p.async(func(ctx context.Context) func() {
 		newSHA, err := p.opts.Core.WriteMemoryFile(ctx, path, content, sha, force)
 		return func() {
 			if err == nil {
 				p.reloadMemory()
 			}
-			if s.round != round { // 存的时候已经离开了这份文件，现在的页面是另一次打开的
+			if !stay.Alive() { // 存的时候已经离开了这份文件，现在的页面是另一次打开的
 				return
 			}
 			s.saving = false
@@ -477,19 +472,18 @@ func (p *Page) documentDialogs(c *ui.Context) {
 	}
 	message := locales.ClaudecfgMemoryDeleteMessage(s.doc.file)
 	if alert(c, &s.deleting, locales.ClaudecfgMemoryDeleteTitle(), message, widget.Destructive, locales.CommonCancel(), locales.CommonDelete()) == 1 {
-		path, round := s.doc.path, s.round
+		path, stay := s.doc.path, s.scope
 		s.saving = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.DeleteMemory(ctx, path)
 			return func() {
-				same := p.doc.round == round
-				if same {
+				if stay.Alive() {
 					p.doc.saving = false
 				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 				} else {
-					p.backIf(viewDocument, same)
+					p.backScope(stay)
 				}
 				p.reloadMemory()
 			}

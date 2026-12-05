@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -74,15 +75,20 @@ const (
 	viewSidecars
 )
 
+type stackEntry struct {
+	view  view
+	scope *async.Scope
+}
+
 // Page 是一台设备上的这部分界面的状态。
 type Page struct {
 	opts  Options
-	stack []view // 点进去的子页，最后一个在显示
+	scope *async.Scope // 页面级作用域：承载已提交的写/删操作，不随子页关闭取消
+	stack []stackEntry // 点进去的子页，最后一个在显示
 
 	defaults      *coreapi.Defaults
 	defaultsErr   string
-	defaultsRound uint64
-	rounds        uint64          // 发起后台活的流水号，只增不减（见 latest）
+	defaultsSlot  *async.Slot
 	models        []Model         // 默认模型下拉的选项（SetModelChoices）
 	modelSource   ModelSourceKind // 模型从哪来
 	modelsPending bool            // 还在读设备的模型清单
@@ -115,7 +121,13 @@ func New(opts Options) *Page {
 	if opts.OpenZip == nil {
 		opts.OpenZip = openZipDialog
 	}
-	return &Page{opts: opts}
+	p := &Page{opts: opts}
+	p.scope = async.NewScope(async.FromRunPost(
+		func(fn func()) { p.opts.Run(fn) },
+		func(fn func()) { p.opts.Post(fn) },
+	))
+	p.defaultsSlot = p.scope.Slot()
+	return p
 }
 
 // Load 读这台的新对话默认（可能在那边的终端里改过）和闲置超时：打开设备页时调。读不到闲置超时（那边的 Zeta 服务比这个旧）时那一项灰着。
@@ -135,14 +147,9 @@ func (p *Page) Load() {
 // RefreshDefaults 重读生效的默认值；较早的读取或写入回包不能覆盖它。
 func (p *Page) RefreshDefaults() {
 	p.defaults, p.defaultsErr = nil, ""
-	p.defaultsRound++
-	round := p.defaultsRound
-	p.async(func(ctx context.Context) func() {
+	p.defaultsSlot.GoTimeout(timeout, func(ctx context.Context) func() {
 		d, err := p.opts.Core.Defaults(ctx)
 		return func() {
-			if p.defaultsRound != round {
-				return
-			}
 			if err != nil {
 				p.defaultsErr = err.Error()
 				return
@@ -184,27 +191,13 @@ const (
 	cliActionTimeout = 6 * time.Minute
 )
 
-// async 在后台跑 work，它返回的函数交回主线程跑。
+// async 在页面级作用域的后台跑 work，它返回的函数交回主线程跑。
 func (p *Page) async(work func(ctx context.Context) func()) {
-	p.asyncTimeout(timeout, work)
+	p.scope.GoTimeout(timeout, work)
 }
 
 func (p *Page) asyncTimeout(d time.Duration, work func(ctx context.Context) func()) {
-	p.opts.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), d)
-		apply := work(ctx)
-		cancel()
-		p.opts.Post(apply)
-	})
-}
-
-// latest 给一次会换掉某块页面状态的后台活取一个新的流水号、记进 slot，返回的函数在结果交回时说这一次是不是仍是最近发起的：
-// 页面重新打开（状态清空）或又发起了一次以后，slot 里已经是别的号，前一次晚到的结果就不写。
-func (p *Page) latest(slot *uint64) (current func() bool) {
-	p.rounds++
-	round := p.rounds
-	*slot = round
-	return func() bool { return *slot == round }
+	p.scope.GoTimeout(d, work)
 }
 
 func (p *Page) say(title, message string) {
@@ -216,17 +209,23 @@ func (p *Page) failed(title string, err error) {
 	p.say(title, err.Error())
 }
 
-func (p *Page) push(v view) { p.stack = append(p.stack, v) }
+func (p *Page) push(v view) *async.Scope {
+	sc := p.scope.Child()
+	p.stack = append(p.stack, stackEntry{view: v, scope: sc})
+	return sc
+}
 
 func (p *Page) back() {
 	if len(p.stack) > 0 {
+		top := p.stack[len(p.stack)-1]
 		p.stack = p.stack[:len(p.stack)-1]
+		top.scope.Close()
 	}
 }
 
-// backIf 只在当前仍停在发起异步操作的同一页、同一轮打开时返回上一页，避免用户离开后晚到的回调退错页。
-func (p *Page) backIf(v view, same bool) {
-	if same && p.top() == v {
+// backScope 只在当前栈顶仍是发起操作时的同一轮子页作用域时返回上一页，避免用户离开后晚到的回调退错页。
+func (p *Page) backScope(sc *async.Scope) {
+	if len(p.stack) > 0 && p.stack[len(p.stack)-1].scope == sc {
 		p.back()
 	}
 }
@@ -235,7 +234,14 @@ func (p *Page) top() view {
 	if len(p.stack) == 0 {
 		return 0
 	}
-	return p.stack[len(p.stack)-1]
+	return p.stack[len(p.stack)-1].view
+}
+
+func (p *Page) topScope() *async.Scope {
+	if len(p.stack) == 0 {
+		return p.scope
+	}
+	return p.stack[len(p.stack)-1].scope
 }
 
 // SubPage 画正在显示的子页（带标题和返回），占满设备页的位置。

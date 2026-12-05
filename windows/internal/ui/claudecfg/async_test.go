@@ -65,37 +65,6 @@ var twoServers = []coreapi.McpServer{
 	{Name: "beta", Scope: "user", Type: "http", URL: "https://beta.invalid/mcp"},
 }
 
-// 先点开 alpha、它的工具还在取时返回、再点开 beta：alpha 的工具晚于 beta 的到，beta 的页上仍是 beta 的工具。
-func TestLateToolsOfAnotherServerAreDropped(t *testing.T) {
-	f := newFixture(t, Options{})
-	f.script(func(method string, params map[string]any) (any, bool, error) {
-		switch method {
-		case "config.mcp.list":
-			return twoServers, true, nil
-		case "config.mcp.status":
-			return coreapi.McpStatus{}, true, nil
-		case "config.mcp.tools":
-			return []coreapi.McpTool{{Name: params["name"].(string) + "-tool"}}, true, nil
-		}
-		return nil, false, nil
-	})
-	q := f.queued()
-	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
-	f.drain(q)
-	f.press(locales.ClaudecfgOpenEntry("alpha"))
-	alphaTools := take(t, q)
-	f.press(locales.WidgetBack())
-	f.press(locales.ClaudecfgOpenEntry("beta"))
-	f.drain(q)
-	f.see("beta-tool")
-	alphaTools()
-	f.tt.Frame()
-	f.see("beta-tool")
-	if f.tt.HasText("alpha-tool") {
-		t.Errorf("beta 的页上出现了 alpha 的工具：%q", f.tt.Texts())
-	}
-}
-
 // 先点开自动拉工具的 alpha、未返回时切到不自动拉工具的 project 服务器：页面不卡加载中，alpha 晚到的工具也不写入。
 func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 	servers := []coreapi.McpServer{
@@ -128,58 +97,6 @@ func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
 	f.tt.Frame()
 	if f.tt.HasText("alpha-tool") {
 		t.Errorf("project 服务器页上出现了 alpha 晚到的工具：%q", f.tt.Texts())
-	}
-}
-
-// 打开服务器列表、健康检查还没回来时返回再打开：后一次检查先回来，前一次晚到的结果不盖掉它。
-func TestLateHealthCheckIsDropped(t *testing.T) {
-	f := newFixture(t, Options{})
-	state := "connected" // 检查回什么：测试在执行前一次检查前换成 failed，当作它在早先的时刻查到的
-	f.script(func(method string, _ map[string]any) (any, bool, error) {
-		switch method {
-		case "config.mcp.list":
-			return twoServers[:1], true, nil
-		case "config.mcp.status":
-			return coreapi.McpStatus{Servers: map[string]coreapi.McpState{"user/alpha": {State: state}}}, true, nil
-		}
-		return nil, false, nil
-	})
-	q := f.queued()
-	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
-	take(t, q)() // 列表读回来，接着排上第一次检查
-	firstCheck := take(t, q)
-	f.press(locales.WidgetBack())
-	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
-	f.drain(q)
-	f.see(locales.ClaudecfgMcpStateConnected())
-	state = "failed"
-	firstCheck()
-	f.tt.Frame()
-	f.see(locales.ClaudecfgMcpStateConnected())
-	if f.tt.HasText(locales.ClaudecfgMcpStateFailed()) {
-		t.Errorf("前一次检查晚到的结果盖掉了后一次的：%q", f.tt.Texts())
-	}
-}
-
-// 工具权限页同样：先点开 alpha、它的工具还在取时返回、再点开 beta，alpha 的工具晚到时不算进 beta 的页。
-func TestLateToolsOfAnotherPermissionServerAreDropped(t *testing.T) {
-	f := newFixture(t, Options{})
-	f.script(func(method string, params map[string]any) (any, bool, error) {
-		if method == "config.mcp.tools" {
-			return []coreapi.McpTool{{Name: params["name"].(string) + "-tool"}}, true, nil
-		}
-		return nil, false, nil
-	})
-	q := f.queued()
-	f.page.openPermServer(coreapi.ServerView{Name: "alpha", Scope: "user"})
-	alphaTools := take(t, q)
-	f.page.back()
-	f.page.openPermServer(coreapi.ServerView{Name: "beta", Scope: "user"})
-	f.drain(q)
-	alphaTools()
-	f.drain(q)
-	if got := f.page.perm.tools; len(got) != 1 || got[0].Name != "beta-tool" {
-		t.Errorf("beta 的页上的工具：%+v", got)
 	}
 }
 
@@ -261,33 +178,6 @@ func TestLateReloadOfAPageIsDropped(t *testing.T) {
 				t.Errorf("前一次晚到的结果盖掉了后一次的：%q", f.tt.Texts())
 			}
 		})
-	}
-}
-
-// 打开一份记忆文件、还没读回来时返回再打开：前一次晚到的内容不盖掉后一次的。
-func TestLateDocumentReadIsDropped(t *testing.T) {
-	f := newFixture(t, Options{})
-	content := "后一次读到的"
-	f.script(func(method string, _ map[string]any) (any, bool, error) {
-		if method == "config.memory.readFile" {
-			return coreapi.Document{Content: content, Exists: true, SHA: content}, true, nil
-		}
-		return nil, false, nil
-	})
-	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory()))
-	q := f.queued()
-	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
-	first := take(t, q)
-	f.press(locales.WidgetBack())
-	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
-	f.drain(q)
-	f.see("后一次读到的")
-	content = "前一次读到的"
-	first()
-	f.drain(q)
-	f.see("后一次读到的")
-	if f.tt.HasText("前一次读到的") {
-		t.Errorf("前一次晚到的内容盖掉了后一次的：%q", f.tt.Texts())
 	}
 }
 

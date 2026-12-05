@@ -76,12 +76,12 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 		return
 	}
 	p.working = true
-	round := p.defaultsRound
+	same := p.defaultsSlot.Pin()
 	p.async(func(ctx context.Context) func() {
 		d, err := change(ctx)
 		return func() {
 			p.working = false
-			if p.defaultsRound != round {
+			if !same() {
 				return
 			}
 			if err != nil {

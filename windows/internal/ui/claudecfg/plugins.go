@@ -22,17 +22,14 @@ type pluginsState struct {
 
 func (p *Page) openPlugins() {
 	p.plugins = pluginsState{}
+	p.plugins.load.bind(p.topScope())
 	p.reloadPlugins()
 }
 
 func (p *Page) reloadPlugins() {
-	current := p.plugins.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.plugins.load.goLoad(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Plugins(ctx)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.plugins.load.fail(p, locales.ClaudecfgAgyPluginsLoadFailed(), err)
 				return
@@ -96,7 +93,7 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 // pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, error)) {
 	p.plugins.working = true
-	current := p.latest(&p.plugins.load.round)
+	current := p.plugins.load.replace()
 	p.async(func(ctx context.Context) func() {
 		list, err := do(ctx)
 		return func() {

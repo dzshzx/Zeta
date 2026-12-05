@@ -9,6 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/async"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -40,7 +41,9 @@ type Options struct {
 // Dialog 是远程主机目录选择器对话框的状态与视图。每次 Open 重建一份全新状态，「显示隐藏文件夹」始终从关开始。
 type Dialog struct {
 	open         bool
-	gen          uint64
+	scope        *async.Scope
+	loadSlot     *async.Slot
+	checkSlot    *async.Slot
 	opt          Options
 	host         string
 	checkingPath string
@@ -50,7 +53,10 @@ type Dialog struct {
 
 // Open 打开目录选择器并开始加载初始目录。
 func (d *Dialog) Open(opt Options) {
-	d.gen++
+	d.scope.Close()
+	d.scope = async.NewScope(opt.Async)
+	d.loadSlot = d.scope.Slot()
+	d.checkSlot = d.scope.Slot()
 	d.opt = opt
 	x, _ := opt.Hub.Host(opt.HostID)
 	d.host = opt.Hub.Name(opt.HostID)
@@ -74,7 +80,8 @@ func (d *Dialog) IsOpen() bool { return d.open }
 func (d *Dialog) Close() {
 	d.open = false
 	d.checkingPath = ""
-	d.gen++
+	d.scope.Close()
+	d.scope, d.loadSlot, d.checkSlot = nil, nil, nil
 }
 
 // State 返回当前底层状态（未打开时为 nil），供测试核对。
@@ -379,15 +386,12 @@ func (d *Dialog) startLoad(norm string, seq uint64, ok bool) {
 		return
 	}
 	d.listState.ScrollTo(0, ui.Start)
-	gen := d.gen
-	state := d.state
+	sc := d.scope
 	lister := d.opt.Hub.DirLister(d.opt.HostID)
-	d.opt.Async(func() func() {
-		ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
-		defer cancel()
+	d.loadSlot.GoTimeout(listTimeout, func(ctx context.Context) func() {
 		res := lister(ctx, norm)
 		return func() {
-			if !d.open || d.gen != gen || d.state != state {
+			if d.scope != sc {
 				return
 			}
 			d.state.ApplyList(seq, res)
@@ -412,19 +416,20 @@ func (d *Dialog) confirm() {
 		return
 	}
 	d.checkingPath = target
-	gen := d.gen
-	state := d.state
+	sc := d.scope
 	check := d.opt.Hub.DirCheck(d.opt.HostID)
-	d.opt.Async(func() func() {
+	d.checkSlot.Go(func(context.Context) func() {
 		res := check(target)
-		return func() { d.finishCheck(gen, state, seq, target, res) }
+		return func() {
+			if d.scope != sc {
+				return
+			}
+			d.finishCheck(seq, target, res)
+		}
 	})
 }
 
-func (d *Dialog) finishCheck(gen uint64, state *hubpicker.State, seq uint64, target string, res hubpicker.CheckResult) {
-	if !d.open || d.gen != gen || d.state != state {
-		return
-	}
+func (d *Dialog) finishCheck(seq uint64, target string, res hubpicker.CheckResult) {
 	d.checkingPath = ""
 	action, applied := d.state.ApplyCheck(seq, res)
 	if !applied {

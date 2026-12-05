@@ -80,6 +80,9 @@ func (a *Page) back(p *chatPane) {
 	}
 	top := s[len(s)-1]
 	p.pages.stack = s[:len(s)-1]
+	if top.swarm != nil {
+		top.swarm.scope.Close()
+	}
 	target, ok := top.watching()
 	if !ok || slices.ContainsFunc(p.pages.stack, func(below subpage) bool {
 		t, ok := below.watching()

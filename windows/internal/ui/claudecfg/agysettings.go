@@ -56,17 +56,14 @@ var (
 
 func (p *Page) openAgySettings() {
 	p.agySet = agySettingsState{}
+	p.agySet.load.bind(p.topScope())
 	p.reloadAgySettings()
 }
 
 func (p *Page) reloadAgySettings() {
-	current := p.agySet.load.begin(p)
-	p.async(func(ctx context.Context) func() {
+	p.agySet.load.goLoad(func(ctx context.Context) func() {
 		d, err := p.opts.Core.AgySettings(ctx)
 		return func() {
-			if !current() {
-				return
-			}
 			if err != nil {
 				p.agySet.load.fail(p, locales.ClaudecfgAgySettingsLoadFailed(), err)
 				return
@@ -278,7 +275,7 @@ func (p *Page) saveAgySettings() {
 		return
 	}
 	s.working = true
-	current := p.latest(&s.load.round)
+	current := s.load.replace()
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
 		return func() {
@@ -315,7 +312,6 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 		p.agyWorkspacesGroup(c)
 	})
 	if alert(c, &s.leaving, locales.ClaudecfgDiscardTitle(), "", widget.Destructive, locales.CommonCancel(), locales.ClaudecfgDiscard()) == 1 {
-		p.latest(&s.load.round)
 		s.working = false
 		p.back()
 	}
