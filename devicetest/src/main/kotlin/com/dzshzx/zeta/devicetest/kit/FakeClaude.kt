@@ -4,7 +4,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 假 Claude（tools/fake-claude/fake-claude.sh，随测试包的 assets 带过来）：测试版的 zeta_host.sh 看到 Debian 里
+ * 假 Claude（tools/fake-claude/fake-claude.sh，随测试包的 assets 带过来）：测试版的 host-run 看到 Debian 里
  * ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起它，按剧本回话，不连模型、不写会话记录。剧本一行一轮，步骤的写法见脚本开头； 用 [turn] 和
  * [Step] 拼。[play] 放剧本，[mark] 放下剧本里 `{"wait": 名字}` 等的标记，[off] 撤下（测试结束时 [ZetaRule] 撤）。
  */
@@ -22,7 +22,7 @@ object FakeClaude {
         Device.sh(
             "rm -rf $dir/marks $dir/scenario.jsonl.turn $dir/scenario.jsonl && mkdir -p $dir/marks",
         )
-        // 脚本先于剧本落地：zeta_host.sh 看到剧本时脚本已经在了
+        // 脚本先于剧本落地：host-run 看到剧本时脚本已经在了
         Device.writeFile("$dir/fake-claude.sh", script, mode = "755")
         Device.writeFile(
             "$dir/scenario.jsonl.tmp",
@@ -136,9 +136,11 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
             read(type).firstOrNull()
         }
 
-    /** 托管这次对话的进程（假 Claude）的进程号，记在日志所在目录的 pid 文件里；还没找到日志或没有这个文件时为 null。 */
+    /** 托管这次对话的进程（假 Claude）的进程号，记在日志所在目录的 meta.json 里；还没找到日志或没有这个文件时为 null。 */
     fun hostPid(): Int? {
         val dir = path?.substringBeforeLast('/') ?: return null
-        return Device.run("cat $dir/pid").out.trim().toIntOrNull()
+        val text = Device.run("cat $dir/meta.json").out.trim()
+        if (text.isEmpty()) return null
+        return runCatching { JSONObject(text).optInt("pid").takeIf { it > 0 } }.getOrNull()
     }
 }
