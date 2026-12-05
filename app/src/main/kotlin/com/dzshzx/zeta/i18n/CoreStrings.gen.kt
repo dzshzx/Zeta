@@ -512,7 +512,7 @@ object CoreStrings {
     fun errConvNotOpen(): String = catalog.say("errConvNotOpen")
 
     /**
-     * 「该对话正被其他位置的 Zeta 占用，请先接管对话」
+     * 「该对话正被其他位置的进程占用，请先接管对话」
      *
      * 出错应答：发消息时会话正被别处的 Claude Code 占着。
      */

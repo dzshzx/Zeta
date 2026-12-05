@@ -3512,7 +3512,7 @@
       }
     }
   },
-  "settingsUnofficial": "Claude 是 Anthropic 的商标。Zeta 不是 Anthropic 的产品，与 Anthropic 没有关联。",
+  "settingsUnofficial": "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google 没有关联。",
   "@settingsUnofficial": {
     "description": "设置「关于」页最下面的一段说明。"
   },

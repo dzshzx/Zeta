@@ -2534,12 +2534,12 @@
         }
       }
     },
-    "OAuth：请在终端中通过 claude 的 /mcp 登录": {
+    "OAuth：请在终端中通过 %@ 的 /mcp 登录": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "OAuth: sign in with /mcp in claude in a terminal"
+            "value": "OAuth: sign in with /mcp in %@ in a terminal"
           }
         }
       }
@@ -6646,16 +6646,6 @@
         }
       }
     },
-    "Anthropic 的编程 agent，Zeta 是它的客户端": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Anthropic’s coding agent; Zeta is a client for it"
-          }
-        }
-      }
-    },
     "API 密钥": {
       "localizations": {
         "en": {
@@ -7660,6 +7650,39 @@
     },
     "无法浏览时仍可直接输入路径": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "You can still enter a path directly" } } }
+    },
+    "拒绝时可说明替代方案": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "When denying, you can explain what to do instead" } } }
+    },
+    "拒绝时可说明修改意见": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "To reject, explain what to change" } } }
+    },
+    "可让 %@ 生成，或点击右上角“新建”": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Ask %@ to write one, or tap “New” at the top right" } } }
+    },
+    "%@ 根据此说明决定是否委派任务，请明确描述其擅长领域。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "%@ decides from this whether to hand a task to it, so say clearly what it's good at." } } }
+    },
+    "从 ZIP 导入，或让 %@ 生成": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Import a ZIP, or ask %@ to write one" } } }
+    },
+    "“%@”已安装，%@ 将按需调用。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "“%@” is installed. %@ will use it when needed." } } }
+    },
+    "关闭后，%@ 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Once they're off, %@ can't read or write files or run commands; it can only chat and use MCP tools." } } }
+    },
+    "此数据为估算值，将在下一轮后更新为实测值。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Estimated value; measured after the next turn." } } }
+    },
+    "各设备上对话进程的错误输出与调试日志。未开启「连接」的设备不予列出。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Error output of conversation processes and debug logs on each device. Devices with Connect off aren’t listed." } } }
+    },
+    "调试日志": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Debug Logs" } } }
+    },
+    "后台运行的命令、监视器和子代理将显示在此处。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Commands, monitors and subagents running in the background are listed here." } } }
     }
   }
 }

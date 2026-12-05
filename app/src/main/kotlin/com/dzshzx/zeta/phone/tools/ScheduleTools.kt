@@ -103,7 +103,7 @@ internal object ScheduleTools : PhoneToolGroup {
                 "Schedule a prompt for Zeta to run later in the background on this phone, once or repeatedly. At each run Zeta starts " +
                     "a conversation with the prompt and notifies the user with the start of the answer. Times are the phone's local time " +
                     "(the Linux environment may use another time zone). " +
-                    "Nobody is there to approve tool calls: with the default permission_mode auto, Zeta decides on each call itself; " +
+                    "Nobody is there to approve tool calls: with the default permission_mode auto, the selected CLI tool decides on each call itself; " +
                     "with default, a run stops at calls that need approval and notifies the user.",
             ) {
                 schema(required = listOf("name", "prompt", "repeat")) {
@@ -236,7 +236,7 @@ internal object ScheduleTools : PhoneToolGroup {
         enumProp(
             "harness",
             Harnesses.ALL,
-            "CLI tool to run with (claude or agy); default is the current conversation's CLI tool.",
+            "CLI tool to run with (${Harnesses.ALL.joinToString(" or ")}); default is the current conversation's CLI tool.",
         )
         prop(
             "only_on_change",

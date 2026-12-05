@@ -89,7 +89,7 @@ class TurnAlertsTest {
                         multiSelect = false,
                     ),
                 ),
-            notice = "Claude 有问题要问你",
+            notice = "Zeta 有问题要问你",
             asksInput = true,
         )
 

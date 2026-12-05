@@ -580,6 +580,7 @@ private fun McpServerDetail(
     ) {
         item(key = "server") {
             ServerInfoGroup(
+                command = Harnesses.desc(harness).command,
                 server = server,
                 state = state,
                 auth = auth,
@@ -613,6 +614,7 @@ private fun McpServerDetail(
 /** 详情里的「服务器」一组：状态、范围、类型，再按类型列命令或地址、请求头和身份认证。 */
 @Composable
 private fun ServerInfoGroup(
+    command: String,
     server: McpServer,
     state: McpState?,
     auth: Pair<Boolean, Boolean>,
@@ -634,7 +636,7 @@ private fun ServerInfoGroup(
         if (server.type == "stdio") {
             stdioRows(server)
         } else {
-            remoteRows(server, auth, tokenEditable, working, onEditToken)
+            remoteRows(command, server, auth, tokenEditable, working, onEditToken)
         }
     }
 }
@@ -653,6 +655,7 @@ private fun PreferenceGroupScope.stdioRows(server: McpServer) {
 }
 
 private fun PreferenceGroupScope.remoteRows(
+    command: String,
     server: McpServer,
     auth: Pair<Boolean, Boolean>,
     tokenEditable: Boolean,
@@ -674,7 +677,7 @@ private fun PreferenceGroupScope.remoteRows(
         BasicComponent(
             title = Strings.setupMcpAuth(),
             summary =
-                authSummary(auth, server.oauth).let {
+                authSummary(command, auth, server.oauth).let {
                     if (tokenEditable) it else Strings.setupMcpAuthInProject(it)
                 },
             enabled = tokenEditable && !working,
@@ -684,11 +687,11 @@ private fun PreferenceGroupScope.remoteRows(
 }
 
 /** [auth] 是（有 Bearer Token，有 Authorization 请求头）。 */
-private fun authSummary(auth: Pair<Boolean, Boolean>, oauth: Boolean): String =
+private fun authSummary(command: String, auth: Pair<Boolean, Boolean>, oauth: Boolean): String =
     when {
         auth.first -> "Bearer Token"
         auth.second -> Strings.setupMcpAuthHeader()
-        oauth -> Strings.setupMcpAuthOauth()
+        oauth -> Strings.setupMcpAuthOauth(command)
         else -> Strings.setupMcpStateUnconfigured()
     }
 

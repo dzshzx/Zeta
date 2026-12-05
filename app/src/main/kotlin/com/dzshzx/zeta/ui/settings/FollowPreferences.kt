@@ -28,7 +28,7 @@ internal fun FollowDropdownPreference(
     choices: List<Pair<String, String>>,
     value: String?,
     unknown: (String) -> String = { it },
-    followLabel: String? = Strings.commonFollowClaudeCode(),
+    followLabel: String?,
     summary: String? = null,
     enabled: Boolean = true,
     ignoreCase: Boolean = false,

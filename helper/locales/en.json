@@ -72,7 +72,7 @@
   "errConvClosed": "The conversation is closed",
   "errConvGone": "This conversation is no longer in the core",
   "errConvNotOpen": "This conversation isn't open",
-  "errConvBlocked": "This conversation is in use by Zeta elsewhere. Take it over first.",
+  "errConvBlocked": "This conversation is in use elsewhere. Take it over first.",
   "errHistoryLoading": "The history is still loading",
   "errClaudeNoAnswer": "Zeta didn't answer within 30 seconds",
   "errNoProcess": "This conversation has no running Zeta process",

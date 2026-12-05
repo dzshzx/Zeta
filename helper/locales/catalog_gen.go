@@ -1148,13 +1148,13 @@ func (msgs Messages) ErrConvNotOpen() string {
 	return Catalog.Format(msgs.locale, "errConvNotOpen", nil)
 }
 
-// ErrConvBlocked says "该对话正被其他位置的 Zeta 占用，请先接管对话"
+// ErrConvBlocked says "该对话正被其他位置的进程占用，请先接管对话"
 // in the language the app shows.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
 func ErrConvBlocked() string { return In(i18n.Locale()).ErrConvBlocked() }
 
-// ErrConvBlocked says "该对话正被其他位置的 Zeta 占用，请先接管对话"
+// ErrConvBlocked says "该对话正被其他位置的进程占用，请先接管对话"
 // in the language of msgs.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
