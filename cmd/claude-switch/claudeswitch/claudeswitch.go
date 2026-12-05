@@ -60,11 +60,22 @@ const TargetsDir = account.TargetsDir
 // mcpOAuth 是用户自配 MCP 服务的授权，换号时留着免得逐个重新授权。
 var sharedCredentialKeys = []string{"coworkRemoteDevice", "mcpOAuth"}
 
-var accountKeys = []string{"customApiKeyResponses", "hasAvailableSubscription", "machineID", "oauthAccount", "primaryApiKey", "userID"}
+var accountKeys = []string{
+	"autoCompactOffer",
+	"claudeCodeFirstTokenDate",
+	"customApiKeyResponses",
+	"hasAvailableSubscription",
+	"hasResetAutoModeOptInForDefaultOffer",
+	"machineID",
+	"oauthAccount",
+	"penguinModeOrgEnabled",
+	"primaryApiKey",
+	"userID",
+}
 
 var accountKeyPattern = regexp.MustCompile(`(?i)cache|oauth|account|subscription|apikey|eligib|growthbook|experiment|grove` +
 	`|utilization|overage|extrausage|upsell|promo|modelaccess|additionalmodel` +
-	`|orgmodel|metricsstatus|remotecontrol|replbridge|claudeai`)
+	`|orgmodel|orgenabled|migrationcomplete|metricsstatus|remotecontrol|replbridge|claudeai`)
 
 // DefaultLockTimeout 是等 Claude Code 的目录锁的时限。
 const DefaultLockTimeout = 10 * time.Second

@@ -1080,3 +1080,46 @@ func TestStatusWithoutEmailAddress(t *testing.T) {
 	e.login("uuid-a", "", "a-refresh")
 	contains(t, e.ok(), "当前账号：claude，已登录（没有邮箱记录）")
 }
+
+// 2.1.337 新增账号/组织级键在切号时随原账号存档、不残留在目标号配置里，切回时原样恢复；共用设置（如 migrationVersion）保持不动。
+func TestSwitchDoesNotLeakNewAccountKeys(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	extraAccountKeys := obj{
+		"penguinModeOrgEnabled":                true,
+		"claudeCodeFirstTokenDate":             "2026-01-15T00:00:00Z",
+		"opusProMigrationComplete":             true,
+		"sonnet1m45MigrationComplete":          true,
+		"autoCompactOffer":                     obj{"dismissed": true},
+		"hasResetAutoModeOptInForDefaultOffer": true,
+		"futureFeatureOrgEnabled":              false,
+		"nextModelMigrationComplete":           true,
+	}
+	sharedKeys := obj{
+		"migrationVersion": 11,
+		"installMethod":    "native",
+	}
+	e.write(e.config, merge(mainConfig, extraAccountKeys, sharedKeys))
+
+	e.ok("second")
+	after := e.read(e.config)
+	for k := range extraAccountKeys {
+		if _, leaked := after[k]; leaked {
+			t.Errorf("切到 second 后残留了原账号的键 %s", k)
+		}
+	}
+	for k, want := range sharedKeys {
+		e.same(after[k], want, "共用键 "+k)
+	}
+	parked := e.read(e.slot("claude"))["config"].(obj)
+	for k, want := range extraAccountKeys {
+		e.same(parked[k], want, "存档里的键 "+k)
+	}
+
+	// 切回 claude 后所有账号键恢复
+	e.ok("claude")
+	restored := e.read(e.config)
+	for k, want := range extraAccountKeys {
+		e.same(restored[k], want, "切回 claude 后的键 "+k)
+	}
+}

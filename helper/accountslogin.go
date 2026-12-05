@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -29,11 +30,47 @@ const (
 	codeNoLogin         = clilogin.CodeNoLogin
 )
 
+// claudeLoginOptions 是 claude auth login 的可选登录方式参数（对应 --claudeai / --console / --sso / --email）。
+// 零值对应默认的 --claudeai 订阅登录。
+type claudeLoginOptions struct {
+	Method string
+	Email  string
+}
+
+// claudeLoginArgs 把登录选项转成 claude auth 的参数列表（以 "login" 开头）；不支持的方式返回错误。
+func claudeLoginArgs(opts claudeLoginOptions) ([]string, error) {
+	args := []string{"login"}
+	switch strings.ToLower(strings.TrimSpace(opts.Method)) {
+	case "", "claudeai":
+		args = append(args, "--claudeai")
+	case "console":
+		args = append(args, "--console")
+	case "sso":
+		args = append(args, "--sso")
+	default:
+		return nil, fmt.Errorf("不支持的登录方式：%s", opts.Method)
+	}
+	if email := strings.TrimSpace(opts.Email); email != "" {
+		args = append(args, "--email", email)
+	}
+	return args, nil
+}
+
 func claudeLoginHooks(e *env, h *accounts.Host) clilogin.Hooks {
+	return claudeLoginHooksWithOptions(e, h, claudeLoginOptions{})
+}
+
+func claudeLoginHooksWithOptions(e *env, h *accounts.Host, opts claudeLoginOptions) clilogin.Hooks {
+	args, argsErr := claudeLoginArgs(opts)
 	return clilogin.Hooks{
-		Prepare: h.PrepareLogin,
+		Prepare: func(ctx context.Context) (string, error) {
+			if argsErr != nil {
+				return "", argsErr
+			}
+			return h.PrepareLogin(ctx)
+		},
 		Command: func() *exec.Cmd {
-			cmd := claudeAuth(context.Background(), e, "login")
+			cmd := claudeAuth(context.Background(), e, args...)
 			// BROWSER：claude auth login 用它打开授权网页（实测 2.1.330 认它）。网页要在客户端那边打开，主机上有图形界面时也别弹
 			cmd.Env = append(cmd.Env, "BROWSER=true")
 			cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -50,11 +87,12 @@ func claudeLoginHooks(e *env, h *accounts.Host) clilogin.Hooks {
 	}
 }
 
-// claudeAuth 是在登录 shell 里跑 claude auth <sub> 的命令（同 claudeCommand 的环境）：工作目录和 HOME 是 e 的家目录，
-// PATH 补上 ~/.local/bin；ctx 结束时结束它。
-func claudeAuth(ctx context.Context, e *env, sub string) *exec.Cmd {
+// claudeAuth 是在登录 shell 里跑 claude auth <args...> 的命令（同 claudeCommand 的环境）：工作目录和 HOME 是 e 的家目录，
+// PATH 补上 ~/.local/bin；ctx 结束时结束它。参数经 "$@" 透传，避免拼接 shell 字符串。
+func claudeAuth(ctx context.Context, e *env, args ...string) *exec.Cmd {
 	home := cmp.Or(e.home, "/")
-	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth `+sub)
+	argv := append([]string{"-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth "$@"`, "zeta-claude-auth"}, args...)
+	cmd := exec.CommandContext(ctx, "bash", argv...)
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	return cmd

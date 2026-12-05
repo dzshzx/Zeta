@@ -123,13 +123,27 @@ func (w Window) Percent() int {
 	return int(pct)
 }
 
-// Extra 是额外用量（超出套餐后按量付费）。金额是 Currency 的最小单位（美元是分），不知道时为 nil。
+// ExtraWindow 是额外用量的按日/按周子限额窗口（extra_usage.daily / weekly）。
+type ExtraWindow struct {
+	UsedMin  *float64  `json:"usedMinor,omitempty"`
+	LimitMin *float64  `json:"limitMinor,omitempty"`
+	Used     *float64  `json:"used,omitempty"`
+	ResetsAt time.Time `json:"resetsAt,omitzero"`
+}
+
+// Extra 是额外用量（超出套餐后按量付费）。金额是 Currency 的最小单位（默认 2 位小数，美元是分；若服务端给了 DecimalPlaces 按其精度），不知道时为 nil。
 type Extra struct {
-	Enabled  bool     `json:"enabled"`
-	UsedMin  *float64 `json:"usedMinor,omitempty"`
-	LimitMin *float64 `json:"limitMinor,omitempty"`
-	Currency string   `json:"currency,omitempty"`
-	Used     *float64 `json:"used,omitempty"`
+	Enabled           bool         `json:"enabled"`
+	UsedMin           *float64     `json:"usedMinor,omitempty"`
+	LimitMin          *float64     `json:"limitMinor,omitempty"`
+	Currency          string       `json:"currency,omitempty"`
+	Used              *float64     `json:"used,omitempty"`
+	DecimalPlaces     *int         `json:"decimalPlaces,omitempty"`
+	DisabledReason    string       `json:"disabledReason,omitempty"`
+	UserDisabled      bool         `json:"userDisabled,omitempty"`
+	SpendLimitReached bool         `json:"spendLimitReached,omitempty"`
+	Daily             *ExtraWindow `json:"daily,omitempty"`
+	Weekly            *ExtraWindow `json:"weekly,omitempty"`
 }
 
 // Snapshot 是一个账号的订阅额度。
@@ -198,13 +212,26 @@ type usage struct {
 		SevenDaySonnet *usageWindow  `json:"seven_day_sonnet"`
 		ModelScoped    []usageWindow `json:"model_scoped"`
 		Extra          *struct {
-			Enabled     bool     `json:"is_enabled"`
-			UsedCredits *float64 `json:"used_credits"`
-			Monthly     *float64 `json:"monthly_limit"`
-			Currency    string   `json:"currency"`
-			Utilization *float64 `json:"utilization"`
+			Enabled           bool              `json:"is_enabled"`
+			UsedCredits       *float64          `json:"used_credits"`
+			Monthly           *float64          `json:"monthly_limit"`
+			Currency          string            `json:"currency"`
+			Utilization       *float64          `json:"utilization"`
+			DecimalPlaces     *int              `json:"decimal_places"`
+			DisabledReason    string            `json:"disabled_reason"`
+			UserDisabled      bool              `json:"user_disabled"`
+			SpendLimitReached bool              `json:"spend_limit_reached"`
+			Daily             *usageExtraWindow `json:"daily"`
+			Weekly            *usageExtraWindow `json:"weekly"`
 		} `json:"extra_usage"`
 	} `json:"rate_limits"`
+}
+
+type usageExtraWindow struct {
+	UsedCredits *float64 `json:"used_credits"`
+	Limit       *float64 `json:"limit"`
+	Utilization *float64 `json:"utilization"`
+	ResetsAt    string   `json:"resets_at"`
 }
 
 type usageRow struct {
@@ -252,13 +279,40 @@ func ParseUsage(raw []byte, now time.Time) (Snapshot, error) {
 	}
 	label(s.Windows)
 	if e := l.Extra; e != nil {
-		s.Extra = &Extra{Enabled: e.Enabled, UsedMin: e.UsedCredits, LimitMin: e.Monthly, Currency: e.Currency}
+		s.Extra = &Extra{
+			Enabled:           e.Enabled,
+			UsedMin:           e.UsedCredits,
+			LimitMin:          e.Monthly,
+			Currency:          e.Currency,
+			DecimalPlaces:     e.DecimalPlaces,
+			DisabledReason:    e.DisabledReason,
+			UserDisabled:      e.UserDisabled,
+			SpendLimitReached: e.SpendLimitReached,
+			Daily:             parseExtraWindow(e.Daily),
+			Weekly:            parseExtraWindow(e.Weekly),
+		}
 		if e.Utilization != nil {
 			v := *e.Utilization / 100
 			s.Extra.Used = &v
 		}
 	}
 	return s, nil
+}
+
+func parseExtraWindow(w *usageExtraWindow) *ExtraWindow {
+	if w == nil {
+		return nil
+	}
+	out := &ExtraWindow{
+		UsedMin:  w.UsedCredits,
+		LimitMin: w.Limit,
+		ResetsAt: parseTime(w.ResetsAt),
+	}
+	if w.Utilization != nil {
+		v := *w.Utilization / 100
+		out.Used = &v
+	}
+	return out
 }
 
 func serverRows(rows []usageRow) []Window {
