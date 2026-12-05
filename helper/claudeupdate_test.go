@@ -188,3 +188,56 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 		t.Fatalf("fast-fail 应返回 ok=false：%v", m)
 	}
 }
+
+func TestSystemClaudeStatusMetadata(t *testing.T) {
+	e, c := startOneShots(t)
+	installFakeClaude(t, e, "2.1.337", "")
+
+	// 未写入配置文件时向后兼容：不附带多余字段
+	v := result(c, "system.claude", "")
+	if v["version"] != "2.1.337" {
+		t.Fatalf("version = %v", v["version"])
+	}
+	for _, k := range []string{"installMethod", "autoUpdatesChannel", "lastUpdateResult"} {
+		if _, exists := v[k]; exists {
+			t.Errorf("缺文件时不应出现 %s：%v", k, v)
+		}
+	}
+
+	// 写入 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json 后可正常读取
+	claudeDir := filepath.Join(e.home, ".claude")
+	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.home, ".claude.json"), []byte(`{"installMethod":"native"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{"autoUpdatesChannel":"latest"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lastJSON := `{"timestamp":"2026-12-05T10:00:00Z","path":"native","outcome":"success","status":"updated","version_from":"2.1.336","version_to":"2.1.337","error_code":null}`
+	if err := os.WriteFile(filepath.Join(claudeDir, ".last-update-result.json"), []byte(lastJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	v = result(c, "system.claude", "")
+	if v["version"] != "2.1.337" || v["installMethod"] != "native" || v["autoUpdatesChannel"] != "latest" {
+		t.Fatalf("状态元数据不对：%v", v)
+	}
+	last, ok := v["lastUpdateResult"].(map[string]any)
+	if !ok || last["outcome"] != "success" || last["version_from"] != "2.1.336" || last["version_to"] != "2.1.337" {
+		t.Fatalf("lastUpdateResult = %#v", v["lastUpdateResult"])
+	}
+
+	// 损坏 JSON 静默忽略，不影响返回 version
+	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{bad json`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v = result(c, "system.claude", "")
+	if v["version"] != "2.1.337" || v["installMethod"] != "native" {
+		t.Fatalf("损坏配置不应影响版本与其他字段：%v", v)
+	}
+	if _, exists := v["autoUpdatesChannel"]; exists {
+		t.Errorf("损坏的 settings.json 不应输出 autoUpdatesChannel：%v", v)
+	}
+}

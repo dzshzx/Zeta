@@ -44,9 +44,34 @@ func TestParseReadingWithoutWeekWindowRecordsNothing(t *testing.T) {
 		`{"unifiedWindows":{"five_hour":{"utilization":0.25,"resetsAt":1795057510}}}`,
 		`{"rate_limits_available":false}`,
 		`{"rate_limits_available":true,"rate_limits":{"seven_day":null}}`,
+		`{"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":25,"resets_at":"2026-11-19T03:05:10.000Z"},{"kind":"weekly_scoped","percent":78,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
 	} {
 		if _, ok, err := Parse([]byte(in)); ok || err != nil {
 			t.Errorf("%s: ok=%v err=%v，期望不记也不报错", in, ok, err)
+		}
+	}
+}
+
+func TestParseReadingFromLimitsArray(t *testing.T) {
+	usageReset, _ := time.Parse(time.RFC3339, "2026-11-22T02:05:10Z")
+	for _, c := range []struct {
+		name, in string
+		want     Reading
+	}{
+		{
+			"仅含 limits 数组（percent）",
+			`{"rate_limits_available":true,"rate_limits":{"limits":[{"kind":"session","percent":25,"resets_at":"2026-11-19T03:05:10.000Z"},{"kind":"weekly_all","percent":62,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
+			Reading{Used: 62, ResetsAt: usageReset.Unix()},
+		},
+		{
+			"仅含 limits 数组（优先 percent_precise）",
+			`{"rate_limits_available":true,"rate_limits":{"seven_day":null,"limits":[{"kind":"weekly_all","percent":62,"percent_precise":62.456,"resets_at":"2026-11-22T02:05:10.000Z"}]}}`,
+			Reading{Used: 62.46, ResetsAt: usageReset.Unix()},
+		},
+	} {
+		got, ok, err := Parse([]byte(c.in))
+		if err != nil || !ok || got != c.want {
+			t.Errorf("%s: = %+v, %v, %v，期望 %+v", c.name, got, ok, err, c.want)
 		}
 	}
 }

@@ -85,6 +85,12 @@ type payload struct {
 			Utilization *float64 `json:"utilization"`
 			ResetsAt    string   `json:"resets_at"`
 		} `json:"seven_day"`
+		Rows []struct {
+			Kind           string   `json:"kind"`
+			Percent        *float64 `json:"percent"`
+			PercentPrecise *float64 `json:"percent_precise"`
+			ResetsAt       string   `json:"resets_at"`
+		} `json:"limits"`
 	} `json:"rate_limits"`
 }
 
@@ -112,20 +118,40 @@ func Parse(data []byte) (r Reading, ok bool, err error) {
 		}
 		return Reading{Used: used, ResetsAt: int64(*w.ResetsAt)}, true, nil
 	case p.Available != nil:
-		if !*p.Available || p.Limits == nil || p.Limits.SevenDay == nil || p.Limits.SevenDay.Utilization == nil {
+		if !*p.Available || p.Limits == nil {
 			return r, false, nil
 		}
-		at, err := time.Parse(time.RFC3339Nano, p.Limits.SevenDay.ResetsAt)
-		if err != nil {
-			return r, false, nil
+		if sd := p.Limits.SevenDay; sd != nil && sd.Utilization != nil {
+			return parsePercentReading(*sd.Utilization, sd.ResetsAt)
 		}
-		used := roundPercent(*p.Limits.SevenDay.Utilization)
-		if !isFinite(used) {
-			return r, false, nil
+		for _, row := range p.Limits.Rows {
+			if row.Kind != "weekly_all" {
+				continue
+			}
+			pct := row.PercentPrecise
+			if pct == nil {
+				pct = row.Percent
+			}
+			if pct == nil {
+				return r, false, nil
+			}
+			return parsePercentReading(*pct, row.ResetsAt)
 		}
-		return Reading{Used: used, ResetsAt: at.Unix()}, true, nil
+		return r, false, nil
 	}
 	return r, false, ErrNotReading
+}
+
+func parsePercentReading(percent float64, resetsAt string) (Reading, bool, error) {
+	at, err := time.Parse(time.RFC3339Nano, resetsAt)
+	if err != nil {
+		return Reading{}, false, nil
+	}
+	used := roundPercent(percent)
+	if !isFinite(used) {
+		return Reading{}, false, nil
+	}
+	return Reading{Used: used, ResetsAt: at.Unix()}, true, nil
 }
 
 func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

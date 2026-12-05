@@ -212,3 +212,65 @@ func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
 		t.Fatalf("过期窗口应清零并取消 Active：%+v", cleared.Windows[0])
 	}
 }
+
+func TestExtraUsageExtendedFields(t *testing.T) {
+	raw := `{
+		"subscription_type": "max",
+		"rate_limits_available": true,
+		"rate_limits": {
+			"limits": [
+				{"kind": "weekly_all", "group": "weekly", "percent": 50, "severity": "normal", "resets_at": "2026-11-21T17:00:00Z", "is_active": true}
+			],
+			"extra_usage": {
+				"is_enabled": true,
+				"monthly_limit": 5000,
+				"used_credits": 1250,
+				"utilization": 25,
+				"currency": "USD",
+				"decimal_places": 2,
+				"disabled_reason": "org_level_disabled",
+				"user_disabled": true,
+				"spend_limit_reached": true,
+				"daily": {"used_credits": 300, "limit": 1000, "utilization": 30, "resets_at": "2026-11-20T00:00:00Z"},
+				"weekly": {"used_credits": 900, "limit": 3000, "utilization": 30, "resets_at": "2026-11-24T00:00:00Z"}
+			}
+		}
+	}`
+	s, err := ParseUsage([]byte(raw), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ex := s.Extra
+	if ex == nil || !ex.Enabled || ex.Currency != "USD" || ex.DecimalPlaces == nil || *ex.DecimalPlaces != 2 {
+		t.Fatalf("extra 基础字段不对：%+v", ex)
+	}
+	if ex.DisabledReason != "org_level_disabled" || !ex.UserDisabled || !ex.SpendLimitReached {
+		t.Fatalf("extra 状态标记不对：%+v", ex)
+	}
+	if ex.Daily == nil || ex.Daily.UsedMin == nil || *ex.Daily.UsedMin != 300 || ex.Daily.LimitMin == nil || *ex.Daily.LimitMin != 1000 || ex.Daily.Used == nil || *ex.Daily.Used != 0.3 {
+		t.Fatalf("extra.daily 不对：%+v", ex.Daily)
+	}
+	if !ex.Daily.ResetsAt.Equal(time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("extra.daily.resetsAt = %v", ex.Daily.ResetsAt)
+	}
+	if ex.Weekly == nil || ex.Weekly.UsedMin == nil || *ex.Weekly.UsedMin != 900 || ex.Weekly.LimitMin == nil || *ex.Weekly.LimitMin != 3000 || ex.Weekly.Used == nil || *ex.Weekly.Used != 0.3 {
+		t.Fatalf("extra.weekly 不对：%+v", ex.Weekly)
+	}
+	if !ex.Weekly.ResetsAt.Equal(time.Date(2026, 11, 24, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("extra.weekly.resetsAt = %v", ex.Weekly.ResetsAt)
+	}
+
+	// JSON round-trip 无损保留所有新增字段
+	data, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Snapshot
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := json.Marshal(back)
+	if string(again) != string(data) {
+		t.Fatalf("extra 扩展字段 round-trip 变了：\n%s\n%s", data, again)
+	}
+}

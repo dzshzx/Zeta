@@ -1,11 +1,16 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 )
 
 // fakeLoginClaude 在 e 的家目录 ~/.local/bin 放一个假的 claude，auth login 照实测的样子说话（见 accountslogin.go 开头）：
@@ -149,5 +154,75 @@ echo "Successfully logged out from your Anthropic account."
 `)
 	if _, err := callAccounts(t, e, "accounts.logout", ``); err == nil || !strings.Contains(err.Error(), "disk full") {
 		t.Fatalf("没退成时的出错：%v", err)
+	}
+}
+
+func TestClaudeLoginArgsAndOptions(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		opts    claudeLoginOptions
+		want    []string
+		wantErr bool
+	}{
+		{"默认走 claudeai", claudeLoginOptions{}, []string{"login", "--claudeai"}, false},
+		{"显式 claudeai", claudeLoginOptions{Method: "claudeai"}, []string{"login", "--claudeai"}, false},
+		{"console 登录", claudeLoginOptions{Method: "console"}, []string{"login", "--console"}, false},
+		{"sso 登录", claudeLoginOptions{Method: "SSO"}, []string{"login", "--sso"}, false},
+		{"附带邮箱", claudeLoginOptions{Method: "sso", Email: "user@example.com"}, []string{"login", "--sso", "--email", "user@example.com"}, false},
+		{"仅指定邮箱仍走默认 claudeai", claudeLoginOptions{Email: "user@example.com"}, []string{"login", "--claudeai", "--email", "user@example.com"}, false},
+		{"不支持的方式", claudeLoginOptions{Method: "unknown"}, nil, true},
+	} {
+		got, err := claudeLoginArgs(tc.opts)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("%s: err = %v, wantErr = %v", tc.name, err, tc.wantErr)
+			continue
+		}
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+
+	// 验证透传给假 claude 的真实参数，且非法方式在 Prepare 阶段即拦截、不动在用登录
+	e := accountsHome(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	bin := filepath.Join(e.home, ".local/bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	argsLog := filepath.Join(e.home, "login.args")
+	script := `#!/bin/bash
+printf '%s\n' "$@" > "$HOME/login.args"
+echo "https://console.anthropic.com/oauth/authorize?state=fake"
+printf "Paste code here if prompted > "
+read -r _
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	host := &accounts.Host{Home: e.tilde(), Gate: e.accountGate}
+	badHooks := claudeLoginHooksWithOptions(e, host, claudeLoginOptions{Method: "invalid"})
+	if _, err := badHooks.Prepare(context.Background()); err == nil {
+		t.Fatal("不支持的登录方式应在 Prepare 报错")
+	}
+
+	t.Cleanup(e.claudeLogin.Cancel)
+	hooks := claudeLoginHooksWithOptions(e, host, claudeLoginOptions{Method: "console", Email: "dev@example.com"})
+	res, err := e.claudeLogin.Start(context.Background(), hooks, clilogin.Timeouts{})
+	if err != nil {
+		t.Fatalf("启动 console 登录失败：%v", err)
+	}
+	if !strings.Contains(res["url"], "console.anthropic.com") {
+		t.Fatalf("授权网址不对：%s", res["url"])
+	}
+	rawArgs, err := os.ReadFile(argsLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotArgs := strings.Split(strings.TrimSpace(string(rawArgs)), "\n")
+	wantArgs := []string{"auth", "login", "--console", "--email", "dev@example.com"}
+	if !slices.Equal(gotArgs, wantArgs) {
+		t.Fatalf("传给 claude 的参数 = %v，期望 %v", gotArgs, wantArgs)
 	}
 }

@@ -3,9 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -191,8 +193,56 @@ func parseAgyVersion(out string) string {
 	return ""
 }
 
+// claudeLastUpdateResult 是 ~/.claude/.last-update-result.json 记录的上次自动/手动更新结果。
+type claudeLastUpdateResult struct {
+	Timestamp   string `json:"timestamp,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Outcome     string `json:"outcome,omitempty"`
+	Status      string `json:"status,omitempty"`
+	VersionFrom string `json:"version_from,omitempty"`
+	VersionTo   string `json:"version_to,omitempty"`
+	ErrorCode   string `json:"error_code,omitempty"`
+}
+
+func (r claudeLastUpdateResult) empty() bool {
+	return r.Timestamp == "" && r.Path == "" && r.Outcome == "" && r.Status == "" &&
+		r.VersionFrom == "" && r.VersionTo == "" && r.ErrorCode == ""
+}
+
+// enrichClaudeStatus 从 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json
+// 补充安装方式、更新通道与上次更新结果；文件缺失或解析失败时静默跳过，保持向后兼容。
+func enrichClaudeStatus(home string, reply obj) {
+	if home == "" {
+		return
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
+		var cfg struct {
+			InstallMethod string `json:"installMethod"`
+		}
+		if json.Unmarshal(data, &cfg) == nil && cfg.InstallMethod != "" {
+			reply["installMethod"] = cfg.InstallMethod
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); err == nil {
+		var settings struct {
+			AutoUpdatesChannel string `json:"autoUpdatesChannel"`
+		}
+		if json.Unmarshal(data, &settings) == nil && settings.AutoUpdatesChannel != "" {
+			reply["autoUpdatesChannel"] = settings.AutoUpdatesChannel
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude", ".last-update-result.json")); err == nil {
+		var last claudeLastUpdateResult
+		if json.Unmarshal(data, &last) == nil && !last.empty() {
+			reply["lastUpdateResult"] = last
+		}
+	}
+}
+
 func systemClaudeMethod(e *env, _ oneShotParams) (any, error) {
-	return versionReply(claudeCLI.version(e)), nil
+	reply := versionReply(claudeCLI.version(e))
+	enrichClaudeStatus(e.tilde(), reply)
+	return reply, nil
 }
 
 func systemClaudeUpdateMethod(e *env, _ oneShotParams) (any, error) { return claudeCLI.update(e) }
