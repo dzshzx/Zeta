@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -455,7 +456,35 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 				Children:        agyModelTokens(u.ChildModels),
 			}
 		},
+		CachedModels: func() json.RawMessage { return agyCachedModelsJSON(e.home) },
 	}
+}
+
+func agyCachedModelsJSON(home string) json.RawMessage {
+	cat, ok := agystore.LoadModelCatalog(home, 0)
+	if !ok || len(cat.Models) == 0 {
+		return nil
+	}
+	type modelEntry struct {
+		Value                 string   `json:"value"`
+		DisplayName           string   `json:"displayName"`
+		SupportsEffort        bool     `json:"supportsEffort"`
+		SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
+	}
+	models := make([]modelEntry, len(cat.Models))
+	for i, m := range cat.Models {
+		models[i] = modelEntry{
+			Value:                 m.ID,
+			DisplayName:           cmp.Or(m.DisplayName, m.ID),
+			SupportsEffort:        len(m.SupportedEffortLevels) > 0,
+			SupportedEffortLevels: m.SupportedEffortLevels,
+		}
+	}
+	raw, err := json.Marshal(models)
+	if err != nil {
+		return nil
+	}
+	return raw
 }
 
 func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }

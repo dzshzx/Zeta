@@ -99,3 +99,38 @@ func TestBuildModelMenuInUseIsDefault(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildModelMenuResolvesDisplayNameBeforeReady(t *testing.T) {
+	chosen := "gemini-4-neon"
+	// 重开 Antigravity 对话首帧：ModelCatalog 尚未就绪（Ready=false），但初始快照已带 State.Models
+	spec := BuildModelMenu(ModelMenuInput{
+		State: State{
+			Model:         &chosen,
+			ReportedModel: "gemini-4-neon-high",
+			Models: []ModelOption{
+				{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+			},
+		},
+		Tool:  sessionproto.HarnessAgy,
+		Ready: false,
+	})
+	if spec.InUse != "Gemini 4 Neon" {
+		t.Fatalf("Ready=false 时 InUse = %q，期望 Gemini 4 Neon", spec.InUse)
+	}
+	if spec.ChosenName != "Gemini 4 Neon" {
+		t.Fatalf("Ready=false 时 ChosenName = %q，期望 Gemini 4 Neon", spec.ChosenName)
+	}
+
+	// Ready=false 且 State.Models 为空，但中枢已有缓存的 Catalog.Models
+	specFromCatalog := BuildModelMenu(ModelMenuInput{
+		State: State{ReportedModel: "gemini-4-neon-high"},
+		Catalog: coreapi.ModelCatalog{
+			Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}},
+		},
+		Tool:  sessionproto.HarnessAgy,
+		Ready: false,
+	})
+	if specFromCatalog.InUse != "Gemini 4 Neon" {
+		t.Fatalf("从缓存 Catalog 解析 InUse = %q，期望 Gemini 4 Neon", specFromCatalog.InUse)
+	}
+}

@@ -527,14 +527,15 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	spec.Harness = spec.Available && in.Catalog.Relay == ""
 	spec.CanOpen = spec.Available && (spec.Harness || len(latest) > 0)
 
+	nameLists := modelNameLists(latest, older, in)
 	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
-		spec.InUse = ModelName(reported, latest, older)
+		spec.InUse = ModelName(reported, nameLists...)
 		spec.InUseIsDefault = IsDefaultTarget(reported, in.HarnessModels, latest, older)
 	}
 	if in.State.Model != nil && *in.State.Model != DefaultModel {
 		spec.Chosen = *in.State.Model
 		if spec.Chosen != "" {
-			spec.ChosenName = ModelName(spec.Chosen, latest, older)
+			spec.ChosenName = ModelName(spec.Chosen, nameLists...)
 		}
 	}
 	sub, flat := SplitOrchestrators(latest, func(o ModelOption) string { return o.Value })
@@ -550,6 +551,28 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 	spec.Latest = nonDefaultMenuChoices(flat)
 	spec.Older = nonDefaultMenuChoices(older)
 	return spec
+}
+
+// modelNameLists 汇总用于解析 InUse / ChosenName 显示名的候选模型清单：
+// 即使 Ready 尚未为真（重开对话首帧目录仍在加载），也优先从对话初始快照自带的 Models、已缓存的 HarnessModels 与 Catalog.Models 中查找显示名。
+func modelNameLists(latest, older []ModelOption, in ModelMenuInput) [][]ModelOption {
+	var lists [][]ModelOption
+	if len(latest) > 0 {
+		lists = append(lists, latest)
+	}
+	if len(older) > 0 {
+		lists = append(lists, older)
+	}
+	if len(in.State.Models) > 0 {
+		lists = append(lists, in.State.Models)
+	}
+	if len(in.HarnessModels) > 0 {
+		lists = append(lists, in.HarnessModels)
+	}
+	if len(in.Catalog.Models) > 0 {
+		lists = append(lists, CatalogModelOptions(in.Catalog.Models))
+	}
+	return lists
 }
 
 func nonDefaultMenuChoices(list []ModelOption) []MenuChoice {

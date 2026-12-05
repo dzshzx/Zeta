@@ -100,6 +100,8 @@ type Harness struct {
 	Swarm func(session string) *agystore.SwarmSnapshot
 	// LiveUsage 读会话 session 落盘的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
 	LiveUsage func(session string) *usage.ExternalUsage
+	// CachedModels 是这种工具在磁盘缓存里记着的模型清单（同 initialize.models 的 JSON 数组）；还没起进程时打开对话先带上，起了进程换成它报的。可以是 nil
+	CachedModels func() json.RawMessage
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。
