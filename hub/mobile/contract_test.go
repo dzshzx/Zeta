@@ -232,9 +232,10 @@ func androidState() State {
 			Recalled: &coreapi.Message{UUID: "r1", Text: "撤回的那条", Images: []coreapi.Image{}, Files: []string{}},
 		},
 		Side: Side{
-			Sort:       "created",
-			Background: []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
-			Alerts:     []Alert{},
+			Sort:            "created",
+			Background:      []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
+			Alerts:          []Alert{},
+			DraftsForgotten: []string{"s-old"},
 		},
 		Background: []Chat{androidBackgroundChat()},
 	}

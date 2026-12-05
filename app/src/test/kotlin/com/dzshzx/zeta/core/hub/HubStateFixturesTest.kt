@@ -27,8 +27,9 @@ import org.junit.Test
 
 /**
  * 中枢的 `state` / `state.delta` 契约样例（hub/mobile/testdata，Go 的 TestJSONContractFixtures 按 Go 结构体逐字核对）
- * 经这边的 [HubSessionDecoder]、[HubDevicesDecoder]、[HubChatDecoder] 解出来是样例里写的那些值：两边字段名或含义对不上时在这里失败。
- * `state_android.json`、`state_delta_android.json` 给这边读的可选字段（零值时 Go 省略，别的样例里不出现）都取了非零值，逐个断言。
+ * 经这边的 [HubSessionDecoder]、[HubDevicesDecoder]、[HubChatDecoder]、[HubComposerDecoder]
+ * 解出来是样例里写的那些值：两边字段名或含义对不上时在这里失败。 `state_android.json`、`state_delta_android.json` 给这边读的可选字段（零值时 Go
+ * 省略，别的样例里不出现）都取了非零值，逐个断言。
  */
 class HubStateFixturesTest {
     private val dir = File("../hub/mobile/testdata")
@@ -200,6 +201,11 @@ class HubStateFixturesTest {
             "side.background",
             mapOf("dev-2" to mapOf("s3" to SessionActivity(SessionStatus.Activity.Background, 2))),
             patch.backgroundActivities,
+        )
+        assertEquals(
+            "side.drafts_forgotten",
+            listOf("s-old"),
+            HubComposerDecoder.decodeForgottenDrafts(fixture("state_android.json")),
         )
     }
 
