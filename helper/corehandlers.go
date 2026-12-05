@@ -160,7 +160,17 @@ func (h accountsHandler) Gone(c *core.Client) { h.quota.gone(c) }
 func (h accountsHandler) Drain() { h.e.accountGate.Close() }
 
 // Idle：有登录在等授权码时不算闲着，核心不因闲置退出、丢下它。
-func (accountsHandler) Idle() bool { return !logins.active() && !agyLogins.Active() }
+func (h accountsHandler) Idle() bool {
+	if h.e == nil {
+		return true
+	}
+	for _, item := range harnesses {
+		if item.accounts(h.e, "").LoginActive() {
+			return false
+		}
+	}
+	return true
+}
 
 // configHandler 做 config.*：读写这台主机上 Claude Code 自己的配置（见 docs/core.md「Claude Code 配置」、config.go）。
 type configHandler struct{ store *claudecfg.Store }

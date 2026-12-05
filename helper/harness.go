@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/clilogin"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -151,11 +152,11 @@ type accountHost interface {
 	SaveRelay(context.Context, accounts.RelayInput) error
 	RemoveRelay(context.Context, string) error
 	RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error)
-	// LoginStart、LoginSubmit、LoginCancel 是 accounts.login_start、accounts.login_code、accounts.login_cancel：起登录、
-	// 交授权码、放弃进行中的登录（没有时什么也不做）。
+	// LoginStart、LoginSubmit、LoginCancel、LoginActive 是 accounts.login_*：起登录、交授权码、放弃进行中的登录、判定是否有登录在等授权码。
 	LoginStart(context.Context) (any, error)
 	LoginSubmit(ctx context.Context, code string) (any, error)
 	LoginCancel()
+	LoginActive() bool
 	// Logout 退出在用的登录（accounts.logout）。
 	Logout(context.Context) error
 }
@@ -169,12 +170,15 @@ type claudeAccounts struct {
 }
 
 func (a claudeAccounts) LoginStart(ctx context.Context) (any, error) {
-	return logins.start(ctx, a.e, a.Host)
+	return a.e.claudeLogin.Start(ctx, claudeLoginHooks(a.e, a.Host), clilogin.Timeouts{})
 }
 func (a claudeAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
-	return logins.submit(ctx, a.Host, code)
+	return a.e.claudeLogin.Submit(ctx, code)
 }
-func (claudeAccounts) LoginCancel()                       { logins.cancel() }
+func (a claudeAccounts) LoginCancel() { a.e.claudeLogin.Cancel() }
+func (a claudeAccounts) LoginActive() bool {
+	return a.e != nil && a.e.claudeLogin.Active()
+}
 func (a claudeAccounts) Logout(ctx context.Context) error { return logoutClaude(ctx, a.e) }
 
 func (claudeHarness) accounts(e *env, lang string) accountHost {
@@ -348,20 +352,25 @@ func (claudeHarness) resumeCommand(id string) string { return "claude --resume "
 // 对话经 zeta-helper agy-bridge 起。
 type agyHarness struct{ harnessdef.Harness }
 
-var agyLogins agyacct.LoginFlow
-
-type agyAccounts struct{ *agyacct.Host }
+type agyAccounts struct {
+	*agyacct.Host
+	login *agyacct.LoginFlow
+}
 
 func (a agyAccounts) LoginStart(ctx context.Context) (any, error) {
-	return agyLogins.Start(ctx, a.Host)
+	return a.login.Start(ctx, a.Host)
 }
 func (a agyAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
-	return agyLogins.Submit(ctx, a.Host, code)
+	return a.login.Submit(ctx, a.Host, code)
 }
-func (agyAccounts) LoginCancel() { agyLogins.Cancel() }
+func (a agyAccounts) LoginCancel()      { a.login.Cancel() }
+func (a agyAccounts) LoginActive() bool { return a.login.Active() }
 
 func (agyHarness) accounts(e *env, lang string) accountHost {
-	return agyAccounts{&agyacct.Host{Home: e.tilde(), Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}}
+	return agyAccounts{
+		Host:  &agyacct.Host{Home: e.tilde(), Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }},
+		login: e.agyLogin,
+	}
 }
 
 func (h agyHarness) quota(e *env) quotaBackend {
