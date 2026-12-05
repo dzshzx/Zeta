@@ -10,7 +10,7 @@ import org.junit.Test
 
 /** 设置 › 关于下面的几页：许可证、开源许可、组件详情、鸣谢（首页的「关于」一组见 SettingsShots 的 settings-bottom）。 */
 class AboutShots : ShotTest() {
-    /** 「许可证」：Zeta 的版权和 GPL 要求的声明，下面是 GPL-3.0 全文的开头。 */
+    /** 「许可证」：Zeta 的版权和授权说明，下面是 Apache-2.0 全文的开头。 */
     @Test
     fun license() {
         shoot("about-license") { LicenseScreen(onBack = {}) }

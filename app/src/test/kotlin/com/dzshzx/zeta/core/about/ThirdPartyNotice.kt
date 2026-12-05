@@ -6,11 +6,11 @@ internal object ThirdPartyNotice {
         appendLine("# 第三方组件")
         appendLine()
         appendLine(
-            "Zeta 本身按 GPL-3.0 授权（[LICENSE](LICENSE)），${ZetaInfo.COPYRIGHT}。APK 里还带着下面这些第三方组件，各自按它们的许可证分发。",
+            "Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），${ZetaInfo.COPYRIGHT}。APK 里还带着下面这些第三方组件，各自按它们的许可证分发。",
         )
         appendLine("应用里的「设置 › 关于 › 开源许可」列的是同一份，点开一项能看版权行和许可证全文；全文也在")
         appendLine(
-            "[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/)（GPL-3.0 是构建时从仓根 LICENSE 拷进去的）。",
+            "[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/)（Apache-2.0 是构建时从仓根 LICENSE 拷进去的）。",
         )
         appendLine()
         appendLine(

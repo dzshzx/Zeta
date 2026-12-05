@@ -20,7 +20,7 @@ type License struct {
 // Text 是许可证全文。
 func (l License) Text() string { return readLicense(l.file) }
 
-// zetaLicense 是 Zeta 自己的许可证（GPL-3.0）全文。
+// zetaLicense 是 Zeta 自己的许可证（Apache-2.0）全文。
 func zetaLicense() string { return readLicense("Zeta") }
 
 func readLicense(file string) string {

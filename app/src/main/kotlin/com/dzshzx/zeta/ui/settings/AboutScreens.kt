@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /**
- * 设置首页的「关于」一组：版本（正式版点它检查更新，见 UpdateScreens.kt）、自动检查更新、源码、许可证（GPL 要求界面上能看到的版权和无担保声明在那一页）、开源许可、鸣谢、诊断，
+ * 设置首页的「关于」一组：版本（正式版点它检查更新，见 UpdateScreens.kt）、自动检查更新、源码、许可证（版权、授权说明和许可证全文在那一页）、开源许可、鸣谢、诊断，
  * 组下一行非官方声明。
  */
 @Composable
@@ -64,7 +64,7 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
             ArrowPreference(
                 title = Strings.aboutLicense(),
                 startAction = { SettingsIcon(MiuixSymbolIcons.Notes) },
-                endActions = { PreferenceValue("GPL-3.0") },
+                endActions = { PreferenceValue(ZetaInfo.LICENSE) },
                 onClick = { onOpenSubPage(SettingsSubPage.License) },
             )
         }
@@ -92,15 +92,15 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
     }
 }
 
-/** 「许可证」：Zeta 的版权、GPL 要求的声明，下面是 GPL-3.0 全文（仓根 LICENSE）。 */
+/** 「许可证」：Zeta 的版权和授权说明，下面是 Apache-2.0 全文（仓根 LICENSE）。 */
 @Composable
 internal fun LicenseScreen(onBack: () -> Unit) {
     val text = rememberAssetText(Licenses.asset(ZetaInfo.LICENSE))
     MiuixPage(title = Strings.aboutLicense(), onBack = onBack) {
         item(key = "zeta") {
-            PreferenceGroup(footer = ZetaInfo.legalNotice.joinToString("\n")) {
+            PreferenceGroup(footer = ZetaInfo.legalNotice) {
                 item { BasicComponent(title = "Zeta", summary = ZetaInfo.COPYRIGHT) }
-                item { ValueRow(Strings.aboutLicense(), "GPL-3.0") }
+                item { ValueRow(Strings.aboutLicense(), ZetaInfo.LICENSE) }
             }
         }
         licenseText(ZetaInfo.LICENSE, text)

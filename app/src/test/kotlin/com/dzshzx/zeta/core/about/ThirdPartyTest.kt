@@ -17,7 +17,8 @@ import org.robolectric.annotation.Config
  * go.mod、依赖白名单、gradle/libs.versions.toml、字体文件和拷来改写的源码；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
  * 和应用里显示的是同一份。升级依赖、加依赖后这里失败时，照失败信息改 ThirdParty.kt 或重新生成 THIRD_PARTY.md。
  *
- * 跑在 Robolectric 里，读的是这个变体合并后的 assets（含构建时生成的 licenses/artifacts.json 和 GPL 全文）。
+ * 跑在 Robolectric 里，读的是这个变体合并后的 assets（含构建时生成的 licenses/artifacts.json 和从仓根 LICENSE 拷进去的 Apache-2.0
+ * 全文）。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -101,7 +102,7 @@ class ThirdPartyTest {
     private fun allowedIn(expression: String) =
         Licenses.alternatives(expression).any { alt -> alt.all { it in PERMISSIVE + "Unlicense" } }
 
-    /** 用到的每种许可证（含 Zeta 自己的 GPL-3.0，即仓根的 LICENSE）都有全文，assets/licenses 里也没有用不到的。 */
+    /** 用到的每种许可证（含 Zeta 自己的，即仓根的 LICENSE）都有全文，assets/licenses 里也没有用不到的。 */
     @Test
     fun licenceTextsShip() {
         val used = all.flatMap { Licenses.ids(it.license) }.toSet() + ZetaInfo.LICENSE
@@ -116,7 +117,7 @@ class ThirdPartyTest {
             shipped,
         )
         assertEquals(
-            "GPL-3.0 的全文要和仓根 LICENSE 一样",
+            "Zeta 自己的许可证全文要和仓根 LICENSE 一样",
             File(repo, "LICENSE").readText(),
             String(asset(Licenses.asset(ZetaInfo.LICENSE))),
         )
@@ -259,7 +260,7 @@ class ThirdPartyTest {
     }
 
     private companion object {
-        /** 随包组件可以用的许可证，都和 GPL-3.0 兼容（OFL-1.1 的字体和程序分开授权，FSF 认可和 GPL 程序一起分发）。 */
+        /** 随包组件可以用的许可证，都能和 Apache-2.0 的程序一起分发（OFL-1.1 的字体和程序分开授权）。 */
         val PERMISSIVE = setOf("Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "OFL-1.1", "Unicode-3.0")
 
         /** 要求随包附上版权行的许可证（Apache-2.0 只要求附全文，Unicode-3.0 的全文里自带版权行）。 */

@@ -144,7 +144,7 @@
   "@aboutLicenses": {
     "description": "关于页开源许可一组的标题。"
   },
-  "aboutLicensesFooter": "Zeta 基于 GPL-3.0 协议授权，Copyright © 2026 dzshzx。本程序包含以下第三方组件，分别遵循各自的开源许可证分发。",
+  "aboutLicensesFooter": "Zeta 按 Apache License 2.0 授权，Copyright © 2026 dzshzx。本程序包含以下第三方组件，分别遵循各自的开源许可证分发。",
   "@aboutLicensesFooter": {
     "description": "开源许可一组下面的说明。"
   },

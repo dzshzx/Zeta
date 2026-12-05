@@ -204,8 +204,8 @@ func TestLicensesCoverLinkedModules(t *testing.T) {
 	if !have["app Go "+goVersion(t)] || !have["host Go "+goVersion(t)] {
 		t.Errorf("no Go licence for %s", goVersion(t))
 	}
-	if !strings.Contains(zetaLicense(), "GNU GENERAL PUBLIC LICENSE") {
-		t.Error("Zeta's own licence is not the GPL")
+	if !strings.Contains(zetaLicense(), "Apache License") {
+		t.Error("Zeta's own licence is not the Apache License")
 	}
 }
 
