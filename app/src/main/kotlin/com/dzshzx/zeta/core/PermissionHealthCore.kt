@@ -74,7 +74,7 @@ data class PermissionEvalInput(
     val phoneTools: Boolean,
     val hasEnabledSchedules: Boolean,
     val hasEnabledNotifyRules: Boolean,
-    val defaultHarness: String = Harnesses.CLAUDE,
+    val defaultHarness: String = Harnesses.DEFAULT,
     val accountLoggedIn: Boolean? = null,
     val user: String? = null,
     val accountEmail: String? = null,
