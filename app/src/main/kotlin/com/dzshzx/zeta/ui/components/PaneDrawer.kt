@@ -121,7 +121,10 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
         }
     }
 
-    /** 给松手后的甩动包一层：甩动正常放完时把停下的停靠点交给 [onSettled]。甩动跑在停靠拖动的互斥里，被新的拖动或归位动画打断时以取消结束，不报。 */
+    /**
+     * 给松手后的甩动包一层：甩动正常放完时把停下的停靠点交给 [onSettled]。甩动跑在停靠拖动的互斥里，被新的拖动或带 takeOver 的 [settleTo]
+     * 打断时以取消结束，不报。 不带 takeOver 的归位优先级低于甩动，甩动途中外部改了开合时让位于手势：甩动放完按停下的位置上报，由调用方决定。
+     */
     fun trackFling(base: FlingBehavior, onSettled: (PaneStop) -> Unit): FlingBehavior =
         object : FlingBehavior {
             override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {

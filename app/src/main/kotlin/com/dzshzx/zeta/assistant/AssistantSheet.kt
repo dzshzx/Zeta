@@ -174,6 +174,10 @@ internal class SheetState(val metrics: SheetMetrics) {
     var dragging by mutableStateOf(false)
         private set
 
+    /** 松手次数：开始和结束拖动可能落在同一次快照通知之间，只看 [dragging] 的订阅会漏掉这次拖动，高度和整体位移就停在手指放开处； 带上它，每次松手都一定重新归位。 */
+    var releases by mutableIntStateOf(0)
+        private set
+
     /** 面板整体跟手的上下位移。 */
     var rubber by mutableFloatStateOf(0f)
         private set
@@ -266,6 +270,7 @@ internal class SheetState(val metrics: SheetMetrics) {
             }
         pull = null
         dragging = false
+        releases++
         return release
     }
 
@@ -309,11 +314,12 @@ internal fun rememberSheetState(shown: Boolean): SheetState {
     LaunchedEffect(shown) { if (shown) sheet.show() }
     LaunchedEffect(sheet) {
         // 拖动中发 null：正在放的弹簧被取消，松手后从当前高度重新弹向目标
-        snapshotFlow { if (sheet.dragging) null else sheet.target }
-            .collectLatest { target -> target?.let { sheet.follow(it) } }
+        snapshotFlow { if (sheet.dragging) null else sheet.releases to sheet.target }
+            .collectLatest { it?.let { (_, target) -> sheet.follow(target) } }
     }
     LaunchedEffect(sheet) {
-        snapshotFlow { sheet.dragging }.collectLatest { if (!it) sheet.settleRubber() }
+        snapshotFlow { sheet.dragging to sheet.releases }
+            .collectLatest { (dragging, _) -> if (!dragging) sheet.settleRubber() }
     }
     LaunchedEffect(sheet) { snapshotFlow { sheet.wanted() }.collect { it?.let(sheet::grow) } }
     return sheet
