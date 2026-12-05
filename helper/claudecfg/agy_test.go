@@ -333,3 +333,76 @@ func TestAgyPathsUnderRootHome(t *testing.T) {
 		t.Errorf("agyConfigDir(/home/u) = %q", got)
 	}
 }
+
+func TestAgySkillsWorkspacePluginsAndSkillsJSON(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	subDir := filepath.Join(repo, "nested", "dir")
+	write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/master\n")
+	write(t, filepath.Join(subDir, "keep"), "")
+	write(t, filepath.Join(repo, ".agents", "skills", "ws-direct", "SKILL.md"), "---\nname: ws-direct\ndescription: direct\n---\n")
+	write(t, filepath.Join(repo, ".agents", "plugins", "ws-plug", "skills", "ws-plug-skill", "SKILL.md"), "---\nname: ws-plug-skill\ndescription: plug\n---\n")
+	write(t, filepath.Join(repo, "shared", "skills", "rel-skill", "SKILL.md"), "---\nname: rel-skill\ndescription: rel\n---\n")
+	write(t, filepath.Join(home, "extra-skills", "home-skill", "SKILL.md"), "---\nname: home-skill\ndescription: home\n---\n")
+	write(t, filepath.Join(repo, ".agents", "skills.json"), `{"entries":[{"path":"shared/skills"},{"path":"~/extra-skills"}]}`)
+
+	s := New(home).ForHarness("agy")
+	got := s.SkillsIn(subDir)
+	var synced []string
+	for _, sk := range got.Synced {
+		synced = append(synced, sk.Name)
+	}
+	for _, want := range []string{"ws-direct", "ws-plug-skill", "rel-skill", "home-skill"} {
+		if !slices.Contains(synced, want) {
+			t.Errorf("缺少工作区 skill %q，实际 synced=%v", want, synced)
+		}
+	}
+}
+
+func TestAgyMemoryWorkspaceRuleDirFallbackAndPriority(t *testing.T) {
+	home := t.TempDir()
+	s := New(home).ForHarness("agy")
+
+	// 依次验证三种兼容目录在单独存在时都能发现且可编辑。
+	for _, dirName := range []string{".agent", "_agents", "_agent"} {
+		repo := t.TempDir()
+		write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/master\n")
+		rulePath := filepath.Join(repo, dirName, "rules", "style.md")
+		write(t, rulePath, "# style\n")
+
+		m := s.Memory(repo, "")
+		wantDir := filepath.Join(repo, dirName, "rules")
+		if m.Dir != wantDir {
+			t.Fatalf("%s: m.Dir = %q, want %q", dirName, m.Dir, wantDir)
+		}
+		if len(m.Projects) == 0 || m.Projects[0].Count != 1 {
+			t.Fatalf("%s: projects = %+v", dirName, m.Projects)
+		}
+		if len(m.Files) != 1 || m.Files[0].FileName != "style.md" {
+			t.Fatalf("%s: files = %+v", dirName, m.Files)
+		}
+		if err := s.checkAgyEditable(rulePath); err != nil {
+			t.Fatalf("%s: checkAgyEditable 应放行 %q：%v", dirName, rulePath, err)
+		}
+	}
+
+	// 验证官方优先级：.agents > .agent > _agents > _agent。
+	repo := t.TempDir()
+	write(t, filepath.Join(repo, ".git", "HEAD"), "ref: refs/heads/master\n")
+	write(t, filepath.Join(repo, "_agent", "rules", "a.md"), "a")
+	if got := s.Memory(repo, "").Dir; got != filepath.Join(repo, "_agent", "rules") {
+		t.Fatalf("仅 _agent 时 Dir = %q", got)
+	}
+	write(t, filepath.Join(repo, "_agents", "rules", "b.md"), "b")
+	if got := s.Memory(repo, "").Dir; got != filepath.Join(repo, "_agents", "rules") {
+		t.Fatalf("_agents 应优先于 _agent，Dir = %q", got)
+	}
+	write(t, filepath.Join(repo, ".agent", "rules", "c.md"), "c")
+	if got := s.Memory(repo, "").Dir; got != filepath.Join(repo, ".agent", "rules") {
+		t.Fatalf(".agent 应优先于 _agents，Dir = %q", got)
+	}
+	write(t, filepath.Join(repo, ".agents", "rules", "d.md"), "d")
+	if got := s.Memory(repo, "").Dir; got != filepath.Join(repo, ".agents", "rules") {
+		t.Fatalf(".agents 应优先于 .agent，Dir = %q", got)
+	}
+}

@@ -174,6 +174,42 @@ if [ "$3" = bad ]; then echo '找不到插件 bad' >&2; exit 3; fi
 	}
 }
 
+func TestAgyPluginLocalBinPathFallback(t *testing.T) {
+	home := t.TempDir()
+	localBin := filepath.Join(home, ".local", "bin")
+	if err := os.MkdirAll(localBin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	envLog := filepath.Join(home, "env.log")
+	agy := filepath.Join(localBin, "agy")
+	script := `#!/bin/sh
+printf '%s|%s|%s\n' "$HOME" "$BROWSER" "$*" > '` + envLog + `'
+echo '{"plugins":[{"name":"local-bin-plug","enabled":true}]}'
+`
+	if err := os.WriteFile(agy, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", "")
+	t.Setenv("PATH", "/usr/bin:/bin")
+
+	s := New(home).ForHarness("agy")
+	got, err := s.ListPlugins(context.Background())
+	if err != nil {
+		t.Fatalf("PATH 不含 ~/.local/bin 时应自动补齐并找到 agy：%v", err)
+	}
+	want := []AgyPlugin{{Name: "local-bin-plug", Enabled: true}}
+	if !slices.Equal(got, want) {
+		t.Fatalf("ListPlugins = %+v, want %+v", got, want)
+	}
+	b, err := os.ReadFile(envLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(b)) != home+"|true|plugin list --json" {
+		t.Fatalf("agy 进程环境不符：%q", string(b))
+	}
+}
+
 func TestAgyHooksCRUDAndScopes(t *testing.T) {
 	home := t.TempDir()
 	cwd := t.TempDir()
@@ -216,6 +252,194 @@ func TestAgyHooksCRUDAndScopes(t *testing.T) {
 	view, err = s.DeleteHook(cwd, "user", "guard")
 	if err != nil || len(view.Hooks) != 1 || view.Hooks[0].Scope != "plugin" {
 		t.Fatalf("DeleteHook: %+v err=%v", view.Hooks, err)
+	}
+}
+
+func TestAgyHooksWorkspaceRootAndPluginFiltering(t *testing.T) {
+	home := t.TempDir()
+	repo := t.TempDir()
+	subDir := filepath.Join(repo, "pkg", "sub")
+	for _, d := range []string{
+		filepath.Join(repo, ".git"),
+		subDir,
+		filepath.Join(repo, ".agents"),
+		filepath.Join(repo, ".agents", "plugins", "ws-plug"),
+		filepath.Join(agyConfigDir(home), "plugins", "enabled-plug"),
+		filepath.Join(agyConfigDir(home), "plugins", "disabled-plug"),
+	} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(t, filepath.Join(repo, ".agents", "hooks.json"),
+		`{"proj-hook":{"SessionStart":[{"type":"command","command":"echo proj"}]}}`)
+	write(t, filepath.Join(repo, ".agents", "plugins", "ws-plug", "hooks.json"),
+		`{"ws-plug-hook":{"Stop":[{"type":"command","command":"echo ws-plug"}]}}`)
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "enabled-plug", "hooks.json"),
+		`{"enabled-hook":{"SessionStart":[{"type":"command","command":"echo enabled"}]}}`)
+	write(t, filepath.Join(agyConfigDir(home), "plugins", "disabled-plug", "hooks.json"),
+		`{"disabled-hook":{"SessionStart":[{"type":"command","command":"echo disabled"}]}}`)
+	write(t, agyGlobalConfigPath(home), `{"plugins":{"disabled-plug":{"enabled":false}}}`)
+
+	s := New(home).ForHarness("agy")
+	view, err := s.ReadHooks(subDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantProjectPath := filepath.Join(repo, ".agents", "hooks.json")
+	if view.ProjectPath != wantProjectPath {
+		t.Fatalf("ProjectPath = %q, want %q", view.ProjectPath, wantProjectPath)
+	}
+	var names []string
+	for _, h := range view.Hooks {
+		names = append(names, h.Scope+":"+h.Plugin+":"+h.Name)
+	}
+	for _, want := range []string{"project::proj-hook", "plugin:enabled-plug:enabled-hook", "plugin:ws-plug:ws-plug-hook"} {
+		if !slices.Contains(names, want) {
+			t.Errorf("缺少预期 hook %q，实际：%v", want, names)
+		}
+	}
+	if slices.Contains(names, "plugin:disabled-plug:disabled-hook") {
+		t.Errorf("已停用插件的 hook 不应出现：%v", names)
+	}
+
+	// 从子目录保存 project hook 必须落到工作区根目录的 hooks.json。
+	if _, err := s.SaveHook(subDir, AgyHookDraft{
+		Name:    "added-from-sub",
+		Scope:   "project",
+		Enabled: true,
+		Event:   "Stop",
+		Command: "echo sub",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := readJSONMap(wantProjectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := raw["added-from-sub"]; !ok {
+		t.Fatalf("从子目录保存的 project hook 未写入工作区根目录：%v", raw)
+	}
+}
+
+func TestAgyHooksSavePartialMergePreservesExtraEventsAndMatchers(t *testing.T) {
+	home := t.TempDir()
+	cwd := t.TempDir()
+	userHooks := agyUserHooksPath(home)
+	write(t, userHooks, `{
+  "multi": {
+    "enabled": true,
+    "note": "keep-meta",
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {"type": "command", "command": "echo first", "timeout": 15, "custom": "keep-cmd"},
+          {"type": "command", "command": "echo second", "timeout": 5}
+        ]
+      },
+      {
+        "matcher": "write_file",
+        "hooks": [
+          {"type": "command", "command": "echo write-guard"}
+        ]
+      }
+    ],
+    "Stop": [
+      {"type": "command", "command": "echo stop-1"},
+      {"type": "command", "command": "echo stop-2"}
+    ]
+  }
+}`)
+
+	s := New(home).ForHarness("agy")
+	// 1. 修改 PreToolUse 的首条命令与 matcher，保留多余 matcher/command、Stop 事件与未知字段。
+	if _, err := s.SaveHook(cwd, AgyHookDraft{
+		OriginalName: "multi",
+		Name:         "multi",
+		Scope:        "user",
+		Enabled:      false,
+		Event:        "PreToolUse",
+		Matcher:      "read_file",
+		Command:      "echo updated-first",
+		Timeout:      0,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := readJSONMap(userHooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry := subMap(raw, "multi")
+	if entry == nil || entry["enabled"] != false || entry["note"] != "keep-meta" {
+		t.Fatalf("顶层字段异常：%v", entry)
+	}
+	pre, _ := entry["PreToolUse"].([]any)
+	if len(pre) != 2 {
+		t.Fatalf("PreToolUse matcher 数量应保留 2 条，得到 %d", len(pre))
+	}
+	m0, _ := pre[0].(map[string]any)
+	if m0["matcher"] != "read_file" {
+		t.Fatalf("第一个 matcher 未更新：%v", m0)
+	}
+	hooks0, _ := m0["hooks"].([]any)
+	if len(hooks0) != 2 {
+		t.Fatalf("第一个 matcher 的 hooks 数量应保留 2 条，得到 %d", len(hooks0))
+	}
+	h0, _ := hooks0[0].(map[string]any)
+	if h0["command"] != "echo updated-first" || h0["custom"] != "keep-cmd" {
+		t.Fatalf("第一条 command 合并异常：%v", h0)
+	}
+	if _, hasTimeout := h0["timeout"]; hasTimeout {
+		t.Fatalf("timeout=0 时应移除旧 timeout：%v", h0)
+	}
+	h1, _ := hooks0[1].(map[string]any)
+	if h1["command"] != "echo second" {
+		t.Fatalf("第二条 command 应原样保留：%v", h1)
+	}
+	m1, _ := pre[1].(map[string]any)
+	if m1["matcher"] != "write_file" {
+		t.Fatalf("第二个 matcher 应原样保留：%v", m1)
+	}
+	stops, _ := entry["Stop"].([]any)
+	if len(stops) != 2 {
+		t.Fatalf("Stop 事件应原样保留 2 条，得到 %v", stops)
+	}
+
+	// 2. 重命名并修改 Stop 首条命令，PreToolUse 与 Stop 第二条仍须保留。
+	if _, err := s.SaveHook(cwd, AgyHookDraft{
+		OriginalName: "multi",
+		Name:         "multi-renamed",
+		Scope:        "user",
+		Enabled:      true,
+		Event:        "Stop",
+		Command:      "echo stop-updated",
+		Timeout:      20,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = readJSONMap(userHooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, oldExists := raw["multi"]; oldExists {
+		t.Fatal("重命名后旧键 multi 应已删除")
+	}
+	renamed := subMap(raw, "multi-renamed")
+	if renamed == nil || renamed["note"] != "keep-meta" {
+		t.Fatalf("重命名后元数据丢失：%v", renamed)
+	}
+	if preAfter, _ := renamed["PreToolUse"].([]any); len(preAfter) != 2 {
+		t.Fatalf("重命名后 PreToolUse 应保留 2 条，得到 %v", preAfter)
+	}
+	stopsAfter, _ := renamed["Stop"].([]any)
+	if len(stopsAfter) != 2 {
+		t.Fatalf("重命名后 Stop 应保留 2 条，得到 %v", stopsAfter)
+	}
+	s0, _ := stopsAfter[0].(map[string]any)
+	s1, _ := stopsAfter[1].(map[string]any)
+	if s0["command"] != "echo stop-updated" || s1["command"] != "echo stop-2" {
+		t.Fatalf("Stop 合并结果不符：%v", stopsAfter)
 	}
 }
 

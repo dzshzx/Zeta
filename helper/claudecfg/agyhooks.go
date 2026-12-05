@@ -79,24 +79,28 @@ func agyUserHooksPath(home string) string {
 	return agyConfigDir(home) + "/hooks.json"
 }
 
-func agyProjectHooksPath(cwd string) string {
+func agyProjectHooksPath(cwd, home string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
 		return ""
 	}
-	for _, dir := range []string{".agents", ".agent", "_agents", "_agent"} {
-		p := filepath.Join(cwd, dir, "hooks.json")
+	wsRoot := agyWorkspaceRoot(cwd, home)
+	if wsRoot == "" {
+		return ""
+	}
+	for _, dir := range agyWorkspaceConfigDirs {
+		p := filepath.Join(wsRoot, dir, "hooks.json")
 		if _, err := os.Stat(p); err == nil {
 			return p
 		}
 	}
-	return filepath.Join(cwd, ".agents", "hooks.json")
+	return filepath.Join(wsRoot, ".agents", "hooks.json")
 }
 
-// ReadHooks 聚合读取用户级、工作区级与已安装插件中的 hooks.json。
+// ReadHooks 聚合读取用户级、工作区级与已启用插件中的 hooks.json。
 func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 	userPath := agyUserHooksPath(s.home)
-	projectPath := agyProjectHooksPath(cwd)
+	projectPath := agyProjectHooksPath(cwd, s.Home())
 	out := AgyHooksView{
 		UserPath:    userPath,
 		ProjectPath: projectPath,
@@ -114,7 +118,7 @@ func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 		}
 		out.Hooks = append(out.Hooks, projHooks...)
 	}
-	out.Hooks = append(out.Hooks, s.loadPluginHooks()...)
+	out.Hooks = append(out.Hooks, s.loadPluginHooks(cwd)...)
 	return out, nil
 }
 
@@ -158,10 +162,15 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
 	err = s.mutateJSONMap(path, func(m map[string]any) error {
+		var existing map[string]any
 		if orig := strings.TrimSpace(draft.OriginalName); orig != "" && orig != name {
+			existing = subMap(m, orig)
 			delete(m, orig)
 		}
-		m[name] = encodeHookDraft(draft, event, cmd)
+		if existing == nil {
+			existing = subMap(m, name)
+		}
+		m[name] = mergeHookDraft(existing, draft, event, cmd)
 		return nil
 	})
 	if err != nil {
@@ -195,7 +204,7 @@ func (s *Store) writableHooksPath(cwd, scope string) (string, error) {
 	case "", "user":
 		return agyUserHooksPath(s.home), nil
 	case "project":
-		p := agyProjectHooksPath(cwd)
+		p := agyProjectHooksPath(cwd, s.Home())
 		if p == "" {
 			return "", locales.Err("cfgHookNoCwd")
 		}
@@ -205,18 +214,33 @@ func (s *Store) writableHooksPath(cwd, scope string) (string, error) {
 	}
 }
 
-func (s *Store) loadPluginHooks() []AgyHookEntry {
-	dir := filepath.Join(agyConfigDir(s.home), "plugins")
+func (s *Store) loadPluginHooks(cwd string) []AgyHookEntry {
+	var out []AgyHookEntry
+	out = append(out, s.loadPluginHooksDir(filepath.Join(agyConfigDir(s.Home()), "plugins"), s.agyDisabledPlugins())...)
+	if strings.TrimSpace(cwd) != "" {
+		if wsRoot := agyWorkspaceRoot(cwd, s.Home()); wsRoot != "" {
+			out = append(out, s.loadPluginHooksDir(filepath.Join(wsRoot, ".agents", "plugins"), nil)...)
+		}
+	}
+	return out
+}
+
+func (s *Store) loadPluginHooksDir(dir string, disabled map[string]bool) []AgyHookEntry {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil
 	}
 	var out []AgyHookEntry
 	for _, de := range entries {
-		if !de.IsDir() {
+		name := de.Name()
+		if strings.HasPrefix(name, ".") || disabled[name] {
 			continue
 		}
-		hooks, err := s.loadHooksFile(filepath.Join(dir, de.Name(), "hooks.json"), "plugin", de.Name(), true)
+		pluginDir := filepath.Join(dir, name)
+		if st, err := os.Stat(pluginDir); err != nil || !st.IsDir() {
+			continue
+		}
+		hooks, err := s.loadHooksFile(filepath.Join(pluginDir, "hooks.json"), "plugin", name, true)
 		if err == nil {
 			out = append(out, hooks...)
 		}
@@ -316,25 +340,82 @@ func populateHookEvent(entry *AgyHookEntry, ev string, buf []byte) {
 	}
 }
 
-func encodeHookDraft(d AgyHookDraft, event, cmd string) map[string]any {
-	hc := map[string]any{
-		"type":    "command",
-		"command": cmd,
+func mergeHookDraft(existing map[string]any, d AgyHookDraft, event, cmd string) map[string]any {
+	entry := existing
+	if entry == nil {
+		entry = map[string]any{}
 	}
-	if d.Timeout > 0 {
-		hc["timeout"] = d.Timeout
-	}
-	entry := map[string]any{
-		"enabled": d.Enabled,
-	}
+	entry["enabled"] = d.Enabled
 	if event == "PreToolUse" || event == "PostToolUse" {
-		matcher := map[string]any{"hooks": []any{hc}}
-		if m := strings.TrimSpace(d.Matcher); m != "" {
-			matcher["matcher"] = m
-		}
-		entry[event] = []any{matcher}
+		entry[event] = mergeMatcherEvent(entry[event], strings.TrimSpace(d.Matcher), cmd, d.Timeout)
 	} else {
-		entry[event] = []any{hc}
+		entry[event] = mergeCommandEvent(entry[event], cmd, d.Timeout)
 	}
 	return entry
+}
+
+func mergeMatcherEvent(raw any, matcher, cmd string, timeout int) []any {
+	list, _ := raw.([]any)
+	// 优先定位第一个含 hooks 的 matcher（与 populateHookEvent 展示口径一致），否则定位第一个 map 项。
+	targetIdx := -1
+	firstMapIdx := -1
+	for i, item := range list {
+		mm, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if firstMapIdx < 0 {
+			firstMapIdx = i
+		}
+		if hooks, _ := mm["hooks"].([]any); len(hooks) > 0 {
+			targetIdx = i
+			break
+		}
+	}
+	if targetIdx < 0 {
+		targetIdx = firstMapIdx
+	}
+	if targetIdx < 0 {
+		mm := map[string]any{"hooks": []any{mergeHookCommand(nil, cmd, timeout)}}
+		if matcher != "" {
+			mm["matcher"] = matcher
+		}
+		return []any{mm}
+	}
+	mm := list[targetIdx].(map[string]any)
+	if matcher != "" {
+		mm["matcher"] = matcher
+	} else {
+		delete(mm, "matcher")
+	}
+	mm["hooks"] = mergeCommandEvent(mm["hooks"], cmd, timeout)
+	list[targetIdx] = mm
+	return list
+}
+
+func mergeCommandEvent(raw any, cmd string, timeout int) []any {
+	list, _ := raw.([]any)
+	if len(list) == 0 {
+		return []any{mergeHookCommand(nil, cmd, timeout)}
+	}
+	first, _ := list[0].(map[string]any)
+	list[0] = mergeHookCommand(first, cmd, timeout)
+	return list
+}
+
+func mergeHookCommand(existing map[string]any, cmd string, timeout int) map[string]any {
+	hc := existing
+	if hc == nil {
+		hc = map[string]any{}
+	}
+	if t, _ := hc["type"].(string); strings.TrimSpace(t) == "" {
+		hc["type"] = "command"
+	}
+	hc["command"] = cmd
+	if timeout > 0 {
+		hc["timeout"] = timeout
+	} else {
+		delete(hc, "timeout")
+	}
+	return hc
 }
