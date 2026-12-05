@@ -45,6 +45,7 @@ data class LinuxProbe(
     val node: String,
     val debian: String,
     val agy: String = "",
+    val codex: String = "",
 )
 
 /** 手机本机诊断页在 Debian 里跑的版本号探测脚本（以配置里的 Linux 用户身份）与解析纯函数。只读。 */
@@ -61,6 +62,7 @@ object DiagScripts {
         """
         echo "claude=${'$'}(claude --version 2>/dev/null | head -n 1)"
         echo "agy=${'$'}(agy --version 2>/dev/null | head -n 1)"
+        echo "codex=${'$'}(codex --version 2>/dev/null | head -n 1)"
         echo "node=${'$'}(node --version 2>/dev/null | head -n 1)"
         echo "debian=${'$'}(cat /etc/debian_version 2>/dev/null)"
         exit 0
@@ -70,6 +72,7 @@ object DiagScripts {
     fun parseProbe(stdout: String): LinuxProbe {
         var claude = ""
         var agy = ""
+        var codex = ""
         var node = ""
         var debian = ""
         for (line in stdout.lineSequence()) {
@@ -78,12 +81,14 @@ object DiagScripts {
                     claude = line.removePrefix("claude=").trim().substringBefore(" (")
                 line.startsWith("agy=") ->
                     agy = line.removePrefix("agy=").trim().substringBefore(" (")
+                line.startsWith("codex=") ->
+                    codex = line.removePrefix("codex=").trim().substringBefore(" (")
                 line.startsWith("node=") ->
                     node = line.removePrefix("node=").trim().removePrefix("v")
                 line.startsWith("debian=") -> debian = line.removePrefix("debian=").trim()
             }
         }
-        return LinuxProbe(claude, node, debian, agy)
+        return LinuxProbe(claude, node, debian, agy, codex)
     }
 
     /** 文件大小给人看（见 [formatBytes]）。 */
