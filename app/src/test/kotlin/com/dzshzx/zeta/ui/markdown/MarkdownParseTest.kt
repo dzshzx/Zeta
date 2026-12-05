@@ -150,6 +150,11 @@ class MarkdownParseTest {
                 ),
                 Case("落单 <kbd> 原样", "段落\"落单 <kbd> 原样\""),
                 Case("a<br>b<BR />c", "段落\"a\nb\nc\""),
+                // <br> 和硬换行一样：紧跟的换行不再多换一行，下一行行首的空白去掉
+                Case("第一行<br>\n第二行", "段落\"第一行\n第二行\""),
+                Case("a<br> b", "段落\"a\nb\""),
+                // 实体名最长 9 个字符，更远处的 `;` 不当实体的结尾
+                Case("&abcdefghij; &hellip;", "段落\"&abcdefghij; …\""),
                 Case("<span>x</span>", "段落\"<span>x</span>\""),
                 Case("`` a `b` ``", "段落\"\u2009a `b`\""),
                 Case("[文字 **粗**](https://a.b)", "段落\"文字 粗\""),
@@ -286,5 +291,57 @@ class MarkdownParseTest {
         assertNull(staticMarkdownDocumentCache.get(source, TestInlineStyle))
         parseStaticDocument(source, TestInlineStyle)
         assertTrue(staticMarkdownDocumentCache.get(source, TestInlineStyle) != null)
+    }
+
+    /** 几千层的引用、列表：解析不崩，超过上限的那几层按原文显示，文档的嵌套深度有上限（界面逐层递归也不会压爆栈）。 */
+    @Test
+    fun deepNestingDoesNotOverflow() {
+        val sources =
+            listOf(
+                "> ".repeat(DEEP) + "x",
+                "- ".repeat(DEEP) + "x",
+                "1. ".repeat(DEEP) + "x",
+                // 逐行加深：原文随层数平方增长，几百层已远超上限
+                (0 until DEEP_LINES).joinToString("\n") { ">".repeat(it + 1) + " 第 $it 层" },
+            )
+        for (source in sources) {
+            for (complete in listOf(true, false)) {
+                val blocks = parseBlocks(source, complete)
+                assertTrue(source.take(20), blocks.isNotEmpty())
+                assertTrue(source.take(20), nesting(blocks) <= MAX_DOCUMENT_NESTING)
+            }
+        }
+    }
+
+    private fun nesting(blocks: List<MarkdownBlock>): Int =
+        blocks.maxOfOrNull { block ->
+            when (block) {
+                is MarkdownQuote -> 1 + nesting(block.blocks)
+                is MarkdownAlert -> 1 + nesting(block.blocks)
+                is MarkdownList -> 1 + (block.items.maxOfOrNull { nesting(it.blocks) } ?: 0)
+                else -> 0
+            }
+        } ?: 0
+
+    /** 补出来的空单元格编号：列再多也互不相同，也不和真实块重复。 */
+    @Test
+    fun paddedCellsKeepDistinctKeysInWideTables() {
+        // 行尾偏移相差 3 的短行：乘数固定为 64 时，第 c 列和下一行的第 c - 192 列会撞号
+        val columns = 200
+        val header = (1..columns).joinToString(" | ", "| ", " |") { "h$it" }
+        val separator = (1..columns).joinToString("|", "|", "|") { "---" }
+        val source = "$header\n$separator\n|a\n|b\n|c"
+        val table = parseBlocks(source).single() as MarkdownTable
+        val keys = (table.header + table.rows.flatten()).map { it.offset }
+        assertEquals(keys.size, keys.toSet().size)
+        assertEquals(columns * 4, keys.size)
+    }
+
+    private companion object {
+        const val DEEP = 5000
+        const val DEEP_LINES = 300
+
+        /** 文档模型里容器（引用、提示块、列表）嵌套的上限。 */
+        const val MAX_DOCUMENT_NESTING = 16
     }
 }

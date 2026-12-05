@@ -45,49 +45,61 @@ class StreamingMarkdownState {
         val style: MarkdownInlineStyle,
     )
 
+    /** 交给消费者的一个目标，[seq] 是交出的先后：同一份状态被两处同时组合、各跑一个消费者时，靠它丢掉比已发布结果旧的。 */
+    private class Submission(val target: Target, val seq: Long)
+
     /** 解析目标：合并通道，来不及处理的旧目标被新目标覆盖。 */
-    private val targets = Channel<Target>(Channel.CONFLATED)
+    private val targets = Channel<Submission>(Channel.CONFLATED)
     private val session = StreamingGfmParserSession()
     private val sessionLock = Mutex()
+    private var nextSeq = 0L
 
-    /** 最近交出去的目标，和已发布结果对应的目标：同一个目标不重复解析（条目回收后再挂上时）。 */
+    /** 最近交出去的目标，和已发布结果对应的目标与序号：同一个目标不重复解析（条目回收后再挂上时）。 */
     private var lastTarget: Target? = null
     private var publishedTarget: Target? = null
+    private var publishedSeq = -1L
 
     /** 新的解析目标：来不及处理的旧目标被覆盖。界面线程调用。 */
     internal fun submit(content: String, isStreaming: Boolean, style: MarkdownInlineStyle) {
         val target = Target(content, isStreaming, style)
         if (target == lastTarget) return
         lastTarget = target
-        targets.trySend(target)
+        targets.trySend(Submission(target, nextSeq++))
     }
 
     /**
      * 常驻的解析消费者：取最新目标，在后台解析，解析完在调用方的线程（界面线程）发布到 [snapshot]。一直运行到协程取消。
      *
      * 发布规则：没有更新的目标时发布；更新的目标只是又追加了字、且这次不是终态时照样发布（持续高速输出时不能一直不显示）； 上游改写了全文，或终态又被重新打开时不发布，接着解析更新的目标。
+     * 比已发布结果交得早的目标不发布。
      */
     internal suspend fun runParser() {
         try {
-            var next: Target? = null
+            var next: Submission? = null
             while (true) {
-                val target = next ?: targets.receive()
+                val submission = next ?: targets.receive()
+                val target = submission.target
                 val result = sessionLock.withLock {
                     withContext(Dispatchers.Default) {
                         session.parse(target.content, !target.streaming, target.style)
                     }
                 }
                 val newer = targets.tryReceive().getOrNull()
-                if (shouldPublish(target, newer)) {
-                    snapshot = result
-                    publishedTarget = target
-                }
+                if (shouldPublish(target, newer?.target)) publish(submission.seq, target, result)
                 next = newer
             }
         } finally {
             // 正在解析的目标随协程一起丢了：下次挂上时同一个目标要能再交进来
             lastTarget = publishedTarget
         }
+    }
+
+    /** 发布第 [seq] 个目标的结果；比已发布的旧时丢掉。界面线程调用。 */
+    private fun publish(seq: Long, target: Target, result: StreamingGfmSnapshot) {
+        if (seq <= publishedSeq) return
+        snapshot = result
+        publishedTarget = target
+        publishedSeq = seq
     }
 
     private fun shouldPublish(target: Target, newer: Target?): Boolean =

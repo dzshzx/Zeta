@@ -31,8 +31,6 @@ class StaticMarkdownDocumentCache internal constructor() {
         cache.put(Key(content, style), document)
     }
 
-    internal fun clear() = cache.evictAll()
-
     private companion object {
         const val BUDGET = 512 * 1024
         const val MIN_WEIGHT = BUDGET / 96

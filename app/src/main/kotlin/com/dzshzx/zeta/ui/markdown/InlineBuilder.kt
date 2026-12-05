@@ -157,6 +157,7 @@ private class InlineEmitter(private val context: InlineContext) {
 
     private fun plan(nodes: List<ASTNode>): List<InlineItem> {
         val items = ArrayList<InlineItem>(nodes.size)
+        val kbd = KbdCloses(nodes)
         var i = 0
         while (i < nodes.size) {
             val node = nodes[i]
@@ -174,7 +175,7 @@ private class InlineEmitter(private val context: InlineContext) {
                 i = j
                 continue
             }
-            val close = if (isTag(node, KbdOpen)) kbdClose(nodes, i) else -1
+            val close = if (isTag(node, KbdOpen)) kbd.after(i) else -1
             if (close > 0) {
                 items += InlineItem.Kbd(nodes.subList(i + 1, close))
                 i = close + 1
@@ -189,9 +190,22 @@ private class InlineEmitter(private val context: InlineContext) {
     private fun isTag(node: ASTNode, tag: Regex) =
         node.type == MarkdownTokenTypes.HTML_TAG && tag.matches(text(node))
 
-    private fun kbdClose(nodes: List<ASTNode>, open: Int): Int {
-        for (j in open + 1 until nodes.size) if (isTag(nodes[j], KbdClose)) return j
-        return -1
+    /** 一层兄弟里 `</kbd>` 的位置：第一次要找时扫一遍，之后按开头的位置往前走，落单的 `<kbd>` 很多时也不反复扫到行尾。 */
+    private inner class KbdCloses(private val nodes: List<ASTNode>) {
+        private var closes: IntArray? = null
+        private var cursor = 0
+
+        /** [open] 之后第一个 `</kbd>` 的下标，没有时 -1。[open] 只增不减地调用。 */
+        fun after(open: Int): Int {
+            val all =
+                closes
+                    ?: nodes.indices
+                        .filter { isTag(nodes[it], KbdClose) }
+                        .toIntArray()
+                        .also { closes = it }
+            while (cursor < all.size && all[cursor] <= open) cursor++
+            return if (cursor < all.size) all[cursor] else -1
+        }
     }
 
     /** 解析器没消化掉的 `*`、`**`、`~~` 再配一次对：开头记号后面紧跟非空白，结尾记号前面紧跟非空白，同种同长才配，就近配对。 返回每一项配上的另一项下标，没配上为 -1。 */
@@ -262,11 +276,16 @@ private class InlineEmitter(private val context: InlineContext) {
                 afterLineBreak = true
             }
             in SkippedTokens -> Unit
-            MarkdownTokenTypes.HTML_TAG -> {
-                markText()
-                if (LineBreakTag.matches(text(node))) pending.append('\n')
-                else pending.append(text(node))
-            }
+            MarkdownTokenTypes.HTML_TAG ->
+                if (LineBreakTag.matches(text(node))) {
+                    // 和硬换行一样：紧跟的换行合并进来，下一行行首的空白跳过
+                    pending.append('\n')
+                    justBroke = true
+                    afterLineBreak = true
+                } else {
+                    markText()
+                    pending.append(text(node))
+                }
             GFMTokenTypes.GFM_AUTOLINK -> {
                 markText()
                 val raw = text(node)
@@ -527,8 +546,15 @@ internal fun decodeText(raw: String): String {
 
 /** [at] 处（`&`）的实体：认得时返回（替换文字，实体之后的位置），否则 null。 */
 private fun entityAt(raw: String, at: Int): Pair<String, Int>? {
-    val semi = raw.indexOf(';', at + 1)
-    if (semi < 0 || semi - at - 1 > MAX_ENTITY_NAME || semi == at + 1) return null
+    // 实体名最长 MAX_ENTITY_NAME 个字符：`;` 只在这个范围里找，不往后扫整段
+    var semi = -1
+    for (k in at + 1 until minOf(raw.length, at + MAX_ENTITY_NAME + 2)) {
+        if (raw[k] == ';') {
+            semi = k
+            break
+        }
+    }
+    if (semi < 0 || semi == at + 1) return null
     val name = raw.substring(at + 1, semi)
     val value = if (name.startsWith('#')) numericEntity(name.substring(1)) else NamedEntities[name]
     return value?.let { it to semi + 1 }
