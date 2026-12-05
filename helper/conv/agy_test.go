@@ -167,14 +167,20 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 	const sid = "11111111-2222-3333-4444-555555555555"
 	h.feed(c, l,
 		initLine(sid),
-		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tc-steps","name":"update_steps","input":{"steps":[{"title":"第一步","status":"done"},{"title":"第二步","status":"in_progress"},{"title":"第三步","status":"pending"}]}}]}}`,
+		`{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"tc-steps","name":"update_steps","input":{"steps":[{"title":"第一步","status":"done"},{"title":"第二步","status":"failed"},{"title":"第三步","status":"skipped"},{"title":"第四步","status":"in_progress"},{"title":"第五步","status":"pending"}]}}]}}`,
 		`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"tc-steps","content":"ok"}]}}`,
 	)
 	h.feed(c, l, answerLines("m2", "全部就绪")...)
 	h.feed(c, l, resultOK)
 
 	todos := stringify(h.state(1, "todos"))
-	for _, want := range []string{`"第一步"`, `"completed"`, `"第二步"`, `"in_progress"`, `"第三步"`, `"pending"`} {
+	for _, want := range []string{
+		`"content":"第一步","key":"step-0","status":"completed"`,
+		`"content":"第二步","key":"step-1","status":"completed"`,
+		`"content":"第三步","key":"step-2","status":"completed"`,
+		`"content":"第四步","key":"step-3","status":"in_progress"`,
+		`"content":"第五步","key":"step-4","status":"pending"`,
+	} {
 		if !strings.Contains(todos, want) {
 			t.Fatalf("update_steps 未还原成清单（缺 %s）：%s", want, todos)
 		}
@@ -277,13 +283,68 @@ func TestAgyModelSwitchClearsIncompatibleEffort(t *testing.T) {
 }
 
 func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
-	h := newAgyHarness(t, nil)
-	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	claudeModels := json.RawMessage(`[{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5"}]`)
+	agyModels := json.RawMessage(`[{"value":"gemini-4-neon","displayName":"Gemini 4 Neon"}]`)
+	h := newAgyHarness(t, func(d *Deps) {
+		toolOf(d, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
+		toolOf(d, sessionproto.HarnessAgy).DefaultMode = func() string { return "auto" }
+		toolOf(d, sessionproto.HarnessClaude).CachedModels = func() json.RawMessage { return claudeModels }
+		toolOf(d, sessionproto.HarnessAgy).CachedModels = func() json.RawMessage { return agyModels }
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "claude"})
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "bypassPermissions"})
+	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
+
+	// Claude -> agy：清空跨引擎残留状态并加载 agy 的缓存模型。
+	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "agy"})
+	if h.state(1, "model") != nil || h.state(1, "effort") != nil || h.state(1, "agent") != nil {
+		t.Fatalf("切到 agy 后 model/effort/agent 应清空：model=%v effort=%v agent=%v",
+			h.state(1, "model"), h.state(1, "effort"), h.state(1, "agent"))
+	}
+	if mode := stringify(h.state(1, "mode")); !strings.Contains(mode, `"user":""`) || !strings.Contains(mode, `"shown":"auto"`) {
+		t.Fatalf("切到 agy 后 modes.user 应清空并回落到 agy 默认模式：%s", mode)
+	}
+	if models := stringify(h.state(1, "models")); !strings.Contains(models, "gemini-4-neon") || strings.Contains(models, "claude-opus-5-5") {
+		t.Fatalf("切到 agy 后未重载缓存模型：%s", models)
+	}
+
+	// agy 下设置 mode/agent/sandbox/allow_all/model/effort 后切回 Claude：全部清理并重载 Claude 缓存模型。
+	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "plan"})
+	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "planner"})
+	h.call(1, "conv.set_sandbox", map[string]any{"conv": "a", "sandbox": true})
+	h.call(1, "conv.set_allow_all", map[string]any{"conv": "a", "allow_all": true})
 	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "claude"})
-	if h.state(1, "model") != nil || h.state(1, "effort") != nil {
-		t.Fatalf("切换引擎后 model/effort 应清空：model=%v effort=%v", h.state(1, "model"), h.state(1, "effort"))
+	if h.state(1, "model") != nil || h.state(1, "effort") != nil || h.state(1, "agent") != nil || h.state(1, "sandbox") != false {
+		t.Fatalf("切回 claude 后 model/effort/agent/sandbox 应清空：model=%v effort=%v agent=%v sandbox=%v",
+			h.state(1, "model"), h.state(1, "effort"), h.state(1, "agent"), h.state(1, "sandbox"))
+	}
+	if mode := stringify(h.state(1, "mode")); !strings.Contains(mode, `"user":""`) || !strings.Contains(mode, `"shown":"default"`) {
+		t.Fatalf("切回 claude 后 modes.user 应清空并回落到 claude 默认模式：%s", mode)
+	}
+	if models := stringify(h.state(1, "models")); !strings.Contains(models, "claude-opus-5-5") || strings.Contains(models, "gemini-4-neon") {
+		t.Fatalf("切回 claude 后未重载缓存模型：%s", models)
+	}
+}
+
+func TestAgyStepStatus(t *testing.T) {
+	cases := map[string]string{
+		"done":        sessionproto.TodoCompleted,
+		"skipped":     sessionproto.TodoCompleted,
+		"failed":      sessionproto.TodoCompleted,
+		"completed":   sessionproto.TodoCompleted,
+		"in_progress": sessionproto.TodoInProgress,
+		"pending":     sessionproto.TodoPending,
+		"":            sessionproto.TodoPending,
+	}
+	for in, want := range cases {
+		if got := agyStepStatus(in); got != want {
+			t.Errorf("agyStepStatus(%q) = %q，应为 %q", in, got, want)
+		}
 	}
 }
 

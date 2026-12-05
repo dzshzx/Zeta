@@ -328,30 +328,41 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	}
 	plain := u(`{"input_tokens":1000000}`)
 	for model, want := range map[string]float64{
-		"claude-opus-5-5":              4,
-		"claude-opus-5-5-20261001":     4,
-		"claude-opus-5-5[1m]":          4,
-		"claude-opus-5-5-high":         4,
-		"claude-sonnet-5-5-medium":     2,
-		"claude-haiku-5-5":             0.1,
-		"gemini-4-carbon":              4,
-		"gemini-4-carbon-high":         4,
-		"gemini-4-neon":                3,
-		"gemini-4-neon-xhigh":          3,
-		"gemini-4-hydrogen-medium":     1.5,
-		"gemini-4-hydrogen-tiered-low": 1.5,
-		"gemini-pro-orchestrator":      4,
-		"gemini-pro-orchestrator-neon": 3,
+		"claude-opus-5-5":               4,
+		"claude-opus-5-5-20261001":      4,
+		"claude-opus-5-5[1m]":           4,
+		"claude-opus-5-5-high":          4,
+		"claude-sonnet-5-5-medium":      2,
+		"claude-haiku-5-5":              0.1,
+		"gemini-4-carbon":               4,
+		"gemini-4-carbon-high":          4,
+		"gemini-4-argon":                4,
+		"gemini-4-argon-high":           4,
+		"gemini-4-neon":                 3,
+		"gemini-4-neon-xhigh":           3,
+		"gemini-4-hydrogen-medium":      1.5,
+		"gemini-4-hydrogen-tiered-low":  1.5,
+		"gemini-flash-worker-agy":       1.5,
+		"gemini-3.5-flash-lite":         0.3,
+		"gemini-pro-orchestrator":       4,
+		"gemini-pro-orchestrator-argon": 4,
+		"gemini-pro-orchestrator-neon":  3,
 	} {
 		got, ok := estimateCost(model, plain)
 		if !ok || got != want {
 			t.Errorf("%s：%v %v，应为 %v", model, got, ok, want)
 		}
 	}
-	for _, unknown := range []string{"claude-unknown-1", "gemini-flash-worker-agy", "gemini-4-argon", "gemini-3.8-flash"} {
+	for _, unknown := range []string{"claude-unknown-1", "gemini-3.8-flash"} {
 		if _, ok := estimateCost(unknown, plain); ok {
 			t.Errorf("不在表里的模型 %s 应当算不出来", unknown)
 		}
+	}
+	// Gemini 3.5 Flash-Lite：输入 $0.30、缓存读 $0.03、输出 $2.50、默认缓存写 1.25 倍 ($0.375)
+	gotLite, ok := estimateCost("gemini-3.5-flash-lite", u(`{"input_tokens":100000,"cache_read_input_tokens":1000000,"cache_creation_input_tokens":200000,"output_tokens":10000}`))
+	wantLite := (100_000*0.30 + 1_000_000*0.03 + 200_000*0.30*1.25 + 10_000*2.50) / 1e6
+	if !ok || math.Abs(gotLite-wantLite) > 1e-12 {
+		t.Errorf("Gemini 3.5 Flash-Lite 费用 = %v (ok=%v)，应为 %v", gotLite, ok, wantLite)
 	}
 	if _, ok := estimateCost("claude-opus-5-5", u(`{}`)); ok {
 		t.Error("空的 usage 应当算不出来")

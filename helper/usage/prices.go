@@ -36,12 +36,16 @@ var prices = map[string]price{
 	"claude-haiku-5-5":  {input: 0.1, output: 0.5, cacheRead: 0.01},
 	"claude-haiku-4-5":  {input: 1.0, output: 5.0, cacheRead: 0.1},
 
-	"gemini-4-carbon":              {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-4-neon":                {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
-	"gemini-4-hydrogen":            {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
-	"gemini-4-hydrogen-tiered":     {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
-	"gemini-pro-orchestrator":      {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
-	"gemini-pro-orchestrator-neon": {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
+	"gemini-4-carbon":               {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-4-argon":                {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-4-neon":                 {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
+	"gemini-4-hydrogen":             {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
+	"gemini-4-hydrogen-tiered":      {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
+	"gemini-flash-worker-agy":       {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
+	"gemini-3.5-flash-lite":         {input: 0.30, output: 2.50, cacheRead: 0.03, writeFactor: 1.25},
+	"gemini-pro-orchestrator":       {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-pro-orchestrator-argon": {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-pro-orchestrator-neon":  {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
 }
 
 // priceOf 查模型号的价格：模型号后面可能带方括号里的窗口标记（[1m]）、思考档位后缀（-low/-medium/-high/-xhigh/-max）或 8 位日期（-20261001）。

@@ -175,7 +175,9 @@ func updateSteps(input map[string]any) []sessionproto.Todo {
 
 func agyStepStatus(s string) string {
 	switch s {
-	case "done", "skipped", sessionproto.TodoCompleted:
+	// 清单状态只有 pending / in_progress / completed 三态，done / skipped / failed 等终态统一记为 completed，
+	// 避免失败步骤落入 pending 被误显示为未开始或下一待办。
+	case "done", "skipped", "failed", sessionproto.TodoCompleted:
 		return sessionproto.TodoCompleted
 	case sessionproto.TodoInProgress:
 		return sessionproto.TodoInProgress

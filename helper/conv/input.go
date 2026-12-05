@@ -358,9 +358,15 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.harness = next
 	c.commands = c.deps.Commands.RecallFor(c.harness, c.cwd)
 	c.models = nil
+	if fn := c.tool().CachedModels; fn != nil {
+		c.models = fn()
+	}
 	c.model = nil
 	c.reportedModel = ""
 	c.effort = ""
+	c.modes.user = ""
+	c.agent = ""
+	c.sandbox = false
 	c.allow.user = false
 	c.changed()
 	return nil
