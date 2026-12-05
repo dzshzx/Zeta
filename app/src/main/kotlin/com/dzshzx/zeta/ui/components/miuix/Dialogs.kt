@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,21 +11,45 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.semantics.getTextLayoutResult
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.overflowFade
+import kotlin.math.ceil
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassDialog
 import top.yukonga.miuix.kmp.layout.DialogDefaults
@@ -136,23 +159,108 @@ private fun ColumnScope.DialogScrollArea(
 @Composable
 fun DialogSummaryText(text: String, modifier: Modifier = Modifier) {
     val styles = MiuixTheme.textStyles
-    val style = styles.main.copy(fontSize = styles.body1.fontSize)
-    val color = DialogDefaults.summaryColor()
+    val style =
+        styles.main.copy(fontSize = styles.body1.fontSize, color = DialogDefaults.summaryColor())
     val measurer = rememberTextMeasurer(cacheSize = 4)
-    BoxWithConstraints(modifier.fillMaxWidth()) {
-        val width = constraints.maxWidth
-        val lines =
-            remember(text, style, width, measurer) {
-                measurer.measure(text, style, constraints = Constraints(maxWidth = width)).lineCount
-            }
-        Text(
-            text = text,
-            modifier = Modifier.fillMaxWidth(),
-            color = color,
-            textAlign = if (lines > CenteredSummaryMaxLines) TextAlign.Start else TextAlign.Center,
-            style = style,
+    // 排版结果在测量时写入、绘制时读：换了文字或宽度只重画这一块
+    val laidOut = remember { mutableStateOf<TextLayoutResult?>(null) }
+    val policy =
+        remember(text, style, measurer) { SummaryMeasurePolicy(text, style, measurer, laidOut) }
+    Layout(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .semantics {
+                    this.text = AnnotatedString(text)
+                    getTextLayoutResult { results ->
+                        val result = laidOut.value ?: return@getTextLayoutResult false
+                        results += result
+                        true
+                    }
+                }
+                .drawBehind { laidOut.value?.let { drawText(it) } },
+        measurePolicy = policy,
+    )
+}
+
+/** [DialogSummaryText] 的测量：在测量阶段按可用宽度排版，排出来不超过两行用居中，否则左对齐，所以第一帧的对齐就是对的；不用子组合，父布局问固有尺寸时也答得上来。 */
+private class SummaryMeasurePolicy(
+    private val text: String,
+    private val style: TextStyle,
+    private val measurer: TextMeasurer,
+    private val laidOut: MutableState<TextLayoutResult?>,
+) : MeasurePolicy {
+    private fun Density.layoutAt(
+        maxWidth: Int,
+        direction: LayoutDirection,
+        align: TextAlign,
+    ): TextLayoutResult =
+        measurer.measure(
+            text,
+            style.copy(textAlign = align),
+            // 排版宽度固定为可用宽度：只给上限时一行字会按自身宽度排，居中就成了靠左
+            constraints =
+                if (maxWidth == Constraints.Infinity) Constraints()
+                else Constraints.fixedWidth(maxWidth),
+            layoutDirection = direction,
+            density = this,
         )
+
+    private fun Density.aligned(maxWidth: Int, direction: LayoutDirection): TextLayoutResult {
+        val centered = layoutAt(maxWidth, direction, TextAlign.Center)
+        return if (centered.lineCount > CenteredSummaryMaxLines) {
+            layoutAt(maxWidth, direction, TextAlign.Start)
+        } else {
+            centered
+        }
     }
+
+    override fun MeasureScope.measure(
+        measurables: List<Measurable>,
+        constraints: Constraints,
+    ): MeasureResult {
+        val result = aligned(constraints.maxWidth, layoutDirection)
+        laidOut.value = result
+        val width = if (constraints.hasBoundedWidth) constraints.maxWidth else result.size.width
+        return layout(
+            constraints.constrainWidth(width),
+            constraints.constrainHeight(result.size.height),
+        ) {}
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(
+        measurables: List<IntrinsicMeasurable>,
+        height: Int,
+    ): Int =
+        ceil(
+                layoutAt(Constraints.Infinity, layoutDirection, TextAlign.Start)
+                    .multiParagraph
+                    .intrinsics
+                    .minIntrinsicWidth,
+            )
+            .toInt()
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+        measurables: List<IntrinsicMeasurable>,
+        height: Int,
+    ): Int =
+        ceil(
+                layoutAt(Constraints.Infinity, layoutDirection, TextAlign.Start)
+                    .multiParagraph
+                    .intrinsics
+                    .maxIntrinsicWidth,
+            )
+            .toInt()
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(
+        measurables: List<IntrinsicMeasurable>,
+        width: Int,
+    ): Int = aligned(width, layoutDirection).size.height
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurables: List<IntrinsicMeasurable>,
+        width: Int,
+    ): Int = aligned(width, layoutDirection).size.height
 }
 
 /**
@@ -183,7 +291,7 @@ fun ConfirmDialog(
         modifier = modifier,
         title = title,
         summary = summary,
-        customContent = dialogExtras(options, content),
+        customContent = rememberDialogExtras(options, content),
     ) {
         ButtonBar(
             ButtonBarAction(cancelText, onClick = onDismissRequest),
@@ -216,26 +324,35 @@ fun NoticeDialog(
         modifier = modifier,
         title = title,
         summary = summary,
-        customContent = dialogExtras(null, content),
+        customContent = rememberDialogExtras(null, content),
     ) {
         ButtonBar(ButtonBarAction(closeText, role = ButtonRole.Primary, onClick = onDismissRequest))
     }
 }
 
-/** 把铺满整宽的 [options] 和缩进的 [content] 拼成对话框的自定义内容；两者都没有时返回 null，对话框里就没有这一块。 */
-private fun dialogExtras(
+/**
+ * 把铺满整宽的 [options] 和缩进的 [content] 拼成对话框的自定义内容；两者都没有时返回 null，对话框里就没有这一块；按两者记住：调用方的 lambda
+ * 没变时交出去的还是同一个，对话框外层重组时这块内容跳过重组。
+ */
+@Composable
+private fun rememberDialogExtras(
     options: (@Composable () -> Unit)?,
     content: (@Composable () -> Unit)?,
-): (@Composable () -> Unit)? {
-    if (options == null && content == null) return null
-    return {
-        Column(Modifier.fillMaxWidth()) {
-            options?.invoke()
-            if (content != null) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding)) {
-                    content()
-                }
-            }
+): (@Composable () -> Unit)? =
+    remember(options, content) {
+        if (options == null && content == null) {
+            null
+        } else {
+            { DialogExtras(options, content) }
+        }
+    }
+
+@Composable
+private fun DialogExtras(options: (@Composable () -> Unit)?, content: (@Composable () -> Unit)?) {
+    Column(Modifier.fillMaxWidth()) {
+        options?.invoke()
+        if (content != null) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = DialogContentPadding)) { content() }
         }
     }
 }
@@ -279,10 +396,20 @@ fun TextInputDialog(
             keyboardOptions = keyboardOptions,
             maxLines = InputDialogMaxLines,
         )
-        // 对话框内容此时已挂上；节点还没准备好接焦点时 requestFocus 会抛异常，这时不聚焦也不影响使用
-        LaunchedEffect(show) { if (show) runCatching { focus.requestFocus() } }
+        // 对话框内容刚挂上时输入框可能还接不了焦点（requestFocus 返回 false 或抛异常）：等一帧再试一次，还不行就不聚焦，不影响使用
+        LaunchedEffect(show) {
+            if (show && !tryFocus(focus)) {
+                withFrameNanos {}
+                tryFocus(focus)
+            }
+        }
     }
 }
+
+private fun tryFocus(focus: FocusRequester): Boolean = runCatching {
+    focus.requestFocus()
+}
+    .getOrDefault(false)
 
 /**
  * 对话框里带字段名的输入框：[title] 在框上方，左缘对齐框的外缘（和选项组小标题、[DialogOptionRow] 的标题同一条线）；框里的占位字只在给了 [hint]

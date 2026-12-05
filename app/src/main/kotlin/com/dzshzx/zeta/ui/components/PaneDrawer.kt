@@ -1,10 +1,13 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
-import androidx.compose.foundation.gestures.animateTo
+import androidx.compose.foundation.gestures.FlingBehavior
+import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
@@ -70,6 +73,9 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     var dragging by mutableStateOf(false)
         private set
 
+    /** 一次拖动从开始到松手后的甩动正常放完才算结束；甩动被打断时由接手的拖动或归位动画来结束。抬手那一刻偏移可能还停在原来的停靠点上、甩动还没开始动，这期间不能当成已经静止。 */
+    private var gestureActive by mutableStateOf(false)
+
     /** 侧栏有没有露出来：位移超过 0.5 像素。停靠点还没量出来时按初始停靠点算，首帧就是对的。 */
     val revealed by derivedStateOf {
         val d = anchored.offset
@@ -93,9 +99,10 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
         anchored.updateAnchors(anchors, Snapshot.withoutReadObservation { anchored.targetValue })
     }
 
-    /** 真正静止时停在哪个停靠点：拖动中、动画中，或离两个停靠点都不止 0.5 像素时为 null。 */
+    /** 真正静止时停在哪个停靠点：手势没结束、动画中、侧栏宽不大于 0（两个停靠点重合，分不出停在哪），或离两个停靠点都不止 0.5 像素时为 null。 */
     fun restingStop(): PaneStop? {
-        if (dragging || anchored.isAnimationRunning) return null
+        if (gestureActive || dragging || anchored.isAnimationRunning) return null
+        if (!(widthPx > 0f)) return null
         val d = anchored.offset
         if (!d.isFinite()) return null
         return PaneStop.entries.firstOrNull {
@@ -103,8 +110,11 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
         }
     }
 
-    /** 没停在 [stop] 上时用归位动画移过去；中途被拖动打断时这次协程以取消结束。 */
-    suspend fun settleTo(stop: PaneStop) {
+    /**
+     * 没停在 [stop] 上时用归位动画移过去。[takeOver] 为假时，中途被拖动打断，这次协程以取消结束；为真时（拖动已被禁用）优先级高于拖动和松手后的甩动，
+     * 会打断还在进行的拖动，自己不会被它们打断，保证归位到 [stop]。
+     */
+    suspend fun settleTo(stop: PaneStop, takeOver: Boolean = false) {
         val d = anchored.offset
         val target = anchored.anchors.positionOf(stop)
         if (!d.isFinite() || !target.isFinite()) return
@@ -112,15 +122,39 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
             anchored.targetValue == stop &&
                 anchored.settledValue == stop &&
                 abs(d - target) < PaneRestTolerancePx
-        if (!resting) anchored.animateTo(stop, PaneSettleSpec)
+        if (resting) return
+        val priority = if (takeOver) MutatePriority.PreventUserInput else MutatePriority.Default
+        anchored.anchoredDrag(stop, priority) { anchors, latest ->
+            val to = anchors.positionOf(latest)
+            val from = anchored.offset.let { if (it.isNaN()) 0f else it }
+            if (to.isFinite() && from != to) {
+                animate(from, to, anchored.lastVelocity, PaneSettleSpec) { value, velocity ->
+                    dragTo(value, velocity)
+                }
+            }
+        }
+        gestureActive = false
     }
+
+    /** 给松手后的甩动包一层：正常放完时这次手势才算结束。 */
+    fun trackFling(base: FlingBehavior): FlingBehavior =
+        object : FlingBehavior {
+            override suspend fun ScrollScope.performFling(initialVelocity: Float): Float {
+                val left = with(base) { performFling(initialVelocity) }
+                gestureActive = false
+                return left
+            }
+        }
 
     /** 跟踪拖动的起止；每次拖动结束（抬手或被取消）调用 [onEnd]。 */
     suspend fun trackDrags(onEnd: () -> Unit) {
         var active = 0
         interactions.interactions.collect { interaction ->
             when (interaction) {
-                is DragInteraction.Start -> active++
+                is DragInteraction.Start -> {
+                    active++
+                    gestureActive = true
+                }
                 is DragInteraction.Stop,
                 is DragInteraction.Cancel -> {
                     active = (active - 1).coerceAtLeast(0)

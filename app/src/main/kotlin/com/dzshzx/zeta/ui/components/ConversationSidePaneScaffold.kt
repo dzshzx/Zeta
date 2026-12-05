@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
+import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.layout.Box
@@ -124,11 +125,7 @@ private fun SidePaneDrawer(
                         orientation = Orientation.Horizontal,
                         enabled = dragEnabled,
                         interactionSource = drawer.interactions,
-                        flingBehavior =
-                            AnchoredDraggableDefaults.flingBehavior(
-                                drawer.anchored,
-                                animationSpec = PaneSettleSpec,
-                            ),
+                        flingBehavior = rememberTrackedFling(drawer),
                     ),
             pane = {
                 PageBlurHost(backdrop) {
@@ -175,6 +172,14 @@ private fun Modifier.shieldedWhen(shielded: Boolean): Modifier =
     } else {
         this
     }
+
+/** 松手后的甩动：越过一半或速度够快去下一个停靠点；包一层让抽屉知道甩动什么时候正常放完。 */
+@Composable
+private fun rememberTrackedFling(drawer: PaneDrawerState): FlingBehavior {
+    val base =
+        AnchoredDraggableDefaults.flingBehavior(drawer.anchored, animationSpec = PaneSettleSpec)
+    return remember(drawer, base) { drawer.trackFling(base) }
+}
 
 /** 清除焦点并收起软键盘。 */
 @Composable
@@ -236,8 +241,9 @@ private fun SyncWithVisible(
     val currentOnOpen by rememberUpdatedState(onOpen)
     val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentReleaseFocus by rememberUpdatedState(releaseFocus)
+    // 拖动被禁用时手指可能还按着：归位要压过还没结束的拖动和松手后的甩动，不然会被它们打断而停在半路或错的一边
     LaunchedEffect(visible, paneWidthPx, dragEnabled) {
-        drawer.settleTo(if (visible) PaneStop.Open else PaneStop.Closed)
+        drawer.settleTo(if (visible) PaneStop.Open else PaneStop.Closed, takeOver = !dragEnabled)
     }
     LaunchedEffect(visible) { if (!visible && drawer.revealed) currentReleaseFocus() }
     LaunchedEffect(drawer) {
