@@ -6,18 +6,22 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 rm -rf "$out"
-mkdir -p "$out"
+mkdir -p "$out/zeta-helper" "$out/ratex/fonts" "$out/licenses"
+cp "$root/helper/host/zeta_host.sh" "$out/"
+
+wait_all() {
+  local pid fail=0
+  for pid in "$@"; do
+    wait "$pid" || fail=1
+  done
+  return "$fail"
+}
+
 # zeta-helper 的构建序号（main.build）：helper/、cli/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
 build=$(git -C "$root" log -1 --format=%ct -- helper cli go.mod go.sum 2>/dev/null || true)
-for arch in arm64 amd64; do
-  (
-    cd "$root/helper"
-    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
-    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$out/zeta-helper/linux-$arch" .
-  )
-done
-cp "$root/helper/host/zeta_host.sh" "$out/"
 
 # 排公式的 RaTeX（同手机版的 ratex-android，版本取 gradle/libs.versions.toml 的 ratex）：npm 包 ratex-wasm 里编好的 wasm 和 KaTeX 的 TTF 字体，
 # 桌面版和 iOS 版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
@@ -25,49 +29,89 @@ cp "$root/helper/host/zeta_host.sh" "$out/"
 ratex_version=0.1.16
 ratex_sha256=8d43782743633071097884384e534476b27e95f5249a95df3eac031b40d3fcf8
 want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
-[[ $want == "$ratex_version" ]] || { echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2; exit 1; }
+[[ $want == "$ratex_version" ]] || {
+  echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2
+  exit 1
+}
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
-if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
-  mkdir -p "$cache"
-  curl -fsSL --retry 3 -o "$tgz.part" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz"
-  sha256sum --status -c <<<"$ratex_sha256  $tgz.part" || { echo "assets.sh: 下载的 ratex-wasm-$ratex_version.tgz 和固定的 sha256 对不上" >&2; exit 1; }
-  mv "$tgz.part" "$tgz"
-fi
-mkdir -p "$out/ratex/fonts"
-tar -xzf "$tgz" -O package/pkg/ratex_wasm_bg.wasm >"$out/ratex/ratex.wasm"
-tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/fonts/KaTeX_*.ttf'
+
+build_helper() {
+  local arch=$1
+  (
+    cd "$root/helper"
+    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
+    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$out/zeta-helper/linux-$arch" .
+  )
+}
+
+extract_ratex() {
+  if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
+    mkdir -p "$cache"
+    curl -fsSL --retry 3 -o "$tgz.part" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz"
+    sha256sum --status -c <<<"$ratex_sha256  $tgz.part" || {
+      echo "assets.sh: 下载的 ratex-wasm-$ratex_version.tgz 和固定的 sha256 对不上" >&2
+      exit 1
+    }
+    mv "$tgz.part" "$tgz"
+  fi
+  tar -xzf "$tgz" -O package/pkg/ratex_wasm_bg.wasm >"$out/ratex/ratex.wasm"
+  tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/fonts/KaTeX_*.ttf'
+}
+
+pids=()
+build_helper arm64 &
+pids+=("$!")
+build_helper amd64 &
+pids+=("$!")
+extract_ratex &
+pids+=("$!")
+wait_all "${pids[@]}"
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
 # 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cli/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（主模块与经 replace 引用的 cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
-mkdir -p "$lic"
 cp "$root/LICENSE" "$lic/Zeta"
 go_version=$(cd "$root/windows" && go env GOVERSION)
 cp "$(cd "$root/windows" && go env GOROOT)/LICENSE" "$lic/Go"
 printf '%s\tGo\t%s\tGo\n' app "$go_version" ios "$go_version" host "$go_version" >"$lic/index.tsv"
-licenses() { # <用在哪> <模块目录> <GOOS> <包模式...>
-  local where=$1 dir=$2 goos=$3
-  shift 3
+
+list_licenses() { # <模块目录> <GOOS> <包模式...>
+  local dir=$1 goos=$2
+  shift 2
   # 每个模块一行（一定要有许可证）；包所在目录不是模块根目录的，那个包也一行（目录里另有许可证时单列，像 mygo 的 internal/shader 是 Apache-2.0）
   (cd "$dir" && GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 go list -deps \
     -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}} module{{if ne .Dir $.Dir}}{{"\n"}}{{$.ImportPath}} {{.Version}} {{$.Dir}} package{{end}}{{end}}{{end}}{{end}}' "$@") |
-    sed -e '/^$/d' -e '\#^github.com/dzshzx/Zeta/#d' | LC_ALL=C sort -u |
-    while read -r path version from kind; do
-      file=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) | LC_ALL=C sort | head -1)
-      if [[ -z $file ]]; then
-        [[ $kind == package ]] && continue
-        echo "assets.sh: $path $version 里没有许可证文件" >&2
-        exit 1
-      fi
-      name=$(tr / _ <<<"$path@$version")
-      # 两边用同一个模块的同一个版本时文件只放一份（模块缓存里的文件只读，再 cp 一次会失败）
-      [[ -e $lic/$name ]] || cp "$file" "$lic/$name"
-      printf '%s\t%s\t%s\t%s\n' "$where" "$path" "$version" "$name" >>"$lic/index.tsv"
-    done
+    sed -e '/^$/d' -e '\#^github.com/dzshzx/Zeta/#d' | LC_ALL=C sort -u
 }
-licenses app "$root/windows" windows ./...
+
+write_licenses() { # <用在哪> <列表文件>
+  local where=$1 list=$2 path version from kind file name
+  while read -r path version from kind; do
+    file=$(find "$from" -maxdepth 1 -type f \( -name 'LICENSE*' -o -name 'LICENCE*' -o -name 'COPYING*' \) | LC_ALL=C sort | head -1)
+    if [[ -z $file ]]; then
+      [[ $kind == package ]] && continue
+      echo "assets.sh: $path $version 里没有许可证文件" >&2
+      exit 1
+    fi
+    name=$(tr / _ <<<"$path@$version")
+    # 两边用同一个模块的同一个版本时文件只放一份（模块缓存里的文件只读，再 cp 一次会失败）
+    [[ -e $lic/$name ]] || cp "$file" "$lic/$name"
+    printf '%s\t%s\t%s\t%s\n' "$where" "$path" "$version" "$name" >>"$lic/index.tsv"
+  done <"$list"
+}
+
+pids=()
+list_licenses "$root/windows" windows ./... >"$tmp/app.list" &
+pids+=("$!")
+list_licenses "$root/hub" ios ./mobile ./runlog >"$tmp/ios.list" &
+pids+=("$!")
+list_licenses "$root/helper" linux ./... >"$tmp/host.list" &
+pids+=("$!")
+wait_all "${pids[@]}"
+
+write_licenses app "$tmp/app.list"
 # widget/icons.go 里照搬了 COUI 2 自带图标（coui-icons）的路径数据，它是 Apache-2.0：许可全文同 APK 带的那份；
 # 版本是照搬时的 coui-icons 版本，重新照搬图标时跟着改
 coui_version=2.1.0
@@ -92,5 +136,5 @@ for where in app ios; do
   printf '%s\tgithub.com/KaTeX/KaTeX（KaTeX 字体）\t随 RaTeX %s\tkatex-fonts\n' "$where" "$ratex_version" >>"$lic/index.tsv"
 done
 # iOS 版链接的（按 ios 编的核心桥 hub/mobile 和它的入口用到的包）记作 ios，iOS 的关于页列 ios 和 host 两组
-licenses ios "$root/hub" ios ./mobile ./runlog
-licenses host "$root/helper" linux ./...
+write_licenses ios "$tmp/ios.list"
+write_licenses host "$tmp/host.list"
