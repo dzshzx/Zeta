@@ -2,7 +2,6 @@ package com.dzshzx.zeta.assistant
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
@@ -37,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -73,6 +73,8 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -330,12 +332,15 @@ private fun ContentColumn(
     val opener by rememberUpdatedState(onOpen)
     val dismisser by rememberUpdatedState(onDismiss)
     // 拖动阈值按密度换成像素：密度变了要重新建
-    val drag = remember(density, haptics) { IdleDrag(Animatable(0f), haptics, density) }
+    val drag = remember(density, haptics) { IdleDrag(haptics, density) }
     val squircle = LocalSquircleEnabled.current
     val shape = remember(squircle) { PanelShape(PanelCorner, squircle) }
-    // 面板外形的绘制缓存按配色和形状记住：外层重组时修饰符不变，缓存的路径和描边不重建
+    val strokes = remember(density) { PanelStrokes(density) }
+    // 面板外形的绘制缓存按配色、形状和描边记住：外层重组时修饰符不变，缓存的路径和渐变不重建
     val frame =
-        remember(palette, shape, layers) { Modifier.panelFrame(palette, shape, layers.panel) }
+        remember(palette, shape, strokes, layers) {
+            Modifier.panelFrame(palette, shape, strokes, layers.panel)
+        }
     val framed by remember(hasReply) { derivedStateOf { hasReply || layers.panel.value > 0.001f } }
     Box(
         modifier =
@@ -354,7 +359,7 @@ private fun ContentColumn(
                         translationY =
                             (1f - layers.motion.rise.value) * 14.dp.toPx() +
                                 exit * 22.dp.toPx() +
-                                drag.offset.value +
+                                drag.offset +
                                 sheet.rubber
                     }
                     .then(frame)
@@ -395,16 +400,28 @@ private fun ContentColumn(
     }
 }
 
-/** 唤起态整列的竖向拖动：往上有阻尼，往下 1:1；松手时上推够了打开 Zeta、下拉够了关掉，然后回到原位。 */
-private class IdleDrag(
-    val offset: Animatable<Float, AnimationVector1D>,
-    private val haptics: HapticFeedback,
-    density: Density,
-) {
+/**
+ * 唤起态整列的竖向拖动：往上有阻尼，往下 1:1；松手时上推够了打开 Zeta、下拉够了关掉，然后回到原位。
+ *
+ * 拖动中的位移直接写进状态，由图层在绘制时读；只有松手归位交给动画。
+ */
+private class IdleDrag(private val haptics: HapticFeedback, density: Density) {
     private val openAt = with(density) { IdleOpenDistance.toPx() }
     private val dismissAt = with(density) { AssistantDismissDistance.toPx() }
     private var raw = 0f
     private var armed = false
+
+    /** 手指拖出的位移（往上已乘阻尼）。 */
+    private var dragged by mutableFloatStateOf(0f)
+
+    /** 松手后归位的动画；[returning] 为真时位移取它。 */
+    private val back = Animatable(0f)
+    private var returning by mutableStateOf(false)
+    private var settling: Job? = null
+
+    /** 整列此刻的上下位移。 */
+    val offset: Float
+        get() = if (returning) back.value else dragged
 
     suspend fun attach(
         input: PointerInputScope,
@@ -414,11 +431,16 @@ private class IdleDrag(
     ) {
         input.detectVerticalDragGestures(
             onDragStart = {
-                raw = offset.value.let { if (it < 0f) it / IdleLiftRatio else it }
-                armed = offset.value < -openAt
+                // 归位途中又按住：从此刻的位置接着跟手
+                settling?.cancel()
+                val now = offset
+                returning = false
+                dragged = now
+                raw = if (now < 0f) now / IdleLiftRatio else now
+                armed = now < -openAt
             },
             onDragEnd = {
-                val at = offset.value
+                val at = dragged
                 when {
                     at < -openAt -> onOpen()
                     at > dismissAt -> onDismiss()
@@ -428,21 +450,27 @@ private class IdleDrag(
             onDragCancel = { settle(scope) },
         ) { change, dy ->
             change.consume()
-            follow(dy, scope)
+            follow(dy)
         }
     }
 
-    private fun follow(dy: Float, scope: CoroutineScope) {
+    private fun follow(dy: Float) {
         raw += dy
         val shown = if (raw < 0f) raw * IdleLiftRatio else raw
-        scope.launch { offset.snapTo(shown) }
+        dragged = shown
         val ready = shown < -openAt
         if (ready && !armed) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
         armed = ready
     }
 
     private fun settle(scope: CoroutineScope) {
-        scope.launch { offset.animateTo(0f, tween(220)) }
+        val from = dragged
+        settling =
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                back.snapTo(from)
+                returning = true
+                back.animateTo(0f, tween(220))
+            }
     }
 }
 
@@ -483,7 +511,8 @@ private fun Handle(
     onRelease: (SheetRelease) -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
-    val ready = sheet.handoffReady
+    // 拉取位置每次手指移动都变，这里只在够不够打开 Zeta 翻转时重组
+    val ready by remember(sheet) { derivedStateOf { sheet.handoffReady } }
     val hinting by
         remember(sheet) { derivedStateOf { sheet.handoffProgress > HandoffHintProgress } }
     val hint = animateFloatAsState(if (hinting) 1f else 0f, tween(140))
