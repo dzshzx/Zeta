@@ -30,7 +30,7 @@ func agyGlobalConfigPath(home string) string {
 
 // ListSidecars 发现用户目录与插件目录中的 sidecar.json，并合并 config.json 的启停状态。
 func (s *Store) ListSidecars() ([]AgySidecar, error) {
-	cfg, err := readJSONMap(agyGlobalConfigPath(s.home))
+	cfg, err := s.readJSONMap(agyGlobalConfigPath(s.home))
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (s *Store) SetSidecarEnabled(id string, enabled bool, projectID *string) ([
 	if id == "" {
 		return nil, locales.Err("cfgSidecarIDEmpty")
 	}
-	err := mutateJSONMap(agyGlobalConfigPath(s.home), func(cfg map[string]any) error {
+	err := s.mutateJSONMap(agyGlobalConfigPath(s.home), func(cfg map[string]any) error {
 		sidecars := ensureSubMap(cfg, "sidecars")
 		entry := ensureSubMap(sidecars, id)
 		entry["enabled"] = enabled

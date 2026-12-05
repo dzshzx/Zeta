@@ -5,23 +5,64 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// agy 那侧的 JSON 配置文件不是有效的 JSON 对象时报错，原样留着不覆盖。
+func assertInvalidJSONError(t *testing.T, err error, wantPath string) {
+	t.Helper()
+	if err == nil {
+		t.Fatalf("期望返回 cfgSettingsInvalid 错误，实际为 nil")
+	}
+	var coded *locales.Error
+	if !errors.As(err, &coded) || coded.Code() != "cfgSettingsInvalid" {
+		t.Fatalf("期望 *locales.Error(cfgSettingsInvalid)，实际：%T %v", err, err)
+	}
+	zh := coded.In("zh-Hans")
+	if !strings.Contains(zh, "不是有效的 JSON") || !strings.Contains(zh, wantPath) {
+		t.Fatalf("中文报错不符合预期：%q（期望包含 %q 与「不是有效的 JSON」）", zh, wantPath)
+	}
+	en := coded.In("en")
+	if !strings.Contains(en, "isn't valid JSON") || !strings.Contains(en, wantPath) {
+		t.Fatalf("英文报错不符合预期：%q（期望包含 %q 与「isn't valid JSON」）", en, wantPath)
+	}
+}
+
+// agy 那侧的 JSON 配置文件不是有效的 JSON 对象时报错，原样留着不覆盖，并返回本地化的 cfgSettingsInvalid。
 func TestAgyInvalidJSONNotTouched(t *testing.T) {
 	for _, content := range []string{"{broken", `["不是对象"]`} {
 		home := t.TempDir()
 		path := agySettingsPath(home)
 		write(t, path, content)
+		store := New(home).ForHarness("agy")
+
+		_, err := store.ReadAgySettings()
+		assertInvalidJSONError(t, err, "~/.gemini/antigravity-cli/settings.json")
+
 		policy := "agent-decides"
-		if _, err := New(home).ForHarness("agy").UpdateAgySettings(AgySettingsPatch{ArtifactReviewPolicy: &policy}); err == nil {
-			t.Errorf("%s：应报错", content)
-		}
+		_, err = store.UpdateAgySettings(AgySettingsPatch{ArtifactReviewPolicy: &policy})
+		assertInvalidJSONError(t, err, "~/.gemini/antigravity-cli/settings.json")
+
 		if got := read(t, path); got != content {
 			t.Errorf("%s：被改写成 %s", content, got)
 		}
 	}
+}
+
+// agy 的 config.json 与 hooks.json 损坏时也返回统一的 cfgSettingsInvalid。
+func TestAgySidecarsAndHooksInvalidJSON(t *testing.T) {
+	home := t.TempDir()
+	store := New(home).ForHarness("agy")
+
+	write(t, agyGlobalConfigPath(home), "{broken")
+	_, err := store.ListSidecars()
+	assertInvalidJSONError(t, err, "~/.gemini/config/config.json")
+
+	write(t, agyUserHooksPath(home), "{broken")
+	_, err = store.ReadHooks("")
+	assertInvalidJSONError(t, err, "~/.gemini/config/hooks.json")
 }
 
 // 内容是 null 时当空对象，和读的时候一样。

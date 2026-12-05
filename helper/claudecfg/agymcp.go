@@ -71,8 +71,9 @@ func normalizeAgyMcpEntry(cfg *object) {
 }
 
 func (s *Store) updateAgyMcpFile(edit func(servers *object) error) error {
-	_, err := updateJSONFile(agyMcpConfigPath(s.Home()), "~/.gemini/config/mcp_config.json", &agyMcpMu, func(root *object) error {
-		servers, err := childObject(root, "mcpServers", errInvalidSettings)
+	const displayPath = "~/.gemini/config/mcp_config.json"
+	_, err := updateJSONFile(agyMcpConfigPath(s.Home()), displayPath, &agyMcpMu, func(root *object) error {
+		servers, err := childObject(root, "mcpServers", invalidSettingsErr(displayPath))
 		if err != nil {
 			return err
 		}

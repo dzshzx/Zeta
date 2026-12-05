@@ -92,7 +92,7 @@ type catalogLoader func() agystore.ModelCatalog
 // ReadAgySettings 读取 ~/.gemini/antigravity-cli/settings.json 的 Antigravity 专有设置。
 func (s *Store) ReadAgySettings() (AgySettings, error) {
 	path := agySettingsPath(s.home)
-	raw, err := readJSONMap(path)
+	raw, err := s.readJSONMap(path)
 	if err != nil {
 		return AgySettings{}, err
 	}
@@ -111,7 +111,7 @@ func (s *Store) UpdateAgySettings(patch AgySettingsPatch) (AgySettings, error) {
 		return cat
 	}
 	var out AgySettings
-	err := mutateJSONMap(path, func(raw map[string]any) error {
+	err := s.mutateJSONMap(path, func(raw map[string]any) error {
 		if err := applyAgySettingsPatch(raw, loadCatalog, patch); err != nil {
 			return err
 		}
@@ -121,7 +121,26 @@ func (s *Store) UpdateAgySettings(patch AgySettingsPatch) (AgySettings, error) {
 	return out, err
 }
 
+func displayConfigPath(home, path string) string {
+	if home != "" && strings.HasPrefix(path, home+"/") {
+		return "~" + path[len(home):]
+	}
+	return path
+}
+
+func (s *Store) readJSONMap(path string) (map[string]any, error) {
+	return readJSONMapFor(path, displayConfigPath(s.home, path))
+}
+
+func (s *Store) mutateJSONMap(path string, fn func(map[string]any) error) error {
+	return mutateJSONMapFor(path, displayConfigPath(s.home, path), fn)
+}
+
 func readJSONMap(path string) (map[string]any, error) {
+	return readJSONMapFor(path, path)
+}
+
+func readJSONMapFor(path, displayPath string) (map[string]any, error) {
 	doc, err := load(path, MaxText)
 	if err != nil {
 		return nil, err
@@ -131,7 +150,7 @@ func readJSONMap(path string) (map[string]any, error) {
 	}
 	var m map[string]any
 	if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
-		return nil, err
+		return nil, invalidSettingsErr(displayPath)
 	}
 	if m == nil {
 		m = map[string]any{}
@@ -140,6 +159,10 @@ func readJSONMap(path string) (map[string]any, error) {
 }
 
 func mutateJSONMap(path string, fn func(map[string]any) error) error {
+	return mutateJSONMapFor(path, path, fn)
+}
+
+func mutateJSONMapFor(path, displayPath string, fn func(map[string]any) error) error {
 	for range 3 {
 		doc, err := load(path, MaxText)
 		if err != nil {
@@ -151,7 +174,7 @@ func mutateJSONMap(path string, fn func(map[string]any) error) error {
 			expected = doc.SHA
 			if strings.TrimSpace(doc.Content) != "" {
 				if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
-					return err
+					return invalidSettingsErr(displayPath)
 				}
 				if m == nil { // 内容是 null：同 readJSONMap，当空对象
 					m = map[string]any{}
