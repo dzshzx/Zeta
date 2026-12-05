@@ -154,10 +154,13 @@ func ProcessRunning(pid int, start string) bool {
 	return ok && st.alive() && st.Start == start
 }
 
-// IsSessionCmdline 报告命令行 argv 是否属于 Claude Code、Antigravity 或 Codex 的会话进程。
+// IsSessionCmdline 报告命令行 argv 是否属于 Claude Code、Antigravity、Codex 的会话进程或 host-run 托管守护进程。
 func IsSessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
+	}
+	if len(argv) >= 2 && argv[1] == "host-run" {
+		return true
 	}
 	return isClaudeCmdline(argv) || agystore.IsAgySessionCmdline(argv) || codexstore.IsCodexSessionCmdline(argv)
 }

@@ -157,12 +157,12 @@ func ReadCmdline(pid int) []string {
 	return out
 }
 
-// IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper agy-bridge），排除短命令与 -p 单次调用。
+// IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper host-run --harness agy），排除短命令与 -p 单次调用。
 func IsAgySessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
-	if len(argv) >= 2 && argv[1] == "agy-bridge" {
+	if isHostRunFor(argv, "agy") {
 		return true
 	}
 	if filepath.Base(argv[0]) != "agy" {
@@ -177,6 +177,24 @@ func IsAgySessionCmdline(argv []string) bool {
 		}
 	}
 	return !slices.Contains(argv[1:], "-p")
+}
+
+func isHostRunFor(argv []string, harness string) bool {
+	if len(argv) < 2 || argv[1] != "host-run" {
+		return false
+	}
+	for i := 2; i < len(argv); i++ {
+		if argv[i] == "--" {
+			break
+		}
+		if argv[i] == "--harness="+harness {
+			return true
+		}
+		if argv[i] == "--harness" && i+1 < len(argv) && argv[i+1] == harness {
+			return true
+		}
+	}
+	return false
 }
 
 func entrypointOfCmdline(pid int) string {

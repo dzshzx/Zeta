@@ -96,10 +96,7 @@ type turnState struct {
 // bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
 var bridgeCapabilities = []string{"interrupt_send_now_v1"}
 
-// UsageQueryFunc 允许 CLI 入口（Run）提供订阅额度查询；进程内调用优先使用 RunOptions.UsageQuery。
-var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
-
-// TierReporterFunc 允许 CLI 入口（Run）持久化真实套餐展示名；进程内调用优先使用 RunOptions.TierReporter。
+// TierReporterFunc 允许测试经 Run 注入套餐展示名持久化回调；进程内调用使用 RunOptions.TierReporter。
 var TierReporterFunc func(home, tierName string)
 
 type bridge struct {
@@ -258,14 +255,13 @@ func (b *bridge) emitFromExternal(v any) {
 	})
 }
 
-// Run 执行 `zeta-helper agy-bridge [flags]`，返回进程退出码。
+// Run 以命令行参数形式运行 agy 桥接，返回退出码。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := RunOptions{
 		Options:      bridgekit.ParseFlags(args),
 		TierReporter: TierReporterFunc,
 	}
 	opts.ClientVersion = cmp.Or(ClientVersion, opts.ClientVersion)
-	opts.UsageQuery = UsageQueryFunc
 	return RunWithOptions(context.Background(), opts, stdin, stdout, stderr)
 }
 

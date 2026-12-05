@@ -21,10 +21,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
-// ClientVersion 是 CLI 入口（Run）握手时报给 codex app-server 的默认客户端版本；
-// 进程内调用优先使用 RunOptions.ClientVersion。
-var ClientVersion = "dev"
-
 // rpcMsg 是双向通用的 JSON-RPC 消息。
 // codex app-server 线格式省略 "jsonrpc":"2.0" 字段，这里兼容有无 jsonrpc 键的收发。
 type rpcMsg struct {

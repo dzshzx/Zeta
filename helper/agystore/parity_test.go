@@ -67,7 +67,9 @@ func TestIsAgySessionCmdline(t *testing.T) {
 	}{
 		{[]string{"/usr/local/bin/agy"}, true},
 		{[]string{"agy", "acp", "--process-per-session"}, true},
-		{[]string{"zeta-helper", "agy-bridge"}, true},
+		{[]string{"zeta-helper", "host-run", "--harness", "agy", "--"}, true},
+		{[]string{"zeta-helper", "host-run", "--harness=agy"}, true},
+		{[]string{"zeta-helper", "host-run", "--harness", "codex"}, false},
 		{[]string{"agy", "usage", "--json"}, false},
 		{[]string{"agy", "usage"}, false},
 		{[]string{"agy", "models"}, false},

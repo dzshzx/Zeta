@@ -33,8 +33,7 @@ const (
 )
 
 var (
-	uuidName      = regexp.MustCompile(`^` + uuidText + `$`)
-	sessionInArgv = regexp.MustCompile(`"session_id":"(` + uuidText + `)"`)
+	uuidName = regexp.MustCompile(`^` + uuidText + `$`)
 	cwdField      = regexp.MustCompile(`"cwd":("(?:[^"\\]|\\.)*")`)
 )
 
@@ -106,30 +105,11 @@ func newStorageCtx(e *env, keep []string) *storageCtx {
 	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
 		ctx.live(h.PID, h.Session)
 	}
-	// Zeta 托管的对话，两个包的目录都看：登记文件还没写出来时也认得
-	for _, dir := range e.allHostDirs() {
-		pid, known := readPid(joinPath(dir, "pid"))
-		if argv, alive := sessionArgv(pid, known); alive {
-			ctx.live(pid, hostSession(dir, argv))
-		}
+	// Zeta 托管的对话，所有包的目录都看：登记文件还没写出来时也认得
+	for _, hp := range (&occupancy.HostSocketBackend{Home: e.home}).ListHosts() {
+		ctx.live(hp.PID, hp.Session)
 	}
 	return ctx
-}
-
-// allHostDirs 是 ~/.cache/zeta*/hosts/* ：两个包的托管目录。
-func (e *env) allHostDirs() []string {
-	cache := e.home + "/.cache"
-	var dirs []string
-	for _, z := range globNames(cache, true, func(n string) bool { return strings.HasPrefix(n, "zeta") }) {
-		hosts := joinPath(joinPath(cache, z), "hosts")
-		if !lexists(hosts) {
-			continue
-		}
-		for _, name := range globNames(hosts, false, nil) {
-			dirs = append(dirs, joinPath(hosts, name))
-		}
-	}
-	return dirs
 }
 
 func (ctx *storageCtx) live(pid int, session any) {
@@ -147,36 +127,6 @@ func (ctx *storageCtx) maybeLive(moment float64) bool {
 		return true
 	}
 	return ctx.hasOldest && moment >= ctx.oldest-60
-}
-
-// hostSession 是托管对话的会话 id：命令行里 --resume 的，或者输出开头 init 里的 session_id。
-func hostSession(dir string, argv [][]byte) any {
-	for _, flag := range []string{"--resume", "--session-id"} {
-		for i, a := range argv {
-			if string(a) != flag {
-				continue
-			}
-			if i < len(argv)-1 {
-				if value := decodeString(argv[i+1]); uuidName.MatchString(value) {
-					return value
-				}
-			}
-			break
-		}
-	}
-	f, err := openFile(joinPath(dir, "out.jsonl"))
-	if err != nil {
-		return nil
-	}
-	defer f.Close()
-	head, err := readUpTo(f, 65536)
-	if err != nil {
-		return nil
-	}
-	if m := sessionInArgv.FindSubmatch(head); m != nil {
-		return string(m[1])
-	}
-	return nil
 }
 
 // uploadsInUse 是进行中的会话的记录里提到的附件目录（~/.cache/<name>/files/<目录>/…）。

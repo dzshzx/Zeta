@@ -83,7 +83,7 @@ func TestHarnessPicking(t *testing.T) {
 		want string
 	}{
 		{[]string{"/usr/bin/claude", "-p"}, sessionproto.HarnessClaude},
-		{[]string{"zeta-helper", "agy-bridge"}, sessionproto.HarnessAgy},
+		{[]string{"zeta-helper", "host-run", "--harness", "agy", "--"}, sessionproto.HarnessAgy},
 		{[]string{"sleep", "10"}, ""},
 	} {
 		got := ""
