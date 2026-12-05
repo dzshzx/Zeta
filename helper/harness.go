@@ -752,52 +752,12 @@ func (codexHarness) debugLogs(e *env) (string, string) {
 	return codexstore.Dir(e.home) + "/log", ".log"
 }
 
-func (codexHarness) ownsRecord(path string) bool {
-	_, _, ok := codexstore.ParseTranscriptPath(path)
-	return ok
-}
-
-func (codexHarness) summarize(path string, _ *replyMark) (summary, bool, error) {
-	codexDir, _, ok := codexstore.ParseTranscriptPath(path)
-	if !ok {
-		return summary{}, false, nil
-	}
-	cs, ok, err := codexstore.Summarize(codexDir, path)
-	if err != nil || !ok {
-		return summary{}, false, err
-	}
-	return summary{
-		id:        cs.ID,
-		file:      cs.File,
-		cwd:       cs.Cwd,
-		title:     cs.Title,
-		preview:   cs.Preview,
-		updated:   cs.Updated,
-		created:   cs.Created,
-		replied:   cs.Replied,
-		harness:   sessionproto.HarnessCodex,
-		fullReply: true,
-	}, true, nil
-}
-
-func (codexHarness) rename(path, title string) error {
+func (h codexHarness) openRecord(path string) (record, bool) {
 	codexDir, id, ok := codexstore.ParseTranscriptPath(path)
 	if !ok {
-		return errCodexNotImplemented
+		return nil, false
 	}
-	return codexstore.Rename(codexDir, id, title)
-}
-
-func (codexHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
-	codexDir, id, ok := codexstore.ParseTranscriptPath(path)
-	if !ok {
-		codexDir = codexstore.Dir(e.home)
-	}
-	if id == "" {
-		return deletedRecord{File: path}, nil
-	}
-	had, err := codexstore.Delete(codexDir, id)
-	return deletedRecord{File: path, Dir: had}, err
+	return codexRecord{h: h, path: path, codexDir: codexDir, id: id}, true
 }
 
 func (codexHarness) deleteUnrecorded(e *env, id string) (deletedRecord, bool, error) {
@@ -829,13 +789,55 @@ func (codexHarness) watchDirs(e *env) []string {
 	return codexstore.WatchDirs(codexstore.Dir(e.home), 32)
 }
 
-func (codexHarness) sessionID(path string) string {
-	_, id, _ := codexstore.ParseTranscriptPath(path)
-	return id
+// codexRecord 是 Codex 的一份会话记录，打开时已解析好 codex 目录和会话号。
+type codexRecord struct {
+	h        codexHarness
+	path     string
+	codexDir string
+	id       string
 }
 
-func (codexHarness) readTimeline(path string) (*timeline, error) {
-	tl, err := codexstore.ReadTimeline(path)
+func (r codexRecord) harness() harness { return r.h }
+
+func (r codexRecord) summarize(*replyMark) (summary, bool, error) {
+	cs, ok, err := codexstore.Summarize(r.codexDir, r.path)
+	if err != nil || !ok {
+		return summary{}, false, err
+	}
+	return summary{
+		id:        cs.ID,
+		file:      cs.File,
+		cwd:       cs.Cwd,
+		title:     cs.Title,
+		preview:   cs.Preview,
+		updated:   cs.Updated,
+		created:   cs.Created,
+		replied:   cs.Replied,
+		harness:   sessionproto.HarnessCodex,
+		fullReply: true,
+	}, true, nil
+}
+
+func (r codexRecord) rename(title string) error {
+	return codexstore.Rename(r.codexDir, r.id, title)
+}
+
+func (r codexRecord) delete(e *env) (deletedRecord, error) {
+	dir := r.codexDir
+	if dir == "" {
+		dir = codexstore.Dir(e.home)
+	}
+	if r.id == "" {
+		return deletedRecord{File: r.path}, nil
+	}
+	had, err := codexstore.Delete(dir, r.id)
+	return deletedRecord{File: r.path, Dir: had}, err
+}
+
+func (r codexRecord) sessionID() string { return r.id }
+
+func (r codexRecord) readTimeline() (*timeline, error) {
+	tl, err := codexstore.ReadTimeline(r.path)
 	if err != nil {
 		return nil, err
 	}
@@ -847,23 +849,23 @@ func (codexHarness) readTimeline(path string) (*timeline, error) {
 	}, nil
 }
 
-func (codexHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	tl, err := codexstore.ReadTimeline(path)
+func (r codexRecord) exportBlocks() ([]exportBlock, map[string]obj, error) {
+	tl, err := codexstore.ReadTimeline(r.path)
 	if err != nil {
 		return nil, nil, err
 	}
-	r := &exportReader{results: map[string]obj{}}
+	er := &exportReader{results: map[string]obj{}}
 	for i, ev := range tl.Events {
 		if i < len(tl.Owners) {
-			r.row = tl.Owners[i]
+			er.row = tl.Owners[i]
 		}
-		r.record(ev, nil)
+		er.record(ev, nil)
 	}
-	return r.blocks, r.results, nil
+	return er.blocks, er.results, nil
 }
 
-func (codexHarness) search(s searcher, path string) (string, string, bool) {
-	role, text, ok := codexstore.SearchTranscript(s.ctx, path, s.needle)
+func (r codexRecord) search(s searcher) (string, string, bool) {
+	role, text, ok := codexstore.SearchTranscript(s.ctx, r.path, s.needle)
 	if !ok || text == "" {
 		return "", "", false
 	}
@@ -872,30 +874,21 @@ func (codexHarness) search(s searcher, path string) (string, string, bool) {
 	return role, snippet(text, utf8.RuneCountInString(lower[:at]), runeLen(s.needle)), true
 }
 
-func (codexHarness) title(_ *titleFollower, path string) string {
-	codexDir, id, ok := codexstore.ParseTranscriptPath(path)
-	if !ok {
-		return ""
-	}
-	return codexstore.ReadTitle(codexDir, id)
+func (r codexRecord) title(*titleFollower) string {
+	return codexstore.ReadTitle(r.codexDir, r.id)
 }
 
-func (codexHarness) metaStamp(path string, _ map[string]map[string]string) string {
-	codexDir, _, ok := codexstore.ParseTranscriptPath(path)
-	if !ok {
-		return ""
-	}
-	return codexstore.IndexStamp(codexDir)
+func (r codexRecord) metaStamp(map[string]map[string]string) string {
+	return codexstore.IndexStamp(r.codexDir)
 }
 
-func (codexHarness) image(string, string) (recordImage, error) {
+func (r codexRecord) image(string) (recordImage, error) {
 	return recordImage{}, errCodexNotImplemented
 }
 
-func (codexHarness) subagentUsages(*env, string) subagentUsages { return subagentUsages{} }
-func (codexHarness) subagentEvents(string, []byte, int64) ([]obj, int64) {
-	return nil, 0
-}
+func (r codexRecord) subagentUsages(*env) subagentUsages { return subagentUsages{} }
+
+func (r codexRecord) subagentEvents([]byte, int64) ([]obj, int64) { return nil, 0 }
 
 func (codexHarness) ownsSession(e *env, id string) bool {
 	if len(codexstore.RecordsNamed(codexstore.Dir(e.home), id)) > 0 {
