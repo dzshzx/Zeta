@@ -88,7 +88,7 @@ func EncodeImage(data []byte) (coreapi.Image, error) {
 	return coreapi.Image{MediaType: "image/jpeg", Data: out.Bytes()}, nil
 }
 
-// FitWithin 把 w×h 等比缩到最长边不超过 edge，不放大；四舍五入，至少 1（同 ImageCodec.fitWithin）。
+// FitWithin 把 w×h 等比缩到最长边不超过 edge，不放大；四舍五入，至少 1（同 Images.fitWithin）。
 func FitWithin(w, h, edge int) (int, int) {
 	longest := max(w, h)
 	if longest <= edge || longest <= 0 {

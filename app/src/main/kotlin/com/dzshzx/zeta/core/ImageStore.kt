@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import androidx.collection.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -247,5 +248,6 @@ object ImageStore {
         return json.parseToJsonElement(line) as? JsonObject
     }
 
-    private fun decode(bytes: ByteArray): ImageBitmap = ImageCodec.decodeWithin(bytes, MAX_EDGE)
+    private fun decode(bytes: ByteArray): ImageBitmap =
+        Images.decodeWithin(bytes, MAX_EDGE).bitmap.asImageBitmap()
 }

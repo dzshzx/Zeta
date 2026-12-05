@@ -99,7 +99,7 @@ object SharedFolders {
     /** 绑定的是内部存储（要靠 media_rw 组才能读写）。 */
     fun isMediaStorage(source: String): Boolean = MediaPath.matches(bindSource(source))
 
-    private val MediaPath = Regex("/data/media/\\d+(/.*)?")
+    internal val MediaPath = Regex("/data/media/\\d+(/.*)?")
 
     /** 源目录不能用的原因；能用返回 null。 */
     fun sourceProblem(source: String, existing: List<SharedFolder>, rootfs: String?): String? {

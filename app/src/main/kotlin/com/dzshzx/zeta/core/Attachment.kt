@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import java.io.InputStream
 import java.util.Base64
 
@@ -35,7 +36,7 @@ object Attachments {
         bytes: ByteArray,
         original: String? = null,
     ): Attachment? = runCatching {
-        val preview = ImageCodec.decodeWithin(bytes, PREVIEW_EDGE)
+        val preview = Images.decodeWithin(bytes, PREVIEW_EDGE).bitmap.asImageBitmap()
         Attachment(
             id,
             preview,

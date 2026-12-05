@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import android.content.Context
 import android.content.SharedPreferences
 import android.view.Display
 import androidx.compose.runtime.mutableStateOf
@@ -240,19 +241,19 @@ class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
         @Volatile private var shared: Settings? = null
 
-        /**
-         * 本进程的那一份，属于 [owner]（手机上是 Application）：换了 owner 就换一份（单元测试里每个用例是新的 Application）。 第一次要或换了
-         * owner 时用 [store] 打开存储。
-         */
-        fun shared(owner: Any, store: () -> SharedPreferences): Settings {
+        /** 本进程的那一份设置，存在 SharedPreferences [FILE] 里；换了 Application（单元测试里每个用例）就换一份。 */
+        fun of(context: Context): Settings {
+            val app = context.applicationContext
             shared
-                ?.takeIf { it.owner === owner }
+                ?.takeIf { it.owner === app }
                 ?.let {
                     return it
                 }
             return synchronized(this) {
-                shared?.takeIf { it.owner === owner }
-                    ?: Settings(store(), owner).also { shared = it }
+                shared?.takeIf { it.owner === app }
+                    ?: Settings(app.getSharedPreferences(FILE, Context.MODE_PRIVATE), app).also {
+                        shared = it
+                    }
             }
         }
     }

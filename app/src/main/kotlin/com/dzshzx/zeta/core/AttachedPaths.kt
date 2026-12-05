@@ -51,20 +51,6 @@ object AttachedPaths {
             else -> "$FilePrefix$entry]"
         }
 
-    /** [header] 的逆操作；不是附件行返回 null。 */
-    fun parseHeader(line: String): String? {
-        if (!line.endsWith("]")) return null
-        val folder = line.startsWith(FolderPrefix)
-        if (!folder && !line.startsWith(FilePrefix)) return null
-        val body =
-            line.substring(if (folder) FolderPrefix.length else FilePrefix.length, line.length - 1)
-        if (body.length > 3 && body.startsWith("@\"") && body.endsWith("\"")) {
-            val path = body.substring(2, body.length - 1)
-            if (path.startsWith("/")) return reference(path, folder)
-        }
-        return if (folder || body.isEmpty()) null else body
-    }
-
     /**
      * 用户输入的 Linux 路径：去掉首尾空白，`~` 换成家目录，按字面消掉 `.` 和 `..`，去掉结尾的 /。 不是绝对路径、带控制字符或双引号（写不进 @"…"）的返回 null。
      */
