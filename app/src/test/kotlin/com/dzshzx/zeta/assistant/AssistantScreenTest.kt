@@ -1,0 +1,149 @@
+package com.dzshzx.zeta.assistant
+
+import android.app.Application
+import android.content.ComponentName
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
+import org.robolectric.annotation.Config
+
+/** 浮窗的交互：提交先清空草稿、建议问题直接发、发送键和停止键、点哪里关浮窗、「在 Zeta 中继续」唯一。外观由 AssistantShots 管。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37])
+class AssistantScreenTest {
+    private val register =
+        object : ExternalResource() {
+            override fun before() {
+                // 测试用的空 Activity 不在应用清单里，开测前登记给 Robolectric
+                val app = ApplicationProvider.getApplicationContext<Application>()
+                Shadows.shadowOf(app.packageManager)
+                    .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
+            }
+        }
+    private val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(register).around(compose)
+
+    private val sent = mutableListOf<String>()
+    private var dismissed = 0
+    private var opened = 0
+    private var stopped = 0
+    private var draftWhenSent: String? = null
+
+    private fun show(
+        draft: TextFieldState = TextFieldState(),
+        reply: ReplyView? = null,
+        sending: Boolean = false,
+        suggestions: List<String> = listOf("这页讲了什么", "总结要点"),
+    ) {
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                AssistantScreen(
+                    screen = ScreenChip("设置", null, removed = false),
+                    reply = reply,
+                    draft = draft,
+                    suggestions = suggestions,
+                    sending = sending,
+                    problem = null,
+                    visible = true,
+                    onSend = {
+                        draftWhenSent = draft.text.toString()
+                        sent += it
+                    },
+                    onToggleScreen = {},
+                    onOpen = { opened++ },
+                    onDismiss = { dismissed++ },
+                    onStop = { stopped++ },
+                )
+            }
+        }
+        compose.waitForIdle()
+    }
+
+    private val sendKey = hasContentDescription("发送")
+
+    @Test
+    fun submitClearsTheDraftBeforeSending() {
+        show(draft = TextFieldState(" 今天天气 "))
+        compose.onNode(sendKey).performClick()
+        assertEquals(listOf(" 今天天气 "), sent)
+        assertEquals("交给调用方时草稿已经空了", "", draftWhenSent)
+    }
+
+    @Test
+    fun emptyDraftCannotBeSent() {
+        show()
+        compose.onNode(sendKey).assertIsNotEnabled()
+        compose.onAllNodes(sendKey).assertCountEquals(1)
+    }
+
+    @Test
+    fun suggestionSendsItsTextAndKeepsTheDraft() {
+        val draft = TextFieldState("草稿")
+        show(draft = draft)
+        compose.onNodeWithText("总结要点").performClick()
+        assertEquals(listOf("总结要点"), sent)
+        assertEquals("草稿", draft.text.toString())
+    }
+
+    @Test
+    fun suggestionsDoNothingWhileSending() {
+        show(sending = true)
+        compose.onNodeWithText("总结要点").performClick()
+        assertEquals(emptyList<String>(), sent)
+    }
+
+    @Test
+    fun stopKeyWhileBusy() {
+        val reply =
+            AssistantReplies.view(listOf(UserItem("u1", "问")), busy = true, waitingFor = null)
+        show(reply = reply)
+        compose.onAllNodes(sendKey).assertCountEquals(0)
+        compose.onNode(hasContentDescription("停止")).performClick()
+        assertEquals(1, stopped)
+    }
+
+    @Test
+    fun onlyTapsOutsideTheColumnDismiss() {
+        show()
+        compose.onNodeWithText("设置").performTouchInput { click(Offset(1f, 1f)) }
+        assertEquals("点屏幕行不关", 0, dismissed)
+        compose.onRoot().performTouchInput { click(Offset(centerX, 40f)) }
+        assertEquals(1, dismissed)
+    }
+
+    @Test
+    fun continueInZetaIsTheOnlyTextNodeAndOpens() {
+        val reply =
+            AssistantReplies.view(
+                listOf(UserItem("u1", "问"), AnswerItem("a1", "答", streaming = false)),
+                busy = false,
+                waitingFor = null,
+            )
+        show(reply = reply)
+        compose.onAllNodes(hasContentDescription("在 Zeta 中继续")).assertCountEquals(1)
+        compose.onNodeWithText("在 Zeta 中继续").performClick()
+        assertEquals(1, opened)
+    }
+}
