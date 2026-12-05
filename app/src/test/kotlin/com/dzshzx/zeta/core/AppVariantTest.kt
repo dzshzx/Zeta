@@ -19,7 +19,7 @@ class AppVariantTest {
         assertEquals("com.dzshzx.zeta/$service", release.component(service))
         assertEquals("com.dzshzx.zeta.background", release.authority("background"))
         assertEquals("com.dzshzx.zeta.action.SCHEDULE_FIRE", release.action("SCHEDULE_FIRE"))
-        assertEquals("Claude 正在工作", release.notificationTitle("Claude 正在工作"))
+        assertEquals("Zeta 正在工作", release.notificationTitle("Zeta 正在工作"))
     }
 
     @Test

@@ -250,7 +250,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the local Claude Code process alive while a conversation is open" />
+                android:value="Keeps the local Zeta conversation process alive while a conversation is open" />
         </service>
     </application>
 </manifest>

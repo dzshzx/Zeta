@@ -84,7 +84,7 @@ class LiveNotificationTest {
         )
     }
 
-    /** 前台服务那条只为保活：最低重要度的渠道，不带焦点参数，写“Claude 正在工作”，带停止、截屏。 */
+    /** 前台服务那条只为保活：最低重要度的渠道，不带焦点参数，写“Zeta 正在工作”，带停止、截屏。 */
     @Test
     fun serviceNoticeOnlyKeepsAlive() {
         val n =
@@ -97,7 +97,7 @@ class LiveNotificationTest {
         assertNull("不上超级岛", n.extras.getString(FocusParam.EXTRA))
         assertTrue(n.flags and Notification.FLAG_ONGOING_EVENT != 0)
         assertEquals(
-            AppVariant.current.notificationTitle("Claude 正在工作"),
+            AppVariant.current.notificationTitle("Zeta 正在工作"),
             n.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertEquals("修 bug", n.extras.getCharSequence(Notification.EXTRA_TEXT).toString())
@@ -105,7 +105,7 @@ class LiveNotificationTest {
         val idle =
             service().notification(StatusNotice(active = true, busy = false, running = emptyList()))
         assertEquals(
-            AppVariant.current.notificationTitle("Claude 对话保持中"),
+            AppVariant.current.notificationTitle("Zeta 对话保持中"),
             idle.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         val waitingConfirm =
@@ -119,7 +119,7 @@ class LiveNotificationTest {
                     ),
                 )
         assertEquals(
-            AppVariant.current.notificationTitle("Claude 正在工作"),
+            AppVariant.current.notificationTitle("Zeta 正在工作"),
             waitingConfirm.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
         assertEquals(

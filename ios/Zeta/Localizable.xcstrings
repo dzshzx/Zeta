@@ -352,16 +352,6 @@
         }
       }
     },
-    "拒绝时可向 Claude 说明修改意见": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "To reject, tell Claude what to change"
-          }
-        }
-      }
-    },
     "无法打开此对话": {
       "localizations": {
         "en": {
@@ -688,16 +678,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Add Device"
-          }
-        }
-      }
-    },
-    "添加一台装了 Claude Code 的 Linux 设备，经 SSH 在上面开对话。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add a Linux device with Claude Code installed and chat with it over SSH."
           }
         }
       }
@@ -1424,16 +1404,6 @@
         }
       }
     },
-    "可让 Claude 生成，或点击右上角“新建”": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask Claude to write one, or click “New” at the top right"
-          }
-        }
-      }
-    },
     "自定义 Subagent · %@": {
       "localizations": {
         "en": {
@@ -1550,16 +1520,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "When to use"
-          }
-        }
-      }
-    },
-    "Claude 根据此说明决定是否委派任务，请明确描述其擅长领域。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude decides from this whether to hand a task to it, so say clearly what it's good at."
           }
         }
       }
@@ -3060,16 +3020,6 @@
         }
       }
     },
-    "编辑期间这个文件被改过了，多半是 Claude 在对话里更新了它。保存会用你的版本覆盖。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This file changed while you were editing it, most likely because Claude updated it in a conversation. Saving overwrites it with your version."
-          }
-        }
-      }
-    },
     "删除这条记忆": {
       "localizations": {
         "en": {
@@ -3206,16 +3156,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Remove from %@ (%@): %@"
-          }
-        }
-      }
-    },
-    "关闭后，Claude 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Once they're off, Claude can't even read or write files or run commands; it can only chat and use MCP tools."
           }
         }
       }
@@ -3366,16 +3306,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Click “Add rule” at the top right"
-          }
-        }
-      }
-    },
-    "%@ · 括号不配对，Claude Code 认不出这条": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%@ · Unbalanced parentheses; Claude Code can’t read this rule"
           }
         }
       }
@@ -3576,16 +3506,6 @@
         }
       }
     },
-    "从 ZIP 导入，或让 Claude 生成": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Import a ZIP, or ask Claude to write one"
-          }
-        }
-      }
-    },
     "用户安装 · %@": {
       "localizations": {
         "en": {
@@ -3602,16 +3522,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "SKILL.md missing"
-          }
-        }
-      }
-    },
-    "这个文件夹里没有 SKILL.md，Claude Code 不会把它当成 Skill。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This folder has no SKILL.md, so Claude Code won't treat it as a Skill."
           }
         }
       }
@@ -3682,16 +3592,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installed"
-          }
-        }
-      }
-    },
-    "“%@”已安装，Claude 将按需调用。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“%@” is installed. Claude will use it when needed."
           }
         }
       }
@@ -4172,16 +4072,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "No background tasks"
-          }
-        }
-      }
-    },
-    "Claude 在后台运行的命令、监视器和子代理将显示在此处。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Commands, monitors and subagents Claude runs in the background are listed here."
           }
         }
       }
@@ -5116,16 +5006,6 @@
         }
       }
     },
-    "此数据为 Claude Code 估算值，将在下一轮后更新为实测值。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Estimated by Claude Code; measured after the next turn."
-          }
-        }
-      }
-    },
     "正在插话": {
       "localizations": {
         "en": {
@@ -5462,16 +5342,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Take over"
-          }
-        }
-      }
-    },
-    "拒绝时可向 Claude 说明替代方案": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When denying, you can tell Claude what to do instead"
           }
         }
       }
@@ -6096,16 +5966,6 @@
         }
       }
     },
-    "打开「连接」后才能看账号和 Claude Code 配置。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Turn on Connect to see accounts and the Claude Code settings."
-          }
-        }
-      }
-    },
     "设备端 zeta-helper 依赖的组件": {
       "localizations": {
         "en": {
@@ -6172,16 +6032,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Copy URL"
-          }
-        }
-      }
-    },
-    "各设备上对话进程的错误输出与 Claude Code 调试日志。未开启「连接」的设备不予列出。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Error output of conversation processes and Claude Code debug logs on each device. Devices with Connect off aren’t listed."
           }
         }
       }
@@ -6816,16 +6666,6 @@
         }
       }
     },
-    "Claude Code 调试日志": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code Debug Logs"
-          }
-        }
-      }
-    },
     "Go 标准库与运行时 %@": {
       "localizations": {
         "en": {
@@ -7004,18 +6844,18 @@
         }
       }
     },
-    "添加已安装 Claude Code 或 Antigravity 的 Linux 设备，通过 SSH 发起对话。": {
+    "添加已安装 Claude Code 或 Antigravity CLI 的 Linux 设备，通过 SSH 发起对话。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Add a Linux device with Claude Code or Antigravity installed to start conversations over SSH."
+            "value": "Add a Linux device with Claude Code or Antigravity CLI installed to start conversations over SSH."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "添加已安装 Claude Code 或 Antigravity 的 Linux 设备，通过 SSH 发起对话。"
+            "value": "添加已安装 Claude Code 或 Antigravity CLI 的 Linux 设备，通过 SSH 发起对话。"
           }
         }
       }

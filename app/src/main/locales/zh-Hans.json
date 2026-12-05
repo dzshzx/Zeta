@@ -110,11 +110,11 @@
   "@chatOccupantIdleOther": {
     "description": "「别处运行」卡片的说明：占着的是终端等，闲着。"
   },
-  "chatOccupantWaiting": "正在等待确认。接管后该确认将失效，需要让 Claude 重新执行这一步。",
+  "chatOccupantWaiting": "正在等待确认。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
   "@chatOccupantWaiting": {
     "description": "「别处运行」卡片的说明：那边在等确认，不知道等的是什么。"
   },
-  "chatOccupantWaitingFor": "正在等待确认：{what}。接管后该确认将失效，需要让 Claude 重新执行这一步。",
+  "chatOccupantWaitingFor": "正在等待确认：{what}。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
   "@chatOccupantWaitingFor": {
     "description": "「别处运行」卡片的说明：那边在等确认。what 是核心给的在等什么（原样）。",
     "placeholders": {
@@ -831,7 +831,7 @@
   "@chatNoLinuxEnv": {
     "description": "聊天页：手机上还没装 Debian 时的标题。"
   },
-  "chatNoLinuxEnvBody": "Claude Code 要在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。",
+  "chatNoLinuxEnvBody": "Zeta 需在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。",
   "@chatNoLinuxEnvBody": {
     "description": "聊天页：手机上还没装 Debian 时的说明，一句话。"
   },
@@ -1363,7 +1363,7 @@
   "@composerIntakeProblemsTitle": {
     "description": "分享、选附件时有东西没收下，说明原因的对话框标题。"
   },
-  "composerTooLargeAdvice": "将过大的文件复制到 Linux 会额外占用同等存储空间，Claude 也无法完整读取。如需让 Claude 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。",
+  "composerTooLargeAdvice": "将过大的文件复制到 Linux 会额外占用同等存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。",
   "@composerTooLargeAdvice": {
     "description": "有文件因为太大没收下时，对话框说明的最后一段。设置里的页面名和附件菜单的「输入路径」要和界面上一致。"
   },
@@ -1739,7 +1739,7 @@
       }
     }
   },
-  "composerLinuxPathNeedsRestart": "在 Linux 中的路径为 {path}，但当前对话的 Claude Code 在添加该共享文件夹之前启动，{hint}",
+  "composerLinuxPathNeedsRestart": "在 Linux 中的路径为 {path}，但当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}",
   "@composerLinuxPathNeedsRestart": {
     "description": "引用文件夹：目录已共享，但对话进程看不到它。hint 是 composerRestartHintIdle 或 composerRestartHintBusy。",
     "placeholders": {
@@ -1753,7 +1753,7 @@
       }
     }
   },
-  "composerStartedBeforeShare": "当前对话的 Claude Code 在添加该共享文件夹之前启动，{hint}",
+  "composerStartedBeforeShare": "当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}",
   "@composerStartedBeforeShare": {
     "description": "引用路径：路径在共享文件夹里，但对话进程看不到它。hint 同上。",
     "placeholders": {
@@ -1781,7 +1781,7 @@
       }
     }
   },
-  "composerNeedsShare": "Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取。",
+  "composerNeedsShare": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取。",
   "@composerNeedsShare": {
     "description": "引用文件夹：目录要先共享；对话进程还没起来。",
     "placeholders": {
@@ -1791,7 +1791,7 @@
       }
     }
   },
-  "composerNeedsShareRestart": "Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取；当前对话的 Claude Code 将重启一次（对话内容不变）。",
+  "composerNeedsShareRestart": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；当前对话的 Zeta 进程将重启一次（对话内容不变）。",
   "@composerNeedsShareRestart": {
     "description": "引用文件夹：目录要先共享，对话闲着，会重启一次。",
     "placeholders": {
@@ -1801,7 +1801,7 @@
       }
     }
   },
-  "composerNeedsShareWait": "Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取；需等待本轮结束并重启当前对话的 Claude Code 后才能访问。",
+  "composerNeedsShareWait": "Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；需等待本轮结束并重启当前对话的 Zeta 进程后才能访问。",
   "@composerNeedsShareWait": {
     "description": "引用文件夹：目录要先共享，这一轮还在进行。",
     "placeholders": {
@@ -1815,7 +1815,7 @@
   "@composerNotRun": {
     "description": "让核心换成看得到新挂载的那个时出了错、又没有具体原因时的兜底说明。"
   },
-  "composerRenewFailed": "未能让 Claude 访问新的共享文件夹：{reason}",
+  "composerRenewFailed": "未能让 Zeta 访问新的共享文件夹：{reason}",
   "@composerRenewFailed": {
     "description": "引用文件夹、路径：重启对话进程换核心没成。",
     "placeholders": {
@@ -1855,11 +1855,11 @@
   "@composerAttachLinuxPathTitle": {
     "description": "引用路径对话框的标题：对话在手机上。"
   },
-  "composerAttachPathRemoteSummary": "输入该设备上文件或文件夹的绝对路径，Claude 将直接读取。",
+  "composerAttachPathRemoteSummary": "输入该设备上文件或文件夹的绝对路径，Zeta 将直接读取。",
   "@composerAttachPathRemoteSummary": {
     "description": "引用路径对话框的说明：远程设备。"
   },
-  "composerAttachPathLocalSummary": "输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。",
+  "composerAttachPathLocalSummary": "输入 Linux 环境中文件或文件夹的绝对路径，Zeta 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。",
   "@composerAttachPathLocalSummary": {
     "description": "引用路径对话框的说明：手机上的 Linux 环境。",
     "placeholders": {
@@ -2704,7 +2704,7 @@
       }
     }
   },
-  "schedulePromptMissing": "请输入要交给 Claude 执行的指令",
+  "schedulePromptMissing": "请输入要交给 Zeta 执行的指令",
   "@schedulePromptMissing": {
     "description": "定时任务不能保存的原因：没写指令。"
   },
@@ -3022,7 +3022,7 @@
   "@coreStorageZetaFilesTitle": {
     "description": "存储页能清理的一类：发给 Claude 的文件在 Linux 环境里的副本。"
   },
-  "coreStorageZetaFilesWhat": "发送给 Claude 的文件在 Linux 环境中的副本",
+  "coreStorageZetaFilesWhat": "发送给 Zeta 的文件在 Linux 环境中的副本",
   "@coreStorageZetaFilesWhat": {
     "description": "存储页确认框「删除：」后面：附件删什么。不带句号。"
   },
@@ -3034,7 +3034,7 @@
   "@coreStorageZetaHostsTitle": {
     "description": "存储页能清理的一类：后台对话里进程已结束的输出记录。"
   },
-  "coreStorageZetaHostsWhat": "后台对话输出记录中对应 Claude Code 进程已结束的文件（对话内容保存在对话记录中，不受影响）",
+  "coreStorageZetaHostsWhat": "后台对话输出记录中对应 Zeta 进程已结束的文件（对话内容保存在对话记录中，不受影响）",
   "@coreStorageZetaHostsWhat": {
     "description": "存储页确认框「删除：」后面。不带句号。"
   },
@@ -3364,11 +3364,11 @@
   "@coreChannelUpdate": {
     "description": "通知渠道名：有新版本时的提醒。"
   },
-  "coreStatusWorking": "Claude 正在工作",
+  "coreStatusWorking": "Zeta 正在工作",
   "@coreStatusWorking": {
     "description": "常驻通知的标题：有对话在跑。"
   },
-  "coreStatusHolding": "Claude 对话保持中",
+  "coreStatusHolding": "Zeta 对话保持中",
   "@coreStatusHolding": {
     "description": "常驻通知的标题：没有对话在跑，但会话还开着。"
   },
@@ -3898,11 +3898,11 @@
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
   },
-  "coreHandoffBusy": "对方端的 Claude Code 正忙，本轮结束后即可接管。",
+  "coreHandoffBusy": "对方端的 Zeta 正忙，本轮结束后即可接管。",
   "@coreHandoffBusy": {
     "description": "点「接管」时，占着会话的那个 Claude Code 正在回答。 ¦"
   },
-  "coreHandoffStuck": "对方的 Claude Code 没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。",
+  "coreHandoffStuck": "对方的 Zeta 进程没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。",
   "@coreHandoffStuck": {
     "description": "点「接管」后占着会话的那个 Claude Code 没退出；「结束对话」是聊天页右上角菜单里的那一项。 ¦"
   },
@@ -3916,7 +3916,7 @@
       }
     }
   },
-  "coreCwdNoticeLocal": "Claude Code 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
+  "coreCwdNoticeLocal": "Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeLocal": {
     "description": "手机本机的工作目录进不去时聊天页上的提示。",
     "placeholders": {
@@ -3926,7 +3926,7 @@
       }
     }
   },
-  "coreCwdNoticeRemote": "Claude Code 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
+  "coreCwdNoticeRemote": "Zeta 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeRemote": {
     "description": "远程设备上的工作目录进不去时聊天页上的提示。",
     "placeholders": {
@@ -4616,7 +4616,7 @@
       }
     }
   },
-  "coreSessionsEndElsewhereFailed": "结束别处的 Claude Code 失败：{error}",
+  "coreSessionsEndElsewhereFailed": "结束别处的 Zeta 进程失败：{error}",
   "@coreSessionsEndElsewhereFailed": {
     "description": "结束 Zeta 之外占着会话的 Claude Code 失败（toast）。",
     "placeholders": {
@@ -4911,7 +4911,7 @@
   "@setupInstallDebian": {
     "description": "Linux 环境页的安装入口和安装向导页的标题。"
   },
-  "setupInstallPitch": "含常用工具和 Claude Code，约占 1 GB",
+  "setupInstallPitch": "含常用工具与 Claude Code 或 Antigravity CLI，约占 1 GB",
   "@setupInstallPitch": {
     "description": "Linux 环境页安装入口的说明。"
   },
@@ -5131,7 +5131,7 @@
   "@setupUserNameHint": {
     "description": "改用户名输入框的说明。"
   },
-  "setupUserNameSummary": "Claude Code 以这个 Linux 用户的身份运行",
+  "setupUserNameSummary": "Zeta 以这个 Linux 用户的身份运行",
   "@setupUserNameSummary": {
     "description": "安装向导「用户名」一行的说明。"
   },
@@ -5139,7 +5139,7 @@
   "@setupInstallPrepare": {
     "description": "安装向导第一组的标题。"
   },
-  "setupInstallPrepareFooter": "先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。",
+  "setupInstallPrepareFooter": "先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code 或 Antigravity CLI，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。",
   "@setupInstallPrepareFooter": {
     "description": "安装向导「准备」一组下面的说明。"
   },
@@ -5651,7 +5651,7 @@
   "@setupClaudeConflictTitle": {
     "description": "编辑 CLAUDE.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。"
   },
-  "setupClaudeConflictSummary": "编辑期间该文件已被修改，可能是 Claude 在对话中更新过。继续保存将用当前内容覆盖。",
+  "setupClaudeConflictSummary": "编辑期间该文件已被修改，可能是 Zeta 在对话中更新过。继续保存将用当前内容覆盖。",
   "@setupClaudeConflictSummary": {
     "description": "文件冲突确认框的说明。"
   },
@@ -5964,7 +5964,7 @@
   "@setupSkillsInstalled": {
     "description": "导入 Skill 后告知框的标题。"
   },
-  "setupSkillsInstalledOn": "「{name}」已安装，Claude 会按需调用。",
+  "setupSkillsInstalledOn": "「{name}」已安装，Zeta 会按需调用。",
   "@setupSkillsInstalledOn": {
     "description": "导入 Skill 后告知框的说明。",
     "placeholders": {
@@ -5982,7 +5982,7 @@
       }
     }
   },
-  "setupSkillsNotSkill": "该文件夹中缺少 SKILL.md，Claude Code 不会将其识别为 Skill。",
+  "setupSkillsNotSkill": "该文件夹中缺少 SKILL.md，Zeta 不会将其识别为 Skill。",
   "@setupSkillsNotSkill": {
     "description": "Skill 说明对话框：文件夹里没有 SKILL.md。"
   },
@@ -6160,7 +6160,7 @@
   "@setupAgentsWhen": {
     "description": "编辑 Subagent 页「什么时候用」（description）一组的标题。"
   },
-  "setupAgentsWhenFooter": "Claude 会依据此描述决定是否调用它，请写明其适用任务与专长。",
+  "setupAgentsWhenFooter": "Zeta 会依据此描述决定是否调用它，请写明其适用任务与专长。",
   "@setupAgentsWhenFooter": {
     "description": "「什么时候用」一组下面的说明。"
   },
@@ -6617,7 +6617,7 @@
   "@setupToolPermPhone": {
     "description": "工具权限页「手机工具」一组的标题。"
   },
-  "setupToolPermPhoneOff": "手机操作当前已关闭，Claude 无法使用这些工具。",
+  "setupToolPermPhoneOff": "手机操作当前已关闭，Zeta 无法使用这些工具。",
   "@setupToolPermPhoneOff": {
     "description": "「手机工具」一组下面的说明：设置里手机操作关着。"
   },
@@ -6650,7 +6650,7 @@
   "@setupToolPermEditMenu": {
     "description": "规则一行菜单里的编辑项。"
   },
-  "setupToolPermMalformed": "括号不配对，Claude Code 无法识别此规则",
+  "setupToolPermMalformed": "括号不配对，Zeta 无法识别此规则",
   "@setupToolPermMalformed": {
     "description": "规则一行的说明：写法不对。"
   },
@@ -6739,15 +6739,15 @@
       }
     }
   },
-  "setupToolPermNoToolsWarning": "关闭后，Claude 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。",
+  "setupToolPermNoToolsWarning": "关闭后，Zeta 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。",
   "@setupToolPermNoToolsWarning": {
     "description": "关闭全部内置工具时确认框说明的最后一段。"
   },
-  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
   "@setupRemoteAddFooter": {
     "description": "添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。"
   },
-  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
   "@setupRemoteAddFooterDirect": {
     "description": "添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。"
   },
@@ -6940,7 +6940,7 @@
       }
     }
   },
-  "setupRemoteRemoveSummary": "仅使 Zeta 停止连接此设备，远程设备上的对话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。",
+  "setupRemoteRemoveSummary": "仅使 Zeta 停止连接此设备，远程设备上的对话记录和工具配置不受影响；当前打开的对话将会断开。",
   "@setupRemoteRemoveSummary": {
     "description": "删掉远程设备的确认框说明。"
   },
@@ -7099,15 +7099,15 @@
   "@browserReload": {
     "description": "浏览器页刷新按钮的无障碍说明。"
   },
-  "browserEmpty": "尚未打开网页\nClaude 使用浏览器时，页面会显示在这里；你也可以在上方输入网址",
+  "browserEmpty": "尚未打开网页\nZeta 使用浏览器时，页面会显示在这里；你也可以在上方输入网址",
   "@browserEmpty": {
     "description": "浏览器页没有网页时中间的两行字。"
   },
-  "browserUserControlling": "你正在操作，Claude 等待中",
+  "browserUserControlling": "你正在操作，Zeta 等待中",
   "@browserUserControlling": {
     "description": "浏览器页下方的条：用户接管了页面，Claude 暂停。"
   },
-  "browserClaudeActing": "Claude 正在操作：{action}",
+  "browserClaudeActing": "Zeta 正在操作：{action}",
   "@browserClaudeActing": {
     "description": "浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。",
     "placeholders": {
@@ -7116,7 +7116,7 @@
       }
     }
   },
-  "browserHandBack": "交还 Claude",
+  "browserHandBack": "交还 Zeta",
   "@browserHandBack": {
     "description": "浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。"
   },
@@ -7495,7 +7495,7 @@
   "@phoneToolEditCalendar": {
     "description": "设置「工具权限」页上手机工具 edit_calendar 的名字，手机宽度下一行要放得下。"
   },
-  "phoneToolCreateScheduledTask": "新建定时任务，到时间自动让 Claude 执行",
+  "phoneToolCreateScheduledTask": "新建定时任务，到时间自动让 Zeta 执行",
   "@phoneToolCreateScheduledTask": {
     "description": "设置「工具权限」页上手机工具 create_scheduled_task 的名字，手机宽度下一行要放得下。"
   },
@@ -8445,7 +8445,7 @@
   "@commonFollowSystem": {
     "description": "选项：跟随系统的设置（深浅色等）。选界面语言另用 settingsLanguageSystem。"
   },
-  "commonFollowClaudeCode": "跟随 Claude Code",
+  "commonFollowClaudeCode": "跟随工具默认",
   "@commonFollowClaudeCode": {
     "description": "选项：不另设，用 Claude Code 自己的默认值。"
   },
@@ -8679,7 +8679,7 @@
   "@settingsPermLinuxSignIn": {
     "description": "Linux 环境一项的说明（手机上新对话默认用的工具没登录时）。{tool} 为命令行工具简称。"
   },
-  "settingsPermA11yReady": "Claude 读屏与点按均依赖此服务",
+  "settingsPermA11yReady": "Zeta 读屏与点按均依赖此服务",
   "@settingsPermA11yReady": {
     "description": "无障碍服务一项的说明（连着时）。"
   },
@@ -8691,7 +8691,7 @@
   "@settingsPermA11yReconnect": {
     "description": "无障碍服务一项的说明（开着却没连上时）。"
   },
-  "settingsPermA11yAuto": "Claude 需要时会自动开启",
+  "settingsPermA11yAuto": "Zeta 需要时会自动开启",
   "@settingsPermA11yAuto": {
     "description": "无障碍服务一项的说明（有 root、没开时）。"
   },
@@ -8715,11 +8715,11 @@
   "@settingsPermNotificationsBlocked": {
     "description": "通知一项的说明：被关掉的通知类别，{channels} 是用 settingsPermListSeparator 连起来的类别名。"
   },
-  "settingsPermHistoryOn": "Claude 可查看已清除的通知",
+  "settingsPermHistoryOn": "Zeta 可查看已清除的通知",
   "@settingsPermHistoryOn": {
     "description": "通知历史一项的说明（开着时）。"
   },
-  "settingsPermHistoryOff": "开启后 Claude 可查看已清除的通知",
+  "settingsPermHistoryOff": "开启后 Zeta 可查看已清除的通知",
   "@settingsPermHistoryOff": {
     "description": "通知历史一项的说明（关着时）。"
   },
@@ -8743,11 +8743,11 @@
   "@settingsPermMicSummary": {
     "description": "麦克风一项的说明。"
   },
-  "settingsPermHealthOn": "Claude 可读取步数、睡眠等数据（只读）",
+  "settingsPermHealthOn": "Zeta 可读取步数、睡眠等数据（只读）",
   "@settingsPermHealthOn": {
     "description": "健康数据一项的说明（已授权时）。"
   },
-  "settingsPermHealthOff": "授权后 Claude 可读取步数、睡眠等数据",
+  "settingsPermHealthOff": "授权后 Zeta 可读取步数、睡眠等数据",
   "@settingsPermHealthOff": {
     "description": "健康数据一项的说明（未授权时）。"
   },
@@ -8763,11 +8763,11 @@
   "@settingsPermBgStartBlocked": {
     "description": "后台弹出界面一项的说明（未允许、没有 root 时）。"
   },
-  "settingsPhoneFooter": "「让 Claude 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Claude 会将应用移至主屏。",
+  "settingsPhoneFooter": "「让 Zeta 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Zeta 会将应用移至主屏。",
   "@settingsPhoneFooter": {
     "description": "手机操作页第一组下面的说明。"
   },
-  "settingsPhoneTools": "让 Claude 操作手机",
+  "settingsPhoneTools": "让 Zeta 操作手机",
   "@settingsPhoneTools": {
     "description": "手机操作页的开关：把手机工具交给 Claude。"
   },
@@ -8779,11 +8779,11 @@
   "@settingsPhoneAgentDisplay": {
     "description": "手机操作页的开关：Claude 打开的应用放在看不见的后台屏幕上。"
   },
-  "settingsPhoneAgentDisplaySummary": "Claude 打开的应用不会占用主屏幕",
+  "settingsPhoneAgentDisplaySummary": "Zeta 打开的应用不会占用主屏幕",
   "@settingsPhoneAgentDisplaySummary": {
     "description": "「在后台屏幕上操作」开关的说明。"
   },
-  "settingsPhoneA11yFooter": "Claude 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Claude 需要时会自动开启。",
+  "settingsPhoneA11yFooter": "Zeta 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Zeta 需要时会自动开启。",
   "@settingsPhoneA11yFooter": {
     "description": "手机操作页「无障碍服务」一组下面的说明。"
   },
@@ -8984,7 +8984,7 @@
   "@settingsHostConfigFooter": {
     "description": "设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。"
   },
-  "settingsHostLinuxFooter": "手机端的 Claude Code 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及 Claude Code 的版本和登录状态。",
+  "settingsHostLinuxFooter": "手机端的 Claude Code 或 Antigravity CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。",
   "@settingsHostLinuxFooter": {
     "description": "手机的设备页「设备」一组下面的说明。"
   },
@@ -9317,7 +9317,7 @@
   "@settingsBackupTitle": {
     "description": "设置里「备份与恢复」页的标题。"
   },
-  "settingsBackupFooter": "不含 Claude Code 的配置、对话和登录状态，也不含定时任务和通知触发的运行记录。",
+  "settingsBackupFooter": "不含命令行工具的配置、对话和登录状态，也不含定时任务和通知触发的运行记录。",
   "@settingsBackupFooter": {
     "description": "「备份与恢复」页那一组下面的说明。"
   },
@@ -9491,7 +9491,7 @@
   "@notifyProblemWindow": {
     "description": "通知触发规则不能保存的原因。"
   },
-  "notifyProblemPrompt": "请输入要让 Claude 执行的指令",
+  "notifyProblemPrompt": "请输入要让 Zeta 执行的指令",
   "@notifyProblemPrompt": {
     "description": "通知触发规则不能保存的原因：指令是空的。"
   },
@@ -9556,7 +9556,7 @@
   "@notifyListFooter": {
     "description": "「通知触发」页规则列表下面的说明。"
   },
-  "notifyPromptFooter": "可使用 {title}、{text}、{app} 引用通知标题、正文和应用名；若未使用，通知内容不会发送给 Claude。",
+  "notifyPromptFooter": "可使用 {title}、{text}、{app} 引用通知标题、正文和应用名；若未使用，通知内容不会发送给 Zeta。",
   "@notifyPromptFooter": {
     "description": "通知触发规则「指令」下面的说明。三个参数是原样显示的占位符「{title}」「{text}」「{app}」。",
     "placeholders": {
@@ -9707,7 +9707,7 @@
       }
     }
   },
-  "notifyRiskyTitle": "验证码等敏感内容也会发送给 Claude",
+  "notifyRiskyTitle": "验证码等敏感内容也会发送给 Zeta",
   "@notifyRiskyTitle": {
     "description": "指令用了占位符时的警告行标题。"
   },
@@ -9727,7 +9727,7 @@
   "@notifySampleApp": {
     "description": "「发给 Claude 的样子」预览里没选应用时的应用名。"
   },
-  "notifyPreviewHeader": "发送给 Claude 的内容预览",
+  "notifyPreviewHeader": "发送给 Zeta 的内容预览",
   "@notifyPreviewHeader": {
     "description": "规则编辑页预览那一组的标题。"
   },
@@ -9756,7 +9756,7 @@
       }
     }
   },
-  "notifyRunFooter": "外部通知可能被用于诱导 Claude，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。",
+  "notifyRunFooter": "外部通知可能被用于诱导 Zeta，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。",
   "@notifyRunFooter": {
     "description": "「运行方式」一组下面的说明。"
   },
@@ -9980,7 +9980,7 @@
   "@settingsScheduleRunGroup": {
     "description": "编辑定时任务页一组的标题：工作目录、模型、权限模式、开不开新对话。"
   },
-  "settingsScheduleRunFooter": "后台运行时无人值守。默认的「自动判断」由 Claude Code 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。",
+  "settingsScheduleRunFooter": "后台运行时无人值守。默认的「自动判断」由 Zeta 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。",
   "@settingsScheduleRunFooter": {
     "description": "「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。"
   },
@@ -10069,7 +10069,7 @@
   "@settingsScheduleOnlyOnChange": {
     "description": "「提醒」一组的开关。"
   },
-  "settingsScheduleOnlyOnChangeNoTools": "手机工具已关闭，Claude 无法上报，仍会正常提醒",
+  "settingsScheduleOnlyOnChangeNoTools": "手机工具已关闭，Zeta 无法上报，仍会正常提醒",
   "@settingsScheduleOnlyOnChangeNoTools": {
     "description": "「只在有变化时提醒」开着但手机工具关着时的摘要。"
   },
@@ -10081,7 +10081,7 @@
   "@settingsScheduleOnlyOnChangeOff": {
     "description": "「只在有变化时提醒」关着时的摘要。"
   },
-  "settingsScheduleOnlyOnChangeFooter": "开启后，Claude 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。",
+  "settingsScheduleOnlyOnChangeFooter": "开启后，Zeta 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。",
   "@settingsScheduleOnlyOnChangeFooter": {
     "description": "「提醒」一组下面的说明。"
   },
@@ -11957,7 +11957,7 @@
   "@setupImageMaintain": {
     "description": "磁盘镜像页第二组的标题。"
   },
-  "setupImageMaintainFooter": "调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Claude Code、SSH 服务等），完成后会自动重启。",
+  "setupImageMaintainFooter": "调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Zeta 对话进程、SSH 服务等），完成后会自动重启。",
   "@setupImageMaintainFooter": {
     "description": "「维护」一组下面的说明。"
   },
@@ -12005,7 +12005,7 @@
   "@setupImageCheckTitle": {
     "description": "检查并修复的确认框标题。"
   },
-  "setupImageCheckConfirm": "操作前需先停止 Debian 中的全部程序（包括 Claude Code 与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。",
+  "setupImageCheckConfirm": "操作前需先停止 Debian 中的全部程序（包括 Zeta 对话进程与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。",
   "@setupImageCheckConfirm": {
     "description": "检查并修复的确认框说明。"
   },

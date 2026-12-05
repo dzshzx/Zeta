@@ -898,13 +898,13 @@ func (msgs Messages) PromptMcpForm(server string) string {
 	return Catalog.Format(msgs.locale, "promptMcpForm", map[string]any{"server": server})
 }
 
-// PromptPlan says "Claude 已提交计划，等待审批"
+// PromptPlan says "Zeta 已提交计划，等待审批"
 // in the language the app shows.
 //
 // 等你回应的通知：计划审批。
 func PromptPlan() string { return In(i18n.Locale()).PromptPlan() }
 
-// PromptPlan says "Claude 已提交计划，等待审批"
+// PromptPlan says "Zeta 已提交计划，等待审批"
 // in the language of msgs.
 //
 // 等你回应的通知：计划审批。
@@ -912,13 +912,13 @@ func (msgs Messages) PromptPlan() string {
 	return Catalog.Format(msgs.locale, "promptPlan", nil)
 }
 
-// PromptQuestion says "Claude 有问题要问你"
+// PromptQuestion says "Zeta 有问题要问你"
 // in the language the app shows.
 //
 // 等你回应的通知：Claude 提问（AskUserQuestion）。
 func PromptQuestion() string { return In(i18n.Locale()).PromptQuestion() }
 
-// PromptQuestion says "Claude 有问题要问你"
+// PromptQuestion says "Zeta 有问题要问你"
 // in the language of msgs.
 //
 // 等你回应的通知：Claude 提问（AskUserQuestion）。
@@ -926,13 +926,13 @@ func (msgs Messages) PromptQuestion() string {
 	return Catalog.Format(msgs.locale, "promptQuestion", nil)
 }
 
-// PromptTool says "Claude 请求使用 {tool}"
+// PromptTool says "Zeta 请求使用 {tool}"
 // in the language the app shows.
 //
 // 等你回应的通知：工具确认，tool 是工具名。
 func PromptTool(tool string) string { return In(i18n.Locale()).PromptTool(tool) }
 
-// PromptTool says "Claude 请求使用 {tool}"
+// PromptTool says "Zeta 请求使用 {tool}"
 // in the language of msgs.
 //
 // 等你回应的通知：工具确认，tool 是工具名。
@@ -1148,13 +1148,13 @@ func (msgs Messages) ErrConvNotOpen() string {
 	return Catalog.Format(msgs.locale, "errConvNotOpen", nil)
 }
 
-// ErrConvBlocked says "该对话正被其他位置的 Claude Code 占用，请先接管对话"
+// ErrConvBlocked says "该对话正被其他位置的 Zeta 占用，请先接管对话"
 // in the language the app shows.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
 func ErrConvBlocked() string { return In(i18n.Locale()).ErrConvBlocked() }
 
-// ErrConvBlocked says "该对话正被其他位置的 Claude Code 占用，请先接管对话"
+// ErrConvBlocked says "该对话正被其他位置的 Zeta 占用，请先接管对话"
 // in the language of msgs.
 //
 // 出错应答：发消息时会话正被别处的 Claude Code 占着。
@@ -1176,13 +1176,13 @@ func (msgs Messages) ErrHistoryLoading() string {
 	return Catalog.Format(msgs.locale, "errHistoryLoading", nil)
 }
 
-// ErrClaudeNoAnswer says "等待 30 秒后 Claude Code 仍无响应"
+// ErrClaudeNoAnswer says "等待 30 秒后 Zeta 仍无响应"
 // in the language the app shows.
 //
 // 出错应答：等 Claude Code 的控制应答超时。
 func ErrClaudeNoAnswer() string { return In(i18n.Locale()).ErrClaudeNoAnswer() }
 
-// ErrClaudeNoAnswer says "等待 30 秒后 Claude Code 仍无响应"
+// ErrClaudeNoAnswer says "等待 30 秒后 Zeta 仍无响应"
 // in the language of msgs.
 //
 // 出错应答：等 Claude Code 的控制应答超时。
@@ -1190,13 +1190,13 @@ func (msgs Messages) ErrClaudeNoAnswer() string {
 	return Catalog.Format(msgs.locale, "errClaudeNoAnswer", nil)
 }
 
-// ErrNoProcess says "该对话没有运行中的 Claude Code 进程"
+// ErrNoProcess says "该对话没有运行中的 Zeta 进程"
 // in the language the app shows.
 //
 // 出错应答：要问额度等时对话没有进程。
 func ErrNoProcess() string { return In(i18n.Locale()).ErrNoProcess() }
 
-// ErrNoProcess says "该对话没有运行中的 Claude Code 进程"
+// ErrNoProcess says "该对话没有运行中的 Zeta 进程"
 // in the language of msgs.
 //
 // 出错应答：要问额度等时对话没有进程。
@@ -1204,14 +1204,14 @@ func (msgs Messages) ErrNoProcess() string {
 	return Catalog.Format(msgs.locale, "errNoProcess", nil)
 }
 
-// ErrNoQuotaAnswer says "Claude Code 未返回额度信息：{detail}"
+// ErrNoQuotaAnswer says "Zeta 未返回额度信息：{detail}"
 // in the language the app shows.
 //
 // 出错应答：问额度时 Claude Code 答了出错，detail
 // 是原文。
 func ErrNoQuotaAnswer(detail string) string { return In(i18n.Locale()).ErrNoQuotaAnswer(detail) }
 
-// ErrNoQuotaAnswer says "Claude Code 未返回额度信息：{detail}"
+// ErrNoQuotaAnswer says "Zeta 未返回额度信息：{detail}"
 // in the language of msgs.
 //
 // 出错应答：问额度时 Claude Code 答了出错，detail
@@ -3040,13 +3040,13 @@ func (msgs Messages) CfgPermissionsInvalid(path string) string {
 	return Catalog.Format(msgs.locale, "cfgPermissionsInvalid", map[string]any{"path": path})
 }
 
-// CfgRuleChanged says "该规则已被修改（可能由 Claude 或在终端中修改），已重新读取"
+// CfgRuleChanged says "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取"
 // in the language the app shows.
 //
 // 工具权限页出错：规则在别处被改过。
 func CfgRuleChanged() string { return In(i18n.Locale()).CfgRuleChanged() }
 
-// CfgRuleChanged says "该规则已被修改（可能由 Claude 或在终端中修改），已重新读取"
+// CfgRuleChanged says "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取"
 // in the language of msgs.
 //
 // 工具权限页出错：规则在别处被改过。

@@ -25,7 +25,7 @@ class BulkMessageTest {
             )
         assertEquals(
             "添加到拒绝（2 条）：Bash、Read\n从允许中移除（1 条）：Bash(git push:*)\n从询问中移除（1 条）：Agent\n" +
-                "\n关闭后，Claude 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。",
+                "\n关闭后，Zeta 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。",
             bulkMessage(change, warnNoTools = true),
         )
         assertEquals(

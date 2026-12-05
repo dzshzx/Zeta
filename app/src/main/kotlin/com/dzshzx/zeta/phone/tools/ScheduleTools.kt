@@ -100,10 +100,10 @@ internal object ScheduleTools : PhoneToolGroup {
             tool(
                 CREATE,
                 { Strings.phoneToolCreateScheduledTask() },
-                "Schedule a prompt for Claude to run later in the background on this phone, once or repeatedly. At each run Zeta starts " +
+                "Schedule a prompt for Zeta to run later in the background on this phone, once or repeatedly. At each run Zeta starts " +
                     "a conversation with the prompt and notifies the user with the start of the answer. Times are the phone's local time " +
                     "(the Linux environment may use another time zone). " +
-                    "Nobody is there to approve tool calls: with the default permission_mode auto, Claude Code decides on each call itself; " +
+                    "Nobody is there to approve tool calls: with the default permission_mode auto, Zeta decides on each call itself; " +
                     "with default, a run stops at calls that need approval and notifies the user.",
             ) {
                 schema(required = listOf("name", "prompt", "repeat")) {
@@ -176,7 +176,7 @@ internal object ScheduleTools : PhoneToolGroup {
         prop(
             "prompt",
             "string",
-            "What to send to Claude at each run; write it so it stands on its own.",
+            "What to send to Zeta at each run; write it so it stands on its own.",
         )
         enumProp("repeat", REPEATS, "How often.")
         prop(
@@ -215,7 +215,7 @@ internal object ScheduleTools : PhoneToolGroup {
         prop(
             "model",
             "string",
-            "Model alias such as sonnet or opus; default is Claude Code's default model.",
+            "Model name or alias; default is the selected CLI tool's default model.",
         )
         enumProp(
             "permission_mode",

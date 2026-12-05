@@ -254,7 +254,7 @@ class NotifyRulesTest {
             "时段的开始和结束不能是同一时刻",
             NotifyRules.problem(ok.copy(window = TimeWindow(LocalTime.NOON, LocalTime.NOON))),
         )
-        assertEquals("请输入要让 Claude 执行的指令", NotifyRules.problem(ok.copy(prompt = "  ")))
+        assertEquals("请输入要让 Zeta 执行的指令", NotifyRules.problem(ok.copy(prompt = "  ")))
         assertEquals("工作目录须为 Linux 环境中的绝对路径", NotifyRules.problem(ok.copy(cwd = "relative")))
         assertEquals("冷却时间须在 1 分钟至 24 小时之间", NotifyRules.problem(ok.copy(cooldownMinutes = 0)))
         assertEquals("每日上限须在 1 至 100 次之间", NotifyRules.problem(ok.copy(dailyLimit = 0)))

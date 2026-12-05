@@ -227,7 +227,7 @@ func TestPermissionCardKeys(t *testing.T) {
 func TestPlanAndQuestionCards(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
-	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"1. 改登录页\n2. 跑测试"},"is_plan":true,"notice":"Claude 交来了计划，等你审批"}]`)
+	f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"ExitPlanMode","input":{"plan":"1. 改登录页\n2. 跑测试"},"is_plan":true,"notice":"Zeta 已提交计划，等待审批"}]`)
 	f.see(t, "按这个计划执行？", "改登录页", "跑测试", "批准，自动接受改动")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "继续完善"); !a.Disabled {
 		t.Error("没写要改什么也能继续完善")
