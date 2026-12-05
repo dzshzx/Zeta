@@ -12452,6 +12452,46 @@
   "@setupAgyHookReadOnly": {
     "description": "插件钩子的只读标记。"
   },
+  "setupAgyHookScopeUser": "用户级",
+  "@setupAgyHookScopeUser": {
+    "description": "钩子作用域分段选项卡：用户级。"
+  },
+  "setupAgyHookScopeProject": "项目级",
+  "@setupAgyHookScopeProject": {
+    "description": "钩子作用域分段选项卡：项目级。"
+  },
+  "setupAgyHookFieldName": "名称",
+  "@setupAgyHookFieldName": {
+    "description": "钩子编辑弹窗：名称字段标题。"
+  },
+  "setupAgyHookFieldNameHint": "例如 pre-tool-check",
+  "@setupAgyHookFieldNameHint": {
+    "description": "钩子编辑弹窗：名称字段占位提示。"
+  },
+  "setupAgyHookFieldEvent": "触发事件",
+  "@setupAgyHookFieldEvent": {
+    "description": "钩子编辑弹窗：触发事件下拉标题。"
+  },
+  "setupAgyHookFieldMatcher": "匹配规则",
+  "@setupAgyHookFieldMatcher": {
+    "description": "钩子编辑弹窗：匹配规则字段标题。"
+  },
+  "setupAgyHookFieldCommand": "执行命令",
+  "@setupAgyHookFieldCommand": {
+    "description": "钩子编辑弹窗：执行命令字段标题。"
+  },
+  "setupAgyHookFieldCommandHint": "例如 echo ok",
+  "@setupAgyHookFieldCommandHint": {
+    "description": "钩子编辑弹窗：执行命令字段占位提示。"
+  },
+  "setupAgyHookFieldTimeout": "超时（秒）",
+  "@setupAgyHookFieldTimeout": {
+    "description": "钩子编辑弹窗：超时秒数字段标题。"
+  },
+  "setupAgyHookOptionalHint": "可选",
+  "@setupAgyHookOptionalHint": {
+    "description": "钩子编辑弹窗：可选字段占位提示。"
+  },
   "setupAgySidecarsLoadFailed": "读取 Sidecars 失败",
   "@setupAgySidecarsLoadFailed": {
     "description": "读取 Sidecars 失败提示。"

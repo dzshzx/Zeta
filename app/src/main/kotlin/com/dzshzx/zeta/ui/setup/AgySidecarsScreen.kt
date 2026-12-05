@@ -2,7 +2,10 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyConfigCore
@@ -24,6 +27,7 @@ internal fun AgySidecarsScreen(
     val file = Harnesses.desc(harness).sidecarsFile
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val state = rememberConfigState<List<AgySidecar>>()
+    var busyKeys by remember { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(backend) {
         state.load(Strings.setupAgySidecarsLoadFailed()) { client.sidecars() }
@@ -35,7 +39,6 @@ internal fun AgySidecarsScreen(
         dialogs = { ConfigNoticeDialog(state.notice) { state.notice = null } },
     ) {
         val current = state.value
-        val working = state.working
         item(key = "sidecars") {
             PreferenceGroup(
                 title = "Sidecars",
@@ -52,17 +55,30 @@ internal fun AgySidecarsScreen(
                     else ->
                         current.forEach { sc ->
                             item(key = sc.id) {
+                                val busy = sc.id in busyKeys
                                 SwitchLoadingPreference(
                                     checked = sc.enabled,
                                     onCheckedChange = { on ->
-                                        state.change(key = sc.id) {
+                                        busyKeys = busyKeys + sc.id
+                                        state.change(
+                                            key = sc.id,
+                                            done = { busyKeys = busyKeys - sc.id },
+                                            onError = { problem ->
+                                                busyKeys = busyKeys - sc.id
+                                                state.notice =
+                                                    ConfigNotice(
+                                                        Strings.setupClaudeChangeFailed(),
+                                                        problem,
+                                                    )
+                                            },
+                                        ) {
                                             client.setSidecarEnabled(sc.id, on)
                                         }
                                     },
                                     title = sc.displayName,
                                     summary = sc.description.ifBlank { sc.id },
-                                    isLoading = state.isBusy(sc.id),
-                                    enabled = !working,
+                                    isLoading = busy,
+                                    enabled = !busy,
                                 )
                             }
                         }
