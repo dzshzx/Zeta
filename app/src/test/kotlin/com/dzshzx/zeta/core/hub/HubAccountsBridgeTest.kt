@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AccountsState
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -69,7 +68,7 @@ class HubAccountsBridgeTest {
     private val accountsBridges = mutableListOf<HubAccountsBridge>()
     private val configBridges = mutableListOf<HubConfigBridge>()
     private val servers = mutableListOf<TestSshServer>()
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -84,8 +83,8 @@ class HubAccountsBridgeTest {
         accountsBridges.clear()
         configBridges.forEach { runCatching { it.close() } }
         configBridges.clear()
-        platforms.forEach { runCatching { it.shutdownHub() } }
-        platforms.clear()
+        hubs.forEach { runCatching { it.shutdownHub() } }
+        hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -105,17 +104,14 @@ class HubAccountsBridgeTest {
             )
             .also(clients::add)
 
-    private fun newOfflineHub(): ConversationHub {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(platforms::add)
-        return ConversationHub(platform)
-    }
+    private fun newOfflineHub(): ConversationHub =
+        ConversationHub(
+                context = app,
+                keyFactory = { key },
+                keyStore = MemorySshKeyStore(),
+                attachHubBridges = false,
+            )
+            .also(hubs::add)
 
     private fun seedAccountAndQuota(home: File, uuid: String, email: String) {
         val dollar = '$'

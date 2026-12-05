@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.hub
 
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
@@ -33,11 +32,11 @@ import org.junit.Test
  */
 class UpgradeFixtureTest : ShotTest() {
     private val fixture = File("../hub/settings/testdata/upgrade-v0.7.35")
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @After
     fun tearDown() {
-        platforms.forEach { runCatching { it.shutdownHub() } }
+        hubs.forEach { runCatching { it.shutdownHub() } }
     }
 
     @Test
@@ -48,15 +47,14 @@ class UpgradeFixtureTest : ShotTest() {
             .copyTo(File(app.dataDir, "shared_prefs/${Settings.FILE}.xml"))
         File(fixture, "files").copyRecursively(app.filesDir)
 
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { SshKey.generate("zeta-upgrade-test") },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = ::hubBinary,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
 
         // Android 自己的设置
         val env = hub.settings.env!!
@@ -68,7 +66,7 @@ class UpgradeFixtureTest : ShotTest() {
         assertEquals("/workspace", env.defaultCwd)
         assertFalse(hub.settings.keepScreenOn)
 
-        assertTrue(platform.zetaHub.start() > 0L)
+        assertTrue(hub.zetaHub.start() > 0L)
 
         // 设备清单
         awaitMain { hub.remoteHost("r-upgrade") != null }

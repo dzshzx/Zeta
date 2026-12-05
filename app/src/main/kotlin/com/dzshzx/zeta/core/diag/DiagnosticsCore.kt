@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SetupState
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.i18n.Strings
 import java.io.OutputStream

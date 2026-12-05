@@ -2,14 +2,14 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.FocusCoordinator
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.HubPlatform
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionSummary
@@ -80,7 +80,7 @@ class HubConversationBridgeTest {
     private val bridges = mutableListOf<HubConversationBridge>()
     private val sessionBridges = mutableListOf<HubSessionBridge>()
     private val servers = mutableListOf<TestSshServer>()
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -95,8 +95,8 @@ class HubConversationBridgeTest {
         sessionBridges.clear()
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
-        platforms.forEach { runCatching { it.shutdownHub() } }
-        platforms.clear()
+        hubs.forEach { runCatching { it.shutdownHub() } }
+        hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -191,6 +191,16 @@ class HubConversationBridgeTest {
         override fun detach() = Unit
     }
 
+    private class FixedPhoneRegistry(private val phone: PhoneSession) : PhoneRegistry {
+        override fun phoneFor(key: String, backend: String): PhoneSession = phone
+
+        override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+        override fun prune(ids: Set<String>) = Unit
+
+        override fun dropExcept(kept: Set<PhoneSession>) = Unit
+    }
+
     private class TestEnv(
         val hub: ConversationHub,
         val client: ZetaHubClient,
@@ -255,32 +265,18 @@ class HubConversationBridgeTest {
         val alerts = RecordingAlerts()
         val phoneCalls = CopyOnWriteArrayList<String>()
         val fakePhone = FakePhoneSession(phoneCalls)
-        val basePlatform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
+                    turnEventsOverride = alerts,
+                    phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
+                    focusCoordinator = FocusCoordinator(),
+                    syncActivity = {},
                 )
-                .also(platforms::add)
-        val wrappedPlatform =
-            object : HubPlatform by basePlatform {
-                override val alerts: TurnEvents = alerts
-
-                override fun phoneFor(key: String, backend: String): PhoneSession = fakePhone
-
-                override fun attachConversation(conversation: Conversation): Any? = null
-
-                override fun activityChanged() = Unit
-
-                override fun rekeyPhone(phone: PhoneSession, from: String, to: String) = Unit
-
-                override fun prunePhones(ids: Set<String>) = Unit
-
-                override fun dropPhones(kept: Set<PhoneSession>) = Unit
-            }
-
-        val hub = ConversationHub(wrappedPlatform)
+                .also(hubs::add)
         hub.updateRemoteHosts(allHosts)
         hub.selectBackend(host.id)
         hub.settings.phoneTools = true
@@ -827,31 +823,18 @@ class HubConversationBridgeTest {
         val alerts = RecordingAlerts()
         val phoneCalls = CopyOnWriteArrayList<String>()
         val fakePhone = FakePhoneSession(phoneCalls)
-        val basePlatform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
+                    turnEventsOverride = alerts,
+                    phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
+                    focusCoordinator = FocusCoordinator(),
+                    syncActivity = {},
                 )
-                .also(platforms::add)
-        val wrappedPlatform =
-            object : HubPlatform by basePlatform {
-                override val alerts: TurnEvents = alerts
-
-                override fun phoneFor(key: String, backend: String): PhoneSession = fakePhone
-
-                override fun attachConversation(conversation: Conversation): Any? = null
-
-                override fun activityChanged() = Unit
-
-                override fun rekeyPhone(phone: PhoneSession, from: String, to: String) = Unit
-
-                override fun prunePhones(ids: Set<String>) = Unit
-
-                override fun dropPhones(kept: Set<PhoneSession>) = Unit
-            }
-        val hub = ConversationHub(wrappedPlatform)
+                .also(hubs::add)
         hub.updateRemoteHosts(listOf(host))
         hub.selectBackend(host.id)
         val client =

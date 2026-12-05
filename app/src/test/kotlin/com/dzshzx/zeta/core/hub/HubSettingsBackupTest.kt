@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -57,7 +56,7 @@ class HubSettingsBackupTest {
         get() = tempDirRule.file
 
     private lateinit var key: SshKey
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -68,24 +67,23 @@ class HubSettingsBackupTest {
 
     @After
     fun tearDown() {
-        platforms.forEach { runCatching { it.shutdownHub() } }
-        platforms.clear()
+        hubs.forEach { runCatching { it.shutdownHub() } }
+        hubs.clear()
     }
 
     @Test
     fun hubPrefsSortAndBackupRoundTripThroughRealZetaHubWithoutWritingHubKeysToZetaXml() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = ::hubBinary,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         hub.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
-        assertTrue(platform.zetaHub.start() > 0L)
+        assertTrue(hub.zetaHub.start() > 0L)
 
         // 1. 修改归属中枢的设置与排序：落盘进 files/hub/zeta.json，不写进 zeta.xml（dark 除外，仅单向首帧缓存）
         hub.setDarkTheme(true)
@@ -105,7 +103,7 @@ class HubSettingsBackupTest {
         assertTrue(hub.sessionList.bridge!!.importPins(listOf(pinUuid)))
         hub.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展"))).getOrThrow()
         hub.settings.keepScreenOn = false
-        platform.flushHubSync()
+        hub.flushHubSync()
 
         val xmlAll = app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE).all
         assertEquals(true, xmlAll["dark"])
@@ -139,7 +137,7 @@ class HubSettingsBackupTest {
         assertTrue(hub.sessionList.bridge!!.importPins(emptyList()))
         hub.prompts.replace(emptyList()).getOrThrow()
         hub.settings.keepScreenOn = true
-        platform.flushHubSync()
+        hub.flushHubSync()
         assertNull("清空 dark 后冷启动首帧缓存也应清除", hub.settings.darkThemeCache)
 
         val plan = SettingsBackup.plan(parsed, backupSnapshot(hub))
@@ -224,15 +222,14 @@ class HubSettingsBackupTest {
         assertEquals(3, ScheduleStore.load(app).size)
         assertEquals(3, NotifyRuleStore.load(app).size)
 
-        val platform =
-            AndroidHubPlatform(
-                    app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         // 离线启动时无远程设备，残留定时任务与通知规则均被清理
         assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })
         assertEquals(listOf("n-local"), NotifyRuleStore.load(app).map { it.id })
@@ -252,15 +249,14 @@ class HubSettingsBackupTest {
 
     @Test
     fun cwdProblemChecksViaComposerBridgeWithoutMutatingDefaultCwd() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = { File(tempDir, "missing-hub-bin") },
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val calls = mutableListOf<Pair<String, List<String>>>()
         var reply: List<PathKind> = listOf(PathKind.Folder)
         val fakeComposer =
@@ -305,15 +301,14 @@ class HubSettingsBackupTest {
 
     @Test
     fun importWithoutHubBridgesFailsBeforeTouchingLocalSettings() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         ScheduleStore.update(app) { listOf(sampleTask("t-keep", Backends.LOCAL)) }
         val keep = hub.settings.keepScreenOn
         val writes = mapOf("dark" to true, "keepScreenOn" to !keep, ScheduleStore.key to "[]")
@@ -324,15 +319,14 @@ class HubSettingsBackupTest {
 
     @Test
     fun importWhenHubCannotStartLeavesLocalSettingsAlone() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = { File(tempDir, "missing-hub-bin") },
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val keep = hub.settings.keepScreenOn
         val writes = mapOf("autoUpdateCheck" to false, "keepScreenOn" to !keep)
         assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes).status)
@@ -341,15 +335,14 @@ class HubSettingsBackupTest {
 
     @Test
     fun failedPromptReplaceFailsImport() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val composer = FakeComposerBridge(hub.drafts).apply { failReplace = true }
         hub.attachComposerBridge(composer)
         val keep = hub.settings.keepScreenOn
@@ -368,22 +361,21 @@ class HubSettingsBackupTest {
 
     @Test
     fun hubStepsWrittenBeforeAFailureShowUpInMemory() {
-        val platform =
-            AndroidHubPlatform(
-                    app = app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = ::hubBinary,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         hub.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/workspace")
-        assertTrue(platform.zetaHub.start() > 0L)
+        assertTrue(hub.zetaHub.start() > 0L)
         hub.setAutoUpdateCheck(true)
         hub.setLocalClaude(Backends.LOCAL, autoCompact = true)
         hub.sessionList.setSort(SessionSort.Replied)
-        platform.flushHubSync()
+        hub.flushHubSync()
         // 偏好、本机 Claude 配置、会话排序依次经真 zeta-hub 写成，常用指令那步没写成，工作目录那步没走到
         hub.attachComposerBridge(FakeComposerBridge(hub.drafts).apply { failReplace = true })
         val cwd = hub.defaultCwd(Backends.LOCAL)

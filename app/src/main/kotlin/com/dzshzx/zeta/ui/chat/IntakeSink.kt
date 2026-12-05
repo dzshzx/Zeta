@@ -82,7 +82,7 @@ class IntakeSink(
                 addBytes(screenshotName(), Base64.getDecoder().decode(image.base64))
             }
         }
-        if (intake.uris.isNotEmpty()) addFiles(intake.uris.map(hub.platform::sharedFile))
+        if (intake.uris.isNotEmpty()) addFiles(intake.uris.map(hub::sharedFile))
     }
 
     /**

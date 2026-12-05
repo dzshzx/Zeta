@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
@@ -64,7 +63,7 @@ class HubComposerBridgeTest {
     private val bridges = mutableListOf<HubComposerBridge>()
     private val sessionBridges = mutableListOf<HubSessionBridge>()
     private val servers = mutableListOf<TestSshServer>()
-    private val platforms = mutableListOf<AndroidHubPlatform>()
+    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -79,8 +78,8 @@ class HubComposerBridgeTest {
         bridges.clear()
         sessionBridges.forEach { runCatching { it.close() } }
         sessionBridges.clear()
-        platforms.forEach { runCatching { it.shutdownHub() } }
-        platforms.clear()
+        hubs.forEach { runCatching { it.shutdownHub() } }
+        hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -160,15 +159,14 @@ class HubComposerBridgeTest {
 
     @Test
     fun draftsSwitchRekeyForgetAndPreviewManagedByZetaHub() {
-        val platform =
-            AndroidHubPlatform(
-                    app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
@@ -240,15 +238,14 @@ class HubComposerBridgeTest {
         writeSessionFile(sshHome, sGone, "待删会话")
         writeSessionFile(sshHome, sKept, "保留会话")
 
-        val platform =
-            AndroidHubPlatform(
-                    app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
@@ -353,15 +350,14 @@ class HubComposerBridgeTest {
     fun saveDraftOmitsPersistedImageDataAndHandlesFailureRekeyForget() {
         val logFile = File(tempDir, "drafts-save-calls.log")
         val script = recordingDraftsHub(logFile)
-        val platform =
-            AndroidHubPlatform(
-                    app,
+        val hub =
+            ConversationHub(
+                    context = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     attachHubBridges = false,
                 )
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
+                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client =
             ZetaHubClient(

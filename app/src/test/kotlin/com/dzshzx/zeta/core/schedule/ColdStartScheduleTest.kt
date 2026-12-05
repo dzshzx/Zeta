@@ -8,8 +8,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.environment
-import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Instant
 import java.time.LocalTime

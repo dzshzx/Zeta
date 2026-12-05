@@ -116,9 +116,9 @@ internal class HubPhoneBridge(
             if (conv != null) {
                 conv.applyHubSession(event.sessionId.ifEmpty { to }, event.key, event.title)
             }
-            val phone = conv?.phoneSession ?: hub.platform.phoneFor(from, event.backend)
+            val phone = conv?.phoneSession ?: hub.phoneRegistry.phoneFor(from, event.backend)
             if (phone != null) {
-                hub.platform.rekeyPhone(phone, from, to)
+                hub.phoneRegistry.rekey(phone, from, to)
             }
         }
     }
@@ -129,7 +129,7 @@ internal class HubPhoneBridge(
             (conv?.phoneSession ?: resolvePhoneFallback(event))?.detach()
             conv?.applyHubClosed()
             if (event.convId.isNotEmpty()) onConvClosed(event.convId)
-            if (prune) hub.platform.prunePhones()
+            if (prune) hub.phoneRegistry.prune()
         }
     }
 
@@ -142,6 +142,6 @@ internal class HubPhoneBridge(
                 .ifEmpty { event.key }
                 .ifEmpty { event.convId }
                 .takeIf { it.isNotEmpty() } ?: return null
-        return hub.platform.phoneFor(key, event.backend)
+        return hub.phoneRegistry.phoneFor(key, event.backend)
     }
 }

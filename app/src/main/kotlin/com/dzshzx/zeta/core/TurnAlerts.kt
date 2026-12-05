@@ -12,6 +12,28 @@ import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.ui.overlay.ScreenLock
 
+/** 一轮的进展交给谁提醒（手机上是 [TurnAlerts]：胶囊、结果卡片、对话那条通知）。 */
+interface TurnEvents {
+    /** 界面上的当前对话或前后台变了：正看着的那个的提醒不必留着。 */
+    fun watchChanged()
+
+    /** [conversation] 这一轮就要结束，[text] 是停留的那一句（“已完成”）。 */
+    fun turnEnding(conversation: Conversation, text: String)
+
+    /** [conversation] 这一轮结束了：[stopped] 是用户叫停的，[text] 是结束的那一句。 */
+    fun turnFinished(
+        conversation: Conversation,
+        stopped: Boolean,
+        text: String = Strings.coreTurnDone(),
+    )
+
+    /** [conversation] 等用户回答的请求变了。 */
+    fun pendingChanged(conversation: Conversation)
+
+    /** 对话的标识从 [from] 换成了 [to]（新对话拿到会话号）。 */
+    fun sessionChanged(from: String, to: String) {}
+}
+
 /**
  * 对话在 Zeta 之外怎么让用户知道：顶部状态胶囊显示哪个对话（[overlayFocus]）、一轮结束时的完成提醒和屏幕底部的结果卡片、 回答自动朗读，以及驱动
  * [FocusCoordinator] 将全应用唯一保活/超级岛焦点决策渲染到 [AgentService] 与 [Notifier]。 在主线程上调用。
@@ -19,7 +41,6 @@ import com.dzshzx.zeta.ui.overlay.ScreenLock
 class TurnAlerts
 internal constructor(
     private val hub: ConversationHub,
-    private val externalClientConnected: () -> Boolean = { false },
     private val coordinator: FocusCoordinator = FocusCoordinator(),
 ) : TurnEvents {
     private val app
@@ -63,7 +84,7 @@ internal constructor(
      * - Zeta 的聊天页正显示着这个对话、它又没有后台屏幕时不显示（聊天页上已经看得到进度，照 Eta）。 只读可观察的状态，由 [focusState] 缓存。
      */
     private fun pickFocus(): OverlayFocus? {
-        fun visible(c: Conversation) = !(hub.isWatching(c) && c.phone.agentDisplay == null)
+        fun visible(c: Conversation) = !(hub.isWatching(c) && c.phoneTools?.agentDisplay == null)
         linger
             ?.focus
             ?.takeIf { !it.conversation.busy && visible(it.conversation) }
@@ -71,13 +92,14 @@ internal constructor(
                 return it
             }
         val conversations =
-            hub.liveConversations
-                .filter { c ->
-                    val phone = c.phone
+            hub.liveConversations.mapNotNull { c ->
+                val phone = c.phoneTools ?: return@mapNotNull null
+                val focus = c.overlay ?: return@mapNotNull null
+                val eligible =
                     (phone.userControlling || phone.paused || (c.busy && phone.engagedThisTurn)) &&
                         visible(c)
-                }
-                .map { FocusCandidate(it.overlay, it.phone.engagedAt) }
+                if (eligible) FocusCandidate(focus, phone.engagedAt) else null
+            }
         val clients = hub.bridgeFoci.filter { it.shown }.map { FocusCandidate(it, it.usedAt) }
         return choose(conversations + clients)
     }
@@ -88,8 +110,8 @@ internal constructor(
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态）。正显示在胶囊上的话，先停留一会儿显示 [text]（“已完成”；后台还有任务时见 [endText]）。 */
     override fun turnEnding(conversation: Conversation, text: String) {
-        endingWithPhone = conversation.takeIf { it.phone.engagedThisTurn }
-        val focus = conversation.overlay
+        endingWithPhone = conversation.takeIf { it.phoneTools?.engagedThisTurn == true }
+        val focus = conversation.overlay ?: return
         if (focusState.value !== focus) return
         linger = Linger(focus, endText(conversation, text))
         main.removeCallbacks(endLinger)
@@ -181,14 +203,14 @@ internal constructor(
                     backgroundTasks = conv.backgroundTasks,
                     quiet = quiet(conv),
                     pending = conv.pending,
-                    step = conv.overlay.stepInfo,
+                    step = conv.overlay?.stepInfo ?: Step("", StepKind.THINKING),
                     agentDisplayApp = conv.phoneSession?.agentDisplayApp,
                 )
             }
         return FocusSnapshot(
             conversations = conversations,
             environmentWorking = hub.environment.working,
-            externalClientConnected = externalClientConnected(),
+            externalClientConnected = hub.phoneHost.externalClientConnected,
             phoneCallRunning = hub.phoneCallRunning(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
@@ -267,7 +289,7 @@ internal constructor(
                     zetaForeground = hub.foreground,
                     locked = ScreenLock.hides(hub.settings.phoneDisplay),
                     overlayReady = AccessibilityGuard.connected,
-                    phoneInUse = others.any { it.busy && it.phone.engagedThisTurn },
+                    phoneInUse = others.any { it.busy && it.phoneTools?.engagedThisTurn == true },
                 )
         carded = conversation.openKey.takeIf { show }
         if (show) resultCard = TurnResult(conversation, others.filterTo(HashSet()) { it.busy })
@@ -281,7 +303,7 @@ internal constructor(
             zetaForeground = hub.foreground,
             locked = locked,
             newTurn = card.conversation.busy || others.any { it.busy && it !in card.busyBefore },
-            phoneInUse = others.any { it.busy && it.phone.engagedThisTurn },
+            phoneInUse = others.any { it.busy && it.phoneTools?.engagedThisTurn == true },
         )
     }
 

@@ -4,10 +4,6 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.BridgeFocus
-import com.dzshzx.zeta.core.alerts
-import com.dzshzx.zeta.core.bridgeFoci
-import com.dzshzx.zeta.core.onBridgeCall
-import com.dzshzx.zeta.core.openBridged
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Duration

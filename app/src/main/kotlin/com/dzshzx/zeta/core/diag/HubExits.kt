@@ -239,7 +239,7 @@ class HubExitLog(file: File? = null) {
     val revision: StateFlow<Long>
         get() = changes
 
-    /** 换到 [file]，从它读出以前的记录。应用启动时（`AndroidHubPlatform.attach`）调用一次，早于第一次起 `zeta-hub`。 */
+    /** 换到 [file]，从它读出以前的记录。应用启动时（`HubHost.initDiagnostics`）调用一次，早于第一次起 `zeta-hub`。 */
     fun attach(file: File) {
         synchronized(lock) {
             if (target == file) return

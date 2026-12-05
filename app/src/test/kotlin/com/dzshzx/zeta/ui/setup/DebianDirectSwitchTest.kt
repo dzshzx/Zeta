@@ -10,7 +10,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
@@ -19,7 +18,6 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.hub.hubBinary
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration.Outcome
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -48,9 +46,9 @@ import org.junit.Test
  */
 class DebianDirectSwitchTest : ShotTest() {
     private val keyStore = MemorySshKeyStore()
-    private val platform by lazy {
-        AndroidHubPlatform(
-            app = app,
+    private val hub by lazy {
+        ConversationHub(
+            context = app,
             keyFactory = { SshKey.generate("zeta-switch-test") },
             keyStore = keyStore,
             hubProgram = ::hubBinary,
@@ -59,12 +57,12 @@ class DebianDirectSwitchTest : ShotTest() {
 
     @After
     fun tearDown() {
-        runCatching { platform.shutdownHub() }
+        runCatching { hub.shutdownHub() }
     }
 
     /** 中枢存在 files/hub/zeta.json 里的设备清单。 */
     private fun storedHosts(): List<JsonObject> {
-        val file = File(platform.hubDir, "zeta.json")
+        val file = File(hub.hubDir, "zeta.json")
         if (!file.exists()) return emptyList()
         val raw =
             Json.parseToJsonElement(file.readText()).jsonObject["remoteHosts"] ?: return emptyList()
@@ -76,11 +74,10 @@ class DebianDirectSwitchTest : ShotTest() {
 
     @Test
     fun mismatchStopsAndReadyWritesDirectHostIntoHub() {
-        val hub = ConversationHub(platform)
         hub.settings.env =
             LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
         hub.environment.setup = SetupState.Ready
-        assertTrue(platform.zetaHub.start() > 0L)
+        assertTrue(hub.zetaHub.start() > 0L)
 
         // 经 Debian 连的一台，地址是 ~/.ssh/config 里的别名
         val added =

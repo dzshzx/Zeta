@@ -90,7 +90,7 @@ class HoldToTalk(val input: TalkInput, private val toast: ToastSink) {
 fun rememberHoldToTalk(): HoldToTalk? {
     val input = rememberSpeechTalk() ?: return null
     val hub = LocalHub.current
-    val voice = remember(input) { HoldToTalk(input, hub.platform::toast) }
+    val voice = remember(input) { HoldToTalk(input, hub::toast) }
     DisposableEffect(voice) { onDispose { voice.cancel() } }
     return voice
 }

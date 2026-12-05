@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.diag.DiagLine
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 

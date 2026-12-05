@@ -396,7 +396,7 @@ private fun ChatRemoteDirPickerOverlay(
 
 /** 有可结束的对话：环境就绪，且不是空的新对话。 */
 private fun canEnd(hub: ConversationHub, conversation: Conversation): Boolean =
-    (hub.platform.local?.ready ?: true) && (conversation.sessionId != null || conversation.hasItems)
+    hub.environment.ready && (conversation.sessionId != null || conversation.hasItems)
 
 /** 新对话发第一条消息前可改启动项。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =
@@ -743,7 +743,7 @@ private fun ChatContent(
                 // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                 needsLogin =
                     conversation.backend == Backends.LOCAL &&
-                        hub.platform.local?.loggedOut(conversation.harness) == true,
+                        hub.environment.loggedOut(conversation.harness),
                 onLogin = onOpenLogin,
                 onChangeCwd = { hub.startNew(it) },
                 onPickRemoteCwd = onPickRemoteCwd,
@@ -1682,7 +1682,7 @@ private fun CwdEditDialog(
                 val problem = withContext(Dispatchers.IO) { CwdProblem.check(hub, backend, path) }
                 if (problem == null) {
                     if (path != cwd) onChangeCwd(path) else onDismiss()
-                } else hub.platform.toast(problem, long = true)
+                } else hub.toast(problem, long = true)
             }
         },
         onDismissRequest = onDismiss,

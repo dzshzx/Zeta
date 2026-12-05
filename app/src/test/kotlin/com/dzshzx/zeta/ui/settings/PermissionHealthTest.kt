@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule

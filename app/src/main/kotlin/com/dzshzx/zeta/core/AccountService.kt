@@ -73,7 +73,7 @@ class AccountService(
 
     private fun syncLocalAccountView(listed: AccountsState) {
         if (backend != Backends.LOCAL) return
-        val local = hub.platform.local ?: return
+        val local = hub.environment
         listed.relay?.let {
             local.showRelay(harness, it.name, it.baseUrl)
             return

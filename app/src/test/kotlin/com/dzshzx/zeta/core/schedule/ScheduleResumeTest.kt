@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

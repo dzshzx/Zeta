@@ -243,7 +243,7 @@ class LiveNotificationTest {
     fun stepKinds() {
         val hub = Fixtures.readyHub(app)
         val conversation = hub.current
-        val focus = conversation.overlay
+        val focus = conversation.overlay!!
 
         hub.showChat("t", listOf(AnswerItem("a", "你好", streaming = true)))
         assertEquals(Step("正在回答", StepKind.ANSWERING), focus.stepInfo)

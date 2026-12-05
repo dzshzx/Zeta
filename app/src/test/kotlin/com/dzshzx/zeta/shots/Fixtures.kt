@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
-import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore

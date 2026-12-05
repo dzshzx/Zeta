@@ -146,7 +146,7 @@ class PromptsUi(
 @Composable
 fun rememberPromptsUi(input: TextFieldState): PromptsUi {
     val hub = LocalHub.current
-    return remember(input) { PromptsUi(hub.prompts, hub.platform::toast, input) }
+    return remember(input) { PromptsUi(hub.prompts, hub::toast, input) }
 }
 
 /** 把常用指令放进输入框：空着就整个换上；有字就插在光标处，替换选中的字，光标停在插入内容的后面。 */
