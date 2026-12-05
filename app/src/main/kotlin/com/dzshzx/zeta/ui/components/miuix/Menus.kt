@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -53,8 +52,8 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -275,10 +274,7 @@ private fun MenuPopup(
         if (!show) {
             childOpen = false
             // 等的是收起动画，跟动画一样按动画时长缩放（系统的动画速度设置；截图测试里是 0）：撤下之前这一层盖在页面和随后弹出的对话框上面，挡着点按
-            delay(
-                (MENU_EXIT_MILLIS * (coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f))
-                    .toLong(),
-            )
+            scaledDelay(MENU_EXIT_MILLIS)
             child = null
             mounted.value = false
             onClosed()

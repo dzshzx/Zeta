@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.runtime.MonotonicFrameClock
-import androidx.compose.ui.MotionDurationScale
+import com.dzshzx.zeta.shots.FixedMotion
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -165,7 +165,7 @@ class RevealProgressTest {
     @Test
     fun frameLoopReadsTheScaleFromItsContext() = runBlocking {
         val (coordinator, tracker) = liveTracker()
-        val loop = launch(FrameClock() + Motion(0f)) { coordinator.run() }
+        val loop = launch(FrameClock() + FixedMotion(0f)) { coordinator.run() }
         yield()
         tracker.setText("系统关了动画", emptyList())
         assertEquals(tracker.total.toFloat(), tracker.revealed)
@@ -178,7 +178,7 @@ class RevealProgressTest {
         val (coordinator, tracker) = liveTracker()
         val target = Target(ready = false)
         tracker.attach(target)
-        val loop = launch(FrameClock() + Motion(1f)) { coordinator.run() }
+        val loop = launch(FrameClock() + FixedMotion(1f)) { coordinator.run() }
         tracker.setText("还没排版", emptyList())
         repeat(5) { yield() }
         assertEquals("没有能推进的积压", 0f, coordinator.readyBacklog())
@@ -199,6 +199,4 @@ class RevealProgressTest {
             return onFrame(now)
         }
     }
-
-    private class Motion(override val scaleFactor: Float) : MotionDurationScale
 }

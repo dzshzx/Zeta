@@ -244,8 +244,6 @@ abstract class ShotTest(motionScale: Float = 0f) {
         waitForIdle()
     }
 
-    private class FixedMotion(override val scaleFactor: Float) : MotionDurationScale
-
     companion object {
         val shotsDir: File = File(System.getProperty("zeta.shots.dir") ?: "build/shots")
 
@@ -254,3 +252,6 @@ abstract class ShotTest(motionScale: Float = 0f) {
             System.getProperty("zeta.shots.lang")?.takeIf { it in UiLanguage.supported }
     }
 }
+
+/** 固定的动画时长倍率，放进测试的 effect 协程上下文：0 时动画一开始就是放完的样子，1 时按真实时长走。 */
+class FixedMotion(override val scaleFactor: Float) : MotionDurationScale

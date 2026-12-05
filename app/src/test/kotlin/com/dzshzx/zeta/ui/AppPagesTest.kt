@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui
 import android.animation.ValueAnimator
 import android.app.Application
 import android.content.Intent
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -19,6 +18,7 @@ import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.FixedMotion
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.settings.SettingsLink
@@ -69,7 +69,7 @@ class AppPagesTest {
             }
         }
 
-    private val compose = createAndroidComposeRule<MainActivity>(effectContext = NoMotion)
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = FixedMotion(0f))
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(readyHub).around(compose)
 
@@ -191,10 +191,5 @@ class AppPagesTest {
         on(settingsHome, hostPage)
         back()
         on(greeting, settingsHome)
-    }
-
-    private object NoMotion : MotionDurationScale {
-        override val scaleFactor: Float
-            get() = 0f
     }
 }

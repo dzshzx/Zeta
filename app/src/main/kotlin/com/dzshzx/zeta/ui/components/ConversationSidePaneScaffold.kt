@@ -22,7 +22,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
@@ -42,7 +41,6 @@ import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -293,10 +291,7 @@ private fun rememberBlurRecording(drawer: PaneDrawerState, visible: Boolean): St
     LaunchedEffect(drawer) {
         snapshotFlow { wanted.value || drawer.revealed || drawer.dragging }
             .collectLatest { want ->
-                if (!want) {
-                    val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-                    if (scale > 0f) delay((RecordingLingerMs * scale).toLong())
-                }
+                if (!want) scaledDelay(RecordingLingerMs)
                 recording.value = want
             }
     }
