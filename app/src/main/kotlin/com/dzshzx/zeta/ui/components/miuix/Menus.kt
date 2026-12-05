@@ -53,13 +53,23 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupPositionProvider
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.scaledDelay
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.PlainTooltip
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
+import top.yukonga.miuix.kmp.basic.TooltipBox
+import top.yukonga.miuix.kmp.basic.TooltipDefaults
+import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
@@ -180,7 +190,7 @@ private fun BoxScope.anchoredMenu(
                         anchorBounds = anchorBounds,
                         containerHeightPx = hostHeightPx,
                         gapPx = MenuBelowAnchorGap.toPx(),
-                        safeMarginPx = GlassPopupDefaults.SafeMargin.toPx(),
+                        safeMarginPx = PopupSafeMargin.toPx(),
                         defaultMaxHeightPx = sizing.maxHeight.toPx(),
                         minMaxHeightPx = MenuMinMaxHeight.toPx(),
                     )
@@ -723,5 +733,60 @@ fun DropdownPill(
             modifier = Modifier.size(14.dp),
             tint = colors.onSurfaceVariantActions,
         )
+    }
+}
+
+/** 弹层、长按说明与屏幕左右边缘保持的安全距离（同 Miuix 玻璃弹窗）。 */
+val PopupSafeMargin: Dp = GlassPopupDefaults.SafeMargin
+
+/**
+ * 锚在控件旁的长按说明（基于 Miuix `TooltipBox`），并把横向位置收进离窗口左右边各 [PopupSafeMargin] 的安全范围内，
+ * 避免贴着屏幕边的控件弹出说明时紧贴屏幕边缘。
+ */
+@Composable
+fun AnchoredTooltip(
+    text: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    position: TooltipAnchorPosition = TooltipAnchorPosition.Above,
+    content: @Composable () -> Unit,
+) {
+    val base = TooltipDefaults.rememberTooltipPositionProvider(position)
+    val margin = with(LocalDensity.current) { PopupSafeMargin.roundToPx() }
+    val provider = remember(base, margin) { SafeMarginPosition(base, margin) }
+    TooltipBox(
+        positionProvider = provider,
+        tooltip = {
+            PlainTooltip {
+                Text(
+                    text = text,
+                    color = TooltipDefaults.plainTooltipContentColor,
+                    style = MiuixTheme.textStyles.body2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        },
+        state = rememberTooltipState(isPersistent = false),
+        modifier = modifier,
+        enableUserInput = enabled,
+        content = content,
+    )
+}
+
+/** 照 [base] 放，再把横向位置收进离窗口左右边各 [margin] 的范围里。 */
+class SafeMarginPosition(
+    private val base: PopupPositionProvider,
+    private val margin: Int,
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize,
+    ): IntOffset {
+        val p = base.calculatePosition(anchorBounds, windowSize, layoutDirection, popupContentSize)
+        val max = (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)
+        return IntOffset(p.x.coerceIn(margin, max), p.y)
     }
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -15,18 +16,25 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 页面的毛玻璃（HyperOS 4 的玻璃材质，做法照 Eta 的 GlassBackdrop.kt）：页面先录进一张背景图，
 // 玻璃顶栏、玻璃对话框、底部面板、菜单再拿它做模糊。各页面骨架（MiuixPageScaffold、聊天页、侧栏容器、浏览器）都经 [rememberPageBackdrop] 接，不各自拼。
+
+/** 页面背景图类型别名，供业务页引用 [rememberPageBackdrop] 返回值而不直接依赖 Miuix blur 包。 */
+typealias PageLayerBackdrop = LayerBackdrop
 
 /** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供：JVM 截图测试里关掉，那里模糊既慢又会错位。 */
 val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
@@ -108,6 +116,34 @@ fun Modifier.bottomBarGlass(glass: BottomBarGlass): Modifier {
 
 /** 和玻璃顶栏同一条曲线，方向朝上。 */
 private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
+
+/** 底部渐变毛玻璃在导航栏以上的高度，和玻璃顶栏在状态栏以下的高度对称：小顶栏高度加往下淡出的那一截。 */
+val BottomBarBandHeight: Dp =
+    TopAppBarDefaults.CollapsedHeight + GlassTopAppBarDefaults.BandOverhang
+
+/**
+ * 玻璃操作胶囊容器：把一组操作按钮装进和玻璃顶栏圆钮同材质、同填充、同光边的玻璃胶囊里。 默认取 [LocalPageBackdrop]；放在底栏渐变毛玻璃上时传入
+ * [BottomBarGlass.buttons]，透出压暗后的画面。
+ */
+@Composable
+fun GlassActionPillGroup(
+    modifier: Modifier = Modifier,
+    backdrop: Backdrop? = LocalPageBackdrop.current,
+    cornerRadius: Dp = GlassTopAppBarDefaults.ButtonSize / 2,
+    outSidePadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable () -> Unit,
+) {
+    GlassFloatingToolbar(
+        modifier = modifier,
+        backdrop = backdrop,
+        cornerRadius = cornerRadius,
+        outSidePadding = outSidePadding,
+        material = GlassTopAppBarDefaults.buttonMaterial(),
+        fill = GlassTopAppBarDefaults.buttonFill(),
+        stroke = GlassTopAppBarDefaults.buttonStroke(),
+        content = content,
+    )
+}
 
 /**
  * 一页的毛玻璃：把页面录在窗口底色上的背景图，玻璃顶栏和页面上弹出的东西都用它；毛玻璃关掉或系统不支持运行时着色器时为 null。

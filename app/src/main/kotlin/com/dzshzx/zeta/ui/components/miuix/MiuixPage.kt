@@ -27,7 +27,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -35,59 +34,44 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.layout.WidePageContent
-import com.dzshzx.zeta.ui.layout.rememberIsWideScreen
-import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-// 页面骨架照 Eta 的 ScaffoldPage.kt、AdaptiveTopAppBar.kt（HyperOS 4 的玻璃顶栏）：手机上大标题随上滑折叠，宽屏时是固定的小标题、
-// 内容限在居中的最大宽度内；顶栏是渐进模糊的玻璃，模糊的是录进页面背景（[rememberPageBackdrop]）的页面。
-// Zeta 的改动：窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度；顶栏是和聊天页共用的 [PageTopBar]。
+// 页面骨架：iOS 风格的居中紧凑玻璃顶栏，宽屏时内容限在居中的最大宽度内；顶栏是渐进模糊的玻璃，模糊的是录进页面背景
+// （[rememberPageBackdrop]）的页面。窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度。
 
-/** 顶栏样式。 */
+/** 顶栏样式（保留枚举供现有调用方兼容，当前统一按居中紧凑顶栏渲染）。 */
 enum class MiuixTopBarStyle {
-    /** 大标题，上滑折叠；宽屏时是固定的小顶栏。 */
     Large,
-
-    /** 始终是固定的小顶栏。 */
     Small,
 }
 
-/** 页面内容排版要用的东西：留白（已含顶栏、导航栏和宽屏两侧）、顶栏的滚动联动。 */
-@Stable
-class MiuixPageContentScope(
-    val contentPadding: PaddingValues,
-    val scrollBehavior: ScrollBehavior,
-)
+/** 页面内容排版要用的东西：留白（已含顶栏、导航栏和宽屏两侧）。 */
+@Stable class MiuixPageContentScope(val contentPadding: PaddingValues)
 
-/** 页面列表都要的滚动修饰：滚到头的触感、越界回弹（回弹量交给顶栏，玻璃跟着显出）、和顶栏折叠联动。 */
-fun Modifier.miuixPageScroll(scope: MiuixPageContentScope): Modifier {
-    val state = scope.scrollBehavior.state
-    return this.scrollEndHaptic()
-        .overScrollVertical(onOffsetChanged = { state.overscrollOffset = it })
-        .nestedScroll(scope.scrollBehavior.nestedScrollConnection)
-        .fillMaxHeight()
-}
+/** 页面列表都要的滚动修饰：滚到头的触感、越界回弹。 */
+fun Modifier.miuixPageScroll(scope: MiuixPageContentScope): Modifier =
+    this.scrollEndHaptic().overScrollVertical().fillMaxHeight()
 
-/** Miuix 页面：玻璃顶栏；页面录进背景图（[rememberPageBackdrop]），顶栏和页面上弹出的对话框、菜单拿它做毛玻璃。内容随意排，列表页用 [MiuixPage]。 */
+/**
+ * Miuix 页面：居中紧凑玻璃顶栏；页面录进背景图（[rememberPageBackdrop]），顶栏和页面上弹出的对话框、菜单拿它做毛玻璃。内容随意排，列表页用 [MiuixPage]。
+ */
 @Composable
 fun MiuixPageScaffold(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Large,
+    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     isContentScrolled: Boolean = false,
     content: @Composable (MiuixPageContentScope) -> Unit,
 ) {
     val pageBackdrop = rememberPageBackdrop()
-    val scrollBehavior = MiuixScrollBehavior()
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     val imePadding = if (windowFocused) Modifier.imePadding() else Modifier
     // 键盘弹出时页面已经让到键盘上面，导航栏在键盘后面，底部不再留导航栏的高度
@@ -97,10 +81,8 @@ fun MiuixPageScaffold(
         topBar = {
             MiuixPageTopBar(
                 title = title,
-                scrollBehavior = scrollBehavior,
                 backdrop = pageBackdrop,
                 onBack = onBack,
-                style = topBarStyle,
                 isContentScrolled = isContentScrolled,
                 actions = actions,
                 bottomContent = topBarBottomContent,
@@ -117,10 +99,9 @@ fun MiuixPageScaffold(
                 val start = innerPadding.calculateStartPadding(layoutDirection) + sidePadding
                 val end = innerPadding.calculateEndPadding(layoutDirection) + sidePadding
                 val scope =
-                    remember(top, bottom, start, end, scrollBehavior) {
+                    remember(top, bottom, start, end) {
                         MiuixPageContentScope(
                             PaddingValues(start = start, top = top, end = end, bottom = bottom),
-                            scrollBehavior,
                         )
                     }
                 PageBlurHost(pageBackdrop) { content(scope) }
@@ -139,14 +120,14 @@ fun MiuixPage(
     title: String,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Large,
+    topBarStyle: MiuixTopBarStyle = MiuixTopBarStyle.Small,
     actions: @Composable RowScope.() -> Unit = {},
     topBarBottomContent: @Composable () -> Unit = {},
     listState: LazyListState = rememberLazyListState(),
     dialogs: @Composable () -> Unit = {},
     content: LazyListScope.() -> Unit,
 ) {
-    // 玻璃顶栏照列表实际的位置显出，不只看顶栏折叠了多少
+    // 玻璃顶栏照列表实际的位置显出
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
         title = title,
@@ -157,8 +138,7 @@ fun MiuixPage(
         topBarBottomContent = topBarBottomContent,
         isContentScrolled = scrolled,
     ) { scope ->
-        SyncMiuixTopBar(scope, listState)
-        KeepTopOnPrepend(scope, listState)
+        KeepTopOnPrepend(listState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -178,43 +158,21 @@ fun MiuixPage(
     }
 }
 
-/** 同步 [MiuixPageScaffold] 顶栏与 [LazyListState] 的折叠偏移，补上程序滚动不走嵌套滚动的情形。 */
-@Composable
-fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) {
-    // 程序滚动（scrollToItem、animateScrollToItem）不经过嵌套滚动，大标题不跟着折叠，会压在列表上。手动滑动时顶栏先折叠完列表才动，
-    // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形。
-    // 在 effect 里订阅，不在这里读 scrolled：列表每次离开、回到顶部时页面内容不用多重组一次。
-    // 折叠的高度也一起订阅：顶栏量出高度之前它是 -Float.MAX_VALUE，转屏、字号变了它会变，变了要贴到新的值上。
-    // 换了一份列表（swarm 看板切分页）而新列表在顶部时展开一次，免得标题停在上一份列表的折叠状态；之后回到顶部的展开仍交给手势
-    LaunchedEffect(scope.scrollBehavior, listState) {
-        val bar = scope.scrollBehavior.state
-        var first = true
-        snapshotFlow { listState.canScrollBackward to bar.heightOffsetLimit }
-            .collect { (away, limit) ->
-                if (away) bar.heightOffset = limit else if (first) bar.heightOffset = 0f
-                first = false
-            }
-    }
-}
+/** 居中紧凑顶栏不折叠，保留空实现以兼容现有调用方。 */
+@Composable fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) = Unit
 
-/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来，并恢复插项前已展开的大标题。 */
+/** 列表停在最顶时若顶部插入新项导致首可见项仍锚定在原第 0 项，自动滚回顶部把新项露出来。 */
 @Composable
-private fun KeepTopOnPrepend(scope: MiuixPageContentScope, listState: LazyListState) {
-    LaunchedEffect(scope.scrollBehavior, listState) {
-        val bar = scope.scrollBehavior.state
+private fun KeepTopOnPrepend(listState: LazyListState) {
+    LaunchedEffect(listState) {
         var prevTopKey: Any? = null
-        var prevBarExpanded = false
         snapshotFlow { listState.readTopAnchor() }
             .collect { state ->
                 when {
                     state == null -> prevTopKey = null
-                    state.atTop -> {
-                        prevTopKey = state.anchorKey
-                        prevBarExpanded = bar.heightOffset == 0f
-                    }
+                    state.atTop -> prevTopKey = state.anchorKey
                     prevTopKey != null && state.anchorKey == prevTopKey -> {
                         listState.scrollToItem(0)
-                        if (prevBarExpanded) bar.heightOffset = 0f
                         prevTopKey =
                             listState.layoutInfo.visibleItemsInfo.firstOrNull { it.index == 0 }?.key
                     }
@@ -247,14 +205,12 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
-/** 页面骨架的顶栏（[PageTopBar]）：手机上大标题可折叠，带返回钮。 */
+/** 页面骨架的顶栏（[PageTopBar]）：居中紧凑玻璃顶栏，带返回钮。 */
 @Composable
 private fun MiuixPageTopBar(
     title: String,
-    scrollBehavior: ScrollBehavior,
     backdrop: Backdrop?,
     onBack: (() -> Unit)?,
-    style: MiuixTopBarStyle,
     isContentScrolled: Boolean,
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
@@ -263,8 +219,8 @@ private fun MiuixPageTopBar(
         title = title,
         isContentScrolled = isContentScrolled,
         backdrop = backdrop,
-        expandable = style == MiuixTopBarStyle.Large && !rememberIsWideScreen(),
-        scrollBehavior = scrollBehavior,
+        expandable = false,
+        centeredTitle = true,
         navigationIcon = {
             if (onBack != null) {
                 IconActionButton(

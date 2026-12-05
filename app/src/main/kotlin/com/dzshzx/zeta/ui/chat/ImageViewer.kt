@@ -17,7 +17,6 @@ import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -72,7 +71,9 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
@@ -87,9 +88,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
-import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -240,7 +238,7 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
     val backdrop = LocalPageBackdrop.current
     val glass = backdrop?.let { rememberBottomBarGlass(it) }
     Box(Modifier.fillMaxWidth()) {
-        // 渐变的毛玻璃：导航栏以上 [BottomBandHeight]，再铺到屏幕底边，和顶栏那条一样高（顶栏是状态栏加同样的高度）
+        // 渐变的毛玻璃：导航栏以上 [BottomBarBandHeight]，再铺到屏幕底边，和顶栏那条一样高（顶栏是状态栏加同样的高度）
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
@@ -249,19 +247,15 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
                     else Modifier.background(scrim(true)),
                 ),
         ) {
-            BarExtent(BottomBandHeight)
+            BarExtent(BottomBarBandHeight)
         }
         // 胶囊的位置由这一段定：导航栏以上 [BottomBarHeight] 再铺到屏幕底边，胶囊立在它的正中，不跟着渐变的高度走
         BarExtent(BottomBarHeight)
-        // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套：一样高、一样的材质和描边，透出来的也是压暗后的画面
-        GlassFloatingToolbar(
+        // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套：一样的材质和描边，透出来的也是压暗后的画面
+        GlassActionPillGroup(
             modifier = Modifier.align(Alignment.Center),
             backdrop = glass?.buttons,
             cornerRadius = BarPillHeight / 2,
-            outSidePadding = PaddingValues(0.dp),
-            material = GlassTopAppBarDefaults.buttonMaterial(),
-            fill = GlassTopAppBarDefaults.buttonFill(),
-            stroke = GlassTopAppBarDefaults.buttonStroke(),
         ) {
             Row(
                 // 两端留白和上下一样，按下的圆和胶囊两头同心
@@ -298,10 +292,6 @@ private fun BarExtent(height: Dp) {
 
 /** 定胶囊位置的那一段在导航栏以上的高度：胶囊立在这一段（含导航栏）的正中。 */
 private val BottomBarHeight = 120.dp
-
-/** 底部渐变毛玻璃在导航栏以上的高度，和玻璃顶栏那条在状态栏以下的高度一样：小顶栏的高度加它往下淡出的那一截。 */
-private val BottomBandHeight =
-    TopAppBarDefaults.CollapsedHeight + GlassTopAppBarDefaults.BandOverhang
 
 /** 底栏胶囊的高度，比顶栏的返回圆钮（44dp）大一号：里面是两个要常点的操作。 */
 private val BarPillHeight = 52.dp

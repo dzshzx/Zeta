@@ -7,10 +7,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -20,56 +20,29 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
-/**
- * 列表被程序滚动（swarm 看板打开消息板时滚到最新、点 #序号定位）后，[MiuixPage] 的大标题要折叠，不能留在原处压住列表。 借截图测试的 Robolectric
- * 环境，不出图；手动滑动时的折叠由 Miuix 的顶栏自己管，这里不验。
- */
+/** 验证 [MiuixPage] 的紧凑居中顶栏与列表顶部插项时的滚动锚定行为。借截图测试的 Robolectric 环境，不出图。 */
 class MiuixPageCollapseTest : ShotTest() {
     @Test
-    fun programmaticScrollCollapsesLargeTitle() {
-        val state = LazyListState()
+    fun rendersSingleCenteredCompactTitle() {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
-                MiuixPage(title = TITLE, onBack = {}, listState = state) {
-                    items(60) { i -> Text("item $i", Modifier.fillMaxWidth().height(80.dp)) }
+                MiuixPage(title = TITLE, onBack = {}) {
+                    items(10) { i -> Text("item $i", Modifier.fillMaxWidth().height(80.dp)) }
                 }
             }
         }
         compose.waitForIdle()
-        val expanded = largeTitle()
 
-        compose.runOnIdle { runBlocking { state.scrollToItem(40) } }
-        compose.waitForIdle()
-
-        val collapsed = largeTitle()
-        assertTrue(
-            "程序滚动后大标题没有折叠：展开时 $expanded，滚动后 $collapsed",
-            collapsed.bottom <= expanded.top,
+        val titles = compose.onAllNodesWithText(TITLE).fetchSemanticsNodes()
+        assertEquals("紧凑居中顶栏应只渲染一份标题节点", 1, titles.size)
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val titleBounds = titles.single().boundsInRoot
+        assertEquals(
+            "顶栏标题应在页面水平居中",
+            rootBounds.center.x,
+            titleBounds.center.x,
+            2f,
         )
-    }
-
-    @Test
-    fun switchingToListAtTopExpandsLargeTitle() {
-        val scrolledList = LazyListState()
-        val topList = LazyListState()
-        var shown by mutableStateOf(scrolledList)
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                MiuixPage(title = TITLE, onBack = {}, listState = shown) {
-                    items(60) { i -> Text("item $i", Modifier.fillMaxWidth().height(80.dp)) }
-                }
-            }
-        }
-        compose.waitForIdle()
-        val expanded = largeTitle()
-        compose.runOnIdle { runBlocking { scrolledList.scrollToItem(40) } }
-        compose.waitForIdle()
-
-        // 像 swarm 看板从滚到底的消息板切回停在顶部的概览
-        shown = topList
-        compose.waitForIdle()
-
-        assertEquals(expanded, largeTitle())
     }
 
     @Test
@@ -96,14 +69,12 @@ class MiuixPageCollapseTest : ShotTest() {
         }
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
-        val expanded = largeTitle()
 
-        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来，且大标题保持展开不被瞬态误折叠
+        // 停在顶部时在最上方插入新项：自动滚回顶部把新项露出来
         showBanner = true
         compose.waitForIdle()
         assertEquals(0, state.firstVisibleItemIndex)
         compose.onNodeWithText("顶部横幅").assertIsDisplayed()
-        assertEquals(expanded, largeTitle())
 
         // 用户已滚到下面时再在顶部插项：不强制拉回顶部
         compose.runOnIdle { runBlocking { state.scrollToItem(12) } }
@@ -114,13 +85,6 @@ class MiuixPageCollapseTest : ShotTest() {
             "滚离顶部后再插项不应跳回顶部：当前 ${state.firstVisibleItemIndex}",
             state.firstVisibleItemIndex >= 12,
         )
-    }
-
-    /** 顶栏里标题文字有两份：顶栏一行的小标题和下面的大标题，大标题是靠下的那份。 */
-    private fun largeTitle(): Rect {
-        val titles = compose.onAllNodesWithText(TITLE).fetchSemanticsNodes().map { it.boundsInRoot }
-        assertEquals(2, titles.size)
-        return titles.maxBy { it.bottom }
     }
 
     private companion object {

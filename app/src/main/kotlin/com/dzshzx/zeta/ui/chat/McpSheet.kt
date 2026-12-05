@@ -3,19 +3,8 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,23 +26,20 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
-import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
-import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.OnGlassPanel
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.glass.GlassBottomSheet
-import top.yukonga.miuix.kmp.glass.GlassCard
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -68,77 +54,55 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         if (show) scope.launch { state.refresh() } else state.closeLogin()
     }
     val login = state.login
-    GlassBottomSheet(
+    PageBottomSheet(
         show = show,
         onDismissRequest = onDismissRequest,
-        backdrop = LocalPageBackdrop.current,
-        // 内容滚动时从标题栏下面穿过、带渐进模糊；内容按 padding 让出标题栏。
-        progressiveBlur = true,
         title = login?.let { Strings.chatMcpLoginTitle(it.name) } ?: Strings.chatMcpServers(),
         endAction = {
-            CompositionLocalProvider(LocalInGlassTopBar provides true) {
-                if (login != null)
-                    IconActionButton(
-                        MiuixSymbolIcons.Close1,
-                        Strings.commonCancel(),
-                        onClick = state::closeLogin,
-                    )
-                else
-                    IconActionButton(
-                        MiuixSymbolIcons.Refresh,
-                        Strings.chatMcpRefresh(),
-                        enabled = !state.loading,
-                    ) {
-                        scope.launch { state.refresh() }
-                    }
-            }
+            if (login != null)
+                IconActionButton(
+                    MiuixSymbolIcons.Close1,
+                    Strings.commonCancel(),
+                    onClick = state::closeLogin,
+                )
+            else
+                IconActionButton(
+                    MiuixSymbolIcons.Refresh,
+                    Strings.chatMcpRefresh(),
+                    enabled = !state.loading,
+                ) {
+                    scope.launch { state.refresh() }
+                }
         },
-    ) { padding ->
-        OnGlassPanel {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                        .padding(padding)
-                        .windowInsetsPadding(
-                            WindowInsets.ime
-                                .union(WindowInsets.navigationBars)
-                                .only(WindowInsetsSides.Bottom),
-                        )
-                        .padding(bottom = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (login != null)
-                    McpLoginBody(
-                        view = login,
-                        onOpen = { openUrl(uris, login.authUrl) },
-                        onSubmit = { url -> scope.launch { state.submitCallback(url) } },
-                        onRefresh = { scope.launch { state.finishLogin() } },
-                    )
-                else
-                    McpListBody(
-                        state = state,
-                        callbacks =
-                            McpRowCallbacks(
-                                onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
-                                onReconnect = { scope.launch { state.reconnect(it) } },
-                                onLogout = { scope.launch { state.logout(it) } },
-                                onLogin = { name ->
-                                    scope.launch {
-                                        state.startLogin(name)?.let { openUrl(uris, it) }
-                                    }
-                                },
-                            ),
-                    )
-            }
-        }
+    ) {
+        if (login != null)
+            McpLoginBody(
+                view = login,
+                onOpen = { openUrl(uris, login.authUrl) },
+                onSubmit = { url -> scope.launch { state.submitCallback(url) } },
+                onRefresh = { scope.launch { state.finishLogin() } },
+            )
+        else
+            McpListBody(
+                state = state,
+                callbacks =
+                    McpRowCallbacks(
+                        onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
+                        onReconnect = { scope.launch { state.reconnect(it) } },
+                        onLogout = { scope.launch { state.logout(it) } },
+                        onLogin = { name ->
+                            scope.launch {
+                                state.startLogin(name)?.let { openUrl(uris, it) }
+                            }
+                        },
+                    ),
+            )
     }
 }
 
 /** 列表视图：说明、出错原因、用户配置的服务器一组、Zeta 挂的一组。 */
 @Composable
 private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
-    val colors = MiuixTheme.colorScheme
     Note(Strings.chatMcpHint())
     state.error?.let { Note(it, error = true) }
     val servers = state.servers
@@ -149,7 +113,7 @@ private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
     listOf(state.configured, state.builtin)
         .filter { it.isNotEmpty() }
         .forEach { group ->
-            GlassCard(modifier = Modifier.fillMaxWidth()) {
+            GlassSectionCard {
                 group.forEach { server ->
                     McpServerRow(
                         server = server,
@@ -260,7 +224,7 @@ private fun McpLoginBody(
     onSubmit: (String) -> Unit,
     onRefresh: () -> Unit,
 ) {
-    GlassCard(modifier = Modifier.fillMaxWidth()) {
+    GlassSectionCard {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
