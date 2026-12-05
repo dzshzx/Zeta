@@ -269,7 +269,10 @@
       }
     ],
     "alerts": [],
-    "failed": ""
+    "failed": "",
+    "drafts_forgotten": [
+      "s-old"
+    ]
   },
   "background": [
     {

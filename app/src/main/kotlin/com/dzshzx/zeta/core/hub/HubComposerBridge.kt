@@ -403,7 +403,7 @@ class HubComposerBridge(
 
     private fun applyForgottenDraftsFromObject(obj: JsonObject) {
         val forgotten = runCatching {
-            obj.optObject("side")?.stringList("drafts_forgotten").orEmpty()
+            HubComposerDecoder.decodeForgottenDrafts(obj)
         }
             .getOrElse { emptyList() }
         if (forgotten.isEmpty()) return
@@ -542,6 +542,9 @@ internal object HubComposerDecoder {
         }
         return out
     }
+
+    fun decodeForgottenDrafts(obj: JsonObject): List<String> =
+        obj.optObject("side")?.stringList("drafts_forgotten").orEmpty()
 
     fun encodeSaveParams(
         key: String,
