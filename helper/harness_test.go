@@ -134,7 +134,7 @@ func TestMarkEachSplitsByHarness(t *testing.T) {
 	}
 }
 
-// 会话记录上的事按记录所属的工具做（harness 的会话记录方法）：同一个入口，agy 的记录走 agy 的存储，Claude Code 的读 jsonl。
+// 会话记录上的事按记录所属的工具做（openRecord 打开的记录对象）：同一个入口，agy 的记录走 agy 的存储，Claude Code 的读 jsonl。
 func TestRecordMethodsFollowTheRecord(t *testing.T) {
 	e := testEnv(t)
 	agyRecord := seedAgySession(t, e)

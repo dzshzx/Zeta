@@ -81,7 +81,7 @@ type timeline struct {
 	// 最后一次压缩之后记录里有过的各段 hook 附加上下文的指纹（conv.HookContextKey），见 historyReader.hookContext
 	hookSeen []string
 	// 可选的子代理用量读取器（如 agy 复用 ReadTimeline 已读解的父记录步骤）
-	usages func(*env, string) subagentUsages
+	usages func(*env) subagentUsages
 }
 
 // modelSwitch 是终端里的一次 /model：换成了 name（Claude Code 打出来的显示名，比如 Fable 5.2）。
@@ -509,7 +509,8 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	if !e.insideRoot(req.File) {
 		return conv.HistoryResult{}, errReadArgs
 	}
-	t, err := recordHarness(req.File).readTimeline(req.File)
+	rec := openRecord(req.File)
+	t, err := rec.readTimeline()
 	if err != nil {
 		return conv.HistoryResult{}, err
 	}
@@ -548,7 +549,7 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 		res.Model = t.metaModel
 		res.Effort = t.metaEffort
 	}
-	subagents := historySubagents(e, t, req.File, t.events[start:end], end == n)
+	subagents := historySubagents(e, t, rec, t.events[start:end], end == n)
 	if end == n {
 		res.UsageBaseline = subagents.baseline()
 	}
@@ -570,14 +571,14 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	return res, nil
 }
 
-func historySubagents(e *env, t *timeline, path string, page []obj, atEnd bool) subagentUsages {
+func historySubagents(e *env, t *timeline, rec record, page []obj, atEnd bool) subagentUsages {
 	if !atEnd && !pageHasToolUse(page) {
 		return subagentUsages{claudeSubagents(nil)}
 	}
 	if t.usages != nil {
-		return t.usages(e, path)
+		return t.usages(e)
 	}
-	return newSubagentUsages(e, path)
+	return rec.subagentUsages(e)
 }
 
 func pageHasToolUse(page []obj) bool {

@@ -23,7 +23,7 @@ import (
 // 核心把它算进那一轮（helper/usage 的 ObserveHistory）。只读这一页用到的子代理记录，里面也只解 assistant 行。
 // 每个调用只出现在一条回答里，所以一次 history 里同一份记录只读一遍，不另外缓存。
 
-// subagentUsages 是一个会话的子代理用量，按会话所属的工具算（harness.subagentUsages）。
+// subagentUsages 是一个会话的子代理用量，按会话所属的工具算（record.subagentUsages）。
 type subagentUsages struct{ subagentTally }
 
 // subagentTally 是一种工具记子代理用量的办法。
@@ -38,9 +38,9 @@ type subagentTally interface {
 	baseline() *conv.HistoryUsageBaseline
 }
 
-// newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）。
+// newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（record.subagentUsages）。
 func newSubagentUsages(e *env, path string) subagentUsages {
-	return recordHarness(path).subagentUsages(e, path)
+	return openRecord(path).subagentUsages(e)
 }
 
 // claudeSubagents 是 Claude Code 会话的子代理：发起它的调用 id → 子代理的记录文件，用量读记录时现算。
