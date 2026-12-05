@@ -23,7 +23,6 @@ internal data class IslandContent(
     val short: String,
     val right: String,
     val replies: List<String> = emptyList(),
-    val progress: TodoProgress? = null,
     val float: Boolean = false,
 )
 
@@ -48,7 +47,6 @@ internal object FocusParam {
             text = text,
             short = live.short,
             right = live.text,
-            progress = live.progress,
             float = live.kind.needsUser,
         )
 
@@ -75,15 +73,12 @@ internal object FocusParam {
 
     /** [content] 的焦点参数 JSON，放进 [EXTRA]；按钮的键是 [actionKey]，顺序同 [IslandContent.replies]。 */
     fun build(content: IslandContent): String {
-        // HyperOS 焦点插件里 iconTextInfo 与 progressInfo 模板不兼容（混拼会跳过渲染），有任务进度时附在卡片正文里展示
-        val cardContent =
-            content.progress?.let { "${content.text} · ${it.done}/${it.total}" } ?: content.text
         val param = buildJsonObject {
             putJsonObject("param_v2") {
                 put("protocol", 1)
                 put("business", "zeta")
                 put("updatable", true)
-                put("ticker", cardContent)
+                put("ticker", content.text)
                 put("enableFloat", content.float)
                 put("islandFirstFloat", content.float)
                 put("isShowNotification", true)
@@ -94,7 +89,7 @@ internal object FocusParam {
                     put("title", content.title)
                     put("colorTitle", "#000000")
                     put("colorTitleDark", "#FFFFFF")
-                    put("content", cardContent)
+                    put("content", content.text)
                     putJsonObject("animIconInfo") {
                         put("type", 0)
                         put("src", PIC_APP)

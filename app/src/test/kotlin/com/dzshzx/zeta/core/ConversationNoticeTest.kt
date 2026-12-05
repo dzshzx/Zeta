@@ -190,20 +190,8 @@ class ConversationNoticeTest {
         val progress = statusNotification()!!
         record(progress)
         assertEquals(1, allNotifications().size)
-        assertEquals(
-            Notification.ProgressStyle::class.java.name,
-            progress.extras.getString(Notification.EXTRA_TEMPLATE),
-        )
-        assertEquals(1, progress.extras.getInt(Notification.EXTRA_PROGRESS))
-        assertEquals(3, progress.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
+        assertNull("不设 ProgressStyle 模板", progress.extras.getString(Notification.EXTRA_TEMPLATE))
         assertNull(focus(progress)["progressInfo"])
-        assertTrue(
-            focus(progress)["iconTextInfo"]!!
-                .jsonObject["content"]!!
-                .jsonPrimitive
-                .content
-                .endsWith("· 1/3"),
-        )
 
         chat.core { it.copy(prompts = listOf(bash("turn-r1"))) }
         val waiting = statusNotification()!!
