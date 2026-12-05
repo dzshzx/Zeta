@@ -52,12 +52,8 @@
 
 下面几条来自一次 Android 界面审查，都是读代码和看截图得出的，还没逐条在设备上复现。动手前先在当前代码上确认问题还在，再定改法。
 
-- [ ] **Agy 的插件、钩子、附属程序三页，一行在操作时整张表都进加载态；钩子弹窗全是英文。** `AgyPluginsScreen.kt`、`AgyHooksScreen.kt`、`AgySidecarsScreen.kt` 共用一个 `working` 标记。钩子弹窗的字段名没进文字表，事件名是手输的文本框，数字项没有数字键盘。做法：加载态拆到行；弹窗文案进文字表，事件改成下拉，数字项用数字键盘。
-- [ ] **设置首页的「权限健康」有待处理项时没有警示。** `SettingsScreen.kt` 的 `PermissionHealthEntry` 在 `issues > 0` 时外观和平时一样。
-- [ ] **更新进度胶囊不可点时仍带按钮语义，且缺少 `size <= 0` 防护。** `UpdateScreens.kt` 的 `ProgressCapsule` 在不可点时仍保留 `Role.Button`，`capsule()` 未防护 `size <= 0` 除零。
 - [ ] **通知触发的应用选择页：英文界面的通知预览里混进中文模板。** `NotifyTriggerScreen.kt` 的 `AppPicker`。
 - [ ] **定时任务、通知触发、中转、子代理几个编辑页：转屏丢输入、改了没保存就退出不提示，其中三页的校验报错放在灰色页脚里不显眼。** `ScheduleScreen.kt`、`NotifyTriggerScreen.kt`、`ClaudeAgentsScreen.kt` 的校验报错仍放在灰色页脚里（`RelayScreen.kt` 已改用 `ListNotice` 出错块），这四页都还没处理转屏保留输入与未保存退出确认。做法：报错改用出错色的小号说明，输入用 `rememberSaveable`，退出前确认。
-- [ ] **SSH 密钥口令输错后，待导入的密钥状态被丢掉，要重新选文件。** `SshKeysScreen.kt` 的 `PassphraseDialog`。
 - [ ] **模型切换弹窗盖在顶栏上，内容多时伸到底栏下面。** 做法：锚在触发控件下方并限高。
 - [ ] **看图页图片没下完时没有加载提示。** `ImageViewer.kt`。
 - [ ] **只含图片或文件的用户消息长按没有菜单。** `ChatItems.kt`。
