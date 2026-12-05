@@ -6,6 +6,7 @@ package codexbridge
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,13 +14,15 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
-// ClientVersion 是握手时报给 codex app-server 的客户端版本，由 helper/main.go 在启动时设置。
+// ClientVersion 是 CLI 入口（Run）握手时报给 codex app-server 的默认客户端版本；
+// 进程内调用优先使用 RunOptions.ClientVersion。
 var ClientVersion = "dev"
 
 // rpcMsg 是双向通用的 JSON-RPC 消息。
@@ -76,7 +79,7 @@ func startAppServer(codexBin, home, cwd, mcpSockPath, helperBin string, stderr i
 	}
 	env := os.Environ()
 	if home != "" {
-		env = replaceEnvHome(env, home)
+		env = bridgekit.ReplaceEnvHome(env, home)
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -172,11 +175,11 @@ func (c *rpcClient) failAllPending() {
 	}
 }
 
-func (c *rpcClient) initialize() (json.RawMessage, error) {
+func (c *rpcClient) initialize(clientVersion string) (json.RawMessage, error) {
 	raw, err := c.call("initialize", map[string]any{
 		"clientInfo": map[string]any{
 			"name":    "Zeta",
-			"version": ClientVersion,
+			"version": cmp.Or(clientVersion, "dev"),
 		},
 		"capabilities": map[string]any{
 			"experimentalApi": true,
@@ -290,14 +293,4 @@ func idKey(raw json.RawMessage) string {
 		return "s:" + s
 	}
 	return string(bytes.TrimSpace(raw))
-}
-
-func replaceEnvHome(env []string, home string) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "HOME=") {
-			out = append(out, kv)
-		}
-	}
-	return append(out, "HOME="+home)
 }

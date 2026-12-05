@@ -6,6 +6,7 @@ package agybridge
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -80,7 +82,7 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 	}
 	env := append(os.Environ(), "BROWSER=true")
 	if home != "" {
-		env = replaceEnvHome(env, home)
+		env = bridgekit.ReplaceEnvHome(env, home)
 	}
 	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
@@ -260,7 +262,8 @@ func (c *acpClient) callWithTimeout(method string, params any, timeout time.Dura
 	}
 }
 
-// ClientVersion 是握手时报给 agy 的客户端版本（zeta-helper 的版本），main 启动时设。
+// ClientVersion 是 CLI 入口（Run）与 ProbeModels 握手时报给 agy 的默认客户端版本；
+// 进程内调用优先使用 RunOptions.ClientVersion。
 var ClientVersion = "dev"
 
 // minAgyVersion：agy acp 在 1.5.1 之前按客户端名字限制模型，只对 Zed 等编辑器开放第三方模型；
@@ -272,10 +275,10 @@ var (
 )
 
 // initialize 用 Zeta 的名字握手，并要求 agy 报的版本（agentInfo.version）不低于 minAgyVersion。
-func (c *acpClient) initialize(caps map[string]any) (json.RawMessage, error) {
+func (c *acpClient) initialize(clientVersion string, caps map[string]any) (json.RawMessage, error) {
 	raw, err := c.call("initialize", map[string]any{
 		"protocolVersion":    1,
-		"clientInfo":         map[string]any{"name": "Zeta", "version": ClientVersion},
+		"clientInfo":         map[string]any{"name": "Zeta", "version": cmp.Or(clientVersion, "dev")},
 		"clientCapabilities": caps,
 	})
 	if err != nil {
@@ -351,14 +354,4 @@ func idKey(raw json.RawMessage) string {
 		return "s:" + s
 	}
 	return string(bytes.TrimSpace(raw))
-}
-
-func replaceEnvHome(env []string, home string) []string {
-	out := make([]string, 0, len(env)+1)
-	for _, kv := range env {
-		if !strings.HasPrefix(kv, "HOME=") {
-			out = append(out, kv)
-		}
-	}
-	return append(out, "HOME="+home)
 }

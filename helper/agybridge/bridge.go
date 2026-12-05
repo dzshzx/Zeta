@@ -1,16 +1,12 @@
 package agybridge
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
 	"sync"
@@ -18,28 +14,19 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-type options struct {
-	cwd            string
-	resume         string
-	forkSession    bool
-	model          string
-	permissionMode string
-	effort         string
-	systemPrompt   string
-	title          string
-	agent          string
-	extraDirs      []string
-	sandbox        bool
-	phoneMCP       bool
-	helperBin      string
-
-	// allowAll 是「本对话全部放行」（--allow-all）：核心起桥时照它在这个对话里记着的开关带上，桥换了进程也接着开着
-	allowAll bool
+// RunOptions 是进程内启动 agy 桥接的完整配置，不依赖包级全局变量。
+type RunOptions struct {
+	bridgekit.Options
+	// AgyBin 指定 agy 可执行文件路径；为空时取环境变量 ZETA_AGY_BIN 或 PATH 中的 agy。
+	AgyBin string
+	// TierReporter 在 ACP session/new 返回 _meta.antigravity.tier.name 时回调，持久化真实套餐展示名。
+	TierReporter func(home, tierName string)
 }
 
 type acpConfigOption struct {
@@ -109,19 +96,20 @@ type turnState struct {
 // bridgeCapabilities 是桥向 helper/conv 声明的能力列表（出现在 initialize 应答与每轮 system/init 中）。
 var bridgeCapabilities = []string{"interrupt_send_now_v1"}
 
-// UsageQueryFunc 由外部（如 agyacct）提供订阅额度查询结果，供 get_usage 控制请求返回。
+// UsageQueryFunc 允许 CLI 入口（Run）提供订阅额度查询；进程内调用优先使用 RunOptions.UsageQuery。
 var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
 
-// TierReporterFunc 在 ACP session/new 返回 _meta.antigravity.tier.name 时回调，持久化真实套餐展示名。
+// TierReporterFunc 允许 CLI 入口（Run）持久化真实套餐展示名；进程内调用优先使用 RunOptions.TierReporter。
 var TierReporterFunc func(home, tierName string)
 
 type bridge struct {
-	opts     options
+	ctx      context.Context
+	opts     RunOptions
 	home     string
 	agyDir   string
 	acp      *acpClient
-	mcp      *mcpRelay
-	out      *bufio.Writer
+	mcp      *bridgekit.MCPRelay
+	out      *bridgekit.Emitter
 	stderr   io.Writer
 	exitCh   chan int
 	exitOnce sync.Once
@@ -129,8 +117,8 @@ type bridge struct {
 
 	// events 是单一有序事件循环，拥有下面全部对话/流式/确认/队列状态与 stdout 输出；
 	// configRPC 串行执行会发起 ACP RPC 的会话与配置控制请求，绝不阻塞 events 或 ACP 读循环。
-	events    *eventQueue
-	configRPC *eventQueue
+	events    *bridgekit.EventQueue
+	configRPC *bridgekit.EventQueue
 	sessMu    sync.Mutex
 
 	sessionID                  string
@@ -203,7 +191,7 @@ func (b *bridge) runOnLoop(fn func()) bool {
 		fn()
 		return true
 	}
-	return b.events.do(fn)
+	return b.events.Do(fn)
 }
 
 // timerKind 是桥里一个定时器的用途：测试换上自己的定时器时按它认是哪一个。
@@ -233,7 +221,7 @@ func (b *bridge) postToLoop(fn func()) bool {
 		fn()
 		return true
 	}
-	return b.events.post(fn)
+	return b.events.Post(fn)
 }
 
 // postConfigRPC 把需要发起 ACP RPC 的控制任务投递到串行配置队列；单元测试未启动队列时直接执行。
@@ -242,7 +230,7 @@ func (b *bridge) postConfigRPC(fn func()) {
 		fn()
 		return
 	}
-	b.configRPC.post(fn)
+	b.configRPC.Post(fn)
 }
 
 func (b *bridge) acpDone() <-chan struct{} {
@@ -272,26 +260,37 @@ func (b *bridge) emitFromExternal(v any) {
 
 // Run 执行 `zeta-helper agy-bridge [flags]`，返回进程退出码。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	opts := parseArgs(args)
-	home, _ := os.UserHomeDir()
-	if h, ok := os.LookupEnv("HOME"); ok && h != "" {
-		home = h
+	opts := RunOptions{
+		Options:      bridgekit.ParseFlags(args),
+		TierReporter: TierReporterFunc,
 	}
-	agyDir := agystore.Dir(home)
-	if _, ok := zetaModeToACP(opts.permissionMode); !ok {
-		_, _ = io.WriteString(stderr, "agy-bridge: unknown permission mode: "+opts.permissionMode+"; using the settings default\n")
-		opts.permissionMode = ""
+	opts.ClientVersion = cmp.Or(ClientVersion, opts.ClientVersion)
+	opts.UsageQuery = UsageQueryFunc
+	return RunWithOptions(context.Background(), opts, stdin, stdout, stderr)
+}
+
+// RunWithOptions 以给定配置在当前进程内运行 agy 桥接，直到 stdin 关闭、ctx 取消或子进程退出，返回退出码。
+func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdout, stderr io.Writer) int {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	opts.Options = opts.Options.WithDefaults()
+	agyDir := agystore.Dir(opts.Home)
+	if _, ok := zetaModeToACP(opts.PermissionMode); !ok {
+		_, _ = io.WriteString(stderr, "agy-bridge: unknown permission mode: "+opts.PermissionMode+"; using the settings default\n")
+		opts.PermissionMode = ""
 	}
 	b := &bridge{
+		ctx:           ctx,
 		opts:          opts,
-		home:          home,
+		home:          opts.Home,
 		agyDir:        agyDir,
-		out:           bufio.NewWriterSize(stdout, 64*1024),
+		out:           bridgekit.NewEmitter(stdout),
 		stderr:        stderr,
 		exitCh:        make(chan int, 1),
-		userMode:      opts.permissionMode,
-		allowAll:      opts.allowAll,
-		title:         opts.title,
+		userMode:      opts.PermissionMode,
+		allowAll:      opts.AllowAll,
+		title:         opts.Title,
 		commandsReady: make(chan struct{}, 1),
 	}
 	if err := b.start(); err != nil {
@@ -304,6 +303,8 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	select {
 	case code := <-b.exitCh:
 		return code
+	case <-ctx.Done():
+		return 0
 	case <-b.acp.done:
 		if b.closing.Load() {
 			return <-b.exitCh
@@ -317,80 +318,32 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 }
 
-func parseArgs(args []string) options {
-	cwd, _ := os.Getwd()
-	exe, _ := os.Executable()
-	o := options{cwd: cwd, helperBin: cmp.Or(os.Getenv("ZETA_HELPER_BIN"), exe)}
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		next := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch a {
-		case "--cwd":
-			o.cwd = next()
-		case "--resume":
-			o.resume = next()
-		case "--fork-session":
-			o.forkSession = true
-		case "--model":
-			o.model = next()
-		case "--permission-mode":
-			o.permissionMode = next()
-		case "--effort":
-			o.effort = next()
-		case "--append-system-prompt":
-			o.systemPrompt = next()
-		case "--title":
-			o.title = next()
-		case "--agent":
-			o.agent = next()
-		case "--add-dir":
-			if dir := next(); dir != "" {
-				o.extraDirs = append(o.extraDirs, dir)
-			}
-		case "--sandbox":
-			o.sandbox = true
-		case "--allow-all":
-			o.allowAll = true
-		case "--phone-mcp":
-			o.phoneMCP = true
-		case "--mcp-config", "--settings", "--name":
-			_ = next()
-		}
-	}
-	return o
-}
-
 func (b *bridge) start() error {
-	b.events = newEventQueue()
-	b.configRPC = newEventQueue()
+	b.events = bridgekit.NewEventQueue()
+	b.configRPC = bridgekit.NewEventQueue()
 	fail := func(err error) error {
-		b.mcp.close()
+		b.mcp.Close()
 		if b.acp != nil {
 			b.acp.close()
 		}
-		b.configRPC.close()
-		b.events.close()
+		b.configRPC.Close()
+		b.events.Close()
 		return err
 	}
-	if b.opts.phoneMCP && b.opts.helperBin != "" {
-		relay, err := startMCPRelay(b.emitFromExternal)
+	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
+		relay, err := bridgekit.StartMCPRelay("agy-mcp-", b.emitFromExternal)
 		if err != nil {
 			return fail(err)
 		}
 		b.mcp = relay
 	}
-	acp, err := startACP(os.Getenv("ZETA_AGY_BIN"), "", b.opts.cwd, b.opts.extraDirs, b.opts.agent, b.opts.sandbox, b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
+	agyBin := cmp.Or(strings.TrimSpace(b.opts.AgyBin), strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")))
+	acp, err := startACP(agyBin, b.home, b.opts.Cwd, b.opts.ExtraDirs, b.opts.Agent, b.opts.Sandbox, b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
 	if err != nil {
 		return fail(err)
 	}
 	b.acp = acp
-	initRaw, err := b.acp.initialize(map[string]any{
+	initRaw, err := b.acp.initialize(b.opts.ClientVersion, map[string]any{
 		"fs":          map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal":    false,
 		"elicitation": map[string]any{"form": map[string]any{}},
@@ -423,15 +376,15 @@ func (b *bridge) shutdown() {
 		b.stopOutOfTurnTimerLocked()
 	})
 	b.cleanupSession(false)
-	b.mcp.close()
+	b.mcp.Close()
 	if b.acp != nil {
 		b.acp.close()
 	}
 	if b.configRPC != nil {
-		b.configRPC.close()
+		b.configRPC.Close()
 	}
 	if b.events != nil {
-		b.events.close()
+		b.events.Close()
 	}
 }
 
@@ -467,8 +420,8 @@ func (b *bridge) ensureSession() error {
 			alreadyReady = true
 			return
 		}
-		resume = b.opts.resume
-		forkSession = b.opts.forkSession
+		resume = b.opts.Resume
+		forkSession = b.opts.ForkSession
 	}) {
 		return errors.New("agy bridge closed")
 	}
@@ -505,16 +458,16 @@ func (b *bridge) ensureSession() error {
 		b.sessionID = res.SessionID
 		b.resumed = resumed
 		b.media.baseline(mediaBefore)
-		b.opts.resume = ""
-		b.opts.forkSession = false
+		b.opts.Resume = ""
+		b.opts.ForkSession = false
 		if b.defaultModel == "" {
 			b.defaultModel = b.currentModel
 		}
 		if b.defaultEffort == "" {
 			b.defaultEffort = b.currentEffort
 		}
-		initModel = b.opts.model
-		initEffort = b.opts.effort
+		initModel = b.opts.Model
+		initEffort = b.opts.Effort
 		initMode = cmp.Or(b.userMode, settings.mode)
 		initTitle = b.title
 	}) {
@@ -530,7 +483,7 @@ func (b *bridge) ensureSession() error {
 		appliedModel, appliedEffort = b.currentModel, b.currentEffort
 	})
 	agystore.WriteZetaMeta(b.agyDir, res.SessionID, agystore.ZetaMeta{
-		Cwd:    b.opts.cwd,
+		Cwd:    b.opts.Cwd,
 		Title:  initTitle,
 		Model:  appliedModel,
 		Effort: appliedEffort,
@@ -540,10 +493,10 @@ func (b *bridge) ensureSession() error {
 
 func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, map[string]any) {
 	params := map[string]any{
-		"cwd":        b.opts.cwd,
+		"cwd":        b.opts.Cwd,
 		"mcpServers": b.mcpServersParam(),
 	}
-	if sysPrompt := strings.TrimSpace(b.opts.systemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
+	if sysPrompt := strings.TrimSpace(b.opts.SystemPrompt); b.supportsAppendSystemPrompt && sysPrompt != "" {
 		params["_meta"] = map[string]any{
 			"antigravity": map[string]any{
 				"systemPrompt": map[string]any{"append": sysPrompt},
@@ -561,11 +514,11 @@ func (b *bridge) sessionOpenRequest(resume string, forkSession bool) (string, ma
 }
 
 func (b *bridge) reportSessionTier(res acpSessionResult) {
-	if TierReporterFunc == nil || res.Meta == nil || res.Meta.Antigravity == nil || res.Meta.Antigravity.Tier == nil {
+	if b.opts.TierReporter == nil || res.Meta == nil || res.Meta.Antigravity == nil || res.Meta.Antigravity.Tier == nil {
 		return
 	}
 	if tier := strings.TrimSpace(res.Meta.Antigravity.Tier.Name); tier != "" {
-		TierReporterFunc(b.home, tier)
+		b.opts.TierReporter(b.home, tier)
 	}
 }
 
@@ -665,14 +618,14 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 }
 
 func (b *bridge) mcpServersParam() []any {
-	if b.mcp == nil || b.opts.helperBin == "" {
+	if b.mcp == nil || b.opts.HelperBin == "" {
 		return []any{}
 	}
 	return []any{
 		map[string]any{
 			"name":    "phone",
-			"command": b.opts.helperBin,
-			"args":    []string{"mcp-sock", b.mcp.sockPath},
+			"command": b.opts.HelperBin,
+			"args":    []string{"mcp-sock", b.mcp.SockPath()},
 			"env":     []any{},
 		},
 	}
@@ -845,38 +798,23 @@ func (b *bridge) applyAllowAllAndReply(reqID string, on bool) {
 }
 
 func (b *bridge) readStdin(stdin io.Reader) {
-	br := bufio.NewReaderSize(stdin, 256*1024)
-	for {
-		line, err := br.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
+	bridgekit.ReadLines(stdin,
+		func(line []byte) {
 			b.postToLoop(func() {
-				b.handleInboundLine(trimmed)
+				b.handleInboundLine(line)
 			})
-		}
-		if err != nil {
+		},
+		func() {
 			if !b.postToLoop(func() { b.requestExit(0) }) {
 				b.requestExit(0)
 			}
-			return
-		}
-	}
+		},
+	)
 }
 
 func (b *bridge) handleInboundLine(line []byte) {
-	var hdr struct {
-		Type        string          `json:"type"`
-		UUID        string          `json:"uuid"`
-		Command     string          `json:"command"`
-		ShouldQuery *bool           `json:"shouldQuery"`
-		RequestID   string          `json:"request_id"`
-		Request     json.RawMessage `json:"request"`
-		Response    json.RawMessage `json:"response"`
-		Message     struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &hdr) != nil {
+	hdr, ok := bridgekit.ParseInboundFrame(line)
+	if !ok {
 		return
 	}
 	switch hdr.Type {
@@ -894,22 +832,14 @@ func (b *bridge) handleInboundLine(line []byte) {
 }
 
 func (b *bridge) handleControlResponse(rawResp json.RawMessage) {
-	var r struct {
-		RequestID string          `json:"request_id"`
-		Response  json.RawMessage `json:"response"`
-	}
-	if json.Unmarshal(rawResp, &r) != nil || r.RequestID == "" {
+	reqID, resp, ok := bridgekit.ParseControlResponse(rawResp)
+	if !ok {
 		return
 	}
-	if b.mcp != nil && strings.HasPrefix(r.RequestID, "agy-mcp-") {
-		var mr struct {
-			MCPResponse json.RawMessage `json:"mcp_response"`
-		}
-		_ = json.Unmarshal(r.Response, &mr)
-		b.mcp.handleReply(r.RequestID, mr.MCPResponse)
+	if b.mcp.HandleControlResponse(reqID, resp) {
 		return
 	}
-	b.handlePromptResponse(r.RequestID, r.Response)
+	b.handlePromptResponse(reqID, resp)
 }
 
 func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
@@ -936,7 +866,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "get_settings":
 		b.replyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
 	case "get_usage":
-		if UsageQueryFunc == nil {
+		if b.opts.UsageQuery == nil {
 			b.replyControlError(reqID, "quota query unavailable")
 			return
 		}
@@ -1066,7 +996,7 @@ func (b *bridge) controlContextUsage(reqID string) {
 func (b *bridge) controlGetUsage(reqID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
-	raw, err := UsageQueryFunc(ctx, b.home)
+	raw, err := b.opts.UsageQuery(ctx, b.home)
 	if err != nil {
 		b.postToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		return
@@ -1141,9 +1071,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				Deny  []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
-				if b.mcp != nil {
-					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
-				}
+				b.mcp.SetDeniedTools(bridgekit.ExtractDeniedPhoneTools(p.Deny))
 				b.deniedTools = parsePermRules(p.Deny)
 				b.allowedTools = parsePermRules(p.Allow)
 			}
@@ -1195,23 +1123,6 @@ func (b *bridge) restoreDefaultEffort() {
 	if target != "" && target != curEffort {
 		b.setConfigOption("thought_level", target)
 	}
-}
-
-func extractDeniedPhoneTools(rules []string) []string {
-	var denied []string
-	for _, r := range rules {
-		r = strings.TrimSpace(r)
-		if name, ok := strings.CutPrefix(r, "mcp__phone__"); ok && name != "" {
-			denied = append(denied, name)
-			continue
-		}
-		if name, target, hasPat, ok := parsePermRule(r); ok && hasPat && name == "mcp" {
-			if tool, ok := strings.CutPrefix(target, "phone/"); ok && tool != "" && !strings.Contains(tool, "*") {
-				denied = append(denied, tool)
-			}
-		}
-	}
-	return denied
 }
 
 func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
@@ -1332,7 +1243,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 	}
 	q := queuedPrompt{uuid: uuid, blocks: acpBlocks, text: text}
 	if b.configRPC != nil {
-		q.waitCh = b.configRPC.barrier()
+		q.waitCh = b.configRPC.Barrier()
 	}
 	b.enqueuePrompt(q)
 }
@@ -1530,7 +1441,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		model := b.currentModel
 		notes = b.contextNotes
 		b.contextNotes = nil
-		sysPrompt = strings.TrimSpace(b.opts.systemPrompt)
+		sysPrompt = strings.TrimSpace(b.opts.SystemPrompt)
 		if t.seq > 1 || b.supportsAppendSystemPrompt {
 			sysPrompt = ""
 		}
@@ -1880,8 +1791,8 @@ func (b *bridge) runClear(uuid string) {
 	if !b.runOnLoop(func() {
 		b.resumed = false
 		b.prompted = false
-		b.opts.model = model
-		b.opts.effort = effort
+		b.opts.Model = model
+		b.opts.Effort = effort
 		b.userMode = mode
 		if uuid != "" {
 			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
@@ -1915,28 +1826,7 @@ func (b *bridge) emitSystemInitLocked(sid, model string) {
 }
 
 func (b *bridge) runBashCommand(uuid, command string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
-	cmd.Dir = b.opts.cwd
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-	err := cmd.Run()
-	exitCode := 0
-	if ctx.Err() == context.DeadlineExceeded {
-		exitCode = 124
-	} else if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-		exitCode = ee.ExitCode()
-	} else if err != nil {
-		exitCode = 1
-	}
-
-	inText := "<bash-input>" + command + "</bash-input>"
-	outText := "<bash-stdout>" + stdoutBuf.String() + "</bash-stdout><bash-stderr>" + stderrBuf.String() + "</bash-stderr>"
-	if exitCode != 0 {
-		outText += fmt.Sprintf("<bash-exit-code>%d</bash-exit-code>", exitCode)
-	}
+	inText, outText := bridgekit.RunBashCommand(b.ctx, b.opts.Cwd, command)
 	b.runOnLoop(func() {
 		b.emit(map[string]any{
 			"type":     "user",
@@ -1954,44 +1844,19 @@ func (b *bridge) runBashCommand(uuid, command string) {
 }
 
 func (b *bridge) replyControlSuccess(reqID string, resp any) {
-	b.emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": reqID,
-			"response":   resp,
-		},
-	})
+	b.out.ReplyControlSuccess(b.sessionID, reqID, resp)
 }
 
 func (b *bridge) replyControlError(reqID, errMsg string) {
-	b.emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "error",
-			"request_id": reqID,
-			"error":      errMsg,
-		},
-	})
+	b.out.ReplyControlError(b.sessionID, reqID, errMsg)
 }
 
 func (b *bridge) emit(v any) {
-	if m, ok := v.(map[string]any); ok {
-		if _, has := m["session_id"]; !has && b.sessionID != "" {
-			m["session_id"] = b.sessionID
-		}
-	}
-	data, err := json.Marshal(v)
-	if err != nil {
-		return
-	}
-	b.emitRaw(data)
+	b.out.Emit(b.sessionID, v)
 }
 
 func (b *bridge) emitRaw(data []byte) {
-	_, _ = b.out.Write(data)
-	_ = b.out.WriteByte('\n')
-	_ = b.out.Flush()
+	b.out.EmitRaw(data)
 }
 
 func (b *bridge) requestExit(code int) {

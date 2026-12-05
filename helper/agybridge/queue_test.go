@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 const testQueueSID = "11111111-1111-1111-1111-111111111111"
@@ -38,15 +40,15 @@ func startInProcBridge(t *testing.T, sid string) *inProcBridge {
 	acpStdoutR, acpStdoutW := io.Pipe()
 
 	b := &bridge{
-		opts:          options{cwd: t.TempDir()},
+		opts:          RunOptions{Options: bridgekit.Options{Cwd: t.TempDir()}},
 		home:          t.TempDir(),
-		out:           bufio.NewWriterSize(outW, 64*1024),
+		out:           bridgekit.NewEmitter(outW),
 		stderr:        io.Discard,
 		exitCh:        make(chan int, 1),
 		commandsReady: make(chan struct{}, 1),
 		sessionID:     sid,
-		events:        newEventQueue(),
-		configRPC:     newEventQueue(),
+		events:        bridgekit.NewEventQueue(),
+		configRPC:     bridgekit.NewEventQueue(),
 	}
 	b.acp = newACPClient(nil, acpStdinW, acpStdoutR, b.enqueueACPNotify, b.enqueueACPRequest)
 
@@ -527,8 +529,8 @@ func TestQueueACPStreamAndPermissionAndTurnEndOrder(t *testing.T) {
 func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 	usageStarted := make(chan struct{})
 	releaseUsage := make(chan struct{})
-	prev := UsageQueryFunc
-	UsageQueryFunc = func(ctx context.Context, _ string) (json.RawMessage, error) {
+	h := startInProcBridge(t, testQueueSID)
+	h.b.opts.UsageQuery = func(ctx context.Context, _ string) (json.RawMessage, error) {
 		close(usageStarted)
 		select {
 		case <-releaseUsage:
@@ -537,9 +539,6 @@ func TestQueueSlowGetUsageDoesNotBlockEvents(t *testing.T) {
 			return nil, ctx.Err()
 		}
 	}
-	t.Cleanup(func() { UsageQueryFunc = prev })
-
-	h := startInProcBridge(t, testQueueSID)
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "u-1", "request": map[string]any{"subtype": "get_usage"}})
 	<-usageStarted
 

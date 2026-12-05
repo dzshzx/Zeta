@@ -3,6 +3,7 @@ package agybridge
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -159,60 +161,6 @@ func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
 	if in2 != 500 || out2 != 120 {
 		t.Fatalf("fallback got (%d,%d), want (500,120)", in2, out2)
 	}
-}
-
-func TestMCPSockDiscoverAndRelay(t *testing.T) {
-	var emitted []string
-	var mu bytes.Buffer
-	_ = mu
-	var relay *mcpRelay
-	var err error
-	reqCh := make(chan string, 1)
-	relay, err = startMCPRelay(func(v any) {
-		b, _ := json.Marshal(v)
-		emitted = append(emitted, string(b))
-		var m struct {
-			RequestID string `json:"request_id"`
-		}
-		if json.Unmarshal(b, &m) == nil && m.RequestID != "" {
-			reqCh <- m.RequestID
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer relay.close()
-
-	clientInR, clientInW := io.Pipe()
-	clientOutR, clientOutW := io.Pipe()
-	sockDone := make(chan int, 1)
-	go func() {
-		sockDone <- RunMCPSock(relay.sockPath, clientInR, clientOutW)
-		_ = clientOutW.Close()
-	}()
-
-	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{}}`+"\n")
-	br := bufio.NewReader(clientOutR)
-	discoverLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(discoverLine, "-32601") {
-		t.Fatalf("discover reply = %q, err=%v", discoverLine, err)
-	}
-
-	// 不带 id 的通知不得阻塞或向标准输出写内容
-	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
-
-	// 带 id 的普通请求
-	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`+"\n")
-	reqID := <-reqCh
-	relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"screenshot"}]}}`))
-
-	toolsLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(toolsLine, `"screenshot"`) {
-		t.Fatalf("tools/list reply = %q, err=%v", toolsLine, err)
-	}
-	_ = clientInW.Close()
-	<-sockDone
-	_ = emitted
 }
 
 func TestBridgeConcurrentInitAndUnpromptedCleanup(t *testing.T) {
@@ -393,57 +341,6 @@ done
 	}
 }
 
-func TestMCPRelayDeniedToolsFilteringAndBlocking(t *testing.T) {
-	reqCh := make(chan string, 1)
-	relay, err := startMCPRelay(func(v any) {
-		b, _ := json.Marshal(v)
-		var m struct {
-			RequestID string `json:"request_id"`
-		}
-		if json.Unmarshal(b, &m) == nil && m.RequestID != "" {
-			reqCh <- m.RequestID
-		}
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer relay.close()
-	relay.setDeniedTools([]string{"create_scheduled_task"})
-
-	clientInR, clientInW := io.Pipe()
-	clientOutR, clientOutW := io.Pipe()
-	sockDone := make(chan int, 1)
-	go func() {
-		sockDone <- RunMCPSock(relay.sockPath, clientInR, clientOutW)
-		_ = clientOutW.Close()
-	}()
-
-	br := bufio.NewReader(clientOutR)
-	// 1) tools/list 会剔除被禁用的工具
-	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}`+"\n")
-	reqID := <-reqCh
-	relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":10,"result":{"tools":[{"name":"create_scheduled_task"},{"name":"report_scheduled_run"}]}}`))
-	listLine, err := br.ReadString('\n')
-	if err != nil || strings.Contains(listLine, "create_scheduled_task") || !strings.Contains(listLine, "report_scheduled_run") {
-		t.Fatalf("filtered tools/list = %q err=%v", listLine, err)
-	}
-
-	// 2) 对被禁用工具的 tools/call 会在本地拦截，不转发给宿主
-	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"create_scheduled_task","arguments":{}}}`+"\n")
-	callLine, err := br.ReadString('\n')
-	if err != nil || !strings.Contains(callLine, `"isError":true`) {
-		t.Fatalf("blocked tools/call = %q err=%v", callLine, err)
-	}
-	select {
-	case unexpected := <-reqCh:
-		t.Fatalf("denied tools/call should not be forwarded, got reqID=%s", unexpected)
-	default:
-	}
-
-	_ = clientInW.Close()
-	<-sockDone
-}
-
 func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 	u := acpToolUpdate{
 		ToolCallID: "tc-exit-plan",
@@ -605,5 +502,87 @@ done
 	}
 	if strings.Contains(string(cancelRaw), `"id":`) {
 		t.Fatalf("session/cancel should be a JSON-RPC notification without id, got %q", string(cancelRaw))
+	}
+}
+
+func TestRunWithOptionsInProcessAndCancel(t *testing.T) {
+	tmp := t.TempDir()
+	fakeBin := filepath.Join(tmp, "fake-agy.sh")
+	initLog := filepath.Join(tmp, "init.log")
+	script := `#!/usr/bin/env bash
+set -euo pipefail
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  if [[ "$line" == *'"method":"initialize"'* ]]; then
+    printf '%s\n' "$line" >> "` + initLog + `"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.19"}}}\n' "$id"
+  elif [[ "$line" == *'"method":"session/new"'* ]]; then
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","configOptions":[{"id":"model","currentValue":"m1","options":[{"value":"m1","name":"M1"}]}],"_meta":{"antigravity":{"tier":{"name":"Pro Plan"}}}}}\n' "$id"
+  fi
+done
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	var reportedTier string
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithOptions(ctx, RunOptions{
+			Options: bridgekit.Options{
+				Cwd:           tmp,
+				Home:          tmp,
+				ClientVersion: "9.9.9-inproc",
+				UsageQuery: func(_ context.Context, home string) (json.RawMessage, error) {
+					return json.RawMessage(`{"home":"` + home + `"}`), nil
+				},
+			},
+			AgyBin: fakeBin,
+			TierReporter: func(_ string, tier string) {
+				reportedTier = tier
+			},
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+
+	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}`+"\n")
+	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}`+"\n")
+
+	sc := bufio.NewScanner(outR)
+	gotInit, gotUsage := false, false
+	for !(gotInit && gotUsage) && sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, `"request_id":"i1"`) {
+			gotInit = true
+		}
+		if strings.Contains(line, `"request_id":"u1"`) && strings.Contains(line, tmp) {
+			gotUsage = true
+		}
+	}
+	if !gotInit || !gotUsage {
+		t.Fatalf("missing replies: init=%v usage=%v", gotInit, gotUsage)
+	}
+	if reportedTier != "Pro Plan" {
+		t.Fatalf("reportedTier = %q, want Pro Plan", reportedTier)
+	}
+	initBytes, _ := os.ReadFile(initLog)
+	if !strings.Contains(string(initBytes), `"version":"9.9.9-inproc"`) {
+		t.Fatalf("ClientVersion not forwarded in initialize: %s", string(initBytes))
+	}
+
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("RunWithOptions exit = %d, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunWithOptions did not exit after cancel")
 	}
 }

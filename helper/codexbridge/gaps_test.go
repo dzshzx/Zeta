@@ -6,10 +6,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 func TestInProcessUsageNormalization(t *testing.T) {
-	h := newTestHarness(t, options{cwd: "/repo"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	h.srv.on("account/read", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{
 			"account": map[string]any{"type": "chatgpt", "email": "u@example.com", "planType": "pro"},
@@ -47,7 +49,7 @@ func TestInProcessUsageNormalization(t *testing.T) {
 }
 
 func TestInitialTitleAndReviewCommand(t *testing.T) {
-	h := newTestHarness(t, options{cwd: "/repo", title: "My Codex Task"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", Title: "My Codex Task"}})
 	h.b.title = "My Codex Task"
 
 	namedCh := make(chan string, 1)
@@ -101,7 +103,7 @@ func TestFileChangePatchSubagentTasksAndImagePreview(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := newTestHarness(t, options{cwd: "/repo"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo"}})
 	h.srv.on("turn/start", func(id, params json.RawMessage) {
 		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "t-rich", "status": "inProgress"}})
 		h.srv.notify("item/completed", map[string]any{

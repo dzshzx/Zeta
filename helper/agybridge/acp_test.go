@@ -70,7 +70,7 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer acp.close()
-			_, err = acp.initialize(map[string]any{"terminal": false})
+			_, err = acp.initialize("test", map[string]any{"terminal": false})
 			var le *locales.Error
 			switch {
 			case c.code == "" && err != nil:
