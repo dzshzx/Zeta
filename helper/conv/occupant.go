@@ -102,10 +102,10 @@ func (c *Conversation) recordFile() string {
 	return c.file
 }
 
-// freshRecord 是解开前读出的一段历史（Deps.History 的输出）。
+// freshRecord 是解开前读出的一段历史（Deps.History 的结果）。
 type freshRecord struct {
 	file string
-	out  []byte
+	res  HistoryResult
 	err  error
 }
 
@@ -126,8 +126,8 @@ func (c *Conversation) recordAfterBlock() *freshRecord {
 	if err != nil || file == "" {
 		return nil
 	}
-	out, err := c.deps.History(file)
-	return &freshRecord{file, out, err}
+	res, err := c.deps.History(HistoryRequest{File: file})
+	return &freshRecord{file, res, err}
 }
 
 // followOccupant 在自己的 goroutine 里隔 occupantPoll 查一次占着会话 session 的进程（wait 为假时先马上查一次），

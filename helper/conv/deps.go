@@ -23,10 +23,10 @@ type Deps struct {
 	SessionHarness func(session, file string) string
 	// HostOutput 是托管标识 key 的进程的输出日志（zeta_host.sh 的 out.jsonl）；可以是 nil
 	HostOutput func(key string) string
-	// History 按参数读一段历史（参数见 helper/conversations.go 的 historyOutput），一行一个 JSON：第一行 zeta_history，之后一行一条消息
-	History func(args ...string) ([]byte, error)
-	// Subagent 按参数增量读一段子代理记录（子代理查看页，参数见 subagentOutput），一行一个 JSON：第一行 zeta_subagent，之后一行一个事件
-	Subagent func(args ...string) ([]byte, error)
+	// History 读一段会话历史（最新一页，或往上翻时更早的一页）。
+	History func(HistoryRequest) (HistoryResult, error)
+	// Subagent 增量读一段子代理记录（子代理查看页）。
+	Subagent func(SubagentRequest) (SubagentResult, error)
 	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil
 	Windows *usage.Windows
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now

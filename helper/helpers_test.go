@@ -10,6 +10,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 测试用的小工具：在临时家目录里写文件、跑命令、解析输出。
@@ -64,24 +67,40 @@ func mustCall(t *testing.T, e *env, args ...string) []obj {
 	return out
 }
 
-// mustHistory 读一段历史（historyOutput，参数同它），返回解析后的各行。
-func mustHistory(t *testing.T, e *env, args ...string) []obj {
+// mustHistory 读一段历史（readHistory），失败时中止测试。
+func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResult {
 	t.Helper()
-	out, err := historyOutput(e, args)
+	res, err := readHistory(e, req)
 	if err != nil {
-		t.Fatalf("history %v: %v", args, err)
+		t.Fatalf("history %+v: %v", req, err)
 	}
-	return outputLines(t, out)
+	return res
 }
 
-// mustSubagent 读一段子代理记录（subagentOutput，参数同它），返回解析后的各行。
-func mustSubagent(t *testing.T, e *env, args ...string) []obj {
+// mustSubagent 读一段子代理记录（readSubagent），失败时中止测试。
+func mustSubagent(t *testing.T, e *env, req conv.SubagentRequest) conv.SubagentResult {
 	t.Helper()
-	out, err := subagentOutput(e, args)
+	res, err := readSubagent(e, req, subagentChunk)
 	if err != nil {
-		t.Fatalf("subagent %v: %v", args, err)
+		t.Fatalf("subagent %+v: %v", req, err)
 	}
-	return outputLines(t, out)
+	return res
+}
+
+func msgText(m *transcript.Message) string {
+	if m == nil {
+		return ""
+	}
+	if m.Content.Blocks == nil {
+		return m.Content.Text
+	}
+	var parts []string
+	for _, b := range m.Content.Blocks {
+		if b.Type == "text" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "|")
 }
 
 // outputLines 把一行一个 JSON 的输出解析成 obj（数字保留原样）。

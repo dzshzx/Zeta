@@ -12,9 +12,7 @@ import (
 
 func TestAdoptHosts(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"跑个后台任务"}]}}
-`)
+	h.history = HistoryResult{Events: []HistoryEvent{histUser("u1", "跑个后台任务")}}
 	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
 	h.m.Adopt([]Hosted{
 		{Key: "idle", Session: "s0", Cwd: "/w"},

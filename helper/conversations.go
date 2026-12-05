@@ -1,14 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sync"
 	"time"
 
@@ -44,13 +42,17 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		SessionFile:    func(session string) string { return sessionFile(e, session) },
 		SessionHarness: func(session, file string) string { return openHarness(e, session, file).Name() },
 		HostOutput:     func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
-		Subagent:       func(args ...string) ([]byte, error) { return subagentOutput(e, args) },
-		History:        func(args ...string) ([]byte, error) { return historyOutput(e, args) },
-		Windows:        windows,
-		SessionTitles:  func(cwd string) []string { return sessionTitles(e, cwd) },
-		Occupant:       e.occupancy,
-		Handoff:        e.handOff,
-		EndHosted:      func(session string) bool { return stopOwnHosts(e, session) > 0 },
+		Subagent: func(req conv.SubagentRequest) (conv.SubagentResult, error) {
+			return readSubagent(e, req, subagentChunk)
+		},
+		History: func(req conv.HistoryRequest) (conv.HistoryResult, error) {
+			return readHistory(e, req)
+		},
+		Windows:       windows,
+		SessionTitles: func(cwd string) []string { return sessionTitles(e, cwd) },
+		Occupant:      e.occupancy,
+		Handoff:       e.handOff,
+		EndHosted:     func(session string) bool { return stopOwnHosts(e, session) > 0 },
 		Desk: func(session, cwd string) {
 			if _, err := deskOpen(e, session, cwd); err != nil {
 				log.Print("开 tmux 窗口：", err)
@@ -172,51 +174,6 @@ func sessionTitles(e *env, cwd string) []string {
 		}
 	}
 	return titles
-}
-
-var (
-	historyAnchor      = regexp.MustCompile(`^(?:-|[A-Za-z0-9_-]{1,128})$`)
-	subagentArgPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	errReadArgs        = errors.New("读会话记录的参数不对")
-)
-
-// historyOutput 是对话载入历史读出的一段（conv.Deps.History）：第一行 zeta_history，之后一行一条消息。
-// 参数是 <文件> 或 <文件> <到哪条为止> <核对用的 uuid|-> [all]（见 cmdHistory）。
-func historyOutput(e *env, args []string) ([]byte, error) {
-	var pos historyPos
-	switch {
-	case len(args) == 1 && e.insideRoot(args[0]):
-	case (len(args) == 3 || len(args) == 4) && e.insideRoot(args[0]) && isDigits(args[1]) &&
-		historyAnchor.MatchString(args[2]) && (len(args) == 3 || args[3] == "all"):
-		pos = historyPos{given: true, end: parseCount(args[1]), anchor: args[2], rest: len(args) == 4}
-	default:
-		return nil, errReadArgs
-	}
-	return emitted(func(o *emitter) error { return cmdHistory(e, o, args[0], pos) })
-}
-
-// subagentOutput 是子代理查看页增量读出的一段（conv.Deps.Subagent）：第一行 zeta_subagent，之后一行一个事件。
-// 参数是 <字节> <行> <tool_use id> <agent id|-> <会话 id>…（见 cmdSubagent）。
-func subagentOutput(e *env, args []string) ([]byte, error) {
-	if len(args) < 5 || !isDigits(args[0]) || !isDigits(args[1]) ||
-		!subagentArgPattern.MatchString(args[2]) || !subagentArgPattern.MatchString(args[3]) || !allOf(args[4:], isSessionID) {
-		return nil, errReadArgs
-	}
-	hint := args[3]
-	if hint == "-" {
-		hint = ""
-	}
-	req := subagentRequest{offset: parseCount(args[0]), line: parseCount(args[1]), toolUse: args[2], hint: hint, sessions: args[4:]}
-	return emitted(func(o *emitter) error { return cmdSubagent(e, o, req, subagentChunk) })
-}
-
-// emitted 是 write 一行一个 JSON 写出的内容。
-func emitted(write func(*emitter) error) ([]byte, error) {
-	var buf bytes.Buffer
-	o := newEmitter(&buf)
-	err := write(o)
-	o.flush()
-	return buf.Bytes(), err
 }
 
 // defaultModeCache 读这台主机上 Claude Code 设置里的默认权限模式（~/.claude/settings.json 的 permissions.defaultMode），没设时为空。

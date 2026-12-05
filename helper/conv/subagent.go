@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
-	"strconv"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -86,7 +85,7 @@ type subagentWatcher struct {
 
 // subagentStatus 是 conv.subagent 里除条目之外的部分（见 docs/core.md）。
 type subagentStatus struct {
-	Meta     *subagentMeta `json:"meta"`
+	Meta     *SubagentMeta `json:"meta"`
 	Prompt   string        `json:"prompt"`
 	ToolUses int           `json:"tool_uses"`
 	Running  bool          `json:"running"`
@@ -319,19 +318,23 @@ func (c *Conversation) readSubagent(l *subagentLog) {
 		return
 	}
 	// 输出流里没见过（载入历史后再看）时用那一步结果里带的
-	agent := cmp.Or(c.subagents.agentID(l), c.r.SubagentID(l.toolUseID), "-")
-	args := append([]string{strconv.FormatInt(l.t.offset, 10), strconv.FormatInt(l.t.line, 10), l.toolUseID, agent},
-		sessions...)
+	req := SubagentRequest{
+		Offset:   l.t.offset,
+		Line:     l.t.line,
+		ToolUse:  l.toolUseID,
+		AgentID:  cmp.Or(c.subagents.agentID(l), c.r.SubagentID(l.toolUseID)),
+		Sessions: sessions,
+	}
 	l.reading = true
 	go func() {
-		out, err := c.deps.Subagent(args...)
+		res, err := c.deps.Subagent(req)
 		c.do(func() {
 			l.reading = false
 			if err != nil {
 				l.failure = err.Error()
 			} else {
 				l.failure = ""
-				l.t.applyRead(out)
+				l.t.applyRead(res)
 			}
 			c.publishSubagent(l)
 			c.scheduleSubagent(l)

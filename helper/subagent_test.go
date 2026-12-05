@@ -1,11 +1,12 @@
 package main
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 const testSession = "55555555-5555-5555-5555-555555555555"
@@ -19,24 +20,22 @@ func subagentLog(t *testing.T, e *env, agent, toolUse string, lines ...string) s
 	return path
 }
 
-// readAll 用块大小 chunk 从头一段段读完，返回全部事件和每次读完后的位置。
-func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]obj, []obj) {
+// readSubagentAll 用块大小 chunk 从头一段段读完，返回全部事件和每次读完后的结果。
+func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]conv.SubagentEvent, []conv.SubagentResult) {
 	t.Helper()
-	var events, headers []obj
+	var events []conv.SubagentEvent
+	var results []conv.SubagentResult
 	offset, line := int64(0), int64(0)
 	for i := 0; i < 100; i++ {
-		var buf bytes.Buffer
-		o := newEmitter(&buf)
-		if err := cmdSubagent(e, o, subagentRequest{offset: offset, line: line, toolUse: toolUse, sessions: []string{testSession}}, chunk); err != nil {
+		res, err := readSubagent(e, conv.SubagentRequest{Offset: offset, Line: line, ToolUse: toolUse, Sessions: []string{testSession}}, chunk)
+		if err != nil {
 			t.Fatal(err)
 		}
-		o.flush()
-		out := outputLines(t, buf.Bytes())
-		headers = append(headers, out[0])
-		events = append(events, out[1:]...)
-		offset, line = num(t, out[0]["offset"]), num(t, out[0]["line"])
-		if out[0]["more"] != true {
-			return events, headers
+		results = append(results, res)
+		events = append(events, res.Events...)
+		offset, line = res.Offset, res.Line
+		if !res.More {
+			return events, results
 		}
 	}
 	t.Fatal("never finished")
@@ -58,24 +57,24 @@ func TestSubagentChunkedReadsSeeEveryLineOnce(t *testing.T) {
 	full, _ := readSubagentAll(t, e, "toolu_1", 1<<20)
 	// 块不比最长的一行短时，怎么分块都是同样的事件（比一行还短的块会跳过那一行，见下一个测试）
 	for _, chunk := range []int{longest, longest + 1, longest + 97, 2*longest - 1, 1000} {
-		events, headers := readSubagentAll(t, e, "toolu_1", chunk)
+		events, results := readSubagentAll(t, e, "toolu_1", chunk)
 		if len(events) != len(full) {
 			t.Errorf("chunk %d: %d events, want %d", chunk, len(events), len(full))
 			continue
 		}
 		for i := range events {
-			if textOf(events[i]) != textOf(full[i]) {
+			if msgText(&events[i].Message) != msgText(&full[i].Message) {
 				t.Errorf("chunk %d: event %d differs", chunk, i)
 			}
 		}
-		last := headers[len(headers)-1]
+		last := results[len(results)-1]
 		fi, _ := os.Stat(path)
-		if num(t, last["offset"]) != fi.Size() || num(t, last["line"]) != int64(len(lines)) {
-			t.Errorf("chunk %d: ended at %v/%v", chunk, last["offset"], last["line"])
+		if last.Offset != fi.Size() || last.Line != int64(len(lines)) {
+			t.Errorf("chunk %d: ended at %d/%d", chunk, last.Offset, last.Line)
 		}
 	}
-	if full[0]["prompt"] != true || textOf(full[0]) != "任务说明" {
-		t.Errorf("first event %v", full[0])
+	if !full[0].Prompt || msgText(&full[0].Message) != "任务说明" {
+		t.Errorf("first event %+v", full[0])
 	}
 }
 
@@ -84,8 +83,8 @@ func TestSubagentSkipsAnOverlongLineAndWaitsForAnUnfinishedOne(t *testing.T) {
 	long := `{"type":"user","message":{"content":"` + strings.Repeat("z", 500) + `"}}`
 	path := subagentLog(t, e, "a2", "toolu_2", `{"type":"user","message":{"content":"first"}}`, long, `{"type":"assistant","message":{"content":[{"type":"text","text":"after"}]}}`)
 	events, _ := readSubagentAll(t, e, "toolu_2", 100)
-	if got := []string{textOf(events[0]), textOf(events[1])}; len(events) != 2 || got[0] != "first" || got[1] != "after" {
-		t.Errorf("events %v", events)
+	if got := []string{msgText(&events[0].Message), msgText(&events[1].Message)}; len(events) != 2 || got[0] != "first" || got[1] != "after" {
+		t.Errorf("events %+v", events)
 	}
 	// 还没写完的超长行：位置不动，等它写完
 	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
@@ -116,25 +115,25 @@ func TestSubagentFindsTheLogAndResetsWhenTheFileShrinks(t *testing.T) {
 	subagentLog(t, e, "a3", "toolu_3", `{"type":"user","message":{"content":"x"}}`)
 	writeLines(t, e.root+"/-p/"+testSession+"/subagents/agent-nometa.jsonl", `{"type":"user","message":{"content":"y"}}`)
 	cases := []struct {
-		args []string
+		req  conv.SubagentRequest
 		want string
 	}{
-		{[]string{"0", "0", "toolu_3", "-", testSession}, "a3"},
-		{[]string{"0", "0", "toolu_x", "nometa", testSession}, "nometa"}, // 有 hint、没有 meta 也认
-		{[]string{"0", "0", "toolu_x", "a3", testSession}, ""},           // hint 的 meta 是别的调用
-		{[]string{"0", "0", "toolu_3", "-", "66666666-6666-6666-6666-666666666666"}, ""},
+		{conv.SubagentRequest{ToolUse: "toolu_3", Sessions: []string{testSession}}, "a3"},
+		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "nometa", Sessions: []string{testSession}}, "nometa"}, // 有 hint、没有 meta 也认
+		{conv.SubagentRequest{ToolUse: "toolu_x", AgentID: "a3", Sessions: []string{testSession}}, ""},           // hint 的 meta 是别的调用
+		{conv.SubagentRequest{ToolUse: "toolu_3", Sessions: []string{"66666666-6666-6666-6666-666666666666"}}, ""},
 	}
 	for _, c := range cases {
-		out := mustSubagent(t, e, c.args...)
-		if got := asString(out[0]["agent_id"]); got != c.want || (c.want == "") != (out[0]["missing"] == true) {
-			t.Errorf("%v: %v", c.args, out[0])
+		res := mustSubagent(t, e, c.req)
+		if res.Meta.AgentID != c.want || (c.want == "") != res.Missing {
+			t.Errorf("%+v: %+v", c.req, res)
 		}
 	}
-	out := mustSubagent(t, e, "999", "7", "toolu_3", "-", testSession)
-	if out[0]["reset"] != true || num(t, out[0]["line"]) != 1 || len(out) != 2 {
-		t.Errorf("reset: %v", out)
+	res := mustSubagent(t, e, conv.SubagentRequest{Offset: 999, Line: 7, ToolUse: "toolu_3", Sessions: []string{testSession}})
+	if !res.Reset || res.Line != 1 || len(res.Events) != 1 {
+		t.Errorf("reset: %+v", res)
 	}
-	if meta := asObj(out[0]["meta"]); meta["extra"] != nil || meta["finished"] != true || meta["agentType"] != "x" {
-		t.Errorf("meta %v", meta)
+	if !res.Meta.Finished || res.Meta.AgentType != "x" {
+		t.Errorf("meta %+v", res.Meta)
 	}
 }

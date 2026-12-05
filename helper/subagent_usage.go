@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"maps"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -30,10 +32,10 @@ type subagentTally interface {
 	has(id string) bool
 	// add 把调用 id 发起的子代理（连同它又派的子代理）各模型的 token 数加进 into。
 	add(id string, into map[string]ctxusage.Tokens)
-	// unmatchedEvent 返回未能归到单个 tool_use_id 的后代会话用量行（例如 /swarm 成员）；没有或不支持时为 nil。
-	unmatchedEvent() obj
+	// unmatchedEvent 返回未能归到单个 tool_use_id 的后代会话用量事件（例如 /swarm 成员）；没有或不支持时为 nil。
+	unmatchedEvent() *conv.HistoryEvent
 	// baseline 返回历史载入时刻落盘主会话与子会话的全量基线，供实时轮询去重；不支持时为 nil。
-	baseline() obj
+	baseline() *conv.HistoryUsageBaseline
 }
 
 // newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）。
@@ -93,44 +95,50 @@ func (s agySubagents) add(id string, into map[string]ctxusage.Tokens) {
 	}
 }
 
-func (s agySubagents) unmatchedEvent() obj {
+func (s agySubagents) unmatchedEvent() *conv.HistoryEvent {
 	if len(s.Unmatched) == 0 {
 		return nil
 	}
 	return subagentUsageEvent("agy-children", agyModelTokens(s.Unmatched))
 }
 
-func (s agySubagents) baseline() obj {
+func (s agySubagents) baseline() *conv.HistoryUsageBaseline {
 	mainTok := agyTokens(s.MainTotal)
 	if mainTok.Total() <= 0 && len(s.ChildModels) == 0 {
 		return nil
 	}
-	children := make(map[string]ctxusage.APITokens, len(s.ChildModels))
-	for m, v := range s.ChildModels {
-		children[m] = ctxusage.APITokens(agyTokens(v))
-	}
-	return obj{
-		"main":     ctxusage.APITokens(mainTok),
-		"children": children,
+	return &conv.HistoryUsageBaseline{
+		Main:     mainTok,
+		Children: agyModelTokens(s.ChildModels),
 	}
 }
 
-// event 是发起子代理的调用 toolUse 后面跟的那一行；子代理没有用量时是 nil。
-func (s subagentUsages) event(toolUse string) obj {
+// event 是发起子代理的调用 toolUse 后面跟的用量事件；子代理没有用量时是 nil。
+func (s subagentUsages) event(toolUse string) *conv.HistoryEvent {
 	models := map[string]ctxusage.Tokens{}
 	s.add(toolUse, models)
 	return subagentUsageEvent(toolUse, models)
 }
 
-func subagentUsageEvent(toolUse string, models map[string]ctxusage.Tokens) obj {
+func subagentUsageEvent(toolUse string, models map[string]ctxusage.Tokens) *conv.HistoryEvent {
 	if len(models) == 0 {
 		return nil
 	}
-	var list []any
+	list := make([]conv.SubagentUsageModel, 0, len(models))
 	for _, m := range slices.Sorted(maps.Keys(models)) {
-		list = append(list, obj{"model": m, "usage": ctxusage.APITokens(models[m])})
+		list = append(list, conv.SubagentUsageModel{Model: m, Usage: ctxusage.APITokens(models[m])})
 	}
-	return obj{"type": "subagent_usage", "tool_use_id": toolUse, "models": list}
+	raw, _ := json.Marshal(struct {
+		Type      string                    `json:"type"`
+		ToolUseID string                    `json:"tool_use_id"`
+		Models    []conv.SubagentUsageModel `json:"models"`
+	}{"subagent_usage", toolUse, list})
+	return &conv.HistoryEvent{
+		Type:      "subagent_usage",
+		ToolUseID: toolUse,
+		Models:    list,
+		Raw:       raw,
+	}
 }
 
 func (s claudeSubagents) has(id string) bool {
@@ -142,8 +150,8 @@ func (s claudeSubagents) add(id string, into map[string]ctxusage.Tokens) {
 	s.total(id, into, map[string]bool{})
 }
 
-func (s claudeSubagents) unmatchedEvent() obj { return nil }
-func (s claudeSubagents) baseline() obj       { return nil }
+func (s claudeSubagents) unmatchedEvent() *conv.HistoryEvent   { return nil }
+func (s claudeSubagents) baseline() *conv.HistoryUsageBaseline { return nil }
 
 // total 把调用 toolUse 发起的子代理连同它的子代理各模型的 token 数加进 into。seen 防着记录里绕回来。
 func (s claudeSubagents) total(toolUse string, into map[string]ctxusage.Tokens, seen map[string]bool) {

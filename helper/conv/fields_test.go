@@ -331,10 +331,12 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	h.m.deps.KeepMode = func(key, mode string) error { mu.Lock(); kept = append(kept, key+"="+mode); mu.Unlock(); return nil }
 	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
 	// 会话记录里有发起后台子代理的 Agent 调用；输出日志里摘出来的 task_started 说它的 id 是 ag1
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"跑一下测试"}]}}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{"description":"跑测试","run_in_background":true}}]}}
-`)
+	h.history = HistoryResult{
+		Events: []HistoryEvent{
+			histUser("u1", "跑一下测试"),
+			histToolUse("m1", "toolu_a", "Agent", `{"description":"跑测试","run_in_background":true}`),
+		},
+	}
 	started := json.RawMessage(`{"type":"system","subtype":"task_started","task_id":"ag1","tool_use_id":"toolu_a","task_type":"local_agent"}`)
 	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"tool_use_id":"s1","agent_id":"ag1"}}`)
 	h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", File: "/s1.jsonl", Cwd: "/w", Lines: 4, Mode: "acceptEdits", UserMode: "plan",

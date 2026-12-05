@@ -1,7 +1,9 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 	"testing"
@@ -26,14 +28,14 @@ func cutLine(cut, leaf string) string {
 	return fmt.Sprintf(`{"type":"last-prompt","cutUuid":%q,"leafUuid":%s,"explicit":true,"rewound":true}`, cut, l)
 }
 
-func historyTexts(t *testing.T, e *env, file string, args ...string) ([]string, obj) {
+func historyTexts(t *testing.T, e *env, req conv.HistoryRequest) ([]string, conv.HistoryResult) {
 	t.Helper()
-	out := mustHistory(t, e, append([]string{file}, args...)...)
+	res := mustHistory(t, e, req)
 	var texts []string
-	for _, ev := range out[1:] {
-		texts = append(texts, textOf(ev))
+	for _, ev := range res.Events {
+		texts = append(texts, msgText(ev.Message))
 	}
-	return texts, out[0]
+	return texts, res
 }
 
 func TestHistoryAppliesRewindCuts(t *testing.T) {
@@ -52,7 +54,7 @@ func TestHistoryAppliesRewindCuts(t *testing.T) {
 	}
 	for _, c := range cases {
 		writeLines(t, file, c.lines...)
-		texts, _ := historyTexts(t, e, file)
+		texts, _ := historyTexts(t, e, conv.HistoryRequest{File: file})
 		if got := strings.Join(texts, "|"); got != c.want {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
@@ -88,22 +90,20 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 	e := testEnv(t)
 	file := e.root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
 	total := longSession(t, file, 900)
-	out := mustHistory(t, e, file)
-	var pages [][]obj
-	pages = append(pages, out[1:])
-	header := out[0]
-	if len(out[1:]) > maxEvents+maxEvents/2 || num(t, header["skipped"]) == 0 {
-		t.Fatalf("first page has %d events, skipped %v", len(out)-1, header["skipped"])
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	var pages [][]conv.HistoryEvent
+	pages = append(pages, res.Events)
+	if len(res.Events) > maxEvents+maxEvents/2 || res.Skipped == 0 {
+		t.Fatalf("first page has %d events, skipped %d", len(res.Events), res.Skipped)
 	}
-	for num(t, header["skipped"]) > 0 {
-		if len(asList(header["todo_seed"])) == 0 {
+	for res.Skipped > 0 {
+		if len(res.TodoSeed) == 0 {
 			t.Error("todo_seed is empty while the early TodoWrite calls are not loaded")
 		}
-		out = mustHistory(t, e, file, fmt.Sprint(num(t, header["skipped"])), asString(header["anchor"]))
-		header = out[0]
-		pages = append([][]obj{out[1:]}, pages...)
+		res = mustHistory(t, e, conv.HistoryRequest{File: file, Paging: true, End: res.Skipped, Anchor: res.Anchor})
+		pages = append([][]conv.HistoryEvent{res.Events}, pages...)
 	}
-	var all []obj
+	var all []conv.HistoryEvent
 	for _, p := range pages {
 		all = append(all, p...)
 	}
@@ -112,29 +112,46 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 	}
 	// 每页都从一轮的开头起（用户的话），不把工具调用和它的结果分到两页
 	for _, p := range pages[1:] {
-		if p[0]["type"] != "user" || hasToolResult(asObj(p[0]["message"])["content"]) {
-			t.Errorf("a page starts with %v", p[0])
+		if p[0].Type != "user" || hasToolResultBlock(p[0].Message) {
+			t.Errorf("a page starts with %+v", p[0])
 		}
 	}
-	whole := mustHistory(t, e, file, fmt.Sprint(len(all)), "-", "all")
-	if len(whole)-1 != total || num(t, whole[0]["skipped"]) != 0 {
-		t.Errorf("all: %d events, skipped %v", len(whole)-1, whole[0]["skipped"])
+	whole := mustHistory(t, e, conv.HistoryRequest{File: file, Paging: true, End: len(all), Rest: true})
+	if len(whole.Events) != total || whole.Skipped != 0 {
+		t.Errorf("all: %d events, skipped %d", len(whole.Events), whole.Skipped)
 	}
+}
+
+func hasToolResultBlock(m *transcript.Message) bool {
+	if m == nil {
+		return false
+	}
+	for _, b := range m.Content.Blocks {
+		if b.Type == "tool_result" {
+			return true
+		}
+	}
+	return false
 }
 
 func TestHistoryRejectsStalePositions(t *testing.T) {
 	e := testEnv(t)
 	file := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	writeLines(t, file, userLine("u1", "a"), answerLine("a1", "A"), userLine("u2", "b"))
-	for _, args := range [][]string{{"2", "u1"}, {"0", "-"}, {"4", "-"}, {"99999999999999999999", "-"}} {
-		out := mustHistory(t, e, append([]string{file}, args...)...)
-		if len(out) != 1 || out[0]["stale"] != true {
-			t.Errorf("%v: %v", args, out)
+	for _, req := range []conv.HistoryRequest{
+		{File: file, Paging: true, End: 2, Anchor: "u1"},
+		{File: file, Paging: true, End: 0},
+		{File: file, Paging: true, End: 4},
+		{File: file, Paging: true, End: math.MaxInt},
+	} {
+		res := mustHistory(t, e, req)
+		if !res.Stale || len(res.Events) != 0 {
+			t.Errorf("%+v: %+v", req, res)
 		}
 	}
-	texts, header := historyTexts(t, e, file, "2", "a1")
-	if strings.Join(texts, "|") != "a|A" || num(t, header["skipped"]) != 0 {
-		t.Errorf("valid position: %v %v", texts, header)
+	texts, res := historyTexts(t, e, conv.HistoryRequest{File: file, Paging: true, End: 2, Anchor: "a1"})
+	if strings.Join(texts, "|") != "a|A" || res.Skipped != 0 {
+		t.Errorf("valid position: %v %+v", texts, res)
 	}
 }
 
@@ -182,22 +199,21 @@ func TestHistoryHeaderModelAndCompactDedup(t *testing.T) {
 		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":12345678901234567890},"uuid":"c1"}`,
 		`{"type":"user","message":{"content":"<command-name>/compact</command-name>"},"uuid":"cmd"}`,
 		`{"type":"assistant","message":{"id":"s","model":"<synthetic>","content":[{"type":"text","text":"err"}]},"uuid":"syn"}`)
-	out := mustHistory(t, e, file)
-	if out[0]["model"] != "claude-real" || out[0]["effort"] != "high" {
-		t.Errorf("header %v", out[0])
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.Model != "claude-real" || res.Effort != "high" {
+		t.Errorf("header %+v", res)
 	}
-	if len(out) != 5 || out[3]["type"] != "system" || out[4]["type"] != "assistant" {
-		t.Fatalf("events %v", out[1:])
+	if len(res.Events) != 4 || res.Events[2].Type != "system" || res.Events[3].Type != "assistant" {
+		t.Fatalf("events %+v", res.Events)
 	}
-	if pre := asObj(out[3]["compact_metadata"])["pre_tokens"]; fmt.Sprint(pre) != "12345678901234567890" {
+	compactRaw := jsonObj(t, res.Events[2].Raw)
+	if pre := asObj(compactRaw["compact_metadata"])["pre_tokens"]; fmt.Sprint(pre) != "12345678901234567890" {
 		t.Errorf("pre_tokens %v", pre)
 	}
-	usage := asObj(asObj(out[2]["message"])["usage"])
+	assistRaw := jsonObj(t, res.Events[1].Raw)
+	usage := asObj(asObj(assistRaw["message"])["usage"])
 	if fmt.Sprint(usage["input_tokens"]) != "1e6" || usage["other"] != nil {
 		t.Errorf("usage %v", usage)
-	}
-	if _, ok := asObj(asList(asObj(out[2]["message"])["content"])[0])["signature"]; ok {
-		t.Error("signature kept")
 	}
 }
 
@@ -209,10 +225,10 @@ func TestHistoryKeepsShellLinesRaw(t *testing.T) {
 		`{"type":"user","message":{"role":"user","content":"<bash-input>pwd</bash-input>"},"uuid":"b1"}`,
 		`{"type":"user","message":{"role":"user","content":"<bash-stdout>/w</bash-stdout><bash-stderr></bash-stderr>"},"uuid":"b2"}`,
 		userLine("u1", "a"))
-	out := mustHistory(t, e, file)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	var texts []string
-	for _, o := range out[1:] {
-		texts = append(texts, asString(asObj(asList(asObj(o["message"])["content"])[0])["text"]))
+	for _, ev := range res.Events {
+		texts = append(texts, msgText(ev.Message))
 	}
 	want := []string{"<bash-input>pwd</bash-input>", "<bash-stdout>/w</bash-stdout><bash-stderr></bash-stderr>", "a"}
 	if fmt.Sprint(texts) != fmt.Sprint(want) {
@@ -228,25 +244,25 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 	}
 	// 一个回答都没有的会话：只有终端里换的模型
 	writeLines(t, file, slashModel("s1", "Fable 5.2", " for this session only"))
-	out := mustHistory(t, e, file)
-	if out[0]["switched_model"] != "Fable 5.2" || out[0]["model"] != nil || len(out) != 1 {
-		t.Errorf("bare %v", out)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.SwitchedModel != "Fable 5.2" || res.Model != "" || len(res.Events) != 0 {
+		t.Errorf("bare %+v", res)
 	}
 	// 回答之后换的算数，取最后一次；换了之后又有回答就以回答的为准
 	writeLines(t, file,
 		userLine("u1", "a"), answerLine("a1", "x"),
 		slashModel("s1", "Opus 4.8", " and saved as your default for new sessions"),
 		slashModel("s2", "Fable 5.2", " for this session only with `high` effort"))
-	out = mustHistory(t, e, file)
-	if out[0]["switched_model"] != "Fable 5.2" || out[0]["model"] != "claude-x" {
-		t.Errorf("after answer %v", out[0])
+	res = mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.SwitchedModel != "Fable 5.2" || res.Model != "claude-x" {
+		t.Errorf("after answer %+v", res)
 	}
 	writeLines(t, file,
 		slashModel("s1", "Fable 5.2", " for this session only"),
 		userLine("u1", "a"), answerLine("a1", "x"))
-	out = mustHistory(t, e, file)
-	if _, ok := out[0]["switched_model"]; ok {
-		t.Errorf("answered since %v", out[0])
+	res = mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.SwitchedModel != "" {
+		t.Errorf("answered since %+v", res)
 	}
 	// 换模型的那段被剪掉了（改写到它之前）：不算
 	writeLines(t, file,
@@ -254,9 +270,9 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 		userLine("u2", "b"),
 		slashModel("s1", "Fable 5.2", " for this session only"),
 		`{"type":"last-prompt","explicit":true,"rewound":true,"cutUuid":"u2","leafUuid":"a1"}`)
-	out = mustHistory(t, e, file)
-	if _, ok := out[0]["switched_model"]; ok || len(out) != 3 {
-		t.Errorf("cut %v", out)
+	res = mustHistory(t, e, conv.HistoryRequest{File: file})
+	if res.SwitchedModel != "" || len(res.Events) != 2 {
+		t.Errorf("cut %+v", res)
 	}
 }
 
@@ -270,19 +286,19 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 		userLine("u1", "你好"),
 		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"PreToolUse","content":["每次工具调用前"]},"uuid":"h2"}`,
 		answerLine("a1", "嗯"))
-	out := mustHistory(t, e, file)
-	if len(out) != 4 {
-		t.Fatalf("events %v", out[1:])
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
+	if len(res.Events) != 3 {
+		t.Fatalf("events %+v", res.Events)
 	}
-	if out[1]["type"] != "user" || out[2]["type"] != "system" || out[2]["subtype"] != "hook_context" || out[3]["type"] != "assistant" {
-		t.Fatalf("order %v", out[1:])
+	if res.Events[0].Type != "user" || res.Events[1].Type != "system" || res.Events[1].Subtype != "hook_context" || res.Events[2].Type != "assistant" {
+		t.Fatalf("order %+v", res.Events)
 	}
-	if out[2]["hook_event"] != "SessionStart" || out[2]["text"] != "第一段\n第二段" {
-		t.Errorf("hook %v", out[2])
+	if res.Events[1].HookEvent != "SessionStart" || res.Events[1].Text != "第一段\n第二段" {
+		t.Errorf("hook %+v", res.Events[1])
 	}
 	// 表头报上记录里有过的各段（一段一个指纹），别的 hook 事件的不算
-	if want := []any{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(out[0]["hook_seen"], want) {
-		t.Errorf("hook_seen %v，应为 %v", out[0]["hook_seen"], want)
+	if want := []string{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(res.HookSeen, want) {
+		t.Errorf("hook_seen %v，应为 %v", res.HookSeen, want)
 	}
 
 	// 压缩之前的不算（Claude Code 已经看不到，hook 再给它会重新写），压缩之后的照算
@@ -292,7 +308,7 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":100},"uuid":"c1"}`,
 		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第二段"]},"uuid":"h3"}`,
 		userLine("u2", "接着"))
-	if got, want := mustHistory(t, e, file)[0]["hook_seen"], []any{conv.HookContextKey("第二段")}; !reflect.DeepEqual(got, want) {
+	if got, want := mustHistory(t, e, conv.HistoryRequest{File: file}).HookSeen, []string{conv.HookContextKey("第二段")}; !reflect.DeepEqual(got, want) {
 		t.Errorf("压缩之后的 hook_seen %v，应为 %v", got, want)
 	}
 
@@ -307,12 +323,12 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 		userLine("u3", "再接着"),
 		cutLine("u2", "a1"),
 		userLine("u4", "改写的"))
-	out = mustHistory(t, e, file)
-	if want := []any{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(out[0]["hook_seen"], want) {
-		t.Errorf("剪过以后的 hook_seen %v，应为 %v", out[0]["hook_seen"], want)
+	res = mustHistory(t, e, conv.HistoryRequest{File: file})
+	if want := []string{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(res.HookSeen, want) {
+		t.Errorf("剪过以后的 hook_seen %v，应为 %v", res.HookSeen, want)
 	}
-	if len(out) != 5 || out[2]["text"] != "第一段" || out[2]["seen"] != nil || out[4]["type"] != "user" {
-		t.Errorf("剪过以后的事件 %v", out[1:])
+	if len(res.Events) != 4 || res.Events[1].Text != "第一段" || res.Events[3].Type != "user" {
+		t.Errorf("剪过以后的事件 %+v", res.Events)
 	}
 }
 
@@ -354,17 +370,24 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	writeFile(t, dir+"agent-b000000000000000a.meta.json", `{"agentType":"Explore","toolUseId":"toolu_x"}`)
 
 	var got []string
-	for _, ev := range mustHistory(t, e, file)[1:] {
-		message, _ := ev["message"].(obj)
-		for _, b := range asList(message["content"]) {
-			block, _ := b.(obj)
-			switch block["type"] {
+	for _, ev := range mustHistory(t, e, conv.HistoryRequest{File: file}).Events {
+		if ev.Message == nil {
+			continue
+		}
+		for _, block := range ev.Message.Content.Blocks {
+			switch block.Type {
 			case "tool_use":
-				got = append(got, fmt.Sprintf("调用 %v %v %v", block["id"], block["name"], block["input"]))
+				var in map[string]any
+				_ = json.Unmarshal(block.Input, &in)
+				got = append(got, fmt.Sprintf("调用 %s %s %v", block.ID, block.Name, in))
 			case "tool_result":
-				got = append(got, fmt.Sprintf("结果 %v %v", block["tool_use_id"], asObj(ev["tool_use_result"])["agentId"]))
+				agentID := ""
+				if ev.ToolUseResult != nil {
+					agentID = ev.ToolUseResult.AgentID
+				}
+				got = append(got, fmt.Sprintf("结果 %s %s", block.ToolUseID, agentID))
 			case "text":
-				got = append(got, fmt.Sprintf("%v %v", ev["type"], block["text"]))
+				got = append(got, fmt.Sprintf("%s %s", ev.Type, block.Text))
 			}
 		}
 	}
@@ -381,11 +404,11 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("历史事件：\n%s\n应为：\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
-	// 查看页照补出来那一步的 id 和子代理 id 读记录：参数要过 zeta-helper 的校验，读得到这份记录
+	// 查看页照补出来那一步的 id 和子代理 id 读记录：读得到这份记录
 	agent := "ae97b81ce0b0e991b"
-	out, err := subagentOutput(e, []string{"0", "0", transcript.ForkedCommandID(agent), agent, session})
-	if err != nil || !strings.Contains(string(out), `"type":"zeta_subagent"`) || !strings.Contains(string(out), `"agent_id":"ae97b81ce0b0e991b"`) {
-		t.Fatalf("读补出来那一步的子代理：%v\n%s", err, out)
+	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: transcript.ForkedCommandID(agent), AgentID: agent, Sessions: []string{session}}, subagentChunk)
+	if err != nil || subRes.Missing || subRes.Meta.AgentID != "ae97b81ce0b0e991b" {
+		t.Fatalf("读补出来那一步的子代理：%v %+v", err, subRes)
 	}
 }
 
@@ -407,19 +430,18 @@ func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
 		skill("m2", "toolu_inline"),
 		result("r2", "toolu_inline", `{"success":true,"commandName":"simplify"}`),
 	)
-	agents := map[string]any{}
-	for _, ev := range mustHistory(t, e, file)[1:] {
-		if ev["type"] != "user" {
+	agents := map[string]*transcript.ToolUseResult{}
+	for _, ev := range mustHistory(t, e, conv.HistoryRequest{File: file}).Events {
+		if ev.Type != "user" || ev.Message == nil {
 			continue
 		}
-		for _, b := range asList(ev["message"].(obj)["content"]) {
-			if block, ok := b.(obj); ok && block["type"] == "tool_result" {
-				agents[asString(block["tool_use_id"])] = ev["tool_use_result"]
+		for _, block := range ev.Message.Content.Blocks {
+			if block.Type == "tool_result" {
+				agents[block.ToolUseID] = ev.ToolUseResult
 			}
 		}
 	}
-	forked, _ := agents["toolu_fork"].(obj)
-	if forked["agentId"] != "aa652907e421fbd19" || agents["toolu_inline"] != nil {
-		t.Fatalf("各条结果带的 tool_use_result：%v", agents)
+	if agents["toolu_fork"] == nil || agents["toolu_fork"].AgentID != "aa652907e421fbd19" || agents["toolu_inline"] != nil {
+		t.Fatalf("各条结果带的 tool_use_result：%+v", agents)
 	}
 }

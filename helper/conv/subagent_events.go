@@ -40,7 +40,7 @@ func (c *Conversation) observeSubagents(e event, line []byte) {
 		// 直接输入的命令的子代理挂在 forked-command-<命令名> 下，查看页认的是补出来的调用
 		l := c.subagents.logs[cmp.Or(c.subagents.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
 		if l != nil && len(l.watchers) > 0 &&
-			l.t.observeLive(subagentEvent{Type: e.Type, Timestamp: c.deps.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
+			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: c.deps.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
 			c.publishSubagent(l)
 			c.followSubagent(l)
 		}
@@ -173,7 +173,7 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 	if call == nil {
 		return
 	}
-	status.Meta = &subagentMeta{AgentType: call.AgentType, Description: call.Description, Model: call.Model,
+	status.Meta = &SubagentMeta{AgentType: call.AgentType, Description: call.Description, Model: call.Model,
 		Effort: call.Effort}
 	if status.Prompt == "" {
 		status.Prompt = call.Prompt
@@ -188,7 +188,7 @@ func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentS
 	if l.t.meta == nil && sm == nil {
 		return
 	}
-	var meta subagentMeta
+	var meta SubagentMeta
 	if l.t.meta != nil {
 		meta = *l.t.meta
 		if sm != nil {

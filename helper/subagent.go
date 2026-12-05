@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 // 子代理
@@ -17,15 +18,6 @@ import (
 // 发起它的 Agent 调用（toolUseId）、类型、说明、模型，做完时加 finished，被停时加 stoppedByUser（2.1.328，ClaudeSubagentContractTest 固定）。
 
 const subagentChunk = 4 * 1024 * 1024 // 一次最多读这么多字节，余下的下次接着读
-
-var subagentMetaKeys = []string{"agentType", "description", "model", "effort", "finished", "stoppedByUser", "requestShape"}
-
-type subagentRequest struct {
-	offset, line int64  // 从记录的这个字节（第几行）起读
-	toolUse      string // 发起它的 Agent 调用
-	hint         string // 已经知道的 agent id（task_started 的 task_id），空串表示不知道
-	sessions     []string
-}
 
 // subagentDirs 是这些会话的 subagents 目录（真实路径在 ~/.claude/projects 里的）。
 func (e *env) subagentDirs(sessions []string) []string {
@@ -49,11 +41,13 @@ func (e *env) subagentDirs(sessions []string) []string {
 // hint 是已经知道的 agent id，有它就不用逐个翻 meta。
 func (e *env) findSubagent(toolUse, hint string, sessions []string) (agent, path string, meta obj, found bool, err error) {
 	for _, dir := range e.subagentDirs(sessions) {
-		if hint != "" {
+		if hint != "" && !strings.ContainsAny(hint, "/\\") && hint != "." && hint != ".." {
 			p := joinPath(dir, "agent-"+hint+".jsonl")
-			meta := readJSONObject(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
-			if id := meta["toolUseId"]; isRegularFollow(p) && (id == nil || id == toolUse) {
-				return hint, p, orObj(meta), true, nil
+			if strings.HasPrefix(realPath(p), dir+"/") && isRegularFollow(p) {
+				meta := readJSONObject(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
+				if id := meta["toolUseId"]; id == nil || id == toolUse {
+					return hint, p, orObj(meta), true, nil
+				}
 			}
 		}
 		err := eachSubagent(dir, func(a, p string, m obj) bool {
@@ -200,44 +194,84 @@ func readUpTo(f *os.File, n int) ([]byte, error) {
 	return buf[:got], err
 }
 
-// cmdSubagent 是子代理查看页的一次读：第一行是概要（记录文件、meta、读到哪了、这次读满了没有、多久没写了），
-// 之后一行一个事件，格式同 history，交给它的指令带 prompt。找不到记录时只有一行 missing。
-func cmdSubagent(e *env, o *emitter, req subagentRequest, chunk int) error {
-	agent, path, meta, found, err := e.findSubagent(req.toolUse, req.hint, req.sessions)
+// readSubagent 是子代理查看页的一次增量读：找不到记录时 Missing 为 true；否则返回元数据、读到的位置与强类型事件。
+func readSubagent(e *env, req conv.SubagentRequest, chunk int) (conv.SubagentResult, error) {
+	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" || len(req.Sessions) == 0 || !allOf(req.Sessions, isSessionID) {
+		return conv.SubagentResult{}, errReadArgs
+	}
+	agent, path, meta, found, err := e.findSubagent(req.ToolUse, req.AgentID, req.Sessions)
 	if err != nil {
-		return err
+		return conv.SubagentResult{}, err
 	}
 	if !found {
-		o.out(obj{"type": "zeta_subagent", "missing": true})
-		return nil
+		return conv.SubagentResult{Missing: true}, nil
 	}
 	fi, err := os.Stat(path)
 	if err != nil {
-		return err
+		return conv.SubagentResult{}, err
 	}
-	offset, line := req.offset, req.line
+	offset, line := req.Offset, req.Line
 	reset := offset > fi.Size() // 记录只追加，变短了就是换了文件：从头读
 	if reset {
 		offset, line = 0, 0
 	}
 	f, err := openFile(path)
 	if err != nil {
-		return err
+		return conv.SubagentResult{}, err
 	}
 	read, err := readSubagentChunk(f, offset, line, chunk)
 	f.Close()
 	if err != nil {
-		return err
+		return conv.SubagentResult{}, err
 	}
-	events, next := recordHarness(path).subagentEvents(path, read.data, read.line)
-	skipped := max(0, len(events)-maxEvents)
-	o.out(obj{"type": "zeta_subagent", "file": path, "agent_id": agent, "meta": pickKeys(meta, subagentMetaKeys),
-		"offset": read.offset + int64(len(read.data)), "line": next, "more": read.full, "skipped": skipped, "reset": reset,
-		"idle_ms": idleMillis(path)})
-	for _, ev := range events[skipped:] {
-		o.out(ev)
+	rawEvents, next := recordHarness(path).subagentEvents(path, read.data, read.line)
+	skipped := max(0, len(rawEvents)-maxEvents)
+	events := make([]conv.SubagentEvent, 0, len(rawEvents)-skipped)
+	for _, ev := range rawEvents[skipped:] {
+		events = append(events, toSubagentEvent(ev))
 	}
-	return nil
+	return conv.SubagentResult{
+		File:    path,
+		Meta:    buildSubagentMeta(agent, meta),
+		Offset:  read.offset + int64(len(read.data)),
+		Line:    next,
+		More:    read.full,
+		Skipped: skipped,
+		Reset:   reset,
+		IdleMs:  idleMillis(path),
+		Events:  events,
+	}, nil
+}
+
+func buildSubagentMeta(agent string, meta obj) conv.SubagentMeta {
+	m := conv.SubagentMeta{
+		AgentID:     agent,
+		AgentType:   asString(meta["agentType"]),
+		Description: asString(meta["description"]),
+		Model:       asString(meta["model"]),
+		Effort:      asString(meta["effort"]),
+		Finished:    truthy(meta["finished"]),
+		Stopped:     truthy(meta["stoppedByUser"]),
+	}
+	if shape, ok := meta["requestShape"].(string); ok {
+		bg := shape == "background"
+		m.Background = &bg
+	}
+	return m
+}
+
+func toSubagentEvent(ev obj) conv.SubagentEvent {
+	out := conv.SubagentEvent{
+		Type:          asString(ev["type"]),
+		Prompt:        truthy(ev["prompt"]),
+		Effort:        asString(ev["effort"]),
+		Timestamp:     toInt64(ev["timestamp"]),
+		ToolUseResult: toToolUseResult(ev["tool_use_result"]),
+	}
+	if m, ok := ev["message"].(obj); ok {
+		out.Message = *toMessage(m)
+	}
+	return out
 }
 
 // claudeSubagentEvents 把 Claude Code 子代理记录里读到的整行转成事件，返回事件和读完后的行号。
@@ -259,16 +293,6 @@ func claudeSubagentEvents(data []byte, line int64) ([]obj, int64) {
 		}
 	}
 	return events, line
-}
-
-func pickKeys(m obj, keys []string) obj {
-	out := obj{}
-	for _, k := range keys {
-		if v, ok := m[k]; ok {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 // idleMillis 是记录和 meta 多久都没动了。结局（meta 的 finished、输出流的 task_notification）可能先于最后几行写下，

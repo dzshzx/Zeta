@@ -58,7 +58,7 @@ func resumeOneTurn(t *testing.T, log string, attached Attached, final string) us
 	record := costStateRecord(t)
 	h.m.deps.SessionFile = func(string) string { return record }
 	h.m.deps.HostOutput = func(string) string { return log }
-	h.history = []byte(`{"type":"zeta_history","skipped":0}` + "\n")
+	h.history = HistoryResult{}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -96,7 +96,7 @@ func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 		}
 		return log
 	}
-	h.history = []byte(`{"type":"zeta_history","skipped":0}` + "\n")
+	h.history = HistoryResult{}
 	h.m.Adopt([]Hosted{{Key: "run", Session: "s1", Cwd: "/w", Lines: 2, Busy: true}})
 	deadline := time.Now().Add(5 * time.Second)
 	for {

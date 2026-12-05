@@ -24,11 +24,8 @@ import (
 // 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
-// todoTools 是清单工具。读历史时挑 todo_seed 也按它（IsTodoTool）。
+// todoTools 是清单工具。
 var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
-
-// IsTodoTool 说 name 是不是清单工具。
-func IsTodoTool(name string) bool { return todoTools[name] }
 
 // createdID 认 TaskCreate 的结果里给的编号。
 var createdID = regexp.MustCompile(`^Task #(\S+) created successfully`)
@@ -52,27 +49,55 @@ func todosOf(seed []*transcript.Step, items []*transcript.Item) []sessionproto.T
 	return b.list()
 }
 
-// seedSteps 把读历史时给的 todo_seed（Claude Code 的 assistant、user 事件）还原成工具步骤：
-// 用归约条目的同一个归约器，步骤和列表里的一样。解不开时没有。
-func seedSteps(raw json.RawMessage) []*transcript.Step {
-	var events []struct {
-		Type    string             `json:"type"`
-		Message transcript.Message `json:"message"`
+// TodoSeedReducer 从未载入的更早历史里挑出清单工具调用与对应结果，直接归约成任务清单可接续的工具步骤。
+type TodoSeedReducer struct {
+	r   *transcript.Reducer
+	ids map[string]bool
+}
+
+// AddToolUse 收下一条 assistant 消息里的 tool_use 块；不是清单工具时不调用 input。
+func (t *TodoSeedReducer) AddToolUse(msgID, id, name string, input func() json.RawMessage) {
+	if !todoTools[name] {
+		return
 	}
-	if json.Unmarshal(raw, &events) != nil {
+	if t.r == nil {
+		t.r = transcript.New("seed")
+		t.ids = map[string]bool{}
+	}
+	t.ids[id] = true
+	t.r.ApplyAssistant(transcript.Message{
+		ID: msgID,
+		Content: transcript.Content{Blocks: []transcript.Block{{
+			Type:  "tool_use",
+			ID:    id,
+			Name:  name,
+			Input: input(),
+		}}},
+	}, true)
+}
+
+// AddToolResult 收下一条 user 消息里的 tool_result 块；不属于已收下的清单工具时不调用 content。
+func (t *TodoSeedReducer) AddToolResult(toolUseID string, isError bool, content func() transcript.Content) {
+	if !t.ids[toolUseID] {
+		return
+	}
+	t.r.ApplyUser(transcript.Message{
+		Content: transcript.Content{Blocks: []transcript.Block{{
+			Type:      "tool_result",
+			ToolUseID: toolUseID,
+			IsError:   isError,
+			Content:   content(),
+		}}},
+	}, false, transcript.UserOptions{})
+}
+
+// Steps 返回归约好的清单工具步骤。
+func (t *TodoSeedReducer) Steps() []*transcript.Step {
+	if t.r == nil {
 		return nil
 	}
-	r := transcript.New("seed")
-	for _, e := range events {
-		switch e.Type {
-		case "assistant":
-			r.ApplyAssistant(e.Message, true)
-		case "user":
-			r.ApplyUser(e.Message, false, transcript.UserOptions{})
-		}
-	}
 	var steps []*transcript.Step
-	for _, it := range r.Items {
+	for _, it := range t.r.Items {
 		for _, s := range it.Steps {
 			if s.Kind == transcript.StepTool {
 				steps = append(steps, s)
@@ -80,6 +105,27 @@ func seedSteps(raw json.RawMessage) []*transcript.Step {
 		}
 	}
 	return steps
+}
+
+// ReduceTodoSeed 从若干历史事件里挑出清单工具调用与对应结果，归约成任务清单可接续的工具步骤。
+func ReduceTodoSeed(events []HistoryEvent) []*transcript.Step {
+	var b TodoSeedReducer
+	for _, ev := range events {
+		if ev.Message == nil {
+			continue
+		}
+		for _, blk := range ev.Message.Content.Blocks {
+			switch {
+			case ev.Type == "assistant" && blk.Type == "tool_use":
+				in := blk.Input
+				b.AddToolUse(ev.Message.ID, blk.ID, blk.Name, func() json.RawMessage { return in })
+			case ev.Type == "user" && blk.Type == "tool_result":
+				ct := blk.Content
+				b.AddToolResult(blk.ToolUseID, blk.IsError, func() transcript.Content { return ct })
+			}
+		}
+	}
+	return b.Steps()
 }
 
 // todoBoard 按先后套用清单工具调用。
@@ -273,9 +319,4 @@ func or(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// setTodoSeed 换上没载入的历史里的清单工具调用（载入历史、往前翻一页时，读历史时给的 todo_seed），还原成步骤。
-func (c *Conversation) setTodoSeed(raw json.RawMessage) {
-	c.todoSeed = seedSteps(raw)
 }

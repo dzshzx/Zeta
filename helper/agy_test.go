@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 const (
@@ -59,9 +60,9 @@ func TestAgySessionListAndHistory(t *testing.T) {
 		t.Fatalf("list harness/title 不对：%v", byID)
 	}
 
-	hist := mustHistory(t, e, parentPath)
-	if len(hist) < 3 || hist[0]["type"] != "zeta_history" || hist[0]["model"] != "gemini-4-pro" {
-		t.Fatalf("agy history 不对：%v", hist)
+	hist := mustHistory(t, e, conv.HistoryRequest{File: parentPath})
+	if len(hist.Events) < 2 || hist.Model != "gemini-4-pro" {
+		t.Fatalf("agy history 不对：%+v", hist)
 	}
 }
 
@@ -79,9 +80,9 @@ func TestAgySearchExportSubagentRenameDelete(t *testing.T) {
 		t.Fatalf("agy export 不对：%v %s", err, markdown)
 	}
 
-	subRaw, err := subagentOutput(e, []string{"0", "0", "call-sub-1", "-", agyParentID})
-	if err != nil || !strings.Contains(string(subRaw), agyChildID) || !strings.Contains(string(subRaw), "子模块正常") {
-		t.Fatalf("agy subagentOutput 不对：err=%v out=%s", err, subRaw)
+	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call-sub-1", Sessions: []string{agyParentID}}, subagentChunk)
+	if err != nil || subRes.Missing || subRes.Meta.AgentID != agyChildID || !strings.Contains(fmt.Sprint(subRes.Events), "子模块正常") {
+		t.Fatalf("agy readSubagent 不对：err=%v res=%+v", err, subRes)
 	}
 
 	gotTitle, err := renameSession(parentPath, "新标题")

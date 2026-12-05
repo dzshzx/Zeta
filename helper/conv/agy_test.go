@@ -1,7 +1,6 @@
 package conv
 
 import (
-	"bytes"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -51,8 +50,8 @@ func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 			h.starts = append(h.starts, o)
 			return l, nil
 		},
-		History: func(args ...string) ([]byte, error) {
-			return []byte(`{"type":"zeta_history","earlier":0}` + "\n"), nil
+		History: func(HistoryRequest) (HistoryResult, error) {
+			return HistoryResult{}, nil
 		},
 	}
 	if extra != nil {
@@ -307,16 +306,40 @@ func TestAgyHistoryFoldsThinkingIntoWorkGroup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var buf bytes.Buffer
+	events := make([]HistoryEvent, 0, len(tl.Events))
 	for _, ev := range tl.Events {
 		line, err := json.Marshal(ev)
 		if err != nil {
 			t.Fatal(err)
 		}
-		buf.Write(line)
-		buf.WriteByte('\n')
+		var item struct {
+			Type          string                    `json:"type"`
+			Subtype       string                    `json:"subtype"`
+			HookEvent     string                    `json:"hook_event"`
+			Text          string                    `json:"text"`
+			UUID          string                    `json:"uuid"`
+			Peer          string                    `json:"peer"`
+			Timestamp     int64                     `json:"timestamp"`
+			Message       *transcript.Message       `json:"message"`
+			ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
+		}
+		if err := json.Unmarshal(line, &item); err != nil {
+			t.Fatal(err)
+		}
+		events = append(events, HistoryEvent{
+			Type:          item.Type,
+			Subtype:       item.Subtype,
+			HookEvent:     item.HookEvent,
+			Text:          item.Text,
+			UUID:          item.UUID,
+			Peer:          item.Peer,
+			Timestamp:     item.Timestamp,
+			Message:       item.Message,
+			ToolUseResult: item.ToolUseResult,
+			Raw:           line,
+		})
 	}
-	read := readHistory(buf.Bytes(), tp, "h-", false)
+	read := readHistory(HistoryResult{Events: events}, tp, "h-", false)
 	var sawWorkThinking, sawAnswer bool
 	for _, it := range read.reducer.Items {
 		if it.Kind == transcript.KindThought {

@@ -4,26 +4,27 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
-// 核心读子代理记录在进程里直接跑（subagentOutput）：第一行概要，之后一行一个事件；参数不对时出错。
+// 核心读子代理记录在进程里直接跑（readSubagent）：返回元数据与强类型事件；参数不对时出错。
 func TestSubagentOutputInProcess(t *testing.T) {
 	e := testEnv(t)
 	path := subagentLog(t, e, "a1", "toolu_1",
 		`{"type":"user","message":{"content":"任务说明"}}`,
 		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"做完了"}]}}`)
-	out, err := subagentOutput(e, []string{"0", "0", "toolu_1", "-", testSession})
+	res, err := readSubagent(e, conv.SubagentRequest{ToolUse: "toolu_1", Sessions: []string{testSession}}, subagentChunk)
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := outputLines(t, out)
-	if head := lines[0]; head["type"] != "zeta_subagent" || head["agent_id"] != "a1" || head["file"] != realPath(path) {
-		t.Fatalf("概要：%v", head)
+	if res.Missing || res.Meta.AgentID != "a1" || res.File != realPath(path) {
+		t.Fatalf("概要：%+v", res)
 	}
-	if len(lines) != 3 || lines[1]["prompt"] != true || lines[2]["type"] != "assistant" {
-		t.Fatalf("事件：%v", lines[1:])
+	if len(res.Events) != 2 || !res.Events[0].Prompt || res.Events[1].Type != "assistant" {
+		t.Fatalf("事件：%+v", res.Events)
 	}
-	if _, err := subagentOutput(e, []string{"0", "0", "toolu_1"}); !errors.Is(err, errReadArgs) {
+	if _, err := readSubagent(e, conv.SubagentRequest{ToolUse: "toolu_1"}, subagentChunk); !errors.Is(err, errReadArgs) {
 		t.Fatalf("参数不全时应出错：%v", err)
 	}
 }

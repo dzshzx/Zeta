@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"strings"
@@ -8,6 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
+
+var errReadArgs = errors.New("读会话记录的参数不对")
 
 // 历史
 //
@@ -74,7 +79,7 @@ type timeline struct {
 	metaModel  string
 	metaEffort string
 	// 最后一次压缩之后记录里有过的各段 hook 附加上下文的指纹（conv.HookContextKey），见 historyReader.hookContext
-	hookSeen []any
+	hookSeen []string
 	// 可选的子代理用量读取器（如 agy 复用 ReadTimeline 已读解的父记录步骤）
 	usages func(*env, string) subagentUsages
 }
@@ -500,87 +505,69 @@ func editPatch(result any) obj {
 	return obj{"type": m["type"], "structuredPatch": clip(patch)}
 }
 
-// historyPos 是界面要前一页时报上的位置：它手里那段从第 end 条开始、前一条出自 anchor 这一行（"-" 表示不核对）；
-// rest 表示一次要走剩下的全部。
-type historyPos struct {
-	given  bool
-	end    int64
-	anchor string
-	rest   bool
-}
-
-func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
-	t, err := recordHarness(path).readTimeline(path)
+func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
+	if !e.insideRoot(req.File) {
+		return conv.HistoryResult{}, errReadArgs
+	}
+	t, err := recordHarness(req.File).readTimeline(req.File)
 	if err != nil {
-		return err
+		return conv.HistoryResult{}, err
 	}
 	n := len(t.events)
 	var start, end int
 	switch {
-	case !pos.given:
+	case !req.Paging:
 		end = n
 		start = pageStart(pageStarts(t.events), end, maxEvents)
-	case pos.end <= 0 || pos.end > int64(n) || (pos.anchor != "-" && !sameValue(t.owners[pos.end-1], pos.anchor)):
+	case req.End <= 0 || req.End > n || (req.Anchor != "" && !sameValue(t.owners[req.End-1], req.Anchor)):
 		// 记录在界面载入的那段之前被改过：这一页给不出来，界面要重新打开对话
-		o.out(obj{"type": "zeta_history", "stale": true})
-		return nil
-	case pos.rest:
-		end = int(pos.end)
+		return conv.HistoryResult{Stale: true}, nil
+	case req.Rest:
+		end = req.End
 	default:
-		end = int(pos.end)
+		end = req.End
 		start = pageStart(pageStarts(t.events), end, historyPage)
 	}
-	var anchor any
-	if start > 0 {
-		anchor = t.owners[start-1]
+	res := conv.HistoryResult{
+		Skipped:       start,
+		TodoSeed:      todoSeed(t.events[:start]),
+		SwitchedModel: t.switchedModel(),
+		HookSeen:      t.hookSeen,
 	}
-	header := obj{
-		"type":      "zeta_history",
-		"skipped":   start,
-		"anchor":    anchor,
-		"todo_seed": todoSeed(t.events[:start]),
+	if start > 0 {
+		res.Anchor = asString(t.owners[start-1])
 	}
 	// 模型和思考强度按整个对话（剪切之后的全部消息）算，不只是这一页
 	if model, effort, ok := lastAnswer(t.events); ok {
-		if effort == nil && t.metaEffort != "" {
-			effort = t.metaEffort
+		res.Model = model
+		res.Effort = asString(effort)
+		if res.Effort == "" {
+			res.Effort = t.metaEffort
 		}
-		header["model"], header["effort"] = model, effort
-	} else if t.metaModel != "" || t.metaEffort != "" {
-		if t.metaModel != "" {
-			header["model"] = t.metaModel
-		}
-		if t.metaEffort != "" {
-			header["effort"] = t.metaEffort
-		}
+	} else {
+		res.Model = t.metaModel
+		res.Effort = t.metaEffort
 	}
-	if name := t.switchedModel(); name != "" {
-		header["switched_model"] = name
+	subagents := historySubagents(e, t, req.File, t.events[start:end], end == n)
+	if end == n {
+		res.UsageBaseline = subagents.baseline()
 	}
-	if len(t.hookSeen) > 0 {
-		header["hook_seen"] = t.hookSeen
-	}
-	subagents := historySubagents(e, t, path, t.events[start:end], end == len(t.events))
-	if end == len(t.events) {
-		if base := subagents.baseline(); base != nil {
-			header["usage_baseline"] = base
-		}
-	}
-	o.out(header)
+	events := make([]conv.HistoryEvent, 0, end-start)
 	for _, ev := range t.events[start:end] {
-		o.out(ev)
+		events = append(events, toHistoryEvent(ev))
 		for _, call := range subagents.subagentCalls(ev) {
 			if u := subagents.event(call); u != nil {
-				o.out(u)
+				events = append(events, *u)
 			}
 		}
 	}
-	if end == len(t.events) {
+	if end == n {
 		if u := subagents.unmatchedEvent(); u != nil {
-			o.out(u)
+			events = append(events, *u)
 		}
 	}
-	return nil
+	res.Events = events
+	return res, nil
 }
 
 func historySubagents(e *env, t *timeline, path string, page []obj, atEnd bool) subagentUsages {
@@ -689,35 +676,211 @@ func lastAnswer(events []obj) (model string, effort any, ok bool) {
 	return "", nil, false
 }
 
-// todoSeed 是没载入的那部分历史里的清单工具调用和它们的结果，界面据此接上更早建的任务清单。
-func todoSeed(skipped []obj) []any {
-	seed := []any{}
-	ids := map[string]bool{}
+// todoSeed 从没载入的那部分历史里挑出清单工具调用及对应结果，直接归约成任务清单可接续的工具步骤。
+func todoSeed(skipped []obj) []*transcript.Step {
+	var seed conv.TodoSeedReducer
 	for _, e := range skipped {
+		kind := asString(e["type"])
+		if kind != "assistant" && kind != "user" {
+			continue
+		}
 		message := asObj(e["message"])
-		var picked []any
+		msgID := asString(message["id"])
 		for _, b := range asList(message["content"]) {
 			m, ok := b.(obj)
 			if !ok {
 				continue
 			}
-			if e["type"] == "assistant" && m["type"] == "tool_use" && conv.IsTodoTool(asString(m["name"])) {
-				ids[valueKey(m["id"])] = true
-				picked = append(picked, m)
-			} else if e["type"] == "user" && m["type"] == "tool_result" && ids[valueKey(m["tool_use_id"])] {
-				picked = append(picked, m)
+			switch {
+			case kind == "assistant" && m["type"] == "tool_use":
+				in := m["input"]
+				seed.AddToolUse(msgID, asString(m["id"]), asString(m["name"]), func() json.RawMessage {
+					return toRawJSON(in)
+				})
+			case kind == "user" && m["type"] == "tool_result":
+				ct := m["content"]
+				seed.AddToolResult(asString(m["tool_use_id"]), truthy(m["is_error"]), func() transcript.Content {
+					return toContent(ct)
+				})
 			}
 		}
-		if len(picked) == 0 {
-			continue
+	}
+	return seed.Steps()
+}
+
+var rawHistoryUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
+
+// toHistoryEvent 把 timeline 里的通用事件对象转成强类型的 conv.HistoryEvent，同时保留用量与压缩提示所需的原始 JSON 片段。
+func toHistoryEvent(ev obj) conv.HistoryEvent {
+	out := conv.HistoryEvent{
+		Type:      asString(ev["type"]),
+		Subtype:   asString(ev["subtype"]),
+		HookEvent: asString(ev["hook_event"]),
+		Text:      asString(ev["text"]),
+		UUID:      asString(ev["uuid"]),
+		Peer:      asString(ev["peer"]),
+		Timestamp: toInt64(ev["timestamp"]),
+	}
+	if m, ok := ev["message"].(obj); ok {
+		out.Message = toMessage(m)
+	}
+	out.ToolUseResult = toToolUseResult(ev["tool_use_result"])
+	switch out.Type {
+	case "system":
+		if out.Subtype == "compact_boundary" {
+			out.Raw = marshalRaw(obj{
+				"type":             "system",
+				"subtype":          "compact_boundary",
+				"compact_metadata": ev["compact_metadata"],
+			})
 		}
-		if e["type"] == "assistant" {
-			seed = append(seed, obj{"type": "assistant", "message": obj{"id": message["id"], "content": picked}})
-		} else {
-			seed = append(seed, obj{"type": "user", "message": obj{"content": picked}})
+	case "assistant":
+		if m, ok := ev["message"].(obj); ok && (asString(m["model"]) != "" || m["usage"] != nil) {
+			out.Raw = marshalRaw(obj{
+				"type": "assistant",
+				"message": obj{
+					"id":    m["id"],
+					"model": m["model"],
+					"usage": m["usage"],
+				},
+			})
+		}
+	case "user":
+		if out.Message != nil && hasVisibleUserBlock(out.Message) {
+			out.Raw = rawHistoryUserTurn
 		}
 	}
-	return seed
+	return out
+}
+
+func hasVisibleUserBlock(m *transcript.Message) bool {
+	if m.Content.Blocks == nil {
+		return m.Content.Text != ""
+	}
+	for _, b := range m.Content.Blocks {
+		if b.Type == "text" || b.Type == "image" {
+			return true
+		}
+	}
+	return false
+}
+
+func toMessage(m obj) *transcript.Message {
+	return &transcript.Message{
+		ID:      asString(m["id"]),
+		Model:   asString(m["model"]),
+		Content: toContent(m["content"]),
+	}
+}
+
+func toContent(v any) transcript.Content {
+	switch c := v.(type) {
+	case string:
+		return transcript.Content{Text: c}
+	case []any:
+		var blocks []transcript.Block
+		for _, item := range c {
+			m, ok := item.(obj)
+			if !ok {
+				continue
+			}
+			b := toBlock(m)
+			if b.Type != "" {
+				blocks = append(blocks, b)
+			}
+		}
+		return transcript.Content{Blocks: blocks}
+	case []obj:
+		var blocks []transcript.Block
+		for _, m := range c {
+			b := toBlock(m)
+			if b.Type != "" {
+				blocks = append(blocks, b)
+			}
+		}
+		return transcript.Content{Blocks: blocks}
+	}
+	return transcript.Content{}
+}
+
+func toBlock(m obj) transcript.Block {
+	b := transcript.Block{
+		Type:      asString(m["type"]),
+		Text:      asString(m["text"]),
+		Thinking:  asString(m["thinking"]),
+		Fold:      truthy(m["fold"]),
+		ID:        asString(m["id"]),
+		Name:      asString(m["name"]),
+		Clipped:   truthy(m["clipped"]),
+		ToolUseID: asString(m["tool_use_id"]),
+		IsError:   truthy(m["is_error"]),
+		Ref:       asString(m["ref"]),
+	}
+	if in, ok := m["input"]; ok && in != nil {
+		b.Input = toRawJSON(in)
+	}
+	if c, ok := m["content"]; ok && c != nil {
+		b.Content = toContent(c)
+	}
+	if src, ok := m["source"].(obj); ok {
+		b.Source.Data = asString(src["data"])
+	}
+	return b
+}
+
+func toToolUseResult(v any) *transcript.ToolUseResult {
+	m, ok := v.(obj)
+	if !ok || len(m) == 0 {
+		return nil
+	}
+	res := &transcript.ToolUseResult{
+		Type:    asString(m["type"]),
+		AgentID: asString(m["agentId"]),
+	}
+	for _, h := range asList(m["structuredPatch"]) {
+		if raw := toRawJSON(h); len(raw) > 0 {
+			res.StructuredPatch = append(res.StructuredPatch, raw)
+		}
+	}
+	return res
+}
+
+func toRawJSON(v any) json.RawMessage {
+	switch x := v.(type) {
+	case nil:
+		return nil
+	case json.RawMessage:
+		return x
+	case []byte:
+		return json.RawMessage(x)
+	default:
+		return marshalRaw(x)
+	}
+}
+
+func marshalRaw(v any) json.RawMessage {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return nil
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+}
+
+func toInt64(v any) int64 {
+	switch n := v.(type) {
+	case int64:
+		return n
+	case int:
+		return int64(n)
+	case float64:
+		return int64(n)
+	case json.Number:
+		i, _ := n.Int64()
+		return i
+	}
+	return 0
 }
 
 // realModel：model 是真的请求了模型的回答用的模型。斜杠命令的输出没有模型，Claude Code 合成的回答（出错提示等）是 <synthetic>。
