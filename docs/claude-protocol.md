@@ -24,7 +24,7 @@
 
 ### 模型、权限模式与默认值（2.1.328–329）
 - **续接模型**：`--resume`（含 `--fork-session`）不带 `--model` 时沿用记录里的模型；`--model default` 强制使用内置默认模型（覆盖 `settings.json` 与记录）；思考强度不自动恢复。记录里的模型下线时仍会尝试，API 拒绝后可用 `set_model` 切换（`helper/tests/contract/resume`）。终端里用 `/model` 切过的模型不会自动恢复，仅在记录中留下一句 `Set model to …`，核心读历史时（`helper/history.go`）据此提取 `switched_model`，由 Zeta 启动进程时显式传入。
-- **权限模式**：`set_permission_mode` 无需等待应答即可紧跟发消息，本轮即按新模式执行。启动进程若不带 `--allow-dangerously-skip-permissions` 则无法切入 `bypassPermissions`（报 `bypass_not_launched`），因此 Zeta 启动进程始终携带该参数（实测其本身不放行权限，也不改变发给模型的提示词与工具清单；`UnattendedRulesContractTest`）。
+- **权限模式**：`set_permission_mode` 无需等待应答即可紧跟发消息，本轮即按新模式执行。启动进程若不带 `--allow-dangerously-skip-permissions` 则无法切入 `bypassPermissions`（报 `bypass_not_launched`），因此 Zeta 启动进程始终携带该参数（实测其本身不放行权限，也不改变发给模型的提示词与工具清单；`helper/tests/contract/unattended`）。
 - **默认值**：不带 `--permission-mode`、`--model` 启动时读取 `settings.json` 的 `permissions.defaultMode` 与 `model`；`update_settings`（`source: userSettings`）把思考强度写入 `modelSettings.<完整模型 ID>.effortLevel`。使用已保存中转时，默认模型改写该中转配置。
 
 ### 会话结束、插话与轮次边界（2.1.329–330）

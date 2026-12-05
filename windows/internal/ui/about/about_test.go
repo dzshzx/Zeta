@@ -248,7 +248,7 @@ func trackGoListInputs(t *testing.T) {
 			trackInputsErr = err
 			return
 		}
-		for _, dir := range []string{"../../../../windows", "../../../../helper", "../../../../cmd"} {
+		for _, dir := range []string{"../../../../windows", "../../../../hub", "../../../../client", "../../../../helper", "../../../../cmd"} {
 			if err := testinput.Tree(dir); err != nil {
 				trackInputsErr = err
 				return

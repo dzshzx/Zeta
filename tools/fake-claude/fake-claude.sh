@@ -1,7 +1,7 @@
 #!/bin/bash
 # 假 Claude：按剧本回话的 `claude -p --input-format stream-json --output-format stream-json` 替身，只给测试版的设备测试用。
 # 不连模型、不写会话记录、不读 ~/.claude；照剧本输出 Claude Code 2.1.328 的事件。事件的样子照真 claude 在临时 HOME 里
-# 连假 Messages API 录下来的写，FakeClaudeContractTest 拿同一段对话的真输出和本脚本的输出逐条比对。
+# 连假 Messages API 录下来的写，helper/tests/contract/fakeclaude 拿同一段对话的真输出和本脚本的输出逐条比对。
 #
 # 怎么接进来：测试版（ZETA_NAME=zeta-dev）的 zeta_host.sh 看到 ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起本脚本，
 # 正式版永远起真的 claude。剧本由 `vd fake <剧本>` 连同本脚本放进去，`vd stop` 删掉；

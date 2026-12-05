@@ -210,6 +210,9 @@ func collectRoots(dirs []string) []string {
 		}
 	}
 	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
 		if abs, err := filepath.Abs(d); err == nil {
 			add(abs)
 		}

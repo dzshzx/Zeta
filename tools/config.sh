@@ -21,14 +21,14 @@ zeta_phone_ssh() {
 
 # Android SDK 里版本最高的 aapt2 的路径；SDK 在 ANDROID_HOME（默认 ~/Android/Sdk，同 tools/gradle）。没有时打印空的。
 zeta_aapt2() {
-  find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
+  find "${ANDROID_HOME:-${HOME:-}/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
 }
 
 # 本机模拟器的 adb：SDK 里的 adb 加上模拟器的序列号（tools/emu 在 5554 端口开它）。tools/emu、tools/devicetest、tools/install.sh 共用。
 # shellcheck disable=SC2034 # 由 source 本文件的脚本使用
 EMU_SERIAL=emulator-5554
 # shellcheck disable=SC2034
-ADB=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
+ADB=${ANDROID_HOME:-${HOME:-}/Android/Sdk}/platform-tools/adb
 
 # 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错。tools/emu、tools/phone-lock 共用。
 zeta_proc_start() {
@@ -44,7 +44,7 @@ zeta_install_emu_apk() {
   local pkg=$1 apk=$2 want have='' path size
   want=$(sha256sum "$apk" | cut -d' ' -f1)
   path=$("$ADB" -s "$EMU_SERIAL" shell "pm path $pkg" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)
-  [[ -z $path ]] || have=$("$ADB" -s "$EMU_SERIAL" shell "sha256sum $path" | cut -d' ' -f1)
+  [[ -z $path ]] || have=$("$ADB" -s "$EMU_SERIAL" shell "sha256sum $path" 2>/dev/null | cut -d' ' -f1 || true)
   if [[ $have == "$want" ]]; then
     echo "$pkg 没变，不重装"
     return
