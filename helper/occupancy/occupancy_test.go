@@ -363,7 +363,7 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 		Device: Device{Name: "work-pc"},
 	}
 	rig.proc.add(211, &fakeProcEntry{
-		cmdline:   []string{"zeta-helper", "agy-bridge"},
+		cmdline:   []string{"zeta-helper", "host-run", "--harness", "agy", "--"},
 		env:       map[string]string{HostMark: "zeta-dev/a-other"},
 		fdTargets: []string{filepath.Join(presenceDir, testSessC+".lock")},
 	})
@@ -379,7 +379,7 @@ func TestThreeHarnessesExternalAndCrossPackageHosted(t *testing.T) {
 		Device: Device{Local: true},
 	}
 	rig.proc.add(311, &fakeProcEntry{
-		cmdline: []string{"zeta-helper", "codex-bridge"},
+		cmdline: []string{"zeta-helper", "host-run", "--harness", "codex", "--"},
 		env:     map[string]string{HostMark: "zeta-dev/x-other"},
 	})
 	rig.host.busy[otherCodexDir] = false

@@ -15,15 +15,14 @@ type Holder struct {
 	Entrypoint string
 }
 
-// IsCodexSessionCmdline 判断命令行 argv 是否为活着的 Codex 会话进程（交互式 codex、codex app-server、zeta-helper codex-bridge），
+// IsCodexSessionCmdline 判断命令行 argv 是否为活着的 Codex 会话进程（交互式 codex、codex app-server、zeta-helper host-run --harness codex），
 // 排除短命令（--version、help、login、mcp、features、completion）。
 func IsCodexSessionCmdline(argv []string) bool {
 	if len(argv) == 0 {
 		return false
 	}
 	base := filepath.Base(argv[0])
-	// zeta-helper codex-bridge
-	if strings.HasPrefix(base, "zeta-helper") && len(argv) >= 2 && argv[1] == "codex-bridge" {
+	if strings.HasPrefix(base, "zeta-helper") && isHostRunCodex(argv) {
 		return true
 	}
 	if base != "codex" && !strings.HasPrefix(base, "codex-") {
@@ -39,6 +38,24 @@ func IsCodexSessionCmdline(argv []string) bool {
 		}
 	}
 	return true
+}
+
+func isHostRunCodex(argv []string) bool {
+	if len(argv) < 2 || argv[1] != "host-run" {
+		return false
+	}
+	for i := 2; i < len(argv); i++ {
+		if argv[i] == "--" {
+			break
+		}
+		if argv[i] == "--harness=codex" {
+			return true
+		}
+		if argv[i] == "--harness" && i+1 < len(argv) && argv[i+1] == "codex" {
+			return true
+		}
+	}
+	return false
 }
 
 // SessionIDFromCmdline 尝试从 codex 命令行参数中提取显式恢复的会话号（--resume <id> 或 resume <id>）。

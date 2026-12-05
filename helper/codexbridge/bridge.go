@@ -56,9 +56,6 @@ type turnState struct {
 	interrupted bool
 }
 
-// UsageQueryFunc 允许 CLI 入口（Run）注入额度查询逻辑；进程内调用优先使用 RunOptions.UsageQuery。
-var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
-
 type bridge struct {
 	ctx      context.Context
 	opts     RunOptions
@@ -143,11 +140,9 @@ func (b *bridge) rpcDone() <-chan struct{} {
 	return b.rpc.done
 }
 
-// Run 执行 `zeta-helper codex-bridge [flags]`，返回进程退出码。
+// Run 以命令行参数形式运行 codex 桥接，返回退出码。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	opts := RunOptions{Options: bridgekit.ParseFlags(args)}
-	opts.ClientVersion = cmp.Or(ClientVersion, opts.ClientVersion)
-	opts.UsageQuery = UsageQueryFunc
 	return RunWithOptions(context.Background(), opts, stdin, stdout, stderr)
 }
 
