@@ -197,7 +197,7 @@ func parseQuestions(input json.RawMessage) []Question {
 	decode(input, &in)
 	questions := make([]Question, 0, len(in.Questions))
 	for _, w := range in.Questions {
-		q := Question{Question: w.Question, Header: w.Header, MultiSelect: w.MultiSelect, Options: []Option{}}
+		q := Question{Question: w.Question, Header: w.Header, MultiSelect: w.MultiSelect || w.IsMultiSelect, Options: []Option{}}
 		for _, o := range w.Options {
 			q.Options = append(q.Options, Option(o))
 			if o.Preview != nil {

@@ -127,14 +127,10 @@ func TestHandleBashCommand(t *testing.T) {
 	if last["type"] != "command_lifecycle" || last["state"] != "completed" {
 		t.Errorf("last event = %v, want command_lifecycle/completed", last)
 	}
-	hasResult := false
 	for _, l := range lines {
-		if l["type"] == "result" && l["subtype"] == "success" {
-			hasResult = true
+		if l["type"] == "result" {
+			t.Errorf("bash command must not emit result event: %v", lines)
 		}
-	}
-	if !hasResult {
-		t.Errorf("expected bash command to emit result event before completed: %v", lines)
 	}
 }
 

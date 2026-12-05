@@ -267,6 +267,66 @@ func TestAnswerKeepsInputOrder(t *testing.T) {
 	}
 }
 
+// Antigravity 的 ask_question 用字符串数组 options 和 is_multi_select；解析与回填 answers 都须兼容。
+func TestParseAndAnswerAgyAskQuestion(t *testing.T) {
+	line := `{"type":"control_request","request_id":"aq-1","request":{"subtype":"can_use_tool","tool_name":"ask_question",
+		"input":{"questions":[
+			{"question":"选语言？","options":["Go","Rust",123,null],"is_multi_select":false},
+			{"question":"要开哪些功能？","options":["日志",{"label":"监控","description":"采集指标"}],"is_multi_select":true}
+		]}}}`
+	p := mustParse(t, line)
+	if !p.AsksInput || p.ToolName != "ask_question" {
+		t.Fatalf("parsed prompt = %+v", p)
+	}
+	if len(p.Questions) != 2 {
+		t.Fatalf("questions len = %d, want 2", len(p.Questions))
+	}
+	q0 := p.Questions[0]
+	if q0.Question != "选语言？" || q0.MultiSelect || q0.TakesNotes {
+		t.Fatalf("q0 = %+v", q0)
+	}
+	wantOpts0 := []Option{{Label: "Go"}, {Label: "Rust"}}
+	if !reflect.DeepEqual(q0.Options, wantOpts0) {
+		t.Fatalf("q0.Options = %+v, want %+v", q0.Options, wantOpts0)
+	}
+	q1 := p.Questions[1]
+	if q1.Question != "要开哪些功能？" || !q1.MultiSelect || q1.TakesNotes {
+		t.Fatalf("q1 = %+v", q1)
+	}
+	wantOpts1 := []Option{{Label: "日志"}, {Label: "监控", Description: "采集指标"}}
+	if !reflect.DeepEqual(q1.Options, wantOpts1) {
+		t.Fatalf("q1.Options = %+v, want %+v", q1.Options, wantOpts1)
+	}
+
+	resp, err := p.Respond(Reply{
+		Kind: ReplyAnswer,
+		Answers: map[string]string{
+			"选语言？":    "Go",
+			"要开哪些功能？": "日志, 监控",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Behavior != "allow" {
+		t.Fatalf("behavior = %q, want allow", resp.Behavior)
+	}
+	var updated struct {
+		Questions []json.RawMessage `json:"questions"`
+		Answers   map[string]string `json:"answers"`
+	}
+	if err := json.Unmarshal(resp.UpdatedInput, &updated); err != nil {
+		t.Fatalf("unmarshal updatedInput: %v", err)
+	}
+	if len(updated.Questions) != 2 {
+		t.Fatalf("updatedInput.questions len = %d, want 2", len(updated.Questions))
+	}
+	wantAnswers := map[string]string{"选语言？": "Go", "要开哪些功能？": "日志, 监控"}
+	if !reflect.DeepEqual(updated.Answers, wantAnswers) {
+		t.Fatalf("updatedInput.answers = %v, want %v", updated.Answers, wantAnswers)
+	}
+}
+
 func TestContent(t *testing.T) {
 	fields := mustParse(t, formLine).Fields
 	cases := []struct {

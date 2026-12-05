@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -182,7 +184,35 @@ func (c *acpClient) notify(method string, params any) error {
 	return c.sendRaw(rpcMsg{JSONRPC: "2.0", Method: method, Params: pBytes})
 }
 
+// 管理类 ACP RPC 的默认超时，防止 agy acp 挂死永久阻塞配置队列或清理流程；
+// session/prompt 是一整轮对话执行，不设超时。测试里可改短。
+var (
+	rpcTimeoutInitialize   = 30 * time.Second
+	rpcTimeoutSessionOpen  = 30 * time.Second
+	rpcTimeoutSetConfig    = 15 * time.Second
+	rpcTimeoutSessionClose = 5 * time.Second
+)
+
+func defaultRPCTimeout(method string) time.Duration {
+	switch method {
+	case "initialize":
+		return rpcTimeoutInitialize
+	case "session/new", "session/resume":
+		return rpcTimeoutSessionOpen
+	case "session/set_config_option":
+		return rpcTimeoutSetConfig
+	case "session/close":
+		return rpcTimeoutSessionClose
+	default:
+		return 0
+	}
+}
+
 func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
+	return c.callWithTimeout(method, params, defaultRPCTimeout(method))
+}
+
+func (c *acpClient) callWithTimeout(method string, params any, timeout time.Duration) (json.RawMessage, error) {
 	id := c.seq.Add(1)
 	rawID := json.RawMessage(strconv.FormatInt(id, 10))
 	key := strconv.FormatInt(id, 10)
@@ -199,6 +229,9 @@ func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
 
 	pBytes, err := json.Marshal(params)
 	if err != nil {
+		c.pendM.Lock()
+		delete(c.pending, key)
+		c.pendM.Unlock()
 		return nil, err
 	}
 	if err := c.sendRaw(rpcMsg{JSONRPC: "2.0", ID: rawID, Method: method, Params: pBytes}); err != nil {
@@ -206,6 +239,22 @@ func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
 		delete(c.pending, key)
 		c.pendM.Unlock()
 		return nil, err
+	}
+	if timeout > 0 {
+		timer := time.NewTimer(timeout)
+		defer timer.Stop()
+		select {
+		case resp := <-ch:
+			if resp.Error != nil {
+				return nil, errors.New(resp.Error.Message)
+			}
+			return resp.Result, nil
+		case <-timer.C:
+			c.pendM.Lock()
+			delete(c.pending, key)
+			c.pendM.Unlock()
+			return nil, fmt.Errorf("agy acp %s timed out after %s", method, timeout)
+		}
 	}
 	resp := <-ch
 	if resp.Error != nil {

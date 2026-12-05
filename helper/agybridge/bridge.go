@@ -170,6 +170,7 @@ type bridge struct {
 	asyncWatchRunning   bool
 	asyncPollInterval   time.Duration
 	deniedTools         []string
+	allowedTools        []string
 
 	promptSeq int
 	prompts   []*pendingPrompt
@@ -1114,13 +1115,15 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 		rawEffort, hasEffort = fields["effortLevel"]
 		if rawPerms, ok := fields["permissions"]; ok {
 			var p struct {
-				Deny []string `json:"deny"`
+				Allow []string `json:"allow"`
+				Deny  []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
 				if b.mcp != nil {
 					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
 				}
-				b.deniedTools = extractDeniedNonPhoneTools(p.Deny)
+				b.deniedTools = extractNonEmptyRules(p.Deny)
+				b.allowedTools = extractNonEmptyRules(p.Allow)
 			}
 		}
 	}
@@ -1175,22 +1178,28 @@ func (b *bridge) restoreDefaultEffort() {
 func extractDeniedPhoneTools(rules []string) []string {
 	var denied []string
 	for _, r := range rules {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(r), "mcp__phone__"); ok && name != "" {
+		r = strings.TrimSpace(r)
+		if name, ok := strings.CutPrefix(r, "mcp__phone__"); ok && name != "" {
 			denied = append(denied, name)
+			continue
+		}
+		if name, target, hasPat, ok := parsePermRule(r); ok && hasPat && name == "mcp" {
+			if tool, ok := strings.CutPrefix(target, "phone/"); ok && tool != "" && !strings.Contains(tool, "*") {
+				denied = append(denied, tool)
+			}
 		}
 	}
 	return denied
 }
 
-func extractDeniedNonPhoneTools(rules []string) []string {
-	var denied []string
+func extractNonEmptyRules(rules []string) []string {
+	var out []string
 	for _, r := range rules {
-		r = strings.TrimSpace(r)
-		if r != "" && !strings.HasPrefix(r, "mcp__phone__") {
-			denied = append(denied, r)
+		if r = strings.TrimSpace(r); r != "" {
+			out = append(out, r)
 		}
 	}
-	return denied
+	return out
 }
 
 func (b *bridge) controlInterrupt(reqID string) {
@@ -1854,12 +1863,6 @@ func (b *bridge) runBashCommand(uuid, command string) {
 			"message":  map[string]any{"content": outText},
 		})
 		b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
-		b.emit(map[string]any{
-			"type":      "result",
-			"subtype":   "success",
-			"is_error":  false,
-			"num_turns": 0,
-		})
 		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 	})
 }
