@@ -149,6 +149,7 @@ func (s *mathScan) line(start, end int) int {
 func (s *mathScan) pair() {
 	ds := s.dollars
 	var pairs []edit
+	var covered [][2]int // 配上的公式（$$…$$、\(…\)、$…$）各占的区间，里面的 \[ 是公式里的字
 	for i := 0; i < len(ds); {
 		op := ds[i]
 		if op.n == 2 { // $$：配下一个 $$（中间的单个 $ 不算），配上的整段跳过
@@ -157,6 +158,7 @@ func (s *mathScan) pair() {
 				j++
 			}
 			if j < len(ds) && ds[j].block == op.block && strings.TrimSpace(s.src[op.at+2:ds[j].at]) != "" {
+				covered = append(covered, [2]int{op.at, ds[j].at})
 				i = j + 1
 			} else {
 				i++
@@ -166,6 +168,7 @@ func (s *mathScan) pair() {
 		if j := i + 1; j < len(ds) && s.canOpen(op) && ds[j].n == 1 && ds[j].block == op.block && s.canClose(ds[j]) &&
 			strings.TrimSpace(s.src[op.at+1:ds[j].at]) != "" {
 			pairs = append(pairs, edit{op.at, 1, `\(`}, edit{ds[j].at, 1, `\)`})
+			covered = append(covered, [2]int{op.at, ds[j].at})
 			i = j + 1
 			continue
 		}
@@ -175,7 +178,7 @@ func (s *mathScan) pair() {
 	b := 0
 	for _, p := range pairs {
 		for b < len(s.bracket) && s.bracket[b] < p.at {
-			if !s.inside(pairs, s.bracket[b]) {
+			if !inside(covered, s.bracket[b]) {
 				s.edits = append(s.edits, edit{s.bracket[b], 2, "&#91;"})
 			}
 			b++
@@ -183,16 +186,16 @@ func (s *mathScan) pair() {
 		s.edits = append(s.edits, p)
 	}
 	for ; b < len(s.bracket); b++ {
-		if !s.inside(pairs, s.bracket[b]) {
+		if !inside(covered, s.bracket[b]) {
 			s.edits = append(s.edits, edit{s.bracket[b], 2, "&#91;"})
 		}
 	}
 }
 
-// inside 是 at 在不在配上的一对 $ 之间。
-func (s *mathScan) inside(pairs []edit, at int) bool {
-	for k := 0; k+1 < len(pairs); k += 2 {
-		if pairs[k].at < at && at < pairs[k+1].at {
+// inside 是 at 在不在某个配上的公式区间里。
+func inside(covered [][2]int, at int) bool {
+	for _, c := range covered {
+		if c[0] < at && at < c[1] {
 			return true
 		}
 	}
@@ -266,8 +269,8 @@ func blankAfter(s string, nl int) bool {
 func codeSpanEnd(s string, from, run int) int {
 	for i := from; i < len(s); {
 		switch {
-		case s[i] == '\n' && blankAfter(s, i):
-			return -1
+		case s[i] == '\n' && (blankAfter(s, i) || mdmarks.FenceMarker(s[i+1:lineEnd(s, i+1)]) != ""):
+			return -1 // 和 closeOf 一样不跨进代码围栏，否则围栏的开头行没经过 FenceAfter，之后的围栏状态整个颠倒
 		case s[i] == '`':
 			n := runOf(s, i, '`')
 			if n == run {
