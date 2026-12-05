@@ -1498,7 +1498,7 @@ private fun rowClick(session: SessionSummary, selecting: Boolean, actions: RowAc
     if (selecting) actions.toggle(session) else actions.open(session)
 }
 
-/** 一行会话的长按菜单：第一组置顶、重命名、归档、结束（运行中）；分隔线下为「更多」二级菜单（选择、复制链接、导出、分享，以及分隔线下的删除）。 */
+/** 一行会话的长按菜单：第一组置顶、选择、结束（运行中）、归档；分隔线下为「更多」二级菜单（重命名、复制链接、导出、分享，以及分隔线下的删除）。 */
 private fun sessionMenu(
     session: SessionSummary,
     pinned: Boolean,
@@ -1510,9 +1510,9 @@ private fun sessionMenu(
                 items =
                     listOfNotNull(
                         MenuItem(
-                            Strings.sidebarSelect(),
-                            MiuixSymbolIcons.MultiSelect,
-                            { actions().select(session) },
+                            Strings.sidebarRename(),
+                            MiuixSymbolIcons.Rename,
+                            { actions().rename(session) },
                         ),
                         MenuItem(
                                 Strings.sidebarCopyLink(),
@@ -1554,18 +1554,18 @@ private fun sessionMenu(
                         { actions().togglePin(session) },
                     ),
                     MenuItem(
-                        Strings.sidebarRename(),
-                        MiuixSymbolIcons.Rename,
-                        { actions().rename(session) },
+                        Strings.sidebarSelect(),
+                        MiuixSymbolIcons.MultiSelect,
+                        { actions().select(session) },
                     ),
+                    MenuItem(Strings.sidebarEnd(), ZetaIcons.Exit, { actions().end(session) })
+                        .takeIf { session.live },
                     MenuItem(
                         if (session.archived) Strings.sidebarUnarchive()
                         else Strings.sidebarArchive(),
                         if (session.archived) ZetaIcons.Unarchive else ZetaIcons.Archive,
                         { actions().archive(session) },
                     ),
-                    MenuItem(Strings.sidebarEnd(), ZetaIcons.Exit, { actions().end(session) })
-                        .takeIf { session.live },
                 ),
         ),
         MenuEntry(

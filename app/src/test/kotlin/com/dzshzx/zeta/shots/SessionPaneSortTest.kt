@@ -131,7 +131,6 @@ class SessionPaneSortTest : ShotTest() {
         // 进入多选模式后应隐藏调序入口，避免无效闪烁
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         settle()
-        compose.tap(Strings.componentsMore())
         compose.tap(Strings.sidebarSelect())
         assertEquals(0, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertDoesNotExist()
@@ -267,20 +266,30 @@ class SessionPaneSortTest : ShotTest() {
         show(SessionSort.Replied)
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         settle()
-        // 主菜单：置顶、重命名、归档、结束 | 更多
-        compose.onNodeWithText(Strings.sidebarPin()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarRename()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarArchive()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarEnd()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.componentsMore()).assertIsDisplayed()
+        // 主菜单：置顶、选择、结束、归档 | 更多
+        val mainOrder =
+            listOf(
+                Strings.sidebarPin(),
+                Strings.sidebarSelect(),
+                Strings.sidebarEnd(),
+                Strings.sidebarArchive(),
+                Strings.componentsMore(),
+            )
+        mainOrder.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertEquals(mainOrder, mainOrder.sortedBy(::top))
 
-        // 展开二级菜单「更多」：选择、复制链接、导出、分享 | 删除
+        // 展开二级菜单「更多」：重命名、复制链接、导出、分享 | 删除
         compose.tap(Strings.componentsMore())
-        compose.onNodeWithText(Strings.sidebarSelect()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarCopyLink()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarExport()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarShare()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.sidebarDelete()).assertIsDisplayed()
+        val moreOrder =
+            listOf(
+                Strings.sidebarRename(),
+                Strings.sidebarCopyLink(),
+                Strings.sidebarExport(),
+                Strings.sidebarShare(),
+                Strings.sidebarDelete(),
+            )
+        moreOrder.forEach { compose.onNodeWithText(it).assertIsDisplayed() }
+        assertEquals(moreOrder, moreOrder.sortedBy(::top))
 
         compose.tap(Strings.sidebarCopyLink())
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
