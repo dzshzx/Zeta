@@ -36,15 +36,6 @@ var (
 	cwdField      = regexp.MustCompile(`"cwd":("(?:[^"\\]|\\.)*")`)
 )
 
-// storageTmp 是 Debian 的 /tmp。测试经 ZETA_STORAGE_TEST_TMP 换成临时目录：名字必须以 zeta-test-tmp 开头，设错了也落不到别处。
-func storageTmp() string {
-	test := os.Getenv("ZETA_STORAGE_TEST_TMP")
-	if strings.HasPrefix(test, "/") && strings.HasPrefix(baseName(strings.TrimRight(test, "/")), "zeta-test-tmp") {
-		return test
-	}
-	return "/tmp"
-}
-
 // inode 认硬链接：同一个文件只算一次。
 type inode struct{ dev, ino uint64 }
 
