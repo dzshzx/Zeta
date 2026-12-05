@@ -162,9 +162,9 @@ func (g gated) OpenBulk(x sshlink.Host) host.ChatLink {
 	return g.Devices.OpenBulk(x)
 }
 
-func (g gated) CheckDir(x sshlink.Host, path string) (string, error) {
+func (g gated) CheckDir(x sshlink.Host, path string) (error, error) {
 	if x.Off {
-		return "", offline(x)
+		return nil, offline(x)
 	}
 	return g.Devices.CheckDir(x, path)
 }

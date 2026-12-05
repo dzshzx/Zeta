@@ -1,6 +1,11 @@
 package host
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/egoist/mygo/i18n"
+)
 
 func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 	b := newBox(t)
@@ -12,11 +17,26 @@ func TestCheckDirExplainsWhyItCannotEnter(t *testing.T) {
 		b.server.Home + "/没有 '这个'":    "「" + b.host.Name() + "」上不存在目录 " + b.server.Home + "/没有 '这个'",
 	} {
 		got, err := devices.CheckDir(b.host, path)
-		if err != nil || got != want {
-			t.Errorf("%s：%q、%v，要 %q", path, got, err, want)
+		if err != nil || locales.ErrorText(got) != want {
+			t.Errorf("%s：%q、%v，要 %q", path, locales.ErrorText(got), err, want)
 		}
 	}
-	if got := DirProblem("Welcome!\nzeta_dir denied\n", "box", "/srv"); got != "无权限访问「box」上的 /srv" {
+	denied := DirProblem("Welcome!\nzeta_dir denied\n", "box", "/srv")
+	if got := locales.ErrorText(denied); got != "无权限访问「box」上的 /srv" {
 		t.Errorf("没有权限：%q", got)
+	}
+	// 切换界面语言后，已存下的目录错误应按新语言重新出字
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "en" })
+	if got := locales.ErrorText(denied); got != locales.In("en").HostDirDenied("box", "/srv") {
+		t.Errorf("切换英文后：%q，要 %q", got, locales.In("en").HostDirDenied("box", "/srv"))
+	}
+	missing := DirProblem("zeta_dir missing\n", "box", "/srv/gone")
+	if got := locales.ErrorText(missing); got != locales.In("en").HostDirMissing("box", "/srv/gone") {
+		t.Errorf("英文 missing：%q", got)
+	}
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	if got := locales.ErrorText(missing); got != locales.In("zh-Hans").HostDirMissing("box", "/srv/gone") {
+		t.Errorf("切回中文 missing：%q", got)
 	}
 }

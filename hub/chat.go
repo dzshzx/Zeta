@@ -29,8 +29,8 @@ type Chat struct {
 	Opening bool
 	// Problem 是没打开成的原因，显示时用 locales.ErrorText 说。
 	Problem error
-	// CwdProblem：新对话的工作目录在设备上进不去，起不了 Claude Code；给人看的原因。
-	CwdProblem string
+	// CwdProblem：新对话的工作目录在设备上进不去，起不了 Claude Code；显示时用 locales.ErrorText 说。
+	CwdProblem error
 	// Handoff 是会话正在别处运行时「接管」的状态（handoff.go）。
 	Handoff Handoff
 	// convID、key 记录对话尚未拿到 Conv 或断开占位时的编号与核心 key，供重开时沿用编号并按 key 接回。

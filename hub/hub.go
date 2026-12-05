@@ -59,8 +59,8 @@ type Devices interface {
 	OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink
 	// OpenBulk 另起一条到设备 h 的 serve 连接，只取大块数据（见 host.Devices.OpenBulk）。
 	OpenBulk(h sshlink.Host) host.ChatLink
-	// CheckDir 看设备 h 上进不进得去目录 path：进不去时是原因，进得去是空，查不成时是错误。阻塞。
-	CheckDir(h sshlink.Host, path string) (string, error)
+	// CheckDir 看设备 h 上进不进得去目录 path：进不去时是本地化错误，进得去是 nil，查不成时是第二个错误。阻塞。
+	CheckDir(h sshlink.Host, path string) (error, error)
 	// Upload 把本机的文件、文件夹或一段内容传到设备 h 上，返回那边的路径（见 host.Devices.Upload）。阻塞。
 	Upload(ctx context.Context, h sshlink.Host, u host.Upload, progress func(int64)) (string, error)
 	// RemoveUploaded 删掉设备 h 上 Upload 传上去的 path 那一次的目录（见 host.Devices.RemoveUploaded）。阻塞。

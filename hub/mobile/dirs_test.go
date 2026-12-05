@@ -108,7 +108,7 @@ func TestDeviceListDirAndShortcuts(t *testing.T) {
 
 func TestDeviceCheckDirReadOnly(t *testing.T) {
 	c, d := newCore(t)
-	d.DirProblems = map[string]string{"/srv/denied": "无权限"}
+	d.DirProblems = map[string]error{"/srv/denied": errors.New("无权限")}
 	d.DirCheckErr = map[string]error{"/srv/timeout": errors.New("connection timed out")}
 	id := addBareDevice(t, c)
 	origCwd := device(t, c, id).DefaultCwd

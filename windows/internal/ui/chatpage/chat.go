@@ -208,7 +208,7 @@ func (a *Page) View(c *ui.Context) {
 	k := widget.Of(c)
 	page := ui.Column(c).Fill()
 	// 拖进窗口的文件、文件夹收成附件
-	if files := page.DroppedFiles(); len(files) > 0 && p.src.Conv != nil && p.src.CwdProblem == "" {
+	if files := page.DroppedFiles(); len(files) > 0 && p.src.Conv != nil && p.src.CwdProblem == nil {
 		a.addPaths(p, files)
 	}
 	page.Children(func() {
@@ -403,7 +403,7 @@ func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
 
 // chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。
 func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
-	if why := p.src.CwdProblem; why != "" {
+	if why := clientlocales.ErrorText(p.src.CwdProblem); why != "" {
 		widget.Notice(c, locales.ChatCwdProblem(a.harness(p).Names.Title, why), widget.Failure)
 	}
 	if why := a.hub.ChatLinkProblem(); why != "" && p.src.Conv != nil {

@@ -234,15 +234,15 @@ func (d *Devices) Chats() int {
 }
 
 // CheckDir 见 hub.Devices：先看 DirCheckErr（按路径或 "" 兜底），再照 DirProblems 答（没列的进得去）。
-func (d *Devices) CheckDir(_ sshlink.Host, path string) (string, error) {
+func (d *Devices) CheckDir(_ sshlink.Host, path string) (error, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.checked = append(d.checked, path)
 	if err := d.DirCheckErr[path]; err != nil {
-		return "", err
+		return nil, err
 	}
 	if err := d.DirCheckErr[""]; err != nil {
-		return "", err
+		return nil, err
 	}
 	return d.DirProblems[path], nil
 }

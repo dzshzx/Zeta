@@ -26,7 +26,7 @@ import (
 // 思考强度、上下文用量的圆环、停止和发送。权限、模型、思考强度是写着当前值的文字胶囊。
 func (a *Page) composer(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
-	ready := p.src.Conv != nil && p.src.CwdProblem == ""
+	ready := p.src.Conv != nil && p.src.CwdProblem == nil
 	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 固定的 Key：上面的状态条、排队条随对话忙闲来去，输入栏不跟着它们的个数换身份，不然正在组字的输入法会被打断
 	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c.Key("composer"))).FillWidth().Padding(8, 10).Gap(2).
@@ -240,7 +240,7 @@ func (a *Page) send(text string) bool { return a.sendWith(text, nil) }
 // sendWith 在校验通过、发起异步发送之前先调用 clear 清空输入框，避免发送同步失败回填后又被外层清空。
 func (a *Page) sendWith(text string, clear func()) bool {
 	p := a.pane
-	if p == nil || p.src.Conv == nil || p.src.CwdProblem != "" || !sendable(p, text) {
+	if p == nil || p.src.Conv == nil || p.src.CwdProblem != nil || !sendable(p, text) {
 		return false
 	}
 	if p.acts.editing != nil {

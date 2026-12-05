@@ -359,7 +359,7 @@ func (m *composer) takeRecalled(s chat.State) {
 // send 发出输入框里的 text 和传好了的附件；没东西可发、还有在传的时不发。没发出去时字和附件放回输入栏，原因进 chat.failed。
 func (m *composer) send(text string) bool {
 	ch := m.core.hub.Chat()
-	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == ""
+	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == nil
 	msg := coreapi.Message{Text: text, Images: m.pictures(), Files: m.entries()}
 	if !comp.CanSend(ready, m.uploading(), text, len(msg.Images), len(msg.Files)) {
 		return false
@@ -669,7 +669,7 @@ func (m *composer) typed(text string, caret int) SlashView {
 	s := ch.Conv.State()
 	m.book.track(m, ch, s)
 	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
-	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, ch.CwdProblem, s)
+	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, locales.ErrorText(ch.CwdProblem), s)
 	m.typing = typing
 	if shouldPrepare {
 		m.core.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
@@ -1007,7 +1007,7 @@ func (c *Core) fillComposer(out *Chat, ch *hub.Chat, locale string) {
 	proj := comp.Project(comp.ProjectionInput{
 		HasConv:        true,
 		Connected:      out.Connected,
-		CwdProblem:     ch.CwdProblem,
+		CwdProblem:     locales.ErrorText(ch.CwdProblem),
 		Uploading:      m.uploading(),
 		Text:           m.text,
 		ImageCount:     len(m.images),

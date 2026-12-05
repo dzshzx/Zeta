@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"image"
 	"slices"
 	"testing"
@@ -31,7 +32,7 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 		"/srv/gone": {Path: "/srv/gone"},
 		"/srv/ok":   {Path: "/srv/ok"},
 	}
-	f.devices.DirProblems = map[string]string{"/srv/gone": "「box」上没有 /srv/gone 这个目录"}
+	f.devices.DirProblems = map[string]error{"/srv/gone": errors.New("「box」上没有 /srv/gone 这个目录")}
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)

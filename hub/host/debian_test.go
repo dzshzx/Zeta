@@ -73,11 +73,11 @@ func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
 	devices.SetLocal(f.env)
 	devices.SetTimeZone("Asia/Shanghai")
 
-	if prob, err := devices.CheckDir(localHost, f.home); err != nil || prob != "" {
-		t.Fatalf("CheckDir(home): prob=%q err=%v", prob, err)
+	if prob, err := devices.CheckDir(localHost, f.home); err != nil || prob != nil {
+		t.Fatalf("CheckDir(home): prob=%v err=%v", prob, err)
 	}
-	if prob, err := devices.CheckDir(localHost, filepath.Join(f.home, "missing")); err != nil || !strings.Contains(prob, "不存在") {
-		t.Fatalf("CheckDir(missing): prob=%q err=%v", prob, err)
+	if prob, err := devices.CheckDir(localHost, filepath.Join(f.home, "missing")); err != nil || prob == nil || !strings.Contains(prob.Error(), "不存在") {
+		t.Fatalf("CheckDir(missing): prob=%v err=%v", prob, err)
 	}
 
 	uploaded, err := devices.Upload(context.Background(), localHost, Upload{Name: "note.txt", Data: []byte("local-data"), Limit: 1 << 20}, nil)
@@ -144,8 +144,8 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	go func() { directDone <- directProc.Wait() }()
 
 	debHost := sshlink.Host{ID: "r-deb1", Target: "deb-box", Home: f.home, DefaultCwd: f.home, Via: sshlink.ViaDebian}
-	if prob, err := devices.CheckDir(debHost, f.home); err != nil || prob != "" {
-		t.Fatalf("ViaDebian CheckDir: prob=%q err=%v", prob, err)
+	if prob, err := devices.CheckDir(debHost, f.home); err != nil || prob != nil {
+		t.Fatalf("ViaDebian CheckDir: prob=%v err=%v", prob, err)
 	}
 
 	// DropAll 必须同时断开直连 SSH 与清理经 Debian 的 ControlMaster
