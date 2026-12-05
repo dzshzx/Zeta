@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.schedule.RuleKind
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -72,7 +73,10 @@ private enum class EditorDialog {
     Delete,
 }
 
-/** 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），输入框的值只在打开时取一次；返回直接丢掉没保存的修改。 编辑时下面还有运行记录和删除。 */
+/**
+ * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），保存或删除后停在关闭那一刻；输入框的值只在打开时取一次；返回直接丢掉没保存的修改。
+ * 编辑时下面还有运行记录和删除。
+ */
 @Composable
 internal fun TaskEditor(
     hub: ConversationHub,
@@ -83,7 +87,9 @@ internal fun TaskEditor(
     onOpenConversation: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
-    val original = taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } }
+    val closing = remember { EditorClosing<ScheduledTask>() }
+    val original =
+        closing.hold(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
     val form = remember { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     // 点「立即运行一次」的返回信息，保留到编辑页关闭
@@ -103,14 +109,10 @@ internal fun TaskEditor(
 
     fun save() {
         if (problem != null) return
-        if (original == null) {
-            ScheduleStore.update(app) {
-                it + Schedules.toTask(edited.draft, now.toEpochMilli(), backend = backend)
-            }
-        } else {
-            ScheduleStore.updateTask(app, original.id) { Schedules.applyDraft(it, edited.draft) }
+        closing.close(original) {
+            saveTask(app, backend, original, edited.draft, now)
+            onBack()
         }
-        onBack()
     }
 
     MiuixPage(
@@ -121,7 +123,7 @@ internal fun TaskEditor(
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
                 contentDescription = Strings.commonSave(),
-                enabled = problem == null,
+                enabled = problem == null && !closing.closing,
                 onClick = ::save,
             )
         },
@@ -134,8 +136,10 @@ internal fun TaskEditor(
                 onClose = { dialog = null },
                 onDelete = {
                     dialog = null
-                    original?.let { deleteTask(app, it) }
-                    onBack()
+                    closing.close(original) {
+                        original?.let { deleteTask(app, it) }
+                        onBack()
+                    }
                 },
             )
         },
@@ -168,6 +172,23 @@ internal fun TaskEditor(
     }
 }
 
+/** 存下任务：新建的追加到清单末尾，编辑的照草稿改原任务。 */
+private fun saveTask(
+    app: Application,
+    backend: String,
+    original: ScheduledTask?,
+    draft: TaskDraft,
+    now: Instant,
+) {
+    if (original == null) {
+        ScheduleStore.update(app) {
+            it + Schedules.toTask(draft, now.toEpochMilli(), backend = backend)
+        }
+    } else {
+        ScheduleStore.updateTask(app, original.id) { Schedules.applyDraft(it, draft) }
+    }
+}
+
 /** 删掉任务和它留在通知栏里的通知；之前运行留下的对话不删。 */
 private fun deleteTask(app: Application, task: ScheduledTask) {
     ScheduleStore.update(app) { list -> list.filterNot { it.id == task.id } }
@@ -179,7 +200,7 @@ private fun NameField(form: TaskForm) {
     FieldGroup(title = Strings.settingsScheduleName()) {
         TextField(
             value = form.name,
-            onValueChange = { form.name = it.take(Schedules.MAX_NAME) },
+            onValueChange = { form.name = it.clipChars(Schedules.MAX_NAME) },
             label = Strings.settingsScheduleNameHint(),
             showClearButton = true,
             singleLine = true,

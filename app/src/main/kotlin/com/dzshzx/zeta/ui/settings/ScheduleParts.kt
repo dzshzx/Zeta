@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -101,6 +102,26 @@ internal fun PermissionFixNotice(
     )
 }
 
+/** 编辑页（定时任务、通知触发）保存或删除后的关闭状态。页面滑出的那段时间里还画着、还能点：关闭以后不再执行第二次保存或删除， 原对象也停在关闭那一刻，不会因为刚删掉就闪成新建页。 */
+@Stable
+internal class EditorClosing<T : Any> {
+    var closing by mutableStateOf(false)
+        private set
+
+    private var frozen by mutableStateOf<T?>(null)
+
+    /** 页面上该用的原对象：没在关时是清单里此刻的 [live]，关闭以后是关闭那一刻的样子。 */
+    fun hold(live: T?): T? = if (closing) frozen else live
+
+    /** 还没关闭时记下 [original]、执行 [action]（保存或删除并关掉页面）；已经在关了就什么都不做。 */
+    fun close(original: T?, action: () -> Unit) {
+        if (closing) return
+        frozen = original
+        closing = true
+        action()
+    }
+}
+
 /** 改工作目录：框里的占位字是默认目录；确认时交出去掉首尾空白的输入，空字符串表示用默认目录。每次打开都从 [cwd] 重新填。 */
 @Composable
 internal fun CwdDialog(
@@ -110,7 +131,8 @@ internal fun CwdDialog(
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var input by remember(visible) { mutableStateOf(cwd) }
+    val opening = rememberOpening(visible)
+    var input by remember(opening) { mutableStateOf(cwd) }
     TextInputDialog(
         show = visible,
         title = Strings.commonWorkingDir(),

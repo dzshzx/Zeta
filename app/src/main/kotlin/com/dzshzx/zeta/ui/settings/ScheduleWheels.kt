@@ -33,9 +33,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 选日期时最远能选到几年以后。 */
 private const val DatePickYears = 5L
 
-/** 每次从关闭变为打开时换一个新值，关闭期间保持上一个：滚轮的值按它重新从初始值取，取消后退场动画期间滚轮也不跳回去。 */
+/** 每次从关闭变为打开时换一个新值，关闭期间保持上一个：对话框里的值按它重新从初始值取，取消后退场动画期间也不跳回去。 */
 @Composable
-private fun rememberOpening(visible: Boolean): Any? =
+internal fun rememberOpening(visible: Boolean): Any? =
     rememberRetained(remember(visible) { if (visible) Any() else null })
 
 /** 一列滚轮，后面可以跟一个单位（和选中行对齐）。只在选时刻时循环滚动。 */
@@ -185,9 +185,10 @@ internal fun DateDialog(
     onConfirm: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val window = remember(today) { DateWindow(today) }
     val opening = rememberOpening(visible)
-    var date by remember(opening, window) { mutableStateOf(window.clamp(initial)) }
+    // 范围只在打开那一刻定下：开着时跨过午夜，已经滚好的日期不被重置
+    val window = remember(opening) { DateWindow(today) }
+    var date by remember(opening) { mutableStateOf(window.clamp(initial)) }
     val locale = Locale.forLanguageTag(UiLanguage.current)
     WheelDialog(
         visible = visible,

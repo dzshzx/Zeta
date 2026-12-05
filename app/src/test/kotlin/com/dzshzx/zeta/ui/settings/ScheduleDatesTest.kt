@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
+import com.dzshzx.zeta.i18n.UiLanguage
 import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -38,9 +39,20 @@ class ScheduleDatesTest {
     }
 
     @Test
+    fun leapDayWindowEndsOnTheLastDayOfFebruary() {
+        val leap = DateWindow(LocalDate.of(2028, 2, 29))
+        assertEquals(LocalDate.of(2033, 2, 28), leap.last)
+        assertEquals(1..2, leap.months(2033))
+        assertEquals(1..28, leap.days(2033, 2))
+    }
+
+    @Test
     fun dateTextMarksTodayAndTomorrow() {
-        assertEquals("今天 · 12月5日 周六", scheduleDateText(today, today))
-        assertEquals("明天 · 12月6日 周日", scheduleDateText(today.plusDays(1), today))
-        assertEquals("2027年1月4日 周一", scheduleDateText(LocalDate.of(2027, 1, 4), today))
+        // 日期格式和星期名跟界面语言走，这里显式按简体中文取字，不依赖测试进程默认的语言
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("今天 · 12月5日 周六", scheduleDateText(today, today))
+            assertEquals("明天 · 12月6日 周日", scheduleDateText(today.plusDays(1), today))
+            assertEquals("2027年1月4日 周一", scheduleDateText(LocalDate.of(2027, 1, 4), today))
+        }
     }
 }
