@@ -8,11 +8,16 @@ import org.junit.AssumptionViolatedException
  * claude，几十个契约测试会一起悄悄跳过，检查照样显示通过。
  */
 object TestDeps {
-    /** 找本机命令的 PATH：Claude Code 原生安装放在 ~/.local/bin，测试进程的 PATH 里不一定有它。契约测试起真 claude 时也用它当 PATH。 */
+    /**
+     * 找本机命令的 PATH：优先 HOME/.local/bin 与现有 PATH，最后回退 user.home/.local/bin。契约测试起真 claude 时也用它当 PATH。
+     */
     val searchPath: String =
         listOfNotNull(
-                System.getProperty("user.home")?.let { "$it/.local/bin" },
-                System.getenv("PATH"),
+                System.getenv("HOME")?.takeIf { it.isNotEmpty() }?.let { "$it/.local/bin" },
+                System.getenv("PATH")?.takeIf { it.isNotEmpty() },
+                System.getProperty("user.home")
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let { "$it/.local/bin" },
             )
             .joinToString(":")
 

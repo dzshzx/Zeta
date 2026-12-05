@@ -53,7 +53,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `open`、`new`、`close` | `backend`、`id`；`backend` | 点开会话、新对话、关掉聊天页 |
 | `interrupt`、`earlier` | | 对聊天页的对话停止、载入更早的（发消息经输入栏的 `composer.send`） |
 | `answer` | `request_id`、`reply` | 回应确认或提问，`reply` 是 `helper/prompt` 的 Reply |
-| `core` | `backend`、`method`、`params` | 把 `method` 转给设备 `backend` 的核心，结果原样交回（`AppModel.device`）；只转 `config.*`、`diag.*`、`system.*`（各方法见 `docs/core.md`；`config.*` 的 `params` 传 `"harness": "agy"` 即读写 Antigravity 配置，`system.agy`、`system.agy_update`、`system.agy_install` 查、更新与安装 Antigravity CLI），对话、会话列表、账号这些有中枢自己的状态，走中枢的方法；阻塞，最多 60 秒，要连 MCP 服务器或跑 claude / agy 安装更新的几个（`routes.go` 的 `slowMethods`）等 3 到 6 分钟 |
+| `core` | `backend`、`method`、`params` | 把 `method` 转给设备 `backend` 的核心，结果原样交回（`AppModel.device`）；只转 `config.*`、`diag.*`、`system.*`、`storage.*`、`images.*` 及只读的 `sessions.image`、`sessions.export`、`sessions.lookup`、`conv.image`（各方法见 `docs/core.md`；`config.*` 的 `params` 传 `"harness": "agy"` 即读写 Antigravity 配置，`system.agy`、`system.agy_update`、`system.agy_install` 查、更新与安装 Antigravity CLI），对话、会话列表、账号这些有中枢自己的状态，走中枢的方法；阻塞，最多 60 秒，要连 MCP 服务器或跑 claude / agy 安装更新的几个（`routes.go` 的 `slowMethods`）等 2 到 6 分钟 |
 | `claudecfg.local` | `backend` | 客户端本地存的这台的 `{autoCompact, compactPercent, compactPercents, autoTitle}`（`hub/claudecfg`，0 是 Claude Code 自己的压缩时机），和这台的默认工作目录 `cwd` |
 | `claudecfg.setlocal` | `backend`，`autoCompact`、`compactPercent`、`autoTitle` 给哪个改哪个 | 同 `claudecfg.local` |
 | `claudecfg.models` | `backend`、可选 `harness`（`"claude"` \| `"agy"`） | 默认模型下拉的清单 `{source, models: [{value, label, id, idName, older}]}`（`idName` 是完整 ID 给人看的名字，按模型存的思考强度照它说是哪个模型）：`source` 是 `relay`（中转报的具体 ID）、`harness`（Claude Code 或 Antigravity 报的清单分好两层，`older` 的收进「更多模型」）或 `unknown`（读不到、账号在切换，默认模型不能改）；阻塞，最多约 1 分钟 |

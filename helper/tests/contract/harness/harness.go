@@ -37,18 +37,28 @@ func SearchPath() string {
 	return localBin + ":" + path
 }
 
-// OnPath 检查命令是否在 SearchPath 中可执行。
-func OnPath(command string) bool {
+// LookPath 在 SearchPath 中查找可执行命令并返回其绝对路径。
+func LookPath(command string) (string, bool) {
 	for _, dir := range strings.Split(SearchPath(), ":") {
 		if dir == "" {
 			continue
 		}
-		info, err := os.Stat(filepath.Join(dir, command))
+		full := filepath.Join(dir, command)
+		info, err := os.Stat(full)
 		if err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
-			return true
+			if abs, err := filepath.Abs(full); err == nil {
+				return abs, true
+			}
+			return full, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// OnPath 检查命令是否在 SearchPath 中可执行。
+func OnPath(command string) bool {
+	_, ok := LookPath(command)
+	return ok
 }
 
 // Require 缺依赖时本机失败，CI（环境变量 CI 非空）跳过并打印一行。
@@ -409,7 +419,11 @@ func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
 		"--output-format", "stream-json",
 		"--verbose",
 	}, opts.Args...)
-	cmd := exec.Command("claude", args...)
+	claudeBin, ok := LookPath("claude")
+	if !ok {
+		t.Fatal("SearchPath 中找不到 claude 命令")
+	}
+	cmd := exec.Command(claudeBin, args...)
 	cmd.Dir = filepath.Join(opts.Home, "proj")
 	cmd.Stderr = io.Discard
 	vars := map[string]string{
@@ -449,7 +463,9 @@ func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
 		fastClose: opts.FastClose,
 		waitDone:  make(chan struct{}),
 	}
+	readDone := make(chan struct{})
 	go func() {
+		defer close(readDone)
 		r := bufio.NewReaderSize(stdout, 64*1024)
 		for {
 			line, rerr := r.ReadString('\n')
@@ -462,6 +478,7 @@ func StartClaude(t *testing.T, opts ClaudeOptions) *Claude {
 		}
 	}()
 	go func() {
+		<-readDone
 		err := cmd.Wait()
 		code := 0
 		if err != nil {

@@ -1,6 +1,6 @@
-// Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（从仓里的 helper/
-// 源码编，经 hub/testdata 里指向它的符号链接找，go test 的缓存才认得，见 client/testinput），经它的标准输入输出收发 config.* 请求。PATH 最前面放 helper 测试里冒充 claude 的那个程序，不碰本机真的
-// claude。只给测试用。
+// Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（从仓根的 helper/
+// 源码编，先经 client/testinput 读取 helper/ 与 cli/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
+// PATH 最前面放 helper 测试里冒充 claude 的那个程序，不碰本机真的 claude。只给测试用。
 package cfgtest
 
 import (
@@ -137,16 +137,22 @@ func Start(t testing.TB) *Serve {
 		t.Fatal(err)
 	}
 	s.in = in
-	t.Cleanup(func() {
-		_ = in.Close()
-		_ = cmd.Wait()
-	})
 	lines := bufio.NewScanner(out)
 	lines.Buffer(make([]byte, 64<<10), 64<<20)
+	readDone := make(chan struct{})
+	t.Cleanup(func() {
+		_ = in.Close()
+		<-readDone
+		_ = cmd.Wait()
+	})
 	if !lines.Scan() {
+		close(readDone)
 		t.Fatal("serve 没打招呼")
 	}
-	go s.read(lines)
+	go func() {
+		defer close(readDone)
+		s.read(lines)
+	}()
 	return s
 }
 

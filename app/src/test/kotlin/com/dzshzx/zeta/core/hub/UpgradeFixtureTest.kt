@@ -100,6 +100,7 @@ class UpgradeFixtureTest : ShotTest() {
         assertFalse(local.autoTitle)
         assertEquals(42, local.compactPercent)
         assertFalse(hub.claudeLocal("r-upgrade").autoTitle)
+        assertEquals("agy", hub.defaultHarness(Backends.LOCAL))
 
         // 常用指令
         assertEquals(

@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -72,11 +73,21 @@ func TestPhoneMCPRelays(t *testing.T) {
 func TestPhoneMCPWaitsForWake(t *testing.T) {
 	pkg := fmt.Sprintf("com.example.w%d", os.Getpid())
 	opened := make(chan net.Listener, 1)
-	defer func() { (<-opened).Close() }()
+	var wakeWG sync.WaitGroup
+	defer func() {
+		wakeWG.Wait()
+		select {
+		case l := <-opened:
+			_ = l.Close()
+		default:
+		}
+	}()
 	var woke []string
 	// 叫起之后过一会儿入口才开：要等它，不是一次连不上就放弃
 	b := testBridge(&woke, func() {
+		wakeWG.Add(1)
 		go func() {
+			defer wakeWG.Done()
 			time.Sleep(150 * time.Millisecond)
 			opened <- echoServer(t, pkg+".phone")
 		}()

@@ -363,6 +363,24 @@ tasks.withType<Test>().configureEach {
         .file(hostScriptFile)
         .withPropertyName("hostScript")
         .withPathSensitivity(PathSensitivity.NONE)
+    // 单元测试直接读取的仓库文档、依赖清单与版本环境变量：只改它们时也要重跑，避免本地增量执行误判 UP-TO-DATE
+    inputs
+        .file("../THIRD_PARTY.md")
+        .withPropertyName("thirdPartyDoc")
+        .withPathSensitivity(PathSensitivity.NONE)
+    inputs.file("../go.mod").withPropertyName("rootGoMod").withPathSensitivity(PathSensitivity.NONE)
+    inputs
+        .file("../helper/go-deps-allowlist.txt")
+        .withPropertyName("helperGoDepsAllowlist")
+        .withPathSensitivity(PathSensitivity.NONE)
+    inputs
+        .file("../hub/go-deps-allowlist.txt")
+        .withPropertyName("hubGoDepsAllowlist")
+        .withPathSensitivity(PathSensitivity.NONE)
+    inputs.property(
+        "zetaClaudeVersion",
+        providers.environmentVariable("ZETA_CLAUDE_VERSION").orElse(""),
+    )
     // 单元测试和 Go 那边对照用的共用用例（client、helper、hub 下的 testdata，如安装命令、输入框的 Markdown 用例、会话记录、中枢状态的契约样例）：
     // 只改了用例时也要重跑，新加的用例不用再来这里登记
     inputs
@@ -592,8 +610,6 @@ val assetFiles: List<TaskProvider<AssetFileTask>> =
 
 androidComponents {
     onVariants { variant ->
-        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
-        variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         assetFiles.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, AssetFileTask::outputDir)
         }
@@ -645,8 +661,6 @@ val catalogResources =
 
 androidComponents {
     onVariants { variant ->
-        // 和设备测试共用的源码（设备测试调短的计时器的键名，core/TestTimer.kt）：devicetest/build.gradle.kts 也把这个目录编进去
-        variant.sources.kotlin?.addStaticSourceDirectory(file("src/shared/kotlin").path)
         variant.sources.resources?.addGeneratedSourceDirectory(
             catalogResources,
             CatalogResourcesTask::outputDir,

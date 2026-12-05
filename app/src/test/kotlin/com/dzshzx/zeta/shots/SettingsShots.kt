@@ -103,7 +103,7 @@ class SettingsShots : ShotTest() {
         val hub = hostsHub()
         shoot(
             "settings-device-name",
-            prepare = { scrollListTo("自定义设备名").performClick() },
+            prepare = { scrollListTo(Strings.settingsRowsDeviceName()).performClick() },
         ) {
             HostSettingsScreen(
                 hub = hub,
@@ -142,7 +142,7 @@ class SettingsShots : ShotTest() {
                 else -> core.defaultReply(call)
             }
         }
-        shoot("settings-host-idle", prepare = { scrollListTo("闲置超时") }) {
+        shoot("settings-host-idle", prepare = { scrollListTo(Strings.settingsIdleTimeout()) }) {
             HostSettingsScreen(
                 hub = hub,
                 backend = Backends.LOCAL,

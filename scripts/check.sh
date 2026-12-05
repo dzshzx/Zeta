@@ -229,7 +229,7 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   # 截图测试只在这里跑，所以核对它们真的跑了：有结果、一个都没被跳过。对不上就是哪里把它们排除掉了
   shots=$(cat "$results"/TEST-com.dzshzx.zeta.shots.*Shots.xml 2>/dev/null || true)
   ran=$(grep -c '<testcase ' <<<"$shots" || true)
-  skipped=$(grep -c '<skipped' <<<"$shots" || true)
+  skipped=$(grep -cE '^[[:space:]]*<skipped\b' <<<"$shots" || true)
   if ((ran == 0 || skipped > 0)); then
     echo "gate: 全量检查里截图测试没有都跑到：有结果的 $ran 个，其中跳过 $skipped 个" >&2
     exit 1
