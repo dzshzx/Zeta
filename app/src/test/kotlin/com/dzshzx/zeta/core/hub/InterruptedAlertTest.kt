@@ -106,12 +106,12 @@ class InterruptedAlertTest {
         val manager = app.getSystemService(NotificationManager::class.java)
         fun text() =
             shadowOf(manager)
-                .getNotification(conversation.openKey, Notifier.ID_ALERT)
+                .getNotification(Notifier.ID_ALERT)
                 ?.extras
                 ?.getCharSequence(Notification.EXTRA_TEXT)
                 ?.toString()
         awaitMain(30_000L) { text() == "已中断" }
-        val alert = shadowOf(manager).getNotification(conversation.openKey, Notifier.ID_ALERT)!!
+        val alert = shadowOf(manager).getNotification(Notifier.ID_ALERT)!!
         assertEquals("进程意外退出也要提醒：不进不提醒的组", null, alert.group)
         assertNull(alert.actions)
     }

@@ -30,9 +30,8 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 通知（Robolectric 上用真的 Notification.Builder）：回答中的对话那条通知显示当前步骤、带超级岛的焦点参数，不申请 Android 16 的实时通知 （带了的话
- * HyperOS 通知栏里的卡片时有时无，见 docs/assistant.md「超级岛」）；前台服务那条只为保活，不上岛。胶囊那句当前步骤分出的类别
- * （大岛左边的词据此取）。岛和卡片的样子要上真机看。
+ * 通知（Robolectric 上用真的 Notification.Builder）：前台服务那唯一一条通知在有对话进行中或等你确认时直接挂超级岛焦点参数， 不申请 Android 16
+ * 的实时通知（见 docs/assistant.md「超级岛」）；无对话焦点时退回安静的普通保活通知。 胶囊那句当前步骤分出的类别（大岛左边的词据此取）。岛和卡片的样子要上真机看。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -46,15 +45,28 @@ class LiveNotificationTest {
 
     private fun service() = Robolectric.buildService(AgentService::class.java).create().get()
 
-    private fun live(progress: TodoProgress? = null) =
-        LiveStatus("s1", "修 bug", "运行 ls", StepKind.TOOL, startedAt = 1_000L, progress = progress)
+    private fun live(progress: TodoProgress? = null, runningCount: Int = 1) =
+        LiveStatus(
+            "s1",
+            "修 bug",
+            "运行 ls",
+            StepKind.TOOL,
+            startedAt = 1_000L,
+            progress = progress,
+            runningCount = runningCount,
+        )
 
-    /** [Notifier.progress] 发出的那条（对话 s1 的）。 */
-    private fun progress(live: LiveStatus): Notification {
-        Notifier.progress(app, live)
-        return shadowOf(app.getSystemService(NotificationManager::class.java))
-            .getNotification(live.key, Notifier.ID_ALERT)!!
-    }
+    /** [AgentService] 承接进行中对话时发出的唯一通知。 */
+    private fun progress(live: LiveStatus): Notification =
+        service()
+            .notification(
+                StatusNotice(
+                    active = true,
+                    busy = true,
+                    running = listOf(live.title),
+                    focus = AgentFocus.Progress(live),
+                ),
+            )
 
     @Test
     fun progressCarriesStepWithoutPromotion() {
@@ -62,9 +74,9 @@ class LiveNotificationTest {
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
         assertNull(n.shortCriticalText)
         assertEquals("执行中", focus(n)["aodTitle"]!!.jsonPrimitive.content)
-        // 和完成、等你的提醒同一个渠道、同一条；一轮里更新很多次，不响不弹
-        assertEquals(Notifier.CHANNEL_ALERT, n.channelId)
-        assertEquals("silent", n.group)
+        // 进行中挂在前台服务的低重要度渠道上，天然静音不弹横幅，不进自动分组
+        assertEquals(Notifier.CHANNEL_SERVICE, n.channelId)
+        assertNull(n.group)
         assertEquals(
             AppVariant.current.notificationTitle("修 bug"),
             n.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
@@ -82,9 +94,16 @@ class LiveNotificationTest {
                 .savedIntent
                 .getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
         )
+
+        val multi = progress(live(runningCount = 3))
+        assertEquals(
+            "运行 ls · 3 个对话进行中",
+            multi.extras.getCharSequence(Notification.EXTRA_TEXT).toString(),
+        )
+        assertEquals("运行 ls", big(focus(multi), "imageTextInfoRight"))
     }
 
-    /** 前台服务那条只为保活：最低重要度的渠道，不带焦点参数，写“Zeta 正在工作”，带停止、截屏。 */
+    /** 无对话焦点时，前台服务那条退回安静的普通保活通知：最低重要度渠道，不带焦点参数，写“Zeta 正在工作”，带停止、截屏。 */
     @Test
     fun serviceNoticeOnlyKeepsAlive() {
         val n =
@@ -176,31 +195,64 @@ class LiveNotificationTest {
         assertEquals(2, n.extras.getInt(Notification.EXTRA_PROGRESS))
         assertEquals(5, n.extras.getInt(Notification.EXTRA_PROGRESS_MAX))
         assertFalse(n.extras.getBoolean(Notification.EXTRA_REQUEST_PROMOTED_ONGOING))
-        // 超级岛上同一份进度（百分比）；没在等用户，岛不自己展开
+        // 超级岛上同一份进度（百分比），必填 colorProgress（缺此字段 HyperOS 插件会拒收整张卡片）
         val focus = focus(n)
-        assertEquals(40, focus["progressInfo"]!!.jsonObject["progress"]!!.jsonPrimitive.int)
+        val info = focus["progressInfo"]!!.jsonObject
+        assertEquals(40, info["progress"]!!.jsonPrimitive.int)
+        assertEquals(FocusParam.COLOR_PROGRESS, info["colorProgress"]!!.jsonPrimitive.content)
+        assertEquals(
+            FocusParam.COLOR_PROGRESS_DARK,
+            info["colorProgressDark"]!!.jsonPrimitive.content,
+        )
         assertEquals(false, focus["enableFloat"]?.jsonPrimitive?.boolean)
     }
 
-    /** 对话的提醒上超级岛：不静音的弹出来、停几秒收起，大岛左右两边照给的放、右边太长就截短；静音的不弹。 */
+    /** 等用户确认/回答的焦点参数：不静音时岛自己展开、不设超时；静音时不弹；大岛右边太长截短。 */
     @Test
-    fun alertsGoOnIsland() {
+    fun waitingGoesOnIsland() {
         fun param(content: IslandContent) =
             Json.parseToJsonElement(FocusParam.build(content)).jsonObject["param_v2"]!!.jsonObject
 
-        val done = param(FocusParam.alert("修 bug", "已完成", "已完成", "修 bug", emptyList(), false))
-        assertEquals(true, done["islandFirstFloat"]?.jsonPrimitive?.boolean)
-        assertEquals(
-            FocusParam.ALERT_ISLAND_SECONDS,
-            done["param_island"]!!.jsonObject["islandTimeout"]!!.jsonPrimitive.int,
-        )
-        assertEquals("已完成", big(done, "imageTextInfoLeft"))
-        assertEquals("修 bug", big(done, "imageTextInfoRight"))
+        val ask =
+            param(
+                FocusParam.waiting(
+                    "修 bug",
+                    "需要你确认：列出文件",
+                    "待确认",
+                    "列出文件",
+                    listOf("允许", "拒绝"),
+                    silent = false,
+                ),
+            )
+        assertEquals(true, ask["islandFirstFloat"]?.jsonPrimitive?.boolean)
+        assertNull(ask["param_island"]!!.jsonObject["islandTimeout"])
+        assertEquals("待确认", big(ask, "imageTextInfoLeft"))
+        assertEquals("列出文件", big(ask, "imageTextInfoRight"))
 
-        val quiet = param(FocusParam.alert("修 bug", "已完成", "已完成", "修 bug", emptyList(), true))
+        val quiet =
+            param(
+                FocusParam.waiting(
+                    "修 bug",
+                    "需要你确认：列出文件",
+                    "待确认",
+                    "列出文件",
+                    listOf("允许", "拒绝"),
+                    silent = true,
+                ),
+            )
         assertEquals(false, quiet["enableFloat"]?.jsonPrimitive?.boolean)
 
-        val long = param(FocusParam.alert("t", "已完成", "已完成", "把登录页的按钮\n改成蓝色的", emptyList(), false))
+        val long =
+            param(
+                FocusParam.waiting(
+                    "t",
+                    "需要你回答",
+                    "待回答",
+                    "把登录页的按钮\n改成蓝色的",
+                    emptyList(),
+                    silent = false,
+                ),
+            )
         assertEquals("把登录页的按钮 改成蓝…", big(long, "imageTextInfoRight"))
     }
 

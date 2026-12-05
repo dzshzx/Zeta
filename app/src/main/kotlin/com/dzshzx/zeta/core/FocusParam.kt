@@ -9,17 +9,14 @@ import kotlinx.serialization.json.putJsonObject
 /*
  * 小米超级岛（焦点通知）的参数：通知的 extras 里放 [FocusParam.EXTRA]（JSON）、[FocusParam.PICS]（图标）、
  * [FocusParam.ACTIONS]（按钮），HyperOS 照它画岛和通知栏里的焦点卡片。小米只给申请过权限的应用画，Zeta 的 LSPosed 模块在系统界面里
- * 放行本包（xposed/FocusAuthHook.kt）；模块没启用时系统不认这几项，对话那条是普通通知、不上岛，跑完和等你照常是横幅。字段照 HyperOS 3、4 的焦点通知协议（param_v2）。
+ * 放行本包（xposed/FocusAuthHook.kt）；模块没启用时系统不认这几项，退回普通通知、不上岛。字段照 HyperOS 3、4 的焦点通知协议（param_v2）。
  *
- * 照小爱，每个对话一条通知，两种样子都在它上面（发通知在 AgentService.kt 的 Notifier，什么时候发在 TurnAlerts）：
- * 回答进行中（[of]，接管、暂停时岛自己展开），跑完、中断、等你（[alert]：岛弹出来停 [ALERT_ISLAND_SECONDS] 秒后收起，
- * 通知留在通知栏；等你时带回答按钮）。这里是不碰 Android 的部分。
+ * 全应用只在前台服务那唯一一条通知上挂焦点参数（见 AgentService 与 TurnAlerts）：
+ * 回答进行中（[of]，接管、暂停时岛自己展开）和等你确认或回答（[waiting]，首次提醒时岛自己展开并带回答按钮）。
+ * 对话全部结束后发一条普通完成通知，不上超级岛。这里是不碰 Android 的部分。
  */
 
-/**
- * 岛和焦点卡片上显示什么。大岛左边是图标加 [short]（“待确认”“已完成”这类短词），右边是 [right]（等的是什么、或对话标题）； [float] 时岛自己展开，[timesOut]
- * 时岛停 [FocusParam.ALERT_ISLAND_SECONDS] 秒后收起。
- */
+/** 岛和焦点卡片上显示什么。大岛左边是图标加 [short]（“待确认”“思考中”这类短词），右边是 [right]（等的是什么、或当前步骤）； [float] 时岛自己展开。 */
 internal data class IslandContent(
     val title: String,
     val text: String,
@@ -28,7 +25,6 @@ internal data class IslandContent(
     val replies: List<String> = emptyList(),
     val progress: TodoProgress? = null,
     val float: Boolean = false,
-    val timesOut: Boolean = false,
 )
 
 internal object FocusParam {
@@ -39,20 +35,21 @@ internal object FocusParam {
     /** 应用图标（圆形、彩色）在 [PICS] 里的键：焦点卡片左边、大岛小岛、息屏都用它，和小爱一样。 */
     const val PIC_APP = "miui.focus.pic_app_icon"
 
+    /** 进度条填充色：HyperOS 焦点通知插件（TemplateFactoryV3）校验 progressInfo 时要求 colorProgress 非空，否则整张卡片放弃渲染。 */
+    const val COLOR_PROGRESS = "#0D84FF"
+    const val COLOR_PROGRESS_DARK = "#3B9EFF"
+
     /** 第 [index] 个回答按钮在 [ACTIONS] 里的键。 */
     fun actionKey(index: Int) = "miui.focus.action_reply$index"
 
     /** 大岛右边那句截到几个字（再接省略号），再长岛放不下。 */
     const val ISLAND_CHARS = 11
 
-    /** 提醒的岛弹出来停几秒。 */
-    const val ALERT_ISLAND_SECONDS = 5
-
     /** 回答进行中：接管、暂停这类停下来等用户的步骤岛自己展开。 */
-    fun of(live: LiveStatus) =
+    fun of(live: LiveStatus, text: String = live.text) =
         IslandContent(
             title = live.title,
-            text = live.text,
+            text = text,
             short = live.short,
             right = live.text,
             progress = live.progress,
@@ -60,10 +57,10 @@ internal object FocusParam {
         )
 
     /**
-     * 对话的提醒：标题是对话标题，[text] 是“已完成”“需要你确认：…”这类一句，[short]、[right] 是大岛左右两边（见 [IslandContent]）。 [silent]
-     * 的不弹岛，只进通知栏。
+     * 等用户确认或回答：标题是对话标题，[text] 是“需要你确认：…”这类一句，[short]、[right] 是大岛左右两边。 [silent] 为 false
+     * 时岛自己展开；不设超时，直到用户回应或离开再收起。
      */
-    fun alert(
+    fun waiting(
         title: String,
         text: String,
         short: String,
@@ -78,7 +75,6 @@ internal object FocusParam {
             right = right,
             replies = replies,
             float = !silent,
-            timesOut = true,
         )
 
     /** [content] 的焦点参数 JSON，放进 [EXTRA]；按钮的键是 [actionKey]，顺序同 [IslandContent.replies]。 */
@@ -106,7 +102,11 @@ internal object FocusParam {
                     }
                 }
                 content.progress?.let { p ->
-                    putJsonObject("progressInfo") { put("progress", p.done * 100 / p.total) }
+                    putJsonObject("progressInfo") {
+                        put("progress", (p.done * 100 / p.total).coerceIn(0, 100))
+                        put("colorProgress", COLOR_PROGRESS)
+                        put("colorProgressDark", COLOR_PROGRESS_DARK)
+                    }
                 }
                 if (content.replies.isNotEmpty()) {
                     put(
@@ -134,7 +134,6 @@ internal object FocusParam {
     private fun island(content: IslandContent): JsonObject = buildJsonObject {
         put("islandProperty", 1)
         put("islandPriority", 2)
-        if (content.timesOut) put("islandTimeout", ALERT_ISLAND_SECONDS)
         putJsonObject("bigIslandArea") {
             putJsonObject("imageTextInfoLeft") {
                 put("type", 1)

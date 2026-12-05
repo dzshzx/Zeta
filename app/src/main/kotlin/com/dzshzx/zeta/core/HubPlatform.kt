@@ -67,6 +67,10 @@ interface HubPlatform {
     /** 远程主机清单变了：已经删掉的主机（不在 [ids] 里）名下的定时任务和通知触发规则一起删。 */
     fun hostsRemoved(ids: Set<String>)
 
+    /** 对话之外是否仍有后台保活需求（例如环境安装中或外部客户端连接中）。 */
+    val keepAliveNeeded: Boolean
+        get() = false
+
     /** 本机 Debian 环境检查就绪后的平台同步钩子（例如向已运行的 `zeta-hub` 补报 `local.set_env`）。 */
     fun onLocalEnvironmentReady() {}
 }
@@ -125,6 +129,9 @@ interface TurnEvents {
 
     /** [conversation] 等用户回答的请求变了。 */
     fun pendingChanged(conversation: Conversation)
+
+    /** 对话的标识从 [from] 换成了 [to]（新对话拿到会话号）。 */
+    fun sessionChanged(from: String, to: String) {}
 }
 
 /** 对话正被一次后台运行（定时任务、通知触发）跑着的标记，见 [Conversation.unattended]。 */

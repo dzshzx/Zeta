@@ -22,14 +22,11 @@ import com.dzshzx.zeta.phone.ScreenCapture
 import com.dzshzx.zeta.ui.MainActivity
 
 internal object Notifier {
-    /** 前台服务那条只为保活的通知：最低重要度，折叠在通知栏底部，不上锁屏、不上状态栏。 */
+    /** 前台服务安静渠道：用于保活、进行中与静默等待，不出声、不弹横幅。 */
     const val CHANNEL_SERVICE = "service"
     const val CHANNEL_ALERT = "alert"
 
-    /**
-     * 已经不用的渠道，还在就删掉：“waiting”“island_waiting”是测试版上等用户时常驻通知临时换过去的；“status”是常驻通知上岛时的
-     * 渠道（低重要度，锁屏上也显示），每个对话改成各发一条以后保活的那条换到 [CHANNEL_SERVICE]。
-     */
+    /** 已经不用的历史渠道，还在就删掉。 */
     private val RETIRED_CHANNELS = listOf("waiting", "island_waiting", "status")
 
     /** 有新版本（core/update/AppUpdates.kt）：同一个版本只发一次。 */
@@ -51,6 +48,7 @@ internal object Notifier {
     /** 只留还在等的请求号 [waiting]，别的忘掉。 */
     fun forgetRings(waiting: Set<String>) {
         rung.retainAll(waiting)
+        AgentService.retainRungShown(waiting)
     }
 
     /** 不提醒的那几条通知归的组，见 [post] 的 silent。 */
@@ -97,39 +95,24 @@ internal object Notifier {
         )
 
     /**
-     * 对话 [key] 的提醒（跑完、等你处理）：每个对话一条，tag 就是 [key]，同一个对话再发就替换；点开切到这个对话。[detail] 是展开后的全文，[actions]
-     * 是通知上的按钮，[silent] 见 [post]。也上超级岛（[FocusParam.alert]，[short]、[right] 是大岛左右两边）：不静音的弹出来停几秒。
+     * 对话全部结束后的唯一一条普通完成通知（固定 tag = null、id = [ID_ALERT]，后一条覆盖前一条），不上超级岛。 点开切到对话 [key]；[silent] 为
+     * true 时不响铃、不振动、不弹横幅（例如屏幕底部已弹结果卡片）。
      */
-    fun alert(
+    fun completed(
         context: Context,
         key: String,
         title: String,
         text: String,
-        short: String,
-        right: String,
-        detail: String? = null,
-        actions: List<Notification.Action> = emptyList(),
         silent: Boolean = false,
     ) =
         post(
             context,
-            key,
-            ID_ALERT,
-            title,
-            text,
-            conversationOpen(context, key),
-            bigText = detail,
+            tag = null,
+            id = ID_ALERT,
+            title = title,
+            text = text,
+            open = conversationOpen(context, key),
             silent = silent,
-            actions = actions,
-            island =
-                FocusParam.alert(
-                    title,
-                    text,
-                    short,
-                    right,
-                    actions.map { it.title.toString() },
-                    silent,
-                ),
         )
 
     /**
@@ -160,36 +143,7 @@ internal object Notifier {
         builder.extras.putBundle(FocusParam.ACTIONS, buttons)
     }
 
-    /**
-     * 对话 [key] 那条通知写成“进行中”（[live]）：标题是对话标题，正文是当前步骤，从这一轮开始走秒；有没做完的任务清单时用进度条样式。
-     * 不响不弹（一轮里要更新很多次），上超级岛（[FocusParam.of]）。和完成、等你的提醒是同一条（同一个 tag），照小爱在原地更新。
-     */
-    fun progress(context: Context, live: LiveStatus) =
-        post(
-            context,
-            live.key,
-            ID_ALERT,
-            live.title,
-            live.text,
-            conversationOpen(context, live.key),
-            silent = true,
-            island = FocusParam.of(live),
-        ) {
-            setWhen(live.startedAt).setShowWhen(true).setUsesChronometer(true)
-            val progress = live.progress
-            if (progress != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA)
-                setStyle(
-                    Notification.ProgressStyle()
-                        .setProgressSegments(
-                            LiveUpdate.segments(progress.total).map {
-                                Notification.ProgressStyle.Segment(it)
-                            },
-                        )
-                        .setProgress(progress.done),
-                )
-        }
-
-    /** 撤掉还写着“进行中”的对话通知（[progress] 发的，认走秒）：上一个进程留下的，这个进程不接着更新时用，免得它一直走秒。 完成、等你的提醒留着。 */
+    /** 撤掉通知栏里残留的带走秒的旧版进行中通知（进程被划掉重启时清理，免得一直走秒）。 */
     fun clearProgress(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications
@@ -200,14 +154,18 @@ internal object Notifier {
             .forEach { manager.cancel(it.tag, it.id) }
     }
 
-    /** 撤掉对话 [key] 的提醒（用户看到了，或等的请求已经处理掉）。 */
-    fun clearAlert(context: Context, key: String) = cancel(context, key, ID_ALERT)
+    /** 撤掉所有对话完成提醒（含按对话 tag 留下的），保证前台服务活跃或用户已读时绝不并存多条。 */
+    fun clearAlerts(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.cancel(null, ID_ALERT)
+        manager.activeNotifications
+            .filter { it.id == ID_ALERT }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
 
     /**
-     * 发一条提醒（默认渠道“完成与确认提醒”，[channel] 可换，点开后自动收起）：没有通知权限就不发；测试版的标题前注明“测试版”。 [tag] 和 [id]
-     * 一起认出这一条，同一条再发就替换；有 [bigText] 时展开能看到这段全文。 [silent]：这一条不响铃、不振动、不横幅弹出，只进通知栏（屏幕底部已经弹了结果卡片）。
-     * [actions] 是通知上的按钮（系统最多画三个）。[island] 不为 null 时也上超级岛（见 [island]）。[extra] 在发出前再改一下通知（[progress]
-     * 的走秒、进度条）。
+     * 发一条普通提醒（默认渠道“对话进展”，[channel] 可换，点开后自动收起）：没有通知权限就不发；测试版的标题前注明“测试版”。 [tag] 和 [id]
+     * 一起认出这一条，同一条再发就替换；有 [bigText] 时展开能看到这段全文。 [silent]：这一条不响铃、不振动、不横幅弹出，只进通知栏（例如屏幕底部已弹结果卡片）。
      */
     fun post(
         context: Context,
@@ -219,9 +177,6 @@ internal object Notifier {
         bigText: String? = null,
         silent: Boolean = false,
         channel: String = CHANNEL_ALERT,
-        actions: List<Notification.Action> = emptyList(),
-        island: IslandContent? = null,
-        extra: Notification.Builder.() -> Unit = {},
     ) {
         if (
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -229,7 +184,6 @@ internal object Notifier {
         )
             return
         val manager = context.getSystemService(NotificationManager::class.java)
-        // 进行中的那条一轮里要发很多次：渠道已经在就不再一遍遍建（建渠道、改名在前台服务那条通知里照常做）
         if (manager.getNotificationChannel(channel) == null) ensureChannels(context)
         val notification =
             Notification.Builder(context, channel)
@@ -247,11 +201,8 @@ internal object Notifier {
                         setGroup(SILENT_GROUP)
                             .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
                 }
-                .apply { actions.forEach(::addAction) }
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .apply { island?.let { island(context, this, it, actions) } }
-                .apply(extra)
                 .build()
         manager.notify(tag, id, notification)
     }
@@ -262,8 +213,9 @@ internal object Notifier {
 }
 
 /**
- * 只为保活：Claude Code 进程是本应用的子进程，应用被回收它也会结束。前台服务的那条通知在最低重要度的渠道里，只写“Claude 正在工作”和“停止”“截屏”；
- * 对话的进度、等你、已完成照小爱各自一条（[Notifier.progress]、[Notifier.alert]，由 [TurnAlerts] 发），上小米超级岛。
+ * 保活与对话实时状态的唯一通知载体：有对话在忙或有事需要保活时，只保留这一条前台服务通知（[Notifier.ID_STATUS]）。
+ * 有需要用户关注的对话（等你确认、后台进行中）时直接在这条上挂小米超级岛参数；没有时退回安静的普通保活通知。 对话全部结束后停掉本服务，再由 [TurnAlerts]
+ * 发最多一条普通完成通知（[Notifier.ID_ALERT]），保证全应用任何时候最多 1 条。
  */
 class AgentService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
@@ -278,6 +230,10 @@ class AgentService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
             ConversationHub.get(application as Application).interruptAll()
+            if (published?.active != true) {
+                if (instance === this) instance = null
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
         if (intent?.action == ACTION_CAPTURE) {
@@ -300,23 +256,27 @@ class AgentService : Service() {
                     running = emptyList(),
                 )
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
-        // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉，否则整个应用被系统结束
-        show(
-            state.takeIf { it.active } ?: state.copy(active = true, busy = false, wakeLock = false),
-        )
+        // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉；此时不清完成通知，免得误删刚发出的完成/中断提醒
         if (!state.active) {
+            show(state.copy(active = true, busy = false, wakeLock = false), clearAlerts = false)
             if (instance === this) instance = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
+            return START_NOT_STICKY
         }
+        // 服务刚被 stopService 又迅速 startForegroundService 时系统可能复用原实例（不重跑 onCreate）
+        instance = this
+        show(state, clearAlerts = true)
         return START_NOT_STICKY
     }
 
-    /** 按 [state] 发前台服务那条保活的通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
-    private fun show(state: StatusNotice) {
+    /** 按 [state] 发前台服务那唯一一条通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
+    private fun show(state: StatusNotice, clearAlerts: Boolean = true) {
+        if (clearAlerts) Notifier.clearAlerts(this)
+        val effective = dedupeWaitingRing(state)
         startForeground(
             Notifier.ID_STATUS,
-            notification(state),
+            notification(effective),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         // 只在需要防止息屏休眠挂起时持有唤醒锁；1 小时超时到期后重新申请
@@ -332,10 +292,95 @@ class AgentService : Service() {
         }
     }
 
-    /** 前台服务那条通知本身。 */
+    /** 同一个等待请求首次真正发出后记下，后续因其他字段变化重刷通知时自动降为静默，不再重复响铃或弹岛。 */
+    private fun dedupeWaitingRing(state: StatusNotice): StatusNotice {
+        val waiting = state.focus as? AgentFocus.Waiting ?: return state
+        if (waiting.silent) return state
+        return if (rungShown.add(waiting.requestId)) state
+        else state.copy(focus = waiting.copy(silent = true))
+    }
+
+    /** 前台服务那唯一一条通知：优先承接对话超级岛（等你确认 / 进行中），没有时退回普通保活通知。 */
     internal fun notification(state: StatusNotice): Notification {
-        val running = state.running
         Notifier.ensureChannels(this)
+        return when (val focus = state.focus) {
+            is AgentFocus.Waiting -> waitingNotification(focus)
+            is AgentFocus.Progress -> progressNotification(focus.live)
+            null -> serviceNotification(state)
+        }
+    }
+
+    private fun waitingNotification(focus: AgentFocus.Waiting): Notification {
+        val channel = if (focus.silent) Notifier.CHANNEL_SERVICE else Notifier.CHANNEL_ALERT
+        val actions =
+            focus.replies.mapIndexed { index, reply ->
+                AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
+            }
+        val builder =
+            Notification.Builder(this, channel)
+                .setSmallIcon(R.drawable.ic_stat_zeta)
+                .setOngoing(true)
+                .setOnlyAlertOnce(focus.silent)
+                .setContentTitle(AppVariant.current.notificationTitle(focus.title))
+                .setContentText(focus.text)
+                .setContentIntent(Notifier.conversationOpen(this, focus.key))
+        if (focus.detail.isNotBlank()) {
+            builder.setStyle(Notification.BigTextStyle().bigText(focus.detail))
+        }
+        actions.forEach(builder::addAction)
+        Notifier.island(
+            this,
+            builder,
+            FocusParam.waiting(
+                focus.title,
+                focus.text,
+                focus.short,
+                focus.right,
+                actions.map { it.title.toString() },
+                focus.silent,
+            ),
+            actions,
+        )
+        return builder.build()
+    }
+
+    private fun progressNotification(live: LiveStatus): Notification {
+        val text =
+            if (live.runningCount > 1) {
+                "${live.text} · ${Strings.coreStatusRunningCount(live.runningCount)}"
+            } else {
+                live.text
+            }
+        val channel = if (live.kind.needsUser) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
+        val builder =
+            Notification.Builder(this, channel)
+                .setSmallIcon(R.drawable.ic_stat_zeta)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentTitle(AppVariant.current.notificationTitle(live.title))
+                .setContentText(text)
+                .setContentIntent(Notifier.conversationOpen(this, live.key))
+                .setWhen(live.startedAt)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+        val progress = live.progress
+        if (progress != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            builder.setStyle(
+                Notification.ProgressStyle()
+                    .setProgressSegments(
+                        LiveUpdate.segments(progress.total).map {
+                            Notification.ProgressStyle.Segment(it)
+                        },
+                    )
+                    .setProgress(progress.done),
+            )
+        }
+        Notifier.island(this, builder, FocusParam.of(live, text), emptyList())
+        return builder.build()
+    }
+
+    private fun serviceNotification(state: StatusNotice): Notification {
+        val running = state.running
         val builder =
             Notification.Builder(this, Notifier.CHANNEL_SERVICE)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
@@ -423,6 +468,13 @@ class AgentService : Service() {
         /** 最近发出的状态。 */
         private var published: StatusNotice? = null
 
+        /** 已在前台服务通知上实际响铃/弹岛展示过的等待请求号：防止同一请求因其他字段重刷再次响铃。 */
+        private val rungShown = HashSet<String>()
+
+        internal fun retainRungShown(waiting: Set<String>) {
+            rungShown.retainAll(waiting)
+        }
+
         /**
          * 清空进程里记着的服务状态。只给测试用：Robolectric 不会真把叫起的服务起来（没有 onStartCommand），同一个测试进程里前面的用例
          * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
@@ -431,17 +483,22 @@ class AgentService : Service() {
             instance = null
             starting = false
             published = null
+            rungShown.clear()
         }
 
-        /** [running] 是正在回答的对话标题，非空时通知上带“停止”；[wakeLock] 决定是否持有唤醒锁。和上次一样就不动。在主线程上调用。 */
-        fun update(
+        /**
+         * [running] 是正在回答的对话标题，非空时普通保活通知上带“停止”；[wakeLock] 决定是否持有唤醒锁；[focus] 非空时直接用前台服务通知上超级岛。
+         * 和上次一样就不动。在主线程上调用。
+         */
+        internal fun update(
             context: Context,
             active: Boolean,
             busy: Boolean,
             running: List<String>,
             wakeLock: Boolean = busy,
+            focus: AgentFocus? = null,
         ) {
-            val state = StatusNotice(active, busy, running, wakeLock)
+            val state = StatusNotice(active, busy, running, wakeLock, focus)
             if (state == published) return
             published = state
             publish(context.applicationContext, state)
@@ -449,10 +506,13 @@ class AgentService : Service() {
 
         private fun publish(context: Context, state: StatusNotice) {
             if (!state.active) {
+                val running = instance
                 instance = null
+                running?.stopForeground(STOP_FOREGROUND_REMOVE)
                 if (!starting) context.stopService(Intent(context, AgentService::class.java))
                 return
             }
+            Notifier.clearAlerts(context)
             // 服务已经在跑就直接换通知，不再一次次 startForegroundService
             instance?.let { service ->
                 service.show(state)

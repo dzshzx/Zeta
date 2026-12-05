@@ -938,8 +938,8 @@ class Conversation(
             }
         }
         phoneSession?.onTurnEnded()
-        hub.onTurnFinished(this, stopped = stopped, text = text)
         hub.onActivityChanged()
+        hub.onTurnFinished(this, stopped = stopped, text = text)
     }
 
     /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清零随连接失效的运行态，保留对象本身供离线提示或继续发送。 */
