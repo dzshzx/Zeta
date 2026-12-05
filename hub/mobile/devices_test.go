@@ -68,7 +68,7 @@ func TestDeviceRename(t *testing.T) {
 // 默认工作目录：先到设备上核对，进得去才存（~ 换成家目录）；进不去答原因不存；「连接」关着时答核对不了，由界面决定仍然保存。
 func TestDeviceCwd(t *testing.T) {
 	c, d := newCore(t)
-	d.DirProblems = map[string]string{"/srv/no": "进不去"}
+	d.DirProblems = map[string]error{"/srv/no": errors.New("进不去")}
 	id := addBareDevice(t, c)
 	home := device(t, c, id).Home
 

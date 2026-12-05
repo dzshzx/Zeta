@@ -13,7 +13,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/egoist/mygo/i18n"
 )
 
 // chatFixture 是一台假设备上的中枢：对话连接是 hubtest 的假 serve，conv.open 时推来录好的整份（recorded/open）。
@@ -139,21 +142,27 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	x, _ := f.hub.Host(f.id)
 	f.hub.NewChat()
 	c := f.hub.Chat()
-	if c == nil || !c.Fresh() || c.Conv == nil || c.CwdProblem != "" || !slices.Equal(f.devices.Checked(), []string{x.Home}) {
+	if c == nil || !c.Fresh() || c.Conv == nil || c.CwdProblem != nil || !slices.Equal(f.devices.Checked(), []string{x.Home}) {
 		t.Fatalf("新对话：%+v，查过 %v", c, f.devices.Checked())
 	}
 	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","harness":"claude","options":{"auto_title":true,"desk":true,"image_refs":true}}` {
 		t.Fatalf("新对话的打开：%+v", calls)
 	}
-	// 进不去时照样打开，原因留给输入栏上方
+	// 进不去时照样打开，原因留给输入栏上方，且切换语言后跟着更新
 	x.DefaultCwd = "/srv/gone"
 	if err := f.hub.UpdateHost(x); err != nil {
 		t.Fatal(err)
 	}
-	f.devices.DirProblems = map[string]string{"/srv/gone": "「box」上没有 /srv/gone 这个目录"}
+	f.devices.DirProblems = map[string]error{"/srv/gone": host.DirProblem("zeta_dir missing\n", "box", "/srv/gone")}
 	f.hub.NewChat()
-	if c := f.hub.Chat(); c.CwdProblem != "「box」上没有 /srv/gone 这个目录" || c.Session.Cwd != "/srv/gone" {
+	c = f.hub.Chat()
+	if locales.ErrorText(c.CwdProblem) != locales.In("zh-Hans").HostDirMissing("box", "/srv/gone") || c.Session.Cwd != "/srv/gone" {
 		t.Fatalf("进不去：%+v", c)
+	}
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "en" })
+	if got := locales.ErrorText(c.CwdProblem); got != locales.In("en").HostDirMissing("box", "/srv/gone") {
+		t.Fatalf("切换英文后 CwdProblem = %q", got)
 	}
 }
 

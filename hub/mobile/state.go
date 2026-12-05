@@ -237,7 +237,7 @@ func (c *Core) chatState(locale string) *Chat {
 	}
 	out := &Chat{ConvID: h.ChatConvID(), Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
 		Title: hub.SessionLabel(ch.Session, locale), Device: h.Name(ch.Backend),
-		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), ch.CwdProblem),
+		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), locales.ErrorText(ch.CwdProblem)),
 		LinkProblem: h.ChatLinkProblem(), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Failed: c.problem}
 	out.Handing, out.HandoffProblem = ch.Handoff.Handing, locales.ErrorText(ch.Handoff.Problem)
 	out.AutoImages = h.Settings().AutoLoadRemoteImages()

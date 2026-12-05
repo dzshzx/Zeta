@@ -399,7 +399,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	}
 
 	h.run(func() {
-		var cwdProblem string
+		var cwdProblem error
 		if op.checkCwd {
 			// 查不成（连不上等）时不拦：打开时会报连不上
 			cwdProblem, _ = h.devices.CheckDir(x, chatSpec.Cwd)
@@ -413,7 +413,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	})
 }
 
-func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem string, err error) {
+func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem error, err error) {
 	h.removeOpening(op)
 	wasUnnamed := op.session.ID == ""
 	// done 记下这次打开落到了哪：abandoned 是途中被放弃（聊天窗格换成了别的对话、关掉了），failed 是没打开，
@@ -531,7 +531,7 @@ func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, e
 	notifyChatWaiters(&op.chatWaiters, nil, werr)
 }
 
-func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error) {
+func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem error, err error) {
 	wrapped := locales.Wrap(err, locales.HubOpenFailed)
 	h.dropDeadConn(op.backend, op.conn)
 	for _, w := range op.waiters {

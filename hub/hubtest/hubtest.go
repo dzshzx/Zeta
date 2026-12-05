@@ -27,7 +27,7 @@ type Devices struct {
 	// DirProblems 是各目录进不去的原因（CheckDir 答它，没列的进得去），DirCheckErr 是 CheckDir 查不成时答的错
 	// （路径 → 错误，或 "" 表示全部路径）；ImageData 是 sessions.image 答的图，
 	// FileImages 是 images.file 答的各路径上的图（没列的答取不到）。
-	DirProblems map[string]string
+	DirProblems map[string]error
 	DirCheckErr map[string]error
 	// DirListings 是假核心对 files.ls 答的目录列表（路径 → 结果）；DirsErr 是对 files.ls 答的错（路径 → 错误，或 "" 表示全部路径）。
 	// OnListDir 给了时优先由它答 files.ls（host 是设备编号，path 是请求路径，dirsOnly 是 dirs_only 参数）。

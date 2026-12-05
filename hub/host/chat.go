@@ -56,22 +56,23 @@ func (d *Devices) OpenBulk(h sshlink.Host) ChatLink {
 // dirCheckTimeout 是查一个目录最多等多久。
 const dirCheckTimeout = 20 * time.Second
 
-// CheckDir 看设备 h 上进不进得去目录 path（Claude Code 要在那里启动）：进不去时返回给人看的原因，进得去返回空。
-// 查不成（连不上、超时）时返回错误，调用方当作不知道，不拦。阻塞。
-func (d *Devices) CheckDir(h sshlink.Host, path string) (string, error) {
+// CheckDir 看设备 h 上进不进得去目录 path（Claude Code 要在那里启动）：进不去时返回给人看的本地化错误（展示时按当前语言出字），
+// 进得去返回 nil。查不成（连不上、超时）时返回第二个错误，调用方当作不知道，不拦。阻塞。
+func (d *Devices) CheckDir(h sshlink.Host, path string) (error, error) {
 	shell, err := d.shell(h)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	r, err := shell.Run(DirCheckCommand(path), nil, dirCheckTimeout, true)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if problem := shell.LinkProblem(r); problem != "" {
-		return "", errors.New(problem)
+		return nil, errors.New(problem)
 	}
 	if r.TimedOut {
-		return "", errors.New(locales.HostNoResponse(shell.DisplayName()))
+		name := shell.DisplayName()
+		return nil, locales.Err(func() string { return locales.HostNoResponse(name) })
 	}
 	return DirProblem(r.Stdout, shell.DisplayName(), path), nil
 }
@@ -82,8 +83,8 @@ func DirCheckCommand(path string) string {
 		`elif [ -e "$p" ]; then k=file; else k=missing; fi; echo "zeta_dir $k"`
 }
 
-// DirProblem 把 DirCheckCommand 的输出换成给人看的原因（照 Kotlin 版的 CwdProblem）；进得去或认不出时是空。
-func DirProblem(stdout, hostName, path string) string {
+// DirProblem 把 DirCheckCommand 的输出换成给人看的本地化错误（展示时按当前语言出字，照 Kotlin 版的 CwdProblem）；进得去或认不出时是 nil。
+func DirProblem(stdout, hostName, path string) error {
 	for _, line := range strings.Split(stdout, "\n") {
 		kind, ok := strings.CutPrefix(strings.TrimSpace(line), "zeta_dir ")
 		if !ok {
@@ -91,15 +92,15 @@ func DirProblem(stdout, hostName, path string) string {
 		}
 		switch kind {
 		case "missing":
-			return locales.HostDirMissing(hostName, path)
+			return locales.Err(func() string { return locales.HostDirMissing(hostName, path) })
 		case "file":
-			return locales.HostDirIsFile(path)
+			return locales.Err(func() string { return locales.HostDirIsFile(path) })
 		case "denied":
-			return locales.HostDirDenied(hostName, path)
+			return locales.Err(func() string { return locales.HostDirDenied(hostName, path) })
 		}
-		return ""
+		return nil
 	}
-	return ""
+	return nil
 }
 
 // ChatLink 是 OpenChat 给的对话连接：发请求、关掉。界面测试里换成假的（hubtest）。

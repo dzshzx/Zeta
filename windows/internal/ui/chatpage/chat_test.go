@@ -3,6 +3,7 @@ package chatpage
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -14,10 +15,12 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -294,12 +297,19 @@ func TestElicitationForm(t *testing.T) {
 
 func TestNewChatInAMissingDirectory(t *testing.T) {
 	f := newChatFixture(t)
-	f.devices.DirProblems = map[string]string{"/home/box": "「box」上没有 /home/box 这个目录"}
+	f.devices.DirProblems = map[string]error{"/home/box": host.DirProblem("zeta_dir missing\n", "box", "/home/box")}
 	f.click(t, "新对话")
-	f.see(t, "Claude Code 无法启动：「box」上没有 /home/box 这个目录。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
+	f.see(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "发送"); !a.Disabled {
 		t.Error("进不去还能发")
 	}
+	// 切换界面语言后，目录错误原因应同步更新
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	i18n.SetLocaleFunc(func() string { return "en" })
+	f.tt.Frame()
+	f.see(t, "Claude Code couldn't start: “box” has no directory /home/box. Click the working directory above to choose another, or change the default working directory on the Devices page.")
+	i18n.SetLocaleFunc(nil)
+	f.tt.Frame()
 	// 新对话还没发消息：点顶栏的工作目录换一个，在那里重开。这一行和标题一样靠左
 	if dir, ok := f.tt.Find("切换工作目录"); !ok || dir.W > 400 {
 		t.Errorf("工作目录那一行横跨整个顶栏、字居中了，没和标题一样靠左：%v", dir)
@@ -315,8 +325,8 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f.click(t, "前往")
 	f.click(t, "使用此目录")
 	f.tt.Frame()
-	f.notSee(t, "Claude Code 无法启动：「box」上没有 /home/box 这个目录。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
-	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != "" {
+	f.notSee(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
+	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != nil {
 		t.Fatalf("换目录后：%+v", c)
 	}
 	if open := f.sent("conv.open"); len(open) == 0 || !strings.Contains(open[len(open)-1], `"cwd":"/srv/work"`) {
@@ -330,7 +340,7 @@ func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
 		"/home/box":   {Path: "/home/box"},
 		"/srv/denied": {Path: "/srv/denied"},
 	}
-	f.devices.DirProblems = map[string]string{"/srv/denied": "无权限访问「box」上的 /srv/denied"}
+	f.devices.DirProblems = map[string]error{"/srv/denied": errors.New("无权限访问「box」上的 /srv/denied")}
 	f.click(t, "新对话")
 	f.click(t, "切换工作目录")
 	f.clickField(t, "目录路径")
@@ -534,7 +544,7 @@ var chatScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.click(t, "提交")
 	},
 	"chat-cwd": func(t *testing.T, f *chatFixture) {
-		f.devices.DirProblems = map[string]string{"/home/box": "「box」上没有 /home/box 这个目录"}
+		f.devices.DirProblems = map[string]error{"/home/box": errors.New("「box」上没有 /home/box 这个目录")}
 		f.click(t, "新对话")
 	},
 	"chat-usage": func(t *testing.T, f *chatFixture) {

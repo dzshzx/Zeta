@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat"
 	comp "github.com/dzshzx/Zeta/hub/composer"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -176,7 +177,7 @@ func slashRow(c *ui.Context, cmd chat.Command, chosen bool) ui.Element {
 func (a *Page) prepareForSlash(p *chatPane, text string, caret int) {
 	m := &p.slash
 	_, typing := chat.SlashAt(text, caret)
-	start := comp.ShouldPrepareForSlash(m.typing, typing, p.src.Conv != nil, p.src.CwdProblem, p.state)
+	start := comp.ShouldPrepareForSlash(m.typing, typing, p.src.Conv != nil, clientlocales.ErrorText(p.src.CwdProblem), p.state)
 	m.typing = typing
 	if !start {
 		return

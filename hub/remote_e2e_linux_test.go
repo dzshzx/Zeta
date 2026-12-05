@@ -102,7 +102,7 @@ func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	e.hub.NewChat()
 	t.Cleanup(e.hub.CloseChat) // 先于服务器关掉，免得收尾时对话还在一遍遍重连
 	e.until(t, "打开新对话", func() bool { c := e.hub.Chat(); return c != nil && !c.Opening })
-	if c := e.hub.Chat(); c.Conv == nil || c.Problem != nil || c.CwdProblem != "" {
+	if c := e.hub.Chat(); c.Conv == nil || c.Problem != nil || c.CwdProblem != nil {
 		t.Fatalf("打开：%+v", c)
 	}
 	e.turn(t, text, answer)

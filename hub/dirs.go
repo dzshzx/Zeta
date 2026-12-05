@@ -165,7 +165,7 @@ func (h *Hub) DirCheck(id string) func(rawPath string) dirpicker.CheckResult {
 			return dirpicker.CheckResult{Path: cwd, Off: true, Unchecked: locales.HubOffline(hostName)}
 		}
 		problem, err := check(cwd)
-		res := dirpicker.CheckResult{Path: cwd, Problem: problem}
+		res := dirpicker.CheckResult{Path: cwd, Problem: locales.ErrorText(problem)}
 		if err != nil {
 			res.Unchecked = sshlink.Describe(err)
 		}
