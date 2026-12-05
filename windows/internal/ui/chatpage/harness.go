@@ -24,7 +24,10 @@ func Harness(h *hub.Hub, id, name string) sessionproto.HarnessInfo {
 }
 
 // harnessIcons 是给工具配的图标；没列的用 Claude Code 的。
-var harnessIcons = map[string]*ui.SVG{sessionproto.HarnessAgy: widget.IconHarnessAgy}
+var harnessIcons = map[string]*ui.SVG{
+	sessionproto.HarnessAgy:   widget.IconHarnessAgy,
+	sessionproto.HarnessCodex: widget.IconHarnessCodex,
+}
 
 // HarnessIcon 是工具 name 的图标。
 func HarnessIcon(name string) *ui.SVG {

@@ -51,19 +51,21 @@ func OccupantPlace(o sessionproto.Occupancy) string {
 		what = "Zeta"
 	case sessionproto.AppZetaDev:
 		what = locales.HandoffAppZetaDev()
-	case sessionproto.AppAgy:
-		// 空的工具名 FindHarness 会当成默认工具，这里说不出是哪种工具就只说「别处」
-		info, ok := sessionproto.FindHarness(hub.BuiltinHarnesses(), o.Harness)
-		if o.Harness == "" || !ok {
-			return ""
-		}
-		what = info.Names.CLI
 	case "claude-vscode":
 		what = "VS Code"
 	case "claude-desktop":
 		what = locales.HandoffAppClaudeDesktop()
 	default:
-		return ""
+		// 占着的是那种工具自己的应用（如 agy / codex）时，用这种工具描述里的命令行名；
+		// 空的工具名 FindHarness 会当成默认工具，这里说不出是哪种工具就只说「别处」。
+		if o.App == "" || o.App != o.Harness {
+			return ""
+		}
+		info, ok := sessionproto.FindHarness(hub.BuiltinHarnesses(), o.Harness)
+		if !ok {
+			return ""
+		}
+		what = info.Names.CLI
 	}
 	switch {
 	case o.Local && o.App == sessionproto.AppTerminal:

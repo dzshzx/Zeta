@@ -23,6 +23,8 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     let claudeUsed: Int?
     let agyRelay: String?
     let agyUsed: Int?
+    let codexRelay: String?
+    let codexUsed: Int?
     private let rawDefaultHarness: String?
 
     enum CodingKeys: String, CodingKey {
@@ -35,6 +37,8 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
         case claudeUsed = "claude_used"
         case agyRelay = "agy_relay"
         case agyUsed = "agy_used"
+        case codexRelay = "codex_relay"
+        case codexUsed = "codex_used"
     }
 
     /// 设备选用的直连登录密钥（"" 为自动，"zeta" 为 Zeta 密钥，或导入密钥编号）。
@@ -52,7 +56,10 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     /// 指定工具的中转名或额度已用比例（devices 的结果按工具名分字段给）。
     func hint(for harness: String) -> String {
         if off { return "" }
-        let fields = [Harness.claude: (claudeRelay, claudeUsed), Harness.agy: (agyRelay, agyUsed)]
+        let fields = [
+            Harness.claude: (claudeRelay, claudeUsed), Harness.agy: (agyRelay, agyUsed),
+            Harness.codex: (codexRelay, codexUsed)
+        ]
         let (relayName, usedShare) = fields[harness] ?? (nil, nil)
         return Self.formatHint(relay: relayName ?? "", used: usedShare ?? -1)
     }

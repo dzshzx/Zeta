@@ -16,6 +16,9 @@ struct AboutView: View {
         Credit(
             name: "Antigravity CLI", summary: "Google DeepMind 的 Code Agent，Zeta 支持接入",
             url: "https://antigravity.google"),
+        Credit(
+            name: "Codex CLI", summary: "OpenAI 的 Code Agent，Zeta 支持接入",
+            url: "https://github.com/openai/codex"),
         Credit(name: "Go x/crypto", summary: "用于连接设备的 SSH 客户端库（BSD-3-Clause）", url: "https://github.com/golang/crypto"),
         Credit(name: "Go x/text", summary: "界面多语言文本支持（BSD-3-Clause）", url: "https://github.com/golang/text"),
         Credit(name: "mygo", summary: "与桌面版共用的本地化文本表与读取库（MIT）", url: "https://github.com/egoist/mygo"),

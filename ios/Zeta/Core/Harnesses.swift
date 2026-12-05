@@ -5,6 +5,7 @@ import Foundation
 enum Harness {
     static let claude = "claude"
     static let agy = "agy"
+    static let codex = "codex"
 
     /// 状态里的工具名：没写（旧数据）是默认工具。
     static func named(_ raw: String?) -> String {
