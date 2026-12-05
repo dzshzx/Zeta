@@ -43,16 +43,6 @@ type ModelEffort struct {
 	Level string `json:"level"`
 }
 
-// EffortOf 是 model 单独设的那一档，没设时为空。
-func (d Defaults) EffortOf(model string) string {
-	for _, e := range d.Efforts {
-		if e.Model == model {
-			return e.Level
-		}
-	}
-	return ""
-}
-
 // MinCompactWindow 是 Claude Code 肯认的最小上下文窗口，核心不写比它小的（helper/claudecfg.MinCompactWindow）。
 const MinCompactWindow = 100_000
 

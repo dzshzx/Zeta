@@ -610,7 +610,7 @@ func (agyHarness) title(_ *titleFollower, path string) string {
 	return agystore.ReadTitle(agyDir, id)
 }
 
-// image：位置是 agy 会话里的（agystore.IsImageRef）。
+// image：读取 agy 会话里的图片。
 func (agyHarness) image(path, position string) (recordImage, error) {
 	agyDir, id, _ := agystore.ParseTranscriptPath(path)
 	mt, data, err := agystore.ReadSessionImage(agyDir, id, position)

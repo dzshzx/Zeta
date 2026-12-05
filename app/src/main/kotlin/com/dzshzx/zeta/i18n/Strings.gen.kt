@@ -4985,13 +4985,6 @@ object Strings {
     fun coreFailedGeneric(): String = catalog.say("coreFailedGeneric")
 
     /**
-     * 「退出码 {code}」
-     *
-     * 命令失败、标准错误里什么也没有时的原因，接在冒号后面。
-     */
-    fun coreExitCode(code: String): String = catalog.say("coreExitCode", mapOf("code" to code))
-
-    /**
      * 「已完成」
      *
      * 一轮回答结束、核心没给结束语时的那一句（提醒、结果卡片上显示）。 ¦
@@ -5004,13 +4997,6 @@ object Strings {
      * 接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦
      */
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
-
-    /**
-     * 「接管失败：{reason}」
-     *
-     * 接管没做成，后面是原因。
-     */
-    fun coreHandoffFailed(reason: String): String = catalog.say("coreHandoffFailed", mapOf("reason" to reason))
 
     /**
      * 「Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
@@ -5090,13 +5076,6 @@ object Strings {
     fun coreAccountsOwnBusy(): String = catalog.say("coreAccountsOwnBusy")
 
     /**
-     * 「无法读取账号：{error}」
-     *
-     * 账号页：读账号清单失败。
-     */
-    fun coreAccountsReadFailed(error: String): String = catalog.say("coreAccountsReadFailed", mapOf("error" to error))
-
-    /**
      * 「上一项操作尚未完成」
      *
      * 账号页：上一次切换或检查还在进行。 ¦
@@ -5118,27 +5097,6 @@ object Strings {
     fun coreAccountsSwitching(account: String): String = catalog.say("coreAccountsSwitching", mapOf("account" to account))
 
     /**
-     * 「该账号已不存在」
-     *
-     * 账号页：要切换的账号已经被删了。 ¦
-     */
-    fun coreAccountsGone(): String = catalog.say("coreAccountsGone")
-
-    /**
-     * 「切换失败」
-     *
-     * 账号页：换账号失败，没有具体原因。 ¦
-     */
-    fun coreAccountsSwitchFailed(): String = catalog.say("coreAccountsSwitchFailed")
-
-    /**
-     * 「移除失败：{error}」
-     *
-     * 账号页：移除账号失败。
-     */
-    fun coreAccountsRemoveFailed(error: String): String = catalog.say("coreAccountsRemoveFailed", mapOf("error" to error))
-
-    /**
      * 「正在检查」
      *
      * 账号页：添加账号前正在检查能不能登录。 ¦
@@ -5146,32 +5104,11 @@ object Strings {
     fun coreAccountsChecking(): String = catalog.say("coreAccountsChecking")
 
     /**
-     * 「无法开始登录：{error}」
-     *
-     * 登录页：登录命令没起来。
-     */
-    fun coreAccountsLoginStartFailed(error: String): String = catalog.say("coreAccountsLoginStartFailed", mapOf("error" to error))
-
-    /**
-     * 「登录失败」
-     *
-     * 登录页：交了授权码后登录失败，没有具体原因。 ¦
-     */
-    fun coreAccountsLoginFailed(): String = catalog.say("coreAccountsLoginFailed")
-
-    /**
      * 「授权码不完整：请将中间的 # 及其后的内容一并复制」
      *
      * 登录页：贴进来的授权码缺了 # 后面那一段。 ¦
      */
     fun coreAccountsCodeIncomplete(): String = catalog.say("coreAccountsCodeIncomplete")
-
-    /**
-     * 「主机上的 Zeta 服务未返回授权链接」
-     *
-     * 登录页：开始登录时核心没给授权网址。 ¦
-     */
-    fun coreAccountsNoAuthUrl(): String = catalog.say("coreAccountsNoAuthUrl")
 
     /**
      * 「无法解析主机上 Zeta 服务返回的账号信息」
@@ -5277,20 +5214,6 @@ object Strings {
      * 上一句里设备没报系统时。 ¦
      */
     fun coreHostUnknownSystem(): String = catalog.say("coreHostUnknownSystem")
-
-    /**
-     * 「地址不能包含空白字符或引号，也不能以 - 开头」
-     *
-     * 添加远程设备时地址写法不对。 ¦
-     */
-    fun coreHostBadTarget(): String = catalog.say("coreHostBadTarget")
-
-    /**
-     * 「无法进入手机中的 Linux 环境」
-     *
-     * 经手机 Debian 检查远程设备时，进不去手机的 Linux 环境。 ¦
-     */
-    fun coreHostPhoneLinuxUnreachable(): String = catalog.say("coreHostPhoneLinuxUnreachable")
 
     /**
      * 「地址格式为 用户@主机，非 22 端口请写为 用户@主机:端口」
@@ -5405,13 +5328,6 @@ object Strings {
     fun coreModelDefault(): String = catalog.say("coreModelDefault")
 
     /**
-     * 「默认（{model}）」
-     *
-     * 模型选择器里的默认模型，括号里是它现在指向的模型。
-     */
-    fun coreModelDefaultIs(model: String): String = catalog.say("coreModelDefaultIs", mapOf("model" to model))
-
-    /**
      * 「Linux 环境没有响应（超时）」
      *
      * 在设备上跑 zeta-helper 超时。 ¦
@@ -5424,90 +5340,6 @@ object Strings {
      * zeta-helper 失败、标准错误里什么也没有。
      */
     fun coreHelperExit(code: String): String = catalog.say("coreHelperExit", mapOf("code" to code))
-
-    /**
-     * 「{program} 暂无适用于当前架构（{machine}）的版本」
-     *
-     * 往设备上装随包程序时，没有它那种 CPU 的版本。
-     */
-    fun coreProgramNoBuild(program: String, machine: String): String = catalog.say("coreProgramNoBuild", mapOf("program" to program, "machine" to machine))
-
-    /**
-     * 「安装 {program} 失败：{error}」
-     *
-     * 往设备上装随包程序失败，后面是标准错误。
-     */
-    fun coreProgramInstallFailed(program: String, error: String): String = catalog.say("coreProgramInstallFailed", mapOf("program" to program, "error" to error))
-
-    /**
-     * 「与 zeta-helper serve 的连接已关闭」
-     *
-     * 和核心的连接已经关掉后又发请求。 ¦
-     */
-    fun coreServeClosed(): String = catalog.say("coreServeClosed")
-
-    /**
-     * 「等待 {seconds} 秒后，zeta-helper serve 未应答」
-     *
-     * 请求核心超时。
-     */
-    fun coreServeNoReply(seconds: Int): String = catalog.say("coreServeNoReply", mapOf("seconds" to seconds))
-
-    /**
-     * 「等待 {seconds} 秒后，仍未能连接 zeta-helper serve」
-     *
-     * 等连上核心超时。
-     */
-    fun coreServeNotConnected(seconds: Int): String = catalog.say("coreServeNotConnected", mapOf("seconds" to seconds))
-
-    /**
-     * 「无法启动 zeta-helper serve」
-     *
-     * 核心进程起不来，没有具体原因。 ¦
-     */
-    fun coreServeCantStart(): String = catalog.say("coreServeCantStart")
-
-    /**
-     * 「zeta-helper serve 协议不匹配：{line}」
-     *
-     * 核心的招呼认不出（两边版本对不上），后面是它说的那一行。
-     */
-    fun coreServeProtocol(line: String): String = catalog.say("coreServeProtocol", mapOf("line" to line))
-
-    /**
-     * 「与 zeta-helper serve 的连接已断开（退出码 {code}）」
-     *
-     * 和核心的连接断了，没有别的原因。
-     */
-    fun coreServeDropped(code: String): String = catalog.say("coreServeDropped", mapOf("code" to code))
-
-    /**
-     * 「连接已断开：{reason}」
-     *
-     * 和远程设备的 SSH 连接断了，后面是原因。
-     */
-    fun coreServeLinkLost(reason: String): String = catalog.say("coreServeLinkLost", mapOf("reason" to reason))
-
-    /**
-     * 「zeta-helper serve 拒绝了请求」
-     *
-     * 核心拒绝了请求、没说原因。 ¦
-     */
-    fun coreServeRefused(): String = catalog.say("coreServeRefused")
-
-    /**
-     * 「与 zeta-helper serve 的连接已断开，未收到应答」
-     *
-     * 请求发出后和核心的连接断了。 ¦
-     */
-    fun coreServeDroppedNoReply(): String = catalog.say("coreServeDroppedNoReply")
-
-    /**
-     * 「zeta-helper 未能安装」
-     *
-     * 往设备上装 zeta-helper 失败，没有具体原因。 ¦
-     */
-    fun coreServeNotInstalled(): String = catalog.say("coreServeNotInstalled")
 
     /**
      * 「{count, plural, =1 {一张截屏} other {# 张截屏}}」
@@ -5629,20 +5461,6 @@ object Strings {
     fun coreHubHostNoDebian(host: String): String = catalog.say("coreHubHostNoDebian", mapOf("host" to host))
 
     /**
-     * 「无法连接 {host}：{reason}」
-     *
-     * 远程设备连不上，后面是原因。
-     */
-    fun coreHubCantReachWhy(host: String, reason: String): String = catalog.say("coreHubCantReachWhy", mapOf("host" to host, "reason" to reason))
-
-    /**
-     * 「无法连接「{host}」」
-     *
-     * 远程设备连不上。
-     */
-    fun coreHubCantReach(host: String): String = catalog.say("coreHubCantReach", mapOf("host" to host))
-
-    /**
      * 「手机中的 Linux 环境尚未就绪」
      *
      * 经手机 Debian 检查远程设备时，手机的 Linux 环境还没装好。 ¦
@@ -5655,55 +5473,6 @@ object Strings {
      * 已经删掉的远程设备的名字。 ¦
      */
     fun coreHubDeletedDevice(): String = catalog.say("coreHubDeletedDevice")
-
-    /**
-     * 「{host}：{problem}」
-     *
-     * 侧栏列着几台设备、某台没读成会话列表时，每条原因前面注明是哪台。
-     */
-    fun coreSessionsHostProblem(host: String, problem: String): String = catalog.say("coreSessionsHostProblem", mapOf("host" to host, "problem" to problem))
-
-    /**
-     * 「读取对话列表失败：{error}」
-     *
-     * 侧栏：读会话列表失败。
-     */
-    fun coreSessionsReadFailed(error: String): String = catalog.say("coreSessionsReadFailed", mapOf("error" to error))
-
-    /**
-     * 「重命名失败：{error}」
-     *
-     * 侧栏：给会话改名失败（toast）。
-     */
-    fun coreSessionsRenameFailed(error: String): String = catalog.say("coreSessionsRenameFailed", mapOf("error" to error))
-
-    /**
-     * 「归档失败：{error}」
-     *
-     * 侧栏：归档会话失败（toast）。
-     */
-    fun coreSessionsArchiveFailed(error: String): String = catalog.say("coreSessionsArchiveFailed", mapOf("error" to error))
-
-    /**
-     * 「取消归档失败：{error}」
-     *
-     * 侧栏：取消归档失败（toast）。
-     */
-    fun coreSessionsUnarchiveFailed(error: String): String = catalog.say("coreSessionsUnarchiveFailed", mapOf("error" to error))
-
-    /**
-     * 「删除失败：{error}」
-     *
-     * 侧栏：删除会话失败（toast）。
-     */
-    fun coreSessionsDeleteFailed(error: String): String = catalog.say("coreSessionsDeleteFailed", mapOf("error" to error))
-
-    /**
-     * 「结束对话失败：{error}」
-     *
-     * 侧栏里结束一个没开着的对话（sessions.end）失败（toast）。
-     */
-    fun coreSessionsEndFailed(error: String): String = catalog.say("coreSessionsEndFailed", mapOf("error" to error))
 
     /**
      * 「{hours} 小时 {minutes} 分」
@@ -5741,32 +5510,11 @@ object Strings {
     fun coreConvOfflineWhy(host: String, reason: String): String = catalog.say("coreConvOfflineWhy", mapOf("host" to host, "reason" to reason))
 
     /**
-     * 「原对话未打开」
-     *
-     * 建分支时原对话已经关了（接在「分支没有建成：」后面）。 ¦
-     */
-    fun coreConvForkSourceClosed(): String = catalog.say("coreConvForkSourceClosed")
-
-    /**
-     * 「创建分支失败：{reason}」
-     *
-     * 对话里的提示：建分支失败。
-     */
-    fun coreConvForkFailed(reason: String): String = catalog.say("coreConvForkFailed", mapOf("reason" to reason))
-
-    /**
      * 「发送失败：{error}」
      *
      * 对话里的提示：消息没发出去。
      */
     fun coreConvNotSent(error: String): String = catalog.say("coreConvNotSent", mapOf("error" to error))
-
-    /**
-     * 「未能读取输出」
-     *
-     * 后台任务的输出读不到。 ¦
-     */
-    fun coreConvNoOutput(): String = catalog.say("coreConvNoOutput")
 
     /**
      * 「未能读取更早的记录」
@@ -5809,13 +5557,6 @@ object Strings {
      * 读闲置超时时核心没答。 ¦
      */
     fun coreConvNoIdleReply(): String = catalog.say("coreConvNoIdleReply")
-
-    /**
-     * 「直连设备尚未记录主机指纹」
-     *
-     * 直连设备时没有记下的主机指纹。 ¦
-     */
-    fun coreDirectNoHostKey(): String = catalog.say("coreDirectNoHostKey")
 
     /**
      * 「无法解析主机上 Zeta 服务返回的结果（{method}）」
@@ -14505,13 +14246,6 @@ object Strings {
     fun relayPickModel(): String = catalog.say("relayPickModel")
 
     /**
-     * 「正在保存…」
-     *
-     * 中转编辑页顶栏：保存中。
-     */
-    fun relaySaving(): String = catalog.say("relaySaving")
-
-    /**
      * 「保存失败：{reason}」
      *
      * 保存中转没成，reason 是核心给的原因。
@@ -15464,48 +15198,6 @@ object Strings {
     fun sshNoResponse(): String = catalog.say("sshNoResponse")
 
     /**
-     * 「无法启动 Zeta 的 SSH 程序：{error}」
-     *
-     * 直连远程主机失败的原因。
-     */
-    fun sshStartFailed(error: String): String = catalog.say("sshStartFailed", mapOf("error" to error))
-
-    /**
-     * 「未收到握手响应」
-     *
-     * Zeta 的 SSH 程序起来后没发招呼（接在 sshStartFailed 后面）。
-     */
-    fun sshNoHello(): String = catalog.say("sshNoHello")
-
-    /**
-     * 「Zeta 的 SSH 程序已退出」
-     *
-     * 直连远程主机时 SSH 程序没了，没留下原因。
-     */
-    fun sshExited(): String = catalog.say("sshExited")
-
-    /**
-     * 「Zeta 的 SSH 程序已退出：{error}」
-     *
-     * 直连远程主机时 SSH 程序没了；error 是它最后一行报错原文。
-     */
-    fun sshExitedWith(error: String): String = catalog.say("sshExitedWith", mapOf("error" to error))
-
-    /**
-     * 「通道已断开」
-     *
-     * 往远程主机上的命令写输入时连接已断。
-     */
-    fun sshChannelClosed(): String = catalog.say("sshChannelClosed")
-
-    /**
-     * 「已结束」
-     *
-     * 往远程主机上已经结束的命令写输入。
-     */
-    fun sshEnded(): String = catalog.say("sshEnded")
-
-    /**
      * 「运行中」
      *
      * 悬浮胶囊上没有具体步骤时：Claude 在操作手机。
@@ -16423,13 +16115,6 @@ object Strings {
     fun setupInstallNowSummary(): String = catalog.say("setupInstallNowSummary")
 
     /**
-     * 「切换工具」
-     *
-     * 新对话中切换 Claude Code 与 Antigravity 的无障碍说明。
-     */
-    fun chatSwitchHarness(): String = catalog.say("chatSwitchHarness")
-
-    /**
      * 「新对话默认工具」
      *
      * 设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。
@@ -17310,13 +16995,6 @@ object Strings {
      * 复制公钥到剪贴板的按钮文字。
      */
     fun sshKeyCopyPublic(): String = catalog.say("sshKeyCopyPublic")
-
-    /**
-     * 「已复制公钥」
-     *
-     * 复制公钥后的 Toast 提示。
-     */
-    fun sshKeyCopied(): String = catalog.say("sshKeyCopied")
 
     /**
      * 「删除密钥」

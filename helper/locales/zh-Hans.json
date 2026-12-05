@@ -1,884 +1,1799 @@
 {
   "@@locale": "zh-Hans",
   "noticeStopped": "已停止",
-  "@noticeStopped": { "description": "对话里的灰色提示：用户停止了这一轮。" },
+  "@noticeStopped": {
+    "description": "对话里的灰色提示：用户停止了这一轮。"
+  },
   "noticeSteered": "已打断，先处理插话",
-  "@noticeSteered": { "description": "对话里的灰色提示：用户插话，Claude 停下当前这一轮先处理插的话。" },
+  "@noticeSteered": {
+    "description": "对话里的灰色提示：用户插话，Claude 停下当前这一轮先处理插的话。"
+  },
   "listSeparator": "、",
-  "@listSeparator": { "description": "几项并列时中间的顿号（比如「正式版、测试版」）。" },
+  "@listSeparator": {
+    "description": "几项并列时中间的顿号（比如「正式版、测试版」）。"
+  },
   "stepInterrupted": "已中断",
-  "@stepInterrupted": { "description": "工具那一步的结果：这一轮停了或进程没了，工具没跑完。" },
+  "@stepInterrupted": {
+    "description": "工具那一步的结果：这一轮停了或进程没了，工具没跑完。"
+  },
   "stepShellNoOutput": "（无输出）",
-  "@stepShellNoOutput": { "description": "输入栏里 ! 命令那一步的结果：命令什么也没输出。" },
+  "@stepShellNoOutput": {
+    "description": "输入栏里 ! 命令那一步的结果：命令什么也没输出。"
+  },
   "stepShellExit": "{output}\n退出码 {code}",
-  "@stepShellExit": { "description": "输入栏里 ! 命令那一步的结果：命令的输出，后面一行是不为 0 的退出码。" },
+  "@stepShellExit": {
+    "description": "输入栏里 ! 命令那一步的结果：命令的输出，后面一行是不为 0 的退出码。"
+  },
   "stepShellNoOutputExit": "（无输出）\n退出码 {code}",
-  "@stepShellNoOutputExit": { "description": "输入栏里 ! 命令那一步的结果：没有输出，退出码不为 0。" },
+  "@stepShellNoOutputExit": {
+    "description": "输入栏里 ! 命令那一步的结果：没有输出，退出码不为 0。"
+  },
   "noticeContextCleared": "上下文已清空，下面是新的对话",
-  "@noticeContextCleared": { "description": "对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。" },
+  "@noticeContextCleared": {
+    "description": "对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。"
+  },
   "noticePromptCancelledByMessage": "这条确认已因新消息取消",
-  "@noticePromptCancelledByMessage": { "description": "对话里的灰色提示：Antigravity 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。" },
+  "@noticePromptCancelledByMessage": {
+    "description": "对话里的灰色提示：Antigravity 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。"
+  },
   "noticeCompacted": "上下文已压缩",
-  "@noticeCompacted": { "description": "对话里的灰色提示：手动压缩了上下文。" },
+  "@noticeCompacted": {
+    "description": "对话里的灰色提示：手动压缩了上下文。"
+  },
   "noticeAutoCompacted": "上下文已自动压缩",
-  "@noticeAutoCompacted": { "description": "对话里的灰色提示：Claude Code 自动压缩了上下文。" },
+  "@noticeAutoCompacted": {
+    "description": "对话里的灰色提示：Claude Code 自动压缩了上下文。"
+  },
   "noticeCompactedFrom": "上下文已压缩（压缩前 {tokens}）",
-  "@noticeCompactedFrom": { "description": "对话里的灰色提示：手动压缩了上下文，tokens 是压缩前的大小，如 26.9K。" },
+  "@noticeCompactedFrom": {
+    "description": "对话里的灰色提示：手动压缩了上下文，tokens 是压缩前的大小，如 26.9K。"
+  },
   "noticeAutoCompactedFrom": "上下文已自动压缩（压缩前 {tokens}）",
-  "@noticeAutoCompactedFrom": { "description": "对话里的灰色提示：自动压缩了上下文，tokens 是压缩前的大小，如 26.9K。" },
+  "@noticeAutoCompactedFrom": {
+    "description": "对话里的灰色提示：自动压缩了上下文，tokens 是压缩前的大小，如 26.9K。"
+  },
   "noticeTurnAbnormal": "本轮未正常结束（{subtype}）",
-  "@noticeTurnAbnormal": { "description": "对话里的出错提示：一轮出错结束，Claude Code 没给原因，subtype 是 result 的 subtype 原样。" },
+  "@noticeTurnAbnormal": {
+    "description": "对话里的出错提示：一轮出错结束，Claude Code 没给原因，subtype 是 result 的 subtype 原样。"
+  },
   "statusCompacting": "正在压缩上下文",
-  "@statusCompacting": { "description": "等待指示旁的一句：正在压缩上下文。" },
+  "@statusCompacting": {
+    "description": "等待指示旁的一句：正在压缩上下文。"
+  },
   "statusRetrying": "请求出错，正在重试{attempt, plural, =0 {} other {（第 # 次）}}",
-  "@statusRetrying": { "description": "等待指示旁的一句：模型请求出错，Claude Code 在重试；attempt 是第几次，不知道时为 0。" },
+  "@statusRetrying": {
+    "description": "等待指示旁的一句：模型请求出错，Claude Code 在重试；attempt 是第几次，不知道时为 0。"
+  },
   "turnDone": "已完成",
-  "@turnDone": { "description": "一轮结束的通知：正常回答完了。" },
+  "@turnDone": {
+    "description": "一轮结束的通知：正常回答完了。"
+  },
   "turnStopped": "已停止",
-  "@turnStopped": { "description": "一轮结束的通知：用户停止了这一轮。" },
+  "@turnStopped": {
+    "description": "一轮结束的通知：用户停止了这一轮。"
+  },
   "turnFailed": "发生错误",
-  "@turnFailed": { "description": "一轮结束的通知：这一轮出错结束。" },
+  "@turnFailed": {
+    "description": "一轮结束的通知：这一轮出错结束。"
+  },
   "turnInterrupted": "已中断",
-  "@turnInterrupted": { "description": "一轮结束的通知：Claude Code 进程意外没了。" },
+  "@turnInterrupted": {
+    "description": "一轮结束的通知：Claude Code 进程意外没了。"
+  },
   "noticeStartFailed": "启动失败：{reason}",
-  "@noticeStartFailed": { "description": "对话里的出错提示：起 Claude Code 进程失败，reason 是原因。" },
+  "@noticeStartFailed": {
+    "description": "对话里的出错提示：起 Claude Code 进程失败，reason 是原因。"
+  },
   "noticePluginError": "插件 {plugin} 未能加载：{message}",
-  "@noticePluginError": { "description": "对话里的出错提示：Claude Code 启动时有插件没加载上（init 的 plugin_errors），plugin 是插件名，message 是 Claude Code 给的原文。同一个进程每条只提示一次。" },
+  "@noticePluginError": {
+    "description": "对话里的出错提示：Claude Code 启动时有插件没加载上（init 的 plugin_errors），plugin 是插件名，message 是 Claude Code 给的原文。同一个进程每条只提示一次。"
+  },
   "noticeNoWorkDir": "{tool} 无法启动：无法进入工作目录 {cwd}（目录不存在或无权限）。新对话可在开始页点击工作目录修改；默认工作目录可在设置中对应设备页修改。",
-  "@noticeNoWorkDir": { "description": "对话里的出错提示：工具进不去工作目录 cwd，告诉用户去哪改。" },
+  "@noticeNoWorkDir": {
+    "description": "对话里的出错提示：工具进不去工作目录 cwd，告诉用户去哪改。"
+  },
   "noticeClaudeNotStarted": "{tool} 未能启动",
-  "@noticeClaudeNotStarted": { "description": "对话里的出错提示：新对话的 CLI 一启动就退出了，没说原因。" },
+  "@noticeClaudeNotStarted": {
+    "description": "对话里的出错提示：新对话的 CLI 一启动就退出了，没说原因。"
+  },
   "noticeClaudeKilled": "{tool} 进程已被终止",
-  "@noticeClaudeKilled": { "description": "对话里的出错提示：CLI 进程被信号结束（退出码 143 或 137）。" },
+  "@noticeClaudeKilled": {
+    "description": "对话里的出错提示：CLI 进程被信号结束（退出码 143 或 137）。"
+  },
   "noticeClaudeExited": "{tool} 进程已退出（{code}）",
-  "@noticeClaudeExited": { "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码。" },
+  "@noticeClaudeExited": {
+    "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码。"
+  },
   "noticeClaudeExitedDetail": "{tool} 进程已退出（{code}）\n{detail}",
-  "@noticeClaudeExitedDetail": { "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码，detail 是它最后的标准错误（原文）。" },
+  "@noticeClaudeExitedDetail": {
+    "description": "对话里的出错提示：CLI 进程意外退出，code 是退出码，detail 是它最后的标准错误（原文）。"
+  },
   "noticeHandedToTerminal": "对话已转到电脑终端继续",
-  "@noticeHandedToTerminal": { "description": "对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。" },
+  "@noticeHandedToTerminal": {
+    "description": "对话里的灰色提示：用户在终端里用 claude --resume 把会话接过去了。"
+  },
   "noticeNotDeleted": "未能删除：{reason}",
-  "@noticeNotDeleted": { "description": "对话里的出错提示：删除一轮没成，reason 是原因。" },
+  "@noticeNotDeleted": {
+    "description": "对话里的出错提示：删除一轮没成，reason 是原因。"
+  },
   "noticeNotSent": "发送失败：{reason}",
-  "@noticeNotSent": { "description": "对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason 是原因。" },
+  "@noticeNotSent": {
+    "description": "对话里的出错提示：改写、重新生成或分支后的消息没发出去，已放回输入框，reason 是原因。"
+  },
   "noticeCodeRestored": "代码已还原到这条消息之前",
-  "@noticeCodeRestored": { "description": "对话里的灰色提示：还原代码成功。" },
+  "@noticeCodeRestored": {
+    "description": "对话里的灰色提示：还原代码成功。"
+  },
   "noticeForkStarted": "已从此处分支出新对话，原对话保持不变。发送消息后保存。",
-  "@noticeForkStarted": { "description": "对话里的灰色提示：分支出的新对话开头的说明。" },
+  "@noticeForkStarted": {
+    "description": "对话里的灰色提示：分支出的新对话开头的说明。"
+  },
   "noticeShellWhileBusy": "回答进行中无法直接执行命令，请等待本轮结束后再发送。",
-  "@noticeShellWhileBusy": { "description": "对话里的出错提示：回答进行中用户发了 ! 命令，命令已放回输入框。" },
+  "@noticeShellWhileBusy": {
+    "description": "对话里的出错提示：回答进行中用户发了 ! 命令，命令已放回输入框。"
+  },
   "noticeShellRunning": "上一条 ! 命令仍在运行，请等待结果返回后再发送。",
-  "@noticeShellRunning": { "description": "对话里的出错提示：上一条 ! 命令还没出结果，这条已放回输入框。" },
+  "@noticeShellRunning": {
+    "description": "对话里的出错提示：上一条 ! 命令还没出结果，这条已放回输入框。"
+  },
   "noticeReattachFailed": "重新连接后台进程失败：{reason}",
-  "@noticeReattachFailed": { "description": "对话里的出错提示：核心重启后接回托管的 Claude Code 进程失败。" },
+  "@noticeReattachFailed": {
+    "description": "对话里的出错提示：核心重启后接回托管的 Claude Code 进程失败。"
+  },
   "noticeHistoryFailed": "读取历史记录失败：{reason}",
-  "@noticeHistoryFailed": { "description": "对话里的出错提示：打开对话时读会话记录失败。" },
+  "@noticeHistoryFailed": {
+    "description": "对话里的出错提示：打开对话时读会话记录失败。"
+  },
   "noticeHookContext": "{event} hook 附加上下文：\n{text}",
-  "@noticeHookContext": { "description": "对话里的灰色提示：终端里 Claude Code 在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。" },
+  "@noticeHookContext": {
+    "description": "对话里的灰色提示：终端里 Claude Code 在第一条消息后显示的 hook（比如 SessionStart）附加上下文，event 是 hook 事件名，text 是 hook 给的原文。"
+  },
   "forkFailed": "无法创建分支：{reason}",
-  "@forkFailed": { "description": "「没有发出：」后面的原因：分支第一次发消息时剪会话没成，reason 是原因。" },
+  "@forkFailed": {
+    "description": "「没有发出：」后面的原因：分支第一次发消息时剪会话没成，reason 是原因。"
+  },
   "rewindProcessExited": "Claude Code 进程已退出",
-  "@rewindProcessExited": { "description": "剪会话或还原代码没成的原因：等应答时进程没了。" },
+  "@rewindProcessExited": {
+    "description": "剪会话或还原代码没成的原因：等应答时进程没了。"
+  },
   "rewindRefused": "Claude Code 拒绝了这次操作：{detail}",
-  "@rewindRefused": { "description": "剪会话没成的原因：Claude Code 答了出错，detail 是它的原文。" },
+  "@rewindRefused": {
+    "description": "剪会话没成的原因：Claude Code 答了出错，detail 是它的原文。"
+  },
   "rewindRefusedUnknown": "Claude Code 拒绝了这次操作：未知错误",
-  "@rewindRefusedUnknown": { "description": "剪会话没成的原因：Claude Code 答了出错，没给原文。" },
+  "@rewindRefusedUnknown": {
+    "description": "剪会话没成的原因：Claude Code 答了出错，没给原文。"
+  },
   "rewindNoAnswer": "Claude Code 未返回回退结果",
-  "@rewindNoAnswer": { "description": "剪会话没成的原因：应答里认不出结果。" },
+  "@rewindNoAnswer": {
+    "description": "剪会话没成的原因：应答里认不出结果。"
+  },
   "rewindTurnRunning": "Claude 正在处理消息，请等待本轮结束后再试",
-  "@rewindTurnRunning": { "description": "剪会话没成的原因：Claude Code 正在一轮里。" },
+  "@rewindTurnRunning": {
+    "description": "剪会话没成的原因：Claude Code 正在一轮里。"
+  },
   "rewindTargetNotFound": "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）",
-  "@rewindTargetNotFound": { "description": "剪会话没成的原因：会话记录里没有这条消息。" },
+  "@rewindTargetNotFound": {
+    "description": "剪会话没成的原因：会话记录里没有这条消息。"
+  },
   "rewindStale": "该对话在其他位置有新内容，请重新打开后再试",
-  "@rewindStale": { "description": "剪会话没成的原因：别处给会话加了新内容。" },
+  "@rewindStale": {
+    "description": "剪会话没成的原因：别处给会话加了新内容。"
+  },
   "rewindSplitsToolCall": "这条消息位于工具调用过程中，无法从此处修改",
-  "@rewindSplitsToolCall": { "description": "剪会话没成的原因：目标在工具调用中间。" },
+  "@rewindSplitsToolCall": {
+    "description": "剪会话没成的原因：目标在工具调用中间。"
+  },
   "rewindPersistFailed": "无法写入对话记录",
-  "@rewindPersistFailed": { "description": "剪会话没成的原因：Claude Code 写不进会话记录。" },
+  "@rewindPersistFailed": {
+    "description": "剪会话没成的原因：Claude Code 写不进会话记录。"
+  },
   "rewindNotDone": "Claude Code 未执行回退：{detail}",
-  "@rewindNotDone": { "description": "剪会话没成的原因：Claude Code 给的别的原因，detail 是原文。" },
+  "@rewindNotDone": {
+    "description": "剪会话没成的原因：Claude Code 给的别的原因，detail 是原文。"
+  },
   "rewindNotDoneUnknown": "Claude Code 未执行回退：未知原因",
-  "@rewindNotDoneUnknown": { "description": "剪会话没成的原因：Claude Code 没说为什么。" },
+  "@rewindNotDoneUnknown": {
+    "description": "剪会话没成的原因：Claude Code 没说为什么。"
+  },
   "restoreRefused": "Claude Code 拒绝了此次操作：{detail}",
-  "@restoreRefused": { "description": "还原代码没成的提示：Claude Code 答了出错，detail 是原文。" },
+  "@restoreRefused": {
+    "description": "还原代码没成的提示：Claude Code 答了出错，detail 是原文。"
+  },
   "restoreRefusedUnknown": "Claude Code 拒绝了此次操作：未知错误",
-  "@restoreRefusedUnknown": { "description": "还原代码没成的提示：Claude Code 答了出错，没给原文。" },
+  "@restoreRefusedUnknown": {
+    "description": "还原代码没成的提示：Claude Code 答了出错，没给原文。"
+  },
   "restoreNoAnswer": "Claude Code 未返回还原结果",
-  "@restoreNoAnswer": { "description": "还原代码没成的提示：应答里认不出结果。" },
+  "@restoreNoAnswer": {
+    "description": "还原代码没成的提示：应答里认不出结果。"
+  },
   "restoreNotDone": "未能还原代码：{detail}",
-  "@restoreNotDone": { "description": "还原代码没成的提示：detail 是 Claude Code 的原文。" },
+  "@restoreNotDone": {
+    "description": "还原代码没成的提示：detail 是 Claude Code 的原文。"
+  },
   "restoreNoSnapshot": "未能还原代码：缺少这条消息之前的快照",
-  "@restoreNoSnapshot": { "description": "还原代码没成的提示：没有快照。" },
+  "@restoreNoSnapshot": {
+    "description": "还原代码没成的提示：没有快照。"
+  },
   "promptMcpUrl": "MCP 服务器 {server} 需要你在网页中完成操作",
-  "@promptMcpUrl": { "description": "等你回应的通知：MCP 服务器要用户去网页上做一件事。" },
+  "@promptMcpUrl": {
+    "description": "等你回应的通知：MCP 服务器要用户去网页上做一件事。"
+  },
   "promptMcpForm": "MCP 服务器 {server} 需要你填写信息",
-  "@promptMcpForm": { "description": "等你回应的通知：MCP 服务器要用户填一张表。" },
+  "@promptMcpForm": {
+    "description": "等你回应的通知：MCP 服务器要用户填一张表。"
+  },
   "promptPlan": "Zeta 已提交计划，等待审批",
-  "@promptPlan": { "description": "等你回应的通知：计划审批。" },
+  "@promptPlan": {
+    "description": "等你回应的通知：计划审批。"
+  },
   "promptQuestion": "Zeta 有问题要问你",
-  "@promptQuestion": { "description": "等你回应的通知：Claude 提问（AskUserQuestion）。" },
+  "@promptQuestion": {
+    "description": "等你回应的通知：Claude 提问（AskUserQuestion）。"
+  },
   "promptTool": "Zeta 请求使用 {tool}",
-  "@promptTool": { "description": "等你回应的通知：工具确认，tool 是工具名。" },
+  "@promptTool": {
+    "description": "等你回应的通知：工具确认，tool 是工具名。"
+  },
   "promptBackgroundSubagent": "后台子代理",
-  "@promptBackgroundSubagent": { "description": "确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。" },
+  "@promptBackgroundSubagent": {
+    "description": "确认卡上发起确认的后台子代理的叫法：找不到它的说明时用。"
+  },
   "suggestRule": "{behavior, select, deny {一律拒绝} ask {每次询问} other {允许}} {target}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestRule": { "description": "确认卡「以后不再询问」列的一条：加一条权限规则。behavior 是 allow、ask、deny，target 是工具名和参数，where 是规则记在哪（userSettings、projectSettings、session，别的不说明）。" },
+  "@suggestRule": {
+    "description": "确认卡「以后不再询问」列的一条：加一条权限规则。behavior 是 allow、ask、deny，target 是工具名和参数，where 是规则记在哪（userSettings、projectSettings、session，别的不说明）。"
+  },
   "suggestDirectory": "允许访问 {dir}{where, select, userSettings {（所有项目）} projectSettings {（当前项目，纳入 Git）} session {（仅当前对话）} other {}}",
-  "@suggestDirectory": { "description": "确认卡「以后不再询问」列的一条：允许访问一个目录，where 同 suggestRule。" },
+  "@suggestDirectory": {
+    "description": "确认卡「以后不再询问」列的一条：允许访问一个目录，where 同 suggestRule。"
+  },
   "suggestMode": "{mode, select, acceptEdits {当前对话自动接受编辑} bypassPermissions {当前对话完全放行} default {当前对话逐项确认} plan {当前对话切换到计划模式} other {当前对话切换到 {mode} 模式}}",
-  "@suggestMode": { "description": "确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是 Claude Code 的模式名。" },
+  "@suggestMode": {
+    "description": "确认卡「以后不再询问」列的一条：切换这个对话的权限模式，mode 是 Claude Code 的模式名。"
+  },
   "suggestOther": "{type}",
-  "@suggestOther": { "description": "确认卡「以后不再询问」列的一条：认不出的建议，type 是 Claude Code 给的类型名原样。" },
+  "@suggestOther": {
+    "description": "确认卡「以后不再询问」列的一条：认不出的建议，type 是 Claude Code 给的类型名原样。"
+  },
   "todoUntitled": "任务 #{id}",
-  "@todoUntitled": { "description": "任务清单里的一项：Claude 没给标题时的兜底标题，id 是任务号。" },
+  "@todoUntitled": {
+    "description": "任务清单里的一项：Claude 没给标题时的兜底标题，id 是任务号。"
+  },
   "convUntitled": "新对话",
-  "@convUntitled": { "description": "分支标题里原对话没有标题时的叫法（会存进会话记录）。" },
+  "@convUntitled": {
+    "description": "分支标题里原对话没有标题时的叫法（会存进会话记录）。"
+  },
   "convImageTitle": "图片",
-  "@convImageTitle": { "description": "新对话只发了图时的临时标题（会存进会话记录）。" },
+  "@convImageTitle": {
+    "description": "新对话只发了图时的临时标题（会存进会话记录）。"
+  },
   "forkTitle": "分支 · {title}",
-  "@forkTitle": { "description": "分支出的新对话的标题（会存进会话记录），title 是原对话的标题。认它的正则在 helper/conv/fork.go 的 branchPrefix，改这里要一起改。" },
+  "@forkTitle": {
+    "description": "分支出的新对话的标题（会存进会话记录），title 是原对话的标题。认它的正则在 helper/conv/fork.go 的 branchPrefix，改这里要一起改。"
+  },
   "forkTitleNumbered": "分支 {n} · {title}",
-  "@forkTitleNumbered": { "description": "同名的分支已经有了时的标题，n 是第几个（从 2 起）。认它的正则同 forkTitle。" },
+  "@forkTitleNumbered": {
+    "description": "同名的分支已经有了时的标题，n 是第几个（从 2 起）。认它的正则同 forkTitle。"
+  },
   "errConvClosed": "对话已关闭",
-  "@errConvClosed": { "description": "出错应答：对话已经关了。也是剪会话没成的原因。" },
+  "@errConvClosed": {
+    "description": "出错应答：对话已经关了。也是剪会话没成的原因。"
+  },
   "errConvGone": "该对话已关闭或已失效，请重新打开",
-  "@errConvGone": { "description": "出错应答：客户端指的对话已经不在核心里（客户端据 code 重新打开）。" },
+  "@errConvGone": {
+    "description": "出错应答：客户端指的对话已经不在核心里（客户端据 code 重新打开）。"
+  },
   "errConvNotOpen": "尚未打开该对话",
-  "@errConvNotOpen": { "description": "出错应答：这条连接没有打开这个对话。" },
+  "@errConvNotOpen": {
+    "description": "出错应答：这条连接没有打开这个对话。"
+  },
   "errConvBlocked": "该对话正被其他位置的进程占用，请先接管对话",
-  "@errConvBlocked": { "description": "出错应答：发消息时会话正被别处的 Claude Code 占着。" },
+  "@errConvBlocked": {
+    "description": "出错应答：发消息时会话正被别处的 Claude Code 占着。"
+  },
   "errHistoryLoading": "历史记录正在加载",
-  "@errHistoryLoading": { "description": "出错应答：历史还没载入完。" },
+  "@errHistoryLoading": {
+    "description": "出错应答：历史还没载入完。"
+  },
   "errClaudeNoAnswer": "等待 30 秒后 Zeta 仍无响应",
-  "@errClaudeNoAnswer": { "description": "出错应答：等 Claude Code 的控制应答超时。" },
+  "@errClaudeNoAnswer": {
+    "description": "出错应答：等 Claude Code 的控制应答超时。"
+  },
   "errNoProcess": "该对话没有运行中的 Zeta 进程",
-  "@errNoProcess": { "description": "出错应答：要问额度等时对话没有进程。" },
+  "@errNoProcess": {
+    "description": "出错应答：要问额度等时对话没有进程。"
+  },
   "errNoQuotaAnswer": "Zeta 未返回额度信息：{detail}",
-  "@errNoQuotaAnswer": { "description": "出错应答：问额度时 Claude Code 答了出错，detail 是原文。" },
+  "@errNoQuotaAnswer": {
+    "description": "出错应答：问额度时 Claude Code 答了出错，detail 是原文。"
+  },
   "errMcpClaudeOnly": "仅 Claude Code 对话支持管理 MCP 服务器",
-  "@errMcpClaudeOnly": { "description": "出错应答：在 Antigravity 对话里发了 conv.mcp_status 等请求。" },
+  "@errMcpClaudeOnly": {
+    "description": "出错应答：在 Antigravity 对话里发了 conv.mcp_status 等请求。"
+  },
   "errMcpFailed": "Claude Code 未能完成：{detail}",
-  "@errMcpFailed": { "description": "出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时 Claude Code 答了出错，detail 是原文。" },
+  "@errMcpFailed": {
+    "description": "出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时 Claude Code 答了出错，detail 是原文。"
+  },
   "mcpRowConnected": "已连接 · {tools} 个工具 · {scope}",
-  "@mcpRowConnected": { "description": "MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code 原值）。", "placeholders": { "tools": { "type": "int" }, "scope": { "type": "String" } } },
+  "@mcpRowConnected": {
+    "description": "MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code 原值）。",
+    "placeholders": {
+      "tools": {
+        "type": "int"
+      },
+      "scope": {
+        "type": "String"
+      }
+    }
+  },
   "mcpRowDisabled": "已关闭 · {scope}",
-  "@mcpRowDisabled": { "description": "同上：在这个对话里关掉的服务器。" },
+  "@mcpRowDisabled": {
+    "description": "同上：在这个对话里关掉的服务器。"
+  },
   "mcpRowNeedsAuth": "需要登录 · {transport}",
-  "@mcpRowNeedsAuth": { "description": "同上：要 OAuth 登录的服务器，transport 是 http、sse 这类原值。" },
+  "@mcpRowNeedsAuth": {
+    "description": "同上：要 OAuth 登录的服务器，transport 是 http、sse 这类原值。"
+  },
   "mcpRowFailed": "连接失败",
-  "@mcpRowFailed": { "description": "同上：连不上、Claude Code 没给原因时。" },
+  "@mcpRowFailed": {
+    "description": "同上：连不上、Claude Code 没给原因时。"
+  },
   "mcpRowPending": "连接中",
-  "@mcpRowPending": { "description": "同上：正在连。" },
+  "@mcpRowPending": {
+    "description": "同上：正在连。"
+  },
   "mcpRowBuiltin": "已连接 · Zeta 提供",
-  "@mcpRowBuiltin": { "description": "同上：Zeta 自己挂的服务器（transport 为 sdk）。" },
+  "@mcpRowBuiltin": {
+    "description": "同上：Zeta 自己挂的服务器（transport 为 sdk）。"
+  },
   "mcpRowPhone": "已连接 · 手机工具 · Zeta 提供",
-  "@mcpRowPhone": { "description": "同上：Zeta 挂的手机工具那台（phone）。" },
+  "@mcpRowPhone": {
+    "description": "同上：Zeta 挂的手机工具那台（phone）。"
+  },
   "mcpScopeUser": "用户级",
-  "@mcpScopeUser": { "description": "MCP 服务器配置在哪一级：~/.claude.json 里给所有项目的（user）。" },
+  "@mcpScopeUser": {
+    "description": "MCP 服务器配置在哪一级：~/.claude.json 里给所有项目的（user）。"
+  },
   "mcpScopeProject": "项目级",
-  "@mcpScopeProject": { "description": "同上：项目的 .mcp.json（project）。" },
+  "@mcpScopeProject": {
+    "description": "同上：项目的 .mcp.json（project）。"
+  },
   "mcpScopeLocal": "仅此项目",
-  "@mcpScopeLocal": { "description": "同上：~/.claude.json 里只给这个项目、只给自己的（local）。" },
+  "@mcpScopeLocal": {
+    "description": "同上：~/.claude.json 里只给这个项目、只给自己的（local）。"
+  },
   "mcpScopeClaudeAi": "claude.ai 连接器",
-  "@mcpScopeClaudeAi": { "description": "同上：claude.ai 账号里接的连接器（claudeai）。" },
+  "@mcpScopeClaudeAi": {
+    "description": "同上：claude.ai 账号里接的连接器（claudeai）。"
+  },
   "errLaunchLocked": "对话已经开始，不能再修改启动项",
-  "@errLaunchLocked": { "description": "出错应答：对话已经有会话号或消息后又改 --agent、--add-dir、--sandbox 启动项。" },
+  "@errLaunchLocked": {
+    "description": "出错应答：对话已经有会话号或消息后又改 --agent、--add-dir、--sandbox 启动项。"
+  },
   "errSandboxAgyOnly": "仅 Antigravity 对话支持终端沙箱",
-  "@errSandboxAgyOnly": { "description": "出错应答：在 Claude Code 对话里设了 --sandbox 启动项。" },
+  "@errSandboxAgyOnly": {
+    "description": "出错应答：在 Claude Code 对话里设了 --sandbox 启动项。"
+  },
   "errAllowAllAgyOnly": "仅 Antigravity 对话有「本对话全部放行」",
-  "@errAllowAllAgyOnly": { "description": "出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。" },
+  "@errAllowAllAgyOnly": {
+    "description": "出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。"
+  },
   "errRewinding": "正在等待 Claude Code 回退对话，请完成后再发送",
-  "@errRewinding": { "description": "出错应答：正在剪会话时发了消息。" },
+  "@errRewinding": {
+    "description": "出错应答：正在剪会话时发了消息。"
+  },
   "errRewindNotNow": "当前无法修改：请等待本轮结束并回应待处理的请求后再试",
-  "@errRewindNotNow": { "description": "出错应答：现在不能编辑、重新生成、删除或分支。" },
+  "@errRewindNotNow": {
+    "description": "出错应答：现在不能编辑、重新生成、删除或分支。"
+  },
   "errRewindNoTarget": "未找到这条消息",
-  "@errRewindNoTarget": { "description": "出错应答：要改的消息不在列表里。" },
+  "@errRewindNoTarget": {
+    "description": "出错应答：要改的消息不在列表里。"
+  },
   "errRewindUnknownMessage": "Claude Code 无法识别这条消息（缺少 uuid），无法修改",
-  "@errRewindUnknownMessage": { "description": "出错应答：要改的消息还没有 uuid。" },
+  "@errRewindUnknownMessage": {
+    "description": "出错应答：要改的消息还没有 uuid。"
+  },
   "errForkNoSession": "该对话尚无记录，无法创建分支",
-  "@errForkNoSession": { "description": "出错应答：还没有会话记录的对话不能分支。" },
+  "@errForkNoSession": {
+    "description": "出错应答：还没有会话记录的对话不能分支。"
+  },
   "errForkHere": "无法从此处创建分支：未找到该项，或 Claude Code 无法识别下一轮消息",
-  "@errForkHere": { "description": "出错应答：分支点不对。" },
+  "@errForkHere": {
+    "description": "出错应答：分支点不对。"
+  },
   "errNoEarlier": "没有更早的记录了",
-  "@errNoEarlier": { "description": "出错应答：没有更早的一页了。" },
+  "@errNoEarlier": {
+    "description": "出错应答：没有更早的一页了。"
+  },
   "errEarlierBusy": "正在加载更早的记录",
-  "@errEarlierBusy": { "description": "出错应答：已经在载入更早的一页。" },
+  "@errEarlierBusy": {
+    "description": "出错应答：已经在载入更早的一页。"
+  },
   "errEarlierStale": "对话记录已在其他位置被修改，请重新打开该对话后再查看更早内容",
-  "@errEarlierStale": { "description": "出错应答：载入更早的一页时会话记录对不上了。" },
+  "@errEarlierStale": {
+    "description": "出错应答：载入更早的一页时会话记录对不上了。"
+  },
   "errEarlierReadFailed": "读取更早记录失败：{detail}",
-  "@errEarlierReadFailed": { "description": "出错应答：读更早的一页失败，detail 是原因原文。" },
+  "@errEarlierReadFailed": {
+    "description": "出错应答：读更早的一页失败，detail 是原因原文。"
+  },
   "errNoImage": "该对话中没有这张图片",
-  "@errNoImage": { "description": "出错应答：按 key 取图时找不到。" },
+  "@errNoImage": {
+    "description": "出错应答：按 key 取图时找不到。"
+  },
   "errResendImage": "无法获取原消息中的图片：{reason}",
-  "@errResendImage": { "description": "出错应答：重新生成时取不回原消息里的图。" },
+  "@errResendImage": {
+    "description": "出错应答：重新生成时取不回原消息里的图。"
+  },
   "errResendEmpty": "这条消息没有可重发的内容",
-  "@errResendEmpty": { "description": "出错应答：重新生成的那条消息是空的。" },
+  "@errResendEmpty": {
+    "description": "出错应答：重新生成的那条消息是空的。"
+  },
   "errSessionImageUnsupported": "当前主机不支持获取对话记录中的图片",
-  "@errSessionImageUnsupported": { "description": "取不回图的原因：没有取会话记录里的图的办法。" },
+  "@errSessionImageUnsupported": {
+    "description": "取不回图的原因：没有取会话记录里的图的办法。"
+  },
   "errImageNoData": "该图片没有数据",
-  "@errImageNoData": { "description": "取不回图的原因：图没有数据。" },
+  "@errImageNoData": {
+    "description": "取不回图的原因：图没有数据。"
+  },
   "errImageNotBase64": "图片数据不是 base64 格式",
-  "@errImageNotBase64": { "description": "取不回图的原因：数据不是 base64。" },
+  "@errImageNotBase64": {
+    "description": "取不回图的原因：数据不是 base64。"
+  },
   "errImageFormat": "无法识别图片格式",
-  "@errImageFormat": { "description": "取不回图的原因：认不出格式。" },
+  "@errImageFormat": {
+    "description": "取不回图的原因：认不出格式。"
+  },
   "errRenameNoSession": "该对话尚未保存，请发送第一条消息后再重命名",
-  "@errRenameNoSession": { "description": "出错应答：还没有会话号的对话不能改名。" },
+  "@errRenameNoSession": {
+    "description": "出错应答：还没有会话号的对话不能改名。"
+  },
   "errRenameNoFile": "未找到该对话的记录文件，无法重命名",
-  "@errRenameNoFile": { "description": "出错应答：改名时找不到会话记录。" },
+  "@errRenameNoFile": {
+    "description": "出错应答：改名时找不到会话记录。"
+  },
   "previewImage": "[图片]",
-  "@previewImage": { "description": "会话列表里一行的预览：第一句话只有图（sessions 推送的 preview_code）；也是这种会话导出时的标题。" },
+  "@previewImage": {
+    "description": "会话列表里一行的预览：第一句话只有图（sessions 推送的 preview_code）；也是这种会话导出时的标题。"
+  },
   "searchPeerMessage": "来自对话 {name}：{body}",
-  "@searchPeerMessage": { "description": "搜索结果的片段：另一个会话发来的消息，name 是发信会话的名字，body 是原文。" },
+  "@searchPeerMessage": {
+    "description": "搜索结果的片段：另一个会话发来的消息，name 是发信会话的名字，body 是原文。"
+  },
   "searchAttachment": "附件 {name}",
-  "@searchAttachment": { "description": "搜索结果的片段：消息里附带的文件只写文件名。" },
+  "@searchAttachment": {
+    "description": "搜索结果的片段：消息里附带的文件只写文件名。"
+  },
   "exportUntitled": "对话",
-  "@exportUntitled": { "description": "导出的标题和文件名：会话没有标题也没有第一句话时。" },
+  "@exportUntitled": {
+    "description": "导出的标题和文件名：会话没有标题也没有第一句话时。"
+  },
   "exportCombinedTitle": "{count, plural, other {#个对话}}",
-  "@exportCombinedTitle": { "description": "一次导出几个会话时合成那份的标题和文件名，count 是几个。" },
+  "@exportCombinedTitle": {
+    "description": "一次导出几个会话时合成那份的标题和文件名，count 是几个。"
+  },
   "exportPeer": "来自对话 {name}",
-  "@exportPeer": { "description": "导出里另一个会话发来的消息的小标题，name 是发信会话的名字。" },
+  "@exportPeer": {
+    "description": "导出里另一个会话发来的消息的小标题，name 是发信会话的名字。"
+  },
   "exportAssistant": "助手",
-  "@exportAssistant": { "description": "导出里 Claude 回答的小标题。" },
+  "@exportAssistant": {
+    "description": "导出里 Claude 回答的小标题。"
+  },
   "exportUser": "用户",
-  "@exportUser": { "description": "导出里用户消息的小标题。" },
+  "@exportUser": {
+    "description": "导出里用户消息的小标题。"
+  },
   "exportThinking": "思考过程",
-  "@exportThinking": { "description": "导出里折叠起来的思考过程的标题。" },
+  "@exportThinking": {
+    "description": "导出里折叠起来的思考过程的标题。"
+  },
   "exportImages": "{count, plural, other {图片：# 张}}",
-  "@exportImages": { "description": "导出里用户消息带的图，只记张数。" },
+  "@exportImages": {
+    "description": "导出里用户消息带的图，只记张数。"
+  },
   "exportTool": "工具：{name}（{status}）",
-  "@exportTool": { "description": "导出里一次工具调用的摘要，name 是工具名，status 是 exportToolDone、exportToolFailed、exportToolUnknown 之一。" },
+  "@exportTool": {
+    "description": "导出里一次工具调用的摘要，name 是工具名，status 是 exportToolDone、exportToolFailed、exportToolUnknown 之一。"
+  },
   "exportToolNameless": "工具",
-  "@exportToolNameless": { "description": "导出里工具调用没有名字时的叫法。" },
+  "@exportToolNameless": {
+    "description": "导出里工具调用没有名字时的叫法。"
+  },
   "exportToolDone": "已完成",
-  "@exportToolDone": { "description": "导出里工具调用的状态：成功。" },
+  "@exportToolDone": {
+    "description": "导出里工具调用的状态：成功。"
+  },
   "exportToolFailed": "失败",
-  "@exportToolFailed": { "description": "导出里工具调用的状态：出错。" },
+  "@exportToolFailed": {
+    "description": "导出里工具调用的状态：出错。"
+  },
   "exportToolUnknown": "结果未知",
-  "@exportToolUnknown": { "description": "导出里工具调用的状态：没找到结果。" },
+  "@exportToolUnknown": {
+    "description": "导出里工具调用的状态：没找到结果。"
+  },
   "exportToolInput": "参数：{detail}",
-  "@exportToolInput": { "description": "导出里工具调用的参数摘要。" },
+  "@exportToolInput": {
+    "description": "导出里工具调用的参数摘要。"
+  },
   "exportToolResult": "结果：{detail}",
-  "@exportToolResult": { "description": "导出里出错的工具调用的结果摘要。" },
+  "@exportToolResult": {
+    "description": "导出里出错的工具调用的结果摘要。"
+  },
   "quotaSession": "5 小时",
-  "@quotaSession": { "description": "额度窗口的名字：5 小时窗口。" },
+  "@quotaSession": {
+    "description": "额度窗口的名字：5 小时窗口。"
+  },
   "quotaSessionScoped": "5 小时 · {scope}",
-  "@quotaSessionScoped": { "description": "额度窗口的名字：5 小时里按模型组分的，scope 是模型组名（如 Gemini）。" },
+  "@quotaSessionScoped": {
+    "description": "额度窗口的名字：5 小时里按模型组分的，scope 是模型组名（如 Gemini）。"
+  },
   "quotaWeeklyAll": "每周 · 全部模型",
-  "@quotaWeeklyAll": { "description": "额度窗口的名字：每周、全部模型。" },
+  "@quotaWeeklyAll": {
+    "description": "额度窗口的名字：每周、全部模型。"
+  },
   "quotaWeeklyScoped": "每周 · {scope}",
-  "@quotaWeeklyScoped": { "description": "额度窗口的名字：每周里按模型分的，scope 是服务器给的显示名（如 Opus）。" },
+  "@quotaWeeklyScoped": {
+    "description": "额度窗口的名字：每周里按模型分的，scope 是服务器给的显示名（如 Opus）。"
+  },
   "quotaWeekly": "每周",
-  "@quotaWeekly": { "description": "额度窗口的名字：每周（不分模型）。" },
+  "@quotaWeekly": {
+    "description": "额度窗口的名字：每周（不分模型）。"
+  },
   "errAccountsClosing": "核心正在退出，未改动账号；请稍后再试",
-  "@errAccountsClosing": { "description": "出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。" },
+  "@errAccountsClosing": {
+    "description": "出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。"
+  },
   "errAccountsInternal": "核心处理账号请求时出错：{detail}",
-  "@errAccountsInternal": { "description": "出错应答：核心处理 accounts.* 或 quota.* 时出了程序错误（已记进核心的日志），detail 是错误原文。" },
+  "@errAccountsInternal": {
+    "description": "出错应答：核心处理 accounts.* 或 quota.* 时出了程序错误（已记进核心的日志），detail 是错误原文。"
+  },
   "errSwitchOwnBusy": "当前应用的对话进程尚未退出",
-  "@errSwitchOwnBusy": { "description": "出错应答（code 是 busy）：换号时本包自己的对话进程还没退出。" },
+  "@errSwitchOwnBusy": {
+    "description": "出错应答（code 是 busy）：换号时本包自己的对话进程还没退出。"
+  },
   "errSwitchBlockedZeta": "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用。",
-  "@errSwitchBlockedZeta": { "description": "换号被挡住时的说明：别的 Zeta 包开着对话。apps 是那些包的叫法（zetaRelease 等），count 是几个对话，busy 是其中几个在进行。" },
+  "@errSwitchBlockedZeta": {
+    "description": "换号被挡住时的说明：别的 Zeta 包开着对话。apps 是那些包的叫法（zetaRelease 等），count 是几个对话，busy 是其中几个在进行。"
+  },
   "errSwitchBlockedElsewhere": "其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
-  "@errSwitchBlockedElsewhere": { "description": "换号被挡住时的说明：Zeta 之外开着 Claude Code。others 是几个，othersBusy 是其中几个在进行。" },
+  "@errSwitchBlockedElsewhere": {
+    "description": "换号被挡住时的说明：Zeta 之外开着 Claude Code。others 是几个，othersBusy 是其中几个在进行。"
+  },
   "errSwitchBlockedBoth": "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用；其他位置还运行着 {others, plural, other {# 个 Claude Code}}（如终端中的 claude）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
-  "@errSwitchBlockedBoth": { "description": "换号被挡住时的说明：两种都有，参数同 errSwitchBlockedZeta 和 errSwitchBlockedElsewhere。" },
+  "@errSwitchBlockedBoth": {
+    "description": "换号被挡住时的说明：两种都有，参数同 errSwitchBlockedZeta 和 errSwitchBlockedElsewhere。"
+  },
   "zetaRelease": "正式版",
-  "@zetaRelease": { "description": "换号被挡住时说的 Zeta 包：正式版。" },
+  "@zetaRelease": {
+    "description": "换号被挡住时说的 Zeta 包：正式版。"
+  },
   "zetaDev": "测试版{suffix}",
-  "@zetaDev": { "description": "换号被挡住时说的 Zeta 包：测试版，suffix 是包名 zeta-dev 后面多出的部分（通常为空）。" },
+  "@zetaDev": {
+    "description": "换号被挡住时说的 Zeta 包：测试版，suffix 是包名 zeta-dev 后面多出的部分（通常为空）。"
+  },
   "zetaOther": "{name}",
-  "@zetaOther": { "description": "换号被挡住时说的 Zeta 包：认不出的包，name 是包名原样。" },
+  "@zetaOther": {
+    "description": "换号被挡住时说的 Zeta 包：认不出的包，name 是包名原样。"
+  },
   "errAccountMissing": "该账号已不存在",
-  "@errAccountMissing": { "description": "出错应答（code 是 no_account）：要换、要删的账号已经不在了。" },
+  "@errAccountMissing": {
+    "description": "出错应答（code 是 no_account）：要换、要删的账号已经不在了。"
+  },
   "errRelayName": "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 claude",
-  "@errRelayName": { "description": "出错应答：添加中转时名称不合规（claude-switch 的名字规则）。" },
+  "@errRelayName": {
+    "description": "出错应答：添加中转时名称不合规（claude-switch 的名字规则）。"
+  },
   "errRelayURL": "地址须以 http:// 或 https:// 开头",
-  "@errRelayURL": { "description": "出错应答：中转地址不是 http(s) 网址。" },
+  "@errRelayURL": {
+    "description": "出错应答：中转地址不是 http(s) 网址。"
+  },
   "errRelayKey": "密钥中不能包含空格或换行",
-  "@errRelayKey": { "description": "出错应答：填的中转密钥中间带空白。" },
+  "@errRelayKey": {
+    "description": "出错应答：填的中转密钥中间带空白。"
+  },
   "errRelayNameTaken": "该名称已被其他账号或中转占用",
-  "@errRelayNameTaken": { "description": "出错应答：添加中转时名称和已有的账号或中转重名。" },
+  "@errRelayNameTaken": {
+    "description": "出错应答：添加中转时名称和已有的账号或中转重名。"
+  },
   "errRelayKeyRequired": "添加中转需要填写密钥",
-  "@errRelayKeyRequired": { "description": "出错应答：添加中转没填密钥。" },
+  "@errRelayKeyRequired": {
+    "description": "出错应答：添加中转没填密钥。"
+  },
   "errRelayKeyReadOnly": "该中转的密钥并非从文件读取，Zeta 无法修改，请在对应的设置文件中修改。",
-  "@errRelayKeyReadOnly": { "description": "出错应答：用户自己放的中转设置文件的 apiKeyHelper 不是 cat 一个家目录里的文件（或密钥写在 env 里），不能改密钥。" },
+  "@errRelayKeyReadOnly": {
+    "description": "出错应答：用户自己放的中转设置文件的 apiKeyHelper 不是 cat 一个家目录里的文件（或密钥写在 env 里），不能改密钥。"
+  },
   "errRelayMissing": "该中转已不存在",
-  "@errRelayMissing": { "description": "出错应答：要改、要删的中转已经不在了。" },
+  "@errRelayMissing": {
+    "description": "出错应答：要改、要删的中转已经不在了。"
+  },
   "errRelayInUse": "当前正在使用该中转，请先切换到其他账号或中转后再删除",
-  "@errRelayInUse": { "description": "出错应答：要删的中转正在用。" },
+  "@errRelayInUse": {
+    "description": "出错应答：要删的中转正在用。"
+  },
   "errRelayUnreadable": "无法解析该中转的设置文件",
-  "@errRelayUnreadable": { "description": "出错应答：要改的中转设置文件读不了或不是 JSON 对象。" },
+  "@errRelayUnreadable": {
+    "description": "出错应答：要改的中转设置文件读不了或不是 JSON 对象。"
+  },
   "errRelayWrite": "无法写入 {path}",
-  "@errRelayWrite": { "description": "出错应答：中转的设置文件或密钥文件写不了、删不了；path 是文件路径。" },
+  "@errRelayWrite": {
+    "description": "出错应答：中转的设置文件或密钥文件写不了、删不了；path 是文件路径。"
+  },
   "errNoSubscription": "当前设备正在使用中转或登录已失效，没有订阅额度可查",
-  "@errNoSubscription": { "description": "出错应答（code 是 errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。" },
+  "@errNoSubscription": {
+    "description": "出错应答（code 是 errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。"
+  },
   "errRelayModel": "模型名称不能包含空格，最长 200 个字符",
-  "@errRelayModel": { "description": "出错应答：中转的默认模型名不合规。" },
+  "@errRelayModel": {
+    "description": "出错应答：中转的默认模型名不合规。"
+  },
   "errModelsRedirect": "中转将请求重定向到了其他地址（{host}），为避免泄露密钥，未跟随重定向",
-  "@errModelsRedirect": { "description": "出错应答：拉模型列表时服务器重定向到别的主机；host 是那个主机。" },
+  "@errModelsRedirect": {
+    "description": "出错应答：拉模型列表时服务器重定向到别的主机；host 是那个主机。"
+  },
   "errModelsNoKey": "请先填写密钥再获取模型列表",
-  "@errModelsNoKey": { "description": "出错应答：拉模型列表时没填密钥，已保存的中转也读不到密钥文件。" },
+  "@errModelsNoKey": {
+    "description": "出错应答：拉模型列表时没填密钥，已保存的中转也读不到密钥文件。"
+  },
   "errModelsAuth": "中转拒绝了该密钥（HTTP {status}），请检查密钥是否正确",
-  "@errModelsAuth": { "description": "出错应答：拉模型列表返回 401 或 403；status 是状态码。" },
+  "@errModelsAuth": {
+    "description": "出错应答：拉模型列表返回 401 或 403；status 是状态码。"
+  },
   "errModelsNotFound": "该中转未提供模型列表接口（/v1/models 返回 404），可直接填写模型名称",
-  "@errModelsNotFound": { "description": "出错应答：拉模型列表返回 404。" },
+  "@errModelsNotFound": {
+    "description": "出错应答：拉模型列表返回 404。"
+  },
   "errModelsStatus": "中转返回 HTTP {status}",
-  "@errModelsStatus": { "description": "出错应答：拉模型列表返回别的非 2xx 状态；status 是状态码。" },
+  "@errModelsStatus": {
+    "description": "出错应答：拉模型列表返回别的非 2xx 状态；status 是状态码。"
+  },
   "errModelsTooLarge": "模型列表超过 4 MB，未能完整读取",
-  "@errModelsTooLarge": { "description": "出错应答：拉模型列表的响应太大。" },
+  "@errModelsTooLarge": {
+    "description": "出错应答：拉模型列表的响应太大。"
+  },
   "errModelsTimeout": "连接中转超时",
-  "@errModelsTimeout": { "description": "出错应答：拉模型列表超时。" },
+  "@errModelsTimeout": {
+    "description": "出错应答：拉模型列表超时。"
+  },
   "errModelsNetwork": "无法连接中转：{detail}",
-  "@errModelsNetwork": { "description": "出错应答：拉模型列表时网络出错；detail 是 Go 的原话（有地址，没有密钥）。" },
+  "@errModelsNetwork": {
+    "description": "出错应答：拉模型列表时网络出错；detail 是 Go 的原话（有地址，没有密钥）。"
+  },
   "errModelsNotJSON": "中转返回的不是模型列表（不是包含 data 字段的 JSON）",
-  "@errModelsNotJSON": { "description": "出错应答：拉模型列表的响应不是 JSON 或没有 data。" },
+  "@errModelsNotJSON": {
+    "description": "出错应答：拉模型列表的响应不是 JSON 或没有 data。"
+  },
   "errClaudeJSON": "无法解析 ~/.claude.json",
-  "@errClaudeJSON": { "description": "出错应答：~/.claude.json 不是有效的 JSON。" },
+  "@errClaudeJSON": {
+    "description": "出错应答：~/.claude.json 不是有效的 JSON。"
+  },
   "errLoginNoURL": "登录命令未输出授权网址即退出",
-  "@errLoginNoURL": { "description": "出错应答：登录命令没给授权网址就退出了。" },
+  "@errLoginNoURL": {
+    "description": "出错应答：登录命令没给授权网址就退出了。"
+  },
   "errLoginURLTimeout": "登录命令在 30 秒内未输出授权网址",
-  "@errLoginURLTimeout": { "description": "出错应答：等授权网址超时。" },
+  "@errLoginURLTimeout": {
+    "description": "出错应答：等授权网址超时。"
+  },
   "errLoginEnded": "登录已结束，请重新开始",
-  "@errLoginEnded": { "description": "出错应答（code 是 no_login）：交授权码时登录已经结束。" },
+  "@errLoginEnded": {
+    "description": "出错应答（code 是 no_login）：交授权码时登录已经结束。"
+  },
   "errLoginExited": "登录命令已退出，请重新开始",
-  "@errLoginExited": { "description": "出错应答（code 是 no_login）：交授权码时登录命令已经退出。" },
+  "@errLoginExited": {
+    "description": "出错应答（code 是 no_login）：交授权码时登录命令已经退出。"
+  },
   "errLoginCodeTimeout": "提交授权码 1 分钟后仍无结果，请重新开始",
-  "@errLoginCodeTimeout": { "description": "出错应答：交了授权码一分钟没结果。" },
+  "@errLoginCodeTimeout": {
+    "description": "出错应答：交了授权码一分钟没结果。"
+  },
   "errLoginFailed": "登录失败",
-  "@errLoginFailed": { "description": "出错应答：登录命令没成功，也没说原因。" },
+  "@errLoginFailed": {
+    "description": "出错应答：登录命令没成功，也没说原因。"
+  },
   "errLoginStart": "无法启动登录命令：{detail}",
-  "@errLoginStart": { "description": "出错应答：起不了登录命令，detail 是原因原文。" },
+  "@errLoginStart": {
+    "description": "出错应答：起不了登录命令，detail 是原因原文。"
+  },
   "errLogout": "退出登录没成：{detail}",
-  "@errLogout": { "description": "出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。" },
+  "@errLogout": {
+    "description": "出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。"
+  },
   "errLoginIncomplete": "授权码不完整：请连同中间的 # 及后面的部分一起复制",
-  "@errLoginIncomplete": { "description": "出错应答：授权码不完整（要连 # 和后面的一起复制）。" },
+  "@errLoginIncomplete": {
+    "description": "出错应答：授权码不完整（要连 # 和后面的一起复制）。"
+  },
   "errLoginRejected": "授权码未被接受，可能已过期或复制有误，请重新开始登录。",
-  "@errLoginRejected": { "description": "出错应答：授权码没被接受。" },
+  "@errLoginRejected": {
+    "description": "出错应答：授权码没被接受。"
+  },
   "taskNoOutput": "未能读取输出",
-  "@taskNoOutput": { "description": "后台任务页：读后台命令的输出没成，Claude Code 没说原因（conv.task_output 的 error_code）。" },
+  "@taskNoOutput": {
+    "description": "后台任务页：读后台命令的输出没成，Claude Code 没说原因（conv.task_output 的 error_code）。"
+  },
   "elapsedHours": "{h} 小时 {m} 分",
-  "@elapsedHours": { "description": "后台任务、用量里的时长：几小时几分，m 是补齐两位的分钟。" },
+  "@elapsedHours": {
+    "description": "后台任务、用量里的时长：几小时几分，m 是补齐两位的分钟。"
+  },
   "elapsedMinutes": "{m} 分 {s} 秒",
-  "@elapsedMinutes": { "description": "后台任务、用量里的时长：几分几秒，s 是补齐两位的秒。" },
+  "@elapsedMinutes": {
+    "description": "后台任务、用量里的时长：几分几秒，s 是补齐两位的秒。"
+  },
   "elapsedSeconds": "{s} 秒",
-  "@elapsedSeconds": { "description": "后台任务、用量里的时长：几秒。" },
+  "@elapsedSeconds": {
+    "description": "后台任务、用量里的时长：几秒。"
+  },
   "errClaudeUpdateTimeout": "更新超时，未能完成",
-  "@errClaudeUpdateTimeout": { "description": "出错应答：claude update 超时没跑完。" },
+  "@errClaudeUpdateTimeout": {
+    "description": "出错应答：claude update 超时没跑完。"
+  },
   "errCliInstallTimeout": "安装超时，未能完成",
-  "@errCliInstallTimeout": { "description": "出错应答：CLI 安装脚本超时没跑完。" },
+  "@errCliInstallTimeout": {
+    "description": "出错应答：CLI 安装脚本超时没跑完。"
+  },
   "errClaudeUpdating": "当前主机正在安装或更新 Claude Code",
-  "@errClaudeUpdating": { "description": "出错应答：已经有一次 Claude Code 安装或更新在跑。" },
+  "@errClaudeUpdating": {
+    "description": "出错应答：已经有一次 Claude Code 安装或更新在跑。"
+  },
   "errClaudeInstallVerify": "Claude Code 安装完成，但未能检测到可执行文件",
-  "@errClaudeInstallVerify": { "description": "安装脚本退出码为 0，但安装后仍读不到 claude 版本。" },
+  "@errClaudeInstallVerify": {
+    "description": "安装脚本退出码为 0，但安装后仍读不到 claude 版本。"
+  },
   "errIdleMinutes": "闲置时长须为 0～{max} 分钟之间的整数",
-  "@errIdleMinutes": { "description": "出错应答：闲置超时的分钟数不对，max 是上限。" },
+  "@errIdleMinutes": {
+    "description": "出错应答：闲置超时的分钟数不对，max 是上限。"
+  },
   "errNoSession": "该对话的记录已不存在",
-  "@errNoSession": { "description": "出错应答（code 是 no_session）：会话记录不在了。" },
+  "@errNoSession": {
+    "description": "出错应答（code 是 no_session）：会话记录不在了。"
+  },
   "errSessionActive": "对话正在进行，请结束后再删除",
-  "@errSessionActive": { "description": "出错应答（code 是 active）：要删的会话正在进行。" },
+  "@errSessionActive": {
+    "description": "出错应答（code 是 active）：要删的会话正在进行。"
+  },
   "cfgClaudeJSONTooBig": "~/.claude.json 文件过大，无法读取",
-  "@cfgClaudeJSONTooBig": { "description": "MCP 页出错：~/.claude.json 太大。" },
+  "@cfgClaudeJSONTooBig": {
+    "description": "MCP 页出错：~/.claude.json 太大。"
+  },
   "cfgMcpBadName": "名称只能包含字母、数字、下划线和连字符",
-  "@cfgMcpBadName": { "description": "MCP 页出错：服务器名称不对。" },
+  "@cfgMcpBadName": {
+    "description": "MCP 页出错：服务器名称不对。"
+  },
   "cfgMcpBadScope": "范围无效",
-  "@cfgMcpBadScope": { "description": "MCP 页出错：范围参数不对。" },
+  "@cfgMcpBadScope": {
+    "description": "MCP 页出错：范围参数不对。"
+  },
   "cfgMcpNotFound": "未找到该服务器，可能已被删除",
-  "@cfgMcpNotFound": { "description": "MCP 页出错：服务器不在了。" },
+  "@cfgMcpNotFound": {
+    "description": "MCP 页出错：服务器不在了。"
+  },
   "cfgMcpNotEditable": "仅支持修改用户配置或本地配置中的服务器",
-  "@cfgMcpNotEditable": { "description": "MCP 页出错：项目配置里的服务器不能改。" },
+  "@cfgMcpNotEditable": {
+    "description": "MCP 页出错：项目配置里的服务器不能改。"
+  },
   "cfgMcpStdioNoToken": "命令行启动的服务器没有 Token",
-  "@cfgMcpStdioNoToken": { "description": "MCP 页出错：stdio 服务器不能设 Token。" },
+  "@cfgMcpStdioNoToken": {
+    "description": "MCP 页出错：stdio 服务器不能设 Token。"
+  },
   "cfgZipInvalid": "不是有效的 ZIP 文件",
-  "@cfgZipInvalid": { "description": "导入 Skill 出错：不是 ZIP。" },
+  "@cfgZipInvalid": {
+    "description": "导入 Skill 出错：不是 ZIP。"
+  },
   "cfgZipNoSkill": "压缩包中缺少 SKILL.md（应位于根目录或第一层目录中）",
-  "@cfgZipNoSkill": { "description": "导入 Skill 出错：没有 SKILL.md。" },
+  "@cfgZipNoSkill": {
+    "description": "导入 Skill 出错：没有 SKILL.md。"
+  },
   "cfgZipSkillNotUTF8": "SKILL.md 不是 UTF-8 文本",
-  "@cfgZipSkillNotUTF8": { "description": "导入 Skill 出错：SKILL.md 编码不对。" },
+  "@cfgZipSkillNotUTF8": {
+    "description": "导入 Skill 出错：SKILL.md 编码不对。"
+  },
   "cfgZipNoDescription": "SKILL.md 开头缺少含 description 的 frontmatter（由 --- 包裹的 name 和 description），{tool} 无法判断何时使用该 Skill",
-  "@cfgZipNoDescription": { "description": "导入 Skill 出错：SKILL.md 没有 description。" },
+  "@cfgZipNoDescription": {
+    "description": "导入 Skill 出错：SKILL.md 没有 description。"
+  },
   "cfgZipNoName": "无法识别 Skill 名称：请在 SKILL.md 中填写 name（仅限小写字母、数字和连字符）",
-  "@cfgZipNoName": { "description": "导入 Skill 出错：认不出名字。" },
+  "@cfgZipNoName": {
+    "description": "导入 Skill 出错：认不出名字。"
+  },
   "cfgWriteFailedSpace": "写入失败，可能是存储空间不足",
-  "@cfgWriteFailedSpace": { "description": "配置页出错：写文件失败。" },
+  "@cfgWriteFailedSpace": {
+    "description": "配置页出错：写文件失败。"
+  },
   "cfgPermissionsInvalid": "{path} 中的 permissions 不是对象，请先在终端中修复",
-  "@cfgPermissionsInvalid": { "description": "工具权限页出错：settings.json 的 permissions 不对。" },
+  "@cfgPermissionsInvalid": {
+    "description": "工具权限页出错：settings.json 的 permissions 不对。"
+  },
   "cfgRuleChanged": "该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取",
-  "@cfgRuleChanged": { "description": "工具权限页出错：规则在别处被改过。" },
+  "@cfgRuleChanged": {
+    "description": "工具权限页出错：规则在别处被改过。"
+  },
   "cfgModelSettingsInvalid": "settings.json 中的 modelSettings 不是对象，请先在终端中修复",
-  "@cfgModelSettingsInvalid": { "description": "新对话默认出错：modelSettings 不对。" },
+  "@cfgModelSettingsInvalid": {
+    "description": "新对话默认出错：modelSettings 不对。"
+  },
   "cfgMcpOAuth": "该服务器使用 OAuth 登录，Zeta 无法获取其工具列表",
-  "@cfgMcpOAuth": { "description": "MCP 工具列表出错：OAuth 服务器。" },
+  "@cfgMcpOAuth": {
+    "description": "MCP 工具列表出错：OAuth 服务器。"
+  },
   "cfgMcpNoURL": "配置中缺少地址",
-  "@cfgMcpNoURL": { "description": "MCP 工具列表出错：没有地址。" },
+  "@cfgMcpNoURL": {
+    "description": "MCP 工具列表出错：没有地址。"
+  },
   "cfgMcpEnvUnreadable": "无法读取登录环境中的变量",
-  "@cfgMcpEnvUnreadable": { "description": "MCP 工具列表出错：读不了登录环境变量。" },
+  "@cfgMcpEnvUnreadable": {
+    "description": "MCP 工具列表出错：读不了登录环境变量。"
+  },
   "cfgMcpNoCommand": "配置中缺少命令",
-  "@cfgMcpNoCommand": { "description": "MCP 工具列表出错：没有命令。" },
+  "@cfgMcpNoCommand": {
+    "description": "MCP 工具列表出错：没有命令。"
+  },
   "cfgMcpCantStart": "无法启动",
-  "@cfgMcpCantStart": { "description": "MCP 工具列表出错：服务器起不来。" },
+  "@cfgMcpCantStart": {
+    "description": "MCP 工具列表出错：服务器起不来。"
+  },
   "cfgMcpExited": "服务器进程已退出",
-  "@cfgMcpExited": { "description": "MCP 工具列表出错：服务器进程退出。" },
+  "@cfgMcpExited": {
+    "description": "MCP 工具列表出错：服务器进程退出。"
+  },
   "cfgMcpTimeout": "服务器在 60 秒内未响应",
-  "@cfgMcpTimeout": { "description": "MCP 工具列表出错：超时。" },
+  "@cfgMcpTimeout": {
+    "description": "MCP 工具列表出错：超时。"
+  },
   "cfgMcpBadURL": "地址无效",
-  "@cfgMcpBadURL": { "description": "MCP 工具列表出错：地址不对。" },
+  "@cfgMcpBadURL": {
+    "description": "MCP 工具列表出错：地址不对。"
+  },
   "cfgMcpConnectTimeout": "连接超时",
-  "@cfgMcpConnectTimeout": { "description": "MCP 工具列表出错：连接超时。" },
+  "@cfgMcpConnectTimeout": {
+    "description": "MCP 工具列表出错：连接超时。"
+  },
   "cfgMcpNoResult": "服务器响应中缺少本次请求的结果",
-  "@cfgMcpNoResult": { "description": "MCP 工具列表出错：回应里没有结果。" },
+  "@cfgMcpNoResult": {
+    "description": "MCP 工具列表出错：回应里没有结果。"
+  },
   "cfgMcpNoEndpoint": "服务器未返回消息地址",
-  "@cfgMcpNoEndpoint": { "description": "MCP 工具列表出错：SSE 没给消息地址。" },
+  "@cfgMcpNoEndpoint": {
+    "description": "MCP 工具列表出错：SSE 没给消息地址。"
+  },
   "cfgMcpBadEndpoint": "服务器返回的消息地址无效",
-  "@cfgMcpBadEndpoint": { "description": "MCP 工具列表出错：SSE 消息地址不对。" },
+  "@cfgMcpBadEndpoint": {
+    "description": "MCP 工具列表出错：SSE 消息地址不对。"
+  },
   "cfgMcpClosed": "服务器未响应即断开连接",
-  "@cfgMcpClosed": { "description": "MCP 工具列表出错：没回应就断开。" },
+  "@cfgMcpClosed": {
+    "description": "MCP 工具列表出错：没回应就断开。"
+  },
   "cfgContentTooBig": "内容超过 1 MiB",
-  "@cfgContentTooBig": { "description": "记忆页出错：内容太大。" },
+  "@cfgContentTooBig": {
+    "description": "记忆页出错：内容太大。"
+  },
   "cfgCantDelete": "无法删除该文件",
-  "@cfgCantDelete": { "description": "记忆页出错：不能删这个文件。" },
+  "@cfgCantDelete": {
+    "description": "记忆页出错：不能删这个文件。"
+  },
   "cfgSettingsInvalid": "{path} 不是有效的 JSON，请先在终端中修复",
-  "@cfgSettingsInvalid": { "description": "配置页出错：settings.json 坏了。" },
+  "@cfgSettingsInvalid": {
+    "description": "配置页出错：settings.json 坏了。"
+  },
   "cfgSettingsBusy": "settings.json 正在被持续修改，请稍后再试",
-  "@cfgSettingsBusy": { "description": "配置页出错：settings.json 一直在变。" },
+  "@cfgSettingsBusy": {
+    "description": "配置页出错：settings.json 一直在变。"
+  },
   "cfgAgentNotEditable": "无法修改该文件",
-  "@cfgAgentNotEditable": { "description": "Subagent 页出错：不能改这个文件。" },
+  "@cfgAgentNotEditable": {
+    "description": "Subagent 页出错：不能改这个文件。"
+  },
   "cfgAgentChanged": "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。",
-  "@cfgAgentChanged": { "description": "Subagent 页出错：编辑期间被改过。" },
+  "@cfgAgentChanged": {
+    "description": "Subagent 页出错：编辑期间被改过。"
+  },
   "cfgDirOrDelete": "无法创建或删除目录",
-  "@cfgDirOrDelete": { "description": "配置页出错：建不了目录或删不掉。" },
+  "@cfgDirOrDelete": {
+    "description": "配置页出错：建不了目录或删不掉。"
+  },
   "cfgReplaceFailed": "无法替换为新文件",
-  "@cfgReplaceFailed": { "description": "配置页出错：改名换上新文件失败。" },
+  "@cfgReplaceFailed": {
+    "description": "配置页出错：改名换上新文件失败。"
+  },
   "cfgTimeout": "等待超时，未返回结果",
-  "@cfgTimeout": { "description": "配置页出错：命令超时。" },
+  "@cfgTimeout": {
+    "description": "配置页出错：命令超时。"
+  },
   "cfgSkillBadName": "名称无效",
-  "@cfgSkillBadName": { "description": "Skills 页出错：名字不对。" },
+  "@cfgSkillBadName": {
+    "description": "Skills 页出错：名字不对。"
+  },
   "cfgSkillNotFound": "未找到该 Skill，可能已被删除",
-  "@cfgSkillNotFound": { "description": "Skills 页出错：Skill 不在了。" },
+  "@cfgSkillNotFound": {
+    "description": "Skills 页出错：Skill 不在了。"
+  },
   "cfgSkillReplaceOld": "无法移除原有的 Skill",
-  "@cfgSkillReplaceOld": { "description": "导入 Skill 出错：换不下原来的。" },
+  "@cfgSkillReplaceOld": {
+    "description": "导入 Skill 出错：换不下原来的。"
+  },
   "cfgSkillReplaceNew": "无法替换为新的 Skill",
-  "@cfgSkillReplaceNew": { "description": "导入 Skill 出错：换不上新的。" },
+  "@cfgSkillReplaceNew": {
+    "description": "导入 Skill 出错：换不上新的。"
+  },
   "cfgUnknownBehavior": "无法识别的权限：{behavior}",
-  "@cfgUnknownBehavior": { "description": "工具权限页出错：behavior 不是 allow、ask、deny。" },
+  "@cfgUnknownBehavior": {
+    "description": "工具权限页出错：behavior 不是 allow、ask、deny。"
+  },
   "cfgAgentExists": "已存在名为 {name} 的 Subagent",
-  "@cfgAgentExists": { "description": "Subagent 页出错：重名。" },
+  "@cfgAgentExists": {
+    "description": "Subagent 页出错：重名。"
+  },
   "cfgDeleteFailed": "无法删除：{reason}",
-  "@cfgDeleteFailed": { "description": "配置页出错：删文件失败，reason 是 cfgNoPermission 等。" },
+  "@cfgDeleteFailed": {
+    "description": "配置页出错：删文件失败，reason 是 cfgNoPermission 等。"
+  },
   "cfgCompactWindowMin": "上下文窗口最小为 {min}",
-  "@cfgCompactWindowMin": { "description": "新对话默认出错：压缩时机的上下文窗口太小，min 如 50K。" },
+  "@cfgCompactWindowMin": {
+    "description": "新对话默认出错：压缩时机的上下文窗口太小，min 如 50K。"
+  },
   "cfgMcpTypeNoTools": "不支持查看 {type} 类型服务器的工具",
-  "@cfgMcpTypeNoTools": { "description": "MCP 工具列表出错：不支持的服务器类型。" },
+  "@cfgMcpTypeNoTools": {
+    "description": "MCP 工具列表出错：不支持的服务器类型。"
+  },
   "cfgMcpUnauthorized": "服务器要求登录或 Token 无效（HTTP {status}）",
-  "@cfgMcpUnauthorized": { "description": "MCP 工具列表出错：401、403。" },
+  "@cfgMcpUnauthorized": {
+    "description": "MCP 工具列表出错：401、403。"
+  },
   "cfgMcpHTTPStatus": "服务器返回 HTTP {status}",
-  "@cfgMcpHTTPStatus": { "description": "MCP 工具列表出错：别的 HTTP 状态。" },
+  "@cfgMcpHTTPStatus": {
+    "description": "MCP 工具列表出错：别的 HTTP 状态。"
+  },
   "cfgMcpUnreachable": "无法连接：{detail}",
-  "@cfgMcpUnreachable": { "description": "MCP 工具列表出错：连不上，detail 是原因原文（网址已去掉）。" },
+  "@cfgMcpUnreachable": {
+    "description": "MCP 工具列表出错：连不上，detail 是原因原文（网址已去掉）。"
+  },
   "cfgMcpFailedDetail": "{reason}：{detail}",
-  "@cfgMcpFailedDetail": { "description": "MCP 工具列表出错：reason 是没成的原因，detail 是服务器标准错误的最后一行（原文）。" },
+  "@cfgMcpFailedDetail": {
+    "description": "MCP 工具列表出错：reason 是没成的原因，detail 是服务器标准错误的最后一行（原文）。"
+  },
   "cfgClaudeExit": "claude 返回退出码 {code}",
-  "@cfgClaudeExit": { "description": "MCP 页出错：claude mcp 命令没成功，也没输出原因，code 是退出码。" },
+  "@cfgClaudeExit": {
+    "description": "MCP 页出错：claude mcp 命令没成功，也没输出原因，code 是退出码。"
+  },
   "cfgFileTooBig": "文件超过 {mib} MiB，请在终端中编辑",
-  "@cfgFileTooBig": { "description": "配置页出错：文件太大。" },
+  "@cfgFileTooBig": {
+    "description": "配置页出错：文件太大。"
+  },
   "cfgCantRead": "无法读取 {name}",
-  "@cfgCantRead": { "description": "配置页出错：读不了文件。" },
+  "@cfgCantRead": {
+    "description": "配置页出错：读不了文件。"
+  },
   "cfgWriteFailed": "写入失败：{reason}",
-  "@cfgWriteFailed": { "description": "配置页出错：写文件失败，reason 是 cfgNoPermission 等。" },
+  "@cfgWriteFailed": {
+    "description": "配置页出错：写文件失败，reason 是 cfgNoPermission 等。"
+  },
   "cfgBashFailed": "无法启动 bash：{detail}",
-  "@cfgBashFailed": { "description": "配置页出错：起不了 bash。" },
+  "@cfgBashFailed": {
+    "description": "配置页出错：起不了 bash。"
+  },
   "cfgMkdirFailed": "无法创建目录：{reason}",
-  "@cfgMkdirFailed": { "description": "导入 Skill 出错：建不了目录。" },
+  "@cfgMkdirFailed": {
+    "description": "导入 Skill 出错：建不了目录。"
+  },
   "cfgUnpackFailed": "解包失败：{reason}",
-  "@cfgUnpackFailed": { "description": "导入 Skill 出错：解包失败。" },
+  "@cfgUnpackFailed": {
+    "description": "导入 Skill 出错：解包失败。"
+  },
   "cfgNoPermission": "没有权限",
-  "@cfgNoPermission": { "description": "读写文件没成的原因：没有权限。" },
+  "@cfgNoPermission": {
+    "description": "读写文件没成的原因：没有权限。"
+  },
   "cfgNoDirectory": "目录不存在",
-  "@cfgNoDirectory": { "description": "读写文件没成的原因：目录不在。" },
+  "@cfgNoDirectory": {
+    "description": "读写文件没成的原因：目录不在。"
+  },
   "cfgNoSpace": "存储空间不足或目录不可写",
-  "@cfgNoSpace": { "description": "读写文件没成的原因：其他。" },
+  "@cfgNoSpace": {
+    "description": "读写文件没成的原因：其他。"
+  },
   "cfgZipTooManyFiles": "ZIP 中的文件过多（超过 {max} 个）",
-  "@cfgZipTooManyFiles": { "description": "导入 Skill 出错：文件太多。" },
+  "@cfgZipTooManyFiles": {
+    "description": "导入 Skill 出错：文件太多。"
+  },
   "cfgZipTooBig": "ZIP 解压后体积过大（超过 {mib} MiB）",
-  "@cfgZipTooBig": { "description": "导入 Skill 出错：解压后太大。" },
+  "@cfgZipTooBig": {
+    "description": "导入 Skill 出错：解压后太大。"
+  },
   "cfgZipUnsafePath": "ZIP 中包含不安全的路径：{name}",
-  "@cfgZipUnsafePath": { "description": "导入 Skill 出错：路径不安全。" },
+  "@cfgZipUnsafePath": {
+    "description": "导入 Skill 出错：路径不安全。"
+  },
   "cfgZipSymlink": "ZIP 中包含不支持的符号链接：{name}",
-  "@cfgZipSymlink": { "description": "导入 Skill 出错：有符号链接。" },
+  "@cfgZipSymlink": {
+    "description": "导入 Skill 出错：有符号链接。"
+  },
   "cfgZipEncrypted": "不支持加密的 ZIP：{name}",
-  "@cfgZipEncrypted": { "description": "导入 Skill 出错：加密。" },
+  "@cfgZipEncrypted": {
+    "description": "导入 Skill 出错：加密。"
+  },
   "cfgZipMethod": "不支持该压缩方式（{method}）：{name}",
-  "@cfgZipMethod": { "description": "导入 Skill 出错：压缩方式不支持。" },
+  "@cfgZipMethod": {
+    "description": "导入 Skill 出错：压缩方式不支持。"
+  },
   "cfgZipCorrupt": "ZIP 文件已损坏：{name}",
-  "@cfgZipCorrupt": { "description": "导入 Skill 出错：ZIP 坏了。" },
+  "@cfgZipCorrupt": {
+    "description": "导入 Skill 出错：ZIP 坏了。"
+  },
   "cfgZipFileTooBig": "{name} 文件过大",
-  "@cfgZipFileTooBig": { "description": "导入 Skill 出错：包里一个文件太大。" },
+  "@cfgZipFileTooBig": {
+    "description": "导入 Skill 出错：包里一个文件太大。"
+  },
   "cfgAgentBadName": "名称只能包含小写字母、数字和连字符，且须以字母或数字开头",
-  "@cfgAgentBadName": { "description": "Subagent 页出错：名称不对。" },
+  "@cfgAgentBadName": {
+    "description": "Subagent 页出错：名称不对。"
+  },
   "cfgAgentNoDescription": "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent",
-  "@cfgAgentNoDescription": { "description": "Subagent 页出错：没写 description。" },
+  "@cfgAgentNoDescription": {
+    "description": "Subagent 页出错：没写 description。"
+  },
   "cfgAgentBadEffort": "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随对话",
-  "@cfgAgentBadEffort": { "description": "Subagent 页出错：effort 不是认得的档位。", "placeholders": { "value": { "type": "String" } } },
+  "@cfgAgentBadEffort": {
+    "description": "Subagent 页出错：effort 不是认得的档位。",
+    "placeholders": {
+      "value": {
+        "type": "String"
+      }
+    }
+  },
   "cfgRuleEmpty": "规则不能为空",
-  "@cfgRuleEmpty": { "description": "工具权限页出错：规则是空的。" },
+  "@cfgRuleEmpty": {
+    "description": "工具权限页出错：规则是空的。"
+  },
   "cfgRuleSpaces": "规则前后不能有空格",
-  "@cfgRuleSpaces": { "description": "工具权限页出错：规则前后有空格。" },
+  "@cfgRuleSpaces": {
+    "description": "工具权限页出错：规则前后有空格。"
+  },
   "cfgRuleNewline": "规则中不能包含换行",
-  "@cfgRuleNewline": { "description": "工具权限页出错：规则里有换行。" },
+  "@cfgRuleNewline": {
+    "description": "工具权限页出错：规则里有换行。"
+  },
   "cfgRuleMalformed": "括号不匹配，格式应为 工具名 或 工具名(参数)",
-  "@cfgRuleMalformed": { "description": "工具权限页出错：括号不配对。" },
+  "@cfgRuleMalformed": {
+    "description": "工具权限页出错：括号不配对。"
+  },
   "cfgBadPath": "路径无效",
-  "@cfgBadPath": { "description": "记忆页出错：路径不对。" },
+  "@cfgBadPath": {
+    "description": "记忆页出错：路径不对。"
+  },
   "cfgOnlyMemoryFiles": "仅支持编辑记忆目录中的 .md 文件",
-  "@cfgOnlyMemoryFiles": { "description": "记忆页出错：不是记忆文件。" },
+  "@cfgOnlyMemoryFiles": {
+    "description": "记忆页出错：不是记忆文件。"
+  },
   "cfgNotEditable": "无法编辑该文件",
-  "@cfgNotEditable": { "description": "记忆页出错：不能编辑这个文件。" },
+  "@cfgNotEditable": {
+    "description": "记忆页出错：不能编辑这个文件。"
+  },
   "toolBash": "运行命令",
-  "@toolBash": { "description": "工具权限页 Bash 一行的说明。" },
+  "@toolBash": {
+    "description": "工具权限页 Bash 一行的说明。"
+  },
   "toolRead": "读取文件，同时覆盖按文件名查找和内容搜索",
-  "@toolRead": { "description": "工具权限页 Read 一行的说明。" },
+  "@toolRead": {
+    "description": "工具权限页 Read 一行的说明。"
+  },
   "toolEdit": "修改文件；带路径的规则同样适用于 Write",
-  "@toolEdit": { "description": "工具权限页 Edit 一行的说明。" },
+  "@toolEdit": {
+    "description": "工具权限页 Edit 一行的说明。"
+  },
   "toolWrite": "新建或覆盖文件",
-  "@toolWrite": { "description": "工具权限页 Write 一行的说明。" },
+  "@toolWrite": {
+    "description": "工具权限页 Write 一行的说明。"
+  },
   "toolNotebookEdit": "修改 Jupyter 笔记本",
-  "@toolNotebookEdit": { "description": "工具权限页 NotebookEdit 一行的说明。" },
+  "@toolNotebookEdit": {
+    "description": "工具权限页 NotebookEdit 一行的说明。"
+  },
   "toolWebFetch": "抓取网页",
-  "@toolWebFetch": { "description": "工具权限页 WebFetch 一行的说明。" },
+  "@toolWebFetch": {
+    "description": "工具权限页 WebFetch 一行的说明。"
+  },
   "toolWebSearch": "网页搜索",
-  "@toolWebSearch": { "description": "工具权限页 WebSearch 一行的说明。" },
+  "@toolWebSearch": {
+    "description": "工具权限页 WebSearch 一行的说明。"
+  },
   "toolAgent": "调用 Subagent（旧名 Task）",
-  "@toolAgent": { "description": "工具权限页 Agent 一行的说明。" },
+  "@toolAgent": {
+    "description": "工具权限页 Agent 一行的说明。"
+  },
   "toolSkill": "调用 Skill",
-  "@toolSkill": { "description": "工具权限页 Skill 一行的说明。" },
+  "@toolSkill": {
+    "description": "工具权限页 Skill 一行的说明。"
+  },
   "toolGlob": "按文件名查找文件（仅在 Bash 被拒绝时生效）",
-  "@toolGlob": { "description": "工具权限页 Glob 一行的说明。" },
+  "@toolGlob": {
+    "description": "工具权限页 Glob 一行的说明。"
+  },
   "toolGrep": "在文件中搜索内容（仅在 Bash 被拒绝时生效）",
-  "@toolGrep": { "description": "工具权限页 Grep 一行的说明。" },
+  "@toolGrep": {
+    "description": "工具权限页 Grep 一行的说明。"
+  },
   "toolMonitor": "监听后台命令的输出",
-  "@toolMonitor": { "description": "工具权限页 Monitor 一行的说明。" },
+  "@toolMonitor": {
+    "description": "工具权限页 Monitor 一行的说明。"
+  },
   "toolWorkflow": "运行编排多个 Subagent 的工作流脚本",
-  "@toolWorkflow": { "description": "工具权限页 Workflow 一行的说明。" },
+  "@toolWorkflow": {
+    "description": "工具权限页 Workflow 一行的说明。"
+  },
   "toolCronCreate": "新建定时任务",
-  "@toolCronCreate": { "description": "工具权限页 CronCreate 一行的说明。" },
+  "@toolCronCreate": {
+    "description": "工具权限页 CronCreate 一行的说明。"
+  },
   "toolCronDelete": "删除定时任务",
-  "@toolCronDelete": { "description": "工具权限页 CronDelete 一行的说明。" },
+  "@toolCronDelete": {
+    "description": "工具权限页 CronDelete 一行的说明。"
+  },
   "toolCronList": "列出定时任务",
-  "@toolCronList": { "description": "工具权限页 CronList 一行的说明。" },
+  "@toolCronList": {
+    "description": "工具权限页 CronList 一行的说明。"
+  },
   "toolScheduleWakeup": "在 /loop 中定时唤醒并继续执行",
-  "@toolScheduleWakeup": { "description": "工具权限页 ScheduleWakeup 一行的说明。" },
+  "@toolScheduleWakeup": {
+    "description": "工具权限页 ScheduleWakeup 一行的说明。"
+  },
   "toolSendMessage": "向 Subagent 或其他对话发送消息",
-  "@toolSendMessage": { "description": "工具权限页 SendMessage 一行的说明。" },
+  "@toolSendMessage": {
+    "description": "工具权限页 SendMessage 一行的说明。"
+  },
   "toolListAgents": "列出可发送消息的 Subagent 和对话",
-  "@toolListAgents": { "description": "工具权限页 ListAgents 一行的说明。" },
+  "@toolListAgents": {
+    "description": "工具权限页 ListAgents 一行的说明。"
+  },
   "toolTaskStop": "停止后台任务",
-  "@toolTaskStop": { "description": "工具权限页 TaskStop 一行的说明。" },
+  "@toolTaskStop": {
+    "description": "工具权限页 TaskStop 一行的说明。"
+  },
   "toolEnterWorktree": "进入 git worktree",
-  "@toolEnterWorktree": { "description": "工具权限页 EnterWorktree 一行的说明。" },
+  "@toolEnterWorktree": {
+    "description": "工具权限页 EnterWorktree 一行的说明。"
+  },
   "toolExitWorktree": "离开 git worktree",
-  "@toolExitWorktree": { "description": "工具权限页 ExitWorktree 一行的说明。" },
+  "@toolExitWorktree": {
+    "description": "工具权限页 ExitWorktree 一行的说明。"
+  },
   "toolEnterPlanMode": "进入计划模式",
-  "@toolEnterPlanMode": { "description": "工具权限页 EnterPlanMode 一行的说明。" },
+  "@toolEnterPlanMode": {
+    "description": "工具权限页 EnterPlanMode 一行的说明。"
+  },
   "toolExitPlanMode": "提交计划并退出计划模式",
-  "@toolExitPlanMode": { "description": "工具权限页 ExitPlanMode 一行的说明。" },
+  "@toolExitPlanMode": {
+    "description": "工具权限页 ExitPlanMode 一行的说明。"
+  },
   "toolAskUserQuestion": "向你提出选择题",
-  "@toolAskUserQuestion": { "description": "工具权限页 AskUserQuestion 一行的说明。" },
-  "toolUpdateSteps": "更新步骤进度清单",
-  "@toolUpdateSteps": { "description": "工具权限页 update_steps 一行的说明。" },
+  "@toolAskUserQuestion": {
+    "description": "工具权限页 AskUserQuestion 一行的说明。"
+  },
   "toolToolSearch": "按需加载其余工具，拒绝后其余工具均不可用",
-  "@toolToolSearch": { "description": "工具权限页 ToolSearch 一行的说明。" },
+  "@toolToolSearch": {
+    "description": "工具权限页 ToolSearch 一行的说明。"
+  },
   "toolReportFindings": "按格式汇报代码审查结果",
-  "@toolReportFindings": { "description": "工具权限页 ReportFindings 一行的说明。" },
+  "@toolReportFindings": {
+    "description": "工具权限页 ReportFindings 一行的说明。"
+  },
   "toolDesignSync": "读写 Claude Design 中的项目文件",
-  "@toolDesignSync": { "description": "工具权限页 DesignSync 一行的说明。" },
+  "@toolDesignSync": {
+    "description": "工具权限页 DesignSync 一行的说明。"
+  },
   "cfgMcpExists": "已存在名为 {name} 的服务器",
-  "@cfgMcpExists": { "description": "MCP 页出错：重名。" },
+  "@cfgMcpExists": {
+    "description": "MCP 页出错：重名。"
+  },
   "formRequired": "必填",
-  "@formRequired": { "description": "MCP 表单一项的错误：必填项没填。" },
+  "@formRequired": {
+    "description": "MCP 表单一项的错误：必填项没填。"
+  },
   "formMinLength": "至少 {n, plural, other {# 个字}}",
-  "@formMinLength": { "description": "MCP 表单一项的错误：字太少。" },
+  "@formMinLength": {
+    "description": "MCP 表单一项的错误：字太少。"
+  },
   "formMaxLength": "最多 {n, plural, other {# 个字}}",
-  "@formMaxLength": { "description": "MCP 表单一项的错误：字太多。" },
+  "@formMaxLength": {
+    "description": "MCP 表单一项的错误：字太多。"
+  },
   "formInteger": "请填写整数",
-  "@formInteger": { "description": "MCP 表单一项的错误：不是整数。" },
+  "@formInteger": {
+    "description": "MCP 表单一项的错误：不是整数。"
+  },
   "formNumber": "请填写数字",
-  "@formNumber": { "description": "MCP 表单一项的错误：不是数字。" },
+  "@formNumber": {
+    "description": "MCP 表单一项的错误：不是数字。"
+  },
   "formMin": "不能小于 {min}",
-  "@formMin": { "description": "MCP 表单一项的错误：数字太小。" },
+  "@formMin": {
+    "description": "MCP 表单一项的错误：数字太小。"
+  },
   "formMax": "不能大于 {max}",
-  "@formMax": { "description": "MCP 表单一项的错误：数字太大。" },
+  "@formMax": {
+    "description": "MCP 表单一项的错误：数字太大。"
+  },
   "formMinChoices": "至少选择 {min} 项",
-  "@formMinChoices": { "description": "MCP 表单一项的错误：多选选得太少。" },
+  "@formMinChoices": {
+    "description": "MCP 表单一项的错误：多选选得太少。"
+  },
   "formMaxChoices": "最多选择 {max} 项",
-  "@formMaxChoices": { "description": "MCP 表单一项的错误：多选选得太多。" },
+  "@formMaxChoices": {
+    "description": "MCP 表单一项的错误：多选选得太多。"
+  },
   "errNoPrompt": "当前未在等待该请求",
-  "@errNoPrompt": { "description": "出错应答：回应的请求已经不在等了。" },
+  "@errNoPrompt": {
+    "description": "出错应答：回应的请求已经不在等了。"
+  },
   "errSkillZipTooBig": "文件超过 45 MB，可能不是 Skill 包",
-  "@errSkillZipTooBig": { "description": "导入 Skill 时客户端先拦下的：文件太大（客户端自己出字，按界面语言用 locales.Said）。" },
+  "@errSkillZipTooBig": {
+    "description": "导入 Skill 时客户端先拦下的：文件太大（客户端自己出字，按界面语言用 locales.Said）。"
+  },
   "errAgyUpdating": "当前主机正在安装或更新 Antigravity",
-  "@errAgyUpdating": { "description": "出错应答：已经有一次 Antigravity 安装或更新在跑。" },
+  "@errAgyUpdating": {
+    "description": "出错应答：已经有一次 Antigravity 安装或更新在跑。"
+  },
   "errAgyInstallVerify": "Antigravity CLI 安装完成，但未能检测到可执行文件",
-  "@errAgyInstallVerify": { "description": "安装脚本退出码为 0，但安装后仍读不到 agy 版本。" },
+  "@errAgyInstallVerify": {
+    "description": "安装脚本退出码为 0，但安装后仍读不到 agy 版本。"
+  },
   "errAgyAccountInUse": "当前正在使用该账号，请先切换到其他账号或中转后再删除",
-  "@errAgyAccountInUse": { "description": "出错应答：要删的 agy 账号正在用。" },
+  "@errAgyAccountInUse": {
+    "description": "出错应答：要删的 agy 账号正在用。"
+  },
   "errAgyBlockedElsewhere": "其他位置还运行着 {others, plural, other {# 个 Antigravity}}（如终端中的 agy）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
-  "@errAgyBlockedElsewhere": { "description": "换号被挡住时的说明：Zeta 之外开着 Antigravity。others 是几个，othersBusy 是其中几个在进行。" },
+  "@errAgyBlockedElsewhere": {
+    "description": "换号被挡住时的说明：Zeta 之外开着 Antigravity。others 是几个，othersBusy 是其中几个在进行。"
+  },
   "errAgyBlockedBoth": "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # 个正在进行}}，请先在对应应用中结束对话或关闭应用；其他位置还运行着 {others, plural, other {# 个 Antigravity}}（如终端中的 agy）{othersBusy, plural, =0 {} other {，其中 # 个正在进行}}，请先退出。",
-  "@errAgyBlockedBoth": { "description": "换号被挡住时的说明：别的 Zeta 包和别处的 Antigravity 都开着，参数同 errSwitchBlockedZeta 和 errAgyBlockedElsewhere。" },
+  "@errAgyBlockedBoth": {
+    "description": "换号被挡住时的说明：别的 Zeta 包和别处的 Antigravity 都开着，参数同 errSwitchBlockedZeta 和 errAgyBlockedElsewhere。"
+  },
   "errAgyLoginCodeEmpty": "请粘贴授权码或回调网址",
-  "@errAgyLoginCodeEmpty": { "description": "出错应答（code 是 login_incomplete）：交授权码时输入为空。" },
+  "@errAgyLoginCodeEmpty": {
+    "description": "出错应答（code 是 login_incomplete）：交授权码时输入为空。"
+  },
   "errHarnessLocked": "对话已开始，无法再切换引擎",
-  "@errHarnessLocked": { "description": "出错应答：已有消息、会话号或运行中进程时调用 conv.harness 切换引擎。" },
+  "@errHarnessLocked": {
+    "description": "出错应答：已有消息、会话号或运行中进程时调用 conv.harness 切换引擎。"
+  },
   "errAgyNoRewind": "Antigravity 对话不支持编辑、撤回、还原代码或分支",
-  "@errAgyNoRewind": { "description": "出错应答：对 agy 会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。" },
-  "toolAgyEdit": "修改文件",
-  "@toolAgyEdit": { "description": "Antigravity 工具权限页 edit_file 一行的说明。" },
-  "toolAgyGrep": "在文件中搜索内容",
-  "@toolAgyGrep": { "description": "Antigravity 工具权限页 grep_search 一行的说明。" },
-  "toolAgyGlob": "按文件名查找文件",
-  "@toolAgyGlob": { "description": "Antigravity 工具权限页 find_by_name 一行的说明。" },
-  "toolAgyAgent": "调用 Subagent",
-  "@toolAgyAgent": { "description": "Antigravity 工具权限页 invoke_subagent 一行的说明。" },
+  "@errAgyNoRewind": {
+    "description": "出错应答：对 agy 会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。"
+  },
   "errAgyConfigUnsupported": "Antigravity 不支持该配置项",
-  "@errAgyConfigUnsupported": { "description": "配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。" },
+  "@errAgyConfigUnsupported": {
+    "description": "配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。"
+  },
   "cfgToolPermissionAgyOnly": "仅 Antigravity 有默认工具放行",
-  "@cfgToolPermissionAgyOnly": { "description": "配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。" },
+  "@cfgToolPermissionAgyOnly": {
+    "description": "配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。"
+  },
   "cfgAgyRuleMalformed": "规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/*)",
-  "@cfgAgyRuleMalformed": { "description": "Antigravity 工具权限页出错：规则不符合 action(target) 语法。" },
+  "@cfgAgyRuleMalformed": {
+    "description": "Antigravity 工具权限页出错：规则不符合 action(target) 语法。"
+  },
   "toolAgyCommand": "运行终端命令",
-  "@toolAgyCommand": { "description": "Antigravity 工具权限页 command 一行的说明。" },
+  "@toolAgyCommand": {
+    "description": "Antigravity 工具权限页 command 一行的说明。"
+  },
   "toolAgyReadFile": "读取文件与目录",
-  "@toolAgyReadFile": { "description": "Antigravity 工具权限页 read_file 一行的说明。" },
+  "@toolAgyReadFile": {
+    "description": "Antigravity 工具权限页 read_file 一行的说明。"
+  },
   "toolAgyWriteFile": "修改和写入文件",
-  "@toolAgyWriteFile": { "description": "Antigravity 工具权限页 write_file 一行的说明。" },
+  "@toolAgyWriteFile": {
+    "description": "Antigravity 工具权限页 write_file 一行的说明。"
+  },
   "toolAgyReadUrl": "读取网页与沙箱出网",
-  "@toolAgyReadUrl": { "description": "Antigravity 工具权限页 read_url 一行的说明。" },
+  "@toolAgyReadUrl": {
+    "description": "Antigravity 工具权限页 read_url 一行的说明。"
+  },
   "toolAgyMcp": "全部 MCP 工具",
-  "@toolAgyMcp": { "description": "Antigravity 工具权限页 mcp 一行的说明。" },
+  "@toolAgyMcp": {
+    "description": "Antigravity 工具权限页 mcp 一行的说明。"
+  },
   "toolAgyExecuteUrl": "浏览器打开网页",
-  "@toolAgyExecuteUrl": { "description": "Antigravity 工具权限页 execute_url 一行的说明。" },
+  "@toolAgyExecuteUrl": {
+    "description": "Antigravity 工具权限页 execute_url 一行的说明。"
+  },
   "toolAgyDownloadUrl": "浏览器下载文件",
-  "@toolAgyDownloadUrl": { "description": "Antigravity 工具权限页 download_url 一行的说明。" },
+  "@toolAgyDownloadUrl": {
+    "description": "Antigravity 工具权限页 download_url 一行的说明。"
+  },
   "toolAgyUnsandboxed": "沙箱外执行（企业版）",
-  "@toolAgyUnsandboxed": { "description": "Antigravity 工具权限页 unsandboxed 一行的说明。" },
+  "@toolAgyUnsandboxed": {
+    "description": "Antigravity 工具权限页 unsandboxed 一行的说明。"
+  },
   "errAgyStopTaskUnsupported": "Antigravity 暂不支持单独停止后台任务",
-  "@errAgyStopTaskUnsupported": { "description": "后台任务页出错：对 Antigravity 后台任务调用 stop_task。" },
+  "@errAgyStopTaskUnsupported": {
+    "description": "后台任务页出错：对 Antigravity 后台任务调用 stop_task。"
+  },
   "errAgyTaskOutputMissing": "未找到该后台任务的输出",
-  "@errAgyTaskOutputMissing": { "description": "后台任务页出错：读不到 Antigravity 后台任务输出。" },
+  "@errAgyTaskOutputMissing": {
+    "description": "后台任务页出错：读不到 Antigravity 后台任务输出。"
+  },
   "errAgyTooOld": "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI",
-  "@errAgyTooOld": { "description": "起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。" },
+  "@errAgyTooOld": {
+    "description": "起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。"
+  },
   "errAgyVersionUnknown": "Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI",
-  "@errAgyVersionUnknown": { "description": "起 Antigravity 对话或探测模型清单时出错：agy 握手时没报版本。min 是最低版本。" },
+  "@errAgyVersionUnknown": {
+    "description": "起 Antigravity 对话或探测模型清单时出错：agy 握手时没报版本。min 是最低版本。"
+  },
   "errAgyRelayName": "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 agy",
-  "@errAgyRelayName": { "description": "出错应答：添加 Antigravity 中转时名称不合规。" },
+  "@errAgyRelayName": {
+    "description": "出错应答：添加 Antigravity 中转时名称不合规。"
+  },
   "cfgHookNameEmpty": "钩子名称不能为空",
-  "@cfgHookNameEmpty": { "description": "Antigravity 钩子配置出错：名称为空。" },
+  "@cfgHookNameEmpty": {
+    "description": "Antigravity 钩子配置出错：名称为空。"
+  },
   "cfgHookNotFound": "找不到钩子：{name}",
-  "@cfgHookNotFound": { "description": "Antigravity 钩子配置出错：找不到指定钩子。" },
+  "@cfgHookNotFound": {
+    "description": "Antigravity 钩子配置出错：找不到指定钩子。"
+  },
   "cfgHookNameCmdEmpty": "钩子名称和命令不能为空",
-  "@cfgHookNameCmdEmpty": { "description": "Antigravity 钩子配置出错：名称或命令为空。" },
+  "@cfgHookNameCmdEmpty": {
+    "description": "Antigravity 钩子配置出错：名称或命令为空。"
+  },
   "cfgHookUnsupportedEvent": "不支持的钩子事件：{event}",
-  "@cfgHookUnsupportedEvent": { "description": "Antigravity 钩子配置出错：事件名不支持。" },
+  "@cfgHookUnsupportedEvent": {
+    "description": "Antigravity 钩子配置出错：事件名不支持。"
+  },
   "cfgHookNoCwd": "未提供工作目录，无法写入项目级钩子",
-  "@cfgHookNoCwd": { "description": "Antigravity 钩子配置出错：写项目级钩子但没有工作目录。" },
+  "@cfgHookNoCwd": {
+    "description": "Antigravity 钩子配置出错：写项目级钩子但没有工作目录。"
+  },
   "cfgHookPluginReadOnly": "插件钩子为只读，无法修改",
-  "@cfgHookPluginReadOnly": { "description": "Antigravity 钩子配置出错：尝试修改插件钩子。" },
+  "@cfgHookPluginReadOnly": {
+    "description": "Antigravity 钩子配置出错：尝试修改插件钩子。"
+  },
   "cfgPluginNameEmpty": "插件名不能为空",
-  "@cfgPluginNameEmpty": { "description": "Antigravity 插件管理出错：插件名为空。" },
+  "@cfgPluginNameEmpty": {
+    "description": "Antigravity 插件管理出错：插件名为空。"
+  },
   "cfgPluginTargetEmpty": "插件安装目标不能为空",
-  "@cfgPluginTargetEmpty": { "description": "Antigravity 插件管理出错：安装目标为空。" },
+  "@cfgPluginTargetEmpty": {
+    "description": "Antigravity 插件管理出错：安装目标为空。"
+  },
   "cfgSidecarIDEmpty": "sidecar ID 不能为空",
-  "@cfgSidecarIDEmpty": { "description": "Antigravity Sidecar 管理出错：ID 为空。" },
+  "@cfgSidecarIDEmpty": {
+    "description": "Antigravity Sidecar 管理出错：ID 为空。"
+  },
   "chatToolRunCommand": "执行命令",
-  "@chatToolRunCommand": { "description": "工具步骤的标题：执行命令行但既没有说明也没有命令时。" },
+  "@chatToolRunCommand": {
+    "description": "工具步骤的标题：执行命令行但既没有说明也没有命令时。"
+  },
   "chatToolRead": "读取 {name}",
-  "@chatToolRead": { "description": "工具步骤的标题：读取文件或目录，name 是文件名或目录名。" },
+  "@chatToolRead": {
+    "description": "工具步骤的标题：读取文件或目录，name 是文件名或目录名。"
+  },
   "chatToolWrite": "写入 {name}",
-  "@chatToolWrite": { "description": "工具步骤的标题：写入文件，name 是文件名。" },
+  "@chatToolWrite": {
+    "description": "工具步骤的标题：写入文件，name 是文件名。"
+  },
   "chatToolEdit": "编辑 {name}",
-  "@chatToolEdit": { "description": "工具步骤的标题：编辑文件，name 是文件名。" },
+  "@chatToolEdit": {
+    "description": "工具步骤的标题：编辑文件，name 是文件名。"
+  },
   "chatToolGrep": "搜索 {pattern}",
-  "@chatToolGrep": { "description": "工具步骤的标题：按内容搜索，pattern 是搜索词。" },
+  "@chatToolGrep": {
+    "description": "工具步骤的标题：按内容搜索，pattern 是搜索词。"
+  },
   "chatToolGlob": "查找文件 {pattern}",
-  "@chatToolGlob": { "description": "工具步骤的标题：按文件名查找，pattern 是通配模式或目录名。" },
+  "@chatToolGlob": {
+    "description": "工具步骤的标题：按文件名查找，pattern 是通配模式或目录名。"
+  },
   "chatToolWebSearch": "搜索网页：{query}",
-  "@chatToolWebSearch": { "description": "工具步骤的标题：搜索网页，query 是搜索词。" },
+  "@chatToolWebSearch": {
+    "description": "工具步骤的标题：搜索网页，query 是搜索词。"
+  },
   "chatToolWebFetch": "读取网页 {host}",
-  "@chatToolWebFetch": { "description": "工具步骤的标题：抓取网页，host 是主机名。" },
+  "@chatToolWebFetch": {
+    "description": "工具步骤的标题：抓取网页，host 是主机名。"
+  },
   "chatToolAgent": "子代理：{task}",
-  "@chatToolAgent": { "description": "工具步骤的标题：委派或管理子代理，task 是任务简述。" },
+  "@chatToolAgent": {
+    "description": "工具步骤的标题：委派或管理子代理，task 是任务简述。"
+  },
   "chatToolAsk": "向你提问",
-  "@chatToolAsk": { "description": "工具步骤的标题：模型向用户发起选择题提问。" },
+  "@chatToolAsk": {
+    "description": "工具步骤的标题：模型向用户发起选择题提问。"
+  },
   "chatToolPlan": "提交计划",
-  "@chatToolPlan": { "description": "工具步骤的标题：退出计划模式并提交计划。" },
+  "@chatToolPlan": {
+    "description": "工具步骤的标题：退出计划模式并提交计划。"
+  },
   "chatToolSkill": "技能 {name}",
-  "@chatToolSkill": { "description": "工具步骤的标题：调用技能，name 是技能名。" },
+  "@chatToolSkill": {
+    "description": "工具步骤的标题：调用技能，name 是技能名。"
+  },
   "chatToolGeneric": "工具",
-  "@chatToolGeneric": { "description": "工具步骤的兜底标题：没有名字的工具。" },
+  "@chatToolGeneric": {
+    "description": "工具步骤的兜底标题：没有名字的工具。"
+  },
   "chatToolPhone": "手机 · {tool}",
-  "@chatToolPhone": { "description": "工具步骤的兜底标题：手机工具，tool 是去掉前缀后的工具名。" },
+  "@chatToolPhone": {
+    "description": "工具步骤的兜底标题：手机工具，tool 是去掉前缀后的工具名。"
+  },
   "chatToolPhoneShell": "手机 · 命令行",
-  "@chatToolPhoneShell": { "description": "工具步骤的兜底标题：在手机上执行 shell 命令。" },
+  "@chatToolPhoneShell": {
+    "description": "工具步骤的兜底标题：在手机上执行 shell 命令。"
+  },
   "chatToolUpdateSteps": "更新步骤清单",
-  "@chatToolUpdateSteps": { "description": "工具步骤的标题：更新步骤进度清单（未知项数）。" },
+  "@chatToolUpdateSteps": {
+    "description": "工具步骤的标题：更新步骤进度清单（未知项数）。"
+  },
   "chatToolUpdateStepsCount": "更新步骤清单（{count} 项）",
-  "@chatToolUpdateStepsCount": { "description": "工具步骤的标题：更新步骤进度清单，count 是项数。", "placeholders": { "count": { "type": "int" } } },
+  "@chatToolUpdateStepsCount": {
+    "description": "工具步骤的标题：更新步骤进度清单，count 是项数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "chatToolManageTask": "管理后台任务",
-  "@chatToolManageTask": { "description": "工具步骤的标题：管理后台任务（无具体动作）。" },
+  "@chatToolManageTask": {
+    "description": "工具步骤的标题：管理后台任务（无具体动作）。"
+  },
   "chatToolManageTaskAction": "后台任务：{action}",
-  "@chatToolManageTaskAction": { "description": "工具步骤的标题：管理后台任务，action 是动作和任务标识。" },
+  "@chatToolManageTaskAction": {
+    "description": "工具步骤的标题：管理后台任务，action 是动作和任务标识。"
+  },
   "chatToolSwarm": "协同代理",
-  "@chatToolSwarm": { "description": "工具步骤的标题：Antigravity 协同代理工具。" },
+  "@chatToolSwarm": {
+    "description": "工具步骤的标题：Antigravity 协同代理工具。"
+  },
   "chatToolPostMessage": "发帖到消息板",
-  "@chatToolPostMessage": { "description": "工具步骤的标题：Antigravity 协同代理向消息板发帖。" },
+  "@chatToolPostMessage": {
+    "description": "工具步骤的标题：Antigravity 协同代理向消息板发帖。"
+  },
   "chatToolReadBoard": "读取消息板",
-  "@chatToolReadBoard": { "description": "工具步骤的标题：Antigravity 协同代理读取消息板。" },
+  "@chatToolReadBoard": {
+    "description": "工具步骤的标题：Antigravity 协同代理读取消息板。"
+  },
   "chatToolReadBoardSince": "读取消息板（#{seq} 起）",
-  "@chatToolReadBoardSince": { "description": "工具步骤的标题：Antigravity 协同代理从指定序号起读取消息板，seq 是起始序号。" },
+  "@chatToolReadBoardSince": {
+    "description": "工具步骤的标题：Antigravity 协同代理从指定序号起读取消息板，seq 是起始序号。"
+  },
   "chatToolSwarmWait": "等待协同代理",
-  "@chatToolSwarmWait": { "description": "工具步骤的标题：Antigravity 协同代理等待消息板唤醒。" },
+  "@chatToolSwarmWait": {
+    "description": "工具步骤的标题：Antigravity 协同代理等待消息板唤醒。"
+  },
   "chatToolSchedule": "定时提醒",
-  "@chatToolSchedule": { "description": "工具步骤的标题：定时或周期提醒工具。" },
+  "@chatToolSchedule": {
+    "description": "工具步骤的标题：定时或周期提醒工具。"
+  },
   "chatToolSendMessage": "发送代理消息",
-  "@chatToolSendMessage": { "description": "工具步骤的标题：向其他代理发送消息。" },
+  "@chatToolSendMessage": {
+    "description": "工具步骤的标题：向其他代理发送消息。"
+  },
   "chatToolWorkflow": "运行工作流",
-  "@chatToolWorkflow": { "description": "工具步骤的标题：运行编排多个代理的工作流。" },
+  "@chatToolWorkflow": {
+    "description": "工具步骤的标题：运行编排多个代理的工作流。"
+  },
   "chatToolMcpResource": "MCP 资源",
-  "@chatToolMcpResource": { "description": "工具步骤的标题：列出或读取 MCP 资源。" },
+  "@chatToolMcpResource": {
+    "description": "工具步骤的标题：列出或读取 MCP 资源。"
+  },
   "chatToolTitleWith": "{title} · {detail}",
-  "@chatToolTitleWith": { "description": "工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title 是嵌着的一句标题，detail 是原文。", "placeholders": { "title": { "type": "String" }, "detail": { "type": "String" } } },
+  "@chatToolTitleWith": {
+    "description": "工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title 是嵌着的一句标题，detail 是原文。",
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "detail": {
+        "type": "String"
+      }
+    }
+  },
   "chatTodoCreate": "新建任务：{subject}",
-  "@chatTodoCreate": { "description": "工具步骤的标题：新建任务清单项，subject 是标题。" },
+  "@chatTodoCreate": {
+    "description": "工具步骤的标题：新建任务清单项，subject 是标题。"
+  },
   "chatTodoStart": "开始任务 #{id}",
-  "@chatTodoStart": { "description": "工具步骤的标题：把任务清单项标记为进行中，id 是编号。" },
+  "@chatTodoStart": {
+    "description": "工具步骤的标题：把任务清单项标记为进行中，id 是编号。"
+  },
   "chatTodoComplete": "完成任务 #{id}",
-  "@chatTodoComplete": { "description": "工具步骤的标题：把任务清单项标记为已完成，id 是编号。" },
+  "@chatTodoComplete": {
+    "description": "工具步骤的标题：把任务清单项标记为已完成，id 是编号。"
+  },
   "chatTodoDelete": "删除任务 #{id}",
-  "@chatTodoDelete": { "description": "工具步骤的标题：删除任务清单项，id 是编号。" },
+  "@chatTodoDelete": {
+    "description": "工具步骤的标题：删除任务清单项，id 是编号。"
+  },
   "chatTodoUpdate": "更新任务 #{id}",
-  "@chatTodoUpdate": { "description": "工具步骤的标题：更新任务清单项，id 是编号。" },
+  "@chatTodoUpdate": {
+    "description": "工具步骤的标题：更新任务清单项，id 是编号。"
+  },
   "chatTodoListTool": "查看任务清单",
-  "@chatTodoListTool": { "description": "工具步骤的标题：查看全部任务清单项。" },
+  "@chatTodoListTool": {
+    "description": "工具步骤的标题：查看全部任务清单项。"
+  },
   "chatTodoGet": "查看任务 #{id}",
-  "@chatTodoGet": { "description": "工具步骤的标题：查看单个任务清单项，id 是编号。" },
+  "@chatTodoGet": {
+    "description": "工具步骤的标题：查看单个任务清单项，id 是编号。"
+  },
   "chatTodoWrite": "更新任务清单",
-  "@chatTodoWrite": { "description": "工具步骤的标题：整份更新任务清单。" },
+  "@chatTodoWrite": {
+    "description": "工具步骤的标题：整份更新任务清单。"
+  },
   "chatTodoWriteCount": "更新任务清单（{count} 项）",
-  "@chatTodoWriteCount": { "description": "工具步骤的标题：整份更新任务清单，count 是项数。", "placeholders": { "count": { "type": "int" } } },
+  "@chatTodoWriteCount": {
+    "description": "工具步骤的标题：整份更新任务清单，count 是项数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tasksKindCommand": "后台命令",
-  "@tasksKindCommand": { "description": "后台任务的种类：后台执行的 shell 命令。" },
+  "@tasksKindCommand": {
+    "description": "后台任务的种类：后台执行的 shell 命令。"
+  },
   "tasksKindMonitor": "监视器",
-  "@tasksKindMonitor": { "description": "后台任务的种类：Monitor 发起的监视任务。" },
+  "@tasksKindMonitor": {
+    "description": "后台任务的种类：Monitor 发起的监视任务。"
+  },
   "tasksKindAgent": "子代理",
-  "@tasksKindAgent": { "description": "后台任务的种类：后台子代理。" },
+  "@tasksKindAgent": {
+    "description": "后台任务的种类：后台子代理。"
+  },
   "tasksKindAgentType": "子代理 · {type}",
-  "@tasksKindAgentType": { "description": "后台任务的种类：带类型名的后台子代理。" },
+  "@tasksKindAgentType": {
+    "description": "后台任务的种类：带类型名的后台子代理。"
+  },
   "tasksKindOther": "后台任务",
-  "@tasksKindOther": { "description": "后台任务的种类：其他未分类的后台任务。" },
+  "@tasksKindOther": {
+    "description": "后台任务的种类：其他未分类的后台任务。"
+  },
   "tasksStopping": "正在停止",
-  "@tasksStopping": { "description": "后台任务的状态：用户已发出停止请求，正在等待结束。" },
+  "@tasksStopping": {
+    "description": "后台任务的状态：用户已发出停止请求，正在等待结束。"
+  },
   "tasksStateRunning": "运行中",
-  "@tasksStateRunning": { "description": "后台任务的状态：正在运行。" },
+  "@tasksStateRunning": {
+    "description": "后台任务的状态：正在运行。"
+  },
   "tasksStateCompleted": "已完成",
-  "@tasksStateCompleted": { "description": "后台任务的状态：正常完成。" },
+  "@tasksStateCompleted": {
+    "description": "后台任务的状态：正常完成。"
+  },
   "tasksStateFailed": "失败",
-  "@tasksStateFailed": { "description": "后台任务的状态：执行失败。" },
+  "@tasksStateFailed": {
+    "description": "后台任务的状态：执行失败。"
+  },
   "tasksStateStopped": "已停止",
-  "@tasksStateStopped": { "description": "后台任务的状态：被用户停止或终止。" },
+  "@tasksStateStopped": {
+    "description": "后台任务的状态：被用户停止或终止。"
+  },
   "tasksStateEnded": "已结束",
-  "@tasksStateEnded": { "description": "后台任务的状态：已退出但无明确结局。" },
+  "@tasksStateEnded": {
+    "description": "后台任务的状态：已退出但无明确结局。"
+  },
   "tasksSummaryStopping": "正在停止 · 已运行 {time}",
-  "@tasksSummaryStopping": { "description": "后台任务列表摘要行后半段：正在停止并附带已运行时长。" },
+  "@tasksSummaryStopping": {
+    "description": "后台任务列表摘要行后半段：正在停止并附带已运行时长。"
+  },
   "tasksSummaryRunning": "已运行 {time}",
-  "@tasksSummaryRunning": { "description": "后台任务列表摘要行后半段：运行中并附带已运行时长。" },
+  "@tasksSummaryRunning": {
+    "description": "后台任务列表摘要行后半段：运行中并附带已运行时长。"
+  },
   "tasksSummaryEnded": "{state} · 用时 {time}",
-  "@tasksSummaryEnded": { "description": "后台任务列表摘要行后半段：已结束，含状态和总耗时。" },
+  "@tasksSummaryEnded": {
+    "description": "后台任务列表摘要行后半段：已结束，含状态和总耗时。"
+  },
   "tasksConvWaiting": "等待确认",
-  "@tasksConvWaiting": { "description": "后台对话一行的状态：正在等待用户确认。" },
+  "@tasksConvWaiting": {
+    "description": "后台对话一行的状态：正在等待用户确认。"
+  },
   "tasksConvAnswering": "正在回答",
-  "@tasksConvAnswering": { "description": "后台对话一行的状态：模型正在回答。" },
+  "@tasksConvAnswering": {
+    "description": "后台对话一行的状态：模型正在回答。"
+  },
   "tasksConvTasks": "{count} 个后台任务运行中",
-  "@tasksConvTasks": { "description": "后台对话一行的状态：对话空闲但有后台任务在运行。", "placeholders": { "count": { "type": "int" } } },
+  "@tasksConvTasks": {
+    "description": "后台对话一行的状态：对话空闲但有后台任务在运行。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tasksConvIdle": "已结束，稍后收起",
-  "@tasksConvIdle": { "description": "后台对话一行的状态：所有活动已结束，即将收起。" },
+  "@tasksConvIdle": {
+    "description": "后台对话一行的状态：所有活动已结束，即将收起。"
+  },
   "tasksConvSchedule": "定时任务「{name}」 · {state}",
-  "@tasksConvSchedule": { "description": "后台对话一行的状态：由定时任务启动的后台对话。" },
+  "@tasksConvSchedule": {
+    "description": "后台对话一行的状态：由定时任务启动的后台对话。"
+  },
   "tasksOutput": "输出",
-  "@tasksOutput": { "description": "后台任务输出区标题：无字节数时。" },
+  "@tasksOutput": {
+    "description": "后台任务输出区标题：无字节数时。"
+  },
   "tasksOutputSize": "输出 · {size}",
-  "@tasksOutputSize": { "description": "后台任务输出区标题：未截断，带总大小。" },
+  "@tasksOutputSize": {
+    "description": "后台任务输出区标题：未截断，带总大小。"
+  },
   "tasksOutputTruncated": "输出 · 共 {size}，只显示最后 8 KB",
-  "@tasksOutputTruncated": { "description": "后台任务输出区标题：已截断，只显示最后 8 KB。" },
+  "@tasksOutputTruncated": {
+    "description": "后台任务输出区标题：已截断，只显示最后 8 KB。"
+  },
   "tasksStopAgentNote": "{title}\n子代理停止后，主对话会收到通知并继续处理。",
-  "@tasksStopAgentNote": { "description": "停止后台子代理确认框的说明文字。" },
+  "@tasksStopAgentNote": {
+    "description": "停止后台子代理确认框的说明文字。"
+  },
   "tasksToolUsesCount": "{count} 次",
-  "@tasksToolUsesCount": { "description": "后台子代理详情里工具调用次数的格式化显示。", "placeholders": { "count": { "type": "int" } } },
+  "@tasksToolUsesCount": {
+    "description": "后台子代理详情里工具调用次数的格式化显示。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tasksEntryConversations": "{count} 个对话",
-  "@tasksEntryConversations": { "description": "侧栏后台任务入口汇总：后台对话数。", "placeholders": { "count": { "type": "int" } } },
+  "@tasksEntryConversations": {
+    "description": "侧栏后台任务入口汇总：后台对话数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tasksEntryRunning": "{count} 个任务运行中",
-  "@tasksEntryRunning": { "description": "侧栏后台任务入口汇总：运行中的后台任务数。", "placeholders": { "count": { "type": "int" } } },
+  "@tasksEntryRunning": {
+    "description": "侧栏后台任务入口汇总：运行中的后台任务数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "tasksEntryFinished": "{count} 个任务已结束",
-  "@tasksEntryFinished": { "description": "侧栏后台任务入口汇总：已结束的后台任务数。", "placeholders": { "count": { "type": "int" } } }
-,
+  "@tasksEntryFinished": {
+    "description": "侧栏后台任务入口汇总：已结束的后台任务数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "harnessModelDefault": "默认",
-  "@harnessModelDefault": { "description": "Subagent 编辑页模型菜单：不写模型。" },
+  "@harnessModelDefault": {
+    "description": "Subagent 编辑页模型菜单：不写模型。"
+  },
   "harnessModelInherit": "跟随主对话",
-  "@harnessModelInherit": { "description": "Subagent 编辑页模型菜单：跟随主对话的模型。" },
+  "@harnessModelInherit": {
+    "description": "Subagent 编辑页模型菜单：跟随主对话的模型。"
+  },
   "harnessModeUnsetPermissions": "默认权限",
-  "@harnessModeUnsetPermissions": { "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如 Claude Code）。" },
+  "@harnessModeUnsetPermissions": {
+    "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如 Claude Code）。"
+  },
   "harnessModeUnsetMode": "默认模式",
-  "@harnessModeUnsetMode": { "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如 Antigravity）。" },
+  "@harnessModeUnsetMode": {
+    "description": "对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如 Antigravity）。"
+  },
   "harnessToolRead": "读取文件",
-  "@harnessToolRead": { "description": "Subagent 可用工具的叫法：读文件的工具。" },
+  "@harnessToolRead": {
+    "description": "Subagent 可用工具的叫法：读文件的工具。"
+  },
   "harnessToolEdit": "修改文件",
-  "@harnessToolEdit": { "description": "Subagent 可用工具的叫法：改文件的工具。" },
+  "@harnessToolEdit": {
+    "description": "Subagent 可用工具的叫法：改文件的工具。"
+  },
   "harnessToolWrite": "新建或覆盖文件",
-  "@harnessToolWrite": { "description": "Subagent 可用工具的叫法：写文件的工具。" },
+  "@harnessToolWrite": {
+    "description": "Subagent 可用工具的叫法：写文件的工具。"
+  },
   "harnessToolGlob": "按文件名查找",
-  "@harnessToolGlob": { "description": "Subagent 可用工具的叫法：按文件名找文件的工具。" },
+  "@harnessToolGlob": {
+    "description": "Subagent 可用工具的叫法：按文件名找文件的工具。"
+  },
   "harnessToolGrep": "在文件中搜索",
-  "@harnessToolGrep": { "description": "Subagent 可用工具的叫法：搜索文件内容的工具。" },
+  "@harnessToolGrep": {
+    "description": "Subagent 可用工具的叫法：搜索文件内容的工具。"
+  },
   "harnessToolBash": "执行命令",
-  "@harnessToolBash": { "description": "Subagent 可用工具的叫法：执行终端命令的工具。" },
+  "@harnessToolBash": {
+    "description": "Subagent 可用工具的叫法：执行终端命令的工具。"
+  },
   "harnessToolWebFetch": "抓取网页",
-  "@harnessToolWebFetch": { "description": "Subagent 可用工具的叫法：读网页的工具。" },
+  "@harnessToolWebFetch": {
+    "description": "Subagent 可用工具的叫法：读网页的工具。"
+  },
   "harnessToolWebSearch": "网络搜索",
-  "@harnessToolWebSearch": { "description": "Subagent 可用工具的叫法：网页搜索的工具。" },
+  "@harnessToolWebSearch": {
+    "description": "Subagent 可用工具的叫法：网页搜索的工具。"
+  },
   "harnessToolNotebookEdit": "编辑 Jupyter 笔记本",
-  "@harnessToolNotebookEdit": { "description": "Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。" },
+  "@harnessToolNotebookEdit": {
+    "description": "Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。"
+  },
   "harnessToolSkill": "使用 Skill",
-  "@harnessToolSkill": { "description": "Subagent 可用工具的叫法：调用 Skill 的工具。" },
+  "@harnessToolSkill": {
+    "description": "Subagent 可用工具的叫法：调用 Skill 的工具。"
+  },
   "harnessToolSubagent": "调用子代理",
-  "@harnessToolSubagent": { "description": "Subagent 可用工具的叫法：调用子代理的工具。" },
+  "@harnessToolSubagent": {
+    "description": "Subagent 可用工具的叫法：调用子代理的工具。"
+  },
   "harnessToolAsk": "向用户提问",
-  "@harnessToolAsk": { "description": "Subagent 可用工具的叫法：向用户提问的工具。" },
+  "@harnessToolAsk": {
+    "description": "Subagent 可用工具的叫法：向用户提问的工具。"
+  },
   "harnessToolSteps": "更新任务步骤",
-  "@harnessToolSteps": { "description": "Subagent 可用工具的叫法：更新步骤清单的工具。" },
+  "@harnessToolSteps": {
+    "description": "Subagent 可用工具的叫法：更新步骤清单的工具。"
+  },
   "harnessToolOutline": "查看大纲",
-  "@harnessToolOutline": { "description": "Subagent 可用工具的叫法：看文件大纲的工具。" },
+  "@harnessToolOutline": {
+    "description": "Subagent 可用工具的叫法：看文件大纲的工具。"
+  },
   "harnessToolSymbol": "查看符号",
-  "@harnessToolSymbol": { "description": "Subagent 可用工具的叫法：看代码符号的工具。" },
+  "@harnessToolSymbol": {
+    "description": "Subagent 可用工具的叫法：看代码符号的工具。"
+  },
   "harnessToolListDir": "列出目录",
-  "@harnessToolListDir": { "description": "Subagent 可用工具的叫法：列目录的工具。" },
+  "@harnessToolListDir": {
+    "description": "Subagent 可用工具的叫法：列目录的工具。"
+  },
   "harnessToolDefineSubagent": "定义子代理",
-  "@harnessToolDefineSubagent": { "description": "Subagent 可用工具的叫法：定义子代理的工具。" },
+  "@harnessToolDefineSubagent": {
+    "description": "Subagent 可用工具的叫法：定义子代理的工具。"
+  },
   "harnessToolManageSubagents": "管理子代理",
-  "@harnessToolManageSubagents": { "description": "Subagent 可用工具的叫法：管理子代理的工具。" },
+  "@harnessToolManageSubagents": {
+    "description": "Subagent 可用工具的叫法：管理子代理的工具。"
+  },
   "harnessToolSendMessage": "发送消息",
-  "@harnessToolSendMessage": { "description": "Subagent 可用工具的叫法：给别的代理发消息的工具。" },
+  "@harnessToolSendMessage": {
+    "description": "Subagent 可用工具的叫法：给别的代理发消息的工具。"
+  },
   "harnessToolSubmitPlan": "提交计划",
-  "@harnessToolSubmitPlan": { "description": "Subagent 可用工具的叫法：提交计划并退出计划模式的工具。" },
+  "@harnessToolSubmitPlan": {
+    "description": "Subagent 可用工具的叫法：提交计划并退出计划模式的工具。"
+  },
   "harnessToolSwarm": "多代理协作",
-  "@harnessToolSwarm": { "description": "Subagent 可用工具的叫法：协同工作板的工具。" },
+  "@harnessToolSwarm": {
+    "description": "Subagent 可用工具的叫法：协同工作板的工具。"
+  },
   "harnessToolManageTask": "管理任务",
-  "@harnessToolManageTask": { "description": "Subagent 可用工具的叫法：管理后台任务的工具。" },
+  "@harnessToolManageTask": {
+    "description": "Subagent 可用工具的叫法：管理后台任务的工具。"
+  },
   "harnessToolCommandStatus": "命令状态",
-  "@harnessToolCommandStatus": { "description": "Subagent 可用工具的叫法：查后台命令状态的工具。" },
+  "@harnessToolCommandStatus": {
+    "description": "Subagent 可用工具的叫法：查后台命令状态的工具。"
+  },
   "harnessToolSchedule": "定时计划",
-  "@harnessToolSchedule": { "description": "Subagent 可用工具的叫法：定时任务的工具。" },
+  "@harnessToolSchedule": {
+    "description": "Subagent 可用工具的叫法：定时任务的工具。"
+  },
   "harnessToolWorkflow": "运行工作流",
-  "@harnessToolWorkflow": { "description": "Subagent 可用工具的叫法：运行工作流的工具。" },
+  "@harnessToolWorkflow": {
+    "description": "Subagent 可用工具的叫法：运行工作流的工具。"
+  },
   "harnessToolMcp": "MCP 工具",
-  "@harnessToolMcp": { "description": "Subagent 可用工具的叫法：调用 MCP 工具的工具。" },
+  "@harnessToolMcp": {
+    "description": "Subagent 可用工具的叫法：调用 MCP 工具的工具。"
+  },
   "harnessToolListResources": "列出资源",
-  "@harnessToolListResources": { "description": "Subagent 可用工具的叫法：列出 MCP 资源的工具。" },
+  "@harnessToolListResources": {
+    "description": "Subagent 可用工具的叫法：列出 MCP 资源的工具。"
+  },
   "harnessToolReadResource": "读取资源",
-  "@harnessToolReadResource": { "description": "Subagent 可用工具的叫法：读取 MCP 资源的工具。" }
+  "@harnessToolReadResource": {
+    "description": "Subagent 可用工具的叫法：读取 MCP 资源的工具。"
+  }
 }

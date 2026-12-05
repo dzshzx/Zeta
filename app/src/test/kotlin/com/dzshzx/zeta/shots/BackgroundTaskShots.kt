@@ -97,7 +97,7 @@ class BackgroundTaskShots : ShotTest() {
             ),
         )
 
-        val other = Conversation(hub, "/workspace/claude", "s-other", "盯着构建日志", historyFile = null)
+        val other = Conversation(hub, "/workspace/claude", "s-other", "盯着构建日志")
         other.core {
             it.copy(
                 tasks =

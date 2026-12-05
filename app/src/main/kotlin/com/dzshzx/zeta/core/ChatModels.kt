@@ -129,19 +129,6 @@ fun withAttachedFiles(text: String, files: List<String>): String =
         files.joinToString("\n") { AttachedPaths.header(it) } +
             if (text.isEmpty()) "" else "\n\n$text"
 
-/** [withAttachedFiles] 的逆操作：从历史消息里拆出附件和正文。 */
-fun splitAttachedFiles(text: String): Pair<List<String>, String> {
-    if (!text.startsWith("[Attached ")) return emptyList<String>() to text
-    val files = ArrayList<String>()
-    val lines = text.lines()
-    var index = 0
-    while (index < lines.size) {
-        files.add(AttachedPaths.parseHeader(lines[index]) ?: break)
-        index++
-    }
-    return files to lines.drop(index).joinToString("\n").trim()
-}
-
 @Immutable
 data class AnswerItem(override val id: String, val text: String, val streaming: Boolean) : ChatItem
 

@@ -35,8 +35,7 @@ class ComposerDraftsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val cwd = Fixtures.env.defaultCwd
 
-    private fun ConversationHub.session(id: String) =
-        Conversation(this, cwd, id, "会话 $id", historyFile = null)
+    private fun ConversationHub.session(id: String) = Conversation(this, cwd, id, "会话 $id")
 
     private fun ComposerDraft.type(text: String) = input.setTextAndPlaceCursorAtEnd(text)
 

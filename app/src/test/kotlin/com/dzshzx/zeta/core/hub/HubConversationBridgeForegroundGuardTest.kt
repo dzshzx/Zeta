@@ -96,7 +96,6 @@ class HubConversationBridgeForegroundGuardTest {
                 cwd = "/workspace",
                 sessionId = "s-other",
                 title = "别的对话",
-                historyFile = null,
                 backend = "local",
                 harness = Harnesses.CLAUDE,
             )
@@ -150,7 +149,6 @@ class HubConversationBridgeForegroundGuardTest {
                 cwd = "/workspace",
                 sessionId = null,
                 title = "新对话",
-                historyFile = null,
                 backend = "local",
                 harness = Harnesses.CLAUDE,
             )

@@ -46,19 +46,6 @@ func trimZeros(text string) string {
 	return strings.TrimRight(strings.TrimRight(text, "0"), ".")
 }
 
-// FormatExactTokens 是精确数，千位分隔。
-func FormatExactTokens(value int64) string {
-	digits := strconv.FormatInt(max(value, 0), 10)
-	var b strings.Builder
-	for i, c := range digits {
-		if i > 0 && (len(digits)-i)%3 == 0 {
-			b.WriteByte(',')
-		}
-		b.WriteRune(c)
-	}
-	return b.String()
-}
-
 // FormatCost 是美元数：不到 1 美元留四位小数，否则两位。
 func FormatCost(usd float64) string {
 	switch {

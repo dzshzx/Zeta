@@ -8,14 +8,19 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/internal/buildver"
 )
+
+// version 可在构建时经 -ldflags "-X main.version=…" 注入；没注入时取构建信息里所属模块的版本。
+var version = ""
 
 // Args 是解析后的命令行参数。
 type Args struct {
@@ -249,7 +254,7 @@ func run(argv []string, stdout, stderr io.Writer) int {
 	case "hook":
 		runHook(args, os.Stdin, stderr, time.Now())
 	case "version":
-		fmt.Fprintln(stdout, "agent-usage", buildVersion(version))
+		fmt.Fprintln(stdout, "agent-usage", buildver.Resolve(version))
 	case "sync":
 		var r *syncResult
 		if r, err = runSync(args); err == nil {

@@ -220,8 +220,7 @@ class HubChatDecoderTest {
 
     @Test
     fun mismatchedSpliceWaitsForFullItems() {
-        val conv =
-            Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "", historyFile = null)
+        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
         val full = chat("""{"full":true,"items":[${answer("a1", "一")},${answer("a2", "二")}]}""")
         assertTrue(conv.applyHubProjection(full))
         assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })

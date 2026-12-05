@@ -48,11 +48,6 @@ fun exportedMarkdown(result: JsonElement): ExportedMarkdown? {
     )
 }
 
-/** `sessions.search` 推来的一行（`sessions.match`）里的会话 id 和命中处的摘要；别的消息是 null。 */
-fun searchHitOf(o: JsonObject): Pair<String, String>? =
-    if (o.str("type") != "sessions.match") null
-    else (o.str("id") ?: return null) to o.str("snippet").orEmpty()
-
 private val FileNameUnsafe = Regex("[\\\\/:*?\"<>|\\p{C}]")
 private val Whitespace = Regex("\\s+")
 

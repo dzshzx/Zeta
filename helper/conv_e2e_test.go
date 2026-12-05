@@ -58,7 +58,7 @@ func TestConversationThroughCore(t *testing.T) {
 	session, _ := view.state["session"].(string)
 	transcript := filepath.Join(e.root, "-w", session+".jsonl")
 	writeLines(t, transcript, `{"type":"user","sessionId":`+quote(session)+`}`)
-	c.send(`{"id":4,"method":"conv.title","conv":"a","title":"  改过的\n名字 "}`)
+	c.send(`{"id":4,"method":"sessions.rename","session":` + quote(session) + `,"title":"  改过的\n名字 "}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("4") })
 	if view.state["title"] != "改过的 名字" {
 		t.Fatalf("改名后的标题：%v", view.state["title"])

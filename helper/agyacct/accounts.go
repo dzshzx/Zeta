@@ -283,19 +283,6 @@ func makeAccount(name string, meta savedMeta, plan string, current, parked bool)
 	}
 }
 
-// CurrentPlan 返回当前活跃 Google OAuth 账号记下的真实套餐展示名（如 "Google AI Ultra"）；未记下时返回空串。
-func CurrentPlan(home string) string {
-	ds := loadDiskState(home)
-	if activeRelayFromState(home, ds) != "" {
-		return ""
-	}
-	fp, ok := fileFingerprint(oauthTokenPath(home))
-	if !ok {
-		return ""
-	}
-	return ds.Plans[planKey(fp)]
-}
-
 // SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按令牌指纹持久化到 state.json。
 func SaveCurrentPlan(home, plan string) {
 	plan = strings.TrimSpace(plan)

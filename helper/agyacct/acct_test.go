@@ -380,9 +380,6 @@ func TestSaveCurrentPlanUpdatesAccountAndQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	SaveCurrentPlan(home, "Google AI Ultra")
-	if got := CurrentPlan(home); got != "Google AI Ultra" {
-		t.Fatalf("CurrentPlan = %q, want Google AI Ultra", got)
-	}
 	st, err := h.List(context.Background())
 	if err != nil || st.Current == nil || st.Current.Plan != "Google AI Ultra" {
 		t.Fatalf("List current plan = %+v, err=%v", st.Current, err)
@@ -391,8 +388,9 @@ func TestSaveCurrentPlanUpdatesAccountAndQuota(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(agyDir, "antigravity-oauth-token"), []byte("tok-plan-2"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := CurrentPlan(home); got != "" {
-		t.Fatalf("other token CurrentPlan = %q, want empty", got)
+	fp2, _ := fileFingerprint(oauthTokenPath(home))
+	if got := loadDiskState(home).Plans[planKey(fp2)]; got != "" {
+		t.Fatalf("other token plan = %q, want empty", got)
 	}
 }
 

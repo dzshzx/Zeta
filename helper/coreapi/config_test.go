@@ -216,9 +216,6 @@ func TestConfigErrors(t *testing.T) {
 
 // 结果类型上的小工具。
 func TestConfigHelpers(t *testing.T) {
-	if defaults.EffortOf("claude-opus-5-5") != "max" || defaults.EffortOf("sonnet") != "" {
-		t.Error("EffortOf")
-	}
 	if g := perm.BuiltinGroup(); !reflect.DeepEqual(g, PermissionGroup{Tools: []string{"Bash"}}) {
 		t.Errorf("BuiltinGroup %+v", g)
 	}

@@ -24,8 +24,6 @@ type (
 		BeforeSeq int `json:"before_seq,omitempty"`
 		// Limit 单次拉取条数，<=0 时取核心默认 200（上限 500）。
 		Limit int `json:"limit,omitempty"`
-		// FromSeq 可选：配合 BeforeSeq 拉取覆盖 [FromSeq, BeforeSeq) 的全部帖子。
-		FromSeq int `json:"from_seq,omitempty"`
 		// LocateSeq 可选：>0 时定位 #序号（已在已加载帖子中不发请求；落在省略区间自动拉取并合并）。
 		LocateSeq int `json:"locate_seq,omitempty"`
 		// Member 可选：返回 Board 时按该成员筛选帖子；空串返回全部。
@@ -163,7 +161,7 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 			Board:       page,
 		}, nil
 	}
-	res, err := conv.LoadSwarmEarlier(ctx, p.BeforeSeq, p.Limit, p.FromSeq)
+	res, err := conv.LoadSwarmEarlier(ctx, p.BeforeSeq, p.Limit, 0)
 	if err != nil {
 		return nil, err
 	}

@@ -138,11 +138,6 @@ func (cl *Client) ConvImage(ctx context.Context, convKey, key string) (Image, er
 	return get[Image](ctx, cl.c, "conv.image", params{"key": convKey, "image": key})
 }
 
-// SessionOccupant 是 Zeta 之外占着会话的进程的样子（sessions.occupant）。
-func (cl *Client) SessionOccupant(ctx context.Context, session string) (sessionproto.Occupancy, error) {
-	return get[sessionproto.Occupancy](ctx, cl.c, "sessions.occupant", params{"session": session})
-}
-
 // HandOffSession 把会话从别处接过来（sessions.handoff），最多十几秒。
 func (cl *Client) HandOffSession(ctx context.Context, session string) (sessionproto.Handoff, error) {
 	return get[sessionproto.Handoff](ctx, cl.c, "sessions.handoff", params{"session": session})
@@ -163,20 +158,4 @@ func (cl *Client) EndElsewhere(ctx context.Context, session string) (int, error)
 		Ended int `json:"ended"`
 	}](ctx, cl.c, "sessions.end_elsewhere", params{"session": session})
 	return r.Ended, err
-}
-
-// OpenDeskWindow 在 tmux 会话 zeta 里给会话开窗口（sessions.desk_open），已经有就不动；返回 tmux 的窗口号，主机上没有 tmux 时为 nil。
-func (cl *Client) OpenDeskWindow(ctx context.Context, session string) (*string, error) {
-	r, err := get[struct {
-		Window *string `json:"window"`
-	}](ctx, cl.c, "sessions.desk_open", params{"session": session})
-	return r.Window, err
-}
-
-// CloseDeskWindow 关掉会话在 tmux 会话 zeta 里的窗口（sessions.desk_close），返回关掉了几个。
-func (cl *Client) CloseDeskWindow(ctx context.Context, session string) (int, error) {
-	r, err := get[struct {
-		Closed int `json:"closed"`
-	}](ctx, cl.c, "sessions.desk_close", params{"session": session})
-	return r.Closed, err
 }

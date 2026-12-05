@@ -22,8 +22,7 @@ class SessionStatusTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun parked(hub: ConversationHub, id: String) =
-        Conversation(hub, "/workspace/claude", sessionId = id, title = "", historyFile = null)
-            .also(hub::park)
+        Conversation(hub, "/workspace/claude", sessionId = id, title = "").also(hub::park)
 
     private fun summary(id: String) =
         SessionSummary(id, "/home/u/.claude/projects/-w/$id.jsonl", "/workspace/claude", "", "", 0)

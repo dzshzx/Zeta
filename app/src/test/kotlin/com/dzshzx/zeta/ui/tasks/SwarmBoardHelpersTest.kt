@@ -167,7 +167,7 @@ class SwarmBoardHelpersTest {
     @Test
     fun swarmWorkingCountCountsTowardConversationBackgroundTasks() {
         val hub = Fixtures.readyHub(app)
-        val conv = Conversation(hub, "/workspace/demo", "s1", "Swarm", historyFile = null)
+        val conv = Conversation(hub, "/workspace/demo", "s1", "Swarm")
         conv.core {
             it.copy(
                 swarm =

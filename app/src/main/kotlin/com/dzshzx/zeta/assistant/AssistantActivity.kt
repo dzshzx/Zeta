@@ -340,7 +340,6 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
                     hub.defaultCwd(Backends.LOCAL),
                     sessionId = null,
                     title = "",
-                    historyFile = null,
                     harness = harness,
                 )
             // 面板开着时中枢推这个对话的实时内容：流式出字、思考和工具步骤、接着问的回答

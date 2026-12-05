@@ -179,11 +179,6 @@ func presentToolMap(name string, input map[string]any, lang string, needDetail b
 	return presentMcpOrGenericTool(name, input, pretty, lang)
 }
 
-// ToolTitle 返回一次工具调用的一行标题（同 PresentTool(name, input, lang).Title）。
-func ToolTitle(name string, input json.RawMessage, lang string) string {
-	return PresentLook(name, input, lang).Title
-}
-
 // lookMsg 是标题为核心文字表里一句话 m 的展示：Title 按 lang 出字，另带种类码和参数。
 func lookMsg(icon ToolIcon, m locales.Msg, detail, lang string) ToolPresentation {
 	return ToolPresentation{Look: Look{Icon: icon, Title: m.In(lang), TitleCode: m.Key, TitleArgs: m.Args}, Detail: detail}

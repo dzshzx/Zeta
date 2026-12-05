@@ -10,14 +10,9 @@ import (
 	"unicode"
 )
 
-// ApplyShell 处理用户在输入栏执行的命令（终端版的 !）：Claude Code 把它记成两条用户消息，
+// ApplyShellAt 处理用户在输入栏执行的命令（终端版的 !）：Claude Code 把它记成两条用户消息，
 // <bash-input>命令</bash-input> 和 <bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr><bash-exit-code>N</bash-exit-code>，
-// 这里画成单独一组里的一个命令步骤。不是这两种时返回 false。
-func (r *Reducer) ApplyShell(text string) bool {
-	return r.ApplyShellAt(text, 0)
-}
-
-// ApplyShellAt 同 ApplyShell，另带这条消息的时刻 at（Unix 毫秒，0 表示未知），用来记命令开始和结束时刻。
+// 这里画成单独一组里的一个命令步骤。at 是这条消息的时刻（Unix 毫秒，0 表示未知）。不是这两种时返回 false。
 func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 	text = strings.TrimSpace(text)
 	switch {

@@ -182,8 +182,6 @@ func TestResumedTaskRunsAgainAndOldFinishedOnesAreTrimmed(t *testing.T) {
 	if !reflect.DeepEqual(ids, []string{"b4", "b3"}) {
 		t.Errorf("清单是 %v，应为 [b4 b3]", ids)
 	}
-	eq(t, "清掉", b.ClearFinished(), true)
-	eq(t, "清单", len(b.Tasks()), 0)
 }
 
 // 叫停：stop_task 答错时撤掉「正在停止」，答成功时等后面的 task_updated。
@@ -210,9 +208,9 @@ func TestTerminalTextAndElapsed(t *testing.T) {
 	eq(t, "颜色", PlainTerminalText("\x1b[31mred\x1b[0m plain"), "red plain")
 	eq(t, "进度行", PlainTerminalText("10%\r50%\r100%\r\ndone"), "100%\ndone")
 	eq(t, "OSC", PlainTerminalText("\x1b]0;title\x07a\x1b]8;;x\x1b\\b"), "ab")
-	eq(t, "3 秒", FormatElapsed(3_400), "3 秒")
-	eq(t, "2 分", FormatElapsed(125_000), "2 分 05 秒")
-	eq(t, "1 小时", FormatElapsed(3_780_000), "1 小时 03 分")
+	eq(t, "3 秒", FormatElapsedIn("", 3_400), "3 秒")
+	eq(t, "2 分", FormatElapsedIn("", 125_000), "2 分 05 秒")
+	eq(t, "1 小时", FormatElapsedIn("", 3_780_000), "1 小时 03 分")
 	eq(t, "1 h", FormatElapsedIn("en", 3_780_000), "1 h 03 min")
 	eq(t, "2 min", FormatElapsedIn("en", 125_000), "2 min 05 s")
 }

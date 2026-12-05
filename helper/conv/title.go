@@ -126,7 +126,7 @@ var (
 	errRenameNoFile    = locales.Err("errRenameNoFile")
 )
 
-// rename 是用户给这个对话改名（conv.title、sessions.rename）：往会话记录里追加一行 custom-title，
+// rename 是用户给这个对话改名（sessions.rename）：往会话记录里追加一行 custom-title，
 // 写成了才换标题，返回实际写下的标题。这是用户起的名字，之后不再自动起标题。还没有会话号的（新对话没发过消息、分支还没发出第一条）
 // 没有会话记录可写，答出错，同 Kotlin 版只在会话列表里改名。
 //

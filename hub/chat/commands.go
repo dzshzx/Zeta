@@ -100,11 +100,6 @@ const (
 	PermissionsCommand = "permissions"
 )
 
-// SettingsCommands 是提示里列的那两条，说明按界面语言出。
-func SettingsCommands() []Command {
-	return SettingsCommandsFor("")
-}
-
 // SettingsCommandsFor 是对话所用工具 harness 的 /config 和 /permissions 的说明（工具名照工具描述）。
 func SettingsCommandsFor(harness string) []Command {
 	return []Command{

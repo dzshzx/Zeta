@@ -159,7 +159,7 @@ class ConversationEndTest {
         assertTrue(waitUntil { "after" in order })
         assertTrue("conv.end" in order)
 
-        Conversation(hub, cwd, null, "", historyFile = null).shutdown { order += "never opened" }
+        Conversation(hub, cwd, null, "").shutdown { order += "never opened" }
         assertTrue(waitUntil { "never opened" in order })
     }
 

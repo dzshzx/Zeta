@@ -389,11 +389,6 @@ func (v Conv) RestoreCode(ctx context.Context, r Restore) error {
 	return call(ctx, v.c, "conv.restore_code", p)
 }
 
-// SetTitle 改名（conv.title）：写进会话记录，之后不再自动起标题。还没有会话号时出错。
-func (v Conv) SetTitle(ctx context.Context, title string) error {
-	return call(ctx, v.c, "conv.title", v.p(params{"title": title}))
-}
-
 // ForkSpec 是 conv.fork 的参数。
 type ForkSpec struct {
 	// As 是新对话在这条连接上的名字，Last 是从这一项所在那一轮之后分支。

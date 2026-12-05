@@ -113,7 +113,8 @@ func TestHandleBashCommand(t *testing.T) {
 	b := newTestBridge(&out, &acpOut)
 	b.opts.cwd = t.TempDir()
 
-	b.handleBashCommand("u1", "echo hello-zeta")
+	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": "u1", "state": "started"})
+	b.runBashCommand("u1", "echo hello-zeta")
 
 	lines := decodeLines(t, &out)
 	if len(lines) < 3 {

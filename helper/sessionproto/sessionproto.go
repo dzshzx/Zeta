@@ -64,7 +64,7 @@ const (
 )
 
 // Occupancy 是 Zeta 之外占着一个会话的 Claude Code 进程的样子（终端里开着的，或另一个包托管的），「别处运行」卡片照它说话。
-// conv.occupant、sessions.occupant 的 result。
+// conv.occupant 的 result。
 type Occupancy struct {
 	// Status：没有别处的进程占着时为 null；有时是 StatusIdle、StatusWaiting、StatusBusy、StatusShell，
 	// 旧版 Claude Code 不报状态时是 StatusUnknown

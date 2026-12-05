@@ -59,7 +59,7 @@ func runSessionsCases(t *testing.T, cases []sessionsCase) {
 
 func TestSessionsMethods(t *testing.T) {
 	ctx := context.Background()
-	idle, stuck, window := sessionproto.StatusIdle, sessionproto.StatusStuck, "3"
+	stuck := sessionproto.StatusStuck
 	parts := []sessionproto.ExportPart{{Session: "a", Title: "甲", Markdown: "# 甲\n"}, {Session: "b", Title: "乙", Markdown: "# 乙\n"}}
 	runSessionsCases(t, []sessionsCase{
 		{"watch", func(cl *Client) (any, error) { return nil, cl.WatchSessions(ctx) },
@@ -96,9 +96,6 @@ func TestSessionsMethods(t *testing.T) {
 		{"thumbnail", func(cl *Client) (any, error) { return cl.SessionImage(ctx, "/p/s1.jsonl", "agy-artifact:a.png", 512) },
 			"sessions.image", `{"file":"/p/s1.jsonl","max_edge":512,"ref":"agy-artifact:a.png"}`, `{"media_type":"image/jpeg","data":"/9j/"}`,
 			Image{MediaType: "image/jpeg", Data: []byte{0xff, 0xd8, 0xff}}},
-		{"occupant", func(cl *Client) (any, error) { return cl.SessionOccupant(ctx, "s1") },
-			"sessions.occupant", `{"session":"s1"}`, `{"status":"idle","waiting_for":null,"hands_over":true}`,
-			sessionproto.Occupancy{Status: &idle, HandsOver: true}},
 		{"handoff", func(cl *Client) (any, error) { return cl.HandOffSession(ctx, "s1") },
 			"sessions.handoff", `{"session":"s1"}`, `{"handed":false,"status":"stuck"}`,
 			sessionproto.Handoff{Status: &stuck}},
@@ -106,12 +103,6 @@ func TestSessionsMethods(t *testing.T) {
 			"sessions.end", `{"session":"s1"}`, `{"ended":1}`, 1},
 		{"end elsewhere", func(cl *Client) (any, error) { return cl.EndElsewhere(ctx, "s1") },
 			"sessions.end_elsewhere", `{"session":"s1"}`, `{"ended":2}`, 2},
-		{"desk open", func(cl *Client) (any, error) { return cl.OpenDeskWindow(ctx, "s1") },
-			"sessions.desk_open", `{"session":"s1"}`, `{"window":"3"}`, &window},
-		{"desk open without tmux", func(cl *Client) (any, error) { return cl.OpenDeskWindow(ctx, "s1") },
-			"sessions.desk_open", `{"session":"s1"}`, `{"window":null}`, (*string)(nil)},
-		{"desk close", func(cl *Client) (any, error) { return cl.CloseDeskWindow(ctx, "s1") },
-			"sessions.desk_close", `{"session":"s1"}`, `{"closed":1}`, 1},
 	})
 }
 

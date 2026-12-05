@@ -1130,7 +1130,6 @@ class HubConversationBridge(
                 cwd = hub.defaultCwd(event.backend),
                 sessionId = sid,
                 title = event.title,
-                historyFile = null,
                 backend = event.backend,
                 harness = hub.defaultHarness(event.backend),
             )

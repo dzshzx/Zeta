@@ -1819,14 +1819,6 @@ func (b *bridge) runClear(uuid string) {
 	})
 }
 
-func (b *bridge) handleBashCommand(uuid, command string) {
-	b.runOnLoop(func() {
-		b.prompted = true
-		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
-	})
-	b.runBashCommand(uuid, command)
-}
-
 func (b *bridge) runBashCommand(uuid, command string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()

@@ -32,8 +32,7 @@ class PhoneCallInFlightTest {
     fun onlyACallInFlightCounts() {
         val hub = Fixtures.readyHub(app)
         FakeCore().install(hub)
-        val chat =
-            Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        val chat = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
         hub.park(chat)
         chat.send("先问一句")
         assertTrue(chat.busy)
