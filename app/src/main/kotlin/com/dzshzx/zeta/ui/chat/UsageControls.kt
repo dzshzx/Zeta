@@ -37,9 +37,12 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -165,7 +168,7 @@ private fun ContextRing(fraction: Float?, color: Color) {
     }
 }
 
-/** 用量统计：订阅额度（[quota]）、上下文占用、本对话累计、各轮明细，底部是一键压缩。Miuix 的对话框，要在它的 Scaffold 里才显示。 */
+/** 用量统计：订阅额度（[quota]）、上下文占用、本对话累计、各轮明细，底部是一键压缩。 */
 @Composable
 fun UsageDialog(
     visible: Boolean,
@@ -177,19 +180,10 @@ fun UsageDialog(
     modelLabel: () -> String? = { usage.model },
     quota: (@Composable () -> Unit)? = null,
 ) {
-    ConfirmDialog(
+    PageBottomSheet(
         show = visible,
-        title = Strings.composerUsageTitle(),
-        summary = null,
-        confirmText = Strings.composerCompact(),
-        // 还没有上下文的数（一轮都没答完）时没有可压缩的
-        confirmEnabled = canCompact && usage.contextTokens != null,
-        cancelText = Strings.composerClose(),
-        onConfirm = {
-            onDismissRequest()
-            onCompact()
-        },
         onDismissRequest = onDismissRequest,
+        title = Strings.composerUsageTitle(),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
@@ -199,6 +193,19 @@ fun UsageDialog(
             TotalsSection(usage, skippedHistory)
             if (usage.turns.isNotEmpty()) TurnsSection(usage)
         }
+        ButtonBar(
+            ButtonBarAction(Strings.composerClose(), onClick = onDismissRequest),
+            ButtonBarAction(
+                Strings.composerCompact(),
+                // 还没有上下文的数（一轮都没答完）时没有可压缩的
+                enabled = canCompact && usage.contextTokens != null,
+                role = ButtonRole.Primary,
+                onClick = {
+                    onDismissRequest()
+                    onCompact()
+                },
+            ),
+        )
     }
 }
 

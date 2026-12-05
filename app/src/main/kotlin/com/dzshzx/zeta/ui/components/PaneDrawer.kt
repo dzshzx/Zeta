@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -22,6 +23,8 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -183,6 +186,23 @@ private const val ScrimMaxAlpha = 0.16f
 
 /** 聊天页左缘那道影子的宽度。 */
 private val PaneShadowWidth = 20.dp
+
+/** 抽屉完全推开时聊天页左侧圆角半径。 */
+private val PaneStageMaxCorner = 26.dp
+
+/** 抽屉打开过程中给聊天页左侧加柔和圆角裁切（随打开进度从 0 插值到 [PaneStageMaxCorner]），合上时保持直角不裁切。进度只在图形层更新时读，不触发重组。 */
+internal fun Modifier.paneStageClip(progress: () -> Float): Modifier = graphicsLayer {
+    val p = progress()
+    if (p > 0f) {
+        val radius = PaneStageMaxCorner.toPx() * p
+        clip = true
+        shape =
+            RoundedCornerShape(topStart = radius, topEnd = 0f, bottomEnd = 0f, bottomStart = radius)
+    } else {
+        clip = false
+        shape = RectangleShape
+    }
+}
 
 /** 画在聊天页上面的两层，都随打开进度 p 变：铺满的黑色遮罩（透明度 0.16 × p），和从左缘往右淡出的影子（整体透明度乘 p），看起来像侧栏投在聊天页上的影子。 进度只在绘制时读。 */
 internal fun Modifier.paneScrim(progress: () -> Float): Modifier = drawWithCache {

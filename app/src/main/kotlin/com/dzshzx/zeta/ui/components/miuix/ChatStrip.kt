@@ -35,10 +35,11 @@ import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberLineHeight
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 输入卡片上方那一叠条的形状：比输入卡片小一档。 */
-private val ChatStripShape = SquircleShape(ZetaCorner.XL)
+private val ChatStripShape = GlassShape(ZetaCorner.XL)
 
 /** 条里内容的左缘。条内列表行、分隔线都对齐到这里。 */
 private val ChatStripStart = 14.dp
@@ -51,7 +52,7 @@ private val ChatStripLine = 32.dp
 
 /**
  * 输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕）：一行 [content]，给了 [onClick] 时整行可点。[below] 是这一行下面点开的清单， 用
- * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。表面和输入卡片一样是浮层这一档（[floatSurface]）。
+ * [ChatStripList]。[headerModifier] 加在那一行上（比如给整行一句读屏说明）。毛玻璃开启时为玻璃浮层，否则退回 [floatSurface]。
  */
 @Composable
 fun ChatStrip(
@@ -62,7 +63,7 @@ fun ChatStrip(
     below: (@Composable ColumnScope.() -> Unit)? = null,
     content: @Composable RowScope.() -> Unit,
 ) {
-    Column(modifier = modifier.fillMaxWidth().chatPanelSurface(ChatStripShape)) {
+    Column(modifier = modifier.fillMaxWidth().chatPanelSurface(ChatStripShape, glass = true)) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()

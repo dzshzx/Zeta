@@ -35,7 +35,9 @@ class BrowserBackHandlerTest : ShotTest() {
         }
         settle(400)
 
-        // 聚焦地址栏进入编辑态（两边的后退/刷新按钮会收起）
+        // 点击顶栏地址提示进入编辑态（底栏收起、地址输入框展开并聚焦）
+        compose.onNodeWithText(Strings.browserAddressHint()).performClick()
+        settle(400)
         compose.onNode(hasSetTextAction()).requestFocus()
         settle(400)
         compose.onNodeWithContentDescription(Strings.browserReload()).assertDoesNotExist()

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color as AndroidColor
+import android.net.Uri
 import android.os.Bundle
 import android.view.MotionEvent
 import android.widget.FrameLayout
@@ -12,8 +13,12 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,8 +35,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -45,15 +50,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -64,24 +76,32 @@ import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.FoldHorizontalEnter
-import com.dzshzx.zeta.ui.components.FoldHorizontalExit
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
+import com.dzshzx.zeta.ui.components.miuix.BottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -138,20 +158,22 @@ internal fun BrowserScreen(
     val colors = MiuixTheme.colorScheme
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val pageBackdrop = rememberPageBackdrop()
     var address by remember { mutableStateOf(TextFieldValue("")) }
     var editing by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     val url = AgentBrowser.url
+    val host = BrowserUrls.host(url).ifEmpty { url.takeIf { it != "about:blank" }.orEmpty() }
+
+    fun cancelEdit() {
+        focus.clearFocus(force = true)
+        keyboard?.hide()
+        editing = false
+    }
 
     // 放在外层弹窗之前，避免抢占弹窗和菜单的返回拦截
     BackHandler(enabled = editing || canGoBack) {
-        if (editing) {
-            focus.clearFocus(force = true)
-            keyboard?.hide()
-            editing = false
-        } else {
-            onGoBack()
-        }
+        if (editing) cancelEdit() else onGoBack()
     }
 
     // 编辑时显示完整网址并全选，平时只显示主机名
@@ -159,178 +181,339 @@ internal fun BrowserScreen(
         if (editing) address = TextFieldValue(url, TextRange(0, url.length))
     }
     LaunchedEffect(url, editing) {
-        if (!editing)
-            address =
-                TextFieldValue(
-                    BrowserUrls.host(url).ifEmpty { url.takeIf { it != "about:blank" }.orEmpty() },
-                )
+        if (!editing) address = TextFieldValue(host)
     }
 
     fun go() {
         val input = address.text.trim()
         if (input.isEmpty()) return
-        val problem =
-            AgentBrowser.navigateByUser(context, if (input == BrowserUrls.host(url)) url else input)
+        val target = if (input == BrowserUrls.host(url)) url else input
+        val problem = AgentBrowser.navigateByUser(context, target)
         if (problem != null) {
             context.showToast(problem, long = true)
             return
         }
         // 页面开始加载时 WebView 会抢走 View 焦点，Compose 这边的焦点不一定跟着变：显式退出编辑
-        focus.clearFocus(force = true)
-        keyboard?.hide()
-        editing = false
+        cancelEdit()
         address = TextFieldValue(BrowserUrls.host(AgentBrowser.url).ifEmpty { input })
     }
 
-    BrowserScaffold {
-        Column(
-            modifier =
-                Modifier.fillMaxSize()
-                    .background(colors.surface)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
-                        ),
-                    )
-                    .windowInsetsPadding(
-                        WindowInsets.ime
-                            .union(WindowInsets.navigationBars)
-                            .only(WindowInsetsSides.Bottom),
-                    ),
-        ) {
-            BrowserToolbar(
+    Scaffold(
+        containerColor = colors.surface,
+        contentWindowInsets = WindowInsets(0),
+        topBar = {
+            BrowserTopBar(
+                pageBackdrop = pageBackdrop,
                 editing = editing,
+                host = host,
                 address = address,
-                onAddressChange = { address = it },
                 secure = url.startsWith("https://"),
-                onFocusChange = { editing = it },
+                onStartEdit = { editing = true },
+                onAddressChange = { address = it },
                 onGo = ::go,
+                onCancelEdit = ::cancelEdit,
                 onExit = onExit,
                 onClearData = { confirmClear = true },
             )
-            LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
-            BrowserPage(Modifier.weight(1f).fillMaxWidth())
-        }
-        ConfirmDialog(
-            show = confirmClear,
-            title = Strings.browserClearData(),
-            summary = Strings.browserClearDataSummary(),
-            confirmText = Strings.browserClear(),
-            destructive = true,
-            onConfirm = {
-                confirmClear = false
-                AgentBrowser.clearDataByUser(context) {
-                    context.showToast(Strings.browserCleared())
+        },
+    ) { innerPadding ->
+        Box(Modifier.fillMaxSize().background(colors.surface)) {
+            Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop)) {
+                BrowserPage(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal),
+                            )
+                            .windowInsetsPadding(WindowInsets.ime.only(WindowInsetsSides.Bottom)),
+                )
+            }
+            PageBlurHost(pageBackdrop) {
+                AnimatedVisibility(
+                    visible = !editing,
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    BrowserBottomOverlay(
+                        canGoBack = canGoBack,
+                        onGoBack = onGoBack,
+                        url = url,
+                    )
                 }
-            },
-            onDismissRequest = { confirmClear = false },
-        )
+                ConfirmDialog(
+                    show = confirmClear,
+                    title = Strings.browserClearData(),
+                    summary = Strings.browserClearDataSummary(),
+                    confirmText = Strings.browserClear(),
+                    destructive = true,
+                    onConfirm = {
+                        confirmClear = false
+                        AgentBrowser.clearDataByUser(context) {
+                            context.showToast(Strings.browserCleared())
+                        }
+                    },
+                    onDismissRequest = { confirmClear = false },
+                )
+            }
+        }
     }
 }
 
-/** 顶上的工具栏：后退前进、地址栏、刷新和菜单；编辑地址时两边的按钮收起来。 */
+/** 玻璃顶栏：左侧关闭圆钮、居中域名（点击切为地址输入框）、右侧更多菜单圆钮，底部附加载进度条。 */
 @Composable
-private fun BrowserToolbar(
+private fun BrowserTopBar(
+    pageBackdrop: PageLayerBackdrop?,
     editing: Boolean,
+    host: String,
     address: TextFieldValue,
-    onAddressChange: (TextFieldValue) -> Unit,
     secure: Boolean,
-    onFocusChange: (Boolean) -> Unit,
+    onStartEdit: () -> Unit,
+    onAddressChange: (TextFieldValue) -> Unit,
     onGo: () -> Unit,
+    onCancelEdit: () -> Unit,
     onExit: () -> Unit,
     onClearData: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        AnimatedVisibility(
-            visible = !editing,
-            enter = FoldHorizontalEnter,
-            exit = FoldHorizontalExit,
-        ) {
-            BackForwardButtons(onExit)
-        }
-        TextField(
-            value = address,
-            onValueChange = onAddressChange,
-            modifier =
-                Modifier.weight(1f).padding(horizontal = 4.dp).onFocusChanged {
-                    onFocusChange(it.hasFocus)
-                },
-            label = Strings.browserAddressHint(),
-            compact = true,
-            leadingIcon = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
-            showClearButton = editing,
-            singleLine = true,
-            keyboardOptions =
-                KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-            keyboardActions = KeyboardActions(onGo = { onGo() }),
-        )
-        AnimatedVisibility(
-            visible = !editing,
-            enter = FoldHorizontalEnter,
-            exit = FoldHorizontalExit,
-        ) {
-            ReloadOrStopButton()
-        }
-        TopBarMoreMenu(
-            listOf(
-                MenuEntry(
-                    items =
-                        listOf(
-                            MenuItem(
-                                text = Strings.browserClearData(),
-                                onClick = onClearData,
+    PageTopBar(
+        title = "",
+        isContentScrolled = true,
+        backdrop = pageBackdrop,
+        centeredTitle = true,
+        navigationIcon = {
+            IconActionButton(
+                icon = MiuixSymbolIcons.Close1,
+                contentDescription = Strings.browserClose(),
+                onClick = if (editing) onCancelEdit else onExit,
+            )
+        },
+        actions = {
+            TopBarMoreMenu(
+                listOf(
+                    MenuEntry(
+                        items =
+                            listOf(
+                                MenuItem(
+                                    text = Strings.browserClearData(),
+                                    onClick = onClearData,
+                                ),
                             ),
-                        ),
+                    ),
                 ),
-            ),
+            )
+        },
+        bottomContent = {
+            LoadingLine(visible = AgentBrowser.loading, progress = AgentBrowser.progress)
+        },
+        titleContent = {
+            BrowserAddressTitle(
+                editing = editing,
+                host = host,
+                address = address,
+                secure = secure,
+                onStartEdit = onStartEdit,
+                onAddressChange = onAddressChange,
+                onGo = onGo,
+                onCancelEdit = onCancelEdit,
+            )
+        },
+    )
+}
+
+/** 顶栏中间的域名显示与地址编辑切换。 */
+@Composable
+private fun BrowserAddressTitle(
+    editing: Boolean,
+    host: String,
+    address: TextFieldValue,
+    secure: Boolean,
+    onStartEdit: () -> Unit,
+    onAddressChange: (TextFieldValue) -> Unit,
+    onGo: () -> Unit,
+    onCancelEdit: () -> Unit,
+) {
+    if (editing) {
+        BrowserAddressInput(
+            address = address,
+            secure = secure,
+            onAddressChange = onAddressChange,
+            onGo = onGo,
+            onCancelEdit = onCancelEdit,
+        )
+        return
+    }
+    val colors = MiuixTheme.colorScheme
+    val display = host.ifEmpty { Strings.browserAddressHint() }
+    Box(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(CircleShape)
+                .clickable(
+                    role = Role.Button,
+                    onClickLabel = Strings.browserAddressHint(),
+                    onClick = onStartEdit,
+                )
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = display,
+            style = MiuixTheme.textStyles.title3,
+            fontWeight = FontWeight.SemiBold,
+            color = if (host.isNotEmpty()) colors.onBackground else colors.onSurfaceVariantSummary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
         )
     }
 }
 
-/** 后退（没有可退的就关掉浏览器）和前进。 */
+/** 编辑态地址输入框：进入后自动聚焦，回车跳转，失焦自动退出编辑。 */
 @Composable
-private fun BackForwardButtons(onExit: () -> Unit) {
-    Row {
-        FlatIconButton(
-            icon = MiuixSymbolIcons.Back,
-            contentDescription =
-                if (AgentBrowser.canGoBack) Strings.browserBack() else Strings.browserClose(),
-            size = IconButtonSize.Large,
-            onClick = {
-                if (AgentBrowser.canGoBack) AgentBrowser.backByUser() else onExit()
+private fun BrowserAddressInput(
+    address: TextFieldValue,
+    secure: Boolean,
+    onAddressChange: (TextFieldValue) -> Unit,
+    onGo: () -> Unit,
+    onCancelEdit: () -> Unit,
+) {
+    val focusRequester = remember { FocusRequester() }
+    var hadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { focusRequester.requestFocus() }
+    TextField(
+        value = address,
+        onValueChange = onAddressChange,
+        modifier =
+            Modifier.fillMaxWidth().focusRequester(focusRequester).onFocusChanged { state ->
+                if (state.hasFocus) {
+                    hadFocus = true
+                } else if (hadFocus) {
+                    onCancelEdit()
+                }
             },
-        )
-        // Miuix 的 Forward 是转发图标，不是前进箭头：用后退箭头左右翻过来，两个箭头一个样式
-        FlatIconButton(
-            icon = MiuixSymbolIcons.Back,
-            contentDescription = Strings.browserForward(),
-            size = IconButtonSize.Large,
-            iconModifier = Modifier.graphicsLayer { scaleX = -1f },
-            enabled = AgentBrowser.canGoForward,
+        label = Strings.browserAddressHint(),
+        compact = true,
+        leadingIcon = if (secure) MiuixSymbolIcons.Lock else ZetaIcons.Globe,
+        showClearButton = true,
+        singleLine = true,
+        keyboardOptions =
+            KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
+        keyboardActions = KeyboardActions(onGo = { onGo() }),
+    )
+}
+
+/** 底部浮层：接管状态胶囊叠在玻璃导航栏上方。 */
+@Composable
+private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
+    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        StatusPill(Modifier.padding(horizontal = 16.dp).padding(bottom = 10.dp))
+        BrowserBottomBar(canGoBack = canGoBack, onGoBack = onGoBack, url = url)
+    }
+}
+
+/** 底部悬浮玻璃导航栏：左侧圆形玻璃后退钮，右侧三合一玻璃胶囊（前进、刷新/停止、外部打开）。 */
+@Composable
+private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
+    val backdrop = LocalPageBackdrop.current
+    val glass = backdrop?.let { rememberBottomBarGlass(it) }
+    val surface = MiuixTheme.colorScheme.surface
+    val fallbackScrim =
+        remember(surface) {
+            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f)))
+        }
+    Box(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier.align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .then(
+                    if (glass != null) Modifier.bottomBarGlass(glass)
+                    else Modifier.background(fallbackScrim),
+                ),
         ) {
-            AgentBrowser.forwardByUser()
+            Column {
+                Spacer(Modifier.height(BottomBarBandHeight))
+                Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.navigationBars))
+            }
+        }
+        Row(
+            modifier =
+                Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                        ),
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconActionButton(
+                icon = MiuixSymbolIcons.ChevronBackward,
+                contentDescription = Strings.browserBack(),
+                enabled = canGoBack,
+                glass = true,
+                backdrop = glass?.buttons,
+                onClick = onGoBack,
+            )
+            BrowserActionPill(url = url, glass = glass)
         }
     }
 }
 
-/** 加载中是停止，否则是刷新。 */
+/** 底栏右侧三合一玻璃胶囊：前进、刷新/停止、外部浏览器打开。 */
 @Composable
-private fun ReloadOrStopButton() {
-    FlatIconButton(
-        icon = if (AgentBrowser.loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
-        contentDescription =
-            if (AgentBrowser.loading) Strings.browserStop() else Strings.browserReload(),
-        size = IconButtonSize.Large,
-        enabled = AgentBrowser.hasPage(),
+private fun BrowserActionPill(url: String, glass: BottomBarGlass?) {
+    val context = LocalContext.current
+    val loading = AgentBrowser.loading
+    val hasPage = AgentBrowser.hasPage()
+    GlassActionPillGroup(
+        backdrop = glass?.buttons,
+        cornerRadius = BrowserBarPillHeight / 2,
     ) {
-        AgentBrowser.reloadOrStopByUser()
+        Row(
+            modifier =
+                Modifier.height(BrowserBarPillHeight)
+                    .padding(horizontal = (BrowserBarPillHeight - IconButtonSize.Large.box) / 2),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlatIconButton(
+                icon = MiuixSymbolIcons.ChevronForward,
+                contentDescription = Strings.browserForward(),
+                size = IconButtonSize.Large,
+                enabled = AgentBrowser.canGoForward,
+                onClick = AgentBrowser::forwardByUser,
+            )
+            FlatIconButton(
+                icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
+                contentDescription =
+                    if (loading) Strings.browserStop() else Strings.browserReload(),
+                size = IconButtonSize.Large,
+                enabled = hasPage,
+                onClick = AgentBrowser::reloadOrStopByUser,
+            )
+            FlatIconButton(
+                icon = ZetaIcons.Globe,
+                contentDescription = Strings.browserViewInBrowser(),
+                size = IconButtonSize.Large,
+                enabled = hasPage && url.isNotBlank(),
+                onClick = { openExternalBrowser(context, url) },
+            )
+        }
     }
 }
 
-/** 放 WebView 的区域：没有页面时的提示，浮在底部的状态条。 */
+private val BrowserBarPillHeight = 44.dp
+
+private fun openExternalBrowser(context: Context, url: String) {
+    val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return
+    val intent = Intent(Intent.ACTION_VIEW, parsed).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { context.startActivity(intent) }
+}
+
+/** 放 WebView 的区域：没有页面时显示空提示。 */
 @Composable
 private fun BrowserPage(modifier: Modifier) {
     Box(modifier) {
@@ -342,32 +525,10 @@ private fun BrowserPage(modifier: Modifier) {
         if (!AgentBrowser.hasPage() && !AgentBrowser.loading) {
             PageMessage(message = Strings.browserEmpty())
         }
-        // 浮在页面上，不挤占 WebView 的高度（挤占会让网页的视口忽大忽小、重新排版）
-        StatusPill(
-            Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 12.dp),
-        )
     }
 }
 
-/**
- * 浏览器页的 Miuix 骨架：菜单和对话框画在 Scaffold 的弹窗层里，没有它就弹不出来。 工具栏是自己的，不用
- * [com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold] 的顶栏；
- * 照它把页面录成背景图（[com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop]），菜单和对话框拿它做毛玻璃。系统栏和键盘的留白由内容自己处理。
- */
-@Composable
-private fun BrowserScaffold(content: @Composable () -> Unit) {
-    val pageBackdrop = rememberPageBackdrop()
-    Scaffold(
-        containerColor = MiuixTheme.colorScheme.surface,
-        contentWindowInsets = WindowInsets(0),
-    ) {
-        Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop)) {
-            PageBlurHost(pageBackdrop, content)
-        }
-    }
-}
-
-/** 浮在页面底部的提示：接管时说 Claude 在等并带“交还”，Claude 操作时说它在做什么。 */
+/** 浮在底栏上方的提示：接管时说 Claude 在等并带“交还”，Claude 操作时说它在做什么。 */
 @Composable
 private fun StatusPill(modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
@@ -378,7 +539,7 @@ private fun StatusPill(modifier: Modifier = Modifier) {
         modifier =
             modifier
                 .fillMaxWidth()
-                .floatSurface(CircleShape, elevation = 8.dp)
+                .glassFloatSurface(cornerRadius = ZetaCorner.XXL)
                 .padding(start = 16.dp, end = 6.dp)
                 .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,

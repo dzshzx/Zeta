@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -9,7 +8,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.ClaudeRelay
@@ -21,16 +19,18 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.ButtonBar
-import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.PageDialog
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.rememberJsonState
+import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
 
 /** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
@@ -349,30 +349,33 @@ private fun ModelPicker(
     onPick: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    PageDialog(
+    val shown = rememberRetained(models)
+    PageBottomSheet(
         show = models != null,
         onDismissRequest = onDismiss,
         title = Strings.relayPickModel(),
-        customContent = {
-            Column(Modifier.fillMaxWidth()) {
-                DialogOptionRow(
-                    title = Strings.relayModelHint(),
-                    checked = current.isBlank(),
-                    onCheckedChange = { onPick("") },
-                )
-                models.orEmpty().forEach { model ->
-                    DialogOptionRow(
-                        title = model.title,
-                        summary = model.id.takeIf { it != model.title },
-                        checked = model.id == current,
-                        onCheckedChange = { onPick(model.id) },
-                    )
-                }
-            }
+        endAction = {
+            IconActionButton(
+                MiuixSymbolIcons.Close1,
+                Strings.commonCancel(),
+                onClick = onDismiss,
+            )
         },
     ) {
-        ButtonBar(
-            ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-        )
+        GlassSectionCard {
+            DialogOptionRow(
+                title = Strings.relayModelHint(),
+                checked = current.isBlank(),
+                onCheckedChange = { onPick("") },
+            )
+            shown.orEmpty().forEach { model ->
+                DialogOptionRow(
+                    title = model.title,
+                    summary = model.id.takeIf { it != model.title },
+                    checked = model.id == current,
+                    onCheckedChange = { onPick(model.id) },
+                )
+            }
+        }
     }
 }
