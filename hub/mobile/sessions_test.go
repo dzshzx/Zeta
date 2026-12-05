@@ -43,9 +43,6 @@ func TestSessionOps(t *testing.T) {
 		t.Fatalf("sessions 没照 rank 排或缺少 session_link：%+v", st.Sessions)
 	}
 	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
-	if !call[map[string]bool](t, c, "canmove", move)["ok"] {
-		t.Fatal("s2 拖到 s1 上面应当能挪")
-	}
 	call[map[string]bool](t, c, "move", move)
 	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" {
 		t.Fatalf("move 后推来的列表没照新位置排：%+v", after.Sessions)

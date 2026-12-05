@@ -1,0 +1,160 @@
+package com.dzshzx.zeta.core
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** 测试往返校验用：把 [ChatItem] 写回与 Go 核心同字段名的 JSON（`ChatItemJsonTest`）。 */
+internal fun chatItemJson(item: ChatItem): JsonObject =
+    when (item) {
+        is UserItem ->
+            buildJsonObject {
+                put("kind", "user")
+                put("id", item.id)
+                put("text", item.text)
+                put("images", JsonArray(item.images.map(::imageRefJson)))
+                put("files", JsonArray(item.files.map(::JsonPrimitive)))
+                put("uuid", item.uuid)
+                put("rewindable", item.rewindable)
+                put("forkable", item.forkable)
+                put("round_last", item.roundLast)
+                put("peer", item.peer)
+            }
+        is AnswerItem ->
+            buildJsonObject {
+                put("kind", "answer")
+                put("id", item.id)
+                put("text", item.text)
+                put("streaming", item.streaming)
+            }
+        is ThoughtItem ->
+            buildJsonObject {
+                put("kind", "thought")
+                put("id", item.id)
+                put("text", item.text)
+                put("streaming", item.streaming)
+            }
+        is NoticeItem ->
+            buildJsonObject {
+                put("kind", "notice")
+                put("id", item.id)
+                put("text", item.text)
+                put("error", item.error)
+                put("code", item.code)
+                put("args", item.args ?: JsonNull)
+            }
+        is WorkItem ->
+            buildJsonObject {
+                put("kind", "work")
+                put("id", item.id)
+                put("steps", JsonArray(item.steps.map(::workStepJson)))
+            }
+    }
+
+private fun workStepJson(step: WorkStep): JsonObject =
+    when (step) {
+        is ThinkingStep ->
+            buildJsonObject {
+                put("kind", "thinking")
+                put("id", step.id)
+                put("text", step.text)
+                put("running", step.running)
+                put("seconds", step.seconds)
+            }
+        is ToolStep -> toolStepJson(step)
+    }
+
+private fun toolStepJson(step: ToolStep): JsonObject = buildJsonObject {
+    put("kind", "tool")
+    put("id", step.id)
+    put("name", step.name)
+    put("input", step.input ?: JsonNull)
+    put("status", step.status.name.lowercase())
+    put("result", step.result)
+    put("images", JsonArray(step.images.map(::imageRefJson)))
+    put("diff", step.diff?.let(::fileDiffJson) ?: JsonNull)
+    if (step.clipped) put("clipped", true)
+    if (step.subagent) put("subagent", true)
+    if (step.startedAt > 0L) put("started_at", step.startedAt)
+    if (step.endedAt > 0L) put("ended_at", step.endedAt)
+    if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
+    step.resultArgs?.let { put("result_args", it) }
+    putLook(step.look)
+}
+
+private fun JsonObjectBuilder.putLook(look: ToolLook) {
+    if (look.icon.isNotEmpty()) put("icon", look.icon)
+    if (look.title.isNotEmpty()) put("title", look.title)
+    if (look.titleCode.isNotEmpty()) put("title_code", look.titleCode)
+    look.titleArgs?.let { put("title_args", it) }
+    if (look.phoneTool.isNotEmpty()) put("phone_tool", look.phoneTool)
+    look.phoneArgs?.let { put("phone_args", it) }
+    if (look.path.isNotEmpty()) put("path", look.path)
+}
+
+private fun imageRefJson(image: ImageRef): JsonObject {
+    val extra =
+        listOfNotNull(
+            image.original?.let { "original" to JsonPrimitive(it) },
+            image.readFrom?.let { "read_from" to JsonPrimitive(it) },
+        )
+    return JsonObject(imageRefBody(image) + extra)
+}
+
+private fun imageRefBody(image: ImageRef): JsonObject =
+    when (image) {
+        is InlineImage ->
+            buildJsonObject {
+                put("kind", "inline")
+                put("key", image.key)
+                put("data", image.base64)
+            }
+        is CoreImage ->
+            buildJsonObject {
+                put("kind", "inline")
+                put("key", image.image)
+                put("data", "")
+            }
+        is SessionImage ->
+            buildJsonObject {
+                put("kind", "session")
+                put("file", image.file)
+                put("ref", image.ref)
+            }
+        is FileImage ->
+            buildJsonObject {
+                put("kind", "file")
+                put("path", image.path)
+            }
+        is RemoteImage ->
+            buildJsonObject {
+                put("kind", "remote")
+                put("url", image.url)
+            }
+    }
+
+private fun fileDiffJson(diff: FileDiff): JsonObject = buildJsonObject {
+    put("path", diff.path)
+    put("created", diff.created)
+    put("overwrite", diff.overwrite)
+    put("numbered", diff.numbered)
+    put("truncated", diff.truncated)
+    put("replace_all", diff.replaceAll)
+    put("hunks", JsonArray(diff.hunks.map { JsonObject(mapOf("lines" to diffLinesJson(it))) }))
+}
+
+private fun diffLinesJson(hunk: DiffHunk): JsonArray =
+    JsonArray(
+        hunk.lines.map { line ->
+            buildJsonObject {
+                put("kind", line.kind.name.lowercase())
+                put("text", line.text)
+                put("old", line.oldLine)
+                put("new", line.newLine)
+            }
+        },
+    )

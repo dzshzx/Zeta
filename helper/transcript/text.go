@@ -164,11 +164,6 @@ func attachedHeader(line string) (string, bool) {
 	return body, true
 }
 
-// parsePatch 读改文件的工具的结构化结果：Created 是 Write 新建了文件，Hunks 来自 structuredPatch。不是改文件的工具时为 nil。
-func parsePatch(result *ToolUseResult) *Patch {
-	return ParsePatch(result)
-}
-
 // imageSuffixes 是当作图片文件的扩展名（同客户端认图片的那份）。
 var imageSuffixes = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true, ".bmp": true, ".heic": true, ".avif": true}
 

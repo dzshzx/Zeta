@@ -410,7 +410,7 @@ func (s *server) handleCall(r request) {
 		s.sendReply(r.ID, nil, errors.New("core not initialized"))
 		return
 	}
-	method := cmp.Or(r.Call, r.Name)
+	method := r.Call
 	if method == "" {
 		s.sendReply(r.ID, nil, errors.New("missing call method"))
 		return

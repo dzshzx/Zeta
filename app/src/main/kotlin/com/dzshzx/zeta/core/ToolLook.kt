@@ -6,8 +6,6 @@ import com.dzshzx.zeta.i18n.coreSaid
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
-import kotlinx.serialization.json.put
 
 /**
  * 一次工具调用的样子，核心按工具名和参数算好、随工具步骤和工具确认下发（docs/core.md「工具调用的样子」，helper/transcript 的
@@ -49,17 +47,6 @@ data class ToolLook(
                 path = o.str("path").orEmpty(),
             )
     }
-}
-
-/** 写进工具步骤的 JSON，只写有的字段（同 Go 一侧省掉零值）。 */
-internal fun JsonObjectBuilder.putLook(look: ToolLook) {
-    if (look.icon.isNotEmpty()) put("icon", look.icon)
-    if (look.title.isNotEmpty()) put("title", look.title)
-    if (look.titleCode.isNotEmpty()) put("title_code", look.titleCode)
-    look.titleArgs?.let { put("title_args", it) }
-    if (look.phoneTool.isNotEmpty()) put("phone_tool", look.phoneTool)
-    look.phoneArgs?.let { put("phone_args", it) }
-    if (look.path.isNotEmpty()) put("path", look.path)
 }
 
 /**

@@ -1185,9 +1185,6 @@ func init() {
 	}) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSandbox(ctx, p.Sandbox) }, nil
 	})
-	convBlocking("chat.artifacts", coreTimeout, func(ctx context.Context, conv *chat.Conversation, _ none) (any, error) {
-		return conv.Artifacts(ctx)
-	})
 	convBlocking("chat.artifact_read", coreTimeout, func(ctx context.Context, conv *chat.Conversation, p struct {
 		Name string `json:"name"`
 	}) (any, error) {

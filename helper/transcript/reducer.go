@@ -358,7 +358,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 	var patch *Patch
 	var agent string
 	if countResults(blocks) == 1 {
-		patch = parsePatch(opts.Result)
+		patch = ParsePatch(opts.Result)
 		if opts.Result != nil {
 			agent = opts.Result.AgentID
 		}

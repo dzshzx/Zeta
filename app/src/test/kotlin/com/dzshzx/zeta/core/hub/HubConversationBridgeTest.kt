@@ -130,7 +130,6 @@ class HubConversationBridgeTest {
     }
 
     private class FakePhoneSession(val calls: CopyOnWriteArrayList<String>) : PhoneSession {
-        override val mcpConfig: String = PhoneTools.MCP_CONFIG
         override var unattended: Unattended? = null
         override val agentDisplayApp: String? = null
 

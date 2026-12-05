@@ -371,8 +371,6 @@ internal constructor(
         )
     }
 
-    override val clientHint: String = clientHint("a chat app on their Android phone", "tap")
-
     override fun toast(text: String, long: Boolean) = app.showToast(text, long)
 
     /** Linux 环境：检查、安装、维护、SSH、Claude 账号的登录状态。 */

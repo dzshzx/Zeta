@@ -143,7 +143,7 @@ func longConversation(prefix string, n int) []items.Item {
 
 // newTester 在无窗口的测试窗里画 ch；不要动画，排版每次一样。
 func newTester(ch *Chat, w, h int, dark bool) *ui.Tester {
-	// 和窗口里一样用 COUI 的主题
+	// 和窗口里一样使用 widget 主题
 	view := func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {

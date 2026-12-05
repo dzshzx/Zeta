@@ -77,9 +77,6 @@ class PhoneTools(
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
     private val onChanged: () -> Unit = {},
 ) : PhoneSession {
-    override val mcpConfig: String
-        get() = MCP_CONFIG
-
     /** 这个对话正在跑的无人值守后台运行（定时任务、通知触发），随 Conversation.unattended 一起挂上、摘掉。随每次调用交给工具组（[CallContext]）。 */
     @Volatile override var unattended: Unattended? = null
 

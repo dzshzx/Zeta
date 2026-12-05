@@ -194,10 +194,6 @@ func init() {
 		c.hub.SetSort(settings.SessionSort(p.Sort))
 		return ok, nil
 	})
-	reading("canmove", func(c *Core, p moveParams) (any, error) {
-		s, t, err := c.pair(p)
-		return OKReply{OK: err == nil && c.hub.CanMove(s, t, p.Below)}, nil
-	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {
 		s, t, err := c.pair(p)
 		if err != nil {

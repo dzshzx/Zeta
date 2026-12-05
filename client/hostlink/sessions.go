@@ -23,8 +23,7 @@ type Session struct {
 	External    bool    `json:"external"` // 正被 Zeta 之外的 Claude Code 进程占着（比如终端里开着）
 	Archived    bool    `json:"archived"`
 	Pinned      bool    `json:"pinned"` // 置顶了（标记在那台的核心里，sessions.pin）
-	// Ended：没有活着的 Claude Code 进程登记着它（核心给的 live 为假）。核心比客户端旧、没给 live 时，
-	// 和客户端自己拼的会话一样是零值，当作还在运行。
+	// Ended：没有活着的进程登记着它（核心给的 live 为假）。客户端本地构造的会话默认为零值（未结束）。
 	Ended   bool   `json:"-"`
 	Backend string `json:"-"` // 在哪台设备上，读的一方填
 }
