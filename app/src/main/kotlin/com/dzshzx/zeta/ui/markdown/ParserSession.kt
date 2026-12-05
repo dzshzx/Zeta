@@ -35,10 +35,11 @@ class StreamingGfmParserSession {
         val document =
             try {
                 parseDocument(source, isComplete, style)
-            } catch (e: RuntimeException) {
-                // 解析器自身出错时不丢内容：整段原文当一个段落
-                previous = emptyMap()
-                fallbackDocument(source)
+            } catch (_: RuntimeException) {
+                fallback(source)
+            } catch (_: StackOverflowError) {
+                // 解析器逐层递归处理嵌套：极深的嵌套在解析里就可能压爆栈，同样退回原文
+                fallback(source)
             }
         return StreamingGfmSnapshot(source, isComplete, document, style)
     }
@@ -76,6 +77,12 @@ class StreamingGfmParserSession {
         previousStyle = style
         previousLinks = links
         return MarkdownDocument(blocks)
+    }
+
+    /** 解析器自身出错时不丢内容：整段原文当一个段落，下一次不复用这一次之前的块。 */
+    private fun fallback(source: String): MarkdownDocument {
+        previous = emptyMap()
+        return fallbackDocument(source)
     }
 
     private fun fallbackDocument(source: String): MarkdownDocument {

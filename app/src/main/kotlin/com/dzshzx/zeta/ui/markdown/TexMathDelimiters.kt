@@ -90,11 +90,7 @@ object TexMathDelimiters {
             return lo
         }
 
-        private fun isBlankLine(line: Int): Boolean {
-            for (i in lineStarts[line] until lineEnd(line)) if (!text[i].isWhitespace())
-                return false
-            return true
-        }
+        private fun isBlankLine(line: Int): Boolean = isBlankLineAt(text, lineStarts[line])
 
         private fun afterBackslash(i: Int): Int =
             when (text.getOrNull(i + 1)) {
@@ -160,32 +156,14 @@ object TexMathDelimiters {
             return close + 2
         }
 
-        /** 行内代码：N 个反引号往后找恰好 N 个的串（不跨空行），找到就整段跳过，否则这串反引号只是普通字符。 */
+        /** 行内代码：N 个反引号往后找恰好 N 个的串（不跨空行、不进围栏行），找到就整段跳过，否则这串反引号只是普通字符。 */
         private fun afterBackticks(start: Int): Int {
             val run = runLength(start)
-            var j = start + run
-            while (j < text.length) {
-                val c = text[j]
-                if (c == '\n') {
-                    val next = lineAt(j + 1)
-                    if (j + 1 >= text.length || isBlankLine(next) || fenced[next]) break
-                    j++
-                } else if (c == '`') {
-                    val n = runLength(j)
-                    if (n == run) return j + n
-                    j += n
-                } else {
-                    j++
-                }
-            }
-            return start + run
+            val close = codeSpanEnd(text, start + run, run) { !fenced[lineAt(it)] }
+            return if (close >= 0) close + run else start + run
         }
 
-        private fun runLength(start: Int): Int {
-            var end = start
-            while (end < text.length && text[end] == '`') end++
-            return end - start
-        }
+        private fun runLength(start: Int): Int = backtickRunEnd(text, start) - start
     }
 }
 
@@ -202,5 +180,60 @@ internal class IntArrayList(capacity: Int = 16) {
 
     operator fun get(index: Int): Int = data[index]
 
-    fun toIntArray(): IntArray = data.copyOf(size)
+    operator fun set(index: Int, value: Int) {
+        data[index] = value
+    }
+}
+
+/** [codeSpanEnd] 找不到结尾：被空行或调用方不让跨进的行挡住。 */
+internal const val CODE_SPAN_BLOCKED = -1
+
+/** [codeSpanEnd] 找不到结尾：一直到文末都没有，后面的文字还可能把它闭合。 */
+internal const val CODE_SPAN_OPEN_TO_END = -2
+
+/**
+ * 行内代码的结尾：从 [from] 起找恰好 [length] 个反引号的串，返回它的位置。行内代码不跨空行，[canEnter] 再对每个要跨进去的行首判断一次
+ * （例如围栏代码块里的行不能进）。被挡住时返回 [CODE_SPAN_BLOCKED]，到文末都没有时返回 [CODE_SPAN_OPEN_TO_END]。
+ */
+internal inline fun codeSpanEnd(
+    text: String,
+    from: Int,
+    length: Int,
+    canEnter: (lineStart: Int) -> Boolean = { true },
+): Int {
+    var j = from
+    while (j < text.length) {
+        when (text[j]) {
+            '\n' -> {
+                val next = j + 1
+                if (next >= text.length) return CODE_SPAN_OPEN_TO_END
+                if (isBlankLineAt(text, next) || !canEnter(next)) return CODE_SPAN_BLOCKED
+                j = next
+            }
+            '`' -> {
+                val end = backtickRunEnd(text, j)
+                if (end - j == length) return j
+                j = end
+            }
+            else -> j++
+        }
+    }
+    return CODE_SPAN_OPEN_TO_END
+}
+
+/** 从 [start] 起连续反引号串的结束位置。 */
+internal fun backtickRunEnd(text: String, start: Int): Int {
+    var end = start
+    while (end < text.length && text[end] == '`') end++
+    return end
+}
+
+/** 从行首 [start] 开始的这一行（到换行或文末）是否只有空白。 */
+internal fun isBlankLineAt(text: String, start: Int): Boolean {
+    var i = start
+    while (i < text.length && text[i] != '\n') {
+        if (!text[i].isWhitespace()) return false
+        i++
+    }
+    return true
 }
