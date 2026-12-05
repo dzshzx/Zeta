@@ -12,9 +12,20 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ProvidableCompositionLocal
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 
 /**
  * 盖在下面那页上的一层整页：从右侧滑入，触摸不漏到下面那页。 [onBack] 不为空时，打开期间返回键交给它；它先于页面内容注册，页面里再往下的一层先收到返回键。
@@ -45,7 +56,11 @@ fun <T : Any> SlideInPage(
     SlideInPage(visible = value != null, onBack = onBack) { shown?.let { content(it) } }
 }
 
-/** 由 [state] 管显示和动画的 [SlideInPage]：要知道退场动画什么时候放完时用。 */
+/**
+ * 由 [state] 管显示和动画的 [SlideInPage]：要知道退场动画什么时候放完时用。
+ *
+ * 退场动画期间（目标是收起）页面还画着，但不再接受输入：触摸在最先的 Initial 阶段整个消费掉，页面里的焦点清掉； 页面内容从 [LocalPageLeaving] 读到真。
+ */
 @Composable
 fun SlideInPage(
     state: MutableTransitionState<Boolean>,
@@ -53,9 +68,33 @@ fun SlideInPage(
     content: @Composable () -> Unit,
 ) {
     if (onBack != null) BackHandler(enabled = state.targetState, onBack = onBack)
+    // 外层页面在退场时，盖在它上面的这一页也跟着退场
+    val leaving = !state.targetState || LocalPageLeaving.current
     AnimatedVisibility(visibleState = state, enter = PageEnter, exit = PageExit) {
-        // 底下那页还在；空的 pointerInput 让触摸不漏到它身上
-        Box(Modifier.fillMaxSize().pointerInput(Unit) {}) { content() }
+        var focused by remember { mutableStateOf(false) }
+        val focusManager = LocalFocusManager.current
+        LaunchedEffect(leaving) { if (leaving && focused) focusManager.clearFocus(force = true) }
+        Box(
+            Modifier.fillMaxSize()
+                // 底下那页还在：有 pointerInput 这一页就接住触摸，不漏到它身上；退场期间连页面自己的子级也不给
+                .pointerInput(leaving) { if (leaving) swallowAll() }
+                .onFocusChanged { focused = it.hasFocus },
+        ) {
+            CompositionLocalProvider(LocalPageLeaving provides leaving, content = content)
+        }
+    }
+}
+
+/**
+ * 所在的 [SlideInPage] 正在退场：页面已经要关了，退场动画还在放。页面要在这段时间里保持关闭前那一刻的样子时读它（比如原对象刚被删掉、不该闪成新建页）。 不在
+ * [SlideInPage] 里时为假。
+ */
+val LocalPageLeaving: ProvidableCompositionLocal<Boolean> = compositionLocalOf { false }
+
+/** 在 Initial 阶段消费每一次触摸事件：子级在之后的阶段看到的都是已经消费过的，点按、拖动、滚动都不会开始。 */
+private suspend fun PointerInputScope.swallowAll(): Unit = awaitPointerEventScope {
+    while (true) {
+        awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
     }
 }
 

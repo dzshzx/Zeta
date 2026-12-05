@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
@@ -102,25 +103,34 @@ internal fun PermissionFixNotice(
     )
 }
 
-/** 编辑页（定时任务、通知触发）保存或删除后的关闭状态。页面滑出的那段时间里还画着、还能点：关闭以后不再执行第二次保存或删除， 原对象也停在关闭那一刻，不会因为刚删掉就闪成新建页。 */
+/**
+ * 编辑页（定时任务、通知触发）的保存、删除只做一次。页面退场时由 `SlideInPage` 挡住输入，但那要等下一帧重组才生效； 点下到下一帧之间的再次点按，和退场时还在淡出的对话框上的点按，
+ * 都靠这里拦下。
+ */
 @Stable
-internal class EditorClosing<T : Any> {
-    var closing by mutableStateOf(false)
+internal class CloseOnce {
+    var done by mutableStateOf(false)
         private set
 
-    private var frozen by mutableStateOf<T?>(null)
-
-    /** 页面上该用的原对象：没在关时是清单里此刻的 [live]，关闭以后是关闭那一刻的样子。 */
-    fun hold(live: T?): T? = if (closing) frozen else live
-
-    /** 还没关闭时记下 [original]、执行 [action]（保存或删除并关掉页面）；已经在关了就什么都不做。 */
-    fun close(original: T?, action: () -> Unit) {
-        if (closing) return
-        frozen = original
-        closing = true
+    /** 还没执行过时执行 [action]（保存或删除并关掉页面）；执行过了就什么都不做。 */
+    fun run(action: () -> Unit) {
+        if (done) return
+        done = true
         action()
     }
 }
+
+/** 编辑页上该用的原对象：平时是清单里此刻的 [live]；页面退场期间（[LocalPageLeaving]）沿用退场前最后一次的值，刚删掉时不会闪成新建页。 */
+@Composable
+internal fun <T> heldWhileLeaving(live: T): T {
+    val leaving = LocalPageLeaving.current
+    val held = remember { Held(live) }
+    if (!leaving) held.value = live
+    return held.value
+}
+
+/** 不参与快照的一格：只在组合里改写和读取，改了不引起重组。 */
+private class Held<T>(var value: T)
 
 /** 改工作目录：框里的占位字是默认目录；确认时交出去掉首尾空白的输入，空字符串表示用默认目录。每次打开都从 [cwd] 重新填。 */
 @Composable
