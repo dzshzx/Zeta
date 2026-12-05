@@ -17,7 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -76,7 +76,7 @@ func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
 	if err != nil {
 		return
 	}
-	_ = accounts.WriteFileAtomic(path, b, 0o644)
+	_ = atomicfile.Write(path, b, 0o644)
 }
 
 // ReadZetaMeta 读取 brain/<id>/.zeta_meta.json；不存在时返回零值。

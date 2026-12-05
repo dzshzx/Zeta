@@ -28,6 +28,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -220,7 +221,7 @@ func (h *Host) syncRefreshedTokenLocked(ds *diskState, slots map[string]string) 
 	if err != nil || len(bytes.TrimSpace(data)) == 0 {
 		return
 	}
-	if err := accounts.WriteFileAtomic(tokenSlotPath(h.Home, ds.Current), data, 0o600); err != nil {
+	if err := atomicfile.Write(tokenSlotPath(h.Home, ds.Current), data, 0o600); err != nil {
 		return
 	}
 	slots[ds.Current] = fp
@@ -367,7 +368,7 @@ func (h *Host) archiveActiveTokenLocked(snap *stateSnapshot, preferred string) (
 	if name == "" || snap.taken[name] {
 		name = FreeName(snap.taken)
 	}
-	if err := accounts.WriteFileAtomic(tokenSlotPath(h.Home, name), data, 0o600); err != nil {
+	if err := atomicfile.Write(tokenSlotPath(h.Home, name), data, 0o600); err != nil {
 		return "", err
 	}
 	snap.taken[name] = true
@@ -420,7 +421,7 @@ func (h *Host) activateAccountLocked(name string, ds *diskState) error {
 		}
 		return err
 	}
-	if err := accounts.WriteFileAtomic(oauthTokenPath(h.Home), data, 0o600); err != nil {
+	if err := atomicfile.Write(oauthTokenPath(h.Home), data, 0o600); err != nil {
 		return err
 	}
 	if err := clearRelaySettings(h.Home, ds.RelaySetMode, ds.RelaySetModel, ds.RelayPrevModel); err != nil {
@@ -813,7 +814,7 @@ func saveDiskState(home string, ds diskState) error {
 	if err != nil {
 		return err
 	}
-	return accounts.WriteFileAtomic(stateFilePath(home), append(data, '\n'), 0o600)
+	return atomicfile.Write(stateFilePath(home), append(data, '\n'), 0o600)
 }
 
 func lockState(home string) (func(), error) {

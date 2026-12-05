@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 )
 
 const (
@@ -239,7 +238,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 	t.Cleanup(func() { probeAgyModels = origProbe })
 
-	store := claudecfg.New(home)
+	store := newConfigStore(home)
 	ctx := context.Background()
 
 	// 首次 config.models.read 触发探测并写入磁盘缓存。

@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
-	"sync"
-	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // 核心的 config.* 方法（挂在核心上，见 corehandlers.go）：读写这台主机上 Claude Code 自己的配置（记忆、Skills、MCP、Subagent、工具权限、新对话默认），
@@ -71,13 +68,13 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.mcp.remove":   withParams(removeMcp),
 	"config.mcp.setToken": withParams(setMcpToken),
 
-	"config.agy.settings.read": noParams(func(_ context.Context, s *claudecfg.Store) (any, error) {
-		return s.ReadAgySettings()
+	"config.agy.settings.read": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
+		return s.ReadAgySettings(ctx)
 	}),
-	"config.agy.settings.update": withParams(func(_ context.Context, s *claudecfg.Store, p struct {
+	"config.agy.settings.update": withParams(func(ctx context.Context, s *claudecfg.Store, p struct {
 		Patch claudecfg.AgySettingsPatch `json:"patch"`
 	}) (any, error) {
-		return s.UpdateAgySettings(p.Patch)
+		return s.UpdateAgySettings(ctx, p.Patch)
 	}),
 	"config.plugins.list": noParams(func(ctx context.Context, s *claudecfg.Store) (any, error) {
 		return s.ListPlugins(ctx)
@@ -136,6 +133,21 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	}),
 }
 
+// probeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；测试可替换。
+var probeAgyModels = agybridge.ProbeModels
+
+// newConfigStore 构造带中转回调与 Antigravity 模型探测注入的 claudecfg.Store。
+func newConfigStore(home string) *claudecfg.Store {
+	return claudecfg.NewWithOptions(home, claudecfg.Options{
+		Relay: func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+			return harnessOf(h).relayOps(home)
+		},
+		ProbeAgyModels: func(ctx context.Context, home string) (agystore.ModelCatalog, error) {
+			return probeAgyModels(ctx, home)
+		},
+	})
+}
+
 // handleConfigAt 处理一个 config.* 请求：params 是请求那一行（或只有参数的对象），多出的字段（id、method）不管，配置在 s 那里。
 func handleConfigAt(ctx context.Context, s *claudecfg.Store, method string, params json.RawMessage) (any, error) {
 	f, ok := configMethods[method]
@@ -150,7 +162,6 @@ func handleConfigAt(ctx context.Context, s *claudecfg.Store, method string, para
 			s = s.ForHarness(hdr.Harness)
 		}
 	}
-	s = harnessOf(s.Harness()).config(ctx, s)
 	return f(ctx, s, params)
 }
 
@@ -176,137 +187,40 @@ type valueParams struct {
 	Value string `json:"value"`
 }
 
-type relayModelOps struct {
-	readCatalog     func(context.Context) (accounts.ModelCatalog, error)
-	defaultModel    func(context.Context) (string, error)
-	setDefaultModel func(context.Context, string) (bool, error)
-}
-
-const agyCatalogTTL = 24 * time.Hour
-
-// probeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；测试可替换。
-var probeAgyModels = agybridge.ProbeModels
-
-type agyProbeCall struct {
-	done chan struct{}
-	cat  agystore.ModelCatalog
-	err  error
-}
-
-var (
-	agyProbeMu    sync.Mutex
-	agyProbeCalls = map[string]*agyProbeCall{}
-)
-
-func getAgyModelCatalog(ctx context.Context, home string) (agystore.ModelCatalog, error) {
-	if cat, ok := agystore.LoadModelCatalog(home, agyCatalogTTL); ok {
-		return cat, nil
-	}
-	agyProbeMu.Lock()
-	if call, ok := agyProbeCalls[home]; ok {
-		agyProbeMu.Unlock()
-		select {
-		case <-call.done:
-			return call.cat, call.err
-		case <-ctx.Done():
-			return agystore.ModelCatalog{}, ctx.Err()
-		}
-	}
-	call := &agyProbeCall{done: make(chan struct{})}
-	agyProbeCalls[home] = call
-	agyProbeMu.Unlock()
-
-	probeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	cat, err := probeAgyModels(probeCtx, home)
-	cancel()
-	if err != nil || len(cat.Models) == 0 {
-		if stale, ok := agystore.LoadModelCatalog(home, 0); ok {
-			cat, err = stale, nil
-		}
-	}
-	call.cat, call.err = cat, err
-	close(call.done)
-
-	agyProbeMu.Lock()
-	delete(agyProbeCalls, home)
-	agyProbeMu.Unlock()
-
-	return cat, err
-}
-
-// relayModelsFor 是配置 s 所属的工具在中转上的模型（harness.relayModels）。
-func relayModelsFor(s *claudecfg.Store) relayModelOps {
-	return harnessOf(s.Harness()).relayModels(s)
-}
-
 func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {
-	ops := relayModelsFor(s)
-	out, err := ops.readCatalog(ctx)
-	if err == nil && out.Model == "" && out.Relay != "" {
-		// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
-		d, _ := s.Defaults()
-		out.Model = d.Model
-	}
-	return out, err
+	return s.ModelCatalog(ctx)
 }
 
 func readDefaults(ctx context.Context, s *claudecfg.Store) (any, error) {
-	return withEffectiveModel(ctx, s, s.Defaults)
-}
-
-func withEffectiveModel(ctx context.Context, s *claudecfg.Store, defaults func() (claudecfg.Defaults, error)) (any, error) {
-	model, err := relayModelsFor(s).defaultModel(ctx)
-	if err != nil {
-		return nil, err
-	}
-	d, err := defaults()
-	if model != "" {
-		d.Model = model
-	}
-	return d, err
+	return s.Defaults(ctx)
 }
 
 func setDefaultModel(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
-	// 先读用户设置：读不了就什么都不写，不留下只改了中转的一半。
-	d, err := s.Defaults()
-	if err != nil {
-		return nil, err
-	}
-	changed, err := relayModelsFor(s).setDefaultModel(ctx, p.Value)
-	if err != nil {
-		return nil, err
-	}
-	if !changed {
-		return s.SetDefaultModel(p.Value)
-	}
-	if model := strings.TrimSpace(p.Value); model != "" {
-		d.Model = model
-	}
-	return d, nil
+	return s.SetDefaultModel(ctx, p.Value)
 }
 
 func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
 	if p.Value == "" {
 		return nil, errConfigParams
 	}
-	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultPermissionMode(p.Value) })
+	return s.SetDefaultPermissionMode(ctx, p.Value)
 }
 
 func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
-	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultToolPermission(p.Value) })
+	return s.SetDefaultToolPermission(ctx, p.Value)
 }
 
 func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {
 	Model string `json:"model"`
 	Value string `json:"value"`
 }) (any, error) {
-	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultEffort(p.Model, p.Value) })
+	return s.SetDefaultEffort(ctx, p.Model, p.Value)
 }
 
 func setCompactWindow(ctx context.Context, s *claudecfg.Store, p struct {
 	Value int64 `json:"value"`
 }) (any, error) {
-	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetCompactWindow(p.Value) })
+	return s.SetCompactWindow(ctx, p.Value)
 }
 
 // ---------- 记忆 ----------

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -38,11 +39,12 @@ func TestAgyInvalidJSONNotTouched(t *testing.T) {
 		write(t, path, content)
 		store := New(home).ForHarness("agy")
 
-		_, err := store.ReadAgySettings()
+		ctx := context.Background()
+		_, err := store.ReadAgySettings(ctx)
 		assertInvalidJSONError(t, err, "~/.gemini/antigravity-cli/settings.json")
 
 		policy := "agent-decides"
-		_, err = store.UpdateAgySettings(AgySettingsPatch{ArtifactReviewPolicy: &policy})
+		_, err = store.UpdateAgySettings(ctx, AgySettingsPatch{ArtifactReviewPolicy: &policy})
 		assertInvalidJSONError(t, err, "~/.gemini/antigravity-cli/settings.json")
 
 		if got := read(t, path); got != content {
@@ -71,7 +73,7 @@ func TestAgyNullJSONTreatedAsEmpty(t *testing.T) {
 	path := agySettingsPath(home)
 	write(t, path, "null\n")
 	policy := "agent-decides"
-	got, err := New(home).ForHarness("agy").UpdateAgySettings(AgySettingsPatch{ArtifactReviewPolicy: &policy})
+	got, err := New(home).ForHarness("agy").UpdateAgySettings(context.Background(), AgySettingsPatch{ArtifactReviewPolicy: &policy})
 	if err != nil || got.ArtifactReviewPolicy != policy {
 		t.Fatalf("返回 %+v，err=%v", got, err)
 	}

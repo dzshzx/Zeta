@@ -11,7 +11,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
@@ -359,5 +359,5 @@ func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // writeFileAtomic 写成 0644 的整份文件：读的一方看到的是旧的或新的整份，不会是写了一半的。
 func writeFileAtomic(path string, data []byte) error {
-	return accounts.WriteFileAtomic(path, data, 0o644)
+	return atomicfile.Write(path, data, 0o644)
 }

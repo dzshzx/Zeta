@@ -25,10 +25,11 @@ type harnessSpec struct {
 	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
 	workspaceRoot func(cwd, home string) string
 
-	defaults         func(st *Store, settings *object) Defaults
-	setDefaultModel  func(st *Store, model string) (Defaults, error)
-	applyDefaultMode func(settings *object, mode string) error
-	setDefaultEffort func(st *Store, model, level string) (Defaults, error)
+	defaults          func(ctx context.Context, st *Store, settings *object) Defaults
+	setDefaultModel   func(ctx context.Context, st *Store, model string) (Defaults, error)
+	applyDefaultMode  func(settings *object, mode string) error
+	setDefaultEffort  func(ctx context.Context, st *Store, model, level string) (Defaults, error)
+	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
 
 	scanMcp     func(s *Store, cwd string) ([]mcpEntry, error)
 	mcpStatus   func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
@@ -61,10 +62,12 @@ var (
 		agentKeys:      agentKnown,
 		reservedSkills: []string{"synced"},
 
-		defaults:         func(_ *Store, s *object) Defaults { return defaultsOf(s) },
-		setDefaultModel:  (*Store).claudeSetDefaultModel,
+		defaults:         func(_ context.Context, _ *Store, s *object) Defaults { return defaultsOf(s) },
+		setDefaultModel:  func(ctx context.Context, st *Store, model string) (Defaults, error) { return st.claudeSetDefaultModel(ctx, model) },
 		applyDefaultMode: applyDefaultMode,
-		setDefaultEffort: (*Store).claudeSetDefaultEffort,
+		setDefaultEffort: func(ctx context.Context, st *Store, model, level string) (Defaults, error) {
+			return st.claudeSetDefaultEffort(ctx, model, level)
+		},
 
 		scanMcp:     (*Store).claudeScanMcp,
 		mcpStatus:   (*Store).claudeMcpStatus,
@@ -95,11 +98,12 @@ var (
 		agentKeys:     agyAgentKnown,
 		workspaceRoot: agyWorkspaceRoot,
 
-		defaults:         (*Store).agyDefaults,
-		setDefaultModel:  (*Store).setAgyDefaultModel,
+		defaults:         func(ctx context.Context, st *Store, s *object) Defaults { return st.agyDefaults(ctx, s) },
+		setDefaultModel:  func(ctx context.Context, st *Store, model string) (Defaults, error) { return st.setAgyDefaultModel(ctx, model) },
 		applyDefaultMode: applyAgyDefaultMode,
 		// agy 的思考强度不分模型存
-		setDefaultEffort: func(st *Store, _, level string) (Defaults, error) { return st.setAgyDefaultEffort(level) },
+		setDefaultEffort:  func(ctx context.Context, st *Store, _, level string) (Defaults, error) { return st.setAgyDefaultEffort(ctx, level) },
+		localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.agyModelCatalog(ctx) },
 
 		scanMcp:   (*Store).scanAgyMcp,
 		mcpStatus: (*Store).agyMcpStatus,

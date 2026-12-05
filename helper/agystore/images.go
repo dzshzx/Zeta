@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 )
 
 // SavedImage 是 Zeta 为 agy 会话落盘保存的一张用户上传图片记录（存于 brain/<id>/.zeta_images.json）。
@@ -54,13 +54,13 @@ func SaveUserImages(agyDir, id string, turn int, imgs []ImageInput) {
 		}
 		name := fmt.Sprintf("t%d-%d%s", turn, i, extForMime(mt))
 		dst := filepath.Join(imgDir, name)
-		if accounts.WriteFileAtomic(dst, raw, 0o600) != nil {
+		if atomicfile.Write(dst, raw, 0o600) != nil {
 			continue
 		}
 		existing = append(existing, SavedImage{Turn: turn, File: name, MediaType: mt})
 	}
 	if b, err := json.Marshal(existing); err == nil {
-		_ = accounts.WriteFileAtomic(filepath.Join(brain, ".zeta_images.json"), b, 0o644)
+		_ = atomicfile.Write(filepath.Join(brain, ".zeta_images.json"), b, 0o644)
 	}
 }
 

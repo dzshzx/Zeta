@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -310,7 +310,7 @@ func SaveModelCatalog(home string, cat ModelCatalog) error {
 		return err
 	}
 	data = append(data, '\n')
-	return accounts.WriteFileAtomic(path, data, 0o644)
+	return atomicfile.Write(path, data, 0o644)
 }
 
 // InvalidateModelCatalog 删除模型目录缓存（切换账号/中转、更新 agy 后调用）。
