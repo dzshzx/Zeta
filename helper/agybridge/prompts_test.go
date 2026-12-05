@@ -1,0 +1,322 @@
+package agybridge
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/prompt"
+)
+
+func TestMatchesPermRules(t *testing.T) {
+	cases := []struct {
+		name  string
+		tool  string
+		input string
+		rules []string
+		want  bool
+	}{
+		{
+			name:  "带参数模式的拒绝规则不误杀同工具其他调用",
+			tool:  "run_command",
+			input: `{"CommandLine":"ls -la"}`,
+			rules: []string{"run_command(rm -rf *)"},
+			want:  false,
+		},
+		{
+			name:  "带参数模式的拒绝规则精确命中目标命令",
+			tool:  "run_command",
+			input: `{"CommandLine":"rm -rf /tmp/foo"}`,
+			rules: []string{"run_command(rm -rf *)"},
+			want:  true,
+		},
+		{
+			name:  "裸工具名匹配全部调用",
+			tool:  "run_command",
+			input: `{"CommandLine":"echo hi"}`,
+			rules: []string{"run_command"},
+			want:  true,
+		},
+		{
+			name:  "工具通配匹配全部调用",
+			tool:  "run_command",
+			input: `{"CommandLine":"echo hi"}`,
+			rules: []string{"run_command(*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 command 前缀通配命中",
+			tool:  "run_command",
+			input: `{"CommandLine":"git status"}`,
+			rules: []string{"command(git:*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 command 前缀通配不误杀相邻前缀",
+			tool:  "run_command",
+			input: `{"CommandLine":"gitk"}`,
+			rules: []string{"command(git:*)"},
+			want:  false,
+		},
+		{
+			name:  "agy 原生 command 精确匹配不误杀其他命令",
+			tool:  "run_command",
+			input: `{"CommandLine":"git push"}`,
+			rules: []string{"command(git status)"},
+			want:  false,
+		},
+		{
+			name:  "agy 原生 command 通配",
+			tool:  "run_command",
+			input: `{"CommandLine":"whoami"}`,
+			rules: []string{"command(*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 mcp 精确匹配 server/tool",
+			tool:  "mcp__github__create_issue",
+			input: `{}`,
+			rules: []string{"mcp(github/create_issue)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 mcp 不误杀同 server 其他工具",
+			tool:  "mcp__github__list_issues",
+			input: `{}`,
+			rules: []string{"mcp(github/create_issue)"},
+			want:  false,
+		},
+		{
+			name:  "agy 原生 mcp 服务器级通配",
+			tool:  "mcp__github__list_issues",
+			input: `{}`,
+			rules: []string{"mcp(github/*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 mcp 全量通配不匹配内置工具",
+			tool:  "run_command",
+			input: `{"CommandLine":"ls"}`,
+			rules: []string{"mcp(*)"},
+			want:  false,
+		},
+		{
+			name:  "agy 原生 write_file 路径通配命中 edit_file",
+			tool:  "edit_file",
+			input: `{"Path":"/etc/hosts"}`,
+			rules: []string{"write_file(/etc/*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 write_file 路径通配不误杀其他路径",
+			tool:  "edit_file",
+			input: `{"Path":"/tmp/a.go"}`,
+			rules: []string{"write_file(/etc/*)"},
+			want:  false,
+		},
+		{
+			name:  "agy 原生 read_file 路径通配命中",
+			tool:  "read_file",
+			input: `{"Path":"/app/.env"}`,
+			rules: []string{"read_file(*.env)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 read_url 命中",
+			tool:  "read_url_content",
+			input: `{"Url":"https://example.com/docs"}`,
+			rules: []string{"read_url(*example.com*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 unsandboxed 仅匹配非沙箱命令",
+			tool:  "run_command",
+			input: `{"CommandLine":"ls","unsandboxed":true}`,
+			rules: []string{"unsandboxed(*)"},
+			want:  true,
+		},
+		{
+			name:  "agy 原生 unsandboxed 不误杀普通命令",
+			tool:  "run_command",
+			input: `{"CommandLine":"ls"}`,
+			rules: []string{"unsandboxed(*)"},
+			want:  false,
+		},
+		{
+			name:  "畸形规则不匹配",
+			tool:  "run_command",
+			input: `{"CommandLine":"ls"}`,
+			rules: []string{"run_command(ls"},
+			want:  false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := matchesPermRules(tc.tool, json.RawMessage(tc.input), tc.rules)
+			if got != tc.want {
+				t.Fatalf("matchesPermRules(%q, %s, %v) = %v, want %v", tc.tool, tc.input, tc.rules, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPermissionAllowDenyAndWithdraw(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+
+	// 1) 通过 apply_flag_settings 设置 allow 与 deny 规则
+	b.controlApplyFlagSettings("cfg-1", json.RawMessage(`{
+		"permissions": {
+			"allow": ["command(git status)", "mcp(phone/report_scheduled_run)"],
+			"deny": ["command(rm -rf *)", "mcp(phone/create_scheduled_task)"]
+		}
+	}`))
+	out.Reset()
+	acpOut.Reset()
+
+	// 命中 allow：自动批准，不向客户端发 control_request
+	b.onPermissionRequest(json.RawMessage("1"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-1","name":"run_command","kind":"execute","rawInput":{"CommandLine":"git status"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if out.Len() != 0 {
+		t.Fatalf("allow 规则命中时不应转发确认给用户：%s", out.String())
+	}
+	replies := decodeLines(t, &acpOut)
+	if len(replies) != 1 || replies[0]["result"].(map[string]any)["outcome"].(map[string]any)["optionId"] != "opt-allow" {
+		t.Fatalf("allow 规则未自动选择 opt-allow：%v", replies)
+	}
+	acpOut.Reset()
+
+	// 命中 deny：自动拒绝
+	b.onPermissionRequest(json.RawMessage("2"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-2","name":"run_command","kind":"execute","rawInput":{"CommandLine":"rm -rf /tmp/x"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if out.Len() != 0 {
+		t.Fatalf("deny 规则命中时不应转发确认给用户：%s", out.String())
+	}
+	replies = decodeLines(t, &acpOut)
+	if len(replies) != 1 || replies[0]["result"].(map[string]any)["outcome"].(map[string]any)["optionId"] != "opt-deny" {
+		t.Fatalf("deny 规则未自动选择 opt-deny：%v", replies)
+	}
+	acpOut.Reset()
+
+	// 未命中 allow 也未命中 deny（即使是同一个工具 run_command）：必须交由用户确认
+	b.onPermissionRequest(json.RawMessage("3"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-3","name":"run_command","kind":"execute","rawInput":{"CommandLine":"echo ok"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if acpOut.Len() != 0 {
+		t.Fatalf("未命中规则的调用不应自动回复 ACP：%s", acpOut.String())
+	}
+	if len(b.prompts) != 1 {
+		t.Fatalf("未命中规则的调用应登记为待确认，当前 %d", len(b.prompts))
+	}
+	b.prompts = nil
+	out.Reset()
+
+	// 2) permissions: null 撤回全部规则后，原来的 allow 规则不再自动放行
+	b.controlApplyFlagSettings("cfg-2", json.RawMessage(`{"permissions":null}`))
+	out.Reset()
+	acpOut.Reset()
+	b.onPermissionRequest(json.RawMessage("4"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{"toolCallId":"tc-4","name":"run_command","kind":"execute","rawInput":{"CommandLine":"git status"}},
+		"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+	}`))
+	if acpOut.Len() != 0 || len(b.prompts) != 1 {
+		t.Fatalf("撤回规则后应恢复人工确认：acpOut=%s prompts=%d", acpOut.String(), len(b.prompts))
+	}
+}
+
+func TestAllowAllExemptsExitPlanMode(t *testing.T) {
+	for _, tool := range []string{"exit_plan_mode", "ExitPlanMode"} {
+		t.Run(tool, func(t *testing.T) {
+			var out, acpOut bytes.Buffer
+			b := newTestBridge(&out, &acpOut)
+			b.allowAll = true
+
+			b.onPermissionRequest(json.RawMessage("10"), json.RawMessage(`{
+				"sessionId":"s1",
+				"toolCall":{"toolCallId":"tc-plan","name":"`+tool+`","kind":"other","rawInput":{"plan":"# 方案"}},
+				"options":[{"optionId":"opt-allow","kind":"allow_once"},{"optionId":"opt-deny","kind":"reject_once"}]
+			}`))
+			if acpOut.Len() != 0 {
+				t.Fatalf("allowAll 开启时 %s 不得自动放行：%s", tool, acpOut.String())
+			}
+			if len(b.prompts) != 1 {
+				t.Fatalf("allowAll 开启时 %s 应交由用户审阅，prompts=%d", tool, len(b.prompts))
+			}
+			p := prompt.Parse(b.prompts[0].wireLine)
+			if p == nil || !p.IsPlan {
+				t.Fatalf("发给客户端的请求应识别为计划审批：%+v", p)
+			}
+		})
+	}
+}
+
+func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.allowAll = true
+
+	b.onPermissionRequest(json.RawMessage("20"), json.RawMessage(`{
+		"sessionId":"s1",
+		"toolCall":{
+			"toolCallId":"tc-ask",
+			"name":"ask_question",
+			"kind":"other",
+			"rawInput":{"questions":[{"question":"选择模式？","options":["快速","完整"],"is_multi_select":true}]}
+		},
+		"options":[{"optionId":"opt-allow","name":"Submit","kind":"allow_once"},{"optionId":"opt-deny","name":"Cancel","kind":"reject_once"}]
+	}`))
+	if acpOut.Len() != 0 || len(b.prompts) != 1 {
+		t.Fatalf("ask_question 应交由用户回答：acpOut=%s prompts=%d", acpOut.String(), len(b.prompts))
+	}
+
+	p := prompt.Parse(b.prompts[0].wireLine)
+	if p == nil || len(p.Questions) != 1 || !p.Questions[0].MultiSelect || len(p.Questions[0].Options) != 2 {
+		t.Fatalf("prompt.Parse 未正确解析 agy ask_question：%+v", p)
+	}
+	resp, err := p.Respond(prompt.Reply{
+		Kind:    prompt.ReplyAnswer,
+		Answers: map[string]string{"选择模式？": "快速, 完整"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	respBytes, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.handlePromptResponse(p.RequestID, respBytes)
+
+	replies := decodeLines(t, &acpOut)
+	if len(replies) != 1 {
+		t.Fatalf("got %d ACP replies, want 1", len(replies))
+	}
+	res := replies[0]["result"].(map[string]any)
+	meta := res["_meta"].(map[string]any)
+	updated := meta["updatedInput"].(map[string]any)
+	answers := updated["answers"].(map[string]any)
+	if answers["选择模式？"] != "快速, 完整" {
+		t.Fatalf("updatedInput.answers = %v, want 快速, 完整", answers)
+	}
+}
+
+func TestExtractDeniedPhoneToolsSupportsAgyMCP(t *testing.T) {
+	got := extractDeniedPhoneTools([]string{
+		"mcp__phone__tap",
+		"mcp(phone/create_scheduled_task)",
+		"mcp(phone/*)",
+		"mcp(github/create_issue)",
+	})
+	if len(got) != 2 || got[0] != "tap" || got[1] != "create_scheduled_task" {
+		t.Fatalf("extractDeniedPhoneTools = %v", got)
+	}
+}

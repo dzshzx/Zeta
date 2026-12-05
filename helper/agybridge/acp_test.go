@@ -1,12 +1,15 @@
 package agybridge
 
 import (
+	"bufio"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -83,5 +86,82 @@ func TestInitializeReportsZetaAndChecksVersion(t *testing.T) {
 				t.Fatalf("握手没报 Zeta 的名字：%s", sent)
 			}
 		})
+	}
+}
+
+func TestACPCallTimeoutAndRecovery(t *testing.T) {
+	oldNew, oldCfg, oldClose := rpcTimeoutSessionOpen, rpcTimeoutSetConfig, rpcTimeoutSessionClose
+	rpcTimeoutSessionOpen = 60 * time.Millisecond
+	rpcTimeoutSetConfig = 60 * time.Millisecond
+	rpcTimeoutSessionClose = 60 * time.Millisecond
+	t.Cleanup(func() {
+		rpcTimeoutSessionOpen = oldNew
+		rpcTimeoutSetConfig = oldCfg
+		rpcTimeoutSessionClose = oldClose
+	})
+
+	toAgy, fromBridge := io.Pipe()
+	fromAgy, toBridge := io.Pipe()
+	t.Cleanup(func() {
+		_ = fromBridge.Close()
+		_ = toBridge.Close()
+		_ = toAgy.Close()
+		_ = fromAgy.Close()
+	})
+
+	c := newACPClient(nil, fromBridge, fromAgy, nil, nil)
+	rd := bufio.NewReader(toAgy)
+
+	// 1) session/new、session/set_config_option、session/close 在对端无响应时都应按超时返回，不永久阻塞
+	for _, method := range []string{"session/new", "session/set_config_option", "session/close"} {
+		reqCh := make(chan string, 1)
+		go func() {
+			line, _ := rd.ReadString('\n')
+			reqCh <- line
+		}()
+		_, err := c.call(method, map[string]any{"sessionId": "s1"})
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("%s 应超时报错，实际：%v", method, err)
+		}
+		line := <-reqCh
+		if !strings.Contains(line, `"method":"`+method+`"`) {
+			t.Fatalf("发给 agy 的请求 = %q，期望 method=%s", line, method)
+		}
+		// 模拟迟到应答：不应阻塞 readLoop，也不应破坏后续调用
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal([]byte(line), &req) == nil {
+			_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{}}`+"\n")
+		}
+	}
+
+	// 2) 超时并清理 pending 后，后续正常 RPC 仍可正常完成
+	go func() {
+		line, err := rd.ReadString('\n')
+		if err != nil {
+			return
+		}
+		var req struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if json.Unmarshal([]byte(line), &req) == nil {
+			_, _ = io.WriteString(toBridge, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":{"ok":true}}`+"\n")
+		}
+	}()
+	raw, err := c.call("session/set_config_option", map[string]any{"sessionId": "s1", "configId": "mode", "value": "auto"})
+	if err != nil || !strings.Contains(string(raw), `"ok":true`) {
+		t.Fatalf("超时后的正常 RPC 应成功，实际 raw=%s err=%v", raw, err)
+	}
+}
+
+func TestACPCallPromptHasNoDefaultTimeout(t *testing.T) {
+	if d := defaultRPCTimeout("session/prompt"); d != 0 {
+		t.Fatalf("session/prompt 不应设默认超时，实际 %s", d)
+	}
+	for _, m := range []string{"initialize", "session/new", "session/resume", "session/set_config_option", "session/close"} {
+		if d := defaultRPCTimeout(m); d <= 0 {
+			t.Fatalf("%s 应设正数超时，实际 %s", m, d)
+		}
 	}
 }

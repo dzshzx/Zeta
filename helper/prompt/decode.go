@@ -58,16 +58,49 @@ func (r *decisionReason) UnmarshalJSON(data []byte) error {
 }
 
 type wireQuestion struct {
-	Question    string              `json:"question"`
-	Header      string              `json:"header"`
-	Options     objects[wireOption] `json:"options"`
-	MultiSelect bool                `json:"multiSelect"`
+	Question      string      `json:"question"`
+	Header        string      `json:"header"`
+	Options       wireOptions `json:"options"`
+	MultiSelect   bool        `json:"multiSelect"`
+	IsMultiSelect bool        `json:"is_multi_select"`
 }
 
 type wireOption struct {
 	Label       string  `json:"label"`
 	Description string  `json:"description"`
 	Preview     *string `json:"preview"`
+}
+
+// wireOptions 兼容两种提问选项数组：对象列表（Claude Code 的 {label, description, preview}）与字符串列表（Antigravity 的 string[]）；
+// 其余元素丢弃，不连累别的。
+type wireOptions []wireOption
+
+// UnmarshalJSON 见 wireOptions。
+func (o *wireOptions) UnmarshalJSON(data []byte) error {
+	*o = nil
+	var list []json.RawMessage
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) || json.Unmarshal(data, &list) != nil {
+		return nil
+	}
+	*o = make(wireOptions, 0, len(list))
+	for _, raw := range list {
+		trimmed := bytes.TrimSpace(raw)
+		if len(trimmed) == 0 {
+			continue
+		}
+		if trimmed[0] == '"' {
+			var label string
+			if json.Unmarshal(trimmed, &label) == nil {
+				*o = append(*o, wireOption{Label: label})
+			}
+			continue
+		}
+		var v wireOption
+		if isObject(trimmed) && decode(trimmed, &v) {
+			*o = append(*o, v)
+		}
+	}
+	return nil
 }
 
 // objects 是只收对象的数组：不是对象的元素丢掉，不连累别的。不是数组时为 nil，空数组时是长度为 0 的非 nil 切片。

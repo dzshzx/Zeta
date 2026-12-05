@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -498,6 +499,49 @@ func TestSessionStartHookReleasesOnResume(t *testing.T) {
 	_, _, busyDone := hosted(t, e, "zeta", handoffID, turnOn...)
 	if out := run(`{"session_id":"` + handoffID + `","source":"resume"}`); !strings.Contains(out, "systemMessage") || !stillUp(busyDone) {
 		t.Fatalf("busy: %q", out)
+	}
+}
+
+func TestSessionStartHookAgyBusyOutputsProtoJSON(t *testing.T) {
+	e := testEnv(t)
+	run := func(input string) string {
+		var buf strings.Builder
+		o := newEmitter(&buf)
+		if err := cmdSessionStart(e, o, strings.NewReader(input)); err != nil {
+			t.Fatal(err)
+		}
+		o.flush()
+		return buf.String()
+	}
+
+	// agy 空闲时照常释放托管进程、无输出
+	_, _, idleDone := hosted(t, e, "zeta", handoffID, turnDone...)
+	if out := run(`{"conversationId":"` + handoffID + `"}`); out != "" || !exited(idleDone) {
+		t.Fatalf("agy idle resume did not release: %q", out)
+	}
+
+	// agy 正忙时按 protojson 契约输出 injectSteps，而不是顶层 systemMessage
+	_, _, busyDone := hosted(t, e, "zeta", handoffID, turnOn...)
+	out := run(`{"conversationId":"` + handoffID + `"}`)
+	if !stillUp(busyDone) {
+		t.Fatal("agy busy process should stay running")
+	}
+	var payload struct {
+		SystemMessage string `json:"systemMessage"`
+		InjectSteps   []struct {
+			SystemMessage struct {
+				SystemMessage string `json:"systemMessage"`
+			} `json:"systemMessage"`
+		} `json:"injectSteps"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &payload); err != nil {
+		t.Fatalf("agy busy output is not valid json: %v (%q)", err, out)
+	}
+	if payload.SystemMessage != "" {
+		t.Fatalf("agy busy output must not use top-level systemMessage: %q", out)
+	}
+	if len(payload.InjectSteps) != 1 || !strings.Contains(payload.InjectSteps[0].SystemMessage.SystemMessage, "agy --conversation") {
+		t.Fatalf("agy busy output injectSteps mismatch: %q", out)
 	}
 }
 

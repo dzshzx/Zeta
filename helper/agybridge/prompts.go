@@ -58,9 +58,9 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	toolName := inferToolName(p.ToolCall)
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
-	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）照常交给用户
+	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）与计划审批（ExitPlanMode、exit_plan_mode）照常交给用户
 	allowAll := b.allowAll || b.allowAllLocked
-	denied := isToolDenied(toolName, b.deniedTools)
+	denied := matchesPermRules(toolName, input, b.deniedTools)
 	b.promptSeq++
 	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
 
@@ -73,7 +73,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		return
 	}
 
-	if allowAll && toolName != "AskUserQuestion" && toolName != "ask_question" {
+	if (allowAll && !isUserDecisionTool(toolName)) || matchesPermRules(toolName, input, b.allowedTools) {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
 			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
@@ -294,13 +294,337 @@ func metaAgentID(meta map[string]any) string {
 	return firstMetaString(meta, "agentId", "agent_id", "subagentId", "subagent_id")
 }
 
-func isToolDenied(toolName string, denied []string) bool {
-	for _, rule := range denied {
-		if rule == toolName || strings.HasPrefix(rule, toolName+"(") {
+// isUserDecisionTool：提问与计划审批必须交由用户决定，本对话全部放行（allowAll）时也照常弹出。
+func isUserDecisionTool(toolName string) bool {
+	switch toolName {
+	case "AskUserQuestion", "ask_question", "ExitPlanMode", "exit_plan_mode":
+		return true
+	}
+	return false
+}
+
+// matchesPermRules 判断某次工具调用是否命中权限规则表（支持裸工具名、Tool(参数模式) 与 agy 原生 action(target) 语法）。
+func matchesPermRules(toolName string, rawInput json.RawMessage, rules []string) bool {
+	if len(rules) == 0 {
+		return false
+	}
+	var input map[string]any
+	if len(rawInput) > 0 {
+		_ = json.Unmarshal(rawInput, &input)
+	}
+	for _, rule := range rules {
+		if matchPermRule(rule, toolName, input) {
 			return true
 		}
 	}
 	return false
+}
+
+func matchPermRule(rule, toolName string, input map[string]any) bool {
+	name, pattern, hasPattern, ok := parsePermRule(rule)
+	if !ok {
+		return false
+	}
+	if !hasPattern {
+		if toolName == name {
+			return true
+		}
+		// MCP 服务器级简写（mcp__<server>）匹配该服务器下的全部工具
+		if strings.HasPrefix(name, "mcp__") && strings.Count(name, "__") == 1 && strings.HasPrefix(toolName, name+"__") {
+			return true
+		}
+		return false
+	}
+	if isAgyPermAction(name) {
+		return matchAgyActionRule(name, pattern, toolName, input)
+	}
+	if toolName != name {
+		return false
+	}
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	return matchToolInputPattern(toolName, pattern, input)
+}
+
+func isAgyPermAction(name string) bool {
+	switch name {
+	case "command", "read_file", "write_file", "read_url", "execute_url", "download_url", "unsandboxed", "mcp":
+		return true
+	}
+	return false
+}
+
+func matchAgyActionRule(action, target, toolName string, input map[string]any) bool {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return false
+	}
+	switch action {
+	case "command":
+		if !isCommandTool(toolName) {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchCommandPattern(target, extractCommandInput(input))
+	case "read_file":
+		if !isReadFileTool(toolName) {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchGlobInput(target, extractPathInput(input))
+	case "write_file":
+		if !isWriteFileTool(toolName) {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchGlobInput(target, extractPathInput(input))
+	case "read_url":
+		if !isReadURLTool(toolName) {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchGlobInput(target, extractURLInput(input))
+	case "execute_url", "download_url":
+		if toolName != action {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchGlobInput(target, extractURLInput(input))
+	case "unsandboxed":
+		if toolName == "unsandboxed" {
+			return target == "*" || matchCommandPattern(target, extractCommandInput(input))
+		}
+		if !isCommandTool(toolName) || !isUnsandboxedInput(input) {
+			return false
+		}
+		if target == "*" {
+			return true
+		}
+		return matchCommandPattern(target, extractCommandInput(input))
+	case "mcp":
+		return matchMCPActionTarget(target, toolName, input)
+	}
+	return false
+}
+
+func matchToolInputPattern(toolName, pattern string, input map[string]any) bool {
+	switch {
+	case isCommandTool(toolName):
+		return matchCommandPattern(pattern, extractCommandInput(input))
+	case isReadFileTool(toolName) || isWriteFileTool(toolName):
+		return matchGlobInput(pattern, extractPathInput(input))
+	case isReadURLTool(toolName) || toolName == "execute_url" || toolName == "download_url":
+		return matchGlobInput(pattern, extractURLInput(input))
+	default:
+		return false
+	}
+}
+
+func isCommandTool(name string) bool {
+	return name == "run_command" || name == "Bash"
+}
+
+func isReadFileTool(name string) bool {
+	switch name {
+	case "read_file", "view_file", "view_file_outline", "view_code_item", "list_dir", "find_by_name", "grep_search", "Read", "Glob", "Grep":
+		return true
+	}
+	return false
+}
+
+func isWriteFileTool(name string) bool {
+	switch name {
+	case "write_file", "write_to_file", "edit_file", "multi_edit_file", "replace_file_content", "multi_replace_file_content", "Write", "Edit", "MultiEdit":
+		return true
+	}
+	return false
+}
+
+func isReadURLTool(name string) bool {
+	switch name {
+	case "read_url_content", "read_url", "search_web", "WebFetch", "WebSearch":
+		return true
+	}
+	return false
+}
+
+func extractCommandInput(input map[string]any) string {
+	return firstMetaString(input, "CommandLine", "command", "cmd")
+}
+
+func extractPathInput(input map[string]any) string {
+	return firstMetaString(input, "Path", "TargetFile", "AbsolutePath", "file_path", "path", "DirectoryPath", "SearchPath", "SearchDirectory")
+}
+
+func extractURLInput(input map[string]any) string {
+	return firstMetaString(input, "Url", "url", "URL", "query", "Query")
+}
+
+func isUnsandboxedInput(input map[string]any) bool {
+	if v, ok := input["unsandboxed"].(bool); ok && v {
+		return true
+	}
+	if v, ok := input["dangerouslyDisableSandbox"].(bool); ok && v {
+		return true
+	}
+	if v, ok := input["sandbox"].(bool); ok && !v {
+		return true
+	}
+	return false
+}
+
+func matchMCPActionTarget(target, toolName string, input map[string]any) bool {
+	srv, tool, isMCP := extractMCPIdentity(toolName, input)
+	if !isMCP {
+		return false
+	}
+	if target == "*" {
+		return true
+	}
+	wantSrv, wantTool, hasSlash := strings.Cut(target, "/")
+	if !hasSlash {
+		wantTool = "*"
+	}
+	if srv != "" {
+		return wildcardMatch(wantSrv, srv) && wildcardMatch(wantTool, tool)
+	}
+	// 未经服务器列表归一化成双下划线的 mcp_<server>_<tool> 兜底按前缀匹配
+	rest, ok := strings.CutPrefix(toolName, "mcp_")
+	if !ok {
+		return false
+	}
+	if wantTool == "*" {
+		return strings.HasPrefix(rest, wantSrv+"_")
+	}
+	return wildcardMatch(wantSrv+"_"+wantTool, rest)
+}
+
+func extractMCPIdentity(toolName string, input map[string]any) (server, tool string, isMCP bool) {
+	if rest, ok := strings.CutPrefix(toolName, "mcp__"); ok {
+		if srv, tl, ok := strings.Cut(rest, "__"); ok && srv != "" && tl != "" {
+			return srv, tl, true
+		}
+	}
+	if srv := firstMetaString(input, "ServerName", "server_name"); srv != "" {
+		if tl := firstMetaString(input, "ToolName", "tool_name"); tl != "" {
+			return srv, tl, true
+		}
+	}
+	if strings.HasPrefix(toolName, "mcp_") {
+		return "", "", true
+	}
+	return "", "", false
+}
+
+func matchCommandPattern(pattern, cmd string) bool {
+	pattern = strings.TrimSpace(pattern)
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return false
+	}
+	if pattern == "" || pattern == "*" {
+		return true
+	}
+	if prefix, ok := strings.CutSuffix(pattern, ":*"); ok {
+		prefix = strings.TrimSpace(prefix)
+		if prefix == "" {
+			return true
+		}
+		return cmd == prefix || strings.HasPrefix(cmd, prefix+" ") || strings.HasPrefix(cmd, prefix+"\t")
+	}
+	return wildcardMatch(pattern, cmd)
+}
+
+func matchGlobInput(pattern, val string) bool {
+	if val == "" {
+		return false
+	}
+	return wildcardMatch(pattern, val)
+}
+
+// parsePermRule 解析权限规则：Tool 或 Tool(pattern)，括号未配对或格式非法时返回 ok=false。
+func parsePermRule(rule string) (name, pattern string, hasPattern, ok bool) {
+	rule = strings.TrimSpace(rule)
+	if rule == "" {
+		return "", "", false, false
+	}
+	if !strings.ContainsAny(rule, "()") {
+		return rule, "", false, true
+	}
+	open := firstUnescapedByte(rule, '(')
+	closeIdx := lastUnescapedByte(rule, ')')
+	if open < 0 && closeIdx < 0 {
+		return rule, "", false, true
+	}
+	if open <= 0 || closeIdx <= open || closeIdx != len(rule)-1 || strings.ContainsAny(rule[:open], "()") {
+		return "", "", false, false
+	}
+	content := strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`).Replace(rule[open+1 : closeIdx])
+	return rule[:open], content, true, true
+}
+
+func escapedByteAt(s string, i int) bool {
+	n := 0
+	for j := i - 1; j >= 0 && s[j] == '\\'; j-- {
+		n++
+	}
+	return n%2 == 1
+}
+
+func firstUnescapedByte(s string, c byte) int {
+	for i := 0; i < len(s); i++ {
+		if s[i] == c && !escapedByteAt(s, i) {
+			return i
+		}
+	}
+	return -1
+}
+
+func lastUnescapedByte(s string, c byte) int {
+	for i := len(s) - 1; i >= 0; i-- {
+		if s[i] == c && !escapedByteAt(s, i) {
+			return i
+		}
+	}
+	return -1
+}
+
+// wildcardMatch 判断 s 是否匹配通配模式 pattern（* 匹配任意长度字符）。
+func wildcardMatch(pattern, s string) bool {
+	pi, si := 0, 0
+	starIdx, matchIdx := -1, 0
+	for si < len(s) {
+		switch {
+		case pi < len(pattern) && pattern[pi] == '*':
+			starIdx = pi
+			matchIdx = si
+			pi++
+		case pi < len(pattern) && pattern[pi] == s[si]:
+			pi++
+			si++
+		case starIdx != -1:
+			pi = starIdx + 1
+			matchIdx++
+			si = matchIdx
+		default:
+			return false
+		}
+	}
+	for pi < len(pattern) && pattern[pi] == '*' {
+		pi++
+	}
+	return pi == len(pattern)
 }
 
 // cancelReasonNewMessage 是撤回确认时 control_cancel_request 带的 reason（同 conv.CancelReasonNewMessage）：用户发了新消息。

@@ -212,9 +212,15 @@ func writeFifo(dir, line string) error {
 // fifoLockWait 是 writeFifo 最多等写锁的时间（同 zeta_host.sh write_line 的 2 秒）。
 const fifoLockWait = 2 * time.Second
 
-// cmdSessionStart 是 Claude Code 的 SessionStart hook（在 matcher resume 上登记，写法见 README）：终端里接着一个会话时，
-// 让 Zeta 那边占着它的进程退出（releaseSession）。标准输入是 hook 的输入（session_id、source）。Zeta 那边正忙时不动它，
-// 输出一条 systemMessage 提醒先别发消息；别的情况什么也不输出。出错也以 0 退出，不挡终端里的会话。
+const (
+	claudeResumeCmd = "claude --resume"
+	agyResumeCmd    = "agy --conversation"
+)
+
+// cmdSessionStart 是终端 CLI 的 SessionStart hook（写法见 README）：终端里接着一个会话时，
+// 让 Zeta 那边占着它的进程退出（releaseSession）。标准输入是 hook 的输入（Claude 用 session_id、source；
+// agy 用 conversationId）。Zeta 那边正忙时不动它，按对应 CLI 的 hook 契约输出提醒；别的情况什么也不输出。
+// 出错也以 0 退出，不挡终端里的会话。
 func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 	data, err := io.ReadAll(io.LimitReader(in, 1<<20))
 	if err != nil {
@@ -226,8 +232,13 @@ func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 		return nil
 	}
 	if _, busy := e.releaseSession(id, 0); busy {
-		o.out(obj{"systemMessage": "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
-			"结束后重新运行 " + resumeCmd + "，Zeta 那边会自动退出。"})
+		msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
+			"结束后重新运行 " + resumeCmd + "，Zeta 那边会自动退出。"
+		if resumeCmd == agyResumeCmd {
+			o.out(obj{"injectSteps": []obj{{"systemMessage": obj{"systemMessage": msg}}}})
+		} else {
+			o.out(obj{"systemMessage": msg})
+		}
 	}
 	return nil
 }
@@ -237,7 +248,7 @@ func sessionStartTarget(input obj) (id, resumeCmd string) {
 		if !isSessionID(sid) || asString(input["source"]) != "resume" {
 			return "", ""
 		}
-		return sid, "claude --resume"
+		return sid, claudeResumeCmd
 	}
 	cid := asString(input["conversationId"])
 	if cid == "" {
@@ -247,7 +258,7 @@ func sessionStartTarget(input obj) (id, resumeCmd string) {
 	if !isSessionID(cid) || (src != "" && src != "resume") {
 		return "", ""
 	}
-	return cid, "agy --conversation"
+	return cid, agyResumeCmd
 }
 
 // ancestors 是进程 pid 往上的各级父进程（不含 pid 自己），按 /proc/<pid>/stat 的第 4 项一级级找到 1 为止。
