@@ -2,12 +2,16 @@ package com.dzshzx.zeta.ui.overlay
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Context
+import android.content.Intent
 import android.graphics.PixelFormat
+import android.net.Uri
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -51,6 +55,7 @@ internal class OverlayWindow(
     private val available = displayId == 0 || context !== service
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private var attached = false
+    private val uriHandler = OverlayUriHandler(context)
 
     val view: ComposeView =
         ComposeView(context).apply {
@@ -65,6 +70,7 @@ internal class OverlayWindow(
                     CompositionLocalProvider(
                         LocalSquircleEnabled provides false,
                         LocalMiuixBlurEnabled provides false,
+                        LocalUriHandler provides uriHandler,
                     ) {
                         content()
                     }
@@ -135,5 +141,19 @@ internal class OverlayWindow(
                     PixelFormat.TRANSLUCENT,
                 )
                 .apply { this.gravity = gravity }
+    }
+}
+
+/**
+ * 悬浮窗里打开链接：窗口的 Context 是服务或屏幕的，不是 Activity，Compose 默认的处理器用它 startActivity 时没有
+ * FLAG_ACTIVITY_NEW_TASK， 系统直接抛异常。这里自己发 ACTION_VIEW 并带上新任务标记；没有能处理的应用时静默忽略。
+ */
+internal class OverlayUriHandler(private val context: Context) : UriHandler {
+    override fun openUri(uri: String) {
+        runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 }

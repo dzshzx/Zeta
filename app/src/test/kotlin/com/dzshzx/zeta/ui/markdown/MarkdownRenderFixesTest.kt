@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.markdown
 
-import android.content.Intent
 import android.graphics.Color as AndroidColor
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -180,9 +179,9 @@ class MarkdownRenderFixesTest : ShotTest() {
         assertEquals(120f, rect.height, 0.5f)
     }
 
-    /** 不在 Activity 里（悬浮窗）时自己带新任务标记打开链接；在 Activity 里交给外层处理器。 */
+    /** 不是 `file://` 的链接都交给外层处理器（悬浮窗里外层是悬浮窗自己的，见 OverlayUriHandlerTest），自己不发 Intent。 */
     @Test
-    fun linksOutsideAnActivityOpenInANewTask() {
+    fun nonFileLinksGoToTheOuterHandler() {
         val opened = ArrayList<String>()
         val outer =
             object : UriHandler {
@@ -191,14 +190,8 @@ class MarkdownRenderFixesTest : ShotTest() {
                 }
             }
         MarkdownUriHandler(outer, app).openUri("https://example.com/a")
-        val intent = shadowOf(app).nextStartedActivity
-        assertEquals(Intent.ACTION_VIEW, intent.action)
-        assertEquals("https://example.com/a", intent.dataString)
-        assertTrue(intent.flags and Intent.FLAG_ACTIVITY_NEW_TASK != 0)
-        assertTrue(opened.isEmpty())
-
-        MarkdownUriHandler(outer, compose.activity).openUri("https://example.com/b")
-        assertEquals(listOf("https://example.com/b"), opened)
+        assertEquals(listOf("https://example.com/a"), opened)
+        assertNull(shadowOf(app).nextStartedActivity)
     }
 
     /** 行内公式的 LaTeX 原文不参与查找：计数和高亮经同一个函数，偏移不变。 */
