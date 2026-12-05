@@ -28,7 +28,7 @@ func fixed(s string) func() string { return func() string { return s } }
 // effortLevels 是思考强度的几档。
 var effortLevels = []option{
 	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
-	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax},
+	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
 }
 
 func effortLabel(v string) string {

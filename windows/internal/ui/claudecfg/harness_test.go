@@ -80,8 +80,8 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Claude")},
 		{agy, "规则与指令", "~/.gemini/config/rules/AGENTS.md 用于存放给 Antigravity 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
 			"工作区与规则文件", "所选工作区的 .agents/rules 下的 .md 规则文件和 AGENTS.md（或 GEMINI.md）。"},
-		{codex, "记忆", "~/.codex/AGENTS.md 用于存放给 Codex 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
-			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Codex")},
+		{codex, "规则与指令", "~/.codex/AGENTS.md 用于存放给 Codex 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
+			"工作区与规则文件", ""},
 		{future, "规则与指令", "", "工作区与规则文件", ""},
 	} {
 		title, inst, second, secondFtr := memoryHeaders(c.h)

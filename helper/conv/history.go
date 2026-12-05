@@ -213,7 +213,7 @@ func (c *Conversation) restoreEffort(recorded string) {
 	if c.proc != nil || recorded == "" {
 		return
 	}
-	if slices.Contains(sessionproto.EffortLevels, recorded) {
+	if slices.Contains(sessionproto.KnownEffortLevels, recorded) {
 		c.effort = recorded
 	}
 }

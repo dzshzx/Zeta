@@ -16,6 +16,11 @@ type tokenBreakdown struct {
 	TotalTokens           int64 `json:"totalTokens"`
 }
 
+type bgTask struct {
+	id          string
+	description string
+}
+
 type trackedTool struct {
 	name      string
 	inputSent bool
@@ -238,11 +243,7 @@ type codexItem struct {
 	AggregatedOutput string `json:"aggregatedOutput"`
 
 	// fileChange
-	Changes []struct {
-		Path string `json:"path"`
-		Kind string `json:"kind"`
-		Diff string `json:"diff"`
-	} `json:"changes"`
+	Changes []fileChangeEntry `json:"changes"`
 
 	// mcpToolCall
 	Server    string          `json:"server"`
@@ -281,6 +282,7 @@ type codexItem struct {
 	Kind          string `json:"kind"`
 	AgentPath     string `json:"agentPath"`
 	AgentThreadID string `json:"agentThreadId"`
+	Model         string `json:"model"`
 
 	// imageView
 	Path string `json:"path"`
@@ -340,7 +342,10 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 		}
 		b.closeOpenBlock(ts)
 		return
-	case "contextCompaction", "userMessage", "subAgentActivity":
+	case "contextCompaction", "userMessage":
+		return
+	case "subAgentActivity":
+		b.onSubAgentActivity(it)
 		return
 	}
 
@@ -354,7 +359,8 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 	}
 	tr.done = true
 	resText, isErr := formatItemResult(it, tr.outputBuf.String())
-	b.emit(map[string]any{
+	content := buildToolResultContent(it, resText)
+	ev := map[string]any{
 		"type": "user",
 		"message": map[string]any{
 			"content": []any{
@@ -362,12 +368,122 @@ func (b *bridge) onItemCompleted(raw json.RawMessage) {
 					"type":        "tool_result",
 					"tool_use_id": it.ID,
 					"is_error":    isErr,
-					"content":     resText,
+					"content":     content,
 				},
 			},
 		},
-	})
+	}
+	if extra := b.buildToolUseResult(it); extra != nil {
+		ev["tool_use_result"] = extra
+	}
+	b.emit(ev)
 	ts.advanceMsg()
+}
+
+func buildToolResultContent(it codexItem, resText string) any {
+	var imgPath string
+	switch it.Type {
+	case "imageGeneration":
+		imgPath = it.SavedPath
+	case "imageView":
+		imgPath = it.Path
+	}
+	imgBlk := readImageToolBlock(imgPath)
+	if imgBlk == nil {
+		return resText
+	}
+	blocks := make([]any, 0, 2)
+	if resText != "" {
+		blocks = append(blocks, map[string]any{"type": "text", "text": resText})
+	}
+	blocks = append(blocks, imgBlk)
+	return blocks
+}
+
+func (b *bridge) buildToolUseResult(it codexItem) map[string]any {
+	switch it.Type {
+	case "fileChange":
+		return buildFileChangePatch(it.Changes)
+	case "collabAgentToolCall":
+		if len(it.ReceiverThreadIDs) == 0 {
+			return nil
+		}
+		for _, id := range it.ReceiverThreadIDs {
+			if id != "" {
+				b.trackSubagentStarted(it.ID, id, cmp.Or(it.Prompt, it.Tool))
+			}
+		}
+		return map[string]any{"agentId": it.ReceiverThreadIDs[0]}
+	default:
+		return nil
+	}
+}
+
+func (b *bridge) onSubAgentActivity(it codexItem) {
+	if it.AgentThreadID == "" {
+		return
+	}
+	switch it.Kind {
+	case "started":
+		b.trackSubagentStarted(it.ID, it.AgentThreadID, cmp.Or(it.AgentPath, it.Model))
+	case "completed", "interrupted":
+		b.finishSubagentTask(it.AgentThreadID, it.Kind)
+	}
+}
+
+func (b *bridge) trackSubagentStarted(callID, agentID, desc string) {
+	if b.activeTasks == nil {
+		b.activeTasks = map[string]*bgTask{}
+	}
+	if _, exists := b.activeTasks[agentID]; exists {
+		return
+	}
+	b.activeTasks[agentID] = &bgTask{id: agentID, description: desc}
+	b.emitBackgroundTasksChanged()
+	ev := map[string]any{
+		"type":        "system",
+		"subtype":     "task_started",
+		"task_id":     agentID,
+		"tool_use_id": callID,
+		"task_type":   "local_agent",
+	}
+	if desc != "" {
+		ev["description"] = desc
+	}
+	b.emit(ev)
+}
+
+func (b *bridge) finishSubagentTask(agentID, status string) {
+	if b.activeTasks == nil {
+		return
+	}
+	if _, ok := b.activeTasks[agentID]; !ok {
+		return
+	}
+	delete(b.activeTasks, agentID)
+	b.emit(map[string]any{
+		"type":    "system",
+		"subtype": "task_notification",
+		"task_id": agentID,
+		"status":  status,
+	})
+	b.emitBackgroundTasksChanged()
+}
+
+func (b *bridge) emitBackgroundTasksChanged() {
+	list := make([]map[string]any, 0, len(b.activeTasks))
+	for _, t := range b.activeTasks {
+		item := map[string]any{"task_id": t.id, "task_type": "local_agent"}
+		if t.description != "" {
+			item["description"] = t.description
+		}
+		list = append(list, item)
+	}
+	b.emit(map[string]any{
+		"type":    "system",
+		"subtype": "background_tasks_changed",
+		"tasks":   list,
+	})
 }
 
 func (b *bridge) startToolBlock(ts *turnStream, callID, toolName string, input map[string]any) *trackedTool {

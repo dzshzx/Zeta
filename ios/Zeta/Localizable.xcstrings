@@ -2012,6 +2012,16 @@
         }
       }
     },
+    "极致": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ultra"
+          }
+        }
+      }
+    },
     "逐项确认": {
       "localizations": {
         "en": {

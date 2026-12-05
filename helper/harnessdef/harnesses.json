@@ -459,16 +459,10 @@
       "rule_example": "exec_command(git status)",
       "caps": {
         "sandbox": true,
+        "rule_files": true,
         "in_process_quota": true,
         "catalog_models": true,
-        "effort": "fixed",
-        "effort_levels": [
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ]
+        "effort": "per_model"
       },
       "permission_modes": [
         "default",

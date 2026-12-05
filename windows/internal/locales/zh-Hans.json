@@ -520,6 +520,10 @@
   "@claudecfgEffortMax": {
     "description": "思考强度的一档。"
   },
+  "claudecfgEffortUltra": "极致",
+  "@claudecfgEffortUltra": {
+    "description": "思考强度的一档（Codex 最高思考与自动委派）。"
+  },
   "claudecfgBehaviorAllow": "允许",
   "@claudecfgBehaviorAllow": {
     "description": "工具权限的一张表，也是下拉里的选项。"

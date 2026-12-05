@@ -6,6 +6,9 @@ import "github.com/dzshzx/Zeta/helper/locales"
 // 核心、中枢和桌面版共用这一份。
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
+// KnownEffortLevels 是所有工具认得的全部思考强度档位（含 Codex 的 ultra），从低到高。
+var KnownEffortLevels = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
+
 // Todo 是 Claude 当前任务清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
 type Todo struct {
 	Key        string `json:"key"`

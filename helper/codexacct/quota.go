@@ -258,11 +258,50 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if snap.Email != "" || snap.PlanType != "" {
 		SaveCurrentMeta(home, snap.Email, formatPlanType(snap.PlanType))
 	}
+	return FormatUsageSnapshot(snap)
+}
+
+// FormatUsageSnapshot 将 AppServerSnapshot 归一化为 accounts.ParseUsage 兼容的 JSON 载荷。
+func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
 	rows := buildUsageRows(snap)
 	if len(rows) == 0 {
 		return nil, locales.Err("errNoSubscription")
 	}
 	return marshalUsagePayload(rows, formatPlanType(snap.PlanType))
+}
+
+// FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
+// 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex-bridge 复用现有 app-server 连接，免于多起子进程）。
+func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
+	var snap AppServerSnapshot
+	if len(accountRaw) > 0 {
+		applyAccountReadResult(&snap, accountRaw)
+	}
+	if err := applyRateLimitsResult(&snap, rateLimitsRaw); err != nil {
+		return nil, err
+	}
+	return FormatUsageSnapshot(snap)
+}
+
+func applyRateLimitsResult(snap *AppServerSnapshot, raw json.RawMessage) error {
+	var rlResp struct {
+		RateLimits *struct {
+			Primary   *RateLimitWindow `json:"primary"`
+			Secondary *RateLimitWindow `json:"secondary"`
+			PlanType  string           `json:"planType"`
+		} `json:"rateLimits"`
+	}
+	if err := json.Unmarshal(raw, &rlResp); err != nil {
+		return err
+	}
+	if rlResp.RateLimits != nil {
+		snap.Primary = rlResp.RateLimits.Primary
+		snap.Secondary = rlResp.RateLimits.Secondary
+		if snap.PlanType == "" {
+			snap.PlanType = rlResp.RateLimits.PlanType
+		}
+	}
+	return nil
 }
 
 func formatPlanType(raw string) string {

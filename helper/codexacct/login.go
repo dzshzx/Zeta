@@ -38,7 +38,8 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; BROWSER=true exec "${ZETA_CODEX_BIN:-codex}" login`)
+	// 无浏览器/远程主机使用 --device-auth 设备码授权流，避免卡在 localhost 回调服务器。
+	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; BROWSER=true exec "${ZETA_CODEX_BIN:-codex}" login --device-auth`)
 	cmd.Dir = home
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
@@ -48,6 +49,25 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	}
 	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home), "BROWSER=true")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd
+}
+
+// APIKeyLoginCommandFunc 生成执行 `codex login --with-api-key` 的子进程；单测可替换。
+var APIKeyLoginCommandFunc = defaultAPIKeyLoginCommand
+
+func defaultAPIKeyLoginCommand(home string) *exec.Cmd {
+	if home == "" {
+		home = "/"
+	}
+	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" login --with-api-key`)
+	cmd.Dir = home
+	env := make([]string, 0, len(os.Environ())+2)
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "HOME=") && !strings.HasPrefix(kv, "CODEX_HOME=") {
+			env = append(env, kv)
+		}
+	}
+	cmd.Env = append(env, "HOME="+home, "CODEX_HOME="+CodexDir(home))
 	return cmd
 }
 
@@ -74,7 +94,7 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 		Command: func() *exec.Cmd { return LoginCommandFunc(h.Home) },
 		ValidateCode: func(code string) error {
 			if code == "" {
-				return locales.Err("errAgyLoginCodeEmpty")
+				return locales.Err("errCodexLoginCodeEmpty")
 			}
 			return nil
 		},
@@ -93,9 +113,34 @@ func (f *LoginFlow) Start(ctx context.Context, h *Host) (map[string]string, erro
 	})
 }
 
-// Submit 向等待中的 `codex login` 提交授权码或回调地址，成功后归档为新账号并返回 `{name}`。
-func (f *LoginFlow) Submit(ctx context.Context, _ *Host, code string) (map[string]string, error) {
+// Submit 向等待中的登录流程提交授权码、回调地址或 OpenAI API Key（sk- 开头走 --with-api-key），
+// 成功后归档为新账号并返回 `{name}`。
+func (f *LoginFlow) Submit(ctx context.Context, h *Host, code string) (map[string]string, error) {
+	trimmed := strings.TrimSpace(code)
+	if strings.HasPrefix(trimmed, "sk-") && h != nil {
+		return f.submitAPIKey(ctx, h, trimmed)
+	}
 	return f.flow.Submit(ctx, code)
+}
+
+func (f *LoginFlow) submitAPIKey(ctx context.Context, h *Host, apiKey string) (map[string]string, error) {
+	f.Cancel()
+	name, err := h.PrepareLogin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	cmd := APIKeyLoginCommandFunc(h.Home)
+	cmd.Stdin = strings.NewReader(apiKey + "\n")
+	if err := cmd.Run(); err != nil {
+		h.restorePendingLogin()
+		return nil, locales.Err("errLoginRejected")
+	}
+	saved, err := h.finishLogin(name)
+	if err != nil {
+		h.restorePendingLogin()
+		return nil, err
+	}
+	return map[string]string{"name": saved}, nil
 }
 
 // Cancel 终止正在进行的登录流程，并恢复登录前活跃的账号或中转。

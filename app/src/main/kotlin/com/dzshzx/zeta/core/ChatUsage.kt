@@ -78,6 +78,7 @@ val EffortLevels: List<Pair<String, String>>
             "high" to Strings.coreEffortHigh(),
             "xhigh" to Strings.coreEffortXHigh(),
             "max" to Strings.coreEffortMax(),
+            "ultra" to Strings.coreEffortUltra(),
         )
 
 fun effortLabel(effort: String?): String? = effort?.let { value ->

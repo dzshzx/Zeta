@@ -2199,6 +2199,13 @@ object CoreStrings {
     fun errAgyLoginCodeEmpty(): String = catalog.say("errAgyLoginCodeEmpty")
 
     /**
+     * 「请粘贴授权码、回调网址或 OpenAI API 密钥」
+     *
+     * 出错应答（code 是 login_incomplete）：Codex 登录交授权码时输入为空。
+     */
+    fun errCodexLoginCodeEmpty(): String = catalog.say("errCodexLoginCodeEmpty")
+
+    /**
      * 「对话已开始，无法再切换引擎」
      *
      * 出错应答：已有消息、会话号或运行中进程时调用 conv.harness 切换引擎。

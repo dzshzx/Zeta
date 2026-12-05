@@ -173,15 +173,32 @@ held_elsewhere_agy() {
   return 1
 }
 
-# 会话 $1 正被 Zeta 之外（另一个包）的 codex 托管进程占着：
-# 检查其他包的托管目录里 harness 为 codex、未退出且当前会话为 $1 的进程。
+# 会话 $1 正被 Zeta 之外（另一个包或终端里直开的 codex）的进程占着：
+# 1) 检查其他包的托管目录里 harness 为 codex、未退出且当前会话为 $1 的进程；
+# 2) 检查 /proc/[0-9]*/cmdline 里带着会话号 $1 的 codex 进程（排除本包托管的进程与僵尸）。
 held_elsewhere_codex() {
-  local d n
+  local d n f pid m cmd
+  local -a STAT
   for d in "$HOME"/.cache/zeta*/hosts/*/; do
     d=${d%/}
     n=${d%/hosts/*}
     [ "${n##*/}" != "${ZETA_NAME:-zeta}" ] && [ "$(cat "$d/harness" 2>/dev/null)" = codex ] && [ ! -f "$d/exit" ] &&
       running "$(cat "$d/pid" 2>/dev/null)" && [ "$(host_session "$d")" = "$1" ] && return 0
+  done
+  for f in /proc/[0-9]*/cmdline; do
+    pid=${f#/proc/}
+    pid=${pid%/cmdline}
+    [ "$pid" = "$$" ] && continue
+    cmd=$(tr '\0' ' ' 2>/dev/null <"$f") || continue
+    case $cmd in
+      *codex*"$1"*) ;;
+      *) continue ;;
+    esac
+    stat_of "$pid" || continue
+    [ "${STAT[0]}" = Z ] && continue
+    m=$(host_mark "$pid")
+    [ "${m%%/*}" = "${ZETA_NAME:-zeta}" ] && [ "$(host_session "${D%/*}/${m#*/}")" = "$1" ] && continue
+    return 0
   done
   return 1
 }

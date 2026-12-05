@@ -39,6 +39,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agybridge"
+	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
 )
@@ -57,6 +58,7 @@ func main() {
 	agybridge.UsageQueryFunc = agyacct.QueryUsageJSON
 	agybridge.TierReporterFunc = agyacct.SaveCurrentPlan
 	agybridge.ClientVersion = buildInfo().Version
+	codexbridge.UsageQueryFunc = codexacct.QueryUsageJSON
 	codexbridge.ClientVersion = buildInfo().Version
 	// phone-mcp、agy-bridge、codex-bridge、mcp-sock 一直转发到连接断开，输出不能等到退出再写，不走 run 的缓冲
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
