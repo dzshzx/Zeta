@@ -282,7 +282,8 @@ func (h sessionOps) end(q sessionParams) (any, error) {
 }
 
 // endOwn 结束本包占着会话 session 的 Claude Code 进程，等它退出，给出结束了几个。核心里开着这个会话时经那个对话（同 conv.end，
-// 对话没接着的本包托管进程也一起结束）；没开着、本包托管的进程还在（客户端都放开了、看门狗还没到点）时照 zeta_host.sh 的 end_claude 结束它。
+// 对话没接着的本包托管进程也一起结束）；没开着、本包托管的进程还在（客户端都放开了、host-run 的闲置超时还没到）时
+// 经 occupancy 的 EndOwnHosted 向它的 host.sock 发 release，host-run 先发 end_session，到时没退再强制结束（helper/host/daemon.go 的 runStopSequence）。
 func (h sessionOps) endOwn(session string) int {
 	if h.convs.EndSession(session) {
 		h.e.waitOwnHostGone(session, releaseGrace+6*time.Second)

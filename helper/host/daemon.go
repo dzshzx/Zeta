@@ -78,12 +78,8 @@ func RunDaemon(cfg DaemonConfig) int {
 		fmt.Fprintln(os.Stderr, "zeta: 托管标识无效")
 		return 97
 	}
-	if err := checkWorkDir(cfg.Cwd); err != nil {
-		fmt.Fprintf(os.Stderr, "zeta: 进不去工作目录 %s: %v\n", cfg.Cwd, err)
-		return 97
-	}
 	if err := os.Chdir(cfg.Cwd); err != nil {
-		fmt.Fprintf(os.Stderr, "zeta: 进不去工作目录 %s: %v\n", cfg.Cwd, err)
+		fmt.Fprintf(os.Stderr, "zeta: %v %s: %v\n", ErrNoWorkDir, cfg.Cwd, err)
 		return 97
 	}
 

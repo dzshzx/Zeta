@@ -169,7 +169,7 @@ jobs:
           got=$(git describe --tags --exact-match --match 'v[0-9]*.[0-9]*.[0-9]*' HEAD)
           [ "$got" = "$TAG" ] || { echo "::error::HEAD 上的 tag 是 $got，不是 $TAG"; exit 1; }
 
-      # assets.sh 放好嵌进程序的 zeta-helper、托管脚本和许可证全文；build.sh 编 Zeta.exe、用 wixl 打 MSI
+      # assets.sh 放好嵌进程序的 zeta-helper、RaTeX 和许可证全文；build.sh 编 Zeta.exe、用 wixl 打 MSI
       - name: 打 MSI
         run: |
           set -euo pipefail

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -51,8 +50,6 @@ type harness interface {
 	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存，
 	// 额度存了以后调 quotaChanged。
 	conversation(e *env, quotaChanged func()) *conv.Harness
-	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
-	ownsProcess(argv [][]byte) bool
 	// debugLogs 是这种工具自己的调试或运行日志在 e 这台主机上的目录，和要算进来的文件名后缀（空是都算），诊断页列它们（diag.files）。
 	debugLogs(e *env) (dir, suffix string)
 
@@ -258,10 +255,6 @@ func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	}
 }
 
-func (claudeHarness) ownsProcess(argv [][]byte) bool {
-	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
-}
-
 func (claudeHarness) debugLogs(e *env) (string, string) { return e.claude + "/debug", "" }
 
 func (claudeHarness) openRecord(string) (record, bool) { return nil, false }
@@ -357,7 +350,7 @@ func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
 func (claudeHarness) resumeCommand(id string) string { return "claude --resume " + id }
 
 // agyHarness 是 Antigravity CLI（agy）：配置和会话都在 ~/.gemini/antigravity-cli（helper/agystore），账号由 helper/agyacct 管，
-// 对话经 zeta-helper agy-bridge 起。
+// 对话由 host-run 在自己进程里跑 agy 桥接（helper/agybridge）。
 type agyHarness struct{ harnessdef.Harness }
 
 type agyAccounts struct {
@@ -485,8 +478,6 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 	}
 	return raw
 }
-
-func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
 
 // debugLogs：agy 的运行日志（跳过 cli.log 这类符号链接由 newestFiles 管）。
 func (agyHarness) debugLogs(e *env) (string, string) { return e.agy + "/log", ".log" }
@@ -648,7 +639,7 @@ func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
 
 // codexHarness 是 Codex CLI（codex）的核心实现：会话存储由 helper/codexstore 管，账号与额度由 helper/codexacct 管，
-// 对话经 zeta-helper codex-bridge 起。
+// 对话由 host-run 在自己进程里跑 codex 桥接（helper/codexbridge）。
 type codexHarness struct{ harnessdef.Harness }
 
 var errCodexNotImplemented = errors.New("codex backend not yet implemented")
@@ -713,26 +704,6 @@ func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 		Quota:       newQuotaSink(quota, quotaChanged),
 		QueryQuota:  func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
 	}
-}
-
-func (codexHarness) ownsProcess(argv [][]byte) bool {
-	if len(argv) == 0 || len(argv[0]) == 0 {
-		return false
-	}
-	base := argv[0]
-	if i := bytes.LastIndexByte(base, '/'); i >= 0 {
-		base = base[i+1:]
-	}
-	if !bytes.HasPrefix(base, []byte("codex")) && !bytes.HasPrefix(base, []byte("zeta-helper")) {
-		return false
-	}
-	args := make([]string, 0, len(argv))
-	for _, a := range argv {
-		if len(a) > 0 {
-			args = append(args, string(a))
-		}
-	}
-	return codexstore.IsCodexSessionCmdline(args)
 }
 
 func (codexHarness) debugLogs(e *env) (string, string) {

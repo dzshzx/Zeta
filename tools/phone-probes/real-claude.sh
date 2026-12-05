@@ -29,7 +29,7 @@ send "Reply with exactly $ONE and nothing else. Do not use any tools."
 wait_result --real --interval 1 1 150 || { vd shot first-timeout.png >/dev/null; exit 1; }
 check_turn 1 "$ONE"
 host_dir=${log%/out.jsonl}
-pid=$(android "cat $host_dir/pid" | tr -d '\r')
+pid=$(android "cat $host_dir/meta.json" | jq -r .pid)
 model=$(android "grep -m1 '\"subtype\":\"init\"' $log" | jq -r '.model')
 echo "第一轮答完（模型 $model）"
 [[ $model == *haiku* ]] || { echo "测试版新对话没默认用 Haiku：$model"; exit 1; }
@@ -39,7 +39,7 @@ vd shot first.png >/dev/null
 send "Now reply with exactly $TWO and nothing else."
 wait_result --real --interval 1 2 150 || { vd shot second-timeout.png >/dev/null; exit 1; }
 check_turn 2 "$TWO"
-after=$(android "cat $host_dir/pid" | tr -d '\r')
+after=$(android "cat $host_dir/meta.json" | jq -r .pid)
 [[ $after == "$pid" ]] || { echo "第二轮换了托管进程（$pid → $after）"; exit 1; }
 sleep 1.5
 vd shot second.png >/dev/null

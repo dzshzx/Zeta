@@ -508,7 +508,7 @@ func zetaName(owner string) locales.Msg {
 
 // ---------- 开着的 Claude Code 进程 ----------
 
-// hostMark 是 zeta_host.sh 给它起的 Claude Code 设的环境变量，值是 <包>/<托管目录名>，样子同 zeta-helper 的 hostMark：
+// hostMark 是 host-run 给它起的 Claude Code 设的环境变量（helper/host/env.go 的 buildChildEnv），值是 <包>/<托管目录名>，样子同 zeta-helper 的 hostMark：
 // 包名以 zeta 开头，托管目录名不空、不含 /、不以 . 开头。
 var hostMark = regexp.MustCompile(`^ZETA_HOST=(zeta[^/]*)/[^/.][^/]*$`)
 

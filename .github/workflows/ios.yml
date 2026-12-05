@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 jobs:
-  # 编进核心的 zeta-helper（linux 两种架构）、托管脚本和许可证全文：assets.sh 要 GNU 工具，在 Linux 上做
+  # 编进核心的 zeta-helper（linux 两种架构）、RaTeX 和许可证全文：assets.sh 要 GNU 工具，在 Linux 上做
   assets:
     runs-on: ubuntu-latest
     timeout-minutes: 15

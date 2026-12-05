@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// 每条消息按发的人的权限模式跑，走一遍真链路（serve、核心、zeta_host.sh、假 Claude）：同一个对话里依次是后台运行
+// 每条消息按发的人的权限模式跑，走一遍真链路（serve、核心、host-run、假 Claude）：同一个对话里依次是后台运行
 // （定时任务带的完全放行）、用户（没选过，用 Claude Code 设置里的默认）、后台运行、用户（在输入栏选了自动接受编辑）。
 // 假 Claude 每轮开头 init 报的权限模式依次就是这四样，控制请求没有出错，settings.json 的默认没被改。
 func TestEachMessageRunsInItsSendersModeThroughCore(t *testing.T) {

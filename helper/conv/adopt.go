@@ -7,9 +7,9 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 核心起来时接回还在干活的托管进程：上一个核心崩溃、被结束，或升级换了核心时，zeta_host.sh 托管的 Claude Code 进程还在跑。
+// 核心起来时接回还在干活的托管进程：上一个核心崩溃、被结束，或升级换了核心时，host-run 托管的进程还在跑（它和核心不是父子关系）。
 // 在回答、等确认、有后台任务的接上（没人拿着，跑完闲够了照常放开）；闲着的不动，看门狗按闲置超时收掉它，
-// 这之前有人打开那个会话发消息时 zeta_host.sh start 照常接回同一个进程。
+// 这之前有人打开那个会话发消息时 host.Manager.Start 按会话号找到它，照常接回同一个进程。
 
 // Hosted 是核心扫到的一个托管进程（helper/hosts.go 的 hostedProcesses）。
 type Hosted struct {

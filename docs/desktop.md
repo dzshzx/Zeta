@@ -37,7 +37,7 @@ hub/                  客户端共用的中枢（仓根主模块下的包目录�
   hubtest/            测试用：不连 SSH 的假设备和假 serve（对话的推送用 recorded/ 里从真 serve 和核心录的消息），中枢和界面的测试用
   locales/            中枢说的话（出错、提示）的文字表，界面的在 windows/internal/locales（见 docs/i18n.md）
   appversion/         程序的版本（构建时经 -ldflags -X 写进来）与正式版、测试版的判断
-  assets/             编进程序、带到主机上的 zeta-helper、托管脚本、RaTeX 和许可全文（scripts/assets.sh 放进 gen/）
+  assets/             编进程序、带到主机上的 zeta-helper，以及 RaTeX 和许可全文（scripts/assets.sh 放进 gen/）
   mobile/、cmd/zeta-ios/  iOS 版的核心桥，见 docs/ios.md
 windows/
   cmd/zeta/           入口
@@ -97,6 +97,6 @@ windows/
 
 ## 测试
 
-- 逻辑层是普通的 Go 测试；SSH 对着测试里起的 x/crypto/ssh 服务器，命令在临时 HOME 里真跑 bash、zeta-helper 和托管脚本，对话用 serve 加 `tools/fake-claude`（`hub` 的 `TestConversationThroughCore`，设 `ZETA_RECORD_DIR` 时顺带重录 `hub/hubtest/recorded`）。
+- 逻辑层是普通的 Go 测试；SSH 对着测试里起的 x/crypto/ssh 服务器，命令在临时 HOME 里真跑 bash 和 zeta-helper（含 host-run），对话用 serve 加 `tools/fake-claude`（`hub` 的 `TestConversationThroughCore`，设 `ZETA_RECORD_DIR` 时顺带重录 `hub/hubtest/recorded`）。
 - 界面用 mygo 的无窗口测试（`ui.NewTester`）配 `hub/hubtest` 的假设备，按文字找控件、点、输入、拨时钟，断言状态和布局；不做像素比对。要看样子时设 `ZETA_PREVIEW_DIR`，`internal/ui` 的 `TestPreviews` 把整窗的各场景、`internal/ui/chatpage` 的 `TestPreviews` 把聊天页的各场景画成 PNG 人工看（同 power-meter）；没设时这些预览测试照样把每个场景按浅色中文搭一遍、不画，场景搭不起来（按钮改了名、流程变了）时合入前检查就失败。
 - 检查在 Linux 上跑全部测试；真窗口在本机的 Windows 上装测试版的 MSI 看：任务分支上 `installer/build.sh` 打出的就是测试版（「Zeta Dev」，见上面「测试版」），和用户在用的正式版并存，装、开、关、卸都不碰正式版。卸掉测试版用同一个 MSI 的 `msiexec /x <msi> /qn`，或在「设置 → 应用」里卸「Zeta Dev」。

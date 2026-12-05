@@ -8,7 +8,7 @@ import (
 )
 
 // 换账号、换核心前结束本包闲着的托管进程：答完一轮闲着的结束、托管目录清掉，还在回答的不动。
-// 经真的 serve、核心和托管脚本起两个假 Claude：剧本第一轮直接答完，第二轮等一个不会放下的标记，一直在回答。
+// 经真的 serve、核心和 host-run 起两个假 Claude：剧本第一轮直接答完，第二轮等一个不会放下的标记，一直在回答。
 func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 	e0, _ := coreEnv(t)
 	e := newEnvAt(e0.home, "zeta-dev")

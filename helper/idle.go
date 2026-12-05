@@ -9,16 +9,16 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// 闲置超时（docs/core.md「主机」）：没有客户端接着、又闲着的 Claude Code 进程，托管脚本的看门狗数满这么多分钟就结束它
-// （zeta_host.sh 的 idle_limit，每轮重读，改了马上生效）。每台主机一份，存在 ~/.config/<ZETA_NAME>/idle-minutes，
-// 几个客户端连同一台主机看到的是同一个值。0 是不自动结束。
+// 闲置超时（docs/core.md「主机」）：没有客户端接着、又闲着的托管进程，host-run 数满这么多分钟就结束它
+// （helper/host/daemon.go 的 idleLoop 每分钟查一次，每次都经 host.ReadIdleLimit 重读，改了马上生效）。
+// 每台主机一份，存在 ~/.config/<ZETA_NAME>/idle-minutes，几个客户端连同一台主机看到的是同一个值。0 是不自动结束。
 
 const (
-	defaultIdleMinutes = 10   // 没设时（同 zeta_host.sh）
+	defaultIdleMinutes = 10   // 没设时（同 helper/host 的 ReadIdleLimit，idle_test 核对两边一致）
 	maxIdleMinutes     = 1440 // 一天
 )
 
-// idleMinutes 读这台主机设的值；没设、读不了或不是 0～maxIdleMinutes 的整数时是默认值（看门狗那边同样按默认算）。
+// idleMinutes 读这台主机设的值；没设、读不了或不是 0～maxIdleMinutes 的整数时是默认值（host-run 那边同样按默认算）。
 func (e *env) idleMinutes() int {
 	data, err := os.ReadFile(e.idle)
 	if err != nil {
@@ -36,7 +36,7 @@ func systemIdleMethod(e *env, _ oneShotParams) (any, error) {
 	return obj{"minutes": e.idleMinutes()}, nil
 }
 
-// systemSetIdleMethod 做 system.set_idle {minutes}：整份换掉，看门狗读到的是旧值或新值。
+// systemSetIdleMethod 做 system.set_idle {minutes}：整份换掉，host-run 读到的是旧值或新值。
 func systemSetIdleMethod(e *env, p oneShotParams) (any, error) {
 	if p.Minutes == nil || *p.Minutes < 0 || *p.Minutes > maxIdleMinutes {
 		return nil, locales.Err("errIdleMinutes", "max", strconv.Itoa(maxIdleMinutes))

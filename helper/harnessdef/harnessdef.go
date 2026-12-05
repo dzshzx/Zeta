@@ -17,7 +17,7 @@ type Harness interface {
 	DisplayName() string
 	// Caps 是这种工具能做的事。
 	Caps() Caps
-	// LaunchArgs 是起这种工具的对话进程（托管脚本起的 claude，或 zeta-helper agy-bridge）的参数。
+	// LaunchArgs 是起这种工具的对话进程的参数：host-run 把它们交给 claude 命令行，或交给进程内的 agy、codex 桥接。
 	LaunchArgs(Launch) []string
 	// Info 是这种工具的描述（system.harnesses 下发的一项）。
 	// 结果只读：几个调用方拿到的是同一份。
@@ -177,7 +177,7 @@ func (agy) Caps() Caps {
 	}}
 }
 
-// LaunchArgs 是传给 zeta-helper agy-bridge 的参数。
+// LaunchArgs 是 host-run 交给进程内 agy 桥接的参数（helper/agybridge，经 bridgekit.ParseFlags 解析）。
 func (agy) LaunchArgs(l Launch) []string {
 	var args []string
 	if l.Cwd != "" {
@@ -221,7 +221,7 @@ func (codex) Caps() Caps {
 	}}
 }
 
-// LaunchArgs 是传给 zeta-helper codex-bridge 的参数。
+// LaunchArgs 是 host-run 交给进程内 codex 桥接的参数（helper/codexbridge，经 bridgekit.ParseFlags 解析）。
 func (codex) LaunchArgs(l Launch) []string {
 	var args []string
 	if l.Cwd != "" {

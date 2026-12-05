@@ -3,11 +3,13 @@ package conv
 import (
 	"cmp"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -152,7 +154,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	})
 }
 
-// joinRequests：托管脚本没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
+// joinRequests：host.Manager.Start 没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
 // 起进程的参数里这个对话自己定的权限模式、模型和思考强度（Antigravity 另有本对话全部放行），在那个进程上照样定下来。
 func (c *Conversation) joinRequests(mode string) []map[string]any {
 	var out []map[string]any
@@ -201,7 +203,7 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	link, err := c.deps.Start(StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
 		Args: c.launchArgs(mode, o), Env: env, OnJoin: join}, c.events(p))
 	if err != nil {
-		c.r.AddNoticeMsg(locales.M("noticeStartFailed", "reason", locales.ErrArg(err)), true)
+		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
 		return nil
 	}
@@ -420,20 +422,18 @@ func (c *Conversation) onExit(p *process, e Exit) {
 	wasBusy := c.busy
 	c.endTurnState()
 	if wasBusy || e.Code != 0 {
-		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.cwd, c.def().DisplayName()), true)
+		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.def().DisplayName()), true)
 	}
 	c.changed()
 }
 
 // exitNotice 是进程意外退出时列表里的那句，tool 是工具的名字（harnessdef.Harness.DisplayName）。
-func exitNotice(e Exit, fresh bool, cwd, tool string) locales.Msg {
+func exitNotice(e Exit, fresh bool, tool string) locales.Msg {
 	detail := strings.TrimSpace(e.Stderr)
 	if n := len([]rune(detail)); n > 600 {
 		detail = string([]rune(detail)[n-600:])
 	}
 	switch {
-	case strings.Contains(detail, cwdProblemMark):
-		return locales.M("noticeNoWorkDir", "tool", tool, "cwd", cwd)
 	case e.Code == 1 && detail == "" && fresh:
 		return locales.M("noticeClaudeNotStarted", "tool", tool)
 	case e.Code == 143 || e.Code == 137:
@@ -444,8 +444,14 @@ func exitNotice(e Exit, fresh bool, cwd, tool string) locales.Msg {
 	return locales.M("noticeClaudeExited", "tool", tool, "code", strconv.Itoa(e.Code))
 }
 
-// cwdProblemMark 是 zeta_host.sh 进不去工作目录时报的那句的开头。
-const cwdProblemMark = "zeta: 进不去工作目录"
+// startFailedNotice 是进程没起来时列表里的那句：工作目录进不去（host.ErrNoWorkDir，Manager.Start 起 host-run 前查的）时
+// 说清是哪个目录、去哪改，别的原因照原样带上。
+func startFailedNotice(err error, cwd, tool string) locales.Msg {
+	if errors.Is(err, host.ErrNoWorkDir) {
+		return locales.M("noticeNoWorkDir", "tool", tool, "cwd", cwd)
+	}
+	return locales.M("noticeStartFailed", "reason", locales.ErrArg(err))
+}
 
 // handedAway：会话到了别处（终端里接回去了，或要起进程时它正被别处占着）。没送到的消息放回输入框，输入栏锁住，
 // 等客户端经交接把会话接过来（conv.handoff，见 handOff）。

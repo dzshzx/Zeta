@@ -140,7 +140,7 @@ func (c *Conversation) usageView() usage.Usage {
 	return c.usage.SnapshotFor(c.deps.Windows, c.harness)
 }
 
-// hostKey 是接着的托管进程的标识（zeta_host.sh 的 key，托管目录 ~/.cache/<ZETA_NAME>/hosts/<key>）；没接着进程时为空。
+// hostKey 是接着的托管进程的标识（host-run 的 --key，托管目录 ~/.cache/<ZETA_NAME>/hosts/<key>）；没接着进程时为空。
 // 客户端拿它找进程（比如看新挂上的共享文件夹进程看不看得到）。
 func (c *Conversation) hostKey() string {
 	if c.proc == nil {

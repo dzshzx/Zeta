@@ -153,7 +153,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 	}
 	opts.Options = opts.Options.WithDefaults()
 	if !validPermissionMode(opts.PermissionMode) {
-		_, _ = io.WriteString(stderr, "codex-bridge: unknown permission mode: "+opts.PermissionMode+"; using default\n")
+		_, _ = io.WriteString(stderr, "codexbridge: unknown permission mode: "+opts.PermissionMode+"; using default\n")
 		opts.PermissionMode = ""
 	}
 	b := &bridge{
@@ -169,7 +169,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		title:         opts.Title,
 	}
 	if err := b.start(); err != nil {
-		_, _ = io.WriteString(stderr, "codex-bridge: "+err.Error()+"\n")
+		_, _ = io.WriteString(stderr, "codexbridge: "+err.Error()+"\n")
 		return 1
 	}
 	defer b.shutdown()

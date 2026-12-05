@@ -272,7 +272,7 @@ func FormatUsageSnapshot(snap AppServerSnapshot) (json.RawMessage, error) {
 }
 
 // FormatUsageFromRaw 将 codex app-server 的 account/read 与 account/rateLimits/read 原始 JSON 响应
-// 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex-bridge 复用现有 app-server 连接，免于多起子进程）。
+// 归一化为 accounts.ParseUsage 兼容的 JSON 载荷（供 codex 桥接 helper/codexbridge 复用现有 app-server 连接，免于多起子进程）。
 func FormatUsageFromRaw(accountRaw, rateLimitsRaw json.RawMessage) (json.RawMessage, error) {
 	var snap AppServerSnapshot
 	if len(accountRaw) > 0 {

@@ -135,7 +135,7 @@ func (m *Manager) Start(opts StartOptions) (*Link, error) {
 		return nil, errors.New("托管标识无效：" + opts.Key)
 	}
 	if err := checkWorkDir(opts.Cwd); err != nil {
-		return nil, fmt.Errorf("进不去工作目录 %s: %w", opts.Cwd, err)
+		return nil, err
 	}
 	harness := sessionproto.NormalizeHarness(opts.Harness)
 	parsed := parseLaunchArgs(opts.Args, opts.Env["ANTHROPIC_BASE_URL"])
@@ -350,7 +350,7 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 	}
 	daemonArgs = append(daemonArgs, opts.Args...)
 
-	cmd := m.buildSpawnCmd(bin, daemonArgs, opts.Env, harness)
+	cmd := m.buildSpawnCmd(bin, daemonArgs, opts.Env, harness, opts.Key)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return err
@@ -381,10 +381,12 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 	return errors.New("等待托管进程就绪超时")
 }
 
-func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[string]string, harness string) *exec.Cmd {
+// buildSpawnCmd 构造起 host-run 的命令。ZETA_HOST=<包>/<托管标识> 在这里就放进 host-run 的环境：桥接（agy、codex）跑在
+// host-run 进程里，按 /proc/<pid>/environ 认托管目录的一方（occupancy.HostDirOf、agyacct 的进程归属）只看得到进程启动时的环境。
+func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[string]string, harness, key string) *exec.Cmd {
 	if m.SkipLoginShell {
 		cmd := exec.Command(bin, daemonArgs...)
-		cmd.Env = mergeSpawnEnv(os.Environ(), m.home(), m.name(), harness, extraEnv)
+		cmd.Env = mergeSpawnEnv(os.Environ(), m.home(), m.name(), harness, key, extraEnv)
 		return cmd
 	}
 	args := []string{"-lc", `PATH="$PATH:$HOME/.local/bin"; exec env "$@"`, "zeta-start"}
@@ -393,7 +395,7 @@ func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[st
 			args = append(args, k+"="+extraEnv[k])
 		}
 	}
-	args = append(args, "HOME="+m.home(), "ZETA_NAME="+m.name(), "ZETA_HARNESS="+harness, bin)
+	args = append(args, "HOME="+m.home(), "ZETA_NAME="+m.name(), "ZETA_HARNESS="+harness, "ZETA_HOST="+m.name()+"/"+key, bin)
 	args = append(args, daemonArgs...)
 	cmd := exec.Command("bash", args...)
 	if m.Home != "" {
@@ -402,14 +404,14 @@ func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[st
 	return cmd
 }
 
-func mergeSpawnEnv(base []string, home, name, harness string, extra map[string]string) []string {
+func mergeSpawnEnv(base []string, home, name, harness, key string, extra map[string]string) []string {
 	out := append([]string(nil), base...)
-	out = append(out, "HOME="+home, "ZETA_NAME="+name, "ZETA_HARNESS="+harness)
 	for _, k := range slices.Sorted(maps.Keys(extra)) {
 		if envName.MatchString(k) {
 			out = append(out, k+"="+extra[k])
 		}
 	}
+	out = append(out, "HOME="+home, "ZETA_NAME="+name, "ZETA_HARNESS="+harness, "ZETA_HOST="+name+"/"+key)
 	return out
 }
 

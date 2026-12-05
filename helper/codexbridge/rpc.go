@@ -1,6 +1,6 @@
 // Package codexbridge 把 OpenAI Codex CLI 的 app-server 协议（codex app-server --listen stdio://，JSON-RPC over JSONL）
-// 桥接成 Zeta 托管层（zeta_host.sh 与 helper/conv）使用的 stream-json 与 control_request/control_response 协议，
-// 并经 mcp-sock 转发手机工具 MCP 请求。
+// 桥接成 Zeta 托管层（helper/host 的 host-run 与 helper/conv）使用的 stream-json 与 control_request/control_response 协议，
+// 并经 mcp-sock 转发手机工具 MCP 请求。桥接在 host-run 进程里运行（RunWithOptions，由 helper/main.go 的 runHostDaemon 接入）。
 package codexbridge
 
 import (

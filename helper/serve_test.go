@@ -552,7 +552,7 @@ var serveTestSelfStart = func() int64 {
 }()
 
 // cleanupDirProcesses 结束所有当前目录或环境变量指向 dirs 的晚起进程，并等它们退出。
-// coreEnv 起的测试会经 zeta_host.sh 用 setsid 拉起假 Claude 和看门狗，收尾前把它们清掉再由 t.TempDir 删目录。
+// coreEnv 起的测试里核心用 setsid 起 host-run（helper/host 的 spawnDaemon），由它拉起假 Claude；收尾前把它们清掉再由 t.TempDir 删目录。
 func cleanupDirProcesses(t *testing.T, dirs ...string) {
 	t.Helper()
 	if serveTestSelfStart == 0 {

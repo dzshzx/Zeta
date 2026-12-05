@@ -6,10 +6,10 @@
 
 同一会话同一时刻只能由一个进程写入记录，因此终端中的 `claude` 与 Zeta 之间通过「一方退出、另一方 `--resume`」在轮次间隙交接。
 
-- **识别归属**：以 `~/.claude/sessions` 登记进程的环境变量 `ZETA_HOST=<包>/<托管目录名>` 为准（不看托管目录 pid 文件，避免登录脚本包装 `claude` 时记成外层 shell pid）。因环境变量会继承给子进程，还须核对托管目录输出中最新会话（尚无输出时看 `session` 文件）与登记会话一致。
-- **本包多端共享**：同一包名的多个客户端（如正式版手机与 Windows 桌面版）续接同一会话时，若本包已有托管进程在运行，则直接附着复用，不另起进程；输出各自跟读，输入持锁按整行写入同一 FIFO；仅离开/断开自己不结束进程，最后离开且满闲置超时由看门狗退出。用户主动停止、删会话、换账号、删主机或改共享目录挂载时才执行真实 `stop`。
+- **识别归属**：以 `~/.claude/sessions` 登记进程的环境变量 `ZETA_HOST=<包>/<托管目录名>` 为准（host-run 起进程时设，见 `helper/host/env.go` 的 `buildChildEnv`；不看 `meta.json` 里的 `pid`：PATH 上的 `claude` 是包装脚本时那是外层进程）。因环境变量会继承给子进程，还须核对托管进程当前的会话（经 `host.sock` 取快照，连不上时看 `meta.json` 的 `session`）与登记会话一致（`helper/occupancy` 的 `HostDirOf`）。
+- **本包多端共享**：同一包名的多个客户端（如正式版手机与 Windows 桌面版）续接同一会话时，若本包已有托管进程在运行，则直接附着复用（`host.Manager.Start` 按会话号找到它），不另起进程；各连接经 `host.sock` 各自从 `out.jsonl` 跟读输出，输入由 host-run 按整行排队写进 CLI 的标准输入；仅离开/断开自己不结束进程，没有连接接着且闲满闲置超时时 host-run 自行结束进程并退出。用户主动停止、删会话、换账号、删主机或改共享目录挂载时才执行真实 `stop`。
 - **外部占用与接管**：
-  - 会话正被 Zeta 之外的进程占用时，托管脚本拒绝启动并返回 `zeta_exit`（`reason=held_elsewhere`），核心置位 `conv.state.blocked`，界面展示「别处运行」卡片（`ExternalSessionNotice.kt`）。
+  - 会话正被本包之外的进程占用时，`host.Manager.Start` 不起进程，连接直接以 `reason=held_elsewhere` 结束，核心置位 `conv.state.blocked`，界面展示「别处运行」卡片（`ExternalSessionNotice.kt`）。
   - 外部进程空闲或等待确认时，用户点「接管会话」发送 `conv.handoff`，核心向该进程发 `SIGINT`（退出行为见下文「会话结束、插话与轮次边界」），待其退出后解除 `blocked`（轮询与状态机细节见 `docs/core.md`）。
   - 反向交接：终端侧在 `SessionStart` 的 `resume` 钩子中配置 `zeta-helper session-start`，Zeta 空闲托管进程自动释放（`reason=released`），未发送消息退回输入框。
 - **tmux 窗口（`DeskWindows`）**：远程主机上的会话在 tmux 会话 `zeta` 中维护轻量提示窗口（生命周期见 `docs/core.md`）；外部调用统一经无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。

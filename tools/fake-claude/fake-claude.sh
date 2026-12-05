@@ -3,8 +3,8 @@
 # 不连模型、不写会话记录、不读 ~/.claude；照剧本输出 Claude Code 2.1.328 的事件。事件的样子照真 claude 在临时 HOME 里
 # 连假 Messages API 录下来的写，helper/tests/contract/fakeclaude 拿同一段对话的真输出和本脚本的输出逐条比对。
 #
-# 怎么接进来：测试版（ZETA_NAME=zeta-dev）的 zeta_host.sh 看到 ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起本脚本，
-# 正式版永远起真的 claude。剧本由 `vd fake <剧本>` 连同本脚本放进去，`vd stop` 删掉；
+# 怎么接进来：测试版（ZETA_NAME=zeta-dev）的 host-run 看到 ~/.config/zeta-dev/fake-claude/scenario.jsonl 就起本脚本
+# （helper/host/env.go 的 resolveClaudeLaunch），正式版永远起真的 claude。剧本由 `vd fake <剧本>` 连同本脚本放进去，`vd stop` 删掉；
 # 剧本删掉后，闲着或在等 Zeta 应答的假 Claude 一秒内自己退出。
 #
 # 剧本（scenario.jsonl）一行一轮，按收到用户消息的先后依次取用；同时开着的几个对话共用一份进度（记在 scenario.jsonl.turn）：
@@ -224,7 +224,7 @@ control() {
       [[ -n $value && -v TASKS[$value] ]] && stop_bg "$value"
       ;;
     end_session)
-      # 结束会话（zeta_host.sh 的 end_claude 发的）：闲着的答 success 后退出码 0；这一轮进行中的照打断收尾，
+      # 结束会话（host-run 闲置超时或收到 stop、release 时发的，helper/host/daemon.go 的 runStopSequence）：闲着的答 success 后退出码 0；这一轮进行中的照打断收尾，
       # 应答放在打断时答 interrupt 的位置（手机工具调用中先发 notifications/cancelled），收完退出码 1
       [ -n "$BUSY" ] || { out "$(ok "$rid")"; exit 0; }
       END_REPLY=$(ok "$rid")

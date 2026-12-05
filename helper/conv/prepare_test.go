@@ -2,9 +2,13 @@ package conv
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // conv.prepare 只起进程、不发消息：initialize 的应答到了 commands、models 就有；已有进程时什么也不做，之后发消息用同一个进程。
@@ -69,6 +73,19 @@ func TestPrepareFailsOrBlocked(t *testing.T) {
 	h.settle(h.conv(1, "a"))
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:启动失败：没有 claude"}) || h.state(1, "process") != false {
 		t.Fatalf("条目 %v，process %v", got, h.state(1, "process"))
+	}
+
+	// 工作目录进不去（host.Manager.Start 起 host-run 前查出来的）：说清是哪个目录、去哪改，不笼统说启动失败
+	hw := newHarness(t)
+	hw.m.deps.Start = func(StartOptions, Events) (Link, error) {
+		return nil, fmt.Errorf("%w /w: no such file or directory", host.ErrNoWorkDir)
+	}
+	hw.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	hw.call(1, "conv.prepare", map[string]any{"conv": "a"})
+	hw.settle(hw.conv(1, "a"))
+	want := "notice:" + locales.M("noticeNoWorkDir", "tool", "Claude Code", "cwd", "/w").String()
+	if got := hw.texts(1); !reflect.DeepEqual(got, []string{want}) {
+		t.Fatalf("工作目录进不去时的条目 %v", got)
 	}
 
 	h2 := newHarness(t)

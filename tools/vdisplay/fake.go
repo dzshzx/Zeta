@@ -33,7 +33,7 @@ func scenario(data []byte, name string) ([]string, error) {
 	return lines, nil
 }
 
-// fakeArchive 把假 Claude 的脚本和剧本打成 tar。脚本先于剧本落地：zeta_host.sh 看到剧本时脚本已经在了。
+// fakeArchive 把假 Claude 的脚本和剧本打成 tar。脚本先于剧本落地：host-run 看到剧本时脚本已经在了（helper/host/env.go 的 resolveClaudeLaunch）。
 func fakeArchive(script []byte, lines []string, mtime time.Time) []byte {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)

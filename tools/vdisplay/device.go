@@ -15,7 +15,7 @@ import (
 const (
 	release  = "com.dzshzx.zeta"
 	activity = "com.dzshzx.zeta.ui.MainActivity" // 类名不随包名变：测试版只加了 applicationIdSuffix
-	// 假 Claude：测试版的 zeta_host.sh 看到这里有 scenario.jsonl 就起它（Debian 里 Linux 用户的家目录下）
+	// 假 Claude：测试版的 host-run 看到这里有 scenario.jsonl 就起它（helper/host/env.go 的 resolveClaudeLaunch）（Debian 里 Linux 用户的家目录下）
 	fakeDir = "~/.config/zeta-dev/fake-claude"
 	// 模拟器上进 Debian 用 Zeta 自己的进入脚本，推到这里
 	enterPath = "/data/local/tmp/zeta-enter.sh"

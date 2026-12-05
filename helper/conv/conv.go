@@ -1,5 +1,5 @@
 // Package conv 是核心进程里的对话：一个对话的状态（聊天条目、这一轮、排队的消息、等用户回应的请求、后台任务、用量），
-// 背后的 Claude Code 进程（经 zeta_host.sh 托管），和推给客户端的消息。协议见 docs/core.md「对话」一节。
+// 背后的 CLI 进程（由 helper/host 的 host-run 托管，经 host.sock 接上），和推给客户端的消息。协议见 docs/core.md「对话」一节。
 //
 // 每个对话的状态只在它自己的 goroutine 里改：外面（客户端的请求、托管进程的输出、定时器）都经 do 排进来，按到达顺序处理。
 package conv
