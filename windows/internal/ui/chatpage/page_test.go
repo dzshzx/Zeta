@@ -34,6 +34,7 @@ func newFixture(t *testing.T) *fixture {
 	f := newWindow(t, h, sync, sync, 860)
 	f.devices = d
 	f.app.now = func() time.Time { return now }
+	h.Now = func() time.Time { return f.app.now() }
 	h.Start()
 	return f
 }

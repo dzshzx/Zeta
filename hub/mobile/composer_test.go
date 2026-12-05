@@ -258,12 +258,12 @@ func TestComposerModelsAndChoices(t *testing.T) {
 		`{"value":"claude-opus-4-6"}],"mode":{"user":"","process":"plan"}`)
 	composerOf(t, x.c) // 头一次画输入栏时去读模型目录
 	until(t, x.c, x.changed, func() bool {
-		var ready bool
-		m := x.c.comp()
-		for _, s := range m.models {
-			ready = ready || s.ready
+		ch := x.c.hub.Chat()
+		if ch == nil {
+			return false
 		}
-		return ready
+		s := x.c.hub.CachedModelSource(ch.Backend, "")
+		return s != nil && s.Ready()
 	})
 	got := composerOf(t, x.c)
 	if !got.Model.Available || !got.Model.Harness || len(got.Model.Latest) != 1 || got.Model.Latest[0].Value != "opus" ||

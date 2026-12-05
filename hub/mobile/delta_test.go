@@ -38,12 +38,7 @@ func setupDeltaCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}, strin
 func waitModelCatalogReady(t *testing.T, c *Core, changed chan struct{}) {
 	t.Helper()
 	until(t, c, changed, func() bool {
-		for _, src := range c.comp().models {
-			if src.pending {
-				return false
-			}
-		}
-		return true
+		return !c.hub.ModelsPending()
 	})
 }
 
