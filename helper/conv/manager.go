@@ -294,6 +294,7 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	"conv.options": func(c *Conversation, client int, r request) (any, error) {
 		if r.Options != nil {
 			c.options[client] = *r.Options
+			c.failPendingMCP()
 		}
 		return nil, nil
 	},

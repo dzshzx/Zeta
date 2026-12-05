@@ -17,7 +17,7 @@ import (
 	"time"
 )
 
-const defaultMCPHandshakeTimeout = 3 * time.Second
+const defaultMCPHandshakeTimeout = 8 * time.Second
 
 type mcpRPCError struct {
 	Code    int    `json:"code"`
@@ -74,12 +74,7 @@ func interceptDiscover(line []byte) []byte {
 	if json.Unmarshal(line, &probe) != nil || probe.Method != "server/discover" || len(probe.ID) == 0 {
 		return nil
 	}
-	resp, _ := json.Marshal(mcpRPCErrorResp{
-		JSONRPC: "2.0",
-		ID:      probe.ID,
-		Error:   &mcpRPCError{Code: -32601, Message: "Method not found"},
-	})
-	return resp
+	return marshalMCPRPCError(probe.ID, -32601, "Method not found")
 }
 
 // MCPRelay 在桥接进程内监听 Unix 套接字，将 mcp-sock 转来的请求包成 Zeta 的 mcp_message 控制请求，
@@ -216,10 +211,6 @@ func (r *MCPRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 	ch := make(chan json.RawMessage, 1)
 	r.waiting[reqID] = ch
 	r.mu.Unlock()
-	isList := check.Method == "tools/list"
-	handshake := isMCPHandshake(check.Method)
-	reqMsgID := append(json.RawMessage(nil), check.ID...)
-
 	r.emit(map[string]any{
 		"type":       "control_request",
 		"request_id": reqID,
@@ -228,48 +219,56 @@ func (r *MCPRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 			"message": json.RawMessage(rawMsg),
 		},
 	})
-	go r.awaitReply(reqID, reqMsgID, isList, handshake, ch, writeBack)
+	go r.awaitReply(reqID, check.Method, check.ID, ch, writeBack)
 }
 
 func isMCPHandshake(method string) bool {
 	return method == "initialize" || method == "tools/list"
 }
 
-func (r *MCPRelay) awaitReply(reqID string, msgID json.RawMessage, isList, handshake bool, ch <-chan json.RawMessage, writeBack func([]byte)) {
+func (r *MCPRelay) awaitReply(reqID, method string, msgID json.RawMessage, ch <-chan json.RawMessage, writeBack func([]byte)) {
+	deliver := func(resp json.RawMessage, ok bool) {
+		if !ok {
+			return
+		}
+		trimmed := bytes.TrimSpace(resp)
+		if len(trimmed) == 0 || string(trimmed) == "{}" {
+			writeBack(marshalMCPRPCError(msgID, -32000, "phone MCP reply empty"))
+			return
+		}
+		if method == "tools/list" {
+			resp = filterToolsListReply(resp, r.deniedSnapshot())
+		}
+		writeBack(resp)
+	}
 	var timerCh <-chan time.Time
-	if handshake && r.handshakeTimeout > 0 {
+	if isMCPHandshake(method) && r.handshakeTimeout > 0 {
 		timer := time.NewTimer(r.handshakeTimeout)
 		defer timer.Stop()
 		timerCh = timer.C
 	}
 	select {
 	case resp, ok := <-ch:
-		trimmed := bytes.TrimSpace(resp)
-		if !ok || len(trimmed) == 0 || string(trimmed) == "{}" {
-			return
-		}
-		if isList {
-			resp = filterToolsListReply(resp, r.deniedSnapshot())
-		}
-		writeBack(resp)
+		deliver(resp, ok)
 	case <-timerCh:
 		r.mu.Lock()
 		_, stillWaiting := r.waiting[reqID]
-		if stillWaiting {
-			delete(r.waiting, reqID)
-		}
+		delete(r.waiting, reqID)
 		r.mu.Unlock()
 		if stillWaiting {
-			writeBack(mcpTimeoutReply(msgID))
+			writeBack(marshalMCPRPCError(msgID, -32000, "phone MCP handshake timed out"))
+			return
 		}
+		resp, ok := <-ch
+		deliver(resp, ok)
 	}
 }
 
-func mcpTimeoutReply(id json.RawMessage) []byte {
+func marshalMCPRPCError(id json.RawMessage, code int, message string) []byte {
 	b, _ := json.Marshal(mcpRPCErrorResp{
 		JSONRPC: "2.0",
 		ID:      id,
-		Error:   &mcpRPCError{Code: -32000, Message: "phone MCP handshake timed out"},
+		Error:   &mcpRPCError{Code: code, Message: message},
 	})
 	return b
 }

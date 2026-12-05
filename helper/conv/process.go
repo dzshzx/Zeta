@@ -364,7 +364,7 @@ func (c *Conversation) closeProcess(end bool) {
 		return
 	}
 	c.proc = nil
-	clear(c.pendingMCP)
+	c.unopened = nil
 	p.dropUnanswered()
 	c.abortRewind(errClosed.Msg)
 	if end {
@@ -390,6 +390,7 @@ func (c *Conversation) endTurnState() {
 	c.tasks.ProcessEnded(c.deps.now())
 	c.status = locales.Msg{}
 	c.prompts = nil
+	clear(c.pendingMCP)
 	clear(c.shellCommands)
 	clear(c.contextNotes)
 	c.shellInput = ""
@@ -412,7 +413,6 @@ func (c *Conversation) onExit(p *process, e Exit) {
 		return
 	}
 	c.proc = nil
-	clear(c.pendingMCP)
 	p.dropUnanswered()
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
@@ -422,13 +422,10 @@ func (c *Conversation) onExit(p *process, e Exit) {
 		return
 	}
 	wasBusy := c.busy
+	c.recallAllUnopened()
 	c.endTurnState()
 	if wasBusy || e.Code != 0 {
 		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.def().DisplayName()), true)
-	}
-	if c.session == "" && c.unopenedFirst != nil {
-		c.recalled = merge(c.recalled, c.unopenedFirst)
-		c.unopenedFirst = nil
 	}
 	c.changed()
 }
@@ -470,7 +467,7 @@ func (c *Conversation) handedAway(released bool) {
 		c.recalled = merge(c.recalled, m)
 	}
 	c.unsent = nil
-	c.unopenedFirst = nil
+	c.unopened = nil
 	if released {
 		c.r.AddNoticeMsg(locales.M("noticeHandedToTerminal"), false)
 	}

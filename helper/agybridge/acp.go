@@ -269,9 +269,15 @@ func (c *acpClient) callWithLateHandler(method string, params any, timeout time.
 		_, stillPending := c.pending[key]
 		delete(c.pending, key)
 		if stillPending && onLate != nil {
+			if c.lateHandlers == nil {
+				c.lateHandlers = map[string]func(rpcMsg){}
+			}
 			c.lateHandlers[key] = onLate
 		}
 		c.pendM.Unlock()
+		if !stillPending && onLate != nil {
+			go onLate(<-ch)
+		}
 		return nil, fmt.Errorf("agy acp %s timed out after %s", method, timeout)
 	}
 }
