@@ -55,7 +55,7 @@ func TestPromptsSaidFillsToolTitle(t *testing.T) {
 	p := prompt.Parse([]byte(`{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","tool_name":"Read",
 		"input":{"file_path":"/w/a.go"}}}`))
 	out := promptsSaid([]prompt.Prompt{*p}, "en")
-	if out[0].Title != "Read a.go" || out[0].Notice != "Claude wants to use Read" || out[0].Icon != "code" {
+	if out[0].Title != "Read a.go" || out[0].Notice != "Zeta wants to use Read" || out[0].Icon != "code" {
 		t.Errorf("确认 = %+v", out[0])
 	}
 	if p.Title != "读取 a.go" {

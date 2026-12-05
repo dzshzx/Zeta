@@ -144,7 +144,7 @@ struct SessionListView: View {
             ContentUnavailableView {
                 Label("暂无设备", systemImage: "desktopcomputer")
             } description: {
-                Text("添加已安装 Claude Code 或 Antigravity 的 Linux 设备，通过 SSH 发起对话。")
+                Text("添加已安装 Claude Code 或 Antigravity CLI 的 Linux 设备，通过 SSH 发起对话。")
             } actions: {
                 Button("添加设备") { settingsShown = true }
                     .buttonStyle(.glassProminent)

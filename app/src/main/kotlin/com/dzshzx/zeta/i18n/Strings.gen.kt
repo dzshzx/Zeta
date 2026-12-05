@@ -141,14 +141,14 @@ object Strings {
     fun chatOccupantIdleOther(): String = catalog.say("chatOccupantIdleOther")
 
     /**
-     * 「正在等待确认。接管后该确认将失效，需要让 Claude 重新执行这一步。」
+     * 「正在等待确认。接管后该确认将失效，需要让 Zeta 重新执行这一步。」
      *
      * 「别处运行」卡片的说明：那边在等确认，不知道等的是什么。
      */
     fun chatOccupantWaiting(): String = catalog.say("chatOccupantWaiting")
 
     /**
-     * 「正在等待确认：{what}。接管后该确认将失效，需要让 Claude 重新执行这一步。」
+     * 「正在等待确认：{what}。接管后该确认将失效，需要让 Zeta 重新执行这一步。」
      *
      * 「别处运行」卡片的说明：那边在等确认。what 是核心给的在等什么（原样）。
      */
@@ -1065,7 +1065,7 @@ object Strings {
     fun chatNoLinuxEnv(): String = catalog.say("chatNoLinuxEnv")
 
     /**
-     * 「Claude Code 要在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。」
+     * 「Zeta 需在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。」
      *
      * 聊天页：手机上还没装 Debian 时的说明，一句话。
      */
@@ -1842,7 +1842,7 @@ object Strings {
     fun composerIntakeProblemsTitle(): String = catalog.say("composerIntakeProblemsTitle")
 
     /**
-     * 「将过大的文件复制到 Linux 会额外占用同等存储空间，Claude 也无法完整读取。如需让 Claude 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。」
+     * 「将过大的文件复制到 Linux 会额外占用同等存储空间，Zeta 也无法完整读取。如需让 Zeta 处理，可在「设置 › Linux 环境 › 共享文件夹」中添加其所在目录，再通过附件菜单的「输入路径」引用。」
      *
      * 有文件因为太大没收下时，对话框说明的最后一段。设置里的页面名和附件菜单的「输入路径」要和界面上一致。
      */
@@ -2262,14 +2262,14 @@ object Strings {
     fun composerLinuxPathIs(path: String): String = catalog.say("composerLinuxPathIs", mapOf("path" to path))
 
     /**
-     * 「在 Linux 中的路径为 {path}，但当前对话的 Claude Code 在添加该共享文件夹之前启动，{hint}」
+     * 「在 Linux 中的路径为 {path}，但当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}」
      *
      * 引用文件夹：目录已共享，但对话进程看不到它。hint 是 composerRestartHintIdle 或 composerRestartHintBusy。
      */
     fun composerLinuxPathNeedsRestart(path: String, hint: String): String = catalog.say("composerLinuxPathNeedsRestart", mapOf("path" to path, "hint" to hint))
 
     /**
-     * 「当前对话的 Claude Code 在添加该共享文件夹之前启动，{hint}」
+     * 「当前对话的 Zeta 进程在添加该共享文件夹之前启动，{hint}」
      *
      * 引用路径：路径在共享文件夹里，但对话进程看不到它。hint 同上。
      */
@@ -2297,21 +2297,21 @@ object Strings {
     fun composerNotVisibleCantShare(reason: String): String = catalog.say("composerNotVisibleCantShare", mapOf("reason" to reason))
 
     /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取。」
+     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取。」
      *
      * 引用文件夹：目录要先共享；对话进程还没起来。
      */
     fun composerNeedsShare(path: String): String = catalog.say("composerNeedsShare", mapOf("path" to path))
 
     /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取；当前对话的 Claude Code 将重启一次（对话内容不变）。」
+     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；当前对话的 Zeta 进程将重启一次（对话内容不变）。」
      *
      * 引用文件夹：目录要先共享，对话闲着，会重启一次。
      */
     fun composerNeedsShareRestart(path: String): String = catalog.say("composerNeedsShareRestart", mapOf("path" to path))
 
     /**
-     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Claude 可在 {path} 读取；需等待本轮结束并重启当前对话的 Claude Code 后才能访问。」
+     * 「Linux 环境无法访问该文件夹。设为共享文件夹后，Zeta 可在 {path} 读取；需等待本轮结束并重启当前对话的 Zeta 进程后才能访问。」
      *
      * 引用文件夹：目录要先共享，这一轮还在进行。
      */
@@ -2325,7 +2325,7 @@ object Strings {
     fun composerNotRun(): String = catalog.say("composerNotRun")
 
     /**
-     * 「未能让 Claude 访问新的共享文件夹：{reason}」
+     * 「未能让 Zeta 访问新的共享文件夹：{reason}」
      *
      * 引用文件夹、路径：重启对话进程换核心没成。
      */
@@ -2374,14 +2374,14 @@ object Strings {
     fun composerAttachLinuxPathTitle(): String = catalog.say("composerAttachLinuxPathTitle")
 
     /**
-     * 「输入该设备上文件或文件夹的绝对路径，Claude 将直接读取。」
+     * 「输入该设备上文件或文件夹的绝对路径，Zeta 将直接读取。」
      *
      * 引用路径对话框的说明：远程设备。
      */
     fun composerAttachPathRemoteSummary(): String = catalog.say("composerAttachPathRemoteSummary")
 
     /**
-     * 「输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。」
+     * 「输入 Linux 环境中文件或文件夹的绝对路径，Zeta 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。」
      *
      * 引用路径对话框的说明：手机上的 Linux 环境。
      */
@@ -3557,7 +3557,7 @@ object Strings {
     fun scheduleNameTooLong(max: Int): String = catalog.say("scheduleNameTooLong", mapOf("max" to max))
 
     /**
-     * 「请输入要交给 Claude 执行的指令」
+     * 「请输入要交给 Zeta 执行的指令」
      *
      * 定时任务不能保存的原因：没写指令。
      */
@@ -3914,7 +3914,7 @@ object Strings {
     fun coreStorageZetaFilesTitle(): String = catalog.say("coreStorageZetaFilesTitle")
 
     /**
-     * 「发送给 Claude 的文件在 Linux 环境中的副本」
+     * 「发送给 Zeta 的文件在 Linux 环境中的副本」
      *
      * 存储页确认框「删除：」后面：附件删什么。不带句号。
      */
@@ -3935,7 +3935,7 @@ object Strings {
     fun coreStorageZetaHostsTitle(): String = catalog.say("coreStorageZetaHostsTitle")
 
     /**
-     * 「后台对话输出记录中对应 Claude Code 进程已结束的文件（对话内容保存在对话记录中，不受影响）」
+     * 「后台对话输出记录中对应 Zeta 进程已结束的文件（对话内容保存在对话记录中，不受影响）」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
@@ -4341,14 +4341,14 @@ object Strings {
     fun coreChannelUpdate(): String = catalog.say("coreChannelUpdate")
 
     /**
-     * 「Claude 正在工作」
+     * 「Zeta 正在工作」
      *
      * 常驻通知的标题：有对话在跑。
      */
     fun coreStatusWorking(): String = catalog.say("coreStatusWorking")
 
     /**
-     * 「Claude 对话保持中」
+     * 「Zeta 对话保持中」
      *
      * 常驻通知的标题：没有对话在跑，但会话还开着。
      */
@@ -5006,14 +5006,14 @@ object Strings {
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
 
     /**
-     * 「对方端的 Claude Code 正忙，本轮结束后即可接管。」
+     * 「对方端的 Zeta 正忙，本轮结束后即可接管。」
      *
      * 点「接管」时，占着会话的那个 Claude Code 正在回答。 ¦
      */
     fun coreHandoffBusy(): String = catalog.say("coreHandoffBusy")
 
     /**
-     * 「对方的 Claude Code 没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。」
+     * 「对方的 Zeta 进程没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。」
      *
      * 点「接管」后占着会话的那个 Claude Code 没退出；「结束对话」是聊天页右上角菜单里的那一项。 ¦
      */
@@ -5027,14 +5027,14 @@ object Strings {
     fun coreHandoffFailed(reason: String): String = catalog.say("coreHandoffFailed", mapOf("reason" to reason))
 
     /**
-     * 「Claude Code 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
+     * 「Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 手机本机的工作目录进不去时聊天页上的提示。
      */
     fun coreCwdNoticeLocal(cwd: String): String = catalog.say("coreCwdNoticeLocal", mapOf("cwd" to cwd))
 
     /**
-     * 「Claude Code 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
+     * 「Zeta 未启动：在「{host}」上无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。」
      *
      * 远程设备上的工作目录进不去时聊天页上的提示。
      */
@@ -5713,7 +5713,7 @@ object Strings {
     fun coreSessionsDeleteFailed(error: String): String = catalog.say("coreSessionsDeleteFailed", mapOf("error" to error))
 
     /**
-     * 「结束别处的 Claude Code 失败：{error}」
+     * 「结束别处的 Zeta 进程失败：{error}」
      *
      * 结束 Zeta 之外占着会话的 Claude Code 失败（toast）。
      */
@@ -6077,7 +6077,7 @@ object Strings {
     fun setupInstallDebian(): String = catalog.say("setupInstallDebian")
 
     /**
-     * 「含常用工具和 Claude Code，约占 1 GB」
+     * 「含常用工具与 Claude Code 或 Antigravity CLI，约占 1 GB」
      *
      * Linux 环境页安装入口的说明。
      */
@@ -6427,7 +6427,7 @@ object Strings {
     fun setupUserNameHint(): String = catalog.say("setupUserNameHint")
 
     /**
-     * 「Claude Code 以这个 Linux 用户的身份运行」
+     * 「Zeta 以这个 Linux 用户的身份运行」
      *
      * 安装向导「用户名」一行的说明。
      */
@@ -6441,7 +6441,7 @@ object Strings {
     fun setupInstallPrepare(): String = catalog.say("setupInstallPrepare")
 
     /**
-     * 「先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。」
+     * 「先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code 或 Antigravity CLI，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。」
      *
      * 安装向导「准备」一组下面的说明。
      */
@@ -7169,7 +7169,7 @@ object Strings {
     fun setupClaudeConflictTitle(): String = catalog.say("setupClaudeConflictTitle")
 
     /**
-     * 「编辑期间该文件已被修改，可能是 Claude 在对话中更新过。继续保存将用当前内容覆盖。」
+     * 「编辑期间该文件已被修改，可能是 Zeta 在对话中更新过。继续保存将用当前内容覆盖。」
      *
      * 文件冲突确认框的说明。
      */
@@ -7610,7 +7610,7 @@ object Strings {
     fun setupSkillsInstalled(): String = catalog.say("setupSkillsInstalled")
 
     /**
-     * 「「{name}」已安装，Claude 会按需调用。」
+     * 「「{name}」已安装，Zeta 会按需调用。」
      *
      * 导入 Skill 后告知框的说明。
      */
@@ -7624,7 +7624,7 @@ object Strings {
     fun setupSkillsInstalledOff(name: String): String = catalog.say("setupSkillsInstalledOff", mapOf("name" to name))
 
     /**
-     * 「该文件夹中缺少 SKILL.md，Claude Code 不会将其识别为 Skill。」
+     * 「该文件夹中缺少 SKILL.md，Zeta 不会将其识别为 Skill。」
      *
      * Skill 说明对话框：文件夹里没有 SKILL.md。
      */
@@ -7869,7 +7869,7 @@ object Strings {
     fun setupAgentsWhen(): String = catalog.say("setupAgentsWhen")
 
     /**
-     * 「Claude 会依据此描述决定是否调用它，请写明其适用任务与专长。」
+     * 「Zeta 会依据此描述决定是否调用它，请写明其适用任务与专长。」
      *
      * 「什么时候用」一组下面的说明。
      */
@@ -8562,7 +8562,7 @@ object Strings {
     fun setupToolPermPhone(): String = catalog.say("setupToolPermPhone")
 
     /**
-     * 「手机操作当前已关闭，Claude 无法使用这些工具。」
+     * 「手机操作当前已关闭，Zeta 无法使用这些工具。」
      *
      * 「手机工具」一组下面的说明：设置里手机操作关着。
      */
@@ -8611,7 +8611,7 @@ object Strings {
     fun setupToolPermEditMenu(): String = catalog.say("setupToolPermEditMenu")
 
     /**
-     * 「括号不配对，Claude Code 无法识别此规则」
+     * 「括号不配对，Zeta 无法识别此规则」
      *
      * 规则一行的说明：写法不对。
      */
@@ -8702,21 +8702,21 @@ object Strings {
     fun setupToolPermBulkRemove(behavior: String, count: Int, rules: String): String = catalog.say("setupToolPermBulkRemove", mapOf("behavior" to behavior, "count" to count, "rules" to rules))
 
     /**
-     * 「关闭后，Claude 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。」
+     * 「关闭后，Zeta 将无法读写文件或执行命令，只能对话及使用手机工具和 MCP 工具。」
      *
      * 关闭全部内置工具时确认框说明的最后一段。
      */
     fun setupToolPermNoToolsWarning(): String = catalog.say("setupToolPermNoToolsWarning")
 
     /**
-     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
      * 添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。
      */
     fun setupRemoteAddFooter(): String = catalog.say("setupRemoteAddFooter")
 
     /**
-     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
+     * 「手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。」
      *
      * 添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。
      */
@@ -8961,7 +8961,7 @@ object Strings {
     fun setupRemoteRemoveTitle(name: String): String = catalog.say("setupRemoteRemoveTitle", mapOf("name" to name))
 
     /**
-     * 「仅使 Zeta 停止连接此设备，远程设备上的对话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。」
+     * 「仅使 Zeta 停止连接此设备，远程设备上的对话记录和工具配置不受影响；当前打开的对话将会断开。」
      *
      * 删掉远程设备的确认框说明。
      */
@@ -9178,28 +9178,28 @@ object Strings {
     fun browserReload(): String = catalog.say("browserReload")
 
     /**
-     * 「尚未打开网页 Claude 使用浏览器时，页面会显示在这里；你也可以在上方输入网址」
+     * 「尚未打开网页 Zeta 使用浏览器时，页面会显示在这里；你也可以在上方输入网址」
      *
      * 浏览器页没有网页时中间的两行字。
      */
     fun browserEmpty(): String = catalog.say("browserEmpty")
 
     /**
-     * 「你正在操作，Claude 等待中」
+     * 「你正在操作，Zeta 等待中」
      *
      * 浏览器页下方的条：用户接管了页面，Claude 暂停。
      */
     fun browserUserControlling(): String = catalog.say("browserUserControlling")
 
     /**
-     * 「Claude 正在操作：{action}」
+     * 「Zeta 正在操作：{action}」
      *
      * 浏览器页下方的条：Claude 正在做的这一步；action 是这一步的说明。
      */
     fun browserClaudeActing(action: String): String = catalog.say("browserClaudeActing", mapOf("action" to action))
 
     /**
-     * 「交还 Claude」
+     * 「交还 Zeta」
      *
      * 浏览器页下方条上的按钮：用户操作完，让 Claude 接着做。
      */
@@ -9787,7 +9787,7 @@ object Strings {
     fun phoneToolEditCalendar(): String = catalog.say("phoneToolEditCalendar")
 
     /**
-     * 「新建定时任务，到时间自动让 Claude 执行」
+     * 「新建定时任务，到时间自动让 Zeta 执行」
      *
      * 设置「工具权限」页上手机工具 create_scheduled_task 的名字，手机宽度下一行要放得下。
      */
@@ -10879,7 +10879,7 @@ object Strings {
     fun commonFollowSystem(): String = catalog.say("commonFollowSystem")
 
     /**
-     * 「跟随 Claude Code」
+     * 「跟随工具默认」
      *
      * 选项：不另设，用 Claude Code 自己的默认值。
      */
@@ -11271,7 +11271,7 @@ object Strings {
     fun settingsPermLinuxSignIn(tool: String): String = catalog.say("settingsPermLinuxSignIn", mapOf("tool" to tool))
 
     /**
-     * 「Claude 读屏与点按均依赖此服务」
+     * 「Zeta 读屏与点按均依赖此服务」
      *
      * 无障碍服务一项的说明（连着时）。
      */
@@ -11292,7 +11292,7 @@ object Strings {
     fun settingsPermA11yReconnect(): String = catalog.say("settingsPermA11yReconnect")
 
     /**
-     * 「Claude 需要时会自动开启」
+     * 「Zeta 需要时会自动开启」
      *
      * 无障碍服务一项的说明（有 root、没开时）。
      */
@@ -11334,14 +11334,14 @@ object Strings {
     fun settingsPermNotificationsBlocked(channels: String): String = catalog.say("settingsPermNotificationsBlocked", mapOf("channels" to channels))
 
     /**
-     * 「Claude 可查看已清除的通知」
+     * 「Zeta 可查看已清除的通知」
      *
      * 通知历史一项的说明（开着时）。
      */
     fun settingsPermHistoryOn(): String = catalog.say("settingsPermHistoryOn")
 
     /**
-     * 「开启后 Claude 可查看已清除的通知」
+     * 「开启后 Zeta 可查看已清除的通知」
      *
      * 通知历史一项的说明（关着时）。
      */
@@ -11383,14 +11383,14 @@ object Strings {
     fun settingsPermMicSummary(): String = catalog.say("settingsPermMicSummary")
 
     /**
-     * 「Claude 可读取步数、睡眠等数据（只读）」
+     * 「Zeta 可读取步数、睡眠等数据（只读）」
      *
      * 健康数据一项的说明（已授权时）。
      */
     fun settingsPermHealthOn(): String = catalog.say("settingsPermHealthOn")
 
     /**
-     * 「授权后 Claude 可读取步数、睡眠等数据」
+     * 「授权后 Zeta 可读取步数、睡眠等数据」
      *
      * 健康数据一项的说明（未授权时）。
      */
@@ -11418,14 +11418,14 @@ object Strings {
     fun settingsPermBgStartBlocked(): String = catalog.say("settingsPermBgStartBlocked")
 
     /**
-     * 「「让 Claude 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Claude 会将应用移至主屏。」
+     * 「「让 Zeta 操作手机」对之后的新对话生效，每次操作仍按权限模式征求你的确认。需要你亲自操作（付款、验证码、登录）时，Zeta 会将应用移至主屏。」
      *
      * 手机操作页第一组下面的说明。
      */
     fun settingsPhoneFooter(): String = catalog.say("settingsPhoneFooter")
 
     /**
-     * 「让 Claude 操作手机」
+     * 「让 Zeta 操作手机」
      *
      * 手机操作页的开关：把手机工具交给 Claude。
      */
@@ -11446,14 +11446,14 @@ object Strings {
     fun settingsPhoneAgentDisplay(): String = catalog.say("settingsPhoneAgentDisplay")
 
     /**
-     * 「Claude 打开的应用不会占用主屏幕」
+     * 「Zeta 打开的应用不会占用主屏幕」
      *
      * 「在后台屏幕上操作」开关的说明。
      */
     fun settingsPhoneAgentDisplaySummary(): String = catalog.say("settingsPhoneAgentDisplaySummary")
 
     /**
-     * 「Claude 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Claude 需要时会自动开启。」
+     * 「Zeta 读取控件、输入中文和执行手势均依赖此服务，未开启时只能通过截图和坐标操作主屏幕。Zeta 需要时会自动开启。」
      *
      * 手机操作页「无障碍服务」一组下面的说明。
      */
@@ -11796,7 +11796,7 @@ object Strings {
     fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
-     * 「手机端的 Claude Code 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及 Claude Code 的版本和登录状态。」
+     * 「手机端的 Claude Code 或 Antigravity CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。」
      *
      * 手机的设备页「设备」一组下面的说明。
      */
@@ -12251,7 +12251,7 @@ object Strings {
     fun settingsBackupTitle(): String = catalog.say("settingsBackupTitle")
 
     /**
-     * 「不含 Claude Code 的配置、对话和登录状态，也不含定时任务和通知触发的运行记录。」
+     * 「不含命令行工具的配置、对话和登录状态，也不含定时任务和通知触发的运行记录。」
      *
      * 「备份与恢复」页那一组下面的说明。
      */
@@ -12489,7 +12489,7 @@ object Strings {
     fun notifyProblemWindow(): String = catalog.say("notifyProblemWindow")
 
     /**
-     * 「请输入要让 Claude 执行的指令」
+     * 「请输入要让 Zeta 执行的指令」
      *
      * 通知触发规则不能保存的原因：指令是空的。
      */
@@ -12559,7 +12559,7 @@ object Strings {
     fun notifyListFooter(): String = catalog.say("notifyListFooter")
 
     /**
-     * 「可使用 {title}、{text}、{app} 引用通知标题、正文和应用名；若未使用，通知内容不会发送给 Claude。」
+     * 「可使用 {title}、{text}、{app} 引用通知标题、正文和应用名；若未使用，通知内容不会发送给 Zeta。」
      *
      * 通知触发规则「指令」下面的说明。三个参数是原样显示的占位符「{title}」「{text}」「{app}」。
      */
@@ -12769,7 +12769,7 @@ object Strings {
     fun notifyPromptExample(text: String): String = catalog.say("notifyPromptExample", mapOf("text" to text))
 
     /**
-     * 「验证码等敏感内容也会发送给 Claude」
+     * 「验证码等敏感内容也会发送给 Zeta」
      *
      * 指令用了占位符时的警告行标题。
      */
@@ -12804,7 +12804,7 @@ object Strings {
     fun notifySampleApp(): String = catalog.say("notifySampleApp")
 
     /**
-     * 「发送给 Claude 的内容预览」
+     * 「发送给 Zeta 的内容预览」
      *
      * 规则编辑页预览那一组的标题。
      */
@@ -12846,7 +12846,7 @@ object Strings {
     fun notifyTimes(count: Int): String = catalog.say("notifyTimes", mapOf("count" to count))
 
     /**
-     * 「外部通知可能被用于诱导 Claude，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。」
+     * 「外部通知可能被用于诱导 Zeta，因此默认采用逐项确认：修改文件或执行命令时会暂停并发送通知等待你确认。每次触发都会新建对话。」
      *
      * 「运行方式」一组下面的说明。
      */
@@ -13168,7 +13168,7 @@ object Strings {
     fun settingsScheduleRunGroup(): String = catalog.say("settingsScheduleRunGroup")
 
     /**
-     * 「后台运行时无人值守。默认的「自动判断」由 Claude Code 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。」
+     * 「后台运行时无人值守。默认的「自动判断」由 Zeta 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。」
      *
      * 「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。
      */
@@ -13280,7 +13280,7 @@ object Strings {
     fun settingsScheduleOnlyOnChange(): String = catalog.say("settingsScheduleOnlyOnChange")
 
     /**
-     * 「手机工具已关闭，Claude 无法上报，仍会正常提醒」
+     * 「手机工具已关闭，Zeta 无法上报，仍会正常提醒」
      *
      * 「只在有变化时提醒」开着但手机工具关着时的摘要。
      */
@@ -13301,7 +13301,7 @@ object Strings {
     fun settingsScheduleOnlyOnChangeOff(): String = catalog.say("settingsScheduleOnlyOnChangeOff")
 
     /**
-     * 「开启后，Claude 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。」
+     * 「开启后，Zeta 每次运行完成会判断是否有值得告知的变化，若无则不发通知。出现错误、等待确认或未给出结论时仍会正常提醒。」
      *
      * 「提醒」一组下面的说明。
      */
@@ -16052,7 +16052,7 @@ object Strings {
     fun setupImageMaintain(): String = catalog.say("setupImageMaintain")
 
     /**
-     * 「调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Claude Code、SSH 服务等），完成后会自动重启。」
+     * 「调整大小或检查文件系统前，需先停止 Debian 中的全部程序（Zeta 对话进程、SSH 服务等），完成后会自动重启。」
      *
      * 「维护」一组下面的说明。
      */
@@ -16122,7 +16122,7 @@ object Strings {
     fun setupImageCheckTitle(): String = catalog.say("setupImageCheckTitle")
 
     /**
-     * 「操作前需先停止 Debian 中的全部程序（包括 Claude Code 与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。」
+     * 「操作前需先停止 Debian 中的全部程序（包括 Zeta 对话进程与 SSH 服务），检查完成后会自动重启，通常耗时一两分钟。」
      *
      * 检查并修复的确认框说明。
      */

@@ -400,21 +400,21 @@ object CoreStrings {
     fun promptMcpForm(server: String): String = catalog.say("promptMcpForm", mapOf("server" to server))
 
     /**
-     * 「Claude 已提交计划，等待审批」
+     * 「Zeta 已提交计划，等待审批」
      *
      * 等你回应的通知：计划审批。
      */
     fun promptPlan(): String = catalog.say("promptPlan")
 
     /**
-     * 「Claude 有问题要问你」
+     * 「Zeta 有问题要问你」
      *
      * 等你回应的通知：Claude 提问（AskUserQuestion）。
      */
     fun promptQuestion(): String = catalog.say("promptQuestion")
 
     /**
-     * 「Claude 请求使用 {tool}」
+     * 「Zeta 请求使用 {tool}」
      *
      * 等你回应的通知：工具确认，tool 是工具名。
      */
@@ -512,7 +512,7 @@ object CoreStrings {
     fun errConvNotOpen(): String = catalog.say("errConvNotOpen")
 
     /**
-     * 「该对话正被其他位置的 Claude Code 占用，请先接管对话」
+     * 「该对话正被其他位置的 Zeta 占用，请先接管对话」
      *
      * 出错应答：发消息时会话正被别处的 Claude Code 占着。
      */
@@ -526,21 +526,21 @@ object CoreStrings {
     fun errHistoryLoading(): String = catalog.say("errHistoryLoading")
 
     /**
-     * 「等待 30 秒后 Claude Code 仍无响应」
+     * 「等待 30 秒后 Zeta 仍无响应」
      *
      * 出错应答：等 Claude Code 的控制应答超时。
      */
     fun errClaudeNoAnswer(): String = catalog.say("errClaudeNoAnswer")
 
     /**
-     * 「该对话没有运行中的 Claude Code 进程」
+     * 「该对话没有运行中的 Zeta 进程」
      *
      * 出错应答：要问额度等时对话没有进程。
      */
     fun errNoProcess(): String = catalog.say("errNoProcess")
 
     /**
-     * 「Claude Code 未返回额度信息：{detail}」
+     * 「Zeta 未返回额度信息：{detail}」
      *
      * 出错应答：问额度时 Claude Code 答了出错，detail 是原文。
      */
@@ -1408,7 +1408,7 @@ object CoreStrings {
     fun cfgPermissionsInvalid(path: String): String = catalog.say("cfgPermissionsInvalid", mapOf("path" to path))
 
     /**
-     * 「该规则已被修改（可能由 Claude 或在终端中修改），已重新读取」
+     * 「该规则已被修改（可能由 Zeta 或在终端中修改），已重新读取」
      *
      * 工具权限页出错：规则在别处被改过。
      */

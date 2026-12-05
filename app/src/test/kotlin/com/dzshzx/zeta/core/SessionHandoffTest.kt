@@ -244,7 +244,7 @@ class SessionHandoffTest {
             .let {
                 assertTrue(it.enabled)
                 assertEquals(
-                    "正在等待确认：approve Bash。接管后该确认将失效，需要让 Claude 重新执行这一步。",
+                    "正在等待确认：approve Bash。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
                     it.summary,
                 )
             }
