@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
@@ -37,7 +38,7 @@ type msgActions struct {
 type edit struct {
 	user       items.Item
 	later      int
-	saved      composerSnapshot
+	saved      comp.DraftSnapshot
 	submitting bool
 }
 
@@ -210,7 +211,7 @@ func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
 	}
 	x := &p.acts
 	x.editing = &edit{user: user, later: later, saved: p.snapshot()}
-	p.restore(composerSnapshot{})
+	p.restore(comp.DraftSnapshot{})
 	p.putBack(coreapi.Message{Text: user.Text, Files: user.Files})
 	if len(user.Images) == 0 {
 		return
@@ -238,11 +239,7 @@ func (p *chatPane) cancelEdit() {
 	}
 	saved := x.editing.saved
 	x.editing = nil
-	for _, f := range p.att.files {
-		if f.cancel != nil {
-			f.cancel()
-		}
-	}
+	p.att.CancelUploads()
 	p.restore(saved)
 }
 
@@ -258,11 +255,11 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 		return false
 	}
 	target := editing.user.ID
-	m := coreapi.Message{Text: text, Images: p.att.pictures(), Files: p.att.entries()}
+	m := coreapi.Message{Text: text, Images: p.att.Pictures(), Files: p.att.Entries()}
 	if clear != nil {
 		clear()
 	}
-	p.att.clear()
+	p.att.Clear()
 	editing.submitting = true
 	p.list.ScrollToEnd()
 	p.failed = nil

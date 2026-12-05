@@ -168,7 +168,7 @@ func TestComposerRemoveDeletesUploaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	call[map[string]bool](t, x.c, "composer.attach", map[string]any{"files": []map[string]string{{"path": file}}})
-	until(t, x.c, x.changed, func() bool { return !x.c.comp().uploading() })
+	until(t, x.c, x.changed, func() bool { return !x.c.comp().att.Uploading() })
 	got := composerOf(t, x.c)
 	if len(got.Attachments) != 1 {
 		t.Fatalf("附件 %+v", got.Attachments)
@@ -192,7 +192,7 @@ func TestComposerAttachAndSend(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.attach", map[string]any{"files": []map[string]string{
 		{"path": file}, {"path": filepath.Join(dir, "missing.txt")}}})
-	until(t, x.c, x.changed, func() bool { return !x.c.comp().uploading() })
+	until(t, x.c, x.changed, func() bool { return !x.c.comp().att.Uploading() })
 	got := composerOf(t, x.c)
 	if len(got.Attachments) != 1 || got.Attachments[0].Name != "a.txt" || got.Attachments[0].Uploading || len(got.Problems) != 1 {
 		t.Fatalf("附件 %+v，问题 %v", got.Attachments, got.Problems)
@@ -438,12 +438,19 @@ func TestPrompts(t *testing.T) {
 // 会话行上的草稿：存着草稿的会话答一行预览；输入栏正跟着的那个、没存草稿的不标。
 func TestRowDraft(t *testing.T) {
 	x := openComposer(t, t.TempDir())
+	var w1, w2 func()
 	x.c.Do(func() {
 		b := x.c.comp().drafts()
-		b.records["s1"] = drafts.Draft{Key: "s1", Text: "改一下标题"}
-		b.records["s2"] = drafts.Draft{Key: "s2", Text: "正在写的"}
-		b.key = "s2"
+		w1 = b.SaveRecord(drafts.Draft{Key: "s1", Text: "改一下标题"}, nil)
+		w2 = b.SaveRecord(drafts.Draft{Key: "s2", Text: "正在写的"}, nil)
+		b.SetActiveKey("s2")
 	})
+	if w1 != nil {
+		w1()
+	}
+	if w2 != nil {
+		w2()
+	}
 	var got1, got2, got3 bool
 	var preview string
 	x.c.Do(func() {
@@ -651,45 +658,6 @@ func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
 	}
 }
 
-// 两次存盘谁先写盘不一定。先交的那次带着界面给的图片内容，后交的那次先写下时，这张图也要写成文件。
-func TestDraftImageSurvivesOutOfOrderWrites(t *testing.T) {
-	store, err := settings.OpenDrafts(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	b := &draftBook{store: store}
-	list := []drafts.Draft{{Key: "s1", Text: "字", Images: []drafts.Image{{ID: "img-1", Type: "image/jpeg", Bytes: 3}}}}
-	first := b.queue(map[string][]byte{"img-1": []byte("abc")})
-	second := b.queue(nil)
-	b.write(second, list, nil)
-	b.write(first, list, nil)
-	if data, err := store.Image("img-1"); err != nil || string(data) != "abc" {
-		t.Fatalf("图片：%q %v", data, err)
-	}
-	if len(b.pending) != 0 {
-		t.Errorf("图片写成文件后还留在 pending 里：%d 张", len(b.pending))
-	}
-}
-
-// 写盘没成时，界面交来的图片留着，下一次写盘接着写。
-func TestDraftImageKeptWhenWriteFails(t *testing.T) {
-	dir := t.TempDir()
-	// 草稿文件的位置上是个目录：打开时读不出来，这次运行里存草稿都报错
-	if err := os.Mkdir(filepath.Join(dir, "zeta_drafts.json"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	store, err := settings.OpenDrafts(dir)
-	if err == nil {
-		t.Fatal("草稿文件读不出来却没报错")
-	}
-	b := &draftBook{store: store}
-	list := []drafts.Draft{{Key: "s1", Images: []drafts.Image{{ID: "img-1", Bytes: 3}}}}
-	b.write(b.queue(map[string][]byte{"img-1": []byte("abc")}), list, nil)
-	if string(b.pending["img-1"].data) != "abc" {
-		t.Fatalf("写盘没成，图片却从 pending 里清掉了：%v", b.pending)
-	}
-}
-
 // Android 的输入框自己管字（UIDrafts）：存着草稿的对话重开以后，界面把草稿清空，中枢再算状态不能照存着的字把草稿写回来。
 func TestClearedDraftStaysClearedAfterState(t *testing.T) {
 	dir := t.TempDir()
@@ -723,7 +691,7 @@ func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
 	x.push(t, `"session":"s1"`)
 	until(t, x.c, x.changed, func() bool {
 		x.c.comp().sync()
-		return x.c.comp().drafts().key == "s1"
+		return x.c.comp().drafts().ActiveKey() == "s1"
 	})
 	call[State](t, x.c, "state.snapshot", nil)
 	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Key != drafts.NewKey || len(got.Drafts[0].Images) != 1 {
@@ -755,7 +723,7 @@ func TestComposerDraftMovesToSession(t *testing.T) {
 	y.push(t, `"session":"s1"`)
 	until(t, y.c, y.changed, func() bool {
 		y.c.comp().sync()
-		_, ok := y.c.comp().drafts().records["s1"]
+		_, ok := y.c.comp().drafts().Record("s1")
 		return ok
 	})
 	call[map[string]bool](t, y.c, "composer.flush", nil)

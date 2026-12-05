@@ -45,8 +45,8 @@ var chatToolScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.click(t, "修登录页")
 		f.pickReturns(shot, doc)
 		f.attach(t, "文件")
-		for _, x := range f.app.pane.att.files {
-			f.devices.Paths[x.entry] = hostlink.PathFile
+		for _, x := range f.app.pane.att.Files {
+			f.devices.Paths[x.Entry] = hostlink.PathFile
 		}
 		f.click(t, "消息")
 		f.tt.Type("登录按钮在窄屏上被挤到第二行了，照设计稿改一下")

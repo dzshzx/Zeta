@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	"maps"
-	"slices"
 	"sync"
 	"time"
 
@@ -124,40 +122,12 @@ func init() {
 }
 
 func (m *composer) draftsReply() DraftsReply {
-	b := m.drafts()
-	kept := drafts.Fit(slices.Collect(maps.Values(b.records)))
-	if kept == nil {
-		kept = []drafts.Draft{}
-	}
-	previews := make(map[string]string, len(kept))
-	for _, r := range kept {
-		if r.Key != drafts.NewKey {
-			if line := drafts.Preview(r); line != "" {
-				previews[r.Key] = line
-			}
-		}
-	}
+	kept, previews := m.drafts().List()
 	return DraftsReply{Drafts: kept, Previews: previews}
 }
 
 func (m *composer) forgetDraftKeys(keys []string) (wait func()) {
-	if len(keys) == 0 {
-		return nil
-	}
-	b := m.drafts()
-	changed := false
-	for _, key := range keys {
-		if key == "" {
-			continue
-		}
-		_, stored := b.records[key]
-		changed = changed || stored
-		b.forget(key)
-	}
-	if !changed {
-		return nil
-	}
-	return m.save()
+	return m.drafts().Forget(keys)
 }
 
 func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
@@ -169,13 +139,7 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 		return DraftsReply{}, err
 	}
 	return c.draftOp(func(m *composer) func() {
-		b := m.drafts()
-		if record.Empty() {
-			b.forget(p.Key)
-		} else {
-			b.records[p.Key] = record
-		}
-		return m.saveWithExtra(extra)
+		return m.drafts().SaveRecord(record, extra)
 	}), nil
 }
 
@@ -240,21 +204,8 @@ func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, 
 }
 
 func (c *Core) rekeyDraftBlocking(p draftRekeyParams) (DraftsReply, error) {
-	return c.draftOp(func(m *composer) (wait func()) {
-		b := m.drafts()
-		if p.From == "" || p.To == "" || p.From == p.To {
-			return nil
-		}
-		if rec, ok := b.records[p.From]; ok {
-			delete(b.records, p.From)
-			rec.Key = p.To
-			b.records[p.To] = rec
-			wait = m.save()
-		}
-		if b.key == p.From {
-			b.key = p.To
-		}
-		return wait
+	return c.draftOp(func(m *composer) func() {
+		return m.drafts().Rekey(p.From, p.To)
 	}), nil
 }
 

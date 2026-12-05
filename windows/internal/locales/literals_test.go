@@ -19,7 +19,6 @@ const (
 
 var literalExceptions = []literalcheck.Exception{
 	{"internal/ui/chatpage/drafts.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
-	{"internal/ui/chatpage/drafts.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出去用的图片文件没写成：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出图片：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/images.go", "chat: 看大图的图片没写进临时文件：%v", literalcheck.WhyLog},

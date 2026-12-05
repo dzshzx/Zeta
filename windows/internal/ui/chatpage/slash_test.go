@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
@@ -193,8 +194,8 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			f.click(t, "修登录页")
 			f.push(`"cwd":"/home/box/this-chat"`)
 			p := f.app.pane
-			file := &draftFile{id: 1, name: "note.txt", entry: "/home/box/note.txt"}
-			p.att.files = []*draftFile{file}
+			file := &comp.QueuedFile{ID: 1, Name: "note.txt", Entry: "/home/box/note.txt"}
+			p.att.Files = []*comp.QueuedFile{file}
 			f.tt.Frame()
 			f.link().Took()
 			f.click(t, "消息")
@@ -212,7 +213,7 @@ func TestSlashSettingsOpenForCurrentChat(t *testing.T) {
 			if got := f.sent("conv.send"); got != nil {
 				t.Fatalf("裸命令不应发给 Claude Code：%v", got)
 			}
-			if f.app.pane != p || p.draft != "" || len(p.att.files) != 1 || p.att.files[0] != file {
+			if f.app.pane != p || p.draft != "" || len(p.att.Files) != 1 || p.att.Files[0] != file {
 				t.Fatal("只应清除命令文字，保留对话与附件")
 			}
 		})
