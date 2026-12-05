@@ -100,7 +100,7 @@ func TestAbout(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(licDir, "Go"), []byte("BSD-3-Clause"), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(licDir, "Zeta"), []byte("GNU GPL v3"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(licDir, "Zeta"), []byte("Apache License 2.0"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		assets.SetExternalDir(dir)
@@ -119,7 +119,7 @@ func TestAbout(t *testing.T) {
 	if text := call[map[string]string](t, c, "license", map[string]string{"file": a.Licenses[0].File})["text"]; text == "" {
 		t.Fatal("许可全文是空的")
 	}
-	if text := call[map[string]string](t, c, "license", map[string]string{"file": "Zeta"})["text"]; !strings.Contains(text, "GNU") {
+	if text := call[map[string]string](t, c, "license", map[string]string{"file": "Zeta"})["text"]; !strings.Contains(text, "Apache License") {
 		t.Fatal("Zeta 的许可不对")
 	}
 	failed(t, c, "license", map[string]string{"file": "../index.tsv"})

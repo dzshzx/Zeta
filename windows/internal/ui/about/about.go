@@ -178,7 +178,7 @@ func (p *Page) licenseSection(c *ui.Context) {
 		p.open, p.loaded = map[string]bool{}, true
 	}
 	widget.Group(c, locales.AboutLicenses(), locales.AboutLicensesFooter(),
-		func(l *widget.List) { p.license(l, "Zeta", "Zeta（GPL-3.0）", zetaLicense) })
+		func(l *widget.List) { p.license(l, "Zeta", "Zeta（Apache-2.0）", zetaLicense) })
 	if p.loadErr != nil {
 		ui.Column(c).Padding(0, 16, 16, 16).Children(func() {
 			widget.Notice(c, locales.AboutLicensesLoadFailed(p.loadErr.Error()), widget.Failure)

@@ -1,8 +1,8 @@
 # 第三方组件
 
-Zeta 本身按 GPL-3.0 授权（[LICENSE](LICENSE)），Copyright © 2026 dzshzx。APK 里还带着下面这些第三方组件，各自按它们的许可证分发。
+Zeta 本身按 Apache-2.0 授权（[LICENSE](LICENSE)、[NOTICE](NOTICE)），Copyright © 2026 dzshzx。APK 里还带着下面这些第三方组件，各自按它们的许可证分发。
 应用里的「设置 › 关于 › 开源许可」列的是同一份，点开一项能看版权行和许可证全文；全文也在
-[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/)（GPL-3.0 是构建时从仓根 LICENSE 拷进去的）。
+[`app/src/main/assets/licenses/`](app/src/main/assets/licenses/)（Apache-2.0 是构建时从仓根 LICENSE 拷进去的）。
 
 这份文件由单元测试 `ThirdPartyTest` 生成，不手改。依赖或条目变了以后测试会失败，照它的提示把 `app/build/THIRD_PARTY.md` 拷过来。
 

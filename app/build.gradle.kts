@@ -560,7 +560,7 @@ dependencies {
 
 // 第三方许可证（见仓根 THIRD_PARTY.md）：licensee 从每个变体的运行时依赖（正式版就是 release 的）生成清单，
 // 打进 assets 的 licenses/artifacts.json，设置「开源许可」页照它列。许可证只许下面这些，别的或认不出的构建失败。
-// 都和 GPL-3.0 兼容；不在 Maven 上的组件（字体、原生库里的代码、随包的 Go 程序和它们链接的模块）手写在 core/about/ThirdParty.kt。
+// 都能和 Apache-2.0 的程序一起分发；不在 Maven 上的组件（字体、原生库里的代码、随包的 Go 程序和它们链接的模块）手写在 core/about/ThirdParty.kt。
 licensee {
     listOf("Apache-2.0", "MIT", "BSD-3-Clause").forEach { allow(it) }
     // POM 只写了网址、认不出 SPDX 标识的：核对过网址上的全文，because 写它实际是哪种；ThirdParty.LICENSE_URLS 也要加上
@@ -574,7 +574,8 @@ licensee {
 
 /**
  * 把仓里别处的一个文件拷进 assets 的 [target]，仓里只放一份：
- * - zetaLicense：仓根的 LICENSE（GPL-3.0 全文）拷成 licenses/GPL-3.0-only.txt，设置「许可证」页显示它。
+ * - zetaLicense：仓根的 LICENSE（Apache-2.0 全文）拷成 licenses/Apache-2.0.txt：设置「许可证」页显示它，以 Apache-2.0
+ *   授权的依赖库也用这一份。
  * - zetaHostScript：托管脚本 helper/host/zeta_host.sh 拷成 zeta_host.sh，供 HubAssets 提取给 zeta-hub 读取。
  */
 @CacheableTask
@@ -598,7 +599,7 @@ val assetFiles: List<TaskProvider<AssetFileTask>> =
     listOf(
         tasks.register<AssetFileTask>("zetaLicense") {
             source.set(rootProject.layout.projectDirectory.file("LICENSE"))
-            target.set("licenses/GPL-3.0-only.txt")
+            target.set("licenses/Apache-2.0.txt")
             outputDir.set(layout.buildDirectory.dir("generated/zeta-license"))
         },
         tasks.register<AssetFileTask>("zetaHostScript") {

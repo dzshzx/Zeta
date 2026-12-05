@@ -9,8 +9,8 @@ object ZetaInfo {
 
     const val COPYRIGHT = "Copyright © 2026 dzshzx"
 
-    /** Zeta 自己的许可证（SPDX 标识）：仓根 LICENSE 是 GPL 第 3 版全文，构建时拷进 assets 的 licenses/ 下。 */
-    const val LICENSE = "GPL-3.0-only"
+    /** Zeta 自己的许可证（SPDX 标识）：仓根 LICENSE 是它的全文，构建时拷进 assets 的 licenses/ 下。 */
+    const val LICENSE = "Apache-2.0"
 
     /** 界面上显示的本包版本名和版本号，取自构建。测试版的版本名带提交号，截图测试换成固定值，图不随提交变。检查更新、比较新旧仍直接用构建里的值。 */
     @Volatile var versionName: String = BuildConfig.VERSION_NAME
@@ -21,13 +21,9 @@ object ZetaInfo {
     val unofficial: String
         get() = Strings.aboutUnofficial()
 
-    /** GPL 要求界面上显示的「适当法律声明」：可以按 GPL 第 3 版再分发、不提供担保、许可证全文在下面。版权行另在 [COPYRIGHT]。 */
-    val legalNotice: List<String>
-        get() =
-            listOf(
-                Strings.aboutLegalFree(),
-                Strings.aboutLegalWarranty(),
-            )
+    /** 「许可证」页上的授权说明：按哪个许可证授权、不提供担保、全文在下面。版权行另在 [COPYRIGHT]。 */
+    val legalNotice: String
+        get() = Strings.aboutLegalNotice()
 
     /**
      * 这个版本的源码在 GitHub 上的哪个 tag 或提交：正式版（版本名是 0.7.1 这样的）是它的 tag v0.7.1，测试版和别的预发布

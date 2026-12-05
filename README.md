@@ -167,7 +167,7 @@ Bug 和功能建议请提 [Issue](https://github.com/dzshzx/Zeta/issues)，安�
 
 ## 许可证
 
-Zeta 按 [GPL-3.0-only](LICENSE) 授权；`cli/` 里的两个工具按 MIT 授权（各自目录的 `LICENSE`）。APK 里带的第三方组件和它们的许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)，应用里 设置 › 关于 › 开源许可 也能看。
+Zeta 按 [Apache License 2.0](LICENSE) 授权（版权声明见 [NOTICE](NOTICE)）；`cli/` 里的两个工具按 MIT 授权（各自目录的 `LICENSE`）。APK 里带的第三方组件和它们的许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)，应用里 设置 › 关于 › 开源许可 也能看。
 
 ## English
 
@@ -180,6 +180,6 @@ Each platform uses a native UI stack on top of a shared Go core: Windows uses Go
 - Requirements: A remote Linux host (arm64 or x86-64) with bash and Claude Code or Antigravity CLI for remote development. Windows (x64), iOS 27+, and Android 15+ (arm64) connect over SSH without root; root (KernelSU or Magisk) is only required on Android for the optional local Debian environment and phone-operation features. LSPosed is optional for HyperOS-specific features.
 - Install: Download the APK or MSI from [Releases](https://github.com/dzshzx/Zeta/releases). For Android, verify `apksigner verify --print-certs` reports SHA-256 `1b89b1ab1d2274b98847c466b19bbf51f9ef997cb08956d9ed4b4caa7fba2403`. Obtainium can track APK releases.
 - Privacy: Zeta collects no data. Conversations go only through the configured Code Agents to their model providers; personal data read by Android phone tools is sent to the model as tool results. Update checks contact GitHub and gh-proxy.com.
-- License: GPL-3.0-only; third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
+- License: Apache License 2.0 (see [LICENSE](LICENSE) and [NOTICE](NOTICE)); the tools under `cli/` are MIT; third-party components are listed in [THIRD_PARTY.md](THIRD_PARTY.md).
 
 Claude is a trademark of Anthropic; Google and Antigravity are trademarks of Google. Zeta is not affiliated with Anthropic or Google.

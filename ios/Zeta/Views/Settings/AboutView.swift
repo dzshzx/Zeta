@@ -62,14 +62,14 @@ struct AboutView: View {
     @ViewBuilder
     private var licensesSections: some View {
         Section {
-            NavigationLink("Zeta（GPL-3.0）") { LicenseTextView(title: "Zeta", file: "Zeta") }
+            NavigationLink("Zeta（Apache-2.0）") { LicenseTextView(title: "Zeta", file: "Zeta") }
             if let problem = about?.problem, !problem.isEmpty {
                 Text(problem).foregroundStyle(.red)
             }
         } header: {
             Text("开源许可")
         } footer: {
-            Text("Zeta 采用 GPL-3.0 许可协议。应用中包含以下第三方组件，分别按各自的许可证分发。")
+            Text("Zeta 按 Apache License 2.0 授权。应用中包含以下第三方组件，分别按各自的许可证分发。")
         }
         licenseGroup("ios", title: "iOS 端依赖的组件")
         licenseGroup("host", title: "设备端 zeta-helper 依赖的组件")

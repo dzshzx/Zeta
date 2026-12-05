@@ -8,7 +8,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * APK 里的一个第三方组件：设置「开源许可」页的一行，仓根 THIRD_PARTY.md 的一行。 [license] 是 SPDX 表达式（`AND` 是都要遵守，`OR`
- * 是任选其一）；[copyright] 是要随包附上的版权行， MIT、BSD、ISC、OFL、GPL 都要求保留，Apache-2.0 不要求。
+ * 是任选其一）；[copyright] 是要随包附上的版权行， MIT、BSD、ISC、OFL 都要求保留，Apache-2.0 不要求。
  */
 @Immutable
 internal data class Component(

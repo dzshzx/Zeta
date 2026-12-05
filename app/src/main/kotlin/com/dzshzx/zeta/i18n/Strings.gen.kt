@@ -15044,18 +15044,11 @@ object Strings {
     fun aboutUnofficial(): String = catalog.say("aboutUnofficial")
 
     /**
-     * 「本程序是自由软件：你可以按自由软件基金会发布的 GNU 通用公共许可证第 3 版再分发、修改它。」
+     * 「Zeta 按 Apache License 2.0 授权。本程序按「原样」提供，不附带任何明示或默示的担保。许可证全文见下。」
      *
-     * 「许可证」页 GPL 要求的声明第一段：可以再分发、修改。
+     * 「许可证」页版权行下面的授权说明。
      */
-    fun aboutLegalFree(): String = catalog.say("aboutLegalFree")
-
-    /**
-     * 「发布本程序是希望它有用，但不提供任何担保，也不默示适销性或适用于某一特定用途的担保。详见下面的 GNU 通用公共许可证全文。」
-     *
-     * 「许可证」页 GPL 要求的声明第二段：不提供担保。
-     */
-    fun aboutLegalWarranty(): String = catalog.say("aboutLegalWarranty")
+    fun aboutLegalNotice(): String = catalog.say("aboutLegalNotice")
 
     /**
      * 「检查更新」

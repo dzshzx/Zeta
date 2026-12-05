@@ -1,13 +1,12 @@
 package com.dzshzx.zeta.core.about
 
 /**
- * 应用里能看全文的许可证，键是 SPDX 标识。全文在 assets 的 [asset]：GPL-3.0 是构建时从仓根 LICENSE 拷进去的， 别的放在
+ * 应用里能看全文的许可证，键是 SPDX 标识。全文在 assets 的 [asset]：Apache-2.0 是构建时从仓根 LICENSE 拷进去的， 别的放在
  * `src/main/assets/licenses/`。MIT、BSD 的全文不带版权行（各组件的版权行另列在 [Component.copyright]）。
  */
 object Licenses {
     val titles: Map<String, String> =
         linkedMapOf(
-            "GPL-3.0-only" to "GNU General Public License v3.0",
             "Apache-2.0" to "Apache License 2.0",
             "MIT" to "MIT License",
             "BSD-3-Clause" to "BSD 3-Clause License",

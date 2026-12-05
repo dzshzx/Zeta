@@ -435,13 +435,13 @@ func (msgs Messages) AboutLicenses() string {
 	return Catalog.Format(msgs.locale, "aboutLicenses", nil)
 }
 
-// AboutLicensesFooter says "Zeta 基于 GPL-3.0 协议授权，Copyright © 2026 dzshzx…"
+// AboutLicensesFooter says "Zeta 按 Apache License 2.0 授权，Copyright © 2026 dzshzx…"
 // in the language the app shows.
 //
 // 开源许可一组下面的说明。
 func AboutLicensesFooter() string { return In(i18n.Locale()).AboutLicensesFooter() }
 
-// AboutLicensesFooter says "Zeta 基于 GPL-3.0 协议授权，Copyright © 2026 dzshzx…"
+// AboutLicensesFooter says "Zeta 按 Apache License 2.0 授权，Copyright © 2026 dzshzx…"
 // in the language of msgs.
 //
 // 开源许可一组下面的说明。
