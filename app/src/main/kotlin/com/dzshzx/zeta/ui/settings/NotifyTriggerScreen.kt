@@ -573,12 +573,12 @@ private fun TriggerGroup(
         }
         if (window != null) {
             item(key = "start") {
-                ValuePickerRow(Strings.notifyFrom(), clockText(window.start)) {
+                ValuePickerRow(Strings.notifyFrom(), Schedules.clock(window.start)) {
                     onDialog(RuleDialog.Start)
                 }
             }
             item(key = "end") {
-                ValuePickerRow(Strings.notifyTo(), clockText(window.end)) {
+                ValuePickerRow(Strings.notifyTo(), Schedules.clock(window.end)) {
                     onDialog(RuleDialog.End)
                 }
             }
@@ -590,8 +590,6 @@ private fun keywordsSummary(keywords: String): String =
     NotifyRules.parseKeywords(keywords)
         .takeIf { it.isNotEmpty() }
         ?.joinToString(Strings.notifyKeywordSeparator()) ?: Strings.notifyKeywordsAny()
-
-private fun clockText(time: LocalTime): String = "%02d:%02d".format(time.hour, time.minute)
 
 /** 指令输入框；用了 {title}、{text} 时下面提醒验证码等内容也会原样交给 Claude。 */
 @Composable
