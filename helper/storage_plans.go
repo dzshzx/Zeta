@@ -35,7 +35,7 @@ func planZetaFiles(ctx *storageCtx) *plan {
 	return p
 }
 
-// planZetaHosts：后台对话的输出目录，host.sock 不可达（无有效守护进程）的旧目录直接列为可清理。点开头的（hosts/.lock）不是托管目录。
+// planZetaHosts：后台对话的输出目录，托管守护进程（或旧版脚本托管进程/接入方）已不在的旧目录直接列为可清理。点开头的（hosts/.lock）不是托管目录。
 func planZetaHosts(ctx *storageCtx) *plan {
 	p := newPlan(ctx)
 	root := ctx.e.hosts
@@ -45,19 +45,11 @@ func planZetaHosts(ctx *storageCtx) *plan {
 		}
 		path := joinPath(root, name)
 		u := p.count(path)
-		if ctx.now-u.newest >= freshSeconds && !hostAlive(path) {
+		if ctx.now-u.newest >= freshSeconds && !host.DirAlive(path) {
 			p.add(root, name, true, u.bytes, "")
 		}
 	}
 	return p
-}
-
-// hostAlive：托管目录 dir 的 host-run 守护进程仍在运行（能连上 host.sock 并返回快照），或旧版脚本托管进程/接入方仍在运行。
-func hostAlive(dir string) bool {
-	if _, err := host.SnapshotDir(dir); err == nil {
-		return true
-	}
-	return host.LegacyDirAlive(dir)
 }
 
 // residuePlaces 是 Claude Code 按会话 id 存的东西：~/.claude 下的目录、名字的样子（第一组是会话 id）、是不是目录。
