@@ -1,0 +1,319 @@
+package claudecfg
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	toml "github.com/pelletier/go-toml/v2"
+)
+
+func TestCodexDefaultsAndPreserveUnknownFields(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	initial := `model = "gpt-5.3-codex"
+model_reasoning_effort = "high"
+approval_policy = "on-request"
+sandbox_mode = "workspace-write"
+service_tier = "fast"
+project_doc_fallback_filenames = ["CLAUDE.md"]
+
+[projects."/work/demo"]
+trust_level = "trusted"
+
+[plugins."my-plugin@market"]
+enabled = true
+
+[[hooks.SessionStart]]
+command = "echo hi"
+`
+	write(t, cfgPath, initial)
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	got, err := st.Defaults(ctx)
+	if err != nil {
+		t.Fatalf("Defaults: %v", err)
+	}
+	if got.Model != "gpt-5.3-codex" || got.Effort != "high" || got.PermissionMode != "acceptEdits" {
+		t.Fatalf("Defaults mismatch: %+v", got)
+	}
+
+	got, err = st.SetDefaultModel(ctx, "gpt-5.4")
+	if err != nil {
+		t.Fatalf("SetDefaultModel: %v", err)
+	}
+	if got.Model != "gpt-5.4" {
+		t.Fatalf("Model=%q, want gpt-5.4", got.Model)
+	}
+
+	got, err = st.SetDefaultEffort(ctx, "", "xhigh")
+	if err != nil {
+		t.Fatalf("SetDefaultEffort: %v", err)
+	}
+	if got.Effort != "xhigh" {
+		t.Fatalf("Effort=%q, want xhigh", got.Effort)
+	}
+
+	for _, tc := range []struct {
+		mode     string
+		approval string
+		sandbox  string
+	}{
+		{"default", "untrusted", "workspace-write"},
+		{"acceptEdits", "on-request", "workspace-write"},
+		{"plan", "on-request", "read-only"},
+		{"auto", "never", "workspace-write"},
+		{"bypassPermissions", "never", "danger-full-access"},
+		{"", "", ""},
+	} {
+		d, err := st.SetDefaultPermissionMode(ctx, tc.mode)
+		if err != nil {
+			t.Fatalf("SetDefaultPermissionMode(%q): %v", tc.mode, err)
+		}
+		if d.PermissionMode != tc.mode {
+			t.Fatalf("mode roundtrip %q -> %q", tc.mode, d.PermissionMode)
+		}
+		rawBytes, err := os.ReadFile(cfgPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if gotFromHelper := CodexDefaultModeFromConfig(rawBytes); gotFromHelper != tc.mode {
+			t.Fatalf("CodexDefaultModeFromConfig(%q) = %q", tc.mode, gotFromHelper)
+		}
+		var doc map[string]any
+		if err := toml.Unmarshal(rawBytes, &doc); err != nil {
+			t.Fatalf("config.toml invalid after mode %q: %v", tc.mode, err)
+		}
+		gotApproval, _ := doc["approval_policy"].(string)
+		gotSandbox, _ := doc["sandbox_mode"].(string)
+		if gotApproval != tc.approval || gotSandbox != tc.sandbox {
+			t.Fatalf("mode %q wrote (%q, %q), want (%q, %q)", tc.mode, gotApproval, gotSandbox, tc.approval, tc.sandbox)
+		}
+		// 核对未知字段完整保留
+		if doc["service_tier"] != "fast" {
+			t.Fatalf("lost unknown field service_tier: %#v", doc)
+		}
+		projects, _ := doc["projects"].(map[string]any)
+		demo, _ := projects["/work/demo"].(map[string]any)
+		if demo["trust_level"] != "trusted" {
+			t.Fatalf("lost unknown table [projects.\"/work/demo\"]: %#v", doc)
+		}
+		plugins, _ := doc["plugins"].(map[string]any)
+		pl, _ := plugins["my-plugin@market"].(map[string]any)
+		if pl["enabled"] != true {
+			t.Fatalf("lost unknown table [plugins]: %#v", doc)
+		}
+		hooks, _ := doc["hooks"].(map[string]any)
+		ss, _ := hooks["SessionStart"].([]any)
+		if len(ss) != 1 {
+			t.Fatalf("lost unknown array table [[hooks.SessionStart]]: %#v", doc)
+		}
+	}
+
+	// 清除 model 和 effort
+	if _, err := st.SetDefaultModel(ctx, ""); err != nil {
+		t.Fatalf("clear model: %v", err)
+	}
+	if _, err := st.SetDefaultEffort(ctx, "", ""); err != nil {
+		t.Fatalf("clear effort: %v", err)
+	}
+	d, err := st.Defaults(ctx)
+	if err != nil {
+		t.Fatalf("Defaults after clear: %v", err)
+	}
+	if d.Model != "" || d.Effort != "" || d.PermissionMode != "" {
+		t.Fatalf("expected cleared defaults, got %+v", d)
+	}
+}
+
+func TestCodexMcpLifecycle(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, `model = "gpt-5.4"
+
+[mcp_servers.local_tool]
+command = "/usr/bin/tool"
+args = ["--flag", "val"]
+enabled = true
+
+[mcp_servers.local_tool.env]
+FOO = "bar"
+
+[mcp_servers.remote_api]
+url = "https://mcp.example.com/sse"
+
+[mcp_servers.remote_api.http_headers]
+Authorization = "Bearer initial-secret-token"
+X-Custom = "1"
+`)
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	list, err := st.McpServers(home)
+	if err != nil {
+		t.Fatalf("McpServers: %v", err)
+	}
+	if len(list) != 2 {
+		t.Fatalf("McpServers len=%d, want 2: %+v", len(list), list)
+	}
+	var foundLocal, foundRemote *McpServer
+	for i := range list {
+		switch list[i].Name {
+		case "local_tool":
+			foundLocal = &list[i]
+		case "remote_api":
+			foundRemote = &list[i]
+		}
+	}
+	if foundLocal == nil || foundLocal.Type != "stdio" || foundLocal.Command != "/usr/bin/tool" {
+		t.Fatalf("local_tool mismatch: %+v", foundLocal)
+	}
+	if foundRemote == nil || foundRemote.Type != "http" || !foundRemote.Bearer {
+		t.Fatalf("remote_api mismatch: %+v", foundRemote)
+	}
+
+	// 新增一个 http MCP 和一个 stdio MCP
+	if err := st.AddHTTPServer(ctx, "docs", "http", "https://docs.example.com/mcp", "tok-1234567890"); err != nil {
+		t.Fatalf("AddHTTPServer: %v", err)
+	}
+	if err := st.AddStdioServer(ctx, "helper_cmd", "/usr/bin/env", []string{"foo"}, map[string]string{"A": "1"}); err != nil {
+		t.Fatalf("AddStdioServer: %v", err)
+	}
+
+	// 更新 token
+	if err := st.SetMcpToken(ctx, "user", "docs", home, "tok-updated-9999"); err != nil {
+		t.Fatalf("SetMcpToken: %v", err)
+	}
+	// stdio 不允许设 token
+	if err := st.SetMcpToken(ctx, "user", "local_tool", home, "nope"); err == nil {
+		t.Fatalf("expected error setting token on stdio server")
+	}
+
+	// 核对写入的 TOML 使用了 http_headers 且保留了 model
+	raw := read(t, cfgPath)
+	if !strings.Contains(raw, `model = 'gpt-5.4'`) && !strings.Contains(raw, `model = "gpt-5.4"`) {
+		t.Fatalf("model lost after MCP edits:\n%s", raw)
+	}
+	if !strings.Contains(raw, "http_headers") || !strings.Contains(raw, "Bearer tok-updated-9999") {
+		t.Fatalf("expected http_headers with updated token:\n%s", raw)
+	}
+
+	// 删除
+	if err := st.RemoveMcp(ctx, "user", "docs", home); err != nil {
+		t.Fatalf("RemoveMcp docs: %v", err)
+	}
+	if err := st.RemoveMcp(ctx, "user", "helper_cmd", home); err != nil {
+		t.Fatalf("RemoveMcp helper_cmd: %v", err)
+	}
+	afterList, err := st.McpServers(home)
+	if err != nil {
+		t.Fatalf("McpServers after remove: %v", err)
+	}
+	if len(afterList) != 2 {
+		t.Fatalf("expected 2 servers after remove, got %d", len(afterList))
+	}
+
+	// 状态解析
+	entries, err := st.scanCodexMcp(home)
+	if err != nil {
+		t.Fatalf("scanCodexMcp: %v", err)
+	}
+	parsed := parseCodexMcpList("Name  Command  Status\nlocal_tool /usr/bin/tool enabled\nremote_api https://... auth_required\n", entries)
+	if parsed.Servers[McpStatusKey("user", "local_tool")].State != "connected" {
+		t.Fatalf("local_tool state=%+v", parsed.Servers)
+	}
+	if parsed.Servers[McpStatusKey("user", "remote_api")].State != "auth" {
+		t.Fatalf("remote_api state=%+v", parsed.Servers)
+	}
+}
+
+func TestCodexMemoryRulesAndSkills(t *testing.T) {
+	home := t.TempDir()
+	ws := filepath.Join(home, "repo")
+	if err := os.MkdirAll(filepath.Join(ws, ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(home, ".codex", "AGENTS.md"), "# Global Codex Rules\n")
+	write(t, filepath.Join(home, ".codex", "rules", "default.rules"), "allow(git status)\n")
+	write(t, filepath.Join(home, ".codex", "rules", "notes.md"), "# Extra Rule\n")
+	write(t, filepath.Join(ws, "AGENTS.md"), "# Repo Rules\n")
+
+	st := New(home).ForHarness("codex")
+	mem := st.Memory(ws, "global")
+	if !mem.Instructions.Exists || mem.Instructions.Path != filepath.Join(home, ".codex", "AGENTS.md") {
+		t.Fatalf("Instructions=%+v", mem.Instructions)
+	}
+	if len(mem.Files) != 2 {
+		t.Fatalf("expected 2 global rule files (.rules + .md), got %+v", mem.Files)
+	}
+
+	wsMem := st.Memory(ws, ws)
+	if wsMem.Index == nil || !wsMem.Index.Exists || wsMem.Index.Path != filepath.Join(ws, "AGENTS.md") {
+		t.Fatalf("workspace Index=%+v", wsMem.Index)
+	}
+
+	// 校验可编辑路径
+	for _, okPath := range []string{
+		filepath.Join(home, ".codex", "AGENTS.md"),
+		filepath.Join(home, ".codex", "rules", "default.rules"),
+		filepath.Join(home, ".codex", "rules", "extra.md"),
+		filepath.Join(ws, "AGENTS.md"),
+	} {
+		if err := st.checkCodexEditable(okPath); err != nil {
+			t.Errorf("expected editable %s, got %v", okPath, err)
+		}
+	}
+	for _, badPath := range []string{
+		filepath.Join(home, ".codex", "auth.json"),
+		filepath.Join(home, ".codex", "config.toml"),
+		filepath.Join(home, "random.txt"),
+	} {
+		if err := st.checkCodexEditable(badPath); err == nil {
+			t.Errorf("expected non-editable %s", badPath)
+		}
+	}
+
+	// Skills
+	write(t, filepath.Join(home, ".codex", "skills", "my-skill", "SKILL.md"), "---\nname: my-skill\ndescription: user skill\n---\nbody\n")
+	write(t, filepath.Join(home, ".codex", "skills", ".system", "sys-skill", "SKILL.md"), "---\nname: sys-skill\ndescription: builtin\n---\nbody\n")
+	write(t, filepath.Join(ws, ".agents", "skills", "ws-skill", "SKILL.md"), "---\nname: ws-skill\ndescription: workspace\n---\nbody\n")
+
+	skills := st.SkillsIn(ws)
+	if len(skills.User) != 1 || skills.User[0].Name != "my-skill" {
+		t.Fatalf("User skills=%+v", skills.User)
+	}
+	if len(skills.Synced) != 2 {
+		t.Fatalf("Synced skills=%+v", skills.Synced)
+	}
+}
+
+func TestCodexModelsCacheCatalog(t *testing.T) {
+	home := t.TempDir()
+	write(t, filepath.Join(home, ".codex", "models_cache.json"), `{
+  "models": [
+    {
+      "slug": "gpt-5.4",
+      "display_name": "GPT-5.4",
+      "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {"effort": "xhigh"}]
+    },
+    {
+      "slug": "gpt-5.3-codex",
+      "display_name": "GPT-5.3 Codex",
+      "supported_reasoning_levels": ["medium", "high"]
+    }
+  ]
+}`)
+	st := New(home).ForHarness("codex")
+	cat, err := st.ModelCatalog(context.Background())
+	if err != nil {
+		t.Fatalf("ModelCatalog: %v", err)
+	}
+	if len(cat.Models) != 2 || cat.Models[0].ID != "gpt-5.4" || len(cat.Models[0].SupportedEffortLevels) != 4 {
+		t.Fatalf("ModelCatalog=%+v", cat)
+	}
+}

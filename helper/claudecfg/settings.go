@@ -46,7 +46,15 @@ func (s *Store) settingsFile() string {
 // lenientSettings 读的时候宽松一些：坏了也只当没设。
 func (s *Store) lenientSettings() *object {
 	data, _, ok := readHead(s.settingsFile(), MaxText)
-	o, err := parseSettings(data, ok)
+	var (
+		o   *object
+		err error
+	)
+	if s.spec.tomlSettings {
+		o, err = parseTOMLSettingsFor(data, ok, s.settingsDisplayPath())
+	} else {
+		o, err = parseSettings(data, ok)
+	}
 	if err != nil {
 		return newObject()
 	}
@@ -58,14 +66,20 @@ func (s *Store) readSettings() (*object, error) {
 	if err != nil {
 		return nil, err
 	}
+	if s.spec.tomlSettings {
+		return parseTOMLSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
+	}
 	return parseSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
 }
 
 var settingsMu sync.Mutex
 
-// updateSettings 改 settings.json：读出来、交给 edit 改、按读到时的校验值写回去；中途被别人改了就在新内容上重做一遍。
-// edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
+// updateSettings 改 settings.json（或 Codex 的 config.toml）：读出来、交给 edit 改、按读到时的校验值写回去；
+// 中途被别人改了就在新内容上重做一遍。edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
 func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
+	if s.spec.tomlSettings {
+		return updateTOMLFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
+	}
 	return updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
 }
 
@@ -159,6 +173,9 @@ func memorySettingsOf(s *object) memorySettings {
 
 // skillOverride 是 skillOverrides 里 names 中第一个有值的；Claude Code 停用 Skill 时写 "off"。
 func skillOverride(s *object, names ...string) string {
+	if s == nil {
+		return ""
+	}
 	overrides := s.obj("skillOverrides")
 	if overrides == nil {
 		return ""

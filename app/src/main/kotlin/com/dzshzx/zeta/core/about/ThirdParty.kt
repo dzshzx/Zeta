@@ -186,6 +186,15 @@ internal object ThirdParty {
                     note = Strings.thirdPartyMygoNote(),
                 ),
                 Component(
+                    name = "github.com/pelletier/go-toml/v2",
+                    version = "v2.4.3",
+                    license = "MIT",
+                    url = "https://github.com/pelletier/go-toml",
+                    copyright = listOf("Copyright (c) 2021 - 2023 Thomas Pelletier"),
+                    note =
+                        "TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+                ),
+                Component(
                     name = "golang.org/x/text",
                     version = "v0.44.0",
                     license = "BSD-3-Clause",
