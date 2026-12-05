@@ -91,7 +91,7 @@ func placeholderTitle(text string, m Message, lang string) string {
 // 每条都做，不记上一条是谁发的；模式没变就不发。进程还没起来时按这个模式起。返回进程，起不来时为 nil。
 // Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关（c.allow.user），后台运行的照这条消息的 runAllowAll。
 func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.RawMessage) *process {
-	mode, allow := runMode, c.allow.user
+	mode, allow := normalizeMode(runMode), c.allow.user
 	if mode == "" {
 		mode = c.modes.forUser()
 	}
@@ -111,14 +111,46 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 	if len(rules) == 0 {
 		rules = json.RawMessage("null")
 	}
-	p.request(control("apply_flag_settings", "settings", map[string]any{"permissions": rules}), nil)
+	p.request(control("apply_flag_settings", "settings", map[string]any{"permissions": rules}), func(r controlResponse) {
+		if r.ok() || p != c.proc {
+			return
+		}
+		c.addControlError("应用权限规则失败", r.Error)
+		c.changed()
+	})
 	return p
 }
 
 func (c *Conversation) switchMode(p *process, mode string) {
+	c.switchModeWithRollback(p, mode, nil)
+}
+
+func (c *Conversation) switchModeWithRollback(p *process, mode string, onFail func()) {
+	mode = normalizeMode(mode)
+	prevProcess := c.modes.process
 	if c.modes.switchTo(mode) {
-		p.request(control("set_permission_mode", "mode", mode), nil)
+		p.request(control("set_permission_mode", "mode", mode), func(r controlResponse) {
+			if r.ok() || p != c.proc {
+				return
+			}
+			if c.modes.process == mode {
+				c.modes.process = prevProcess
+			}
+			if onFail != nil {
+				onFail()
+			}
+			c.addControlError("切换权限模式失败", r.Error)
+			c.changed()
+		})
 	}
+}
+
+func (c *Conversation) addControlError(action, detail string) {
+	msg := action
+	if d := strings.TrimSpace(detail); d != "" {
+		msg += "：" + d
+	}
+	c.r.AddNotice(msg, true)
 }
 
 // stage：一条要发的消息先进列表（回答进行中时进排队，等 Claude Code 真正取走才进列表）。
@@ -190,7 +222,7 @@ func (c *Conversation) interrupt() {
 	c.steering = false
 	c.steeringUUID = ""
 	c.interruptRequested = true
-	p.request(control("interrupt"), nil)
+	p.request(control("interrupt", "cancel_queued", true, "reason", "interrupt"), nil)
 	c.dismissPrompts()
 	c.changed()
 }
@@ -273,7 +305,9 @@ const defaultModel = "default"
 // chooseModel：用户在这个对话里选了模型（空是默认模型），只管这个对话。新对话选默认就是不指定；
 // 接着已有会话的要明说 default，否则 Claude Code 会照会话记录恢复原来的模型。
 func (c *Conversation) chooseModel(value string) {
-	c.model = c.modelFor(value)
+	prevModel, prevReported, prevEffort := c.model, c.reportedModel, c.effort
+	nextModel := c.modelFor(value)
+	c.model = nextModel
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
 	if c.effort != "" {
@@ -282,7 +316,18 @@ func (c *Conversation) chooseModel(value string) {
 		}
 	}
 	if p := c.proc; p != nil {
-		p.request(control("set_model", "model", cmp.Or(value, defaultModel)), nil)
+		p.request(control("set_model", "model", cmp.Or(value, defaultModel)), func(r controlResponse) {
+			if r.ok() || p != c.proc {
+				return
+			}
+			if sameModel(c.model, nextModel) {
+				c.model = prevModel
+				c.reportedModel = prevReported
+				c.effort = prevEffort
+			}
+			c.addControlError("切换模型失败", r.Error)
+			c.changed()
+		})
 		c.queryUsage(p)
 	}
 	c.changed()
@@ -419,6 +464,7 @@ func sameModel(a, b *string) bool {
 
 // chooseEffort：思考强度只管这个对话，空是回到 Claude Code 自己的设置。进程已经起来就当场改，没起来时起进程的参数带上。
 func (c *Conversation) chooseEffort(value string) {
+	prevEffort := c.effort
 	c.effort = value
 	c.changed()
 	p := c.proc
@@ -429,15 +475,30 @@ func (c *Conversation) chooseEffort(value string) {
 	if value != "" {
 		level = value
 	}
-	p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": level}), nil)
+	p.request(control("apply_flag_settings", "settings", map[string]any{"effortLevel": level}), func(r controlResponse) {
+		if r.ok() || p != c.proc {
+			return
+		}
+		if c.effort == value {
+			c.effort = prevEffort
+		}
+		c.addControlError("调整思考强度失败", r.Error)
+		c.changed()
+	})
 	c.querySettings(p)
 }
 
 // chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
 func (c *Conversation) chooseMode(value string) {
+	value = normalizeMode(value)
+	prevUser := c.modes.user
 	c.modes.user = value
 	if p := c.proc; p != nil {
-		c.switchMode(p, value)
+		c.switchModeWithRollback(p, value, func() {
+			if c.modes.user == value {
+				c.modes.user = prevUser
+			}
+		})
 	}
 	c.changed()
 }
@@ -446,9 +507,20 @@ func (c *Conversation) chooseMode(value string) {
 func (c *Conversation) preset(model, effort, hint string) {
 	c.launchHint = hint
 	if model != "" {
-		c.model = &model
+		prevModel := c.model
+		nextModel := &model
+		c.model = nextModel
 		if p := c.proc; p != nil {
-			p.request(control("set_model", "model", model), nil)
+			p.request(control("set_model", "model", model), func(r controlResponse) {
+				if r.ok() || p != c.proc {
+					return
+				}
+				if sameModel(c.model, nextModel) {
+					c.model = prevModel
+				}
+				c.addControlError("切换模型失败", r.Error)
+				c.changed()
+			})
 		}
 	}
 	if effort != "" {

@@ -179,3 +179,34 @@ func TestToolNamesAreUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestClaude21337Capabilities(t *testing.T) {
+	info := Claude.Info()
+	if !slices.Contains(info.PermissionModes, "dontAsk") {
+		t.Fatalf("Claude 权限模式缺少 dontAsk：%v", info.PermissionModes)
+	}
+	foundHaiku := false
+	for _, e := range info.ModelEfforts {
+		if e.Match == "haiku" {
+			foundHaiku = true
+			want := []string{"low", "medium", "high", "xhigh", "max"}
+			if !slices.Equal(e.Levels, want) {
+				t.Fatalf("Haiku 思考强度档位 = %v，期望 %v", e.Levels, want)
+			}
+		}
+	}
+	if !foundHaiku {
+		t.Fatal("ModelEfforts 缺少 haiku 条目")
+	}
+	newTools := []string{
+		"SendMessage", "ToolSearch", "TaskStop", "TaskOutput", "ListAgents",
+		"ScheduleWakeup", "Monitor", "Workflow", "EnterPlanMode", "EnterWorktree",
+		"ExitWorktree", "LSP", "CronCreate", "CronDelete", "CronList",
+		"SendUserMessage", "PowerShell", "RemoteTrigger",
+	}
+	for _, name := range newTools {
+		if _, ok := ToolNamed(name); !ok {
+			t.Errorf("claudeTools 缺少内置工具 %s", name)
+		}
+	}
+}

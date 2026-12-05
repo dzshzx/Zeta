@@ -263,7 +263,7 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 	if !reflect.DeepEqual(names.calls, []string{"/p/s1.jsonl=排序"}) || h.state(1, "title") != "写下的排序" {
 		t.Fatalf("改名：%v，标题 %v", names.calls, h.state(1, "title"))
 	}
-	if req, _ := lastRequest(t, l, "rename_session"); req["title"] != "写下的排序" {
+	if req, _ := lastRequest(t, l, "rename_session"); req["title"] != "写下的排序" || req["source"] != "host" || req["session_id"] != "s1" {
 		t.Fatalf("请 Claude Code 改名：%v", req)
 	}
 	// 改名之前发出的起标题请求回来了：不覆盖；下一轮也不再请它起

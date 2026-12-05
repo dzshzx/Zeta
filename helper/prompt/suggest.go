@@ -2,6 +2,7 @@ package prompt
 
 import (
 	"encoding/json"
+	"fmt"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -52,15 +53,83 @@ func (s *suggestion) describe() []locales.Msg {
 			lines = append(lines, locales.M("suggestRule", "behavior", s.Behavior, "target", target, "where", s.Destination))
 		}
 		return lines
+	case "replaceRules":
+		var lines []locales.Msg
+		where := destinationSuffix(s.Destination)
+		action := behaviorLabel(s.Behavior)
+		for _, r := range s.Rules {
+			if r.ToolName == nil {
+				continue
+			}
+			target := formatRuleTarget(r)
+			lines = append(lines, locales.M("suggestOther", "type", fmt.Sprintf("替换规则为%s %s%s", action, target, where)))
+		}
+		if len(lines) == 0 {
+			return []locales.Msg{locales.M("suggestOther", "type", fmt.Sprintf("替换权限规则%s", where))}
+		}
+		return lines
+	case "removeRules":
+		var lines []locales.Msg
+		where := destinationSuffix(s.Destination)
+		for _, r := range s.Rules {
+			if r.ToolName == nil {
+				continue
+			}
+			target := formatRuleTarget(r)
+			lines = append(lines, locales.M("suggestOther", "type", fmt.Sprintf("移除规则 %s%s", target, where)))
+		}
+		if len(lines) == 0 {
+			return []locales.Msg{locales.M("suggestOther", "type", fmt.Sprintf("移除权限规则%s", where))}
+		}
+		return lines
 	case "addDirectories":
 		var lines []locales.Msg
 		for _, dir := range texts(s.Directories) {
 			lines = append(lines, locales.M("suggestDirectory", "dir", dir, "where", s.Destination))
 		}
 		return lines
+	case "removeDirectories":
+		var lines []locales.Msg
+		where := destinationSuffix(s.Destination)
+		for _, dir := range texts(s.Directories) {
+			lines = append(lines, locales.M("suggestOther", "type", fmt.Sprintf("移除目录访问 %s%s", dir, where)))
+		}
+		return lines
 	case "setMode":
 		return []locales.Msg{locales.M("suggestMode", "mode", s.Mode)}
 	default:
 		return []locales.Msg{locales.M("suggestOther", "type", s.Type)}
+	}
+}
+
+func formatRuleTarget(r rule) string {
+	target := *r.ToolName
+	if r.RuleContent != nil {
+		target += "(" + *r.RuleContent + ")"
+	}
+	return target
+}
+
+func behaviorLabel(behavior string) string {
+	switch behavior {
+	case "deny":
+		return "一律拒绝"
+	case "ask":
+		return "每次询问"
+	default:
+		return "允许"
+	}
+}
+
+func destinationSuffix(where string) string {
+	switch where {
+	case "userSettings":
+		return "（所有项目）"
+	case "projectSettings":
+		return "（当前项目，纳入 Git）"
+	case "session":
+		return "（仅当前对话）"
+	default:
+		return ""
 	}
 }

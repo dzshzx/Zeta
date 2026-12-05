@@ -69,8 +69,17 @@ func (m *modes) defaultMode() string {
 	return m.claudeDefault()
 }
 
+// normalizeMode 规范化权限模式名称，把 CLI 别名 manual 映射为 default。
+func normalizeMode(mode string) string {
+	if mode == "manual" {
+		return "default"
+	}
+	return mode
+}
+
 // switchTo：要把进程切到 mode 时返回 true（要发 set_permission_mode）；mode 为空或进程已经是了返回 false。
 func (m *modes) switchTo(mode string) bool {
+	mode = normalizeMode(mode)
 	if mode == "" || mode == m.process {
 		return false
 	}
@@ -80,6 +89,7 @@ func (m *modes) switchTo(mode string) bool {
 
 // reported：Claude Code 报来进程现在的模式（status 行）。进程在用户的模式上时用户的跟着变，用户没选过的从此定下来。
 func (m *modes) reported(mode string) {
+	mode = normalizeMode(mode)
 	if m.process == m.forUser() {
 		m.user = mode
 	}

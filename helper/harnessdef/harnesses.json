@@ -46,6 +46,7 @@
         "acceptEdits",
         "plan",
         "auto",
+        "dontAsk",
         "bypassPermissions"
       ],
       "default_mode": "default",
@@ -78,7 +79,9 @@
           "levels": [
             "low",
             "medium",
-            "high"
+            "high",
+            "xhigh",
+            "max"
           ]
         }
       ],

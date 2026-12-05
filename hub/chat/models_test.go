@@ -197,7 +197,10 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if !supportsEffort(harnessInfo(""), "gemini-4-neon-high", "xhigh") || !supportsEffort(harnessInfo(""), "claude-opus-4-6-thinking", "xhigh") {
 		t.Error("xhigh should be supported on non-haiku models")
 	}
-	if supportsEffort(harnessInfo(""), "claude-haiku-4-5", "xhigh") || supportsEffort(harnessInfo(""), "haiku", "max") || supportsEffort(harnessInfo(""), "opus", "unknown") {
+	if !supportsEffort(harnessInfo(""), "claude-haiku-5-5", "xhigh") || !supportsEffort(harnessInfo(""), "haiku", "max") {
+		t.Error("haiku should support xhigh and max")
+	}
+	if supportsEffort(harnessInfo(""), "opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
 }

@@ -171,6 +171,8 @@ type ModelOption struct {
 	// SupportsEffort 与 SupportedEffortLevels 是模型支持的思考强度档位（未报时按默认规则推断）。
 	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
 	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
+	// SupportsFastMode 表示模型是否支持 Fast Mode。
+	SupportsFastMode *bool `json:"supportsFastMode,omitempty"`
 }
 
 // DefaultModel 是模型菜单里「默认」那一项的值（Claude Code 认的写法）。
