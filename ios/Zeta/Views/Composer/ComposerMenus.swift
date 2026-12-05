@@ -216,6 +216,7 @@ struct EffortMenu: View {
         case "high": String(localized: "高")
         case "xhigh": String(localized: "超高")
         case "max": String(localized: "最高")
+        case "ultra": String(localized: "极致")
         default: value
         }
     }

@@ -17,10 +17,12 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 type options struct {
@@ -56,12 +58,13 @@ type queuedPrompt struct {
 }
 
 type turnState struct {
-	turnID   string
-	q        queuedPrompt
-	stream   *turnStream
-	start    time.Time
-	sid      string
-	finished bool
+	turnID      string
+	q           queuedPrompt
+	stream      *turnStream
+	start       time.Time
+	sid         string
+	finished    bool
+	interrupted bool
 }
 
 // UsageQueryFunc 允许外部注入额度查询逻辑；未设置时桥接层直接调 codex app-server 的 account/rateLimits/read。
@@ -288,15 +291,15 @@ func (b *bridge) shutdown() {
 	if b.rpc != nil {
 		b.rpc.close()
 	}
-	if b.mcp != nil {
-		b.mcp.close()
-		b.mcp = nil
-	}
 	if b.configRPC != nil {
 		b.configRPC.close()
 	}
 	if b.events != nil {
 		b.events.close()
+	}
+	if b.mcp != nil {
+		b.mcp.close()
+		b.mcp = nil
 	}
 	b.imgMu.Lock()
 	if b.imgDir != "" {
@@ -393,9 +396,22 @@ func fallbackModels() ([]map[string]any, string) {
 			"value":       m.Value,
 			"displayName": cmp.Or(m.Label, m.Value),
 		}
-		if len(info.Caps.EffortLevels) > 0 {
+		levels := info.Caps.EffortLevels
+		if len(levels) == 0 {
+			lower := strings.ToLower(m.Value)
+			for _, me := range info.ModelEfforts {
+				if strings.Contains(lower, strings.ToLower(me.Match)) && len(me.Levels) > 0 {
+					levels = me.Levels
+					break
+				}
+			}
+		}
+		if len(levels) == 0 && info.Caps.Effort != "" {
+			levels = sessionproto.KnownEffortLevels
+		}
+		if len(levels) > 0 {
 			entry["supportsEffort"] = true
-			entry["supportedEffortLevels"] = info.Caps.EffortLevels
+			entry["supportedEffortLevels"] = levels
 		}
 		out = append(out, entry)
 	}
@@ -570,7 +586,12 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "get_context_usage":
 		b.controlContextUsage(reqID)
 	case "get_settings":
-		b.replyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+		b.postConfigRPC(func() {
+			_ = b.ensureThread()
+			b.postToLoop(func() {
+				b.replyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
+			})
+		})
 	case "get_usage":
 		go b.controlGetUsage(reqID)
 	case "set_model":
@@ -662,6 +683,15 @@ func (b *bridge) controlGetUsage(reqID string) {
 		acctRaw, _ := b.rpc.call("account/read", map[string]any{"refreshToken": false})
 		if limitsRaw, err := b.rpc.call("account/rateLimits/read", map[string]any{}); err == nil {
 			if formatted, ferr := codexacct.FormatUsageFromRaw(acctRaw, limitsRaw); ferr == nil {
+				var acct struct {
+					Account *struct {
+						Email    string `json:"email"`
+						PlanType string `json:"planType"`
+					} `json:"account"`
+				}
+				if json.Unmarshal(acctRaw, &acct) == nil && acct.Account != nil && (acct.Account.Email != "" || acct.Account.PlanType != "") {
+					codexacct.SaveCurrentMeta(b.home, acct.Account.Email, acct.Account.PlanType)
+				}
 				b.postToLoop(func() { b.replyControlSuccess(reqID, formatted) })
 				return
 			}
@@ -709,6 +739,7 @@ func (b *bridge) controlInterrupt(reqID string) {
 	sid := b.sessionID
 	var turnID string
 	if b.activeTurn != nil {
+		b.activeTurn.interrupted = true
 		turnID = b.activeTurn.turnID
 	}
 	if sid == "" || turnID == "" {
@@ -835,6 +866,9 @@ func (b *bridge) enqueueClear(uuid string) {
 		return
 	}
 	b.cancelPendingPrompts()
+	if b.activeTurn != nil {
+		b.activeTurn.interrupted = true
+	}
 	if b.sessionID != "" && b.activeTurn != nil && b.activeTurn.turnID != "" {
 		sid, tid := b.sessionID, b.activeTurn.turnID
 		go func() {
@@ -951,6 +985,10 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 		b.postToLoop(func() {
 			if res.Turn.ID != "" && t.turnID == "" {
 				t.turnID = res.Turn.ID
+				if t.interrupted && b.sessionID != "" && !t.finished {
+					sid, tid := b.sessionID, t.turnID
+					go func() { _, _ = b.rpc.call("turn/interrupt", map[string]any{"threadId": sid, "turnId": tid}) }()
+				}
 			}
 			// 若服务端同步返回了终态（极少见），兜底收尾；正常流程由 turn/completed 通知收尾。
 			if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
@@ -1131,6 +1169,14 @@ func (b *bridge) runBashCommand(uuid, command string) {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
 	cmd.Dir = b.opts.cwd
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process != nil {
+			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		}
+		return nil
+	}
+	cmd.WaitDelay = time.Second
 	var stdoutBuf, stderrBuf bytes.Buffer
 	cmd.Stdout = &stdoutBuf
 	cmd.Stderr = &stderrBuf
@@ -1153,7 +1199,6 @@ func (b *bridge) runBashCommand(uuid, command string) {
 		b.emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": inText}})
 		b.emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": outText}})
 		b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
-		b.emit(map[string]any{"type": "result", "subtype": "success", "is_error": false, "num_turns": 0})
 		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 	})
 }
@@ -1246,8 +1291,13 @@ func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
 func extractDeniedPhoneTools(rules []string) []string {
 	var denied []string
 	for _, r := range rules {
-		if name, ok := strings.CutPrefix(strings.TrimSpace(r), "mcp__phone__"); ok && name != "" {
+		s := strings.TrimSpace(r)
+		if name, ok := strings.CutPrefix(s, "mcp__phone__"); ok && name != "" {
 			denied = append(denied, name)
+		} else if rest, ok := strings.CutPrefix(s, "mcp(phone/"); ok {
+			if name, ok2 := strings.CutSuffix(rest, ")"); ok2 && name != "" && name != "*" {
+				denied = append(denied, name)
+			}
 		}
 	}
 	return denied

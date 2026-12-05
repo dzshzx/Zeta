@@ -19,9 +19,12 @@ var EffortLevels = sessionproto.KnownEffortLevels
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
 
 // supportsEffort 报告工具描述 info 下的模型 model 支不支持思考强度档位 level：Orchestrator 预设不支持；描述按模型 ID 限定了档位
-// （ModelEfforts）的只认那几档。
+// （ModelEfforts）的只认那几档；固定分档工具（EffortFixed）只认 Caps.EffortLevels。
 func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
 	if !slices.Contains(EffortLevels, level) || IsOrchestratorModel(model) {
+		return false
+	}
+	if info.Caps.Effort == "" {
 		return false
 	}
 	m := strings.ToLower(strings.TrimSpace(model))
@@ -29,6 +32,9 @@ func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
 		if strings.Contains(m, strings.ToLower(e.Match)) {
 			return slices.Contains(e.Levels, level)
 		}
+	}
+	if info.Caps.Effort == sessionproto.EffortFixed && len(info.Caps.EffortLevels) > 0 {
+		return slices.Contains(info.Caps.EffortLevels, level)
 	}
 	return true
 }

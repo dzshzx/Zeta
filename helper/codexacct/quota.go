@@ -66,7 +66,8 @@ func (s QuotaStore) activeAuth() (fp, plan string, ok bool) {
 	if activeRelayFromState(s.Home, ds) != "" {
 		return "", "", false
 	}
-	if !ReadAuthStatus(s.Home).LoggedIn {
+	st := ReadAuthStatus(s.Home)
+	if !st.LoggedIn || st.Mode == AuthAPIKey || !st.HasTokens {
 		return "", "", false
 	}
 	fp, ok = fileFingerprint(authFilePath(s.Home))

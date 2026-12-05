@@ -178,10 +178,10 @@ var (
 		checkEditable: (*Store).checkCodexEditable,
 		skills:        (*Store).codexSkills,
 
-		permissionsView: (*Store).codexPermissionsView,
-		withTool:        withTool,
-		withBulk:        withBulk,
-		ruleProblem:     codexRuleProblem,
+		permissionsView: (*Store).agyPermissionsView,
+		withTool:        agyWithTool,
+		withBulk:        agyWithBulk,
+		ruleProblem:     agyRuleProblem,
 	}
 )
 

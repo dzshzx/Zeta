@@ -189,11 +189,26 @@ held_elsewhere_codex() {
     pid=${f#/proc/}
     pid=${pid%/cmdline}
     [ "$pid" = "$$" ] && continue
-    cmd=$(tr '\0' ' ' 2>/dev/null <"$f") || continue
-    case $cmd in
-      *codex*"$1"*) ;;
+    local -a argv=()
+    mapfile -d '' -t argv <"$f" 2>/dev/null || continue
+    [ "${#argv[@]}" -gt 0 ] || continue
+    local base=${argv[0]##*/} matched=0 i
+    case $base in
+      codex|codex-*) ;;
+      zeta-helper*) [ "${argv[1]:-}" = codex-bridge ] || continue ;;
       *) continue ;;
     esac
+    for ((i = 1; i < ${#argv[@]}; i++)); do
+      case ${argv[i]} in
+        -V|--version|-h|--help|help|login|logout|mcp|features|completion|generate-ts|generate-json-schema)
+          matched=-1; break ;;
+        --resume|resume)
+          if [ "$((i + 1))" -lt "${#argv[@]}" ] && [ "${argv[i+1]}" = "$1" ]; then
+            matched=1
+          fi ;;
+      esac
+    done
+    [ "$matched" -eq 1 ] || continue
     stat_of "$pid" || continue
     [ "${STAT[0]}" = Z ] && continue
     m=$(host_mark "$pid")
