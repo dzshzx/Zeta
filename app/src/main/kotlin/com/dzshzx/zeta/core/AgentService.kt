@@ -322,7 +322,6 @@ class AgentService : Service() {
         // 只在需要防止息屏休眠挂起时持有唤醒锁；1 小时超时到期后重新申请
         if (state.wakeLock) {
             if (wakeLock?.isHeld != true) {
-                releaseWakeLock()
                 wakeLock =
                     getSystemService(PowerManager::class.java)
                         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:turn")

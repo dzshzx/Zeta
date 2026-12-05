@@ -65,11 +65,11 @@ internal class HubPhoneBridge(
                 true
             }
             "conv_closed" -> {
-                handleClosed(event)
+                closeOnMain(event, prune = false)
                 true
             }
             "phone_cleanup" -> {
-                handleCleanup(event)
+                closeOnMain(event, prune = true)
                 true
             }
             else -> false
@@ -120,22 +120,13 @@ internal class HubPhoneBridge(
         }
     }
 
-    private fun handleClosed(event: HubEvent) {
+    private fun closeOnMain(event: HubEvent, prune: Boolean) {
         main.post {
             val conv = resolveConversation(event)
             (conv?.phoneSession ?: resolvePhoneFallback(event))?.detach()
             conv?.applyHubClosed()
             if (event.convId.isNotEmpty()) onConvClosed(event.convId)
-        }
-    }
-
-    private fun handleCleanup(event: HubEvent) {
-        main.post {
-            val conv = resolveConversation(event)
-            (conv?.phoneSession ?: resolvePhoneFallback(event))?.detach()
-            conv?.applyHubClosed()
-            if (event.convId.isNotEmpty()) onConvClosed(event.convId)
-            hub.platform.prunePhones()
+            if (prune) hub.platform.prunePhones()
         }
     }
 
