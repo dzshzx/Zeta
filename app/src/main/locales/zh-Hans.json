@@ -3898,14 +3898,6 @@
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
   },
-  "coreHandoffBusy": "对方端的 Zeta 正忙，本轮结束后即可接管。",
-  "@coreHandoffBusy": {
-    "description": "点「接管」时，占着会话的那个 Claude Code 正在回答。 ¦"
-  },
-  "coreHandoffStuck": "对方的 Zeta 进程没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。",
-  "@coreHandoffStuck": {
-    "description": "点「接管」后占着会话的那个 Claude Code 没退出；「结束对话」是聊天页右上角菜单里的那一项。 ¦"
-  },
   "coreHandoffFailed": "接管失败：{reason}",
   "@coreHandoffFailed": {
     "description": "接管没做成，后面是原因。",
@@ -4609,16 +4601,6 @@
   "coreSessionsDeleteFailed": "删除失败：{error}",
   "@coreSessionsDeleteFailed": {
     "description": "侧栏：删除会话失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsEndElsewhereFailed": "结束别处的 Zeta 进程失败：{error}",
-  "@coreSessionsEndElsewhereFailed": {
-    "description": "结束 Zeta 之外占着会话的 Claude Code 失败（toast）。",
     "placeholders": {
       "error": {
         "type": "String",
@@ -6452,9 +6434,15 @@
   "@setupMcpAuthHeader": {
     "description": "身份认证一行：用 Authorization 请求头。"
   },
-  "setupMcpAuthOauth": "OAuth：请在终端中使用 claude 的 /mcp 登录",
+  "setupMcpAuthOauth": "OAuth：请在终端中使用 {command} 的 /mcp 登录",
   "@setupMcpAuthOauth": {
-    "description": "身份认证一行：要 OAuth 登录。"
+    "description": "身份认证一行：要 OAuth 登录。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "setupClaudeTools": "工具",
   "@setupClaudeTools": {
@@ -10816,9 +10804,15 @@
       "name": {}
     }
   },
-  "settingsAccountsSwitchSummary": "Zeta 会先结束此设备上的空闲对话进程（不会丢失对话内容）。此后该设备的新对话与额度都将使用此账号，终端中的 claude 也会同步生效。",
+  "settingsAccountsSwitchSummary": "Zeta 会先结束此设备上的空闲对话进程（不会丢失对话内容）。此后该设备的新对话与额度都将使用此账号，终端中的 {command} 也会同步生效。",
   "@settingsAccountsSwitchSummary": {
-    "description": "切换 Claude 账号的确认框说明。"
+    "description": "切换账号的确认框说明。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "settingsAccountsSwitch": "切换",
   "@settingsAccountsSwitch": {

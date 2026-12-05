@@ -408,7 +408,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         val script =
             """
             for c in bash git rg fd curl jq sudo; do command -v ${'$'}c >/dev/null 2>&1 || echo "missing=${'$'}c"; done
-            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/agy" ] || echo "missing=claude"
+            command -v claude >/dev/null 2>&1 || command -v agy >/dev/null 2>&1 || [ -x "${'$'}HOME/.local/bin/agy" ] || echo "missing=claude / agy"
             [ -d "${'$'}1" ] && [ -w "${'$'}1" ] && echo workspace=1
             { getent hosts api.anthropic.com >/dev/null 2>&1 || getent hosts antigravity.google >/dev/null 2>&1; } && echo network=1
             echo "free=${'$'}(df -k / | awk 'NR==2 {print ${'$'}4}')"

@@ -29,7 +29,7 @@ class HubToolLookWireTest {
 
     private val request =
         """"kind":"permission","request_id":"r1","tool_name":"Write",""" +
-            """"input":{"file_path":"/w/a.txt","content":"x"},"notice":"Claude 请求使用 Write""""
+            """"input":{"file_path":"/w/a.txt","content":"x"},"notice":"Zeta 请求使用 Write""""
 
     private val requestLook =
         """"icon":"edit","title":"Write a.txt","title_code":"chatToolWrite","title_args":{"name":"a.txt"}"""

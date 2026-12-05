@@ -602,7 +602,7 @@
   "tasksSummaryChats": "{count, plural, one {# conversation} other {# conversations}}",
   "tasksSummaryRunningTasks": "{count, plural, one {# task running} other {# tasks running}}",
   "tasksSummaryFinishedTasks": "{count, plural, one {# task finished} other {# tasks finished}}",
-  "settingsUnofficial": "Claude is a trademark of Anthropic. Zeta is not an Anthropic product and is not affiliated with Anthropic.",
+  "settingsUnofficial": "Claude is a trademark of Anthropic; Google and Antigravity are trademarks of Google. Zeta is an unofficial project maintained independently and is not affiliated with Anthropic or Google.",
   "settingsThemeSystem": "System",
   "settingsThemeLight": "Light",
   "settingsThemeDark": "Dark",

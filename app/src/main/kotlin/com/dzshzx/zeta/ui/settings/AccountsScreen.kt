@@ -172,6 +172,7 @@ internal fun AccountsScreen(
             },
             dialogs = {
                 AccountDialogs(
+                    command = Harnesses.desc(harness).command,
                     confirming = confirming,
                     removing = removing,
                     onSwitch = { account ->
@@ -245,6 +246,7 @@ internal fun AccountsScreen(
 /** 切换、移除账号前的确认框。 */
 @Composable
 private fun AccountDialogs(
+    command: String,
     confirming: ClaudeAccount?,
     removing: ClaudeAccount?,
     onSwitch: (ClaudeAccount) -> Unit,
@@ -255,7 +257,7 @@ private fun AccountDialogs(
     ConfirmDialog(
         show = confirming != null,
         title = Strings.settingsAccountsSwitchTitle(confirming?.title.orEmpty()),
-        summary = Strings.settingsAccountsSwitchSummary(),
+        summary = Strings.settingsAccountsSwitchSummary(command),
         confirmText = Strings.settingsAccountsSwitch(),
         onConfirm = { if (confirming != null) onSwitch(confirming) else onDismissSwitch() },
         onDismissRequest = onDismissSwitch,

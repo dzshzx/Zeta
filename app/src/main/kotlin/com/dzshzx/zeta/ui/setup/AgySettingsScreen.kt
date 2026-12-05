@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
+import com.dzshzx.zeta.ui.settings.harnessFollowLabel
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -572,7 +573,7 @@ private fun AgyDropdown(
         title = title,
         choices = values,
         value = selected.ifEmpty { null },
-        followLabel = Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
+        followLabel = harnessFollowLabel(Harnesses.AGY),
         enabled = enabled,
     ) {
         onSelect(it.orEmpty())

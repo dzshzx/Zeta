@@ -8767,13 +8767,13 @@ func (msgs Messages) TasksSummaryFinishedTasks(count int) string {
 	return Catalog.Format(msgs.locale, "tasksSummaryFinishedTasks", map[string]any{"count": count})
 }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标。Zeta 不是 Anthropic 的产品，与 Anthropic 没有关联。"
+// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta …"
 // in the language the app shows.
 //
 // 设置「关于」页最下面的一段说明。
 func SettingsUnofficial() string { return In(i18n.Locale()).SettingsUnofficial() }
 
-// SettingsUnofficial says "Claude 是 Anthropic 的商标。Zeta 不是 Anthropic 的产品，与 Anthropic 没有关联。"
+// SettingsUnofficial says "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta …"
 // in the language of msgs.
 //
 // 设置「关于」页最下面的一段说明。

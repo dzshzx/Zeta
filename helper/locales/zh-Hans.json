@@ -144,7 +144,7 @@
   "@errConvGone": { "description": "出错应答：客户端指的对话已经不在核心里（客户端据 code 重新打开）。" },
   "errConvNotOpen": "尚未打开该对话",
   "@errConvNotOpen": { "description": "出错应答：这条连接没有打开这个对话。" },
-  "errConvBlocked": "该对话正被其他位置的 Zeta 占用，请先接管对话",
+  "errConvBlocked": "该对话正被其他位置的进程占用，请先接管对话",
   "@errConvBlocked": { "description": "出错应答：发消息时会话正被别处的 Claude Code 占着。" },
   "errHistoryLoading": "历史记录正在加载",
   "@errHistoryLoading": { "description": "出错应答：历史还没载入完。" },

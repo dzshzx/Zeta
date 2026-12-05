@@ -116,7 +116,7 @@ private fun RowsPage() {
                 item {
                     DropdownPreference(
                         "认不出的值",
-                        listOf("跟随 Claude Code", "Opus", "Sonnet"),
+                        listOf("跟随工具默认", "Opus", "Sonnet"),
                         -1,
                         {},
                         summary = "存着的值不在选项里，照原样显示",

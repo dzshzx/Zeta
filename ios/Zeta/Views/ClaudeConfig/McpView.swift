@@ -151,10 +151,10 @@ enum McpLabels {
         return labels[state.state] ?? String(localized: "未知")
     }
 
-    static func auth(_ server: McpServer) -> String {
+    static func auth(_ server: McpServer, command: String) -> String {
         if server.bearer { return "Bearer Token" }
         if server.authHeader { return String(localized: "Authorization 请求头") }
-        if server.oauth { return String(localized: "OAuth：请在终端中通过 claude 的 /mcp 登录") }
+        if server.oauth { return String(localized: "OAuth：请在终端中通过 \(command) 的 /mcp 登录") }
         return String(localized: "未配置")
     }
 }
@@ -252,7 +252,7 @@ struct McpServerView: View {
                         summary: server.headerKeys.joined(separator: String(localized: "、")))
                 }
             }
-            let auth = McpLabels.auth(server)
+            let auth = McpLabels.auth(server, command: calls.info.names.command)
             HStack {
                 TitledRow(
                     title: String(localized: "身份认证"),

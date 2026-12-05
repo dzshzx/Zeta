@@ -5006,20 +5006,6 @@ object Strings {
     fun coreHandoffBadReply(): String = catalog.say("coreHandoffBadReply")
 
     /**
-     * 「对方端的 Zeta 正忙，本轮结束后即可接管。」
-     *
-     * 点「接管」时，占着会话的那个 Claude Code 正在回答。 ¦
-     */
-    fun coreHandoffBusy(): String = catalog.say("coreHandoffBusy")
-
-    /**
-     * 「对方的 Zeta 进程没有退出。如需强制结束，请使用右上角菜单中的「结束对话」。」
-     *
-     * 点「接管」后占着会话的那个 Claude Code 没退出；「结束对话」是聊天页右上角菜单里的那一项。 ¦
-     */
-    fun coreHandoffStuck(): String = catalog.say("coreHandoffStuck")
-
-    /**
      * 「接管失败：{reason}」
      *
      * 接管没做成，后面是原因。
@@ -5711,13 +5697,6 @@ object Strings {
      * 侧栏：删除会话失败（toast）。
      */
     fun coreSessionsDeleteFailed(error: String): String = catalog.say("coreSessionsDeleteFailed", mapOf("error" to error))
-
-    /**
-     * 「结束别处的 Zeta 进程失败：{error}」
-     *
-     * 结束 Zeta 之外占着会话的 Claude Code 失败（toast）。
-     */
-    fun coreSessionsEndElsewhereFailed(error: String): String = catalog.say("coreSessionsEndElsewhereFailed", mapOf("error" to error))
 
     /**
      * 「结束对话失败：{error}」
@@ -8345,11 +8324,11 @@ object Strings {
     fun setupMcpAuthHeader(): String = catalog.say("setupMcpAuthHeader")
 
     /**
-     * 「OAuth：请在终端中使用 claude 的 /mcp 登录」
+     * 「OAuth：请在终端中使用 {command} 的 /mcp 登录」
      *
      * 身份认证一行：要 OAuth 登录。
      */
-    fun setupMcpAuthOauth(): String = catalog.say("setupMcpAuthOauth")
+    fun setupMcpAuthOauth(command: String): String = catalog.say("setupMcpAuthOauth", mapOf("command" to command))
 
     /**
      * 「工具」
@@ -14232,11 +14211,11 @@ object Strings {
     fun settingsAccountsSwitchTitle(name: String): String = catalog.say("settingsAccountsSwitchTitle", mapOf("name" to name))
 
     /**
-     * 「Zeta 会先结束此设备上的空闲对话进程（不会丢失对话内容）。此后该设备的新对话与额度都将使用此账号，终端中的 claude 也会同步生效。」
+     * 「Zeta 会先结束此设备上的空闲对话进程（不会丢失对话内容）。此后该设备的新对话与额度都将使用此账号，终端中的 {command} 也会同步生效。」
      *
-     * 切换 Claude 账号的确认框说明。
+     * 切换账号的确认框说明。
      */
-    fun settingsAccountsSwitchSummary(): String = catalog.say("settingsAccountsSwitchSummary")
+    fun settingsAccountsSwitchSummary(command: String): String = catalog.say("settingsAccountsSwitchSummary", mapOf("command" to command))
 
     /**
      * 「切换」
