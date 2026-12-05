@@ -67,6 +67,7 @@ func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 		h.client(client).receive(t, m)
 	})
 	t.Cleanup(func() {
+		h.m.stopSweeper()
 		h.m.mu.Lock()
 		all := make([]*Conversation, 0, len(h.m.all))
 		for c := range h.m.all {

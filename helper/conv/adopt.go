@@ -125,8 +125,9 @@ func (c *Conversation) attach(h *Hosted) {
 	c.changed()
 }
 
-// Release 交班时用：关掉每个对话到托管进程的连接（进程照跑，新核心起来时接回在干活的），关掉全部对话。
+// Release 交班时用：停止清扫定时器、关掉每个对话到托管进程的连接（进程照跑，新核心起来时接回在干活的），关掉全部对话。
 func (m *Manager) Release() {
+	m.stopSweeper()
 	m.mu.Lock()
 	all := make([]*Conversation, 0, len(m.all))
 	for c := range m.all {
