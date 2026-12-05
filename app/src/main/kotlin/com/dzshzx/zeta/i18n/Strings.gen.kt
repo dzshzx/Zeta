@@ -14939,7 +14939,7 @@ object Strings {
     fun aboutBundled(): String = catalog.say("aboutBundled")
 
     /**
-     * 「不在依赖库里的：改写自 Eta 的代码、字体、原生库和 zeta-helper 里的代码。」
+     * 「不在依赖库里的：改写自其他项目的代码、字体、原生库和 zeta-helper 里的代码。」
      *
      * 「开源许可」页手写条目那一组下面的说明。
      */
@@ -15002,7 +15002,7 @@ object Strings {
     fun aboutLicenseTextMissing(path: String): String = catalog.say("aboutLicenseTextMissing", mapOf("path" to path))
 
     /**
-     * 「早期参考项目，Markdown 渲染、侧栏骨架等部分代码改写自它（GPL-3.0）」
+     * 「早期参考项目，部分界面与功能的设计参考了它」
      *
      * 鸣谢页里 Eta 一行的介绍。
      */
@@ -15056,13 +15056,6 @@ object Strings {
      * 「许可证」页 GPL 要求的声明第二段：不提供担保。
      */
     fun aboutLegalWarranty(): String = catalog.say("aboutLegalWarranty")
-
-    /**
-     * 「Markdown 渲染、侧栏骨架等部分代码来自 Eta（Copyright © 2026 蛮吉 (Mangi-11)），同样按 GPL-3.0 授权。」
-     *
-     * 「许可证」页声明第三段：来自 Eta 的代码。
-     */
-    fun aboutLegalEta(): String = catalog.say("aboutLegalEta")
 
     /**
      * 「检查更新」
@@ -15826,13 +15819,6 @@ object Strings {
      * 开源许可页 golang.org/x/image 一条的说明。
      */
     fun thirdPartyXImageNote(): String = catalog.say("thirdPartyXImageNote")
-
-    /**
-     * 「Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局、等宽字体的定义、对话框的接口、数字助理的浮窗和定时任务的时间滚轮是从 Eta 拷来再改写的，按 GPL-3.0 使用；所以 Zeta 也按 GPL-3.0 发布。」
-     *
-     * 开源许可页 Eta 一条的说明。
-     */
-    fun thirdPartyEtaNote(): String = catalog.say("thirdPartyEtaNote")
 
     /**
      * 「长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。」

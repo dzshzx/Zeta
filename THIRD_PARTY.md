@@ -7,55 +7,11 @@ Zeta 本身按 GPL-3.0 授权（[LICENSE](LICENSE)），Copyright © 2026 dzshzx
 这份文件由单元测试 `ThirdPartyTest` 生成，不手改。依赖或条目变了以后测试会失败，照它的提示把 `app/build/THIRD_PARTY.md` 拷过来。
 
 - 「随包的其他组件」是手写的条目，在 `app/src/main/kotlin/com/dzshzx/zeta/core/about/ThirdParty.kt`。
-  测试核对它们和仓里的实际情况一致：仓根 `go.mod`、依赖白名单、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，从 Eta 拷来的文件还在。
+  测试核对它们和仓里的实际情况一致：仓根 `go.mod`、依赖白名单、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，登记的文件都还在。
 - 「依赖库」由 [licensee](https://github.com/cashapp/licensee) 在构建时从运行时依赖生成，打进 APK 的 `assets/licenses/artifacts.json`。
   许可证的允许名单在 `app/build.gradle.kts`，不在名单里或认不出的构建失败；POM 只写了网址的许可证和补上的版权行在 `ThirdParty.kt`。
 
 ## 随包的其他组件
-
-### Eta
-
-| 版本 | 许可证 | 上游 |
-|---|---|---|
-| 2026-11-25 | GPL-3.0-only | https://github.com/Mangi-11/Eta |
-
-Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局、等宽字体的定义、对话框的接口、数字助理的浮窗和定时任务的时间滚轮是从 Eta 拷来再改写的，按 GPL-3.0 使用；所以 Zeta 也按 GPL-3.0 发布。
-
-    Copyright © 2026 蛮吉 (Mangi-11)
-
-文件：
-
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathParser.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/SmoothTextReveal.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownRestoreState.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TexMathDelimiters.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneState.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneMotion.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/ChatMarkdown.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownContent.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownDocumentBuilder.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownInline.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathLayoutCache.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MathDisplay.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownModel.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownStyle.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StaticMarkdownDocumentCache.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingGfmParser.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownState.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownStateCache.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationSidePaneScaffold.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/layout/AdaptivePageLayout.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/MonoFont.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Dialogs.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathContent.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/RaTeXMath.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantPanel.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantSurface.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantComposer.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantSuggestionRow.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantEdgeGlow.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantReply.kt`
-- `app/src/main/kotlin/com/dzshzx/zeta/ui/settings/ScheduleScreen.kt`
 
 ### COUI 2
 

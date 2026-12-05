@@ -90,43 +90,6 @@ internal object ThirdParty {
         val url: String? = null,
     )
 
-    /** 从 Eta 拷来改写的文件（相对仓根）。主题、状态色和别的界面是照 Eta 的设计重写的，不在这里。 */
-    val ETA_FILES: List<String> =
-        listOf(
-                "ui/markdown/MarkdownMathParser.kt",
-                "ui/markdown/SmoothTextReveal.kt",
-                "ui/markdown/StreamingMarkdownRestoreState.kt",
-                "ui/markdown/TexMathDelimiters.kt",
-                "ui/components/ConversationPaneState.kt",
-                "ui/components/ConversationPaneMotion.kt",
-                "ui/markdown/ChatMarkdown.kt",
-                "ui/markdown/MarkdownContent.kt",
-                "ui/markdown/MarkdownDocumentBuilder.kt",
-                "ui/markdown/MarkdownInline.kt",
-                "ui/markdown/MarkdownMathLayoutCache.kt",
-                "ui/markdown/MathDisplay.kt",
-                "ui/markdown/MarkdownModel.kt",
-                "ui/markdown/MarkdownStyle.kt",
-                "ui/markdown/StaticMarkdownDocumentCache.kt",
-                "ui/markdown/StreamingGfmParser.kt",
-                "ui/markdown/StreamingMarkdownState.kt",
-                "ui/markdown/StreamingMarkdownStateCache.kt",
-                "ui/components/ConversationSidePaneScaffold.kt",
-                "ui/layout/AdaptivePageLayout.kt",
-                "ui/components/MonoFont.kt",
-                "ui/components/miuix/Dialogs.kt",
-                "ui/markdown/MarkdownMathContent.kt",
-                "ui/markdown/RaTeXMath.kt",
-                "assistant/AssistantPanel.kt",
-                "assistant/AssistantSurface.kt",
-                "assistant/AssistantComposer.kt",
-                "assistant/AssistantSuggestionRow.kt",
-                "assistant/AssistantEdgeGlow.kt",
-                "assistant/AssistantReply.kt",
-                "ui/settings/ScheduleScreen.kt",
-            )
-            .map { APP_SOURCES + it }
-
     /** Kotlin 源码目录（相对仓根）。 */
     const val APP_SOURCES = "app/src/main/kotlin/com/dzshzx/zeta/"
 
@@ -262,15 +225,6 @@ internal object ThirdParty {
     val BUNDLED: List<Component>
         get() =
             listOf(
-                Component(
-                    name = "Eta",
-                    version = "2026-11-25",
-                    license = "GPL-3.0-only",
-                    url = "https://github.com/Mangi-11/Eta",
-                    copyright = listOf("Copyright © 2026 蛮吉 (Mangi-11)"),
-                    note = Strings.thirdPartyEtaNote(),
-                    files = ETA_FILES,
-                ),
                 Component(
                     name = "COUI 2",
                     version = "2.1.0",

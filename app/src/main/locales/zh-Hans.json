@@ -11278,7 +11278,7 @@
   "@aboutBundled": {
     "description": "「开源许可」页上手写条目那一组的标题。"
   },
-  "aboutBundledFooter": "不在依赖库里的：改写自 Eta 的代码、字体、原生库和 zeta-helper 里的代码。",
+  "aboutBundledFooter": "不在依赖库里的：改写自其他项目的代码、字体、原生库和 zeta-helper 里的代码。",
   "@aboutBundledFooter": {
     "description": "「开源许可」页手写条目那一组下面的说明。"
   },
@@ -11319,7 +11319,7 @@
   "@aboutLicenseTextMissing": {
     "description": "许可证全文读不出来时的说明；path 是包里的文件路径。"
   },
-  "aboutCreditEta": "早期参考项目，Markdown 渲染、侧栏骨架等部分代码改写自它（GPL-3.0）",
+  "aboutCreditEta": "早期参考项目，部分界面与功能的设计参考了它",
   "@aboutCreditEta": {
     "description": "鸣谢页里 Eta 一行的介绍。"
   },
@@ -11350,10 +11350,6 @@
   "aboutLegalWarranty": "发布本程序是希望它有用，但不提供任何担保，也不默示适销性或适用于某一特定用途的担保。详见下面的 GNU 通用公共许可证全文。",
   "@aboutLegalWarranty": {
     "description": "「许可证」页 GPL 要求的声明第二段：不提供担保。"
-  },
-  "aboutLegalEta": "Markdown 渲染、侧栏骨架等部分代码来自 Eta（Copyright © 2026 蛮吉 (Mangi-11)），同样按 GPL-3.0 授权。",
-  "@aboutLegalEta": {
-    "description": "「许可证」页声明第三段：来自 Eta 的代码。"
   },
   "updateCheck": "检查更新",
   "@updateCheck": {
@@ -11800,10 +11796,6 @@
   "thirdPartyXImageNote": "Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附件时用（BMP、WebP 与缩放），静态链接进 lib/arm64-v8a/libzeta_hub.so。",
   "@thirdPartyXImageNote": {
     "description": "开源许可页 golang.org/x/image 一条的说明。"
-  },
-  "thirdPartyEtaNote": "Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局、等宽字体的定义、对话框的接口、数字助理的浮窗和定时任务的时间滚轮是从 Eta 拷来再改写的，按 GPL-3.0 使用；所以 Zeta 也按 GPL-3.0 发布。",
-  "@thirdPartyEtaNote": {
-    "description": "开源许可页 Eta 一条的说明。"
   },
   "thirdPartyCouiNote": "长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。",
   "@thirdPartyCouiNote": {

@@ -93,7 +93,6 @@ app/src/main/kotlin/com/dzshzx/zeta/core/LinuxEnv.kt | 共享文件夹 | 进 Deb
 
 # 不翻译的名字和文字处理。
 app/src/main/kotlin/com/dzshzx/zeta/i18n/UiLanguage.kt | 简体中文 | 语言用自己的写法叫的名字（autonym），不翻译
-app/src/main/kotlin/com/dzshzx/zeta/core/about/ThirdParty.kt | 蛮吉 | 第三方组件版权行里作者的名字
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ）)》」』】 | 认句末标点的字符集，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | $line。 | 有汉字的行补中文句号，纯外文的另补英文句点
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | 。！？；.!?;，, | 切段时认的句末标点，不显示

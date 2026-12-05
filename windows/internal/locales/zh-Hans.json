@@ -1960,7 +1960,7 @@
   "@claudecfgDocumentEmptyEdit": {
     "description": "正文是空的那块的读屏名字：点了切到编辑。"
   },
-  "aboutCreditEta": "早期参考项目，部分代码改写自它（GPL-3.0）",
+  "aboutCreditEta": "早期参考项目，部分界面与功能的设计参考了它",
   "@aboutCreditEta": {
     "description": "关于页鸣谢里 Eta 的介绍。"
   },

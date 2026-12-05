@@ -9,6 +9,9 @@ object ZetaInfo {
 
     const val COPYRIGHT = "Copyright © 2026 dzshzx"
 
+    /** Zeta 自己的许可证（SPDX 标识）：仓根 LICENSE 是 GPL 第 3 版全文，构建时拷进 assets 的 licenses/ 下。 */
+    const val LICENSE = "GPL-3.0-only"
+
     /** 界面上显示的本包版本名和版本号，取自构建。测试版的版本名带提交号，截图测试换成固定值，图不随提交变。检查更新、比较新旧仍直接用构建里的值。 */
     @Volatile var versionName: String = BuildConfig.VERSION_NAME
 
@@ -18,16 +21,12 @@ object ZetaInfo {
     val unofficial: String
         get() = Strings.aboutUnofficial()
 
-    /**
-     * GPL 要求界面上显示的「适当法律声明」：版权、不提供担保、可以按 GPL 再分发、怎么看许可证全文。 只写第 3 版、不写「或其后续版本」：拷来的 Eta 代码按 GPL-3.0
-     * 授权，没有许可后续版本。
-     */
+    /** GPL 要求界面上显示的「适当法律声明」：可以按 GPL 第 3 版再分发、不提供担保、许可证全文在下面。版权行另在 [COPYRIGHT]。 */
     val legalNotice: List<String>
         get() =
             listOf(
                 Strings.aboutLegalFree(),
                 Strings.aboutLegalWarranty(),
-                Strings.aboutLegalEta(),
             )
 
     /**
