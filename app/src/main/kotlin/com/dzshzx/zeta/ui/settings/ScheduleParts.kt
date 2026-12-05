@@ -6,7 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.ConversationHub
@@ -22,10 +21,13 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.LocalPageLeaving
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.nullableJsonSaver
 import java.time.Instant
 import java.time.ZoneId
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -33,13 +35,79 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 // 定时任务页和通知触发页共用的摘要文字与界面零件。
 
 /** 打开的编辑页目标；每次打开递增 [openId]，转屏时保持不变。[id] 为 null 是新建。 */
-internal data class OpenTarget(val openId: Int, val id: String?)
+@Serializable internal data class OpenTarget(val openId: Int, val id: String?)
 
-internal val OpenTargetSaver =
-    listSaver<OpenTarget?, Any?>(
-        save = { if (it == null) emptyList() else listOf(it.openId, it.id) },
-        restore = { if (it.isEmpty()) null else OpenTarget(it[0] as Int, it[1] as String?) },
-    )
+internal val OpenTargetSaver = nullableJsonSaver<OpenTarget>()
+
+/** 后台运行编辑页共用的运行参数（定时任务、通知触发）：命令行工具、工作目录、模型、权限模式与 Antigravity 全部放行开关。 */
+internal data class RunParams(
+    val harness: String,
+    val cwd: String,
+    val model: String?,
+    val mode: String,
+    val allowAll: Boolean,
+) {
+    /** 切换命令行工具：不同工具的模型清单不同，切工具时清空模型并按目标工具迁移权限模式与 `allowAll`。 */
+    fun withHarness(chosen: String): RunParams {
+        if (chosen == harness) return this
+        val (nextMode, nextAllowAll) = migratePermissionForHarness(chosen, mode, allowAll)
+        return copy(
+            harness = chosen,
+            model = null,
+            mode = nextMode,
+            allowAll = nextAllowAll,
+        )
+    }
+}
+
+/**
+ * 后台运行编辑页共用的「运行方式」一组（定时任务与通知触发共用）：命令行工具、工作目录、模型与权限模式。 [cwdRow]
+ * 默认渲染为点击弹出路径输入框的行，保留为可替换插槽，便于后续接入远程目录选择器时只改一处入口。
+ */
+@Composable
+internal fun UnattendedRunGroup(
+    hub: ConversationHub,
+    backend: String,
+    params: RunParams,
+    footer: String,
+    onChange: (RunParams) -> Unit,
+    onPickCwd: () -> Unit,
+    cwdRow: @Composable (cwd: String, defaultCwd: String, onPick: () -> Unit) -> Unit =
+        { cwd, defaultCwd, onPick ->
+            BasicComponent(
+                title = Strings.commonWorkingDir(),
+                summary = cwd.ifBlank { Strings.settingsScheduleDefaultCwd(defaultCwd) },
+                onClick = onPick,
+            )
+        },
+    extraItems: PreferenceGroupScope.() -> Unit = {},
+) {
+    val defaultCwd = hub.defaultCwd(backend)
+    PreferenceGroup(
+        title = Strings.settingsScheduleRunGroup(),
+        footer = footer,
+    ) {
+        item(key = "harness") {
+            HarnessPreference(params.harness) { chosen -> onChange(params.withHarness(chosen)) }
+        }
+        item(key = "cwd") { cwdRow(params.cwd, defaultCwd, onPickCwd) }
+        item(key = "model") {
+            ModelPreference(hub, backend, params.model, params.harness) { model ->
+                onChange(params.copy(model = model))
+            }
+        }
+        item(key = "mode") {
+            PermissionModePreference(
+                harness = params.harness,
+                mode = params.mode,
+                allowAll = params.allowAll,
+                onMode = { mode -> onChange(params.copy(mode = mode)) },
+                onAllowAll = { allowAll -> onChange(params.copy(allowAll = allowAll)) },
+            )
+        }
+        extraItems()
+    }
+}
 
 private const val Separator = " · "
 

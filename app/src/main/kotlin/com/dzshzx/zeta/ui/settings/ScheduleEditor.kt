@@ -10,7 +10,6 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -18,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.LocalDateSerializer
+import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.schedule.RuleKind
@@ -29,15 +30,12 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
+import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
@@ -47,6 +45,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import kotlinx.serialization.Serializable
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -78,7 +77,6 @@ private enum class EditorDialog {
     Hours,
     Cwd,
     Delete,
-    Leave,
 }
 
 /**
@@ -111,11 +109,6 @@ internal fun TaskEditor(
     val footer =
         if (visibleProblem != null) null
         else timeFooter(null, Schedules.nextTrigger(rule, now, zone), now, zone)
-    val leave = { if (form.dirty) dialog = EditorDialog.Leave else onBack() }
-    BackHandler(enabled = form.dirty && dialog != EditorDialog.Leave) {
-        dialog = EditorDialog.Leave
-    }
-
     fun save() {
         if (problem != null) return
         closing.run {
@@ -124,18 +117,13 @@ internal fun TaskEditor(
         }
     }
 
-    MiuixPage(
+    EditorPage(
         title =
             if (original == null) Strings.settingsScheduleNew() else Strings.settingsScheduleEdit(),
-        onBack = leave,
-        actions = {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Ok,
-                contentDescription = Strings.commonSave(),
-                enabled = problem == null && !closing.done,
-                onClick = ::save,
-            )
-        },
+        dirty = form.dirty,
+        canSave = problem == null && !closing.done,
+        onSave = ::save,
+        onBack = onBack,
         dialogs = {
             EditorDialogs(
                 dialog = dialog,
@@ -143,10 +131,6 @@ internal fun TaskEditor(
                 defaultCwd = hub.defaultCwd(backend),
                 original = original,
                 onClose = { dialog = null },
-                onLeave = {
-                    dialog = null
-                    onBack()
-                },
                 onDelete = {
                     dialog = null
                     closing.run {
@@ -319,33 +303,14 @@ private fun RunGroup(
     form: TaskForm,
     onPickCwd: () -> Unit,
 ) {
-    PreferenceGroup(
-        title = Strings.settingsScheduleRunGroup(),
+    UnattendedRunGroup(
+        hub = hub,
+        backend = backend,
+        params = form.runParams(),
         footer = Strings.settingsScheduleRunFooter(),
+        onChange = form::applyRunParams,
+        onPickCwd = onPickCwd,
     ) {
-        item(key = "harness") { HarnessPreference(form.harness, form::changeHarness) }
-        item(key = "cwd") {
-            BasicComponent(
-                title = Strings.commonWorkingDir(),
-                summary =
-                    form.cwd.ifBlank {
-                        Strings.settingsScheduleDefaultCwd(hub.defaultCwd(backend))
-                    },
-                onClick = onPickCwd,
-            )
-        }
-        item(key = "model") {
-            ModelPreference(hub, backend, form.model, form.harness) { form.model = it }
-        }
-        item(key = "mode") {
-            PermissionModePreference(
-                harness = form.harness,
-                mode = form.mode,
-                allowAll = form.allowAll,
-                onMode = { form.mode = it },
-                onAllowAll = { form.allowAll = it },
-            )
-        }
         item(key = "session") {
             SwitchPreference(
                 title = Strings.settingsScheduleNewSession(),
@@ -407,7 +372,6 @@ private fun EditorDialogs(
     defaultCwd: String,
     original: ScheduledTask?,
     onClose: () -> Unit,
-    onLeave: () -> Unit,
     onDelete: () -> Unit,
 ) {
     TimeDialog(
@@ -457,20 +421,16 @@ private fun EditorDialogs(
         onDismissRequest = onClose,
         destructive = true,
     )
-    DiscardChangesDialog(
-        show = dialog == EditorDialog.Leave,
-        onDiscard = onLeave,
-        onDismiss = onClose,
-    )
 }
 
 /** 定时任务表单的一份不可变快照，用于脏状态比对与转屏恢复。 */
+@Serializable
 private data class TaskFormSnapshot(
     val name: String,
     val prompt: String,
     val kind: RuleKind,
-    val time: LocalTime,
-    val date: LocalDate,
+    @Serializable(with = LocalTimeSerializer::class) val time: LocalTime,
+    @Serializable(with = LocalDateSerializer::class) val date: LocalDate,
     val days: Set<DayOfWeek>,
     val hours: Int,
     val harness: String,
@@ -481,49 +441,7 @@ private data class TaskFormSnapshot(
     val newSession: Boolean,
     val onlyOnChange: Boolean,
 ) {
-    fun toList(): List<Any?> =
-        listOf(
-            name,
-            prompt,
-            kind.ordinal,
-            time.toSecondOfDay(),
-            date.toEpochDay(),
-            days.map { it.ordinal },
-            hours,
-            harness,
-            cwd,
-            model,
-            mode,
-            allowAll,
-            newSession,
-            onlyOnChange,
-        )
-
     companion object {
-        const val FIELDS = 14
-
-        fun fromList(list: List<Any?>, offset: Int): TaskFormSnapshot =
-            TaskFormSnapshot(
-                name = list[offset] as String,
-                prompt = list[offset + 1] as String,
-                kind = RuleKind.entries[list[offset + 2] as Int],
-                time = LocalTime.ofSecondOfDay((list[offset + 3] as Int).toLong()),
-                date = LocalDate.ofEpochDay(list[offset + 4] as Long),
-                days =
-                    (list[offset + 5] as List<*>)
-                        .filterIsInstance<Int>()
-                        .map { DayOfWeek.entries[it] }
-                        .toSet(),
-                hours = list[offset + 6] as Int,
-                harness = list[offset + 7] as String,
-                cwd = list[offset + 8] as String,
-                model = list[offset + 9] as String?,
-                mode = list[offset + 10] as String,
-                allowAll = list[offset + 11] as Boolean,
-                newSession = list[offset + 12] as Boolean,
-                onlyOnChange = list[offset + 13] as Boolean,
-            )
-
         fun initialOf(original: ScheduledTask?, defaultHarness: String): TaskFormSnapshot {
             val rule = original?.rule
             return TaskFormSnapshot(
@@ -551,15 +469,13 @@ private data class TaskFormSnapshot(
     }
 }
 
+@Serializable
+private data class TaskFormSaved(val initial: TaskFormSnapshot, val current: TaskFormSnapshot)
+
 private val TaskFormSaver =
-    listSaver<TaskForm, Any?>(
-        save = { form -> form.initial.toList() + form.snapshot().toList() },
-        restore = { saved ->
-            TaskForm(
-                initial = TaskFormSnapshot.fromList(saved, 0),
-                current = TaskFormSnapshot.fromList(saved, TaskFormSnapshot.FIELDS),
-            )
-        },
+    mappedJsonSaver<TaskForm, TaskFormSaved>(
+        toSaved = { form -> TaskFormSaved(form.initial, form.snapshot()) },
+        fromSaved = { saved -> TaskForm(initial = saved.initial, current = saved.current) },
     )
 
 /** 编辑页上的各项，打开时从原任务（新建时从默认值）取一次。切换重复方式时日期、星期、间隔、时刻各自保留。 */
@@ -629,14 +545,14 @@ private class TaskForm(val initial: TaskFormSnapshot, current: TaskFormSnapshot 
             allowAll = allowAll,
         )
 
-    /** 换了工具：模型回到跟随默认，权限模式和全部放行按新工具换算；选的还是同一个时不动。 */
-    fun changeHarness(chosen: String) {
-        if (chosen == harness) return
-        val (nextMode, nextAllowAll) = migratePermissionForHarness(chosen, mode, allowAll)
-        harness = chosen
-        model = null
-        mode = nextMode
-        allowAll = nextAllowAll
+    fun runParams(): RunParams = RunParams(harness, cwd, model, mode, allowAll)
+
+    fun applyRunParams(params: RunParams) {
+        harness = params.harness
+        cwd = params.cwd
+        model = params.model
+        mode = params.mode
+        allowAll = params.allowAll
     }
 
     /** 名称或指令填过了：新建页这时才说哪里还不对，刚打开时先显示下次运行时间。 */

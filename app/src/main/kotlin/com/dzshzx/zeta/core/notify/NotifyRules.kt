@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.notify
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
@@ -21,6 +22,7 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -33,7 +35,11 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 /** 一天里的一个时段，含开始、不含结束；开始晚于结束时跨午夜（22:00–07:00）。 */
-data class TimeWindow(val start: LocalTime, val end: LocalTime) {
+@Serializable
+data class TimeWindow(
+    @Serializable(with = LocalTimeSerializer::class) val start: LocalTime,
+    @Serializable(with = LocalTimeSerializer::class) val end: LocalTime,
+) {
     operator fun contains(time: LocalTime): Boolean =
         if (start <= end) time >= start && time < end else time >= start || time < end
 }
@@ -93,6 +99,7 @@ data class NotifyRule(
 )
 
 /** 新建、编辑时用户填的那些。 */
+@Serializable
 data class RuleDraft(
     val name: String,
     val packageName: String,

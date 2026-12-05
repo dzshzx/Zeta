@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -29,6 +28,7 @@ import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 
 /**
  * Antigravity `/swarm` 只读协同工作板页面。 页面打开时经中枢 `watch {kind: "swarm", on: true}` 订阅实时看板，通过
@@ -139,20 +140,27 @@ internal class SwarmBoardUiState(
     var statusHint by mutableStateOf<String?>(null)
 
     companion object {
+        @Serializable
+        private data class Saved(
+            val tab: String = SwarmTab.Overview.name,
+            val terminatedExpanded: Boolean = false,
+            val channelFilter: String = "",
+            val followingLatest: Boolean = true,
+        )
+
         val Saver =
-            listSaver<SwarmBoardUiState, Any>(
-                save = {
-                    listOf(it.tab.name, it.terminatedExpanded, it.channelFilter, it.followingLatest)
+            mappedJsonSaver<SwarmBoardUiState, Saved>(
+                toSaved = {
+                    Saved(it.tab.name, it.terminatedExpanded, it.channelFilter, it.followingLatest)
                 },
-                restore = { saved ->
+                fromSaved = { saved ->
                     val tab =
-                        SwarmTab.entries.firstOrNull { it.name == saved[0] as? String }
-                            ?: SwarmTab.Overview
+                        SwarmTab.entries.firstOrNull { it.name == saved.tab } ?: SwarmTab.Overview
                     SwarmBoardUiState(
                         initialTab = tab,
-                        terminatedExpanded = saved[1] as? Boolean ?: false,
-                        channelFilter = saved[2] as? String ?: "",
-                        followingLatest = saved[3] as? Boolean ?: true,
+                        terminatedExpanded = saved.terminatedExpanded,
+                        channelFilter = saved.channelFilter,
+                        followingLatest = saved.followingLatest,
                     )
                 },
             )
