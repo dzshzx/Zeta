@@ -596,6 +596,48 @@ func TestSubagentEffort(t *testing.T) {
 	}
 }
 
+// 仅关闭「全部工具」开关（未勾选任何工具）也算有未保存改动，离开时应提示放弃更改。
+func TestAgentAllToolsToggleMarksDirty(t *testing.T) {
+	orig := draftOfTools(&coreapi.Subagent{Name: "fast", Description: "快速检查"}, nil)
+	closed := orig
+	closed.allTools = false
+	if agentDraftEqual(orig, closed) {
+		t.Fatal("仅关闭 allTools 后 agentDraftEqual 应返回 false")
+	}
+
+	f := newFixture(t, Options{})
+	f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\n---\n快一点\n")
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
+	f.press(locales.ClaudecfgOpenEntry("fast"))
+	f.press(locales.ClaudecfgAllTools())
+	f.press(locales.WidgetBack())
+	f.see(locales.ClaudecfgDiscardTitle())
+}
+
+// controlDisabled 是无障碍名字为 name（非纯文本）的控件是否禁用。
+func (f *fixture) controlDisabled(name string) bool {
+	f.t.Helper()
+	f.tt.Frame()
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == name && a.Role != ui.RoleText {
+			return a.Disabled
+		}
+	}
+	f.t.Fatalf("没有控件 %q；%q", name, f.tt.Texts())
+	return false
+}
+
+// New 创建页面时模型来源默认为 ModelSourceUnknown，未同步模型清单前默认模型下拉应禁用。
+func TestNewPageInitialModelSourceUnknown(t *testing.T) {
+	f := newFixture(t, Options{})
+	if f.page.modelSource != ModelSourceUnknown {
+		t.Fatalf("初始 modelSource = %v, want ModelSourceUnknown", f.page.modelSource)
+	}
+	if !f.controlDisabled(locales.ClaudecfgDefaultModel()) {
+		t.Fatal("未设置模型来源时默认模型下拉应禁用")
+	}
+}
+
 // fieldValue 是无障碍名字是 name 的输入框里的字。
 func (f *fixture) fieldValue(name string) string {
 	f.t.Helper()

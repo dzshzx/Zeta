@@ -17,14 +17,15 @@ import (
 // 正文是系统提示词。模型和常用工具两张表照工具描述；思考强度只在描述里有 subagent_effort 时显示。
 
 type agentsState struct {
-	list    []coreapi.Subagent
-	load    loadState
-	editing *coreapi.Subagent // nil 是新建
-	draft   agentDraft
-	saving  bool
-	problem string // 保存没成功的原因
-	leaving bool
-	delete  bool
+	list      []coreapi.Subagent
+	load      loadState
+	editing   *coreapi.Subagent // nil 是新建
+	draft     agentDraft
+	saving    bool
+	problem   string // 保存没成功的原因
+	leaving   bool
+	delete    bool
+	editRound uint64 // 当前编辑页的打开流水号
 }
 
 // agentDraft 是编辑页上的内容；tools 只在 allTools 为假时用。
@@ -174,25 +175,35 @@ func (p *Page) agentsPage(c *ui.Context) {
 }
 
 func (p *Page) openAgent(a *coreapi.Subagent) {
-	p.agents.editing, p.agents.draft, p.agents.problem = a, draftOfTools(a, p.agentToolList()), ""
+	p.agents.editing, p.agents.draft, p.agents.problem, p.agents.saving = a, draftOfTools(a, p.agentToolList()), "", false
+	p.latest(&p.agents.editRound)
 	p.push(viewAgent)
 }
 
 func (p *Page) saveAgent() {
 	a := &p.agents
+	if a.saving {
+		return
+	}
 	d := a.draft
 	draft := coreapi.SubagentDraft{Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description), Model: d.model, Effort: strings.TrimSpace(d.effort), Tools: d.tools(), Prompt: d.prompt}
 	original := a.editing
+	round := a.editRound
 	a.saving, a.problem = true, ""
 	p.async(func(ctx context.Context) func() {
 		_, err := p.opts.Core.SaveAgent(ctx, original, draft)
 		return func() {
-			a.saving = false
+			same := a.editRound == round
+			if same {
+				a.saving = false
+			}
 			if err != nil {
-				a.problem = err.Error()
+				if same {
+					a.problem = err.Error()
+				}
 				return
 			}
-			p.back()
+			p.backIf(viewAgent, same)
 			p.reloadAgents()
 		}
 	})
@@ -260,7 +271,7 @@ func (p *Page) agentPage(c *ui.Context) {
 
 func agentDraftEqual(a, b agentDraft) bool {
 	return a.name == b.name && a.description == b.description && a.model == b.model && a.effort == b.effort && a.prompt == b.prompt &&
-		slices.Equal(a.tools(), b.tools())
+		a.allTools == b.allTools && slices.Equal(a.tools(), b.tools())
 }
 
 // agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档。
@@ -338,14 +349,20 @@ func (p *Page) agentDialogs(c *ui.Context) {
 	file, name := a.editing.File, a.editing.Name
 	if alert(c, &a.delete, locales.ClaudecfgAgentDeleteTitle(), locales.ClaudecfgAgentDeleteMessage(name), widget.Destructive,
 		locales.CommonCancel(), locales.CommonDelete()) == 1 {
+		round := a.editRound
+		a.saving = true
 		p.async(func(ctx context.Context) func() {
 			err := p.opts.Core.DeleteAgent(ctx, file)
 			return func() {
+				same := a.editRound == round
+				if same {
+					a.saving = false
+				}
 				if err != nil {
 					p.failed(locales.ClaudecfgDeleteFailed(), err)
 					return
 				}
-				p.back()
+				p.backIf(viewAgent, same)
 				p.reloadAgents()
 			}
 		})

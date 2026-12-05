@@ -327,3 +327,26 @@ func TestSidebarMarksDrafts(t *testing.T) {
 		t.Fatalf("切走后：标了 %v，提示 %q", on, tip)
 	}
 }
+
+// 已结束对话的读屏描述应保留目录与草稿，再附带「已结束」，不被二次 Description 覆盖。
+func TestEndedSessionDescriptionKeepsPlaceAndDraft(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.Push(f.id, hostlink.SessionsUpdate{Upsert: []hostlink.Session{
+		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "已结束带草稿", Cwd: "/srv/done", Updated: at(12), Ended: true},
+	}})
+	f.tt.Frame()
+	f.click(t, "已结束带草稿")
+	f.click(t, "消息")
+	f.tt.Type("还没发出的内容")
+	f.newChat(t)
+
+	row, ok := f.tt.AccessByRole(ui.RoleButton, "已结束带草稿")
+	if !ok {
+		t.Fatalf("没有这一行：%q", f.tt.Texts())
+	}
+	for _, want := range []string{"done", "草稿：还没发出的内容", "已结束"} {
+		if !strings.Contains(row.Description, want) {
+			t.Errorf("已结束会话描述缺少 %q：%q", want, row.Description)
+		}
+	}
+}

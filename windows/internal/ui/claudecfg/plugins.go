@@ -86,7 +86,7 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 		if widget.Switch(c.Key("pl-"+pl.Name), &on).Label(locales.ClaudecfgEnableItem(pl.Name)).Disabled(s.working).Changed() {
 			p.togglePlugin(pl.Name, on)
 		}
-		widget.SmallDangerButton(c.Key("rm-"+pl.Name), locales.CommonDelete()).Disabled(s.working).OnClick(func() {
+		widget.SmallDangerButton(c.Key("rm-"+pl.Name), locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(pl.Name)).Disabled(s.working).OnClick(func() {
 			cp := pl
 			s.removing, s.removeAsk = &cp, true
 		})

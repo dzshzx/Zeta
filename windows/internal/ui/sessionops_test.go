@@ -593,3 +593,26 @@ func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 		t.Fatalf("批删后盘上应只剩 s1：%v", got)
 	}
 }
+
+// 归档列表里最后一个会话被取消归档后，当帧应直接回到全部对话，不闪空提示。
+func TestUnarchiveLastSessionDoesNotFlashEmpty(t *testing.T) {
+	f := newOpsFixture(t)
+	f.menu(t, "部署脚本", "归档")
+	f.click(t, "已归档 · 1")
+	f.see(t, "部署脚本")
+	f.notSee(t, "修登录页")
+
+	// 取消最后一个归档，不额外补帧：当帧就应显示全部对话而非空提示
+	if err := f.tt.RightClick("部署脚本"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.tt.ChooseMenuItem("取消归档"); err != nil {
+		t.Fatal(err)
+	}
+	f.tt.Frame()
+	if f.app.ops.archived {
+		t.Fatal("归档清空后 ops.archived 应已复位为 false")
+	}
+	f.see(t, "修登录页", "部署脚本")
+	f.notSee(t, "暂无归档对话")
+}

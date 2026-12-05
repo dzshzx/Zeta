@@ -18,6 +18,8 @@ type skillsState struct {
 	data      *coreapi.Skills
 	load      loadState
 	importing bool
+	working   bool
+	workRound uint64
 	pending   *pendingZip // 已经有同名的，正问着替换不替换
 	deleting  *coreapi.Skill
 	showing   *notice // 看说明
@@ -196,13 +198,21 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 			description = locales.ClaudecfgSkillMissingFileDetail()
 		}
 		widget.SmallButton(c, locales.ClaudecfgSkillDetails()).Label(locales.ClaudecfgSkillDetailsOf(sk.Name)).OnClick(func() { p.skills.showing = &notice{title: sk.Name, message: description, open: true} })
-		widget.SmallDangerButton(c, locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(sk.Name)).OnClick(func() { p.skills.deleting = &sk })
+		widget.SmallDangerButton(c, locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(sk.Name)).Disabled(p.skills.working).OnClick(func() { p.skills.deleting = &sk })
 		if p.harness().Caps.SkillToggle {
 			on := sk.Enabled
-			if widget.Switch(c, &on).Label(locales.ClaudecfgEnableItem(sk.Name)).Changed() {
+			if widget.Switch(c, &on).Label(locales.ClaudecfgEnableItem(sk.Name)).Disabled(p.skills.working).Changed() {
+				if p.skills.working {
+					return
+				}
+				p.skills.working = true
+				current := p.latest(&p.skills.workRound)
 				p.async(func(ctx context.Context) func() {
 					err := p.opts.Core.SetSkillEnabled(ctx, sk, on)
 					return func() {
+						if current() {
+							p.skills.working = false
+						}
 						if err != nil {
 							title := locales.ClaudecfgSkillDisableFailed()
 							if on {
@@ -238,10 +248,18 @@ func (p *Page) skillDialogs(c *ui.Context) {
 		switch alert(c, &open, locales.ClaudecfgSkillDeleteTitle(), locales.ClaudecfgSkillDeleteMessage(d.Name), widget.Destructive,
 			locales.CommonCancel(), locales.CommonDelete()) {
 		case 1:
+			if s.working {
+				break
+			}
 			name := d.Name
+			s.working = true
+			current := p.latest(&s.workRound)
 			p.async(func(ctx context.Context) func() {
 				err := p.opts.Core.DeleteSkill(ctx, name)
 				return func() {
+					if current() {
+						p.skills.working = false
+					}
 					if err != nil {
 						p.failed(locales.ClaudecfgDeleteFailed(), err)
 					}

@@ -335,3 +335,183 @@ func TestLateHooksReadAfterAddIsDropped(t *testing.T) {
 	f.drain(q)
 	f.see("notify")
 }
+
+// 异步保存或删除期间用户已离开原详情页：晚到的结果不应再退掉用户当前所在的页面。
+func TestLateBackAfterLeavingDoesNotPopOtherPage(t *testing.T) {
+	t.Run("保存子代理", func(t *testing.T) {
+		f := newFixture(t, Options{})
+		f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\n---\n快一点\n")
+		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
+		f.press(locales.ClaudecfgOpenEntry("fast"))
+		f.typeInto(locales.ClaudecfgAgentPrompt(), "，再快点")
+		q := f.queued()
+		f.click(locales.CommonSave())
+		save := take(t, q)
+		f.press(locales.WidgetBack())
+		f.click(locales.ClaudecfgDiscard())
+		if got := f.page.top(); got != viewAgents {
+			t.Fatalf("返回后应在子代理列表，实际 %v", got)
+		}
+		save()
+		f.drain(q)
+		if got := f.page.top(); got != viewAgents {
+			t.Fatalf("晚到的保存回调退错了页，当前 %v", got)
+		}
+	})
+
+	t.Run("删除子代理", func(t *testing.T) {
+		f := newFixture(t, Options{})
+		f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\n---\n快一点\n")
+		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
+		f.press(locales.ClaudecfgOpenEntry("fast"))
+		q := f.queued()
+		f.click(locales.CommonDelete())
+		f.clickButtonN(locales.CommonDelete(), 0)
+		del := take(t, q)
+		f.press(locales.WidgetBack())
+		if got := f.page.top(); got != viewAgents {
+			t.Fatalf("返回后应在子代理列表，实际 %v", got)
+		}
+		del()
+		f.drain(q)
+		if got := f.page.top(); got != viewAgents {
+			t.Fatalf("晚到的删除回调退错了页，当前 %v", got)
+		}
+	})
+
+	t.Run("删除记忆", func(t *testing.T) {
+		f := newFixture(t, Options{})
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			switch method {
+			case "config.memory.read":
+				return coreapi.Memory{
+					Instructions: coreapi.ConfigFile{Path: "/h/CLAUDE.md"},
+					Index:        &coreapi.ConfigFile{Path: "/h/MEMORY.md"},
+					Files:        []coreapi.MemoryEntry{{Path: "/h/note.md", FileName: "note.md", Name: "笔记"}},
+				}, true, nil
+			case "config.memory.readFile":
+				return coreapi.Document{Content: "内容", Exists: true, SHA: "sha1"}, true, nil
+			case "config.memory.delete":
+				return map[string]any{}, true, nil
+			}
+			return nil, false, nil
+		})
+		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory()))
+		f.press(locales.ClaudecfgOpenEntry("笔记"))
+		q := f.queued()
+		f.click(locales.CommonDelete())
+		f.clickButtonN(locales.CommonDelete(), 0)
+		del := take(t, q)
+		f.press(locales.WidgetBack())
+		if got := f.page.top(); got != viewMemory {
+			t.Fatalf("返回后应在记忆列表，实际 %v", got)
+		}
+		del()
+		f.drain(q)
+		if got := f.page.top(); got != viewMemory {
+			t.Fatalf("晚到的删记忆回调退错了页，当前 %v", got)
+		}
+	})
+
+	t.Run("删除 MCP 服务器", func(t *testing.T) {
+		f := newFixture(t, Options{})
+		f.script(func(method string, _ map[string]any) (any, bool, error) {
+			switch method {
+			case "config.mcp.list":
+				return twoServers[:1], true, nil
+			case "config.mcp.status":
+				return coreapi.McpStatus{}, true, nil
+			case "config.mcp.tools":
+				return []coreapi.McpTool{}, true, nil
+			case "config.mcp.remove":
+				return map[string]any{}, true, nil
+			}
+			return nil, false, nil
+		})
+		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
+		f.press(locales.ClaudecfgOpenEntry("alpha"))
+		q := f.queued()
+		f.click(locales.CommonDelete())
+		f.clickButtonN(locales.CommonDelete(), 0)
+		del := take(t, q)
+		f.press(locales.WidgetBack())
+		if got := f.page.top(); got != viewMcp {
+			t.Fatalf("返回后应在 MCP 列表，实际 %v", got)
+		}
+		del()
+		f.drain(q)
+		if got := f.page.top(); got != viewMcp {
+			t.Fatalf("晚到的删 MCP 回调退错了页，当前 %v", got)
+		}
+	})
+}
+
+// 闲置超时修改保存期间下拉应置灰防重，保存返回后恢复可用。
+func TestIdleTimeoutDisabledWhileSaving(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		if method == "system.idle.set" {
+			return map[string]any{"minutes": params["minutes"]}, true, nil
+		}
+		return nil, false, nil
+	})
+	q := f.queued()
+	f.pick(locales.ClaudecfgIdleTimeout(), idleLabel(30))
+	save := take(t, q)
+	if !f.controlDisabled(locales.ClaudecfgIdleTimeout()) {
+		t.Fatal("闲置超时保存期间应置灰")
+	}
+	save()
+	f.tt.Frame()
+	if f.controlDisabled(locales.ClaudecfgIdleTimeout()) {
+		t.Fatal("闲置超时保存完成后应恢复可用")
+	}
+	if f.page.idle == nil || *f.page.idle != 30 {
+		t.Fatalf("保存后 idle = %v, want 30", f.page.idle)
+	}
+}
+
+// Skills 开关与删除在后台执行期间应置灰防重，完成后恢复可用。
+func TestSkillsDisabledWhileWorking(t *testing.T) {
+	f := newFixture(t, Options{})
+	enabled := true
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "config.skills.list":
+			return coreapi.Skills{User: []coreapi.Skill{{Name: "tidy", Valid: true, Enabled: enabled}}}, true, nil
+		case "config.skills.setEnabled":
+			enabled = params["enabled"].(bool)
+			return map[string]any{}, true, nil
+		case "config.skills.delete":
+			return map[string]any{}, true, nil
+		}
+		return nil, false, nil
+	})
+	f.press(locales.ClaudecfgOpenEntry("Skills"))
+	q := f.queued()
+	f.press(locales.ClaudecfgEnableItem("tidy"))
+	toggle := take(t, q)
+	if sw, ok := f.tt.AccessByRole(ui.RoleSwitch, locales.ClaudecfgEnableItem("tidy")); !ok || !sw.Disabled {
+		t.Fatalf("切换期间开关应置灰：ok=%v disabled=%v", ok, sw.Disabled)
+	}
+	if delBtn, ok := f.tt.AccessByRole(ui.RoleButton, locales.ClaudecfgDeleteItem("tidy")); !ok || !delBtn.Disabled {
+		t.Fatalf("切换期间删除按钮应置灰：ok=%v disabled=%v", ok, delBtn.Disabled)
+	}
+	toggle()
+	f.drain(q)
+	if sw, ok := f.tt.AccessByRole(ui.RoleSwitch, locales.ClaudecfgEnableItem("tidy")); !ok || sw.Disabled {
+		t.Fatalf("切换完成后开关应恢复可用：ok=%v disabled=%v", ok, sw.Disabled)
+	}
+
+	f.press(locales.ClaudecfgDeleteItem("tidy"))
+	f.clickButtonN(locales.CommonDelete(), 0)
+	del := take(t, q)
+	if delBtn, ok := f.tt.AccessByRole(ui.RoleButton, locales.ClaudecfgDeleteItem("tidy")); !ok || !delBtn.Disabled {
+		t.Fatalf("删除期间删除按钮应置灰：ok=%v disabled=%v", ok, delBtn.Disabled)
+	}
+	del()
+	f.drain(q)
+	if f.page.skills.working {
+		t.Fatal("删除完成后 working 应清零")
+	}
+}

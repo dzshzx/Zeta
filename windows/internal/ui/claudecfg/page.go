@@ -88,6 +88,7 @@ type Page struct {
 	modelsPending bool            // 还在读设备的模型清单
 	working       bool            // 正在改新对话默认
 	idle          *int            // 这台主机的闲置超时（分钟），还没读到时是 nil
+	idleWorking   bool            // 正在改闲置超时
 	claude        claudeState
 
 	notice *notice
@@ -114,7 +115,7 @@ func New(opts Options) *Page {
 	if opts.OpenZip == nil {
 		opts.OpenZip = openZipDialog
 	}
-	return &Page{opts: opts, modelSource: ModelSourceHarness}
+	return &Page{opts: opts}
 }
 
 // Load 读这台的新对话默认（可能在那边的终端里改过）和闲置超时：打开设备页时调。读不到闲置超时（那边的 Zeta 服务比这个旧）时那一项灰着。
@@ -220,6 +221,13 @@ func (p *Page) push(v view) { p.stack = append(p.stack, v) }
 func (p *Page) back() {
 	if len(p.stack) > 0 {
 		p.stack = p.stack[:len(p.stack)-1]
+	}
+}
+
+// backIf 只在当前仍停在发起异步操作的同一页、同一轮打开时返回上一页，避免用户离开后晚到的回调退错页。
+func (p *Page) backIf(v view, same bool) {
+	if same && p.top() == v {
+		p.back()
 	}
 }
 

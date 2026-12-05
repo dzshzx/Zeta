@@ -163,7 +163,14 @@ func TestAgyHooksPage(t *testing.T) {
 	}
 	f.see("notify", "user · notify-send done")
 
-	f.clickButtonN(locales.CommonDelete(), 0)
+	f.press(locales.ClaudecfgEditItem("lint"))
+	f.typeIntoPlaceholder("timeout seconds (optional)", "45")
+	f.click(locales.CommonSave())
+	if m, p := a.last(t); m != "config.hooks.save" || p != `{"cwd":"","draft":{"originalName":"lint","name":"lint","scope":"user","enabled":false,"event":"PreToolUse","command":"npm run lint","timeout":45},"harness":"agy"}` {
+		t.Errorf("编辑：%s %s", m, p)
+	}
+
+	f.press(locales.ClaudecfgDeleteItem("lint"))
 	f.see(locales.CommonDelete(), "lint")
 	f.clickButtonN(locales.CommonDelete(), 0) // 确认框开着时只按得到它里面的按钮
 	if m, p := a.last(t); m != "config.hooks.delete" || p != `{"cwd":"","harness":"agy","name":"lint","scope":"user"}` {
@@ -171,6 +178,39 @@ func TestAgyHooksPage(t *testing.T) {
 	}
 	if f.tt.HasText("user · npm run lint") {
 		t.Errorf("删掉的还在：%q", f.tt.Texts())
+	}
+}
+
+// 钩子超时只接受留空或非负整数：非数字与负数禁用保存按钮，且直接调用 saveHook 也不会提交。
+func TestAgyHookTimeoutValidation(t *testing.T) {
+	a := &fakeAgy{}
+	f := newAgyFixture(t, a)
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
+	f.click(locales.ClaudecfgAgyHookAdd())
+	f.typeIntoPlaceholder("hook-name", "check")
+	f.typeIntoPlaceholder("command", "echo ok")
+
+	for _, bad := range []string{"abc", "-5", "12s"} {
+		f.page.hooks.timeoutIn = bad
+		f.tt.Frame()
+		btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave())
+		if !ok || !btn.Disabled {
+			t.Fatalf("非法超时 %q 时保存按钮应置灰：ok=%v disabled=%v", bad, ok, btn.Disabled)
+		}
+		f.page.saveHook()
+		if len(a.calls) != 0 {
+			t.Fatalf("非法超时 %q 不应提交：%v", bad, a.calls)
+		}
+	}
+
+	f.page.hooks.timeoutIn = ""
+	f.tt.Frame()
+	if btn, ok := f.tt.AccessByRole(ui.RoleButton, locales.CommonSave()); !ok || btn.Disabled {
+		t.Fatalf("留空超时时保存按钮应可用：ok=%v disabled=%v", ok, btn.Disabled)
+	}
+	f.click(locales.CommonSave())
+	if m, p := a.last(t); m != "config.hooks.save" || p != `{"cwd":"","draft":{"name":"check","scope":"user","enabled":true,"event":"PreToolUse","command":"echo ok"},"harness":"agy"}` {
+		t.Errorf("留空超时保存：%s %s", m, p)
 	}
 }
 
@@ -194,7 +234,7 @@ func TestAgyPluginsPage(t *testing.T) {
 	}
 	f.see("lint-kit")
 
-	f.clickButtonN(locales.CommonDelete(), 0)
+	f.press(locales.ClaudecfgDeleteItem("acme"))
 	f.see(locales.ClaudecfgAgyPluginUninstall())
 	f.clickButtonN(locales.CommonDelete(), 0)
 	if m, p := a.last(t); m != "config.plugins.uninstall" || p != `{"harness":"agy","name":"acme"}` {

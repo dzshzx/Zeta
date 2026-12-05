@@ -257,3 +257,47 @@ func TestDeviceCwdPreviews(t *testing.T) {
 		}
 	}
 }
+
+// 改名与信任新指纹都应基于 hub 中最新的主机信息做局部修改，不拿帧初旧副本覆盖并发改动。
+func TestDeviceRenameAndTrustFingerprintPreserveConcurrentEdits(t *testing.T) {
+	f := newFixture(t)
+	x := f.withHosts(t, "box")[0]
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.tt.Frame()
+
+	// 1. 打开改名对话框，并在提交前经 hub 更新 DefaultCwd
+	f.click(t, "自定义设备名")
+	f.app.edit.name = "新机器"
+	f.tt.Frame()
+	cur, ok := f.hub.Host(x.ID)
+	if !ok {
+		t.Fatal("找不到主机")
+	}
+	cur.DefaultCwd = "/srv/updated-1"
+	if err := f.hub.UpdateHost(cur); err != nil {
+		t.Fatal(err)
+	}
+	f.clickButton(t, "确定", 0)
+	f.tt.Frame()
+	got, _ := f.hub.Host(x.ID)
+	if got.CustomName != "新机器" || got.DefaultCwd != "/srv/updated-1" {
+		t.Fatalf("改名后主机信息被旧副本覆盖：CustomName=%q DefaultCwd=%q", got.CustomName, got.DefaultCwd)
+	}
+
+	// 2. 打开信任新指纹确认框，并在提交前经 hub 更新 DefaultCwd
+	f.app.edit.changedKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000"
+	f.app.edit.trusting = true
+	f.tt.Frame()
+	cur, _ = f.hub.Host(x.ID)
+	cur.DefaultCwd = "/srv/updated-2"
+	if err := f.hub.UpdateHost(cur); err != nil {
+		t.Fatal(err)
+	}
+	f.clickButton(t, "信任新指纹", 0)
+	f.tt.Frame()
+	got, _ = f.hub.Host(x.ID)
+	if got.HostKey != "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINewTestKeyForDeviceFingerprintCheck000" || got.DefaultCwd != "/srv/updated-2" {
+		t.Fatalf("信任新指纹后主机信息被旧副本覆盖：HostKey=%q DefaultCwd=%q", got.HostKey, got.DefaultCwd)
+	}
+}
