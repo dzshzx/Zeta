@@ -39,7 +39,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"occupant":        raw(c.occupantView()),
 		"tasks":           raw(nonNilSlice(c.tasks.Tasks())),
 		"queued":          raw(queued),
-		"steering":        raw(c.steering),
+		"steering":        raw(c.steeringUUID != ""),
 		"prompts":         raw(nonNilSlice(c.prompts)),
 		"recalled":        raw(recalled),
 		"model":           raw(c.model),

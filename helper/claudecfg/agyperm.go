@@ -7,8 +7,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// Antigravity CLI 权限引擎使用 action(target) 资源动作语法，合法动作集合见官方 settings.json Schema 与 permissions 文档。
-var agyPermActions = []string{
+// AgyPermActions 是 Antigravity CLI 权限引擎支持的 action(target) 动作集合，见官方 settings.json Schema 与 permissions 文档。
+var AgyPermActions = []string{
 	"command", "read_file", "write_file", "read_url",
 	"execute_url", "download_url", "unsandboxed", "mcp",
 }
@@ -25,7 +25,7 @@ func parseAgyRule(rule string) agyParsedRule {
 		return agyParsedRule{malformed: true}
 	}
 	action := rule[:open]
-	if !slices.Contains(agyPermActions, action) {
+	if !slices.Contains(AgyPermActions, action) {
 		return agyParsedRule{malformed: true}
 	}
 	target := rule[open+1 : len(rule)-1]
@@ -116,7 +116,7 @@ func agyMcpToolState(rs Rules, server, tool string) ToolState {
 }
 
 func normalizeAgyToolTarget(tool string) (canonical string, match func(string) bool) {
-	if slices.Contains(agyPermActions, tool) {
+	if slices.Contains(AgyPermActions, tool) {
 		canonical = agyWholeRule(tool)
 		return canonical, func(rule string) bool {
 			p := parseAgyRule(rule)

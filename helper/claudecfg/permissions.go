@@ -69,21 +69,35 @@ func (p parsedRule) whole() bool {
 	return !p.malformed && (!p.hasContent || p.content == "" || p.content == "*")
 }
 
+var rulePatternUnescaper = strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`)
+
+// SplitRulePattern 按工具权限规则语法拆解 `Tool` 或 `Tool(pattern)`：找第一个未转义的 `(` 与最后一个未转义的 `)`，
+// 要求 `)` 在末尾且工具名内不含括号。括号未配对或格式非法时返回 ok=false。
+func SplitRulePattern(rule string) (name, pattern string, hasPattern, ok bool) {
+	if rule == "" {
+		return "", "", false, false
+	}
+	if !strings.ContainsAny(rule, "()") {
+		return rule, "", false, true
+	}
+	open, closeIdx := firstUnescaped(rule, '('), lastUnescaped(rule, ')')
+	if open < 0 && closeIdx < 0 {
+		return rule, "", false, true
+	}
+	if open <= 0 || closeIdx <= open || closeIdx != len(rule)-1 || strings.ContainsAny(rule[:open], "()") {
+		return "", "", false, false
+	}
+	content := rulePatternUnescaper.Replace(rule[open+1 : closeIdx])
+	return rule[:open], content, true, true
+}
+
 // parseRule 和 Claude Code 一样拆：第一个没转义的 ( 和最后一个没转义的 )，) 要在末尾，工具名里不能再有括号。
 func parseRule(rule string) parsedRule {
-	if !strings.ContainsAny(rule, "()") {
-		return parsedRule{tool: canonicalTool(rule)}
-	}
-	open, close := firstUnescaped(rule, '('), lastUnescaped(rule, ')')
-	if open < 0 && close < 0 {
-		return parsedRule{tool: canonicalTool(rule)}
-	}
-	if open <= 0 || close <= open || close != len(rule)-1 || strings.ContainsAny(rule[:open], "()") {
+	name, content, hasPattern, ok := SplitRulePattern(rule)
+	if !ok {
 		return parsedRule{tool: rule, malformed: true}
 	}
-	content := rule[open+1 : close]
-	content = strings.NewReplacer(`\(`, "(", `\)`, ")", `\\`, `\`).Replace(content)
-	return parsedRule{tool: canonicalTool(rule[:open]), content: content, hasContent: true}
+	return parsedRule{tool: canonicalTool(name), content: content, hasContent: hasPattern}
 }
 
 func escapedAt(s string, i int) bool {

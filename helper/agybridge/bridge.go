@@ -174,8 +174,8 @@ type bridge struct {
 	subagentLabels      map[string]string
 	asyncWatchRunning   bool
 	asyncPollInterval   time.Duration
-	deniedTools         []string
-	allowedTools        []string
+	deniedTools         []permRule
+	allowedTools        []permRule
 
 	promptSeq int
 	prompts   []*pendingPrompt
@@ -1144,8 +1144,8 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				if b.mcp != nil {
 					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
 				}
-				b.deniedTools = extractNonEmptyRules(p.Deny)
-				b.allowedTools = extractNonEmptyRules(p.Allow)
+				b.deniedTools = parsePermRules(p.Deny)
+				b.allowedTools = parsePermRules(p.Allow)
 			}
 		}
 	}
@@ -1212,16 +1212,6 @@ func extractDeniedPhoneTools(rules []string) []string {
 		}
 	}
 	return denied
-}
-
-func extractNonEmptyRules(rules []string) []string {
-	var out []string
-	for _, r := range rules {
-		if r = strings.TrimSpace(r); r != "" {
-			out = append(out, r)
-		}
-	}
-	return out
 }
 
 func (b *bridge) controlInterrupt(reqID string, sendNow bool, msgUUID string) {
@@ -1303,44 +1293,7 @@ func (b *bridge) startSteeringTurnLocked(reqID string, q queuedPrompt) {
 	}
 	b.activeTurn = t
 	b.inFlightTurns++
-	go b.runSteeringTurn(t)
-}
-
-func (b *bridge) runSteeringTurn(t *turnState) {
-	defer func() {
-		b.postToLoop(func() { b.releaseTurnLocked(t) })
-	}()
-	if !b.waitConfigBarrier(t.q.waitCh) {
-		return
-	}
-	var (
-		sid       string
-		notes     []string
-		cancelled bool
-	)
-	if !b.runOnLoop(func() {
-		b.prompted = true
-		sid = b.sessionID
-		t.sid = sid
-		notes = b.contextNotes
-		b.contextNotes = nil
-		if b.hasQueuedClear() {
-			cancelled = true
-		}
-	}) {
-		return
-	}
-	if cancelled {
-		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil)
-		return
-	}
-	blocks := prependPromptContext(t.q.blocks, notes, "")
-	b.savePromptImages(sid, t.q.blocks)
-	resRaw, err := b.acp.call("session/prompt", map[string]any{
-		"sessionId": sid,
-		"prompt":    blocks,
-	})
-	b.completePromptTurn(t, resRaw, err)
+	go b.runConcurrentPromptTurn(t)
 }
 
 func (b *bridge) controlRename(reqID, title string) {
@@ -1515,7 +1468,7 @@ func (b *bridge) startPreemptingTurnLocked(q queuedPrompt) {
 	b.activeTurn = t
 	b.pendingTurn = t
 	b.inFlightTurns++
-	go b.runPreemptingTurn(t)
+	go b.runConcurrentPromptTurn(t)
 }
 
 func (b *bridge) releaseTurnLocked(t *turnState) {
@@ -1581,13 +1534,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		if t.seq > 1 || b.supportsAppendSystemPrompt {
 			sysPrompt = ""
 		}
-		b.emit(b.withModeFields(map[string]any{
-			"type":         "system",
-			"subtype":      "init",
-			"session_id":   sid,
-			"model":        model,
-			"capabilities": bridgeCapabilities,
-		}))
+		b.emitSystemInitLocked(sid, model)
 		if b.hasQueuedClear() {
 			t.finished = true
 			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, b.now().Sub(t.start).Milliseconds())
@@ -1608,9 +1555,8 @@ func (b *bridge) runPromptTurn(t *turnState) {
 	b.completePromptTurn(t, resRaw, err)
 }
 
-// runPreemptingTurn 在 swarm 等待期间并发发出新的 session/prompt 抢占前轮；
-// 对外事件（started / init / curStream 切换）推迟到前轮收尾之后再发出，保证时间线有序。
-func (b *bridge) runPreemptingTurn(t *turnState) {
+// runConcurrentPromptTurn 并发发出新的 session/prompt（用于运行中 steering 交棒或 swarm 等待期间抢占前轮）。
+func (b *bridge) runConcurrentPromptTurn(t *turnState) {
 	defer func() {
 		b.postToLoop(func() { b.releaseTurnLocked(t) })
 	}()
@@ -1779,13 +1725,7 @@ func (b *bridge) activatePendingTurnLocked() {
 	if next.q.uuid != "" {
 		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": next.q.uuid, "state": "started"})
 	}
-	b.emit(b.withModeFields(map[string]any{
-		"type":         "system",
-		"subtype":      "init",
-		"session_id":   cmp.Or(next.sid, b.sessionID),
-		"model":        b.currentModel,
-		"capabilities": bridgeCapabilities,
-	}))
+	b.emitSystemInitLocked(cmp.Or(next.sid, b.sessionID), b.currentModel)
 	b.curStream = next.stream
 	updates := b.pendingUpdates
 	b.pendingUpdates = nil
@@ -1959,15 +1899,19 @@ func (b *bridge) runClear(uuid string) {
 		newID := b.sessionID
 		curModel := cmp.Or(b.currentModel, model)
 		b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-		b.emit(b.withModeFields(map[string]any{
-			"type":         "system",
-			"subtype":      "init",
-			"session_id":   newID,
-			"model":        curModel,
-			"capabilities": bridgeCapabilities,
-		}))
+		b.emitSystemInitLocked(newID, curModel)
 		b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 	})
+}
+
+func (b *bridge) emitSystemInitLocked(sid, model string) {
+	b.emit(b.withModeFields(map[string]any{
+		"type":         "system",
+		"subtype":      "init",
+		"session_id":   sid,
+		"model":        model,
+		"capabilities": bridgeCapabilities,
+	}))
 }
 
 func (b *bridge) runBashCommand(uuid, command string) {

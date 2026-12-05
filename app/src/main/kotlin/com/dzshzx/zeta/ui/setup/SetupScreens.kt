@@ -668,18 +668,9 @@ private fun InstallBothLoginGroup(hub: ConversationHub, onOpenLogin: (String) ->
     PreferenceGroup(title = Strings.setupAccount()) {
         for (harness in InstallCli.Both.harnesses()) {
             item(key = harness) {
-                val account = hub.environment.account(harness)
-                val summary =
-                    when {
-                        account == null -> Strings.commonReading()
-                        account.loggedIn ->
-                            listOfNotNull(Strings.setupLoggedIn(), account.email)
-                                .joinToString(" · ")
-                        else -> Strings.setupNotLoggedIn()
-                    }
                 ArrowPreference(
                     title = Strings.chatSignIn(Harnesses.shortTitle(harness)),
-                    summary = summary,
+                    summary = cliAccountSummary(hub.environment.account(harness)),
                     onClick = { onOpenLogin(harness) },
                 )
             }

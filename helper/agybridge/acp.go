@@ -240,27 +240,24 @@ func (c *acpClient) callWithTimeout(method string, params any, timeout time.Dura
 		c.pendM.Unlock()
 		return nil, err
 	}
+	var timeoutCh <-chan time.Time
 	if timeout > 0 {
 		timer := time.NewTimer(timeout)
 		defer timer.Stop()
-		select {
-		case resp := <-ch:
-			if resp.Error != nil {
-				return nil, errors.New(resp.Error.Message)
-			}
-			return resp.Result, nil
-		case <-timer.C:
-			c.pendM.Lock()
-			delete(c.pending, key)
-			c.pendM.Unlock()
-			return nil, fmt.Errorf("agy acp %s timed out after %s", method, timeout)
+		timeoutCh = timer.C
+	}
+	select {
+	case resp := <-ch:
+		if resp.Error != nil {
+			return nil, errors.New(resp.Error.Message)
 		}
+		return resp.Result, nil
+	case <-timeoutCh:
+		c.pendM.Lock()
+		delete(c.pending, key)
+		c.pendM.Unlock()
+		return nil, fmt.Errorf("agy acp %s timed out after %s", method, timeout)
 	}
-	resp := <-ch
-	if resp.Error != nil {
-		return nil, errors.New(resp.Error.Message)
-	}
-	return resp.Result, nil
 }
 
 // ClientVersion 是握手时报给 agy 的客户端版本（zeta-helper 的版本），main 启动时设。

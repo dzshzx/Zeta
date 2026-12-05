@@ -5,18 +5,15 @@ struct SwarmOverviewSections: View {
     let board: SwarmPage
     @Binding var terminatedExpanded: Bool
 
-    private var entries: [SwarmRosterEntry] {
-        SwarmFormatting.roster(members: board.members, alerts: board.alerts)
-    }
-
     var body: some View {
+        let entries = SwarmFormatting.roster(members: board.members, alerts: board.alerts)
         if !board.alerts.isEmpty {
             alertsSection
         }
         if let plan = board.plan, plan.hasContent {
-            planSection(plan)
+            planSection(plan, entries: entries)
         }
-        membersSection
+        membersSection(entries: entries)
     }
 
     private var alertsSection: some View {
@@ -43,7 +40,7 @@ struct SwarmOverviewSections: View {
         }
     }
 
-    private func planSection(_ plan: SwarmPlan) -> some View {
+    private func planSection(_ plan: SwarmPlan, entries: [SwarmRosterEntry]) -> some View {
         let byName = Dictionary(
             entries.map { ($0.member.name.lowercased(), $0) },
             uniquingKeysWith: { first, _ in first })
@@ -83,7 +80,7 @@ struct SwarmOverviewSections: View {
         }
     }
 
-    private var membersSection: some View {
+    private func membersSection(entries: [SwarmRosterEntry]) -> some View {
         let sorted = entries.sorted { $0.member.sortRank < $1.member.sortRank }
         let active = sorted.filter { !$0.member.isTerminated }
         let terminated = sorted.filter(\.member.isTerminated)

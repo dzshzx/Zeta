@@ -80,22 +80,19 @@ func agyUserHooksPath(home string) string {
 	return agyConfigDir(home) + "/hooks.json"
 }
 
-func agyProjectHooksPath(cwd, home string) string {
+func agyProjectHooksPathForRoot(wsRoot string) string {
+	if wsRoot == "" {
+		return ""
+	}
+	return agyWorkspaceConfigPath(wsRoot, "hooks.json", false)
+}
+
+func agyHooksWorkspaceRoot(cwd, home string) string {
 	cwd = strings.TrimSpace(cwd)
 	if cwd == "" {
 		return ""
 	}
-	wsRoot := agyWorkspaceRoot(cwd, home)
-	if wsRoot == "" {
-		return ""
-	}
-	for _, dir := range agyWorkspaceConfigDirs {
-		p := filepath.Join(wsRoot, dir, "hooks.json")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
-	}
-	return filepath.Join(wsRoot, ".agents", "hooks.json")
+	return agyWorkspaceRoot(cwd, home)
 }
 
 // ReadHooks 按 harness 隔离读取钩子：Claude Code 读写 settings.json 的 hooks，Antigravity 聚合读取用户级、工作区级与已启用插件中的 hooks.json。
@@ -111,8 +108,12 @@ func (s *Store) ReadHooks(cwd string) (AgyHooksView, error) {
 }
 
 func (s *Store) agyReadHooks(cwd string) (AgyHooksView, error) {
+	return s.agyReadHooksForRoot(agyHooksWorkspaceRoot(cwd, s.Home()))
+}
+
+func (s *Store) agyReadHooksForRoot(wsRoot string) (AgyHooksView, error) {
 	userPath := agyUserHooksPath(s.home)
-	projectPath := agyProjectHooksPath(cwd, s.Home())
+	projectPath := agyProjectHooksPathForRoot(wsRoot)
 	out := AgyHooksView{
 		UserPath:    userPath,
 		ProjectPath: projectPath,
@@ -130,7 +131,7 @@ func (s *Store) agyReadHooks(cwd string) (AgyHooksView, error) {
 		}
 		out.Hooks = append(out.Hooks, projHooks...)
 	}
-	out.Hooks = append(out.Hooks, s.loadPluginHooks(cwd)...)
+	out.Hooks = append(out.Hooks, s.loadPluginHooks(wsRoot)...)
 	return out, nil
 }
 
@@ -147,7 +148,8 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 }
 
 func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksView, error) {
-	path, err := s.writableHooksPath(cwd, scope)
+	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
+	path, err := s.writableHooksPath(wsRoot, scope)
 	if err != nil {
 		return AgyHooksView{}, err
 	}
@@ -166,7 +168,7 @@ func (s *Store) agySetHookEnabled(cwd, scope, name string, enabled bool) (AgyHoo
 	if err != nil {
 		return AgyHooksView{}, err
 	}
-	return s.ReadHooks(cwd)
+	return s.agyReadHooksForRoot(wsRoot)
 }
 
 // SaveHook 按 harness 新建或更新 user 或 project 级钩子。
@@ -182,7 +184,8 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 }
 
 func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
-	path, err := s.writableHooksPath(cwd, draft.Scope)
+	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
+	path, err := s.writableHooksPath(wsRoot, draft.Scope)
 	if err != nil {
 		return AgyHooksView{}, err
 	}
@@ -210,7 +213,7 @@ func (s *Store) agySaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error
 	if err != nil {
 		return AgyHooksView{}, err
 	}
-	return s.ReadHooks(cwd)
+	return s.agyReadHooksForRoot(wsRoot)
 }
 
 // DeleteHook 按 harness 删除 user 或 project 级钩子。
@@ -226,7 +229,8 @@ func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 }
 
 func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
-	path, err := s.writableHooksPath(cwd, scope)
+	wsRoot := agyHooksWorkspaceRoot(cwd, s.Home())
+	path, err := s.writableHooksPath(wsRoot, scope)
 	if err != nil {
 		return AgyHooksView{}, err
 	}
@@ -241,15 +245,15 @@ func (s *Store) agyDeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 	if err != nil {
 		return AgyHooksView{}, err
 	}
-	return s.ReadHooks(cwd)
+	return s.agyReadHooksForRoot(wsRoot)
 }
 
-func (s *Store) writableHooksPath(cwd, scope string) (string, error) {
+func (s *Store) writableHooksPath(wsRoot, scope string) (string, error) {
 	switch strings.TrimSpace(scope) {
 	case "", "user":
 		return agyUserHooksPath(s.home), nil
 	case "project":
-		p := agyProjectHooksPath(cwd, s.Home())
+		p := agyProjectHooksPathForRoot(wsRoot)
 		if p == "" {
 			return "", locales.Err("cfgHookNoCwd")
 		}
@@ -259,13 +263,11 @@ func (s *Store) writableHooksPath(cwd, scope string) (string, error) {
 	}
 }
 
-func (s *Store) loadPluginHooks(cwd string) []AgyHookEntry {
+func (s *Store) loadPluginHooks(wsRoot string) []AgyHookEntry {
 	var out []AgyHookEntry
 	out = append(out, s.loadPluginHooksDir(filepath.Join(agyConfigDir(s.Home()), "plugins"), s.agyDisabledPlugins())...)
-	if strings.TrimSpace(cwd) != "" {
-		if wsRoot := agyWorkspaceRoot(cwd, s.Home()); wsRoot != "" {
-			out = append(out, s.loadPluginHooksDir(filepath.Join(wsRoot, ".agents", "plugins"), nil)...)
-		}
+	if wsRoot != "" {
+		out = append(out, s.loadPluginHooksDir(filepath.Join(wsRoot, ".agents", "plugins"), nil)...)
 	}
 	return out
 }

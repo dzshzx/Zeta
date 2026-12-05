@@ -227,14 +227,14 @@ func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 		return nil
 	}
 	input, _ := parseObject(data)
-	id, resumeCmd := sessionStartTarget(input)
-	if id == "" {
+	target := sessionStartTarget(input)
+	if target.id == "" {
 		return nil
 	}
-	if _, busy := e.releaseSession(id, 0); busy {
+	if _, busy := e.releaseSession(target.id, 0); busy {
 		msg := "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
-			"结束后重新运行 " + resumeCmd + "，Zeta 那边会自动退出。"
-		if resumeCmd == agyResumeCmd {
+			"结束后重新运行 " + target.resumeCmd + "，Zeta 那边会自动退出。"
+		if target.isAgy {
 			o.out(obj{"injectSteps": []obj{{"systemMessage": obj{"systemMessage": msg}}}})
 		} else {
 			o.out(obj{"systemMessage": msg})
@@ -243,12 +243,18 @@ func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 	return nil
 }
 
-func sessionStartTarget(input obj) (id, resumeCmd string) {
+type sessionStartInfo struct {
+	id        string
+	resumeCmd string
+	isAgy     bool
+}
+
+func sessionStartTarget(input obj) sessionStartInfo {
 	if sid := asString(input["session_id"]); sid != "" {
 		if !isSessionID(sid) || asString(input["source"]) != "resume" {
-			return "", ""
+			return sessionStartInfo{}
 		}
-		return sid, claudeResumeCmd
+		return sessionStartInfo{id: sid, resumeCmd: claudeResumeCmd}
 	}
 	cid := asString(input["conversationId"])
 	if cid == "" {
@@ -256,9 +262,9 @@ func sessionStartTarget(input obj) (id, resumeCmd string) {
 	}
 	src := asString(input["source"])
 	if !isSessionID(cid) || (src != "" && src != "resume") {
-		return "", ""
+		return sessionStartInfo{}
 	}
-	return cid, agyResumeCmd
+	return sessionStartInfo{id: cid, resumeCmd: agyResumeCmd, isAgy: true}
 }
 
 // ancestors 是进程 pid 往上的各级父进程（不含 pid 自己），按 /proc/<pid>/stat 的第 4 项一级级找到 1 为止。

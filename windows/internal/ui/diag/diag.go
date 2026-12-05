@@ -232,25 +232,21 @@ type debugGroup struct {
 
 // debugGroups 按工具把调试日志分组：带工具名时按 Claude Code、Antigravity 等顺序分拆，没有工具名（旧核心）或为空时保留单个通用分组。
 func debugGroups(files []coreapi.DiagFile) []debugGroup {
-	var all []coreapi.DiagFile
 	byHarness := map[string][]coreapi.DiagFile{}
 	var order []string
-	hasHarness := false
 	for _, f := range files {
 		if f.Kind != coreapi.DiagDebug {
 			continue
 		}
-		all = append(all, f)
 		if f.Harness != "" {
-			hasHarness = true
 			if _, ok := byHarness[f.Harness]; !ok {
 				order = append(order, f.Harness)
 			}
 		}
 		byHarness[f.Harness] = append(byHarness[f.Harness], f)
 	}
-	if !hasHarness {
-		return []debugGroup{{title: locales.DiagDebugGroup(), files: all}}
+	if len(order) == 0 {
+		return []debugGroup{{title: locales.DiagDebugGroup(), files: byHarness[""]}}
 	}
 	var out []debugGroup
 	added := map[string]bool{}

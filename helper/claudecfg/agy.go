@@ -230,8 +230,9 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 	}
 
 	projects := []MemoryProject{}
+	wsRules := ""
 	if wsRoot != "" && wsRoot != home {
-		wsRules := agyWorkspaceRulesDir(wsRoot)
+		wsRules = agyWorkspaceRulesDir(wsRoot)
 		projects = append(projects, MemoryProject{
 			Key:     wsRoot,
 			Label:   wsRoot,
@@ -266,7 +267,11 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 			m.Files = append(m.Files, memoryEntry(resolve(home, ".gemini/GEMINI.md"), size, head))
 		}
 	} else {
-		m.Dir = agyWorkspaceRulesDir(selected)
+		if selected == wsRoot && wsRules != "" {
+			m.Dir = wsRules
+		} else {
+			m.Dir = agyWorkspaceRulesDir(selected)
+		}
 		idx := s.workspaceInstructionsFile(selected)
 		m.Index = &idx
 		m.Files = listMarkdownEntries(m.Dir, "")
@@ -279,14 +284,18 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 	return m
 }
 
-func agyWorkspaceRulesDir(wsRoot string) string {
+func agyWorkspaceConfigPath(wsRoot, rel string, wantDir bool) string {
 	for _, dir := range agyWorkspaceConfigDirs {
-		p := wsRoot + "/" + dir + "/rules"
-		if st, err := os.Stat(p); err == nil && st.IsDir() {
+		p := filepath.Join(wsRoot, dir, rel)
+		if st, err := os.Stat(p); err == nil && (!wantDir || st.IsDir()) {
 			return p
 		}
 	}
-	return wsRoot + "/.agents/rules"
+	return filepath.Join(wsRoot, ".agents", rel)
+}
+
+func agyWorkspaceRulesDir(wsRoot string) string {
+	return agyWorkspaceConfigPath(wsRoot, "rules", true)
 }
 
 func agyWorkspaceRoot(cwd, home string) string {

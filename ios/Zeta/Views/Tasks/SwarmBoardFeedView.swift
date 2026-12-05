@@ -17,12 +17,13 @@ struct SwarmFeedSections: View {
     let onLocateSeq: (Int) -> Void
 
     private var memberChoices: [String] {
+        var seen = Set<String>()
         var names: [String] = []
-        for member in board.members where !member.name.isEmpty && !names.contains(member.name) {
+        for member in board.members where !member.name.isEmpty && seen.insert(member.name).inserted {
             names.append(member.name)
         }
         if names.isEmpty {
-            for msg in board.messages where !msg.agent.isEmpty && !names.contains(msg.agent) {
+            for msg in board.messages where !msg.agent.isEmpty && seen.insert(msg.agent).inserted {
                 names.append(msg.agent)
             }
         }

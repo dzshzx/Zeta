@@ -202,13 +202,13 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 }
 
 func TestAgySessionStartHookTarget(t *testing.T) {
-	id, cmd := sessionStartTarget(obj{"conversationId": agyParentID})
-	if id != agyParentID || cmd != "agy --conversation" {
-		t.Fatalf("conversationId 解析不对：%q %q", id, cmd)
+	got := sessionStartTarget(obj{"conversationId": agyParentID})
+	if got.id != agyParentID || got.resumeCmd != "agy --conversation" || !got.isAgy {
+		t.Fatalf("conversationId 解析不对：%+v", got)
 	}
-	id2, cmd2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
-	if id2 != claudeID || cmd2 != "claude --resume" {
-		t.Fatalf("session_id 解析不对：%q %q", id2, cmd2)
+	got2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
+	if got2.id != claudeID || got2.resumeCmd != "claude --resume" || got2.isAgy {
+		t.Fatalf("session_id 解析不对：%+v", got2)
 	}
 }
 

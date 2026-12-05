@@ -119,6 +119,8 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Effort = nil
 	c.spec.Choices.Mode = nil
 	c.spec.Choices.AllowAll = nil
+	c.spec.Choices.Agent = nil
+	c.spec.Choices.Sandbox = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
 	}
