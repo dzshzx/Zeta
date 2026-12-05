@@ -12,41 +12,6 @@
         },
         "status": "success",
         "result": "改好了",
-        "patch": {
-          "hunks": [
-            {
-              "lines": [
-                {
-                  "kind": "context",
-                  "text": "a",
-                  "old": 3,
-                  "new": 3
-                },
-                {
-                  "kind": "removed",
-                  "text": "b",
-                  "old": 4
-                },
-                {
-                  "kind": "added",
-                  "text": "c",
-                  "new": 4
-                },
-                {
-                  "kind": "added",
-                  "text": "d",
-                  "new": 5
-                },
-                {
-                  "kind": "context",
-                  "text": "e",
-                  "old": 5,
-                  "new": 6
-                }
-              ]
-            }
-          ]
-        },
         "diff": {
           "path": "/w/a.kt",
           "numbered": true,

@@ -221,7 +221,7 @@ func TestQuotaRefusedByCore(t *testing.T) {
 }
 
 func TestDraftRules(t *testing.T) {
-	d := NewRelayDraft()
+	d := NewRelayDraftFor("")
 	if d.Ready() || d.CanFetch() {
 		t.Fatalf("空草稿：%+v", d)
 	}
@@ -234,11 +234,11 @@ func TestDraftRules(t *testing.T) {
 		t.Fatal("填齐了")
 	}
 
-	e := EditRelayDraft(coreapi.Relay{Name: "cpa", BaseURL: "https://r.example.com", HasKey: true, KeyEditable: true})
+	e := EditRelayDraftFor("", coreapi.Relay{Name: "cpa", BaseURL: "https://r.example.com", HasKey: true, KeyEditable: true})
 	if !e.Ready() || !e.CanFetch() || e.Input().Key != "" {
 		t.Fatalf("编辑时密钥空着是不改：%+v", e.Input())
 	}
-	ro := EditRelayDraft(coreapi.Relay{Name: "mine", BaseURL: "https://m.example.com", HasKey: true})
+	ro := EditRelayDraftFor("", coreapi.Relay{Name: "mine", BaseURL: "https://m.example.com", HasKey: true})
 	ro.Key = testKey
 	if ro.Input().Key != "" {
 		t.Fatal("Zeta 改不了的密钥不该交")
@@ -248,7 +248,7 @@ func TestDraftRules(t *testing.T) {
 // 添加：交的参数照草稿（去掉首尾空白），做成后重读账号、调 saved；编辑：名字不变、密钥空着是不改。
 func TestSaveRelay(t *testing.T) {
 	f := relayFixture()
-	d := NewRelayDraft()
+	d := NewRelayDraftFor("")
 	d.Name, d.BaseURL, d.Key, d.Model = " new ", "https://n.example.com/ ", testKey, "claude-sonnet-4-5"
 	saved := 0
 	f.svc.SaveRelay(d, func() { saved++ })
@@ -266,7 +266,7 @@ func TestSaveRelay(t *testing.T) {
 		t.Fatalf("saved %d，%q，%+v", saved, f.svc.Problem(), st.Relays)
 	}
 
-	e := EditRelayDraft(f.serve.relays[0])
+	e := EditRelayDraftFor("", f.serve.relays[0])
 	e.Model = ""
 	f.svc.SaveRelay(e, nil)
 	f.loop.until(t, "保存", func() bool { return f.svc.Working() == "" })
@@ -279,7 +279,7 @@ func TestSaveRelay(t *testing.T) {
 // 没保存成：说原因（核心按语言写好的），不带密钥。
 func TestSaveRelayProblemHasNoKey(t *testing.T) {
 	f := relayFixture()
-	d := NewRelayDraft()
+	d := NewRelayDraftFor("")
 	d.Name, d.BaseURL, d.Key = "cpa", "https://x.example.com", testKey
 	saved := false
 	f.svc.SaveRelay(d, func() { saved = true })
@@ -313,7 +313,7 @@ func TestRemoveRelay(t *testing.T) {
 func TestFetchRelayModels(t *testing.T) {
 	f := relayFixture()
 	f.serve.models = []coreapi.RelayModel{{ID: "claude-sonnet-4-5", DisplayName: "Claude Sonnet 4.5"}, {ID: "gpt-5"}}
-	d := NewRelayDraft()
+	d := NewRelayDraftFor("")
 	d.Name, d.BaseURL, d.Key = "new", "https://n.example.com", testKey
 	f.svc.FetchRelayModels(d)
 	if !d.Loading() || d.CanFetch() {

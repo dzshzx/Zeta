@@ -169,7 +169,7 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 		t.Errorf("start: %v", err)
 	}
 	// 重新检查时看得到对方现在的公钥，等用户决定认不认
-	_, _, err := links.Probe(h.Target, "", h.HostKey, "true", 10*time.Second)
+	_, _, _, err := links.ProbeWithKey(h.Target, "", h.HostKey, "true", 10*time.Second)
 	changed = nil
 	if !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("probe: %v", err)
@@ -178,7 +178,7 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 
 func TestProbeTrustsAnyKeyAndReportsIt(t *testing.T) {
 	server, auth, h := device(t)
-	seen, r, err := NewLinks(auth, time.Minute).Probe(h.Target, "", "", "echo hi", 10*time.Second)
+	seen, _, r, err := NewLinks(auth, time.Minute).ProbeWithKey(h.Target, "", "", "echo hi", 10*time.Second)
 	if err != nil || r.Stdout != "hi\n" || seen != EncodeHostKey(server.HostKey.PublicKey()) {
 		t.Errorf("probe %v %+v", err, r)
 	}
@@ -187,7 +187,7 @@ func TestProbeTrustsAnyKeyAndReportsIt(t *testing.T) {
 func TestProbeTimesOut(t *testing.T) {
 	_, auth, h := device(t)
 	pidFile := filepath.Join(t.TempDir(), "pid")
-	_, r, err := NewLinks(auth, time.Minute).Probe(h.Target, "", "", "echo $$ > "+Quote(pidFile)+"; exec sleep 30", 200*time.Millisecond)
+	_, _, r, err := NewLinks(auth, time.Minute).ProbeWithKey(h.Target, "", "", "echo $$ > "+Quote(pidFile)+"; exec sleep 30", 200*time.Millisecond)
 	if err != nil || !r.TimedOut {
 		t.Errorf("probe %v %+v", err, r)
 	}

@@ -42,8 +42,6 @@ type Devices interface {
 	Keys() []string
 	// PrepareRetain 同步只留下 ids 这几台的直连连接并收集待关闭的经 Debian 目标，返回可在主循环外执行的关闭主连接函数。
 	PrepareRetain(ids []string, dropDebianTargets ...string) func()
-	// Retain 只留下 ids 这几台的连接，并一并关闭 dropDebianTargets 中不再保留的经 Debian OpenSSH 主连接。
-	Retain(ids []string, dropDebianTargets ...string)
 	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
 	DropAll(targets ...string)
 	// SetLocal 直接设置（nil 表示停用）本机 Debian 执行环境。

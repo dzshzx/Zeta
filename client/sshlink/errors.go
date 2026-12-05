@@ -121,6 +121,3 @@ var defaultFormats = map[Code]func(arg, detail string) string{
 
 // ConfigHint 是带 SSH 配置别名的地址写法提示（按当前界面语言出字）。
 func ConfigHint() string { return format(CodeBadConfigTarget, "", "") }
-
-// DirectHint 是直连地址的写法提示（按当前界面语言出字）。
-func DirectHint() string { return format(CodeBadDirectTarget, "", "") }

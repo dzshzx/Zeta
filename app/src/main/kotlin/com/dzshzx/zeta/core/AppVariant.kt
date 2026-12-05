@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.i18n.Strings
 
 /**
@@ -67,10 +68,9 @@ class AppVariant(val packageName: String) {
         const val LINUX_NAME_ENV = "ZETA_NAME"
 
         /**
-         * 正在运行的这个包。包名在构建时就定了（手机上是 build type 的 applicationIdSuffix），从 [AppPackage.current] 取， 不用等
-         * Context。
+         * 正在运行的这个包。包名在构建时就定了（手机上是 build type 的 applicationIdSuffix），从 [AppPackage] 取， 不用等 Context。
          */
-        val current: AppVariant by lazy { AppVariant(AppPackage.current.packageName) }
+        val current: AppVariant by lazy { AppVariant(AppPackage.packageName) }
 
         /** [packageName] 是不是 Zeta 的某个包（正式版或测试版）。 */
         fun isZetaPackage(packageName: String): Boolean =
@@ -78,22 +78,15 @@ class AppVariant(val packageName: String) {
     }
 }
 
-/** 正在运行的这个包，手机上是 [AndroidAppPackage]（见 [current]）。 */
-interface AppPackage {
+/** 正在运行的这个包（构建时定的 applicationId，测试版带 .dev）。 */
+object AppPackage {
     /** 包名：APK 的 applicationId。 */
-    val packageName: String
-
-    /** 本应用所在的 Android 用户的编号（[RootExec.androidUser]）。 */
-    val androidUser: Int
-        get() = 0
+    val packageName: String = BuildConfig.APPLICATION_ID
 
     /** 给人看的应用名（侧栏顶部）：和桌面图标的名字一样，测试版是「Zeta 测试」。 */
-    val appName: String
-        get() = "Zeta"
+    val appName: String = BuildConfig.APP_NAME
 
-    companion object {
-        val current: AppPackage by lazy {
-            AndroidAppPackage()
-        }
-    }
+    /** 本应用所在的 Android 用户的编号（[RootExec.androidUser]），uid 按 UserHandle.PER_USER_RANGE 分段。 */
+    val androidUser: Int
+        get() = android.os.Process.myUid() / 100_000
 }

@@ -64,7 +64,7 @@ open class PrefsListStore<T>(
 
     /** 从工具线程改的，到主线程上再取最新的那份：先后几次改动排队到达时不会拿旧的盖掉新的。 */
     private fun publish(list: List<T>) {
-        if (MainLoop.current.isMainThread()) observed = list
+        if (MainLoop.isMainThread()) observed = list
         else main.post { observed = synchronized(lock) { cache } ?: list }
     }
 }

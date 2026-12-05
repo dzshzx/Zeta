@@ -722,8 +722,7 @@ internal constructor(
                             ProcessHub.current = it
                             val actions = awaitingHub.toList()
                             awaitingHub.clear()
-                            if (actions.isNotEmpty())
-                                MainLoop.current.post { actions.forEach { it() } }
+                            if (actions.isNotEmpty()) MainLoop.post { actions.forEach { it() } }
                         }
                 }
 

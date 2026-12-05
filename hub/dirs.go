@@ -6,7 +6,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -14,9 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
-
-// dirListTimeout 是一次列远程文件夹最多等多久（与 dirCheckTimeout 一致）。
-const dirListTimeout = 20 * time.Second
 
 // NormalizeCwd 把输入的目录规整为绝对路径：~ 与 ~/ 展开为 home；不是绝对路径（或 home 无效）时返回 false。
 func NormalizeCwd(text, home string) (string, bool) {
@@ -132,19 +128,6 @@ func dirProblemFromCode(code, hostName, path string, err error) (dirpicker.Probl
 	default:
 		return dirpicker.ProblemError, locales.ErrorText(err)
 	}
-}
-
-// ListDirs 在后台列设备 id 上 rawPath 里的文件夹，完成后在主线程把结果交给 done。
-func (h *Hub) ListDirs(id, rawPath string, done func(dirpicker.ListResult)) {
-	lister := h.DirLister(id)
-	h.background(dirListTimeout, func(ctx context.Context) func() {
-		res := lister(ctx, rawPath)
-		return func() {
-			if done != nil {
-				done(res)
-			}
-		}
-	})
 }
 
 // DirCheck 取设备 id 的目录核对函数（与 DirLister 对称）：在主线程上获取，返回的函数在后台 goroutine 上调用，

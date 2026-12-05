@@ -53,13 +53,7 @@ func TestListDirsUnlistedDevice(t *testing.T) {
 		}, nil
 	}
 
-	var res dirpicker.ListResult
-	done := false
-	f.hub.ListDirs(bHost.ID, "~/work/", func(r dirpicker.ListResult) {
-		res = r
-		done = true
-	})
-	until("unlisted device listdirs", func() bool { return done })
+	res := f.hub.DirLister(bHost.ID)(context.Background(), "~/work/")
 
 	if gotHost != bHost.ID || gotPath != "/home/other/work" || !gotDirsOnly {
 		t.Fatalf("files.ls 参数不对：host=%q path=%q dirsOnly=%v", gotHost, gotPath, gotDirsOnly)

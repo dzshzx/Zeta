@@ -225,12 +225,7 @@ func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func(
 	return func() {}
 }
 
-// Retain 见 hub.Devices。
-func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
-	d.PrepareRetain(ids, dropDebianTargets...)()
-}
-
-// Retained 是上次 Retain 留下的。
+// Retained 是上次 PrepareRetain 留下的。
 func (d *Devices) Retained() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()

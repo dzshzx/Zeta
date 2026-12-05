@@ -247,6 +247,5 @@ object ImageStore {
         return json.parseToJsonElement(line) as? JsonObject
     }
 
-    private fun decode(bytes: ByteArray): ImageBitmap =
-        ImageCodec.current.decodeWithin(bytes, MAX_EDGE)
+    private fun decode(bytes: ByteArray): ImageBitmap = ImageCodec.decodeWithin(bytes, MAX_EDGE)
 }

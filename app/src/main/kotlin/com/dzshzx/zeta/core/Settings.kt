@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import android.content.SharedPreferences
 import android.view.Display
 import androidx.compose.runtime.mutableStateOf
 import com.dzshzx.zeta.BuildConfig
@@ -7,15 +8,15 @@ import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
 /**
- * Android 端独有的设置（存在 [PrefStore] 里，手机上是 SharedPreferences [FILE]）：Linux 环境、共享文件夹、
- * 手机工具与后台屏开关、数字助理、界面缩放、屏幕常亮和朗读等。 归属共用中枢的跨端设置（设备清单、主题、网络图、更新偏好、Claude 本地选项、排序、置顶、常用指令）均由 `zeta-hub`
- * 持久化在 `files/hub/zeta.json`；这里仅为 `dark` 保留一份冷启动首帧只读缓存（[darkThemeCache]）。
+ * Android 端独有的设置（存在 SharedPreferences [FILE] 里）：Linux 环境、共享文件夹、 手机工具与后台屏开关、数字助理、界面缩放、屏幕常亮和朗读等。
+ * 归属共用中枢的跨端设置（设备清单、主题、网络图、更新偏好、Claude 本地选项、排序、置顶、常用指令）均由 `zeta-hub` 持久化在 `files/hub/zeta.json`；这里仅为
+ * `dark` 保留一份冷启动首帧只读缓存（[darkThemeCache]）。
  *
  * 全进程一份（[shared]，手机上经 app 的 Settings.of(context) 取）。每一项都用 [pref] 声明，底下是一份
  * mutableStateOf：界面读了就跟着变，写了马上生效，哪个线程上读写都行。备份导入（[restore]）写完存储后各项按存下来的值重读，界面不用另外刷新。
  * 存成清单的几项（定时任务、通知触发）不在这里，见 [PrefsListStore]：它们要在锁里读改写，改完还有别的事要做。
  */
-class Settings(private val prefs: PrefStore, private val owner: Any) {
+class Settings(private val prefs: SharedPreferences, private val owner: Any) {
 
     /** 运行中 `zeta-hub` 需要的 Android 侧运行配置（`sharedFolders`、`localEnv`、`phoneTools`）变更回调。 */
     @Volatile private var runtimeConfigObserver: ((Set<String>) -> Unit)? = null
@@ -37,8 +38,8 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
      * 在读出、写入、重读后各调一次，给要把值交给别处的项用；[runtimeKey] 非空时，修改后通知运行中的 `zeta-hub`。
      */
     private inner class Pref<T>(
-        private val read: PrefStore.() -> T,
-        private val write: PrefStore.Editor.(T) -> Unit,
+        private val read: SharedPreferences.() -> T,
+        private val write: SharedPreferences.Editor.(T) -> Unit,
         private val commit: Boolean,
         private val onChange: (T) -> Unit,
         private val runtimeKey: String?,
@@ -63,8 +64,8 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
     }
 
     private fun <T> pref(
-        read: PrefStore.() -> T,
-        write: PrefStore.Editor.(T) -> Unit,
+        read: SharedPreferences.() -> T,
+        write: SharedPreferences.Editor.(T) -> Unit,
         commit: Boolean = false,
         onChange: (T) -> Unit = {},
         runtimeKey: String? = null,
@@ -243,7 +244,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
          * 本进程的那一份，属于 [owner]（手机上是 Application）：换了 owner 就换一份（单元测试里每个用例是新的 Application）。 第一次要或换了
          * owner 时用 [store] 打开存储。
          */
-        fun shared(owner: Any, store: () -> PrefStore): Settings {
+        fun shared(owner: Any, store: () -> SharedPreferences): Settings {
             shared
                 ?.takeIf { it.owner === owner }
                 ?.let {

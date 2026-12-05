@@ -198,11 +198,10 @@ private fun FolderAttachDialog(
 ) {
     val scope = rememberCoroutineScope()
     val browser = remember(opens) { AndroidFolderBrowser("/sdcard") }
-    val pickTree =
-        ChatPlatform.current.rememberFolderTreePicker { path ->
-            if (path == null) browser.error = Strings.composerPickerInternalOnly()
-            else browser.navigate(path)
-        }
+    val pickTree = ChatPlatform.rememberFolderTreePicker { path ->
+        if (path == null) browser.error = Strings.composerPickerInternalOnly()
+        else browser.navigate(path)
+    }
     val resolution = browser.resolution
     val idle = conversation.canRestart()
     ConfirmDialog(

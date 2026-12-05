@@ -119,8 +119,8 @@ type Step struct {
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图
 	// Patch：tool 是改文件的工具时 Claude Code 在结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号。
-	// 留给只认它的旧客户端（v0.7.32 及以前）；现在的客户端画 Diff。不再支持这些旧客户端时去掉它的 json 标签，留作 diffOf 的输入
-	Patch *Patch `json:"patch,omitempty"`
+	// 仅在核心内部作为 diffOf 的输入，不下发给客户端（客户端统一画 Diff）。
+	Patch *Patch `json:"-"`
 	// Diff：tool 是改文件的工具时客户端该怎么画它改了什么，核心算好的（diff.go 的 diffOf），客户端照着画、不认工具名；
 	// 名字、参数、结果变了跟着重算，没改成（failed）时没有
 	Diff *Diff `json:"diff,omitempty"`

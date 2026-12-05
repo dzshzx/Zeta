@@ -34,27 +34,15 @@ class ChatItemJsonTest {
         for (case in cases()) {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
             val again = JsonArray(recorded.map { chatItemJson(chatItemOf(it.jsonObject)) })
-            assertEquals(case.name, dropZero(withoutPatch(recorded)), dropZero(again))
+            assertEquals(case.name, dropZero(recorded), dropZero(again))
         }
-    }
-
-    /** 对照用例里还有核心下发的 `patch`：核心不再下发它时这里失败，连同 [withoutPatch] 和它的调用处一起删。 */
-    @Test
-    fun recordedItemsStillCarryPatch() {
-        assertTrue(
-            "对照用例里已经没有 patch：核心不再下发它了，删掉 withoutPatch",
-            cases().any {
-                val recorded = Json.parseToJsonElement(it.readText())
-                withoutPatch(recorded) != recorded
-            },
-        )
     }
 
     @Test
     fun readsTheGoFormWithZeroValuesLeftOut() {
         for (case in cases()) {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
-            val goForm = recorded.map { dropZero(withoutPatch(it)) as JsonObject }
+            val goForm = recorded.map { dropZero(it) as JsonObject }
             val read = goForm.map(::chatItemOf)
             // 比写出来的 JSON：InlineImage 不是 data class，条目本身按引用比
             assertEquals(case.name, goForm, read.map { dropZero(chatItemJson(it)) })
@@ -262,22 +250,6 @@ class ChatItemJsonTest {
                 .diff,
         )
     }
-
-    /** 核心推来的步骤去掉 `patch`：客户端不读它，写回去的 JSON 里也没有。 */
-    private fun withoutPatch(element: JsonElement): JsonElement =
-        when (element) {
-            is JsonObject ->
-                JsonObject(
-                    element
-                        .filterKeys {
-                            !(it == "patch" &&
-                                (element["kind"] as? JsonPrimitive)?.content == "tool")
-                        }
-                        .mapValues { (k, v) -> if (k == "input") v else withoutPatch(v) },
-                )
-            is JsonArray -> JsonArray(element.map(::withoutPatch))
-            else -> element
-        }
 
     /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数
