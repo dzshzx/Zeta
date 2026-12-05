@@ -447,7 +447,7 @@ func (s *Session) Stop() <-chan struct{} {
 	return done
 }
 
-// Leave 断开附着连接但保持托管进程继续在后台运行。已排队的消息在接上后会先写完再关闭连接。
+// Leave 断开附着连接但保持托管进程继续在后台运行。已接上时排队中的消息先写完再关闭连接，尚未接上时不再发送。
 func (s *Session) Leave() {
 	s.mu.Lock()
 	s.closed = true
