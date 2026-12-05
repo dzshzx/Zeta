@@ -40,16 +40,6 @@ func procStatFields(pid int) []string {
 	return strings.Fields(decodeString(data[i+1:]))
 }
 
-// readPid 读托管目录里记的进程号（pid、attach 文件）。
-func readPid(path string) (int, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return 0, false
-	}
-	pid, err := strconv.Atoi(strings.TrimSpace(decodeString(data)))
-	return pid, err == nil
-}
-
 // procArgv 是进程的命令行各段（按 NUL 分开，末尾那段通常是空的）。
 func procArgv(pid int) ([][]byte, bool) {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")

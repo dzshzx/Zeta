@@ -182,7 +182,7 @@ func newDaemon(home, name, dir, harness string, cfg DaemonConfig) (*daemon, erro
 	}
 
 	sockPath := filepath.Join(dir, SockFile)
-	ln, err := listenUnixSocket(sockPath)
+	ln, err := ListenUnixSocket(sockPath)
 	if err != nil {
 		child.Kill()
 		_ = outFile.Close()

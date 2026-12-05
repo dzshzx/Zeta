@@ -47,7 +47,7 @@ func startMockHost(t *testing.T, dir string, meta host.Meta, lines []string, onS
 	}
 	sockPath := filepath.Join(dir, host.SockFile)
 	_ = os.Remove(sockPath)
-	ln, err := net.Listen("unix", sockPath)
+	ln, err := host.ListenUnixSocket(sockPath)
 	if err != nil {
 		t.Fatal(err)
 	}
