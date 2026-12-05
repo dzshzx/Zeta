@@ -320,7 +320,7 @@ class HubConversationBridge(
         title: String,
         harness: String,
     ) {
-        val token = prepareOpen(conversation)
+        val token = prepareOpen(conversation) ?: return
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
         submitRpc(flushSettings = true) { client ->
             openChat(client, conversation, "open", params, token)
@@ -334,7 +334,7 @@ class HubConversationBridge(
         harness: String,
         onFailed: () -> Unit,
     ) {
-        val token = prepareOpen(conversation)
+        val token = prepareOpen(conversation) ?: return
         val params = HubConvParams.newParams(backend, cwd, harness)
         val fail = { main.post(onFailed) }
         submitRpc(flushSettings = true, onUnavailable = fail) { client ->
@@ -347,18 +347,18 @@ class HubConversationBridge(
     }
 
     override fun fork(child: Conversation, last: String) {
-        val token = prepareOpen(child)
+        val token = prepareOpen(child) ?: return
         val params = buildJsonObject { put("last", last) }
         submitRpc(flushSettings = true) { client -> openChat(client, child, "fork", params, token) }
     }
 
     override fun closeCurrent() {
-        closeCurrentTarget()
+        if (!closeCurrentTarget()) return
         submitRpc { client -> client.call("close") }
     }
 
     override fun endCurrent() {
-        closeCurrentTarget()
+        if (!closeCurrentTarget()) return
         submitRpc { client ->
             runCatching { client.call("chat.end") }
             client.call("close")
@@ -1162,10 +1162,14 @@ class HubConversationBridge(
         conv.coreSwarmBoard(page)
     }
 
-    private fun prepareOpen(conversation: Conversation): Long =
+    private fun prepareOpen(conversation: Conversation): Long? =
         synchronized(mapLock) {
-            activeChatTarget = conversation
-            (++nextOpenSeq).also { pendingOpenIds[conversation] = it }
+            if (conversation !== hub.current) {
+                null
+            } else {
+                activeChatTarget = conversation
+                (++nextOpenSeq).also { pendingOpenIds[conversation] = it }
+            }
         }
 
     private fun beginOpenToken(conversation: Conversation): Long =
@@ -1186,7 +1190,9 @@ class HubConversationBridge(
     ) {
         val ready =
             synchronized(mapLock) {
-                if (pendingOpenIds[conversation] != token) {
+                if (conversation !== hub.current || pendingOpenIds[conversation] != token) {
+                    if (pendingOpenIds[conversation] == token) pendingOpenIds.remove(conversation)
+                    if (activeChatTarget === conversation) activeChatTarget = null
                     false
                 } else {
                     activeChatTarget = conversation
@@ -1220,19 +1226,24 @@ class HubConversationBridge(
         if (isLiveWatched(conversation)) scheduleLiveWatchSync()
     }
 
-    private fun closeCurrentTarget() {
-        val target =
+    private fun closeCurrentTarget(): Boolean {
+        val current = hub.current
+        val closed =
             synchronized(mapLock) {
-                activeChatTarget.also {
+                if (activeChatTarget !== current) {
+                    false
+                } else {
                     activeChatTarget = null
-                    if (it != null) pendingOpenIds.remove(it)
-                    if (it != null && watchedSwarm === it) {
+                    pendingOpenIds.remove(current)
+                    if (watchedSwarm === current) {
                         watchedSwarm = null
                         watchedSwarmMember = ""
                     }
+                    true
                 }
             }
-        target?.let(::unregisterConv)
+        if (closed) unregisterConv(current)
+        return closed
     }
 
     /**
@@ -1305,8 +1316,7 @@ class HubConversationBridge(
         }
     }
 
-    private fun isForeground(conversation: Conversation): Boolean =
-        conversation === activeChatTarget || conversation === hub.current
+    private fun isForeground(conversation: Conversation): Boolean = conversation === hub.current
 
     private fun registerConvId(convId: String, conversation: Conversation) {
         if (convId.isEmpty()) return
