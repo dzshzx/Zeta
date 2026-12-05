@@ -4072,7 +4072,7 @@
   "@coreHostOffNote": {
     "description": "「连接」关着的远程设备现在怎样：设备页开关下的说明、聊天页已断开的说明。 ¦"
   },
-  "coreHostNoClaude": "该设备上未找到 claude 或 agy（登录 shell 的 PATH 与 ~/.local/bin 中均不存在）",
+  "coreHostNoClaude": "该设备上未找到 claude、agy 或 codex（登录 shell 的 PATH 与 ~/.local/bin 中均不存在）",
   "@coreHostNoClaude": {
     "description": "检查远程设备时没找到 claude。 ¦"
   },
@@ -4592,7 +4592,7 @@
   "@setupInstallDebian": {
     "description": "Linux 环境页的安装入口和安装向导页的标题。"
   },
-  "setupInstallPitch": "含常用工具与 Claude Code 或 Antigravity CLI，约占 1 GB",
+  "setupInstallPitch": "含常用工具与 Claude Code、Antigravity CLI 或 Codex CLI，约占 1 GB",
   "@setupInstallPitch": {
     "description": "Linux 环境页安装入口的说明。"
   },
@@ -4820,7 +4820,7 @@
   "@setupInstallPrepare": {
     "description": "安装向导第一组的标题。"
   },
-  "setupInstallPrepareFooter": "先下载约 35 MB 的基础系统，再联网安装常用工具与 Claude Code 或 Antigravity CLI，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。",
+  "setupInstallPrepareFooter": "先下载约 35 MB 的基础系统，再联网安装常用工具与所选 CLI 工具，安装完成后约占 1 GB。过程需几分钟，可切至后台运行。",
   "@setupInstallPrepareFooter": {
     "description": "安装向导「准备」一组下面的说明。"
   },
@@ -6430,11 +6430,11 @@
   "@setupToolPermNoToolsWarning": {
     "description": "关闭全部内置工具时确认框说明的最后一段。"
   },
-  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooter": "远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
   "@setupRemoteAddFooter": {
     "description": "添加远程设备页「加设备」一组下面的说明：那台设备要什么，对话在哪儿跑。两种连法的区别写在输入地址对话框里。"
   },
-  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code 或 Antigravity CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
+  "setupRemoteAddFooterDirect": "手机上没有可用的 Debian，只能用 Zeta 直连：先把下方公钥加到远程设备，再输入地址。远程设备须为 arm64 或 x86-64 的 Linux，并已装好 Claude Code、Antigravity CLI 或 Codex CLI。对话在远程设备上运行，手机断网或关掉 Zeta 也会继续，重新连上后接着看。",
   "@setupRemoteAddFooterDirect": {
     "description": "添加远程设备页「加设备」一组下面的说明（手机上没有 Debian 时，代替 setupRemoteAddFooter）。"
   },
@@ -8671,7 +8671,7 @@
   "@settingsHostConfigFooter": {
     "description": "设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。"
   },
-  "settingsHostLinuxFooter": "手机端的 Claude Code 或 Antigravity CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。",
+  "settingsHostLinuxFooter": "手机端的 Claude Code、Antigravity CLI 或 Codex CLI 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及它们的版本和登录状态。",
   "@settingsHostLinuxFooter": {
     "description": "手机的设备页「设备」一组下面的说明。"
   },
@@ -11064,7 +11064,11 @@
   "@aboutCreditAntigravity": {
     "description": "鸣谢页里 Antigravity CLI 一行的介绍。"
   },
-  "aboutUnofficial": "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google 没有关联。",
+  "aboutCreditCodex": "OpenAI 的编程代理，Zeta 可接入",
+  "@aboutCreditCodex": {
+    "description": "鸣谢页里 Codex CLI 一行的介绍。"
+  },
+  "aboutUnofficial": "Claude 是 Anthropic 的商标，Google 与 Antigravity 是 Google 的商标，OpenAI 与 Codex 是 OpenAI 的商标。Zeta 是个人维护的非官方项目，与 Anthropic、Google、OpenAI 没有关联。",
   "@aboutUnofficial": {
     "description": "「关于」一组和鸣谢页下面的非官方声明。"
   },
@@ -11865,6 +11869,10 @@
   "@coreInstallAgy": {
     "description": "安装向导里安装 Antigravity CLI 那一步的标题。"
   },
+  "coreInstallCodex": "安装 Codex CLI",
+  "@coreInstallCodex": {
+    "description": "安装向导里安装 Codex CLI 那一步的标题。"
+  },
   "coreMaintainInstallClaude": "安装 Claude Code",
   "@coreMaintainInstallClaude": {
     "description": "在已有 Linux 环境里补装 Claude Code 时的维护卡片标题。"
@@ -11873,15 +11881,23 @@
   "@coreMaintainInstallAgy": {
     "description": "在已有 Linux 环境里安装 Antigravity CLI 时的维护卡片标题。"
   },
+  "coreMaintainInstallCodex": "安装 Codex CLI",
+  "@coreMaintainInstallCodex": {
+    "description": "在已有 Linux 环境里安装 Codex CLI 时的维护卡片标题。"
+  },
   "coreMaintainUpdateAgy": "更新 Antigravity CLI",
   "@coreMaintainUpdateAgy": {
     "description": "在 Linux 环境里更新 Antigravity CLI 时的维护卡片标题。"
   },
+  "coreMaintainUpdateCodex": "更新 Codex CLI",
+  "@coreMaintainUpdateCodex": {
+    "description": "在 Linux 环境里更新 Codex CLI 时的维护卡片标题。"
+  },
   "setupInstallCli": "命令行工具",
   "@setupInstallCli": {
-    "description": "安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装的一行标题。"
+    "description": "安装向导里选择安装 Claude Code、Antigravity CLI、Codex CLI 或全部安装的一行标题。"
   },
-  "setupInstallCliSummary": "安装后也可在「Linux 环境」中补装另一个",
+  "setupInstallCliSummary": "安装后也可在「Linux 环境」中补装其他工具",
   "@setupInstallCliSummary": {
     "description": "安装向导命令行工具选择行下面的小字说明。"
   },
@@ -11889,13 +11905,13 @@
   "@setupInstallCliInstalling": {
     "description": "安装向导命令行工具选择行在安装进行中、不能再选时的说明。"
   },
-  "setupInstallCliInstalled": "已安装，可在「Linux 环境」中补装另一个",
+  "setupInstallCliInstalled": "已安装，可在「Linux 环境」中补装其他工具",
   "@setupInstallCliInstalled": {
     "description": "安装向导命令行工具选择行在装好后、不能再选时的说明。"
   },
-  "setupInstallCliBoth": "两者都装",
+  "setupInstallCliBoth": "全部安装",
   "@setupInstallCliBoth": {
-    "description": "安装向导同时安装 Claude Code 与 Antigravity CLI 的选项。"
+    "description": "安装向导同时安装全部命令行工具的选项。"
   },
   "setupInstallNow": "安装",
   "@setupInstallNow": {

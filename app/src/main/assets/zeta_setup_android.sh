@@ -34,6 +34,7 @@ status)
     echo "user=$name:$uid:$gid:$home"
     { [ -e "$R$home/.local/bin/claude" ] || [ -L "$R$home/.local/bin/claude" ]; } && echo "claude=1" || echo "claude=0"
     { [ -e "$R$home/.local/bin/agy" ] || [ -L "$R$home/.local/bin/agy" ] || [ -x "$R/usr/local/bin/agy" ] || [ -x "$R/usr/bin/agy" ]; } && echo "agy=1" || echo "agy=0"
+    { [ -e "$R$home/.local/bin/codex" ] || [ -L "$R$home/.local/bin/codex" ] || [ -x "$R/usr/local/bin/codex" ] || [ -x "$R/usr/bin/codex" ]; } && echo "codex=1" || echo "codex=0"
     break
   done < "$R/etc/passwd"
   ;;

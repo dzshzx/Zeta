@@ -1616,7 +1616,14 @@ private fun RowScope.SessionRowText(
     }
 }
 
-/** 行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，活跃会话右下角带绿色活态点。 */
+private fun harnessIcon(harness: String): ImageVector =
+    when (Harnesses.normalize(harness)) {
+        Harnesses.AGY -> ZetaIcons.HarnessAgy
+        Harnesses.CODEX -> ZetaIcons.HarnessCodex
+        else -> ZetaIcons.HarnessClaude
+    }
+
+/** 行首固定宽度的工具图标：各工具对等标出，活跃会话右下角带绿色活态点。 */
 @Composable
 private fun SessionHarnessMark(
     harness: String,
@@ -1625,7 +1632,6 @@ private fun SessionHarnessMark(
     ringColor: Color,
 ) {
     val colors = MiuixTheme.colorScheme
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
     val iconTint =
         when {
             !live -> colors.onSurfaceVariantActions
@@ -1634,7 +1640,7 @@ private fun SessionHarnessMark(
         }
     Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
         Icon(
-            imageVector = if (isAgy) ZetaIcons.HarnessAgy else ZetaIcons.HarnessClaude,
+            imageVector = harnessIcon(harness),
             contentDescription = Harnesses.title(harness),
             modifier = Modifier.size(18.dp),
             tint = iconTint,

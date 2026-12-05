@@ -468,6 +468,7 @@ internal constructor(
                 key = probe.matchedKey,
                 claude = probe.claude,
                 agy = probe.agy,
+                codex = probe.codex,
                 system = probe.system,
             )
         }

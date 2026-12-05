@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -150,7 +151,7 @@ class DebianDirectSwitchTest : ShotTest() {
 
         fun chooseDirect() {
             settle()
-            compose.onNode(hasScrollToKeyAction()).performScrollToKey("host")
+            compose.onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("host")
             settle()
             compose.onNodeWithText(Strings.setupRemoteVia()).performClick()
             settle()

@@ -135,6 +135,30 @@ internal fun AgyGroup(
     )
 }
 
+/** Linux 环境页的「Codex CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
+@Composable
+internal fun CodexGroup(
+    hub: ConversationHub,
+    health: EnvHealth?,
+    maintenanceRunning: Boolean,
+    onOpenLogin: (String) -> Unit,
+    onLogout: (String) -> Unit,
+) {
+    val harness = Harnesses.CODEX
+    CliEnvGroup(
+        title = Harnesses.cliName(harness),
+        version = health?.codex,
+        missing = health != null && health.codex.isBlank(),
+        account = hub.environment.account(harness),
+        maintenanceRunning = maintenanceRunning,
+        updateEnabled = !maintenanceRunning && health != null,
+        onInstall = hub.environment::installCodex,
+        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateCodex()) },
+        onOpenLogin = { onOpenLogin(harness) },
+        onLogout = { onLogout(harness) },
+    )
+}
+
 internal fun cliAccountSummary(account: AccountStatus?): String =
     when {
         account == null -> Strings.commonReading()

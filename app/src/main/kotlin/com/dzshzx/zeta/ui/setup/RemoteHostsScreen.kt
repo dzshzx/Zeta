@@ -405,7 +405,7 @@ private fun SshConfigHostsScreen(
 }
 
 fun probeSummary(probe: RemoteHosts.Probe.Ok): String =
-    RemoteHosts.probeSummary(probe.claude, probe.agy, probe.system)
+    RemoteHosts.probeSummary(probe.claude, probe.agy, probe.system, probe.codex)
 
 /**
  * 设置 › 一台远程主机：上面是 [claude]（这台上新对话的默认值、Claude Code 自己的配置，见

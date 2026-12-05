@@ -421,6 +421,17 @@ object ZetaIcons {
         }
     }
 
+    /** Codex 工具标识。 */
+    val HarnessCodex: ImageVector by lazy {
+        icon {
+            line(
+                "M7.5 4.5h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3Z",
+            )
+            line("M8.5 9.5L11.5 12L8.5 14.5")
+            line("M13 14.5H16")
+        }
+    }
+
     /** 自动折行：文本自动折行与取消折行切换。 */
     val WrapText: ImageVector by lazy {
         icon {

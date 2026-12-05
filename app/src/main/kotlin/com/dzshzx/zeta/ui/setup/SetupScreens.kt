@@ -371,6 +371,9 @@ private fun LazyListScope.readyItems(
     item(key = "agy") {
         AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
+    item(key = "codex") {
+        CodexGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
+    }
 }
 
 /** 「体检」一组：检查环境的结果和修复。 */

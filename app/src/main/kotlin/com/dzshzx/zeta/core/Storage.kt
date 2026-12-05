@@ -23,6 +23,7 @@ enum class StorageGroup(val harness: String? = null) {
     Zeta,
     Claude(Harnesses.CLAUDE),
     Agy(Harnesses.AGY),
+    Codex(Harnesses.CODEX),
     Debian;
 
     /** 存储页上的组名。 */

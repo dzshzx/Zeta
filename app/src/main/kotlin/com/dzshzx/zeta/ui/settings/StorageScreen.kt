@@ -317,6 +317,13 @@ internal fun StoragePage(
                 kindItems(StorageGroup.Agy, view, onAsk)
             }
         }
+        if (StorageGroup.Codex.kinds().isNotEmpty()) {
+            item(key = "codex") {
+                PreferenceGroup(title = StorageGroup.Codex.title) {
+                    kindItems(StorageGroup.Codex, view, onAsk)
+                }
+            }
+        }
         item(key = "debian") {
             PreferenceGroup(title = StorageGroup.Debian.title) {
                 kindItems(StorageGroup.Debian, view, onAsk)

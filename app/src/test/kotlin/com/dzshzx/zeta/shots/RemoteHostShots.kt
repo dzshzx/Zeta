@@ -2,6 +2,7 @@ package com.dzshzx.zeta.shots
 
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
@@ -45,7 +46,7 @@ class RemoteHostShots : ShotTest() {
 
     /** 主机页滚到连接那一组：它还没组合进 LazyColumn，不能 scrollIntoView，按条目的键滚。 */
     private fun AndroidComposeTestRule<*, *>.toBottom() =
-        onNode(hasScrollToKeyAction()).performScrollToKey("host")
+        onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("host")
 
     private fun hub(selected: String? = "r-00000001"): ConversationHub {
         val hub = Fixtures.readyHub(app)
