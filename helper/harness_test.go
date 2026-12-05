@@ -187,8 +187,8 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 
 	// 子代理用量：agy 按子会话的 token 数算
 	ev := newSubagentUsages(e, agyRecord).event("call-sub-1")
-	if ev == nil || !strings.Contains(fmt.Sprint(ev["models"]), "gemini-4-flash") {
-		t.Errorf("agy 子代理用量不对：%v", ev)
+	if ev == nil || !strings.Contains(fmt.Sprint(ev.Models), "gemini-4-flash") {
+		t.Errorf("agy 子代理用量不对：%+v", ev)
 	}
 	if ev := newSubagentUsages(e, claudeRecord).event("call-sub-1"); ev != nil {
 		t.Errorf("Claude Code 记录没有子代理，不该有用量：%v", ev)

@@ -1,12 +1,11 @@
 package main
 
 import (
-	"encoding/json"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 func TestSubagentOutputReadsSwarmMemberAndDoesNotFallbackWhenMissing(t *testing.T) {
@@ -21,46 +20,25 @@ func TestSubagentOutputReadsSwarmMemberAndDoesNotFallbackWhenMissing(t *testing.
 		missingID = "12345678-1234-1234-1234-1234567890ab"
 	)
 
-	// 1. 通过成员会话号（toolUse == hint == alphaID）直接读到真实样本中的 alpha transcript
-	out, err := subagentOutput(e, []string{"0", "0", alphaID, alphaID, coordID})
+	// 1. 通过成员会话号（ToolUse == AgentID == alphaID）直接读到真实样本中的 alpha transcript
+	res, err := readSubagent(e, conv.SubagentRequest{ToolUse: alphaID, AgentID: alphaID, Sessions: []string{coordID}}, subagentChunk)
 	if err != nil {
-		t.Fatalf("subagentOutput(alpha): %v", err)
+		t.Fatalf("readSubagent(alpha): %v", err)
 	}
-	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("应返回概要行与至少一条事件：%s", string(out))
-	}
-	var head struct {
-		Type    string `json:"type"`
-		Missing bool   `json:"missing"`
-		AgentID string `json:"agent_id"`
-		File    string `json:"file"`
-		Offset  int64  `json:"offset"`
-	}
-	if err := json.Unmarshal([]byte(lines[0]), &head); err != nil {
-		t.Fatal(err)
-	}
-	if head.Type != "zeta_subagent" || head.Missing || head.AgentID != alphaID || head.Offset <= 0 {
-		t.Fatalf("alpha 概要行不对：%+v", head)
+	if res.Missing || res.Meta.AgentID != alphaID || res.Offset <= 0 || len(res.Events) == 0 {
+		t.Fatalf("alpha 结果不对：%+v", res)
 	}
 	wantPath := agystore.TranscriptPath(agyDir, alphaID)
-	if head.File != wantPath {
-		t.Fatalf("head.File = %q, want %q", head.File, wantPath)
+	if res.File != wantPath {
+		t.Fatalf("res.File = %q, want %q", res.File, wantPath)
 	}
 
-	// 2. 不存在的成员会话号（toolUse == hint == missingID）必须返回 missing: true，不能回退到其他子代理
-	missOut, err := subagentOutput(e, []string{"0", "0", missingID, missingID, coordID})
+	// 2. 不存在的成员会话号（ToolUse == AgentID == missingID）必须返回 Missing: true，不能回退到其他子代理
+	missRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: missingID, AgentID: missingID, Sessions: []string{coordID}}, subagentChunk)
 	if err != nil {
-		t.Fatalf("subagentOutput(missing): %v", err)
+		t.Fatalf("readSubagent(missing): %v", err)
 	}
-	var missHead struct {
-		Type    string `json:"type"`
-		Missing bool   `json:"missing"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(string(missOut))), &missHead); err != nil {
-		t.Fatal(err)
-	}
-	if missHead.Type != "zeta_subagent" || !missHead.Missing {
-		t.Fatalf("缺失的成员会话号应返回 missing:true，实际：%s", string(missOut))
+	if !missRes.Missing {
+		t.Fatalf("缺失的成员会话号应返回 Missing:true，实际：%+v", missRes)
 	}
 }

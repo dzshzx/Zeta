@@ -10,26 +10,34 @@ import (
 
 func TestEarlierPage(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":12,"anchor":"u1"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"近的问题"}]}}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"近的回答"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 12,
+		Anchor:  "u1",
+		Events: []HistoryEvent{
+			histUser("u1", "近的问题"),
+			histAnswer("m1", "近的回答"),
+		},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
 
 	h.mu.Lock()
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u0","message":{"content":[{"type":"text","text":"早的问题"}]}}
-{"type":"assistant","message":{"id":"m0","content":[{"type":"text","text":"早的回答"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 0,
+		Events: []HistoryEvent{
+			histUser("u0", "早的问题"),
+			histAnswer("m0", "早的回答"),
+		},
+	}
 	before := len(h.client(1).msgs)
 	h.mu.Unlock()
 	h.call(1, "conv.earlier", map[string]any{"conv": "a"})
 	h.settle(c)
 
-	if got := h.historyArgs[1]; !reflect.DeepEqual(got, []string{"/f.jsonl", "12", "u1"}) {
-		t.Fatalf("要页的参数：%v", got)
+	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 12, Anchor: "u1"}
+	if got := h.historyReqs[1]; got != wantReq {
+		t.Fatalf("要页的请求：%+v，应为 %+v", got, wantReq)
 	}
 	want := []string{"user:早的问题", "answer:早的回答", "user:近的问题", "answer:近的回答"}
 	if got := h.texts(1); !reflect.DeepEqual(got, want) || h.state(1, "earlier") != float64(0) || h.state(1, "earlier_loading") != false {
@@ -54,22 +62,25 @@ func TestEarlierPage(t *testing.T) {
 
 func TestEarlierStaleAndRest(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":5,"anchor":"u1"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"近的问题"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 5,
+		Anchor:  "u1",
+		Events:  []HistoryEvent{histUser("u1", "近的问题")},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
 	h.mu.Lock()
-	h.history = []byte(`{"type":"zeta_history","stale":true,"skipped":0}` + "\n")
+	h.history = HistoryResult{Stale: true}
 	h.mu.Unlock()
 	_, err := h.m.Request(1, "conv.earlier", []byte(`{"conv":"a","rest":true}`))
 	if coded, ok := err.(interface{ Code() string }); !ok || coded.Code() != "history_changed" {
 		t.Fatalf("记录在别处改过：%v", err)
 	}
 	h.settle(c)
-	if got := h.historyArgs[1]; !reflect.DeepEqual(got, []string{"/f.jsonl", "5", "u1", "all"}) {
-		t.Fatalf("要剩下全部的参数：%v", got)
+	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 5, Anchor: "u1", Rest: true}
+	if got := h.historyReqs[1]; got != wantReq {
+		t.Fatalf("要剩下全部的请求：%+v，应为 %+v", got, wantReq)
 	}
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:近的问题"}) || h.state(1, "earlier") != float64(5) {
 		t.Fatalf("没对上还是改了列表：%v，earlier %v", got, h.state(1, "earlier"))
@@ -91,10 +102,14 @@ func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 // 剪的期间读出来的更早一页等剪完再接上：接在剪完以后的列表前面。
 func TestEarlierWaitsForRewind(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":4,"anchor":"u1"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"一"}]}}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"回答一"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 4,
+		Anchor:  "u1",
+		Events: []HistoryEvent{
+			histUser("u1", "一"),
+			histAnswer("m1", "回答一"),
+		},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -104,9 +119,10 @@ func TestEarlierWaitsForRewind(t *testing.T) {
 	h.feed(c, l, answerLines("m2", "回答二")...)
 	h.feed(c, l, resultOK)
 	h.mu.Lock()
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u0","message":{"content":[{"type":"text","text":"早的问题"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 0,
+		Events:  []HistoryEvent{histUser("u0", "早的问题")},
+	}
 	h.mu.Unlock()
 	second := h.item(1, "user", "二")
 	h.call(1, "conv.drop", map[string]any{"conv": "a", "target": second["id"]})
@@ -130,8 +146,9 @@ func TestEarlierWaitsForRewind(t *testing.T) {
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:早的问题", "user:一", "answer:回答一"}) {
 		t.Fatalf("条目：%v", got)
 	}
-	if got := h.historyArgs[len(h.historyArgs)-1]; !reflect.DeepEqual(got, []string{"/f.jsonl", "4", "u1"}) {
-		t.Fatalf("要页的参数：%v", got)
+	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 4, Anchor: "u1"}
+	if got := h.historyReqs[len(h.historyReqs)-1]; got != wantReq {
+		t.Fatalf("要页的请求：%+v，应为 %+v", got, wantReq)
 	}
 }
 
@@ -156,7 +173,7 @@ func TestEmptyConversationEncoding(t *testing.T) {
 // 打开时读会话记录失败：列表里说明原因、不再显示载入中，对话照样能用；接回的托管进程也照样接上。
 func TestHistoryReadFails(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.History = func(...string) ([]byte, error) { return nil, errors.New("权限不够") }
+	h.m.deps.History = func(HistoryRequest) (HistoryResult, error) { return HistoryResult{}, errors.New("权限不够") }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -188,16 +205,18 @@ func TestHistoryReadFails(t *testing.T) {
 // 更早的一页读失败：应答里带原因，列表和 earlier 都不变，不再显示载入中；之后再要能照常接上。
 func TestEarlierReadFails(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":12,"anchor":"u1"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"近的问题"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 12,
+		Anchor:  "u1",
+		Events:  []HistoryEvent{histUser("u1", "近的问题")},
+	}
 	var fail atomic.Bool
 	read := h.m.deps.History
-	h.m.deps.History = func(args ...string) ([]byte, error) {
+	h.m.deps.History = func(req HistoryRequest) (HistoryResult, error) {
 		if fail.Load() {
-			return nil, errors.New("读到一半断了")
+			return HistoryResult{}, errors.New("读到一半断了")
 		}
-		return read(args...)
+		return read(req)
 	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
@@ -215,9 +234,10 @@ func TestEarlierReadFails(t *testing.T) {
 
 	fail.Store(false)
 	h.mu.Lock()
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u0","message":{"content":[{"type":"text","text":"早的问题"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 0,
+		Events:  []HistoryEvent{histUser("u0", "早的问题")},
+	}
 	h.mu.Unlock()
 	h.call(1, "conv.earlier", map[string]any{"conv": "a"})
 	h.settle(c)

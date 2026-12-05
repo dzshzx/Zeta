@@ -124,11 +124,15 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 // 打开已有的会话：记录里有过的各段由读历史的一方报来（hook_seen，含没载入的更早部分里的），接着起进程时同样不再显示。
 func TestHookContextSeenInHistory(t *testing.T) {
 	h := newHarness(t)
-	seen, _ := json.Marshal([]string{HookContextKey("更早一页里的"), HookContextKey("仓库信息")})
-	h.history = []byte(`{"type":"zeta_history","skipped":12,"anchor":"u0","hook_seen":` + string(seen) + `}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"旧问题"}]}}
-{"type":"system","subtype":"hook_context","hook_event":"SessionStart","text":"仓库信息"}
-`)
+	h.history = HistoryResult{
+		Skipped:  12,
+		Anchor:   "u0",
+		HookSeen: []string{HookContextKey("更早一页里的"), HookContextKey("仓库信息")},
+		Events: []HistoryEvent{
+			histUser("u1", "旧问题"),
+			histHook("SessionStart", "仓库信息"),
+		},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -143,11 +147,13 @@ func TestHookContextSeenInHistory(t *testing.T) {
 // 历史还没载完就发了消息（定时任务）：一轮开头到了也先不显示，载完才知道哪些是记录里有过的，只显示新的一段。
 func TestHookContextWaitsForHistory(t *testing.T) {
 	h := newHarness(t)
-	seen, _ := json.Marshal([]string{HookContextKey("仓库信息")})
-	h.history = []byte(`{"type":"zeta_history","skipped":0,"hook_seen":` + string(seen) + `}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"旧问题"}]}}
-{"type":"system","subtype":"hook_context","hook_event":"SessionStart","text":"仓库信息"}
-`)
+	h.history = HistoryResult{
+		HookSeen: []string{HookContextKey("仓库信息")},
+		Events: []HistoryEvent{
+			histUser("u1", "旧问题"),
+			histHook("SessionStart", "仓库信息"),
+		},
+	}
 	h.historyHold = make(chan struct{})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")

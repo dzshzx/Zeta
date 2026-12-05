@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func (h *harness) swarmPushes(client int) []map[string]any {
@@ -442,25 +443,21 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 
 	subDone := make(chan struct{}, 16)
 	fake := &fakeSubagent{
-		reply: func(_ int, args []string) ([]byte, error) {
-			head := map[string]any{
-				"file":     "/tmp/" + args[3] + ".jsonl",
-				"agent_id": args[3],
-				"offset":   120,
-				"line":     2,
-				"more":     false,
-				"skipped":  0,
-				"reset":    false,
-				"idle_ms":  5000,
-				"meta":     map[string]any{},
-			}
+		reply: func(_ int, req SubagentRequest) (SubagentResult, error) {
 			defer func() {
 				select {
 				case subDone <- struct{}{}:
 				default:
 				}
 			}()
-			return subagentRead(head, promptEvent, reportEvent), nil
+			return SubagentResult{
+				File:   "/tmp/" + req.AgentID + ".jsonl",
+				Meta:   SubagentMeta{AgentID: req.AgentID},
+				Offset: 120,
+				Line:   2,
+				IdleMs: 5000,
+				Events: []SubagentEvent{promptEvent, reportEvent},
+			}, nil
 		},
 	}
 
@@ -498,9 +495,9 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 		return last != nil && last["loaded"] == true
 	}, "alpha 子代理加载完成")
 
-	callArgs := fake.call(0)
-	if len(callArgs) < 5 || callArgs[2] != alphaID || callArgs[3] != alphaID || callArgs[4] != sid {
-		t.Fatalf("传给 Deps.Subagent 的参数不对：%v", callArgs)
+	callReq := fake.call(0)
+	if callReq.ToolUse != alphaID || callReq.AgentID != alphaID || len(callReq.Sessions) == 0 || callReq.Sessions[0] != sid {
+		t.Fatalf("传给 Deps.Subagent 的请求不对：%+v", callReq)
 	}
 	items, last := h.subagentView(1, alphaID)
 	if len(items) == 0 || last["state"] != "running" {
@@ -546,24 +543,35 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 	const (
 		sid     = "9b777777-7777-7777-7777-777777777777"
 		alphaID = "9b888888-8888-8888-8888-888888888888"
-		wake    = `{"type":"user","prompt":true,"message":{"content":[{"type":"text","text":"[swarm] new board message #1"}]}}`
 	)
+	wake := SubagentEvent{
+		Type:   "user",
+		Prompt: true,
+		Message: transcript.Message{
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "[swarm] new board message #1"}}},
+		},
+	}
 	var mu sync.Mutex
 	alphaStatus := "waiting"
 	read := make(chan struct{}, 16)
 	h := newAgyHarness(t, func(d *Deps) {
 		d.SwarmPoll = time.Hour
 		d.SwarmIdlePoll = time.Hour
-		d.Subagent = (&fakeSubagent{reply: func(_ int, args []string) ([]byte, error) {
+		d.Subagent = (&fakeSubagent{reply: func(_ int, req SubagentRequest) (SubagentResult, error) {
 			defer func() {
 				select {
 				case read <- struct{}{}:
 				default:
 				}
 			}()
-			head := map[string]any{"file": "/tmp/" + args[3] + ".jsonl", "agent_id": args[3], "offset": 120, "line": 2,
-				"more": false, "skipped": 0, "reset": false, "idle_ms": 5000, "meta": map[string]any{}}
-			return subagentRead(head, wake, reportEvent), nil
+			return SubagentResult{
+				File:   "/tmp/" + req.AgentID + ".jsonl",
+				Meta:   SubagentMeta{AgentID: req.AgentID},
+				Offset: 120,
+				Line:   2,
+				IdleMs: 5000,
+				Events: []SubagentEvent{wake, reportEvent},
+			}, nil
 		}}).run
 		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {

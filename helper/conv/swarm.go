@@ -486,14 +486,14 @@ func (c *Conversation) lookupSwarmMember(convID string) (*agystore.SwarmSnapshot
 	return snap, m, ok
 }
 
-func swarmMemberMeta(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail) *subagentMeta {
+func swarmMemberMeta(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail) *SubagentMeta {
 	desc := m.Name
 	if snap != nil && snap.Plan != nil {
 		if task := strings.TrimSpace(snap.Plan.Tasks[m.Name]); task != "" {
 			desc = m.Name + " · " + task
 		}
 	}
-	return &subagentMeta{
+	return &SubagentMeta{
 		AgentID:     m.ConversationID,
 		AgentType:   m.Role,
 		Description: desc,
@@ -506,7 +506,7 @@ func swarmMemberMeta(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail)
 // 和消息板上交给它的那一帖交办的正文。成员记录里第一条是唤醒通知（「[swarm] new board message #N」），
 // 不是交给它的任务，所以指令以交办帖为准。
 type swarmMemberView struct {
-	meta   *subagentMeta
+	meta   *SubagentMeta
 	status string
 	prompt string
 }
@@ -542,7 +542,7 @@ func (c *Conversation) syncSwarmSubagents(snap *agystore.SwarmSnapshot) {
 	}
 }
 
-func subagentMetaEqual(a, b *subagentMeta) bool {
+func subagentMetaEqual(a, b *SubagentMeta) bool {
 	if a == nil || b == nil {
 		return a == b
 	}

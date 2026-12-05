@@ -41,12 +41,16 @@ func growRecord(t *testing.T, h *harness, file string) {
 		t.Fatal(err)
 	}
 	h.mu.Lock()
-	h.history = []byte(`{"type":"zeta_history","skipped":5,"anchor":"u0"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"一"}]}}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"答一"}]}}
-{"type":"user","uuid":"u2","message":{"content":[{"type":"text","text":"二"}]}}
-{"type":"assistant","message":{"id":"m2","content":[{"type":"text","text":"答二"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 5,
+		Anchor:  "u0",
+		Events: []HistoryEvent{
+			histUser("u1", "一"),
+			histAnswer("m1", "答一"),
+			histUser("u2", "二"),
+			histAnswer("m2", "答二"),
+		},
+	}
 	h.mu.Unlock()
 }
 
@@ -100,7 +104,7 @@ func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	h.call(1, "conv.handoff", map[string]any{"conv": "a"})
 	h.settle(c)
 	h.mu.Lock()
-	reads := len(h.historyArgs)
+	reads := len(h.historyReqs)
 	h.mu.Unlock()
 	if got := h.texts(1); reads != 0 || !reflect.DeepEqual(got, before) || len(got) != 3 {
 		t.Fatalf("没变却重读了（读了 %d 次）：%v → %v", reads, before, got)
@@ -114,10 +118,12 @@ func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 	t.Cleanup(func() { occupantPoll = old })
 	h := newHarness(t)
 	file := reloadRecord(t, h)
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"一"}]}}
-{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"答一"}]}}
-`)
+	h.history = HistoryResult{
+		Events: []HistoryEvent{
+			histUser("u1", "一"),
+			histAnswer("m1", "答一"),
+		},
+	}
 	var held atomic.Bool
 	held.Store(true)
 	busy := "busy"

@@ -50,12 +50,12 @@ func TestReopenGoneKey(t *testing.T) {
 func TestOpenBySessionFindsTheRecord(t *testing.T) {
 	h := newHarness(t)
 	h.m.deps.SessionFile = func(session string) string { return "/found/" + session + ".jsonl" }
-	h.history = []byte(`{"type":"zeta_history","skipped":0}` + "\n")
+	h.history = HistoryResult{}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	waitLoaded(t, h, h.conv(1, "a"))
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.historyArgs) != 1 || h.historyArgs[0][0] != "/found/s1.jsonl" {
-		t.Fatalf("载入的记录：%v", h.historyArgs)
+	if len(h.historyReqs) != 1 || h.historyReqs[0] != (HistoryRequest{File: "/found/s1.jsonl"}) {
+		t.Fatalf("载入的记录：%+v", h.historyReqs)
 	}
 }

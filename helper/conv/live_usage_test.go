@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -26,13 +27,38 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 		}
 	)
 
-	historyOut := `{"type":"zeta_history","skipped":0,"model":"gemini-4-neon-high","usage_baseline":{"main":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0},"children":{"gemini-4-hydrogen-high":{"input_tokens":500,"output_tokens":50,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}}}}` + "\n" +
-		`{"type":"user","message":{"content":[{"type":"text","text":"start"}]}}` + "\n" +
-		`{"type":"assistant","message":{"id":"a1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0},"content":[{"type":"text","text":"ok"}]}}` + "\n" +
-		`{"type":"subagent_usage","tool_use_id":"agy-children","models":[{"model":"gemini-4-hydrogen-high","usage":{"input_tokens":500,"output_tokens":50,"cache_read_input_tokens":1000,"cache_creation_input_tokens":0}}]}` + "\n"
+	historyRes := HistoryResult{
+		Model: "gemini-4-neon-high",
+		UsageBaseline: &HistoryUsageBaseline{
+			Main: usage.Tokens{Input: 1000, Output: 100, CacheRead: 2000},
+			Children: map[string]usage.Tokens{
+				"gemini-4-hydrogen-high": {Input: 500, Output: 50, CacheRead: 1000},
+			},
+		},
+		Events: []HistoryEvent{
+			histUser("", "start"),
+			{
+				Type: "assistant",
+				Message: &transcript.Message{
+					ID:      "a1",
+					Model:   "gemini-4-neon-high",
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "ok"}}},
+				},
+				Raw: json.RawMessage(`{"type":"assistant","message":{"id":"a1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}}}`),
+			},
+			{
+				Type:      "subagent_usage",
+				ToolUseID: "agy-children",
+				Models: []SubagentUsageModel{{
+					Model: "gemini-4-hydrogen-high",
+					Usage: usage.APITokens{Input: 500, Output: 50, CacheRead: 1000},
+				}},
+			},
+		},
+	}
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.History = func(_ ...string) ([]byte, error) { return []byte(historyOut), nil }
+		d.History = func(HistoryRequest) (HistoryResult, error) { return historyRes, nil }
 		d.SwarmPoll = 20 * time.Millisecond
 		d.LiveUsagePoll = 15 * time.Millisecond
 		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {

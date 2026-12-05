@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 // peerLine 是会话记录里另一个会话发来的消息（会话互通）：Claude Code 记成 queued_command 附件，origin 里有发信会话和正文
@@ -23,11 +25,11 @@ func TestHistoryPeerMessages(t *testing.T) {
 	e := testEnv(t)
 	file := e.root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
 	writeLines(t, file, peerLine("home-repo-e8", "README 已改正", true), peerLine("old-1", "旧版本的正文", false), userLine("u1", "a"))
-	out := mustHistory(t, e, file)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	type msg struct{ peer, text string }
 	var got []msg
-	for _, o := range out[1:] {
-		got = append(got, msg{asString(o["peer"]), asString(asObj(asList(asObj(o["message"])["content"])[0])["text"])})
+	for _, ev := range res.Events {
+		got = append(got, msg{ev.Peer, msgText(ev.Message)})
 	}
 	want := []msg{{"home-repo-e8", "README 已改正"}, {"old-1", "旧版本的正文"}, {"", "a"}}
 	if len(got) != len(want) {

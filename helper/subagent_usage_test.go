@@ -2,7 +2,11 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
 // agentAnswer 是子代理记录里的一行回答：消息 id、模型、usage 四项、思考强度，可带发起子代理的工具调用。
@@ -23,7 +27,7 @@ func agentAnswer(id, model, effort string, in, out, read, write int, toolUses ..
 		effort, id, model, content, in, out, read, write)
 }
 
-// 一页里发起子代理的回答后面跟一行 subagent_usage：它和它又派的子代理按模型加起来；同一条消息拆成几行只算一次，
+// 一页里发起子代理的回答后面跟一条 subagent_usage：它和它又派的子代理按模型加起来；同一条消息拆成几行只算一次，
 // 合成的回答不算；没有记录的调用不跟。
 func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 	e := testEnv(t)
@@ -42,28 +46,28 @@ func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 		agentAnswer("h1", "claude-haiku-5-5", "low", 10, 20, 30, 40),
 		agentAnswer("s3", "claude-sonnet-5-5", "low", 1, 1, 1, 1))
 
-	out := mustHistory(t, e, file)
+	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	var kinds []string
-	for _, ev := range out[1:] {
-		kinds = append(kinds, asString(ev["type"]))
+	for _, ev := range res.Events {
+		kinds = append(kinds, ev.Type)
 	}
 	if fmt.Sprint(kinds) != "[user assistant subagent_usage assistant]" {
 		t.Fatalf("events %v", kinds)
 	}
-	u := out[3]
-	if u["tool_use_id"] != "toolu_a" {
-		t.Fatalf("usage %v", u)
+	u := res.Events[2]
+	if u.ToolUseID != "toolu_a" {
+		t.Fatalf("usage %+v", u)
 	}
-	got := map[string]string{}
-	for _, m := range asList(u["models"]) {
-		mo := asObj(m)
-		us := asObj(mo["usage"])
-		got[asString(mo["model"])] = fmt.Sprintf("%v %v %v %v", us["input_tokens"], us["output_tokens"], us["cache_read_input_tokens"],
-			us["cache_creation_input_tokens"])
+	got := map[string]ctxusage.APITokens{}
+	for _, m := range u.Models {
+		got[m.Model] = m.Usage
 	}
-	want := map[string]string{"claude-sonnet-5-5": "2 3 4 5", "claude-haiku-5-5": "10 20 30 40"}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("models %v, want %v", got, want)
+	want := map[string]ctxusage.APITokens{
+		"claude-sonnet-5-5": {Input: 2, Output: 3, CacheRead: 4, CacheWrite: 5},
+		"claude-haiku-5-5":  {Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("models %+v, want %+v", got, want)
 	}
 }
 
@@ -75,17 +79,17 @@ func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 1, 1, 1),
 		`{"type":"assistant","effort":"high","message":{"id":"s2","model":"<synthetic>","content":[{"type":"text","text":"x"}]}}`)
 	writeFile(t, dir+"/agent-cc.meta.json", `{"toolUseId":"toolu_c","model":"sonnet","effort":"medium"}`)
-	out := mustSubagent(t, e, "0", "0", "toolu_c", "-", testSession)
-	if meta := asObj(out[0]["meta"]); meta["model"] != "sonnet" || meta["effort"] != "medium" {
-		t.Errorf("meta %v", meta)
+	res := mustSubagent(t, e, conv.SubagentRequest{ToolUse: "toolu_c", Sessions: []string{testSession}})
+	if res.Meta.Model != "sonnet" || res.Meta.Effort != "medium" {
+		t.Errorf("meta %+v", res.Meta)
 	}
-	if len(out) != 3 || asObj(out[1]["message"])["model"] != "claude-sonnet-5-5" || out[1]["effort"] != "medium" {
-		t.Fatalf("events %v", out)
+	if len(res.Events) != 2 || res.Events[0].Message.Model != "claude-sonnet-5-5" || res.Events[0].Effort != "medium" {
+		t.Fatalf("events %+v", res.Events)
 	}
-	if _, ok := asObj(out[2]["message"])["model"]; ok {
-		t.Errorf("synthetic answer carries a model: %v", out[2])
+	if res.Events[1].Message.Model != "" {
+		t.Errorf("synthetic answer carries a model: %+v", res.Events[1])
 	}
-	if _, ok := out[2]["effort"]; ok {
-		t.Errorf("synthetic answer carries an effort: %v", out[2])
+	if res.Events[1].Effort != "" {
+		t.Errorf("synthetic answer carries an effort: %+v", res.Events[1])
 	}
 }

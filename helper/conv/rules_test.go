@@ -95,19 +95,16 @@ func TestTodosFollowTaskTools(t *testing.T) {
 
 func TestTodosFromSeedAndTodoWrite(t *testing.T) {
 	h := newHarness(t)
-	seed := []any{
-		map[string]any{"type": "assistant", "message": map[string]any{"id": "m0", "content": []any{map[string]any{
-			"type": "tool_use", "id": "w0", "name": "TodoWrite", "input": map[string]any{"todos": []any{
-				map[string]any{"content": "读需求", "status": "completed", "activeForm": "正在读需求"},
-				map[string]any{"content": "动手", "status": "in_progress", "activeForm": "正在动手"},
-				map[string]any{"content": " ", "status": "pending"},
-			}}}}}},
-		map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
-			"type": "tool_result", "tool_use_id": "w0", "content": "ok"}}}},
+	seed := ReduceTodoSeed([]HistoryEvent{
+		histToolUse("m0", "w0", "TodoWrite", `{"todos":[{"content":"读需求","status":"completed","activeForm":"正在读需求"},{"content":"动手","status":"in_progress","activeForm":"正在动手"},{"content":" ","status":"pending"}]}`),
+		histToolResult("w0", "ok", false, ""),
+	})
+	h.history = HistoryResult{
+		Skipped:  40,
+		Anchor:   "u1",
+		TodoSeed: seed,
+		Events:   []HistoryEvent{histUser("u1", "接着做")},
 	}
-	header, _ := json.Marshal(map[string]any{"type": "zeta_history", "skipped": 40, "anchor": "u1", "todo_seed": seed})
-	h.history = []byte(string(header) + "\n" +
-		`{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"接着做"}]}}` + "\n")
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -250,10 +247,21 @@ func TestResendFetchesImagesFromTheRecord(t *testing.T) {
 		}
 		return Image{MediaType: "image/png", Data: pngData}, nil
 	}
-	h.history = []byte(`{"type":"zeta_history","skipped":0}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"[Attached file: /w/b.txt]\n\n记录里的图"},{"type":"image","ref":"0.1"}]}}
-{"type":"assistant","message":{"id":"m0","content":[{"type":"text","text":"旧回答"}]}}
-`)
+	h.history = HistoryResult{
+		Events: []HistoryEvent{
+			{
+				Type: "user",
+				UUID: "u1",
+				Message: &transcript.Message{
+					Content: transcript.Content{Blocks: []transcript.Block{
+						{Type: "text", Text: "[Attached file: /w/b.txt]\n\n记录里的图"},
+						{Type: "image", Ref: "0.1"},
+					}},
+				},
+			},
+			histAnswer("m0", "旧回答"),
+		},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -563,8 +571,8 @@ func TestTaskOutputIsPushedWhileWatched(t *testing.T) {
 }
 
 func TestSubagentSummaryFromTheAgentCall(t *testing.T) {
-	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
-		return subagentRead(map[string]any{"missing": true, "offset": 0, "line": 0}), nil
+	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
+		return SubagentResult{Missing: true}, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
 	h.feed(c, l, toolCall("m1", "agent-1", "Agent",
@@ -584,10 +592,10 @@ func TestSubagentSummaryFromTheAgentCall(t *testing.T) {
 }
 
 func TestSubagentMetaGapsFromTheAgentCall(t *testing.T) {
-	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
-		head := foundHead(50, 1, false, 0)
-		head["meta"] = map[string]any{"requestShape": "background"} // 记录旁的 meta 读到了，说明和类型却是空的
-		return subagentRead(head, promptEvent), nil
+	fake := &fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
+		res := foundSubagent(50, 1, false, 0, promptEvent)
+		res.Meta = SubagentMeta{AgentID: "a1", Background: boolPtr(true)} // 记录旁的 meta 读到了，说明和类型却是空的
+		return res, nil
 	}}
 	h, c, l := subagentHarness(t, fake)
 	h.feed(c, l, toolCall("m1", "agent-1", "Agent",

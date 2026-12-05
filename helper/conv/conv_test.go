@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // fakeLink 是假的托管连接：记下写进去的行，测试经 events 扮 Claude Code 往回送。
@@ -67,8 +69,8 @@ type harness struct {
 	clients     map[int]*fakeClient
 	links       []*fakeLink
 	starts      []StartOptions
-	history     []byte
-	historyArgs [][]string
+	history     HistoryResult
+	historyReqs []HistoryRequest
 	historyHold chan struct{} // 不为空时读历史要等它关上才返回
 	desks       chan string   // 开过的 tmux 窗口：会话号 工作目录
 	attaches    []string      // 接上过的托管进程：标识@从第几行读起
@@ -94,7 +96,7 @@ func newHarness(t *testing.T) *harness {
 			h.starts = append(h.starts, o)
 			return l, nil
 		},
-		History: func(args ...string) ([]byte, error) {
+		History: func(req HistoryRequest) (HistoryResult, error) {
 			h.mu.Lock()
 			hold := h.historyHold
 			h.mu.Unlock()
@@ -103,7 +105,7 @@ func newHarness(t *testing.T) *harness {
 			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
-			h.historyArgs = append(h.historyArgs, args)
+			h.historyReqs = append(h.historyReqs, req)
 			return h.history, nil
 		},
 	}
@@ -433,10 +435,16 @@ func TestProcessExitWhileBusy(t *testing.T) {
 
 func TestHistoryAndSharing(t *testing.T) {
 	h := newHarness(t)
-	h.history = []byte(`{"type":"zeta_history","skipped":12,"anchor":"u0","model":"claude-x","effort":"high"}
-{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"旧问题"}]}}
-{"type":"assistant","message":{"id":"m0","content":[{"type":"text","text":"旧回答"}]}}
-`)
+	h.history = HistoryResult{
+		Skipped: 12,
+		Anchor:  "u0",
+		Model:   "claude-x",
+		Effort:  "high",
+		Events: []HistoryEvent{
+			histUser("u1", "旧问题"),
+			histAnswer("m0", "旧回答"),
+		},
+	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	deadline := time.Now().Add(5 * time.Second)
@@ -509,4 +517,61 @@ func TestManagerReleaseStopsSweeper(t *testing.T) {
 
 	// 重复调用 Release 应安全返回，不 panic。
 	m.Release()
+}
+
+func histUser(uuid, text string) HistoryEvent {
+	return HistoryEvent{
+		Type: "user",
+		UUID: uuid,
+		Message: &transcript.Message{
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: text}}},
+		},
+	}
+}
+
+func histAnswer(id, text string) HistoryEvent {
+	return HistoryEvent{
+		Type: "assistant",
+		Message: &transcript.Message{
+			ID:      id,
+			Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: text}}},
+		},
+	}
+}
+
+func histToolUse(msgID, id, name, input string) HistoryEvent {
+	return HistoryEvent{
+		Type: "assistant",
+		Message: &transcript.Message{
+			ID: msgID,
+			Content: transcript.Content{Blocks: []transcript.Block{{
+				Type:  "tool_use",
+				ID:    id,
+				Name:  name,
+				Input: json.RawMessage(input),
+			}}},
+		},
+	}
+}
+
+func histToolResult(id, content string, isError bool, agentID string) HistoryEvent {
+	ev := HistoryEvent{
+		Type: "user",
+		Message: &transcript.Message{
+			Content: transcript.Content{Blocks: []transcript.Block{{
+				Type:      "tool_result",
+				ToolUseID: id,
+				IsError:   isError,
+				Content:   transcript.Content{Text: content},
+			}}},
+		},
+	}
+	if agentID != "" {
+		ev.ToolUseResult = &transcript.ToolUseResult{AgentID: agentID}
+	}
+	return ev
+}
+
+func histHook(event, text string) HistoryEvent {
+	return HistoryEvent{Type: "system", Subtype: "hook_context", HookEvent: event, Text: text}
 }

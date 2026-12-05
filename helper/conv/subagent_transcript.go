@@ -1,7 +1,6 @@
 package conv
 
 import (
-	"bytes"
 	"encoding/json"
 	"strings"
 
@@ -22,8 +21,17 @@ const (
 	subagentSettleMs = 2000
 )
 
-// subagentMeta 是记录旁 meta.json 里查看页要的几项（推送里的 meta）。
-type subagentMeta struct {
+// SubagentRequest 是增量读一段子代理记录的请求（Deps.Subagent）。
+type SubagentRequest struct {
+	Offset   int64    // 从记录的这个字节起读
+	Line     int64    // 对应第几行（图片的位置要用行号）
+	ToolUse  string   // 发起它的 Agent 调用（或 swarm 成员会话号）
+	AgentID  string   // 已知的子代理 id，未知时为空
+	Sessions []string // 要查找的会话号
+}
+
+// SubagentMeta 是记录旁 meta.json 里查看页要的几项（推送里的 meta）。
+type SubagentMeta struct {
 	AgentID     string `json:"agent_id"`
 	AgentType   string `json:"agent_type,omitempty"`
 	Description string `json:"description,omitempty"`
@@ -35,41 +43,8 @@ type subagentMeta struct {
 	Background *bool  `json:"background"`
 }
 
-// subagentHead 是 Deps.Subagent 读出的第一行（见 helper/subagent.go 的 cmdSubagent）。
-type subagentHead struct {
-	Type    string `json:"type"`
-	Missing bool   `json:"missing"`
-	File    string `json:"file"`
-	AgentID string `json:"agent_id"`
-	Meta    struct {
-		AgentType     string  `json:"agentType"`
-		Description   string  `json:"description"`
-		Model         string  `json:"model"`
-		Effort        string  `json:"effort"`
-		Finished      bool    `json:"finished"`
-		StoppedByUser bool    `json:"stoppedByUser"`
-		RequestShape  *string `json:"requestShape"` // 起的时候放没放后台；没有时不知道
-	} `json:"meta"`
-	Offset  int64 `json:"offset"`
-	Line    int64 `json:"line"`
-	More    bool  `json:"more"`
-	Skipped int   `json:"skipped"`
-	Reset   bool  `json:"reset"`
-	IdleMs  int64 `json:"idle_ms"`
-}
-
-func (h *subagentHead) meta() *subagentMeta {
-	m := &subagentMeta{AgentID: h.AgentID, AgentType: h.Meta.AgentType, Description: h.Meta.Description,
-		Model: h.Meta.Model, Effort: h.Meta.Effort, Finished: h.Meta.Finished, Stopped: h.Meta.StoppedByUser}
-	if h.Meta.RequestShape != nil {
-		background := *h.Meta.RequestShape == "background"
-		m.Background = &background
-	}
-	return m
-}
-
-// subagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的（格式同 history），或输出流里的。
-type subagentEvent struct {
+// SubagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的，或输出流里的。
+type SubagentEvent struct {
 	Type          string                    `json:"type"`
 	Prompt        bool                      `json:"prompt"`    // 交给它的指令（记录的第一行）
 	Effort        string                    `json:"effort"`    // assistant：这次回答实际用的思考强度（模型在 message 里）
@@ -78,10 +53,24 @@ type subagentEvent struct {
 	ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
 }
 
+// SubagentResult 是 Deps.Subagent 一次增量读的结果。
+type SubagentResult struct {
+	Missing bool
+	File    string
+	Meta    SubagentMeta
+	Offset  int64
+	Line    int64
+	More    bool
+	Skipped int
+	Reset   bool
+	IdleMs  int64
+	Events  []SubagentEvent
+}
+
 // subagentTranscript 是一个子代理归约前的内容和读记录的进度。
 type subagentTranscript struct {
 	file    string        // 记录文件（主机上的路径），历史图片要靠它去取；还没找到时为空
-	meta    *subagentMeta // 还没读到时为 nil
+	meta    *SubagentMeta // 还没读到时为 nil
 	prompt  string        // 交给它的指令
 	offset  int64         // 下次从记录的这个字节接着读
 	line    int64         // 和它是第几行（图片的位置要用行号）
@@ -93,8 +82,8 @@ type subagentTranscript struct {
 	model   string        // 记录里最近一次回答实际用的模型和思考强度，meta 里的是派它时指定的
 	effort  string
 
-	fileEvents []subagentEvent
-	liveEvents []subagentEvent
+	fileEvents []SubagentEvent
+	liveEvents []SubagentEvent
 
 	// 文件里已经有的 assistant 消息、工具调用、工具结果：输出流里同样的据此丢掉
 	fileMessages map[string]bool
@@ -105,50 +94,33 @@ type subagentTranscript struct {
 // settled：记录收齐了，没找到，或者已经有一会儿没写了。
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
-// applyRead 收下 Deps.Subagent 一次读出的内容：开头一行是概要，之后一行一个事件。没有概要行时什么也不改。
-func (t *subagentTranscript) applyRead(out []byte) {
-	var head *subagentHead
-	var events []subagentEvent
-	for line := range bytes.Lines(out) {
-		if head == nil {
-			var h subagentHead
-			if json.Unmarshal(line, &h) == nil && h.Type == "zeta_subagent" {
-				head = &h
-			}
-			continue
-		}
-		var e subagentEvent
-		if json.Unmarshal(line, &e) == nil {
-			events = append(events, e)
-		}
-	}
-	if head == nil {
-		return
-	}
+// applyRead 收下 Deps.Subagent 一次读出的结果。
+func (t *subagentTranscript) applyRead(res SubagentResult) {
 	t.loaded = true
-	if head.Missing {
+	if res.Missing {
 		// 之前读到过的留着（比如会话刚被删），只是这次没找到
 		t.missing = true
 		return
 	}
 	t.missing = false
-	t.applyHead(head)
-	t.appendFileEvents(events)
+	t.applyHead(res)
+	t.appendFileEvents(res.Events)
 	// 文件追上了的输出流事件不再要
 	t.liveEvents = t.uncoveredAll(t.liveEvents)
 }
 
 // applyHead：换了记录文件就从头来，记下元数据和读到的位置。
-func (t *subagentTranscript) applyHead(h *subagentHead) {
-	if h.Reset || (t.file != "" && h.File != t.file) {
+func (t *subagentTranscript) applyHead(res SubagentResult) {
+	if res.Reset || (t.file != "" && res.File != t.file) {
 		t.reset()
 	}
-	t.file = h.File
-	t.meta = h.meta()
-	t.offset, t.line = h.Offset, h.Line
-	t.idleMs = h.IdleMs
-	t.more = h.More
-	t.skipped += h.Skipped
+	t.file = res.File
+	meta := res.Meta
+	t.meta = &meta
+	t.offset, t.line = res.Offset, res.Line
+	t.idleMs = res.IdleMs
+	t.more = res.More
+	t.skipped += res.Skipped
 }
 
 func (t *subagentTranscript) reset() {
@@ -160,7 +132,7 @@ func (t *subagentTranscript) reset() {
 }
 
 // appendFileEvents：开头的指令单独记，其余的收下，只留最后 subagentKeep 条。
-func (t *subagentTranscript) appendFileEvents(events []subagentEvent) {
+func (t *subagentTranscript) appendFileEvents(events []SubagentEvent) {
 	for _, e := range events {
 		if e.Prompt {
 			t.prompt = promptText(e.Message)
@@ -193,7 +165,7 @@ func promptText(m transcript.Message) string {
 }
 
 // index 记下文件里这条事件有的消息、工具调用、工具结果。
-func (t *subagentTranscript) index(e subagentEvent) {
+func (t *subagentTranscript) index(e SubagentEvent) {
 	if t.fileMessages == nil {
 		t.fileMessages, t.fileToolUses, t.fileResults = map[string]bool{}, map[string]bool{}, map[string]bool{}
 	}
@@ -217,7 +189,7 @@ func (t *subagentTranscript) index(e subagentEvent) {
 }
 
 // observeLive 收下输出流里子代理的一条事件，返回有没有留下（文件里都有了就不留）。
-func (t *subagentTranscript) observeLive(e subagentEvent) bool {
+func (t *subagentTranscript) observeLive(e SubagentEvent) bool {
 	kept, ok := t.uncovered(e)
 	if ok {
 		t.liveEvents = append(t.liveEvents, kept)
@@ -225,8 +197,8 @@ func (t *subagentTranscript) observeLive(e subagentEvent) bool {
 	return ok
 }
 
-func (t *subagentTranscript) uncoveredAll(events []subagentEvent) []subagentEvent {
-	var kept []subagentEvent
+func (t *subagentTranscript) uncoveredAll(events []SubagentEvent) []SubagentEvent {
+	var kept []SubagentEvent
 	for _, e := range events {
 		if u, ok := t.uncovered(e); ok {
 			kept = append(kept, u)
@@ -237,7 +209,7 @@ func (t *subagentTranscript) uncoveredAll(events []subagentEvent) []subagentEven
 
 // uncovered 是输出流事件里文件还没有的部分：assistant 留文件里没有的工具调用，和文件里没有的消息的文字、思考；
 // user 只留工具结果（文字是交给它的指令，文件里有）。什么都不剩时 ok 为 false。
-func (t *subagentTranscript) uncovered(e subagentEvent) (subagentEvent, bool) {
+func (t *subagentTranscript) uncovered(e SubagentEvent) (SubagentEvent, bool) {
 	seen := e.Message.ID != "" && t.fileMessages[e.Message.ID]
 	var kept []transcript.Block
 	for _, b := range e.Message.Content.Blocks {
@@ -255,7 +227,7 @@ func (t *subagentTranscript) uncovered(e subagentEvent) (subagentEvent, bool) {
 		}
 	}
 	if len(kept) == 0 {
-		return subagentEvent{}, false
+		return SubagentEvent{}, false
 	}
 	e.Message.Content = transcript.Content{Blocks: kept}
 	return e, true
@@ -276,7 +248,7 @@ func (t *subagentTranscript) items(running bool) []*transcript.Item {
 
 // apply 把一条事件交给归约器；sessionFile 是它所在的记录（输出流里的为空）。
 // 记录里 user 的文字是之后续派给它的消息（第一条指令已经拿出去了）。
-func (e subagentEvent) apply(r *transcript.Reducer, sessionFile string) {
+func (e SubagentEvent) apply(r *transcript.Reducer, sessionFile string) {
 	switch e.Type {
 	case "assistant":
 		r.ApplyAssistantAt(e.Message, false, e.Timestamp)
@@ -300,7 +272,7 @@ func (t *subagentTranscript) toolUses() int {
 
 // findToolInput 倒序查找已读入事件中对应 toolUseID 的原始工具参数。
 func (t *subagentTranscript) findToolInput(toolUseID string) json.RawMessage {
-	for _, list := range [2][]subagentEvent{t.liveEvents, t.fileEvents} {
+	for _, list := range [2][]SubagentEvent{t.liveEvents, t.fileEvents} {
 		for i := len(list) - 1; i >= 0; i-- {
 			if list[i].Type != "assistant" {
 				continue

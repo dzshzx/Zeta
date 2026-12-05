@@ -1,7 +1,6 @@
 package conv
 
 import (
-	"bytes"
 	"encoding/json"
 	"slices"
 
@@ -11,94 +10,132 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// historyUsageBaseline 是历史载入时刻落盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
-type historyUsageBaseline struct {
-	Main     usage.APITokens            `json:"main"`
-	Children map[string]usage.APITokens `json:"children"`
+// HistoryRequest 是读一段会话历史的请求（Deps.History）。
+// Paging 为 false 时读最新的一段；为 true 时读第 End 条之前的一页（Rest 为 true 时一次读完剩下的全部），
+// Anchor 非空时核对第 End-1 条的来源行标识，对不上则结果带 Stale: true。
+type HistoryRequest struct {
+	File   string
+	Paging bool
+	End    int
+	Anchor string
+	Rest   bool
 }
 
-// historyHeader 是读出的历史（Deps.History）的第一行。
-type historyHeader struct {
-	Type          string                `json:"type"`
-	Stale         bool                  `json:"stale"`
-	Skipped       int                   `json:"skipped"`
-	Anchor        string                `json:"anchor"`
-	TodoSeed      json.RawMessage       `json:"todo_seed"`
-	Model         string                `json:"model"`
-	Effort        json.RawMessage       `json:"effort"`
-	SwitchedModel string                `json:"switched_model"`
-	HookSeen      []string              `json:"hook_seen"`
-	UsageBaseline *historyUsageBaseline `json:"usage_baseline"`
+// HistoryUsageBaseline 是历史载入时刻落盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
+type HistoryUsageBaseline struct {
+	Main     usage.Tokens
+	Children map[string]usage.Tokens
 }
 
-// historyLine 是读出的历史里的一条消息。
-type historyLine struct {
-	Type          string                    `json:"type"`
-	Subtype       string                    `json:"subtype"`
-	HookEvent     string                    `json:"hook_event"`
-	Text          string                    `json:"text"`
-	UUID          string                    `json:"uuid"`
-	Peer          string                    `json:"peer"`
-	Timestamp     int64                     `json:"timestamp"`
-	Message       *transcript.Message       `json:"message"`
-	ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
+// SubagentUsageModel 是子代理历史用量里单个模型的 token 计数。
+type SubagentUsageModel struct {
+	Model string          `json:"model"`
+	Usage usage.APITokens `json:"usage"`
 }
 
-// historyRead 是读出来的一段历史。
+// HistoryEvent 是读出的历史里的一条事件（user、assistant、system 或 subagent_usage）。
+// 展示与归约走强类型字段；Raw 保留原始（或精简的）JSON 字节供 usage.CompactNotice 与 usage.ObserveHistory 使用。
+type HistoryEvent struct {
+	Type          string
+	Subtype       string
+	HookEvent     string
+	Text          string
+	UUID          string
+	Peer          string
+	Timestamp     int64
+	Message       *transcript.Message
+	ToolUseResult *transcript.ToolUseResult
+	// ToolUseID、Models 用于 subagent_usage 事件。
+	ToolUseID string
+	Models    []SubagentUsageModel
+	// Raw 供 usage.CompactNotice 与 usage.ObserveHistory 直接读取。
+	Raw json.RawMessage
+}
+
+// HistoryResult 是 Deps.History 读出的一段历史及其表头信息。
+type HistoryResult struct {
+	Stale         bool
+	Skipped       int
+	Anchor        string
+	TodoSeed      []*transcript.Step
+	Model         string
+	Effort        string
+	SwitchedModel string
+	HookSeen      []string
+	UsageBaseline *HistoryUsageBaseline
+	Events        []HistoryEvent
+}
+
+// historyRead 是读出来并归约好的一段历史。
 type historyRead struct {
-	header  historyHeader
+	res     HistoryResult
 	reducer *transcript.Reducer
-	lines   [][]byte // 原样的各行，用量从里面数
 }
+
+var rawUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
 
 // readHistory 把读出的历史归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
-func readHistory(out []byte, file, prefix string, keepRunningTools bool) historyRead {
+func readHistory(res HistoryResult, file, prefix string, keepRunningTools bool) historyRead {
 	r := transcript.New(prefix)
-	var read historyRead
-	for line := range bytes.Lines(out) {
-		var h historyLine
-		if json.Unmarshal(line, &h) != nil {
-			continue
-		}
-		if h.Type == "zeta_history" {
-			_ = json.Unmarshal(line, &read.header)
-			continue
-		}
-		read.lines = append(read.lines, bytes.Clone(line))
+	for _, ev := range res.Events {
 		switch {
-		case h.Type == "system" && h.Subtype == "compact_boundary":
-			r.AddNoticeMsg(usage.CompactNotice(line), false)
-		case h.Type == "system" && h.Subtype == "hook_context":
-			addHookContext(r, h.HookEvent, h.Text)
-		case h.Type == "assistant" && h.Message != nil:
-			r.ApplyAssistantAt(*h.Message, true, h.Timestamp)
-		case h.Type == "user" && h.Message != nil:
-			r.ApplyUser(*h.Message, true, transcript.UserOptions{SessionFile: file, UUID: h.UUID, Peer: h.Peer, Result: h.ToolUseResult, At: h.Timestamp})
+		case ev.Type == "system" && ev.Subtype == "compact_boundary":
+			r.AddNoticeMsg(usage.CompactNotice(ev.Raw), false)
+		case ev.Type == "system" && ev.Subtype == "hook_context":
+			addHookContext(r, ev.HookEvent, ev.Text)
+		case ev.Type == "assistant" && ev.Message != nil:
+			r.ApplyAssistantAt(*ev.Message, true, ev.Timestamp)
+		case ev.Type == "user" && ev.Message != nil:
+			r.ApplyUser(*ev.Message, true, transcript.UserOptions{SessionFile: file, UUID: ev.UUID, Peer: ev.Peer, Result: ev.ToolUseResult, At: ev.Timestamp})
 		}
 	}
 	r.FinishTurn(keepRunningTools)
-	read.reducer = r
-	return read
+	return historyRead{res: res, reducer: r}
 }
 
 // usage 是这段历史的用量。
 func (read historyRead) usage() *usage.Tracker {
 	t := usage.New()
-	for _, line := range read.lines {
-		t.ObserveHistory(line)
+	for _, ev := range read.res.Events {
+		switch {
+		case len(ev.Raw) > 0:
+			t.ObserveHistory(ev.Raw)
+		case ev.Type == "user" && ev.Message != nil && hasUserVisibleContent(ev.Message):
+			t.ObserveHistory(rawUserTurn)
+		case ev.Type == "subagent_usage" && len(ev.Models) > 0:
+			if raw, err := json.Marshal(struct {
+				Type      string               `json:"type"`
+				ToolUseID string               `json:"tool_use_id"`
+				Models    []SubagentUsageModel `json:"models"`
+			}{"subagent_usage", ev.ToolUseID, ev.Models}); err == nil {
+				t.ObserveHistory(raw)
+			}
+		}
 	}
 	t.FinishHistory()
 	return t
 }
 
+func hasUserVisibleContent(m *transcript.Message) bool {
+	if m.Content.Blocks == nil {
+		return m.Content.Text != ""
+	}
+	for _, b := range m.Content.Blocks {
+		if b.Type == "text" || b.Type == "image" {
+			return true
+		}
+	}
+	return false
+}
+
 // loadHistory 在后台读会话记录（最近的一段），读完排回对话的 goroutine 接到列表前面。
 func (c *Conversation) loadHistory(file string) {
-	out, err := c.deps.History(file)
+	res, err := c.deps.History(HistoryRequest{File: file})
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
 		// 载入后还要接着跟读进程时，最后那几步其实还在跑
-		read := readHistory(out, file, "h", c.busy && (c.proc != nil || attach != nil))
+		read := readHistory(res, file, "h", c.busy && (c.proc != nil || attach != nil))
 		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)
@@ -113,12 +150,12 @@ func (c *Conversation) loadHistory(file string) {
 			c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(err)), true)
 		} else {
 			// 接回还在跑的进程时模型以进程报的为准，终端里换的那次已经过去了
-			switched := read.header.SwitchedModel
+			switched := read.res.SwitchedModel
 			if attach != nil {
 				switched = ""
 			}
-			c.restoreModel(read.header.Model, switched)
-			c.restoreEffort(read.header.Effort)
+			c.restoreModel(read.res.Model, switched)
+			c.restoreEffort(read.res.Effort)
 		}
 		if attach != nil {
 			c.attach(attach)
@@ -133,16 +170,12 @@ func (c *Conversation) loadHistory(file string) {
 // withBaseline：读的就是这个对话现在的会话，记下它带的落盘用量基线。
 func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
 	c.usage.PrependHistory(read.usage())
-	if b := read.header.UsageBaseline; b != nil && withBaseline {
-		children := make(map[string]usage.Tokens, len(b.Children))
-		for m, v := range b.Children {
-			children[m] = usage.Tokens(v)
-		}
-		c.usage.SetExternalBaseline(usage.Tokens(b.Main), children)
+	if b := read.res.UsageBaseline; b != nil && withBaseline {
+		c.usage.SetExternalBaseline(b.Main, b.Children)
 	}
-	c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
-	c.setTodoSeed(read.header.TodoSeed)
-	c.seenHookContext(read.header.HookSeen...)
+	c.earlier, c.earlierAnchor, c.earlierFile = read.res.Skipped, read.res.Anchor, file
+	c.todoSeed = read.res.TodoSeed
+	c.seenHookContext(read.res.HookSeen...)
 }
 
 // reloadHistory：锁着期间别处（终端里）在会话记录里又写了几轮，解开时照重读的最新一段 fresh 换掉整个列表，
@@ -153,12 +186,12 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 		c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(fresh.err)), true)
 		return
 	}
-	read := readHistory(fresh.out, fresh.file, "h", false)
+	read := readHistory(fresh.res, fresh.file, "h", false)
 	c.r = read.reducer
 	c.usage = usage.New()
 	c.takeHistory(read, fresh.file, true)
-	c.restoreModel(read.header.Model, read.header.SwitchedModel)
-	c.restoreEffort(read.header.Effort)
+	c.restoreModel(read.res.Model, read.res.SwitchedModel)
+	c.restoreEffort(read.res.Effort)
 	c.refreshSwarm()
 	c.syncLiveUsagePoll()
 }
@@ -176,12 +209,11 @@ func (c *Conversation) restoreModel(answered, switched string) {
 }
 
 // restoreEffort：思考强度照这个对话主线上最后一次真实回答用的恢复，只改这个对话。进程已经起来了（定时任务不等历史载完就发出消息）不改。
-func (c *Conversation) restoreEffort(recorded json.RawMessage) {
-	var level string
-	if c.proc != nil || json.Unmarshal(recorded, &level) != nil {
+func (c *Conversation) restoreEffort(recorded string) {
+	if c.proc != nil || recorded == "" {
 		return
 	}
-	if slices.Contains(sessionproto.EffortLevels, level) {
-		c.effort = level
+	if slices.Contains(sessionproto.EffortLevels, recorded) {
+		c.effort = recorded
 	}
 }

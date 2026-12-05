@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
@@ -12,22 +14,44 @@ func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
 		coordID = "4bf93756-f139-48fa-b936-80fe253561cf"
 		l0ID    = "926eee31-9974-428c-8c78-6583a58525ef"
 	)
-	subagentCalls := map[string]string{
-		"call_boost_1": strings.Join([]string{
-			`{"type":"zeta_subagent","file":"/tmp/coord.jsonl","agent_id":"` + coordID + `","meta":{"agentType":"DeepCoder","description":"Zeta Boost Adapter"},"offset":100,"line":2,"more":false,"skipped":0,"idle_ms":0}`,
-			`{"type":"user","prompt":true,"message":{"content":[{"type":"text","text":"**Task**: /boost fix bug"}]}}`,
-			`{"type":"assistant","message":{"id":"agy-msg-2","model":"gemini-4-neon-high","content":[{"type":"tool_use","id":"agy-` + coordID + `-2-0","name":"invoke_subagent","input":{"TypeName":"DeepCoderWorkerL0","Role":"Layer 0 Coding Worker","Prompt":"Fix the bug in calc.go"}}]}}`,
-		}, "\n") + "\n",
-		"agy-" + coordID + "-2-0": `{"type":"zeta_subagent","missing":true}` + "\n",
+	subagentCalls := map[string]SubagentResult{
+		"call_boost_1": {
+			File:   "/tmp/coord.jsonl",
+			Meta:   SubagentMeta{AgentID: coordID, AgentType: "DeepCoder", Description: "Zeta Boost Adapter"},
+			Offset: 100,
+			Line:   2,
+			Events: []SubagentEvent{
+				{
+					Type:   "user",
+					Prompt: true,
+					Message: transcript.Message{
+						Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: "**Task**: /boost fix bug"}}},
+					},
+				},
+				{
+					Type: "assistant",
+					Message: transcript.Message{
+						ID:    "agy-msg-2",
+						Model: "gemini-4-neon-high",
+						Content: transcript.Content{Blocks: []transcript.Block{{
+							Type:  "tool_use",
+							ID:    "agy-" + coordID + "-2-0",
+							Name:  "invoke_subagent",
+							Input: json.RawMessage(`{"TypeName":"DeepCoderWorkerL0","Role":"Layer 0 Coding Worker","Prompt":"Fix the bug in calc.go"}`),
+						}}},
+					},
+				},
+			},
+		},
+		"agy-" + coordID + "-2-0": {Missing: true},
 	}
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Subagent = func(args ...string) ([]byte, error) {
-			toolUseID := args[2]
-			if out, ok := subagentCalls[toolUseID]; ok {
-				return []byte(out), nil
+		d.Subagent = func(req SubagentRequest) (SubagentResult, error) {
+			if out, ok := subagentCalls[req.ToolUse]; ok {
+				return out, nil
 			}
-			return []byte(`{"type":"zeta_subagent","missing":true}` + "\n"), nil
+			return SubagentResult{Missing: true}, nil
 		}
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
