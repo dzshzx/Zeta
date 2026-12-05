@@ -5,6 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,7 +40,7 @@ class ScheduleResumeTest {
     /** 任务所在的设备已经不在清单里：不落到手机上跑，直接报原因。 */
     @Test
     fun unknownHostFailsInsteadOfRunningOnThePhone() {
-        Fixtures.readyHub(app)
+        val runner = Fixtures.readyHub(app).scheduleRunner
         val records =
             MemoryRecords(RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = null))
         val spec =
@@ -55,13 +56,13 @@ class ScheduleResumeTest {
                 sessionId = null,
                 hint = "",
             )
-        assertNotNull(ScheduleRunner.start(app, records, spec, manual = true))
+        assertNotNull(runner.start(records, spec, manual = true))
         assertEquals(RunOutcome.Failed, records.record.lastRun?.outcome)
     }
 
     @Test
     fun lookupFailureKeepsTheOriginalSession() {
-        Fixtures.readyHub(app)
+        val runner = Fixtures.readyHub(app).scheduleRunner
         val records =
             MemoryRecords(
                 RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = "s-old"),
@@ -79,13 +80,13 @@ class ScheduleResumeTest {
                 sessionId = "s-old",
                 hint = "",
             )
-        assertNull("查询在后台做，这一步不报原因", ScheduleRunner.start(app, records, spec, manual = true))
+        assertNull("查询在后台做，这一步不报原因", runner.start(records, spec, manual = true))
         // 查询在后台线程上做，结果投回主线程
         awaitMain { records.record.lastRun != null }
         val run = records.record.lastRun!!
         assertEquals("记为没有运行：$run", RunOutcome.Failed, run.outcome)
         assertTrue(run.summary, run.summary.contains("无法找到原对话"))
         assertEquals("任务仍然接着原来的会话", "s-old", records.record.sessionId)
-        assertFalse("没有留下进行中的运行", ScheduleRunner.isRunning(records, spec.id))
+        assertFalse("没有留下进行中的运行", runner.isRunning(records, spec.id))
     }
 }

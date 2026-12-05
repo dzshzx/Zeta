@@ -113,6 +113,9 @@ internal class HubPhoneBridge(
         if (from.isEmpty() || to.isEmpty() || from == to) return
         main.post {
             val conv = resolveConversation(event)
+            if (conv != null) {
+                conv.applyHubSession(event.sessionId.ifEmpty { to }, event.key, event.title)
+            }
             val phone = conv?.phoneSession ?: hub.platform.phoneFor(from, event.backend)
             if (phone != null) {
                 hub.platform.rekeyPhone(phone, from, to)

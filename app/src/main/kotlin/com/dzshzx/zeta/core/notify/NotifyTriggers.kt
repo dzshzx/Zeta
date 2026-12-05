@@ -11,11 +11,14 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.schedule.RunRecord
 import com.dzshzx.zeta.core.schedule.RunRecords
 import com.dzshzx.zeta.core.schedule.RunSpec
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
+import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.i18n.Strings
 import java.time.ZoneId
 
@@ -48,7 +51,11 @@ internal object NotifyTriggers {
         !AppVariant.isZetaPackage(packageName) &&
             NotifyRuleStore.load(app).any { it.enabled && it.packageName == packageName }
 
-    fun onPosted(app: Application, n: PostedNotification) {
+    fun onPosted(
+        app: Application,
+        n: PostedNotification,
+        runner: ScheduleRunner = ConversationHub.get(app).scheduleRunner,
+    ) {
         if (!wanted(app, n.packageName)) return
         val rules = NotifyRuleStore.load(app)
         if (!seen.firstTime(n.key, n.postTime)) return
@@ -56,7 +63,7 @@ internal object NotifyTriggers {
         val now = System.currentTimeMillis()
         for (rule in NotifyRules.triggered(rules, n, now, zone)) {
             NotifyRuleStore.updateRule(app, rule.id) { NotifyRules.recordFire(it, now, zone) }
-            val reason = ScheduleRunner.start(app, NotifyRecords, spec(rule, n), manual = false)
+            val reason = runner.start(NotifyRecords, spec(rule, n), manual = false)
             if (reason != null) Log.i(TAG, "rule ${rule.id}: $reason")
         }
     }

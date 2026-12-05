@@ -29,6 +29,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
+import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -156,7 +157,7 @@ internal fun TaskEditor(
         if (original != null) {
             item(key = "record") {
                 RecordGroup(hub, original, now, zone, runMessage, onOpenConversation) {
-                    runMessage = ScheduleRunner.start(app, original, manual = true)
+                    runMessage = hub.scheduleRunner.start(original, manual = true)
                 }
             }
             item(key = "delete") {
@@ -335,7 +336,8 @@ private fun RecordGroup(
     onOpenConversation: () -> Unit,
     onRunNow: () -> Unit,
 ) {
-    val running = task.lastRun?.outcome == RunOutcome.Running || ScheduleRunner.isRunning(task.id)
+    val running =
+        task.lastRun?.outcome == RunOutcome.Running || hub.scheduleRunner.isRunning(task.id)
     PreferenceGroup(title = Strings.commonRunHistory()) {
         task.lastRun?.let { run ->
             item(key = "last") { LastRunRow(hub, run, now, zone, onOpenConversation) }

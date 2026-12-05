@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.environment
+import com.dzshzx.zeta.core.scheduleRunner
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Instant
 import java.time.LocalTime
@@ -40,31 +42,32 @@ class ColdStartScheduleTest {
     }
 
     /** 冷进程里的 hub：存着环境设置，但这个进程还没查过；查环境那一步换成直接给 [result]。 */
-    private fun coldHub(result: SetupState): FakeCore {
+    private fun coldHub(result: SetupState): Pair<ConversationHub, FakeCore> {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
         hub.environment.setup = SetupState.Checking
         hub.environment.detect = { result }
-        return core
+        return hub to core
     }
 
-    private fun fire(id: String) {
+    private fun fire(runner: ScheduleRunner, id: String) {
         val rule = ScheduleRule.Daily(LocalTime.of(3, 0))
         ScheduleStore.update(app) {
             it + ScheduledTask(id, "冷启动 $id", "看一下", rule, backend = Backends.LOCAL)
         }
         val planned = Schedules.nextTrigger(rule, Instant.now(), ZoneId.systemDefault())!!
-        ScheduleRunner.fire(app, id, planned.toEpochMilli())
+        runner.fire(id, planned.toEpochMilli())
     }
 
     private fun lastRun(id: String) = ScheduleStore.find(app, id)!!.lastRun
 
     @Test
     fun alarmBeforeTheEnvironmentIsCheckedStillRuns() {
-        val core = coldHub(SetupState.Ready)
-        fire("cold")
+        val (hub, core) = coldHub(SetupState.Ready)
+        val runner = hub.scheduleRunner
+        fire(runner, "cold")
         assertNull("还没查完环境：不先记失败", lastRun("cold"))
-        assertTrue("等着查环境期间算在跑，同一个任务不再起一次", ScheduleRunner.isRunning("cold"))
+        assertTrue("等着查环境期间算在跑，同一个任务不再起一次", runner.isRunning("cold"))
 
         awaitMain(10_000) { core.calls.any { it.method == "conv.send" } }
         assertEquals(RunOutcome.Running, lastRun("cold")!!.outcome)
@@ -72,10 +75,11 @@ class ColdStartScheduleTest {
 
     @Test
     fun alarmWhenTheCheckFindsNoRootFailsWithTheReason() {
-        coldHub(SetupState.NoRoot)
-        fire("noroot")
+        val (hub, _) = coldHub(SetupState.NoRoot)
+        val runner = hub.scheduleRunner
+        fire(runner, "noroot")
         awaitMain(10_000) { lastRun("noroot") != null }
         assertEquals(RunOutcome.Failed, lastRun("noroot")!!.outcome)
-        assertFalse(ScheduleRunner.isRunning("noroot"))
+        assertFalse(runner.isRunning("noroot"))
     }
 }
