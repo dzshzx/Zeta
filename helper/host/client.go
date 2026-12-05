@@ -19,8 +19,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -296,6 +294,14 @@ func (m *Manager) findRunningSession(session string) (Snapshot, bool) {
 	return Snapshot{}, false
 }
 
+// DirAlive 判断托管目录 dir 对应的守护进程（或旧版脚本托管进程/接入方）是否仍在运行。
+func DirAlive(dir string) bool {
+	if _, err := SnapshotDir(dir); err == nil {
+		return true
+	}
+	return legacyDirAlive(dir)
+}
+
 func (m *Manager) removeStaleDir(dir string) {
 	f, err := os.OpenFile(filepath.Join(HostsDir(m.home(), m.name()), ".lock"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o666)
 	if err != nil {
@@ -305,62 +311,9 @@ func (m *Manager) removeStaleDir(dir string) {
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return
 	}
-	if _, err := SnapshotDir(dir); err != nil && !LegacyDirAlive(dir) {
+	if !DirAlive(dir) {
 		_ = os.RemoveAll(dir)
 	}
-}
-
-// LegacyDirAlive 判断 dir 是否仍是旧版脚本托管（无 host.sock、含 pid 或 attach.d）且仍在运行的目录。
-// 所有主机升级到 host-run 且不再存在旧版托管目录后可删除本函数及调用方分支。
-func LegacyDirAlive(dir string) bool {
-	if _, err := os.Stat(filepath.Join(dir, "exit")); os.IsNotExist(err) {
-		if raw, err := os.ReadFile(filepath.Join(dir, "pid")); err == nil {
-			if pid, err := strconv.Atoi(strings.TrimSpace(string(raw))); err == nil && pid > 0 && legacyPIDAlive(pid, "") {
-				return true
-			}
-		}
-	}
-	entries, err := os.ReadDir(filepath.Join(dir, "attach.d"))
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
-		}
-		apid, err := strconv.Atoi(entry.Name())
-		if err != nil || apid <= 0 {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(dir, "attach.d", entry.Name()))
-		if err != nil {
-			continue
-		}
-		if legacyPIDAlive(apid, strings.TrimSpace(string(raw))) {
-			return true
-		}
-	}
-	return false
-}
-
-func legacyPIDAlive(pid int, wantStart string) bool {
-	data, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return false
-	}
-	s := string(data)
-	idx := strings.LastIndexByte(s, ')')
-	if idx < 0 || idx+2 >= len(s) {
-		return false
-	}
-	fields := strings.Fields(s[idx+2:])
-	if len(fields) == 0 || fields[0] == "Z" || fields[0] == "X" {
-		return false
-	}
-	if wantStart != "" {
-		return len(fields) > 19 && fields[19] == wantStart
-	}
-	return true
 }
 
 func (m *Manager) lockHosts() (func(), error) {
