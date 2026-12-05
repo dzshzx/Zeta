@@ -43,8 +43,9 @@ type Tracker struct {
 	baseCost          *float64
 
 	// historyTurn 是从会话记录读到的、还没结束的一轮，按消息 id 记（一条消息按内容块拆成几行，每行都带同一份 usage），按第一次出现的先后排。
-	historyTurn  []historyMessage
-	historyIndex map[string]int
+	historyTurn     []historyMessage
+	historyIndex    map[string]int
+	historyDuration *int64
 
 	// liveMsgs 是实时运行中、尚未收到 result 结算的 assistant 消息（含主对话与前/后台子代理），按 message.id 去重。
 	liveMsgs map[string]liveMessage
@@ -436,10 +437,15 @@ func (t *Tracker) ObserveHistory(line []byte) {
 	case "subagent_usage":
 		t.historySubagent(e.ToolUseID, e.Models)
 	case "system":
-		if e.Subtype == "compact_boundary" {
+		switch e.Subtype {
+		case "compact_boundary":
 			t.compactions++
 			t.contextTokens = postTokens(e.CompactMetadata)
 			t.estimated = true
+		case "turn_duration":
+			if e.DurationMs != nil && *e.DurationMs > 0 {
+				t.observeHistoryDuration(*e.DurationMs)
+			}
 		}
 	}
 }
@@ -497,7 +503,11 @@ func (t *Tracker) historySubagent(toolUseID string, models []subagentModel) {
 		if usd, ok := estimateCost(m.Model, m.Usage); ok {
 			cost = ptr(usd)
 		}
-		t.addHistoryMessage("subagent:"+toolUseID+":"+m.Model, historyMessage{tokens, cost})
+		key := "subagent:" + toolUseID + ":" + m.Model
+		if m.Usage != nil && m.Usage.Speed != "" {
+			key += ":" + m.Usage.Speed
+		}
+		t.addHistoryMessage(key, historyMessage{tokens, cost})
 	}
 }
 
@@ -517,8 +527,23 @@ func (t *Tracker) FinishHistory() {
 	t.changed()
 }
 
+func (t *Tracker) observeHistoryDuration(ms int64) {
+	if len(t.historyTurn) > 0 {
+		if t.historyDuration == nil {
+			t.historyDuration = ptr(ms)
+		} else {
+			*t.historyDuration += ms
+		}
+		return
+	}
+	if n := len(t.turns); n > 0 && t.turns[n-1].DurationMs == nil {
+		t.turns[n-1].DurationMs = ptr(ms)
+	}
+}
+
 func (t *Tracker) flushHistoryTurn() {
 	if len(t.historyTurn) == 0 {
+		t.historyDuration = nil
 		return
 	}
 	var tokens Tokens
@@ -532,10 +557,12 @@ func (t *Tracker) flushHistoryTurn() {
 			*cost += *m.cost
 		}
 	}
+	dur := t.historyDuration
 	t.historyTurn = t.historyTurn[:0]
+	t.historyDuration = nil
 	clear(t.historyIndex)
 	if tokens.Total() > 0 {
-		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: cost, CostEstimated: cost != nil})
+		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: cost, DurationMs: dur, CostEstimated: cost != nil})
 	}
 }
 

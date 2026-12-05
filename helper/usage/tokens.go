@@ -58,12 +58,54 @@ func (t *Tokens) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// APITokens 是 usage 里的四项，按 API 的键名读写（核心读历史时给的 subagent_usage 行就是这个格式）；字段同 Tokens，可以直接转换。
+// CacheCreation 是缓存写入按存留时长的分档（5 分钟与 1 小时）。
+type CacheCreation struct {
+	Ephemeral5m int64 `json:"ephemeral_5m_input_tokens,omitempty"`
+	Ephemeral1h int64 `json:"ephemeral_1h_input_tokens,omitempty"`
+}
+
+// APITokens 是 usage 里的 token 计数及计费分档，按 API 的键名读写（核心读历史时给的 subagent_usage 行就是这个格式）。
 type APITokens struct {
-	Input      int64 `json:"input_tokens"`
-	Output     int64 `json:"output_tokens"`
-	CacheRead  int64 `json:"cache_read_input_tokens"`
-	CacheWrite int64 `json:"cache_creation_input_tokens"`
+	Input         int64          `json:"input_tokens"`
+	Output        int64          `json:"output_tokens"`
+	CacheRead     int64          `json:"cache_read_input_tokens"`
+	CacheWrite    int64          `json:"cache_creation_input_tokens"`
+	CacheCreation *CacheCreation `json:"cache_creation,omitempty"`
+	Speed         string         `json:"speed,omitempty"`
+}
+
+// Tokens 返回四项基础 token 计数。
+func (a APITokens) Tokens() Tokens {
+	return Tokens{a.Input, a.Output, a.CacheRead, a.CacheWrite}
+}
+
+// Add 把另一份同速档的计数逐项相加。
+func (a APITokens) Add(o APITokens) APITokens {
+	out := APITokens{
+		Input:      a.Input + o.Input,
+		Output:     a.Output + o.Output,
+		CacheRead:  a.CacheRead + o.CacheRead,
+		CacheWrite: a.CacheWrite + o.CacheWrite,
+		Speed:      a.Speed,
+	}
+	if out.Speed == "" {
+		out.Speed = o.Speed
+	}
+	if a.CacheCreation != nil || o.CacheCreation != nil {
+		cc := CacheCreation{}
+		if a.CacheCreation != nil {
+			cc.Ephemeral5m += a.CacheCreation.Ephemeral5m
+			cc.Ephemeral1h += a.CacheCreation.Ephemeral1h
+		}
+		if o.CacheCreation != nil {
+			cc.Ephemeral5m += o.CacheCreation.Ephemeral5m
+			cc.Ephemeral1h += o.CacheCreation.Ephemeral1h
+		}
+		if cc.Ephemeral5m > 0 || cc.Ephemeral1h > 0 {
+			out.CacheCreation = &cc
+		}
+	}
+	return out
 }
 
 // apiUsage 是 API 的 usage 结构：assistant 消息、stream_event、result 行都是它。

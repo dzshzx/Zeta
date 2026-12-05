@@ -322,3 +322,19 @@ func TestResumedSubagentKeepsTheLaunchingCall(t *testing.T) {
 		})
 	}
 }
+
+func TestBoardRecognizesWorkflowAndSubagentTaskTypes(t *testing.T) {
+	for _, taskType := range []string{"workflow_subagent", "in_process_teammate", "remote_agent", "workflow"} {
+		if got := kindOf(taskType, ""); got != KindAgent {
+			t.Errorf("%s -> %q, want %q", taskType, got, KindAgent)
+		}
+	}
+	b := New()
+	b.Observe([]byte(`{"type":"assistant","message":{"content":[{"type":"tool_use","id":"wf1","name":"Workflow","input":{"prompt":"run checks"}}]}}`), 100)
+	b.Observe([]byte(`{"type":"system","subtype":"task_started","task_id":"t_wf","tool_use_id":"wf1","task_type":"workflow_subagent","description":"workflow step"}`), 110)
+	b.Observe([]byte(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t_wf","task_type":"workflow_subagent","description":"workflow step"}]}`), 120)
+	task := single(t, b)
+	eq(t, "kind", task.Kind, KindAgent)
+	eq(t, "command", task.Command, "run checks")
+	eq(t, "tool_use_id", task.ToolUseID, "wf1")
+}

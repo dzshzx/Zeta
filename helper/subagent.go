@@ -99,8 +99,36 @@ func orObj(m obj) obj {
 }
 
 // subagentEvent 把子代理记录里的一行转成和 history 一样格式的事件；不显示的行是 nil。number 是行号（图片的位置要用）。
-func subagentEvent(o obj, number int64) obj {
+func subagentEvent(o obj, number int64, markPrompt bool) obj {
 	kind := o["type"]
+	if kind == "system" {
+		if o["subtype"] == "compact_boundary" {
+			meta := asObj(o["compactMetadata"])
+			return obj{
+				"type":    "system",
+				"subtype": "compact_boundary",
+				"compact_metadata": obj{
+					"trigger":     meta["trigger"],
+					"pre_tokens":  meta["preTokens"],
+					"post_tokens": meta["postTokens"],
+				},
+			}
+		}
+		return nil
+	}
+	if kind == "attachment" {
+		attachment := asObj(o["attachment"])
+		if attachment["type"] != "queued_command" {
+			return nil
+		}
+		if name, body, ok := peerMessage(attachment); ok {
+			if body == "" {
+				return nil
+			}
+			return obj{"type": "user", "peer": name, "message": obj{"content": []any{obj{"type": "text", "text": clipText(body)}}}}
+		}
+		return subagentUserEvent(attachment["prompt"], number, false)
+	}
 	if (kind != "user" && kind != "assistant") || truthy(o["isMeta"]) {
 		return nil
 	}
@@ -128,9 +156,17 @@ func subagentEvent(o obj, number int64) obj {
 	if hasToolResult(content) {
 		return toolResultEvent(o, asList(content), int(number))
 	}
-	// 交给它的指令（第一行），以及之后续派给它的消息
+	if truthy(o["isCompactSummary"]) {
+		return nil
+	}
+	// 交给它的指令（首条用户消息），以及之后续派给它的消息
+	return subagentUserEvent(content, number, markPrompt)
+}
+
+func subagentUserEvent(content any, number int64, markPrompt bool) obj {
 	text := userText(content)
 	blocks := imageRefs(content, int(number))
+	blocks = append(blocks, documentRefs(content)...)
 	if text != "" {
 		blocks = append(blocks, obj{"type": "text", "text": clipText(text)})
 	}
@@ -138,7 +174,7 @@ func subagentEvent(o obj, number int64) obj {
 		return nil
 	}
 	e := obj{"type": "user", "message": obj{"content": blocks}}
-	if number == 0 {
+	if markPrompt {
 		e["prompt"] = true
 	}
 	return e
@@ -277,17 +313,21 @@ func toSubagentEvent(ev obj) conv.SubagentEvent {
 // claudeSubagentEvents 把 Claude Code 子代理记录里读到的整行转成事件，返回事件和读完后的行号。
 func claudeSubagentEvents(data []byte, line int64) ([]obj, int64) {
 	var events []obj
+	needPrompt := line == 0
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
 		raw := data[:i]
 		data = data[i+1:]
 		number := line
 		line++
-		if !has(raw, `"type":"user"`) && !has(raw, `"type":"assistant"`) {
+		if !hasAny(raw, `"type":"user"`, `"type":"assistant"`, `"queued_command"`, `"compact_boundary"`) {
 			continue
 		}
 		if o, ok := parseObject(raw); ok {
-			if ev := subagentEvent(o, number); ev != nil {
+			if ev := subagentEvent(o, number, needPrompt); ev != nil {
+				if truthy(ev["prompt"]) {
+					needPrompt = false
+				}
 				events = append(events, ev)
 			}
 		}

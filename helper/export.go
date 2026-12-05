@@ -72,7 +72,7 @@ func exportClaudeBlocks(path string) ([]exportBlock, map[string]obj, error) {
 	r := &exportReader{results: map[string]obj{}}
 	lr := newLineReader(f)
 	for line, ok := lr.next(); ok; line, ok = lr.next() {
-		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"queued_command"`, `"compact_boundary"`, `"rewound":true`) {
+		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"compact_boundary"`, `"rewound":true`) {
 			continue
 		}
 		if cut, leaf, ok := rewindCut(line); ok {
@@ -111,8 +111,13 @@ func (r *exportReader) record(o obj, line []byte) {
 	content := asObj(o["message"])["content"]
 	switch {
 	case kind == "system":
-		if o["subtype"] == "compact_boundary" {
+		switch o["subtype"] {
+		case "compact_boundary":
 			r.add(exportBlock{kind: "notice", notice: locales.M("noticeCompacted")})
+		case "local_command":
+			if text := commandOutput(asString(o["content"])); text != "" {
+				r.add(exportBlock{kind: "text", text: text})
+			}
 		}
 	case kind == "user" && hasToolResult(content):
 		for _, b := range asList(content) {
@@ -138,6 +143,10 @@ func (r *exportReader) record(o obj, line []byte) {
 }
 
 func (r *exportReader) user(content any, line []byte) {
+	if out := bashOutputExport(shellText(content)); out != "" {
+		r.add(exportBlock{kind: "text", text: out})
+		return
+	}
 	raw := userText(content)
 	if raw == "" && has(line, `"[Request interrupted`) {
 		r.add(exportBlock{kind: "notice", notice: locales.M("noticeStopped")})
@@ -146,6 +155,34 @@ func (r *exportReader) user(content any, line []byte) {
 	if images := imageCount(content); raw != "" || images > 0 {
 		r.add(exportBlock{kind: "user", text: raw, images: images})
 	}
+}
+
+// bashOutputExport 把 ! 命令的输出行（<bash-stdout>/<bash-stderr>）整理成代码块；不是输出行或没有内容时返回空串。
+func bashOutputExport(text string) string {
+	if !strings.HasPrefix(text, "<bash-stdout>") && !strings.HasPrefix(text, "<bash-stderr>") {
+		return ""
+	}
+	extract := func(tag string) string {
+		_, after, ok := strings.Cut(text, "<"+tag+">")
+		if !ok {
+			return ""
+		}
+		before, _, _ := strings.Cut(after, "</"+tag+">")
+		return strings.TrimSpace(ansiEscape.ReplaceAllString(before, ""))
+	}
+	var parts []string
+	for _, tag := range []string{"bash-stdout", "bash-stderr"} {
+		if s := extract(tag); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if code := extract("bash-exit-code"); code != "" && code != "0" {
+		parts = append(parts, "exit code "+code)
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "```\n" + strings.Join(parts, "\n") + "\n```"
 }
 
 func (r *exportReader) assistant(content []any, line []byte) {

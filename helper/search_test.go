@@ -497,3 +497,29 @@ INSERT INTO conversation_summaries (conversation_id, title, preview, step_count,
 		t.Fatalf("自己那一行变了应读到新标题：title %q", s.title)
 	}
 }
+
+func TestSearchAppliesRewindCutAndAllowsToolResultInUserText(t *testing.T) {
+	e := testEnv(t)
+	rewoundID := "40000000-0000-0000-0000-000000000001"
+	writeLines(t, e.root+"/-p/"+rewoundID+".jsonl",
+		`{"type":"user","uuid":"u1","message":{"content":"keep this intro"}}`,
+		`{"type":"user","uuid":"u2","message":{"content":"obsolete secretphrase"}}`,
+		`{"type":"assistant","uuid":"a2","message":{"content":[{"type":"text","text":"reply to obsolete secretphrase"}]}}`,
+		`{"type":"last-prompt","explicit":true,"rewound":true,"cutUuid":"u2","leafUuid":"u1"}`,
+		`{"type":"user","uuid":"u3","message":{"content":"fresh replacement"}}`,
+	)
+	if matches, _, err := searched(t, e, "secretphrase"); err != nil || len(matches) != 0 {
+		t.Fatalf("rewound text should not match: err=%v matches=%+v", err, matches)
+	}
+	if matches, _, err := searched(t, e, "replacement"); err != nil || len(matches) != 1 || matches[0]["id"] != rewoundID {
+		t.Fatalf("post-rewind text should match: err=%v matches=%+v", err, matches)
+	}
+
+	userMentionsID := "40000000-0000-0000-0000-000000000002"
+	writeLines(t, e.root+"/-p/"+userMentionsID+".jsonl",
+		`{"type":"user","uuid":"u1","message":{"content":"please inspect \"tool_result\" parsing for alpha99"}}`,
+	)
+	if matches, _, err := searched(t, e, "alpha99"); err != nil || len(matches) != 1 || matches[0]["id"] != userMentionsID {
+		t.Fatalf("user text mentioning tool_result should match: err=%v matches=%+v", err, matches)
+	}
+}

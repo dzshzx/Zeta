@@ -143,7 +143,7 @@ var (
 )
 
 // injectedPrefixes 开头的用户消息是系统注入的，不是用户亲手输入的。
-var injectedPrefixes = []string{"<local-command", "<system-reminder>", "<task-notification>", "Caveat:", "[Request interrupted", "<bash-stdout>", "<bash-stderr>"}
+var injectedPrefixes = []string{"<local-command", "<system-reminder>", "<task-notification>", "Caveat:", "[Request interrupted", "<bash-stdout>", "<bash-stderr>", "<pasted_content"}
 
 // userText 是用户亲手输入的文字（斜杠命令还原成 /名字 参数，! 命令还原成 ! 命令）；工具结果、系统注入的内容、! 命令的输出是空串。
 func userText(content any) string {

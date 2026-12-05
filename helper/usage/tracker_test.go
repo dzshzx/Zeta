@@ -650,3 +650,23 @@ func TestLiveSubagentSurvivesZeroResultAndUnknownBaseResult(t *testing.T) {
 	)
 	eq(t, "after unknown-base result", meter.Snapshot(nil).Total, Tokens{Input: 110, Output: 25, CacheRead: 500})
 }
+
+func TestObserveHistoryCacheCreationSpeedAndTurnDuration(t *testing.T) {
+	lines := []string{
+		`{"type":"user","message":{"content":[{"type":"text"}]}}`,
+		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":1000000},"speed":"fast"}}}`,
+		`{"type":"subagent_usage","tool_use_id":"t1","models":[` +
+			`{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000000,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},` +
+			`{"model":"claude-sonnet-5-5","usage":{"input_tokens":1000000,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"speed":"fast"}}]}`,
+		`{"type":"system","subtype":"turn_duration","duration_ms":4250}`,
+	}
+	snap := readHistory(lines).Snapshot(nil)
+	if len(snap.Turns) != 1 {
+		t.Fatalf("turns = %d, want 1", len(snap.Turns))
+	}
+	turn := snap.Turns[0]
+	eqPtr(t, "duration_ms", turn.DurationMs, 4250)
+	// 主对话：Opus 5.5 输入 4.0，5m 缓存写入 1.25x = 5.0，fast 2x = 10.0
+	// 子代理：Sonnet 5.5 普通 1M input = 2.0，fast 1M input = 4.0
+	near(t, "turn cost", turn.CostUSD, 16.0, 1e-9)
+}

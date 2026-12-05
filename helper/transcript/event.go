@@ -19,15 +19,16 @@ type Content struct {
 	Blocks []Block // 写成若干块时；不是对象、没有 type 的块丢掉
 }
 
-// UnmarshalJSON 认字符串和数组，别的（null、数字、对象）当作没有内容。一块解不出来只丢这一块，不连累整条消息。
+// UnmarshalJSON 认字符串、数组和单个块对象，别的（null、数字）当作没有内容。一块解不出来只丢这一块，不连累整条消息。
 func (c *Content) UnmarshalJSON(data []byte) error {
 	*c = Content{}
+	trimmed := bytes.TrimSpace(data)
 	switch {
-	case bytes.HasPrefix(data, []byte(`"`)):
-		return json.Unmarshal(data, &c.Text)
-	case bytes.HasPrefix(data, []byte(`[`)):
+	case bytes.HasPrefix(trimmed, []byte(`"`)):
+		return json.Unmarshal(trimmed, &c.Text)
+	case bytes.HasPrefix(trimmed, []byte(`[`)):
 		var raw []json.RawMessage
-		if err := json.Unmarshal(data, &raw); err != nil {
+		if err := json.Unmarshal(trimmed, &raw); err != nil {
 			return err
 		}
 		for _, r := range raw {
@@ -36,26 +37,48 @@ func (c *Content) UnmarshalJSON(data []byte) error {
 				c.Blocks = append(c.Blocks, b)
 			}
 		}
+	case bytes.HasPrefix(trimmed, []byte(`{`)):
+		var b Block
+		if json.Unmarshal(trimmed, &b) == nil && b.Type != "" {
+			c.Blocks = []Block{b}
+		}
 	}
 	return nil
 }
 
-// Flatten 是内容的文字：字符串本身，或各块的 text 用换行连起来。
+// Flatten 是内容的文字：字符串本身，或各块的文字/引用名用换行连起来。
 func (c Content) Flatten() string {
 	if c.Blocks == nil {
 		return c.Text
 	}
 	var buf bytes.Buffer
 	n := 0
-	for _, b := range c.Blocks {
-		if b.Type != "text" {
-			continue
-		}
+	appendLine := func(s string) {
 		if n > 0 {
 			buf.WriteByte('\n')
 		}
-		buf.WriteString(b.Text)
+		buf.WriteString(s)
 		n++
+	}
+	for _, b := range c.Blocks {
+		switch {
+		case b.Type == "text":
+			appendLine(b.Text)
+		case b.Type == "tool_reference":
+			if b.ToolName != "" {
+				appendLine(b.ToolName)
+			}
+		case b.Text != "":
+			appendLine(b.Text)
+		case b.Title != "" && b.URL != "":
+			appendLine(b.Title + " (" + b.URL + ")")
+		case b.Title != "":
+			appendLine(b.Title)
+		case b.URL != "":
+			appendLine(b.URL)
+		case b.ErrorCode != "":
+			appendLine(b.ErrorCode)
+		}
 	}
 	return buf.String()
 }
@@ -71,6 +94,10 @@ type Block struct {
 	Input     json.RawMessage `json:"input"`
 	Clipped   bool            `json:"clipped"` // tool_use：核心读历史时截断过参数里的长字符串
 	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"`
+	Title     string          `json:"title"`
+	URL       string          `json:"url"`
+	ErrorCode string          `json:"error_code"`
 	IsError   bool            `json:"is_error"`
 	Content   Content         `json:"content"`
 	Source    struct {

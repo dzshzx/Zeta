@@ -75,11 +75,11 @@ func (s summary) previewCode() string {
 
 // summaryScan 是读一份记录时攒下的东西。
 type summaryScan struct {
-	custom, ai    string // 改过的名字、自动起的标题
-	first, prompt string // 第一句话（含斜杠命令）、第一句真正的话
-	cwd           any
-	created       int64 // 第一条带时刻的行
-	replied       int64 // 读到的最后一次回答完（isReply）
+	custom, ai, agent string // 改过的名字、自动起的标题、兜底的 agent-name
+	first, prompt     string // 第一句话（含斜杠命令）、第一句真正的话
+	cwd               any
+	created           int64 // 第一条带时刻的行
+	replied           int64 // 读到的最后一次回答完（isReply）
 	// 开头读过 liteBytes 还没找到第一句真正的话：不再找，预览用第一句话（结尾那段里的话不是“第一句”）；
 	// 剪到第一条消息之前时重新找
 	settled bool
@@ -138,10 +138,7 @@ func scanClaudeSummary(path string, known *replyMark) (summary, bool, error) {
 	if s.first == "" {
 		return summary{}, false, nil
 	}
-	title := s.custom
-	if title == "" {
-		title = s.ai
-	}
+	title := cmp.Or(s.custom, s.ai, s.agent)
 	preview := s.prompt
 	if preview == "" {
 		preview = s.first
@@ -266,7 +263,7 @@ func (s *summaryScan) line(line []byte) {
 	}
 	// 先按子串筛，绝大多数行（请求快照等）不必解析
 	switch {
-	case has(line, `"ai-title"`) || has(line, `"custom-title"`):
+	case hasAny(line, `"ai-title"`, `"custom-title"`, `"agent-name"`):
 		s.title(line)
 	case has(line, `"leafUuid":null`) && isRewind(line):
 		// 剪到了第一条消息之前：之前的提问不算了，预览改用之后的第一句
@@ -280,17 +277,26 @@ func (s *summaryScan) line(line []byte) {
 	}
 }
 
-// title：和 Claude Code 一样，改过的名字（custom-title）压过自动起的（ai-title），不看先后；
+// title：和 Claude Code 一样，改过的名字（custom-title）压过自动起的（ai-title），两者都没有时兜底用 agent-name；
 // Claude Code 补写元数据时会把两行按 custom、ai 的顺序再追加一遍。
 func (s *summaryScan) title(line []byte) {
 	o, ok := parseObject(line)
 	if !ok {
 		return
 	}
-	if t := asString(o["customTitle"]); o["type"] == "custom-title" && t != "" {
-		s.custom = t
-	} else if t := asString(o["aiTitle"]); o["type"] == "ai-title" && t != "" {
-		s.ai = t
+	switch o["type"] {
+	case "custom-title":
+		if t := asString(o["customTitle"]); t != "" {
+			s.custom = t
+		}
+	case "ai-title":
+		if t := asString(o["aiTitle"]); t != "" {
+			s.ai = t
+		}
+	case "agent-name":
+		if t := asString(o["agentName"]); t != "" {
+			s.agent = t
+		}
 	}
 }
 

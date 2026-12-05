@@ -128,7 +128,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		}
 		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true}
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now, fold: b.Fold}
-	case "tool_use":
+	case "tool_use", "server_tool_use":
 		id := b.ID
 		if id == "" {
 			id = at
@@ -207,13 +207,15 @@ func (r *Reducer) ApplyAssistantAt(m Message, history bool, at int64) {
 	order := r.order[id]
 	for _, b := range m.Content.Blocks {
 		lb := r.claim(id, order, b.Type)
-		switch b.Type {
-		case "text":
+		switch {
+		case b.Type == "text":
 			r.finalizeText(id, b, lb, history)
-		case "thinking":
+		case b.Type == "thinking":
 			r.finalizeThinking(id, b, lb)
-		case "tool_use":
+		case b.Type == "tool_use" || b.Type == "server_tool_use":
 			r.finalizeToolUse(id, b, lb, at)
+		case b.ToolUseID != "" && strings.HasSuffix(b.Type, "_tool_result"):
+			r.finalizeServerToolResult(b, at)
 		}
 	}
 }
@@ -298,6 +300,32 @@ func (r *Reducer) toThought(lb *liveBlock) {
 	it := &Item{Kind: KindThought, ID: s.ID, Text: s.Text, Streaming: s.Running}
 	r.Items = append(r.Items, it)
 	lb.item, lb.step = it, nil
+}
+
+func (r *Reducer) finalizeServerToolResult(b Block, at int64) {
+	ref, ok := r.tools[b.ToolUseID]
+	if !ok {
+		return
+	}
+	s := ref.step
+	if at > 0 && s.StartedAt > 0 && (s.EndedAt == 0 || s.Status == ToolRunning || s.ResultCode != "") {
+		s.EndedAt = at
+	}
+	failed := b.IsError
+	for _, inner := range b.Content.Blocks {
+		if strings.HasSuffix(inner.Type, "_error") {
+			failed = true
+			break
+		}
+	}
+	s.Status = ToolSuccess
+	if failed {
+		s.Status = ToolFailed
+	}
+	s.Result = b.Content.Flatten()
+	s.ResultCode, s.ResultArgs = "", nil
+	s.deriveResult()
+	touch(ref.item)
 }
 
 func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock, at int64) {
