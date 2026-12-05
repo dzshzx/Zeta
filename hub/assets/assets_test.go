@@ -59,12 +59,12 @@ func TestNoEmbedMissingReturnsError(t *testing.T) {
 	t.Cleanup(ResetExternal)
 	ResetExternal()
 	if IsEmbedded() {
-		if _, err := Read("zeta_host.sh"); err != nil {
-			t.Fatalf("embedded build should read zeta_host.sh: %v", err)
+		if _, err := Read("zeta-helper/linux-amd64"); err != nil {
+			t.Fatalf("embedded build should read zeta-helper/linux-amd64: %v", err)
 		}
 		return
 	}
-	if _, err := Read("zeta_host.sh"); err == nil {
+	if _, err := Read("zeta-helper/linux-amd64"); err == nil {
 		t.Fatal("no_embed_assets build without external config should fail")
 	}
 }

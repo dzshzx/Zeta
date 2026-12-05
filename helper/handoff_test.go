@@ -1,39 +1,162 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 const handoffID = "eeeeeeee-1111-4222-8333-444444444444"
 
-// hosted 照 zeta_host.sh 在包 name 的托管目录里摆一个 Claude Code：身上带着这个目录的记号（hostMark），
-// 输入管道读到 end_session 就退出，out.jsonl 是 lines。托管目录的 pid 文件记的是外面那层（这里用测试进程自己代替），
-// 和 claude 被包成 shell 函数时一样不是登记的那个进程：认人只能靠记号。
+type mockHost struct {
+	mu       sync.Mutex
+	dir      string
+	key      string
+	meta     host.Meta
+	tracker  *host.Tracker
+	ln       net.Listener
+	onStop   func()
+	released bool
+}
+
+func startMockHost(t *testing.T, dir string, meta host.Meta, lines []string, onStop func()) *mockHost {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tr := host.NewTracker(meta.Session)
+	for _, line := range lines {
+		tr.Observe([]byte(line))
+	}
+	if tr.Session() != "" {
+		meta.Session = tr.Session()
+	}
+	if err := host.WriteMeta(dir, meta); err != nil {
+		t.Fatal(err)
+	}
+	sockPath := filepath.Join(dir, host.SockFile)
+	_ = os.Remove(sockPath)
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mh := &mockHost{
+		dir:     dir,
+		key:     filepath.Base(dir),
+		meta:    meta,
+		tracker: tr,
+		ln:      ln,
+		onStop:  onStop,
+	}
+	t.Cleanup(func() { _ = ln.Close() })
+	go mh.serve()
+	return mh
+}
+
+func (m *mockHost) setMeta(fn func(*host.Meta)) {
+	m.mu.Lock()
+	fn(&m.meta)
+	metaCopy := m.meta
+	m.mu.Unlock()
+	_ = host.WriteMeta(m.dir, metaCopy)
+}
+
+func (m *mockHost) close() { _ = m.ln.Close() }
+
+func (m *mockHost) serve() {
+	for {
+		c, err := m.ln.Accept()
+		if err != nil {
+			return
+		}
+		go m.handle(c)
+	}
+}
+
+func (m *mockHost) handle(c net.Conn) {
+	defer c.Close()
+	raw, err := bufio.NewReader(c).ReadBytes('\n')
+	if err != nil {
+		return
+	}
+	var req struct {
+		Type  string          `json:"type"`
+		Patch *host.MetaPatch `json:"patch"`
+	}
+	if json.Unmarshal(raw, &req) != nil {
+		return
+	}
+	switch req.Type {
+	case "snapshot":
+		m.mu.Lock()
+		snap := m.tracker.Snapshot(m.key, m.meta, 0)
+		snap.Meta = m.meta
+		m.mu.Unlock()
+		b, _ := json.Marshal(map[string]any{"type": "snapshot", "snapshot": snap})
+		_, _ = c.Write(append(b, '\n'))
+	case "meta":
+		m.mu.Lock()
+		if req.Patch != nil {
+			m.meta.Apply(*req.Patch)
+		}
+		metaCopy := m.meta
+		m.mu.Unlock()
+		_ = host.WriteMeta(m.dir, metaCopy)
+		b, _ := json.Marshal(map[string]any{"type": "ok", "meta": metaCopy})
+		_, _ = c.Write(append(b, '\n'))
+	case "release", "stop":
+		m.mu.Lock()
+		if req.Type == "release" {
+			m.released = true
+		}
+		onStop := m.onStop
+		m.mu.Unlock()
+		_, _ = c.Write([]byte(`{"type":"ok"}` + "\n"))
+		if onStop != nil {
+			go onStop()
+		}
+	}
+}
+
+// hosted 照 host-run 在包 name 的托管目录里摆一个 Claude Code：身上带着这个目录的记号（hostMark），
+// 收到 host.sock 的 release/stop 就结束进程，同时监听 host.sock 返回实时状态快照。
 func hosted(t *testing.T, e *env, name, session string, lines ...string) (string, int, <-chan struct{}) {
 	t.Helper()
 	dir := filepath.Join(newEnvAt(e.home, name).hosts, "k-"+name+"-"+strconv.Itoa(len(lines)))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := syscall.Mkfifo(filepath.Join(dir, "in"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	writeLines(t, filepath.Join(dir, "out.jsonl"), lines...)
 	ready := filepath.Join(dir, "ready")
-	pid, done := stub(t, `D=$(dirname "$1"); exec 3<>"$D/in"; : > "$1"
-while read -r l <&3; do case $l in *end_session*) exit 0;; esac; done
-`, ready, hostMark+"="+name+"/"+filepath.Base(dir))
+	pid, done := stub(t, `: > "$1"; exec sleep 300`+"\n", ready, hostMark+"="+name+"/"+filepath.Base(dir))
 	waitFile(t, ready)
-	writeFile(t, filepath.Join(dir, "pid"), strconv.Itoa(os.Getpid()))
 	registerStatus(t, e, pid, session, "idle", "")
+	initSess := ""
+	if len(lines) > 0 {
+		tr := host.NewTracker("")
+		for _, l := range lines {
+			tr.Observe([]byte(l))
+		}
+		initSess = tr.Session()
+	}
+	startMockHost(t, dir, host.Meta{
+		PID:     os.Getpid(),
+		Harness: "claude",
+		Session: initSess,
+		Cwd:     e.home,
+	}, lines, func() {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	})
 	return dir, pid, done
 }
 
@@ -217,34 +340,26 @@ func TestDeskTitle(t *testing.T) {
 	}
 }
 
-// 刚起、还没有输出的托管进程（第一条消息之前）：按 start 记下的 session 认出它托管的会话。
+// 刚起、还没有输出的托管进程（第一条消息之前）：按 meta.json 里记下的 session 认出它托管的会话。
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
-	dir, _, done := hosted(t, e, "zeta", handoffID)
-	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "idle" {
-		t.Fatalf("without a session file the fresh process is not ours yet: %v", got)
+	dir := filepath.Join(e.hosts, "k-fresh")
+	ready := filepath.Join(dir, "ready")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "session"), handoffID)
+	pid, done := stub(t, `: > "$1"; exec sleep 300`+"\n", ready, hostMark+"=zeta/k-fresh")
+	waitFile(t, ready)
+	registerStatus(t, e, pid, handoffID, "idle", "")
+	mh := startMockHost(t, dir, host.Meta{PID: os.Getpid(), Harness: "claude", Cwd: e.home}, nil, func() {
+		_ = syscall.Kill(pid, syscall.SIGTERM)
+	})
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "idle" {
+		t.Fatalf("without session in meta the fresh process is not ours yet: %v", got)
+	}
+	mh.setMeta(func(m *host.Meta) { m.Session = handoffID })
 	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
 		t.Fatalf("our fresh process counts as elsewhere: %v", got)
-	}
-	if got := hostSessionNow(dir); got != handoffID {
-		t.Fatalf("session now %q", got)
-	}
-	const other = "ffffffff-1111-4222-8333-444444444444"
-	writeLines(t, filepath.Join(dir, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"`+other+`"}`)
-	if got := hostSessionNow(dir); got != other {
-		t.Fatalf("output should win over the session file: %q", got)
-	}
-	writeLines(t, filepath.Join(dir, "out.jsonl"))
-	writeFile(t, filepath.Join(dir, "session"), "../x")
-	if got := hostSessionNow(dir); got != "" {
-		t.Fatalf("malformed session file taken: %q", got)
-	}
-	writeFile(t, filepath.Join(dir, "session"), handoffID)
-	scan, err := scanHost(dir)
-	if err != nil || scan.session != handoffID {
-		t.Fatalf("scan session %v, %v", scan.session, err)
 	}
 	if released, busy := e.releaseSession(handoffID, 0); released != 1 || busy {
 		t.Fatalf("released %d busy %v", released, busy)

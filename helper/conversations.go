@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -58,23 +57,15 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 				log.Print("开 tmux 窗口：", err)
 			}
 		},
-		KeepMode: func(key, mode string) error {
-			err := e.keepHostMode(key, mode)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				log.Print("记下用户的权限模式：", err)
-			}
-			return err
-		},
-		KeepAllowAll: func(key string, on bool) error {
-			err := e.keepHostAllowAll(key, on)
-			if err != nil && !errors.Is(err, fs.ErrNotExist) {
-				log.Print("记下本对话全部放行：", err)
+		UpdateMeta: func(key string, patch host.MetaPatch) error {
+			_, err := e.hostManager().UpdateMeta(key, patch)
+			if err != nil {
+				log.Print("更新托管元信息：", err)
 			}
 			return err
 		},
 		ClientDevice: h.device,
 		ClientLang:   h.lang,
-		KeepDevice:   e.keepHostClient,
 		Rename:       renameSession,
 		SessionImage: func(file, ref string) (conv.Image, error) { return convImage(e, file, ref) },
 		Commands:     conv.NewCommandStore(commandsFile(e)),

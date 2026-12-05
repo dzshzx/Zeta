@@ -38,7 +38,6 @@ func startCoreWithDir(t *testing.T, dir string) *Core {
 		for _, rel := range []string{
 			"zeta-helper/linux-arm64",
 			"zeta-helper/linux-amd64",
-			"zeta_host.sh",
 		} {
 			full := filepath.Join(assetDir, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {

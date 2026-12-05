@@ -613,12 +613,6 @@ func deleteClaudeRecord(e *env, path string) (deletedRecord, error) {
 // hostMark 是托管进程环境变量名，值是 <包的目录名>/<托管目录名>（比如 zeta-dev/abc）。
 const hostMark = occupancy.HostMark
 
-// hostSessionNow 是托管目录 dir 当前承载的会话号。
-func hostSessionNow(dir string) string { return occupancy.HostSessionNow(dir) }
-
-// startedSession 是托管目录 dir 启动时记下的会话号。
-func startedSession(dir string) string { return occupancy.StartedSession(dir) }
-
 // readJSONObject 读一个 JSON 对象文件；读不了、不是合法 UTF-8、不是对象时为 nil。
 func readJSONObject(path string) obj {
 	f, err := openFile(path)

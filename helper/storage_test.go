@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 const (
@@ -237,9 +239,8 @@ func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 	writeFile(t, e.claude+"/"+afterSnap, "x")
 
 	finishedPid := finishedProcessPid(t)
-	writeFile(t, e.home+"/.cache/zeta/hosts/live-host/pid", strconv.Itoa(pid)+"\n")
+	startMockHost(t, e.home+"/.cache/zeta/hosts/live-host", host.Meta{PID: pid, Harness: "claude", Cwd: e.home}, nil, nil)
 	writeFile(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl", "x")
-	writeFile(t, e.home+"/.cache/zeta/hosts/dead-host/pid", strconv.Itoa(finishedPid)+"\n")
 	writeFile(t, e.home+"/.cache/zeta/hosts/dead-host/out.jsonl", "x")
 	writeFile(t, e.home+"/.cache/zeta-dev/hosts/other/pid", strconv.Itoa(finishedPid)+"\n")
 

@@ -84,10 +84,7 @@ class InterruptedAlertTest {
                             device = "Pixel-Interrupted",
                             lang = "zh-Hans",
                             assetsDir = assetsDir.path,
-                            assetFiles =
-                                realHelperAssets() +
-                                    ("zeta_host.sh" to
-                                        File("../helper/host/zeta_host.sh").absoluteFile.path),
+                            assetFiles = realHelperAssets(),
                             timeZone = "UTC",
                             trackRunning = true,
                         )

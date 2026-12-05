@@ -2,8 +2,41 @@ package host
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"time"
 )
+
+const maxDirectSockPath = 104
+
+// listenUnixSocket 在 sockPath 上监听 Unix 套接字；路径超过 sun_path 限制时经 /proc/self/fd/<dirfd> 绕开长度上限。
+func listenUnixSocket(sockPath string) (net.Listener, error) {
+	if len(sockPath) <= maxDirectSockPath {
+		return net.Listen("unix", sockPath)
+	}
+	dirFile, err := os.Open(filepath.Dir(sockPath))
+	if err != nil {
+		return nil, err
+	}
+	defer dirFile.Close()
+	return net.Listen("unix", fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), filepath.Base(sockPath)))
+}
+
+// dialUnixSocket 连接到 sockPath 处的 Unix 套接字；路径超过 sun_path 限制时经 /proc/self/fd/<dirfd> 连接。
+func dialUnixSocket(sockPath string, timeout time.Duration) (net.Conn, error) {
+	if len(sockPath) <= maxDirectSockPath {
+		return net.DialTimeout("unix", sockPath, timeout)
+	}
+	dirFile, err := os.Open(filepath.Dir(sockPath))
+	if err != nil {
+		return nil, err
+	}
+	defer dirFile.Close()
+	return net.DialTimeout("unix", fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), filepath.Base(sockPath)), timeout)
+}
 
 // host.sock 帧类型。
 const (

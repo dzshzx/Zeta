@@ -10,16 +10,17 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/redact"
 )
 
-// 诊断：这台主机上 Claude Code 那边的日志（docs/core.md「诊断」）。只读，不改 ~/.claude 和托管目录里的任何东西。
+// 诊断：这台主机上 CLI 那边的日志（docs/core.md「诊断」）。只读，不改 ~/.claude 和托管目录里的任何东西。
 // 读的位置和份数同手机版诊断页的 DiagScripts：在跑的对话进程的标准错误（托管目录的 err.log）、结束的对话留下的那份
-// （zeta_host.sh 存到 ~/.cache/<名字>/stderr/）、Claude Code 自己的调试日志（~/.claude/debug/）。
+// （host-run 存到 ~/.cache/<名字>/stderr/）、各 CLI 自己的调试日志。
 
 const (
 	diagTailBytes     = 64 * 1024 // 看日志、打包时每个文件只取最后这么多字节
-	diagFinishedLimit = 20        // 结束的对话进程留几份（和 zeta_host.sh 里留的份数一致）
+	diagFinishedLimit = 20        // 结束的对话进程留几份（和 host-run 里留的份数一致）
 	diagDebugLimit    = 30        // 调试日志列几个
 	diagTitleBytes    = 200       // 在跑的对话的标题最多取这么长
 )
@@ -81,27 +82,29 @@ func diagRunningFiles(e *env) []diagFile {
 		if !ok {
 			continue
 		}
-		f.Title = runningTitle(filepath.Dir(p) + "/title")
+		f.Title = runningTitle(filepath.Dir(p))
 		out = append(out, f)
 	}
 	sortNewest(out)
 	return out
 }
 
-// runningTitle 读托管目录的 title（start 时写下的标题），换行和制表符换成空格。
-func runningTitle(path string) string {
-	fh, err := os.Open(path)
-	if err != nil {
+// runningTitle 从托管目录的 meta.json 读取对话标题，换行和制表符换成空格。
+func runningTitle(dir string) string {
+	meta, err := host.ReadMeta(dir)
+	if err != nil || meta.Title == "" {
 		return ""
 	}
-	defer fh.Close()
-	b, _ := io.ReadAll(io.LimitReader(fh, diagTitleBytes))
+	raw := meta.Title
+	if len(raw) > diagTitleBytes {
+		raw = raw[:diagTitleBytes]
+	}
 	t := strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\r' || r == '\t' {
 			return ' '
 		}
 		return r
-	}, strings.ToValidUTF8(string(b), "\uFFFD"))
+	}, strings.ToValidUTF8(raw, "\uFFFD"))
 	return strings.TrimSpace(t)
 }
 

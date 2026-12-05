@@ -360,7 +360,7 @@ const testBuildEnv = "ZETA_HELPER_TEST_BUILD"
 
 func TestMain(m *testing.M) {
 	build = os.Getenv(testBuildEnv)
-	if os.Getenv(testMainEnv) == "1" {
+	if os.Getenv(testMainEnv) == "1" || (len(os.Args) > 1 && os.Args[1] == "host-run") {
 		main()
 	}
 	os.Exit(m.Run())

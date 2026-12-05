@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // hostedArgs 是对话 view 背后托管的那个 Claude Code（这里是假 Claude）进程的命令行参数：按 conv.state 的 host_key
@@ -15,13 +17,13 @@ func hostedArgs(t *testing.T, e *env, view *convView) []string {
 	if key == "" {
 		t.Fatalf("状态里没有 host_key：%v", view.state)
 	}
-	pid, ok := readPid(filepath.Join(e.hosts, key, "pid"))
-	if !ok {
-		t.Fatalf("托管目录 %s 里没有进程号", key)
+	meta, err := host.ReadMeta(filepath.Join(e.hosts, key))
+	if err != nil || meta.PID <= 0 {
+		t.Fatalf("托管目录 %s 里没有有效进程号: %+v err=%v", key, meta, err)
 	}
-	argv, ok := procArgv(pid)
+	argv, ok := procArgv(meta.PID)
 	if !ok {
-		t.Fatalf("读不到托管进程 %d 的命令行", pid)
+		t.Fatalf("读不到托管进程 %d 的命令行", meta.PID)
 	}
 	args := make([]string, len(argv))
 	for i, a := range argv {

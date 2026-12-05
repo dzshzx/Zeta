@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -293,13 +294,15 @@ func TestKeepUserMode(t *testing.T) {
 	var mu sync.Mutex
 	var kept []string
 	missing := true // 刚起进程时托管目录还没有
-	h.m.deps.KeepMode = func(key, mode string) error {
+	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if missing {
 			return fs.ErrNotExist
 		}
-		kept = append(kept, key+"="+mode)
+		if patch.UserMode != nil {
+			kept = append(kept, key+"="+*patch.UserMode)
+		}
 		return nil
 	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
@@ -328,7 +331,14 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex
 	var kept []string
-	h.m.deps.KeepMode = func(key, mode string) error { mu.Lock(); kept = append(kept, key+"="+mode); mu.Unlock(); return nil }
+	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
+		if patch.UserMode != nil {
+			mu.Lock()
+			kept = append(kept, key+"="+*patch.UserMode)
+			mu.Unlock()
+		}
+		return nil
+	}
 	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
 	// 会话记录里有发起后台子代理的 Agent 调用；输出日志里摘出来的 task_started 说它的 id 是 ag1
 	h.history = HistoryResult{
@@ -383,13 +393,15 @@ func TestKeepDeviceOfTheLastSender(t *testing.T) {
 	h.m.deps.ClientDevice = func(client int) Device {
 		return map[int]Device{1: {Name: "phone"}, 2: {Local: true}}[client]
 	}
-	h.m.deps.KeepDevice = func(key string, d Device) error {
+	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if missing {
 			return fs.ErrNotExist
 		}
-		kept = append(kept, fmt.Sprintf("%s=%s/%v", key, d.Name, d.Local))
+		if patch.Client != nil {
+			kept = append(kept, fmt.Sprintf("%s=%s/%v", key, patch.Client.Name, patch.Client.Local))
+		}
 		return nil
 	}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

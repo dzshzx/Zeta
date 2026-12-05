@@ -344,8 +344,11 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	}
 
 	assetsDir := t.TempDir()
-	scriptPath := filepath.Join(assetsDir, "zeta_host.sh")
-	if err := os.WriteFile(scriptPath, []byte("#!/bin/sh\necho ok\n"), 0o644); err != nil {
+	amd64Path := filepath.Join(assetsDir, "zeta-helper", "linux-amd64")
+	if err := os.MkdirAll(filepath.Dir(amd64Path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(amd64Path, []byte("amd64-bytes"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	overrideFile := filepath.Join(t.TempDir(), "custom-helper")
@@ -364,7 +367,7 @@ func TestBridgeInitCallDeltaAndSnapshot(t *testing.T) {
 	if !initRes.OK || initRes.Seq == 0 {
 		t.Fatalf("init result: %+v", initRes)
 	}
-	if data, err := assets.Read("zeta_host.sh"); err != nil || !strings.Contains(string(data), "echo ok") {
+	if data, err := assets.Read("zeta-helper/linux-amd64"); err != nil || string(data) != "amd64-bytes" {
 		t.Fatalf("assets_dir read failed: data=%q err=%v", data, err)
 	}
 	if data, err := assets.Read("zeta-helper/linux-arm64"); err != nil || string(data) != "helper-bytes" {

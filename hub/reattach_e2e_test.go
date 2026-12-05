@@ -43,8 +43,14 @@ func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
 	hostDir := hostDirOf(t, e.server.Home)
 	pid := hostedPID(t, e.server.Home)
 	e.until(t, "用户的模式记进托管目录", func() bool {
-		data, _ := os.ReadFile(filepath.Join(hostDir, "user_mode"))
-		return strings.TrimSpace(string(data)) == "plan"
+		data, err := os.ReadFile(filepath.Join(hostDir, "meta.json"))
+		if err != nil {
+			return false
+		}
+		var meta struct {
+			UserMode string `json:"user_mode"`
+		}
+		return json.Unmarshal(data, &meta) == nil && meta.UserMode == "plan"
 	})
 
 	// 应用没了：连接一下子全断（不关对话），核心也没了；托管的进程照样在跑
@@ -96,7 +102,7 @@ func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
 // hostDirOf 是 home 那边唯一的托管目录。
 func hostDirOf(t *testing.T, home string) string {
 	t.Helper()
-	dirs, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "pid"))
+	dirs, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "meta.json"))
 	if len(dirs) != 1 {
 		t.Fatalf("托管目录：%v", dirs)
 	}

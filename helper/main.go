@@ -10,8 +10,7 @@
 //	read <文件> <字节数>   文件浏览：读一个文本文件的开头，最多这么多字节
 //	mounts <名字…>        共享文件夹：/mnt/shared 下各项有没有挂上、当前用户能不能读写
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root，见 phonemcp.go
-//	agy-bridge [参数]     托管 agy 对话时由 zeta_host.sh 起，见 helper/agybridge
-//	codex-bridge [参数]   托管 codex 对话时由 zeta_host.sh 起，见 helper/codexbridge
+//	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
 //	mcp-sock <套接字>     agy / codex 的 MCP 服务器：把标准输入输出转到桥接进程听的这个套接字
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
 //	core                 常驻的核心进程：在 ~/.cache/<ZETA_NAME>/core/core.sock 上听，管对话、会话列表、配置、账号与额度（见 helper/core、corehandlers.go）；
@@ -43,11 +42,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const usageText = "usage: session-start | desk <id> <cwd> | file-image <path>" +
 	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
-	" | phone-mcp <package> [<client key>] | agy-bridge [flags] | codex-bridge [flags] | mcp-sock <sock> | serve | core | core-takeover"
+	" | phone-mcp <package> [<client key>] | host-run [flags] -- [args] | mcp-sock <sock> | serve | core | core-takeover"
 
 var (
 	sessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
@@ -56,20 +57,13 @@ var (
 )
 
 func main() {
-	agybridge.UsageQueryFunc = agyacct.QueryUsageJSON
-	agybridge.TierReporterFunc = agyacct.SaveCurrentPlan
 	agybridge.ClientVersion = buildInfo().Version
-	codexbridge.UsageQueryFunc = codexacct.QueryUsageJSON
-	codexbridge.ClientVersion = buildInfo().Version
-	// phone-mcp、agy-bridge、codex-bridge、mcp-sock 一直转发到连接断开，输出不能等到退出再写，不走 run 的缓冲
+	// phone-mcp、host-run、mcp-sock 一直转发或常驻，输出不走 run 的缓冲
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
 		os.Exit(runPhoneMCP(realPhoneBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
-	if len(os.Args) > 1 && os.Args[1] == "agy-bridge" {
-		os.Exit(agybridge.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "codex-bridge" {
-		os.Exit(codexbridge.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	if len(os.Args) > 1 && os.Args[1] == "host-run" {
+		os.Exit(runHostDaemon(os.Args[2:]))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp-sock" {
 		if len(os.Args) < 3 {
@@ -87,6 +81,43 @@ func main() {
 		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// runHostDaemon 运行独立的托管守护进程，并在进程内直接接入 agy 与 codex 桥接。
+func runHostDaemon(args []string) int {
+	cfg, err := host.ParseDaemonArgs(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	ver := buildInfo().Version
+	exe, _ := os.Executable()
+	cfg.Bridges = map[string]host.BridgeFunc{
+		sessionproto.HarnessAgy: func(ctx context.Context, bridgeArgs []string, stdin io.Reader, stdout, stderr io.Writer) int {
+			opts := agybridge.RunOptions{
+				Options:      bridgekit.ParseFlags(bridgeArgs),
+				TierReporter: agyacct.SaveCurrentPlan,
+			}
+			opts.ClientVersion = ver
+			opts.UsageQuery = agyacct.QueryUsageJSON
+			if exe != "" {
+				opts.HelperBin = exe
+			}
+			return agybridge.RunWithOptions(ctx, opts, stdin, stdout, stderr)
+		},
+		sessionproto.HarnessCodex: func(ctx context.Context, bridgeArgs []string, stdin io.Reader, stdout, stderr io.Writer) int {
+			opts := codexbridge.RunOptions{
+				Options: bridgekit.ParseFlags(bridgeArgs),
+			}
+			opts.ClientVersion = ver
+			opts.UsageQuery = codexacct.QueryUsageJSON
+			if exe != "" {
+				opts.HelperBin = exe
+			}
+			return codexbridge.RunWithOptions(ctx, opts, stdin, stdout, stderr)
+		},
+	}
+	return host.RunDaemon(cfg)
 }
 
 // coreIdle：核心没有连接、处理器也闲着这么久就退出。

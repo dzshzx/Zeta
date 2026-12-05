@@ -5,16 +5,17 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// Deps 是对话用到的外部部件：核心进程里接上真的（托管进程经 zeta_host.sh、历史经 helper/history.go），测试里换成假的。
+// Deps 是对话用到的外部部件：核心进程里接上真的（托管进程经 helper/host、历史经 helper/history.go），测试里换成假的。
 type Deps struct {
-	// Start 起一个 Claude Code 进程并接上（zeta_host.sh start）。
+	// Start 起一个 CLI 进程并接上（host-run）。
 	// 事件在 Events 的回调里按到达顺序交回，回调在别的 goroutine 上。
 	Start func(StartOptions, Events) (Link, error)
-	// Attach 接上一个已在跑的托管进程（zeta_host.sh attach），从输出日志的第 from 行（从 1 起）读起
+	// Attach 接上一个已在跑的托管进程（host-run），从输出日志的第 from 行（从 1 起）读起
 	Attach func(key string, from int, ev Events) (Link, error)
 	// SessionFile 是会话号 session 的会话记录（几份时取最新的），没有时为空；可以是 nil
 	SessionFile func(session string) string
@@ -43,24 +44,17 @@ type Deps struct {
 	Occupant func(session string) sessionproto.Occupancy
 	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来
 	Handoff func(session string) sessionproto.Handoff
-	// EndHosted 结束本包托管、正跑着会话 session 的进程（zeta_host.sh stop），不等它退出，返回有没有这样的进程。
-	// 对话没接着进程时结束会话用（conv.end）：没人拿着闲够了核心会放开进程、交班时新核心不接闲着的，进程却要等看门狗按闲置超时才收。
+	// EndHosted 结束本包托管、正跑着会话 session 的进程，不等它退出，返回有没有这样的进程。
+	// 对话没接着进程时结束会话用（conv.end）：没人拿着闲够了核心会放开进程、交班时新核心不接闲着的，进程却要等闲置超时才收。
 	// 可以是 nil，那时只结束对话接着的进程
 	EndHosted func(session string) bool
-	// KeepMode 把用户在这个对话里的权限模式记到托管进程 key 上（托管目录的 user_mode），核心重启后接回时恢复；
-	// 没写成（比如托管脚本还没建好目录）时出错，下次推送时再写。可以是 nil
-	KeepMode func(key, mode string) error
-	// KeepAllowAll 把 Antigravity 对话的「本对话全部放行」记到托管进程 key 上（托管目录的 allow_all），核心重启后接回时恢复；
-	// 没写成时出错，下次推送时再写。可以是 nil
-	KeepAllowAll func(key string, on bool) error
+	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次落盘。可以是 nil
+	UpdateMeta func(key string, patch host.MetaPatch) error
 	// ClientDevice 是客户端 client 是哪台设备（按它的 core.client 定），没报过时是零值；可以是 nil
 	ClientDevice func(client int) Device
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）
 	// 按发起操作的那个客户端的语言写；可以是 nil，那时用源语言
 	ClientLang func(client int) string
-	// KeepDevice 把设备记到托管进程 key 上（托管目录的 client），另一个包查别处占用时说「在哪」；
-	// 没写成（托管脚本还没建好目录）时出错，下次推送时再写。可以是 nil
-	KeepDevice func(key string, d Device) error
 	// Rename 给会话记录 file 改名（追加一行 custom-title），返回实际写下的标题；可以是 nil
 	Rename func(file, title string) (string, error)
 	// SessionImage 取回会话记录 file 里位置 ref 的一张图（同 sessions.image），重新生成时原样重发用；可以是 nil，那时会话记录里的图发不了

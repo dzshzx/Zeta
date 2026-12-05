@@ -1,3 +1,10 @@
+// Package host 负责启动、附着与管理独立的 Go 托管守护进程（zeta-helper host-run）。
+//
+// 每个托管会话拥有独立目录 ~/.cache/<ZETA_NAME>/hosts/<key>/，内含：
+//   - host.sock：Unix 套接字，按帧收发 attach 续传、消息输入、stop/release 控制、meta 原子更新与实时 snapshot
+//   - out.jsonl：CLI 标准输出日志（stream-json，只追加）
+//   - err.log：运行中标准错误输出（退出时转存最后 64 KB 到 ~/.cache/<ZETA_NAME>/stderr/，保留最近 20 份）
+//   - meta.json：原子替换写入的元信息（pid/harness/session/cwd/title/user_mode/allow_all/client）
 package host
 
 import (
@@ -6,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -14,8 +22,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-
-	"maps"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -27,7 +33,53 @@ const (
 	startPollStep   = 25 * time.Millisecond
 )
 
-// Manager 管理本包（HOME + ZETA_NAME）下的全部托管守护进程与连接。
+// StartOptions 是启动一个托管进程所需的参数。
+type StartOptions struct {
+	Key     string
+	Cwd     string
+	Title   string
+	Args    []string
+	Harness string
+	Env     map[string]string
+	OnJoin  [][]byte
+	// HeldElsewhere 检查会话是否正被本包之外的进程占着；非空且返回真时 Start 不起进程并直接回报 ReasonHeldElsewhere。
+	HeldElsewhere func(harness, session string) bool
+}
+
+// Event 是连接交给调用方的事件：Attached、Line 或 Exit。
+type Event interface{ event() }
+
+// Attached 表示连接已附着到托管进程，之后开始按序推送 Line。
+type Attached struct {
+	From   int
+	Key    string
+	Joined bool
+}
+
+// Line 表示输出日志中的一行 JSON 对象（不含换行）。
+type Line struct {
+	N    int
+	Data []byte
+}
+
+// Exit 表示连接的最终结局。
+type Exit struct {
+	Code   int
+	Stderr string
+	Reason string
+}
+
+func (Attached) event() {}
+func (Line) event()     {}
+func (Exit) event()     {}
+
+// Exit.Reason 的固定取值。
+const (
+	ReasonReleased      = "released"
+	ReasonHeldElsewhere = "held_elsewhere"
+)
+
+// Manager 管理指定包（HOME + ZETA_NAME）下的全部托管守护进程与连接。
 type Manager struct {
 	Home           string
 	Name           string
@@ -35,6 +87,26 @@ type Manager struct {
 	SkipLoginShell bool
 	// HeldElsewhere 检查会话是否正被本包之外的进程占着；返回真时 Start 不起进程并直接回报 ReasonHeldElsewhere。
 	HeldElsewhere func(harness, session string) bool
+}
+
+// Start 使用默认 Manager 启动或复用托管进程并建立附着连接。
+func Start(opts StartOptions) (*Link, error) {
+	return (&Manager{HeldElsewhere: opts.HeldElsewhere}).Start(opts)
+}
+
+// Attach 使用默认 Manager 连接到已运行的托管进程 key。
+func Attach(key string, from int) (*Link, error) {
+	return (&Manager{}).Attach(key, from)
+}
+
+// Stop 在后台向托管进程 key 发送优雅停止指令，返回在指令发完时关闭的通道。
+func Stop(key string) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = (&Manager{}).Stop(key, false)
+	}()
+	return done
 }
 
 func (m *Manager) home() string { return cmp.Or(m.Home, os.Getenv("HOME")) }
@@ -58,7 +130,7 @@ func (m *Manager) sockPath(key string) string {
 }
 
 // Start 启动一个新的 host-run 守护进程（或复用本包已在跑同一会话的进程）并建立附着连接。
-func (m *Manager) Start(opts StartOptions) (*Session, error) {
+func (m *Manager) Start(opts StartOptions) (*Link, error) {
 	if !validKey(opts.Key) {
 		return nil, errors.New("托管标识无效：" + opts.Key)
 	}
@@ -67,6 +139,10 @@ func (m *Manager) Start(opts StartOptions) (*Session, error) {
 	}
 	harness := sessionproto.NormalizeHarness(opts.Harness)
 	parsed := parseLaunchArgs(opts.Args, opts.Env["ANTHROPIC_BASE_URL"])
+	heldCheck := opts.HeldElsewhere
+	if heldCheck == nil {
+		heldCheck = m.HeldElsewhere
+	}
 
 	unlock, err := m.lockHosts()
 	if err != nil {
@@ -78,9 +154,9 @@ func (m *Manager) Start(opts StartOptions) (*Session, error) {
 			unlock()
 			return m.attach(existing.Key, existing.Lines+1, true, opts.OnJoin)
 		}
-		if m.HeldElsewhere != nil && m.HeldElsewhere(harness, parsed.resume) {
+		if heldCheck != nil && heldCheck(harness, parsed.resume) {
 			unlock()
-			return immediateExitSession(opts.Key, Exit{Code: 0, Reason: ReasonHeldElsewhere}), nil
+			return immediateExitLink(opts.Key, Exit{Code: 0, Reason: ReasonHeldElsewhere}), nil
 		}
 	}
 
@@ -93,7 +169,7 @@ func (m *Manager) Start(opts StartOptions) (*Session, error) {
 }
 
 // Attach 连接到已运行的托管进程 key，从输出日志第 from 行（从 1 起）开始读取。
-func (m *Manager) Attach(key string, from int) (*Session, error) {
+func (m *Manager) Attach(key string, from int) (*Link, error) {
 	if !validKey(key) {
 		return nil, errors.New("托管标识无效：" + key)
 	}
@@ -102,7 +178,12 @@ func (m *Manager) Attach(key string, from int) (*Session, error) {
 
 // Snapshot 经 host.sock 获取托管进程 key 的实时状态快照。
 func (m *Manager) Snapshot(key string) (Snapshot, error) {
-	resp, err := m.callRPC(key, sockReq{Type: frameSnapshot}, rpcTimeout)
+	return SnapshotDir(HostDir(m.home(), m.name(), key))
+}
+
+// SnapshotDir 直接连到指定托管目录的 host.sock 获取实时状态快照（跨包查询可用）。
+func SnapshotDir(dir string) (Snapshot, error) {
+	resp, err := callSockRPC(filepath.Join(dir, SockFile), sockReq{Type: frameSnapshot}, rpcTimeout)
 	if err != nil {
 		return Snapshot{}, err
 	}
@@ -114,7 +195,10 @@ func (m *Manager) Snapshot(key string) (Snapshot, error) {
 
 // UpdateMeta 经 host.sock 原子更新托管进程 key 的 meta.json。
 func (m *Manager) UpdateMeta(key string, patch MetaPatch) (Meta, error) {
-	resp, err := m.callRPC(key, sockReq{Type: frameMeta, Patch: &patch}, rpcTimeout)
+	if !validKey(key) {
+		return Meta{}, errors.New("托管标识无效：" + key)
+	}
+	resp, err := callSockRPC(m.sockPath(key), sockReq{Type: frameMeta, Patch: &patch}, rpcTimeout)
 	if err != nil {
 		return Meta{}, err
 	}
@@ -126,21 +210,32 @@ func (m *Manager) UpdateMeta(key string, patch MetaPatch) (Meta, error) {
 
 // Stop 请求托管进程 key 优雅退出；wait 为真时等待进程完全退出后返回。
 func (m *Manager) Stop(key string, wait bool) error {
+	if !validKey(key) {
+		return errors.New("托管标识无效：" + key)
+	}
 	timeout := rpcTimeout
 	if wait {
 		timeout = readStopGrace() + termGrace + 5*time.Second
 	}
-	_, err := m.callRPC(key, sockReq{Type: frameStop, Wait: wait}, timeout)
+	_, err := callSockRPC(m.sockPath(key), sockReq{Type: frameStop, Wait: wait}, timeout)
 	return err
 }
 
 // Release 标记会话已交回外部并请求托管进程优雅退出；wait 为真时等待进程完全退出后返回。
 func (m *Manager) Release(key string, wait bool) error {
+	if !validKey(key) {
+		return errors.New("托管标识无效：" + key)
+	}
+	return ReleaseDir(HostDir(m.home(), m.name(), key), wait)
+}
+
+// ReleaseDir 直接向指定托管目录的 host.sock 发送 release 指令（跨包交接可用）。
+func ReleaseDir(dir string, wait bool) error {
 	timeout := rpcTimeout
 	if wait {
 		timeout = readStopGrace() + termGrace + 5*time.Second
 	}
-	_, err := m.callRPC(key, sockReq{Type: frameRelease, Wait: wait}, timeout)
+	_, err := callSockRPC(filepath.Join(dir, SockFile), sockReq{Type: frameRelease, Wait: wait}, timeout)
 	return err
 }
 
@@ -208,7 +303,7 @@ func (m *Manager) removeStaleDir(dir string) {
 	if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return
 	}
-	if _, err := m.Snapshot(filepath.Base(dir)); err != nil {
+	if _, err := SnapshotDir(dir); err != nil {
 		_ = os.RemoveAll(dir)
 	}
 }
@@ -261,7 +356,7 @@ func (m *Manager) spawnDaemon(opts StartOptions, harness string) error {
 	sock := m.sockPath(opts.Key)
 	deadline := time.Now().Add(startReadyLimit)
 	for time.Now().Before(deadline) {
-		if c, err := net.DialTimeout("unix", sock, 200*time.Millisecond); err == nil {
+		if c, err := dialUnixSocket(sock, 200*time.Millisecond); err == nil {
 			_ = c.Close()
 			return nil
 		}
@@ -310,11 +405,8 @@ func mergeSpawnEnv(base []string, home, name, harness string, extra map[string]s
 	return out
 }
 
-func (m *Manager) callRPC(key string, req sockReq, timeout time.Duration) (sockResp, error) {
-	if !validKey(key) {
-		return sockResp{}, errors.New("托管标识无效：" + key)
-	}
-	conn, err := net.DialTimeout("unix", m.sockPath(key), dialTimeout)
+func callSockRPC(sockPath string, req sockReq, timeout time.Duration) (sockResp, error) {
+	conn, err := dialUnixSocket(sockPath, dialTimeout)
 	if err != nil {
 		return sockResp{}, err
 	}
@@ -338,8 +430,8 @@ func (m *Manager) callRPC(key string, req sockReq, timeout time.Duration) (sockR
 	return resp, nil
 }
 
-// Session 是客户端到 host-run 守护进程的一条附着连接。
-type Session struct {
+// Link 是客户端到 host-run 守护进程的一条附着连接。
+type Link struct {
 	mgr    *Manager
 	conn   net.Conn
 	joined bool
@@ -360,11 +452,11 @@ type Session struct {
 	closeOnce sync.Once
 }
 
-func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte) (*Session, error) {
+func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte) (*Link, error) {
 	if from < 1 {
 		from = 1
 	}
-	conn, err := net.DialTimeout("unix", m.sockPath(key), dialTimeout)
+	conn, err := dialUnixSocket(m.sockPath(key), dialTimeout)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +464,7 @@ func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte) (*S
 		_ = conn.Close()
 		return nil, err
 	}
-	s := &Session{
+	s := &Link{
 		mgr:    m,
 		conn:   conn,
 		joined: joined,
@@ -387,8 +479,8 @@ func (m *Manager) attach(key string, from int, joined bool, onJoin [][]byte) (*S
 	return s, nil
 }
 
-func immediateExitSession(key string, ev Exit) *Session {
-	s := &Session{
+func immediateExitLink(key string, ev Exit) *Link {
+	s := &Link{
 		events: make(chan Event, 1),
 		key:    key,
 		ended:  true,
@@ -401,17 +493,17 @@ func immediateExitSession(key string, ev Exit) *Session {
 }
 
 // Events 返回按到达顺序投递的连接事件通道（Attached、Line、Exit）。
-func (s *Session) Events() <-chan Event { return s.events }
+func (s *Link) Events() <-chan Event { return s.events }
 
 // Key 返回当前连接的托管标识。
-func (s *Session) Key() string {
+func (s *Link) Key() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.key
 }
 
 // Send 排队发送一行 stream-json 消息给托管进程。
-func (s *Session) Send(line []byte) {
+func (s *Link) Send(line []byte) {
 	if len(line) == 0 {
 		return
 	}
@@ -419,12 +511,12 @@ func (s *Session) Send(line []byte) {
 }
 
 // UpdateMeta 经当前连接原子更新托管目录的 meta.json。
-func (s *Session) UpdateMeta(patch MetaPatch) {
+func (s *Link) UpdateMeta(patch MetaPatch) {
 	p := patch
 	s.enqueue(sockReq{Type: frameMeta, Patch: &p})
 }
 
-func (s *Session) enqueue(req sockReq) {
+func (s *Link) enqueue(req sockReq) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.ended {
@@ -435,7 +527,7 @@ func (s *Session) enqueue(req sockReq) {
 }
 
 // Stop 关闭连接并请求托管进程优雅退出。
-func (s *Session) Stop() <-chan struct{} {
+func (s *Link) Stop() <-chan struct{} {
 	s.Leave()
 	done := make(chan struct{})
 	go func() {
@@ -448,7 +540,7 @@ func (s *Session) Stop() <-chan struct{} {
 }
 
 // Leave 断开附着连接但保持托管进程继续在后台运行。已接上时排队中的消息先写完再关闭连接，尚未接上时不再发送。
-func (s *Session) Leave() {
+func (s *Link) Leave() {
 	s.mu.Lock()
 	s.closed = true
 	s.wake.Broadcast()
@@ -459,7 +551,7 @@ func (s *Session) Leave() {
 	s.deliverMu.Unlock()
 }
 
-func (s *Session) deliver(ev Event) bool {
+func (s *Link) deliver(ev Event) bool {
 	s.deliverMu.Lock()
 	defer s.deliverMu.Unlock()
 	if s.silenced {
@@ -473,7 +565,7 @@ func (s *Session) deliver(ev Event) bool {
 	}
 }
 
-func (s *Session) writeLoop() {
+func (s *Link) writeLoop() {
 	for {
 		req, ok := s.nextOutgoing()
 		if !ok {
@@ -491,7 +583,7 @@ func (s *Session) writeLoop() {
 	}
 }
 
-func (s *Session) nextOutgoing() (sockReq, bool) {
+func (s *Link) nextOutgoing() (sockReq, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for {
@@ -509,7 +601,7 @@ func (s *Session) nextOutgoing() (sockReq, bool) {
 	}
 }
 
-func (s *Session) readLoop() {
+func (s *Link) readLoop() {
 	defer func() {
 		if s.conn != nil {
 			_ = s.conn.Close()
@@ -549,7 +641,7 @@ func (s *Session) readLoop() {
 	}
 }
 
-func (s *Session) handleAttached(resp sockResp) {
+func (s *Link) handleAttached(resp sockResp) {
 	from := resp.From
 	if from < 1 {
 		from = 1

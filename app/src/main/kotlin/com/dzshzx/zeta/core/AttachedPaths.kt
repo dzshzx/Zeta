@@ -160,9 +160,9 @@ enum class PathKind {
     Unknown,
 }
 
-/** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）：起进程前拦下时和托管脚本报出来时给用户的话。 */
+/** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）：起进程前拦下时和托管进程报出来时给用户的话。 */
 object CwdProblem {
-    /** 托管脚本（zeta_host.sh 的 start）进不去工作目录时在标准错误输出里写的开头。 */
+    /** 托管进程（host-run）进不去工作目录时在错误输出里写的开头。 */
     const val MARK = "zeta: 进不去工作目录"
 
     /** 进不去时聊天页上的提示：说清 Claude Code 没启动、是哪台上的哪个目录、去哪改。 */
@@ -197,7 +197,7 @@ object PathCheck {
         """
         r=
         if [ -n "${'$'}1" ]; then
-          p=${'$'}(cat "${'$'}HOME/.cache/${'$'}{ZETA_NAME:-zeta}/hosts/${'$'}1/pid" 2>/dev/null)
+          p=${'$'}(sed -n 's/.*"pid":\([0-9][0-9]*\).*/\1/p' "${'$'}HOME/.cache/${'$'}{ZETA_NAME:-zeta}/hosts/${'$'}1/meta.json" 2>/dev/null)
           [ -n "${'$'}p" ] && [ -d "/proc/${'$'}p/root/" ] && r=/proc/${'$'}p/root
         fi
         shift
