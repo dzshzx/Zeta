@@ -19,7 +19,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面、从屏幕底边往上淡掉的毛玻璃用 `rememberBottomBarGlass(backdrop)` 加 `Modifier.bottomBarGlass(glass)`（玻璃顶栏的渐进模糊和压暗倒过来；栏上的玻璃按钮拿 `glass.buttons` 取样，看大图的底栏这么画）；`LocalMiuixBlurEnabled`（截图测试里关掉）。
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
-- `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移和停靠的算法在同目录的 `ConversationPaneMotion.kt`、`ConversationPaneState.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
+- `ConversationSidePaneScaffold`（`ui/components/ConversationSidePaneScaffold.kt`，位移、停靠、摆放和遮罩阴影在同目录的 `PaneDrawer.kt`）：聊天页和左侧会话栏的推移容器，两边由同一个位移推着走；外面一层 Miuix 的 `Scaffold` 是整个窗口的弹窗宿主。
 - 表面只有三档（`Surfaces.kt`，照 HyperOS 设置页：浅色是极浅灰的底上放白卡，深色是纯黑的底上放深灰卡）：底板 `baseSurfaceColor()`（页面、侧栏、弹层的底）；分组卡用 Miuix 的 `Card`，要随内容改高度、整张可点、放不进 `Card` 的用 `Modifier.cardSurface()`，卡片里再圈一块（等宽块、文件改动、代码块）用 `Modifier.nestedBlock()`（小一档的 12dp 超椭圆、半透明中性底、不描边，内嵌块里不再圈块）；浮在别的东西上面的面板（输入栏一带、悬浮窗的胶囊和结果卡）用 `Modifier.floatSurface(shape)`（分组卡底色加一圈细描边，悬浮窗另加阴影）。侧栏的底、侧栏里的卡片和输入框用 `paneBaseColor()`、`paneCardColor()`、`paneFieldColor()`（深色下各提一档，和聊天页推在一起分得开）。
 - `CardListSegment`：几百行的长列表逐行放进 LazyColumn 时，仍画成一整张卡片。
 
@@ -162,7 +162,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 | 一排可选的标签、行里的小按钮、只展示的文件名 | `SelectPill`、`ActionPill`、`LabelPill` |
 | 有边界的滚动区（等宽块、横排的胶囊、弹层里的列表） | 滚动修饰前紧挨着加 `Modifier.overflowFade`；原样显示的等宽文字直接用 `MonoBlock` |
 | 两三个选项切换 | `SegmentedTabs(tabs, selectedIndex, onSelect, modifier, enabled)`；忙着时传 `enabled = false`，要撑满整行传 `Modifier.fillMaxWidth()` |
-| 选时间、日期、数字 | 对话框里放几列 Miuix 的 `NumberPicker`（见 `ui/settings/ScheduleScreen.kt` 的 `WheelColumn`） |
+| 选时间、日期、数字 | 对话框里放几列 Miuix 的 `NumberPicker`（见 `ui/settings/ScheduleWheels.kt` 的 `WheelColumn`） |
 | 列表上的搜索 | Miuix 的 `SearchBar` 放进 `MiuixPageScaffold` 的 `topBarBottomContent`，搜索中把列表换成结果列表（见 `ui/settings/NotifyTriggerScreen.kt`） |
 | 图标按钮 | `IconActionButton`（玻璃圆钮默认用于顶栏，支持 `busy` 态；平的小圆钮 `FlatIconButton`，复制键 `CopyIconButton`） |
 | 按钮 | `ButtonBar(ButtonBarAction(…), ButtonBarAction(…, role = ButtonRole.Primary))`，不直接用 Miuix 的 `TextButton`；列表行里和文字并排的小按钮用 `ActionPill`（最主要的那个动作加 `primary`）；次要操作做成一句 `LinkText` |

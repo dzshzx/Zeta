@@ -2,19 +2,14 @@ package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.text.font.FontFamily
 
-/**
- * 随包的等宽字体（JetBrains Mono），代码块、命令、路径、日志都用它。不用 [FontFamily.Monospace]： 部分系统会把它换成比例字体。CJK
- * 等缺失字形由系统字体回退。 采用无连字版本，避免 `->`、`!=` 在命令与代码里被合成单个字形。字体文件在 app 的 res/font 里，按资源 ID 取，见 [Fonts]。
- */
-val MonoFont: FontFamily by lazy { Fonts.current.mono }
-
-/** 平台怎么取随包的字体。手机上是 [AndroidFonts]。 */
+/** 平台提供的字体。手机上由 [AndroidFonts] 从 res/font 取。 */
 interface Fonts {
+    /** 等宽字体：代码、命令、路径、日志用。 */
     val mono: FontFamily
-
-    companion object {
-        val current: Fonts by lazy {
-            AndroidFonts()
-        }
-    }
 }
+
+/**
+ * 随包的等宽字体 JetBrains Mono NL（无连字版：命令里的 `->`、`!=` 照原样一个字一个字显示），只有常规和粗体两档，别的字重和斜体按 Compose
+ * 的字体匹配规则合成；等宽字体里没有的字（中日韩文字等）由系统字体逐字回退。不用 `FontFamily.Monospace`：部分系统把它映射成比例字体。 第一次读取时才建，之前不碰资源。
+ */
+val MonoFont: FontFamily by lazy { AndroidFonts().mono }
