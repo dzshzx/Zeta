@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -34,6 +36,25 @@ fun CardListSegment(
             .then(segmentSurface(first = index == 0, last = last)),
         content = content,
     )
+}
+
+/**
+ * 把 [items] 逐项放成 [CardListSegment]，连成一张卡片。卡片前面已经放了 [leading] 行（上级目录、手动添加这类固定行）时传它，[total] 是整张卡片的
+ * 行数（后面还有固定行时传）；[footerBelow] 同 [CardListSegment]。
+ */
+fun <T> LazyListScope.cardSection(
+    items: List<T>,
+    key: (index: Int, item: T) -> Any,
+    leading: Int = 0,
+    total: Int = leading + items.size,
+    footerBelow: Boolean = false,
+    itemContent: @Composable ColumnScope.(index: Int, item: T) -> Unit,
+) {
+    itemsIndexed(items, key = key) { index, item ->
+        CardListSegment(leading + index, total, footerBelow = footerBelow) {
+            itemContent(index, item)
+        }
+    }
 }
 
 /** 一行的卡片底：头一行上面两个角是圆的，末一行下面两个角是圆的，中间的行是直角。 */

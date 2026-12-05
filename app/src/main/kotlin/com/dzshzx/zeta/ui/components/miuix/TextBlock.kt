@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,11 +56,9 @@ fun LazyListScope.textBlock(
     }
     if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
     val parts = textChunks(text)
-    itemsIndexed(parts, key = { index, _ -> "$key:$index" }) { index, part ->
-        // 几段连成一张卡片，中间不留缝
-        CardListSegment(index, parts.size) {
-            BlockText(part, mono, first = index == 0, last = index == parts.lastIndex)
-        }
+    // 几段连成一张卡片，中间不留缝
+    cardSection(parts, key = { index, _ -> "$key:$index" }) { index, part ->
+        BlockText(part, mono, first = index == 0, last = index == parts.lastIndex)
     }
 }
 

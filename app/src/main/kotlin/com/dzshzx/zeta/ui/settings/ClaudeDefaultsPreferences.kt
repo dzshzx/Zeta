@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig

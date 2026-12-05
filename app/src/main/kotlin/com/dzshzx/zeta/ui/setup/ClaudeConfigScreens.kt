@@ -67,11 +67,14 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.NoticeRow
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -368,6 +371,15 @@ internal fun ConfigDocumentEditor(
                 onDelete = onDelete?.let { { confirmDelete = true } },
             )
         },
+        bottomBar = {
+            SaveBar(
+                visible = dirty || saving,
+                overLimit = overLimit,
+                saving = saving,
+                onDiscard = { draft = saved },
+                onSave = { save(force = false) },
+            )
+        },
     ) { scope ->
         Column(modifier = Modifier.fillMaxSize().padding(scope.contentPadding)) {
             val error = loadError
@@ -399,13 +411,6 @@ internal fun ConfigDocumentEditor(
                     modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
                 )
             }
-            SaveBar(
-                visible = dirty || saving,
-                overLimit = overLimit,
-                saving = saving,
-                onDiscard = { draft = saved },
-                onSave = { save(force = false) },
-            )
             Spacer(Modifier.height(12.dp))
         }
 
@@ -703,24 +708,11 @@ private fun DocumentPreview(
 ) {
     val body = remember(content) { stripFrontmatter(content) }
     if (body.isBlank()) {
-        Column(
-            modifier = Modifier.fillMaxSize().clickable(onClick = onStartEditing).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = Strings.setupClaudeEmptyDoc(),
-                style = MiuixTheme.textStyles.body1,
-                fontWeight = FontWeight.Medium,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = placeholder,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
+        PageMessage(
+            title = Strings.setupClaudeEmptyDoc(),
+            message = placeholder,
+            modifier = Modifier.clickable(onClick = onStartEditing),
+        )
         return
     }
     LazyStaticMarkdown(
@@ -795,7 +787,11 @@ private fun SaveBar(
         exit = SaveBarExit,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .glassFloatSurface(ZetaCorner.L)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

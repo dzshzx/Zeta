@@ -7,10 +7,16 @@ import android.graphics.PixelFormat
 import android.net.Uri
 import android.view.Gravity
 import android.view.WindowManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.UriHandler
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -37,6 +43,7 @@ internal class OverlayWindow(
     displayId: Int,
     /** 初始的窗口参数；type 会被改成 TYPE_ACCESSIBILITY_OVERLAY。 */
     val params: WindowManager.LayoutParams,
+    fillMaxSize: Boolean = true,
     content: @Composable () -> Unit,
 ) : LifecycleOwner, SavedStateRegistryOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
@@ -62,7 +69,7 @@ internal class OverlayWindow(
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setContent {
                 val hub = ConversationHub.get(service.application)
-                ZetaTheme(darkTheme = hub.darkTheme) {
+                ZetaTheme(darkTheme = hub.darkTheme, fillMaxSize = fillMaxSize) {
                     // 部分 ROM 给悬浮层分配软件 Canvas，Miuix 的连续圆角和毛玻璃用 RuntimeShader，它只看系统版本，所以悬浮层里都关掉：
                     // 圆角退回普通圆角，弹出的东西用不透明底色。
                     // 悬浮窗不在 Miuix 的 Scaffold 里：要弹东西用 Window* 版本
@@ -154,5 +161,22 @@ internal class OverlayUriHandler(private val context: Context) : UriHandler {
                 Intent(Intent.ACTION_VIEW, Uri.parse(uri)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
         }
+    }
+}
+
+/** 悬浮窗里接系统返回：[enabled] 时调 [onBack]。targetSdk 37 走 OnBackInvokedCallback，按悬浮层的优先级登记；窗口可获焦点时才收得到。 */
+@Composable
+internal fun OverlayBackHandler(enabled: Boolean = true, onBack: () -> Unit) {
+    val view = LocalView.current
+    val back by rememberUpdatedState(onBack)
+    DisposableEffect(view, enabled) {
+        if (!enabled) return@DisposableEffect onDispose {}
+        val dispatcher = view.findOnBackInvokedDispatcher()
+        val callback = OnBackInvokedCallback { back() }
+        dispatcher?.registerOnBackInvokedCallback(
+            OnBackInvokedDispatcher.PRIORITY_OVERLAY,
+            callback,
+        )
+        onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
     }
 }

@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.miuix.CapsuleLook
+import com.dzshzx.zeta.ui.components.miuix.ProgressCapsule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

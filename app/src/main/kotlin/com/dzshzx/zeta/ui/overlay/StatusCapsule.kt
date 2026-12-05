@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.overlay
 
 import android.os.SystemClock
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
@@ -42,7 +40,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
@@ -69,7 +66,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -680,16 +676,7 @@ private fun SupplementInput(
         focusRequester.requestFocus()
         keyboard?.show()
     }
-    val view = LocalView.current
-    DisposableEffect(view) {
-        val dispatcher = view.findOnBackInvokedDispatcher()
-        val callback = OnBackInvokedCallback { cancel() }
-        dispatcher?.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-            callback,
-        )
-        onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
-    }
+    OverlayBackHandler { cancel() }
     val windowInfo = LocalWindowInfo.current
     LaunchedEffect(windowInfo) {
         var focused = false

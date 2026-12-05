@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,7 +44,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.CardListSegment
+import com.dzshzx.zeta.ui.components.miuix.ActionRow
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -53,11 +52,12 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
-import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
+import com.dzshzx.zeta.ui.components.miuix.cardSection
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
@@ -258,11 +258,11 @@ private fun LogDeviceGroup(
 private fun ExportDiagGroup(exporting: Boolean, onExport: () -> Unit) {
     PreferenceGroup(footer = Strings.diagExportFooter()) {
         item {
-            BasicComponent(
+            ActionRow(
                 title = Strings.diagExport(),
                 summary = if (exporting) Strings.diagExporting() else null,
+                busy = exporting,
                 enabled = !exporting,
-                endActions = { if (exporting) LoadingSpinner() },
                 onClick = onExport,
             )
         }
@@ -468,8 +468,8 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
                 )
             }
         }
-        itemsIndexed(shown, key = { index, entry -> "${entry.at}:$index" }) { index, entry ->
-            CardListSegment(index, shown.size) { EntryRow(entry, zone) }
+        cardSection(shown, key = { index, entry -> "${entry.at}:$index" }) { _, entry ->
+            EntryRow(entry, zone)
         }
     }
 }

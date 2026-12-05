@@ -7,19 +7,15 @@ import android.app.UiModeManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,6 +30,7 @@ import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.fromIntent
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.update.AppUpdates
+import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ArtifactsScreen
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -87,15 +84,7 @@ class MainActivity : ComponentActivity() {
         }
         SettingsLink.accept(intent)
         setContent {
-            val dark = hub.darkTheme ?: isSystemInDarkTheme()
-            // 状态栏、导航栏的图标深浅跟着应用自己的主题走，而不是系统的
-            DisposableEffect(dark) {
-                val style =
-                    if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
-                    else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
-                onDispose {}
-            }
+            SystemBarsFollowTheme(hub.darkTheme)
             // 系统画启动窗口（冷启动、Android 12 起的启动画面）时按应用自己选的深浅色，不只看系统的；跟随系统时不覆盖
             val chosen = hub.darkTheme
             LaunchedEffect(chosen) { applyNightMode(chosen) }

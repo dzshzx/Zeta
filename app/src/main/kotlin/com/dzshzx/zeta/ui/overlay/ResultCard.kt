@@ -2,8 +2,6 @@ package com.dzshzx.zeta.ui.overlay
 
 import android.content.Context
 import android.view.accessibility.AccessibilityManager
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
@@ -34,12 +32,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
@@ -67,10 +63,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -107,9 +101,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * 关掉的途径：往下拖（抓手、标题、按钮这几处直接拖；正文滚到顶再往下拉）、系统返回、“完成”、
  * 一段时间没碰（[ResultCardPolicy.idleDismissMs]，按着、滚动、拖动时不算）。自己关掉时调 [onDismiss]； [visible] 变成
- * false（或自己关掉）时往下滑出，放完调 [onExitSettled]。[bottomInset] 是导航条的高度，卡片留在它上面。 [onHeight]
- * 报告卡片连同四周留白本来有多高（像素，不受外面高度限制）：悬浮窗口按它定高度， 因为 ZetaTheme 把内容放在 fillMaxSize 的 Box 里，WRAP_CONTENT
- * 的窗口会被撑满整屏。
+ * false（或自己关掉）时往下滑出，放完调 [onExitSettled]。[bottomInset] 是导航条的高度，卡片留在它上面。
  */
 @Composable
 internal fun ResultCard(
@@ -123,7 +115,6 @@ internal fun ResultCard(
     maxHeight: Dp = Dp.Unspecified,
     bottomInset: Dp = 0.dp,
     onExitSettled: () -> Unit = {},
-    onHeight: (Int) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -169,8 +160,8 @@ internal fun ResultCard(
         dismiss()
     }
 
-    // 系统返回关掉卡片（targetSdk 37 走 OnBackInvokedCallback；窗口可获焦点才收得到）
-    DismissOnBack(shown) { dismiss() }
+    // 系统返回关掉卡片
+    OverlayBackHandler(shown) { dismiss() }
 
     // 滑出时连卡片下面的空隙一起滑出屏幕
     val below = with(density) { (CardMargin + bottomInset).roundToPx() }
@@ -178,8 +169,6 @@ internal fun ResultCard(
         modifier =
             modifier
                 .fillMaxWidth()
-                .wrapContentHeight(align = Alignment.Bottom, unbounded = true)
-                .onSizeChanged { onHeight(it.height) }
                 .padding(
                     start = CardMargin,
                     end = CardMargin,
@@ -285,22 +274,6 @@ private class CardDrag(
                 return available
             }
         }
-}
-
-/** 系统返回时调 [onBack]（targetSdk 37 走 OnBackInvokedCallback；窗口可获焦点才收得到）。 */
-@Composable
-private fun DismissOnBack(enabled: Boolean, onBack: () -> Unit) {
-    val view = LocalView.current
-    DisposableEffect(view, enabled) {
-        if (!enabled) return@DisposableEffect onDispose {}
-        val dispatcher = view.findOnBackInvokedDispatcher()
-        val callback = OnBackInvokedCallback { onBack() }
-        dispatcher?.registerOnBackInvokedCallback(
-            OnBackInvokedDispatcher.PRIORITY_OVERLAY,
-            callback,
-        )
-        onDispose { dispatcher?.unregisterOnBackInvokedCallback(callback) }
-    }
 }
 
 /** 卡片面板：浮层底色、阴影和描边，跟着 [card] 往下挪；能拖动，手指按下、全部抬起时报给 [onPress]、[onRelease]。 */

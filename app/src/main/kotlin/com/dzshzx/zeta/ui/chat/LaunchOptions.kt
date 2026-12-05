@@ -1,15 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,7 +13,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
@@ -27,11 +22,9 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Surface
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
 fun launchOptionsSet(
@@ -180,29 +173,11 @@ private fun AgentCandidateChips(
     ) {
         agents.forEach { name ->
             val active = name == selected
-            AgentCandidateChip(name = name, active = active) { onSelect(if (active) "" else name) }
+            SelectPill(
+                text = name,
+                selected = active,
+                onClick = { onSelect(if (active) "" else name) },
+            )
         }
-    }
-}
-
-@Composable
-private fun AgentCandidateChip(name: String, active: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(12.dp)
-    val bg = if (active) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainer
-    val borderColor = if (active) colors.primary else colors.outline
-    val textColor = if (active) colors.primary else colors.onSurfaceVariantSummary
-    Surface(
-        shape = shape,
-        color = bg,
-        border = BorderStroke(1.dp, borderColor),
-        modifier = Modifier.clip(shape).clickable(onClick = onClick),
-    ) {
-        Text(
-            text = name,
-            style = MiuixTheme.textStyles.footnote1,
-            color = textColor,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-        )
     }
 }

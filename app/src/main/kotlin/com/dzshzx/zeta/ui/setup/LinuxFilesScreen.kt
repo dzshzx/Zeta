@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -71,6 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepRow
 import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.cardSection
 import com.dzshzx.zeta.ui.components.miuix.fileIconFor
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -437,18 +437,20 @@ private fun LazyListScope.browserItems(
                     }
                 }
             // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
-            itemsIndexed(entries, key = { index, entry -> "e$index:" + entry.name }) { index, entry
-                ->
+            cardSection(
+                entries,
+                key = { index, entry -> "e$index:" + entry.name },
+                leading = offset,
+                total = count,
+            ) { _, entry ->
                 val target = LinuxFiles.child(path, entry.name)
-                CardListSegment(index = offset + index, count = count) {
-                    EntryRow(
-                        entry = entry,
-                        summary = entrySummary(context, entry),
-                        onOpen = { onOpen(target, entry) },
-                        onCopyPath = { copyLinuxPath(context, target) },
-                        onExport = if (entry.regular) ({ onExport(target, entry) }) else null,
-                    )
-                }
+                EntryRow(
+                    entry = entry,
+                    summary = entrySummary(context, entry),
+                    onOpen = { onOpen(target, entry) },
+                    onCopyPath = { copyLinuxPath(context, target) },
+                    onExport = if (entry.regular) ({ onExport(target, entry) }) else null,
+                )
             }
             if (listing.truncated)
                 item(key = "truncated") {

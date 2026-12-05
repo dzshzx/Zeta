@@ -39,12 +39,12 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.miuix.ValuePickerRow
+import com.dzshzx.zeta.ui.components.miuix.ValueRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
-import com.dzshzx.zeta.ui.settings.ValuePickerRow
-import com.dzshzx.zeta.ui.settings.ValueRow
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.StopTaskRow
 import com.dzshzx.zeta.ui.tasks.TaskLabels

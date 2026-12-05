@@ -12,12 +12,10 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -43,6 +41,7 @@ import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.MainActivity
+import com.dzshzx.zeta.ui.app.SystemBarsFollowTheme
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.overlay.EdgeGlow
 import kotlinx.coroutines.CoroutineScope
@@ -88,14 +87,7 @@ class AssistantActivity : ComponentActivity() {
         val corner = cornerRadius(RoundedCorner.POSITION_TOP_LEFT)
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
-            val dark = hub.darkTheme ?: isSystemInDarkTheme()
-            DisposableEffect(dark) {
-                val bars =
-                    if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
-                    else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
-                enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
-                onDispose {}
-            }
+            SystemBarsFollowTheme(hub.darkTheme)
             ZetaTheme(darkTheme = hub.darkTheme) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AssistantScreen(
