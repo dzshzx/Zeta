@@ -60,9 +60,9 @@ func buildHelper(dir string) (map[string][]byte, error) {
 	return binaries, nil
 }
 
-// helperRead 打开一遍 helper 和它链接的 cli/ 的源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
+// helperRead 打开一遍 helper 和它链接的 cmd/ 的源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
 var helperRead = sync.OnceValue(func() error {
-	return errors.Join(testinput.Tree(helperSource), testinput.Tree(filepath.Join("..", "..", "cli")))
+	return errors.Join(testinput.Tree(helperSource), testinput.Tree(filepath.Join("..", "..", "cmd")))
 })
 
 // testHelper 是编好的 zeta-helper。

@@ -5,7 +5,7 @@
 ## 架构与产品红线（变动前先征得确认）
 
 - 跨端逻辑进 Go 核心与中枢（`helper/`、`client/`、`hub/`），各端（`app/`、`windows/`、`ios/`）只写原生界面与平台能力。
-- `cli/` 是 claude-switch 与 agent-usage 两个命令行工具的 Go 模块（MIT，见各自目录的 `LICENSE`），与仓里其他代码守同一套规则。核心直接调用其中的账号逻辑、链接记读数的包，安装包不带这两个程序。
+- `cmd/` 是 claude-switch 与 agent-usage 两个命令行工具，与仓里其他代码共一个仓根 Go 模块、同按 Apache-2.0 授权，守同一套规则。核心直接调用其中的账号逻辑、链接记读数的包，安装包不带这两个程序。
 - Zeta 按 Apache-2.0 授权（`LICENSE`、`NOTICE`）。拷进仓里的第三方代码只收宽松许可证（Apache、MIT、BSD 等），登记在 `core/about/ThirdParty.kt` 的 `BUNDLED`；GPL 等 copyleft 项目（如 Eta）只参考设计与做法，不拷代码，也不照着逐行翻译。
 - 不引入 Web UI，不自建终端或模型客户端；工具配置按 `harness` 直接读写真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
 - 正式版仅发版时递增 patch；递增 minor 须维护者确认；长期保持 `0.x.x`，不发 `1.0`。
@@ -27,7 +27,7 @@
 ## 构建、检查与测试
 
 - **构建**：统一使用 `tools/gradle <任务>`，不直接运行 `./gradlew`。手机 Debian（arm64）同一时间只跑一个 Gradle 进程。
-- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、两个 Go 模块（仓根主模块与 `cli/`）、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
+- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、仓根 Go 模块（含 `cmd/`）、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **测试分层**：Zeta 自己的逻辑和界面写 Go 或 Robolectric 测试；原生 Android 就能代表的系统行为写仪器测试（`devicetest/`），只在本机模拟器上跑测试版（`com.dzshzx.zeta.dev`）；查实过澎湃系统和原生 Android 不一样的由维护者在手机上手动验（`docs/manual-checks.md`），不在手机上跑测试。手机只用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。

@@ -1,7 +1,7 @@
 // Package accounts 是一台主机上的 Claude 账号与订阅额度，zeta-helper serve 的 accounts.*、quota.* 方法用它（见 docs/core.md
 // 「账号与额度」）。
 //
-// 账号的存档、换号、加号、删号是仓根 cli/claude-switch 的 claudeswitch 包的事（有 Claude Code 进程在跑时拒绝也是它），
+// 账号的存档、换号、加号、删号是仓根 cmd/claude-switch 的 claudeswitch 包的事（有 Claude Code 进程在跑时拒绝也是它），
 // 这里在核心进程里直接调它，另外按 ~/.claude/sessions 的登记和进程身上的 ZETA_HOST 列出开着的 Claude Code 归哪个 Zeta 包，
 // 好说清是谁挡着。读到的状态里没有令牌；这里也不读凭据文件。
 //
@@ -23,7 +23,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 

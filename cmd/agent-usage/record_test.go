@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 
-	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
 )
 
 // 额度写法的覆盖面在 reading 包的测试里；这里只要两种写法各一份最小的。

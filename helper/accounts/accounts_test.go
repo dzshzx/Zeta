@@ -1,6 +1,6 @@
 package accounts
 
-// 在本机一个临时 HOME 里直接调账号逻辑（仓根 cli/claude-switch 的 claudeswitch 包）。登录状态是假的：邮箱用 example.com，
+// 在本机一个临时 HOME 里直接调账号逻辑（仓根 cmd/claude-switch 的 claudeswitch 包）。登录状态是假的：邮箱用 example.com，
 // 令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名的一份（见 TestMain）。
 
 import (
@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch"
 )
 
 // sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。

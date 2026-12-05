@@ -4,8 +4,8 @@ package main
 import (
 	"bytes"
 	"fmt"
-	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 	"os"
 	"path/filepath"
 	"regexp"

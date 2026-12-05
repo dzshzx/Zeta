@@ -16,7 +16,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/internal/safefile"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/internal/safefile"
 )
 
 // TargetsDir 是非账号目标的设置文件所在目录（相对 HOME），每个目标一份 <名字>.json。

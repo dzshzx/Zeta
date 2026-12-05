@@ -139,7 +139,7 @@ func fakeClaudeScriptBytes(t *testing.T) []byte {
 	return data
 }
 
-// repoPackageDirs 是编进 zeta-helper 的本仓包目录（go list -deps，含经 replace 链接的 cli/ 下的包），模块缓存里的第三方包不算。
+// repoPackageDirs 是编进 zeta-helper 的本仓包目录（go list -deps，含 cmd/ 下的包），模块缓存里的第三方包不算。
 func repoPackageDirs() ([]string, error) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {

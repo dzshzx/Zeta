@@ -6,7 +6,7 @@ import (
 	"io"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
 )
 
 // runRecord 是 agent-usage record：读 stdin、记读数。读数属于 --account 给的账号，没给时是本进程所属的

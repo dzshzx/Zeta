@@ -26,7 +26,7 @@ if [[ $release == 0 ]]; then
   name="Zeta Dev"
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT # 里面只有链接和一份 mygo.json，rm 不跟着链接走
-  # 仓根除 windows 外的每一项链接到替身目录（go.mod、go.sum、cli/、client/、helper/、hub/ 等），windows/ 单独换掉 mygo.json
+  # 仓根除 windows 外的每一项链接到替身目录（go.mod、go.sum、cmd/、client/、helper/、hub/ 等），windows/ 单独换掉 mygo.json
   root=$(cd "$windows/.." && pwd)
   for f in "$root"/*; do
     [[ $(basename "$f") == windows ]] || ln -s "$f" "$stage/"

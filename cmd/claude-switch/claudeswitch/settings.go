@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 // printSettings 是 claude-switch settings：按本进程的环境（account.Environ）把这次起 claude 该带的 --settings 文件

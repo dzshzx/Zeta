@@ -35,11 +35,11 @@ Claude Code 只有一个默认配置目录 `~/.claude`。claude-switch 换号，
 用 Go 从源码装（需要 `go.mod` 固定的 Go 版本；本机的 `go` 较旧时会自动下载这一版），程序装在 `$(go env GOPATH)/bin`：
 
 ```sh
-go install github.com/dzshzx/Zeta/cli/claude-switch@latest
+go install github.com/dzshzx/Zeta/cmd/claude-switch@latest
 # 给另一台机器编：GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …，程序在 $(go env GOPATH)/bin/linux_arm64/
 ```
 
-源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cli/claude-switch`，版本就是 Zeta 主分支的提交，`claude-switch version` 打印装的是哪一个。Zeta 的核心在进程里直接调用这里的 `claudeswitch` 包，只用 Zeta 的账号页时不用另装。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch)。
+源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cmd/claude-switch`，版本随 Zeta 发版，`claude-switch version` 打印装的是哪一个。Zeta 的核心在进程里直接调用这里的 `claudeswitch` 包，只用 Zeta 的账号页时不用另装。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch)。
 
 只支持 Linux（含 WSL）：它靠 `/proc` 认 Claude Code 进程，并且只管 Claude Code 在 Linux 上存放登录状态的那两个文件。
 
@@ -106,7 +106,7 @@ claude() {
 | 1      | 拒绝：有 Claude Code 进程在跑（换到的就是在用的号时除外，只改切换记录）、认不出在用的账号、要删的是在用的账号、上次换号中途出错还没处理 |
 | 2      | 用法错误、没有这个账号或目标、名字已被占用、目标的设置文件不是 JSON 对象、锁一直被占、读不了 `/proc`、读写文件出错 |
 
-出错说明写在标准错误，以 `claude-switch: ` 开头，有进程在跑时逐行列出进程。说明文字不是给程序认的：Go 程序直接调 `github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch` 包（`Switcher` 的 `Status`、`Switch`、`Add`、`Remove`），有进程在跑时出错是 `*claudeswitch.BusyError`（带着进程），没有这个名字时 `errors.Is(err, claudeswitch.ErrNotFound)`。
+出错说明写在标准错误，以 `claude-switch: ` 开头，有进程在跑时逐行列出进程。说明文字不是给程序认的：Go 程序直接调 `github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch` 包（`Switcher` 的 `Status`、`Switch`、`Add`、`Remove`），有进程在跑时出错是 `*claudeswitch.BusyError`（带着进程），没有这个名字时 `errors.Is(err, claudeswitch.ErrNotFound)`。
 
 ## `--json`
 
@@ -174,7 +174,7 @@ claude() {
 
 ## 给别的程序用
 
-想知道一个 Claude Code 进程属于哪个账号（比如在 hook 里按账号统计会话），可以用 Go 包 `github.com/dzshzx/Zeta/cli/claude-switch/account`：`account.Name()` 在默认配置目录下返回切换记录里的名字，另设 `CLAUDE_CONFIG_DIR` 时返回目录名（去掉开头的点）。`account.IsTarget(home, name)` 报告这个名字是不是非账号目标（没有账号的额度，统计时可以和账号分开）。
+想知道一个 Claude Code 进程属于哪个账号（比如在 hook 里按账号统计会话），可以用 Go 包 `github.com/dzshzx/Zeta/cmd/claude-switch/account`：`account.Name()` 在默认配置目录下返回切换记录里的名字，另设 `CLAUDE_CONFIG_DIR` 时返回目录名（去掉开头的点）。`account.IsTarget(home, name)` 报告这个名字是不是非账号目标（没有账号的额度，统计时可以和账号分开）。
 
 ## 与 Claude Code 的关系
 
@@ -184,7 +184,7 @@ claude-switch 不修改 Claude Code，不调用它的接口，只按 Claude Code
 
 ## 许可证
 
-[MIT](LICENSE)
+[Apache License 2.0](../../LICENSE)（版权声明见 [NOTICE](../../NOTICE)）
 
 ---
 
@@ -198,7 +198,7 @@ claude-switch cold-switches [Claude Code](https://docs.anthropic.com/en/docs/cla
 
 **Safety.** Switching only moves local files: no network, no API calls, no server-side logout. Tokens are never printed. The live login is identified by `accountUuid`; an unknown login, or tokens without an identity, are refused rather than parked under the wrong name. The whole plan is written to `pending.json` first and removed when done; if a switch fails midway, every later run refuses until you inspect the files and delete it (replaying it could overwrite newer refreshed tokens; the file contains tokens, do not share it). Claude Code's two lock directories are held while switching; a lock whose mtime is older than Claude Code's own stale threshold (10 s for `.claude.json.lock`, 60 s for `.oauth_refresh.lock`) is treated as left by a killed process and taken over, as Claude Code does. Files are replaced atomically and fsynced, mode 0600.
 
-**Install.** `go install github.com/dzshzx/Zeta/cli/claude-switch@latest` (the source lives in the [Zeta](https://github.com/dzshzx/Zeta) repository under `cli/claude-switch`; versions are commits of its main branch, and `claude-switch version` prints the installed one). For another Linux machine: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …` (the binary lands in `$(go env GOPATH)/bin/linux_arm64/` when cross-compiling; use `amd64` for x86-64). Linux (including WSL) only. Zeta's core calls the `claudeswitch` package in-process, so Zeta's Accounts page needs no separate install. Versions up to v0.0.6 are in the former standalone repository [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch).
+**Install.** `go install github.com/dzshzx/Zeta/cmd/claude-switch@latest` (the source lives in the [Zeta](https://github.com/dzshzx/Zeta) repository under `cmd/claude-switch`; versions follow Zeta releases, and `claude-switch version` prints the installed one). For another Linux machine: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …` (the binary lands in `$(go env GOPATH)/bin/linux_arm64/` when cross-compiling; use `amd64` for x86-64). Linux (including WSL) only. Zeta's core calls the `claudeswitch` package in-process, so Zeta's Accounts page needs no separate install. Versions up to v0.0.6 are in the former standalone repository [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch).
 
 **Usage.** `claude-switch` shows the status; `--json` prints it for programs (no tokens); `claude-switch <name>` switches to an account or settings target; `add <name>` adds an account (parks and logs out the live one, or just names an unrecorded live login); `remove <name>` deletes a parked account's local copy; `settings` prints the settings file to pass to `claude` (see below); `version`. The login already present on first use is called `claude`, which is always a valid target. Names: lowercase letters, digits and hyphens, starting with a letter or digit, up to 32 characters.
 
@@ -208,6 +208,6 @@ claude-switch cold-switches [Claude Code](https://docs.anthropic.com/en/docs/cla
 
 **`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms, `loginEnded` true when Claude Code has ended the login (it cleared the refresh token to an empty string) and it needs `/login` again; empty fields omitted), `targets` (`name`, `settings`), `pending` (`{target, file}` or `null`), `running` (`{pid, command}` entries).
 
-**For other programs.** The Go package `github.com/dzshzx/Zeta/cli/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`); `account.Launch{…}.Settings(home)` is the rule behind `claude-switch settings`, for programs that start `claude` themselves.
+**For other programs.** The Go package `github.com/dzshzx/Zeta/cmd/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`); `account.Launch{…}.Settings(home)` is the rule behind `claude-switch settings`, for programs that start `claude` themselves.
 
-License: [MIT](LICENSE).
+License: [Apache License 2.0](../../LICENSE) (see [NOTICE](../../NOTICE)).

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -198,7 +198,7 @@ func (s QuotaStore) Event(info []byte, now time.Time) (snap Snapshot, changed bo
 	return snap, changed, err
 }
 
-// recordReading 把这份额度也交给 agent-usage（仓根 cli/agent-usage，统计各账号的用量、折算金额并估算每周额度），
+// recordReading 把这份额度也交给 agent-usage（仓根 cmd/agent-usage，统计各账号的用量、折算金额并估算每周额度），
 // 记进 home 下它的数据目录：Claude Code 只把额度交给调用方，Zeta 不记的话 agent-usage 就没有读数。
 // 只在每周读数有变化时追加一行，按 home 下 claude-switch 的切换记录记到对应账号。记不下只写日志，不影响额度本身。
 func recordReading(home string, raw []byte, now time.Time) {

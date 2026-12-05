@@ -2,7 +2,7 @@
 # 把桌面版和 iOS 版要带到主机上的程序和脚本放进 hub/assets/gen（go:embed 读它，不进 Git）：
 # zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
 # 所以和 APK 里的逐字节一样，主机上按内容哈希装的是同一份；托管脚本照抄 helper/host；排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）；还有关于页列的开源许可全文（见文件末尾）。
-# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、它链接的 cli/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
+# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、它链接的 cmd/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
@@ -20,8 +20,8 @@ wait_all() {
   return "$fail"
 }
 
-# zeta-helper 的构建序号（main.build）：helper/、cli/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
-build=$(git -C "$root" log -1 --format=%ct -- helper cli go.mod go.sum 2>/dev/null || true)
+# zeta-helper 的构建序号（main.build）：helper/、cmd/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
+build=$(git -C "$root" log -1 --format=%ct -- helper cmd go.mod go.sum 2>/dev/null || true)
 
 # 排公式的 RaTeX（同手机版的 ratex-android，版本取 gradle/libs.versions.toml 的 ratex）：npm 包 ratex-wasm 里编好的 wasm 和 KaTeX 的 TTF 字体，
 # 桌面版和 iOS 版用 wazero 跑它（hub/mathtex）。包按 sha256 核对，存在用户缓存目录里，核对过的就不再下载。
@@ -69,8 +69,8 @@ pids+=("$!")
 wait_all "${pids[@]}"
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
-# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cli/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
-# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（主模块与经 replace 引用的 cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
+# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cmd/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
+# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 cp "$root/LICENSE" "$lic/Zeta"
 go_version=$(cd "$root/windows" && go env GOVERSION)
@@ -83,7 +83,7 @@ list_licenses() { # <模块目录> <GOOS> <包模式...>
   # 每个模块一行（一定要有许可证）；包所在目录不是模块根目录的，那个包也一行（目录里另有许可证时单列，像 mygo 的 internal/shader 是 Apache-2.0）
   (cd "$dir" && GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 go list -deps \
     -f '{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}} module{{if ne .Dir $.Dir}}{{"\n"}}{{$.ImportPath}} {{.Version}} {{$.Dir}} package{{end}}{{end}}{{end}}{{end}}' "$@") |
-    sed -e '/^$/d' -e '\#^github.com/dzshzx/Zeta/#d' | LC_ALL=C sort -u
+    sed '/^$/d' | LC_ALL=C sort -u
 }
 
 write_licenses() { # <用在哪> <列表文件>

@@ -23,7 +23,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 const (

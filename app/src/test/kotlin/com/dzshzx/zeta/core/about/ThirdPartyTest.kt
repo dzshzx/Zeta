@@ -170,9 +170,7 @@ class ThirdPartyTest {
         File(repo, path)
             .readLines()
             .map(String::trim)
-            .filter {
-                it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("github.com/dzshzx/Zeta/")
-            }
+            .filter { it.isNotEmpty() && !it.startsWith("#") }
             .toSet()
 
     /** gradle/libs.versions.toml：RaTeX 的版本（KaTeX 字体、原生库里的 Rust 代码两条照它核对过）。 */
