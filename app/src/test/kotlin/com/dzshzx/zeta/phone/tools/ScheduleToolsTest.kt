@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.UiLanguage
+import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
@@ -84,6 +85,10 @@ class ScheduleToolsTest {
             ),
             ScheduleTools.tools.map { it.name },
         )
+        val sharedRules =
+            Json.parseToJsonElement(File("../helper/testdata/unattended-rules.json").readText())
+                .jsonObject
+        assertEquals(sharedRules, ScheduleTools.unattendedRules)
         assertEquals(
             """{"deny":["mcp__phone__create_scheduled_task","mcp__phone__list_scheduled_tasks","mcp__phone__update_scheduled_task",""" +
                 """"mcp__phone__delete_scheduled_task","mcp__phone__run_scheduled_task"],"allow":["mcp__phone__report_scheduled_run"]}""",
