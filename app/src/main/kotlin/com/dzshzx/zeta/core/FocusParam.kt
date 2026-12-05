@@ -35,10 +35,6 @@ internal object FocusParam {
     /** 应用图标（圆形、彩色）在 [PICS] 里的键：焦点卡片左边、大岛小岛、息屏都用它，和小爱一样。 */
     const val PIC_APP = "miui.focus.pic_app_icon"
 
-    /** 进度条填充色：HyperOS 焦点通知插件（TemplateFactoryV3）校验 progressInfo 时要求 colorProgress 非空，否则整张卡片放弃渲染。 */
-    const val COLOR_PROGRESS = "#0D84FF"
-    const val COLOR_PROGRESS_DARK = "#3B9EFF"
-
     /** 第 [index] 个回答按钮在 [ACTIONS] 里的键。 */
     fun actionKey(index: Int) = "miui.focus.action_reply$index"
 
@@ -79,12 +75,15 @@ internal object FocusParam {
 
     /** [content] 的焦点参数 JSON，放进 [EXTRA]；按钮的键是 [actionKey]，顺序同 [IslandContent.replies]。 */
     fun build(content: IslandContent): String {
+        // HyperOS 焦点插件里 iconTextInfo 与 progressInfo 模板不兼容（混拼会跳过渲染），有任务进度时附在卡片正文里展示
+        val cardContent =
+            content.progress?.let { "${content.text} · ${it.done}/${it.total}" } ?: content.text
         val param = buildJsonObject {
             putJsonObject("param_v2") {
                 put("protocol", 1)
                 put("business", "zeta")
                 put("updatable", true)
-                put("ticker", content.text)
+                put("ticker", cardContent)
                 put("enableFloat", content.float)
                 put("islandFirstFloat", content.float)
                 put("isShowNotification", true)
@@ -95,17 +94,10 @@ internal object FocusParam {
                     put("title", content.title)
                     put("colorTitle", "#000000")
                     put("colorTitleDark", "#FFFFFF")
-                    put("content", content.text)
+                    put("content", cardContent)
                     putJsonObject("animIconInfo") {
                         put("type", 0)
                         put("src", PIC_APP)
-                    }
-                }
-                content.progress?.let { p ->
-                    putJsonObject("progressInfo") {
-                        put("progress", (p.done * 100 / p.total).coerceIn(0, 100))
-                        put("colorProgress", COLOR_PROGRESS)
-                        put("colorProgressDark", COLOR_PROGRESS_DARK)
                     }
                 }
                 if (content.replies.isNotEmpty()) {
