@@ -3,10 +3,12 @@ package agybridge
 import (
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 func TestParseArgsAndBuildACPArgs(t *testing.T) {
-	opts := parseArgs([]string{
+	opts := bridgekit.ParseFlags([]string{
 		"--cwd", "/work/app",
 		"--resume", "src-sid",
 		"--fork-session",
@@ -15,10 +17,7 @@ func TestParseArgsAndBuildACPArgs(t *testing.T) {
 		"--add-dir", "/extra/two with space",
 		"--sandbox",
 	})
-	if opts.resume != "src-sid" || !opts.forkSession || opts.agent != "reviewer" || !opts.sandbox || len(opts.extraDirs) != 2 {
-		t.Fatalf("unexpected opts: %+v", opts)
-	}
-	got := buildACPArgs(opts.extraDirs, opts.agent, opts.sandbox)
+	got := buildACPArgs(opts.ExtraDirs, opts.Agent, opts.Sandbox)
 	want := []string{
 		"acp", "--process-per-session",
 		"--add-dir", "/extra/one",

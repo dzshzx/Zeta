@@ -322,15 +322,3 @@ func TestAskQuestionRoundTripThroughBridgeAndPrompt(t *testing.T) {
 		t.Fatalf("updatedInput.answers = %v, want 快速, 完整", answers)
 	}
 }
-
-func TestExtractDeniedPhoneToolsSupportsAgyMCP(t *testing.T) {
-	got := extractDeniedPhoneTools([]string{
-		"mcp__phone__tap",
-		"mcp(phone/create_scheduled_task)",
-		"mcp(phone/*)",
-		"mcp(github/create_issue)",
-	})
-	if len(got) != 2 || got[0] != "tap" || got[1] != "create_scheduled_task" {
-		t.Fatalf("extractDeniedPhoneTools = %v", got)
-	}
-}

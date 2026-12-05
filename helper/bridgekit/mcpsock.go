@@ -1,4 +1,4 @@
-package agybridge
+package bridgekit
 
 import (
 	"bufio"
@@ -16,8 +16,19 @@ import (
 	"sync"
 )
 
-// RunMCPSock 实现 `zeta-helper mcp-sock <sock>`：由 agy acp 以 stdio MCP 服务器启动，
-// 把标准输入上的 MCP JSON-RPC 请求转发给 agy-bridge 监听的 Unix 套接字，再把应答写回标准输出。
+type mcpRPCError struct {
+	Code    int    `json:"code"`
+	Message string `json:"message"`
+}
+
+type mcpRPCErrorResp struct {
+	JSONRPC string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Error   *mcpRPCError    `json:"error"`
+}
+
+// RunMCPSock 实现 `zeta-helper mcp-sock <sock>`：由外部 CLI 以 stdio MCP 服务器启动，
+// 把标准输入上的 MCP JSON-RPC 请求转发给桥接监听的 Unix 套接字，再把应答写回标准输出。
 // 对 agy acp 专有的 server/discover 立即回 -32601 Method not found，使它回退到标准的 initialize -> tools/list -> tools/call。
 func RunMCPSock(sockPath string, stdin io.Reader, stdout io.Writer) int {
 	conn, err := net.Dial("unix", sockPath)
@@ -60,20 +71,21 @@ func interceptDiscover(line []byte) []byte {
 	if json.Unmarshal(line, &probe) != nil || probe.Method != "server/discover" || len(probe.ID) == 0 {
 		return nil
 	}
-	resp, _ := json.Marshal(rpcMsg{
+	resp, _ := json.Marshal(mcpRPCErrorResp{
 		JSONRPC: "2.0",
 		ID:      probe.ID,
-		Error:   &rpcError{Code: -32601, Message: "Method not found"},
+		Error:   &mcpRPCError{Code: -32601, Message: "Method not found"},
 	})
 	return resp
 }
 
-// mcpRelay 在 agy-bridge 进程内监听 Unix 套接字，将 mcp-sock 转来的请求包成 Zeta 的 mcp_message 控制请求，
+// MCPRelay 在桥接进程内监听 Unix 套接字，将 mcp-sock 转来的请求包成 Zeta 的 mcp_message 控制请求，
 // 收到 conv.mcp_reply 的应答后再写回对应的连接。
-type mcpRelay struct {
-	sockPath string
-	ln       net.Listener
-	emit     func(any)
+type MCPRelay struct {
+	sockPath  string
+	reqPrefix string
+	ln        net.Listener
+	emit      func(any)
 
 	mu      sync.Mutex
 	seq     int
@@ -81,7 +93,11 @@ type mcpRelay struct {
 	denied  map[string]bool
 }
 
-func startMCPRelay(emit func(any)) (*mcpRelay, error) {
+// StartMCPRelay 创建临时 Unix 套接字并启动监听循环。reqPrefix 用于生成 control_request 的 request_id 前缀。
+func StartMCPRelay(reqPrefix string, emit func(any)) (*MCPRelay, error) {
+	if reqPrefix == "" {
+		reqPrefix = "mcp-"
+	}
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("zeta-mcp-%d", os.Getuid()))
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -93,18 +109,31 @@ func startMCPRelay(emit func(any)) (*mcpRelay, error) {
 	if err != nil {
 		return nil, err
 	}
-	r := &mcpRelay{
-		sockPath: sock,
-		ln:       ln,
-		emit:     emit,
-		waiting:  map[string]chan json.RawMessage{},
-		denied:   map[string]bool{},
+	r := &MCPRelay{
+		sockPath:  sock,
+		reqPrefix: reqPrefix,
+		ln:        ln,
+		emit:      emit,
+		waiting:   map[string]chan json.RawMessage{},
+		denied:    map[string]bool{},
 	}
 	go r.acceptLoop()
 	return r, nil
 }
 
-func (r *mcpRelay) setDeniedTools(tools []string) {
+// SockPath 返回中继监听的 Unix 套接字路径。
+func (r *MCPRelay) SockPath() string {
+	if r == nil {
+		return ""
+	}
+	return r.sockPath
+}
+
+// SetDeniedTools 替换当前被禁用的手机工具名集合（空字符串会被忽略）。
+func (r *MCPRelay) SetDeniedTools(tools []string) {
+	if r == nil {
+		return
+	}
 	next := make(map[string]bool, len(tools))
 	for _, t := range tools {
 		if t = strings.TrimSpace(t); t != "" {
@@ -116,19 +145,19 @@ func (r *mcpRelay) setDeniedTools(tools []string) {
 	r.mu.Unlock()
 }
 
-func (r *mcpRelay) isDenied(name string) bool {
+func (r *MCPRelay) isDenied(name string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.denied[name]
 }
 
-func (r *mcpRelay) deniedSnapshot() map[string]bool {
+func (r *MCPRelay) deniedSnapshot() map[string]bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.denied
 }
 
-func (r *mcpRelay) acceptLoop() {
+func (r *MCPRelay) acceptLoop() {
 	for {
 		conn, err := r.ln.Accept()
 		if err != nil {
@@ -138,7 +167,7 @@ func (r *mcpRelay) acceptLoop() {
 	}
 }
 
-func (r *mcpRelay) serveConn(conn net.Conn) {
+func (r *MCPRelay) serveConn(conn net.Conn) {
 	defer conn.Close()
 	var writeM sync.Mutex
 	br := bufio.NewReaderSize(conn, 64*1024)
@@ -158,7 +187,7 @@ func (r *mcpRelay) serveConn(conn net.Conn) {
 	}
 }
 
-func (r *mcpRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
+func (r *MCPRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 	var check struct {
 		ID     json.RawMessage `json:"id"`
 		Method string          `json:"method"`
@@ -167,8 +196,8 @@ func (r *mcpRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 		} `json:"params"`
 	}
 	_ = json.Unmarshal(rawMsg, &check)
-	hasID := len(bytes.TrimSpace(check.ID)) > 0 && string(bytes.TrimSpace(check.ID)) != "null"
-	if !hasID {
+	trimmedID := bytes.TrimSpace(check.ID)
+	if len(trimmedID) == 0 || string(trimmedID) == "null" {
 		return
 	}
 	if check.Method == "tools/call" && check.Params.Name != "" && r.isDenied(check.Params.Name) {
@@ -178,7 +207,7 @@ func (r *mcpRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 
 	r.mu.Lock()
 	r.seq++
-	reqID := "agy-mcp-" + strconv.Itoa(r.seq)
+	reqID := r.reqPrefix + strconv.Itoa(r.seq)
 	ch := make(chan json.RawMessage, 1)
 	r.waiting[reqID] = ch
 	r.mu.Unlock()
@@ -194,7 +223,8 @@ func (r *mcpRelay) forwardMessage(rawMsg []byte, writeBack func([]byte)) {
 	})
 	go func() {
 		resp, ok := <-ch
-		if !ok || len(bytes.TrimSpace(resp)) == 0 || string(bytes.TrimSpace(resp)) == "{}" {
+		trimmed := bytes.TrimSpace(resp)
+		if !ok || len(trimmed) == 0 || string(trimmed) == "{}" {
 			return
 		}
 		if isList {
@@ -254,7 +284,24 @@ func filterToolsListReply(raw []byte, denied map[string]bool) []byte {
 	return out
 }
 
-func (r *mcpRelay) handleReply(reqID string, mcpResp json.RawMessage) {
+// HandleControlResponse 判断 reqID 是否属于本中继，若是则解包 mcp_response 并交付等待方，返回 true。
+func (r *MCPRelay) HandleControlResponse(reqID string, resp json.RawMessage) bool {
+	if r == nil || !strings.HasPrefix(reqID, r.reqPrefix) {
+		return false
+	}
+	var mr struct {
+		MCPResponse json.RawMessage `json:"mcp_response"`
+	}
+	_ = json.Unmarshal(resp, &mr)
+	r.HandleReply(reqID, mr.MCPResponse)
+	return true
+}
+
+// HandleReply 把收到的 MCP JSON-RPC 应答写回对应的等待通道。
+func (r *MCPRelay) HandleReply(reqID string, mcpResp json.RawMessage) {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	ch, ok := r.waiting[reqID]
 	delete(r.waiting, reqID)
@@ -264,7 +311,8 @@ func (r *mcpRelay) handleReply(reqID string, mcpResp json.RawMessage) {
 	}
 }
 
-func (r *mcpRelay) close() {
+// Close 停止监听、删除临时套接字文件，并唤醒所有未完成的请求。
+func (r *MCPRelay) Close() {
 	if r == nil {
 		return
 	}
@@ -276,4 +324,22 @@ func (r *mcpRelay) close() {
 		delete(r.waiting, id)
 	}
 	r.mu.Unlock()
+}
+
+// ExtractDeniedPhoneTools 从权限拒绝规则里提取手机 MCP 工具名（支持 mcp__phone__<name> 与 mcp(phone/<name>)）。
+func ExtractDeniedPhoneTools(rules []string) []string {
+	var denied []string
+	for _, rule := range rules {
+		s := strings.TrimSpace(rule)
+		if name, ok := strings.CutPrefix(s, "mcp__phone__"); ok && name != "" {
+			denied = append(denied, name)
+			continue
+		}
+		if rest, ok := strings.CutPrefix(s, "mcp(phone/"); ok {
+			if name, ok2 := strings.CutSuffix(rest, ")"); ok2 && name != "" && !strings.Contains(name, "*") {
+				denied = append(denied, name)
+			}
+		}
+	}
+	return denied
 }

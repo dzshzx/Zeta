@@ -1,8 +1,6 @@
 package codexbridge
 
 import (
-	"bufio"
-	"bytes"
 	"cmp"
 	"context"
 	"encoding/base64"
@@ -11,33 +9,24 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
-	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-type options struct {
-	cwd            string
-	resume         string
-	forkSession    bool
-	model          string
-	permissionMode string
-	effort         string
-	systemPrompt   string
-	title          string
-	extraDirs      []string
-	sandbox        bool
-	phoneMCP       bool
-	helperBin      string
+// RunOptions 是进程内启动 codex 桥接的完整配置，不依赖包级全局变量。
+type RunOptions struct {
+	bridgekit.Options
+	// CodexBin 指定 codex 可执行文件路径；为空时取环境变量 ZETA_CODEX_BIN 或 PATH 中的 codex。
+	CodexBin string
 }
 
 type inboundBlock struct {
@@ -67,15 +56,16 @@ type turnState struct {
 	interrupted bool
 }
 
-// UsageQueryFunc 允许外部注入额度查询逻辑；未设置时桥接层直接调 codex app-server 的 account/rateLimits/read。
+// UsageQueryFunc 允许 CLI 入口（Run）注入额度查询逻辑；进程内调用优先使用 RunOptions.UsageQuery。
 var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
 
 type bridge struct {
-	opts     options
+	ctx      context.Context
+	opts     RunOptions
 	home     string
 	rpc      *rpcClient
-	mcp      *mcpRelay
-	out      *bufio.Writer
+	mcp      *bridgekit.MCPRelay
+	out      *bridgekit.Emitter
 	stderr   io.Writer
 	exitCh   chan int
 	exitOnce sync.Once
@@ -84,8 +74,8 @@ type bridge struct {
 	imgDir   string
 	imgSeq   int
 
-	events    *eventQueue
-	configRPC *eventQueue
+	events    *bridgekit.EventQueue
+	configRPC *bridgekit.EventQueue
 	sessMu    sync.Mutex
 
 	sessionID     string
@@ -127,7 +117,7 @@ func (b *bridge) runOnLoop(fn func()) bool {
 		fn()
 		return true
 	}
-	return b.events.do(fn)
+	return b.events.Do(fn)
 }
 
 func (b *bridge) postToLoop(fn func()) bool {
@@ -135,7 +125,7 @@ func (b *bridge) postToLoop(fn func()) bool {
 		fn()
 		return true
 	}
-	return b.events.post(fn)
+	return b.events.Post(fn)
 }
 
 func (b *bridge) postConfigRPC(fn func()) {
@@ -143,7 +133,7 @@ func (b *bridge) postConfigRPC(fn func()) {
 		fn()
 		return
 	}
-	b.configRPC.post(fn)
+	b.configRPC.Post(fn)
 }
 
 func (b *bridge) rpcDone() <-chan struct{} {
@@ -155,25 +145,33 @@ func (b *bridge) rpcDone() <-chan struct{} {
 
 // Run 执行 `zeta-helper codex-bridge [flags]`，返回进程退出码。
 func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	opts := parseArgs(args)
-	home, _ := os.UserHomeDir()
-	if h, ok := os.LookupEnv("HOME"); ok && h != "" {
-		home = h
+	opts := RunOptions{Options: bridgekit.ParseFlags(args)}
+	opts.ClientVersion = cmp.Or(ClientVersion, opts.ClientVersion)
+	opts.UsageQuery = UsageQueryFunc
+	return RunWithOptions(context.Background(), opts, stdin, stdout, stderr)
+}
+
+// RunWithOptions 以给定配置在当前进程内运行 codex 桥接，直到 stdin 关闭、ctx 取消或子进程退出，返回退出码。
+func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdout, stderr io.Writer) int {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	if !validPermissionMode(opts.permissionMode) {
-		_, _ = io.WriteString(stderr, "codex-bridge: unknown permission mode: "+opts.permissionMode+"; using default\n")
-		opts.permissionMode = ""
+	opts.Options = opts.Options.WithDefaults()
+	if !validPermissionMode(opts.PermissionMode) {
+		_, _ = io.WriteString(stderr, "codex-bridge: unknown permission mode: "+opts.PermissionMode+"; using default\n")
+		opts.PermissionMode = ""
 	}
 	b := &bridge{
+		ctx:           ctx,
 		opts:          opts,
-		home:          home,
-		out:           bufio.NewWriterSize(stdout, 64*1024),
+		home:          opts.Home,
+		out:           bridgekit.NewEmitter(stdout),
 		stderr:        stderr,
 		exitCh:        make(chan int, 1),
-		userMode:      normalizePermissionMode(opts.permissionMode),
-		currentModel:  opts.model,
-		currentEffort: opts.effort,
-		title:         opts.title,
+		userMode:      normalizePermissionMode(opts.PermissionMode),
+		currentModel:  opts.Model,
+		currentEffort: opts.Effort,
+		title:         opts.Title,
 	}
 	if err := b.start(); err != nil {
 		_, _ = io.WriteString(stderr, "codex-bridge: "+err.Error()+"\n")
@@ -185,75 +183,20 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	select {
 	case code := <-b.exitCh:
 		return code
+	case <-ctx.Done():
+		return 0
 	case <-b.rpc.done:
 		return 1
 	}
 }
 
-func parseArgs(args []string) options {
-	var o options
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		next := func() string {
-			if i+1 < len(args) {
-				i++
-				return args[i]
-			}
-			return ""
-		}
-		switch a {
-		case "--cwd":
-			o.cwd = next()
-		case "--resume":
-			o.resume = next()
-		case "--fork-session":
-			o.forkSession = true
-		case "--model":
-			o.model = next()
-		case "--permission-mode":
-			o.permissionMode = next()
-		case "--effort":
-			o.effort = next()
-		case "--append-system-prompt":
-			o.systemPrompt = next()
-		case "--title":
-			o.title = next()
-		case "--agent":
-			_ = next()
-		case "--add-dir":
-			if d := next(); d != "" {
-				o.extraDirs = append(o.extraDirs, d)
-			}
-		case "--sandbox":
-			o.sandbox = true
-		case "--phone-mcp":
-			o.phoneMCP = true
-		}
-	}
-	if o.cwd == "" {
-		o.cwd, _ = os.Getwd()
-	}
-	o.helperBin = resolveHelperBin()
-	return o
-}
-
-func resolveHelperBin() string {
-	if p := strings.TrimSpace(os.Getenv("ZETA_HELPER_BIN")); p != "" {
-		return p
-	}
-	if exe, err := os.Executable(); err == nil {
-		return exe
-	}
-	return ""
-}
-
 func (b *bridge) start() error {
-	b.events = newEventQueue()
-	b.configRPC = newEventQueue()
+	b.events = bridgekit.NewEventQueue()
+	b.configRPC = bridgekit.NewEventQueue()
 
 	var mcpSock string
-	if b.opts.phoneMCP && b.opts.helperBin != "" {
-		relay, err := startMCPRelay(func(v any) {
+	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
+		relay, err := bridgekit.StartMCPRelay("codex-mcp-", func(v any) {
 			b.postToLoop(func() { b.emit(v) })
 		})
 		if err != nil {
@@ -261,11 +204,11 @@ func (b *bridge) start() error {
 			return fmt.Errorf("start mcp relay: %w", err)
 		}
 		b.mcp = relay
-		mcpSock = relay.sockPath
+		mcpSock = relay.SockPath()
 	}
 
-	codexBin := strings.TrimSpace(os.Getenv("ZETA_CODEX_BIN"))
-	client, err := startAppServer(codexBin, b.home, b.opts.cwd, mcpSock, b.opts.helperBin, b.stderr,
+	codexBin := cmp.Or(strings.TrimSpace(b.opts.CodexBin), strings.TrimSpace(os.Getenv("ZETA_CODEX_BIN")))
+	client, err := startAppServer(codexBin, b.home, b.opts.Cwd, mcpSock, b.opts.HelperBin, b.stderr,
 		func(method string, params json.RawMessage) {
 			b.postToLoop(func() { b.handleServerNotify(method, params) })
 		},
@@ -278,7 +221,7 @@ func (b *bridge) start() error {
 		return err
 	}
 	b.rpc = client
-	if _, err := b.rpc.initialize(); err != nil {
+	if _, err := b.rpc.initialize(b.opts.ClientVersion); err != nil {
 		b.shutdown()
 		return fmt.Errorf("codex initialize: %w", err)
 	}
@@ -292,13 +235,13 @@ func (b *bridge) shutdown() {
 		b.rpc.close()
 	}
 	if b.configRPC != nil {
-		b.configRPC.close()
+		b.configRPC.Close()
 	}
 	if b.events != nil {
-		b.events.close()
+		b.events.Close()
 	}
 	if b.mcp != nil {
-		b.mcp.close()
+		b.mcp.Close()
 		b.mcp = nil
 	}
 	b.imgMu.Lock()
@@ -431,8 +374,8 @@ func (b *bridge) ensureThread() error {
 			alreadyReady = true
 			return
 		}
-		resume = b.opts.resume
-		fork = b.opts.forkSession
+		resume = b.opts.Resume
+		fork = b.opts.ForkSession
 		model = b.currentModel
 		mode = b.userMode
 	}) {
@@ -443,14 +386,14 @@ func (b *bridge) ensureThread() error {
 	}
 
 	params := map[string]any{
-		"cwd":            b.opts.cwd,
+		"cwd":            b.opts.Cwd,
 		"approvalPolicy": threadApprovalPolicy(mode),
-		"sandbox":        threadSandboxMode(mode, b.opts.sandbox),
+		"sandbox":        threadSandboxMode(mode, b.opts.Sandbox),
 	}
 	if model != "" && model != "default" {
 		params["model"] = model
 	}
-	if sys := strings.TrimSpace(b.opts.systemPrompt); sys != "" {
+	if sys := strings.TrimSpace(b.opts.SystemPrompt); sys != "" {
 		params["developerInstructions"] = sys
 	}
 
@@ -481,8 +424,8 @@ func (b *bridge) ensureThread() error {
 	var initTitle string
 	b.runOnLoop(func() {
 		b.sessionID = res.Thread.ID
-		b.opts.resume = ""
-		b.opts.forkSession = false
+		b.opts.Resume = ""
+		b.opts.ForkSession = false
 		initTitle = strings.TrimSpace(b.title)
 		if res.Model != "" {
 			if b.defaultModel == "" {
@@ -503,36 +446,21 @@ func (b *bridge) ensureThread() error {
 }
 
 func (b *bridge) readStdin(stdin io.Reader) {
-	br := bufio.NewReaderSize(stdin, 256*1024)
-	for {
-		line, err := br.ReadBytes('\n')
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 {
-			b.postToLoop(func() { b.handleInboundLine(trimmed) })
-		}
-		if err != nil {
+	bridgekit.ReadLines(stdin,
+		func(line []byte) {
+			b.postToLoop(func() { b.handleInboundLine(line) })
+		},
+		func() {
 			if !b.postToLoop(func() { b.requestExit(0) }) {
 				b.requestExit(0)
 			}
-			return
-		}
-	}
+		},
+	)
 }
 
 func (b *bridge) handleInboundLine(line []byte) {
-	var hdr struct {
-		Type        string          `json:"type"`
-		UUID        string          `json:"uuid"`
-		Command     string          `json:"command"`
-		ShouldQuery *bool           `json:"shouldQuery"`
-		RequestID   string          `json:"request_id"`
-		Request     json.RawMessage `json:"request"`
-		Response    json.RawMessage `json:"response"`
-		Message     struct {
-			Content json.RawMessage `json:"content"`
-		} `json:"message"`
-	}
-	if json.Unmarshal(line, &hdr) != nil {
+	hdr, ok := bridgekit.ParseInboundFrame(line)
+	if !ok {
 		return
 	}
 	switch hdr.Type {
@@ -549,22 +477,14 @@ func (b *bridge) handleInboundLine(line []byte) {
 }
 
 func (b *bridge) handleControlResponse(rawResp json.RawMessage) {
-	var r struct {
-		RequestID string          `json:"request_id"`
-		Response  json.RawMessage `json:"response"`
-	}
-	if json.Unmarshal(rawResp, &r) != nil || r.RequestID == "" {
+	reqID, resp, ok := bridgekit.ParseControlResponse(rawResp)
+	if !ok {
 		return
 	}
-	if b.mcp != nil && strings.HasPrefix(r.RequestID, "codex-mcp-") {
-		var mr struct {
-			MCPResponse json.RawMessage `json:"mcp_response"`
-		}
-		_ = json.Unmarshal(r.Response, &mr)
-		b.mcp.handleReply(r.RequestID, mr.MCPResponse)
+	if b.mcp.HandleControlResponse(reqID, resp) {
 		return
 	}
-	b.handlePromptResponse(r.RequestID, r.Response)
+	b.handlePromptResponse(reqID, resp)
 }
 
 func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
@@ -697,10 +617,10 @@ func (b *bridge) controlGetUsage(reqID string) {
 			}
 		}
 	}
-	if UsageQueryFunc != nil {
+	if b.opts.UsageQuery != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
-		raw, err := UsageQueryFunc(ctx, b.home)
+		raw, err := b.opts.UsageQuery(ctx, b.home)
 		if err != nil {
 			b.postToLoop(func() { b.replyControlError(reqID, err.Error()) })
 			return
@@ -724,9 +644,7 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				Deny []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
-				if b.mcp != nil {
-					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
-				}
+				b.mcp.SetDeniedTools(bridgekit.ExtractDeniedPhoneTools(p.Deny))
 				b.deniedTools = extractDeniedNonPhoneTools(p.Deny)
 			}
 		}
@@ -837,7 +755,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 
 	q := queuedPrompt{uuid: uuid, blocks: blocks, text: text}
 	if b.configRPC != nil {
-		q.waitCh = b.configRPC.barrier()
+		q.waitCh = b.configRPC.Barrier()
 	}
 	b.queue = append(b.queue, q)
 	b.scheduleNextLocked()
@@ -1006,7 +924,7 @@ func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode 
 func (b *bridge) runPromptTurn(t *turnState) {
 	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string) (json.RawMessage, error) {
 		inputs := b.buildUserInputs(t.q.blocks, notes)
-		pol := buildTurnPolicy(mode, b.opts.cwd, b.opts.extraDirs, model, effort, b.opts.systemPrompt, b.opts.sandbox)
+		pol := buildTurnPolicy(mode, b.opts.Cwd, b.opts.ExtraDirs, model, effort, b.opts.SystemPrompt, b.opts.Sandbox)
 		params := map[string]any{
 			"threadId":       sid,
 			"input":          inputs,
@@ -1165,36 +1083,7 @@ func (b *bridge) runReviewTurn(t *turnState) {
 }
 
 func (b *bridge) runBashCommand(uuid, command string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
-	cmd.Dir = b.opts.cwd
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		if cmd.Process != nil {
-			return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		}
-		return nil
-	}
-	cmd.WaitDelay = time.Second
-	var stdoutBuf, stderrBuf bytes.Buffer
-	cmd.Stdout = &stdoutBuf
-	cmd.Stderr = &stderrBuf
-	err := cmd.Run()
-	exitCode := 0
-	if ctx.Err() == context.DeadlineExceeded {
-		exitCode = 124
-	} else if ee, ok := errors.AsType[*exec.ExitError](err); ok {
-		exitCode = ee.ExitCode()
-	} else if err != nil {
-		exitCode = 1
-	}
-
-	inText := "<bash-input>" + command + "</bash-input>"
-	outText := "<bash-stdout>" + stdoutBuf.String() + "</bash-stdout><bash-stderr>" + stderrBuf.String() + "</bash-stderr>"
-	if exitCode != 0 {
-		outText += fmt.Sprintf("<bash-exit-code>%d</bash-exit-code>", exitCode)
-	}
+	inText, outText := bridgekit.RunBashCommand(b.ctx, b.opts.Cwd, command)
 	b.runOnLoop(func() {
 		b.emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": inText}})
 		b.emit(map[string]any{"type": "user", "isReplay": true, "message": map[string]any{"content": outText}})
@@ -1288,21 +1177,6 @@ func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
 	return path, nil
 }
 
-func extractDeniedPhoneTools(rules []string) []string {
-	var denied []string
-	for _, r := range rules {
-		s := strings.TrimSpace(r)
-		if name, ok := strings.CutPrefix(s, "mcp__phone__"); ok && name != "" {
-			denied = append(denied, name)
-		} else if rest, ok := strings.CutPrefix(s, "mcp(phone/"); ok {
-			if name, ok2 := strings.CutSuffix(rest, ")"); ok2 && name != "" && name != "*" {
-				denied = append(denied, name)
-			}
-		}
-	}
-	return denied
-}
-
 func extractDeniedNonPhoneTools(rules []string) []string {
 	var denied []string
 	for _, r := range rules {
@@ -1323,44 +1197,19 @@ func (b *bridge) emitModeStatus() {
 }
 
 func (b *bridge) replyControlSuccess(reqID string, resp any) {
-	b.emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "success",
-			"request_id": reqID,
-			"response":   resp,
-		},
-	})
+	b.out.ReplyControlSuccess(b.sessionID, reqID, resp)
 }
 
 func (b *bridge) replyControlError(reqID, errMsg string) {
-	b.emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":    "error",
-			"request_id": reqID,
-			"error":      errMsg,
-		},
-	})
+	b.out.ReplyControlError(b.sessionID, reqID, errMsg)
 }
 
 func (b *bridge) emit(v any) {
-	if m, ok := v.(map[string]any); ok {
-		if _, has := m["session_id"]; !has && b.sessionID != "" {
-			m["session_id"] = b.sessionID
-		}
-	}
-	data, err := json.Marshal(v)
-	if err != nil {
-		return
-	}
-	b.emitRaw(data)
+	b.out.Emit(b.sessionID, v)
 }
 
 func (b *bridge) emitRaw(data []byte) {
-	_, _ = b.out.Write(data)
-	_ = b.out.WriteByte('\n')
-	_ = b.out.Flush()
+	b.out.EmitRaw(data)
 }
 
 func (b *bridge) requestExit(code int) {

@@ -79,7 +79,6 @@ func TestParallelSubagentsEachResolveOwnChild(t *testing.T) {
 	writeParent(receipt(2, childA), receipt(3, childB), receipt(4, childC))
 	invoke("call_c", "C", longC, "completed")
 	b.resolveUnresolvedSubagents()
-	_ = b.out.Flush()
 
 	started := map[string]string{}
 	var listed []any

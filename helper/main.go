@@ -39,6 +39,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agybridge"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
@@ -74,7 +75,7 @@ func main() {
 		if len(os.Args) < 3 {
 			os.Exit(1)
 		}
-		os.Exit(agybridge.RunMCPSock(os.Args[2], os.Stdin, os.Stdout))
+		os.Exit(bridgekit.RunMCPSock(os.Args[2], os.Stdin, os.Stdout))
 	}
 	// serve 一直跑到客户端走了，输出边推边写
 	if len(os.Args) == 2 && os.Args[1] == "serve" {

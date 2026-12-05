@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 // ProbeModels 起一次临时 ACP 会话获取当前账号的 Antigravity 模型目录并写入磁盘缓存，退出前关闭并删除临时会话文件。
@@ -37,7 +38,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 		acp.close()
 	}()
 
-	if _, err := acp.initialize(map[string]any{
+	if _, err := acp.initialize(ClientVersion, map[string]any{
 		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
 		"terminal": false,
 	}); err != nil {
@@ -81,7 +82,7 @@ func resolveAgyBin(ctx context.Context, home string) string {
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; command -v agy`)
 	if home != "" {
-		cmd.Env = replaceEnvHome(os.Environ(), home)
+		cmd.Env = bridgekit.ReplaceEnvHome(os.Environ(), home)
 		cmd.Dir = home
 	}
 	if out, err := cmd.Output(); err == nil {

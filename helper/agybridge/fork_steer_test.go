@@ -18,8 +18,8 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	)
 	h := startInProcBridge(t, "")
 	h.b.agyDir = agystore.Dir(h.b.home)
-	h.b.opts.resume = srcSID
-	h.b.opts.forkSession = true
+	h.b.opts.Resume = srcSID
+	h.b.opts.ForkSession = true
 	h.b.title = "分支 · 原对话"
 	// 模拟 agy acp 在 session/fork 时创建的 brain/<forkSID> 目录，以便 WriteZetaMeta 落盘。
 	if err := os.MkdirAll(filepath.Join(h.b.agyDir, "brain", forkSID), 0o755); err != nil {
@@ -49,7 +49,7 @@ func TestSessionForkEnsureSessionAndPrompt(t *testing.T) {
 	if err := json.Unmarshal(forkReq.Params, &fp); err != nil {
 		t.Fatalf("解析 session/fork 参数失败：%v", err)
 	}
-	if fp.SessionID != srcSID || fp.Cwd != h.b.opts.cwd || fp.MCPServers == nil {
+	if fp.SessionID != srcSID || fp.Cwd != h.b.opts.Cwd || fp.MCPServers == nil {
 		t.Fatalf("session/fork 参数不对：%+v", fp)
 	}
 	h.sendACP(map[string]any{
@@ -137,8 +137,8 @@ func TestSessionForkUnpromptedCleanupDoesNotDeleteSource(t *testing.T) {
 	)
 	h := startInProcBridge(t, "")
 	h.b.agyDir = agystore.Dir(h.b.home)
-	h.b.opts.resume = srcSID
-	h.b.opts.forkSession = true
+	h.b.opts.Resume = srcSID
+	h.b.opts.ForkSession = true
 
 	srcDir := filepath.Join(h.b.agyDir, "brain", srcSID)
 	forkDir := filepath.Join(h.b.agyDir, "brain", forkSID)

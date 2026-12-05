@@ -1,12 +1,13 @@
 package agybridge
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 type nopWriteCloser struct{ *bytes.Buffer }
@@ -17,7 +18,7 @@ func newTestBridge(out, acpOut *bytes.Buffer) *bridge {
 	done := make(chan struct{})
 	close(done)
 	return &bridge{
-		out:       bufio.NewWriter(out),
+		out:       bridgekit.NewEmitter(out),
 		sessionID: "11111111-1111-1111-1111-111111111111",
 		acp: &acpClient{
 			stdin:   nopWriteCloser{acpOut},
@@ -111,7 +112,7 @@ func TestCanUseToolResponseSetModeUpdatedInputAndDenyMessage(t *testing.T) {
 func TestHandleBashCommand(t *testing.T) {
 	var out, acpOut bytes.Buffer
 	b := newTestBridge(&out, &acpOut)
-	b.opts.cwd = t.TempDir()
+	b.opts.Cwd = t.TempDir()
 
 	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": "u1", "state": "started"})
 	b.runBashCommand("u1", "echo hello-zeta")

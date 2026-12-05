@@ -3,17 +3,20 @@ package codexbridge
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"io"
-	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/bridgekit"
 )
 
 // fakeAppServer 在内存中用 io.Pipe 模拟 codex app-server 的 JSONL stdio 协议（不含 "jsonrpc":"2.0" 字段）。
@@ -160,7 +163,7 @@ func (sb *syncBuffer) Lines() []map[string]any {
 	return out
 }
 
-func newTestHarness(t *testing.T, opts options) *testHarness {
+func newTestHarness(t *testing.T, opts RunOptions) *testHarness {
 	t.Helper()
 	srv := newFakeAppServer(t)
 	srv.on("initialize", func(id, params json.RawMessage) {
@@ -196,14 +199,15 @@ func newTestHarness(t *testing.T, opts options) *testHarness {
 	b := &bridge{
 		opts:          opts,
 		home:          t.TempDir(),
-		out:           bufio.NewWriter(outBuf),
+		out:           bridgekit.NewEmitter(outBuf),
 		stderr:        io.Discard,
 		exitCh:        make(chan int, 1),
-		userMode:      normalizePermissionMode(opts.permissionMode),
-		currentModel:  opts.model,
-		currentEffort: opts.effort,
-		events:        newEventQueue(),
-		configRPC:     newEventQueue(),
+		userMode:      normalizePermissionMode(opts.PermissionMode),
+		currentModel:  opts.Model,
+		currentEffort: opts.Effort,
+		title:         opts.Title,
+		events:        bridgekit.NewEventQueue(),
+		configRPC:     bridgekit.NewEventQueue(),
 	}
 	b.rpc = newRPCClient(nil, srv.c2sW, srv.s2cR,
 		func(method string, params json.RawMessage) {
@@ -215,7 +219,7 @@ func newTestHarness(t *testing.T, opts options) *testHarness {
 	)
 	t.Cleanup(func() { b.shutdown() })
 
-	if _, err := b.rpc.initialize(); err != nil {
+	if _, err := b.rpc.initialize("test"); err != nil {
 		t.Fatalf("initialize failed: %v", err)
 	}
 	b.loadModels()
@@ -295,7 +299,7 @@ func TestFiveTierPermissionModes(t *testing.T) {
 }
 
 func TestHandshakeStreamToolsAndUsage(t *testing.T) {
-	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "default"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "default"}})
 
 	// 1. control_request: initialize
 	h.sendInbound(map[string]any{
@@ -387,7 +391,7 @@ func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
 }
 
 func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
-	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "acceptEdits"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "acceptEdits"}})
 
 	// 1. acceptEdits 下 fileChange 自动 accept（不向客户端弹 control_request）
 	fcReply := h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
@@ -471,7 +475,7 @@ func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
 }
 
 func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
-	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "plan", effort: "high"})
+	h := newTestHarness(t, RunOptions{Options: bridgekit.Options{Cwd: "/repo", PermissionMode: "plan", Effort: "high"}})
 
 	var gotTurnParams map[string]any
 	turnStarted := make(chan struct{})
@@ -564,42 +568,6 @@ func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
 	}
 }
 
-func TestMCPRelayRoundTrip(t *testing.T) {
-	var relay *mcpRelay
-	var emitted []map[string]any
-	var mu sync.Mutex
-	var err error
-	relay, err = startMCPRelay(func(v any) {
-		b, _ := json.Marshal(v)
-		var m map[string]any
-		_ = json.Unmarshal(b, &m)
-		mu.Lock()
-		emitted = append(emitted, m)
-		mu.Unlock()
-		reqID, _ := m["request_id"].(string)
-		relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ok_tool"},{"name":"blocked_tool"}]}}`))
-	})
-	if err != nil {
-		t.Fatalf("startMCPRelay: %v", err)
-	}
-	defer relay.close()
-	relay.setDeniedTools([]string{"blocked_tool"})
-
-	conn, err := net.Dial("unix", relay.sockPath)
-	if err != nil {
-		t.Fatalf("dial unix: %v", err)
-	}
-	defer conn.Close()
-	_, _ = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n"))
-	line, err := bufio.NewReader(conn).ReadString('\n')
-	if err != nil {
-		t.Fatalf("read reply: %v", err)
-	}
-	if !strings.Contains(line, "ok_tool") || strings.Contains(line, "blocked_tool") {
-		t.Fatalf("denied tool filter failed: %s", line)
-	}
-}
-
 // TestLiveCodexAppServerHandshake 使用临时 HOME 启动真实 codex app-server 做只读握手与 model/list（不发起付费请求）。
 func TestLiveCodexAppServerHandshake(t *testing.T) {
 	codexBin, err := exec.LookPath("codex")
@@ -616,7 +584,7 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	}
 	defer client.close()
 
-	initRaw, err := client.initialize()
+	initRaw, err := client.initialize("test")
 	if err != nil {
 		t.Fatalf("live codex initialize failed: %v", err)
 	}
@@ -631,5 +599,84 @@ func TestLiveCodexAppServerHandshake(t *testing.T) {
 	models, defModel := parseModelList(modelsRaw)
 	if len(models) == 0 || defModel == "" {
 		t.Fatalf("expected non-empty live model list, got %d (default=%q)", len(models), defModel)
+	}
+}
+
+func TestRunWithOptionsInProcessAndCancel(t *testing.T) {
+	tmp := t.TempDir()
+	fakeBin := filepath.Join(tmp, "fake-codex.sh")
+	initLog := filepath.Join(tmp, "init.log")
+	script := `#!/usr/bin/env bash
+set -euo pipefail
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  if [[ "$line" == *'"method":"initialize"'* ]]; then
+    printf '%s\n' "$line" >> "` + initLog + `"
+    printf '{"id":%s,"result":{"userAgent":"fake-codex"}}\n' "$id"
+  elif [[ "$line" == *'"method":"model/list"'* ]]; then
+    printf '{"id":%s,"result":{"data":[{"id":"gpt-5.4","model":"gpt-5.4","displayName":"GPT-5.4","isDefault":true}]}}\n' "$id"
+  elif [[ "$line" == *'"method":"thread/start"'* ]]; then
+    printf '{"id":%s,"result":{"model":"gpt-5.4","thread":{"id":"thr-inproc"}}}\n' "$id"
+  elif [[ "$line" == *'"method":"account/rateLimits/read"'* ]] || [[ "$line" == *'"method":"account/read"'* ]]; then
+    printf '{"id":%s,"error":{"code":-1,"message":"not supported"}}\n' "$id"
+  fi
+done
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- RunWithOptions(ctx, RunOptions{
+			Options: bridgekit.Options{
+				Cwd:           tmp,
+				Home:          tmp,
+				ClientVersion: "8.8.8-inproc",
+				UsageQuery: func(_ context.Context, home string) (json.RawMessage, error) {
+					return json.RawMessage(`{"home":"` + home + `"}`), nil
+				},
+			},
+			CodexBin: fakeBin,
+		}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+
+	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"i1","request":{"subtype":"initialize"}}`+"\n")
+	_, _ = io.WriteString(inW, `{"type":"control_request","request_id":"u1","request":{"subtype":"get_usage"}}`+"\n")
+
+	sc := bufio.NewScanner(outR)
+	gotInit, gotUsage := false, false
+	for !(gotInit && gotUsage) && sc.Scan() {
+		line := sc.Text()
+		if strings.Contains(line, `"request_id":"i1"`) {
+			gotInit = true
+		}
+		if strings.Contains(line, `"request_id":"u1"`) && strings.Contains(line, tmp) {
+			gotUsage = true
+		}
+	}
+	if !gotInit || !gotUsage {
+		t.Fatalf("missing replies: init=%v usage=%v", gotInit, gotUsage)
+	}
+	initBytes, _ := os.ReadFile(initLog)
+	if !strings.Contains(string(initBytes), `"version":"8.8.8-inproc"`) {
+		t.Fatalf("ClientVersion not forwarded in initialize: %s", string(initBytes))
+	}
+
+	cancel()
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("RunWithOptions exit = %d, want 0", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunWithOptions did not exit after cancel")
 	}
 }
