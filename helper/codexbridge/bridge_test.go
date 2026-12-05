@@ -346,35 +346,30 @@ func TestHandshakeStreamToolsAndUsage(t *testing.T) {
 		t.Fatalf("unexpected usage: %v", usage)
 	}
 
+	assertStreamedTurnBlocks(t, h.outBuf.Lines())
+}
+
+func assertStreamedTurnBlocks(t *testing.T, lines []map[string]any) {
+	t.Helper()
 	var sawThinking, sawToolUse, sawToolResult, sawText bool
-	for _, m := range h.outBuf.Lines() {
-		switch m["type"] {
-		case "assistant":
-			msg := m["message"].(map[string]any)
-			for _, rawBlk := range msg["content"].([]any) {
-				blk := rawBlk.(map[string]any)
-				switch blk["type"] {
-				case "thinking":
-					if blk["thinking"] == "thinking..." {
-						sawThinking = true
-					}
-				case "tool_use":
-					if blk["name"] == "exec_command" && blk["id"] == "cmd-1" {
-						sawToolUse = true
-					}
-				case "text":
-					if blk["text"] == "All tests passed." {
-						sawText = true
-					}
-				}
-			}
-		case "user":
-			msg := m["message"].(map[string]any)
-			for _, rawBlk := range msg["content"].([]any) {
-				blk := rawBlk.(map[string]any)
-				if blk["type"] == "tool_result" && blk["tool_use_id"] == "cmd-1" && blk["content"] == "PASS\n" {
-					sawToolResult = true
-				}
+	for _, m := range lines {
+		typ, _ := m["type"].(string)
+		if typ != "assistant" && typ != "user" {
+			continue
+		}
+		msg, _ := m["message"].(map[string]any)
+		content, _ := msg["content"].([]any)
+		for _, rawBlk := range content {
+			blk, _ := rawBlk.(map[string]any)
+			switch blk["type"] {
+			case "thinking":
+				sawThinking = sawThinking || blk["thinking"] == "thinking..."
+			case "tool_use":
+				sawToolUse = sawToolUse || (blk["name"] == "exec_command" && blk["id"] == "cmd-1")
+			case "text":
+				sawText = sawText || blk["text"] == "All tests passed."
+			case "tool_result":
+				sawToolResult = sawToolResult || (blk["tool_use_id"] == "cmd-1" && blk["content"] == "PASS\n")
 			}
 		}
 	}

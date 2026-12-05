@@ -411,90 +411,17 @@ func mapItemToTool(it codexItem) (string, map[string]any) {
 		}
 		return "exec_command", in
 	case "fileChange":
-		in := map[string]any{}
-		if len(it.Changes) > 0 {
-			in["path"] = it.Changes[0].Path
-			if len(it.Changes) > 1 {
-				paths := make([]string, 0, len(it.Changes))
-				for _, ch := range it.Changes {
-					paths = append(paths, ch.Path)
-				}
-				in["paths"] = paths
-			}
-		}
-		return "file_change", in
+		return "file_change", mapFileChangeInput(it)
 	case "mcpToolCall":
-		name := it.Tool
-		if it.Server != "" && it.Tool != "" {
-			name = "mcp__" + it.Server + "__" + it.Tool
-		}
-		var in map[string]any
-		if len(it.Arguments) > 0 {
-			_ = json.Unmarshal(it.Arguments, &in)
-		}
-		return cmp.Or(name, "mcp_tool"), in
+		return mapNamedToolInput(it.Server, it.Tool, "mcp_tool", it.Arguments)
 	case "webSearch":
-		var act struct {
-			Type    string `json:"type"`
-			URL     string `json:"url"`
-			Pattern string `json:"pattern"`
-			Query   string `json:"query"`
-		}
-		if len(it.Action) > 0 {
-			_ = json.Unmarshal(it.Action, &act)
-		}
-		switch act.Type {
-		case "openPage":
-			return "_fetch", map[string]any{"url": cmp.Or(act.URL, it.Query)}
-		case "findInPage":
-			in := map[string]any{"query": cmp.Or(act.Pattern, it.Query)}
-			if act.URL != "" {
-				in["url"] = act.URL
-			}
-			if act.Pattern != "" {
-				in["pattern"] = act.Pattern
-			}
-			return "web_search", in
-		default:
-			return "web_search", map[string]any{"query": cmp.Or(it.Query, act.Query)}
-		}
+		return mapWebSearchTool(it)
 	case "collabAgentToolCall":
-		toolName := mapCollabToolName(it.Tool)
-		in := map[string]any{}
-		if it.Prompt != "" {
-			in["prompt"] = it.Prompt
-			in["message"] = it.Prompt
-		}
-		if len(it.ReceiverThreadIDs) > 0 {
-			in["target"] = it.ReceiverThreadIDs[0]
-			in["id"] = it.ReceiverThreadIDs[0]
-		}
-		if toolName == "spawn_agent" {
-			in["description"] = cmp.Or(it.Tool, "subagent")
-		}
-		return toolName, in
+		return mapCollabAgentTool(it)
 	case "dynamicToolCall":
-		name := it.Tool
-		if it.Namespace != "" && it.Tool != "" {
-			name = "mcp__" + it.Namespace + "__" + it.Tool
-		}
-		var in map[string]any
-		if len(it.Arguments) > 0 {
-			_ = json.Unmarshal(it.Arguments, &in)
-		}
-		return cmp.Or(name, "dynamic_tool"), in
+		return mapNamedToolInput(it.Namespace, it.Tool, "dynamic_tool", it.Arguments)
 	case "imageGeneration":
-		in := map[string]any{}
-		if it.Prompt != "" {
-			in["prompt"] = it.Prompt
-		}
-		if it.RevisedPrompt != "" {
-			in["revisedPrompt"] = it.RevisedPrompt
-		}
-		if it.SavedPath != "" {
-			in["savedPath"] = it.SavedPath
-		}
-		return "image_generation", in
+		return "image_generation", mapImageGenInput(it)
 	case "sleep":
 		return "sleep", map[string]any{"duration_ms": fmt.Sprintf("%dms", it.DurationMs)}
 	case "enteredReviewMode", "exitedReviewMode":
@@ -504,6 +431,92 @@ func mapItemToTool(it codexItem) (string, map[string]any) {
 	default:
 		return "", nil
 	}
+}
+
+func mapFileChangeInput(it codexItem) map[string]any {
+	in := map[string]any{}
+	if len(it.Changes) == 0 {
+		return in
+	}
+	in["path"] = it.Changes[0].Path
+	if len(it.Changes) > 1 {
+		paths := make([]string, 0, len(it.Changes))
+		for _, ch := range it.Changes {
+			paths = append(paths, ch.Path)
+		}
+		in["paths"] = paths
+	}
+	return in
+}
+
+func mapNamedToolInput(ns, tool, fallback string, rawArgs json.RawMessage) (string, map[string]any) {
+	name := tool
+	if ns != "" && tool != "" {
+		name = "mcp__" + ns + "__" + tool
+	}
+	var in map[string]any
+	if len(rawArgs) > 0 {
+		_ = json.Unmarshal(rawArgs, &in)
+	}
+	return cmp.Or(name, fallback), in
+}
+
+func mapWebSearchTool(it codexItem) (string, map[string]any) {
+	var act struct {
+		Type    string `json:"type"`
+		URL     string `json:"url"`
+		Pattern string `json:"pattern"`
+		Query   string `json:"query"`
+	}
+	if len(it.Action) > 0 {
+		_ = json.Unmarshal(it.Action, &act)
+	}
+	switch act.Type {
+	case "openPage":
+		return "_fetch", map[string]any{"url": cmp.Or(act.URL, it.Query)}
+	case "findInPage":
+		in := map[string]any{"query": cmp.Or(act.Pattern, it.Query)}
+		if act.URL != "" {
+			in["url"] = act.URL
+		}
+		if act.Pattern != "" {
+			in["pattern"] = act.Pattern
+		}
+		return "web_search", in
+	default:
+		return "web_search", map[string]any{"query": cmp.Or(it.Query, act.Query)}
+	}
+}
+
+func mapCollabAgentTool(it codexItem) (string, map[string]any) {
+	toolName := mapCollabToolName(it.Tool)
+	in := map[string]any{}
+	if it.Prompt != "" {
+		in["prompt"] = it.Prompt
+		in["message"] = it.Prompt
+	}
+	if len(it.ReceiverThreadIDs) > 0 {
+		in["target"] = it.ReceiverThreadIDs[0]
+		in["id"] = it.ReceiverThreadIDs[0]
+	}
+	if toolName == "spawn_agent" {
+		in["description"] = cmp.Or(it.Tool, "subagent")
+	}
+	return toolName, in
+}
+
+func mapImageGenInput(it codexItem) map[string]any {
+	in := map[string]any{}
+	if it.Prompt != "" {
+		in["prompt"] = it.Prompt
+	}
+	if it.RevisedPrompt != "" {
+		in["revisedPrompt"] = it.RevisedPrompt
+	}
+	if it.SavedPath != "" {
+		in["savedPath"] = it.SavedPath
+	}
+	return in
 }
 
 func mapCollabToolName(tool string) string {
@@ -535,56 +548,26 @@ func formatItemResult(it codexItem, streamedOut string) (string, bool) {
 	failed := it.Status == "failed" || it.Status == "declined"
 	switch it.Type {
 	case "commandExecution":
-		out := cmp.Or(it.AggregatedOutput, streamedOut)
-		if it.ExitCode != nil && *it.ExitCode != 0 {
-			failed = true
-			if out == "" {
-				out = fmt.Sprintf("exit code %d", *it.ExitCode)
-			}
-		}
-		return out, failed
+		return formatCommandResult(it, streamedOut, failed)
 	case "fileChange":
-		if len(it.Changes) == 0 {
-			return streamedOut, failed
-		}
-		var sb strings.Builder
-		for i, ch := range it.Changes {
-			if i > 0 {
-				sb.WriteByte('\n')
-			}
-			sb.WriteString(ch.Path)
-			if ch.Diff != "" {
-				sb.WriteByte('\n')
-				sb.WriteString(ch.Diff)
-			}
-		}
-		return sb.String(), failed
+		return formatFileChangeResult(it, streamedOut), failed
 	case "mcpToolCall":
-		if len(it.Error) > 0 && string(it.Error) != "null" {
+		if nonNullRaw(it.Error) {
 			return stringifyRaw(it.Error), true
 		}
 		return stringifyRaw(it.Result), failed
 	case "webSearch":
-		if len(it.Results) > 0 && string(it.Results) != "null" {
+		if nonNullRaw(it.Results) {
 			return stringifyRaw(it.Results), failed
 		}
 		return it.Query, failed
 	case "collabAgentToolCall":
-		if len(it.AgentsStates) > 0 && string(it.AgentsStates) != "null" {
+		if nonNullRaw(it.AgentsStates) {
 			return stringifyRaw(it.AgentsStates), failed
 		}
-		if len(it.ReceiverThreadIDs) > 0 {
-			return strings.Join(it.ReceiverThreadIDs, ", "), failed
-		}
-		return "", failed
+		return strings.Join(it.ReceiverThreadIDs, ", "), failed
 	case "dynamicToolCall":
-		if it.Success != nil && !*it.Success {
-			failed = true
-		}
-		if len(it.ContentItems) > 0 && string(it.ContentItems) != "null" {
-			return stringifyRaw(it.ContentItems), failed
-		}
-		return stringifyRaw(it.Result), failed
+		return formatDynamicToolResult(it, failed)
 	case "imageGeneration":
 		if it.Failure != "" {
 			return it.Failure, true
@@ -597,6 +580,49 @@ func formatItemResult(it codexItem, streamedOut string) (string, bool) {
 	default:
 		return streamedOut, failed
 	}
+}
+
+func nonNullRaw(b json.RawMessage) bool {
+	return len(b) > 0 && string(b) != "null"
+}
+
+func formatCommandResult(it codexItem, streamedOut string, failed bool) (string, bool) {
+	out := cmp.Or(it.AggregatedOutput, streamedOut)
+	if it.ExitCode != nil && *it.ExitCode != 0 {
+		failed = true
+		if out == "" {
+			out = fmt.Sprintf("exit code %d", *it.ExitCode)
+		}
+	}
+	return out, failed
+}
+
+func formatFileChangeResult(it codexItem, streamedOut string) string {
+	if len(it.Changes) == 0 {
+		return streamedOut
+	}
+	var sb strings.Builder
+	for i, ch := range it.Changes {
+		if i > 0 {
+			sb.WriteByte('\n')
+		}
+		sb.WriteString(ch.Path)
+		if ch.Diff != "" {
+			sb.WriteByte('\n')
+			sb.WriteString(ch.Diff)
+		}
+	}
+	return sb.String()
+}
+
+func formatDynamicToolResult(it codexItem, failed bool) (string, bool) {
+	if it.Success != nil && !*it.Success {
+		failed = true
+	}
+	if nonNullRaw(it.ContentItems) {
+		return stringifyRaw(it.ContentItems), failed
+	}
+	return stringifyRaw(it.Result), failed
 }
 
 func stringifyRaw(raw json.RawMessage) string {
