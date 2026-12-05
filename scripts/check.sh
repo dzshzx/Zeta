@@ -62,12 +62,35 @@ if [[ -n $direct_tmp ]]; then
   exit 1
 fi
 
-# Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找
-scripts/format.sh --check
-scripts/format.sh --lint
+# 轻量并行：把不写同一文件、内存开销可控的检查分批并发跑，各自输出落独立临时文件后按登记顺序回放，
+# 避免日志交错；任一项失败都会等完同批并打印全部输出再退出。Gradle 阶段单独留在后面串行，避免叠加内存峰值。
+par_dir=$(mktemp -d)
+trap 'rm -rf "$par_dir"' EXIT
+par_pids=()
+par_logs=()
 
-# 三个界面端和 hub/ 里按工具名判断的行数只许降不许升，统计写法和基线见 scripts/harness-count.sh。
-scripts/harness-count.sh --check
+par_start() {
+  local log="$par_dir/${#par_pids[@]}.log"
+  "$@" >"$log" 2>&1 &
+  par_pids+=("$!")
+  par_logs+=("$log")
+}
+
+par_wait() {
+  local i fail=0
+  for ((i = 0; i < ${#par_pids[@]}; i++)); do
+    if wait "${par_pids[$i]}"; then
+      cat "${par_logs[$i]}"
+    else
+      fail=1
+      cat "${par_logs[$i]}" >&2
+    fi
+    rm -f "${par_logs[$i]}"
+  done
+  par_pids=()
+  par_logs=()
+  return "$fail"
+}
 
 # Go 模块：仓根主模块与 cli/ 两个模块的版本只由各自 go.mod 的 go 行定；之后用这份工具链的绝对路径。
 # go test 用测试缓存，没变的包取上次的结果：缓存认测试进程读过的模块内文件和环境变量，测试经子进程用到的本仓文件
@@ -80,27 +103,39 @@ go_test_count=()
 ZETA_CLAUDE_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 claude --version 2>/dev/null || true)
 export ZETA_CLAUDE_VERSION
 
-# 1. cli/ 独立模块（claude-switch、agent-usage）：zeta-helper 经仓根 go.mod 的 replace 链接其中认账号、记读数的包，排在前面
-gate_go_version cli
-cli_go_root=$(cd cli && go env GOROOT)
-unformatted=$(cd cli && "$cli_go_root/bin/gofmt" -l .)
-if [[ -n $unformatted ]]; then
-  printf 'gate: cli/ 里这些文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
-  exit 1
-fi
-(
-  cd cli
-  "$cli_go_root/bin/go" vet ./...
-  gate_go_run "$STATICCHECK" ./...
-  gate_test_tmpdir "$cli_go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./...
-  gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
-  gate_go_deps -goos linux go-deps-allowlist.txt ./...
-)
-gate_no_marker 'gocognit:ignore' 'cli/*.go'
+# 1. 独立只读检查、cli/ 独立模块（claude-switch、agent-usage）与 hub 内嵌资源生成并行：
+# Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找；
+# 三个界面端和 hub/ 里按工具名判断的行数只许降不许升（scripts/harness-count.sh）；
+# hub/scripts/assets.sh 放好中枢要嵌进程序的 zeta-helper 和脚本，供后面的主模块检查使用。
+check_cli() {
+  local cli_go_root unformatted
+  gate_go_version cli
+  cli_go_root=$(cd cli && go env GOROOT)
+  unformatted=$(cd cli && "$cli_go_root/bin/gofmt" -l .)
+  if [[ -n $unformatted ]]; then
+    printf 'gate: cli/ 里这些文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
+    exit 1
+  fi
+  (
+    cd cli
+    "$cli_go_root/bin/go" vet ./...
+    gate_go_run "$STATICCHECK" ./...
+    gate_test_tmpdir "$cli_go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./...
+    gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
+    gate_go_deps -goos linux go-deps-allowlist.txt ./...
+  )
+  gate_no_marker 'gocognit:ignore' 'cli/*.go'
+}
+
+par_start scripts/format.sh --check
+par_start scripts/format.sh --lint
+par_start scripts/harness-count.sh --check
+par_start check_cli
+par_start hub/scripts/assets.sh
+par_wait
 
 # 2. 仓根主模块（helper、tools/release、tools/vdisplay、client、hub、windows）：
-# 先放好中枢要嵌进程序的 zeta-helper 和脚本（见 hub/scripts/assets.sh），再批量跑静态检查、测试与分目录依赖核对。
-hub/scripts/assets.sh
+# 静态检查、分目录依赖核对与两组测试互不写同一文件，并行执行。
 gate_go_version .
 go_root=$(go env GOROOT)
 main_mod=$(go list -m)
@@ -111,15 +146,6 @@ if [[ -n $unformatted ]]; then
   printf 'gate: 这些 Go 文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
   exit 1
 fi
-"$go_root/bin/go" vet "${main_pkgs[@]}"
-gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
-# linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
-gate_go_goos windows ./client/... ./hub/... ./windows/...
-# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 helper、client、hub 开：核心、连接和中枢的并发代码都在这三个目录里。
-# -timeout=3m：测试卡住时尽快失败并打出各 goroutine 的栈，不白等默认的 10 分钟。
-gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
-gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
-gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
 gate_no_marker 'gocognit:ignore' "${main_dirs[@]/%//*.go}"
 
 # check_main_deps <目录> <系统> <允许链接的本仓目录...>：
@@ -145,14 +171,25 @@ check_main_deps() {
     exit 1
   fi
 }
-check_main_deps helper linux helper
-check_main_deps tools/release linux tools/release
-check_main_deps tools/vdisplay linux tools/vdisplay
-check_main_deps client linux client
-check_main_deps client windows client
-check_main_deps hub linux hub client helper
-check_main_deps hub windows hub client helper
-check_main_deps windows windows windows hub client helper
+
+par_start "$go_root/bin/go" vet "${main_pkgs[@]}"
+par_start gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
+# linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
+par_start gate_go_goos windows ./client/... ./hub/... ./windows/...
+# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 helper、client、hub 开：核心、连接和中枢的并发代码都在这三个目录里。
+# -timeout=3m：测试卡住时尽快失败并打出各 goroutine 的栈，不白等默认的 10 分钟。
+par_start gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
+par_start gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+par_start gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
+par_start check_main_deps helper linux helper
+par_start check_main_deps tools/release linux tools/release
+par_start check_main_deps tools/vdisplay linux tools/vdisplay
+par_start check_main_deps client linux client
+par_start check_main_deps client windows client
+par_start check_main_deps hub linux hub client helper
+par_start check_main_deps hub windows hub client helper
+par_start check_main_deps windows windows windows hub client helper
+par_wait
 
 # 文字表（docs/i18n.md）：mygo 的核对只把解析不了、占位对不上算错，英文缺了某句只警告、界面显示中文，这里警告也算失败；
 # 再重新生成取字代码，和文字表对不上时最后的「已跟踪文件不变」会报出来。
@@ -169,15 +206,20 @@ check_catalogs() {
     exit 1
   fi
 }
-check_catalogs windows go
-check_catalogs hub go
-check_catalogs helper go
-check_catalogs app
-# 手机版的 Kotlin 取字代码（核心的和手机版自己的文字表各一份，生成到 app 的 com.dzshzx.zeta.i18n）
-if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
-  printf 'gate: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
-  exit 1
-fi
+check_ktlocales() {
+  local out
+  # 手机版的 Kotlin 取字代码（核心的和手机版自己的文字表各一份，生成到 app 的 com.dzshzx.zeta.i18n）
+  if ! out=$(go run ./helper/cmd/ktlocales 2>&1); then
+    printf 'gate: 手机版的取字代码生成失败：\n%s\n' "$out" >&2
+    exit 1
+  fi
+}
+par_start check_catalogs windows go
+par_start check_catalogs hub go
+par_start check_catalogs helper go
+par_start check_catalogs app
+par_start check_ktlocales
+par_wait
 
 results=app/build/test-results/testDebugUnitTest
 if [[ -n $skip_gradle ]]; then
