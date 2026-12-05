@@ -5,6 +5,7 @@ struct ChatView: View {
     @Environment(AppModel.self) private var model
     @State private var mcpShown = false
     @State private var artifactsShown = false
+    @State private var confirmingEnd = false
 
     var body: some View {
         if let chat = model.state.chat {
@@ -15,11 +16,17 @@ struct ChatView: View {
                 .toolbar {
                     let artifacts = chat.artifacts ?? []
                     let link = chat.sessionLink ?? ""
+                    let canEnd = chat.process || chat.blocked
                     // MCP 服务器面板只有描述里有 mcp_panel 的工具有；对话产物有了才列出来；复制对话链接要有会话号，空白新对话没有
                     let mcpPanel = model.harness(chat.harness, on: chat.backend).caps.mcpPanel
-                    if mcpPanel || !artifacts.isEmpty || !link.isEmpty {
+                    if canEnd || mcpPanel || !artifacts.isEmpty || !link.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
                             Menu("更多", systemImage: "ellipsis.circle") {
+                                if canEnd {
+                                    Button("结束对话", systemImage: "stop.circle", role: .destructive) {
+                                        confirmingEnd = true
+                                    }
+                                }
                                 if mcpPanel {
                                     Button("MCP 服务器", systemImage: "server.rack") { mcpShown = true }
                                         .disabled(!chat.connected || chat.blocked)
@@ -33,6 +40,13 @@ struct ChatView: View {
                             }
                         }
                     }
+                }
+                .confirmationDialog("结束这个对话？", isPresented: $confirmingEnd, titleVisibility: .visible) {
+                    Button("结束", role: .destructive) { model.perform("chat.end") }
+                } message: {
+                    Text(chat.blocked
+                        ? "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。"
+                        : "结束对话进程，保留对话内容并在下次发送消息时恢复。")
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
                 .sheet(isPresented: $artifactsShown) { ArtifactsSheet(artifacts: chat.artifacts ?? []) }

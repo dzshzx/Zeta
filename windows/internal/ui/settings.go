@@ -2,6 +2,7 @@ package ui
 
 import (
 	"cmp"
+	"context"
 	"strconv"
 	"time"
 
@@ -265,7 +266,26 @@ func (a *App) subPage(c *ui.Context, title, key string, back, fn func()) {
 func (a *App) openAccounts() {
 	if r := a.hub.Remote(a.device); r != nil {
 		tool := a.editTool(a.device)
-		a.acct = &uiacct.Page{Accounts: r.AccountsFor(tool), Quota: r.QuotaFor(tool), Harness: chatpage.Harness(a.hub, a.device, tool)}
+		accts := r.AccountsFor(tool)
+		quota := r.QuotaFor(tool)
+		core := r.CoreFor(tool)
+		a.acct = &uiacct.Page{
+			Accounts: accts,
+			Quota:    quota,
+			Harness:  chatpage.Harness(a.hub, a.device, tool),
+			Logout: func(done func(error)) {
+				a.run(func() {
+					ctx, cancel := context.WithTimeout(context.Background(), 130*time.Second)
+					defer cancel()
+					err := core.Logout(ctx)
+					a.post(func() {
+						accts.Refresh()
+						quota.Refresh(true)
+						done(err)
+					})
+				})
+			},
+		}
 	}
 }
 

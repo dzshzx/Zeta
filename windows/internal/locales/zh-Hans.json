@@ -5418,6 +5418,23 @@
   "@accountsRemoveMessage": {
     "description": "账号页：移除账号确认框的说明。"
   },
+  "accountsLogout": "退出登录",
+  "@accountsLogout": {
+    "description": "账号页：退出当前登录的按钮与确认框标题。"
+  },
+  "accountsLogoutMessage": "将退出这台设备上 {name} 的当前登录，之后使用需重新登录。",
+  "@accountsLogoutMessage": {
+    "description": "账号页：退出登录确认框的说明。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "accountsLoggingOut": "正在退出登录…",
+  "@accountsLoggingOut": {
+    "description": "账号页：正在执行退出登录时的加载行文字。"
+  },
   "accountsQuotaTitle": "订阅额度",
   "@accountsQuotaTitle": {
     "description": "账号页第一组、聊天页用量弹出框里额度明细的标题。"

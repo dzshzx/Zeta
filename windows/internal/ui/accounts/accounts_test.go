@@ -33,10 +33,11 @@ type fakeServe struct {
 	ended bool
 	calls []string
 	// 中转（relay_test.go）：在用的是 relay 时 current 为空；models 是 relay_models 回的；params 记下 relay_* 的参数。
-	relays []coreapi.Relay
-	relay  string
-	models []coreapi.RelayModel
-	params []map[string]any
+	relays  []coreapi.Relay
+	relay   string
+	models  []coreapi.RelayModel
+	params  []map[string]any
+	blocker string
 }
 
 func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (json.RawMessage, error) {
@@ -109,7 +110,7 @@ func (e replyErr) Error() string { return e.msg }
 func (e replyErr) Code() string  { return e.code }
 
 func (h *fakeServe) state() coreapi.AccountList {
-	st := coreapi.AccountList{Current: h.unknown}
+	st := coreapi.AccountList{Current: h.unknown, Blocker: h.blocker}
 	for _, r := range h.relays {
 		r.Current = r.Name == h.relay
 		st.Relays = append(st.Relays, r)
@@ -409,4 +410,34 @@ func TestUsageBarZeroHasNoFill(t *testing.T) {
 			t.Fatalf("0%% 进度条在 x=%d 处不应出现填充色 %v", x, fill)
 		}
 	}
+}
+
+func TestBlockerAndLogout(t *testing.T) {
+	f := newFixture()
+	f.host.blocker = "终端里正开着 claude"
+	logoutCalls := 0
+	var logoutErr error
+	f.page.Logout = func(done func(error)) {
+		logoutCalls++
+		done(logoutErr)
+	}
+	tt := ui.NewTester(f.page.View, 560, 1200)
+	f.until(t, tt, "读完", f.loaded)
+	hasAll(t, tt, "终端里正开着 claude", "退出登录")
+
+	click(t, tt, "退出登录")
+	tt.Frame()
+	if !f.page.askLogout {
+		t.Fatalf("点击退出登录后未弹出确认框")
+	}
+	f.page.runLogout()
+	tt.Frame()
+	if logoutCalls != 1 || f.page.logoutProblem != "" {
+		t.Fatalf("退出登录结果不符：calls=%d problem=%q", logoutCalls, f.page.logoutProblem)
+	}
+
+	logoutErr = errors.New("退出失败")
+	f.page.runLogout()
+	tt.Frame()
+	hasAll(t, tt, "退出失败")
 }

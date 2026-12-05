@@ -109,6 +109,11 @@ interface AccountsHubBridge {
      */
     fun logout(backend: String, harness: String)
 
+    /** 异步退出主机 [backend] 上工具 [harness] 在用的登录，做完在主线程上调 [onDone]（没成时带原因）。 */
+    fun logoutAsync(backend: String, harness: String, onDone: (String?) -> Unit) {
+        onDone(runCatching { logout(backend, harness) }.exceptionOrNull()?.let { it.message ?: "" })
+    }
+
     fun close()
 }
 
@@ -374,6 +379,20 @@ class HubAccountsBridge(
     override fun logout(backend: String, harness: String) {
         clientProvider()
             .call("accounts.logout", targetParams(track(backend, harness)), LOGOUT_TIMEOUT_MS)
+    }
+
+    override fun logoutAsync(backend: String, harness: String, onDone: (String?) -> Unit) {
+        if (closed.get()) return
+        runCatching {
+            rpcExecutor.execute {
+                val err = runCatching {
+                    logout(backend, harness)
+                }
+                    .exceptionOrNull()
+                    ?.let { it.message?.ifBlank { null } ?: Strings.coreFailed() }
+                main.post { onDone(err) }
+            }
+        }
     }
 
     private fun track(backend: String, harness: String): AccountTarget =

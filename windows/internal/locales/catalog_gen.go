@@ -13549,6 +13549,48 @@ func (msgs Messages) AccountsRemoveMessage() string {
 	return Catalog.Format(msgs.locale, "accountsRemoveMessage", nil)
 }
 
+// AccountsLogout says "退出登录"
+// in the language the app shows.
+//
+// 账号页：退出当前登录的按钮与确认框标题。
+func AccountsLogout() string { return In(i18n.Locale()).AccountsLogout() }
+
+// AccountsLogout says "退出登录"
+// in the language of msgs.
+//
+// 账号页：退出当前登录的按钮与确认框标题。
+func (msgs Messages) AccountsLogout() string {
+	return Catalog.Format(msgs.locale, "accountsLogout", nil)
+}
+
+// AccountsLogoutMessage says "将退出这台设备上 {name} 的当前登录，之后使用需重新登录。"
+// in the language the app shows.
+//
+// 账号页：退出登录确认框的说明。
+func AccountsLogoutMessage(name string) string { return In(i18n.Locale()).AccountsLogoutMessage(name) }
+
+// AccountsLogoutMessage says "将退出这台设备上 {name} 的当前登录，之后使用需重新登录。"
+// in the language of msgs.
+//
+// 账号页：退出登录确认框的说明。
+func (msgs Messages) AccountsLogoutMessage(name string) string {
+	return Catalog.Format(msgs.locale, "accountsLogoutMessage", map[string]any{"name": name})
+}
+
+// AccountsLoggingOut says "正在退出登录…"
+// in the language the app shows.
+//
+// 账号页：正在执行退出登录时的加载行文字。
+func AccountsLoggingOut() string { return In(i18n.Locale()).AccountsLoggingOut() }
+
+// AccountsLoggingOut says "正在退出登录…"
+// in the language of msgs.
+//
+// 账号页：正在执行退出登录时的加载行文字。
+func (msgs Messages) AccountsLoggingOut() string {
+	return Catalog.Format(msgs.locale, "accountsLoggingOut", nil)
+}
+
 // AccountsQuotaTitle says "订阅额度"
 // in the language the app shows.
 //

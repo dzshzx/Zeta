@@ -11,6 +11,8 @@ struct AccountsView: View {
     @State private var switching: AccountRow?
     @State private var switchingRelay: Relay?
     @State private var editing: RelayEditing?
+    @State private var confirmingLogout = false
+    @State private var loggingOut = false
 
     private var info: HarnessInfo { model.harness(harness, on: id) }
 
@@ -54,6 +56,11 @@ struct AccountsView: View {
         } message: {
             Text("此设备上的 \(info.names.title) 将改用该中转的地址、密钥和默认模型；空闲的对话进程会先结束。")
         }
+        .confirmationDialog("退出登录？", isPresented: $confirmingLogout, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) { Task { await logout() } }
+        } message: {
+            Text("将退出这台设备上 \(info.names.cli) 的当前登录，之后使用需重新登录。")
+        }
         .sheet(isPresented: loginShown) {
             LoginSheet(id: id, harness: harness, login: state?.login, working: state?.working ?? "")
         }
@@ -96,7 +103,19 @@ struct AccountsView: View {
                 }
             }
             Button("添加账号", systemImage: "person.badge.plus") { model.perform("accounts.login", params()) }
-                .disabled(!state.working.isEmpty)
+                .disabled(!state.working.isEmpty || loggingOut)
+            if state.relay.isEmpty, state.accounts.contains(where: \.current) {
+                Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
+                    confirmingLogout = true
+                }
+                .disabled(!state.working.isEmpty || loggingOut)
+            }
+            if loggingOut {
+                HStack {
+                    ProgressView()
+                    Text("正在退出登录…")
+                }
+            }
         } header: {
             Text("账号")
         } footer: {
@@ -149,6 +168,18 @@ struct AccountsView: View {
             problem = nil
         } catch {
             problem = error.localizedDescription
+        }
+    }
+
+    private func logout() async {
+        guard !loggingOut else { return }
+        loggingOut = true
+        defer { loggingOut = false }
+        do {
+            _ = try await model.request("accounts.logout", params(), as: Ignored.self)
+            await reload()
+        } catch {
+            model.alert = error.localizedDescription
         }
     }
 }

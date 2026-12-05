@@ -6,6 +6,8 @@ struct LaunchButton: View {
     let composer: ComposerState
     /// 对话所用工具的描述
     let info: HarnessInfo
+    let backend: String
+    let harness: String
     @State private var open = false
 
     /// 有设置时按钮上带 ●；没有沙箱的工具不看它。
@@ -33,6 +35,9 @@ struct LaunchButton: View {
             LaunchSheet(
                 title: String(localized: "\(info.names.title) 启动选项"),
                 hasSandbox: info.caps.sandbox,
+                hasAgents: !info.files.agents.isEmpty,
+                backend: backend,
+                harness: harness,
                 agent: composer.agent ?? "",
                 dirsRaw: (composer.extraDirs ?? []).joined(separator: "\n"),
                 sandbox: composer.sandbox ?? false
@@ -51,12 +56,17 @@ struct LaunchButton: View {
 }
 
 private struct LaunchSheet: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let title: String
     let hasSandbox: Bool
+    let hasAgents: Bool
+    let backend: String
+    let harness: String
     @State var agent: String
     @State var dirsRaw: String
     @State var sandbox: Bool
+    @State private var candidates: [String] = []
     let onSave: (String, [String], Bool) -> Void
 
     var body: some View {
@@ -69,6 +79,25 @@ private struct LaunchSheet: View {
                     TextField("子代理名称 (--agent，可选)", text: $agent)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                }
+                if !candidates.isEmpty {
+                    Section("可用子代理") {
+                        ForEach(candidates, id: \.self) { name in
+                            let selected = agent.trimmingCharacters(in: .whitespaces) == name
+                            Button {
+                                agent = selected ? "" : name
+                            } label: {
+                                HStack {
+                                    Text(name)
+                                    Spacer()
+                                    if selected {
+                                        Image(systemName: "checkmark").foregroundStyle(.tint)
+                                    }
+                                }
+                            }
+                            .tint(.primary)
+                        }
+                    }
                 }
                 Section {
                     TextEditor(text: $dirsRaw)
@@ -84,6 +113,7 @@ private struct LaunchSheet: View {
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
+            .task { await loadAgents() }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -93,6 +123,16 @@ private struct LaunchSheet: View {
                     }
                 }
             }
+        }
+    }
+
+    private func loadAgents() async {
+        guard hasAgents else { return }
+        let calls = ConfigCalls(model: model, id: backend, harness: harness)
+        guard let list = try? await calls.get("config.agents.list", as: ListOf<Subagent>.self).items else { return }
+        var seen = Set<String>()
+        candidates = list.map { $0.name.trimmingCharacters(in: .whitespaces) }.filter {
+            !$0.isEmpty && seen.insert($0).inserted
         }
     }
 }

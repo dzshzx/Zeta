@@ -46,7 +46,12 @@ struct ComposerView: View {
                 HStack(spacing: 8) {
                     HarnessMenu(harness: chat.harness, backend: chat.backend)
                     if let state, state.canEditLaunch == true {
-                        LaunchButton(composer: state, info: model.harness(chat.harness, on: chat.backend))
+                        LaunchButton(
+                            composer: state,
+                            info: model.harness(chat.harness, on: chat.backend),
+                            backend: chat.backend,
+                            harness: chat.harness
+                        )
                     }
                     DirButton(cwd: chat.cwd) { pickingDir = true }
                         .layoutPriority(-1)
@@ -130,6 +135,9 @@ struct ComposerView: View {
                     Spacer(minLength: 0)
                     ModelMenuButton(menu: state.model)
                     EffortMenu(composer: state)
+                    if chat.canSwitchHarness != true {
+                        HostLoadView(backend: chat.backend, connected: chat.connected)
+                    }
                     UsageRing(usage: state.usage) { showingUsage = true }
                 } else {
                     Spacer(minLength: 0)

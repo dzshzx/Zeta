@@ -169,6 +169,29 @@ class AccountService(
         bridge?.removeAccount(backend, harness, target.id)
     }
 
+    /** 退出当前在用的登录（中枢 `accounts.logout`）；先关掉本包闲着的对话进程，退完刷新账号与额度。在主线程上调用。 */
+    fun logout() {
+        val active = bridge ?: return
+        localBlocker()?.let {
+            problem = it
+            return
+        }
+        if (!hub.closeIdleConversations(backend, harness)) {
+            problem = Strings.coreAccountsOwnBusy()
+            return
+        }
+        problem = null
+        working = Strings.coreMaintainLogout()
+        active.logoutAsync(backend, harness) { err ->
+            working = null
+            if (err != null) {
+                problem = err
+            } else {
+                switched()
+            }
+        }
+    }
+
     /** 添加账号前的检查：能开始时关掉本包闲着的对话进程，再在主线程上调 [onReady]。 */
     fun prepareLogin(onReady: () -> Unit) {
         val active = bridge ?: return
