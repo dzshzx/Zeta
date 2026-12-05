@@ -1,0 +1,632 @@
+package codexbridge
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// fakeAppServer 在内存中用 io.Pipe 模拟 codex app-server 的 JSONL stdio 协议（不含 "jsonrpc":"2.0" 字段）。
+type fakeAppServer struct {
+	t      *testing.T
+	c2sR   *io.PipeReader
+	c2sW   *io.PipeWriter
+	s2cR   *io.PipeReader
+	s2cW   *io.PipeWriter
+	writeM sync.Mutex
+
+	mu       sync.Mutex
+	handlers map[string]func(id json.RawMessage, params json.RawMessage)
+	seen     []rpcMsg
+	respCh   map[string]chan rpcMsg
+	done     chan struct{}
+}
+
+func newFakeAppServer(t *testing.T) *fakeAppServer {
+	t.Helper()
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	s := &fakeAppServer{
+		t:        t,
+		c2sR:     c2sR,
+		c2sW:     c2sW,
+		s2cR:     s2cR,
+		s2cW:     s2cW,
+		handlers: map[string]func(json.RawMessage, json.RawMessage){},
+		respCh:   map[string]chan rpcMsg{},
+		done:     make(chan struct{}),
+	}
+	go s.readLoop()
+	t.Cleanup(func() {
+		_ = c2sW.Close()
+		_ = s2cW.Close()
+		<-s.done
+	})
+	return s
+}
+
+func (s *fakeAppServer) on(method string, fn func(id json.RawMessage, params json.RawMessage)) {
+	s.mu.Lock()
+	s.handlers[method] = fn
+	s.mu.Unlock()
+}
+
+func (s *fakeAppServer) readLoop() {
+	defer close(s.done)
+	br := bufio.NewReader(s.c2sR)
+	for {
+		line, err := br.ReadBytes('\n')
+		trimmed := bytes.TrimSpace(line)
+		if len(trimmed) > 0 {
+			var m rpcMsg
+			if json.Unmarshal(trimmed, &m) == nil {
+				s.mu.Lock()
+				s.seen = append(s.seen, m)
+				h := s.handlers[m.Method]
+				var rch chan rpcMsg
+				if m.Method == "" && len(m.ID) > 0 {
+					key := idKey(m.ID)
+					rch = s.respCh[key]
+					delete(s.respCh, key)
+				}
+				s.mu.Unlock()
+				if rch != nil {
+					rch <- m
+				} else if h != nil {
+					go h(m.ID, m.Params)
+				}
+			}
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (s *fakeAppServer) send(v any) {
+	b, _ := json.Marshal(v)
+	b = append(b, '\n')
+	s.writeM.Lock()
+	_, _ = s.s2cW.Write(b)
+	s.writeM.Unlock()
+}
+
+func (s *fakeAppServer) reply(id json.RawMessage, result any) {
+	s.send(map[string]any{"id": id, "result": result})
+}
+
+func (s *fakeAppServer) notify(method string, params any) {
+	s.send(map[string]any{"method": method, "params": params})
+}
+
+func (s *fakeAppServer) request(id string, method string, params any) rpcMsg {
+	rawID := json.RawMessage(`"` + id + `"`)
+	ch := make(chan rpcMsg, 1)
+	s.mu.Lock()
+	s.respCh[idKey(rawID)] = ch
+	s.mu.Unlock()
+	s.send(map[string]any{"id": rawID, "method": method, "params": params})
+	select {
+	case m := <-ch:
+		return m
+	case <-time.After(3 * time.Second):
+		s.t.Fatalf("timeout waiting for client reply to server request %s (%s)", method, id)
+		return rpcMsg{}
+	}
+}
+
+type testHarness struct {
+	t      *testing.T
+	srv    *fakeAppServer
+	b      *bridge
+	outBuf *syncBuffer
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (sb *syncBuffer) Write(p []byte) (int, error) {
+	sb.mu.Lock()
+	defer sb.mu.Unlock()
+	return sb.buf.Write(p)
+}
+
+func (sb *syncBuffer) Lines() []map[string]any {
+	sb.mu.Lock()
+	raw := sb.buf.String()
+	sb.mu.Unlock()
+	var out []map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(raw), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var m map[string]any
+		if json.Unmarshal([]byte(line), &m) == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func newTestHarness(t *testing.T, opts options) *testHarness {
+	t.Helper()
+	srv := newFakeAppServer(t)
+	srv.on("initialize", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{"userAgent": "Zeta/test", "codexHome": "/tmp/fake"})
+	})
+	srv.on("model/list", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{
+			"data": []any{
+				map[string]any{
+					"id":          "gpt-5.4",
+					"model":       "gpt-5.4",
+					"displayName": "GPT-5.4",
+					"isDefault":   true,
+					"supportedReasoningEfforts": []any{
+						map[string]any{"reasoningEffort": "low"},
+						map[string]any{"reasoningEffort": "medium"},
+						map[string]any{"reasoningEffort": "high"},
+					},
+				},
+			},
+		})
+	})
+	srv.on("thread/start", func(id, params json.RawMessage) {
+		srv.reply(id, map[string]any{
+			"model": "gpt-5.4",
+			"thread": map[string]any{
+				"id": "thr-1",
+			},
+		})
+	})
+
+	outBuf := &syncBuffer{}
+	b := &bridge{
+		opts:          opts,
+		home:          t.TempDir(),
+		out:           bufio.NewWriter(outBuf),
+		stderr:        io.Discard,
+		exitCh:        make(chan int, 1),
+		userMode:      normalizePermissionMode(opts.permissionMode),
+		currentModel:  opts.model,
+		currentEffort: opts.effort,
+		events:        newEventQueue(),
+		configRPC:     newEventQueue(),
+	}
+	b.rpc = newRPCClient(nil, srv.c2sW, srv.s2cR,
+		func(method string, params json.RawMessage) {
+			b.postToLoop(func() { b.handleServerNotify(method, params) })
+		},
+		func(id json.RawMessage, method string, params json.RawMessage) {
+			b.postToLoop(func() { b.handleServerRequest(id, method, params) })
+		},
+	)
+	t.Cleanup(func() { b.shutdown() })
+
+	if _, err := b.rpc.initialize(); err != nil {
+		t.Fatalf("initialize failed: %v", err)
+	}
+	b.loadModels()
+	return &testHarness{t: t, srv: srv, b: b, outBuf: outBuf}
+}
+
+func (h *testHarness) sendInbound(v any) {
+	raw, _ := json.Marshal(v)
+	h.b.postToLoop(func() { h.b.handleInboundLine(raw) })
+}
+
+func (h *testHarness) waitEvent(pred func(map[string]any) bool) map[string]any {
+	h.t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		for _, m := range h.outBuf.Lines() {
+			if pred(m) {
+				return m
+			}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	h.t.Fatalf("timeout waiting for event; got lines: %v", h.outBuf.Lines())
+	return nil
+}
+
+func TestBuildAppServerArgsMCP(t *testing.T) {
+	base := buildAppServerArgs("", "")
+	wantBase := []string{"app-server", "--listen", "stdio://"}
+	if !slices.Equal(base, wantBase) {
+		t.Fatalf("base args = %v, want %v", base, wantBase)
+	}
+	withMCP := buildAppServerArgs("/tmp/z.sock", "/usr/local/bin/zeta-helper")
+	want := []string{
+		"app-server", "--listen", "stdio://",
+		"-c", `mcp_servers.phone.command="/usr/local/bin/zeta-helper"`,
+		"-c", `mcp_servers.phone.args=["mcp-sock","/tmp/z.sock"]`,
+	}
+	if !slices.Equal(withMCP, want) {
+		t.Fatalf("mcp args = %v, want %v", withMCP, want)
+	}
+}
+
+func TestFiveTierPermissionModes(t *testing.T) {
+	pDef := buildTurnPolicy("default", "/repo", []string{"/extra"}, "gpt-5.4", "high", "")
+	if pDef.approvalPolicy != "on-request" || pDef.sandboxPolicy["type"] != "workspaceWrite" || pDef.collaborationMode != nil {
+		t.Fatalf("default policy mismatch: %+v", pDef)
+	}
+	pAcc := buildTurnPolicy("acceptEdits", "/repo", nil, "gpt-5.4", "high", "")
+	if pAcc.approvalPolicy != "on-request" || pAcc.sandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("acceptEdits policy mismatch: %+v", pAcc)
+	}
+	pPlan := buildTurnPolicy("plan", "/repo", nil, "gpt-5.4", "high", "be concise")
+	if pPlan.sandboxPolicy["type"] != "readOnly" || pPlan.collaborationMode == nil || pPlan.collaborationMode["mode"] != "plan" {
+		t.Fatalf("plan policy mismatch: %+v", pPlan)
+	}
+	settings := pPlan.collaborationMode["settings"].(map[string]any)
+	if settings["model"] != "gpt-5.4" || settings["reasoning_effort"] != "high" {
+		t.Fatalf("plan settings mismatch: %+v", settings)
+	}
+	pAuto := buildTurnPolicy("auto", "/repo", nil, "gpt-5.4", "", "")
+	if pAuto.approvalPolicy != "never" || pAuto.sandboxPolicy["type"] != "workspaceWrite" {
+		t.Fatalf("auto policy mismatch: %+v", pAuto)
+	}
+	pBypass := buildTurnPolicy("bypassPermissions", "/repo", nil, "gpt-5.4", "", "")
+	if pBypass.approvalPolicy != "never" || pBypass.sandboxPolicy["type"] != "dangerFullAccess" {
+		t.Fatalf("bypassPermissions policy mismatch: %+v", pBypass)
+	}
+}
+
+func TestHandshakeStreamToolsAndUsage(t *testing.T) {
+	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "default"})
+
+	// 1. control_request: initialize
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "init-1",
+		"request":    map[string]any{"subtype": "initialize"},
+	})
+	initResp := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_response" {
+			return false
+		}
+		r, _ := m["response"].(map[string]any)
+		return r["request_id"] == "init-1"
+	})
+	respBody := initResp["response"].(map[string]any)["response"].(map[string]any)
+	models := respBody["models"].([]any)
+	if len(models) != 1 || models[0].(map[string]any)["value"] != "gpt-5.4" {
+		t.Fatalf("unexpected models in initialize response: %v", models)
+	}
+
+	// 2. turn/start + streaming reasoning, text, commandExecution, fileChange, tokenUsage, turn/completed
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-1", "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1"}})
+		h.srv.notify("item/reasoning/summaryTextDelta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "r-1", "summaryIndex": 0, "delta": "thinking..."})
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "r-1", "type": "reasoning", "summary": []string{"thinking..."}}})
+		h.srv.notify("item/started", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "go test ./...", "cwd": "/repo"}})
+		h.srv.notify("item/commandExecution/outputDelta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "cmd-1", "delta": "PASS\n"})
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "cmd-1", "type": "commandExecution", "command": "go test ./...", "status": "completed", "exitCode": 0, "aggregatedOutput": "PASS\n"}})
+		h.srv.notify("item/agentMessage/delta", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "itemId": "m-1", "delta": "All tests passed."})
+		h.srv.notify("item/completed", map[string]any{"threadId": "thr-1", "turnId": "turn-1", "item": map[string]any{"id": "m-1", "type": "agentMessage", "text": "All tests passed."}})
+		h.srv.notify("thread/tokenUsage/updated", map[string]any{
+			"threadId": "thr-1",
+			"turnId":   "turn-1",
+			"tokenUsage": map[string]any{
+				"modelContextWindow": 200000,
+				"last":               map[string]any{"inputTokens": 1200, "outputTokens": 300, "cachedInputTokens": 400},
+				"total":              map[string]any{"inputTokens": 1200, "outputTokens": 300, "cachedInputTokens": 400},
+			},
+		})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-1", "status": "completed", "durationMs": 42}})
+	})
+
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-1",
+		"message": map[string]any{"content": "run tests"},
+	})
+
+	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	if res["subtype"] != "success" || res["is_error"] != false {
+		t.Fatalf("unexpected result: %v", res)
+	}
+	usage, _ := res["usage"].(map[string]any)
+	if usage["input_tokens"] != float64(1200) || usage["output_tokens"] != float64(300) {
+		t.Fatalf("unexpected usage: %v", usage)
+	}
+
+	var sawThinking, sawToolUse, sawToolResult, sawText bool
+	for _, m := range h.outBuf.Lines() {
+		switch m["type"] {
+		case "assistant":
+			msg := m["message"].(map[string]any)
+			for _, rawBlk := range msg["content"].([]any) {
+				blk := rawBlk.(map[string]any)
+				switch blk["type"] {
+				case "thinking":
+					if blk["thinking"] == "thinking..." {
+						sawThinking = true
+					}
+				case "tool_use":
+					if blk["name"] == "exec_command" && blk["id"] == "cmd-1" {
+						sawToolUse = true
+					}
+				case "text":
+					if blk["text"] == "All tests passed." {
+						sawText = true
+					}
+				}
+			}
+		case "user":
+			msg := m["message"].(map[string]any)
+			for _, rawBlk := range msg["content"].([]any) {
+				blk := rawBlk.(map[string]any)
+				if blk["type"] == "tool_result" && blk["tool_use_id"] == "cmd-1" && blk["content"] == "PASS\n" {
+					sawToolResult = true
+				}
+			}
+		}
+	}
+	if !sawThinking || !sawToolUse || !sawToolResult || !sawText {
+		t.Fatalf("missing expected blocks: thinking=%v toolUse=%v toolResult=%v text=%v", sawThinking, sawToolUse, sawToolResult, sawText)
+	}
+}
+
+func TestApprovalsAndAcceptEditsAndUserInput(t *testing.T) {
+	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "acceptEdits"})
+
+	// 1. acceptEdits 下 fileChange 自动 accept（不向客户端弹 control_request）
+	fcReply := h.srv.request("fc-1", "item/fileChange/requestApproval", map[string]any{
+		"threadId": "thr-1", "turnId": "t-1", "itemId": "item-fc-1", "grantRoot": "/repo",
+	})
+	var fcDec struct {
+		Decision string `json:"decision"`
+	}
+	if json.Unmarshal(fcReply.Result, &fcDec) != nil || fcDec.Decision != "accept" {
+		t.Fatalf("expected auto accept for fileChange in acceptEdits, got %s", string(fcReply.Result))
+	}
+
+	// 2. commandExecution 走交互审批
+	doneCmd := make(chan rpcMsg, 1)
+	go func() {
+		doneCmd <- h.srv.request("cmd-req-1", "item/commandExecution/requestApproval", map[string]any{
+			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-cmd-1", "command": "rm -rf /tmp/x", "cwd": "/repo",
+		})
+	}()
+	ctrlReq := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_request" {
+			return false
+		}
+		req, _ := m["request"].(map[string]any)
+		return req["subtype"] == "can_use_tool" && req["tool_name"] == "exec_command"
+	})
+	h.sendInbound(map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"request_id": ctrlReq["request_id"],
+			"response": map[string]any{
+				"behavior":           "allow",
+				"updatedPermissions": []any{map[string]any{"type": "addRules"}},
+			},
+		},
+	})
+	cmdReply := <-doneCmd
+	var cmdDec struct {
+		Decision string `json:"decision"`
+	}
+	if json.Unmarshal(cmdReply.Result, &cmdDec) != nil || cmdDec.Decision != "acceptForSession" {
+		t.Fatalf("expected acceptForSession, got %s", string(cmdReply.Result))
+	}
+
+	// 3. item/tool/requestUserInput -> AskUserQuestion
+	doneAsk := make(chan rpcMsg, 1)
+	go func() {
+		doneAsk <- h.srv.request("ask-req-1", "item/tool/requestUserInput", map[string]any{
+			"threadId": "thr-1", "turnId": "t-1", "itemId": "item-ask-1", "isBlocking": true,
+			"questions": []any{
+				map[string]any{"id": "q1", "header": "Choice", "question": "Pick one?"},
+			},
+		})
+	}()
+	askReq := h.waitEvent(func(m map[string]any) bool {
+		if m["type"] != "control_request" {
+			return false
+		}
+		req, _ := m["request"].(map[string]any)
+		return req["tool_name"] == "AskUserQuestion"
+	})
+	h.sendInbound(map[string]any{
+		"type": "control_response",
+		"response": map[string]any{
+			"request_id": askReq["request_id"],
+			"response": map[string]any{
+				"behavior":     "allow",
+				"updatedInput": map[string]any{"answers": map[string]string{"Pick one?": "Option A"}},
+			},
+		},
+	})
+	askReply := <-doneAsk
+	var askRes struct {
+		Answers map[string]struct {
+			Answers []string `json:"answers"`
+		} `json:"answers"`
+	}
+	if json.Unmarshal(askReply.Result, &askRes) != nil || !slices.Equal(askRes.Answers["q1"].Answers, []string{"Option A"}) {
+		t.Fatalf("unexpected requestUserInput reply: %s", string(askReply.Result))
+	}
+}
+
+func TestPlanModeImageInputInterruptAndSteer(t *testing.T) {
+	h := newTestHarness(t, options{cwd: "/repo", permissionMode: "plan", effort: "high"})
+
+	var gotTurnParams map[string]any
+	turnStarted := make(chan struct{})
+	steeredCh := make(chan map[string]any, 1)
+	interruptedCh := make(chan map[string]any, 1)
+
+	h.srv.on("turn/start", func(id, params json.RawMessage) {
+		_ = json.Unmarshal(params, &gotTurnParams)
+		h.srv.reply(id, map[string]any{"turn": map[string]any{"id": "turn-plan-1", "status": "inProgress"}})
+		h.srv.notify("turn/started", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-plan-1"}})
+		close(turnStarted)
+	})
+	h.srv.on("turn/steer", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		steeredCh <- m
+		h.srv.reply(id, map[string]any{"turnId": "turn-plan-1"})
+	})
+	h.srv.on("turn/interrupt", func(id, params json.RawMessage) {
+		var m map[string]any
+		_ = json.Unmarshal(params, &m)
+		interruptedCh <- m
+		h.srv.reply(id, map[string]any{})
+		h.srv.notify("turn/completed", map[string]any{"threadId": "thr-1", "turn": map[string]any{"id": "turn-plan-1", "status": "interrupted"}})
+	})
+
+	imgBytes := []byte("fake-png-bytes")
+	h.sendInbound(map[string]any{
+		"type": "user",
+		"uuid": "u-img",
+		"message": map[string]any{
+			"content": []any{
+				map[string]any{"type": "text", "text": "describe image"},
+				map[string]any{
+					"type":   "image",
+					"source": map[string]any{"media_type": "image/png", "data": base64.StdEncoding.EncodeToString(imgBytes)},
+				},
+			},
+		},
+	})
+	<-turnStarted
+
+	// 验证 Plan 模式与 localImage 落盘
+	cm, _ := gotTurnParams["collaborationMode"].(map[string]any)
+	if cm == nil || cm["mode"] != "plan" {
+		t.Fatalf("expected plan collaborationMode, got %v", gotTurnParams["collaborationMode"])
+	}
+	inputs := gotTurnParams["input"].([]any)
+	if len(inputs) != 2 || inputs[1].(map[string]any)["type"] != "localImage" {
+		t.Fatalf("expected text + localImage inputs, got %v", inputs)
+	}
+	imgPath := inputs[1].(map[string]any)["path"].(string)
+	diskBytes, err := os.ReadFile(imgPath)
+	if err != nil || !bytes.Equal(diskBytes, imgBytes) {
+		t.Fatalf("localImage file mismatch: err=%v bytes=%q", err, diskBytes)
+	}
+
+	// 运行中发新消息走 turn/steer
+	h.sendInbound(map[string]any{
+		"type":    "user",
+		"uuid":    "u-steer",
+		"message": map[string]any{"content": "also check edge cases"},
+	})
+	select {
+	case st := <-steeredCh:
+		if st["expectedTurnId"] != "turn-plan-1" {
+			t.Fatalf("unexpected steer expectedTurnId: %v", st)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/steer")
+	}
+
+	// 发送 interrupt 控制请求
+	h.sendInbound(map[string]any{
+		"type":       "control_request",
+		"request_id": "int-1",
+		"request":    map[string]any{"subtype": "interrupt"},
+	})
+	select {
+	case intr := <-interruptedCh:
+		if intr["turnId"] != "turn-plan-1" {
+			t.Fatalf("unexpected interrupt params: %v", intr)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timeout waiting for turn/interrupt")
+	}
+	res := h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
+	if res["stop_reason"] != "cancelled" {
+		t.Fatalf("expected cancelled stop_reason, got %v", res)
+	}
+}
+
+func TestMCPRelayRoundTrip(t *testing.T) {
+	var relay *mcpRelay
+	var emitted []map[string]any
+	var mu sync.Mutex
+	var err error
+	relay, err = startMCPRelay(func(v any) {
+		b, _ := json.Marshal(v)
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		mu.Lock()
+		emitted = append(emitted, m)
+		mu.Unlock()
+		reqID, _ := m["request_id"].(string)
+		relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"ok_tool"},{"name":"blocked_tool"}]}}`))
+	})
+	if err != nil {
+		t.Fatalf("startMCPRelay: %v", err)
+	}
+	defer relay.close()
+	relay.setDeniedTools([]string{"blocked_tool"})
+
+	conn, err := net.Dial("unix", relay.sockPath)
+	if err != nil {
+		t.Fatalf("dial unix: %v", err)
+	}
+	defer conn.Close()
+	_, _ = conn.Write([]byte(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n"))
+	line, err := bufio.NewReader(conn).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read reply: %v", err)
+	}
+	if !strings.Contains(line, "ok_tool") || strings.Contains(line, "blocked_tool") {
+		t.Fatalf("denied tool filter failed: %s", line)
+	}
+}
+
+// TestLiveCodexAppServerHandshake 使用临时 HOME 启动真实 codex app-server 做只读握手与 model/list（不发起付费请求）。
+func TestLiveCodexAppServerHandshake(t *testing.T) {
+	codexBin, err := exec.LookPath("codex")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Skip("codex CLI not installed in CI")
+		}
+		t.Fatalf("codex CLI not found in PATH: %v", err)
+	}
+	tmpHome := t.TempDir()
+	client, err := startAppServer(codexBin, tmpHome, tmpHome, "", "", io.Discard, nil, nil)
+	if err != nil {
+		t.Fatalf("startAppServer: %v", err)
+	}
+	defer client.close()
+
+	initRaw, err := client.initialize()
+	if err != nil {
+		t.Fatalf("live codex initialize failed: %v", err)
+	}
+	if !strings.Contains(string(initRaw), "userAgent") {
+		t.Fatalf("unexpected live initialize response: %s", string(initRaw))
+	}
+
+	modelsRaw, err := client.call("model/list", map[string]any{})
+	if err != nil {
+		t.Fatalf("live codex model/list failed: %v", err)
+	}
+	models, defModel := parseModelList(modelsRaw)
+	if len(models) == 0 || defModel == "" {
+		t.Fatalf("expected non-empty live model list, got %d (default=%q)", len(models), defModel)
+	}
+}

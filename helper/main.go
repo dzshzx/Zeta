@@ -11,7 +11,8 @@
 //	mounts <名字…>        共享文件夹：/mnt/shared 下各项有没有挂上、当前用户能不能读写
 //	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root，见 phonemcp.go
 //	agy-bridge [参数]     托管 agy 对话时由 zeta_host.sh 起，见 helper/agybridge
-//	mcp-sock <套接字>     agy 的 MCP 服务器：把标准输入输出转到 agy-bridge 听的这个套接字
+//	codex-bridge [参数]   托管 codex 对话时由 zeta_host.sh 起，见 helper/codexbridge
+//	mcp-sock <套接字>     agy / codex 的 MCP 服务器：把标准输入输出转到桥接进程听的这个套接字
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
 //	core                 常驻的核心进程：在 ~/.cache/<ZETA_NAME>/core/core.sock 上听，管对话、会话列表、配置、账号与额度（见 helper/core、corehandlers.go）；
 //	                     由 serve 拉起，不用手动起。已有核心在听时直接退出（退出码 0）
@@ -38,12 +39,13 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agybridge"
+	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
 )
 
 const usageText = "usage: session-start | desk <id> <cwd> | file-image <path>" +
 	" | ls <dir> | read <file> <bytes> | mounts <name…>" +
-	" | phone-mcp <package> [<client key>] | agy-bridge [flags] | mcp-sock <sock> | serve | core | core-takeover"
+	" | phone-mcp <package> [<client key>] | agy-bridge [flags] | codex-bridge [flags] | mcp-sock <sock> | serve | core | core-takeover"
 
 var (
 	sessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
@@ -55,12 +57,16 @@ func main() {
 	agybridge.UsageQueryFunc = agyacct.QueryUsageJSON
 	agybridge.TierReporterFunc = agyacct.SaveCurrentPlan
 	agybridge.ClientVersion = buildInfo().Version
-	// phone-mcp、agy-bridge、mcp-sock 一直转发到连接断开，输出不能等到退出再写，不走 run 的缓冲
+	codexbridge.ClientVersion = buildInfo().Version
+	// phone-mcp、agy-bridge、codex-bridge、mcp-sock 一直转发到连接断开，输出不能等到退出再写，不走 run 的缓冲
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
 		os.Exit(runPhoneMCP(realPhoneBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "agy-bridge" {
 		os.Exit(agybridge.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
+	if len(os.Args) > 1 && os.Args[1] == "codex-bridge" {
+		os.Exit(codexbridge.Run(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "mcp-sock" {
 		if len(os.Args) < 3 {

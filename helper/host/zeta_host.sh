@@ -123,6 +123,9 @@ held_elsewhere() {
   if [ "${ZETA_HARNESS:-claude}" = agy ]; then
     held_elsewhere_agy "$1"
     return $?
+  elif [ "${ZETA_HARNESS:-claude}" = codex ]; then
+    held_elsewhere_codex "$1"
+    return $?
   fi
   while read -r f; do
     pid=${f##*/}
@@ -167,6 +170,19 @@ held_elsewhere_agy() {
     [ "${m%%/*}" = "${ZETA_NAME:-zeta}" ] && [ "$(host_session "${D%/*}/${m#*/}")" = "$1" ] && continue
     return 0
   done < <(find /proc/[0-9]*/fd -maxdepth 1 \( -lname "$lock_path" -o -lname "$lock_path (deleted)" -o -lname "$resolved" -o -lname "$resolved (deleted)" \) 2>/dev/null)
+  return 1
+}
+
+# 会话 $1 正被 Zeta 之外（另一个包）的 codex 托管进程占着：
+# 检查其他包的托管目录里 harness 为 codex、未退出且当前会话为 $1 的进程。
+held_elsewhere_codex() {
+  local d n
+  for d in "$HOME"/.cache/zeta*/hosts/*/; do
+    d=${d%/}
+    n=${d%/hosts/*}
+    [ "${n##*/}" != "${ZETA_NAME:-zeta}" ] && [ "$(cat "$d/harness" 2>/dev/null)" = codex ] && [ ! -f "$d/exit" ] &&
+      running "$(cat "$d/pid" 2>/dev/null)" && [ "$(host_session "$d")" = "$1" ] && return 0
+  done
   return 1
 }
 
@@ -252,13 +268,15 @@ pump() {
 hosted_claude() {
   local n=${1%/hosts/*} f
   local -a files=()
-  if [ "$(cat "$1/harness" 2>/dev/null)" = agy ]; then
-    grep -lszxF "ZETA_HOST=${n##*/}/${1##*/}" /proc/[0-9]*/environ 2>/dev/null | while read -r f; do
-      f=${f#/proc/}
-      echo "${f%/environ}"
-    done
-    return 0
-  fi
+  case "$(cat "$1/harness" 2>/dev/null)" in
+    agy | codex)
+      grep -lszxF "ZETA_HOST=${n##*/}/${1##*/}" /proc/[0-9]*/environ 2>/dev/null | while read -r f; do
+        f=${f#/proc/}
+        echo "${f%/environ}"
+      done
+      return 0
+      ;;
+  esac
   for f in "$HOME"/.claude/sessions/*.json; do
     f=${f##*/}
     f=${f%.json}
@@ -290,16 +308,16 @@ running() {
 # （$2 可能只是外面那层，见开头 pid 一项）。经 SIGTERM 结束时，返回时它们都已不在跑。stop 和看门狗都用它。
 end_claude() {
   local d=$1 p=$2 i
-  local is_agy=0
-  [ "$(cat "$d/harness" 2>/dev/null)" = agy ] && is_agy=1
-  if [ "$is_agy" = 1 ]; then
+  local is_bridge=0
+  case "$(cat "$d/harness" 2>/dev/null)" in agy | codex) is_bridge=1 ;; esac
+  if [ "$is_bridge" = 1 ]; then
     running "$p" $(hosted_claude "$d") || return 0
   else
     running "$p" || return 0
   fi
   write_line "$d" '{"type":"control_request","request_id":"zeta-end","request":{"subtype":"end_session"}}'
   for ((i = 0; i < ${ZETA_STOP_GRACE:-10} * 5; i++)); do
-    if [ "$is_agy" = 1 ]; then
+    if [ "$is_bridge" = 1 ]; then
       running "$p" $(hosted_claude "$d") || return 0
     else
       running "$p" || return 0
@@ -379,6 +397,9 @@ elif [ "$mode" = start ]; then
   if [ "${ZETA_HARNESS:-claude}" = agy ]; then
     run="${ZETA_HELPER_BIN:-$HOME/.cache/${ZETA_NAME:-zeta}/bin/zeta-helper}"
     set -- agy-bridge "$@"
+  elif [ "${ZETA_HARNESS:-claude}" = codex ]; then
+    run="${ZETA_HELPER_BIN:-$HOME/.cache/${ZETA_NAME:-zeta}/bin/zeta-helper}"
+    set -- codex-bridge "$@"
   else
     # Claude Code 对新模型默认不开任务清单工具（TaskCreate、TaskUpdate 等），聊天页的任务清单面板靠它们，这里打开。
     # 环境变量或 settings.json 的 env 里明确设过的照那边的。
