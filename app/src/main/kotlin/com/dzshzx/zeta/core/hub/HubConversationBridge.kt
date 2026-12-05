@@ -334,9 +334,14 @@ class HubConversationBridge(
         harness: String,
         onFailed: () -> Unit,
     ) {
-        val token = prepareOpen(conversation) ?: return
-        val params = HubConvParams.newParams(backend, cwd, harness)
         val fail = { main.post(onFailed) }
+        val token =
+            prepareOpen(conversation)
+                ?: run {
+                    fail()
+                    return
+                }
+        val params = HubConvParams.newParams(backend, cwd, harness)
         submitRpc(flushSettings = true, onUnavailable = fail) { client ->
             runCatching { openChat(client, conversation, "new", params, token) }
                 .onFailure { err ->
@@ -353,16 +358,36 @@ class HubConversationBridge(
     }
 
     override fun closeCurrent() {
-        if (!closeCurrentTarget()) return
+        if (!closeCurrentTarget()) {
+            closeUnboundCurrent(end = false)
+            return
+        }
         submitRpc { client -> client.call("close") }
     }
 
     override fun endCurrent() {
-        if (!closeCurrentTarget()) return
+        if (!closeCurrentTarget()) {
+            closeUnboundCurrent(end = true)
+            return
+        }
         submitRpc { client ->
             runCatching { client.call("chat.end") }
             client.call("close")
         }
+    }
+
+    private fun closeUnboundCurrent(end: Boolean) {
+        val convId = unregisterConv(hub.current)?.takeIf { it.isNotEmpty() } ?: return
+        val params =
+            if (end) {
+                buildJsonObject {
+                    put("conv_id", convId)
+                    put("force", true)
+                }
+            } else {
+                HubConvParams.refParams(convId)
+            }
+        submitRpc { client -> client.call("bg.leave", params) }
     }
 
     override fun send(

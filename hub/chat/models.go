@@ -603,7 +603,7 @@ func lookupCatalogModelName(id string, catalog []coreapi.RelayModel) (string, bo
 		if m.ID == id {
 			name := m.DisplayName
 			if name == "" {
-				name = m.ID
+				name = ReadableModel(m.ID)
 			}
 			return sessionproto.StripDisplayEffortSuffix(name), true
 		}
