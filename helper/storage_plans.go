@@ -52,10 +52,12 @@ func planZetaHosts(ctx *storageCtx) *plan {
 	return p
 }
 
-// hostAlive：托管目录 dir 的 host-run 守护进程仍在运行（能连上 host.sock 并返回快照）。
+// hostAlive：托管目录 dir 的 host-run 守护进程仍在运行（能连上 host.sock 并返回快照），或旧版脚本托管进程/接入方仍在运行。
 func hostAlive(dir string) bool {
-	_, err := host.SnapshotDir(dir)
-	return err == nil
+	if _, err := host.SnapshotDir(dir); err == nil {
+		return true
+	}
+	return host.LegacyDirAlive(dir)
 }
 
 // residuePlaces 是 Claude Code 按会话 id 存的东西：~/.claude 下的目录、名字的样子（第一组是会话 id）、是不是目录。

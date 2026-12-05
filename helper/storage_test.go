@@ -241,6 +241,8 @@ func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 	finishedPid := finishedProcessPid(t)
 	startMockHost(t, e.home+"/.cache/zeta/hosts/live-host", host.Meta{PID: pid, Harness: "claude", Cwd: e.home}, nil, nil)
 	writeFile(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl", "x")
+	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/pid", strconv.Itoa(pid)+"\n")
+	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl", "x")
 	writeFile(t, e.home+"/.cache/zeta/hosts/dead-host/out.jsonl", "x")
 	writeFile(t, e.home+"/.cache/zeta-dev/hosts/other/pid", strconv.Itoa(finishedPid)+"\n")
 
@@ -272,6 +274,7 @@ func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 
 	assertCleanRemoved(t, e, "zeta-hosts", nil, 1)
 	assertPathExists(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl")
+	assertPathExists(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl")
 	assertPathMissing(t, e.home+"/.cache/zeta/hosts/dead-host")
 	assertPathExists(t, e.home+"/.cache/zeta-dev/hosts/other/pid")
 

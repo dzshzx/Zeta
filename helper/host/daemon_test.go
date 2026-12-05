@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -615,5 +616,49 @@ func TestEnvAndLaunchRules(t *testing.T) {
 	writeFile(t, locFile, "LANG=zh_CN.UTF-8\n", 0o644)
 	if got := resolveHostLang("", locFile, installed); got != "zh_CN.UTF-8" {
 		t.Fatalf("应从 default locale 读取，实际: %s", got)
+	}
+}
+
+func TestListPreservesLiveLegacyHostDir(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	selfPID := os.Getpid()
+
+	// 1. 仍在运行的旧版托管目录（有 pid、无 exit、无 host.sock）不得被 List 删掉
+	liveDir := HostDir(home, testName, "legacy-live")
+	writeFile(t, filepath.Join(liveDir, "pid"), strconv.Itoa(selfPID)+"\n", 0o644)
+
+	// 2. 已写 exit 但仍有活着的 attach.d 接入方（启动时刻匹配）的旧版目录不得被删掉
+	rawStat, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(selfPID), "stat"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	statStr := string(rawStat)
+	selfStart := strings.Fields(statStr[strings.LastIndexByte(statStr, ')')+2:])[19]
+	attachedDir := HostDir(home, testName, "legacy-attached")
+	writeFile(t, filepath.Join(attachedDir, "exit"), "0\n", 0o644)
+	writeFile(t, filepath.Join(attachedDir, "attach.d", strconv.Itoa(selfPID)), selfStart+"\n", 0o644)
+
+	// 3. 已写 exit 且 attach.d 启动时刻不匹配的旧版目录应当被清理
+	staleAttachDir := HostDir(home, testName, "legacy-stale-attach")
+	writeFile(t, filepath.Join(staleAttachDir, "exit"), "0\n", 0o644)
+	writeFile(t, filepath.Join(staleAttachDir, "attach.d", strconv.Itoa(selfPID)), "0\n", 0o644)
+
+	// 4. 进程号不存在的旧版目录应当被清理
+	deadDir := HostDir(home, testName, "legacy-dead")
+	writeFile(t, filepath.Join(deadDir, "pid"), "99999999\n", 0o644)
+
+	_ = mgr.List()
+
+	if _, err := os.Stat(liveDir); err != nil {
+		t.Fatalf("仍在运行的旧版托管目录被误删: %v", err)
+	}
+	if _, err := os.Stat(attachedDir); err != nil {
+		t.Fatalf("仍有接入方的旧版托管目录被误删: %v", err)
+	}
+	if _, err := os.Stat(staleAttachDir); !os.IsNotExist(err) {
+		t.Fatal("接入方已失效的旧版目录未被清理")
+	}
+	if _, err := os.Stat(deadDir); !os.IsNotExist(err) {
+		t.Fatal("进程已不存在的旧版目录未被清理")
 	}
 }
