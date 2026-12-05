@@ -27,6 +27,7 @@ import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -82,6 +83,36 @@ class Conversation(
 
     /** 放开了核心里的对话（[leave]、[shutdown]），再要用时重新打开。 */
     private var released by mutableStateOf(false)
+
+    /** 后台运行收尾判定读取的释放状态与连接状态。 */
+    internal val isReleased: Boolean
+        get() = released
+
+    internal val isConnected: Boolean
+        get() = connectedState
+
+    /** 用于识别晚到的 [applyHubBackgroundInfo]，避免已被后续事件越过的旧快照把忙闲/连接/确认覆写回去。 */
+    private val releaseEpoch = AtomicLong(0L)
+    private val closedEpoch = AtomicLong(0L)
+    private val busySettledEpoch = AtomicLong(0L)
+    private val promptsEpoch = AtomicLong(0L)
+    private var activeBackgroundEpoch: HubBackgroundEpoch? = null
+
+    /** 后台打开并发送前采下的状态代次。 */
+    internal data class HubBackgroundEpoch(
+        val releaseEpoch: Long,
+        val closedEpoch: Long,
+        val busySettledEpoch: Long,
+        val promptsEpoch: Long,
+    )
+
+    internal fun captureBackgroundEpoch(): HubBackgroundEpoch =
+        HubBackgroundEpoch(
+            releaseEpoch = releaseEpoch.get(),
+            closedEpoch = closedEpoch.get(),
+            busySettledEpoch = busySettledEpoch.get(),
+            promptsEpoch = promptsEpoch.get(),
+        )
 
     /** 正在打开：接着已有会话的建好就打开，打开前算作在载入历史。 */
     private var opening by
@@ -386,15 +417,33 @@ class Conversation(
 
     /** 本地断开追踪并清掉电话与子代理引用，不向中枢发 `close` 或 `bg.leave`（由中枢整端收掉时调用）。 */
     internal fun detachLocally() {
-        markReleased()
+        if (!markReleased() && !released) {
+            released = true
+            sending = false
+            turnRunning = false
+            activeBackgroundEpoch = null
+            releaseEpoch.incrementAndGet()
+            busySettledEpoch.incrementAndGet()
+            hub.onConversationStateChanged(this)
+            hub.onActivityChanged()
+        }
     }
 
     private fun markReleased(): Boolean {
-        if (released || (!everOpened && !opening && !blankOpening && !sending)) return false
+        if (
+            released || (!everOpened && !opening && !blankOpening && !sending && unattended == null)
+        )
+            return false
         released = true
+        sending = false
+        turnRunning = false
+        activeBackgroundEpoch = null
+        releaseEpoch.incrementAndGet()
+        busySettledEpoch.incrementAndGet()
         subagents = emptyMap()
         swarmBoard = null
         phoneSession?.detach()
+        hub.onConversationStateChanged(this)
         hub.onActivityChanged()
         return true
     }
@@ -641,9 +690,33 @@ class Conversation(
         hubBridge?.setAllowAll(this, on)
     }
 
+    /** 后台发送发起前由 [ConversationHub.runInBackground] 标记发送中并记录状态代次。 */
+    internal fun beginBackgroundSend() {
+        localNotices = emptyList()
+        activeBackgroundEpoch = captureBackgroundEpoch()
+        sending = true
+    }
+
+    /** 后台发送请求完成后清除发送中标记，必要时补记错误提示并在忙闲变化时触发状态收敛。 */
+    internal fun finishBackgroundSend(error: String?, recordErrorNotice: Boolean) {
+        val wasBusy = busy
+        sending = false
+        activeBackgroundEpoch = null
+        if (error != null && recordErrorNotice) notice(Strings.coreConvNotSent(error))
+        if (wasBusy != busy) hub.onConversationStateChanged(this)
+    }
+
+    /** 后台发送未能发起（如中枢未挂载）时记录错误提示。 */
+    internal fun recordBackgroundSendError(reason: String) {
+        localNotices = emptyList()
+        sending = false
+        activeBackgroundEpoch = null
+        notice(Strings.coreConvNotSent(reason))
+    }
+
     /**
-     * 不经聊天页开这个新对话并发出第一条（数字助理用），中枢的聊天窗不换：[model]、[effort] 随打开的请求一起带上（null 时跟随工具自己的设置）， [hint]
-     * 追加进系统提示。没发成时在列表末尾说一句。
+     * 不经聊天页开这个新对话并发出第一条（数字助理与测试共用），中枢的聊天窗不换：[model]、[effort] 随打开的请求一起带上（null 时跟随工具自己的设置）， [hint]
+     * 追加进系统提示。统一走 [ConversationHub.runInBackground]。
      */
     fun startOutsideChat(
         text: String,
@@ -652,16 +725,6 @@ class Conversation(
         effort: String?,
         hint: String,
     ) {
-        localNotices = emptyList()
-        sending = true
-        hub.onActivityChanged()
-        val bridge = hubBridge
-        if (bridge == null) {
-            sending = false
-            notice(Strings.coreConvNotSent(Strings.coreConvHostLost()))
-            hub.onActivityChanged()
-            return
-        }
         val spec =
             HubBackgroundSendSpec(
                 backend = backend,
@@ -674,11 +737,7 @@ class Conversation(
                 images =
                     attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) },
             )
-        bridge.openBackgroundAndSend(this, spec) { _, error ->
-            sending = false
-            if (error != null) notice(Strings.coreConvNotSent(error))
-            hub.onActivityChanged()
-        }
+        hub.runInBackground(BackgroundRunRequest(conversation = this, spec = spec))
     }
 
     // ---- 回应确认、提问、MCP 表单
@@ -818,12 +877,18 @@ class Conversation(
     fun mirror(next: ConvView) {
         val before = view
         if (next === before) return
+        val wasBusy = busy
+        val wasRewinding = rewinding
+        val wasConnected = connectedState
         updateView(next)
         if (next.connected && !before.connected && !next.state.busy) turnRunning = false
         followSession()
         followTitle(before.state, next.state)
         if (next.connected) everOpened = true
         noticeChanges(before.state, next.state, before.connected != next.connected)
+        if (wasBusy != busy || wasRewinding != rewinding || wasConnected != connectedState) {
+            hub.onConversationStateChanged(this)
+        }
     }
 
     private fun updateView(next: ConvView) {
@@ -865,6 +930,7 @@ class Conversation(
         if (
             linkChanged ||
                 before.busy != next.busy ||
+                before.rewinding != next.rewinding ||
                 before.process != next.process ||
                 runningBefore != runningNow
         )
@@ -876,38 +942,111 @@ class Conversation(
      * false，由桥请中枢整份重发；套上整份后恢复。
      */
     internal fun applyHubProjection(chat: HubChatState): Boolean {
+        val wasBusy = busy
+        val wasConnected = connectedState
         opening = chat.opening
         released = false
         if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
-        if (chat.state.busy || chat.failed != null) sending = false
+        if (chat.state.busy || chat.failed != null || (chat.connected && !chat.opening)) {
+            sending = false
+        }
+        busySettledEpoch.incrementAndGet()
+        promptsEpoch.incrementAndGet()
         handoff.applyHubState(chat.handing, chat.handoffProblem)
         chat.failed?.let(::notice)
         val merged = chat.mergeItems(view.items, stale = hubItemsStale)
         hubItemsStale = !merged.fits
-        mirror(chat.toConvView(merged.items))
+        val beforeView = view
+        val nextView = chat.toConvView(merged.items)
+        mirror(nextView)
+        if (nextView === beforeView && (wasBusy != busy || wasConnected != connectedState)) {
+            hub.onConversationStateChanged(this)
+            hub.onActivityChanged()
+        } else if (wasBusy != busy && beforeView.state.busy == nextView.state.busy) {
+            hub.onConversationStateChanged(this)
+            hub.onActivityChanged()
+        }
         return merged.fits
     }
 
     /** 条目和中枢那份对不上了，在等整份（[applyHubProjection]）。只在主线程上碰。 */
     private var hubItemsStale = false
 
-    /** 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。 */
-    internal fun applyHubBackgroundInfo(info: HubBackgroundInfo) {
+    /**
+     * 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。
+     * 若在发出请求之后本对话已收到更新的状态事件（轮次结束、关闭、释放、投影或确认变化），晚到的旧快照不会把忙闲、连接或确认状态覆写回去。
+     */
+    internal fun applyHubBackgroundInfo(
+        info: HubBackgroundInfo,
+        snapshot: HubBackgroundEpoch? = null,
+    ) {
+        val base = snapshot ?: activeBackgroundEpoch
+        val releasedSince = base != null && releaseEpoch.get() != base.releaseEpoch
+        if (releasedSince || released) {
+            val wasBusy = busy
+            sending = false
+            if (wasBusy != busy) {
+                hub.onConversationStateChanged(this)
+                hub.onActivityChanged()
+            }
+            return
+        }
+        val closedSince = base != null && closedEpoch.get() != base.closedEpoch
+        val busySettledSince = base != null && busySettledEpoch.get() != base.busySettledEpoch
+        val promptsChangedSince = base != null && promptsEpoch.get() != base.promptsEpoch
+        val wasBusy = busy
         opening = false
-        released = false
         everOpened = true
         sending = false
-        val nextState =
-            view.state.copy(
-                key = info.key.ifEmpty { view.state.key },
-                session = info.sessionId ?: view.state.session,
-                title = info.title.ifEmpty { view.state.title },
-                cwd = info.cwd.ifEmpty { view.state.cwd },
-                harness = info.harness,
-                busy = info.busy,
-                prompts = info.prompts,
-            )
-        mirror(view.copy(state = nextState, connected = true))
+        val keepBusy = busySettledSince || closedSince
+        val keepPrompts = promptsChangedSince || closedSince
+        val nextState = backgroundStateFor(info, keepBusy, keepPrompts)
+        val nextConnected = if (closedSince) connectedState else true
+        val beforeView = view
+        val nextView = view.copy(state = nextState, connected = nextConnected)
+        mirror(nextView)
+        if (
+            wasBusy != busy && (nextView === beforeView || beforeView.state.busy == nextState.busy)
+        ) {
+            hub.onConversationStateChanged(this)
+            hub.onActivityChanged()
+        }
+    }
+
+    private fun backgroundStateFor(
+        info: HubBackgroundInfo,
+        keepBusy: Boolean,
+        keepPrompts: Boolean,
+    ): ConvState {
+        val cur = view.state
+        return cur.copy(
+            key = if (keepBusy) cur.key.ifEmpty { info.key } else info.key.ifEmpty { cur.key },
+            session =
+                if (keepBusy) cur.session ?: info.sessionId else info.sessionId ?: cur.session,
+            title =
+                if (keepBusy) cur.title.ifEmpty { info.title }
+                else info.title.ifEmpty { cur.title },
+            cwd = if (keepBusy) cur.cwd.ifEmpty { info.cwd } else info.cwd.ifEmpty { cur.cwd },
+            harness = if (keepBusy) cur.harness else info.harness,
+            busy = if (keepBusy) cur.busy else info.busy,
+            prompts = if (keepPrompts) cur.prompts else info.prompts,
+        )
+    }
+
+    /**
+     * 收到 `zeta-hub` 的 `conv_rekey` / 事件元数据（主线程）：同步未订阅后台对话的新会话号、key 与标题并触发
+     * [ConversationHub.sessionChanged]。
+     */
+    internal fun applyHubSession(sessionId: String?, key: String = "", title: String = "") {
+        val cur = view.state
+        val nextSession = sessionId?.takeIf { it.isNotEmpty() } ?: cur.session
+        val nextKey = key.ifEmpty { cur.key }
+        val nextTitle = title.ifEmpty { cur.title }
+        if (nextSession == cur.session && nextKey == cur.key && nextTitle == cur.title) return
+        val nextState = cur.copy(session = nextSession, key = nextKey, title = nextTitle)
+        updateView(view.copy(state = nextState))
+        followSession()
+        followTitle(cur, nextState)
     }
 
     /** 收到 `zeta-hub` 实时 `turnEnding` 事件（清 `busy` 前，主线程）。 */
@@ -925,6 +1064,7 @@ class Conversation(
         answer: String,
         preserveNewerState: Boolean = false,
     ) {
+        busySettledEpoch.incrementAndGet()
         if (!preserveNewerState && this !== hub.current && answer.isNotEmpty()) {
             updateView(view.copy(items = withFinalAnswer(view.items, answer)))
         }
@@ -937,15 +1077,20 @@ class Conversation(
         }
         phoneSession?.onTurnEnded()
         hub.onActivityChanged()
-        hub.onTurnFinished(this, stopped = stopped, text = text)
+        hub.onTurnFinished(this, stopped = stopped, text = text, answer = answer)
     }
 
     /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清零随连接失效的运行态，保留对象本身供离线提示或继续发送。 */
     internal fun applyHubClosed() {
         val wasActive = active || opening || connectedState
+        val hadPrompts = view.state.prompts.isNotEmpty()
         opening = false
         sending = false
         turnRunning = false
+        activeBackgroundEpoch = null
+        closedEpoch.incrementAndGet()
+        busySettledEpoch.incrementAndGet()
+        promptsEpoch.incrementAndGet()
         val st = view.state
         val cleared =
             st.copy(
@@ -961,11 +1106,14 @@ class Conversation(
         if (cleared != st || connectedState) {
             updateView(view.copy(state = cleared, connected = false))
         }
+        if (hadPrompts) hub.onPendingChanged(this)
+        hub.onConversationStateChanged(this)
         if (wasActive) hub.onActivityChanged()
     }
 
     /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
     internal fun applyHubPendingChanged(prompts: List<UserPrompt>) {
+        promptsEpoch.incrementAndGet()
         if (view.state.prompts == prompts) return
         val nextState = view.state.copy(prompts = prompts)
         mirror(view.copy(state = nextState, connected = true))

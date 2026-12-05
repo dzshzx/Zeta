@@ -417,9 +417,10 @@ class HubConversationBridge(
         spec: HubBackgroundSendSpec,
         onDone: (convId: String?, error: String?) -> Unit,
     ) {
+        val snapshot = conversation.captureBackgroundEpoch()
         val unavailable = { main.post { onDone(null, Strings.coreConvHostLost()) } }
         submitRpc(flushSettings = true, onUnavailable = unavailable) { client ->
-            runCatching { openBackgroundFor(client, conversation, spec) }
+            runCatching { openBackgroundFor(client, conversation, spec, snapshot) }
                 .onSuccess { info ->
                     val err = if (info == null) Strings.coreConvCantOpen() else null
                     main.post { onDone(info?.convId, err) }
@@ -484,15 +485,25 @@ class HubConversationBridge(
         client: ZetaHubClient,
         conversation: Conversation,
         spec: HubBackgroundSendSpec,
+        snapshot: Conversation.HubBackgroundEpoch = conversation.captureBackgroundEpoch(),
     ): HubBackgroundInfo? {
         val params = HubConvParams.bgOpenAndSendParams(spec)
+        var decoded: HubBackgroundInfo? = null
         val res =
             client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) { result ->
                 registerOpenResult(result, conversation)
+                val info = (result as? JsonObject)?.let(HubChatDecoder::decodeBackgroundInfo)
+                if (info != null) {
+                    decoded = info
+                    // 在读循环继续读取后续事件前投递快照，保证先于紧随其后的 turnFinished/conv_closed 到达主线程
+                    main.post { conversation.applyHubBackgroundInfo(info, snapshot) }
+                }
             } as? JsonObject
-        val info = res?.let(HubChatDecoder::decodeBackgroundInfo) ?: return null
+        val info = decoded ?: res?.let(HubChatDecoder::decodeBackgroundInfo) ?: return null
         registerConvId(info.convId, conversation)
-        main.post { conversation.applyHubBackgroundInfo(info) }
+        if (decoded == null) {
+            main.post { conversation.applyHubBackgroundInfo(info, snapshot) }
+        }
         return info
     }
 
@@ -1091,6 +1102,7 @@ class HubConversationBridge(
 
     private fun handleTurnFinished(event: HubEvent) {
         val conv = ensureConversationForEvent(event) ?: return
+        syncEventMetadata(conv, event)
         val text = turnEventText(event)
         conv.applyHubTurnFinished(
             stopped = event.stopped,
@@ -1104,8 +1116,14 @@ class HubConversationBridge(
     private fun handlePendingChanged(event: HubEvent) {
         val conv = ensureConversationForEvent(event) ?: return
         if (isStaleEvent(event)) return
+        syncEventMetadata(conv, event)
         val prompts = HubChatDecoder.decodeEventPrompts(event)
         conv.applyHubPendingChanged(prompts)
+    }
+
+    private fun syncEventMetadata(conv: Conversation, event: HubEvent) {
+        if (event.sessionId.isEmpty() && event.key.isEmpty() && event.title.isEmpty()) return
+        conv.applyHubSession(event.sessionId.ifEmpty { null }, event.key, event.title)
     }
 
     private fun turnEventText(event: HubEvent): String =

@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirListing
 import com.dzshzx.zeta.core.hub.RemoteDirShortcuts
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
+import java.util.IdentityHashMap
 import kotlin.concurrent.thread
 import kotlin.reflect.KMutableProperty1
 
@@ -1367,6 +1368,85 @@ class ConversationHub(val platform: HubPlatform) {
         if (conversation !in parked) parked += conversation
     }
 
+    /** 正在被后台运行（定时任务、通知触发、数字助理等）观察的对话及其监听集合。只在主线程上读写。 */
+    private val backgroundObservers =
+        IdentityHashMap<Conversation, MutableList<BackgroundRunObserver>>()
+
+    /**
+     * 统一的后台对话运行入口（定时任务、通知触发、数字助理共用）： 负责停放对话、挂接无人值守标记、按需开启实时推送订阅、刷新保活活动状态、登记事件观察者并经中枢发起后台发送。
+     * 返回解除观察的句柄；若中枢桥接未挂载，会立即通知 [observer] 发送失败并返回 null。在主线程上调用。
+     */
+    fun runInBackground(
+        request: BackgroundRunRequest,
+        observer: BackgroundRunObserver? = null,
+    ): BackgroundRunHandle? {
+        val conversation = request.conversation
+        val bridge = conversationBridge
+        if (bridge == null) {
+            val reason = unavailableReason(request.spec.backend)
+            if (request.recordErrorNotice) conversation.recordBackgroundSendError(reason)
+            onActivityChanged()
+            observer?.onSendDone(null, reason)
+            return null
+        }
+        val adopt = conversation !== current && conversation !in parked
+        if (request.unattended != null) conversation.unattended = request.unattended
+        if (request.watchLive) conversation.watchLive(true)
+        if (adopt) park(conversation)
+        val handle =
+            observer?.let { addBackgroundObserver(conversation, it) } ?: BackgroundRunHandle {}
+        conversation.beginBackgroundSend()
+        onActivityChanged()
+        bridge.openBackgroundAndSend(conversation, request.spec) { convId, error ->
+            conversation.finishBackgroundSend(error, request.recordErrorNotice)
+            if (error != null) cleanupFailedBackgroundRun(request, adopt)
+            onActivityChanged()
+            if (observer != null && isBackgroundObserverActive(conversation, observer)) {
+                observer.onSendDone(convId, error)
+            }
+        }
+        return handle
+    }
+
+    private fun cleanupFailedBackgroundRun(request: BackgroundRunRequest, adopt: Boolean) {
+        val conversation = request.conversation
+        if (!adopt || conversation === current || conversation.active) return
+        parked.remove(conversation)
+        if (request.watchLive) conversation.watchLive(false)
+        if (request.unattended != null && conversation.unattended === request.unattended) {
+            conversation.unattended = null
+        }
+        platform.prunePhones()
+    }
+
+    private fun addBackgroundObserver(
+        conversation: Conversation,
+        observer: BackgroundRunObserver,
+    ): BackgroundRunHandle {
+        val list = backgroundObservers.getOrPut(conversation) { ArrayList() }
+        list.add(observer)
+        return BackgroundRunHandle {
+            val currentList = backgroundObservers[conversation] ?: return@BackgroundRunHandle
+            currentList.remove(observer)
+            if (currentList.isEmpty()) backgroundObservers.remove(conversation)
+        }
+    }
+
+    private fun isBackgroundObserverActive(
+        conversation: Conversation,
+        observer: BackgroundRunObserver,
+    ): Boolean = backgroundObservers[conversation]?.any { it === observer } == true
+
+    private fun notifyBackgroundObservers(
+        conversation: Conversation,
+        deliver: (BackgroundRunObserver) -> Unit,
+    ) {
+        val snapshot = backgroundObservers[conversation]?.toList() ?: return
+        for (observer in snapshot) {
+            if (isBackgroundObserverActive(conversation, observer)) deliver(observer)
+        }
+    }
+
     /**
      * 侧栏里结束会话 [list]（长按菜单或多选的「结束」，同终端里的 /exit），已经结束的跳过：正看着的照顶栏的结束对话收掉
      * （[endCurrent]），切到后台的结束进程，在别处运行的停掉那边的进程，这边没开着的请那台的核心结束（[SessionList.end]）。 对话内容都保留。在主线程上调用。
@@ -1425,6 +1505,7 @@ class ConversationHub(val platform: HubPlatform) {
         conversation.phoneSession?.let { platform.rekeyPhone(it, from, to) }
         drafts.rekey(conversation, from, to)
         platform.alerts.sessionChanged(from, to)
+        notifyBackgroundObservers(conversation) { it.onSessionChanged(from, to) }
     }
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态），[text] 是胶囊上停留的那一句（“已完成”）。在主线程上调用。 */
@@ -1432,16 +1513,18 @@ class ConversationHub(val platform: HubPlatform) {
         platform.alerts.turnEnding(conversation, text)
 
     /**
-     * 一轮结束了：切走的对话闲下来就收掉，提醒交给 [alerts]，会话列表里这个会话重读。[stopped]：这一轮是用户叫停的；[text]
-     * 是结束的那一句（“已完成”“出错了”“已中断”）。
+     * 一轮结束了：切走的对话闲下来就收掉，提醒交给 [alerts]，通知后台运行观察者收敛，会话列表里这个会话重读。[stopped]：这一轮是用户叫停的；[text]
+     * 是结束的那一句（“已完成”“出错了”“已中断”）；[answer] 是中枢事件附带的最终回答。
      */
     fun onTurnFinished(
         conversation: Conversation,
         stopped: Boolean = false,
         text: String = Strings.coreTurnDone(),
+        answer: String = "",
     ) {
         retireWhenIdle(conversation)
         platform.alerts.turnFinished(conversation, stopped, text)
+        notifyBackgroundObservers(conversation) { it.onTurnFinished(stopped, text, answer) }
         // 侧栏列的是别的主机的话，这一轮没改到它
         if (conversation.backend !in listedBackends) return
         // 有会话编号的，中枢会推来它的新列表项，不用重读
@@ -1470,9 +1553,15 @@ class ConversationHub(val platform: HubPlatform) {
         )
     }
 
-    /** 对话等着用户回答的请求变了（来了、处理掉了、撤回了）：提醒交给 [alerts]，由它清理响铃记录并触发一次活动同步。在主线程上调用。 */
+    /** 对话等着用户回答的请求变了（来了、处理掉了、撤回了）：提醒交给 [alerts]，并通知后台运行观察者。在主线程上调用。 */
     fun onPendingChanged(conversation: Conversation) {
         platform.alerts.pendingChanged(conversation)
+        notifyBackgroundObservers(conversation) { it.onPendingChanged() }
+    }
+
+    /** 对话的活动状态发生变化（忙闲、连接状态、释放、关闭等）：通知正在观察它的后台运行即时收敛。在主线程上调用。 */
+    internal fun onConversationStateChanged(conversation: Conversation) {
+        notifyBackgroundObservers(conversation) { it.onStateChanged() }
     }
 
     /** 对话的活动变了：交给平台（手机上据此保持前台服务、更新对话那条通知和胶囊）。 */

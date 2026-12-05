@@ -2,20 +2,20 @@ package com.dzshzx.zeta.core.schedule
 
 import android.app.Application
 import android.content.Context
-import android.os.Handler
-import android.os.Looper
 import android.os.PowerManager
+import com.dzshzx.zeta.core.BackgroundRunHandle
+import com.dzshzx.zeta.core.BackgroundRunObserver
+import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.alerts
-import com.dzshzx.zeta.core.context
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubUnattendedSpec
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -29,19 +29,23 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 /**
- * 在后台跑一条指令：定时任务到点（或“立即运行一次”）、通知触发的规则命中时，开一个对话发出指令，
- * 不切换界面上正显示的对话；跑完记下结果，发一条通知（标题是任务名，内容是回答的开头），点通知打开那个对话。 只在有变化时提醒的，Claude 上报没有变化就不发（见
- * [Schedules.settle]）。 同一项上一次还没跑完就跳过这一次，记一笔。运行记录经 [RunRecords] 写回各自的清单。状态只在主线程上改。
+ * 在后台跑一条指令：定时任务到点（或“立即运行一次”）、通知触发的规则命中时，经 [ConversationHub.runInBackground] 开一个对话发出指令，
+ * 不切换界面上正显示的对话；由对话事件驱动（轮次结束、活动状态收敛、发送完成回调、确认与会话号变化、单次超时兜底）实时落盘并收尾，
+ * 跑完发一条通知（标题是任务名，内容是回答的开头），点通知打开那个对话。只在有变化时提醒的，Claude 上报没有变化就不发（见
+ * [Schedules.settle]）。同一项上一次还没跑完就跳过这一次，记一笔。运行记录经 [RunRecords] 写回各自的清单。状态只在主线程上改。
  *
- * 跑的期间对话挂着这次运行（[UnattendedRun]，由本类发起后台发送前挂上），Claude 的上报、等没等过确认记在它上面。
+ * 跑的期间对话挂着这次运行（[UnattendedRun]），Claude 的上报、等没等过确认记在它上面。
  * 这次的权限模式和拦管理定时任务工具的权限规则（[ScheduleTools.unattendedRules]）随指令下发给进程，只管后台运行发的这几条：
  * 用户自己在这个对话里发下一条消息时换回用户的。接着已经开着的进程时不重起，这次的说明附在指令后面一起发。
  */
-object ScheduleRunner {
-    private val main = Handler(Looper.getMainLooper())
-
-    private class Run(
-        val hub: ConversationHub,
+class ScheduleRunner(
+    private val app: Application,
+    private val hub: ConversationHub,
+    private val main: MainHandler = MainHandler(),
+    private val nowMs: () -> Long = System::currentTimeMillis,
+    private val runTimeoutMs: Long = DEFAULT_RUN_TIMEOUT_MS,
+) {
+    private inner class Run(
         val records: RunRecords,
         val id: String,
         val conversation: Conversation,
@@ -55,17 +59,18 @@ object ScheduleRunner {
         val scope: UnattendedRun,
     ) {
         val key = key(records, id)
-        var savedSession: String? = null
+        var savedSession: String? = conversation.sessionId
+        var lastTurnStopped: Boolean = false
+        var lastTurnAnswer: String = ""
+        var handle: BackgroundRunHandle? = null
+        val timeout = Runnable { onTimeout(this) }
     }
-
-    private fun key(records: RunRecords, id: String) = records.kind + ":" + id
 
     /** 进行中的运行，按“来源:id”。 */
     private val runs = LinkedHashMap<String, Run>()
 
-    /** 正在查会话记录、还没真正开始的（接着同一个对话时）。 */
+    /** 正在查环境或会话记录、还没真正开始的（冷启动或接着同一个对话时）。 */
     private val starting = HashSet<String>()
-    private var polling = false
 
     fun isRunning(taskId: String): Boolean = isRunning(ScheduleRecords, taskId)
 
@@ -75,29 +80,23 @@ object ScheduleRunner {
     /** 起了这个对话、还在跑的定时任务或通知触发规则叫什么；不是后台运行起的为 null。 */
     fun taskName(conversation: Conversation): String? {
         val run = runs.values.firstOrNull { it.conversation === conversation } ?: return null
-        return run.records.name(run.hub.context, run.id)
+        return run.records.name(app, run.id)
     }
 
     /** Zeta 进程刚起来（ConversationHub 创建时）：上一个进程里没等到结果的运行记成中断； 闹钟重排一遍（应用被强行停止时系统会清掉它的闹钟）。 */
-    fun onAppStart(context: Context) {
+    fun onAppStart() {
         val tasks =
-            ScheduleStore.update(context) { list ->
+            ScheduleStore.update(app) { list ->
                 list.map { it.copy(lastRun = Schedules.interrupted(it.lastRun)) }
             }
-        NotifyRuleStore.update(context) { list ->
+        NotifyRuleStore.update(app) { list ->
             list.map { it.copy(lastRun = Schedules.interrupted(it.lastRun)) }
         }
-        ScheduleAlarms.sync(context, tasks)
+        ScheduleAlarms.sync(app, tasks)
     }
 
     /** 闹钟到点（排的是 [plannedAt]，[now] 是送达的时刻）。先排好下一次，再跑这一次。 */
-    fun fire(
-        app: Application,
-        id: String,
-        plannedAt: Long,
-        now: Long = System.currentTimeMillis(),
-    ) {
-        ConversationHub.get(app)
+    fun fire(id: String, plannedAt: Long, now: Long = nowMs()) {
         val task = ScheduleStore.find(app, id)
         if (task == null || !task.enabled) {
             // 任务删了或关了，闹钟却还在（比如上次没来得及取消）
@@ -115,29 +114,26 @@ object ScheduleRunner {
                 ScheduleAlarms.arm(app, id, it.toEpochMilli())
             }
         }
-        start(app, task, manual = false)
+        start(task, manual = false)
     }
 
     /** 跑一次定时任务 [task]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。 */
-    fun start(app: Application, task: ScheduledTask, manual: Boolean): String? =
-        start(app, ScheduleRecords, ScheduleRecords.spec(task), manual)
+    fun start(task: ScheduledTask, manual: Boolean): String? =
+        start(ScheduleRecords, ScheduleRecords.spec(task), manual)
 
     /** 跑一次 [spec]，记录写进 [records]。返回没跑成的原因（跳过或出错），开始了返回 null。在主线程上调用。 */
-    fun start(app: Application, records: RunRecords, spec: RunSpec, manual: Boolean): String? {
-        val hub = ConversationHub.get(app)
-        val now = System.currentTimeMillis()
+    fun start(records: RunRecords, spec: RunSpec, manual: Boolean): String? {
+        val now = nowMs()
         val key = key(records, spec.id)
-        // 上一次其实已经结束、只是还没轮到检查：先收尾，别误判成没跑完
-        runs[key]?.let { if (idle(it.conversation)) finish(it) }
         if (isRunning(records, spec.id))
-            return skip(app, records, spec.id, Strings.scheduleSkipStillRunning())
+            return skip(records, spec.id, Strings.scheduleSkipStillRunning())
         val backend = spec.backend
         // 冷进程里还没查过 Linux 环境：查完再跑这一次，期间算在跑（同一个任务不会再起一次）
         if (
             !hub.usable(backend) &&
                 hub.whenLocalChecked(backend) {
                     starting.remove(key)
-                    start(app, records, spec, manual)
+                    start(records, spec, manual)
                 }
         ) {
             starting.add(key)
@@ -145,19 +141,28 @@ object ScheduleRunner {
         }
         if (!hub.usable(backend))
             return fail(
-                app,
                 records,
                 spec,
                 manual,
                 now,
                 hub.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
             )
+        return dispatchStart(records, spec, manual, now, key)
+    }
+
+    private fun dispatchStart(
+        records: RunRecords,
+        spec: RunSpec,
+        manual: Boolean,
+        now: Long,
+        key: String,
+    ): String? {
+        val backend = spec.backend
         val defaultCwd = hub.defaultCwd(backend)
-        keepAwake(app, key)
+        keepAwake(key)
         val session = spec.sessionId
         if (spec.newSession || session == null) {
             launch(
-                hub,
                 records,
                 spec,
                 manual,
@@ -178,9 +183,9 @@ object ScheduleRunner {
         if (open != null) {
             if (!idle(open)) {
                 releaseWakeLock(key)
-                return skip(app, records, spec.id, Strings.scheduleSkipBusy())
+                return skip(records, spec.id, Strings.scheduleSkipBusy())
             }
-            launch(hub, records, spec, manual, now, open, fresh = false)
+            launch(records, spec, manual, now, open, fresh = false)
             return null
         }
         // 接着原来的会话：先查出记录在哪、当时的工作目录（--resume 在原目录下才找得到），历史也一并载入
@@ -189,7 +194,7 @@ object ScheduleRunner {
             val found = hub.sessionList.find(listOf(session), backend)
             main.post {
                 starting.remove(key)
-                launchResumed(app, hub, records, spec, manual, now, found)
+                launchResumed(records, spec, manual, now, found)
             }
         }
         return null
@@ -197,8 +202,6 @@ object ScheduleRunner {
 
     /** 在主线程上：查过了原来的会话 [found]（null 是没查成），接着它跑；被删了就另开一个，以后接着新的这个。 任务这期间被删了就不跑。 */
     private fun launchResumed(
-        app: Application,
-        hub: ConversationHub,
         records: RunRecords,
         spec: RunSpec,
         manual: Boolean,
@@ -218,7 +221,7 @@ object ScheduleRunner {
         // 没查成不等于被删了：这次不跑，下次再查，不另开对话
         if (found == null) {
             releaseWakeLock(key)
-            fail(app, records, named, manual, now, Strings.scheduleResumeLookupFailed())
+            fail(records, named, manual, now, Strings.scheduleResumeLookupFailed())
             return
         }
         val summary = found.firstOrNull()
@@ -243,11 +246,10 @@ object ScheduleRunner {
                     harness = spec.harness,
                 )
             }
-        launch(hub, records, named, manual, now, conversation, fresh = summary == null)
+        launch(records, named, manual, now, conversation, fresh = summary == null)
     }
 
     private fun launch(
-        hub: ConversationHub,
         records: RunRecords,
         spec: RunSpec,
         manual: Boolean,
@@ -255,15 +257,12 @@ object ScheduleRunner {
         conversation: Conversation,
         fresh: Boolean,
     ) {
-        val app = hub.context
         val key = key(records, spec.id)
-        val bridge =
-            hub.conversationBridge
-                ?: run {
-                    releaseWakeLock(key)
-                    fail(app, records, spec, manual, now, hub.unavailableReason(spec.backend))
-                    return
-                }
+        if (hub.conversationBridge == null) {
+            releaseWakeLock(key)
+            fail(records, spec, manual, now, hub.unavailableReason(spec.backend))
+            return
+        }
         // 接着已经开着的进程：说明进不了系统提示词（起进程时才给），附在指令后面一起发
         val prompt =
             spec.prompt.trim().let {
@@ -277,7 +276,6 @@ object ScheduleRunner {
         )
         val run =
             Run(
-                hub,
                 records,
                 spec.id,
                 conversation,
@@ -289,15 +287,10 @@ object ScheduleRunner {
                 UnattendedRun(spec.onlyOnChange),
             )
         runs[run.key] = run
-        val adopt = hub.findConversation(conversation.openKey) == null
-        conversation.unattended = run.scope
-        if (adopt) {
-            hub.park(conversation)
-            hub.onActivityChanged()
-        }
         records.update(app, spec.id) {
             it.copy(lastRun = TaskRun(now, RunOutcome.Running, conversation.sessionId, "", manual))
         }
+        main.postDelayed(run.timeout, runTimeoutMs)
         val bgSpec =
             HubBackgroundSendSpec(
                 backend = spec.backend,
@@ -319,20 +312,94 @@ object ScheduleRunner {
                         onlyOnChange = spec.onlyOnChange,
                     ),
             )
-        bridge.openBackgroundAndSend(conversation, bgSpec) { _, error ->
-            releaseWakeLock(key)
-            if (error != null) {
-                finish(run)
-            } else {
-                poll()
-            }
+        val handle =
+            hub.runInBackground(
+                BackgroundRunRequest(
+                    conversation = conversation,
+                    spec = bgSpec,
+                    unattended = run.scope,
+                ),
+                RunObserver(run),
+            )
+        if (runs[run.key] === run) {
+            run.handle = handle
+        } else {
+            handle?.close()
         }
     }
 
-    private fun skip(app: Application, records: RunRecords, id: String, reason: String): String {
-        records.update(app, id) {
-            it.copy(skips = it.skips + 1, lastSkip = System.currentTimeMillis())
+    private inner class RunObserver(private val run: Run) : BackgroundRunObserver {
+        override fun onSendDone(convId: String?, error: String?) {
+            releaseWakeLock(run.key)
+            if (runs[run.key] !== run) return
+            syncSession(run)
+            syncPending(run)
+            if (error != null) {
+                finish(run, failureReason = error, forceFailure = true)
+            } else if (canFinish(run)) {
+                finish(run, failureReason = disconnectFailure(run.conversation))
+            }
         }
+
+        override fun onTurnFinished(stopped: Boolean, text: String, answer: String) {
+            if (runs[run.key] !== run) return
+            syncSession(run)
+            run.lastTurnStopped = stopped
+            if (answer.isNotEmpty()) run.lastTurnAnswer = answer
+            if (canFinish(run)) {
+                finish(run, turnStopped = run.lastTurnStopped, turnAnswer = run.lastTurnAnswer)
+            }
+        }
+
+        override fun onStateChanged() {
+            if (runs[run.key] !== run) return
+            syncSession(run)
+            if (canFinish(run)) {
+                finish(
+                    run,
+                    turnStopped = run.lastTurnStopped,
+                    turnAnswer = run.lastTurnAnswer,
+                    failureReason = disconnectFailure(run.conversation),
+                )
+            }
+        }
+
+        override fun onPendingChanged() {
+            if (runs[run.key] !== run) return
+            syncPending(run)
+            if (canFinish(run)) {
+                finish(
+                    run,
+                    turnStopped = run.lastTurnStopped,
+                    turnAnswer = run.lastTurnAnswer,
+                    failureReason = disconnectFailure(run.conversation),
+                )
+            }
+        }
+
+        override fun onSessionChanged(from: String, to: String) {
+            if (runs[run.key] !== run) return
+            syncSession(run)
+        }
+    }
+
+    private fun onTimeout(run: Run) {
+        if (runs[run.key] !== run) return
+        val name =
+            run.records.name(app, run.id)
+                ?: run.conversation.title.ifBlank { run.records.fallbackName }
+        DiagLog.warn(DiagTopic.Schedule, "后台任务（${run.records.kind}）$name 等待结果超时，自动收尾")
+        if (idle(run.conversation)) {
+            finish(run)
+        } else {
+            val reason =
+                run.conversation.status?.takeIf { it.isNotBlank() } ?: Strings.sshNoResponse()
+            finish(run, failureReason = reason, forceFailure = true)
+        }
+    }
+
+    private fun skip(records: RunRecords, id: String, reason: String): String {
+        records.update(app, id) { it.copy(skips = it.skips + 1, lastSkip = nowMs()) }
         DiagLog.warn(
             DiagTopic.Schedule,
             "后台任务（${records.kind}）${records.name(app, id) ?: id} 跳过：$reason",
@@ -341,7 +408,6 @@ object ScheduleRunner {
     }
 
     private fun fail(
-        app: Application,
         records: RunRecords,
         spec: RunSpec,
         manual: Boolean,
@@ -353,7 +419,6 @@ object ScheduleRunner {
             it.copy(lastRun = TaskRun(now, RunOutcome.Failed, null, reason, manual))
         }
         notify(
-            app,
             key(records, spec.id),
             Strings.scheduleNotRunTitle(spec.name),
             reason,
@@ -362,63 +427,64 @@ object ScheduleRunner {
         return reason
     }
 
-    /** 跑完才收的进度：一轮结束、进程退出、被用户叫停都体现在 busy 上，这样不用分别接每条路径。 */
-    private fun poll() {
-        if (polling) return
-        polling = true
-        main.postDelayed(::tick, POLL_MS)
+    /** 会话号一到就记下来：“上次运行”点进去、接着同一个对话都靠它（/clear 换了会话也跟着换）。 */
+    private fun syncSession(run: Run) {
+        val session = run.conversation.sessionId ?: return
+        if (session == run.savedSession) return
+        run.savedSession = session
+        run.records.update(app, run.id) { record ->
+            record.copy(
+                lastRun =
+                    record.lastRun?.takeIf { it.at == run.startedAt }?.copy(sessionId = session)
+                        ?: record.lastRun,
+                sessionId = if (run.newSession) record.sessionId else session,
+            )
+        }
     }
 
-    private fun tick() {
-        polling = false
-        for (run in runs.values.toList()) check(run)
-        if (runs.isNotEmpty()) poll()
-    }
-
-    private fun check(run: Run) {
-        val hub = run.hub
-        val app = hub.context
+    /** 等用户确认时提醒一次（同一个请求号不重复发）。 */
+    private fun syncPending(run: Run) {
         val conversation = run.conversation
-        // 会话号一到就记下来：“上次运行”点进去、接着同一个对话都靠它（/clear 换了会话也跟着换）
-        val session = conversation.sessionId
-        if (session != null && session != run.savedSession) {
-            run.savedSession = session
-            run.records.update(app, run.id) { record ->
-                record.copy(
-                    lastRun =
-                        record.lastRun?.takeIf { it.at == run.startedAt }?.copy(sessionId = session)
-                            ?: record.lastRun,
-                    sessionId = if (run.newSession) record.sessionId else session,
-                )
-            }
+        val pending = conversation.pending ?: return
+        if (pending.requestId == run.scope.notifiedRequest) return
+        run.scope.notifiedRequest = pending.requestId
+        val name = run.records.name(app, run.id) ?: conversation.title
+        if (!hub.isWatching(conversation)) {
+            notify(
+                run.key,
+                Strings.scheduleNeedsConfirmTitle(name),
+                Strings.scheduleNeedsConfirmText(pending.noticeSaid()),
+                conversation.openKey,
+            )
         }
-        val pending = conversation.pending
-        if (pending != null && pending.requestId != run.scope.notifiedRequest) {
-            run.scope.notifiedRequest = pending.requestId
-            val name = run.records.name(app, run.id) ?: conversation.title
-            if (!hub.isWatching(conversation)) {
-                notify(
-                    app,
-                    run.key,
-                    Strings.scheduleNeedsConfirmTitle(name),
-                    Strings.scheduleNeedsConfirmText(pending.noticeSaid()),
-                    conversation.openKey,
-                )
-            }
-        }
-        if (idle(conversation)) finish(run)
     }
 
-    private fun idle(conversation: Conversation) =
+    private fun canFinish(run: Run): Boolean =
+        runs[run.key] === run && (run.conversation.isReleased || idle(run.conversation))
+
+    private fun idle(conversation: Conversation): Boolean =
         !conversation.busy && conversation.pending == null && !conversation.rewinding
 
-    private fun finish(run: Run) {
-        val hub = run.hub
-        runs.remove(run.key)
-        val app = hub.context
+    private fun disconnectFailure(conversation: Conversation): String? =
+        if (conversation.isReleased || !conversation.isConnected) Strings.coreConvHostLost()
+        else null
+
+    private fun finish(
+        run: Run,
+        turnStopped: Boolean = false,
+        turnAnswer: String = "",
+        failureReason: String? = null,
+        forceFailure: Boolean = false,
+    ) {
+        if (runs.remove(run.key) !== run) return
+        main.removeCallbacks(run.timeout)
+        run.handle?.close()
+        run.handle = null
+        releaseWakeLock(run.key)
         val conversation = run.conversation
         if (conversation.unattended === run.scope) conversation.unattended = null
-        val (raw, answer) = Schedules.outcomeOf(conversation.items, run.prompt)
+        val (raw, answer) =
+            resolveOutcome(run, turnStopped, turnAnswer, failureReason, forceFailure)
         val (outcome, summary, alert) = run.scope.settle(raw, answer)
         val session = conversation.sessionId
         run.records.update(app, run.id) { record ->
@@ -446,7 +512,6 @@ object ScheduleRunner {
         // 屏幕底部弹了结果卡片的不响铃
         if (alert && !hub.isWatching(conversation)) {
             notify(
-                app,
                 run.key,
                 if (outcome == RunOutcome.Done || outcome == RunOutcome.NoChange) name
                 else Strings.scheduleNotFinishedTitle(name),
@@ -459,6 +524,32 @@ object ScheduleRunner {
             // 新开的会话按任务名起标题（侧栏里认得出是哪个任务、哪一次）
             val title = freshTitle(run, name)
             hub.sessionList.lookup(session) { hub.sessionList.rename(it, title) }
+        }
+    }
+
+    private fun resolveOutcome(
+        run: Run,
+        turnStopped: Boolean,
+        turnAnswer: String,
+        failureReason: String?,
+        forceFailure: Boolean,
+    ): Pair<RunOutcome, String> {
+        if (forceFailure && failureReason != null) {
+            return RunOutcome.Failed to Schedules.preview(failureReason)
+        }
+        val (raw, answer) = Schedules.outcomeOf(run.conversation.items, run.prompt)
+        return when {
+            failureReason != null && (raw != RunOutcome.Done || answer.isEmpty()) ->
+                RunOutcome.Failed to Schedules.preview(failureReason)
+            turnStopped ->
+                RunOutcome.Stopped to
+                    Schedules.preview(answer.ifBlank { turnAnswer }).ifBlank {
+                        Strings.scheduleStoppedSummary()
+                    }
+            raw == RunOutcome.Failed &&
+                answer == Strings.scheduleNotSent() &&
+                turnAnswer.isNotBlank() -> RunOutcome.Done to Schedules.preview(turnAnswer)
+            else -> raw to answer
         }
     }
 
@@ -484,7 +575,6 @@ object ScheduleRunner {
 
     /** 每一项一条（新的替换旧的），tag 是“来源:id”。[key] 是要打开的对话，null 时只打开 Zeta。[silent] 见 [Notifier.post]。 */
     private fun notify(
-        app: Application,
         tag: String,
         title: String,
         text: String,
@@ -505,21 +595,13 @@ object ScheduleRunner {
         )
     }
 
-    /** 任务删掉时，它留下的通知一并收掉。 */
-    fun clearNotification(context: Context, taskId: String) =
-        clearNotification(context, ScheduleRecords, taskId)
-
-    fun clearNotification(context: Context, records: RunRecords, id: String) {
-        Notifier.cancel(context, key(records, id), Notifier.ID_SCHEDULE)
-    }
-
     // ---- 小工具 ----
 
     private val wakeHolders = HashSet<String>()
     private var scheduleWakeLock: PowerManager.WakeLock? = null
 
     /** 闹钟送达到前台服务拿到自己的唤醒锁之间，别让设备睡回去。 */
-    private fun keepAwake(context: Context, holder: String) {
+    private fun keepAwake(holder: String) {
         wakeHolders.add(holder)
         runCatching {
             val current = scheduleWakeLock
@@ -528,8 +610,7 @@ object ScheduleRunner {
                 return
             }
             scheduleWakeLock =
-                context
-                    .getSystemService(PowerManager::class.java)
+                app.getSystemService(PowerManager::class.java)
                     .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:schedule")
                     .apply {
                         setReferenceCounted(false)
@@ -545,12 +626,25 @@ object ScheduleRunner {
         scheduleWakeLock = null
     }
 
-    private const val POLL_MS = 2_000L
-
     /** 新会话标题后面带的开始时刻，按界面语言写（存下来的标题用发起的这一端的语言，docs/i18n.md）。 */
     private fun stamp(): DateTimeFormatter =
         DateTimeFormatter.ofPattern(
             Strings.scheduleFreshTitleTimePattern(),
             Locale.forLanguageTag(UiLanguage.current),
         )
+
+    companion object {
+        /** 单次后台运行的超时兜底（防止远端静默断网导致运行记录永久停在 Running）。 */
+        const val DEFAULT_RUN_TIMEOUT_MS = 30 * 60_000L
+
+        private fun key(records: RunRecords, id: String) = records.kind + ":" + id
+
+        /** 任务删掉时，它留下的通知一并收掉。 */
+        fun clearNotification(context: Context, taskId: String) =
+            clearNotification(context, ScheduleRecords, taskId)
+
+        fun clearNotification(context: Context, records: RunRecords, id: String) {
+            Notifier.cancel(context, key(records, id), Notifier.ID_SCHEDULE)
+        }
+    }
 }

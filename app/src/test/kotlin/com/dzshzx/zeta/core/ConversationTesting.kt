@@ -250,6 +250,8 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         return null
     }
 
+    private var openingBackground = false
+
     private fun opened(call: Call) {
         val session = call.str("session") ?: newSession
         val harness =
@@ -268,6 +270,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                         harness = Harnesses.normalize(harness.ifEmpty { null }),
                         cwd = call.str("cwd").orEmpty(),
                         title = call.str("title").orEmpty(),
+                        busy = openingBackground,
                         composerModel = existing.composerModel,
                         effortLevels = existing.effortLevels,
                         usageModelLabel = existing.usageModelLabel,
@@ -371,8 +374,10 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         views[id] = next
         conversation.mirror(next)
         runCatching { dispatch("conv.send", params) }
-            .onFailure { onFailed(it.message ?: "send failed") }
-        onDone()
+            .fold(
+                onSuccess = { onDone() },
+                onFailure = { onFailed(it.message ?: "send failed") },
+            )
     }
 
     override fun openBackgroundAndSend(
@@ -381,15 +386,20 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         onDone: (convId: String?, error: String?) -> Unit,
     ) {
         val id = idOf(conversation)
-        openInternal(
-            conversation,
-            id,
-            spec.sessionId,
-            spec.file,
-            spec.cwd,
-            spec.title,
-            spec.harness,
-        )
+        openingBackground = true
+        try {
+            openInternal(
+                conversation,
+                id,
+                spec.sessionId,
+                spec.file,
+                spec.cwd,
+                spec.title,
+                spec.harness,
+            )
+        } finally {
+            openingBackground = false
+        }
         if (spec.model.isNotEmpty() || spec.effort.isNotEmpty() || spec.hint.isNotEmpty()) {
             op(conversation, "conv.preset") {
                 if (spec.model.isNotEmpty()) put("model", spec.model)

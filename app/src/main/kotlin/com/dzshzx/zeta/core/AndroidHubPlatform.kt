@@ -384,6 +384,9 @@ internal constructor(
     /** 胶囊、结果卡片、对话那条通知。 */
     override val alerts: TurnAlerts by lazy { TurnAlerts(hub, keepAliveNeeded = ::keepAliveNeeded) }
 
+    /** 定时任务与通知触发的后台运行协调器。 */
+    val scheduleRunner: ScheduleRunner by lazy { ScheduleRunner(app, hub) }
+
     override fun attachConversation(conversation: Conversation): Any =
         ConversationFocus(hub, conversation)
 
@@ -439,7 +442,7 @@ internal constructor(
                     Unit
             },
         )
-        ScheduleRunner.onAppStart(app)
+        scheduleRunner.onAppStart()
         AccessibilityGuard.start(app)
         watchNetwork()
         bridge.start()
@@ -673,7 +676,7 @@ internal constructor(
     }
 
     override fun unattendedName(conversation: Conversation): String? =
-        ScheduleRunner.taskName(conversation)
+        scheduleRunner.taskName(conversation)
 
     override fun sharedFile(uri: String): PickedFile = UriFile(app, Uri.parse(uri))
 
@@ -779,6 +782,10 @@ val ConversationHub.environment: EnvController
 /** 胶囊、结果卡片、对话那条通知。 */
 val ConversationHub.alerts: TurnAlerts
     get() = android.alerts
+
+/** 定时任务与通知触发的后台运行协调器。 */
+val ConversationHub.scheduleRunner: ScheduleRunner
+    get() = android.scheduleRunner
 
 /** Zeta 之外经 root 连进来用手机工具的客户端（[AndroidHubPlatform.bridgeFoci]）。 */
 internal val ConversationHub.bridgeFoci: List<BridgeFocus>

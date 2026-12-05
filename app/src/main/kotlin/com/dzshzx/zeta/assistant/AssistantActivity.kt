@@ -26,15 +26,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.BackgroundRunHandle
+import com.dzshzx.zeta.core.BackgroundRunObserver
+import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.get
+import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
@@ -253,6 +258,8 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
     var problem by mutableStateOf<String?>(null)
         private set
 
+    private var runHandle: BackgroundRunHandle? = null
+
     /** 刚发出去、对话还没开起来时的问题：面板先显示它和「正在分析任务」（照 Eta 一发出去就铺开面板）。 */
     private var pending by mutableStateOf<String?>(null)
 
@@ -305,6 +312,8 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
 
     /** 浮窗关了：不再看这个对话的实时内容（对话照样在后台跑完）。 */
     fun close() {
+        runHandle?.close()
+        runHandle = null
         conversation?.watchLive(false)
         conversation = null
     }
@@ -322,12 +331,10 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
             it.send(question)
             return
         }
-        val config =
-            hub.settings.env
-                ?: run {
-                    problem = Strings.assistantNoEnv()
-                    return
-                }
+        if (hub.settings.env == null) {
+            problem = Strings.assistantNoEnv()
+            return
+        }
         pending = question
         scope.launch {
             val capture = capture?.takeIf { includeScreen }
@@ -342,26 +349,46 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
                     title = "",
                     harness = harness,
                 )
-            // 面板开着时中枢推这个对话的实时内容：流式出字、思考和工具步骤、接着问的回答
-            started.watchLive(true)
-            // 设置 › 能力 › 数字助理 里单独定的模型和思考强度；没定（null）时跟随 Claude Code 的默认
-            started.startOutsideChat(
-                ScreenDigest.message(question, block),
-                listOfNotNull(shot),
-                model = hub.settings.assistantModel,
-                effort = hub.settings.assistantEffort,
-                hint = HINT,
-            )
+            val spec =
+                HubBackgroundSendSpec(
+                    backend = started.backend,
+                    cwd = started.cwd,
+                    harness = started.harness,
+                    model = hub.settings.assistantModel.orEmpty(),
+                    effort = hub.settings.assistantEffort.orEmpty(),
+                    hint = HINT,
+                    text = ScreenDigest.message(question, block),
+                    images =
+                        listOfNotNull(shot).map {
+                            ConvImage(it.mediaType, it.base64, it.original.orEmpty())
+                        },
+                )
+            var sendError: String? = null
+            // 统一经 ConversationHub.runInBackground 停放、开启实时订阅并刷新保活；
+            // 设置 › 能力 › 数字助理 里单独定的模型和思考强度随打开请求带上（没定时跟随默认）
+            val handle =
+                hub.runInBackground(
+                    BackgroundRunRequest(
+                        conversation = started,
+                        spec = spec,
+                        watchLive = true,
+                    ),
+                    object : BackgroundRunObserver {
+                        override fun onSendDone(convId: String?, error: String?) {
+                            if (error != null) sendError = error
+                        }
+                    },
+                )
             pending = null
-            if (!started.busy) {
-                started.watchLive(false)
+            if (handle == null || (sendError != null && !started.busy)) {
+                handle?.close()
                 problem =
                     started.items.filterIsInstance<NoticeItem>().lastOrNull { it.error }?.said()
+                        ?: sendError
                         ?: Strings.assistantNotSent()
                 return@launch
             }
-            hub.park(started)
-            hub.onActivityChanged()
+            runHandle = handle
             conversation = started
             DiagLog.info(
                 DiagTopic.App,
