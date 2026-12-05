@@ -1,5 +1,12 @@
 package com.dzshzx.zeta.ui.markdown
 
+import androidx.compose.runtime.MonotonicFrameClock
+import androidx.compose.ui.MotionDurationScale
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +34,8 @@ class RevealProgressTest {
                 "👩" to "👩‍💻 好",
                 "先看一下" to "先看一下，改好了",
                 "**粗" to "粗体",
+                "🇨🇳🇨" to "🇨🇳🇨🇳",
+                "ab" to "abc",
             )
         for ((old, new) in cases) {
             val incremental = graphemeEnds(old, fresh(old), new)
@@ -42,9 +51,17 @@ class RevealProgressTest {
         assertArrayEquals(ends, mergeAtoms(ends, emptyList()))
     }
 
-    private class Target : RevealTarget {
-        override val ready = true
+    /** 结束处在公共前缀以内的字素原样保留，前缀末尾所在的字素和之后的重算。 */
+    @Test
+    fun graphemesBeforeTheCommonPrefixEndAreKept() {
+        // 旧边界 2、4 是假的（真按字素应是 1…6）：结束处在公共前缀 "abcdef" 以内、不在末尾的原样留下，证明没有重算；从 4 起重算
+        assertArrayEquals(
+            intArrayOf(2, 4, 5, 6, 7),
+            graphemeEnds("abcdef", intArrayOf(2, 4, 6), "abcdefg"),
+        )
+    }
 
+    private class Target(override var ready: Boolean = true) : RevealTarget {
         override fun onRevealProgress() = Unit
     }
 
@@ -118,4 +135,70 @@ class RevealProgressTest {
         coordinator.onDocumentShown("ab", coordinator.epoch, "abc")
         assertFalse(coordinator.catchingUp)
     }
+
+    /** 倍率不为 0 时显现时长按倍率缩放：倍率 2 时同样的时间只推进一半。 */
+    @Test
+    fun durationFollowsTheAnimatorScale() {
+        fun advancedIn(scale: Float): Float {
+            val (coordinator, tracker) = liveTracker()
+            coordinator.durationScale = scale
+            tracker.setText("一".repeat(100), emptyList())
+            coordinator.step(0.05f)
+            return tracker.revealed
+        }
+        val normal = advancedIn(1f)
+        assertTrue(normal > 0f)
+        assertEquals(normal / 2f, advancedIn(2f), 1e-4f)
+    }
+
+    /** 倍率为 0：新到的字直接全部显示，没有积压。 */
+    @Test
+    fun zeroScaleShowsEverythingAtOnce() {
+        val (coordinator, tracker) = liveTracker()
+        coordinator.durationScale = 0f
+        tracker.setText("系统关了动画", emptyList())
+        assertEquals(tracker.total.toFloat(), tracker.revealed)
+        assertTrue(coordinator.drained.value)
+    }
+
+    /** 帧循环从协程上下文读倍率：在倍率为 0 的上下文里跑，到达的内容不经帧推进就全部显示。 */
+    @Test
+    fun frameLoopReadsTheScaleFromItsContext() = runBlocking {
+        val (coordinator, tracker) = liveTracker()
+        val loop = launch(FrameClock() + Motion(0f)) { coordinator.run() }
+        yield()
+        tracker.setText("系统关了动画", emptyList())
+        assertEquals(tracker.total.toFloat(), tracker.revealed)
+        loop.cancel()
+    }
+
+    /** 还没排好版的块不算能推进的积压：帧循环停下等它，排好版时被叫醒再接着显现。 */
+    @Test
+    fun frameLoopWaitsForLayoutInsteadOfSpinning() = runBlocking {
+        val (coordinator, tracker) = liveTracker()
+        val target = Target(ready = false)
+        tracker.attach(target)
+        val loop = launch(FrameClock() + Motion(1f)) { coordinator.run() }
+        tracker.setText("还没排版", emptyList())
+        repeat(5) { yield() }
+        assertEquals("没有能推进的积压", 0f, coordinator.readyBacklog())
+        assertFalse("字还没显现，不算显现完", coordinator.drained.value)
+        target.ready = true
+        tracker.layout = null
+        withTimeout(5_000) { coordinator.drained.first { it } }
+        assertEquals(tracker.total.toFloat(), tracker.revealed)
+        loop.cancel()
+    }
+
+    /** 每次请求立即给出下一帧（每帧 50 ms）的时钟。 */
+    private class FrameClock : MonotonicFrameClock {
+        private var now = 0L
+
+        override suspend fun <R> withFrameNanos(onFrame: (frameTimeNanos: Long) -> R): R {
+            now += 50_000_000L
+            return onFrame(now)
+        }
+    }
+
+    private class Motion(override val scaleFactor: Float) : MotionDurationScale
 }

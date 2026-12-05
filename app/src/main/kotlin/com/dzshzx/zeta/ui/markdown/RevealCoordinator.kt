@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.text.TextLayoutResult
 import com.dzshzx.zeta.ui.components.nextIndicatorDelayMs
 import java.text.BreakIterator
@@ -14,6 +15,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -43,12 +45,21 @@ class RevealCoordinator internal constructor() {
     val drained: StateFlow<Boolean> = drainedFlow
 
     private val trackers = TreeMap<Int, RevealTracker>()
+
+    /** [trackers] 按原文顺序的副本：帧推进按下标遍历，不必每帧新建迭代器。增删块时重建。 */
+    private val ordered = ArrayList<RevealTracker>()
     private val started = mutableStateMapOf<Int, Boolean>()
     private val wakeups = Channel<Unit>(Channel.CONFLATED)
 
     /** 「全部追平」：到达的内容一律立即算作显现完毕。第一次显示、回到前台、条目回收后再挂上时先处于这个状态。 */
     internal var catchingUp: Boolean = true
         private set
+
+    /**
+     * 系统动画时长倍率（开发者选项里的「动画程序时长缩放」），帧循环每次醒来从协程上下文的 [MotionDurationScale] 读。 为 0 时不逐字显现，到达的内容立即全部显示；
+     * 否则显现时长按它缩放。
+     */
+    internal var durationScale: Float = 1f
 
     /** 每次进入、离开前台加一：离开前那一轮留下的排版回调不能解除新一轮的追平。 */
     internal var epoch by mutableIntStateOf(0)
@@ -57,8 +68,21 @@ class RevealCoordinator internal constructor() {
     /** 回到前台那一刻的内容；不在前台时为 null。 */
     private var resumedWith: String? = null
 
+    /** 新到的内容是否立即算作显现完毕：在追平，或系统关掉了动画。 */
+    internal val instant: Boolean
+        get() = catchingUp || durationScale <= 0f
+
     internal fun tracker(key: Int): RevealTracker =
-        trackers.getOrPut(key) { RevealTracker(key, this) }
+        trackers[key]
+            ?: RevealTracker(key, this).also {
+                trackers[key] = it
+                rebuildOrder()
+            }
+
+    private fun rebuildOrder() {
+        ordered.clear()
+        ordered.addAll(trackers.values)
+    }
 
     /** 列表记号用：这个块是不是已经开始显现。只在绘制或图层阶段调用。 */
     internal fun isStarted(key: Int): Boolean = started[key] == true
@@ -70,16 +94,19 @@ class RevealCoordinator internal constructor() {
     /** 新文档里不存在的块不再跟踪。 */
     internal fun retain(keys: Set<Int>) {
         val iterator = trackers.entries.iterator()
+        var removed = false
         while (iterator.hasNext()) {
             val (key, tracker) = iterator.next()
             if (key !in keys && !tracker.attached) {
                 iterator.remove()
                 started.remove(key)
+                removed = true
             }
         }
+        if (removed) rebuildOrder()
     }
 
-    /** 有新的待显现内容：标记有积压并叫醒帧循环。 */
+    /** 有新的待显现内容，或某个块刚排好版：标记有积压并叫醒帧循环。 */
     internal fun onBacklog() {
         drainedFlow.value = false
         wakeups.trySend(Unit)
@@ -87,13 +114,18 @@ class RevealCoordinator internal constructor() {
 
     /** 有块离开或追平了：没有积压时报告显现完毕。 */
     internal fun refreshDrained() {
-        if (trackers.values.none { it.pendingAny }) drainedFlow.value = true
+        for (i in ordered.indices) if (ordered[i].pendingAny) return
+        drainedFlow.value = true
     }
 
     /** 切到「全部追平」：已收到的全部算显现完。 */
     internal fun catchUp() {
         catchingUp = true
-        trackers.values.forEach { it.complete() }
+        completeAll()
+    }
+
+    private fun completeAll() {
+        for (i in ordered.indices) ordered[i].complete()
         drainedFlow.value = true
     }
 
@@ -118,32 +150,56 @@ class RevealCoordinator internal constructor() {
         }
     }
 
-    /** 帧循环：有积压时约每秒 20 帧推进，和全应用的 50 ms 格子同相；没有积压时停下等待。一直运行到协程取消。 */
+    /**
+     * 帧循环：有能推进的积压时约每秒 20 帧推进，和全应用的 50 ms 格子同相。没有能推进的积压就停下等待， 包括剩下的块都还没排好版的时候：排好版时
+     * [RevealTracker.layout] 会再叫醒它。一直运行到协程取消。
+     */
     internal suspend fun run() {
         while (true) {
+            syncDurationScale()
             wakeups.receive()
+            syncDurationScale()
+            if (durationScale <= 0f) {
+                completeAll()
+                continue
+            }
             var last = withFrameNanos { it }
-            while (trackers.values.any { it.pendingAny }) {
+            while (readyBacklog() > 0f) {
                 delay(nextIndicatorDelayMs(last / NANOS_PER_MILLI))
+                syncDurationScale()
                 last = withFrameNanos { now ->
                     step((now - last) / NANOS_PER_SECOND)
                     now
                 }
             }
-            drainedFlow.value = true
+            refreshDrained()
         }
     }
 
-    /** 推进一帧：推进量按原文顺序分给各块，前面的块先显现完，剩下的给下一个块。 */
-    private fun step(seconds: Float) {
+    private suspend fun syncDurationScale() {
+        durationScale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
+    }
+
+    /** 这一帧能推进的积压总量：挂在界面上、排好了版、还没显现完的单位数。 */
+    internal fun readyBacklog(): Float {
         var backlog = 0f
-        for (tracker in trackers.values) backlog += tracker.pending
+        for (i in ordered.indices) backlog += ordered[i].pending
+        return backlog
+    }
+
+    /** 推进 [seconds] 秒：推进量按原文顺序分给各块，前面的块先显现完，剩下的给下一个块。倍率为 0 时一步显现完。 */
+    internal fun step(seconds: Float) {
+        if (durationScale <= 0f) {
+            completeAll()
+            return
+        }
+        val backlog = readyBacklog()
         if (backlog <= 0f) return
-        var budget =
-            max(MIN_UNITS_PER_SECOND, backlog / CATCH_UP_SECONDS) * min(seconds, MAX_FRAME_SECONDS)
-        for (tracker in trackers.values) {
+        val rate = max(MIN_UNITS_PER_SECOND, backlog / CATCH_UP_SECONDS) / durationScale
+        var budget = rate * min(seconds, MAX_FRAME_SECONDS)
+        for (i in ordered.indices) {
             if (budget <= 0f) break
-            budget -= tracker.advance(budget)
+            budget -= ordered[i].advance(budget)
         }
     }
 }
@@ -249,7 +305,7 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
     }
 
     private fun settle() {
-        if (owner.catchingUp || !attached) revealed = total.toFloat()
+        if (owner.instant || !attached) revealed = total.toFloat()
         progressed()
         if (revealed < total) owner.onBacklog()
     }
@@ -279,12 +335,14 @@ internal class RevealTracker(private val key: Int, private val owner: RevealCoor
     }
 }
 
-/** 第 i 个字素结束处的偏移。只重算最后一个没变的字素及之后：组合字符、ZWJ、旗帜、CRLF 可能把它延长。 */
+/**
+ * 第 i 个字素结束处的偏移。结束处在新旧文字公共前缀以内（不含前缀末尾）的字素原样保留：字素边界由它之前的字符和紧跟其后的一个字符决定，
+ * 这些都在公共前缀里，边界不变。从前缀末尾所在的字素起重算， 组合字符、ZWJ、旗帜、CRLF 可能把它延长。
+ */
 internal fun graphemeEnds(old: String, oldEnds: IntArray, new: String): IntArray {
     val prefix = commonPrefixLength(old, new)
     var keep = 0
     while (keep < oldEnds.size && oldEnds[keep] < prefix) keep++
-    keep = max(0, keep - 1)
     val from = if (keep == 0) 0 else oldEnds[keep - 1]
     val out = IntArrayBuilder(keep + (new.length - from) + 1)
     for (i in 0 until keep) out.add(oldEnds[i])

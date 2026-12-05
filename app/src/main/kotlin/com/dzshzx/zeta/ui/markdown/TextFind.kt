@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.markdown
 
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
@@ -56,7 +57,7 @@ fun findOccurrences(text: String, query: String): List<IntRange> {
 
 /**
  * 文档里能查的文字，按画出来的顺序：每个文字块一段，键是块的源码偏移（同一份文档里各不相同）。 查的是排版后的文字（`**粗体**`
- * 只算“粗体”，链接只算链接文字），和高亮的对象一致。公式和分隔线不算。
+ * 只算“粗体”，链接只算链接文字），和高亮的对象一致。公式和分隔线不算，行内公式的原文也不算（见 [searchableText]）。
  */
 fun MarkdownDocument.findSegments(): List<Pair<Int, String>> =
     ArrayList<Pair<Int, String>>().also { collectSegments(blocks, it) }
@@ -64,16 +65,41 @@ fun MarkdownDocument.findSegments(): List<Pair<Int, String>> =
 private fun collectSegments(blocks: List<MarkdownBlock>, into: MutableList<Pair<Int, String>>) {
     for (block in blocks) {
         when (block) {
-            is MarkdownTextBlock -> into += block.offset to block.text.text
+            is MarkdownTextBlock -> into += block.offset to block.text.searchableText()
             is MarkdownQuote -> collectSegments(block.blocks, into)
             is MarkdownAlert -> collectSegments(block.blocks, into)
             is MarkdownList -> block.items.forEach { collectSegments(it.blocks, into) }
             is MarkdownTable ->
-                (block.header + block.rows.flatten()).forEach { into += it.offset to it.text.text }
+                (block.header + block.rows.flatten()).forEach {
+                    into += it.offset to it.text.searchableText()
+                }
             is MarkdownMath,
             is MarkdownRule -> Unit
         }
     }
+}
+
+/** 查找时顶替不参与查找的字：输入框里打不出来，任何查找词都不会和它匹配。 */
+private const val UNSEARCHABLE = '\uFFFC'
+
+/** `appendInlineContent` 写下的注解标签：从 Compose 自己的输出里取，不照抄它的内部常量。 */
+private val InlineContentTag: String = buildAnnotatedString {
+    appendInlineContent("_", "_")
+}
+    .getStringAnnotations(0, 1)
+    .first()
+    .tag
+
+/**
+ * 页面内查找真正查的文字：行内内容（Markdown 的行内公式）顶替的那段字换成一个不会被匹配的字，长度、偏移都不变。 行内公式在文字里是 LaTeX 原文，画出来的却是公式，不该被查到。
+ * 计数（[findSegments]）、高亮和跳转（[FindableText]）都经过它，同一处命中在两边编号一致。
+ */
+internal fun AnnotatedString.searchableText(): String {
+    val inline = getStringAnnotations(InlineContentTag, 0, length)
+    if (inline.isEmpty()) return text
+    val chars = text.toCharArray()
+    for (range in inline) chars.fill(UNSEARCHABLE, range.start, range.end)
+    return String(chars)
 }
 
 /**
@@ -93,7 +119,7 @@ private fun findStyles(): Pair<SpanStyle, SpanStyle> {
 
 /**
  * 能被页面内查找高亮的一段文字。没在查找、或不知道属于哪条消息时就是普通的 [Text]。 [block] 是这段文字在消息里的编号（Markdown 块的源码偏移，纯文本为
- * 0），和查找时切的段对应。
+ * 0），和查找时切的段对应。行内公式的原文不参与查找（[searchableText]）。
  */
 @Composable
 fun FindableText(
@@ -121,7 +147,7 @@ fun FindableText(
         )
         return
     }
-    val ranges = remember(text, query) { findOccurrences(text.text, query) }
+    val ranges = remember(text, query) { findOccurrences(text.searchableText(), query) }
     val current = ranges.firstOrNull { finder.isCurrent(itemId, block, it.first) }
     val (soft, strong) = findStyles()
     val shown =

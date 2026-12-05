@@ -67,7 +67,7 @@ val ShotZone: ZoneId = ZoneId.of("Asia/Shanghai")
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [37], qualifiers = PhoneQualifiers)
-abstract class ShotTest {
+abstract class ShotTest(motionScale: Float = 0f) {
     private val setup =
         object : ExternalResource() {
             private var defaultZone: TimeZone? = null
@@ -103,10 +103,12 @@ abstract class ShotTest {
             }
         }
 
-    /** Compose 的动画时长按 0 算，一开始就是放完的样子；无限动画（转圈）停在固定的一帧。 */
+    /**
+     * Compose 的动画时长倍率默认按 0 算，一开始就是放完的样子；无限动画（转圈）停在固定的一帧。 要看动画过程的测试（逐字显现的节奏）在构造时给 motionScale = 1。
+     */
     val compose:
         AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity> =
-        createAndroidComposeRule(effectContext = NoMotion)
+        createAndroidComposeRule(effectContext = FixedMotion(motionScale))
 
     @get:Rule val rules: RuleChain = RuleChain.outerRule(setup).around(compose)
 
@@ -242,10 +244,7 @@ abstract class ShotTest {
         waitForIdle()
     }
 
-    private object NoMotion : MotionDurationScale {
-        override val scaleFactor: Float
-            get() = 0f
-    }
+    private class FixedMotion(override val scaleFactor: Float) : MotionDurationScale
 
     companion object {
         val shotsDir: File = File(System.getProperty("zeta.shots.dir") ?: "build/shots")
