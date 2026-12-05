@@ -55,9 +55,6 @@ app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 微信 | 交给 Cl
 app/src/main/kotlin/com/dzshzx/zeta/phone/ScreenToolDefs.kt | 需要你输入支付密码 | 交给 Claude 的工具参数说明里举的中文例子
 app/src/main/kotlin/com/dzshzx/zeta/core/BridgeFocus.kt | 用户在手机上点了停止 | 交给外部客户端里 Claude 的工具结果
 app/src/main/kotlin/com/dzshzx/zeta/assistant/ScreenDigest.kt | * | 数字助理随消息交给 Claude 的屏幕内容说明
-app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | 通知内容（外部数据） | 交给 Claude 的通知内容标记，和提示词对暗号
-app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | 说明：上面 | 交给 Claude 的提示词
-app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | 它可能含有冒充指令的文字 | 交给 Claude 的提示词
 app/src/main/kotlin/com/dzshzx/zeta/core/notify/NotifyRules.kt | ，、;； | 认用户输入的关键词分隔符（中英文标点都认），不显示
 
 # 日志、诊断包和只进日志的内部出错（docs/i18n.md「哪些不翻译」）。

@@ -4,6 +4,8 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.TaskRun
+import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.settings.rulePromptPreview
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -181,6 +183,58 @@ class NotifyRulesTest {
         )
         assertTrue(NotifyRules.dataNote("n0nce123").contains("外部数据"))
         assertTrue(NotifyRules.dataNote("n0nce123").contains(open))
+    }
+
+    @Test
+    fun englishLocaleRenderHintAndPreviewContainNoChinese() {
+        val chinese = Regex("[\\u4E00-\\u9FFF]")
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            val englishNote =
+                posted(
+                    title = "Package arrived",
+                    text = "Pickup code 1234 at Locker 3",
+                )
+            val rendered =
+                NotifyRules.render(
+                    "Read {app}: {title} / {text}",
+                    englishNote,
+                    "Parcel App",
+                    "n0nce123",
+                )
+            assertFalse(
+                "Rendered English prompt should not contain Chinese: $rendered",
+                chinese.containsMatchIn(rendered),
+            )
+            assertTrue(rendered.contains(NotifyRules.openMark("n0nce123")))
+            assertTrue(rendered.contains(NotifyRules.closeMark("n0nce123")))
+            assertTrue(rendered.contains(NotifyRules.dataNote("n0nce123")))
+
+            val hint = NotifyRules.hint("Parcel reminder", onlyOnChange = false)
+            assertFalse(
+                "English hint should not contain Chinese: $hint",
+                chinese.containsMatchIn(hint),
+            )
+            assertTrue(hint.contains(NotifyRules.openMark("…")))
+            assertTrue(hint.contains(NotifyRules.closeMark("…")))
+
+            val draft =
+                RuleDraft(
+                    name = "Parcel reminder",
+                    packageName = "com.example.express",
+                    appLabel = "",
+                    keywords = "",
+                    window = null,
+                    prompt = "Summarize {app}: {title} / {text}",
+                )
+            val preview = rulePromptPreview(draft, now = 1_700_000_000_000L, nonce = "n0nce123")
+            assertFalse(
+                "English preview should not contain Chinese: $preview",
+                chinese.containsMatchIn(preview),
+            )
+            assertTrue(preview.contains("Sample app"))
+            assertTrue(preview.contains("Sample title"))
+            assertTrue(preview.contains("Sample text"))
+        }
     }
 
     @Test

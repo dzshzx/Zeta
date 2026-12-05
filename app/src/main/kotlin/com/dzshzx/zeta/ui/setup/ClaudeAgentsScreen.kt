@@ -10,9 +10,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -25,6 +28,7 @@ import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -34,7 +38,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -78,8 +81,10 @@ internal fun ClaudeAgentsScreen(
     val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
-    // 编辑器：null 关着；original 为 null 是新建
-    var editor by remember { mutableStateOf<EditorTarget?>(null) }
+    // 编辑器：null 关着；agent 为 null 是新建。openId 每次打开递增，快关快开新建页时重置表单，转屏时保持同一个 openId 恢复输入。
+    var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
+    var editor by
+        rememberSaveable(stateSaver = EditorTargetSaver) { mutableStateOf<EditorTarget?>(null) }
 
     LaunchedEffect(harness) { state.load(Strings.setupAgentsLoadFailed()) { client.agents() } }
     val desc = Harnesses.desc(harness)
@@ -96,7 +101,7 @@ internal fun ClaudeAgentsScreen(
                     MiuixSymbolIcons.Add,
                     Strings.setupAgentsNew(),
                     enabled = !state.working,
-                    onClick = { editor = EditorTarget(null) },
+                    onClick = { editor = EditorTarget(++nextOpenId, null) },
                 )
             }
         },
@@ -115,7 +120,7 @@ internal fun ClaudeAgentsScreen(
                         desc = desc,
                         onEdit = {
                             inspected = null
-                            editor = EditorTarget(agent)
+                            editor = EditorTarget(++nextOpenId, agent)
                         },
                         onDelete = {
                             inspected = null
@@ -186,7 +191,7 @@ internal fun ClaudeAgentsScreen(
     }
 
     SlideInPage(editor, onBack = { editor = null }) { target ->
-        key(target) {
+        key(target.openId) {
             AgentEditor(
                 hub = hub,
                 backend = backend,
@@ -202,7 +207,68 @@ internal fun ClaudeAgentsScreen(
     }
 }
 
-private class EditorTarget(val agent: Subagent?)
+private data class EditorTarget(val openId: Int, val agent: Subagent?)
+
+private val EditorTargetSaver =
+    listSaver<EditorTarget?, Any?>(
+        save = { target ->
+            if (target == null) {
+                emptyList()
+            } else {
+                val a = target.agent
+                if (a == null) {
+                    listOf(target.openId, false)
+                } else {
+                    listOf(
+                        target.openId,
+                        true,
+                        a.file,
+                        a.name,
+                        a.description,
+                        a.model,
+                        a.tools != null,
+                        a.tools.orEmpty(),
+                        a.toolLabels,
+                        a.prompt,
+                        a.extraKeys,
+                        a.sha,
+                        a.effort,
+                    )
+                }
+            }
+        },
+        restore = { saved ->
+            if (saved.isEmpty()) {
+                null
+            } else {
+                val openId = saved[0] as Int
+                val hasAgent = saved[1] as Boolean
+                if (!hasAgent) {
+                    EditorTarget(openId, null)
+                } else {
+                    val toolsList = (saved[7] as List<*>).filterIsInstance<String>()
+                    val toolLabels = (saved[8] as List<*>).filterIsInstance<String>()
+                    val extraKeys = (saved[10] as List<*>).filterIsInstance<String>()
+                    val hasTools = saved[6] as Boolean
+                    EditorTarget(
+                        openId,
+                        Subagent(
+                            file = saved[2] as String,
+                            name = saved[3] as String,
+                            description = saved[4] as String,
+                            model = saved[5] as String,
+                            tools = if (hasTools) toolsList else null,
+                            toolLabels = toolLabels,
+                            prompt = saved[9] as String,
+                            extraKeys = extraKeys,
+                            sha = saved[11] as String,
+                            effort = saved[12] as String,
+                        ),
+                    )
+                }
+            }
+        },
+    )
 
 /** 详情里列的已选工具：用核心给的叫法（和 tools 同下标），没给时照工具名；没写 tools 是全部工具，空清单是没有工具。 */
 private fun shownTools(agent: Subagent): List<String> {
@@ -275,6 +341,59 @@ private fun AgentDetail(
 
 private val AgentName = Regex("[a-z0-9][a-z0-9-]{0,63}")
 
+internal data class AgentFormState(
+    val name: String,
+    val description: String,
+    val model: String,
+    val effort: String,
+    val allTools: Boolean,
+    val checked: Set<String>,
+    val others: String,
+    val prompt: String,
+) {
+    companion object {
+        fun of(original: Subagent?, commonNames: Set<String>): AgentFormState =
+            AgentFormState(
+                name = original?.name.orEmpty(),
+                description = original?.description.orEmpty(),
+                model = original?.model.orEmpty(),
+                effort = original?.effort.orEmpty(),
+                allTools = original?.tools == null,
+                checked = original?.tools.orEmpty().filter { it in commonNames }.toSet(),
+                others = original?.tools.orEmpty().filter { it !in commonNames }.joinToString(", "),
+                prompt = original?.prompt.orEmpty(),
+            )
+    }
+}
+
+private val AgentFormSaver =
+    listSaver<AgentFormState, Any?>(
+        save = {
+            listOf(
+                it.name,
+                it.description,
+                it.model,
+                it.effort,
+                it.allTools,
+                it.checked.toList(),
+                it.others,
+                it.prompt,
+            )
+        },
+        restore = {
+            AgentFormState(
+                name = it[0] as String,
+                description = it[1] as String,
+                model = it[2] as String,
+                effort = it[3] as String,
+                allTools = it[4] as Boolean,
+                checked = (it[5] as List<*>).filterIsInstance<String>().toSet(),
+                others = it[6] as String,
+                prompt = it[7] as String,
+            )
+        },
+    )
+
 /** 新建或编辑一个 Subagent：名称、什么时候用、模型、工具、系统提示词。 */
 @Composable
 private fun AgentEditor(
@@ -289,26 +408,27 @@ private fun AgentEditor(
     val scope = rememberCoroutineScope()
     val desc = Harnesses.desc(harness)
     val commonNames = remember(desc) { desc.commonTools.map { it.name }.toSet() }
-    var name by remember { mutableStateOf(original?.name.orEmpty()) }
-    var description by remember { mutableStateOf(original?.description.orEmpty()) }
-    var model by remember { mutableStateOf(original?.model.orEmpty()) }
-    var effort by remember { mutableStateOf(original?.effort.orEmpty()) }
-    var allTools by remember { mutableStateOf(original?.tools == null) }
-    var checked by remember {
-        mutableStateOf(original?.tools.orEmpty().filter { it in commonNames }.toSet())
-    }
-    var others by remember {
-        mutableStateOf(original?.tools.orEmpty().filter { it !in commonNames }.joinToString(", "))
-    }
-    var prompt by remember { mutableStateOf(original?.prompt.orEmpty()) }
+    val initial = remember(original, commonNames) { AgentFormState.of(original, commonNames) }
+    var form by rememberSaveable(stateSaver = AgentFormSaver) { mutableStateOf(initial) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val valid = AgentName.matches(name.trim()) && description.isNotBlank()
+    var confirmLeave by remember { mutableStateOf(false) }
+    val dirty = form != initial
+    val valid = AgentName.matches(form.name.trim()) && form.description.isNotBlank()
+    val leave = { if (dirty) confirmLeave = true else onBack() }
+    BackHandler(enabled = dirty && !confirmLeave) { confirmLeave = true }
 
     fun save() {
-        val tools = if (allTools) null else chosenTools(checked, others, desc)
+        val tools = if (form.allTools) null else chosenTools(form.checked, form.others, desc)
         val draft =
-            SubagentDraft(name.trim(), description.trim(), model, tools, prompt, effort.trim())
+            SubagentDraft(
+                form.name.trim(),
+                form.description.trim(),
+                form.model,
+                tools,
+                form.prompt,
+                form.effort.trim(),
+            )
         saving = true
         error = null
         scope.runConfig({ client.saveAgent(original, draft) }) { result ->
@@ -319,7 +439,7 @@ private fun AgentEditor(
 
     MiuixPage(
         title = if (original == null) Strings.setupAgentsNew() else Strings.setupAgentsEdit(),
-        onBack = onBack,
+        onBack = leave,
         actions = {
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
@@ -327,6 +447,20 @@ private fun AgentEditor(
                 onClick = ::save,
                 enabled = valid,
                 busy = saving,
+            )
+        },
+        dialogs = {
+            ConfirmDialog(
+                show = confirmLeave,
+                title = Strings.setupClaudeDiscardTitle(),
+                summary = null,
+                confirmText = Strings.setupClaudeDiscard(),
+                destructive = true,
+                onConfirm = {
+                    confirmLeave = false
+                    onBack()
+                },
+                onDismissRequest = { confirmLeave = false },
             )
         },
     ) {
@@ -337,8 +471,8 @@ private fun AgentEditor(
                 footer = Strings.setupAgentsNameFooter(),
             ) {
                 TextField(
-                    value = name,
-                    onValueChange = { name = it },
+                    value = form.name,
+                    onValueChange = { form = form.copy(name = it) },
                     label = "code-reviewer",
                     enabled = !saving,
                     showClearButton = true,
@@ -352,8 +486,8 @@ private fun AgentEditor(
                 footer = Strings.setupAgentsWhenFooter(),
             ) {
                 TextField(
-                    value = description,
-                    onValueChange = { description = it },
+                    value = form.description,
+                    onValueChange = { form = form.copy(description = it) },
                     label = Strings.setupAgentsWhenHint(),
                     enabled = !saving,
                     minLines = 2,
@@ -363,23 +497,25 @@ private fun AgentEditor(
         }
         item(key = "model") {
             AgentModelGroup(
-                model = model,
-                effort = effort,
+                model = form.model,
+                effort = form.effort,
                 desc = desc,
                 enabled = !saving,
-                onModelChange = { model = it },
-                onEffortChange = { effort = it },
+                onModelChange = { form = form.copy(model = it) },
+                onEffortChange = { form = form.copy(effort = it) },
             )
         }
         item(key = "tools") {
             AgentToolsGroup(
                 desc = desc,
-                allTools = allTools,
-                onAllToolsChange = { allTools = it },
-                checked = checked,
-                onToolCheckedChange = { tool, on -> checked = checked.toggled(tool, on) },
-                others = others,
-                onOthersChange = { others = it },
+                allTools = form.allTools,
+                onAllToolsChange = { form = form.copy(allTools = it) },
+                checked = form.checked,
+                onToolCheckedChange = { tool, on ->
+                    form = form.copy(checked = form.checked.toggled(tool, on))
+                },
+                others = form.others,
+                onOthersChange = { form = form.copy(others = it) },
                 enabled = !saving,
             )
         }
@@ -389,8 +525,8 @@ private fun AgentEditor(
                 footer = Strings.setupAgentsPromptFooter(),
             ) {
                 TextField(
-                    value = prompt,
-                    onValueChange = { prompt = it },
+                    value = form.prompt,
+                    onValueChange = { form = form.copy(prompt = it) },
                     label = Strings.setupAgentsPromptHint(),
                     enabled = !saving,
                     minLines = 8,
@@ -403,8 +539,10 @@ private fun AgentEditor(
             }
         }
         // 保存按钮灰着的时候说一下缺什么
-        if (!valid && (name.isNotEmpty() || description.isNotEmpty())) {
-            item(key = "missing") { FooterHint(summary = missingFieldHint(name)) }
+        if (!valid && (form.name.isNotEmpty() || form.description.isNotEmpty())) {
+            item(key = "missing") {
+                ListNotice(missingFieldHint(form.name), StatusTone.Error)
+            }
         }
     }
 }

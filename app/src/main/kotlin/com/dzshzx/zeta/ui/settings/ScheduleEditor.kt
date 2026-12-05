@@ -10,6 +10,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +29,9 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -38,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import java.time.DayOfWeek
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -71,10 +77,11 @@ private enum class EditorDialog {
     Hours,
     Cwd,
     Delete,
+    Leave,
 }
 
 /**
- * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），页面退场期间停在退场前那一刻；输入框的值只在打开时取一次；返回直接丢掉没保存的修改。
+ * 新建或编辑一个任务。原任务每次重组都按 [taskId] 从清单里重新取（运行记录实时更新），页面退场期间停在退场前那一刻；输入框的值随配置变化保留；有未保存修改时返回会弹出确认。
  * 编辑时下面还有运行记录和删除。
  */
 @Composable
@@ -90,7 +97,7 @@ internal fun TaskEditor(
     val closing = remember { CloseOnce() }
     val original =
         heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
-    val form = remember { TaskForm(original, defaultHarness) }
+    val form = rememberSaveable(saver = TaskFormSaver) { TaskForm(original, defaultHarness) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
     // 点「立即运行一次」的返回信息，保留到编辑页关闭
     var runMessage by remember { mutableStateOf<String?>(null) }
@@ -99,13 +106,14 @@ internal fun TaskEditor(
     val rule = form.rule()
     val edited = Schedules.edit(original, form.draft(rule), enabled = null, now, zone)
     val problem = edited.problem
+    val visibleProblem = problem?.takeIf { form.started() || original != null }
     val footer =
-        timeFooter(
-            problem.takeIf { form.started() || original != null },
-            Schedules.nextTrigger(rule, now, zone),
-            now,
-            zone,
-        )
+        if (visibleProblem != null) null
+        else timeFooter(null, Schedules.nextTrigger(rule, now, zone), now, zone)
+    val leave = { if (form.dirty) dialog = EditorDialog.Leave else onBack() }
+    BackHandler(enabled = form.dirty && dialog != EditorDialog.Leave) {
+        dialog = EditorDialog.Leave
+    }
 
     fun save() {
         if (problem != null) return
@@ -118,7 +126,7 @@ internal fun TaskEditor(
     MiuixPage(
         title =
             if (original == null) Strings.settingsScheduleNew() else Strings.settingsScheduleEdit(),
-        onBack = onBack,
+        onBack = leave,
         actions = {
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
@@ -134,6 +142,10 @@ internal fun TaskEditor(
                 defaultCwd = hub.defaultCwd(backend),
                 original = original,
                 onClose = { dialog = null },
+                onLeave = {
+                    dialog = null
+                    onBack()
+                },
                 onDelete = {
                     dialog = null
                     closing.run {
@@ -147,6 +159,9 @@ internal fun TaskEditor(
         item(key = "name") { NameField(form) }
         item(key = "prompt") { PromptField(form) }
         item(key = "time") { TimeGroup(form, footer) { dialog = it } }
+        visibleProblem?.let { text ->
+            item(key = "problem") { ListNotice(text, StatusTone.Error) }
+        }
         item(key = "run") {
             RunGroup(hub, backend, form) { dialog = EditorDialog.Cwd }
         }
@@ -391,6 +406,7 @@ private fun EditorDialogs(
     defaultCwd: String,
     original: ScheduledTask?,
     onClose: () -> Unit,
+    onLeave: () -> Unit,
     onDelete: () -> Unit,
 ) {
     TimeDialog(
@@ -440,34 +456,158 @@ private fun EditorDialogs(
         onDismissRequest = onClose,
         destructive = true,
     )
+    ConfirmDialog(
+        show = dialog == EditorDialog.Leave,
+        title = Strings.setupClaudeDiscardTitle(),
+        summary = null,
+        confirmText = Strings.setupClaudeDiscard(),
+        onConfirm = onLeave,
+        onDismissRequest = onClose,
+        destructive = true,
+    )
 }
+
+/** 定时任务表单的一份不可变快照，用于脏状态比对与转屏恢复。 */
+private data class TaskFormSnapshot(
+    val name: String,
+    val prompt: String,
+    val kind: RuleKind,
+    val time: LocalTime,
+    val date: LocalDate,
+    val days: Set<DayOfWeek>,
+    val hours: Int,
+    val harness: String,
+    val cwd: String,
+    val model: String?,
+    val mode: String,
+    val allowAll: Boolean,
+    val newSession: Boolean,
+    val onlyOnChange: Boolean,
+) {
+    fun toList(): List<Any?> =
+        listOf(
+            name,
+            prompt,
+            kind.ordinal,
+            time.toSecondOfDay(),
+            date.toEpochDay(),
+            days.map { it.ordinal },
+            hours,
+            harness,
+            cwd,
+            model,
+            mode,
+            allowAll,
+            newSession,
+            onlyOnChange,
+        )
+
+    companion object {
+        const val FIELDS = 14
+
+        fun fromList(list: List<Any?>, offset: Int): TaskFormSnapshot =
+            TaskFormSnapshot(
+                name = list[offset] as String,
+                prompt = list[offset + 1] as String,
+                kind = RuleKind.entries[list[offset + 2] as Int],
+                time = LocalTime.ofSecondOfDay((list[offset + 3] as Int).toLong()),
+                date = LocalDate.ofEpochDay(list[offset + 4] as Long),
+                days =
+                    (list[offset + 5] as List<*>)
+                        .filterIsInstance<Int>()
+                        .map { DayOfWeek.entries[it] }
+                        .toSet(),
+                hours = list[offset + 6] as Int,
+                harness = list[offset + 7] as String,
+                cwd = list[offset + 8] as String,
+                model = list[offset + 9] as String?,
+                mode = list[offset + 10] as String,
+                allowAll = list[offset + 11] as Boolean,
+                newSession = list[offset + 12] as Boolean,
+                onlyOnChange = list[offset + 13] as Boolean,
+            )
+
+        fun initialOf(original: ScheduledTask?, defaultHarness: String): TaskFormSnapshot {
+            val rule = original?.rule
+            return TaskFormSnapshot(
+                name = original?.name.orEmpty(),
+                prompt = original?.prompt.orEmpty(),
+                kind = rule?.kind ?: RuleKind.Daily,
+                time = rule?.time ?: DefaultTime,
+                date =
+                    when (rule) {
+                        is ScheduleRule.Once -> rule.at.toLocalDate()
+                        is ScheduleRule.Interval -> rule.start.toLocalDate()
+                        else -> WallClock.today()
+                    },
+                days = (rule as? ScheduleRule.Weekly)?.days ?: Workdays,
+                hours = (rule as? ScheduleRule.Interval)?.hours ?: DefaultHours,
+                harness = Harnesses.normalize(original?.harness ?: defaultHarness),
+                cwd = original?.cwd.orEmpty(),
+                model = original?.model,
+                mode = original?.permissionMode ?: Schedules.DEFAULT_MODE,
+                allowAll = original?.allowAll ?: false,
+                newSession = original?.newSession ?: true,
+                onlyOnChange = original?.onlyOnChange ?: false,
+            )
+        }
+    }
+}
+
+private val TaskFormSaver =
+    listSaver<TaskForm, Any?>(
+        save = { form -> form.initial.toList() + form.snapshot().toList() },
+        restore = { saved ->
+            TaskForm(
+                initial = TaskFormSnapshot.fromList(saved, 0),
+                current = TaskFormSnapshot.fromList(saved, TaskFormSnapshot.FIELDS),
+            )
+        },
+    )
 
 /** 编辑页上的各项，打开时从原任务（新建时从默认值）取一次。切换重复方式时日期、星期、间隔、时刻各自保留。 */
 @Stable
-private class TaskForm(original: ScheduledTask?, defaultHarness: String) {
-    private val rule = original?.rule
+private class TaskForm(val initial: TaskFormSnapshot, current: TaskFormSnapshot = initial) {
+    constructor(
+        original: ScheduledTask?,
+        defaultHarness: String,
+    ) : this(TaskFormSnapshot.initialOf(original, defaultHarness))
 
-    var name by mutableStateOf(original?.name.orEmpty())
-    var prompt by mutableStateOf(original?.prompt.orEmpty())
-    var kind by mutableStateOf(rule?.kind ?: RuleKind.Daily)
-    var time by mutableStateOf(rule?.time ?: DefaultTime)
-    var date by
-        mutableStateOf(
-            when (rule) {
-                is ScheduleRule.Once -> rule.at.toLocalDate()
-                is ScheduleRule.Interval -> rule.start.toLocalDate()
-                else -> WallClock.today()
-            },
+    var name by mutableStateOf(current.name)
+    var prompt by mutableStateOf(current.prompt)
+    var kind by mutableStateOf(current.kind)
+    var time by mutableStateOf(current.time)
+    var date by mutableStateOf(current.date)
+    var days by mutableStateOf(current.days)
+    var hours by mutableStateOf(current.hours)
+    var harness by mutableStateOf(current.harness)
+    var cwd by mutableStateOf(current.cwd)
+    var model by mutableStateOf(current.model)
+    var mode by mutableStateOf(current.mode)
+    var allowAll by mutableStateOf(current.allowAll)
+    var newSession by mutableStateOf(current.newSession)
+    var onlyOnChange by mutableStateOf(current.onlyOnChange)
+
+    val dirty: Boolean
+        get() = snapshot() != initial
+
+    fun snapshot(): TaskFormSnapshot =
+        TaskFormSnapshot(
+            name = name,
+            prompt = prompt,
+            kind = kind,
+            time = time,
+            date = date,
+            days = days,
+            hours = hours,
+            harness = harness,
+            cwd = cwd,
+            model = model,
+            mode = mode,
+            allowAll = allowAll,
+            newSession = newSession,
+            onlyOnChange = onlyOnChange,
         )
-    var days by mutableStateOf((rule as? ScheduleRule.Weekly)?.days ?: Workdays)
-    var hours by mutableStateOf((rule as? ScheduleRule.Interval)?.hours ?: DefaultHours)
-    var harness by mutableStateOf(Harnesses.normalize(original?.harness ?: defaultHarness))
-    var cwd by mutableStateOf(original?.cwd.orEmpty())
-    var model by mutableStateOf(original?.model)
-    var mode by mutableStateOf(original?.permissionMode ?: Schedules.DEFAULT_MODE)
-    var allowAll by mutableStateOf(original?.allowAll ?: false)
-    var newSession by mutableStateOf(original?.newSession ?: true)
-    var onlyOnChange by mutableStateOf(original?.onlyOnChange ?: false)
 
     /** 按当前填的各项拼出的规则。 */
     fun rule(): ScheduleRule =

@@ -13,8 +13,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -39,6 +42,8 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
@@ -157,8 +162,79 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
     )
 }
 
-/** 正在编辑哪条规则；[id] 为 null 是新建。 */
-private class RuleTarget(val id: String?)
+/** 正在编辑哪条规则；[id] 为 null 是新建，[openId] 每次打开递增。 */
+private data class RuleTarget(val openId: Int, val id: String?)
+
+private val RuleTargetSaver =
+    listSaver<RuleTarget?, Any?>(
+        save = { if (it == null) emptyList() else listOf(it.openId, it.id) },
+        restore = { if (it.isEmpty()) null else RuleTarget(it[0] as Int, it[1] as String?) },
+    )
+
+private val TimeWindowSaver =
+    listSaver<TimeWindow, Int>(
+        save = { listOf(it.start.toSecondOfDay(), it.end.toSecondOfDay()) },
+        restore = {
+            TimeWindow(
+                LocalTime.ofSecondOfDay(it[0].toLong()),
+                LocalTime.ofSecondOfDay(it[1].toLong()),
+            )
+        },
+    )
+
+private val RuleDraftSaver =
+    listSaver<RuleDraft, Any?>(
+        save = { d ->
+            listOf(
+                d.name,
+                d.packageName,
+                d.appLabel,
+                d.keywords,
+                d.window?.start?.toSecondOfDay(),
+                d.window?.end?.toSecondOfDay(),
+                d.prompt,
+                d.cwd,
+                d.model,
+                d.permissionMode,
+                d.cooldownMinutes,
+                d.dailyLimit,
+                d.enabled,
+                d.onlyOnChange,
+                d.harness,
+                d.allowAll,
+            )
+        },
+        restore = { s ->
+            val startSec = s[4] as Int?
+            val endSec = s[5] as Int?
+            val window =
+                if (startSec != null && endSec != null) {
+                    TimeWindow(
+                        LocalTime.ofSecondOfDay(startSec.toLong()),
+                        LocalTime.ofSecondOfDay(endSec.toLong()),
+                    )
+                } else {
+                    null
+                }
+            RuleDraft(
+                name = s[0] as String,
+                packageName = s[1] as String,
+                appLabel = s[2] as String,
+                keywords = s[3] as String,
+                window = window,
+                prompt = s[6] as String,
+                cwd = s[7] as String?,
+                model = s[8] as String?,
+                permissionMode = s[9] as String,
+                cooldownMinutes = s[10] as Int,
+                dailyLimit = s[11] as Int,
+                enabled = s[12] as Boolean,
+                onlyOnChange = s[13] as Boolean,
+                harness = s[14] as String,
+                allowAll = s[15] as Boolean,
+            )
+        },
+    )
 
 /** 主机 [backend] 上的“通知触发”：列出规则、开关；点一条进去编辑、删除。通知都在手机上收，命中后在那台上起对话。 */
 @Composable
@@ -175,7 +251,9 @@ internal fun NotifyTriggerScreen(
     val total = NotifyRuleStore.observed.size
     val rules = NotifyRuleStore.observed.filter { it.backend == backend }
     val listenerGranted = rememberPermissionState(ZetaNotificationListener::granted)
-    var editing by remember { mutableStateOf<RuleTarget?>(null) }
+    var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
+    var editing by
+        rememberSaveable(stateSaver = RuleTargetSaver) { mutableStateOf<RuleTarget?>(null) }
     val now = WallClock.millis()
     val zone = ZoneId.systemDefault()
 
@@ -188,7 +266,7 @@ internal fun NotifyTriggerScreen(
                 Strings.notifyNewRule(),
                 enabled = total < NotifyRules.MAX_RULES,
             ) {
-                editing = RuleTarget(null)
+                editing = RuleTarget(++nextOpenId, null)
             }
         },
     ) {
@@ -196,12 +274,14 @@ internal fun NotifyTriggerScreen(
             item(key = "listener") { ListenerMissing(hub, rules) }
         }
         item(key = "rules") {
-            RulesGroup(rules, now, zone, app) { rule -> editing = RuleTarget(rule.id) }
+            RulesGroup(rules, now, zone, app) { rule ->
+                editing = RuleTarget(++nextOpenId, rule.id)
+            }
         }
     }
 
     SlideInPage(editing, onBack = { editing = null }) { target ->
-        key(target) {
+        key(target.openId) {
             RuleEditor(
                 hub = hub,
                 backend = backend,
@@ -289,6 +369,7 @@ private enum class RuleDialog {
     End,
     Cwd,
     Delete,
+    Leave,
 }
 
 /** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，页面退场期间停在退场前那一刻。 */
@@ -305,25 +386,28 @@ private fun RuleEditor(
     val zone = ZoneId.systemDefault()
     val closing = remember { CloseOnce() }
     val original = heldWhileLeaving(current)
-    var draft by remember {
-        mutableStateOf(
-            original?.let(NotifyRules::draftOf)
-                ?: RuleDraft(
-                    "",
-                    "",
-                    "",
-                    "",
-                    null,
-                    "",
-                    harness = Harnesses.normalize(defaultHarness),
-                ),
-        )
-    }
+    val initialDraft by
+        rememberSaveable(stateSaver = RuleDraftSaver) {
+            mutableStateOf(
+                original?.let(NotifyRules::draftOf)
+                    ?: RuleDraft(
+                        "",
+                        "",
+                        "",
+                        "",
+                        null,
+                        "",
+                        harness = Harnesses.normalize(defaultHarness),
+                    ),
+            )
+        }
+    var draft by rememberSaveable(stateSaver = RuleDraftSaver) { mutableStateOf(initialDraft) }
     val update: (RuleDraft.() -> RuleDraft) -> Unit = { change -> draft = draft.change() }
     // 关掉“只在某个时段触发”时 draft 里没有时段：记着上次的，再打开时还是它
-    var lastWindow by remember {
-        mutableStateOf(original?.window ?: TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0)))
-    }
+    var lastWindow by
+        rememberSaveable(stateSaver = TimeWindowSaver) {
+            mutableStateOf(original?.window ?: TimeWindow(LocalTime.of(8, 0), LocalTime.of(22, 0)))
+        }
     fun setWindow(value: TimeWindow) {
         lastWindow = value
         draft = draft.copy(window = value)
@@ -332,9 +416,15 @@ private fun RuleEditor(
     var picking by remember { mutableStateOf(false) }
     val nonce = remember { rulePreviewNonce() }
 
+    val dirty = draft != initialDraft
     val problem = NotifyRules.problem(draft)
+    val visibleProblem = problem?.takeIf { draftStarted(draft) || original != null }
     val defaultCwd = hub.defaultCwd(backend)
     val now = WallClock.millis()
+    val leave = { if (dirty) dialog = RuleDialog.Leave else onBack() }
+    BackHandler(enabled = dirty && dialog != RuleDialog.Leave && !picking) {
+        dialog = RuleDialog.Leave
+    }
 
     fun save() {
         if (problem != null) return
@@ -346,7 +436,7 @@ private fun RuleEditor(
 
     MiuixPage(
         title = if (original == null) Strings.notifyNewTitle() else Strings.notifyEditTitle(),
-        onBack = onBack,
+        onBack = leave,
         actions = {
             IconActionButton(
                 icon = MiuixSymbolIcons.Ok,
@@ -365,6 +455,10 @@ private fun RuleEditor(
                 update = update,
                 onWindow = ::setWindow,
                 onClose = { dialog = null },
+                onLeave = {
+                    dialog = null
+                    onBack()
+                },
                 onDelete = {
                     dialog = null
                     closing.run {
@@ -391,13 +485,14 @@ private fun RuleEditor(
         item(key = "trigger") {
             TriggerGroup(
                 draft = draft,
-                // 关键词怎么匹配写在关键词对话框里；时段结束早于开始时跨午夜，时段的文字里会注明
-                footer = problem?.takeIf { draftStarted(draft) || original != null },
                 lastWindow = lastWindow,
                 update = update,
                 onPickApp = { picking = true },
                 onDialog = { dialog = it },
             )
+        }
+        visibleProblem?.let { text ->
+            item(key = "problem") { ListNotice(text, StatusTone.Error) }
         }
         item(key = "prompt") {
             RulePromptField(draft.prompt) { text -> update { copy(prompt = text) } }
@@ -474,6 +569,7 @@ private fun RuleDialogs(
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onWindow: (TimeWindow) -> Unit,
     onClose: () -> Unit,
+    onLeave: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var keywordsInput by remember(dialog) { mutableStateOf(draft.keywords) }
@@ -528,20 +624,28 @@ private fun RuleDialogs(
         onConfirm = onDelete,
         onDismissRequest = onClose,
     )
+    ConfirmDialog(
+        show = dialog == RuleDialog.Leave,
+        title = Strings.setupClaudeDiscardTitle(),
+        summary = null,
+        confirmText = Strings.setupClaudeDiscard(),
+        destructive = true,
+        onConfirm = onLeave,
+        onDismissRequest = onClose,
+    )
 }
 
 /** 触发条件：哪个应用、关键词，和只在某个时段触发（打开时下面是起止时间）。 */
 @Composable
 private fun TriggerGroup(
     draft: RuleDraft,
-    footer: String?,
     lastWindow: TimeWindow,
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onPickApp: () -> Unit,
     onDialog: (RuleDialog) -> Unit,
 ) {
     val window = draft.window
-    PreferenceGroup(title = Strings.notifyTrigger(), footer = footer) {
+    PreferenceGroup(title = Strings.notifyTrigger()) {
         item(key = "app") {
             ArrowPreference(
                 title = Strings.notifyApp(),
@@ -622,8 +726,8 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
     }
 }
 
-/** 用一条示例通知预览发给 Claude 的样子；分隔符里的随机串每次运行都不一样。 */
-private fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): String {
+/** 用一条示例通知预览发给助手的样子；分隔符里的随机串每次运行都不一样。 */
+internal fun rulePromptPreview(draft: RuleDraft, now: Long, nonce: String): String {
     val sample =
         PostedNotification(
             key = "",
