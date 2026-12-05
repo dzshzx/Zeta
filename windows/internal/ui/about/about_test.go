@@ -244,13 +244,11 @@ var (
 func trackGoListInputs(t *testing.T) {
 	t.Helper()
 	trackInputsOnce.Do(func() {
-		for _, f := range []string{"../../../../go.mod", "../../../../cli/go.mod"} {
-			if _, err := os.Stat(f); err != nil {
-				trackInputsErr = err
-				return
-			}
+		if _, err := os.Stat("../../../../go.mod"); err != nil {
+			trackInputsErr = err
+			return
 		}
-		for _, dir := range []string{"../../../../windows", "../../../../helper", "../../../../cli"} {
+		for _, dir := range []string{"../../../../windows", "../../../../helper", "../../../../cmd"} {
 			if err := testinput.Tree(dir); err != nil {
 				trackInputsErr = err
 				return
@@ -266,8 +264,7 @@ func linked(t *testing.T, dir, goos string, patterns ...string) []string {
 	args := append([]string{"-f", "{{if not .Standard}}{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}}{{end}}{{end}}{{end}}"}, patterns...)
 	var out []string
 	for _, line := range strings.Split(goList(t, dir, goos, args...), "\n") {
-		// Zeta 自己的模块（经 replace 引用的 helper）算在仓根 LICENSE 里，同 assets.sh
-		if line != "" && !strings.HasPrefix(line, "github.com/dzshzx/Zeta/") && !slices.Contains(out, line) {
+		if line != "" && !slices.Contains(out, line) {
 			out = append(out, line)
 		}
 	}

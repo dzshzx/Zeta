@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 // 命令行 claude-switch：参数交给 Switcher 的接口，结果写成给人看的文字（--json 时是 Status 的 JSON）。

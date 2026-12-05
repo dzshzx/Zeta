@@ -16,7 +16,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 // currentAccount 返回本进程所属的名字（claude-switch 的 account.Name）与它是不是非账号目标。

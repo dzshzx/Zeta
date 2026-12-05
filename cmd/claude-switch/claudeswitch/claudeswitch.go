@@ -46,8 +46,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
-	"github.com/dzshzx/Zeta/cli/claude-switch/internal/safefile"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/internal/safefile"
 )
 
 // builtinAccounts 是总能用作目标的账号，状态显示时排在最前。

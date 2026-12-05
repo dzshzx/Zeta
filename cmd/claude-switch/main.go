@@ -13,10 +13,10 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/claudeswitch"
 )
 
-const modulePath = "github.com/dzshzx/Zeta/cli"
+const modulePath = "github.com/dzshzx/Zeta"
 
 // version 可在构建时经 -ldflags "-X main.version=…" 注入；没注入时取构建信息里本模块的版本。
 var version = ""
@@ -35,7 +35,7 @@ func main() {
 }
 
 // buildVersion 是打印的版本：注入的优先；go install …@版本 时是主模块的版本，作为别的模块的依赖编出来时
-// （go build github.com/dzshzx/Zeta/cli/claude-switch）是依赖里本模块的版本；都没有时是 dev。
+// （go build github.com/dzshzx/Zeta/cmd/claude-switch）是依赖里本模块的版本；都没有时是 dev。
 func buildVersion(injected string) string {
 	if injected != "" {
 		return injected

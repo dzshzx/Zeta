@@ -222,15 +222,15 @@ abstract class GoProgramTask : DefaultTask() {
 val rootGoMod = rootProject.layout.projectDirectory.files("go.mod", "go.sum")
 val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 
-/** 仓根 cli/：claude-switch 与 agent-usage 两个命令行工具的 Go 模块，zeta-helper 链接其中管账号、记读数的包。 */
-val cliModule: Directory = rootProject.layout.projectDirectory.dir("cli")
+/** 仓根 cmd/：claude-switch 与 agent-usage 两个命令行工具，zeta-helper 链接其中管账号、记读数的包。 */
+val cmdDir: Directory = rootProject.layout.projectDirectory.dir("cmd")
 
 /** 托管脚本 zeta_host.sh：放在 helper/host，zeta-helper 编进程序里；跑托管脚本的测试直接读它。 */
 val hostScriptFile: RegularFile = helperModule.file("host/zeta_host.sh")
 
 /**
  * APK 里带的 Linux 程序，程序名 → 编它的任务：
- * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。它链接 cli/ 里的包，所以也读 cli/ 的源码。
+ * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。它链接 cmd/ 里的包，所以也读 cmd/ 的源码。
  */
 val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
     mapOf(
@@ -238,7 +238,7 @@ val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
             tasks.register<GoProgramTask>("zetaHelper") {
                 pkg.set(".")
                 module.set(helperModule)
-                sources.from(helperModule, cliModule, rootGoMod)
+                sources.from(helperModule, cmdDir, rootGoMod)
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
             },
     )

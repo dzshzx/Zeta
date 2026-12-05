@@ -8,7 +8,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
+	"github.com/dzshzx/Zeta/cmd/agent-usage/reading"
 	"io"
 	"os"
 	"path/filepath"

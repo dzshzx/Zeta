@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 // claudeExecutableDirs：Claude Code 本体所在目录（原生安装的各版本与 Claude Desktop 远程会话用的 CLI）；其他安装方式按进程名认。

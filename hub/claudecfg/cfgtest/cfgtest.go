@@ -1,5 +1,5 @@
 // Package cfgtest 是测试用的 coreapi.Caller：在本机的临时 HOME 里起一个真的 zeta-helper serve（从仓根的 helper/
-// 源码编，先经 client/testinput 读取 helper/ 与 cli/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
+// 源码编，先经 client/testinput 读取 helper/ 与 cmd/ 源码树让 go test 缓存感知变更），经它的标准输入输出收发 config.* 请求。
 // PATH 最前面放 helper 测试里冒充 claude 的那个程序，不碰本机真的 claude。只给测试用。
 package cfgtest
 
@@ -51,8 +51,8 @@ func helper() (string, error) {
 			buildErr = err
 			return
 		}
-		// 打开一遍源码（helper 和它链接的 cli/）：编它的是子进程，go test 的缓存看不见
-		if err := errors.Join(testinput.Tree(src), testinput.Tree(filepath.Join(filepath.Dir(src), "cli"))); err != nil {
+		// 打开一遍源码（helper 和它链接的 cmd/）：编它的是子进程，go test 的缓存看不见
+		if err := errors.Join(testinput.Tree(src), testinput.Tree(filepath.Join(filepath.Dir(src), "cmd"))); err != nil {
 			buildErr = err
 			return
 		}

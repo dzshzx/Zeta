@@ -15,9 +15,9 @@
 
 ## 安装
 
-用 Go（版本见 `go.mod`）装到 `$(go env GOPATH)/bin`：`go install github.com/dzshzx/Zeta/cli/agent-usage@latest`。SQLite 是纯 Go 实现，不需要 cgo，可以直接交叉编译给别的机器（比如 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …`）。
+用 Go（版本见 `go.mod`）装到 `$(go env GOPATH)/bin`：`go install github.com/dzshzx/Zeta/cmd/agent-usage@latest`。SQLite 是纯 Go 实现，不需要 cgo，可以直接交叉编译给别的机器（比如 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …`）。
 
-源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cli/agent-usage`，版本就是 Zeta 主分支的提交，`agent-usage version` 打印装的是哪一个。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/agent-usage](https://github.com/dzshzx/agent-usage)。
+源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cmd/agent-usage`，版本随 Zeta 发版，`agent-usage version` 打印装的是哪一个。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/agent-usage](https://github.com/dzshzx/agent-usage)。
 
 ## 接入
 
@@ -37,7 +37,7 @@ claude -p --output-format stream-json --verbose "…" | jq -c 'select(.type == "
 
 读数记在当前账号名下：按 claude-switch 的切换记录（没装 claude-switch 时就是 `claude`），`--account` 可以指定。当前是 claude-switch 的非账号目标（不登录 claude.ai，比如经 API 网关）时没有额度，什么都不记。只在读数有变化时追加一行：重置时间更晚（新周期），或同一周期里百分比更高；同一周期里比上一条低 3 个点以上时记一条回落（官方中途清零、重算档位），估算在那里切段。几个程序同时调用也不会写乱。stdin 不是这几种写法时退出码 1；认得但没带 7 天窗口时什么都不记，退出码 0。
 
-Go 程序可以不起进程，直接调用 `github.com/dzshzx/Zeta/cli/agent-usage/reading` 包：`reading.Record(home, data, time.Now())` 与 `agent-usage record` 做的事相同（账号按 `home` 下 claude-switch 的切换记录，数据目录同下文「数据」）。[Zeta](https://github.com/dzshzx/Zeta) 的主机端就这样记下它收到的每份额度。
+Go 程序可以不起进程，直接调用 `github.com/dzshzx/Zeta/cmd/agent-usage/reading` 包：`reading.Record(home, data, time.Now())` 与 `agent-usage record` 做的事相同（账号按 `home` 下 claude-switch 的切换记录，数据目录同下文「数据」）。[Zeta](https://github.com/dzshzx/Zeta) 的主机端就这样记下它收到的每份额度。
 
 ### 账号登记：`agent-usage hook session-start`
 
@@ -222,7 +222,7 @@ agent-usage 不修改 Claude Code，不调用 Anthropic 的接口，只读 Claud
 
 ## 许可证
 
-[MIT](LICENSE)
+[Apache License 2.0](../../LICENSE)（版权声明见 [NOTICE](../../NOTICE)）
 
 ---
 
@@ -230,10 +230,10 @@ agent-usage 不修改 Claude Code，不调用 Anthropic 的接口，只读 Claud
 
 agent-usage reports, per claude.ai account, the token usage of [Claude Code](https://docs.anthropic.com/en/docs/claude-code) in each 7-day limit cycle, prices it at Anthropic's public API rates (USD), and estimates the cycle's total quota from the used percentage. It is an unofficial tool, not affiliated with or endorsed by Anthropic.
 
-**Install.** `go install github.com/dzshzx/Zeta/cli/agent-usage@latest` (pure-Go SQLite, no cgo). The source lives in the [Zeta](https://github.com/dzshzx/Zeta) repository under `cli/agent-usage`; versions up to v0.0.6 are in the former standalone repository [dzshzx/agent-usage](https://github.com/dzshzx/agent-usage).
+**Install.** `go install github.com/dzshzx/Zeta/cmd/agent-usage@latest` (pure-Go SQLite, no cgo). The source lives in the [Zeta](https://github.com/dzshzx/Zeta) repository under `cmd/agent-usage`; versions up to v0.0.6 are in the former standalone repository [dzshzx/agent-usage](https://github.com/dzshzx/agent-usage).
 
 **Inputs.** Usage comes from Claude Code's session logs (`~/.claude/projects/**/*.jsonl`). Claude Code does not write its quota to disk; programs that run it pipe each `rate_limit_event` line of `--output-format stream-json` output (or the `get_usage` control response) to `agent-usage record`, which appends a reading for the current account when it changes. When several accounts share one machine via [claude-switch](https://github.com/dzshzx/claude-switch), add `agent-usage hook session-start` as a SessionStart hook so each session is attributed to its account; sessions on a claude-switch settings target are stored but never reported.
 
 **Usage.** `agent-usage status --text` (current cycle), `history`, `daily`, `prices`, `segments`, `time`; `sync [host…]` merges usage with other machines over ssh. JSON by default. Data lives in `~/.local/share/agent-usage`. See `agent-usage --help`.
 
-**License.** [MIT](LICENSE)
+**License.** [Apache License 2.0](../../LICENSE) (see [NOTICE](../../NOTICE))

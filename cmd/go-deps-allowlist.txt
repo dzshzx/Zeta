@@ -1,4 +1,4 @@
-# cli/（claude-switch 与 agent-usage 两个命令行工具，linux/amd64、CGO_ENABLED=0）链接的第三方 Go 模块，一行一个、按字典序。
+# cmd/（claude-switch 与 agent-usage 两个命令行工具，linux/amd64、CGO_ENABLED=0）链接的第三方 Go 模块，一行一个、按字典序。
 # 检查 gate_go_deps 按本清单核对，多一个少一个都失败。新增模块先在这里用注释写明用途与来源。
 # 全部是 agent-usage 用的；claude-switch 只用标准库：它的账号逻辑编进 zeta-helper，多链接一个模块时 helper/go-deps-allowlist.txt 的核对会失败。
 # klauspost/compress：sync、export 的 zstd 压缩。

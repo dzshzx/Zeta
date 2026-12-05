@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/account"
+	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 )
 
 // Account 是一个账号：只有身份与套餐，没有令牌。
