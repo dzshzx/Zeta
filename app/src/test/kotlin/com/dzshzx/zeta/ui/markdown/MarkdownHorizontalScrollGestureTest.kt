@@ -6,160 +6,98 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
-/** 验证未溢出的代码块、表格与等宽块不拦截水平拖动，避免吞掉外层侧栏的右滑手势。 */
+/** 会横向滚动的块（代码块、表格）只在内容超宽时才自己消费横滑；不超宽时横滑完整交给外层（例如侧栏的右滑打开手势）。 外层是一个横向 draggable，记下它累计收到的拖动量。 */
 class MarkdownHorizontalScrollGestureTest : ShotTest() {
-    @Test
-    fun shortCodeBlockPassesHorizontalDragToParent() {
-        var parentDelta by mutableFloatStateOf(0f)
-        val doc = parseMarkdown("```kotlin\nval x = 1\n```").document
+    private var outer = 0f
+
+    /** 画 [content]，[padded] 时 Markdown 放在带 16dp 内边距的列里，否则宿主自己带内边距。等后台解析出 [shown] 这段文字。 */
+    private fun show(content: String, shown: String, padded: Boolean) {
+        compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 CompositionLocalProvider(LocalSquircleEnabled provides false) {
-                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
-                    Box(
-                        modifier =
-                            Modifier.fillMaxSize()
-                                .draggable(
-                                    state =
-                                        rememberDraggableState { delta -> parentDelta += delta },
-                                    orientation = Orientation.Horizontal,
-                                ),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp).testTag("code-host")) {
-                            MarkdownContent(document = doc, style = style)
+                    val drag = rememberDraggableState { outer += it }
+                    val host =
+                        Modifier.fillMaxSize().testTag(HOST).draggable(drag, Orientation.Horizontal)
+                    if (padded) {
+                        Box(host) {
+                            Column(Modifier.padding(16.dp)) {
+                                StaticMarkdown(
+                                    content,
+                                    MarkdownTone.Answer,
+                                    Modifier.testTag(MARKDOWN),
+                                )
+                            }
+                        }
+                    } else {
+                        Box(host.padding(16.dp)) {
+                            StaticMarkdown(content, MarkdownTone.Answer, Modifier.testTag(MARKDOWN))
                         }
                     }
                 }
             }
         }
-        compose.waitForIdle()
+        awaitNodes(hasText(shown))
+        settle()
+    }
 
-        compose.onNodeWithTag("code-host").performTouchInput {
-            swipeRight(startX = centerLeft.x + 20f, endX = centerRight.x - 20f)
+    /**
+     * 在 [text] 那一行的高度上横滑：从 Markdown 一侧边缘内缩 20px 处按下，移到另一侧内缩 20px 处抬起。 按在 Markdown 范围里，
+     * 横滑先经过里面的块，再看外层收到多少。
+     */
+    private fun swipeAcross(text: String, fromLeft: Boolean) {
+        val y = compose.onNodeWithText(text).fetchSemanticsNode().boundsInRoot.center.y
+        val area = compose.onNodeWithTag(MARKDOWN).fetchSemanticsNode().boundsInRoot
+        compose.onNodeWithTag(HOST).performTouchInput {
+            val left = Offset(area.left + EDGE_PX, y)
+            val right = Offset(area.right - EDGE_PX, y)
+            if (fromLeft) swipe(left, right) else swipe(right, left)
         }
         compose.waitForIdle()
-
-        assertTrue("未溢出代码块不应吞掉外层水平右滑 (parentDelta=$parentDelta)", parentDelta > 40f)
     }
 
     @Test
-    fun shortTableAndMonoBlockPassHorizontalDragToParent() {
-        var tableParentDelta by mutableFloatStateOf(0f)
-        var monoParentDelta by mutableFloatStateOf(0f)
-        val doc = parseMarkdown("| A | B |\n| - | - |\n| 1 | 2 |").document
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalSquircleEnabled provides false) {
-                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
-                    Column(Modifier.fillMaxSize()) {
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .draggable(
-                                        state =
-                                            rememberDraggableState { delta ->
-                                                tableParentDelta += delta
-                                            },
-                                        orientation = Orientation.Horizontal,
-                                    )
-                                    .padding(16.dp)
-                                    .testTag("table-host"),
-                        ) {
-                            MarkdownContent(document = doc, style = style)
-                        }
-                        Box(
-                            modifier =
-                                Modifier.fillMaxWidth()
-                                    .draggable(
-                                        state =
-                                            rememberDraggableState { delta ->
-                                                monoParentDelta += delta
-                                            },
-                                        orientation = Orientation.Horizontal,
-                                    )
-                                    .padding(16.dp)
-                                    .testTag("mono-host"),
-                        ) {
-                            MonoBlock("echo hi")
-                        }
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("table-host").performTouchInput {
-            swipeRight(startX = centerLeft.x + 20f, endX = centerRight.x - 20f)
-        }
-        compose.onNodeWithTag("mono-host").performTouchInput {
-            swipeRight(startX = centerLeft.x + 20f, endX = centerRight.x - 20f)
-        }
-        compose.waitForIdle()
-
-        assertTrue(
-            "未溢出表格不应吞掉外层水平右滑 (tableParentDelta=$tableParentDelta)",
-            tableParentDelta > 40f,
-        )
-        assertTrue(
-            "未溢出等宽块不应吞掉外层水平右滑 (monoParentDelta=$monoParentDelta)",
-            monoParentDelta > 40f,
-        )
+    fun narrowCodeBlockLeavesSwipeToOuter() {
+        show("```kotlin\nval x = 1\n```", "val x = 1", padded = true)
+        swipeAcross("val x = 1", fromLeft = true)
+        assertTrue("不超宽的代码块不该吞掉右滑：外层位移 $outer", outer > 40f)
     }
 
     @Test
-    fun overflowingCodeBlockStillScrollsHorizontally() {
-        var parentDelta by mutableFloatStateOf(0f)
-        val longLine = "val longValue = \"" + "abcdefghij".repeat(12) + "\""
-        val doc = parseMarkdown("```kotlin\n$longLine\n```").document
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalSquircleEnabled provides false) {
-                    val style = rememberMarkdownStyle(MarkdownTone.Answer)
-                    Box(
-                        modifier =
-                            Modifier.fillMaxSize()
-                                .draggable(
-                                    state =
-                                        rememberDraggableState { delta -> parentDelta += delta },
-                                    orientation = Orientation.Horizontal,
-                                ),
-                    ) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp).testTag("overflow-code")) {
-                            MarkdownContent(document = doc, style = style)
-                        }
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
+    fun narrowTableLeavesSwipeToOuter() {
+        show("| A | B |\n| - | - |\n| 1 | 2 |", "A", padded = false)
+        swipeAcross("1", fromLeft = true)
+        assertTrue("不超宽的表格不该吞掉右滑：外层位移 $outer", outer > 40f)
+    }
 
-        compose.onNodeWithTag("overflow-code").performTouchInput {
-            down(Offset(centerRight.x - 20f, center.y))
-            moveTo(Offset(centerLeft.x + 20f, center.y))
-            up()
-        }
-        compose.waitForIdle()
+    @Test
+    fun wideCodeBlockConsumesSwipe() {
+        val line = "val longValue = \"" + "abcdefghij".repeat(12) + "\""
+        show("```kotlin\n$line\n```", line, padded = true)
+        swipeAcross(line, fromLeft = false)
+        assertTrue("超宽代码块要自己消费左滑：外层位移 $outer", outer > -5f)
+    }
 
-        assertTrue("溢出代码块向左滚动应由代码块自己消费 (parentDelta=$parentDelta)", parentDelta > -5f)
+    private companion object {
+        const val HOST = "host"
+        const val MARKDOWN = "markdown"
+        const val EDGE_PX = 20f
     }
 }

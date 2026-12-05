@@ -1,173 +1,206 @@
 package com.dzshzx.zeta.ui.markdown
 
 /**
- * 模型常用 LaTeX 的 `\(...\)` 与 `\[...\]` 写公式，GFM 不认识它们，反斜杠会被当作转义吃掉， 公式里的 `_`、`\{` 也会被改写。解析前把成对的定界符等长替换为
- * GFM 已支持的 `$$`： 源码偏移不变，块缓存、reveal key 和流式快照都不受影响。
- *
- * 只替换能确认的公式：跳过代码块与行内代码，不跨空行；`\[...\]` 必须独占一行， 以免把 Markdown 转义的方括号（如 `arr\[0\]`）误判为公式。未闭合的定界符保持原文。
+ * LaTeX 的 `\(...\)`、`\[...\]` 定界符：GFM 不认识，反斜杠还会被当成转义吃掉。解析前把能确认是公式的成对定界符原地等长换成 `$$`，
+ * 所有字符偏移不变，解析结果的位置可以直接回到原文取字。代码（围栏代码块、行内代码）、转义和没闭合的保持原文。
  */
 object TexMathDelimiters {
     fun normalize(source: String): String {
-        if ("\\(" !in source && "\\[" !in source) return source
-        val output = StringBuilder(source)
-        var fence: String? = null
-        var lineStart = 0
-        var index = 0
-        while (index < source.length) {
-            // 先消费换行，保证围栏分支跳到行尾时游标一定前进。
-            if (source[index] == '\n') {
-                index += 1
-                lineStart = index
-                continue
-            }
-
-            if (index == lineStart) {
-                val lineEnd = source.lineEndFrom(index)
-                val open = fence
-                fence = fenceAfterLine(open, source.substring(index, lineEnd))
-                // 围栏的开头、结尾和里面的行整行跳过
-                if (open != null || fence != null) {
-                    index = lineEnd
-                    continue
-                }
-            }
-            index = normalizeAt(source, output, index, lineStart)
-        }
-        return output.toString()
+        if (!source.contains("\\(") && !source.contains("\\[")) return source
+        return Normalizer(source).run()
     }
 
-    /** 看完这一行后开着的围栏：没开着时这一行可能开启一个，开着时只有同种、不短于开头、后面没别的字的记号才闭合它。 */
-    internal fun fenceAfterLine(open: String?, line: String): String? {
+    /**
+     * 逐行跟踪代码围栏：[open] 是这一行之前开着的围栏记号串（如 "```"），没开着为 null；返回看完 [line] 之后开着的围栏。 记号行是去掉不超过 3 个前导空格后以至少
+     * 3 个连续反引号或波浪线开头的行；闭合要求同种记号、不短于开头、且整行只有这串记号。
+     */
+    fun fenceAfterLine(open: String?, line: String): String? {
         val marker = fenceMarker(line)
         if (open == null) return marker
         val closes =
             marker != null &&
-                marker.first() == open.first() &&
+                marker[0] == open[0] &&
                 marker.length >= open.length &&
                 line.trim() == marker
         return if (closes) null else open
     }
 
-    /** 处理 [index] 处的一个字符（围栏外），能配对的定界符就地替换，返回下一个下标。 */
-    private fun normalizeAt(
-        source: String,
-        output: StringBuilder,
-        index: Int,
-        lineStart: Int,
-    ): Int {
-        val char = source[index]
-        return when {
-            char == '`' -> {
-                val run = source.runLength(index, '`')
-                codeSpanEnd(source, index + run, run) ?: (index + run)
-            }
-            char == '\\' && source.getOrNull(index + 1) == '(' -> {
-                val close = findClose(source, index + 2, ')', allowBlankLines = false)
-                output.replaceIfClosed(index, close)
-            }
-            char == '\\' &&
-                source.getOrNull(index + 1) == '[' &&
-                source.isLineStart(lineStart, index) -> {
-                val close =
-                    findClose(source, index + 2, ']', allowBlankLines = true)?.takeIf {
-                        source.isLineEnd(it + 2)
-                    }
-                output.replaceIfClosed(index, close)
-            }
-            // 其余反斜杠转义（包括 `\\`）整体跳过，避免 `\\(` 被当成定界符。
-            char == '\\' -> index + 2
-            else -> index + 1
-        }
-    }
-
-    /** 找到闭合的定界符时把两端换成 `$$` 并跳过整段，否则只跳过开头的两个字符。 */
-    private fun StringBuilder.replaceIfClosed(open: Int, close: Int?): Int {
-        if (close == null) return open + 2
-        replaceDelimiters(open, close)
-        return close + 2
-    }
-
-    /** 寻找未转义的 `\` + [closer]；行内公式不跨空行，块级公式不跨入代码围栏，内容不能为空白。 */
-    private fun findClose(source: String, from: Int, closer: Char, allowBlankLines: Boolean): Int? {
-        var index = from
-        while (index < source.length - 1) {
-            when {
-                source[index] == '\n' -> {
-                    if (endsSearchAtNewline(source, index, allowBlankLines)) return null
-                    index += 1
-                }
-                source[index] == '\\' && source[index + 1] == closer ->
-                    return index.takeIf { source.substring(from, index).isNotBlank() }
-                source[index] == '\\' -> index += 2
-                else -> index += 1
-            }
-        }
-        return null
-    }
-
-    /** [newline] 处的换行之后是空行（[allowBlankLines] 为 false 时）或代码围栏：公式到此为止。 */
-    private fun endsSearchAtNewline(
-        source: String,
-        newline: Int,
-        allowBlankLines: Boolean,
-    ): Boolean {
-        if (!allowBlankLines && source.isBlankLineAfter(newline)) return true
-        val nextLineStart = newline + 1
-        val nextLineEnd =
-            source.indexOf('\n', nextLineStart).let { if (it < 0) source.length else it }
-        return fenceMarker(source.substring(nextLineStart, nextLineEnd)) != null
-    }
-
-    /** 行内代码以等长反引号串闭合；找不到时开头的反引号只是普通字符。 */
-    private fun codeSpanEnd(source: String, from: Int, run: Int): Int? {
-        var index = from
-        while (index < source.length) {
-            when {
-                source[index] == '\n' && source.isBlankLineAfter(index) -> return null
-                source[index] == '`' -> {
-                    val length = source.runLength(index, '`')
-                    if (length == run) return index + length
-                    index += length
-                }
-                else -> index += 1
-            }
-        }
-        return null
-    }
-
-    private fun StringBuilder.replaceDelimiters(open: Int, close: Int) {
-        replace(open, open + 2, "$$")
-        replace(close, close + 2, "$$")
-    }
-
     private fun fenceMarker(line: String): String? {
-        val trimmed = line.trimStart(' ')
-        if (line.length - trimmed.length > 3) return null
-        val char = trimmed.firstOrNull()?.takeIf { it == '`' || it == '~' } ?: return null
-        val run = trimmed.runLength(0, char)
-        return if (run >= 3) char.toString().repeat(run) else null
+        var lead = 0
+        while (lead < line.length && line[lead] == ' ') lead++
+        if (lead > MAX_FENCE_INDENT || lead >= line.length) return null
+        val c = line[lead]
+        if (c != '`' && c != '~') return null
+        var end = lead
+        while (end < line.length && line[end] == c) end++
+        return if (end - lead >= MIN_FENCE) line.substring(lead, end) else null
     }
 
-    private fun String.runLength(start: Int, char: Char): Int {
-        var end = start
-        while (end < length && this[end] == char) end += 1
-        return end - start
+    private const val MAX_FENCE_INDENT = 3
+    private const val MIN_FENCE = 3
+
+    /** 一次替换：先按行算出哪些行在代码围栏里，再从左到右扫。 */
+    private class Normalizer(private val text: String) {
+        private val out = text.toCharArray()
+        private val lineStarts = IntArrayList()
+        private lateinit var fenced: BooleanArray
+
+        fun run(): String {
+            splitLines()
+            var i = 0
+            while (i < text.length) {
+                val line = lineAt(i)
+                if (fenced[line]) {
+                    i = lineEnd(line) + 1
+                    continue
+                }
+                i =
+                    when (text[i]) {
+                        '\\' -> afterBackslash(i)
+                        '`' -> afterBackticks(i)
+                        else -> i + 1
+                    }
+            }
+            return String(out)
+        }
+
+        private fun splitLines() {
+            lineStarts.add(0)
+            for (i in text.indices) if (text[i] == '\n') lineStarts.add(i + 1)
+            fenced = BooleanArray(lineStarts.size)
+            var open: String? = null
+            for (line in 0 until lineStarts.size) {
+                val content = text.substring(lineStarts[line], lineEnd(line))
+                val next = fenceAfterLine(open, content)
+                fenced[line] = open != null || next != null
+                open = next
+            }
+        }
+
+        private fun lineEnd(line: Int): Int =
+            if (line + 1 < lineStarts.size) lineStarts[line + 1] - 1 else text.length
+
+        private fun lineAt(pos: Int): Int {
+            var lo = 0
+            var hi = lineStarts.size - 1
+            while (lo < hi) {
+                val mid = (lo + hi + 1) / 2
+                if (lineStarts[mid] <= pos) lo = mid else hi = mid - 1
+            }
+            return lo
+        }
+
+        private fun isBlankLine(line: Int): Boolean {
+            for (i in lineStarts[line] until lineEnd(line)) if (!text[i].isWhitespace())
+                return false
+            return true
+        }
+
+        private fun afterBackslash(i: Int): Int =
+            when (text.getOrNull(i + 1)) {
+                '(' -> inlineFormula(i)
+                '[' -> displayFormula(i)
+                else -> i + 2
+            }
+
+        /** `\(`：往后找未转义的 `\)`，不跨空行、不进围栏行，中间不能全是空白。 */
+        private fun inlineFormula(open: Int): Int {
+            val close = findClose(open + 2, ')', crossBlank = false)
+            return if (close < 0) open + 2 else replaceIfFilled(open, close)
+        }
+
+        /** `\[`：前面这一行只有空白；往后找未转义的 `\]`，可以跨空行、不进围栏行，`\]` 后面这一行只剩空白。 */
+        private fun displayFormula(open: Int): Int {
+            val lineStart = lineStarts[lineAt(open)]
+            if (!isBlank(lineStart, open)) return open + 2
+            val close = findClose(open + 2, ']', crossBlank = true)
+            if (close < 0 || !isBlank(close + 2, lineEnd(lineAt(close)))) return open + 2
+            return replaceIfFilled(open, close)
+        }
+
+        private fun isBlank(from: Int, to: Int): Boolean {
+            for (k in from until to) if (!text[k].isWhitespace()) return false
+            return true
+        }
+
+        /** 从 [from] 起找未转义的 `\`+[closer]：不进围栏行，[crossBlank] 为 false 时也不跨空行。找不到时 -1。 */
+        private fun findClose(from: Int, closer: Char, crossBlank: Boolean): Int {
+            var j = from
+            while (j < text.length) {
+                when (text[j]) {
+                    '\n' -> {
+                        if (!canEnterLine(j + 1, crossBlank)) return -1
+                        j++
+                    }
+                    '\\' -> {
+                        if (text.getOrNull(j + 1) == closer) return j
+                        j += 2
+                    }
+                    else -> j++
+                }
+            }
+            return -1
+        }
+
+        /** 从 [start] 开始的下一行能不能跨进去：围栏行不能，[crossBlank] 为 false 时空行和文末也不能。 */
+        private fun canEnterLine(start: Int, crossBlank: Boolean): Boolean {
+            if (start >= text.length) return crossBlank
+            val line = lineAt(start)
+            return !fenced[line] && (crossBlank || !isBlankLine(line))
+        }
+
+        private fun replaceIfFilled(open: Int, close: Int): Int {
+            var filled = false
+            for (k in open + 2 until close) if (!text[k].isWhitespace()) filled = true
+            if (!filled) return open + 2
+            out[open] = '$'
+            out[open + 1] = '$'
+            out[close] = '$'
+            out[close + 1] = '$'
+            return close + 2
+        }
+
+        /** 行内代码：N 个反引号往后找恰好 N 个的串（不跨空行），找到就整段跳过，否则这串反引号只是普通字符。 */
+        private fun afterBackticks(start: Int): Int {
+            val run = runLength(start)
+            var j = start + run
+            while (j < text.length) {
+                val c = text[j]
+                if (c == '\n') {
+                    val next = lineAt(j + 1)
+                    if (j + 1 >= text.length || isBlankLine(next) || fenced[next]) break
+                    j++
+                } else if (c == '`') {
+                    val n = runLength(j)
+                    if (n == run) return j + n
+                    j += n
+                } else {
+                    j++
+                }
+            }
+            return start + run
+        }
+
+        private fun runLength(start: Int): Int {
+            var end = start
+            while (end < text.length && text[end] == '`') end++
+            return end - start
+        }
+    }
+}
+
+/** 只存 Int 的可增长数组，免得装箱。 */
+internal class IntArrayList(capacity: Int = 16) {
+    private var data = IntArray(capacity)
+    var size = 0
+        private set
+
+    fun add(value: Int) {
+        if (size == data.size) data = data.copyOf(maxOf(4, size * 2))
+        data[size++] = value
     }
 
-    private fun String.isLineStart(lineStart: Int, index: Int): Boolean =
-        substring(lineStart, index).isBlank()
+    operator fun get(index: Int): Int = data[index]
 
-    /** 从 [index] 起这一行的行尾（换行符的位置，或文末）。 */
-    private fun String.lineEndFrom(index: Int): Int =
-        indexOf('\n', index).let { if (it < 0) length else it }
-
-    private fun String.isLineEnd(index: Int): Boolean {
-        val lineEnd = indexOf('\n', index).let { if (it < 0) length else it }
-        return substring(index, lineEnd).isBlank()
-    }
-
-    private fun String.isBlankLineAfter(newline: Int): Boolean {
-        val nextEnd = indexOf('\n', newline + 1).let { if (it < 0) length else it }
-        return substring(newline + 1, nextEnd).isBlank()
-    }
+    fun toIntArray(): IntArray = data.copyOf(size)
 }
