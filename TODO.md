@@ -73,16 +73,9 @@
 
 下面几条来自桌面端界面审查，都是读代码得出的，还没逐条在真窗口复现。动手前先在当前代码上确认问题还在，再定改法。
 
-- [ ] **附加路径弹窗的输入防抖失效，连续按键会向远端并发发出多次校验请求。** `windows/internal/ui/chatpage/pathdialog.go` 的 `checkPath` 每次按键都起 goroutine 休眠后直接调 `resolvePath`，返回主线程后才比对序号。做法：休眠后先核对序号再发起远端校验。
-- [ ] **编辑消息提交失败后丢失编辑态和原草稿。** `windows/internal/ui/chatpage/msgactions.go` 的 `submitEdit` 在 `conv.Rewrite` 完成前就清空了 `editing`，失败回填后再次发送会变成发新消息且丢失编辑前暂存的草稿。做法：等发送成功再清理 `editing`，失败时保持编辑态。
-- [ ] **恢复草稿的异步回调缺少状态校验，晚到的草稿图片可能混进当前输入栏。** `windows/internal/ui/chatpage/drafts.go` 的 `restoreDraft` 在后台读盘与路径校验返回后直接修改当前附件列表，若中途已发送消息或进入编辑模式会污染当前输入。做法：按对话/草稿世代号校验后再写入。
-- [ ] **同一行内代码多次命中查找词时，后续命中丢失高亮与定位。** `windows/internal/ui/chatview/find.go` 的 `wrapped[p.src]` 在首次命中该行内代码后即标记跳过，导致同块内后续命中无法标出当前项和滚动定位。做法：按偏移量逐次高亮而非整块跳过。
-- [ ] **等待权限审批时，文件编辑步骤图标仍持续呼吸重绘。** `windows/internal/ui/chatview/changeview.go` 的 `editStepRow` 漏判 `ch.WaitingPrompt`（对比 `work.go` 的 `running && !ch.WaitingPrompt`）。
 - [ ] **子代理编辑页仅关闭「全部工具」开关时离开不提示未保存。** `windows/internal/ui/claudecfg/agents.go` 的 `agentDraftEqual` 因 `slices.Equal(nil, []string{}) == true` 漏判开关改动。
 - [ ] **工具配置页钩子超时校验忽略非数字错误，且初始 `modelSource` 与注释不符。** `claudecfg/hooks.go` 输入非数字时 `strconv.Atoi` 的报错被忽略、直接当成 0；`claudecfg/page.go` 初始 `modelSource` 设成 `ModelSourceHarness`，与注释不符。
-- [ ] **桌面端聊天页异步回调与报错状态清理缺口。** `chatpage/swarmboard.go` 的 `locateSwarmSeq` 缺请求序号保护；`chatpage/mcp.go` 的 `settle` 成功后未清理其他行旧报错。
 - [ ] **桌面端主窗口与侧栏状态清理与并发隐患。** `ui/sessionops.go` 归档清空时「暂无归档对话」只闪一帧即跳回全部对话；`ui/device.go` 改名与信任指纹保存旧副本有并发覆盖隐患（注意与「排队」中「本机设备区分用户设置的目录与当前生效的目录」同文件）；`ui/sidebar.go` 对已结束对话二次调用 `row.Description`，覆盖了前面设好的目录与草稿读屏描述。
-- [ ] **桌面端聊天视图与关于页边界问题。** `about/about.go` 更新进度计算未防 `Size == 0` 除零；`chatview/tools.go` 取全局 `i18n.Locale()` 而非 `c.Locale()`；`chatview/rows.go` 超过 4 张图时只按前 4 张与 `Files` 去重，第 5 张及以后的图片会重复显示为文件标签；`chatview/peer.go` 查找命中后永久展开不恢复。
 
 ## 排队
 
