@@ -329,8 +329,13 @@ private fun ContentColumn(
     val density = LocalDensity.current
     val opener by rememberUpdatedState(onOpen)
     val dismisser by rememberUpdatedState(onDismiss)
-    val drag = remember { IdleDrag(Animatable(0f), haptics, density) }
-    val shape = PanelShape(PanelCorner, LocalSquircleEnabled.current)
+    // 拖动阈值按密度换成像素：密度变了要重新建
+    val drag = remember(density, haptics) { IdleDrag(Animatable(0f), haptics, density) }
+    val squircle = LocalSquircleEnabled.current
+    val shape = remember(squircle) { PanelShape(PanelCorner, squircle) }
+    // 面板外形的绘制缓存按配色和形状记住：外层重组时修饰符不变，缓存的路径和描边不重建
+    val frame =
+        remember(palette, shape, layers) { Modifier.panelFrame(palette, shape, layers.panel) }
     val framed by remember(hasReply) { derivedStateOf { hasReply || layers.panel.value > 0.001f } }
     Box(
         modifier =
@@ -352,7 +357,7 @@ private fun ContentColumn(
                                 drag.offset.value +
                                 sheet.rubber
                     }
-                    .panelFrame(palette, shape, layers.panel)
+                    .then(frame)
                     .then(if (framed) Modifier.clip(shape) else Modifier)
                     // 列内的点按都在这里吃掉，只有列以外的压暗区才关浮窗
                     .pointerInput(Unit) { detectTapGestures {} }

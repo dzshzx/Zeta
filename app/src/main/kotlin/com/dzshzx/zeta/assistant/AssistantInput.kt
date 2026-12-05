@@ -43,6 +43,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,12 +57,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -207,9 +210,10 @@ internal fun SuggestionRow(
     palette: AssistantPalette,
     onPick: (String) -> Unit,
 ) {
-    // 退出过程中列表可能已经变空，折叠时仍画最后一份
-    var last by remember { mutableStateOf(suggestions) }
-    if (suggestions.isNotEmpty()) last = suggestions
+    // 退出过程中列表可能已经变空，折叠时仍画最后一份非空的；记下它放在组合提交以后，组合期间不写状态
+    val lastShown = remember { LastShown(suggestions) }
+    SideEffect { if (suggestions.isNotEmpty()) lastShown.items = suggestions }
+    val items = suggestions.ifEmpty { lastShown.items }
     AnimatedVisibility(
         visible = shown && suggestions.isNotEmpty(),
         enter = EnterTransition.None,
@@ -228,13 +232,16 @@ internal fun SuggestionRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(RowEdge))
-            last.forEachIndexed { index, text ->
+            items.forEachIndexed { index, text ->
                 SuggestionChip(text, index, palette, enabled = !leaving) { onPick(text) }
             }
             Spacer(Modifier.width(RowEdge))
         }
     }
 }
+
+/** 建议行上一次画出来的非空列表。普通字段：只在列表变空、本来就要重组的那一次读。 */
+private class LastShown(var items: List<String>)
 
 /** 行首、行尾的空白：加上 8dp 间隔，第一颗胶囊的左缘离屏幕边 18dp。 */
 private val RowEdge = 10.dp
@@ -401,7 +408,8 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
             spec,
             label = "key",
         )
-    val ink by
+    // 图标色只在绘制时读：颜色过渡的那几帧只重画，圆键不重组
+    val ink =
         animateColorAsState(
             when {
                 state.busy -> if (palette.dark) AssistantPalette.Dark.panel else Color.White
@@ -439,18 +447,20 @@ private fun SendKey(state: ComposerState, palette: AssistantPalette) {
             },
             label = "keyIcon",
         ) { busy ->
-            if (busy) {
-                Icon(
-                    imageVector = ZetaIcons.Stop,
-                    contentDescription = null,
-                    tint = ink,
-                    modifier = Modifier.size(10.8.dp),
-                )
-            } else {
-                SendArrow({ ink })
-            }
+            if (busy) StopSquare { ink.value } else SendArrow({ ink.value })
         }
     }
+}
+
+/** 停止键的实心方块：按 [color] 着色，颜色只在绘制时读。 */
+@Composable
+private fun StopSquare(color: () -> Color) {
+    val painter = rememberVectorPainter(ZetaIcons.Stop)
+    Box(
+        Modifier.size(10.8.dp).drawBehind {
+            with(painter) { draw(size, colorFilter = ColorFilter.tint(color())) }
+        },
+    )
 }
 
 /** 提交：取草稿全文，先清空草稿，再交给 [send]（调用方负责收起键盘）。 */

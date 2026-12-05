@@ -3,8 +3,6 @@ package com.dzshzx.zeta.assistant
 import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognitionService
 import android.speech.SpeechRecognizer
@@ -14,36 +12,42 @@ import com.dzshzx.zeta.core.voice.SpeechBackend
  * 系统识别服务：数字助理必须带一个识别服务才能被选上，选上后它也成了系统默认的语音识别。它自己不识别，每次开始时挑一个手机上别的识别服务 （[SpeechBackend.choose]：跳过
  * Zeta 自己，小米的优先），把调用方的请求原样交过去，再把回调原样转回来。
  *
- * 系统默认识别服务的设置项就是它自己，所以挑下游时不看那个设置。同一时刻只有一个会话，新的开始会顶掉还没结束的旧会话； 会话状态和 [SpeechRecognizer] 的创建、调用都在主线程上。
+ * 系统默认识别服务的设置项就是它自己，所以挑下游时不看那个设置。同一时刻只有一个会话，新的开始会顶掉还没结束的旧会话。
+ *
+ * 线程：基类在服务创建时（主线程）建了一个默认 Handler，系统经 binder 送来的开始、停止、取消都由它转到主线程，再调用这里的 onStartListening 等回调，所以会话状态和
+ * [SpeechRecognizer] 的创建、调用都直接在当前线程（主线程）上做，不再另外投递。基类的 onDestroy 不清它那个 Handler
+ * 里排着的消息，销毁前已经排上的开始仍可能在销毁后送到，这时不再创建下游。
  */
 class ZetaRecognitionService : RecognitionService() {
-    private val main = Handler(Looper.getMainLooper())
-
     /** 当前会话；没有时为 null。只在主线程读写。 */
     private var session: Session? = null
+
+    /** 服务已经销毁：之后送到的开始不再创建下游。 */
+    private var destroyed = false
 
     override fun getMaxConcurrentSessionsCount(): Int = 1
 
     override fun onStartListening(recognizerIntent: Intent, listener: Callback) {
-        main.post { start(recognizerIntent, listener) }
+        if (destroyed) {
+            listener.safely { error(SpeechRecognizer.ERROR_CLIENT) }
+            return
+        }
+        start(recognizerIntent, listener)
     }
 
     override fun onStopListening(listener: Callback) {
-        main.post {
-            val current = session?.takeIf { it.caller === listener } ?: return@post
-            runCatching { current.recognizer.stopListening() }
-        }
+        val current = session?.takeIf { it.caller === listener } ?: return
+        runCatching { current.recognizer.stopListening() }
     }
 
     override fun onCancel(listener: Callback) {
-        main.post {
-            val current = session?.takeIf { it.caller === listener } ?: return@post
-            runCatching { current.recognizer.cancel() }
-            end(current)
-        }
+        val current = session?.takeIf { it.caller === listener } ?: return
+        runCatching { current.recognizer.cancel() }
+        end(current)
     }
 
     override fun onDestroy() {
+        destroyed = true
         session?.let(::end)
         super.onDestroy()
     }
