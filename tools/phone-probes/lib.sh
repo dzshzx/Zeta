@@ -64,15 +64,23 @@ send_key_gone() {
   return 1
 }
 
-# 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份。还没有时 log 是空的。
-# NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算），
-# 其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
+# find_log [--real]：把这次对话的托管日志放进 log。
+# 默认找假 Claude（init 里有 fake_claude）的、最新的那份；带 --real 时排除假 Claude，只找已经答过一轮的真 Claude 日志。
+# 还没有时 log 是空的。
+# NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的日志就不算），
+# 假 Claude 模式下其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
 # 要一分钟才收），对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
-# 脚本没自己设时，NEWER 默认是 phone-run 在脚本开跑前放的记号（ZETA_RUN_MARK）：别的运行留下的、已经答过的假 Claude 日志
+# 脚本没自己设时，NEWER 默认是 phone-run 在脚本开跑前放的记号（ZETA_RUN_MARK）：别的运行留下的、已经答过的日志
 # 不会被当成这次的（托管目录不随 vd stop 删掉）。两样都没有时不按答没答过挑：分不出哪些是别的测试留下的。
 NEWER=${ZETA_RUN_MARK:-}
 log=''
 find_log() {
+  local mode=${1:-}
+  if [[ $mode == --real ]]; then
+    log=$(android "set -- \$(find $HOSTS -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer $NEWER} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
+for f in \$(ls -t \"\$@\"); do grep -q '\"fake_claude\":true' \"\$f\" || ! grep -q '\"type\":\"result\"' \"\$f\" || { echo \"\$f\"; break; }; done; true" | tr -d '\r' || true)
+    return
+  fi
   local answered_first=''
   [[ -z $NEWER ]] || answered_first="answered=\$(grep -l '\"type\":\"result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; "
   log=$(android "set -- \$(find $HOSTS -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer $NEWER} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
@@ -80,21 +88,41 @@ set -- \$(grep -l '\"fake_claude\":true' \"\$@\"); [ \$# -gt 0 ] || exit 0; \
 ${answered_first}ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
 }
 
-# wait_result <第几轮> <最多等几秒>：等到日志里有第 n 个 result（一轮结束），放进 RESULT。
+# wait_result [--real] [--interval <秒>] <第几轮> <最多等几秒>：等到日志里有第 n 个 result（一轮结束），放进 RESULT。
+# 默认找假 Claude 的日志，每 0.5 秒看一次；--real 改找真 Claude 的日志；--interval 改轮询间隔（秒）。
 # 没等到时说一句、返回 1（要不要截图、退出由脚本定：截图可能照到个人数据）
 RESULT=''
 wait_result() {
-  local n=$1 seconds=$2 count=0 i
-  for ((i = 0; i < seconds * 2; i++)); do
-    ((${count:-0} > 0)) || find_log
-    [[ -n $log ]] && count=$(android "grep -c '\"type\":\"result\"' $log" || true)
+  local mode='' interval=0.5
+  while [[ ${1:-} == --* ]]; do
+    case $1 in
+      --real) mode=--real ;;
+      --interval) interval=$2; shift ;;
+      *) break ;;
+    esac
+    shift
+  done
+  local n=$1 seconds=$2 count=0
+  local deadline=$((SECONDS + seconds))
+  while :; do
+    if [[ $mode == --real ]]; then
+      [[ -n $log ]] || find_log --real
+    else
+      ((${count:-0} > 0)) || find_log
+    fi
+    [[ -n $log ]] && count=$(android "grep -c '\"type\":\"result\"' $log" | tr -d '\r' || true)
     if ((${count:-0} >= n)); then
       RESULT=$(android "grep '\"type\":\"result\"' $log | sed -n '${n}p'")
       return 0
     fi
-    sleep 0.5
+    ((SECONDS < deadline)) || break
+    sleep "$interval"
   done
-  echo "第 $n 轮 $seconds 秒没等到 result（日志：${log:-还没有假 Claude 的日志，测试版起的可能是真的 claude}）"
+  if [[ $mode == --real ]]; then
+    echo "第 $n 轮 $seconds 秒没等到回答（日志：${log:-还没找到托管日志}）"
+  else
+    echo "第 $n 轮 $seconds 秒没等到 result（日志：${log:-还没有假 Claude 的日志，测试版起的可能是真的 claude}）"
+  fi
   return 1
 }
 

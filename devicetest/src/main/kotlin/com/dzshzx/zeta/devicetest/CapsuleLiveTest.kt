@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
+import com.dzshzx.zeta.devicetest.kit.FakeLog
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
 import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
@@ -31,5 +32,6 @@ class CapsuleLiveTest {
         Zeta.send("capsule-live")
         waitUntil("调过手机工具后胶囊窗口（ZetaCapsule）挂出来", 30_000) { Zeta.hasWindow("ZetaCapsule") }
         FakeClaude.mark("capsule")
+        FakeLog().awaitResult(1, 20_000)
     }
 }

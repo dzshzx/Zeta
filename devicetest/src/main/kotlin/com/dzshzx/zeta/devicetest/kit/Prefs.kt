@@ -13,10 +13,6 @@ object ZetaPrefs {
     val file = "${Zeta.DATA}/shared_prefs/zeta.xml"
     private val origFile = "/data/local/tmp/${Zeta.PKG}-prefs-orig.json"
 
-    /** 设置文件里键 [key] 那一项的原文（比如 `<int name="k" value="1" />`）；没有时为 null。 */
-    fun element(key: String): String? =
-        read().let { text -> span(text, key)?.let { text.substring(it).trim() } }
-
     /** 改这几项：值是 Int、Long、Boolean 或 String。改完测试版是停着的。 */
     fun set(vararg values: Pair<String, Any>) {
         var text = read()
@@ -149,7 +145,7 @@ object HubPrefs {
                 )
                 .trim()
         when (todo) {
-            "copy" -> Zeta.whileStopped("cat $origFile > $file")
+            "copy" -> Zeta.putFile(file, Device.readFile(origFile))
             "remove" -> Zeta.putFile(file, null)
         }
         Device.sh("rm -f $origFile $absentFile")

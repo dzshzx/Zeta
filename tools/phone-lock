@@ -46,21 +46,49 @@ file() { case $1 in main) echo "$dir/zeta-phone-main.lease" ;; emu) echo "$dir/z
 exec 9>"$dir/zeta-phone.lease.lock"
 flock 9
 now=$(date +%s)
-h='' hpid=''
-read_holder() { # 租约 $1 的有效占用者 h、拿到它的 phone-run 进程号 hpid，没有或过期就空；last 是最后一次续租的时刻，
+# 进程的启动时刻（开机以来的时钟滴答）：和进程号一起认，进程号被重用时不会认错
+proc_start() {
+  local s fields
+  [[ -r /proc/$1/stat ]] || return 0
+  IFS= read -r s 2>/dev/null <"/proc/$1/stat" || return 0
+  read -ra fields <<<"${s##*) }"
+  printf '%s' "${fields[19]:-}"
+}
+ticket_start=''
+[[ -z $ticket ]] || ticket_start=$(proc_start "$ticket")
+# alive <进程号> [启动时刻]：给了启动时刻时核对是不是同一个进程；旧格式没有时退回 kill -0
+alive() {
+  [[ -n ${1:-} ]] || return 1
+  if [[ -n ${2:-} ]]; then
+    [[ $(proc_start "$1") == "$2" ]]
+  else
+    kill -0 "$1" 2>/dev/null
+  fi
+}
+h='' hpid='' hstart=''
+read_holder() { # 租约 $1 的有效占用者 h、拿到它的 phone-run 进程号 hpid 和启动时刻 hstart，没有或过期就空；last 是最后一次续租的时刻，
   # expires 是没动静的话什么时候作废。$2 非空：有 phone-run 在等这份租约（见 ttl_waited）
   local limit=$ttl
-  h='' hpid='' last=0
-  [[ -f $(file "$1") ]] && read -r h last hpid <"$(file "$1")"
+  h='' hpid='' hstart='' last=0
+  [[ -f $(file "$1") ]] && { read -r h last hpid hstart <"$(file "$1")" || true; }
   [[ -z $hpid && -n ${2-} && $1 != main ]] && limit=$ttl_waited
   expires=$((last + limit))
-  ((now < expires)) || h='' hpid=''
+  ((now < expires)) || { h='' hpid='' hstart=''; }
   # 拿着它的 phone-run 已经不在了（被强行结束、没来得及释放）：马上作废，不等 15 分钟
-  if [[ -n $hpid ]] && ! alive "$hpid"; then h='' hpid=''; fi
+  if [[ -n $hpid ]] && ! alive "$hpid" "$hstart"; then h='' hpid='' hstart=''; fi
 }
-alive() { [[ -n $1 ]] && kill -0 "$1" 2>/dev/null; }
 # 租约在同一个占用者的另一个还活着的 phone-run 手里
-other_run() { [[ -n $hpid && $hpid != "$ticket" ]] && alive "$hpid"; }
+other_run() {
+  [[ -n $hpid ]] || return 1
+  if [[ $hpid != "$ticket" || ( -n $hstart && -n $ticket_start && $hstart != "$ticket_start" ) ]]; then
+    alive "$hpid" "$hstart"
+  else
+    return 1
+  fi
+}
+write_lease() { # write_lease <种类> <进程号> <启动时刻>
+  echo "$owner $now${2:+ $2${3:+ $3}}" >"$(file "$1")"
+}
 
 case ${1-} in
   --release)
@@ -75,8 +103,9 @@ case ${1-} in
     allowed "$1" || exit 2
     read_holder "$1" "${ticket:+waited}"
     case $1 in main) name=手机上的正式版 ;; dev) name=手机上的测试版 ;; *) name=模拟器上的测试版 ;; esac
-    if [[ $h == "$owner" ]] && ! other_run; then # 自己占着：续租
-      echo "$owner $now ${hpid:-$ticket}" >"$(file "$1")"
+    # 正在运行的同一个 phone-run 给自己续租：直接续租，不入队
+    if [[ $h == "$owner" && -n $hpid ]] && ! other_run; then
+      write_lease "$1" "$hpid" "$hstart"
       exit 0
     fi
     first_pid='' first_owner='' ahead=0
@@ -84,14 +113,23 @@ case ${1-} in
     if [[ $1 != main ]]; then
       # 先领号再看轮没轮到：设备被占着时来的也按到达顺序排
       touch "$queue"
-      while read -r p o t; do if alive "$p"; then echo "$p $o $t"; fi; done <"$queue" >"$queue.tmp"
+      while read -r p o t st; do if alive "$p" "$st"; then echo "$p $o $t${st:+ $st}"; fi; done <"$queue" >"$queue.tmp"
       mv "$queue.tmp" "$queue"
-      if [[ -n $ticket ]] && ! grep -q "^$ticket " "$queue"; then echo "$ticket $owner $now" >>"$queue"; fi
+      if [[ -n $ticket ]] && ! grep -q "^$ticket " "$queue"; then echo "$ticket $owner $now${ticket_start:+ $ticket_start}" >>"$queue"; fi
       read -r first_pid first_owner _ <"$queue" || true
       ahead=$(awk -v t="$ticket" '$1 == t { print NR - 1; f = 1 } END { if (!f) print NR }' "$queue")
     fi
+    # 自己占着且没有他人排在前面时续租（有 ticket 且 ahead > 0 时按队列排队，不免排队插队）
+    if [[ $h == "$owner" ]] && ! other_run && { [[ -z $ticket ]] || ((ahead == 0)); }; then
+      if [[ -n $ticket && $1 != main ]]; then
+        grep -v "^$ticket " "$queue" >"$queue.tmp" || true
+        mv "$queue.tmp" "$queue"
+      fi
+      write_lease "$1" "$ticket" "$ticket_start"
+      exit 0
+    fi
     if [[ -n $h ]]; then
-      who=$([[ $h == "$owner" ]] && echo "你（$owner）的另一个 phone-run" || echo "$h")
+      who=$([[ $h == "$owner" ]] && echo "你（$owner）$([[ -n $hpid ]] && echo '的另一个 phone-run' || echo '')" || echo "$h")
       if [[ -n $hpid ]]; then
         when="它的 phone-run 跑完就放"
       else
@@ -108,6 +146,6 @@ case ${1-} in
       grep -v "^$ticket " "$queue" >"$queue.tmp" || true
       mv "$queue.tmp" "$queue"
     fi
-    echo "$owner $now $ticket" >"$(file "$1")" ;;
+    write_lease "$1" "$ticket" "$ticket_start" ;;
   *) echo "用法：tools/phone-lock [emu|dev|main|--release|--check <种类>]" >&2; exit 2 ;;
 esac

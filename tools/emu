@@ -246,6 +246,16 @@ start() { # start [<登记的名字> <进程号>]
       [[ -z $WINDOW ]] || export GALLIUM_DRIVER=d3d12
       DISPLAY=$WINDOW exec "${OWN_SCOPE[@]}" setsid "$ANDROID_HOME/emulator/emulator" -avd "$name" -port "$PORT" -no-audio -no-boot-anim \
       "${gpu[@]}" "${window[@]}" ${host_proxy:+-http-proxy "$host_proxy"}) >"$dir/zeta-emu.log" 2>&1 </dev/null 9>&- &
+    local launcher=$! w
+    # 等模拟器监听控制台端口（或拉起进程异常退出）后再放锁，避免并发调用拉起两个同 AVD 模拟器
+    for ((w = 0; w < 30; w++)); do
+      [[ -z $(emu_pid) ]] || break
+      if [[ -n $launcher ]] && ! kill -0 "$launcher" 2>/dev/null; then
+        wait "$launcher" 2>/dev/null || break
+        launcher=''
+      fi
+      sleep 0.5
+    done
   fi
   emu_unlock
   local i

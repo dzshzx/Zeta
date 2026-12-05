@@ -138,6 +138,7 @@ fun <T : Any> waitFor(
 ): T {
     val deadline = SystemClock.uptimeMillis() + timeoutMs
     while (true) {
+        if (Thread.currentThread().isInterrupted) throw InterruptedException("等待被打断：$what")
         probe()?.let {
             trace("等到", deadline - timeoutMs, what)
             return it
@@ -146,7 +147,7 @@ fun <T : Any> waitFor(
             val now = seen?.let { "（现在：${runCatching(it).getOrElse { e -> "读不到：$e" }}）" }.orEmpty()
             throw AssertionError("等了 ${timeoutMs / 1000.0} 秒没等到：$what$now")
         }
-        SystemClock.sleep(pollMs)
+        if (pollMs > 0) Thread.sleep(pollMs)
     }
 }
 
