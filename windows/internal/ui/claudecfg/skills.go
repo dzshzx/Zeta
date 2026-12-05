@@ -202,28 +202,32 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 		if p.harness().Caps.SkillToggle {
 			on := sk.Enabled
 			if widget.Switch(c, &on).Label(locales.ClaudecfgEnableItem(sk.Name)).Disabled(p.skills.working).Changed() {
-				if p.skills.working {
-					return
-				}
-				p.skills.working = true
-				current := p.latest(&p.skills.workRound)
-				p.async(func(ctx context.Context) func() {
-					err := p.opts.Core.SetSkillEnabled(ctx, sk, on)
-					return func() {
-						if current() {
-							p.skills.working = false
-						}
-						if err != nil {
-							title := locales.ClaudecfgSkillDisableFailed()
-							if on {
-								title = locales.ClaudecfgSkillEnableFailed()
-							}
-							p.failed(title, err)
-						}
-						p.reloadSkills()
-					}
-				})
+				p.toggleSkill(sk, on)
 			}
+		}
+	})
+}
+
+func (p *Page) toggleSkill(sk coreapi.Skill, on bool) {
+	if p.skills.working {
+		return
+	}
+	p.skills.working = true
+	current := p.latest(&p.skills.workRound)
+	p.async(func(ctx context.Context) func() {
+		err := p.opts.Core.SetSkillEnabled(ctx, sk, on)
+		return func() {
+			if current() {
+				p.skills.working = false
+			}
+			if err != nil {
+				title := locales.ClaudecfgSkillDisableFailed()
+				if on {
+					title = locales.ClaudecfgSkillEnableFailed()
+				}
+				p.failed(title, err)
+			}
+			p.reloadSkills()
 		}
 	})
 }

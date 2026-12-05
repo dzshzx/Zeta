@@ -337,8 +337,8 @@ func TestLateHooksReadAfterAddIsDropped(t *testing.T) {
 }
 
 // 异步保存或删除期间用户已离开原详情页：晚到的结果不应再退掉用户当前所在的页面。
-func TestLateBackAfterLeavingDoesNotPopOtherPage(t *testing.T) {
-	t.Run("保存子代理", func(t *testing.T) {
+func TestLateBack(t *testing.T) {
+	t.Run("saveAgent", func(t *testing.T) {
 		f := newFixture(t, Options{})
 		f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\n---\n快一点\n")
 		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
@@ -359,7 +359,7 @@ func TestLateBackAfterLeavingDoesNotPopOtherPage(t *testing.T) {
 		}
 	})
 
-	t.Run("删除子代理", func(t *testing.T) {
+	t.Run("delAgent", func(t *testing.T) {
 		f := newFixture(t, Options{})
 		f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\n---\n快一点\n")
 		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
@@ -379,7 +379,7 @@ func TestLateBackAfterLeavingDoesNotPopOtherPage(t *testing.T) {
 		}
 	})
 
-	t.Run("删除记忆", func(t *testing.T) {
+	t.Run("delMem", func(t *testing.T) {
 		f := newFixture(t, Options{})
 		f.script(func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
@@ -413,7 +413,7 @@ func TestLateBackAfterLeavingDoesNotPopOtherPage(t *testing.T) {
 		}
 	})
 
-	t.Run("删除 MCP 服务器", func(t *testing.T) {
+	t.Run("delMcp", func(t *testing.T) {
 		f := newFixture(t, Options{})
 		f.script(func(method string, _ map[string]any) (any, bool, error) {
 			switch method {
