@@ -16,7 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 按名字、会话记录、会话号、命令行认出是哪种工具：认不出别的就是默认工具 Claude Code。
+// 按名字、会话记录、会话号认出是哪种工具：认不出别的就是默认工具 Claude Code。
 func TestHarnessPicking(t *testing.T) {
 	for _, d := range harnessdef.All {
 		if got := harnessOf(d); got.Name() != d.Name() {
@@ -69,33 +69,6 @@ func TestHarnessPicking(t *testing.T) {
 	}
 	if got := openHarness(e, agyID, agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("agy 的记录打开时认成了 %s", got)
-	}
-
-	argv := func(args ...string) [][]byte {
-		var out [][]byte
-		for _, a := range args {
-			out = append(out, []byte(a))
-		}
-		return out
-	}
-	for _, c := range []struct {
-		argv []string
-		want string
-	}{
-		{[]string{"/usr/bin/claude", "-p"}, sessionproto.HarnessClaude},
-		{[]string{"zeta-helper", "host-run", "--harness", "agy", "--"}, sessionproto.HarnessAgy},
-		{[]string{"sleep", "10"}, ""},
-	} {
-		got := ""
-		for _, h := range harnesses {
-			if h.ownsProcess(argv(c.argv...)) {
-				got = h.Name()
-				break
-			}
-		}
-		if got != c.want {
-			t.Errorf("命令行 %v 认成了 %q，应为 %q", c.argv, got, c.want)
-		}
 	}
 }
 

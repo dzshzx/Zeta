@@ -513,7 +513,7 @@ func storageSessions(e *env, project string, keep []string) (projectUsage, error
 }
 
 func storageAgySessions(e *env, keep []string) projectUsage {
-	ctx := newStorageCtx(e, keep) // ctx.keep 已含在跑的 agy 会话（registeredSessions 里的 agyRegistrations）
+	ctx := newStorageCtx(e, keep) // ctx.keep 已含在跑的 agy 会话（newStorageCtx 经 occupancy 和托管目录的 host.sock 收进来的）
 	brainRoot := joinPath(e.agy, "brain")
 	convRoot := joinPath(e.agy, "conversations")
 	subagents := agystore.SubagentSessionIDs(e.agy)

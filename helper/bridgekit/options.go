@@ -29,7 +29,7 @@ type Options struct {
 	UsageQuery     func(ctx context.Context, home string) (json.RawMessage, error)
 }
 
-// ParseFlags 解析 agy-bridge 与 codex-bridge 共用的命令行参数。
+// ParseFlags 解析 agy、codex 桥接共用的启动参数：host-run 把 -- 之后的参数原样交给进程内的桥接（helper/main.go 的 runHostDaemon）。
 func ParseFlags(args []string) Options {
 	var o Options
 	for i := 0; i < len(args); i++ {

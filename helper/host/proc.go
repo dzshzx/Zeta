@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -160,14 +161,21 @@ func (b *bridgeChild) Wait() int {
 func (b *bridgeChild) Terminate() { b.cancel() }
 func (b *bridgeChild) Kill()      { b.cancel(); _ = b.stdinW.Close() }
 
-// checkDirError 用于在启动前验证工作目录可进入。
+// ErrNoWorkDir 表示工作目录进不去：不存在、不是目录或没有进入权限。Manager.Start 在起 host-run 之前查，
+// 返回的错误包着它，对话（helper/conv）据此给出「去哪改工作目录」的提示，而不是笼统的启动失败。
+var ErrNoWorkDir = errors.New("进不去工作目录")
+
+// checkWorkDir 检查 cwd 能不能进入（同 chdir 的要求：是目录、当前用户有搜索权限），进不去时返回包着 ErrNoWorkDir 的错误。
 func checkWorkDir(cwd string) error {
 	fi, err := os.Stat(cwd)
-	if err != nil {
-		return err
+	if err == nil && !fi.IsDir() {
+		err = errors.New("不是目录")
 	}
-	if !fi.IsDir() {
-		return errors.New("工作目录不是目录：" + cwd)
+	if err == nil {
+		err = syscall.Access(cwd, 1) // X_OK
+	}
+	if err != nil {
+		return fmt.Errorf("%w %s: %w", ErrNoWorkDir, cwd, err)
 	}
 	return nil
 }

@@ -35,7 +35,7 @@ internal fun <T> withTestDir(prefix: String, block: (File) -> T): T {
 
 /**
  * 测试收尾：结束用着 [dirs] 的进程，等它们都退出了再删这些目录。「用着」是当前目录或任一环境变量的值在这些目录里：经 [HostTesting.builder] 起的进程的
- * HOME、核心的 ZETA_CORE_DIR 都算，子进程和 setsid 甩出去的进程都继承环境，所以不用登记。 不等就删时，还在跑的进程（托管脚本的收尾、假 Claude
+ * HOME、核心的 ZETA_CORE_DIR 都算，子进程和 setsid 甩出去的进程都继承环境，所以不用登记。 不等就删时，还在跑的进程（host-run 的收尾、假 Claude
  * 退出前的清理）会和删除同时改目录，deleteRecursively 遍历到一半 目录没了就抛 AssertionError。结束后每 10 毫秒再查一次，期间新 fork 出来的也结束；最多等
  * 60 秒，只防卡死，到点还有就失败。 只看比这个测试进程晚起的进程：别的进程不会用着测试新建的临时目录，也省得去读它们的环境。
  */

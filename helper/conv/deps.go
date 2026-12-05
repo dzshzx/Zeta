@@ -22,7 +22,7 @@ type Deps struct {
 	// SessionHarness 认已有会话属于哪个工具（返回工具名）：有会话记录 file 时按记录认，没有时按会话号 session；
 	// 可以是 nil，那时按默认的工具
 	SessionHarness func(session, file string) string
-	// HostOutput 是托管标识 key 的进程的输出日志（zeta_host.sh 的 out.jsonl）；可以是 nil
+	// HostOutput 是托管标识 key 的进程的输出日志（托管目录里 host-run 写的 out.jsonl）；可以是 nil
 	HostOutput func(key string) string
 	// History 读一段会话历史（最新一页，或往上翻时更早的一页）。
 	History func(HistoryRequest) (HistoryResult, error)
@@ -139,12 +139,12 @@ type Link interface {
 
 // Events 是托管连接交回的事件。
 type Events struct {
-	Attached func(Attached)    // 托管脚本接上了：第一个事件，之后才有输出行
+	Attached func(Attached)    // 接上托管进程了：第一个事件，之后才有输出行
 	Line     func(line []byte) // Claude Code 输出的一行
 	Exit     func(Exit)        // 连接到此为止（只来一次）
 }
 
-// Attached 是托管脚本接上时报的（zeta_attached）：接上的托管标识、接下来第一行在输出日志里的行号（从 1 起），
+// Attached 是接上托管进程时报的（host-run 在 host.sock 上回的 attached 帧，见 host.Attached）：接上的托管标识、接下来第一行在输出日志里的行号（从 1 起），
 // 和是不是没起新进程、接上了本包已在跑这个会话的进程。
 type Attached struct {
 	Key    string
@@ -161,7 +161,7 @@ type Exit struct {
 
 const (
 	reasonReleased      = "released"       // 终端里接回去了，zeta-helper 让出会话时结束了这边的进程
-	reasonHeldElsewhere = "held_elsewhere" // 要接着的会话正被 Zeta 之外的 Claude Code 占着，托管脚本没起进程
+	reasonHeldElsewhere = "held_elsewhere" // 要接着的会话正被本包之外的进程占着，host.Manager.Start 没起进程
 )
 
 // now 是现在的时刻（毫秒）。

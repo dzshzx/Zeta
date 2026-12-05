@@ -227,7 +227,7 @@ func (e *env) deskRelease(w io.Writer, id string) bool {
 
 // runResume 在这个窗口里接着会话：经用户的交互 shell 跑 claude，shell 里给 claude 定义的函数（比如选账号）照常生效。
 // settings 不空时（切换记录指着中转，见 accounts.Settings）带上 --settings，交互 shell 的环境里自己配了 ANTHROPIC_BASE_URL 时
-// 不带（同 zeta_host.sh）；shell 函数也带了同一份时，同一个文件给两次照样能用（Claude Code 2.1.330 实测）。
+// 不带（同 host-run，helper/host/env.go 的 parseLaunchArgs）；shell 函数也带了同一份时，同一个文件给两次照样能用（Claude Code 2.1.330 实测）。
 func runResume(w io.Writer, id, cwd, settings string) {
 	shell := os.Getenv("SHELL")
 	if shell == "" {

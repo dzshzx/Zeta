@@ -50,7 +50,7 @@ func lastTurn(t *testing.T, c *Conversation) usage.Turn {
 	return turns[len(turns)-1]
 }
 
-// resumeOneTurn 打开会话 s1（记录见 costStateRecord），发一条消息起进程，托管脚本报 attached 后跑完一轮，返回这一轮的用量。
+// resumeOneTurn 打开会话 s1（记录见 costStateRecord），发一条消息起进程，接上托管进程（attached）后跑完一轮，返回这一轮的用量。
 // 托管输出日志都是 log。
 func resumeOneTurn(t *testing.T, log string, attached Attached, final string) usage.Turn {
 	t.Helper()

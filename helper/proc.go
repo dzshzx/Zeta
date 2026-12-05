@@ -6,8 +6,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 // 进程信息，都从 /proc 读。
@@ -47,68 +45,6 @@ func procArgv(pid int) ([][]byte, bool) {
 		return nil, false
 	}
 	return bytes.Split(data, []byte{0}), true
-}
-
-// sessionArgv：进程 pid 是活着的会话进程（Claude Code 或别的工具的，harness.ownsProcess）时返回它的命令行；没有 pid（0 也算没有）、进程不在了、pid 被别的进程复用了时 ok 为假。
-// 命令行读出来是空的、进程又还在（procExecing）时也算活着，argv 为 nil：托管脚本起工具进程的那一下（包了一层时还有里面那次）
-// 正好碰上 hosts、存储页时，不能把正在用的托管目录当成没人用删掉。
-func sessionArgv(pid int, known bool) ([][]byte, bool) {
-	if !known || pid == 0 {
-		return nil, false
-	}
-	argv, ok := procArgv(pid)
-	if !ok {
-		return nil, false
-	}
-	if len(argv) == 1 && len(argv[0]) == 0 {
-		return nil, procExecing(pid)
-	}
-	for _, h := range harnesses {
-		if h.ownsProcess(argv) {
-			return argv, true
-		}
-	}
-	return nil, false
-}
-
-// isAgyArgv 识别活着的 agy 会话进程（交互式 agy、agy acp，或 zeta-helper agy-bridge），排除短命令与 -p 单次调用。
-func isAgyArgv(argv [][]byte) bool {
-	var clean []string
-	for _, a := range argv {
-		if len(a) > 0 {
-			clean = append(clean, decodeString(a))
-		}
-	}
-	return agystore.IsAgySessionCmdline(clean)
-}
-
-// procExecing：命令行读出来是空的进程 pid 还不能算结束了。进程 exec 时内核先换上新的内存、再设参数区，
-// 这中间读 /proc/<pid>/cmdline 是空的（平时约 0.1 毫秒，负载高或程序文件读得慢时更长）；僵尸（Z、X）和内核线程的命令行也是空的，它们不算。
-// 退出途中内存已经放掉、还没成僵尸的那一下也算还在：下一次再看就认得它结束了。
-func procExecing(pid int) bool {
-	return statExecing(procStatFields(pid))
-}
-
-// statExecing 是 procExecing 对 procStatFields 读出的字段的判断：在跑、不是僵尸也不是内核线程。
-func statExecing(fields []string) bool {
-	if len(fields) < 7 {
-		return false
-	}
-	if s := fields[0]; s == "Z" || s == "X" {
-		return false
-	}
-	kthread, ok := statKthread(fields)
-	return ok && !kthread
-}
-
-// statKthread：procStatFields 读出的这个进程是不是内核线程（flags 带 PF_KTHREAD）；读不出 flags 时 ok 为假。
-func statKthread(fields []string) (kthread, ok bool) {
-	const pfKthread = 0x00200000
-	if len(fields) < 7 {
-		return false, false
-	}
-	flags, err := strconv.ParseUint(fields[6], 10, 64)
-	return flags&pfKthread != 0, err == nil
 }
 
 // procStarted 是进程启动的时刻（秒，Unix 时间）；进程不在了时 ok 为假。

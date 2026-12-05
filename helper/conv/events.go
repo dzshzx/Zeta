@@ -837,7 +837,7 @@ func controlSuccess(requestID string, response any) []byte {
 	return b
 }
 
-// attached：托管脚本接上了（连接上的第一个事件，输出行都在它后面）。接上的进程之前已有输出时（接上本包已在跑的进程、
+// attached：接上托管进程了（连接上的第一个事件，输出行都在它后面）。接上的进程之前已有输出时（接上本包已在跑的进程、
 // 重新打开对话接回后台进程），用量基线是它输出日志里接上那一行之前最后一个 result 的累计；接上的是已在跑的进程、
 // 它却还一轮没跑完时，起进程前读的基线不是它的，算不知道。
 func (c *Conversation) attached(p *process, a Attached) {

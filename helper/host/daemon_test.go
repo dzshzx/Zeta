@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -537,7 +539,7 @@ func TestDaemonStderrArchive(t *testing.T) {
 }
 
 func TestDaemonInProcessBridge(t *testing.T) {
-	mgr, _ := setupDaemonTest(t, true)
+	mgr, home := setupDaemonTest(t, true)
 	cwd := t.TempDir()
 
 	s, err := mgr.Start(StartOptions{
@@ -553,6 +555,19 @@ func TestDaemonInProcessBridge(t *testing.T) {
 	initLine, ok := waitEvent(t, s.Events()).(Line)
 	if !ok || !strings.Contains(string(initLine.Data), `"agy-sess-1"`) {
 		t.Fatalf("未收到桥接 init: %#v", initLine)
+	}
+	// 桥接跑在 host-run 进程里，按进程认托管目录（occupancy.HostDirOf、agyacct 的进程归属）读的是它启动时的环境，
+	// 所以 ZETA_HOST 必须在起 host-run 时就带上，进程里再 Setenv 在 /proc/<pid>/environ 里看不到。
+	meta, err := ReadMeta(HostDir(home, testName, "agy1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	environ, err := os.ReadFile(fmt.Sprintf("/proc/%d/environ", meta.PID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(strings.Split(string(environ), "\x00"), "ZETA_HOST="+testName+"/agy1") {
+		t.Fatalf("host-run 进程 %d 启动时的环境里没有 ZETA_HOST", meta.PID)
 	}
 
 	s.Send([]byte(`{"hello":"bridge"}`))
@@ -615,5 +630,21 @@ func TestEnvAndLaunchRules(t *testing.T) {
 	writeFile(t, locFile, "LANG=zh_CN.UTF-8\n", 0o644)
 	if got := resolveHostLang("", locFile, installed); got != "zh_CN.UTF-8" {
 		t.Fatalf("应从 default locale 读取，实际: %s", got)
+	}
+}
+
+// 工作目录进不去时不起 host-run，返回的错误包着 ErrNoWorkDir（对话据此给出改工作目录的提示）。
+func TestStartRejectsUnenterableWorkDir(t *testing.T) {
+	mgr, home := setupDaemonTest(t, true)
+	file := filepath.Join(home, "plain-file")
+	writeFile(t, file, "x", 0o644)
+	for _, cwd := range []string{filepath.Join(home, "missing"), file} {
+		_, err := mgr.Start(StartOptions{Key: "nowd", Cwd: cwd})
+		if !errors.Is(err, ErrNoWorkDir) {
+			t.Fatalf("%s: 期望 ErrNoWorkDir，得到 %v", cwd, err)
+		}
+		if _, statErr := os.Stat(HostDir(home, testName, "nowd")); !os.IsNotExist(statErr) {
+			t.Fatalf("%s: 不该建托管目录：%v", cwd, statErr)
+		}
 	}
 }

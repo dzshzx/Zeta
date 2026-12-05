@@ -12,7 +12,7 @@ import (
 var selfStart = procStartTime(os.Getpid())
 
 // cleanupDirProcesses 结束所有当前目录或任一环境变量指向 dirs 的晚起进程，并等它们退出。
-// SSH 命令经 zeta_host.sh 等 setsid 甩出去的后台进程（如假 Claude、看门狗、zeta-stop）不会随 SSH 断开退出，
+// SSH 命令起的核心和它用 setsid 起的 host-run（helper/host 的 spawnDaemon）连同子进程（如假 Claude）不会随 SSH 断开退出，
 // 在 t.TempDir() 删除前把它们清掉，避免后台写文件与 os.RemoveAll 并发报 directory not empty。
 func cleanupDirProcesses(t testing.TB, dirs ...string) {
 	t.Helper()

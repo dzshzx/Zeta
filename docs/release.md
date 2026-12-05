@@ -265,7 +265,7 @@ android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity 
   PowerShell 5.1 读不带 BOM 的文件按系统代码页解码，中文路径会乱），用
   `powershell.exe -NoProfile -ExecutionPolicy Bypass -File` 起，控制台窗口由起进程时的 `CREATE_NO_WINDOW` 免掉；
   不用 `-EncodedCommand`、`-WindowStyle Hidden`：有的杀毒软件（实测卡巴斯基）把「隐藏窗口加编码命令」当恶意脚本
-  拒绝起进程，还会把之后起的进程全拦下。对话的 Claude Code 进程在远程主机上由托管脚本管着，不受影响，重开后照常接上。
+  拒绝起进程，还会把之后起的进程全拦下。对话的 Claude Code 进程在远程主机上由 host-run 托管，不受影响，重开后照常接上。
 
 ## 出错后怎么办
 

@@ -85,8 +85,8 @@ func CurrentRelay(home string) string {
 // Settings 是起 claude 时要带的 --settings 文件（切换记录指着中转时那份设置，不带时 Claude Code 当成没登录）；不该带时为空。
 // 起对话进程前调。规则在 claude-switch 的 account.Launch 里，终端经 claude-switch settings 用的是同一份。
 //
-// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由托管脚本和
-// tmux 窗口自己看（zeta_host.sh、desk.go 的 runResume）。
+// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由 host-run 和
+// tmux 窗口自己看（helper/host/env.go 的 parseLaunchArgs、desk.go 的 runResume）。
 func Settings(home string) string {
 	return account.Launch{}.Settings(home)
 }
@@ -96,7 +96,7 @@ func selectedRelay(home string) string {
 	return account.Launch{}.Target(home)
 }
 
-// effectiveRelay 和新对话启动一样：先看用户设置，再看登录 shell 传给托管脚本的环境。
+// effectiveRelay 和新对话启动一样：先看用户设置，再看登录 shell 传给 host-run 的环境（helper/host 的 buildSpawnCmd 经登录 shell 起它）。
 // 只取退出状态，不读取 shell 输出或地址；探测失败时不猜该改哪份配置。
 func effectiveRelay(ctx context.Context, home string) (string, error) {
 	name := selectedRelay(home)

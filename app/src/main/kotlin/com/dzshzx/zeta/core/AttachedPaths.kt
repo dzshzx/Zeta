@@ -160,11 +160,8 @@ enum class PathKind {
     Unknown,
 }
 
-/** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）：起进程前拦下时和托管进程报出来时给用户的话。 */
+/** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）时给用户的话。 */
 object CwdProblem {
-    /** 托管进程（host-run）进不去工作目录时在错误输出里写的开头。 */
-    const val MARK = "zeta: 进不去工作目录"
-
     /** 进不去时聊天页上的提示：说清 Claude Code 没启动、是哪台上的哪个目录、去哪改。 */
     fun notice(hub: ConversationHub, backend: String, cwd: String): String =
         if (backend == Backends.LOCAL) Strings.coreCwdNoticeLocal(cwd)

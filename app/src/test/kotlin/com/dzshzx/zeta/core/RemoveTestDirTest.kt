@@ -37,7 +37,7 @@ class RemoveTestDirTest {
 
     @Test
     fun processesWithThisHomeAndTheirChildrenEndBeforeTheDirectoryGoes() {
-        // 一边在目录里不停建、删子目录（同托管脚本收尾时删托管目录），一边在后台留一个子进程
+        // 一边在目录里不停建、删子目录（同 host-run 收尾时删托管目录），一边在后台留一个子进程
         val parent =
             start(
                 HostTesting.builder(

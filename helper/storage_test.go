@@ -246,7 +246,7 @@ func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/pid", strconv.Itoa(legacyPid)+"\n")
 	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl", "x")
 	writeFile(t, e.home+"/.cache/zeta/hosts/dead-host/out.jsonl", "x")
-	writeFile(t, e.home+"/.cache/zeta-dev/hosts/other/pid", strconv.Itoa(finishedPid)+"\n")
+	writeFile(t, e.home+"/.cache/zeta-dev/hosts/other/meta.json", fmt.Sprintf(`{"pid":%d,"harness":"claude"}`+"\n", finishedPid))
 
 	writeFile(t, project+"/"+storageKeptID+".jsonl",
 		fmt.Sprintf(`{"type":"user","message":{"content":"[Attached file: %s/.cache/zeta/files/abcd1234/pic.png]"}}`+"\n", e.home))
@@ -278,7 +278,7 @@ func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 	assertPathExists(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl")
 	assertPathExists(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl")
 	assertPathMissing(t, e.home+"/.cache/zeta/hosts/dead-host")
-	assertPathExists(t, e.home+"/.cache/zeta-dev/hosts/other/pid")
+	assertPathExists(t, e.home+"/.cache/zeta-dev/hosts/other/meta.json")
 
 	assertCleanRemoved(t, e, "zeta-files", []string{storageKeptID}, 1)
 	assertPathExists(t, e.home+"/.cache/zeta/files/abcd1234/pic.png")

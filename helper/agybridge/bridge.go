@@ -273,7 +273,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 	opts.Options = opts.Options.WithDefaults()
 	agyDir := agystore.Dir(opts.Home)
 	if _, ok := zetaModeToACP(opts.PermissionMode); !ok {
-		_, _ = io.WriteString(stderr, "agy-bridge: unknown permission mode: "+opts.PermissionMode+"; using the settings default\n")
+		_, _ = io.WriteString(stderr, "agybridge: unknown permission mode: "+opts.PermissionMode+"; using the settings default\n")
 		opts.PermissionMode = ""
 	}
 	b := &bridge{
@@ -290,7 +290,7 @@ func RunWithOptions(ctx context.Context, opts RunOptions, stdin io.Reader, stdou
 		commandsReady: make(chan struct{}, 1),
 	}
 	if err := b.start(); err != nil {
-		_, _ = io.WriteString(stderr, "agy-bridge: "+err.Error()+"\n")
+		_, _ = io.WriteString(stderr, "agybridge: "+err.Error()+"\n")
 		return 1
 	}
 	defer b.shutdown()

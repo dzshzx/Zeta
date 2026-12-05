@@ -13,8 +13,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/host"
 )
 
-// 整条链路：客户端经 serve 发 conv.*，核心起 zeta_host.sh，托管脚本起按剧本回话的假 Claude（tools/fake-claude），
-// 回答一路推回客户端。用测试版的目录名（zeta-dev）：只有它的托管脚本认假 Claude 的剧本。
+// 整条链路：客户端经 serve 发 conv.*，核心起 host-run，host-run 起按剧本回话的假 Claude（tools/fake-claude），
+// 回答一路推回客户端。用测试版的目录名（zeta-dev）：只有测试版的 host-run 认假 Claude 的剧本（helper/host/env.go 的 resolveClaudeLaunch）。
 func TestConversationThroughCore(t *testing.T) {
 	for _, tool := range []string{"jq", "bash"} {
 		if _, err := exec.LookPath(tool); err != nil {
@@ -91,7 +91,7 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 }
 
-// fakeClaudeIn 把假 Claude 和剧本放到测试版的目录里（tools/fake-claude），返回它的目录；测试版的托管脚本看到剧本就起它。
+// fakeClaudeIn 把假 Claude 和剧本放到测试版的目录里（tools/fake-claude），返回它的目录；测试版的 host-run 看到剧本就起它。
 func fakeClaudeIn(t *testing.T, e *env, scenario string) string {
 	t.Helper()
 	fake := e.home + "/.config/zeta-dev/fake-claude"

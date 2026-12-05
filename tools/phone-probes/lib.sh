@@ -140,7 +140,7 @@ reap_marked() {
   android "for f in \$(grep -lE '$1' $ROOTFS/home/$ZETA_LINUX_USER/.claude/projects/*/*.jsonl 2>/dev/null); do
     id=\${f##*/}; id=\${id%.jsonl}
     for o in \$(grep -l \"\$id\" $HOSTS/*/out.jsonl 2>/dev/null); do
-      d=\${o%/out.jsonl}; p=\$(cat \$d/pid 2>/dev/null)
+      d=\${o%/out.jsonl}; p=\$(sed -n 's/.*\"pid\":\([0-9][0-9]*\).*/\1/p' \$d/meta.json 2>/dev/null)
       if [ -n \"\$p\" ] && kill \$p 2>/dev/null; then
         n=0; while kill -0 \$p 2>/dev/null && [ \$n -lt 50 ]; do sleep 0.1; n=\$((n + 1)); done
         kill -9 \$p 2>/dev/null
