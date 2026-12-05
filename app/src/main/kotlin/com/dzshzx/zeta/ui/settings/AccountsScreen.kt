@@ -10,8 +10,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -149,7 +152,9 @@ internal fun AccountsScreen(
     var confirming by remember { mutableStateOf<ClaudeAccount?>(null) }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
     var switchingRelay by remember { mutableStateOf<ClaudeRelay?>(null) }
-    var editing by remember { mutableStateOf<RelayEdit?>(null) }
+    var nextOpenId by rememberSaveable { mutableIntStateOf(0) }
+    var editing by
+        rememberSaveable(stateSaver = OpenTargetSaver) { mutableStateOf<OpenTarget?>(null) }
     LaunchedEffect(harness) {
         service.refresh()
         quota.refresh()
@@ -214,7 +219,7 @@ internal fun AccountsScreen(
                 RelaysGroup(
                     service = service,
                     onSwitch = { switchingRelay = it },
-                    onEdit = { editing = RelayEdit(it) },
+                    onEdit = { editing = OpenTarget(++nextOpenId, it?.name) },
                 )
             }
             service.problem?.let { problem ->
@@ -231,8 +236,17 @@ internal fun AccountsScreen(
                 onBack = { adding = false },
             )
         }
-        SlideInPage(editing, onBack = { editing = null }) {
-            RelayScreen(service = service, original = it.relay, onBack = { editing = null })
+        SlideInPage(editing, onBack = { editing = null }) { target ->
+            key(target.openId) {
+                RelayScreen(
+                    service = service,
+                    original =
+                        target.id?.let { name ->
+                            service.state?.relays?.firstOrNull { it.name == name }
+                        },
+                    onBack = { editing = null },
+                )
+            }
         }
     }
     BackHandler(enabled = adding) {
@@ -419,9 +433,6 @@ private fun AccountRow(
         valueColor = statusTextColor(StatusTone.Error),
     )
 }
-
-/** 打开着的中转编辑页：[relay] 为 null 是添加。 */
-private class RelayEdit(val relay: ClaudeRelay?)
 
 /** 中转：每行名字、地址（有默认模型时附上），在用的标“当前”；点行切换过去，右边的按钮进编辑页；最后是添加中转。 */
 @Composable

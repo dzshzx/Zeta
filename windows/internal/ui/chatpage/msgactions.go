@@ -205,7 +205,7 @@ func reattach(list []items.Image, load func(file, ref string, maxEdge int) ([]by
 
 // beginEdit 开始编辑一条消息（later 是它之后还有几轮）：输入栏里原有的收起来，换成这条的字、附件路径和图（图在后台取回）。
 func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
-	if !p.canRewind() {
+	if !p.canRewind() || (p.acts.editing != nil && p.acts.editing.submitting) {
 		return
 	}
 	x := &p.acts
@@ -230,10 +230,10 @@ func (a *Page) beginEdit(p *chatPane, user items.Item, later int) {
 	})
 }
 
-// cancelEdit 不编辑了：输入栏放回开始编辑前的样子。
+// cancelEdit 不编辑了：输入栏放回开始编辑前的样子；正在提交改写期间不可取消。
 func (p *chatPane) cancelEdit() {
 	x := &p.acts
-	if x.editing == nil {
+	if x.editing == nil || x.editing.submitting {
 		return
 	}
 	saved := x.editing.saved
@@ -290,7 +290,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 	if r == nil {
 		return
 	}
-	if !p.find.open {
+	if !p.find.open && !r.submitting {
 		c.OnWindowShortcut(0, ui.KeyEscape, p.cancelEdit)
 	}
 	k := widget.Of(c)
@@ -304,7 +304,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 			}
 			ui.Text(c, hint).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0).
 				Margin(0, 0, 0, 2)
-			widget.FlatButton(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD).OnClick(p.cancelEdit)
+			widget.FlatButton(c, widget.IconClose, locales.MessageCancelEdit(), widget.FlatMD, widget.FlatIconMD).Disabled(r.submitting).OnClick(p.cancelEdit)
 		})
 	})
 }

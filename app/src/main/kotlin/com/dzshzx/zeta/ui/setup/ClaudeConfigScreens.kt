@@ -161,7 +161,7 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         scope.runConfig(op) { res ->
             activeOps.remove(opId)
             res.onSuccess {
-                    if (ticket == latest) value = it
+                    if (ticket == latest) value = it else reload()
                     done()
                 }
                 .onFailure {
