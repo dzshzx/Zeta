@@ -241,15 +241,6 @@ func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
 	return byID
 }
 
-// SessionIDs 返回所有顶层、非空 agy 会话的 id 集合。
-func SessionIDs(agyDir string) map[string]bool {
-	ids := map[string]bool{}
-	for _, c := range listCandidates(agyDir, readDBRows(agyDir)) {
-		ids[c.id] = true
-	}
-	return ids
-}
-
 // candidate 是一个顶层、非空且 transcript.jsonl 已落盘的 agy 会话，mod 为该文件的修改时间。
 type candidate struct {
 	id  string
@@ -656,12 +647,6 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 	deleteSQLiteSummaries(agyDir, allIDs)
 	invalidateDBCache(agyDir)
 	return hadBrain, nil
-}
-
-// IsSubagentSession 报告 id 是否是某个父会话的子代理会话。
-func IsSubagentSession(agyDir, id string) bool {
-	row, ok := readDBRows(agyDir)[id]
-	return ok && row.ParentID != ""
 }
 
 // SubagentSessionIDs 返回 agyDir 下所有子代理会话的 id 集合。

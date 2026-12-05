@@ -175,9 +175,6 @@ internal object HubChatDecoder {
         )
     }
 
-    fun decodeBackgroundList(array: JsonArray?): List<HubBackgroundInfo> =
-        array.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::decodeBackgroundInfo)
-
     private fun decodeConvState(
         obj: JsonObject,
         composer: JsonObject?,

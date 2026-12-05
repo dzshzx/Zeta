@@ -86,7 +86,7 @@ func deskTitle(title, id string) string {
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
 // deskOpen 给会话 id 在 tmux 会话 zeta 里开窗口，已经有就不动；给出窗口 id，这台机器没有 tmux 时是 nil。
-// 窗口名先是会话 id 的前 8 位，desk 读到标题后改。核心的 sessions.desk_open
+// 窗口名先是会话 id 的前 8 位，desk 读到标题后改。
 // 和对话起进程时（conv.Deps.Desk，见 newConversations）都用它。
 func deskOpen(e *env, id, cwd string) (*string, error) {
 	if !tmuxPresent() {
@@ -112,7 +112,7 @@ func deskOpen(e *env, id, cwd string) (*string, error) {
 }
 
 // deskClose 关掉这些会话在 tmux 会话 zeta 里的窗口，给出关了几个；没有 tmux、没有窗口时是 0。
-// 核心的 sessions.delete、sessions.archive、sessions.desk_close 都用它。
+// 核心的 sessions.delete、sessions.archive 都用它。
 func deskClose(ids []string) int {
 	windows := deskWindows()
 	closed := 0

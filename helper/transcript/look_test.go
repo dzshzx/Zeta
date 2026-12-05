@@ -132,7 +132,7 @@ func TestReducerFillsStepLook(t *testing.T) {
 		t.Errorf("详情不该随步骤下发，文件内容只在 input 和改文件的对比（patch）里各出现一次：%s", b)
 	}
 
-	r.ApplyShell("<bash-input>git status</bash-input>")
+	r.ApplyShellAt("<bash-input>git status</bash-input>", 0)
 	shell := r.Items[len(r.Items)-1].Steps[0]
 	if shell.Title != "! git status" || shell.Icon != IconTerminal {
 		t.Errorf("! 命令的样子 = %+v", shell.Look)

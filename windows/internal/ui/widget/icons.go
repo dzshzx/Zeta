@@ -33,7 +33,6 @@ var (
 	IconSettings  = icon("settings")
 	IconAdd       = icon("add")
 	IconForward   = icon("chevron-forward") // 行尾的箭头
-	IconExpand    = icon("expand-more")     // 下拉
 	IconOK        = icon("ok")
 	IconDelete    = icon("delete")
 	IconRefresh   = icon("refresh")
@@ -48,7 +47,6 @@ var (
 	IconFavorites = icon("favorites")
 	IconLink      = icon("link")
 	IconPin       = icon("pin")
-	IconUnfold    = icon("unfold")   // 下拉值旁边的上下箭头（照 COUI 下拉行的样子画的）
 	IconTheme     = icon("theme")    // 设置里的外观
 	IconDownload  = icon("download") // 看大图的保存
 )
@@ -80,7 +78,6 @@ var (
 	IconServer        = icon("server")
 	IconWarning       = icon("warning")
 	IconClock         = icon("clock")
-	IconCheckbox      = icon("checkbox-blank")
 	IconInfo          = icon("info")           // 设置里的版本
 	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口（同 ZetaIcons.kt 的 Archive）
 	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
@@ -103,7 +100,6 @@ var (
 	IconShieldPlan    = icon("shield-p") // 计划模式
 	IconShieldAuto    = icon("shield-a") // 自动判断
 	IconShieldBypass  = icon("shield-alert")
-	IconShieldCheck   = icon("shield-check")
 )
 
 // gauges 是思考强度的表盘，按 steps、level 记着，画过的不再画。

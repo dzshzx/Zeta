@@ -71,12 +71,7 @@ class AttachedPathsTest {
                 "[Attached file: @\"/etc/hostname\"]\n\n看看这些",
             text,
         )
-        assertEquals(files to "看看这些", splitAttachedFiles(text))
-        assertEquals(
-            listOf("@/x/") to "",
-            splitAttachedFiles(withAttachedFiles("", listOf("@/x/"))),
-        )
-        assertEquals(emptyList<String>() to "[Attached 不是附件", splitAttachedFiles("[Attached 不是附件"))
+        assertEquals("[Attached folder: @\"/x\"]", withAttachedFiles("", listOf("@/x/")))
     }
 
     @Test

@@ -544,7 +544,7 @@ func editMarks(e *env, path string, edit func(marks map[string]string)) error {
 
 // renameSession 给会话记录 path 改名：标题照 sessionproto.CleanTitle（空白压成一个空格、最多 200 字），追加一行 custom-title
 // （与 Claude Code 自己的 /rename 写的一样，紧凑的 JSON），文件末尾没有换行时先补一个。返回实际写下的标题。
-// 核心的 conv.title、sessions.rename 都用它。
+// 核心的 sessions.rename 用它。
 func renameSession(path, title string) (string, error) {
 	title = sessionproto.CleanTitle(title)
 	if title == "" {

@@ -51,7 +51,7 @@ class TurnAlertsTest {
     private fun text(n: Notification?): String? = notificationText(n)
 
     private fun conversation(hub: ConversationHub, title: String) =
-        Conversation(hub, "/workspace/claude", sessionId = null, title = title, historyFile = null)
+        Conversation(hub, "/workspace/claude", sessionId = null, title = title)
 
     /** Claude Code 要批准一次 Bash（核心推来的样子）。 */
     private fun bash(id: String) = bashPermissionRequest(id)
@@ -110,7 +110,6 @@ class TurnAlertsTest {
                 "/workspace/claude",
                 sessionId = null,
                 title = "别的",
-                historyFile = null,
             )
         hub.alerts.turnFinished(other, stopped = false)
         assertEquals(listOf("已完成"), alerts())

@@ -20,7 +20,7 @@ func TestCoreAPIThroughServe(t *testing.T) {
 	cl := coreapi.New(s)
 
 	d, err := cl.SetDefaultEffort(ctx, "claude-opus-5-5", "max")
-	if err != nil || d.EffortOf("claude-opus-5-5") != "max" {
+	if err != nil || len(d.Efforts) != 1 || d.Efforts[0] != (coreapi.ModelEffort{Model: "claude-opus-5-5", Level: "max"}) {
 		t.Fatalf("effort %+v %v", d, err)
 	}
 	if d, err := cl.SetDefaultPermissionMode(ctx, "bypassPermissions"); err != nil || d.PermissionMode != "bypassPermissions" {

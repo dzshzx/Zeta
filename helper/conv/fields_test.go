@@ -239,14 +239,14 @@ func (r *renamer) rename(file, title string) (string, error) {
 	return "写下的" + title, nil
 }
 
-// conv.title：写会话记录、换标题、请开着的 Claude Code 也改名；之后自动起标题不再覆盖它。还没有会话号时答出错。
+// sessions.rename：写会话记录、换标题、请开着的 Claude Code 也改名；之后自动起标题不再覆盖它。还没有会话号时答出错。
 func TestRenameKeepsUserTitle(t *testing.T) {
 	h := newHarness(t)
 	names := &renamer{}
 	h.m.deps.Rename = names.rename
 	h.m.deps.SessionFile = func(session string) string { return "/p/" + session + ".jsonl" }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "options": map[string]any{"auto_title": true}})
-	if _, err := h.m.Request(1, "conv.title", []byte(`{"conv":"a","title":"早了"}`)); !errors.Is(err, errRenameNoSession) {
+	if _, err := h.conv(1, "a").rename("早了"); !errors.Is(err, errRenameNoSession) {
 		t.Fatalf("没有会话号时改名：%v", err)
 	}
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "帮我写一个排序函数，要稳定排序"})
@@ -256,7 +256,9 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 	h.feed(c, l, resultOK)
 	_, titleID := lastRequest(t, l, "generate_session_title")
 
-	h.call(1, "conv.title", map[string]any{"conv": "a", "title": "排序"})
+	if _, handled, err := h.m.RenameSession("s1", "排序"); !handled || err != nil {
+		t.Fatalf("RenameSession: handled=%v err=%v", handled, err)
+	}
 	h.settle(c)
 	if !reflect.DeepEqual(names.calls, []string{"/p/s1.jsonl=排序"}) || h.state(1, "title") != "写下的排序" {
 		t.Fatalf("改名：%v，标题 %v", names.calls, h.state(1, "title"))
@@ -276,7 +278,7 @@ func TestRenameKeepsUserTitle(t *testing.T) {
 
 	// 写不成：标题不变，答出错
 	names.fail = errors.New("写不进")
-	if _, err := h.m.Request(1, "conv.title", []byte(`{"conv":"a","title":"另一个"}`)); err == nil {
+	if _, _, err := h.m.RenameSession("s1", "另一个"); err == nil {
 		t.Fatal("写不成也答成了")
 	}
 	h.settle(c)

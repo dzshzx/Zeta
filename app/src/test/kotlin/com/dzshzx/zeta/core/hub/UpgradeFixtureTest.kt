@@ -109,7 +109,7 @@ class UpgradeFixtureTest : ShotTest() {
         )
 
         // 草稿：新对话的那一份，和会话里带图的那一份
-        val blank = Conversation(hub, "/tmp", sessionId = null, title = "", historyFile = null)
+        val blank = Conversation(hub, "/tmp", sessionId = null, title = "")
         awaitMain { hub.drafts.of(blank).input.text.toString() == "upgrade new draft" }
         val session =
             Conversation(
@@ -117,7 +117,6 @@ class UpgradeFixtureTest : ShotTest() {
                 "/tmp",
                 sessionId = "0a7c3e5d-1b2f-4c6a-9d8e-7f6a5b4c3d2e",
                 title = "",
-                historyFile = null,
             )
         val draft = hub.drafts.of(session)
         assertEquals("upgrade session draft", draft.input.text.toString())

@@ -956,12 +956,7 @@ func ExtractSystemMessageBody(content string) (string, bool) {
 	return body, body != ""
 }
 
-// SubagentChunkEvents 将读取到的 transcript.jsonl 整行块转为子代理查看页的事件流，第一条任务输入标上 prompt:true。
-func SubagentChunkEvents(data []byte, startLine int64) ([]map[string]any, int64) {
-	return subagentChunkEvents("", "", data, startLine, nil, startLine > 0)
-}
-
-// SubagentChunkEventsWithSeed 同 SubagentChunkEvents；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
+// SubagentChunkEventsWithSeed 将读取到的 transcript.jsonl 整行块转为子代理查看页的事件流；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
 func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]map[string]any, int64) {
 	_, sid, _ := ParseTranscriptPath(path)
 	var seed callQueue

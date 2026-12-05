@@ -114,7 +114,6 @@ func TestConvRequests(t *testing.T) {
 		{"还原并编辑", "", func(v Conv) (any, error) {
 			return nil, v.RestoreCode(ctx, Restore{Target: "u1", Then: &Outgoing{Text: "换个说法"}})
 		}, "conv.restore_code", `{"conv":"w1","target":"u1","text":"换个说法"}`, nil},
-		{"改名", "", func(v Conv) (any, error) { return nil, v.SetTitle(ctx, "新名字") }, "conv.title", `{"conv":"w1","title":"新名字"}`, nil},
 		{"分支", "", func(v Conv) (any, error) { return nil, v.Fork(ctx, ForkSpec{As: "w2", Last: "b"}) },
 			"conv.fork", `{"as":"w2","conv":"w1","last":"b"}`, nil},
 		{"带设置分支", "", func(v Conv) (any, error) {

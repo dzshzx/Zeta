@@ -139,7 +139,6 @@ class HubComposerBridgeTest {
             hub = hub,
             sessionId = sessionId,
             title = "",
-            historyFile = null,
             backend = backend,
             cwd = "/tmp",
         )

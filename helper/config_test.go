@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 )
 
 // config.*：参数和 id、method 平级写在请求那一行里，结果编成 JSON 就是回复的 result。在临时 HOME 里真读写。
@@ -22,7 +24,7 @@ func configCall(t *testing.T, line string) (string, error) {
 	if err := json.Unmarshal([]byte(line), &req); err != nil {
 		t.Fatal(err)
 	}
-	result, err := handleConfig(context.Background(), req.Method, json.RawMessage(line))
+	result, err := handleConfigAt(context.Background(), claudecfg.New(userHome()), req.Method, json.RawMessage(line))
 	if err != nil {
 		return "", err
 	}

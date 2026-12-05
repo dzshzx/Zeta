@@ -25,10 +25,7 @@ func PlainTerminalText(raw string) string {
 	return strings.Join(lines, "\n")
 }
 
-// FormatElapsed：「3 秒」「2 分 05 秒」「1 小时 03 分」（源语言；按界面的语言用 FormatElapsedIn）。
-func FormatElapsed(ms int64) string { return FormatElapsedIn("", ms) }
-
-// FormatElapsedIn 同 FormatElapsed，用语言 lang 说。
+// FormatElapsedIn：「3 秒」「2 分 05 秒」「1 小时 03 分」，用语言 lang 说。
 func FormatElapsedIn(lang string, ms int64) string {
 	seconds := max(ms/1000, 0)
 	h, m, s := seconds/3600, seconds%3600/60, seconds%60

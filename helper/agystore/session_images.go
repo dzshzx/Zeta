@@ -22,12 +22,6 @@ const MediaImagePrefix = "agy-media:"
 // maxSessionImageBytes：按位置取图时一张最多这么大。
 const maxSessionImageBytes = 30 * 1024 * 1024
 
-// IsImageRef 报告 ref 是不是 agy 会话里一张图的位置：用户随消息发的（agy:）、工具结果里的（MediaImagePrefix）、
-// 图片产物（ArtifactImagePrefix）。
-func IsImageRef(ref string) bool {
-	return strings.HasPrefix(ref, "agy:") || strings.HasPrefix(ref, MediaImagePrefix) || strings.HasPrefix(ref, ArtifactImagePrefix)
-}
-
 // ReadSessionImage 按位置 ref 取 agy 会话 id 里的一张图（base64）。类型按内容认，不是图片的拒绝。
 func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error) {
 	var file string

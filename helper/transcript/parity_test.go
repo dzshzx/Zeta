@@ -66,7 +66,7 @@ func run(t *testing.T, path string) *Reducer {
 		case "notice":
 			r.AddNotice(o.Text, o.Error)
 		case "shell":
-			r.ApplyShell(o.Text)
+			r.ApplyShellAt(o.Text, 0)
 		case "finish":
 			r.FinishTurn(o.KeepRunningTools)
 		default:

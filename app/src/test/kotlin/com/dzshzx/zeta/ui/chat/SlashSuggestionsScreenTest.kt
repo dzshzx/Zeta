@@ -33,8 +33,7 @@ class SlashSuggestionsScreenTest : ShotTest() {
     private fun show(onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null) {
         val hub = Fixtures.readyHub(app)
         compose.runOnUiThread {
-            val conversation =
-                Conversation(hub, Fixtures.env.defaultCwd, "s-a", "会话", historyFile = null)
+            val conversation = Conversation(hub, Fixtures.env.defaultCwd, "s-a", "会话")
             conversation.core { it.copy(commands = commands) }
             hub.park(conversation)
             hub.openConversation("s-a")

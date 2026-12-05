@@ -722,7 +722,6 @@ class ConversationHub(val platform: HubPlatform) {
                     shown.cwd,
                     session,
                     shown.title,
-                    null,
                     backend = id,
                     harness = shown.harness,
                 )
@@ -1038,7 +1037,6 @@ class ConversationHub(val platform: HubPlatform) {
             cwd,
             sessionId = null,
             title = "",
-            historyFile = null,
             backend = backend,
             harness = defaultHarness(backend),
         )
@@ -1329,7 +1327,6 @@ class ConversationHub(val platform: HubPlatform) {
             summary.cwd.ifBlank { defaultCwd(summary.backend) },
             summary.id,
             summary.title.ifBlank { summary.shownPreview.clipChars(40) },
-            summary.file,
             backend = summary.backend,
             harness = summary.harness,
         )
@@ -1347,7 +1344,6 @@ class ConversationHub(val platform: HubPlatform) {
                 source.cwd,
                 sessionId = null,
                 title = "",
-                historyFile = null,
                 backend = source.backend,
                 fork = Conversation.Fork(source, turnItemId),
                 harness = source.harness,

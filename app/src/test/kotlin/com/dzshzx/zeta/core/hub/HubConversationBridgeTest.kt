@@ -443,7 +443,6 @@ class HubConversationBridgeTest {
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "定时巡检",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
@@ -575,7 +574,6 @@ class HubConversationBridgeTest {
                 cwd = cwd,
                 sessionId = sid,
                 title = "未开后台",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
@@ -666,7 +664,6 @@ class HubConversationBridgeTest {
                 cwd = cwd,
                 sessionId = sid,
                 title = "待答后台",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
@@ -693,7 +690,6 @@ class HubConversationBridgeTest {
                 cwd = cwd,
                 sessionId = sid,
                 title = "待停后台",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
@@ -1044,7 +1040,6 @@ class HubConversationBridgeTest {
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
@@ -1142,7 +1137,6 @@ class HubConversationBridgeTest {
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "",
-                historyFile = null,
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )

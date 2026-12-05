@@ -261,7 +261,6 @@ func TestLevelsAndFormatting(t *testing.T) {
 	} {
 		eq(t, fmt.Sprint("FormatTokens ", value), FormatTokens(value), want)
 	}
-	eq(t, "FormatExactTokens", FormatExactTokens(26852), "26,852")
 	eq(t, "FormatCost", FormatCost(0.0933242), "$0.0933")
 	eq(t, "FormatCost", FormatCost(1.5), "$1.50")
 	eq(t, "CompactNotice", CompactNotice([]byte(boundary)).String(), "上下文已压缩（压缩前 26.9K）")
@@ -281,8 +280,6 @@ func TestFixedRoundsHalfUpLikeJava(t *testing.T) {
 		eq(t, fmt.Sprint("fixed ", c.x, " ", c.places), fixed(c.x, c.places), c.want)
 	}
 	eq(t, "FormatTokens 1250", FormatTokens(1250), "1.3K")
-	eq(t, "FormatExactTokens 0", FormatExactTokens(0), "0")
-	eq(t, "FormatExactTokens 1234567", FormatExactTokens(1_234_567), "1,234,567")
 }
 
 // 压缩点：Claude Code 报的不含百分比，按百分比压到更早；关着时没有压缩点。

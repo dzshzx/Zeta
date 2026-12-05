@@ -167,7 +167,6 @@ object ScheduleRunner {
                     spec.cwd ?: defaultCwd,
                     sessionId = null,
                     title = spec.name,
-                    historyFile = null,
                     backend = backend,
                     harness = spec.harness,
                 ),
@@ -230,7 +229,6 @@ object ScheduleRunner {
                     summary.cwd.ifBlank { spec.cwd ?: hub.defaultCwd(spec.backend) },
                     summary.id,
                     named.name,
-                    summary.file,
                     backend = spec.backend,
                     harness = summary.harness,
                 )
@@ -241,7 +239,6 @@ object ScheduleRunner {
                     spec.cwd ?: hub.defaultCwd(spec.backend),
                     sessionId = null,
                     title = named.name,
-                    historyFile = null,
                     backend = spec.backend,
                     harness = spec.harness,
                 )

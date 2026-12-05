@@ -136,13 +136,7 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	}),
 }
 
-// handleConfig 处理一个 config.* 请求：params 是请求那一行（或只有参数的对象），多出的字段（id、method）不管。
-// 家目录是这个进程的 $HOME。
-func handleConfig(ctx context.Context, method string, params json.RawMessage) (any, error) {
-	return handleConfigAt(ctx, claudecfg.New(userHome()), method, params)
-}
-
-// handleConfigAt 同 handleConfig，配置在 s 那里。
+// handleConfigAt 处理一个 config.* 请求：params 是请求那一行（或只有参数的对象），多出的字段（id、method）不管，配置在 s 那里。
 func handleConfigAt(ctx context.Context, s *claudecfg.Store, method string, params json.RawMessage) (any, error) {
 	f, ok := configMethods[method]
 	if !ok {

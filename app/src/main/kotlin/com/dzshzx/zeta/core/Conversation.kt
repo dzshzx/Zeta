@@ -48,8 +48,6 @@ class Conversation(
     cwd: String,
     sessionId: String?,
     title: String,
-    /** 会话记录在主机上的路径；可省，核心按会话号自己找。 */
-    private val historyFile: String?,
     /** Claude Code 跑在哪台主机上（[Backends]）：手机里的 Debian 或某台远程主机。一个对话从头到尾都在同一台上。 */
     val backend: String = Backends.LOCAL,
     /** 从别的对话分支出来的新对话：核心那边由 conv.fork 打开。 */

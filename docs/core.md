@@ -69,7 +69,6 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `conv.drop` | `target` | 删掉这一轮和之后的（只剪不发），没剪成时恢复并提示原因 |
 | `conv.code_changes` | `target` | 把文件改回这条消息之前会动到哪些（`rewind_files` 的 dry_run，只看不改），`result` 是 `{files, insertions, deletions}`，没有可还原的为 `null` |
 | `conv.restore_code` | `target`、`drop`、`text`、`images`、`files`、`resend` | 把文件改回这条消息之前（终端 `/rewind` 的 Restore code）。还原成了再接着做：带了新消息（`text`、`images`、`files` 同 `conv.rewrite`）或 `resend` 为真（照 `target` 原样重发，同 `conv.rewrite`）时照 `conv.rewrite` 剪掉这一轮再发，剪不成同样放回 `recalled`；没带新消息、`drop` 为真时删这一轮。没还原成时不剪，带着的新消息放回 `recalled`（还没开始一轮，不推 `conv.turn`）。结果以列表里的提示告知 |
-| `conv.title` | `title` | 改名：往会话记录里追加一行 custom-title（空白压成一个空格、最多 200 字），写成了才换 `title` 并推送；进程开着时也请 Claude Code 改名（`rename_session`）。这是用户起的名字，之后不再自动起标题。还没有会话号（新对话、分支还没发过消息）时答出错 |
 | `conv.fork` | `as`、`last`、`options` | 从条目 `last` 所在那一轮之后分支：新对话由这个客户端以名字 `as` 拿着（同 `conv.open`，推整份；不带 `options` 时沿用这个客户端给原对话的），原对话不动。原对话还没有会话号、或下一轮剪不准时答出错。新对话先显示到那一轮为止的内容，标题是「分支 · 原标题」（重名时编号），发出第一条消息时 Claude Code 才从原会话复制出新会话（`--fork-session`）；从中间分支时先剪掉下一轮 |
 | `conv.quota` | | 借这个对话开着的进程问一次订阅额度（`get_usage`），`result` 是应答里的 `response` 原样（交给 `quota.usage`，见「账号与额度」）；没有进程、进程没等到应答就结束时出错，`code` 为 `errNoProcess`（客户端改把空的应答交给 `quota.usage`）。核心自己也会存额度（见「账号与额度」），这个方法只在客户端要马上刷新时用 |
 | `conv.mcp_status` | | 这个对话的 Claude Code 进程连着的 MCP 服务器（`mcp_status`，含 `--mcp-config` 传进来的），`result` 是 `{servers: [{name, status, action, can_logout, builtin, summary}]}`（`helper/conv/mcp.go` 的 `MCPStatus`），每台怎么显示由核心定，客户端照字段画：`status` 是 Claude Code 原值（`connected`、`failed`、`needs-auth`、`pending`、`disabled`），画状态点、定开关开没开；`action` 是这一行给的操作（`toggle`、`login`、`reconnect`，没有时省掉）；`can_logout` 为真时可以 `conv.mcp_logout`；`builtin` 为真是 Zeta 自己挂的（`transport` 为 `sdk`，如手机工具），放最后一组、不给操作；`summary` 是那一行的小字，已按这条连接的语言写好（出错时是 Claude Code 的原文）。不带服务器配置（请求头里可能有令牌）。还没起进程时照 `conv.prepare` 起一个。下面几个 MCP 方法同样：`agy` 对话答出错，`code` 为 `errMcpClaudeOnly`；Claude Code 答了出错时 `code` 为 `errMcpFailed`，`detail` 是原文；最多等 2 分钟 |
@@ -106,7 +105,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 ## 会话
 
-侧栏对会话的操作（改名、归档、删除、导出、按会话号查、搜索、看图、别处占用与接管、远程主机上的 tmux 窗口）都是核心的 `sessions.` 方法（`helper/sessionmethods.go`），几个客户端读写同一份，改完的结果经 `sessions.watch` 推给所有订阅的客户端，不用另外重读：改名、归档、置顶、删除做成以后核心马上推这个会话（删除推 `remove`），不等 2 秒的防抖，也不管和上次推过的同不同，两个客户端先后改同一个会话时先改的那边才收得到改回去的这一项。参数和 `id`、`method` 平级，不带 `conv`；结果在 `zeta_reply` 的 `result`。`session` 是会话号（会话记录的文件名去掉 `.jsonl`），样子不对时答出错。除订阅外都异步应答：各自做完再答，不挡同一条连接后面的请求。改名、接管、删除的会话在核心里开着对话时，核心自己经那个对话做（同 `conv.title`、`conv.handoff`、`conv.end`），客户端不用先调 `conv.*`。
+侧栏对会话的操作（改名、归档、删除、导出、按会话号查、搜索、看图、别处占用与接管、远程主机上的 tmux 窗口）都是核心的 `sessions.` 方法（`helper/sessionmethods.go`），几个客户端读写同一份，改完的结果经 `sessions.watch` 推给所有订阅的客户端，不用另外重读：改名、归档、置顶、删除做成以后核心马上推这个会话（删除推 `remove`），不等 2 秒的防抖，也不管和上次推过的同不同，两个客户端先后改同一个会话时先改的那边才收得到改回去的这一项。参数和 `id`、`method` 平级，不带 `conv`；结果在 `zeta_reply` 的 `result`。`session` 是会话号（会话记录的文件名去掉 `.jsonl`），样子不对时答出错。除订阅外都异步应答：各自做完再答，不挡同一条连接后面的请求。改名、接管、删除的会话在核心里开着对话时，核心自己经那个对话做，客户端不用先调 `conv.*`。
 
 出错时认得出的另带 `code`（常量在 `helper/sessionproto`）：`no_session`（这个会话号没有会话记录，或 `sessions.image` 给的记录已经不在：会话在别处被删了，客户端把它从列表里拿掉）、`active`（`sessions.delete` 要删的会话正在进行，见那一行）。
 
@@ -114,7 +113,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 |---|---|---|
 | `sessions.watch` | | 订阅会话列表：先推一行整份的 `zeta_sessions`，之后只推变了的几项，见「协议」 |
 | `sessions.unwatch` | | 退订会话列表，同一条连接上可以接着做别的 |
-| `sessions.rename` | `session`、`title` | 往会话记录末尾追加一行 custom-title（与 Claude Code 自己的 `/rename` 写的一样）（`sessionproto.CleanTitle`：空白压成一个空格、最多 200 字；同一个会话号在几个项目目录里都有记录时写最新的那份）。`result` 是 `{title}`：实际写下的标题。压完是空的答出错。核心里开着这个会话的对话时同 `conv.title`：对话的标题跟着变，开着的 Claude Code 也改名 |
+| `sessions.rename` | `session`、`title` | 往会话记录末尾追加一行 custom-title（与 Claude Code 自己的 `/rename` 写的一样）（`sessionproto.CleanTitle`：空白压成一个空格、最多 200 字；同一个会话号在几个项目目录里都有记录时写最新的那份）。`result` 是 `{title}`：实际写下的标题。压完是空的答出错。核心里开着这个会话的对话时，对话的标题跟着变，开着的 Claude Code 也改名 |
 | `sessions.archive` | `session`、`archived` | 归档（`archived` 为真）或取消归档（为假）：只是列表里不显示，记录不动，标记在 `~/.config/<ZETA_NAME>/archived`（顺手清掉记录已经不在的；改这个文件时持着同目录的 `archived.lock`）。归档时顺手关掉它在 tmux 会话 `zeta` 里的窗口。`result` 是 `{archived}` |
 | `sessions.pin` | `session`、`pinned` | 置顶（`pinned` 为真）或取消置顶（为假）：只是 Zeta 的标记，记录不动。标记在 `~/.config/<ZETA_NAME>/pinned`，做法同归档（一行一个会话号，顺手清掉记录已经不在的，改时持着 `pinned.lock`），所以置顶按主机、按包分开，几个客户端看到的是同一份。`zeta_sessions` 和 `sessions.lookup` 的每一项带 `pinned`；置顶的会话不在最新的 100 个里时也列出来。`result` 是 `{pinned}` |
 | `sessions.delete` | `session` | 会话正在进行时不删，答出错，`code` 为 `active`（「对话正在进行，结束后再删」）。正在进行指：核心里开着它的对话在回答、等确认或还有后台任务（`conv.activity` 的 `answering`、`waiting`、`background`）；Zeta 之外的进程占着它（列表里 `external` 为真）；本包托管、核心没接着的进程在 `~/.claude/sessions` 登记着它，状态是 busy、waiting 或 shell。不在进行时：先同 `sessions.end` 结束本包占着它的进程、等进程退出，再删掉这个会话号的会话记录（各项目目录里同名的都删），连同 Claude Code 存在同名目录里的东西（目录里的符号链接只删链接），再关掉它在 tmux 会话 `zeta` 里的窗口。`result` 是 `{deleted: [{file, dir}], closed}`：删掉的每份记录和它的同名目录删没删掉，`closed` 是关掉的窗口数。已经没有记录时 `deleted` 为空，不算出错 |
@@ -123,16 +122,13 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `sessions.lookup` | `sessions`（会话号的数组） | `result` 是会话摘要的数组，每项和 `zeta_sessions` 推送里 `upsert` 的一项相同（`{id, file, cwd, title, preview, preview_code, updated, created, replied, rank, harness, external, archived, pinned, live}`），按请求的顺序，找不到的不在里面 |
 | `sessions.search` | `query`、`search` | 在全部去重后的会话里搜索（10 秒、80 个为限）：先搜会话列表里的那些（和 `zeta_sessions` 列出的是同一批：最新的 100 个加置顶的），搜用户和助手说的话（每个会话取第一处命中）；还有更旧的会话时这一段最多用一半时间，剩下的时间和名额再扫旧会话的标题和首句预览（不含 `cwd`）。命中只经推送给：边找边推 `{"type":"sessions.match","search":<名字>,"id":<会话号>,"role":"title"\|"user"\|"assistant","snippet":…}`，不在会话列表里的会话命中时另带 `item`（同 `zeta_sessions` 的列表项）；`search` 是客户端给这次搜索起的名字（任意 JSON 值，原样带回），所以客户端在写出请求之前就知道该认哪些命中；没带时是这个请求的 `id`。找完答汇总 `{scanned, total, matched, complete}`，`complete` 为假是到了时限、个数被截断，或被取消。同一条连接再发 `sessions.search` 时取消上一个还在跑的（上一个照样答汇总，`complete` 为假），客户端断开时也停；客户端按推送的 `search` 只认最新那次的命中。关键词是空白时答出错 |
 | `sessions.image` | `file`（会话记录的路径）、`ref`（图片的位置：Claude Code 记录里是 `conv.items` 给的 `行号.块序号[.内层序号]`；Antigravity 会话里是 `agy:<文件名>`（随消息发的图）、`agy-media:<文件名>`（工具结果里的图，agy 存在会话的 `logs/media` 下；会话记录里读出来的和 Antigravity 实时推来的工具结果都只带这个位置，不带图的数据）、`agy-artifact:<文件名>/<版本>`（图片产物；版本跟着文件的修改时刻和大小变，取图时不看、可以不带））；可选 `max_edge`（要缩略图：最长边最多多少像素，产物页的图片格子用） | `result` 是 `{media_type, data}`（base64）。带了 `max_edge` 且原图最长边超过它时，PNG、JPEG、GIF（取第一帧）按比例缩小后重新编码：不透明的编成 JPEG（质量 85），有透明的编成 PNG，`media_type` 随之变；别的格式、超过 64 Mi 像素的、缩完反而更大的给原图；没带或不大于 0 时给原图。位置不对、那一块不是图时答出错 |
-| `sessions.occupant` | `session` | Zeta 之外占着这个会话的进程的样子（同 `conv.occupant`）：`{status, waiting_for, hands_over, app, harness, device, local}`，没人占着时 `status` 为 `null` |
 | `sessions.handoff` | `session` | 最多十几秒。把会话从别处接过来（同 `conv.handoff`）：`{handed, status}`。核心里开着这个会话的对话时，交出来了就解开它的 `blocked` 并推 `conv.state` |
 | `sessions.end` | `session` | 最多十几秒。结束本包占着这个会话的 Claude Code 进程（等于终端里 `/exit`，对话内容留着，下次发消息时 `--resume` 接上）：核心里开着这个会话时同 `conv.end`，没开着、本包托管的进程还在时照 `zeta_host.sh` 的 `end_claude` 结束它；等进程退出再答，马上推的列表项里 `live` 已经为假。`result` 是 `{ended}`：结束了几个，没有时是 0。Zeta 之外占着的不管，那是 `sessions.end_elsewhere` |
 | `sessions.end_elsewhere` | `session` | 最多十几秒。结束 Zeta 之外占着这个会话的 Claude Code 进程（先 SIGTERM，十秒不退 SIGKILL），不管那边闲不闲；`sessions.handoff` 只接管闲着（或在等确认）的。`result` 是 `{ended}`：结束了几个，没有时是 0 |
-| `sessions.desk_open` | `session` | 在 tmux 会话 `zeta` 里给它开窗口，已经有就不动；窗口的工作目录是会话记录里的 `cwd`，还没有记录时是家目录。`result` 是 `{window}`：tmux 的窗口号，主机上没有 tmux 时为 `null` |
-| `sessions.desk_close` | `session` | 关掉它的窗口，`result` 是 `{closed}`：关掉了几个 |
 
 三端（Windows、Android、iOS）的会话列表订阅与操作均经共用中枢 `hub/` 调核心的 `sessions.*` 方法（Android 经 `zeta-hub` + `HubSessionBridge`，Windows 直接链接 `hub/`，iOS 经 XCFramework 链接 `hub/`）：
 
-- 置顶：核心在各台主机保存 `pinned` 标记并在列表项中下发；`hub/pins.go` 统一调用 `sessions.pin`，并负责把旧版客户端本地设置里的置顶键一次性迁到核心（迁完前取核心与本地的并集，删的时机见 `hub/pins.go`）。
+- 置顶：核心在各台主机保存 `pinned` 标记并在列表项中下发；`hub/pins.go` 统一调用 `sessions.pin`，并暂存尚未同步到核心的本地/备份恢复置顶，待设备重连后自动补同步（同步完成前取核心与本地的并集）。
 - 导出：中枢（`hub.Export`）发 `sessions.export`（带 `sessions` 和 `utc_offset`），按 `parts` 用 `sessionproto.CombineExports` 合成、用 `sessionproto.ExportFileName` 起文件名；Android 侧 `ui/pane/SessionTools.kt` 的 `exportMarkdown` / `exportMarkdowns` 也经 `hub.callCore` 调核心的 `sessions.export`。
 - 删除：调用 `sessions.delete`，会话正在进行时核心答 `active` 并提示「对话正在进行，结束后再删」。
 - 搜索：中枢（`hub/search.go`）调用 `sessions.search` 并带上递增的 `search` 编号，只认推送里 `search` 等于最新编号的命中；未带 `search` 时核心回退到请求 `id`（`helper/sessionmethods.go` 的 `searchName`）。

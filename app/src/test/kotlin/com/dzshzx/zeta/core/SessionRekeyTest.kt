@@ -36,8 +36,7 @@ class SessionRekeyTest {
     fun registriesFollowTheSessionId() {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
-        val chat =
-            Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        val chat = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
         hub.park(chat)
         chat.send("先问一句")
         val open = core.next("conv.open")

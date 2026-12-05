@@ -54,19 +54,16 @@ type sessionMethod struct {
 }
 
 var sessionMethods = map[string]sessionMethod{
-	"sessions.rename":     {run: sessionOps.rename, session: true, push: true},
-	"sessions.occupant":   {run: sessionOps.occupant, session: true},
-	"sessions.archive":    {run: sessionOps.archive, session: true, push: true},
-	"sessions.pin":        {run: sessionOps.pin, session: true, push: true},
-	"sessions.order":      {run: sessionOps.order, session: true, push: true},
-	"sessions.delete":     {run: sessionOps.deleteSession, session: true, push: true},
-	"sessions.end":        {run: sessionOps.end, session: true, push: true},
-	"sessions.export":     {run: sessionOps.export},
-	"sessions.handoff":    {run: sessionOps.handoff, session: true},
-	"sessions.desk_open":  {run: sessionOps.deskOpen, session: true},
-	"sessions.desk_close": {run: sessionOps.deskClose, session: true},
-	"sessions.lookup":     {run: sessionOps.lookup},
-	"sessions.image":      {run: sessionOps.image},
+	"sessions.rename":  {run: sessionOps.rename, session: true, push: true},
+	"sessions.archive": {run: sessionOps.archive, session: true, push: true},
+	"sessions.pin":     {run: sessionOps.pin, session: true, push: true},
+	"sessions.order":   {run: sessionOps.order, session: true, push: true},
+	"sessions.delete":  {run: sessionOps.deleteSession, session: true, push: true},
+	"sessions.end":     {run: sessionOps.end, session: true, push: true},
+	"sessions.export":  {run: sessionOps.export},
+	"sessions.handoff": {run: sessionOps.handoff, session: true},
+	"sessions.lookup":  {run: sessionOps.lookup},
+	"sessions.image":   {run: sessionOps.image},
 }
 
 // errNoSession：这个会话号没有会话记录（或给的记录已经不在）。
@@ -412,31 +409,6 @@ func (h sessionOps) image(q sessionParams) (any, error) {
 	return thumbnail(img, q.MaxEdge), nil
 }
 
-func (h sessionOps) occupant(q sessionParams) (any, error) {
-	return h.e.occupancy(q.Session), nil
-}
-
 func (h sessionOps) handoff(q sessionParams) (any, error) {
 	return h.convs.HandOffSession(q.Session)
-}
-
-func (h sessionOps) deskOpen(q sessionParams) (any, error) {
-	// 窗口的工作目录照会话记录里的；还没有记录（新会话第一条消息之前）时是家目录
-	cwd := h.e.tilde()
-	if path := sessionFile(h.e, q.Session); path != "" {
-		if s, ok, err := summarize(path); err == nil && ok {
-			if dir, _ := s.cwd.(string); dir != "" {
-				cwd = dir
-			}
-		}
-	}
-	window, err := deskOpen(h.e, q.Session, cwd)
-	if err != nil {
-		return nil, err
-	}
-	return obj{"window": window}, nil
-}
-
-func (h sessionOps) deskClose(q sessionParams) (any, error) {
-	return obj{"closed": deskClose([]string{q.Session})}, nil
 }

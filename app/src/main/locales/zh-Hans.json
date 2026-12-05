@@ -3880,16 +3880,6 @@
   "@coreFailedGeneric": {
     "description": "一项操作失败、拿不到具体原因时的兜底说法。 ¦"
   },
-  "coreExitCode": "退出码 {code}",
-  "@coreExitCode": {
-    "description": "命令失败、标准错误里什么也没有时的原因，接在冒号后面。",
-    "placeholders": {
-      "code": {
-        "type": "String",
-        "example": "1"
-      }
-    }
-  },
   "coreTurnDone": "已完成",
   "@coreTurnDone": {
     "description": "一轮回答结束、核心没给结束语时的那一句（提醒、结果卡片上显示）。 ¦"
@@ -3897,16 +3887,6 @@
   "coreHandoffBadReply": "无法解析返回结果",
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
-  },
-  "coreHandoffFailed": "接管失败：{reason}",
-  "@coreHandoffFailed": {
-    "description": "接管没做成，后面是原因。",
-    "placeholders": {
-      "reason": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
   },
   "coreCwdNoticeLocal": "Zeta 未启动：Linux 环境中无法进入工作目录 {cwd}（目录不存在或无访问权限）。新对话可在开始页点击工作目录行修改；默认工作目录可在设置中对应设备的页面修改。",
   "@coreCwdNoticeLocal": {
@@ -4012,16 +3992,6 @@
   "@coreAccountsOwnBusy": {
     "description": "账号页：本机还有对话在进行，不能换账号或添加账号。 ¦"
   },
-  "coreAccountsReadFailed": "无法读取账号：{error}",
-  "@coreAccountsReadFailed": {
-    "description": "账号页：读账号清单失败。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
   "coreAccountsBusy": "上一项操作尚未完成",
   "@coreAccountsBusy": {
     "description": "账号页：上一次切换或检查还在进行。 ¦"
@@ -4040,49 +4010,13 @@
       }
     }
   },
-  "coreAccountsGone": "该账号已不存在",
-  "@coreAccountsGone": {
-    "description": "账号页：要切换的账号已经被删了。 ¦"
-  },
-  "coreAccountsSwitchFailed": "切换失败",
-  "@coreAccountsSwitchFailed": {
-    "description": "账号页：换账号失败，没有具体原因。 ¦"
-  },
-  "coreAccountsRemoveFailed": "移除失败：{error}",
-  "@coreAccountsRemoveFailed": {
-    "description": "账号页：移除账号失败。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
   "coreAccountsChecking": "正在检查",
   "@coreAccountsChecking": {
     "description": "账号页：添加账号前正在检查能不能登录。 ¦"
   },
-  "coreAccountsLoginStartFailed": "无法开始登录：{error}",
-  "@coreAccountsLoginStartFailed": {
-    "description": "登录页：登录命令没起来。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreAccountsLoginFailed": "登录失败",
-  "@coreAccountsLoginFailed": {
-    "description": "登录页：交了授权码后登录失败，没有具体原因。 ¦"
-  },
   "coreAccountsCodeIncomplete": "授权码不完整：请将中间的 # 及其后的内容一并复制",
   "@coreAccountsCodeIncomplete": {
     "description": "登录页：贴进来的授权码缺了 # 后面那一段。 ¦"
-  },
-  "coreAccountsNoAuthUrl": "主机上的 Zeta 服务未返回授权链接",
-  "@coreAccountsNoAuthUrl": {
-    "description": "登录页：开始登录时核心没给授权网址。 ¦"
   },
   "coreAccountsBadReply": "无法解析主机上 Zeta 服务返回的账号信息",
   "@coreAccountsBadReply": {
@@ -4155,14 +4089,6 @@
   "coreHostUnknownSystem": "未知系统",
   "@coreHostUnknownSystem": {
     "description": "上一句里设备没报系统时。 ¦"
-  },
-  "coreHostBadTarget": "地址不能包含空白字符或引号，也不能以 - 开头",
-  "@coreHostBadTarget": {
-    "description": "添加远程设备时地址写法不对。 ¦"
-  },
-  "coreHostPhoneLinuxUnreachable": "无法进入手机中的 Linux 环境",
-  "@coreHostPhoneLinuxUnreachable": {
-    "description": "经手机 Debian 检查远程设备时，进不去手机的 Linux 环境。 ¦"
   },
   "coreHostDirectHint": "地址格式为 用户@主机，非 22 端口请写为 用户@主机:端口",
   "@coreHostDirectHint": {
@@ -4240,16 +4166,6 @@
   "@coreModelDefault": {
     "description": "模型选择器里的默认模型（还说不出指向哪个时）。 ¦"
   },
-  "coreModelDefaultIs": "默认（{model}）",
-  "@coreModelDefaultIs": {
-    "description": "模型选择器里的默认模型，括号里是它现在指向的模型。",
-    "placeholders": {
-      "model": {
-        "type": "String",
-        "example": "Opus 5.5"
-      }
-    }
-  },
   "coreHelperTimeout": "Linux 环境没有响应（超时）",
   "@coreHelperTimeout": {
     "description": "在设备上跑 zeta-helper 超时。 ¦"
@@ -4263,104 +4179,6 @@
         "example": "1"
       }
     }
-  },
-  "coreProgramNoBuild": "{program} 暂无适用于当前架构（{machine}）的版本",
-  "@coreProgramNoBuild": {
-    "description": "往设备上装随包程序时，没有它那种 CPU 的版本。",
-    "placeholders": {
-      "program": {
-        "type": "String",
-        "example": "zeta-helper"
-      },
-      "machine": {
-        "type": "String",
-        "example": "riscv64"
-      }
-    }
-  },
-  "coreProgramInstallFailed": "安装 {program} 失败：{error}",
-  "@coreProgramInstallFailed": {
-    "description": "往设备上装随包程序失败，后面是标准错误。",
-    "placeholders": {
-      "program": {
-        "type": "String",
-        "example": "zeta-helper"
-      },
-      "error": {
-        "type": "String",
-        "example": "No space left on device"
-      }
-    }
-  },
-  "coreServeClosed": "与 zeta-helper serve 的连接已关闭",
-  "@coreServeClosed": {
-    "description": "和核心的连接已经关掉后又发请求。 ¦"
-  },
-  "coreServeNoReply": "等待 {seconds} 秒后，zeta-helper serve 未应答",
-  "@coreServeNoReply": {
-    "description": "请求核心超时。",
-    "placeholders": {
-      "seconds": {
-        "type": "int",
-        "example": "60"
-      }
-    }
-  },
-  "coreServeNotConnected": "等待 {seconds} 秒后，仍未能连接 zeta-helper serve",
-  "@coreServeNotConnected": {
-    "description": "等连上核心超时。",
-    "placeholders": {
-      "seconds": {
-        "type": "int",
-        "example": "60"
-      }
-    }
-  },
-  "coreServeCantStart": "无法启动 zeta-helper serve",
-  "@coreServeCantStart": {
-    "description": "核心进程起不来，没有具体原因。 ¦"
-  },
-  "coreServeProtocol": "zeta-helper serve 协议不匹配：{line}",
-  "@coreServeProtocol": {
-    "description": "核心的招呼认不出（两边版本对不上），后面是它说的那一行。",
-    "placeholders": {
-      "line": {
-        "type": "String",
-        "example": "{\"type\":\"hello\"}"
-      }
-    }
-  },
-  "coreServeDropped": "与 zeta-helper serve 的连接已断开（退出码 {code}）",
-  "@coreServeDropped": {
-    "description": "和核心的连接断了，没有别的原因。",
-    "placeholders": {
-      "code": {
-        "type": "String",
-        "example": "255"
-      }
-    }
-  },
-  "coreServeLinkLost": "连接已断开：{reason}",
-  "@coreServeLinkLost": {
-    "description": "和远程设备的 SSH 连接断了，后面是原因。",
-    "placeholders": {
-      "reason": {
-        "type": "String",
-        "example": "网络不通"
-      }
-    }
-  },
-  "coreServeRefused": "zeta-helper serve 拒绝了请求",
-  "@coreServeRefused": {
-    "description": "核心拒绝了请求、没说原因。 ¦"
-  },
-  "coreServeDroppedNoReply": "与 zeta-helper serve 的连接已断开，未收到应答",
-  "@coreServeDroppedNoReply": {
-    "description": "请求发出后和核心的连接断了。 ¦"
-  },
-  "coreServeNotInstalled": "zeta-helper 未能安装",
-  "@coreServeNotInstalled": {
-    "description": "往设备上装 zeta-helper 失败，没有具体原因。 ¦"
   },
   "coreIntakeScreenshots": "{count, plural, =1 {一张截屏} other {# 张截屏}}",
   "@coreIntakeScreenshots": {
@@ -4512,30 +4330,6 @@
       }
     }
   },
-  "coreHubCantReachWhy": "无法连接 {host}：{reason}",
-  "@coreHubCantReachWhy": {
-    "description": "远程设备连不上，后面是原因。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      },
-      "reason": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreHubCantReach": "无法连接「{host}」",
-  "@coreHubCantReach": {
-    "description": "远程设备连不上。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      }
-    }
-  },
   "coreHubPhoneLinuxNotReady": "手机中的 Linux 环境尚未就绪",
   "@coreHubPhoneLinuxNotReady": {
     "description": "经手机 Debian 检查远程设备时，手机的 Linux 环境还没装好。 ¦"
@@ -4543,79 +4337,6 @@
   "coreHubDeletedDevice": "已删除的设备",
   "@coreHubDeletedDevice": {
     "description": "已经删掉的远程设备的名字。 ¦"
-  },
-  "coreSessionsHostProblem": "{host}：{problem}",
-  "@coreSessionsHostProblem": {
-    "description": "侧栏列着几台设备、某台没读成会话列表时，每条原因前面注明是哪台。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "nas"
-      },
-      "problem": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsReadFailed": "读取对话列表失败：{error}",
-  "@coreSessionsReadFailed": {
-    "description": "侧栏：读会话列表失败。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsRenameFailed": "重命名失败：{error}",
-  "@coreSessionsRenameFailed": {
-    "description": "侧栏：给会话改名失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsArchiveFailed": "归档失败：{error}",
-  "@coreSessionsArchiveFailed": {
-    "description": "侧栏：归档会话失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsUnarchiveFailed": "取消归档失败：{error}",
-  "@coreSessionsUnarchiveFailed": {
-    "description": "侧栏：取消归档失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsDeleteFailed": "删除失败：{error}",
-  "@coreSessionsDeleteFailed": {
-    "description": "侧栏：删除会话失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "连接超时"
-      }
-    }
-  },
-  "coreSessionsEndFailed": "结束对话失败：{error}",
-  "@coreSessionsEndFailed": {
-    "description": "侧栏里结束一个没开着的对话（sessions.end）失败（toast）。",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
   },
   "coreElapsedHours": "{hours} 小时 {minutes} 分",
   "@coreElapsedHours": {
@@ -4679,20 +4400,6 @@
       }
     }
   },
-  "coreConvForkSourceClosed": "原对话未打开",
-  "@coreConvForkSourceClosed": {
-    "description": "建分支时原对话已经关了（接在「分支没有建成：」后面）。 ¦"
-  },
-  "coreConvForkFailed": "创建分支失败：{reason}",
-  "@coreConvForkFailed": {
-    "description": "对话里的提示：建分支失败。",
-    "placeholders": {
-      "reason": {
-        "type": "String",
-        "example": "原对话没有开着"
-      }
-    }
-  },
   "coreConvNotSent": "发送失败：{error}",
   "@coreConvNotSent": {
     "description": "对话里的提示：消息没发出去。",
@@ -4702,10 +4409,6 @@
         "example": "连接超时"
       }
     }
-  },
-  "coreConvNoOutput": "未能读取输出",
-  "@coreConvNoOutput": {
-    "description": "后台任务的输出读不到。 ¦"
   },
   "coreConvNoEarlier": "未能读取更早的记录",
   "@coreConvNoEarlier": {
@@ -4730,10 +4433,6 @@
   "coreConvNoIdleReply": "主机上的 Zeta 服务未返回闲置时长",
   "@coreConvNoIdleReply": {
     "description": "读闲置超时时核心没答。 ¦"
-  },
-  "coreDirectNoHostKey": "直连设备尚未记录主机指纹",
-  "@coreDirectNoHostKey": {
-    "description": "直连设备时没有记下的主机指纹。 ¦"
   },
   "coreConfigBadReply": "无法解析主机上 Zeta 服务返回的结果（{method}）",
   "@coreConfigBadReply": {
@@ -11008,10 +10707,6 @@
   "@relayPickModel": {
     "description": "获取到模型列表后弹出的选择框标题。"
   },
-  "relaySaving": "正在保存…",
-  "@relaySaving": {
-    "description": "中转编辑页顶栏：保存中。"
-  },
   "relaySaveFailed": "保存失败：{reason}",
   "@relaySaveFailed": {
     "description": "保存中转没成，reason 是核心给的原因。",
@@ -11600,30 +11295,6 @@
   "sshNoResponse": "zeta-hub 无响应",
   "@sshNoResponse": {
     "description": "检查远程主机连接时的问题：Zeta 自带的 SSH 程序没应答。"
-  },
-  "sshStartFailed": "无法启动 Zeta 的 SSH 程序：{error}",
-  "@sshStartFailed": {
-    "description": "直连远程主机失败的原因。"
-  },
-  "sshNoHello": "未收到握手响应",
-  "@sshNoHello": {
-    "description": "Zeta 的 SSH 程序起来后没发招呼（接在 sshStartFailed 后面）。"
-  },
-  "sshExited": "Zeta 的 SSH 程序已退出",
-  "@sshExited": {
-    "description": "直连远程主机时 SSH 程序没了，没留下原因。"
-  },
-  "sshExitedWith": "Zeta 的 SSH 程序已退出：{error}",
-  "@sshExitedWith": {
-    "description": "直连远程主机时 SSH 程序没了；error 是它最后一行报错原文。"
-  },
-  "sshChannelClosed": "通道已断开",
-  "@sshChannelClosed": {
-    "description": "往远程主机上的命令写输入时连接已断。"
-  },
-  "sshEnded": "已结束",
-  "@sshEnded": {
-    "description": "往远程主机上已经结束的命令写输入。"
   },
   "overlayPhaseRunning": "运行中",
   "@overlayPhaseRunning": {
@@ -12234,10 +11905,6 @@
   "@setupInstallNowSummary": {
     "description": "Linux 环境页里安装 CLI 一行下面的说明。"
   },
-  "chatSwitchHarness": "切换工具",
-  "@chatSwitchHarness": {
-    "description": "新对话中切换 Claude Code 与 Antigravity 的无障碍说明。"
-  },
   "settingsHostDefaultHarness": "新对话默认工具",
   "@settingsHostDefaultHarness": {
     "description": "设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。"
@@ -12771,10 +12438,6 @@
   "sshKeyCopyPublic": "复制公钥",
   "@sshKeyCopyPublic": {
     "description": "复制公钥到剪贴板的按钮文字。"
-  },
-  "sshKeyCopied": "已复制公钥",
-  "@sshKeyCopied": {
-    "description": "复制公钥后的 Toast 提示。"
   },
   "sshKeyDelete": "删除密钥",
   "@sshKeyDelete": {

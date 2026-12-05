@@ -182,10 +182,6 @@ enum JSONValue: Decodable, Sendable, Hashable {
         if case .string(let text) = self { text } else { nil }
     }
 
-    var int: Int? {
-        if case .number(let num) = self { Int(exactly: num) } else { nil }
-    }
-
     var array: [JSONValue]? {
         if case .array(let items) = self { items } else { nil }
     }

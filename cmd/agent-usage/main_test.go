@@ -352,7 +352,9 @@ func TestVersionPrintsTheInjectedVersion(t *testing.T) {
 	if code := run([]string{"version"}, &stdout, &stderr); code != 0 || stdout.String() != "agent-usage v1.2.3\n" {
 		t.Errorf("退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "agent-usage v1.2.3\n")
 	}
-	if got := buildVersion(""); got != "dev" {
-		t.Errorf("没注入、也不是按版本装的：buildVersion = %q，期望 dev", got)
+	version = ""
+	stdout.Reset()
+	if code := run([]string{"version"}, &stdout, &stderr); code != 0 || stdout.String() != "agent-usage dev\n" {
+		t.Errorf("没注入、也不是按版本装的：退出码 %d、stdout %q，期望 0 与 %q", code, stdout.String(), "agent-usage dev\n")
 	}
 }

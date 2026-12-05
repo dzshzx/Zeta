@@ -4314,20 +4314,6 @@ func (msgs Messages) ToolAskUserQuestion() string {
 	return Catalog.Format(msgs.locale, "toolAskUserQuestion", nil)
 }
 
-// ToolUpdateSteps says "更新步骤进度清单"
-// in the language the app shows.
-//
-// 工具权限页 update_steps 一行的说明。
-func ToolUpdateSteps() string { return In(i18n.Locale()).ToolUpdateSteps() }
-
-// ToolUpdateSteps says "更新步骤进度清单"
-// in the language of msgs.
-//
-// 工具权限页 update_steps 一行的说明。
-func (msgs Messages) ToolUpdateSteps() string {
-	return Catalog.Format(msgs.locale, "toolUpdateSteps", nil)
-}
-
 // ToolToolSearch says "按需加载其余工具，拒绝后其余工具均不可用"
 // in the language the app shows.
 //
@@ -4666,62 +4652,6 @@ func ErrAgyNoRewind() string { return In(i18n.Locale()).ErrAgyNoRewind() }
 // conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
 func (msgs Messages) ErrAgyNoRewind() string {
 	return Catalog.Format(msgs.locale, "errAgyNoRewind", nil)
-}
-
-// ToolAgyEdit says "修改文件"
-// in the language the app shows.
-//
-// Antigravity 工具权限页 edit_file 一行的说明。
-func ToolAgyEdit() string { return In(i18n.Locale()).ToolAgyEdit() }
-
-// ToolAgyEdit says "修改文件"
-// in the language of msgs.
-//
-// Antigravity 工具权限页 edit_file 一行的说明。
-func (msgs Messages) ToolAgyEdit() string {
-	return Catalog.Format(msgs.locale, "toolAgyEdit", nil)
-}
-
-// ToolAgyGrep says "在文件中搜索内容"
-// in the language the app shows.
-//
-// Antigravity 工具权限页 grep_search 一行的说明。
-func ToolAgyGrep() string { return In(i18n.Locale()).ToolAgyGrep() }
-
-// ToolAgyGrep says "在文件中搜索内容"
-// in the language of msgs.
-//
-// Antigravity 工具权限页 grep_search 一行的说明。
-func (msgs Messages) ToolAgyGrep() string {
-	return Catalog.Format(msgs.locale, "toolAgyGrep", nil)
-}
-
-// ToolAgyGlob says "按文件名查找文件"
-// in the language the app shows.
-//
-// Antigravity 工具权限页 find_by_name 一行的说明。
-func ToolAgyGlob() string { return In(i18n.Locale()).ToolAgyGlob() }
-
-// ToolAgyGlob says "按文件名查找文件"
-// in the language of msgs.
-//
-// Antigravity 工具权限页 find_by_name 一行的说明。
-func (msgs Messages) ToolAgyGlob() string {
-	return Catalog.Format(msgs.locale, "toolAgyGlob", nil)
-}
-
-// ToolAgyAgent says "调用 Subagent"
-// in the language the app shows.
-//
-// Antigravity 工具权限页 invoke_subagent 一行的说明。
-func ToolAgyAgent() string { return In(i18n.Locale()).ToolAgyAgent() }
-
-// ToolAgyAgent says "调用 Subagent"
-// in the language of msgs.
-//
-// Antigravity 工具权限页 invoke_subagent 一行的说明。
-func (msgs Messages) ToolAgyAgent() string {
-	return Catalog.Format(msgs.locale, "toolAgyAgent", nil)
 }
 
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"

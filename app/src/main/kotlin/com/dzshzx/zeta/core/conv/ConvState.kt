@@ -476,35 +476,6 @@ private fun elicitFieldOf(o: JsonObject): ElicitField =
         format = o.textOrNull("format"),
     )
 
-/** conv.turn：一轮的起止。[outcome]、[text] 只有结束时才有。 */
-@Immutable
-data class ConvTurn(
-    val finished: Boolean,
-    val outcome: Outcome? = null,
-    val text: String = "",
-    /** [text] 的种类码（turnDone 等，和 [outcome] 一一对应）；旧核心不带时为空。 */
-    val code: String = "",
-) {
-    /** 结局那一句用界面语言说出来。 */
-    fun said(): String = coreSaid(code, null, text)
-
-    enum class Outcome {
-        Done,
-        Stopped,
-        Failed,
-        /** 进程意外没了。 */
-        Interrupted,
-    }
-}
-
-internal fun convTurnOf(o: JsonObject): ConvTurn =
-    ConvTurn(
-        finished = o.str("phase") == "finished",
-        outcome = ConvTurn.Outcome.entries.firstOrNull { it.name.lowercase() == o.str("outcome") },
-        text = o.str("text").orEmpty(),
-        code = o.str("code").orEmpty(),
-    )
-
 /** conv.subagent 里的 meta：子代理记录旁 meta.json 里界面要的几项。 */
 @Immutable
 data class SubagentMeta(

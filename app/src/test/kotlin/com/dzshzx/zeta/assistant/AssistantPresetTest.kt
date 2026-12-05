@@ -22,8 +22,7 @@ class AssistantPresetTest {
     fun presetAppliesToThisConversationOnly() {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
-        val conversation =
-            Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        val conversation = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
         conversation.startOutsideChat(
             "hi",
             emptyList(),
@@ -36,8 +35,7 @@ class AssistantPresetTest {
         assertEquals(opened, preset.conv)
         assertEquals("sonnet", preset.str("model"))
         assertEquals("low", preset.str("effort"))
-        val other =
-            Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        val other = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
         assertNull(other.model)
         assertNull(other.effort)
     }
@@ -49,8 +47,7 @@ class AssistantPresetTest {
         val core = FakeCore().install(hub)
         assertNull(hub.settings.assistantModel)
         assertNull(hub.settings.assistantEffort)
-        val conversation =
-            Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        val conversation = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
         conversation.startOutsideChat(
             "hi",
             emptyList(),

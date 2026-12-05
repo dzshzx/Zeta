@@ -205,11 +205,6 @@ func (b *Board) ProcessEnded(now int64) bool {
 	return changed
 }
 
-// ClearFinished 清掉已结束的，返回有没有清掉。
-func (b *Board) ClearFinished() bool {
-	return b.removeWhere(func(t *Task) bool { return !t.Running() })
-}
-
 func (b *Board) removeWhere(drop func(*Task) bool) bool {
 	kept := b.order[:0]
 	for _, id := range b.order {

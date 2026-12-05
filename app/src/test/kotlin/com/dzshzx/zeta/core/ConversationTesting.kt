@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.artifactContentOf
-import com.dzshzx.zeta.core.conv.convTurnOf
 import com.dzshzx.zeta.core.conv.replyJson
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
@@ -162,12 +161,12 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                 publish(convId, conv, prev.copy(items = items))
             }
             "conv.turn" -> {
-                val turn = convTurnOf(o)
-                if (turn.finished) {
-                    val stopped = turn.outcome == com.dzshzx.zeta.core.conv.ConvTurn.Outcome.Stopped
+                if (o.str("phase") == "finished") {
+                    val stopped = o.str("outcome") == "stopped"
+                    val text = o.str("text").orEmpty()
                     main.post {
-                        conv.applyHubTurnEnding(turn.text)
-                        conv.applyHubTurnFinished(stopped = stopped, text = turn.text, answer = "")
+                        conv.applyHubTurnEnding(text)
+                        conv.applyHubTurnFinished(stopped = stopped, text = text, answer = "")
                     }
                 }
             }

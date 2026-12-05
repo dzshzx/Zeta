@@ -36,7 +36,7 @@ class ClaudeDefaultsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
     private fun conversation(hub: ConversationHub) =
-        Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
+        Conversation(hub, "/workspace/claude", sessionId = null, title = "")
 
     @Test
     fun newConversationLeavesDefaultsToClaudeCode() {
@@ -103,7 +103,6 @@ class ClaudeDefaultsTest {
                 remote.defaultCwd,
                 sessionId = null,
                 title = "",
-                historyFile = null,
                 backend = remote.id,
             )
         assertEquals("auto", local.shownPermissionMode)

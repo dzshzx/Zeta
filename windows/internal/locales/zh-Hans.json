@@ -20,10 +20,6 @@
   "@commonCancel": {
     "description": "放弃这次操作的取消按钮（对话框、确认框、下载更新、登录等）。"
   },
-  "aboutTitle": "关于",
-  "@aboutTitle": {
-    "description": "设置「关于」页第一组的标题。"
-  },
   "aboutVersion": "版本",
   "@aboutVersion": {
     "description": "关于页的一行：本程序的版本。"
@@ -3118,10 +3114,6 @@
       }
     }
   },
-  "searchPlaceholder": "搜索对话 (Ctrl+K)",
-  "@searchPlaceholder": {
-    "description": "侧栏搜索框的占位字。"
-  },
   "searchNoMatch": "没有匹配的对话",
   "@searchNoMatch": {
     "description": "搜索时一个结果都没有的灰字。"
@@ -5253,187 +5245,6 @@
   "@chatToggleFullText": {
     "description": "别的会话发来的长消息，顶上一行点了展开、收起（读屏说明）。"
   },
-  "chatToolRunCommand": "执行命令",
-  "@chatToolRunCommand": {
-    "description": "工具步骤的标题：Bash 没有说明、命令也是空的。"
-  },
-  "chatToolRead": "读取 {name}",
-  "@chatToolRead": {
-    "description": "工具步骤的标题：读文件，后面是文件名。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolWrite": "写入 {name}",
-  "@chatToolWrite": {
-    "description": "工具步骤的标题：写文件，后面是文件名。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolEdit": "编辑 {name}",
-  "@chatToolEdit": {
-    "description": "工具步骤的标题：改文件，后面是文件名。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolGrep": "搜索 {pattern}",
-  "@chatToolGrep": {
-    "description": "工具步骤的标题：在文件内容里搜，后面是搜的内容。",
-    "placeholders": {
-      "pattern": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolGlob": "查找文件 {pattern}",
-  "@chatToolGlob": {
-    "description": "工具步骤的标题：按文件名找，后面是匹配的写法。",
-    "placeholders": {
-      "pattern": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolWebSearch": "搜索网页：{query}",
-  "@chatToolWebSearch": {
-    "description": "工具步骤的标题：网页搜索，后面是搜的词。",
-    "placeholders": {
-      "query": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolWebFetch": "读取网页 {host}",
-  "@chatToolWebFetch": {
-    "description": "工具步骤的标题：读一个网页，后面是网站。",
-    "placeholders": {
-      "host": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolAgent": "子代理：{task}",
-  "@chatToolAgent": {
-    "description": "工具步骤的标题：起子代理，后面是它的任务。",
-    "placeholders": {
-      "task": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolAsk": "向你提问",
-  "@chatToolAsk": {
-    "description": "工具步骤的标题：Claude 向你提问。"
-  },
-  "chatToolPlan": "提交计划",
-  "@chatToolPlan": {
-    "description": "工具步骤的标题：Claude 交上计划等你批准。"
-  },
-  "chatToolSkill": "技能 {name}",
-  "@chatToolSkill": {
-    "description": "工具步骤的标题：用一个技能，后面是技能名。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolPhoneShell": "手机 · 命令行",
-  "@chatToolPhoneShell": {
-    "description": "工具步骤的标题：手机上起的对话里在手机上跑命令。"
-  },
-  "chatToolPhone": "手机 · {tool}",
-  "@chatToolPhone": {
-    "description": "工具步骤的标题：手机上起的对话里的手机工具，后面是工具名。",
-    "placeholders": {
-      "tool": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolGeneric": "工具",
-  "@chatToolGeneric": {
-    "description": "工具步骤的标题：没有工具名时。"
-  },
-  "chatTodoCreate": "新建任务：{subject}",
-  "@chatTodoCreate": {
-    "description": "工具步骤的标题：任务清单里加一项。",
-    "placeholders": {
-      "subject": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoStart": "开始任务 #{id}",
-  "@chatTodoStart": {
-    "description": "工具步骤的标题：任务清单里一项开始做。",
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoComplete": "完成任务 #{id}",
-  "@chatTodoComplete": {
-    "description": "工具步骤的标题：任务清单里一项做完。",
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoDelete": "删除任务 #{id}",
-  "@chatTodoDelete": {
-    "description": "工具步骤的标题：任务清单里删掉一项。",
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoUpdate": "更新任务 #{id}",
-  "@chatTodoUpdate": {
-    "description": "工具步骤的标题：改任务清单里的一项。",
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoList": "查看任务清单",
-  "@chatTodoList": {
-    "description": "工具步骤的标题：读整个任务清单。"
-  },
-  "chatTodoGet": "查看任务 #{id}",
-  "@chatTodoGet": {
-    "description": "工具步骤的标题：读任务清单里的一项。",
-    "placeholders": {
-      "id": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoWrite": "更新任务清单",
-  "@chatTodoWrite": {
-    "description": "工具步骤的标题：整份写任务清单。"
-  },
-  "chatTodoWriteCount": "更新任务清单（{count} 项）",
-  "@chatTodoWriteCount": {
-    "description": "工具步骤的标题：整份写任务清单，写了几项。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatViewer": "看大图",
   "@chatViewer": {
     "description": "看大图的读屏名字。"
@@ -5556,10 +5367,6 @@
   "chatViewSubagentSteps": "查看子代理的步骤",
   "@chatViewSubagentSteps": {
     "description": "起子代理的步骤：点了打开子代理页（读屏说明）。"
-  },
-  "chatStepDone": "已完成",
-  "@chatStepDone": {
-    "description": "工具步骤标题行末尾的结果：成功。"
   },
   "chatStepFailed": "失败",
   "@chatStepFailed": {
@@ -5972,40 +5779,6 @@
       "count": {
         "type": "int",
         "example": "3"
-      }
-    }
-  },
-  "chatToolManageTask": "管理后台任务",
-  "@chatToolManageTask": {
-    "description": "聊天工具卡片：Antigravity 的 manage_task 工具标题。"
-  },
-  "chatToolSchedule": "定时调度",
-  "@chatToolSchedule": {
-    "description": "聊天工具卡片：Antigravity 的 schedule 工具标题。"
-  },
-  "chatToolSendMessage": "发送代理消息",
-  "@chatToolSendMessage": {
-    "description": "聊天工具卡片：Antigravity 的 send_message 工具标题。"
-  },
-  "chatToolWorkflow": "运行工作流",
-  "@chatToolWorkflow": {
-    "description": "聊天工具卡片：Antigravity 的 run_workflow 工具标题。"
-  },
-  "chatToolSwarm": "多代理协作：{title}",
-  "@chatToolSwarm": {
-    "description": "聊天工具卡片：Antigravity 的 swarm 工具标题。",
-    "placeholders": {
-      "title": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolMcpResource": "MCP 资源：{name}",
-  "@chatToolMcpResource": {
-    "description": "聊天工具卡片：Antigravity 的 list_resources / read_resource 工具标题。",
-    "placeholders": {
-      "name": {
-        "type": "String"
       }
     }
   },

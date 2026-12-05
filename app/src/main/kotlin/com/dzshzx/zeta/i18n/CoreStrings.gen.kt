@@ -2038,13 +2038,6 @@ object CoreStrings {
     fun toolAskUserQuestion(): String = catalog.say("toolAskUserQuestion")
 
     /**
-     * 「更新步骤进度清单」
-     *
-     * 工具权限页 update_steps 一行的说明。
-     */
-    fun toolUpdateSteps(): String = catalog.say("toolUpdateSteps")
-
-    /**
      * 「按需加载其余工具，拒绝后其余工具均不可用」
      *
      * 工具权限页 ToolSearch 一行的说明。
@@ -2204,34 +2197,6 @@ object CoreStrings {
      * 出错应答：对 agy 会话调用 conv.rewrite、conv.drop、conv.restore_code 或 conv.fork。
      */
     fun errAgyNoRewind(): String = catalog.say("errAgyNoRewind")
-
-    /**
-     * 「修改文件」
-     *
-     * Antigravity 工具权限页 edit_file 一行的说明。
-     */
-    fun toolAgyEdit(): String = catalog.say("toolAgyEdit")
-
-    /**
-     * 「在文件中搜索内容」
-     *
-     * Antigravity 工具权限页 grep_search 一行的说明。
-     */
-    fun toolAgyGrep(): String = catalog.say("toolAgyGrep")
-
-    /**
-     * 「按文件名查找文件」
-     *
-     * Antigravity 工具权限页 find_by_name 一行的说明。
-     */
-    fun toolAgyGlob(): String = catalog.say("toolAgyGlob")
-
-    /**
-     * 「调用 Subagent」
-     *
-     * Antigravity 工具权限页 invoke_subagent 一行的说明。
-     */
-    fun toolAgyAgent(): String = catalog.say("toolAgyAgent")
 
     /**
      * 「Antigravity 不支持该配置项」

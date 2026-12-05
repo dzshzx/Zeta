@@ -38,8 +38,7 @@ class ComposerDraftScreenTest : ShotTest() {
         }
 
     private fun ConversationHub.openSession(id: String, items: List<ChatItem> = emptyList()) {
-        val conversation =
-            Conversation(this, Fixtures.env.defaultCwd, id, "会话 $id", historyFile = null)
+        val conversation = Conversation(this, Fixtures.env.defaultCwd, id, "会话 $id")
         // 核心说能编辑、重新生成（没连核心，直接摆上）
         if (items.isNotEmpty()) {
             conversation.coreItems(items)

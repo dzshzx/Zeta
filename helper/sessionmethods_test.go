@@ -137,7 +137,6 @@ func TestSessionsMethodsRejectBadParams(t *testing.T) {
 	for _, req := range [][2]string{
 		{"sessions.rename", `"session":"../x","title":"t"`},
 		{"sessions.delete", ``},
-		{"sessions.desk_open", `"session":"a b"`},
 		{"sessions.lookup", `"sessions":["ok","../x"]`},
 		{"sessions.search", `"query":"  "`},
 		{"sessions.image", `"ref":"0.0"`},
@@ -178,68 +177,19 @@ func TestSessionsImageReadsTheRecord(t *testing.T) {
 }
 
 // 别处占用与接管：终端里的 Claude Code 闲着时接得过来，它照 /exit 退出。
-func TestSessionsOccupantAndHandoff(t *testing.T) {
+func TestSessionsHandoff(t *testing.T) {
 	e := testEnv(t)
 	pid, done := tui(t, false)
 	registerStatus(t, e, pid, handoffID, "idle", "")
 	c := startSessions(t, e)
-	if occ := asObj(c.ok("sessions.occupant", `"session":"`+handoffID+`"`)); occ["status"] != "idle" || occ["hands_over"] != true {
-		t.Fatalf("占用：%v", occ)
+	if occ := e.occupancy(handoffID); occ.Status == nil || *occ.Status != "idle" || !occ.HandsOver {
+		t.Fatalf("占用：%+v", occ)
 	}
 	if handed := asObj(c.ok("sessions.handoff", `"session":"`+handoffID+`"`)); handed["handed"] != true || !exited(done) {
 		t.Fatalf("接管：%v", handed)
 	}
-	if occ := asObj(c.ok("sessions.occupant", `"session":"`+handoffID+`"`)); occ["status"] != nil {
-		t.Fatalf("接过来以后还有人占着：%v", occ)
-	}
-}
-
-// tmux 窗口：工作目录照会话记录；还没有记录时是家目录；关掉的只是它的窗口。
-func TestSessionsDeskWindows(t *testing.T) {
-	e := testEnv(t)
-	writeSession(t, e, sessionA, "一")
-	windows := map[string]string{}
-	calls := fakeTmux(t, true, func(args []string) (string, error) {
-		switch args[0] {
-		case "list-windows":
-			var lines []string
-			for id, w := range windows {
-				lines = append(lines, w+" "+id)
-			}
-			return strings.Join(lines, "\n"), nil
-		case "has-session":
-			return "", os.ErrNotExist
-		case "new-session":
-			return "@9", nil
-		case "set-option":
-			if args[4] == "@zeta_session" {
-				windows[args[5]] = args[3]
-			}
-		}
-		return "", nil
-	})
-	c := startSessions(t, e)
-	if got := asObj(c.ok("sessions.desk_open", `"session":"`+sessionA+`"`)); got["window"] != "@9" {
-		t.Fatalf("开窗口：%v", got)
-	}
-	if joined := strings.Join(*calls, "\n"); !strings.Contains(joined, "-n aaaaaaaa -c /w ") {
-		t.Fatalf("工作目录不对：\n%s", joined)
-	}
-	c.ok("sessions.desk_open", `"session":"`+sessionB+`"`)
-	if joined := strings.Join(*calls, "\n"); !strings.Contains(joined, "-n bbbbbbbb -c "+e.home+" ") {
-		t.Fatalf("没有记录时不在家目录：\n%s", joined)
-	}
-	if got := asObj(c.ok("sessions.desk_close", `"session":"`+sessionA+`"`)); num(t, got["closed"]) != 1 {
-		t.Fatalf("关窗口：%v", got)
-	}
-}
-
-func TestSessionsDeskOpenWithoutTmux(t *testing.T) {
-	e := testEnv(t)
-	fakeTmux(t, false, func([]string) (string, error) { return "", os.ErrNotExist })
-	c := startSessions(t, e)
-	if got := asObj(c.ok("sessions.desk_open", `"session":"`+sessionA+`"`)); got["window"] != nil {
-		t.Fatalf("没有 tmux：%v", got)
+	if occ := e.occupancy(handoffID); occ.Status != nil {
+		t.Fatalf("接过来以后还有人占着：%+v", occ)
 	}
 }
 
