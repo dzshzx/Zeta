@@ -74,6 +74,10 @@ internal object Diagnostics {
                 "Antigravity CLI",
                 probe?.agy?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending,
             ),
+            DiagLine(
+                "Codex CLI",
+                probe?.codex?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending,
+            ),
             DiagLine("Node", probe?.node?.ifEmpty { Strings.diagEnvNotInstalled() } ?: pending),
             DiagLine(
                 Strings.diagEnvA11yGuard(),
