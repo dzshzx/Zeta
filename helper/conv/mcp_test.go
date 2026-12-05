@@ -339,12 +339,17 @@ func TestFirstMessageRecalledWhenSessionOpenFails(t *testing.T) {
 	l := h.waitLink(0)
 	c := h.conv(1, "a")
 
-	// 未拿到 session_id 就收到错误结果：首条消息应放回 recalled，不随空会话一起丢失。
+	// 未拿到 session_id 就收到错误结果：首条消息应移出列表并放回 recalled，不留重复气泡也不丢失。
 	h.feed(c, l, `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"agy acp session/new timed out after 30s"}`)
 	recalled := h.call(1, "conv.take_recalled", map[string]any{"conv": "a"})
 	b, _ := json.Marshal(recalled)
 	if !strings.Contains(string(b), "帮我查一下") {
 		t.Fatalf("建会话失败后首条消息应放回 recalled，实际：%s", b)
+	}
+	for _, txt := range h.texts(1) {
+		if txt == "帮我查一下" {
+			t.Fatalf("放回 recalled 后原用户气泡应已移出列表，实际：%v", h.texts(1))
+		}
 	}
 
 	// 一旦拿到 session_id 再报错：会话已落盘，不再把首条消息放回 recalled。

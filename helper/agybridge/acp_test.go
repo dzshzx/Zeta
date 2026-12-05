@@ -168,17 +168,14 @@ func TestACPCallPromptHasNoDefaultTimeout(t *testing.T) {
 	}
 }
 
-func TestEnsureSessionTimeoutReapsLateEmptySessionAndCooldown(t *testing.T) {
+func TestEnsureSessionCoalescesInFlightAndReapsLateEmptySession(t *testing.T) {
 	origOpen := rpcTimeoutSessionOpen
 	origClose := rpcTimeoutSessionClose
-	origCooldown := sessionOpenFailCooldown
-	rpcTimeoutSessionOpen = 50 * time.Millisecond
+	rpcTimeoutSessionOpen = 80 * time.Millisecond
 	rpcTimeoutSessionClose = 500 * time.Millisecond
-	sessionOpenFailCooldown = 400 * time.Millisecond
 	t.Cleanup(func() {
 		rpcTimeoutSessionOpen = origOpen
 		rpcTimeoutSessionClose = origClose
-		sessionOpenFailCooldown = origCooldown
 	})
 
 	fromBridge, toACP := io.Pipe()
@@ -210,8 +207,8 @@ func TestEnsureSessionTimeoutReapsLateEmptySessionAndCooldown(t *testing.T) {
 	t.Cleanup(func() { b.events.Close() })
 
 	rd := bufio.NewReader(fromBridge)
-	newReqCh := make(chan string, 2)
-	closeReqCh := make(chan string, 1)
+	newReqCh := make(chan string, 4)
+	closeReqCh := make(chan string, 2)
 	go func() {
 		for {
 			line, err := rd.ReadString('\n')
@@ -232,25 +229,33 @@ func TestEnsureSessionTimeoutReapsLateEmptySessionAndCooldown(t *testing.T) {
 		}
 	}()
 
-	// 第 1 次 ensureSession 超时。
-	err := b.ensureSession()
-	if err == nil || !strings.Contains(err.Error(), "timed out") {
-		t.Fatalf("第 1 次 ensureSession 应超时，实际：%v", err)
-	}
+	// 1) 两个并发 ensureSession 应合并为单次 session/new，同收超时错误，不起第二个 worker。
+	errCh := make(chan error, 2)
+	go func() { errCh <- b.ensureSession() }()
 	firstLine := <-newReqCh
+	go func() { errCh <- b.ensureSession() }()
 
-	// 冷却期内第 2 次 ensureSession 应直接复用错误，不再发第二个 session/new。
-	err2 := b.ensureSession()
-	if err2 == nil || !strings.Contains(err2.Error(), "timed out") {
-		t.Fatalf("冷却期内 ensureSession 应直接返回超时错误，实际：%v", err2)
+	for i := 0; i < 2; i++ {
+		if err := <-errCh; err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("并发 ensureSession #%d 应返回超时，实际：%v", i+1, err)
+		}
 	}
 	select {
 	case extra := <-newReqCh:
-		t.Fatalf("冷却期内不应发出第二个 session/new：%s", extra)
-	case <-time.After(60 * time.Millisecond):
+		t.Fatalf("并发在途时不应发出第二个 session/new：%s", extra)
+	default:
 	}
 
-	// 模拟第 1 次 session/new 晚到返回 sessionId：应自动补发 session/close 并删掉空库。
+	// 2) 失败结束后用户立即重发，应立刻发起新的 session/new（不再被冷却期拦截）。
+	go func() { errCh <- b.ensureSession() }()
+	select {
+	case <-newReqCh:
+	case <-time.After(time.Second):
+		t.Fatal("失败结束后再次调用 ensureSession 应立即发起新的 session/new")
+	}
+	<-errCh
+
+	// 3) 模拟第 1 次 session/new 晚到返回 sessionId：应自动补发 session/close 并删掉空库。
 	var req struct {
 		ID json.RawMessage `json:"id"`
 	}
@@ -271,9 +276,28 @@ func TestEnsureSessionTimeoutReapsLateEmptySessionAndCooldown(t *testing.T) {
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
 		if _, statErr := os.Stat(agystore.TranscriptPath(agyDir, sid)); os.IsNotExist(statErr) {
-			return
+			break
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	t.Fatalf("晚到空会话文件未被清理：%s", dbPath)
+	if _, statErr := os.Stat(agystore.TranscriptPath(agyDir, sid)); !os.IsNotExist(statErr) {
+		t.Fatalf("晚到空会话文件未被清理：%s", dbPath)
+	}
+}
+
+func TestReapLateOpenedSessionPreservesForkSource(t *testing.T) {
+	agyDir := t.TempDir()
+	srcID := "6a483348-5ffe-4ab4-93cb-04352cfcfb1b"
+	srcPath := filepath.Join(agyDir, "conversations", srcID+".db")
+	if err := os.MkdirAll(filepath.Dir(srcPath), 0o755); err != nil {
+		t.Fatalf("mkdir conversations: %v", err)
+	}
+	if err := os.WriteFile(srcPath, []byte("source"), 0o600); err != nil {
+		t.Fatalf("write source db: %v", err)
+	}
+	b := &bridge{agyDir: agyDir}
+	b.reapLateOpenedSession(rpcMsg{Result: json.RawMessage(`{"sessionId":"` + srcID + `"}`)}, "session/fork", srcID)
+	if _, err := os.Stat(srcPath); err != nil {
+		t.Fatalf("session/fork 返回源会话号时不应删除源文件：%v", err)
+	}
 }

@@ -87,7 +87,7 @@ internal class HubPhoneBridge(
         thread(name = "zeta-hub-phone", isDaemon = true) {
             val reply: JsonElement =
                 if (phone == null) {
-                    mcpUnavailableReply(message)
+                    mcpErrorReply(message, "Phone tools unavailable")
                 } else {
                     runCatching { phone.handle(message, harness) }
                         .getOrElse { err ->
@@ -95,21 +95,21 @@ internal class HubPhoneBridge(
                                 DiagTopic.App,
                                 "手机工具执行失败：${err.message ?: err.javaClass.simpleName}",
                             )
-                            mcpUnavailableReply(message)
+                            mcpErrorReply(message, "Phone tool execution failed")
                         }
                 }
             sendMcpReply(event, requestId, reply)
         }
     }
 
-    private fun mcpUnavailableReply(message: JsonObject): JsonObject {
+    private fun mcpErrorReply(message: JsonObject, reason: String): JsonObject {
         val id = message["id"]?.takeUnless { it is JsonNull } ?: return JsonObject(emptyMap())
         return buildJsonObject {
             put("jsonrpc", "2.0")
             put("id", id)
             putJsonObject("error") {
                 put("code", -32000)
-                put("message", "Phone tools unavailable")
+                put("message", reason)
             }
         }
     }

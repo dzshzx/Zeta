@@ -23,7 +23,7 @@ const (
 	endSessionFrame   = `{"type":"control_request","request_id":"zeta-end","request":{"subtype":"end_session"}}`
 	termGrace         = 5 * time.Second
 	detachGrace       = 3 * time.Second
-	unopenedIdleLimit = 60 // 尚未建出会话号就已结束的空托管进程，无接入方时最多闲置 1 分钟即回收
+	unopenedIdleLimit = time.Minute // 尚未建出会话号就已结束的空托管进程，无接入方时最多闲置 1 分钟即回收
 )
 
 // DaemonConfig 是 host-run 守护进程的启动参数。
@@ -372,10 +372,7 @@ func (d *daemon) idleLoop() {
 			}
 			idleTicks++
 			limit := ReadIdleLimit(d.home, d.name)
-			if limit > 0 && unopenedDone && limit > unopenedIdleLimit {
-				limit = unopenedIdleLimit
-			}
-			if limit > 0 && idleTicks >= limit {
+			if limit > 0 && (idleTicks >= limit || (unopenedDone && time.Duration(idleTicks)*d.idleStep >= unopenedIdleLimit)) {
 				d.requestStop(false)
 				return
 			}

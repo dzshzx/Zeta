@@ -208,4 +208,16 @@ func TestMCPRelayHandshakeTimeout(t *testing.T) {
 	if !strings.Contains(callLine, `"ok":true`) {
 		t.Fatalf("expected tools/call reply after handshake timeout window, got %s", callLine)
 	}
+
+	// 上游回空对象 {} 时，awaitReply 应转为 -32000 错误，不能静默丢弃导致对端卡死。
+	_, _ = conn.Write([]byte(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screen"}}` + "\n"))
+	emptyReqID := <-callReqID
+	relay.HandleReply(emptyReqID, json.RawMessage(`{}`))
+	emptyLine, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("read empty reply fallback: %v", err)
+	}
+	if !strings.Contains(emptyLine, "-32000") || !strings.Contains(emptyLine, `"id":3`) {
+		t.Fatalf("expected -32000 fallback for empty reply, got %s", emptyLine)
+	}
 }

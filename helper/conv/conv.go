@@ -77,7 +77,7 @@ type Conversation struct {
 	shellInput         string          // 回放出来、还没等到输出的 ! 命令那一行（<bash-input>…）
 	contextNotes       map[string]bool // 交回去只进上下文的 ! 命令那一行（shouldQuery 为假的用户消息的 uuid）：它不算一轮
 	unsent             []*outgoing     // 交给了新起的进程、还没见它有任何输出的消息
-	unopenedFirst      *outgoing       // 新对话拿到会话号前发出的首条消息；建会话失败或进程提前退出时放回输入框
+	unopened           []*outgoing     // 新对话拿到会话号前已离开 queued 的在途消息；建会话失败或进程提前退出时按序放回输入框
 	hookSeen           map[string]bool // 这个会话的记录里已有的 hook 附加上下文（HookContextKey），见 hookcontext.go
 	prompts            []*prompt.Prompt
 	launchHint         string
@@ -126,7 +126,7 @@ type Conversation struct {
 		valid    bool
 	}
 	holders    map[int]string             // 拿着这个对话的客户端 → 它给这个对话起的名字（推送里的 conv）
-	pendingMCP map[string]json.RawMessage // 正在等手机端回执的 mcp_message（request_id → 原始 JSON-RPC 消息）
+	pendingMCP map[string]json.RawMessage // 正在等手机端回执的 mcp_message（request_id → 预构造的不可用应答）
 	idleFrom   time.Time                  // 没人拿着、又闲着的起点；不是这样时为零
 
 	turnEnd         int64    // 最后一轮结束的时刻（Unix 毫秒）

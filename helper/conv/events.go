@@ -575,6 +575,9 @@ func (c *Conversation) handleLifecycle(e event) bool {
 		delete(c.recalling, id)
 		c.clearSteeringIfDone(id)
 		m.item = c.r.AddUser(m.text, m.inlineImages(), m.files, m.uuid)
+		if c.session == "" {
+			c.unopened = append(c.unopened, m)
+		}
 		return true
 	case "cancelled":
 		if i < 0 {
@@ -652,14 +655,15 @@ func (c *Conversation) handleResult(e event) bool {
 	switch {
 	case c.interruptRequested && c.steeringUUID != "":
 		c.r.AddNoticeMsg(locales.M("noticeSteered"), false)
+		c.consumeUnopened(false)
 	case c.interruptRequested:
 		c.r.AddNoticeMsg(locales.M("noticeStopped"), false)
+		c.consumeUnopened(false)
 	case failed:
 		c.addFailure(e)
-		if c.session == "" && c.unopenedFirst != nil {
-			c.recalled = merge(c.recalled, c.unopenedFirst)
-			c.unopenedFirst = nil
-		}
+		c.consumeUnopened(true)
+	default:
+		c.consumeUnopened(false)
 	}
 	stopped := c.interruptRequested
 	c.interruptRequested = false
@@ -677,6 +681,37 @@ func (c *Conversation) handleResult(e event) bool {
 	c.refreshSwarm()
 	c.refreshLiveUsage()
 	return true
+}
+
+// consumeUnopened 在新对话尚无会话号就结束一轮时弹出队头在途消息；仅失败时从列表移除气泡并放回输入框。
+func (c *Conversation) consumeUnopened(recall bool) {
+	if c.session != "" || len(c.unopened) == 0 {
+		return
+	}
+	m := c.unopened[0]
+	c.unopened = c.unopened[1:]
+	if !recall {
+		return
+	}
+	if m.item != nil {
+		c.r.Remove(m.item)
+	}
+	c.recalled = merge(c.recalled, m)
+}
+
+// recallAllUnopened 在新对话尚未拿到会话号、进程提前退出时，把全部在途消息按发送顺序移出列表并放回输入框。
+func (c *Conversation) recallAllUnopened() {
+	if c.session != "" || len(c.unopened) == 0 {
+		c.unopened = nil
+		return
+	}
+	for _, m := range c.unopened {
+		if m.item != nil {
+			c.r.Remove(m.item)
+		}
+		c.recalled = merge(c.recalled, m)
+	}
+	c.unopened = nil
 }
 
 // addFailure 加一轮出错结束时的提示：result 的文字，没有就把 errors 连起来（都是 Claude Code 的原文），都没有就报 subtype。
@@ -780,7 +815,7 @@ func (c *Conversation) setSession(id string) {
 	}
 	before := c.session
 	c.session = id
-	c.unopenedFirst = nil
+	c.unopened = nil
 	if before == "" {
 		c.openDesk()
 	}
@@ -810,7 +845,7 @@ func (c *Conversation) handleControlRequest(e event, line []byte) {
 		c.mcpReply(e.RequestID, mcpUnavailable(req.Message))
 		return
 	}
-	c.pendingMCP[e.RequestID] = slices.Clone(req.Message)
+	c.pendingMCP[e.RequestID] = mcpUnavailable(req.Message)
 	c.broadcast(func(name string) any {
 		return map[string]any{"type": "conv.mcp", "conv": name, "request_id": e.RequestID, "message": req.Message}
 	}, true)
@@ -821,9 +856,8 @@ func (c *Conversation) failPendingMCP() {
 	if c.phoneHolder() || len(c.pendingMCP) == 0 {
 		return
 	}
-	for reqID, msg := range c.pendingMCP {
-		delete(c.pendingMCP, reqID)
-		c.mcpReply(reqID, mcpUnavailable(msg))
+	for reqID, fallback := range c.pendingMCP {
+		c.mcpReply(reqID, fallback)
 	}
 }
 
