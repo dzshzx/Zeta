@@ -93,7 +93,7 @@ private fun WheelDialog(
     }
 }
 
-private fun twoDigits(n: Int): String = "%02d".format(n)
+private fun twoDigits(n: Int): String = n.toString().padStart(2, '0')
 
 /** 选时刻：时、分两列，都循环滚动。确认时调用 [onConfirm]，不自己关闭；取消、点外面、按返回调用 [onDismiss]。 */
 @Composable

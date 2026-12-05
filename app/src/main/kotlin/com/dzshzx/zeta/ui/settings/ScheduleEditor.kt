@@ -269,15 +269,13 @@ private fun TimeGroup(form: TaskForm, footer: String?, onDialog: (EditorDialog) 
             ValuePickerRow(
                 if (kind == RuleKind.Interval) Strings.settingsScheduleStartTime()
                 else Strings.settingsScheduleTime(),
-                clockText(form.time),
+                Schedules.clock(form.time),
             ) {
                 onDialog(EditorDialog.Time)
             }
         }
     }
 }
-
-private fun clockText(time: LocalTime): String = "%02d:%02d".format(time.hour, time.minute)
 
 /** 每周的七天，固定从周一排到周日，两端对齐；可以多选，也可以一个都不选。 */
 @Composable

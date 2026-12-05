@@ -215,6 +215,9 @@ object Schedules {
 
     private val HM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
+    /** 时刻写成两位数的「时:分」（「07:05」），与 locale 无关。 */
+    internal fun clock(time: LocalTime): String = time.format(HM)
+
     /** 星期几的简称（「一」「Mon」），按 [DayOfWeek.value] 从 1 起。 */
     fun dayShort(day: DayOfWeek): String =
         when (day) {

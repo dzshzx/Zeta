@@ -1,9 +1,8 @@
 package com.dzshzx.zeta.core.about
 
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.i18n.Strings
 
-/** Zeta 自己的版权、授权声明和源码地址：设置「关于」一组和「许可证」页用。 */
+/** Zeta 自己的版权、许可证和源码地址：设置「关于」一组和「许可证」页用。 */
 object ZetaInfo {
     const val REPO = "https://github.com/dzshzx/Zeta"
 
@@ -16,14 +15,6 @@ object ZetaInfo {
     @Volatile var versionName: String = BuildConfig.VERSION_NAME
 
     @Volatile var versionCode: Int = BuildConfig.VERSION_CODE
-
-    /** 非官方声明，按界面语言出字。 */
-    val unofficial: String
-        get() = Strings.aboutUnofficial()
-
-    /** 「许可证」页上的授权说明：按哪个许可证授权、不提供担保、全文在下面。版权行另在 [COPYRIGHT]。 */
-    val legalNotice: String
-        get() = Strings.aboutLegalNotice()
 
     /**
      * 这个版本的源码在 GitHub 上的哪个 tag 或提交：正式版（版本名是 0.7.1 这样的）是它的 tag v0.7.1，测试版和别的预发布
