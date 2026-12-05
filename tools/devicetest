@@ -112,6 +112,7 @@ cleanup() {
   fi
   # 测试进程半路没了时 ZetaRule 来不及收尾：vd stop 照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版
   "$ZETA_ROOT/tools/vd" stop >/dev/null
+  adb shell "am force-stop $TEST_PKG" >/dev/null 2>&1 || true
   "$ZETA_ROOT/tools/phone-lock" --release
   "$ZETA_ROOT/tools/emu" release --pid $$
   local used=$((SECONDS - held))

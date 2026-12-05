@@ -88,9 +88,12 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
         val dir = Device.arg("artifacts") ?: "/data/local/tmp/zeta-devicetest/manual"
         val name = "$dir/${description.testClass.simpleName}.${description.methodName}"
         Device.sh("mkdir -p $dir")
-        Device.screenshot("$name-screen.png")
-        val tree = ByteArrayOutputStream().also { Device.ui.dumpWindowHierarchy(it) }.toByteArray()
-        Device.writeFile("$name-ui.xml", tree)
+        runCatching { Device.screenshot("$name-screen.png") }
+        runCatching {
+            val tree =
+                ByteArrayOutputStream().also { Device.ui.dumpWindowHierarchy(it) }.toByteArray()
+            Device.writeFile("$name-ui.xml", tree)
+        }
         val nodes = runCatching { Nodes.on().joinToString("\n") }.getOrElse { "读不到：$it" }
         Device.writeFile("$name-nodes.txt", nodes.toByteArray())
         Device.run(

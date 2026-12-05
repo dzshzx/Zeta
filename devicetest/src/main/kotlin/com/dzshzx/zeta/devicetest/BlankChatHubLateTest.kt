@@ -23,6 +23,18 @@ class BlankChatHubLateTest {
 
     @Test
     fun appComesUpWhileTheHubCannotStart() {
+        // 上次超时中断可能留下 chmod 600，先恢复可执行权限并冷启动拉起中枢
+        val restored =
+            Device.sh(
+                    """
+                    for f in ${'$'}(dirname ${Zeta.APK})/lib/*/libzeta_hub*.so; do
+                      if [ -f "${'$'}f" ] && [ ! -x "${'$'}f" ]; then chmod 755 "${'$'}f"; echo restored; fi
+                    done
+                    """
+                        .trimIndent(),
+                )
+                .trim()
+        if (restored.isNotEmpty()) Zeta.coldStart()
         ZetaAccessibility.enable()
         val hub = waitFor("测试版的 zeta-hub 子进程", 60_000) { Zeta.hubPid() }
         val bin = Device.sh("readlink /proc/$hub/exe").trim()

@@ -65,6 +65,8 @@ class RemoteDirectTest {
 
     /** 在 Debian 里生成临时测试私钥，~/.ssh/config 里加一台指向回环 sshd 的主机，known_hosts 记着 sshd 真的主机公钥。 */
     private fun prepareDebianKey() {
+        // 上次超时中断留下备份目录时先恢复原始配置，避免二次备份覆盖原始 authorized_keys
+        if (Device.run("[ -d $BACKUP ]").ok) restoreSsh()
         val hostKey =
             Device.run("cut -d' ' -f2 ${Zeta.ROOTFS}/etc/ssh/ssh_host_ed25519_key.pub").out.trim()
         assertTrue("读不到 sshd 的 Ed25519 主机密钥", hostKey.isNotEmpty())

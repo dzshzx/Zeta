@@ -81,15 +81,17 @@ rules=(
   "helper/hostlink.go|$remote"
   "$P/core/ssh/*|$remote"
   "$P/core/SshService.kt|$remote"
+  "$P/core/NetworkChange.kt|$remote"
   # 进程与启动
   "helper/main.go|$process"
   "helper/serve.go|$process"
   "helper/proc.go|$process"
   "hub/cmd/*|$process"
   "hub/androidbridge/*|$process"
+  "hub/assets/*|$process remote-host helper-install"
   "$P/core/hub/ZetaHubClient.kt|$process"
   "$P/core/hub/ZetaHubProtocol.kt|$process"
-  "$P/core/hub/HubAssets.kt|$process"
+  "$P/core/hub/HubAssets.kt|$process helper-install"
   "$P/core/AgentService.kt|$process"
   "$P/core/SwipedAway.kt|$process"
   "$P/core/BackgroundStart.kt|$process"
@@ -129,6 +131,7 @@ rules=(
   # 数字助理
   "$P/assistant/*|$assistant"
   # 手机工具与外部入口
+  "$P/phone/AccessibilityGuard.kt|$phone overlays-cold"
   "$P/phone/tools/*|local-chat phone-tool-gaps"
   "$P/phone/*|$phone"
   # 输入栏、菜单、输入框
@@ -161,6 +164,9 @@ manual_rules=(
   "$P/core/TurnAlerts.kt|island-waiting notice-card island-progress capsule-island"
   "$P/core/LiveUpdate.kt|notice-card island-progress"
   "$P/core/FocusParam.kt|island-waiting island-progress"
+  "$P/xposed/FocusAuthHook.kt|island-waiting island-progress"
+  "$P/xposed/ZetaModule.kt|assistant-reboot app-tools island-waiting island-progress"
+  "app/src/main/resources/META-INF/xposed/*|assistant-reboot app-tools island-waiting island-progress"
   "$P/core/AlertNotice.kt|island-waiting"
   "$P/core/AlertReplyReceiver.kt|island-waiting"
   "$P/ui/overlay/StatusCapsule.kt|capsule-island"
@@ -190,23 +196,25 @@ usage() {
   exit 2
 }
 
-# rule_for <文件>：第一条对得上的规则的序号。三种文件不查规则表，输出「item:<项目名…>」（可以一项都没有）：
+# rule_for <文件>：把第一条对得上的规则的序号写进 RULE_HIT。三种文件不查规则表，写成「item:<项目名…>」（可以一项都没有）：
 # 进不了测试版的路径一项都没有；仪器测试类是它自己那一项；devicetest/ 里别的文件（辅助库、构建配置）是全部仪器测试类。
+RULE_HIT=''
 rule_for() {
   local f=$1 i it
-  outside_app "$f" && { echo "item:"; return; }
+  outside_app "$f" && { RULE_HIT="item:"; return; }
   for it in "${items[@]}"; do
-    [[ ${it##*|} == "$f" ]] && { echo "item:${it%%|*}"; return; }
+    [[ ${it##*|} == "$f" ]] && { RULE_HIT="item:${it%%|*}"; return; }
   done
   # 仪器测试的辅助库、构建配置：影响全部仪器测试类（测试类自己在上面已经认成它那一项）
   if [[ $f == devicetest/* ]]; then
-    echo "item:${names[*]}"
+    RULE_HIT="item:${names[*]}"
     return
   fi
   for i in "${!rules[@]}"; do
     # shellcheck disable=SC2053  # 右边就是要当模式用
-    [[ $f == ${rules[i]%%|*} ]] && { echo "$i"; return; }
+    [[ $f == ${rules[i]%%|*} ]] && { RULE_HIT=$i; return; }
   done
+  RULE_HIT=''
 }
 
 # manual_for <文件>：这个文件对得上的手动验证项标识，空格分隔（可以没有）。
@@ -225,7 +233,8 @@ check_rules() {
   local -A used=() mused=() heads=() refs=()
   local f r i id bad=0
   while IFS= read -r f; do
-    r=$(rule_for "$f")
+    rule_for "$f"
+    r=$RULE_HIT
     [[ $r == item:* ]] || used[$r]=1
     for i in "${!manual_rules[@]}"; do
       # shellcheck disable=SC2053  # 右边就是要当模式用
@@ -262,7 +271,8 @@ select_by_change() {
   files=$(changed_files) || return 1
   [[ -n $files ]] || return 1
   while IFS= read -r f; do
-    r=$(rule_for "$f")
+    rule_for "$f"
+    r=$RULE_HIT
     if [[ $r == item:* ]]; then hit=${r#item:}; else hit=${rules[r]#*|}; fi
     [[ $hit == all ]] && hit=${names[*]}
     for n in $hit; do

@@ -28,6 +28,12 @@ if [[ -s $apk ]]; then
   exit 0
 fi
 mkdir -p "$cache"
+exec 9>"$cache/$tag.lock"
+flock 9
+if [[ -s $apk ]]; then
+  echo "$apk"
+  exit 0
+fi
 tree=$cache/build-$tag
 cleanup() {
   git -C "$root" worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
@@ -38,7 +44,7 @@ cleanup # 上次中途被打断留下的
 echo "按 $tag 构建测试版（临时工作树 $tree）" >&2
 git -C "$root" worktree add --detach --quiet "$tree" "$tag"
 # 用那个 tag 自己的构建脚本：构建方式跟着代码走。输出只留错误和结果行，交给标准错误，标准输出只打印路径
-"$tree/tools/gradle" --console=plain :app:assembleDebug 2>&1 |
+"$tree/tools/gradle" --console=plain :app:assembleDebug 9>&- 2>&1 |
   grep -E '^e: |BUILD|FAILED|What went wrong|error:' -A3 | cut -c1-400 >&2 || true
 built=$tree/app/build/outputs/apk/debug/app-debug.apk
 [[ -s $built ]] || { echo "$tag 没构建出 $built" >&2; exit 1; }

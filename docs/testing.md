@@ -89,7 +89,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 验收测试的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-probes/real-claude.sh`（真机出口核对用它）。
 
 ### 升级测试
-- 数据能不能被新版本读出来，由固定样例测：`hub/settings/testdata/upgrade-v0.7.35/` 是上一个正式版写出的 `zeta.json`、`zeta_drafts.json`、`pinned` 与 `zeta.xml`，Go 的 `TestReadsDataFromPreviousRelease`、`TestReadsPinsFromPreviousRelease` 和 Robolectric 的 `UpgradeFixtureTest` 读它核对五类数据。动了存在设备上的数据的格式时，在样例里补上对应的字段和断言；发了新的正式版、旧格式不再需要兼容时，换成新版本写出的样例。
+- 数据能不能被新版本读出来，由固定样例测：`hub/settings/testdata/upgrade-v0.7.35/` 保存基线正式版（`v0.7.35`）写出的持久化数据（`files/hub/zeta.json`、`files/hub/zeta_drafts.json`、`home/.config/zeta-dev/pinned` 与 `shared_prefs/zeta.xml`），Go 的 `TestReadsDataFromPreviousRelease`、`TestReadsPinsFromPreviousRelease` 和 Robolectric 的 `UpgradeFixtureTest` 读它核对五类数据。动了存在设备上的数据的格式时，在样例里补上对应的字段和断言；旧格式不再需要兼容时，再换用新版本写出的样例。
 - 仪器测试 `UpgradeTest` 只验覆盖安装这件系统行为。用法：`ZETA_PHONE_OWNER=<任务名> tools/devicetest UpgradeTest`，`tools/devicetest` 跑它（或跑全部）时自己经 `tools/tag-apk` 准备上一个正式版的包并推到模拟器上（设备上已有同一份就不再推）。
 - 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时 worktree 里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让测试从别的 tag 升级。
 - 测试先装上一个正式版，覆盖安装当前构建（测试包自己给自己插桩，换装测试版不结束测试进程），核对数据目录里的记号文件内容和所有者不变，uid、通知权限、数字助理角色、无障碍服务都还在，新版本能冷启动。换装时被系统拿掉的无障碍服务只追加回测试版这一项。
@@ -107,13 +107,13 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]
 ```
 - 构建一次（`:app:assembleDebug :devicetest:assembleDebug`，在排队之外），排队拿模拟器的锁（和 `tools/phone-run` 同一套 `tools/phone-lock`、`tools/emu` 登记），测试版和测试包和设备上的不一样才装，然后一次 `am instrument` 跑完选中的测试。不给类名时跑全部；类名写短名（`LocalChatTest`）或全名都行，`类名#方法` 只跑一个方法。`--repeat 3` 在一次排队里连跑 3 遍（每遍一次 `am instrument`），一遍没过也跑完，最后列出各遍的结果；新测试「连跑 3 遍都过」用它，不用排 3 次队。
-- 只在模拟器上跑，设了 `ZETA_DEVICE=phone` 直接拒绝。整次运行限时 `ZETA_DEVICETEST_TIMEOUT`（默认 600 秒），每个测试另限 120 秒（`ZetaRule`）。
-- 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 `trace.txt`（logcat 的 `ZetaDeviceTest` 标签）：每条 shell 命令、每次等待各一行，带毫秒。
+- 只在模拟器上跑，设了 `ZETA_DEVICE=phone` 直接拒绝。整次运行限时 `ZETA_DEVICETEST_TIMEOUT`（默认 600 秒，`--repeat` 时按每遍计），排队上限 `ZETA_PHONE_RUN_WAIT`（默认 2700 秒，超时退出码 75），每个测试另限 120 秒（`ZetaRule`）。
+- 产物在 `build/devicetest/<时间>/`：`run.log`（全部输出，含构建、装包、每个测试的用时）、`instrument.txt`（`am instrument -r` 的原始输出；`--repeat` 连跑多遍时为 `instrument-<遍>.txt`）、`summary.tsv`（每个测试一行：类、方法、结果、毫秒、第几遍）、失败测试的现场 `<类>.<方法>-screen.png`（主屏截图）、`-ui.xml`（界面树）、`-windows.txt`（`dumpsys window windows`）、`-nodes.txt`（Zeta 自己读到的控件，含悬浮层）、`-events.jsonl`（测试版运行日志末尾）、`-logcat.txt`（测试版进程的 logcat；`--repeat` 连跑多遍时各遍现场分放在 `<遍>/` 子目录下），以及测试版或测试包崩溃时的 `crash.txt`。慢在哪一步看 `trace.txt`（logcat 的 `ZetaDeviceTest` 标签）：每条 shell 命令、每次等待各一行，带毫秒。
 - 收尾照样跑 `tools/vd stop`：测试进程半路没了时，由它照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版。
 
 ### 怎么做到的
 - 测试包 `com.dzshzx.zeta.devicetest`（`com.android.test` 模块，`targetProjectPath = ":app"`）自己给自己插桩、跑在自己的进程里：测试版是另一个进程，测试可以 force-stop、冷启动它而不把自己杀掉（Macrobenchmark 的做法）。测试代码不链接测试版的类，只经 shell、界面和文件跟它打交道。
-- root：`tools/devicetest` 经 adb 以 root 跑 `am instrument`（模拟器的 adbd 是 root），`am instrument` 那个进程持有 UiAutomation 的连接，`UiAutomation.executeShellCommandRwe` 的命令在它里面执行，所以也是 root（`u:r:su:s0`）。测试包不用在 SukiSU 里授权，测试版里也没有为测试加的入口（计时器调短除外，见下）。
+- root：`tools/devicetest` 经 adb 以 root 跑 `am instrument`（模拟器的 adbd 是 root），`am instrument` 那个进程持有 UiAutomation 的连接，`UiAutomation.executeShellCommandRwe` 的命令在它里面执行，所以也是 root（`u:r:su:s0`）。测试包不用在 SukiSU 里授权；仅测试版启用的入口（如开新对话与打开主机页的启动参数、计时器调短，见下）均受 `BuildConfig.TEST_BUILD` 控制，正式版里该开关为常量 `false`。
 - 测试版开在模拟器的主屏（屏号 0）上，不建虚拟屏：模拟器的主屏没人用，UiAutomator、输入法都只认主屏；Zeta 的「主屏」（悬浮层、手机工具）也就是它，不用改 `phoneDisplay`。
 
 ### 怎么写

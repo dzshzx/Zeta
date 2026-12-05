@@ -107,7 +107,7 @@ pause() {
   now
   local until=$((NOW + $1))
   while :; do
-    [ -n "$INTERRUPTED" ] && return 1
+    [ -n "$INTERRUPTED" ] || [ ! -f "$SCENARIO" ] || [ -n "$EOF" ] && return 1
     if [ -n "$mark" ] && [ -e "$mark" ]; then
       rm -f "$mark"
       return 0
