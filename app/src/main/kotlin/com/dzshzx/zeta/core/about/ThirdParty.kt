@@ -195,8 +195,7 @@ internal object ThirdParty {
                             "Copyright (c) 2012 The Go Authors. All rights reserved.",
                             "Copyright (c) 2019 Klaus Post. All rights reserved.",
                         ),
-                    note =
-                        "压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+                    note = Strings.thirdPartyCompressNote(),
                 ),
                 Component(
                     name = "github.com/pelletier/go-toml/v2",
@@ -204,8 +203,7 @@ internal object ThirdParty {
                     license = "MIT",
                     url = "https://github.com/pelletier/go-toml",
                     copyright = listOf("Copyright (c) 2021 - 2023 Thomas Pelletier"),
-                    note =
-                        "TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。",
+                    note = Strings.thirdPartyGoTomlNote(),
                 ),
                 Component(
                     name = "golang.org/x/text",

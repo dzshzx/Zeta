@@ -113,6 +113,30 @@ func walkRolloutDir(root string, fn func(path string)) {
 	})
 }
 
+type watchDayDir struct {
+	path  string
+	mtime int64
+}
+
+func collectWatchDays(monthPath string) []watchDayDir {
+	ds, err := os.ReadDir(monthPath)
+	if err != nil {
+		return nil
+	}
+	var days []watchDayDir
+	for _, d := range ds {
+		if !d.IsDir() || len(d.Name()) != 2 {
+			continue
+		}
+		var mt int64
+		if fi, err := d.Info(); err == nil {
+			mt = fi.ModTime().UnixNano()
+		}
+		days = append(days, watchDayDir{path: filepath.Join(monthPath, d.Name()), mtime: mt})
+	}
+	return days
+}
+
 // WatchDirs 返回会话列表需要监听的目录：codexDir、sessions 以及最近的日期子目录（避免耗尽 inotify watch）。
 func WatchDirs(codexDir string, maxDayDirs int) []string {
 	sessionsRoot := filepath.Join(codexDir, "sessions")
@@ -120,15 +144,11 @@ func WatchDirs(codexDir string, maxDayDirs int) []string {
 	if maxDayDirs <= 0 {
 		maxDayDirs = 32
 	}
-	type dayDir struct {
-		path  string
-		mtime int64
-	}
-	var days []dayDir
 	years, err := os.ReadDir(sessionsRoot)
 	if err != nil {
 		return dirs
 	}
+	var days []watchDayDir
 	for _, y := range years {
 		if !y.IsDir() || len(y.Name()) != 4 {
 			continue
@@ -145,21 +165,7 @@ func WatchDirs(codexDir string, maxDayDirs int) []string {
 			}
 			mPath := filepath.Join(yPath, m.Name())
 			dirs = append(dirs, mPath)
-			ds, err := os.ReadDir(mPath)
-			if err != nil {
-				continue
-			}
-			for _, d := range ds {
-				if !d.IsDir() || len(d.Name()) != 2 {
-					continue
-				}
-				dPath := filepath.Join(mPath, d.Name())
-				var mt int64
-				if fi, err := d.Info(); err == nil {
-					mt = fi.ModTime().UnixNano()
-				}
-				days = append(days, dayDir{path: dPath, mtime: mt})
-			}
+			days = append(days, collectWatchDays(mPath)...)
 		}
 	}
 	sort.Slice(days, func(i, j int) bool { return days[i].mtime > days[j].mtime })

@@ -443,47 +443,63 @@ func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, e
 	return runAppServerQuery(ctx, stdin, stdout)
 }
 
+func sendAppServerMsg(w io.Writer, msg any) error {
+	b, err := json.Marshal(msg)
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	_, err = w.Write(b)
+	return err
+}
+
+func readAppServerResp(ctx context.Context, scanner *bufio.Scanner, wantID int) (json.RawMessage, error) {
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		var env struct {
+			ID     *int            `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if json.Unmarshal(scanner.Bytes(), &env) != nil || env.ID == nil || *env.ID != wantID {
+			continue
+		}
+		if env.Error != nil {
+			return nil, errors.New(cmp.Or(env.Error.Message, "app-server error"))
+		}
+		return env.Result, nil
+	}
+	if err := scanner.Err(); err != nil {
+		return nil, err
+	}
+	return nil, io.ErrUnexpectedEOF
+}
+
+func applyAccountReadResult(snap *AppServerSnapshot, raw json.RawMessage) {
+	var accResp struct {
+		Account *struct {
+			Type     string `json:"type"`
+			Email    string `json:"email"`
+			PlanType string `json:"planType"`
+		} `json:"account"`
+	}
+	if json.Unmarshal(raw, &accResp) == nil && accResp.Account != nil {
+		snap.AccountType = accResp.Account.Type
+		snap.Email = accResp.Account.Email
+		snap.PlanType = accResp.Account.PlanType
+	}
+}
+
 func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServerSnapshot, error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 
-	send := func(msg any) error {
-		b, err := json.Marshal(msg)
-		if err != nil {
-			return err
-		}
-		b = append(b, '\n')
-		_, err = w.Write(b)
-		return err
-	}
-	readResp := func(wantID int) (json.RawMessage, error) {
-		for scanner.Scan() {
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-			var env struct {
-				ID     *int            `json:"id"`
-				Result json.RawMessage `json:"result"`
-				Error  *struct {
-					Message string `json:"message"`
-				} `json:"error"`
-			}
-			if json.Unmarshal(scanner.Bytes(), &env) != nil || env.ID == nil || *env.ID != wantID {
-				continue
-			}
-			if env.Error != nil {
-				return nil, errors.New(cmp.Or(env.Error.Message, "app-server error"))
-			}
-			return env.Result, nil
-		}
-		if err := scanner.Err(); err != nil {
-			return nil, err
-		}
-		return nil, io.ErrUnexpectedEOF
-	}
-
 	// 1. initialize
-	if err := send(map[string]any{
+	if err := sendAppServerMsg(w, map[string]any{
 		"id":     1,
 		"method": "initialize",
 		"params": map[string]any{
@@ -493,46 +509,35 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 	}); err != nil {
 		return AppServerSnapshot{}, err
 	}
-	if _, err := readResp(1); err != nil {
+	if _, err := readAppServerResp(ctx, scanner, 1); err != nil {
 		return AppServerSnapshot{}, err
 	}
 	// 2. initialized notification
-	if err := send(map[string]any{"method": "initialized"}); err != nil {
+	if err := sendAppServerMsg(w, map[string]any{"method": "initialized"}); err != nil {
 		return AppServerSnapshot{}, err
 	}
 
 	var snap AppServerSnapshot
 	// 3. account/read（失败不致命，继续查 rateLimits）
-	if err := send(map[string]any{
+	if err := sendAppServerMsg(w, map[string]any{
 		"id":     2,
 		"method": "account/read",
 		"params": map[string]any{"refreshToken": false},
 	}); err == nil {
-		if raw, err := readResp(2); err == nil {
-			var accResp struct {
-				Account *struct {
-					Type     string `json:"type"`
-					Email    string `json:"email"`
-					PlanType string `json:"planType"`
-				} `json:"account"`
-			}
-			if json.Unmarshal(raw, &accResp) == nil && accResp.Account != nil {
-				snap.AccountType = accResp.Account.Type
-				snap.Email = accResp.Account.Email
-				snap.PlanType = accResp.Account.PlanType
-			}
+		if raw, err := readAppServerResp(ctx, scanner, 2); err == nil {
+			applyAccountReadResult(&snap, raw)
 		}
 	}
 
 	// 4. account/rateLimits/read
-	if err := send(map[string]any{
+	if err := sendAppServerMsg(w, map[string]any{
 		"id":     3,
 		"method": "account/rateLimits/read",
 		"params": map[string]any{},
 	}); err != nil {
 		return snap, err
 	}
-	raw, err := readResp(3)
+	raw, err := readAppServerResp(ctx, scanner, 3)
 	if err != nil {
 		return snap, err
 	}

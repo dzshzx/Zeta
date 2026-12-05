@@ -89,6 +89,87 @@ type tokenUsageFields struct {
 	TotalTokens           int64 `json:"total_tokens"`
 }
 
+type summaryAcc struct {
+	cwd     string
+	model   string
+	preview string
+	created int64
+	replied int64
+}
+
+func (a *summaryAcc) consumeLine(rl rolloutLine) {
+	ts := parseTimestampMillis(rl.Timestamp)
+	if a.created == 0 && ts > 0 {
+		a.created = ts
+	}
+	switch rl.Type {
+	case "session_meta":
+		a.consumeSessionMeta(rl.Payload)
+	case "turn_context":
+		a.consumeTurnContext(rl.Payload)
+	case "response_item":
+		a.consumeResponseItem(rl.Payload, ts)
+	case "event_msg":
+		a.consumeEventMsg(rl.Payload, ts)
+	}
+}
+
+func (a *summaryAcc) consumeSessionMeta(raw json.RawMessage) {
+	var m sessionMetaPayload
+	if json.Unmarshal(raw, &m) != nil {
+		return
+	}
+	if m.Cwd != "" {
+		a.cwd = m.Cwd
+	}
+	if mts := parseTimestampMillis(m.Timestamp); mts > 0 && (a.created == 0 || mts < a.created) {
+		a.created = mts
+	}
+}
+
+func (a *summaryAcc) consumeTurnContext(raw json.RawMessage) {
+	var tc turnContextPayload
+	if json.Unmarshal(raw, &tc) != nil {
+		return
+	}
+	if tc.Cwd != "" && a.cwd == "" {
+		a.cwd = tc.Cwd
+	}
+	if tc.Model != "" {
+		a.model = tc.Model
+	}
+}
+
+func (a *summaryAcc) consumeResponseItem(raw json.RawMessage, ts int64) {
+	var ri responseItemPayload
+	if json.Unmarshal(raw, &ri) != nil || ri.Type != "message" {
+		return
+	}
+	text := extractContentText(ri.Content)
+	if ri.Role == "user" && a.preview == "" && text != "" && !isInternalUserContext(text) {
+		a.preview = truncateRunes(squashSpaces(text), 200)
+	} else if ri.Role == "assistant" && text != "" && ts > a.replied {
+		a.replied = ts
+	}
+}
+
+func (a *summaryAcc) consumeEventMsg(raw json.RawMessage, ts int64) {
+	var ev eventMsgPayload
+	if json.Unmarshal(raw, &ev) != nil {
+		return
+	}
+	switch ev.Type {
+	case "user_message":
+		if a.preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
+			a.preview = truncateRunes(squashSpaces(ev.Message), 200)
+		}
+	case "agent_message", "task_complete":
+		if (ev.Message != "" || ev.LastAgentMessage != "") && ts > a.replied {
+			a.replied = ts
+		}
+	}
+}
+
 // Summarize 扫描 rollout 文件（.jsonl 或 .jsonl.zst）并结合 session_index.jsonl 生成会话概要。
 func Summarize(codexDir, path string) (Summary, bool, error) {
 	fi, err := os.Stat(path)
@@ -108,14 +189,7 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 	}
 	defer rr.Close()
 
-	var (
-		cwd     string
-		model   string
-		preview string
-		created int64
-		replied int64
-	)
-
+	var acc summaryAcc
 	for {
 		raw, rerr := rr.nextLine()
 		if rerr == io.EOF {
@@ -125,89 +199,225 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 			return Summary{}, false, rerr
 		}
 		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) != nil {
-			continue
-		}
-		ts := parseTimestampMillis(rl.Timestamp)
-		if created == 0 && ts > 0 {
-			created = ts
-		}
-		switch rl.Type {
-		case "session_meta":
-			var m sessionMetaPayload
-			if json.Unmarshal(rl.Payload, &m) == nil {
-				if m.Cwd != "" {
-					cwd = m.Cwd
-				}
-				if mts := parseTimestampMillis(m.Timestamp); mts > 0 && (created == 0 || mts < created) {
-					created = mts
-				}
-			}
-		case "turn_context":
-			var tc turnContextPayload
-			if json.Unmarshal(rl.Payload, &tc) == nil {
-				if tc.Cwd != "" && cwd == "" {
-					cwd = tc.Cwd
-				}
-				if tc.Model != "" {
-					model = tc.Model
-				}
-			}
-		case "response_item":
-			var ri responseItemPayload
-			if json.Unmarshal(rl.Payload, &ri) != nil {
-				continue
-			}
-			if ri.Type == "message" {
-				text := extractContentText(ri.Content)
-				switch ri.Role {
-				case "user":
-					if preview == "" && text != "" && !isInternalUserContext(text) {
-						preview = truncateRunes(squashSpaces(text), 200)
-					}
-				case "assistant":
-					if text != "" && ts > replied {
-						replied = ts
-					}
-				}
-			}
-		case "event_msg":
-			var ev eventMsgPayload
-			if json.Unmarshal(rl.Payload, &ev) != nil {
-				continue
-			}
-			switch ev.Type {
-			case "user_message":
-				if preview == "" && ev.Message != "" && !isInternalUserContext(ev.Message) {
-					preview = truncateRunes(squashSpaces(ev.Message), 200)
-				}
-			case "agent_message", "task_complete":
-				if (ev.Message != "" || ev.LastAgentMessage != "") && ts > replied {
-					replied = ts
-				}
-			}
+		if json.Unmarshal(raw, &rl) == nil {
+			acc.consumeLine(rl)
 		}
 	}
 
 	updated := fi.ModTime().UnixMilli()
-	if created == 0 {
-		created = updated
-	}
-	if replied == 0 {
-		replied = created
-	}
-	title := ReadTitle(codexDir, id)
+	created := cmp.Or(acc.created, updated)
+	replied := cmp.Or(acc.replied, created)
 	return Summary{
 		ID:      id,
 		File:    path,
-		Cwd:     cwd,
-		Title:   title,
-		Preview: preview,
+		Cwd:     acc.cwd,
+		Title:   ReadTitle(codexDir, id),
+		Preview: acc.preview,
 		Updated: updated,
 		Created: created,
 		Replied: replied,
-		Model:   model,
+		Model:   acc.model,
 	}, true, nil
+}
+
+type timelineBuilder struct {
+	tl           *Timeline
+	seq          int
+	currentModel string
+	lastUsage    map[string]any
+}
+
+func (b *timelineBuilder) addEvent(ev map[string]any) {
+	b.seq++
+	uid := fmt.Sprintf("codex-%d", b.seq)
+	ev["uuid"] = uid
+	b.tl.Events = append(b.tl.Events, ev)
+	b.tl.Owners = append(b.tl.Owners, uid)
+}
+
+func (b *timelineBuilder) addToolUse(ts, callID, name string, input map[string]any) {
+	b.addEvent(map[string]any{
+		"type":      "assistant",
+		"timestamp": ts,
+		"message": map[string]any{
+			"role":        "assistant",
+			"model":       b.currentModel,
+			"stop_reason": "tool_use",
+			"content": []any{
+				map[string]any{"type": "tool_use", "id": callID, "name": name, "input": input},
+			},
+		},
+	})
+}
+
+func (b *timelineBuilder) addToolResult(ts, callID, outText string) {
+	b.addEvent(map[string]any{
+		"type":      "user",
+		"timestamp": ts,
+		"message": map[string]any{
+			"role": "user",
+			"content": []any{
+				map[string]any{"type": "tool_result", "tool_use_id": callID, "content": outText},
+			},
+		},
+	})
+}
+
+func (b *timelineBuilder) consumeLine(rl rolloutLine) {
+	switch rl.Type {
+	case "turn_context":
+		var tc turnContextPayload
+		if json.Unmarshal(rl.Payload, &tc) == nil {
+			if tc.Model != "" {
+				b.currentModel = tc.Model
+				b.tl.Model = tc.Model
+			}
+			if tc.Effort != "" {
+				b.tl.Effort = tc.Effort
+			}
+		}
+	case "compacted":
+		b.addEvent(map[string]any{
+			"type":      "system",
+			"subtype":   "compact_boundary",
+			"timestamp": rl.Timestamp,
+		})
+	case "event_msg":
+		b.consumeTokenCount(rl.Payload)
+	case "response_item":
+		b.consumeResponseItem(rl.Timestamp, rl.Payload)
+	}
+}
+
+func (b *timelineBuilder) consumeTokenCount(raw json.RawMessage) {
+	var ev eventMsgPayload
+	if json.Unmarshal(raw, &ev) != nil || ev.Type != "token_count" || ev.Info == nil {
+		return
+	}
+	tu := ev.Info.LastTokenUsage
+	if tu == nil {
+		tu = ev.Info.TotalTokenUsage
+	}
+	if tu == nil {
+		return
+	}
+	b.lastUsage = map[string]any{
+		"input_tokens":            tu.InputTokens,
+		"cache_read_input_tokens": tu.CachedInputTokens,
+		"output_tokens":           tu.OutputTokens + tu.ReasoningOutputTokens,
+	}
+}
+
+func (b *timelineBuilder) consumeMessage(ts string, ri responseItemPayload) {
+	text := extractContentText(ri.Content)
+	if text == "" {
+		return
+	}
+	switch ri.Role {
+	case "user":
+		if isInternalUserContext(text) {
+			return
+		}
+		b.addEvent(map[string]any{
+			"type":      "user",
+			"timestamp": ts,
+			"message":   map[string]any{"role": "user", "content": text},
+		})
+	case "assistant":
+		msg := map[string]any{
+			"role":        "assistant",
+			"model":       b.currentModel,
+			"stop_reason": "end_turn",
+			"content":     []any{map[string]any{"type": "text", "text": text}},
+		}
+		if b.lastUsage != nil {
+			msg["usage"] = b.lastUsage
+			b.lastUsage = nil
+		}
+		b.addEvent(map[string]any{"type": "assistant", "timestamp": ts, "message": msg})
+	}
+}
+
+func (b *timelineBuilder) consumeResponseItem(ts string, raw json.RawMessage) {
+	var ri responseItemPayload
+	if json.Unmarshal(raw, &ri) != nil {
+		return
+	}
+	switch ri.Type {
+	case "message":
+		b.consumeMessage(ts, ri)
+	case "reasoning":
+		if text := cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content)); text != "" {
+			b.addEvent(map[string]any{
+				"type":      "assistant",
+				"timestamp": ts,
+				"message": map[string]any{
+					"role":    "assistant",
+					"model":   b.currentModel,
+					"content": []any{map[string]any{"type": "thinking", "thinking": text}},
+				},
+			})
+		}
+	case "function_call", "custom_tool_call":
+		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq+1))
+		b.addToolUse(ts, callID, ri.Name, decodeToolInputFor(ri.Name, ri.Arguments, ri.Input))
+	case "function_call_output", "custom_tool_call_output":
+		callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", b.seq))
+		b.addToolResult(ts, callID, decodeToolOutput(ri.Output))
+	case "web_search_call":
+		b.consumeWebSearchCall(ts, ri)
+	case "local_shell_call":
+		b.consumeLocalShellCall(ts, ri)
+	case "image_generation_call":
+		b.consumeImageGenCall(ts, ri)
+	}
+}
+
+func (b *timelineBuilder) consumeWebSearchCall(ts string, ri responseItemPayload) {
+	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-ws-%d", b.seq+1))
+	var act struct {
+		Type  string `json:"type"`
+		Query string `json:"query"`
+		URL   string `json:"url"`
+	}
+	if len(ri.Action) > 0 {
+		_ = json.Unmarshal(ri.Action, &act)
+	}
+	toolName := "web_search"
+	in := map[string]any{"query": cmp.Or(act.Query, ri.Query)}
+	if act.Type == "open_page" || act.Type == "openPage" {
+		toolName = "_fetch"
+		in = map[string]any{"url": cmp.Or(act.URL, ri.Query)}
+	}
+	b.addToolUse(ts, callID, toolName, in)
+}
+
+func (b *timelineBuilder) consumeLocalShellCall(ts string, ri responseItemPayload) {
+	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-sh-%d", b.seq+1))
+	var act struct {
+		Command []string `json:"command"`
+		Workdir string   `json:"working_directory"`
+	}
+	if len(ri.Action) > 0 {
+		_ = json.Unmarshal(ri.Action, &act)
+	}
+	in := map[string]any{"command": strings.Join(act.Command, " ")}
+	if act.Workdir != "" {
+		in["workdir"] = act.Workdir
+	}
+	b.addToolUse(ts, callID, "shell_command", in)
+}
+
+func (b *timelineBuilder) consumeImageGenCall(ts string, ri responseItemPayload) {
+	callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-img-%d", b.seq+1))
+	in := map[string]any{}
+	if ri.RevisedPrompt != "" {
+		in["revisedPrompt"] = ri.RevisedPrompt
+	}
+	b.addToolUse(ts, callID, "image_generation", in)
+	if ri.Result != "" {
+		b.addToolResult(ts, callID, ri.Result)
+	}
 }
 
 // ReadTimeline 将 Codex rollout 文件解析为 Zeta 统一的事件流。
@@ -218,23 +428,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 	}
 	defer rr.Close()
 
-	tl := &Timeline{}
-	var (
-		seq          int
-		currentModel string
-		lastUsage    map[string]any
-	)
-	nextUUID := func() string {
-		seq++
-		return fmt.Sprintf("codex-%d", seq)
-	}
-	addEvent := func(ev map[string]any) {
-		uid := nextUUID()
-		ev["uuid"] = uid
-		tl.Events = append(tl.Events, ev)
-		tl.Owners = append(tl.Owners, uid)
-	}
-
+	b := &timelineBuilder{tl: &Timeline{}}
 	for {
 		raw, rerr := rr.nextLine()
 		if rerr == io.EOF {
@@ -244,228 +438,11 @@ func ReadTimeline(path string) (*Timeline, error) {
 			return nil, rerr
 		}
 		var rl rolloutLine
-		if json.Unmarshal(raw, &rl) != nil {
-			continue
-		}
-		switch rl.Type {
-		case "turn_context":
-			var tc turnContextPayload
-			if json.Unmarshal(rl.Payload, &tc) == nil {
-				if tc.Model != "" {
-					currentModel = tc.Model
-					tl.Model = tc.Model
-				}
-				if tc.Effort != "" {
-					tl.Effort = tc.Effort
-				}
-			}
-		case "compacted":
-			addEvent(map[string]any{
-				"type":      "system",
-				"subtype":   "compact_boundary",
-				"timestamp": rl.Timestamp,
-			})
-		case "event_msg":
-			var ev eventMsgPayload
-			if json.Unmarshal(rl.Payload, &ev) != nil {
-				continue
-			}
-			if ev.Type == "token_count" && ev.Info != nil {
-				tu := ev.Info.LastTokenUsage
-				if tu == nil {
-					tu = ev.Info.TotalTokenUsage
-				}
-				if tu != nil {
-					lastUsage = map[string]any{
-						"input_tokens":            tu.InputTokens,
-						"cache_read_input_tokens": tu.CachedInputTokens,
-						"output_tokens":           tu.OutputTokens + tu.ReasoningOutputTokens,
-					}
-				}
-			}
-		case "response_item":
-			var ri responseItemPayload
-			if json.Unmarshal(rl.Payload, &ri) != nil {
-				continue
-			}
-			switch ri.Type {
-			case "message":
-				if ri.Role == "user" {
-					text := extractContentText(ri.Content)
-					if text == "" || isInternalUserContext(text) {
-						continue
-					}
-					addEvent(map[string]any{
-						"type":      "user",
-						"timestamp": rl.Timestamp,
-						"message": map[string]any{
-							"role":    "user",
-							"content": text,
-						},
-					})
-				} else if ri.Role == "assistant" {
-					text := extractContentText(ri.Content)
-					if text == "" {
-						continue
-					}
-					msg := map[string]any{
-						"role":        "assistant",
-						"model":       currentModel,
-						"stop_reason": "end_turn",
-						"content": []any{
-							map[string]any{"type": "text", "text": text},
-						},
-					}
-					if lastUsage != nil {
-						msg["usage"] = lastUsage
-						lastUsage = nil
-					}
-					addEvent(map[string]any{
-						"type":      "assistant",
-						"timestamp": rl.Timestamp,
-						"message":   msg,
-					})
-				}
-			case "reasoning":
-				text := cmp.Or(extractContentText(ri.Summary), extractContentText(ri.Content))
-				if text == "" {
-					continue
-				}
-				addEvent(map[string]any{
-					"type":      "assistant",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role":  "assistant",
-						"model": currentModel,
-						"content": []any{
-							map[string]any{"type": "thinking", "thinking": text},
-						},
-					},
-				})
-			case "function_call", "custom_tool_call":
-				callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", seq+1))
-				input := decodeToolInputFor(ri.Name, ri.Arguments, ri.Input)
-				addEvent(map[string]any{
-					"type":      "assistant",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role":        "assistant",
-						"model":       currentModel,
-						"stop_reason": "tool_use",
-						"content": []any{
-							map[string]any{
-								"type":  "tool_use",
-								"id":    callID,
-								"name":  ri.Name,
-								"input": input,
-							},
-						},
-					},
-				})
-			case "function_call_output", "custom_tool_call_output":
-				callID := cmp.Or(ri.CallID, fmt.Sprintf("codex-call-%d", seq))
-				outText := decodeToolOutput(ri.Output)
-				addEvent(map[string]any{
-					"type":      "user",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role": "user",
-						"content": []any{
-							map[string]any{
-								"type":        "tool_result",
-								"tool_use_id": callID,
-								"content":     outText,
-							},
-						},
-					},
-				})
-			case "web_search_call":
-				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-ws-%d", seq+1))
-				var act struct {
-					Type  string `json:"type"`
-					Query string `json:"query"`
-					URL   string `json:"url"`
-				}
-				if len(ri.Action) > 0 {
-					_ = json.Unmarshal(ri.Action, &act)
-				}
-				toolName := "web_search"
-				in := map[string]any{"query": cmp.Or(act.Query, ri.Query)}
-				if act.Type == "open_page" || act.Type == "openPage" {
-					toolName = "_fetch"
-					in = map[string]any{"url": cmp.Or(act.URL, ri.Query)}
-				}
-				addEvent(map[string]any{
-					"type":      "assistant",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role":        "assistant",
-						"model":       currentModel,
-						"stop_reason": "tool_use",
-						"content": []any{
-							map[string]any{"type": "tool_use", "id": callID, "name": toolName, "input": in},
-						},
-					},
-				})
-			case "local_shell_call":
-				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-sh-%d", seq+1))
-				var act struct {
-					Command []string `json:"command"`
-					Workdir string   `json:"working_directory"`
-				}
-				if len(ri.Action) > 0 {
-					_ = json.Unmarshal(ri.Action, &act)
-				}
-				in := map[string]any{"command": strings.Join(act.Command, " ")}
-				if act.Workdir != "" {
-					in["workdir"] = act.Workdir
-				}
-				addEvent(map[string]any{
-					"type":      "assistant",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role":        "assistant",
-						"model":       currentModel,
-						"stop_reason": "tool_use",
-						"content": []any{
-							map[string]any{"type": "tool_use", "id": callID, "name": "shell_command", "input": in},
-						},
-					},
-				})
-			case "image_generation_call":
-				callID := cmp.Or(ri.CallID, ri.ID, fmt.Sprintf("codex-img-%d", seq+1))
-				in := map[string]any{}
-				if ri.RevisedPrompt != "" {
-					in["revisedPrompt"] = ri.RevisedPrompt
-				}
-				addEvent(map[string]any{
-					"type":      "assistant",
-					"timestamp": rl.Timestamp,
-					"message": map[string]any{
-						"role":        "assistant",
-						"model":       currentModel,
-						"stop_reason": "tool_use",
-						"content": []any{
-							map[string]any{"type": "tool_use", "id": callID, "name": "image_generation", "input": in},
-						},
-					},
-				})
-				if ri.Result != "" {
-					addEvent(map[string]any{
-						"type":      "user",
-						"timestamp": rl.Timestamp,
-						"message": map[string]any{
-							"role": "user",
-							"content": []any{
-								map[string]any{"type": "tool_result", "tool_use_id": callID, "content": ri.Result},
-							},
-						},
-					})
-				}
-			}
+		if json.Unmarshal(raw, &rl) == nil {
+			b.consumeLine(rl)
 		}
 	}
-	return tl, nil
+	return b.tl, nil
 }
 
 // SearchTranscript 在 Codex rollout 记录中搜索关键词 needle（调用方传入小写），返回第一处命中的角色与正文。

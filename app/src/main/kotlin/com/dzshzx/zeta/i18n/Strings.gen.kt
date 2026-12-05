@@ -15513,6 +15513,20 @@ object Strings {
     fun thirdPartyMygoNote(): String = catalog.say("thirdPartyMygoNote")
 
     /**
+     * 「压缩与解压库，zeta-helper 解压 Codex 的 .jsonl.zst 会话记录时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 klauspost/compress 一条的说明：它是什么、在 APK 的哪里。
+     */
+    fun thirdPartyCompressNote(): String = catalog.say("thirdPartyCompressNote")
+
+    /**
+     * 「TOML 解析与序列化库，zeta-helper 读写 ~/.codex/config.toml 时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
+     *
+     * 开源许可页 go-toml 一条的说明：它是什么、在 APK 的哪里。
+     */
+    fun thirdPartyGoTomlNote(): String = catalog.say("thirdPartyGoTomlNote")
+
+    /**
      * 「Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。」
      *
      * 开源许可页 golang.org/x/text 一条的说明。

@@ -93,25 +93,7 @@ command = "echo hi"
 		if gotApproval != tc.approval || gotSandbox != tc.sandbox {
 			t.Fatalf("mode %q wrote (%q, %q), want (%q, %q)", tc.mode, gotApproval, gotSandbox, tc.approval, tc.sandbox)
 		}
-		// 核对未知字段完整保留
-		if doc["service_tier"] != "fast" {
-			t.Fatalf("lost unknown field service_tier: %#v", doc)
-		}
-		projects, _ := doc["projects"].(map[string]any)
-		demo, _ := projects["/work/demo"].(map[string]any)
-		if demo["trust_level"] != "trusted" {
-			t.Fatalf("lost unknown table [projects.\"/work/demo\"]: %#v", doc)
-		}
-		plugins, _ := doc["plugins"].(map[string]any)
-		pl, _ := plugins["my-plugin@market"].(map[string]any)
-		if pl["enabled"] != true {
-			t.Fatalf("lost unknown table [plugins]: %#v", doc)
-		}
-		hooks, _ := doc["hooks"].(map[string]any)
-		ss, _ := hooks["SessionStart"].([]any)
-		if len(ss) != 1 {
-			t.Fatalf("lost unknown array table [[hooks.SessionStart]]: %#v", doc)
-		}
+		assertCodexUnknownFieldsPreserved(t, doc)
 	}
 
 	// 清除 model 和 effort
@@ -127,6 +109,28 @@ command = "echo hi"
 	}
 	if d.Model != "" || d.Effort != "" || d.PermissionMode != "" {
 		t.Fatalf("expected cleared defaults, got %+v", d)
+	}
+}
+
+func assertCodexUnknownFieldsPreserved(t *testing.T, doc map[string]any) {
+	t.Helper()
+	if doc["service_tier"] != "fast" {
+		t.Fatalf("lost unknown field service_tier: %#v", doc)
+	}
+	projects, _ := doc["projects"].(map[string]any)
+	demo, _ := projects["/work/demo"].(map[string]any)
+	if demo["trust_level"] != "trusted" {
+		t.Fatalf("lost unknown table [projects.\"/work/demo\"]: %#v", doc)
+	}
+	plugins, _ := doc["plugins"].(map[string]any)
+	pl, _ := plugins["my-plugin@market"].(map[string]any)
+	if pl["enabled"] != true {
+		t.Fatalf("lost unknown table [plugins]: %#v", doc)
+	}
+	hooks, _ := doc["hooks"].(map[string]any)
+	ss, _ := hooks["SessionStart"].([]any)
+	if len(ss) != 1 {
+		t.Fatalf("lost unknown array table [[hooks.SessionStart]]: %#v", doc)
 	}
 }
 

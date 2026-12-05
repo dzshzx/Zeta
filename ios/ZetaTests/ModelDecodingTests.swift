@@ -162,12 +162,6 @@ struct ModelDecodingTests {
                        {"name":"Task","label":"子任务"}],
               "subagent_models":[{"value":"","label":"默认"},{"value":"opus","label":"Opus"}],"future":{"a":1}},
              {"name":"other","names":{"title":"Other"}},
-             {"name":"codex","names":{"title":"Codex","short":"Codex","cli":"Codex CLI","command":"codex",
-              "provider":"OpenAI"},"login":"code_or_url","files":{"instructions":"AGENTS.md",
-              "global_rules":"~/.codex/AGENTS.md","config_dir":"~/.codex","agents":"~/.codex/agents",
-              "skills":"~/.codex/skills","readonly_skills":[".agents/skills","~/.agents/skills"]},
-              "relay":{"key_hint":"sk-…","url_optional":true},
-              "caps":{"sandbox":true,"effort":"fixed","effort_levels":["low","medium","high","xhigh","max"]}},
              {"name":"agy","names":{"title":"Antigravity","provider":"Google"},"login":"code_or_url",
               "files":{"instructions":"AGENTS.md","instructions_alt":"GEMINI.md","rules_dir":".agents/rules",
                "readonly_skills":[".agents/skills","~/.agents/skills"],"hooks":"~/.gemini/config/hooks.json",
@@ -176,7 +170,7 @@ struct ModelDecodingTests {
             ]}
             """#
         let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(json.utf8)).harnesses
-        #expect(list.count == 4)
+        #expect(list.count == 3)
 
         let claude = try #require(HarnessInfo.find(list, " Claude "))
         #expect(claude.caps.mcpPanel)
@@ -207,7 +201,22 @@ struct ModelDecodingTests {
         #expect(agy.relay.urlOptional)
         #expect(agy.tools.isEmpty)
         #expect(agy.caps.pages.compactMap(HarnessPage.init(rawValue:)) == [.agySettings])
+        #expect(HarnessInfo.find(list, "nope") == nil)
+    }
 
+    /// Codex 工具描述解码与按 Harness.codex 查找。
+    @Test func codexHarnessDecoding() throws {
+        let json = #"""
+            {"harnesses":[
+             {"name":"codex","names":{"title":"Codex","short":"Codex","cli":"Codex CLI","command":"codex",
+              "provider":"OpenAI"},"login":"code_or_url","files":{"instructions":"AGENTS.md",
+              "global_rules":"~/.codex/AGENTS.md","config_dir":"~/.codex","agents":"~/.codex/agents",
+              "skills":"~/.codex/skills","readonly_skills":[".agents/skills","~/.agents/skills"]},
+              "relay":{"key_hint":"sk-…","url_optional":true},
+              "caps":{"sandbox":true,"effort":"fixed","effort_levels":["low","medium","high","xhigh","max"]}}
+            ]}
+            """#
+        let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(json.utf8)).harnesses
         let codex = try #require(HarnessInfo.find(list, Harness.codex))
         #expect(codex.names.title == "Codex")
         #expect(codex.names.cli == "Codex CLI")
@@ -217,7 +226,6 @@ struct ModelDecodingTests {
         #expect(codex.relay.urlOptional)
         #expect(codex.caps.sandbox)
         #expect(codex.caps.effortLevels == ["low", "medium", "high", "xhigh", "max"])
-        #expect(HarnessInfo.find(list, "nope") == nil)
     }
 
     /// 设备列表（DeviceInfo）解码 codex_relay / codex_used，并按工具名返回对应提示。
