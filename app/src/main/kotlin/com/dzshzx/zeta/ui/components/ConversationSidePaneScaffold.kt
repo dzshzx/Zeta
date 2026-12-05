@@ -52,7 +52,7 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
  * 聊天页和左侧会话栏的推移抽屉。不论窗口多宽都是同一种形态：侧栏贴在聊天页左边，由同一个横向位移一起推动；整个容器都能横向拖（子级的滚动和文字选择先处理）， 越过一半去下一个停靠点。
  * - [visible]：侧栏该开还是收，由调用方保存；首次组合直接停在对应位置，之后变化时用归位动画移过去。
  * - [backHandlerEnabled]：聊天页上面没盖别的页面。它为假或界面不在 RESUMED 时不能拖、返回键也不归这一层；拖到一半变成不可用时归位到 [visible] 对应的位置。
- * - [onOpen]、[onDismiss]：侧栏真正静止下来、停的位置和 [visible] 不一致时调用（手势打开或收起）；点聊天页遮罩、按返回也调用 [onDismiss]。
+ * - [onOpen]、[onDismiss]：松手后的甩动正常放完、停的位置和 [visible] 不一致时调用（手势打开或收起）；点聊天页遮罩、按返回也调用 [onDismiss]。
  * - [pane]：侧栏槽位，拿到侧栏宽、是否露出，和必须加在根节点上的 modifier（收起时屏蔽焦点和读屏）。
  * - [content]：聊天页槽位，始终铺满容器。
  *
@@ -103,8 +103,9 @@ private fun SidePaneDrawer(
     val dragEnabled = backHandlerEnabled && lifecycle.isAtLeast(Lifecycle.State.RESUMED)
     val releaseFocus = rememberReleaseFocus()
     val dismiss = rememberDismiss(drawer, visible, onDismiss, releaseFocus)
+    val report = rememberReportStop(visible, onOpen, onDismiss, releaseFocus)
 
-    SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, onOpen, onDismiss, releaseFocus)
+    SyncWithVisible(drawer, visible, paneWidthPx, dragEnabled, releaseFocus)
     val revealed = drawer.revealed
     // 先于侧栏注册：侧栏里后注册的返回处理（比如清搜索）优先；只在露出且可拖时启用，不和盖在上面的页面抢返回
     BackHandler(enabled = revealed && dragEnabled, onBack = dismiss)
@@ -125,7 +126,7 @@ private fun SidePaneDrawer(
                         orientation = Orientation.Horizontal,
                         enabled = dragEnabled,
                         interactionSource = drawer.interactions,
-                        flingBehavior = rememberTrackedFling(drawer),
+                        flingBehavior = rememberTrackedFling(drawer, report),
                     ),
             pane = {
                 PageBlurHost(backdrop) {
@@ -173,12 +174,42 @@ private fun Modifier.shieldedWhen(shielded: Boolean): Modifier =
         this
     }
 
-/** 松手后的甩动：越过一半或速度够快去下一个停靠点；包一层让抽屉知道甩动什么时候正常放完。 */
+/** 松手后的甩动：越过一半或速度够快去下一个停靠点；正常放完时把停下的停靠点交给 [report]。 */
 @Composable
-private fun rememberTrackedFling(drawer: PaneDrawerState): FlingBehavior {
+private fun rememberTrackedFling(
+    drawer: PaneDrawerState,
+    report: (PaneStop) -> Unit,
+): FlingBehavior {
     val base =
         AnchoredDraggableDefaults.flingBehavior(drawer.anchored, animationSpec = PaneSettleSpec)
-    return remember(drawer, base) { drawer.trackFling(base) }
+    return remember(drawer, base, report) { drawer.trackFling(base, report) }
+}
+
+/**
+ * 手势停下的停靠点和 [visible] 比：停在打开处而 visible 为假，调用 [onOpen]；停在收起处而 visible 为真，先收起键盘再调用 [onDismiss]。
+ * 一致时什么都不做。返回的函数在组合之间不变，总是按最新的 visible 和回调判断。
+ */
+@Composable
+private fun rememberReportStop(
+    visible: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    releaseFocus: () -> Unit,
+): (PaneStop) -> Unit {
+    val currentVisible by rememberUpdatedState(visible)
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
+    val currentReleaseFocus by rememberUpdatedState(releaseFocus)
+    return remember {
+        { stop ->
+            if (stop == PaneStop.Open && !currentVisible) {
+                currentOnOpen()
+            } else if (stop == PaneStop.Closed && currentVisible) {
+                currentReleaseFocus()
+                currentOnDismiss()
+            }
+        }
+    }
 }
 
 /** 清除焦点并收起软键盘。 */
@@ -220,9 +251,8 @@ private fun rememberDismiss(
 }
 
 /**
- * 抽屉和 [visible] 的双向同步：
- * - visible、侧栏宽、拖动可用性任一变化，都检查一遍，没停在 visible 对应的停靠点上就归位过去。
- * - 侧栏真正静止时拿停的位置和 visible 比：停在打开处而 visible 为假，调用 [onOpen]；停在收起处而 visible 为真，先收起键盘再调用 [onDismiss]。
+ * 抽屉跟着 [visible] 走（手势停下后反过来通知调用方的那一半在 [rememberReportStop]）：
+ * - visible、侧栏宽、拖动可用性任一变化，都检查一遍，没停在 visible 对应的停靠点上就归位过去。归位本来就按 visible 走，不用上报。
  * - 侧栏一露出、或 visible 变假而侧栏还露着时，清除焦点、收起键盘。
  * - 每次拖动结束给一次触感反馈。
  */
@@ -232,14 +262,9 @@ private fun SyncWithVisible(
     visible: Boolean,
     paneWidthPx: Int,
     dragEnabled: Boolean,
-    onOpen: () -> Unit,
-    onDismiss: () -> Unit,
     releaseFocus: () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val currentVisible by rememberUpdatedState(visible)
-    val currentOnOpen by rememberUpdatedState(onOpen)
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
     val currentReleaseFocus by rememberUpdatedState(releaseFocus)
     // 拖动被禁用时手指可能还按着：归位要压过还没结束的拖动和松手后的甩动，不然会被它们打断而停在半路或错的一边
     LaunchedEffect(visible, paneWidthPx, dragEnabled) {
@@ -248,17 +273,6 @@ private fun SyncWithVisible(
     LaunchedEffect(visible) { if (!visible && drawer.revealed) currentReleaseFocus() }
     LaunchedEffect(drawer) {
         snapshotFlow { drawer.revealed }.collect { if (it) currentReleaseFocus() }
-    }
-    LaunchedEffect(drawer) {
-        snapshotFlow { drawer.restingStop() }
-            .collect { stop ->
-                if (stop == PaneStop.Open && !currentVisible) {
-                    currentOnOpen()
-                } else if (stop == PaneStop.Closed && currentVisible) {
-                    currentReleaseFocus()
-                    currentOnDismiss()
-                }
-            }
     }
     LaunchedEffect(drawer, haptic) {
         drawer.trackDrags { haptic.performHapticFeedback(HapticFeedbackType.GestureEnd) }
