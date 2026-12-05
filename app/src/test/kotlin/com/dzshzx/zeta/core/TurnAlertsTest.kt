@@ -224,7 +224,7 @@ class TurnAlertsTest {
         assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
         hub.foreground = false
         val again = statusNotification()!!
-        assertEquals("再次离开静默更新", Notifier.CHANNEL_SERVICE, again.channelId)
+        assertEquals("再次离开静默更新", Notifier.SILENT_GROUP, again.group)
         assertEquals(listOf("允许", "拒绝"), again.actions.map { it.title.toString() })
     }
 
@@ -316,7 +316,7 @@ class TurnAlertsTest {
         other.core { it.copy(busy = true) }
         chat.core { it.copy(session = "s-waiting-rekey") }
         val refreshed = statusNotification()!!
-        assertEquals("重刷降为静默渠道，不再重响", Notifier.CHANNEL_SERVICE, refreshed.channelId)
+        assertEquals("重刷降为静默组，不再重响", Notifier.SILENT_GROUP, refreshed.group)
         assertTrue(refreshed.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0)
         assertEquals(
             "s-waiting-rekey",
@@ -452,7 +452,8 @@ class TurnAlertsTest {
         hub.alerts.sync()
         val progress = statusNotification()!!
         assertEquals(chat.overlay.stepInfo.text, text(progress))
-        assertEquals("进行中在低重要度渠道不出声", Notifier.CHANNEL_SERVICE, progress.channelId)
+        assertEquals("进行中在对话进展渠道静默更新", Notifier.CHANNEL_ALERT, progress.channelId)
+        assertEquals(Notifier.SILENT_GROUP, progress.group)
         assertTrue(progress.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER))
         assertTrue(progress.extras.containsKey(FocusParam.EXTRA))
         assertEquals(1, allNotifications().size)

@@ -51,8 +51,8 @@ internal object Notifier {
         AgentService.retainRungShown(waiting)
     }
 
-    /** 不提醒的那几条通知归的组，见 [post] 的 silent。 */
-    private const val SILENT_GROUP = "silent"
+    /** 不提醒的那几条通知归的组（单条通知不会触发系统自动分组）。 */
+    internal const val SILENT_GROUP = "silent"
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -311,16 +311,22 @@ class AgentService : Service() {
     }
 
     private fun waitingNotification(focus: AgentFocus.Waiting): Notification {
-        val channel = if (focus.silent) Notifier.CHANNEL_SERVICE else Notifier.CHANNEL_ALERT
         val actions =
             focus.replies.mapIndexed { index, reply ->
                 AlertReplyReceiver.action(this, focus.key, focus.requestId, index, reply)
             }
+        // HyperOS 焦点通知插件只渲染默认及以上重要度渠道的卡片，因此等待与进行中均走 CHANNEL_ALERT，靠静音组控制不出声
         val builder =
-            Notification.Builder(this, channel)
+            Notification.Builder(this, Notifier.CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
                 .setOngoing(true)
                 .setOnlyAlertOnce(focus.silent)
+                .apply {
+                    if (focus.silent) {
+                        setGroup(Notifier.SILENT_GROUP)
+                            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                    }
+                }
                 .setContentTitle(AppVariant.current.notificationTitle(focus.title))
                 .setContentText(focus.text)
                 .setContentIntent(Notifier.conversationOpen(this, focus.key))
@@ -351,12 +357,18 @@ class AgentService : Service() {
             } else {
                 live.text
             }
-        val channel = if (live.kind.needsUser) Notifier.CHANNEL_ALERT else Notifier.CHANNEL_SERVICE
+        val silent = !live.kind.needsUser
         val builder =
-            Notification.Builder(this, channel)
+            Notification.Builder(this, Notifier.CHANNEL_ALERT)
                 .setSmallIcon(R.drawable.ic_stat_zeta)
                 .setOngoing(true)
-                .setOnlyAlertOnce(true)
+                .setOnlyAlertOnce(silent)
+                .apply {
+                    if (silent) {
+                        setGroup(Notifier.SILENT_GROUP)
+                            .setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
+                    }
+                }
                 .setContentTitle(AppVariant.current.notificationTitle(live.title))
                 .setContentText(text)
                 .setContentIntent(Notifier.conversationOpen(this, live.key))
