@@ -1,14 +1,20 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.dp
@@ -84,6 +90,52 @@ class MiuixPageCollapseTest : ShotTest() {
         assertTrue(
             "滚离顶部后再插项不应跳回顶部：当前 ${state.firstVisibleItemIndex}",
             state.firstVisibleItemIndex >= 12,
+        )
+    }
+
+    @Test
+    fun bottomBarStaysAtBottomWithoutCollapsingContent() {
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPageScaffold(
+                    title = TITLE,
+                    onBack = {},
+                    bottomBar = {
+                        Box(Modifier.fillMaxWidth().height(56.dp).testTag("bottom_bar")) {
+                            Text("保存更改")
+                        }
+                    },
+                ) { scope ->
+                    Column(
+                        Modifier.fillMaxSize().padding(scope.contentPadding).testTag("page_body"),
+                    ) {
+                        Text("正文内容")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val bodyBounds =
+            compose.onNodeWithTag("page_body").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val barBounds =
+            compose
+                .onNodeWithTag("bottom_bar")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "内容区高度不应被底栏压扁：body=${bodyBounds.height}, root=${rootBounds.height}",
+            bodyBounds.height > rootBounds.height * 0.5f,
+        )
+        assertTrue(
+            "底栏应位于页面底部而非顶部：bar.top=${barBounds.top}, root.height=${rootBounds.height}",
+            barBounds.top > rootBounds.height * 0.5f,
+        )
+        assertTrue(
+            "底栏应位于内容区下方：bar.top=${barBounds.top}, body.top=${bodyBounds.top}",
+            barBounds.top >= bodyBounds.top,
         )
     }
 

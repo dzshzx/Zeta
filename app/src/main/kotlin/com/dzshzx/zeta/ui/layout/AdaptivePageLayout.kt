@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.layout
 
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ProvidableCompositionLocal
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -38,14 +39,16 @@ internal fun wideSidePadding(wide: Boolean, available: Dp): Dp =
     if (wide) ((available - WideContentMaxWidth) / 2).coerceAtLeast(0.dp) else 0.dp
 
 /**
- * 铺满父级的页面内容区，把宽屏时左右该留的空白 `sidePadding` 交给 [content]。列表本身仍是全宽，调用方把它加到列表内容的左右内边距上：
- * 两侧空白处也能拖动列表，没有滚不动的死区。
+ * 计算宽屏时左右该留的空白 `sidePadding` 并交给 [content]。列表本身仍是全宽，调用方把它加到列表内容的左右内边距上：
+ * 两侧空白处也能拖动列表，没有滚不动的死区。[fillMaxHeight] 为 false 时仅撑满宽度，用于底栏等按自身高度排布的槽位。
  */
 @Composable
 fun WidePageContent(
     modifier: Modifier = Modifier,
+    fillMaxHeight: Boolean = true,
     content: @Composable (sidePadding: Dp) -> Unit,
 ) {
     val wide = rememberIsWideScreen()
-    BoxWithConstraints(modifier.fillMaxSize()) { content(wideSidePadding(wide, maxWidth)) }
+    val sized = if (fillMaxHeight) modifier.fillMaxSize() else modifier.fillMaxWidth()
+    BoxWithConstraints(sized) { content(wideSidePadding(wide, maxWidth)) }
 }
