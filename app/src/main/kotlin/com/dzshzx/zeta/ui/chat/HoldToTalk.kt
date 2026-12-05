@@ -15,6 +15,10 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.voice.SpeechState
@@ -100,7 +104,7 @@ fun Modifier.holdToTalk(
     haptics: HapticFeedback,
     onText: (String) -> Unit,
 ): Modifier =
-    pointerInput(voice) {
+    holdToTalkSemantics(voice, haptics, onText).pointerInput(voice) {
         val cancelPx = HoldToTalk.CancelDistance.toPx()
         awaitEachGesture {
             val down = awaitFirstDown()
@@ -114,6 +118,46 @@ fun Modifier.holdToTalk(
             followTalk(down, voice, haptics, cancelPx)
         }
     }
+
+/** 读屏用户的语音输入替代操作：双击或自定义操作可开始、结束或取消语音输入，不依赖按住与上滑手势。 */
+private fun Modifier.holdToTalkSemantics(
+    voice: HoldToTalk,
+    haptics: HapticFeedback,
+    onText: (String) -> Unit,
+): Modifier {
+    val active = voice.input.state.value.active
+    val startLabel = Strings.composerStartVoiceInput()
+    val finishLabel = Strings.composerFinishVoiceInput()
+    val cancelLabel = Strings.composerCancelVoiceInput()
+    val startAction = {
+        if (voice.begin(onText)) {
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+        true
+    }
+    val finishAction = {
+        voice.release()
+        true
+    }
+    val cancelAction = {
+        voice.cancel()
+        true
+    }
+    return semantics {
+        onClick(label = if (active) finishLabel else startLabel) {
+            if (active) finishAction() else startAction()
+        }
+        customActions =
+            if (active) {
+                listOf(
+                    CustomAccessibilityAction(finishLabel, finishAction),
+                    CustomAccessibilityAction(cancelLabel, cancelAction),
+                )
+            } else {
+                listOf(CustomAccessibilityAction(startLabel, startAction))
+            }
+    }
+}
 
 /** 到点前松开（或手指没了）是轻点，返回 true；到点还按着返回 false。 */
 private suspend fun AwaitPointerEventScope.releasedWithin(

@@ -1,5 +1,7 @@
 package com.dzshzx.zeta.ui.overlay
 
+import android.content.Context
+import android.view.accessibility.AccessibilityManager
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 import androidx.compose.animation.AnimatedVisibility
@@ -66,6 +68,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.paneTitle
@@ -149,13 +152,17 @@ internal fun ResultCard(
         card.offset = (card.offset + delta).coerceAtLeast(0f)
     }
 
-    // 一段时间没碰就收起：按着、滚动、拖着时不计时，每次松手重新计时
+    // 一段时间没碰就收起：按着、滚动、拖着时不计时，每次松手重新计时；时长跟随系统无障碍超时设置
+    val context = LocalContext.current
     val scroll = rememberScrollState()
     var touching by remember { mutableStateOf(false) }
     var releases by remember { mutableIntStateOf(0) }
     val dragged by remember { derivedStateOf { card.offset > 0f } }
     val interacting = touching || scroll.isScrollInProgress || dragged
-    val idleMs = remember(text) { ResultCardPolicy.idleDismissMs(text) }
+    val idleMs =
+        remember(text, context) {
+            recommendedResultCardTimeoutMs(context, ResultCardPolicy.idleDismissMs(text))
+        }
     LaunchedEffect(shown, interacting, releases, idleMs) {
         if (!shown || interacting) return@LaunchedEffect
         delay(idleMs)
@@ -446,6 +453,19 @@ private fun Header(title: String, failed: Boolean) {
             )
         }
     }
+}
+
+/** 按系统无障碍超时设置调整悬浮结果卡的自动消失时长（包含文本与交互控件）。 */
+internal fun recommendedResultCardTimeoutMs(context: Context, baseMs: Long): Long {
+    val safeBase = baseMs.coerceAtLeast(0L)
+    val baseInt = safeBase.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    val manager = context.getSystemService(AccessibilityManager::class.java) ?: return safeBase
+    val flags = AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS
+    val recommended = runCatching {
+        manager.getRecommendedTimeoutMillis(baseInt, flags)
+    }
+        .getOrNull()
+    return recommended?.toLong()?.coerceAtLeast(safeBase) ?: safeBase
 }
 
 /** 卡片离屏幕左右、底边（导航条之上）的距离。 */

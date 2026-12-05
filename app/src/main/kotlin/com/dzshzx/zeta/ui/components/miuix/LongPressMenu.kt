@@ -18,6 +18,10 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
+import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.withTimeoutOrNull
 
 // 长按手势照 COUI 2 的 OverlayContextMenu.kt（Apache-2.0，Copyright 2026 compose-coui-ui
@@ -47,11 +51,28 @@ fun LongPressMenu(
     if (expanded && !canShow) {
         LaunchedEffect(Unit) { expanded = false }
     }
+    val moreActionsLabel = Strings.commonMoreActions()
     Box(
-        modifier.contextMenuGesture(enabled = canShow) { longPress ->
-            if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            expanded = true
-        },
+        modifier
+            .contextMenuGesture(enabled = canShow) { longPress ->
+                if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                expanded = true
+            }
+            .then(
+                if (canShow) {
+                    Modifier.semantics {
+                        customActions =
+                            listOf(
+                                CustomAccessibilityAction(moreActionsLabel) {
+                                    expanded = true
+                                    true
+                                },
+                            )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
         propagateMinConstraints = true,
     ) {
         content()
