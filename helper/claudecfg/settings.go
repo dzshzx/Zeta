@@ -84,6 +84,20 @@ func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
 }
 
 func updateJSONFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
+	return updateObjectFile(path, displayPath, mu,
+		parseSettingsFor,
+		func(o *object) ([]byte, error) { return []byte(renderJSON(o)), nil },
+		edit,
+	)
+}
+
+func updateObjectFile(
+	path, displayPath string,
+	mu *sync.Mutex,
+	parse func([]byte, bool, string) (*object, error),
+	render func(*object) ([]byte, error),
+	edit func(*object) error,
+) (*object, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	for range 3 {
@@ -91,22 +105,29 @@ func updateJSONFile(path, displayPath string, mu *sync.Mutex, edit func(*object)
 		if err != nil {
 			return nil, err
 		}
-		root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, displayPath)
+		root, err := parse([]byte(doc.Content), doc.Exists, displayPath)
 		if err != nil {
 			return nil, err
 		}
-		before := compactJSON(root)
+		before, err := render(root)
+		if err != nil {
+			return nil, invalidSettingsErr(displayPath)
+		}
 		if err := edit(root); err != nil {
 			return nil, err
 		}
-		if compactJSON(root) == before {
+		after, err := render(root)
+		if err != nil {
+			return nil, invalidSettingsErr(displayPath)
+		}
+		if string(before) == string(after) {
 			return root, nil
 		}
 		expected := doc.SHA
 		if !doc.Exists {
 			expected = "-"
 		}
-		_, err = store(path, []byte(renderJSON(root)), expected, "")
+		_, err = store(path, after, expected, "")
 		if err == nil {
 			return root, nil
 		}

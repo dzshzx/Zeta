@@ -357,38 +357,18 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             checkHealth()
         }
 
-    fun installClaude() =
-        runMaintenance(
-            Strings.coreMaintainInstallClaude(),
-            asRoot = false,
-            command = installer.optionalCommand("claude"),
-        ) {
+    private fun installCli(title: String, optionalStep: String) =
+        runMaintenance(title, asRoot = false, command = installer.optionalCommand(optionalStep)) {
             refreshOwnStatus()
             checkHealth()
             refreshAccount()
         }
 
-    fun installAgy() =
-        runMaintenance(
-            Strings.coreMaintainInstallAgy(),
-            asRoot = false,
-            command = installer.optionalCommand("install-agy"),
-        ) {
-            refreshOwnStatus()
-            checkHealth()
-            refreshAccount()
-        }
+    fun installClaude() = installCli(Strings.coreMaintainInstallClaude(), "claude")
 
-    fun installCodex() =
-        runMaintenance(
-            Strings.coreMaintainInstallCodex(),
-            asRoot = false,
-            command = installer.optionalCommand("install-codex"),
-        ) {
-            refreshOwnStatus()
-            checkHealth()
-            refreshAccount()
-        }
+    fun installAgy() = installCli(Strings.coreMaintainInstallAgy(), "install-agy")
+
+    fun installCodex() = installCli(Strings.coreMaintainInstallCodex(), "install-codex")
 
     /** 经本机核心跑 `system.<harness>_update`，与远程主机共用更新命令和缓存失效；成功后刷新模型清单并复查体检。 */
     fun updateCli(harness: String, title: String) {

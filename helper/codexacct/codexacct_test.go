@@ -67,7 +67,7 @@ func TestReadAuthStatusAndNoSecretLeak(t *testing.T) {
 		t.Fatalf("unexpected ChatGPT auth status: %+v", st)
 	}
 
-	host := NewAccountHost(home, "zh", "test", nil)
+	host := NewAccountHost(home, nil, nil)
 	ctx := context.Background()
 	listed, err := host.List(ctx)
 	if err != nil {
@@ -106,7 +106,7 @@ func TestReadAuthStatusAndNoSecretLeak(t *testing.T) {
 
 func TestAccountLifecycleSwitchAndLogout(t *testing.T) {
 	home := t.TempDir()
-	host := NewAccountHost(home, "zh", "test", nil)
+	host := NewAccountHost(home, nil, nil)
 	ctx := context.Background()
 
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-a"}}`)
@@ -169,7 +169,7 @@ func TestAccountLifecycleSwitchAndLogout(t *testing.T) {
 
 func TestOpenAIRelayAndModels(t *testing.T) {
 	home := t.TempDir()
-	host := NewAccountHost(home, "zh", "test", nil)
+	host := NewAccountHost(home, nil, nil)
 	ctx := context.Background()
 
 	const relayKey = "sk-relay-dummy-999888777"
@@ -268,7 +268,7 @@ func TestAppServerQueryAndQuotaStore(t *testing.T) {
 	// 2. 测试 QueryUsageJSON + QuotaStore 持久化与按账号隔离
 	home := t.TempDir()
 	writeAuthFile(t, home, `{"auth_mode":"chatgpt","tokens":{"access_token":"dummy-q"}}`)
-	host := NewAccountHost(home, "zh", "test", nil)
+	host := NewAccountHost(home, nil, nil)
 	if _, err := host.Save(context.Background()); err != nil {
 		t.Fatalf("Save: %v", err)
 	}
@@ -327,7 +327,7 @@ func TestFormatUsageFromRawAndAPIKeyLogin(t *testing.T) {
 
 	// 验证 LoginFlow.Submit 提交 sk- API key 走 APIKeyLoginCommandFunc 并归档成功
 	home := t.TempDir()
-	host := NewAccountHost(home, "zh", "test", nil)
+	host := NewAccountHost(home, nil, nil)
 	orig := APIKeyLoginCommandFunc
 	t.Cleanup(func() { APIKeyLoginCommandFunc = orig })
 	APIKeyLoginCommandFunc = func(h string) *exec.Cmd {

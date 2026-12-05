@@ -1,6 +1,7 @@
 package codexstore
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -95,6 +96,21 @@ type summaryAcc struct {
 	preview string
 	created int64
 	replied int64
+}
+
+func mayAffectSummary(raw []byte) bool {
+	if bytes.Contains(raw, []byte(`"session_meta"`)) || bytes.Contains(raw, []byte(`"turn_context"`)) {
+		return true
+	}
+	if bytes.Contains(raw, []byte(`"response_item"`)) {
+		return bytes.Contains(raw, []byte(`"message"`))
+	}
+	if bytes.Contains(raw, []byte(`"event_msg"`)) {
+		return bytes.Contains(raw, []byte(`"user_message"`)) ||
+			bytes.Contains(raw, []byte(`"agent_message"`)) ||
+			bytes.Contains(raw, []byte(`"task_complete"`))
+	}
+	return false
 }
 
 func (a *summaryAcc) consumeLine(rl rolloutLine) {
@@ -197,6 +213,9 @@ func Summarize(codexDir, path string) (Summary, bool, error) {
 		}
 		if rerr != nil {
 			return Summary{}, false, rerr
+		}
+		if acc.created > 0 && !mayAffectSummary(raw) {
+			continue
 		}
 		var rl rolloutLine
 		if json.Unmarshal(raw, &rl) == nil {
@@ -466,6 +485,9 @@ func SearchTranscript(ctx context.Context, path, needle string) (role, text stri
 		}
 		if rerr != nil {
 			return "", "", false
+		}
+		if !bytes.Contains(raw, []byte(`"response_item"`)) || !bytes.Contains(raw, []byte(`"message"`)) {
+			continue
 		}
 		var rl rolloutLine
 		if json.Unmarshal(raw, &rl) != nil || rl.Type != "response_item" {

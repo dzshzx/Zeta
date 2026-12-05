@@ -87,6 +87,31 @@ func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, param
 	}
 }
 
+func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
+	b.promptSeq++
+	reqID := "codex-perm-" + strconv.Itoa(b.promptSeq)
+	reqBody := map[string]any{
+		"subtype":     "can_use_tool",
+		"tool_name":   toolName,
+		"tool_use_id": itemID,
+		"input":       input,
+	}
+	if suggestAllow {
+		reqBody["permission_suggestions"] = []any{
+			map[string]any{
+				"type":        "addRules",
+				"behavior":    "allow",
+				"destination": "session",
+				"rules":       []any{map[string]any{"toolName": toolName}},
+			},
+		}
+	}
+	if strings.TrimSpace(reason) != "" {
+		reqBody["decision_reason"] = reason
+	}
+	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, permissions: perms}, reqBody)
+}
+
 func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
 	var p cmdApprovalParams
 	if json.Unmarshal(rawParams, &p) != nil {
@@ -97,30 +122,11 @@ func (b *bridge) onCommandApproval(rpcID json.RawMessage, rawParams json.RawMess
 		_ = b.rpc.reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
-	b.promptSeq++
-	reqID := "codex-perm-" + strconv.Itoa(b.promptSeq)
 	input := map[string]any{"command": p.Command}
 	if p.Cwd != "" {
 		input["cwd"] = p.Cwd
 	}
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   "exec_command",
-		"tool_use_id": p.ItemID,
-		"input":       input,
-		"permission_suggestions": []any{
-			map[string]any{
-				"type":        "addRules",
-				"behavior":    "allow",
-				"destination": "session",
-				"rules":       []any{map[string]any{"toolName": "exec_command"}},
-			},
-		},
-	}
-	if strings.TrimSpace(p.Reason) != "" {
-		reqBody["decision_reason"] = p.Reason
-	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "command"}, reqBody)
+	b.registerPermissionPrompt(rpcID, "command", "exec_command", p.ItemID, p.Reason, input, true, nil)
 }
 
 func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -138,30 +144,11 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.reply(rpcID, map[string]any{"decision": "accept"})
 		return
 	}
-	b.promptSeq++
-	reqID := "codex-perm-" + strconv.Itoa(b.promptSeq)
 	input := map[string]any{}
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
 	}
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   "file_change",
-		"tool_use_id": p.ItemID,
-		"input":       input,
-		"permission_suggestions": []any{
-			map[string]any{
-				"type":        "addRules",
-				"behavior":    "allow",
-				"destination": "session",
-				"rules":       []any{map[string]any{"toolName": "file_change"}},
-			},
-		},
-	}
-	if strings.TrimSpace(p.Reason) != "" {
-		reqBody["decision_reason"] = p.Reason
-	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "fileChange"}, reqBody)
+	b.registerPermissionPrompt(rpcID, "fileChange", "file_change", p.ItemID, p.Reason, input, true, nil)
 }
 
 func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.RawMessage) {
@@ -170,22 +157,11 @@ func (b *bridge) onPermissionsApproval(rpcID json.RawMessage, rawParams json.Raw
 		_ = b.rpc.replyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	b.promptSeq++
-	reqID := "codex-perm-" + strconv.Itoa(b.promptSeq)
 	input := map[string]any{"cwd": p.Cwd}
 	if len(p.Permissions) > 0 {
 		input["permissions"] = p.Permissions
 	}
-	reqBody := map[string]any{
-		"subtype":     "can_use_tool",
-		"tool_name":   "exec_command",
-		"tool_use_id": p.ItemID,
-		"input":       input,
-	}
-	if strings.TrimSpace(p.Reason) != "" {
-		reqBody["decision_reason"] = p.Reason
-	}
-	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "permissions", permissions: p.Permissions}, reqBody)
+	b.registerPermissionPrompt(rpcID, "permissions", "exec_command", p.ItemID, p.Reason, input, false, p.Permissions)
 }
 
 func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMessage) {

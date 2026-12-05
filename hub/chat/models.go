@@ -12,8 +12,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// EffortLevels 是对话与配置页共用的思考强度档位（含 Antigravity CLI 与最新模型支持的 xhigh），清单本身在 sessionproto。
-var EffortLevels = sessionproto.EffortLevels
+// EffortLevels 是对话与配置页共用的全部思考强度档位（含 Antigravity CLI 的 xhigh 与 Codex 的 ultra），清单本身在 sessionproto。
+var EffortLevels = sessionproto.KnownEffortLevels
 
 // harnessInfo 是工具 name 编进去的描述（hub/chat 不分设备，同 PermissionModesFor）。
 func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/klauspost/compress/zstd"
 )
@@ -76,8 +77,9 @@ func SessionIDFromTranscript(codexDir, p string) (string, bool) {
 func ListedTranscriptFiles(codexDir string) []string {
 	sessionsRoot := filepath.Join(codexDir, "sessions")
 	var files []string
-	walkRolloutDir(sessionsRoot, func(path string) {
+	walkRolloutDir(sessionsRoot, func(path string) bool {
 		files = append(files, path)
+		return true
 	})
 	return files
 }
@@ -87,18 +89,48 @@ func RecordsNamed(codexDir, id string) []string {
 	if !IsSessionID(id) {
 		return nil
 	}
+	lowerID := strings.ToLower(id)
 	var out []string
-	match := func(path string) {
+	match := func(path string) bool {
+		if !strings.Contains(strings.ToLower(filepath.Base(path)), lowerID) {
+			return true
+		}
 		if _, gotID, ok := ParseTranscriptPath(path); ok && strings.EqualFold(gotID, id) {
 			out = append(out, path)
 		}
+		return true
 	}
 	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
 	walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
 	return out
 }
 
-func walkRolloutDir(root string, fn func(path string)) {
+// HasRecordNamed 判断 codexDir 下是否存在会话号 id 的 rollout 记录文件，命中首条即停止遍历。
+func HasRecordNamed(codexDir, id string) bool {
+	if !IsSessionID(id) {
+		return false
+	}
+	lowerID := strings.ToLower(id)
+	found := false
+	match := func(path string) bool {
+		if !strings.Contains(strings.ToLower(filepath.Base(path)), lowerID) {
+			return true
+		}
+		if _, gotID, ok := ParseTranscriptPath(path); ok && strings.EqualFold(gotID, id) {
+			found = true
+			return false
+		}
+		return true
+	}
+	walkRolloutDir(filepath.Join(codexDir, "sessions"), match)
+	if found {
+		return true
+	}
+	walkRolloutDir(filepath.Join(codexDir, "archived_sessions"), match)
+	return found
+}
+
+func walkRolloutDir(root string, fn func(path string) bool) {
 	_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -107,7 +139,9 @@ func walkRolloutDir(root string, fn func(path string)) {
 			return nil
 		}
 		if rolloutNameRe.MatchString(d.Name()) {
-			fn(path)
+			if !fn(path) {
+				return filepath.SkipAll
+			}
 		}
 		return nil
 	})
@@ -178,6 +212,16 @@ func WatchDirs(codexDir string, maxDayDirs int) []string {
 	return dirs
 }
 
+var zstdDecoderPool = sync.Pool{
+	New: func() any {
+		dec, err := zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
+		if err != nil {
+			return nil
+		}
+		return dec
+	},
+}
+
 // rolloutReader 透明读取 .jsonl 或 .jsonl.zst 文件。
 type rolloutReader struct {
 	file *os.File
@@ -193,10 +237,19 @@ func openRollout(path string) (*rolloutReader, error) {
 	var src io.Reader = f
 	var dec *zstd.Decoder
 	if strings.HasSuffix(path, ".zst") {
-		dec, err = zstd.NewReader(f)
-		if err != nil {
-			_ = f.Close()
-			return nil, err
+		if pooled, ok := zstdDecoderPool.Get().(*zstd.Decoder); ok && pooled != nil {
+			if err = pooled.Reset(f); err != nil {
+				pooled.Close()
+				_ = f.Close()
+				return nil, err
+			}
+			dec = pooled
+		} else {
+			dec, err = zstd.NewReader(f, zstd.WithDecoderConcurrency(1))
+			if err != nil {
+				_ = f.Close()
+				return nil, err
+			}
 		}
 		src = dec
 	}
@@ -220,7 +273,12 @@ func (rr *rolloutReader) nextLine() ([]byte, error) {
 
 func (rr *rolloutReader) Close() error {
 	if rr.dec != nil {
-		rr.dec.Close()
+		if rr.dec.Reset(nil) == nil {
+			zstdDecoderPool.Put(rr.dec)
+		} else {
+			rr.dec.Close()
+		}
+		rr.dec = nil
 	}
 	return rr.file.Close()
 }

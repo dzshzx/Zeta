@@ -5,13 +5,10 @@ import (
 	"context"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 )
-
-var codexMcpMu sync.Mutex
 
 // scanCodexMcp 扫描 ~/.codex/config.toml 的 [mcp_servers.<name>] 表。
 func (s *Store) scanCodexMcp(_ string) ([]mcpEntry, error) {
@@ -61,7 +58,7 @@ func normalizeCodexMcpEntry(cfg *object) {
 
 func (s *Store) updateCodexMcpFile(edit func(servers *object) error) error {
 	displayPath := s.settingsDisplayPath()
-	_, err := updateTOMLFile(codexSettingsPath(s.Home()), displayPath, &codexMcpMu, func(root *object) error {
+	_, err := updateTOMLFile(codexSettingsPath(s.Home()), displayPath, &settingsMu, func(root *object) error {
 		servers, err := childObject(root, "mcp_servers", invalidSettingsErr(displayPath))
 		if err != nil {
 			return err

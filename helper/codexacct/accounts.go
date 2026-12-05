@@ -20,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/atomicfile"
@@ -64,21 +63,19 @@ type diskState struct {
 // Host 是一台主机上的 Codex 账号与中转管理器。
 type Host struct {
 	Home    string
-	Lang    string
-	Package string
-	Wait    time.Duration
 	EndIdle func()
 	Login   *LoginFlow
 }
 
-// NewAccountHost 创建一台主机上的 Codex 账号管理器（对标 agyacct.Host，并直接提供登录流方法）。
-func NewAccountHost(home, lang, pkg string, endIdle func()) *Host {
+// NewAccountHost 创建一台主机上的 Codex 账号管理器（对标 agyacct.Host，并复用持久化的登录流）。
+func NewAccountHost(home string, login *LoginFlow, endIdle func()) *Host {
+	if login == nil {
+		login = &LoginFlow{}
+	}
 	return &Host{
 		Home:    home,
-		Lang:    lang,
-		Package: pkg,
 		EndIdle: endIdle,
-		Login:   &LoginFlow{},
+		Login:   login,
 	}
 }
 
