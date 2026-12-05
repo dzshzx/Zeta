@@ -27,9 +27,9 @@ func (e *env) occupancyManager() *occupancy.Manager {
 		ClaudeSessionsDir: e.sessions,
 		AgyDir:            e.agy,
 		Host:              &occupancy.HostSocketBackend{Home: e.home},
-		HandoffGrace: time.Duration(handoffGrace.Load()),
-		ReleaseGrace: releaseGrace,
-		EndGrace:     endGrace,
+		HandoffGrace:      time.Duration(handoffGrace.Load()),
+		ReleaseGrace:      releaseGrace,
+		EndGrace:          endGrace,
 	})
 }
 

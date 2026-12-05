@@ -34,7 +34,7 @@ const (
 
 var (
 	uuidName = regexp.MustCompile(`^` + uuidText + `$`)
-	cwdField      = regexp.MustCompile(`"cwd":("(?:[^"\\]|\\.)*")`)
+	cwdField = regexp.MustCompile(`"cwd":("(?:[^"\\]|\\.)*")`)
 )
 
 // inode 认硬链接：同一个文件只算一次。
