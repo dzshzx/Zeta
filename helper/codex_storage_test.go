@@ -53,17 +53,18 @@ func TestCodexHarnessAndStorage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	h := recordHarness(rolloutPath)
+	rec := openRecord(rolloutPath)
+	h := rec.harness()
 	if h.Name() != sessionproto.HarnessCodex {
 		t.Fatalf("recordHarness = %q, want codex", h.Name())
 	}
-	if !h.holdsRecord(e, rolloutPath) || h.sessionID(rolloutPath) != sid {
+	if !h.holdsRecord(e, rolloutPath) || rec.sessionID() != sid {
 		t.Fatalf("holdsRecord/sessionID failed for %s", rolloutPath)
 	}
-	if err := h.rename(rolloutPath, "Codex Renamed"); err != nil {
+	if err := rec.rename("Codex Renamed"); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	sum, ok, err := h.summarize(rolloutPath, nil)
+	sum, ok, err := rec.summarize(nil)
 	if err != nil || !ok || sum.title != "Codex Renamed" || sum.cwd != "/repo/demo" || sum.harness != sessionproto.HarnessCodex {
 		t.Fatalf("summarize = %+v, %v, %v", sum, ok, err)
 	}
@@ -74,7 +75,7 @@ func TestCodexHarnessAndStorage(t *testing.T) {
 	}
 
 	s := searcher{ctx: context.Background(), needle: "storage audit", lang: "en"}
-	role, snip, found := h.search(s, rolloutPath)
+	role, snip, found := rec.search(s)
 	if !found || role != "assistant" || !strings.Contains(strings.ToLower(snip), "storage audit") {
 		t.Fatalf("search = (%q, %q, %v)", role, snip, found)
 	}

@@ -145,42 +145,46 @@ func TestFileChangePatchSubagentTasksAndImagePreview(t *testing.T) {
 	})
 	_ = h.waitEvent(func(m map[string]any) bool { return m["type"] == "result" })
 
+	assertRichItemEvents(t, h.outBuf.Lines())
+}
+
+func assertRichItemEvents(t *testing.T, lines []map[string]any) {
+	t.Helper()
 	var sawPatch, sawTaskStart, sawTaskDone, sawAgentID, sawImage bool
-	for _, m := range h.outBuf.Lines() {
-		if m["type"] == "system" {
-			if m["subtype"] == "task_started" && m["task_id"] == "child-42" {
-				sawTaskStart = true
-			}
-			if m["subtype"] == "task_notification" && m["task_id"] == "child-42" && m["status"] == "completed" {
-				sawTaskDone = true
-			}
-		}
-		if m["type"] == "user" {
+	for _, m := range lines {
+		switch m["type"] {
+		case "system":
+			sawTaskStart = sawTaskStart || (m["subtype"] == "task_started" && m["task_id"] == "child-42")
+			sawTaskDone = sawTaskDone || (m["subtype"] == "task_notification" && m["task_id"] == "child-42" && m["status"] == "completed")
+		case "user":
 			if tur, ok := m["tool_use_result"].(map[string]any); ok {
-				if _, ok := tur["structuredPatch"]; ok {
-					sawPatch = true
-				}
-				if tur["agentId"] == "child-42" {
-					sawAgentID = true
-				}
+				_, hasP := tur["structuredPatch"]
+				sawPatch = sawPatch || hasP
+				sawAgentID = sawAgentID || tur["agentId"] == "child-42"
 			}
-			msg := m["message"].(map[string]any)
-			for _, rawBlk := range msg["content"].([]any) {
-				blk := rawBlk.(map[string]any)
-				if blk["tool_use_id"] == "img-1" {
-					if arr, ok := blk["content"].([]any); ok {
-						for _, item := range arr {
-							if im, ok := item.(map[string]any); ok && im["type"] == "image" {
-								sawImage = true
-							}
-						}
-					}
-				}
-			}
+			sawImage = sawImage || hasToolResultImage(m, "img-1")
 		}
 	}
 	if !sawPatch || !sawTaskStart || !sawTaskDone || !sawAgentID || !sawImage {
 		t.Fatalf("missing rich events: patch=%v taskStart=%v taskDone=%v agentID=%v image=%v",
 			sawPatch, sawTaskStart, sawTaskDone, sawAgentID, sawImage)
 	}
+}
+
+func hasToolResultImage(m map[string]any, toolUseID string) bool {
+	msg, _ := m["message"].(map[string]any)
+	content, _ := msg["content"].([]any)
+	for _, rawBlk := range content {
+		blk, _ := rawBlk.(map[string]any)
+		if blk["tool_use_id"] != toolUseID {
+			continue
+		}
+		arr, _ := blk["content"].([]any)
+		for _, item := range arr {
+			if im, ok := item.(map[string]any); ok && im["type"] == "image" {
+				return true
+			}
+		}
+	}
+	return false
 }
