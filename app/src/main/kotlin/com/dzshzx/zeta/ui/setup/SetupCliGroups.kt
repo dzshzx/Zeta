@@ -111,6 +111,32 @@ internal fun CliEnvGroup(
     }
 }
 
+@Composable
+private fun HubCliGroup(
+    harness: String,
+    version: String?,
+    onInstall: () -> Unit,
+    updateTitle: String,
+    hub: ConversationHub,
+    health: EnvHealth?,
+    maintenanceRunning: Boolean,
+    onOpenLogin: (String) -> Unit,
+    onLogout: (String) -> Unit,
+) {
+    CliEnvGroup(
+        title = Harnesses.cliName(harness),
+        version = version,
+        missing = health != null && version.isNullOrBlank(),
+        account = hub.environment.account(harness),
+        maintenanceRunning = maintenanceRunning,
+        updateEnabled = !maintenanceRunning && health != null,
+        onInstall = onInstall,
+        onUpdate = { hub.environment.updateCli(harness, updateTitle) },
+        onOpenLogin = { onOpenLogin(harness) },
+        onLogout = { onLogout(harness) },
+    )
+}
+
 /** Linux 环境页的「Antigravity CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun AgyGroup(
@@ -119,21 +145,18 @@ internal fun AgyGroup(
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
-) {
-    val harness = Harnesses.AGY
-    CliEnvGroup(
-        title = Harnesses.cliName(harness),
+) =
+    HubCliGroup(
+        harness = Harnesses.AGY,
         version = health?.agy,
-        missing = health != null && health.agy.isBlank(),
-        account = hub.environment.account(harness),
-        maintenanceRunning = maintenanceRunning,
-        updateEnabled = !maintenanceRunning && health != null,
         onInstall = hub.environment::installAgy,
-        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateAgy()) },
-        onOpenLogin = { onOpenLogin(harness) },
-        onLogout = { onLogout(harness) },
+        updateTitle = Strings.coreMaintainUpdateAgy(),
+        hub = hub,
+        health = health,
+        maintenanceRunning = maintenanceRunning,
+        onOpenLogin = onOpenLogin,
+        onLogout = onLogout,
     )
-}
 
 /** Linux 环境页的「Codex CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
@@ -143,21 +166,18 @@ internal fun CodexGroup(
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
-) {
-    val harness = Harnesses.CODEX
-    CliEnvGroup(
-        title = Harnesses.cliName(harness),
+) =
+    HubCliGroup(
+        harness = Harnesses.CODEX,
         version = health?.codex,
-        missing = health != null && health.codex.isBlank(),
-        account = hub.environment.account(harness),
-        maintenanceRunning = maintenanceRunning,
-        updateEnabled = !maintenanceRunning && health != null,
         onInstall = hub.environment::installCodex,
-        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateCodex()) },
-        onOpenLogin = { onOpenLogin(harness) },
-        onLogout = { onLogout(harness) },
+        updateTitle = Strings.coreMaintainUpdateCodex(),
+        hub = hub,
+        health = health,
+        maintenanceRunning = maintenanceRunning,
+        onOpenLogin = onOpenLogin,
+        onLogout = onLogout,
     )
-}
 
 internal fun cliAccountSummary(account: AccountStatus?): String =
     when {

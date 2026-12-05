@@ -17,7 +17,17 @@ type indexEntry struct {
 	UpdatedAt  string `json:"updated_at"`
 }
 
-var renameMu sync.Mutex
+var (
+	renameMu     sync.Mutex
+	indexCacheMu sync.RWMutex
+	indexCache   = map[string]cachedIndex{}
+)
+
+type cachedIndex struct {
+	size      int64
+	mtimeNano int64
+	titles    map[string]string
+}
 
 // IndexPath 返回 session_index.jsonl 的路径。
 func IndexPath(codexDir string) string {
@@ -34,9 +44,26 @@ func IndexStamp(codexDir string) string {
 }
 
 // ReadIndex 读取 session_index.jsonl，返回 sessionID → 最新 thread_name 的映射。
+// 按 (codexDir, size, mtimeNano) 缓存，返回的 map 为只读共享视图，调用方不得修改。
 func ReadIndex(codexDir string) map[string]string {
+	path := IndexPath(codexDir)
+	fi, err := os.Stat(path)
+	if err != nil {
+		indexCacheMu.Lock()
+		delete(indexCache, path)
+		indexCacheMu.Unlock()
+		return map[string]string{}
+	}
+	size, mt := fi.Size(), fi.ModTime().UnixNano()
+	indexCacheMu.RLock()
+	if c, ok := indexCache[path]; ok && c.size == size && c.mtimeNano == mt {
+		indexCacheMu.RUnlock()
+		return c.titles
+	}
+	indexCacheMu.RUnlock()
+
 	out := map[string]string{}
-	f, err := os.Open(IndexPath(codexDir))
+	f, err := os.Open(path)
 	if err != nil {
 		return out
 	}
@@ -53,6 +80,9 @@ func ReadIndex(codexDir string) map[string]string {
 			out[e.ID] = strings.TrimSpace(e.ThreadName)
 		}
 	}
+	indexCacheMu.Lock()
+	indexCache[path] = cachedIndex{size: size, mtimeNano: mt, titles: out}
+	indexCacheMu.Unlock()
 	return out
 }
 

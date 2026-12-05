@@ -387,6 +387,20 @@ func classifyWindow(sec int, fallbackKind string) (kind, group string) {
 	return "session", "session"
 }
 
+func formatUnixReset(sec int64) string {
+	if sec <= 0 {
+		return ""
+	}
+	if sec > 1e12 {
+		sec /= 1000
+	}
+	t := time.Unix(sec, 0).UTC()
+	if t.Year() <= 1971 {
+		return ""
+	}
+	return t.Format(time.RFC3339)
+}
+
 func formatResetAt(v any) string {
 	switch x := v.(type) {
 	case string:
@@ -399,27 +413,9 @@ func formatResetAt(v any) string {
 		if x <= 0 {
 			return ""
 		}
-		sec := int64(x)
-		if sec > 1e12 {
-			sec /= 1000
-		}
-		t := time.Unix(sec, 0).UTC()
-		if t.Year() <= 1971 {
-			return ""
-		}
-		return t.Format(time.RFC3339)
+		return formatUnixReset(int64(x))
 	case int64:
-		if x <= 0 {
-			return ""
-		}
-		if x > 1e12 {
-			x /= 1000
-		}
-		t := time.Unix(x, 0).UTC()
-		if t.Year() <= 1971 {
-			return ""
-		}
-		return t.Format(time.RFC3339)
+		return formatUnixReset(x)
 	default:
 		return ""
 	}
@@ -580,22 +576,8 @@ func runAppServerQuery(ctx context.Context, w io.Writer, r io.Reader) (AppServer
 	if err != nil {
 		return snap, err
 	}
-	var rlResp struct {
-		RateLimits *struct {
-			Primary   *RateLimitWindow `json:"primary"`
-			Secondary *RateLimitWindow `json:"secondary"`
-			PlanType  string           `json:"planType"`
-		} `json:"rateLimits"`
-	}
-	if err := json.Unmarshal(raw, &rlResp); err != nil {
+	if err := applyRateLimitsResult(&snap, raw); err != nil {
 		return snap, err
-	}
-	if rlResp.RateLimits != nil {
-		snap.Primary = rlResp.RateLimits.Primary
-		snap.Secondary = rlResp.RateLimits.Secondary
-		if snap.PlanType == "" {
-			snap.PlanType = rlResp.RateLimits.PlanType
-		}
 	}
 	return snap, nil
 }

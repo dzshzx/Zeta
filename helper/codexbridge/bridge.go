@@ -32,7 +32,6 @@ type options struct {
 	effort         string
 	systemPrompt   string
 	title          string
-	agent          string
 	extraDirs      []string
 	sandbox        bool
 	phoneMCP       bool
@@ -57,14 +56,12 @@ type queuedPrompt struct {
 }
 
 type turnState struct {
-	seq      int
 	turnID   string
 	q        queuedPrompt
 	stream   *turnStream
 	start    time.Time
 	sid      string
 	finished bool
-	released bool
 }
 
 // UsageQueryFunc 允许外部注入额度查询逻辑；未设置时桥接层直接调 codex app-server 的 account/rateLimits/read。
@@ -80,6 +77,7 @@ type bridge struct {
 	exitCh   chan int
 	exitOnce sync.Once
 	closing  atomic.Bool
+	imgMu    sync.Mutex
 	imgDir   string
 	imgSeq   int
 
@@ -106,11 +104,10 @@ type bridge struct {
 	prompts     []*pendingPrompt
 	activeTasks map[string]*bgTask
 
-	turnSeq       int
-	activeTurn    *turnState
-	inFlightTurns int
-	queue         []queuedPrompt
-	curStream     *turnStream
+	turnSeq    int
+	activeTurn *turnState
+	queue      []queuedPrompt
+	curStream  *turnStream
 
 	nowFunc func() time.Time
 }
@@ -219,7 +216,7 @@ func parseArgs(args []string) options {
 		case "--title":
 			o.title = next()
 		case "--agent":
-			o.agent = next()
+			_ = next()
 		case "--add-dir":
 			if d := next(); d != "" {
 				o.extraDirs = append(o.extraDirs, d)
@@ -301,10 +298,12 @@ func (b *bridge) shutdown() {
 	if b.events != nil {
 		b.events.close()
 	}
+	b.imgMu.Lock()
 	if b.imgDir != "" {
 		_ = os.RemoveAll(b.imgDir)
 		b.imgDir = ""
 	}
+	b.imgMu.Unlock()
 }
 
 func (b *bridge) loadModels() {
@@ -783,12 +782,12 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 
 	// 若当前已有进行中的 turn 且拿到了 turnID，优先走 turn/steer 原生插话。
 	if b.activeTurn != nil && !b.activeTurn.finished && b.activeTurn.turnID != "" && b.sessionID != "" {
-		inputs := b.buildUserInputs(blocks, nil)
 		sid, tid := b.sessionID, b.activeTurn.turnID
 		if uuid != "" {
 			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
 		}
 		go func() {
+			inputs := b.buildUserInputs(blocks, nil)
 			_, err := b.rpc.call("turn/steer", map[string]any{
 				"threadId":       sid,
 				"expectedTurnId": tid,
@@ -831,7 +830,7 @@ func (b *bridge) enqueueClear(uuid string) {
 			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "cancelled"})
 		}
 	}
-	if b.activeTurn == nil && b.inFlightTurns == 0 {
+	if b.activeTurn == nil {
 		b.scheduleNextLocked()
 		return
 	}
@@ -845,51 +844,39 @@ func (b *bridge) enqueueClear(uuid string) {
 }
 
 func (b *bridge) scheduleNextLocked() {
-	if b.activeTurn != nil || b.inFlightTurns > 0 || len(b.queue) == 0 {
+	if b.activeTurn != nil || len(b.queue) == 0 {
 		return
 	}
 	q := b.queue[0]
 	b.queue = b.queue[1:]
+	t := &turnState{q: q, start: b.now()}
+	b.activeTurn = t
 	switch {
 	case q.clear:
 		b.turnSeq = 0
-		t := &turnState{q: q, start: b.now()}
-		b.activeTurn = t
-		b.inFlightTurns++
 		go b.runClearTurn(t)
 	case q.compact:
-		t := &turnState{q: q, start: b.now()}
-		b.activeTurn = t
-		b.inFlightTurns++
 		go b.runCompactTurn(t)
 	case q.review:
 		b.turnSeq++
-		t := &turnState{seq: b.turnSeq, q: q, stream: newTurnStream(b.turnSeq), start: b.now()}
-		b.activeTurn = t
-		b.inFlightTurns++
+		t.stream = newTurnStream(b.turnSeq)
 		go b.runReviewTurn(t)
 	default:
 		b.turnSeq++
-		t := &turnState{seq: b.turnSeq, q: q, stream: newTurnStream(b.turnSeq), start: b.now()}
-		b.activeTurn = t
-		b.inFlightTurns++
+		t.stream = newTurnStream(b.turnSeq)
 		go b.runPromptTurn(t)
 	}
 }
 
 func (b *bridge) releaseTurnLocked(t *turnState) {
-	if t.released {
+	if b.activeTurn != t {
 		return
 	}
-	t.released = true
-	b.inFlightTurns--
-	if b.activeTurn == t {
-		b.activeTurn = nil
-	}
+	b.activeTurn = nil
 	b.scheduleNextLocked()
 }
 
-func (b *bridge) runPromptTurn(t *turnState) {
+func (b *bridge) runStreamTurn(t *turnState, call func(sid, model, effort, mode string, notes []string) (json.RawMessage, error)) {
 	if t.q.uuid != "" {
 		if !b.runOnLoop(func() {
 			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.uuid, "state": "started"})
@@ -919,7 +906,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 
 	var (
 		sid, model, effort, mode string
-		inputs                   []map[string]any
+		notes                    []string
 	)
 	if !b.runOnLoop(func() {
 		sid = b.sessionID
@@ -927,9 +914,10 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		model = b.currentModel
 		effort = b.currentEffort
 		mode = b.userMode
-		notes := b.contextNotes
-		b.contextNotes = nil
-		inputs = b.buildUserInputs(t.q.blocks, notes)
+		if !t.q.review {
+			notes = b.contextNotes
+			b.contextNotes = nil
+		}
 		b.emit(map[string]any{
 			"type":           "system",
 			"subtype":        "init",
@@ -942,24 +930,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		return
 	}
 
-	pol := buildTurnPolicy(mode, b.opts.cwd, b.opts.extraDirs, model, effort, b.opts.systemPrompt, b.opts.sandbox)
-	params := map[string]any{
-		"threadId":       sid,
-		"input":          inputs,
-		"approvalPolicy": pol.approvalPolicy,
-		"sandboxPolicy":  pol.sandboxPolicy,
-	}
-	if model != "" && model != "default" {
-		params["model"] = model
-	}
-	if effort != "" {
-		params["effort"] = effort
-	}
-	if pol.collaborationMode != nil {
-		params["collaborationMode"] = pol.collaborationMode
-	}
-
-	resRaw, err := b.rpc.call("turn/start", params)
+	resRaw, err := call(sid, model, effort, mode, notes)
 	if err != nil {
 		b.postToLoop(func() {
 			dur := max(int64(0), b.now().Sub(t.start).Milliseconds())
@@ -992,6 +963,29 @@ func (b *bridge) runPromptTurn(t *turnState) {
 			}
 		})
 	}
+}
+
+func (b *bridge) runPromptTurn(t *turnState) {
+	b.runStreamTurn(t, func(sid, model, effort, mode string, notes []string) (json.RawMessage, error) {
+		inputs := b.buildUserInputs(t.q.blocks, notes)
+		pol := buildTurnPolicy(mode, b.opts.cwd, b.opts.extraDirs, model, effort, b.opts.systemPrompt, b.opts.sandbox)
+		params := map[string]any{
+			"threadId":       sid,
+			"input":          inputs,
+			"approvalPolicy": pol.approvalPolicy,
+			"sandboxPolicy":  pol.sandboxPolicy,
+		}
+		if model != "" && model != "default" {
+			params["model"] = model
+		}
+		if effort != "" {
+			params["effort"] = effort
+		}
+		if pol.collaborationMode != nil {
+			params["collaborationMode"] = pol.collaborationMode
+		}
+		return b.rpc.call("turn/start", params)
+	})
 }
 
 func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64) {
@@ -1123,62 +1117,13 @@ func (b *bridge) runCompactTurn(t *turnState) {
 }
 
 func (b *bridge) runReviewTurn(t *turnState) {
-	if t.q.uuid != "" {
-		b.runOnLoop(func() {
-			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.uuid, "state": "started"})
+	b.runStreamTurn(t, func(sid, _, _, _ string, _ []string) (json.RawMessage, error) {
+		return b.rpc.call("review/start", map[string]any{
+			"threadId": sid,
+			"delivery": "inline",
+			"target":   map[string]any{"type": "uncommittedChanges"},
 		})
-	}
-	if err := b.ensureThread(); err != nil {
-		b.postToLoop(func() {
-			b.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
-			b.releaseTurnLocked(t)
-		})
-		return
-	}
-	var sid, model, mode string
-	if !b.runOnLoop(func() {
-		sid, model, mode = b.sessionID, b.currentModel, b.userMode
-		t.sid = sid
-		b.emit(map[string]any{
-			"type":           "system",
-			"subtype":        "init",
-			"session_id":     sid,
-			"model":          model,
-			"permissionMode": normalizePermissionMode(mode),
-		})
-		b.curStream = t.stream
-	}) {
-		return
-	}
-	resRaw, err := b.rpc.call("review/start", map[string]any{
-		"threadId": sid,
-		"delivery": "inline",
-		"target":   map[string]any{"type": "uncommittedChanges"},
 	})
-	if err != nil {
-		b.postToLoop(func() {
-			dur := max(int64(0), b.now().Sub(t.start).Milliseconds())
-			b.finishActiveTurnLocked("failed", err.Error(), dur)
-		})
-		return
-	}
-	var res struct {
-		Turn struct {
-			ID     string `json:"id"`
-			Status string `json:"status"`
-		} `json:"turn"`
-	}
-	if json.Unmarshal(resRaw, &res) == nil {
-		b.postToLoop(func() {
-			if res.Turn.ID != "" && t.turnID == "" {
-				t.turnID = res.Turn.ID
-			}
-			if res.Turn.Status != "" && res.Turn.Status != "inProgress" && !t.finished {
-				dur := max(int64(0), b.now().Sub(t.start).Milliseconds())
-				b.finishActiveTurnLocked(res.Turn.Status, "", dur)
-			}
-		})
-	}
 }
 
 func (b *bridge) runBashCommand(uuid, command string) {
@@ -1271,13 +1216,6 @@ func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if b.imgDir == "" {
-		dir, err := os.MkdirTemp("", "zeta-codex-img-*")
-		if err != nil {
-			return "", err
-		}
-		b.imgDir = dir
-	}
 	ext := ".png"
 	switch strings.ToLower(mediaType) {
 	case "image/jpeg", "image/jpg":
@@ -1287,8 +1225,18 @@ func (b *bridge) writeTempImage(mediaType, b64 string) (string, error) {
 	case "image/gif":
 		ext = ".gif"
 	}
+	b.imgMu.Lock()
+	if b.imgDir == "" {
+		dir, err := os.MkdirTemp("", "zeta-codex-img-*")
+		if err != nil {
+			b.imgMu.Unlock()
+			return "", err
+		}
+		b.imgDir = dir
+	}
 	b.imgSeq++
 	path := filepath.Join(b.imgDir, fmt.Sprintf("img-%d%s", b.imgSeq, ext))
+	b.imgMu.Unlock()
 	if err := os.WriteFile(path, raw, 0o600); err != nil {
 		return "", err
 	}

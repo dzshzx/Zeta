@@ -676,8 +676,8 @@ type codexHarness struct{ harnessdef.Harness }
 
 var errCodexNotImplemented = errors.New("codex backend not yet implemented")
 
-func (codexHarness) accounts(e *env, lang string) accountHost {
-	return codexacct.NewAccountHost(e.tilde(), lang, e.name, func() { endIdleHosted(e) })
+func (codexHarness) accounts(e *env, _ string) accountHost {
+	return codexacct.NewAccountHost(e.tilde(), e.codexLogin, func() { endIdleHosted(e) })
 }
 
 func (h codexHarness) quota(e *env) quotaBackend {
@@ -739,6 +739,16 @@ func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 }
 
 func (codexHarness) ownsProcess(argv [][]byte) bool {
+	if len(argv) == 0 || len(argv[0]) == 0 {
+		return false
+	}
+	base := argv[0]
+	if i := bytes.LastIndexByte(base, '/'); i >= 0 {
+		base = base[i+1:]
+	}
+	if !bytes.HasPrefix(base, []byte("codex")) && !bytes.HasPrefix(base, []byte("zeta-helper")) {
+		return false
+	}
 	args := make([]string, 0, len(argv))
 	for _, a := range argv {
 		if len(a) > 0 {
@@ -878,8 +888,13 @@ func (r codexRecord) title(*titleFollower) string {
 	return codexstore.ReadTitle(r.codexDir, r.id)
 }
 
-func (r codexRecord) metaStamp(map[string]map[string]string) string {
-	return codexstore.IndexStamp(r.codexDir)
+func (r codexRecord) metaStamp(dbRows map[string]map[string]string) string {
+	rows, ok := dbRows[r.codexDir]
+	if !ok {
+		rows = codexstore.ReadIndex(r.codexDir)
+		dbRows[r.codexDir] = rows
+	}
+	return rows[r.id]
 }
 
 func (r codexRecord) image(string) (recordImage, error) {
@@ -891,7 +906,7 @@ func (r codexRecord) subagentUsages(*env) subagentUsages { return subagentUsages
 func (r codexRecord) subagentEvents([]byte, int64) ([]obj, int64) { return nil, 0 }
 
 func (codexHarness) ownsSession(e *env, id string) bool {
-	if len(codexstore.RecordsNamed(codexstore.Dir(e.home), id)) > 0 {
+	if codexstore.HasRecordNamed(codexstore.Dir(e.home), id) {
 		return true
 	}
 	for _, key := range globNames(e.hosts, true, nil) {

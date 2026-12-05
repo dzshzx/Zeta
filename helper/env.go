@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/codexacct"
 )
 
 // env 是各命令要用的路径。Claude Code 的会话两个包共用；Zeta 自己的目录按包分开
@@ -42,6 +43,7 @@ type env struct {
 	accountGate *accounts.Gate
 	claudeLogin *clilogin.Flow
 	agyLogin    *agyacct.LoginFlow
+	codexLogin  *codexacct.LoginFlow
 }
 
 func newEnv() *env {
@@ -77,6 +79,7 @@ func newEnvAt(home, name string) *env {
 		accountGate: accounts.NewGate(),
 		claudeLogin: &clilogin.Flow{},
 		agyLogin:    &agyacct.LoginFlow{},
+		codexLogin:  &codexacct.LoginFlow{},
 	}
 }
 

@@ -69,7 +69,7 @@ func ActiveHolders() []Holder {
 			continue
 		}
 		raw, err := os.ReadFile(filepath.Join("/proc", ent.Name(), "cmdline"))
-		if err != nil || len(raw) == 0 {
+		if err != nil || len(raw) == 0 || !bytes.Contains(raw, []byte("codex")) {
 			continue
 		}
 		parts := bytes.Split(bytes.TrimRight(raw, "\x00"), []byte{0})

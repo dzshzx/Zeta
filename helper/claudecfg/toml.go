@@ -8,8 +8,6 @@ import (
 	"sync"
 
 	toml "github.com/pelletier/go-toml/v2"
-
-	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // parseTOMLObject 把 TOML 字节解成 *object，键按字典序排，保留所有未知表与字段。
@@ -142,42 +140,5 @@ func parseTOMLSettingsFor(text []byte, exists bool, displayPath string) (*object
 
 // updateTOMLFile 读-改-写 TOML 配置文件：按读到时的校验值写回，撞上了在新内容上重做，保留所有未知字段。
 func updateTOMLFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
-	mu.Lock()
-	defer mu.Unlock()
-	for range 3 {
-		doc, err := load(path, MaxText)
-		if err != nil {
-			return nil, err
-		}
-		root, err := parseTOMLSettingsFor([]byte(doc.Content), doc.Exists, displayPath)
-		if err != nil {
-			return nil, err
-		}
-		before, err := renderTOML(root)
-		if err != nil {
-			return nil, invalidSettingsErr(displayPath)
-		}
-		if err := edit(root); err != nil {
-			return nil, err
-		}
-		after, err := renderTOML(root)
-		if err != nil {
-			return nil, invalidSettingsErr(displayPath)
-		}
-		if bytes.Equal(before, after) {
-			return root, nil
-		}
-		expected := doc.SHA
-		if !doc.Exists {
-			expected = "-"
-		}
-		_, err = store(path, after, expected, "")
-		if err == nil {
-			return root, nil
-		}
-		if err != ErrConflict {
-			return nil, err
-		}
-	}
-	return nil, locales.Err("cfgSettingsBusy")
+	return updateObjectFile(path, displayPath, mu, parseTOMLSettingsFor, renderTOML, edit)
 }
