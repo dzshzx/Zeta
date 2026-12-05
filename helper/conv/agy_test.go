@@ -337,3 +337,23 @@ func TestAgyHistoryFoldsThinkingIntoWorkGroup(t *testing.T) {
 		t.Fatalf("期望思考折入工作组且中文进度为正文：workThinking=%v answer=%v items=%#v", sawWorkThinking, sawAnswer, read.reducer.Items)
 	}
 }
+
+func TestAgyOpenSeedsCachedModelsInInitialState(t *testing.T) {
+	cached := json.RawMessage(`[{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true}]`)
+	h := newAgyHarness(t, func(d *Deps) {
+		d.Harnesses = map[string]*Harness{
+			sessionproto.HarnessAgy: {
+				CachedModels: func() json.RawMessage { return cached },
+			},
+		}
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.settle(h.conv(1, "a"))
+	raw, err := json.Marshal(h.client(1).state["models"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"displayName":"Gemini 4 Neon"`) {
+		t.Fatalf("初始 conv.state 未携带缓存模型显示名：%s", string(raw))
+	}
+}

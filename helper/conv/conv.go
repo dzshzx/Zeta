@@ -169,8 +169,11 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		usage: usage.New(), tasks: tasks.New(),
 	}
 	c.modes.claudeDefault = c.defaultModeFunc()
-	// 还没起进程时先给这台主机上记着的斜杠命令，起了进程换成它报的
+	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的
 	c.commands = deps.Commands.RecallFor(harness, spec.Cwd)
+	if fn := c.tool().CachedModels; fn != nil {
+		c.models = fn()
+	}
 	if spec.Blocked {
 		c.block(spec.Occupant)
 	}
