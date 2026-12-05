@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -18,10 +20,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
@@ -33,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.InputField
+import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.SearchClearButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
@@ -360,3 +367,69 @@ private val ButtonSize = 40.dp
 
 /** 键的图标到点击区边缘的空白。 */
 private val ButtonInset = (ButtonSize - IconSize) / 2
+
+/**
+ * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示带胶囊按压反馈的取消按钮。
+ * 在玻璃面板内（[LocalOnGlassPanel]）自动改用半透明中性底色，普通页面使用 `surfaceContainerHigh`，也可由 [color] 显式覆盖。
+ */
+@Composable
+fun GlassSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "",
+    onSearch: (String) -> Unit = onQueryChange,
+    onCancel: (() -> Unit)? = null,
+    cancelText: String = Strings.commonCancel(),
+    color: Color = Color.Unspecified,
+) {
+    val fieldColor =
+        when {
+            color != Color.Unspecified -> color
+            LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
+            else -> MiuixTheme.colorScheme.surfaceContainerHigh
+        }
+    val handleCancel =
+        onCancel
+            ?: {
+                onExpandedChange(false)
+                onQueryChange("")
+            }
+    SearchBar(
+        modifier = modifier.fillMaxWidth(),
+        inputField = {
+            InputField(
+                query = query,
+                onQueryChange = onQueryChange,
+                onSearch = onSearch,
+                expanded = expanded,
+                onExpandedChange = onExpandedChange,
+                label = label,
+                color = fieldColor,
+            )
+        },
+        outsideEndAction = { SearchCancelButton(text = cancelText, onClick = handleCancel) },
+        expanded = expanded,
+        onExpandedChange = onExpandedChange,
+        content = {},
+    )
+}
+
+/** 搜索框展开时右侧的取消按钮：胶囊形裁切 + 标准点击按压反馈与按钮语义。 */
+@Composable
+private fun SearchCancelButton(text: String, onClick: () -> Unit) {
+    Text(
+        text = text,
+        style = MiuixTheme.textStyles.body1,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.primary,
+        maxLines = 1,
+        modifier =
+            Modifier.padding(end = 6.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onClick)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+    )
+}

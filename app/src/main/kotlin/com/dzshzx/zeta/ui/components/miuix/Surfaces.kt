@@ -17,6 +17,11 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.glass.GlassFloatingToolbarDefaults
+import top.yukonga.miuix.kmp.glass.glassPanel
+import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -89,12 +94,39 @@ fun Modifier.floatSurface(shape: Shape, elevation: Dp = 0.dp): Modifier {
         .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
 }
 
+/**
+ * 玻璃浮层的表面：有页面毛玻璃背景且系统支持运行时着色器时用 Miuix 玻璃材质与光边，否则自动退回 [floatSurface]。 仅用于 [pageBlurSource]
+ * 录制范围之外的浮层，放在录制范围内会自采样。
+ */
+@Composable
+fun Modifier.glassFloatSurface(
+    cornerRadius: Dp = ZetaCorner.XXL,
+    shape: GlassShape = GlassShape(cornerRadius),
+    backdrop: Backdrop? = LocalPageBackdrop.current,
+): Modifier {
+    val active = backdrop != null && isRuntimeShaderSupported()
+    return glassPanel(
+        backdrop = backdrop,
+        shape = shape,
+        material = if (active) GlassFloatingToolbarDefaults.material() else null,
+        stroke = if (active) GlassFloatingToolbarDefaults.stroke() else null,
+        fallback = if (active) null else Modifier.floatSurface(shape),
+    )
+}
+
 /** 聊天底栏主浮层卡片（输入栏、查找栏、外部会话说明卡）的形状。 */
 val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
 
-/** 输入区浮在聊天列表上的悬浮面板外观：轻阴影加 [floatSurface]（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
+/**
+ * 输入区浮在聊天列表上的悬浮面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 默认用轻阴影加 [floatSurface]；已移出 [pageBlurSource] 录制范围的面板可传
+ * [glass] = true 启用 [glassFloatSurface]。
+ */
 @Composable
-fun Modifier.chatPanelSurface(shape: Shape = ChatPanelShape): Modifier {
+fun Modifier.chatPanelSurface(shape: Shape = ChatPanelShape, glass: Boolean = false): Modifier {
+    if (glass) {
+        val glassShape = shape as? GlassShape ?: GlassShape(ZetaCorner.XXL)
+        return glassFloatSurface(shape = glassShape)
+    }
     val dark = MiuixTheme.colorScheme.isDark
     return dropShadow(
             shape = shape,

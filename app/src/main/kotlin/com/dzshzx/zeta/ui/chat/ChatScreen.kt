@@ -30,8 +30,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBars
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -121,6 +119,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
+import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -152,7 +151,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -418,7 +416,7 @@ private fun ChatTopBarTitle(hub: ConversationHub, conversation: Conversation, us
  */
 @Composable
 private fun ChatTopBar(
-    backdrop: LayerBackdrop?,
+    backdrop: PageLayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
     onNewChat: () -> Unit,
@@ -439,52 +437,36 @@ private fun ChatTopBar(
     title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
-    PageBlurHost(backdrop) {
-        Box {
-            PageTopBar(
-                title = "",
-                isContentScrolled = scrolled,
-                backdrop = backdrop,
-                navigationIcon = {
-                    onOpenPane?.let {
-                        IconActionButton(
-                            MiuixSymbolIcons.Sidebar,
-                            Strings.chatHistory(),
-                            onClick = it,
-                        )
-                    }
-                },
-                actions = {
-                    OverflowMenu(
-                        onNewChat = onNewChat,
-                        onEnd = onEnd,
-                        onOpenSettings = onOpenSettings,
-                        onFind = onFind,
-                        onLaunch = onLaunch,
-                        launchActive = launchActive,
-                        onMcp = onMcp,
-                        artifactCount = artifactCount,
-                        onArtifacts = onArtifacts,
-                        onCopyLink = onCopyLink,
-                    )
-                },
-            )
-            // 标题位置：两边让出图标按钮，横屏时同样避开屏幕挖孔与侧边导航栏，竖直方向和顶栏的 52dp 工具栏对齐
-            Box(
-                modifier =
-                    Modifier.matchParentSize()
-                        .windowInsetsPadding(
-                            WindowInsets.systemBars
-                                .only(WindowInsetsSides.Top)
-                                .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-                        )
-                        .padding(horizontal = 72.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                title()
+    PageTopBar(
+        title = "",
+        isContentScrolled = scrolled,
+        backdrop = backdrop,
+        centeredTitle = true,
+        navigationIcon = {
+            onOpenPane?.let {
+                IconActionButton(
+                    MiuixSymbolIcons.Sidebar,
+                    Strings.chatHistory(),
+                    onClick = it,
+                )
             }
-        }
-    }
+        },
+        actions = {
+            OverflowMenu(
+                onNewChat = onNewChat,
+                onEnd = onEnd,
+                onOpenSettings = onOpenSettings,
+                onFind = onFind,
+                onLaunch = onLaunch,
+                launchActive = launchActive,
+                onMcp = onMcp,
+                artifactCount = artifactCount,
+                onArtifacts = onArtifacts,
+                onCopyLink = onCopyLink,
+            )
+        },
+        titleContent = title,
+    )
 }
 
 /** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
