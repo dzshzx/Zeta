@@ -900,35 +900,7 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /** 常用指令（聊天页输入框左边的“+”里），经 [composerBridge] 持久化到共用中枢。 */
-    val prompts: PromptList =
-        object : PromptList {
-            override val observed: List<SavedPrompt>
-                get() = composerBridge?.observedPrompts.orEmpty()
-
-            override fun load(): List<SavedPrompt> = composerBridge?.loadPrompts().orEmpty()
-
-            override fun replace(list: List<SavedPrompt>): Result<List<SavedPrompt>> =
-                composerBridge?.replacePrompts(list)
-                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
-
-            override fun add(
-                name: String,
-                text: String,
-                dedupe: Boolean,
-            ): Result<List<SavedPrompt>> =
-                composerBridge?.addPrompt(name, text, dedupe)
-                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
-
-            override fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> =
-                composerBridge?.updatePrompt(id, name, text)
-                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
-
-            override fun remove(id: String): List<SavedPrompt> =
-                composerBridge?.removePrompt(id).orEmpty()
-
-            override fun move(id: String, delta: Int): List<SavedPrompt> =
-                composerBridge?.movePrompt(id, delta).orEmpty()
-        }
+    val prompts: SavedPromptStore = SavedPromptStore { composerBridge }
 
     /** 挂载配置与默认值桥接（替换旧桥接时会关闭旧实例）。 */
     fun attachConfigBridge(bridge: ConfigHubBridge) {

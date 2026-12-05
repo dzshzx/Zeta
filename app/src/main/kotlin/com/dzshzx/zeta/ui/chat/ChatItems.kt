@@ -53,6 +53,8 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.tools.BrowserTools
+import com.dzshzx.zeta.ui.browser.BrowserStepButton
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
@@ -711,7 +713,7 @@ private fun WorkStepHeaderRow(
         onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
         ToolStatusTrail(step)
-        if (step is ToolStep) ChatPlatform.ToolStepAction(step)
+        if (step is ToolStep && step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
         if (subagent != null) SubagentOpener { subagent(step.id) }
     }
 }

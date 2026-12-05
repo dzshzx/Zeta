@@ -10,12 +10,14 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -35,6 +37,7 @@ import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.Turn
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
@@ -222,8 +225,25 @@ fun TurnActionButtons(
     }
 }
 
-/** 回答下方复制键后面的朗读键（用系统的朗读引擎念）。 */
-@Composable fun ReadAloudButton(answer: AnswerItem) = ChatPlatform.ReadAloudButton(answer)
+/**
+ * 回答下方复制键后面的朗读键：点了用系统的朗读引擎念这段回答（Markdown 换成念得顺的文字，见 core/voice），
+ * 正在念时换成主题色的停止键，再点停下。退到后台、锁屏后接着念，通知上也能停。
+ */
+@Composable
+fun ReadAloudButton(answer: AnswerItem) {
+    val context = LocalContext.current
+    val reading by ReadAloud.state.collectAsState()
+    val active = reading.id == answer.id
+    FlatIconButton(
+        icon = if (active) ZetaIcons.Stop else MiuixSymbolIcons.VolumeUp,
+        contentDescription = if (active) Strings.chatStopReadAloud() else Strings.chatReadAloud(),
+        size = IconButtonSize.Small,
+        selected = active,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+    ) {
+        ReadAloud.toggle(context, answer.id, answer.text)
+    }
+}
 
 /** 不以回答结尾的一轮（停在工具步骤或出错提示上），操作键单独占一行，和回答下方的对齐。 */
 @Composable

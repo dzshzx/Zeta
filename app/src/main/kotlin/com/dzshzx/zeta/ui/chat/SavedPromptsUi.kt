@@ -17,8 +17,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.PromptList
 import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SavedPromptStore
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.clipChars
@@ -48,7 +48,7 @@ class PromptDraft(val id: String?, val name: String, val text: String)
 /** 聊天页上常用指令的界面状态：列表开没开、在编辑哪条、在等哪条的删除确认。三个对话框一次只开一个，编辑和删除完回到列表。 */
 @Stable
 class PromptsUi(
-    private val store: PromptList,
+    private val store: SavedPromptStore,
     private val toast: ToastSink,
     private val input: TextFieldState,
 ) {
@@ -166,7 +166,7 @@ fun insertPrompt(input: TextFieldState, text: String) {
 /** 常用指令的列表、编辑和删除确认。Miuix 的对话框，要在它的 Scaffold 里才显示。 */
 @Composable
 fun SavedPromptsDialogs(ui: PromptsUi) {
-    PromptListDialog(ui)
+    SavedPromptsListDialog(ui)
     PromptEditorDialog(ui)
     val deleting = ui.deleting
     val shown = rememberRetained(deleting)
@@ -182,7 +182,7 @@ fun SavedPromptsDialogs(ui: PromptsUi) {
 }
 
 @Composable
-private fun PromptListDialog(ui: PromptsUi) {
+private fun SavedPromptsListDialog(ui: PromptsUi) {
     val prompts = ui.prompts
     // 没有的时候说明放在标题下面，有的时候列表放在说明的位置
     ConfirmDialog(

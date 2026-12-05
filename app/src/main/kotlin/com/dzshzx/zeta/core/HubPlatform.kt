@@ -32,7 +32,7 @@ interface HubPlatform {
     fun toast(text: String, long: Boolean = false)
 
     /** 手机本机这台的 Linux 环境（Debian）。 */
-    val local: LocalEnvironment?
+    val local: EnvController?
 
     /** 一轮的进展怎么提醒用户（对话那条通知、胶囊）。 */
     val alerts: TurnEvents
@@ -73,36 +73,6 @@ fun interface ToastSink {
     operator fun invoke(text: String, long: Boolean)
 
     operator fun invoke(text: String) = invoke(text, false)
-}
-
-/** 手机本机那台的 Linux 环境（Debian）的状态，hub 据此判断要靠它的主机能不能用。 */
-interface LocalEnvironment {
-    /** 检查完了、就绪（可观察）。 */
-    val ready: Boolean
-
-    /** 正在装、换或维护环境（这时要常驻前台服务）。 */
-    val working: Boolean
-
-    /** 查过登录状态、手机上的命令行工具 [harness] 没登录（聊天页的空对话里给登录入口）。 */
-    fun loggedOut(harness: String): Boolean
-
-    /** 还没检查或没就绪时去检查一次。 */
-    fun checkSetup()
-
-    /** 这个进程里查过一次了（不论结果）。闹钟、通知把被杀的 Zeta 拉起来、没有界面时没人去查，一直是 false。可观察。 */
-    val checked: Boolean
-
-    /** 查过了就马上做 [action]；还没查完时等查完（就绪、没 root、没环境都算）再做，没在查就先去查。在主线程上调用。 */
-    fun whenChecked(action: () -> Unit)
-
-    /** 账号页切换后知道了 [harness] 登录着的是 [email]（订阅 [plan]）：聊天页的登录提示、设备页的账号入口跟着变。 */
-    fun showAccount(harness: String, email: String, plan: String)
-
-    /** 账号页让 [harness] 换到了中转 [name]（地址 [baseUrl]）：不算未登录，聊天页不给登录提示，账号入口写中转名。 */
-    fun showRelay(harness: String, name: String, baseUrl: String)
-
-    /** 重新查一次登录着的账号。 */
-    fun refreshAccount()
 }
 
 /** 一轮的进展交给谁提醒（手机上是 TurnAlerts：胶囊、结果卡片、对话那条通知）。 */

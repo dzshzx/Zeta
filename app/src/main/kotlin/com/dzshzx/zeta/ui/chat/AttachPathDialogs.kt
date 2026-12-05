@@ -1,5 +1,9 @@
 package com.dzshzx.zeta.ui.chat
 
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +31,7 @@ import com.dzshzx.zeta.core.PathCheck
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
+import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -198,7 +203,7 @@ private fun FolderAttachDialog(
 ) {
     val scope = rememberCoroutineScope()
     val browser = remember(opens) { AndroidFolderBrowser("/sdcard") }
-    val pickTree = ChatPlatform.rememberFolderTreePicker { path ->
+    val pickTree = rememberFolderTreePicker { path ->
         if (path == null) browser.error = Strings.composerPickerInternalOnly()
         else browser.navigate(path)
     }
@@ -642,4 +647,28 @@ private fun resolvePath(
         return Resolution.Problem(Strings.composerPathOnPhoneNotShared())
     }
     return direct
+}
+
+/** 引用文件夹对话框里“用系统选择器选”：从路径 [startPath] 打开选择器，选好的文件夹在 Linux 里的路径交给 [onPicked]（不在内部存储里是 null）。 */
+@Composable
+private fun rememberFolderTreePicker(onPicked: (String?) -> Unit): (startPath: String) -> Unit {
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+            if (uri != null) onPicked(SharedFolders.fromTreeUri(uri))
+        }
+    return { path -> runCatching { launcher.launch(treeStart(path)) } }
+}
+
+/** 系统文件选择器从哪里开始：当前所在的内部存储目录。 */
+private fun treeStart(path: String): Uri? {
+    val rest =
+        Regex("/data/media/\\d+(/.*)?")
+            .matchEntire(SharedFolders.bindSource(path))
+            ?.groupValues
+            ?.get(1)
+            ?.trim('/') ?: return null
+    return DocumentsContract.buildDocumentUri(
+        "com.android.externalstorage.documents",
+        "primary:$rest",
+    )
 }
