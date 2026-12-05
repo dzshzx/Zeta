@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -60,7 +61,7 @@ fun SwarmBoardScreen(
         return
     }
     var memberFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
-    var openedMember by remember { mutableStateOf<String?>(null) }
+    var openedMember by rememberSaveable(conversationKey) { mutableStateOf<String?>(null) }
 
     DisposableEffect(conversation) {
         conversation.watchSwarm(true, member = memberFilter)
@@ -122,15 +123,40 @@ private fun locateSwarmMessage(
     }
 }
 
-private class SwarmBoardUiState(initialTab: SwarmTab) {
+internal class SwarmBoardUiState(
+    initialTab: SwarmTab,
+    terminatedExpanded: Boolean = false,
+    channelFilter: String = "",
+    followingLatest: Boolean = true,
+) {
     var tab by mutableStateOf(initialTab)
-    var terminatedExpanded by mutableStateOf(false)
-    var channelFilter by mutableStateOf("")
-    var followingLatest by mutableStateOf(true)
+    var terminatedExpanded by mutableStateOf(terminatedExpanded)
+    var channelFilter by mutableStateOf(channelFilter)
+    var followingLatest by mutableStateOf(followingLatest)
     var loadingEarlier by mutableStateOf(false)
     var highlightedSeq by mutableStateOf<Int?>(null)
     var pendingLocateSeq by mutableStateOf<Int?>(null)
     var statusHint by mutableStateOf<String?>(null)
+
+    companion object {
+        val Saver =
+            listSaver<SwarmBoardUiState, Any>(
+                save = {
+                    listOf(it.tab.name, it.terminatedExpanded, it.channelFilter, it.followingLatest)
+                },
+                restore = { saved ->
+                    val tab =
+                        SwarmTab.entries.firstOrNull { it.name == saved[0] as? String }
+                            ?: SwarmTab.Overview
+                    SwarmBoardUiState(
+                        initialTab = tab,
+                        terminatedExpanded = saved[1] as? Boolean ?: false,
+                        channelFilter = saved[2] as? String ?: "",
+                        followingLatest = saved[3] as? Boolean ?: true,
+                    )
+                },
+            )
+    }
 }
 
 /** 无状态可测试的协同工作板界面（供生产与截图测试共用）。 */
@@ -151,7 +177,10 @@ fun SwarmBoardPage(
     /** 回到这个协同工作板所在的对话（看不了时提示块给的出路）。 */
     onOpenConversation: () -> Unit = onBack,
 ) {
-    val ui = remember(initialTab) { SwarmBoardUiState(initialTab) }
+    val ui =
+        rememberSaveable(initialTab, saver = SwarmBoardUiState.Saver) {
+            SwarmBoardUiState(initialTab)
+        }
     val overviewState = rememberLazyListState()
     val feedState = rememberLazyListState()
     val scope = rememberCoroutineScope()
