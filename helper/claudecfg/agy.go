@@ -210,7 +210,10 @@ func applyAgyDefaultMode(s *object, mode string) error {
 	return nil
 }
 
-// agyMemory 把 agy 的全局规则（~/.gemini/config/rules）与工作区规则（<cwd>/AGENTS.md、<cwd>/.agents/rules）映射成记忆页结构。
+// agyWorkspaceConfigDirs 是 Antigravity 工作区定制目录的查找优先级。
+var agyWorkspaceConfigDirs = []string{".agents", ".agent", "_agents", "_agent"}
+
+// agyMemory 把 agy 的全局规则（~/.gemini/config/rules）与工作区规则（<wsRoot>/AGENTS.md、<wsRoot>/.agents/rules 等）映射成记忆页结构。
 func (s *Store) agyMemory(cwd, project string) Memory {
 	home := s.Home()
 	cwd = cmp.Or(cwd, home)
@@ -224,7 +227,7 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 
 	projects := []MemoryProject{}
 	if wsRoot != "" && wsRoot != home {
-		wsRules := wsRoot + "/.agents/rules"
+		wsRules := agyWorkspaceRulesDir(wsRoot)
 		projects = append(projects, MemoryProject{
 			Key:     wsRoot,
 			Label:   wsRoot,
@@ -259,7 +262,7 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 			m.Files = append(m.Files, memoryEntry(resolve(home, ".gemini/GEMINI.md"), size, head))
 		}
 	} else {
-		m.Dir = selected + "/.agents/rules"
+		m.Dir = agyWorkspaceRulesDir(selected)
 		idx := s.workspaceInstructionsFile(selected)
 		m.Index = &idx
 		m.Files = listMarkdownEntries(m.Dir, "")
@@ -270,6 +273,16 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 		}
 	}
 	return m
+}
+
+func agyWorkspaceRulesDir(wsRoot string) string {
+	for _, dir := range agyWorkspaceConfigDirs {
+		p := wsRoot + "/" + dir + "/rules"
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			return p
+		}
+	}
+	return wsRoot + "/.agents/rules"
 }
 
 func agyWorkspaceRoot(cwd, home string) string {
@@ -337,8 +350,10 @@ func (s *Store) checkAgyEditable(path string) error {
 			return nil
 		}
 	}
-	if strings.HasSuffix(dir, "/.agents/rules") || strings.HasSuffix(dir, "/.agent/rules") {
-		return nil
+	for _, d := range agyWorkspaceConfigDirs {
+		if strings.HasSuffix(dir, "/"+d+"/rules") {
+			return nil
+		}
 	}
 	return locales.Err("cfgNotEditable")
 }
@@ -357,6 +372,8 @@ func (s *Store) agySkills(cwd string) Skills {
 	var extraDirs []string
 	if wsRoot := agyWorkspaceRoot(cmp.Or(cwd, s.Home()), s.Home()); wsRoot != "" && wsRoot != s.Home() {
 		extraDirs = append(extraDirs, wsRoot+"/.agents/skills")
+		extraDirs = append(extraDirs, declaredSkillDirsFrom(wsRoot+"/.agents/skills.json", s.Home(), wsRoot)...)
+		extraDirs = append(extraDirs, pluginSubdirs(wsRoot+"/.agents/plugins", nil, "skills")...)
 	}
 	extraDirs = append(extraDirs, resolve(s.Home(), ".agents/skills"))
 	extraDirs = append(extraDirs, declaredSkillDirs(s.Home())...)
@@ -402,8 +419,10 @@ func (s *Store) agyDisabledPlugins() map[string]bool {
 }
 
 func (s *Store) enabledPluginSubdirs(sub string) []string {
-	disabled := s.agyDisabledPlugins()
-	pluginsRoot := agyConfigDir(s.Home()) + "/plugins"
+	return pluginSubdirs(agyConfigDir(s.Home())+"/plugins", s.agyDisabledPlugins(), sub)
+}
+
+func pluginSubdirs(pluginsRoot string, disabled map[string]bool, sub string) []string {
 	entries, err := os.ReadDir(pluginsRoot)
 	if err != nil {
 		return nil
@@ -444,14 +463,18 @@ func readSkillDir(root string, settings *object, skip func(string) bool) []Skill
 			meta := parseFront(text)
 			sk.Title, sk.Description = meta.get("name"), meta.get("description")
 		}
-		sk.Enabled = skillOverride(settings, sk.Name, sk.Title) != "off"
+		sk.Enabled = settings == nil || skillOverride(settings, sk.Name, sk.Title) != "off"
 		out = append(out, sk)
 	}
 	return out
 }
 
 func declaredSkillDirs(home string) []string {
-	data, _, ok := readHead(agyConfigDir(home)+"/skills.json", 512*1024)
+	return declaredSkillDirsFrom(agyConfigDir(home)+"/skills.json", home, "")
+}
+
+func declaredSkillDirsFrom(manifestPath, home, relBase string) []string {
+	data, _, ok := readHead(manifestPath, 512*1024)
 	if !ok {
 		return nil
 	}
@@ -466,10 +489,16 @@ func declaredSkillDirs(home string) []string {
 	var dirs []string
 	for _, e := range cfg.Entries {
 		p := strings.TrimSpace(e.Path)
+		if p == "" {
+			continue
+		}
 		if rest, ok := strings.CutPrefix(p, "~/"); ok {
 			p = resolve(home, rest)
 		} else if !strings.HasPrefix(p, "/") {
-			continue
+			if relBase == "" {
+				continue
+			}
+			p = resolve(relBase, p)
 		}
 		dirs = append(dirs, p)
 	}
