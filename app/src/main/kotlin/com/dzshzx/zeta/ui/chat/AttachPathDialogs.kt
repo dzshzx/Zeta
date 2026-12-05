@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.net.Uri
-import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -33,6 +31,7 @@ import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.core.hub.ComposerHubBridge
+import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
@@ -656,19 +655,5 @@ private fun rememberFolderTreePicker(onPicked: (String?) -> Unit): (startPath: S
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
             if (uri != null) onPicked(SharedFolders.fromTreeUri(uri))
         }
-    return { path -> runCatching { launcher.launch(treeStart(path)) } }
-}
-
-/** 系统文件选择器从哪里开始：当前所在的内部存储目录。 */
-private fun treeStart(path: String): Uri? {
-    val rest =
-        Regex("/data/media/\\d+(/.*)?")
-            .matchEntire(SharedFolders.bindSource(path))
-            ?.groupValues
-            ?.get(1)
-            ?.trim('/') ?: return null
-    return DocumentsContract.buildDocumentUri(
-        "com.android.externalstorage.documents",
-        "primary:$rest",
-    )
+    return { path -> runCatching { launcher.launch(SharedFolders.treeUri(path)) } }
 }

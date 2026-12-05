@@ -73,7 +73,7 @@ func TestPresentClaudeTools(t *testing.T) {
 		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "技能 code-review", "", `"skill"`, ""},
 	})
 	if got := PresentLook("Bash", rawJSON(`{}`), "zh-Hans").Title; got != "执行命令" {
-		t.Fatalf("ToolTitle fallback = %q", got)
+		t.Fatalf("PresentLook fallback = %q", got)
 	}
 	for _, tc := range []struct {
 		name, input, want string

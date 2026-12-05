@@ -16,7 +16,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import com.dzshzx.zeta.core.Settings
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.ui.components.ProvideIndicatorClock
 import com.dzshzx.zeta.ui.components.miuix.LocalMiuixBlurEnabled
 import com.dzshzx.zeta.ui.layout.LocalPlatformDensity

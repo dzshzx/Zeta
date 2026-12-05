@@ -3,7 +3,6 @@ package com.dzshzx.zeta
 import android.app.Application
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestTimers
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.i18n.AppLanguage
 
 /**

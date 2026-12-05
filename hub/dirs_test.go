@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// TestListDirsUnlistedDevice 验证侧栏仅列设备 A 时，对未列出的设备 B 调用 ListDirs/DirLister 仍经 Remote(B).Core 正常工作，
+// TestListDirsUnlistedDevice 验证侧栏仅列设备 A 时，对未列出的设备 B 调用 DirLister 仍经 Remote(B).Core 正常工作，
 // 且快捷入口正确区分两台设备（A 含最近会话目录、B 仅含固定三项）。
 func TestListDirsUnlistedDevice(t *testing.T) {
 	f, until := queuedFixture(t)

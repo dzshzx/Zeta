@@ -15,7 +15,7 @@ import (
 // 逻辑在 claudecfg 包里。参数和 id、method 平级写在请求那一行里；成功时结果放在回复的 result 里，失败时 error 是给人看的
 // 中文说明（不含 Token）。方法清单和参数见 docs/core.md「Claude Code 配置」。
 //
-// handleConfig 没有共享状态，可以放进 goroutine 里并发调用：标“慢”的几个要跑 claude 或连 MCP 服务器，
+// handleConfigAt 没有共享状态，可以放进 goroutine 里并发调用：标“慢”的几个要跑 claude 或连 MCP 服务器，
 // 要十几秒到一分钟，别挡住同一客户端的 ping。
 
 var errConfigParams = errors.New("参数不对")

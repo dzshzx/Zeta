@@ -12,6 +12,16 @@
         }
       }
     },
+    "%@ 会在对话中自动记录你的偏好、纠正内容与项目背景。此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ notes your preferences, corrections and project background during conversations. The switch applies to all projects; when it's off, memories are kept but no longer read or written."
+          }
+        }
+      }
+    },
     "%@ 内置默认值": {
       "localizations": {
         "en": {

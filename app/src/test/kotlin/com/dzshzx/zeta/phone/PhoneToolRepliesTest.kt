@@ -7,7 +7,6 @@ import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.bool
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.tools.AppPackages
 import com.dzshzx.zeta.phone.tools.CallContext

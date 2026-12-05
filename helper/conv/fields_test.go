@@ -16,7 +16,7 @@ import (
 )
 
 // conv.state 里替客户端算好的几项（rewinding、last_activity、mode.shown、model_from_session、确认的 agent_label），
-// 和 conv.title、带新消息的 conv.restore_code、接回进程时恢复用户的权限模式。
+// 和 sessions.rename、带新消息的 conv.restore_code、接回进程时恢复用户的权限模式。
 
 // 别的客户端发起的剪会话也看得到 rewinding；剪完变回假。
 func TestRewindingSeenByEveryHolder(t *testing.T) {
