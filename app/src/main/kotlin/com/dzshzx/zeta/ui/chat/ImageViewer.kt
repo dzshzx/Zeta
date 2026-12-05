@@ -59,6 +59,8 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -73,6 +75,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
@@ -312,7 +315,9 @@ private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClic
     FlatIconButton(icon, label, IconButtonSize.Large, enabled = enabled, onClick = onClick)
 }
 
-/** 全屏里的一页：取到了是能缩放的图，并把它的原始字节交给 [onBytes]；没取到时是聊天里同样的说明，网络图没开自动加载时点了加载。 点一下交给 [onTap]。 */
+/**
+ * 全屏里的一页：取到了是能缩放的图，并把它的原始字节交给 [onBytes]；下载/解码中显示加载提示；没取到时是聊天里同样的说明，网络图没开自动加载时点了加载。点一下交给 [onTap]。
+ */
 @Composable
 private fun ViewerPage(
     ref: ImageRef,
@@ -336,7 +341,13 @@ private fun ViewerPage(
     ) {
         when {
             waiting -> RemoteImagePrompt(ref)
-            loaded != null -> ImageUnavailable(ref)
+            loaded == null ->
+                LoadingPlaceholder(
+                    Modifier.semantics {
+                        progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
+                    },
+                )
+            else -> ImageUnavailable(ref)
         }
     }
 }

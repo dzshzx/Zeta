@@ -212,11 +212,13 @@ private fun OwnUserBubble(
     val edit by rememberUpdatedState(onEdit)
     val delete by rememberUpdatedState(onDelete)
     val save by rememberUpdatedState(onSave)
+    val hasText = item.text.isNotEmpty()
+    val canSave = onSave != null && item.text.isNotBlank()
     val menu =
-        remember(onEdit != null, onDelete != null, onSave != null, clipboard) {
+        remember(hasText, onEdit != null, onDelete != null, canSave, clipboard) {
             userMenuEntries(
-                onCopy = { clipboard.setText(AnnotatedString(text)) },
-                onSave = if (onSave != null) ({ save?.invoke() }) else null,
+                onCopy = if (hasText) ({ clipboard.setText(AnnotatedString(text)) }) else null,
+                onSave = if (canSave) ({ save?.invoke() }) else null,
                 onEdit = if (onEdit != null) ({ edit?.invoke() }) else null,
                 onDelete = if (onDelete != null) ({ delete?.invoke() }) else null,
             )
@@ -231,17 +233,28 @@ private fun OwnUserBubble(
             remember(item.files, item.images) {
                 item.files.withoutImageFiles(item.images.take(UserThumbnailMax).map { it.original })
             }
-        if (item.images.isNotEmpty())
-            UserImages(item, last = item.text.isEmpty() && files.isEmpty())
-        files.forEach { path ->
+        LongPressMenu(entries = menu) { OwnUserContent(item, files, editing) }
+    }
+}
+
+/** 用户自己发的消息内容（缩略图、附件标签与文字气泡），整块挂在长按菜单里。 */
+@Composable
+private fun OwnUserContent(item: UserItem, files: List<String>, editing: Boolean) {
+    val hasText = item.text.isNotEmpty()
+    Column(horizontalAlignment = Alignment.End) {
+        if (item.images.isNotEmpty()) {
+            UserImages(item, last = !hasText && files.isEmpty())
+        }
+        files.forEachIndexed { index, path ->
+            val bottom = if (!hasText && index == files.lastIndex) 0.dp else 6.dp
             FileChip(
                 name = AttachedPaths.label(path),
                 folder = AttachedPaths.isFolder(path),
-                modifier = Modifier.padding(bottom = 6.dp),
+                modifier = Modifier.padding(bottom = bottom),
             )
         }
-        if (item.text.isNotEmpty()) {
-            LongPressMenu(entries = menu) { UserTextBubble(item, editing) }
+        if (hasText) {
+            UserTextBubble(item, editing)
         }
     }
 }
@@ -303,13 +316,13 @@ private fun UserTextBubble(item: UserItem, editing: Boolean) {
 
 /** 用户消息的长按菜单：复制、收藏、编辑一组，删除单独一组、标成红色。 */
 private fun userMenuEntries(
-    onCopy: () -> Unit,
+    onCopy: (() -> Unit)?,
     onSave: (() -> Unit)?,
     onEdit: (() -> Unit)?,
     onDelete: (() -> Unit)?,
 ): List<MenuEntry> {
     val main = buildList {
-        add(MenuItem(Strings.chatCopy(), MiuixSymbolIcons.Copy, onCopy))
+        if (onCopy != null) add(MenuItem(Strings.chatCopy(), MiuixSymbolIcons.Copy, onCopy))
         if (onSave != null)
             add(MenuItem(Strings.chatSaveAsPrompt(), MiuixSymbolIcons.Favorites, onSave))
         if (onEdit != null) add(MenuItem(Strings.chatEdit(), MiuixSymbolIcons.Edit, onEdit))

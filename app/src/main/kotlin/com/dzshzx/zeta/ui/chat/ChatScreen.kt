@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -57,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -219,124 +221,129 @@ fun ChatScreen(
     var relogging by remember(conversation) { mutableStateOf(false) }
     // 不以 conversation 为键：切对话时退场动画沿用上一次实测底栏高度，避免瞬间归零下坠
     val backToBottom = remember { BackToBottomOverlayState() }
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.fillMaxSize(),
-            containerColor = baseSurfaceColor(),
-            contentWindowInsets =
-                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-            topBar = {
-                ChatTopBar(
-                    backdrop = pageBackdrop,
-                    listState = listState.takeIf { usable },
-                    onOpenPane = onOpenPane,
-                    onNewChat = hub::startNew,
-                    onEnd = {
-                            endSummary =
-                                endConfirmSummary(
-                                    conversation.blockedByExternal,
-                                    conversation.occupant,
-                                    conversation.active,
-                                )
-                        }
-                            .takeIf {
-                                canEnd(hub, conversation)
-                            },
-                    onOpenSettings = onOpenSettings,
-                    onFind = find::open.takeIf { usable && conversation.hasItems },
-                    onLaunch =
-                        { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
-                    launchActive = conversation.hasLaunchOptions(),
-                    onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
-                    artifactCount = conversation.artifacts.size,
-                    onArtifacts = { onOpenArtifacts(conversation.key) },
-                    onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
-                ) {
-                    ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
-                }
-            },
-        ) { padding ->
-            PageBlurHost(pageBackdrop) {
-                Box(Modifier.fillMaxSize()) {
-                    Box(
-                        Modifier.fillMaxSize()
-                            .pageBlurSource(pageBackdrop)
-                            .background(baseSurfaceColor()),
+    val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
+    CompositionLocalProvider(LocalChatBottomBarHeightPx provides bottomBarHeightPx) {
+        Box(Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier.fillMaxSize(),
+                containerColor = baseSurfaceColor(),
+                contentWindowInsets =
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal,
+                    ),
+                topBar = {
+                    ChatTopBar(
+                        backdrop = pageBackdrop,
+                        listState = listState.takeIf { usable },
+                        onOpenPane = onOpenPane,
+                        onNewChat = hub::startNew,
+                        onEnd = {
+                                endSummary =
+                                    endConfirmSummary(
+                                        conversation.blockedByExternal,
+                                        conversation.occupant,
+                                        conversation.active,
+                                    )
+                            }
+                                .takeIf {
+                                    canEnd(hub, conversation)
+                                },
+                        onOpenSettings = onOpenSettings,
+                        onFind = find::open.takeIf { usable && conversation.hasItems },
+                        onLaunch =
+                            { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
+                        launchActive = conversation.hasLaunchOptions(),
+                        onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
+                        artifactCount = conversation.artifacts.size,
+                        onArtifacts = { onOpenArtifacts(conversation.key) },
+                        onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
                     ) {
-                        when {
-                            // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
-                            usable ->
-                                key(conversation) {
-                                    CompositionLocalProvider(
-                                        LocalTextFinder provides find,
-                                        LocalBackend provides conversation.backend,
-                                        LocalReadImage provides
-                                            remember {
-                                                { path: String ->
-                                                    readImage(conversation.items, path)
-                                                }
-                                            },
-                                        LocalHub provides hub,
-                                    ) {
-                                        ConversationBody(
-                                            hub,
-                                            conversation,
-                                            padding,
-                                            listState,
-                                            onOpenLogin,
-                                            find,
-                                            paneOpen,
-                                            onOpenTasks,
-                                            onOpenSwarm,
-                                            onOpenSubagent,
-                                            onOpenClaudeConfig,
-                                            onRelogin = { relogging = true },
-                                            onPickRemoteCwd = {
-                                                remoteCwdOpenKey++
-                                                pickingRemoteCwd = true
-                                            },
-                                            backToBottom = backToBottom,
-                                        )
-                                    }
-                                }
-                            hub.remoteHost(conversation.backend)?.connected == false ->
-                                DisconnectedMessage(hub, conversation.backend, padding)
-                            else ->
-                                ChatPlatform.current.Unavailable(
-                                    hub,
-                                    padding,
-                                    onOpenInstall,
-                                    onOpenRemoteHosts,
-                                    onOpenSettings,
-                                )
-                        }
-                        ChatScreenSheets(
-                            hub = hub,
-                            conversation = conversation,
-                            paneOpen = paneOpen,
-                            endSummary = endSummary,
-                            onClearEndSummary = { endSummary = null },
-                            viewingMcp = viewingMcp && mcpAvailable,
-                            mcp = mcp,
-                            onDismissMcp = { viewingMcp = false },
-                            editingLaunch = editingLaunch,
-                            usable = usable,
-                            onDismissLaunch = { editingLaunch = false },
-                        )
+                        ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
                     }
-                    // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
-                    BackToBottomOverlay(usable = usable, state = backToBottom)
+                },
+            ) { padding ->
+                PageBlurHost(pageBackdrop) {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.fillMaxSize()
+                                .pageBlurSource(pageBackdrop)
+                                .background(baseSurfaceColor()),
+                        ) {
+                            when {
+                                // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
+                                usable ->
+                                    key(conversation) {
+                                        CompositionLocalProvider(
+                                            LocalTextFinder provides find,
+                                            LocalBackend provides conversation.backend,
+                                            LocalReadImage provides
+                                                remember {
+                                                    { path: String ->
+                                                        readImage(conversation.items, path)
+                                                    }
+                                                },
+                                            LocalHub provides hub,
+                                        ) {
+                                            ConversationBody(
+                                                hub,
+                                                conversation,
+                                                padding,
+                                                listState,
+                                                onOpenLogin,
+                                                find,
+                                                paneOpen,
+                                                onOpenTasks,
+                                                onOpenSwarm,
+                                                onOpenSubagent,
+                                                onOpenClaudeConfig,
+                                                onRelogin = { relogging = true },
+                                                onPickRemoteCwd = {
+                                                    remoteCwdOpenKey++
+                                                    pickingRemoteCwd = true
+                                                },
+                                                backToBottom = backToBottom,
+                                            )
+                                        }
+                                    }
+                                hub.remoteHost(conversation.backend)?.connected == false ->
+                                    DisconnectedMessage(hub, conversation.backend, padding)
+                                else ->
+                                    ChatPlatform.current.Unavailable(
+                                        hub,
+                                        padding,
+                                        onOpenInstall,
+                                        onOpenRemoteHosts,
+                                        onOpenSettings,
+                                    )
+                            }
+                            ChatScreenSheets(
+                                hub = hub,
+                                conversation = conversation,
+                                paneOpen = paneOpen,
+                                endSummary = endSummary,
+                                onClearEndSummary = { endSummary = null },
+                                viewingMcp = viewingMcp && mcpAvailable,
+                                mcp = mcp,
+                                onDismissMcp = { viewingMcp = false },
+                                editingLaunch = editingLaunch,
+                                usable = usable,
+                                onDismissLaunch = { editingLaunch = false },
+                            )
+                        }
+                        // 叠在 pageBlurSource 外面，经外层 PageBlurHost 自动取 pageBackdrop，和顶栏圆钮是同一套毛玻璃材质
+                        BackToBottomOverlay(usable = usable, state = backToBottom)
+                    }
                 }
             }
+            ChatRemoteDirPickerOverlay(
+                hub = hub,
+                conversation = conversation,
+                visible = pickingRemoteCwd,
+                openKey = remoteCwdOpenKey,
+                onDismiss = { pickingRemoteCwd = false },
+            )
+            ChatReloginOverlay(hub, conversation, relogging, onDismiss = { relogging = false })
         }
-        ChatRemoteDirPickerOverlay(
-            hub = hub,
-            conversation = conversation,
-            visible = pickingRemoteCwd,
-            openKey = remoteCwdOpenKey,
-            onDismiss = { pickingRemoteCwd = false },
-        )
-        ChatReloginOverlay(hub, conversation, relogging, onDismiss = { relogging = false })
     }
 }
 
@@ -462,11 +469,15 @@ private fun ChatTopBar(
                     )
                 },
             )
-            // 标题位置：两边让出图标按钮，竖直方向和顶栏的 52dp 工具栏对齐
+            // 标题位置：两边让出图标按钮，横屏时同样避开屏幕挖孔与侧边导航栏，竖直方向和顶栏的 52dp 工具栏对齐
             Box(
                 modifier =
                     Modifier.matchParentSize()
-                        .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                        .windowInsetsPadding(
+                            WindowInsets.systemBars
+                                .only(WindowInsetsSides.Top)
+                                .union(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+                        )
                         .padding(horizontal = 72.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -631,7 +642,11 @@ private fun ConversationBody(
         Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().bottomEdgeFade()) {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
-                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                        ),
+                    )
                     .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
             if (find.active) {
                 ChatFindBar(
@@ -867,9 +882,10 @@ private fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOve
         visible = usable && state.visible,
         onClick = state.onClick,
         modifier =
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp).offset {
-                IntOffset(0, -state.bottomBarHeightPx)
-            },
+            Modifier.align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(bottom = 8.dp)
+                .offset { IntOffset(0, -state.bottomBarHeightPx) },
     )
 }
 
@@ -998,7 +1014,7 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
                         }
                     },
                 onDelete = turn?.let { { actions.askDelete(it) } },
-                onSave = { rows.prompts.saveMessage(item.text) },
+                onSave = { rows.prompts.saveMessage(item.text) }.takeIf { item.text.isNotBlank() },
             )
         }
         is AnswerItem ->
@@ -1273,7 +1289,7 @@ private fun SyncChatEntry(
 @Composable
 private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
     if (conversation.title.isBlank()) {
-        AgentModelPill(conversation = conversation)
+        AgentModelPill(conversation = conversation, belowAnchor = true)
         return
     }
     val colors = MiuixTheme.colorScheme
@@ -1281,7 +1297,7 @@ private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
     val host =
         hub.backendName(conversation.backend).takeIf { conversation.backend != Backends.LOCAL }
     val modelName = conversation.shownModelName
-    AgentModelMenuBox(conversation = conversation) { openMenu ->
+    AgentModelMenuBox(conversation = conversation, belowAnchor = true) { openMenu ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
@@ -1328,10 +1344,15 @@ private fun AgentModelPill(
     conversation: Conversation,
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
+    belowAnchor: Boolean = false,
 ) {
     val harness = conversation.harness
     val modelName = conversation.shownModelName
-    AgentModelMenuBox(conversation = conversation, modifier = modifier) { openMenu ->
+    AgentModelMenuBox(
+        conversation = conversation,
+        modifier = modifier,
+        belowAnchor = belowAnchor,
+    ) { openMenu ->
         DropdownPill(
             text = "${Harnesses.shortTitle(harness)} · $modelName",
             chevronDescription = Strings.chatSwitchModel(),
@@ -1342,17 +1363,22 @@ private fun AgentModelPill(
     }
 }
 
+/** 聊天页底栏的实测像素高度，供顶栏/空状态页的模型切换菜单限高，避免伸到底栏下面。 */
+private val LocalChatBottomBarHeightPx = staticCompositionLocalOf<() -> Int> { { 0 } }
+
 /** Agent / 模型下拉菜单的公共锚点容器，收口展开状态、懒加载菜单项与 [AnchoredMenu]。 */
 @Composable
 private fun AgentModelMenuBox(
     conversation: Conversation,
     modifier: Modifier = Modifier,
+    belowAnchor: Boolean = false,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     var expanded by remember(conversation) { mutableStateOf(false) }
     val menu = conversation.composerModel
     val showMenu = expanded && (menu.canOpen || conversation.canSwitchHarness)
     val entries = rememberAgentModelEntries(conversation, menu, showMenu)
+    val bottomBarHeightPx = LocalChatBottomBarHeightPx.current
     Box(modifier) {
         content { expanded = true }
         AnchoredMenu(
@@ -1360,6 +1386,8 @@ private fun AgentModelMenuBox(
             entries = entries,
             onDismiss = { expanded = false },
             coverAnchor = true,
+            belowAnchor = belowAnchor,
+            bottomMarginPx = bottomBarHeightPx,
         )
     }
 }
