@@ -38,17 +38,6 @@ internal object Notifier {
     const val ID_ACCESSIBILITY = 4
     const val ID_UPDATE = 5
 
-    /** 响过的请求号：同一个请求只响一次（离开再回来、对话那条重发时不再响）。在主线程上用。 */
-    private val rung = HashSet<String>()
-
-    /** 请求 [requestId] 还没响过就记下、返回 true（这次该响）；响过返回 false。 */
-    fun firstRing(requestId: String): Boolean = rung.add(requestId)
-
-    /** 只留还在等的请求号 [waiting]，别的忘掉。 */
-    fun forgetRings(waiting: Set<String>) {
-        rung.retainAll(waiting)
-    }
-
     /** 不提醒的那几条通知归的组（单条通知不会触发系统自动分组）。 */
     internal const val SILENT_GROUP = "silent"
 
@@ -271,10 +260,9 @@ class AgentService : Service() {
 
     /** 按 [state] 发前台服务那唯一一条通知，按 [StatusNotice.wakeLock] 持有或释放唤醒锁。在主线程上调用。 */
     private fun show(state: StatusNotice) {
-        val effective = resolveWaitingRing(state)
         startForeground(
             Notifier.ID_STATUS,
-            notification(effective),
+            notification(state),
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE,
         )
         // 只在需要防止息屏休眠挂起时持有唤醒锁；1 小时超时到期后重新申请
@@ -288,14 +276,6 @@ class AgentService : Service() {
         } else {
             releaseWakeLock()
         }
-    }
-
-    /** 同一个等待请求仅首次真正发出时响铃弹岛，后续重刷或再次离开统一降为静默。 */
-    private fun resolveWaitingRing(state: StatusNotice): StatusNotice {
-        val waiting = state.focus as? AgentFocus.Waiting ?: return state
-        if (waiting.silent) return state
-        return if (Notifier.firstRing(waiting.requestId)) state
-        else state.copy(focus = waiting.copy(silent = true))
     }
 
     /** 前台服务那唯一一条通知：优先承接对话超级岛（等你确认 / 进行中），没有时退回普通保活通知。 */
@@ -486,19 +466,8 @@ class AgentService : Service() {
             published = null
         }
 
-        /**
-         * [running] 是正在回答的对话标题，非空时普通保活通知上带“停止”；[wakeLock] 决定是否持有唤醒锁；[focus] 非空时直接用前台服务通知上超级岛。
-         * 和上次一样就不动。在主线程上调用。
-         */
-        internal fun update(
-            context: Context,
-            active: Boolean,
-            busy: Boolean,
-            running: List<String>,
-            wakeLock: Boolean = busy,
-            focus: AgentFocus? = null,
-        ) {
-            val state = StatusNotice(active, busy, running, wakeLock, focus)
+        /** 将 [FocusCoordinator] 归约出的 [state] 渲染到前台服务通知与唤醒锁；与上次一致则跳过。在主线程上调用。 */
+        internal fun update(context: Context, state: StatusNotice) {
             if (state == published) return
             published = state
             publish(context.applicationContext, state)

@@ -1,0 +1,355 @@
+package com.dzshzx.zeta.core
+
+import com.dzshzx.zeta.i18n.Strings
+import kotlinx.serialization.json.JsonObject
+
+/** 单个对话参与焦点、保活与唤醒锁归约的纯数据摘要。 */
+internal data class ConversationStatus(
+    val key: String,
+    val title: String,
+    /** 保活意义上的活跃：在回答、等确认、或有后台任务（对应 [Conversation.active]）。 */
+    val active: Boolean,
+    val busy: Boolean,
+    val offline: Boolean = false,
+    val backgroundTasks: Int = 0,
+    /** 用户正看着或由后台运行托管的对话保持静默，不上超级岛、不发通用完成通知。 */
+    val quiet: Boolean = false,
+    val pending: UserPrompt? = null,
+    val step: Step = Step("", StepKind.THINKING),
+    val agentDisplayApp: String? = null,
+)
+
+/** 焦点与保活协调器的单次输入快照：不依赖 Android API 或 Compose 状态。 */
+internal data class FocusSnapshot(
+    val conversations: List<ConversationStatus>,
+    val environmentWorking: Boolean = false,
+    val externalClientConnected: Boolean = false,
+    val phoneCallRunning: Boolean = false,
+    val capsuleVisible: Boolean = false,
+    val capsuleConversationKey: String? = null,
+    val watchingKey: String? = null,
+    val monoNowMs: Long = 0L,
+    val wallNowMs: Long = 0L,
+)
+
+/** 对话全部结束后的普通完成通知动作。 */
+internal sealed interface CompletedNoticeAction {
+    data object Keep : CompletedNoticeAction
+
+    data object Clear : CompletedNoticeAction
+
+    data class Post(
+        val key: String,
+        val title: String,
+        val text: String,
+        val silent: Boolean,
+    ) : CompletedNoticeAction
+}
+
+/** 协调器要求调用方补拉一次工具确认详情（用于通知展开后的命令/参数全文）。 */
+internal data class ToolDetailFetch(
+    val key: String,
+    val requestId: String,
+    val toolName: String,
+    val input: JsonObject?,
+)
+
+/** 单次归约产出的完整决策：前台服务状态、完成通知动作、待补拉详情与轮询/冲刷定时。 */
+internal data class FocusDecision(
+    val service: StatusNotice,
+    val completed: CompletedNoticeAction,
+    val fetchToolDetail: ToolDetailFetch? = null,
+    val liveTickDelayMs: Long? = null,
+    val progressFlushDelayMs: Long? = null,
+)
+
+/**
+ * 纯内存的保活与超级岛焦点归约器：统一根据活跃对话、顶部悬浮胶囊、外部客户端与本机环境维护状态， 算出前台服务开关、唤醒锁、唯一超级岛焦点/普通完成通知切换与等待请求响铃去重。
+ *
+ * 协调器自身不持有 Android 上下文、不发通知、不回调外部，所有状态按实例隔离，在主线程上调用。
+ */
+internal class FocusCoordinator {
+    private val rungRequests = HashSet<String>()
+    private val toolDetails = HashMap<String, String>()
+    private var lastActivePendingIds: Set<String> = emptySet()
+    private var fetchingDetailRequestId: String? = null
+
+    private var completedKey: String? = null
+    private var clearedStaleAlerts = false
+
+    private val turnStarts = HashMap<String, Long>()
+    private var progressThrottle: Throttle<LiveStatus>? = null
+    private var lastProgress: AgentFocus.Progress? = null
+
+    private var lastBaseStatus: StatusNotice? = null
+    private var lastEmittedStatus: StatusNotice? = null
+
+    /** 统一保活判定：有对话在忙（回答、等确认、后台任务）、本机环境正在安装维护或外部客户端连着时， 必须由前台服务保活；同时以此判定一轮结束时是否允许另发普通完成通知。 */
+    fun isActive(snapshot: FocusSnapshot): Boolean =
+        snapshot.environmentWorking ||
+            snapshot.externalClientConnected ||
+            snapshot.conversations.any { it.active }
+
+    /** 根据当前快照归约出前台服务、唯一超级岛焦点、完成通知清理与调度间隔。 */
+    fun reconcile(snapshot: FocusSnapshot): FocusDecision {
+        prunePendingState(snapshot.conversations)
+        if (!isActive(snapshot)) return reconcileInactive(snapshot)
+        val completed = clearCompletedOnActive()
+        val liveTickDelayMs = syncTurnStartsAndTick(snapshot)
+        val outcome = resolveFocus(snapshot)
+        val running = if (outcome.focus == null) runningLabels(snapshot) else emptyList()
+        val base =
+            StatusNotice(
+                active = true,
+                busy = isBusy(snapshot),
+                running = running,
+                wakeLock = needsWakeLock(snapshot),
+                focus = outcome.focus,
+            )
+        return FocusDecision(
+            service = applyRingDedup(base),
+            completed = completed,
+            fetchToolDetail = outcome.fetchToolDetail,
+            liveTickDelayMs = liveTickDelayMs,
+            progressFlushDelayMs = progressThrottle?.dueIn(snapshot.monoNowMs),
+        )
+    }
+
+    /** 一轮结束时决定是否发出唯一一条普通完成通知（不上超级岛）；仍有保活需求、静默或用户叫停时不发。 */
+    fun onTurnFinished(
+        snapshot: FocusSnapshot,
+        conversationKey: String,
+        title: String,
+        conversationActive: Boolean,
+        stopped: Boolean,
+        quiet: Boolean,
+        showedResultCard: Boolean,
+        text: String,
+    ): CompletedNoticeAction {
+        val stillActive = conversationActive || isActive(snapshot)
+        if (!stopped && !quiet && !stillActive) {
+            completedKey = conversationKey
+            return CompletedNoticeAction.Post(
+                key = conversationKey,
+                title = title.ifBlank { "Zeta" },
+                text = text,
+                silent = showedResultCard,
+            )
+        }
+        if (completedKey == conversationKey) {
+            completedKey = null
+            return CompletedNoticeAction.Clear
+        }
+        return CompletedNoticeAction.Keep
+    }
+
+    /** 补拉到的工具确认详情到达：若对应请求仍在等待则返回 true，调用方随即重新 [reconcile]。 */
+    fun onToolDetail(requestId: String, detail: String?): Boolean {
+        if (fetchingDetailRequestId == requestId) fetchingDetailRequestId = null
+        if (requestId !in lastActivePendingIds) return false
+        toolDetails[requestId] = detail.orEmpty()
+        return true
+    }
+
+    /** 新对话拿到正式会话号时，把已完成通知、轮次开始时间与最近进度一并换键。 */
+    fun onSessionChanged(from: String, to: String) {
+        if (completedKey == from) completedKey = to
+        turnStarts.remove(from)?.let { turnStarts.putIfAbsent(to, it) }
+        lastProgress
+            ?.takeIf { it.key == from }
+            ?.let {
+                lastProgress = AgentFocus.Progress(it.live.copy(key = to))
+            }
+    }
+
+    private fun reconcileInactive(snapshot: FocusSnapshot): FocusDecision {
+        clearActiveFocusState()
+        val completed =
+            if (snapshot.watchingKey != null && completedKey == snapshot.watchingKey) {
+                completedKey = null
+                CompletedNoticeAction.Clear
+            } else {
+                CompletedNoticeAction.Keep
+            }
+        val base =
+            StatusNotice(active = false, busy = false, running = emptyList(), wakeLock = false)
+        lastBaseStatus = base
+        lastEmittedStatus = base
+        return FocusDecision(service = base, completed = completed)
+    }
+
+    private fun clearCompletedOnActive(): CompletedNoticeAction {
+        if (completedKey == null && clearedStaleAlerts) return CompletedNoticeAction.Keep
+        clearedStaleAlerts = true
+        completedKey = null
+        return CompletedNoticeAction.Clear
+    }
+
+    private fun prunePendingState(conversations: List<ConversationStatus>) {
+        val activePendingIds = conversations.mapNotNullTo(HashSet()) { it.pending?.requestId }
+        lastActivePendingIds = activePendingIds
+        rungRequests.retainAll(activePendingIds)
+        toolDetails.keys.retainAll(activePendingIds)
+        if (fetchingDetailRequestId !in activePendingIds) fetchingDetailRequestId = null
+    }
+
+    private fun syncTurnStartsAndTick(snapshot: FocusSnapshot): Long? {
+        val answering = snapshot.conversations.filter { it.busy }
+        val answeringKeys = answering.mapTo(HashSet()) { it.key }
+        turnStarts.keys.retainAll(answeringKeys)
+        answering.forEach { turnStarts.putIfAbsent(it.key, snapshot.wallNowMs) }
+        if (answering.isEmpty()) return null
+        val needsTick = snapshot.capsuleVisible || answering.any { it.pending == null }
+        if (!needsTick) return null
+        return if (snapshot.capsuleVisible) LIVE_TICK_MS else BACKGROUND_TICK_MS
+    }
+
+    private data class FocusOutcome(
+        val focus: AgentFocus?,
+        val fetchToolDetail: ToolDetailFetch? = null,
+    )
+
+    private fun resolveFocus(snapshot: FocusSnapshot): FocusOutcome {
+        val visible = snapshot.conversations.filterNot { it.quiet }
+        val waitingConv = visible.firstOrNull { it.pending != null }
+        if (waitingConv != null) {
+            return resolveWaiting(waitingConv, waitingConv.pending!!, visible)
+        }
+        val capsuleKey = snapshot.capsuleConversationKey.takeIf { snapshot.capsuleVisible }
+        val running = visible.filter { it.busy && it.key != capsuleKey }
+        if (running.isNotEmpty()) {
+            return FocusOutcome(resolveProgress(running, snapshot.monoNowMs))
+        }
+        progressThrottle = null
+        lastProgress = null
+        return FocusOutcome(null)
+    }
+
+    private fun resolveWaiting(
+        conversation: ConversationStatus,
+        request: UserPrompt,
+        visible: List<ConversationStatus>,
+    ): FocusOutcome {
+        progressThrottle = null
+        val tool = AlertNotice.detailed(request)
+        val detail =
+            when {
+                tool == null -> ""
+                request.requestId in toolDetails -> toolDetails.getValue(request.requestId)
+                else -> {
+                    val fetch =
+                        if (fetchingDetailRequestId != request.requestId) {
+                            fetchingDetailRequestId = request.requestId
+                            ToolDetailFetch(
+                                key = conversation.key,
+                                requestId = request.requestId,
+                                toolName = tool.toolName,
+                                input = tool.input,
+                            )
+                        } else {
+                            null
+                        }
+                    val held =
+                        lastProgress
+                            ?.takeIf { lp -> visible.any { it.key == lp.key && it.busy } }
+                            .also { lastProgress = it }
+                    return FocusOutcome(held, fetch)
+                }
+            }
+        lastProgress = null
+        val notice = AlertNotice.waiting(request, detail)
+        return FocusOutcome(
+            AgentFocus.Waiting(
+                key = conversation.key,
+                requestId = request.requestId,
+                title = conversation.title.ifBlank { "Zeta" },
+                text = notice.text,
+                short = AlertNotice.waitingStep(request).kind.short,
+                right = notice.subject,
+                detail = notice.detail,
+                replies = notice.replies,
+                silent = false,
+            ),
+        )
+    }
+
+    private fun resolveProgress(
+        running: List<ConversationStatus>,
+        monoNowMs: Long,
+    ): AgentFocus.Progress {
+        val lead = running.first()
+        val throttle =
+            progressThrottle
+                ?: Throttle(LIVE_INTERVAL_MS, LiveUpdate::minorChange).also {
+                    progressThrottle = it
+                }
+        val status =
+            LiveUpdate.status(
+                lead.key,
+                lead.title,
+                lead.step,
+                turnStarts.getValue(lead.key),
+                runningCount = running.size,
+            )
+        val next = throttle.offer(status, monoNowMs)
+        return when {
+            next != null -> AgentFocus.Progress(next).also { lastProgress = it }
+            else ->
+                lastProgress?.takeIf { it.live == throttle.published }
+                    ?: AgentFocus.Progress(throttle.published!!).also { lastProgress = it }
+        }
+    }
+
+    /** 同一个等待请求仅首次真正发出时响铃弹岛；状态未变时沿用上次输出，状态变更后降为静默。 */
+    private fun applyRingDedup(base: StatusNotice): StatusNotice {
+        val previous = lastEmittedStatus
+        if (base == lastBaseStatus && previous != null) return previous
+        val emitted =
+            when (val focus = base.focus) {
+                is AgentFocus.Waiting -> {
+                    val first = rungRequests.add(focus.requestId)
+                    if (first) base else base.copy(focus = focus.copy(silent = true))
+                }
+                else -> base
+            }
+        lastBaseStatus = base
+        lastEmittedStatus = emitted
+        return emitted
+    }
+
+    private fun clearActiveFocusState() {
+        progressThrottle = null
+        lastProgress = null
+        turnStarts.clear()
+    }
+
+    private fun isBusy(snapshot: FocusSnapshot): Boolean =
+        snapshot.environmentWorking || snapshot.conversations.any { it.active && !it.offline }
+
+    private fun needsWakeLock(snapshot: FocusSnapshot): Boolean =
+        snapshot.environmentWorking ||
+            snapshot.phoneCallRunning ||
+            snapshot.conversations.any {
+                !it.offline && ((it.busy && it.pending == null) || it.backgroundTasks > 0)
+            }
+
+    private fun runningLabels(snapshot: FocusSnapshot): List<String> =
+        snapshot.conversations
+            .filter { it.busy }
+            .map { conv ->
+                val title = conv.title.ifBlank { Strings.coreUntitledConversation() }
+                conv.agentDisplayApp?.let { Strings.coreStatusRunningInBackground(title, it) }
+                    ?: title
+            }
+
+    internal companion object {
+        /** 悬浮胶囊显示时多久看一次当前步骤，以便退场时及时由通知接上。 */
+        const val LIVE_TICK_MS = 1_000L
+
+        /** 退后台或息屏后由通知承接时的轮询间隔。 */
+        const val BACKGROUND_TICK_MS = 2_000L
+
+        /** 同一个对话的通知上只是步骤、进度变了时，两次更新至少隔这么久。 */
+        const val LIVE_INTERVAL_MS = 5_000L
+    }
+}
