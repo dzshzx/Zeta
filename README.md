@@ -159,7 +159,7 @@ Bug 和功能建议请提 [Issue](https://github.com/dzshzx/Zeta/issues)，安�
 
 ## 鸣谢
 
-- [Eta](https://github.com/Mangi-11/Eta)：早期参考项目，Android 端的 Markdown 渲染、侧栏骨架等部分代码改写自它（GPL-3.0）。
+- [Eta](https://github.com/Mangi-11/Eta)：早期参考项目，部分界面与功能的设计参考了它。
 - [Miuix](https://github.com/compose-miuix-ui/miuix)：Android 端界面组件库（HyperOS 风格）。
 - [mygo](https://github.com/egoist/mygo)：Windows 桌面端原生界面框架，以及各端共用的多语言文字表工具。
 - [COUI 2](https://github.com/suqi8/coui)：Android 端长按菜单的手势代码与桌面端部分图标路径取自它（Apache-2.0）。

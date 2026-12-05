@@ -14,7 +14,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 第三方清单（[ThirdParty]）和仓里的实际情况一致：licensee 生成的 Maven 清单都认得出许可证、要的版权行都有； 手写的条目对得上 仓根
- * go.mod、依赖白名单、gradle/libs.versions.toml、字体文件和从 Eta 拷来的文件；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
+ * go.mod、依赖白名单、gradle/libs.versions.toml、字体文件和拷来改写的源码；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
  * 和应用里显示的是同一份。升级依赖、加依赖后这里失败时，照失败信息改 ThirdParty.kt 或重新生成 THIRD_PARTY.md。
  *
  * 跑在 Robolectric 里，读的是这个变体合并后的 assets（含构建时生成的 licenses/artifacts.json 和 GPL 全文）。
@@ -59,11 +59,11 @@ class ThirdPartyTest {
         )
     }
 
-    /** 每一项的许可证都在允许名单里（GPL 类的只许点名的组件用），要附版权行的都附了。 */
+    /** 每一项的许可证都在允许名单里，要附版权行的都附了。 */
     @Test
     fun licencesAreAllowedAndNoticesPresent() {
         for (c in all) {
-            val allowed = PERMISSIVE + listOfNotNull(NAMED[c.name])
+            val allowed = PERMISSIVE
             val usable =
                 Licenses.alternatives(c.license).filter { alt -> alt.all { it in allowed } }
             assertTrue("${c.name} 是 ${c.license}，不在允许名单里", usable.isNotEmpty())
@@ -101,10 +101,10 @@ class ThirdPartyTest {
     private fun allowedIn(expression: String) =
         Licenses.alternatives(expression).any { alt -> alt.all { it in PERMISSIVE + "Unlicense" } }
 
-    /** 用到的每种许可证都有全文（GPL-3.0 就是仓根的 LICENSE），assets/licenses 里也没有用不到的。 */
+    /** 用到的每种许可证（含 Zeta 自己的 GPL-3.0，即仓根的 LICENSE）都有全文，assets/licenses 里也没有用不到的。 */
     @Test
     fun licenceTextsShip() {
-        val used = all.flatMap { Licenses.ids(it.license) }.toSet()
+        val used = all.flatMap { Licenses.ids(it.license) }.toSet() + ZetaInfo.LICENSE
         assertEquals("Licenses.titles 和实际用到的许可证", used, Licenses.titles.keys)
         for (id in used) assertTrue(
             "$id 的全文 ${Licenses.asset(id)} 是空的",
@@ -118,7 +118,7 @@ class ThirdPartyTest {
         assertEquals(
             "GPL-3.0 的全文要和仓根 LICENSE 一样",
             File(repo, "LICENSE").readText(),
-            String(asset(Licenses.asset("GPL-3.0-only"))),
+            String(asset(Licenses.asset(ZetaInfo.LICENSE))),
         )
     }
 
@@ -238,10 +238,11 @@ class ThirdPartyTest {
         assertEquals("res/font 里的字体都要有条目", fonts, mono.files.toSet())
     }
 
+    /** 手写条目登记的文件（拷来改写的源码、字体）都还在。 */
     @Test
-    fun etaFilesExist() {
-        for (path in ThirdParty.ETA_FILES) assertTrue(
-            "$path 不在了：改 ThirdParty.ETA_FILES",
+    fun bundledFilesExist() {
+        for (c in ThirdParty.BUNDLED) for (path in c.files) assertTrue(
+            "$path 不在了：改 ThirdParty.BUNDLED 里 ${c.name} 的 files",
             File(repo, path).isFile,
         )
     }
@@ -261,11 +262,8 @@ class ThirdPartyTest {
         /** 随包组件可以用的许可证，都和 GPL-3.0 兼容（OFL-1.1 的字体和程序分开授权，FSF 认可和 GPL 程序一起分发）。 */
         val PERMISSIVE = setOf("Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "OFL-1.1", "Unicode-3.0")
 
-        /** 只许点名的组件用的：Eta 的 GPL-3.0。 */
-        val NAMED = mapOf("Eta" to "GPL-3.0-only")
-
         /** 要求随包附上版权行的许可证（Apache-2.0 只要求附全文，Unicode-3.0 的全文里自带版权行）。 */
-        val NEEDS_NOTICE = setOf("MIT", "BSD-3-Clause", "ISC", "OFL-1.1", "GPL-3.0-only")
+        val NEEDS_NOTICE = setOf("MIT", "BSD-3-Clause", "ISC", "OFL-1.1")
     }
 }
 

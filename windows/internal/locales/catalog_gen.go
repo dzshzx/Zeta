@@ -4921,13 +4921,13 @@ func (msgs Messages) ClaudecfgDocumentEmptyEdit() string {
 	return Catalog.Format(msgs.locale, "claudecfgDocumentEmptyEdit", nil)
 }
 
-// AboutCreditEta says "早期参考项目，部分代码改写自它（GPL-3.0）"
+// AboutCreditEta says "早期参考项目，部分界面与功能的设计参考了它"
 // in the language the app shows.
 //
 // 关于页鸣谢里 Eta 的介绍。
 func AboutCreditEta() string { return In(i18n.Locale()).AboutCreditEta() }
 
-// AboutCreditEta says "早期参考项目，部分代码改写自它（GPL-3.0）"
+// AboutCreditEta says "早期参考项目，部分界面与功能的设计参考了它"
 // in the language of msgs.
 //
 // 关于页鸣谢里 Eta 的介绍。

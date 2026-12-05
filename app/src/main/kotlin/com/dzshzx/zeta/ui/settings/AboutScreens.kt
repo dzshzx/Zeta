@@ -95,7 +95,7 @@ internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -
 /** 「许可证」：Zeta 的版权、GPL 要求的声明，下面是 GPL-3.0 全文（仓根 LICENSE）。 */
 @Composable
 internal fun LicenseScreen(onBack: () -> Unit) {
-    val text = rememberAssetText(Licenses.asset("GPL-3.0-only"))
+    val text = rememberAssetText(Licenses.asset(ZetaInfo.LICENSE))
     MiuixPage(title = Strings.aboutLicense(), onBack = onBack) {
         item(key = "zeta") {
             PreferenceGroup(footer = ZetaInfo.legalNotice.joinToString("\n")) {
@@ -103,7 +103,7 @@ internal fun LicenseScreen(onBack: () -> Unit) {
                 item { ValueRow(Strings.aboutLicense(), "GPL-3.0") }
             }
         }
-        licenseText("GPL-3.0-only", text)
+        licenseText(ZetaInfo.LICENSE, text)
     }
 }
 

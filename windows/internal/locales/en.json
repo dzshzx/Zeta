@@ -333,7 +333,7 @@
   "claudecfgDocumentPreview": "Preview",
   "claudecfgDocumentEmpty": "Nothing here yet",
   "claudecfgDocumentEmptyEdit": "Nothing here yet. Click to edit",
-  "aboutCreditEta": "Early reference project; some code is adapted from it (GPL-3.0)",
+  "aboutCreditEta": "Early reference project; the design of some screens and features draws on it",
   "aboutCreditClaudeCode": "Anthropic's Code Agent, supported by Zeta",
   "aboutCreditAntigravity": "Google DeepMind's Code Agent, supported by Zeta",
   "aboutCreditMygo": "The desktop UI framework: windows, controls, layout and drawing (MIT)",

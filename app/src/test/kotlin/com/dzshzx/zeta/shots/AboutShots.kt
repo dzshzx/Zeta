@@ -35,11 +35,11 @@ class AboutShots : ShotTest() {
         shoot("about-open-source") { OpenSourceScreen(onBack = {}) }
     }
 
-    /** 一个手写条目的详情：Eta 的版权行和拷来的文件。 */
+    /** 一个手写条目的详情：COUI 2 的版权行和拷来改写的文件。 */
     @Test
     fun bundledComponent() {
-        val eta = ThirdParty.BUNDLED.single { it.name == "Eta" }
-        shoot("about-component-eta") { ComponentScreen(eta, onBack = {}) }
+        val coui = ThirdParty.BUNDLED.single { it.name == "COUI 2" }
+        shoot("about-component-coui") { ComponentScreen(coui, onBack = {}) }
     }
 
     /** 一个 Maven 依赖的详情：materialkolor 的版权行（POM 没写、手补的），下面是 MIT 的全文。 */
