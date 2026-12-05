@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.stateDescription
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment

@@ -19,25 +19,23 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.AttachPathCore
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.EnvShell
 import com.dzshzx.zeta.core.HelperResult
-import com.dzshzx.zeta.core.PathCheck
-import com.dzshzx.zeta.core.PathKind
-import com.dzshzx.zeta.core.SharedFolder
+import com.dzshzx.zeta.core.PathProblemKind
+import com.dzshzx.zeta.core.PathResolution
+import com.dzshzx.zeta.core.ShareCheckResult
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
-import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -77,7 +75,7 @@ class PathAttach {
 
 /**
  * 引用 Linux 里的文件夹或路径。选好后交给 [onAttach] 一条附件说明（见 [AttachedPaths]），随消息发出时 Claude Code 直接读到它。
- * 这里查“看不看得到”都以对话的 Claude Code 进程为准：它启动之后才加的共享文件夹，它看不到，要重启一次。 两个都是 Miuix 的对话框，要在它的 Scaffold 里才显示。
+ * 路径可见性检查、共享目录映射与 `media_rw` 自愈在 [AttachPathCore]，这里只负责对话框交互与文案映射。
  */
 @Composable
 fun AttachPathDialogs(
@@ -93,78 +91,49 @@ fun AttachPathDialogs(
 /** 进程能不能停下来重启：这一轮没在跑、没有等确认、没有后台任务。重启后下次发送用 --resume 接上，对话内容不变。 */
 private fun Conversation.canRestart(): Boolean = !active
 
-private sealed interface Resolution {
-    data object Checking : Resolution
+private sealed interface UiResolution {
+    data object Checking : UiResolution
 
-    /** 对话的 Claude Code 看得到，可以引用。 */
-    data class Ready(val linuxPath: String, val folder: Boolean) : Resolution
+    data class Ready(val linuxPath: String, val folder: Boolean) : UiResolution
 
-    /** 在共享文件夹里，但进程启动时还没有这个共享文件夹。 */
-    data class NeedsRestart(val linuxPath: String, val folder: Boolean) : Resolution
+    data class NeedsRestart(val linuxPath: String, val folder: Boolean) : UiResolution
 
-    /** Linux 里看不到，加为共享文件夹 [name] 后就在 /mnt/shared/[name]；[problem] 不为空时不能加。 */
-    data class NeedsShare(val name: String, val problem: String?) : Resolution
+    data class NeedsShare(val name: String, val problem: String?) : UiResolution
 
-    /** 用不了，[message] 是原因；[missing] 是路径不存在（输入路径时再看它是不是手机上能对应过去的目录）。 */
-    data class Problem(val message: String, val missing: Boolean = false) : Resolution
+    data class Problem(val message: String) : UiResolution
 }
 
-/** 查对话所在主机上的路径 [linuxPath] 对对话进程是不是可见。手机本机的内部存储读不了时先把 Linux 用户补进 media_rw 组再查一次。 */
-private fun checkLinux(
-    hub: ConversationHub,
-    conversation: Conversation,
-    linuxPath: String,
-    wantFolder: Boolean?,
-): Resolution {
-    val bridge =
-        hub.composerBridge
-            ?: return Resolution.Problem(
-                hub.unavailable(conversation.backend) ?: Strings.composerDeviceUnavailable(),
-            )
-    val config = hub.settings.env?.takeIf { conversation.backend == Backends.LOCAL }
-    // 按对话进程的挂载查看不看得到（加共享文件夹后要不要重启）；还没接着进程时查新进程会看到的
-    var kind = checkSinglePath(bridge, conversation, linuxPath)
-    if (
-        config != null &&
-            kind == PathKind.Denied &&
-            linuxPath.startsWith(SharedFolders.LINUX_ROOT + "/") &&
-            SharedFolders.ensureMediaGroup(config)
-    ) {
-        kind = checkSinglePath(bridge, conversation, linuxPath)
+private fun PathResolution.toUi(): UiResolution =
+    when (this) {
+        is PathResolution.Ready -> UiResolution.Ready(linuxPath, folder)
+        is PathResolution.NeedsRestart -> UiResolution.NeedsRestart(linuxPath, folder)
+        is PathResolution.NeedsShare -> UiResolution.NeedsShare(name, problem)
+        is PathResolution.Problem -> UiResolution.Problem(problemMessage(kind, path, detail))
     }
-    return resolutionForPathKind(kind, linuxPath, wantFolder)
-}
 
-private fun resolutionForPathKind(
-    kind: PathKind,
-    linuxPath: String,
-    wantFolder: Boolean?,
-): Resolution =
+private fun problemMessage(kind: PathProblemKind, path: String?, detail: String?): String =
     when (kind) {
-        PathKind.Folder ->
-            if (wantFolder == false) Resolution.Problem(Strings.composerIsFolder())
-            else Resolution.Ready(linuxPath, true)
-        PathKind.File ->
-            if (wantFolder == true) Resolution.Problem(Strings.composerIsFileNotFolder())
-            else Resolution.Ready(linuxPath, false)
-        PathKind.FolderNotInProcess ->
-            if (wantFolder == false) Resolution.Problem(Strings.composerIsFolder())
-            else Resolution.NeedsRestart(linuxPath, true)
-        PathKind.FileNotInProcess ->
-            if (wantFolder == true) Resolution.Problem(Strings.composerIsFileNotFolder())
-            else Resolution.NeedsRestart(linuxPath, false)
-        PathKind.Missing ->
-            Resolution.Problem(Strings.composerPathMissing(linuxPath), missing = true)
-        PathKind.Denied -> Resolution.Problem(Strings.composerPathDenied(linuxPath))
-        PathKind.Unknown -> Resolution.Problem(Strings.composerPathUnknown())
+        PathProblemKind.DeviceUnavailable -> detail ?: Strings.composerDeviceUnavailable()
+        PathProblemKind.NoLinuxEnv -> Strings.composerNoLinuxEnv()
+        PathProblemKind.IsFolder -> Strings.composerIsFolder()
+        PathProblemKind.IsFileNotFolder -> Strings.composerIsFileNotFolder()
+        PathProblemKind.Missing -> Strings.composerPathMissing(path.orEmpty())
+        PathProblemKind.Denied -> Strings.composerPathDenied(path.orEmpty())
+        PathProblemKind.Unknown -> Strings.composerPathUnknown()
+        PathProblemKind.BadChars -> Strings.composerPathBadChars()
+        PathProblemKind.NotAbsolute -> Strings.composerPathNotAbsolute()
+        PathProblemKind.PhoneNotShared -> Strings.composerPathOnPhoneNotShared()
     }
 
-private fun checkSinglePath(
-    bridge: ComposerHubBridge,
-    conversation: Conversation,
-    linuxPath: String,
-): PathKind =
-    bridge.checkPaths(conversation.backend, listOf(linuxPath)).firstOrNull() ?: PathKind.Unknown
+private fun ShareCheckResult.toErrorMessage(): String? =
+    when (this) {
+        ShareCheckResult.Ok -> null
+        ShareCheckResult.NoLinuxEnv -> Strings.composerNoLinuxEnv()
+        is ShareCheckResult.ValidationProblem -> message
+        ShareCheckResult.Denied -> Strings.composerSharedButDenied()
+        ShareCheckResult.Unknown -> Strings.composerSharedButUnknown()
+        ShareCheckResult.NotMounted -> Strings.composerSharedButNotMounted()
+    }
 
 /** 选手机上的一个文件夹：照“共享文件夹”那样用 root 一层层点进去，也可以输入路径或用系统选择器。 */
 @Stable
@@ -173,7 +142,7 @@ private class AndroidFolderBrowser(start: String) {
     var input by mutableStateOf(start)
     var entries by mutableStateOf<List<String>?>(null)
     var browseError by mutableStateOf<String?>(null)
-    var resolution by mutableStateOf<Resolution>(Resolution.Checking)
+    var resolution by mutableStateOf<UiResolution>(UiResolution.Checking)
     var working by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
 
@@ -212,7 +181,6 @@ private fun FolderAttachDialog(
         show = visible,
         title = Strings.composerAttachFolderTitle(),
         summary = null,
-        // 目录打不开时只报这一条：不再说怎么共享它，按钮也不提共享（返回上一层或换个目录再看）
         confirmText =
             if (browser.browseError != null) Strings.composerAttachRef()
             else folderConfirmText(resolution),
@@ -221,7 +189,6 @@ private fun FolderAttachDialog(
                 browser.browseError == null &&
                 folderConfirmAllowed(resolution, idle, conversation.isProcessAlive),
         onConfirm = {
-            // 输入了路径却没按回车：先打开它，看清楚了再引用
             val typed = SharedFolders.normalize(browser.input)
             if (typed != null && typed != browser.path) {
                 browser.navigate(typed)
@@ -238,25 +205,29 @@ private fun FolderAttachDialog(
 }
 
 /** 引用文件夹对话框的确认键文字：要先共享或重启时说清楚。 */
-private fun folderConfirmText(resolution: Resolution): String =
+private fun folderConfirmText(resolution: UiResolution): String =
     when (resolution) {
-        is Resolution.NeedsShare -> Strings.composerShareAndAttach()
-        is Resolution.NeedsRestart -> Strings.composerRestartAndAttach()
+        is UiResolution.NeedsShare -> Strings.composerShareAndAttach()
+        is UiResolution.NeedsRestart -> Strings.composerRestartAndAttach()
         else -> Strings.composerAttachRef()
     }
 
 /** 按查到的结果能不能引用：要重启的得等这一轮结束；要共享的不能有问题，且（已在跑的进程要重启）得空闲。 */
-private fun folderConfirmAllowed(resolution: Resolution, idle: Boolean, running: Boolean): Boolean =
+private fun folderConfirmAllowed(
+    resolution: UiResolution,
+    idle: Boolean,
+    running: Boolean,
+): Boolean =
     when (resolution) {
-        is Resolution.Ready -> true
-        is Resolution.NeedsRestart -> idle
-        is Resolution.NeedsShare -> resolution.problem == null && (!running || idle)
+        is UiResolution.Ready -> true
+        is UiResolution.NeedsRestart -> idle
+        is UiResolution.NeedsShare -> resolution.problem == null && (!running || idle)
         else -> false
     }
 
 /** 按下引用文件夹的确认键：看得到的直接引用，要重启的先停进程、换核心，要共享的先加共享文件夹。 */
 private fun confirmFolder(
-    resolution: Resolution,
+    resolution: UiResolution,
     browser: AndroidFolderBrowser,
     hub: ConversationHub,
     conversation: Conversation,
@@ -265,18 +236,18 @@ private fun confirmFolder(
     onDismiss: () -> Unit,
 ) {
     when (resolution) {
-        is Resolution.Ready -> {
+        is UiResolution.Ready -> {
             onAttach(AttachedPaths.reference(resolution.linuxPath, folder = true))
             onDismiss()
         }
-        is Resolution.NeedsRestart -> {
+        is UiResolution.NeedsRestart -> {
             browser.working = true
             scope.launch {
                 browser.error = restartAndAttach(hub, conversation, resolution, onAttach, onDismiss)
                 browser.working = false
             }
         }
-        is Resolution.NeedsShare -> {
+        is UiResolution.NeedsShare -> {
             browser.working = true
             scope.launch {
                 shareAndAttach(resolution.name, browser, hub, conversation, onAttach, onDismiss)
@@ -296,14 +267,16 @@ private suspend fun shareAndAttach(
     onDismiss: () -> Unit,
 ) {
     val failure =
-        withContext(Dispatchers.IO) { shareAndCheck(hub, browser.path, name) }
-            // 核心和已在跑的进程都看不到新挂的目录：停下进程、换核心，下次发送时带着新的挂载重新起来
-            ?: renewCore(hub, conversation, end = conversation.isProcessAlive)
+        withContext(Dispatchers.IO) {
+            AttachPathCore.shareAndCheck(hub, browser.path, name).toErrorMessage()
+        } ?: renewCore(hub, conversation, end = conversation.isProcessAlive)
     browser.working = false
     if (failure != null) {
         browser.error = failure
         browser.resolution =
-            withContext(Dispatchers.IO) { resolveFolder(hub, conversation, browser.path) }
+            withContext(Dispatchers.IO) {
+                AttachPathCore.resolveFolder(hub, conversation, browser.path).toUi()
+            }
         return
     }
     AttachedPaths.linuxPathFor(browser.path, hub.settings.sharedFolders, hub.settings.env?.rootfs)
@@ -315,20 +288,18 @@ private suspend fun shareAndAttach(
 @Composable
 private fun FolderDialogContent(
     browser: AndroidFolderBrowser,
-    resolution: Resolution,
+    resolution: UiResolution,
     idle: Boolean,
     hub: ConversationHub,
     conversation: Conversation,
     onPickTree: () -> Unit,
 ) {
-    // 换了目录：列子文件夹，同时看它在 Linux 里叫什么、对话的 Claude Code 看不看得到（两件事各起一个 root shell，互不相干）。
-    // 放在对话框内容里，内容画出来以后才开始查：Miuix 在 Scaffold 的另一块子组合里画对话框，结果要是赶在内容第一次画出的那一帧到，
-    // 外面这层重组后，Compose 给对话框内容的重画请求会被丢掉，状态就一直停在“正在查看”。
     LaunchedEffect(browser, browser.path) {
         browser.entries = null
-        browser.resolution = Resolution.Checking
+        browser.resolution = UiResolution.Checking
         val path = browser.path
-        val resolving = async(Dispatchers.IO) { resolveFolder(hub, conversation, path) }
+        val resolving =
+            async(Dispatchers.IO) { AttachPathCore.resolveFolder(hub, conversation, path).toUi() }
         val found = withContext(Dispatchers.IO) { SharedFolders.subfolders(path) }
         browser.entries = found.orEmpty()
         browser.browseError = if (found == null) Strings.composerBrowseFailed() else null
@@ -353,7 +324,7 @@ private fun FolderDialogContent(
                 status.first,
                 Modifier.padding(top = 8.dp),
                 error = status.second,
-                mono = resolution is Resolution.Ready,
+                mono = resolution is UiResolution.Ready,
             )
         }
         browser.error?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
@@ -362,23 +333,23 @@ private fun FolderDialogContent(
 
 /** 选中的目录在 Linux 里看不看得到的说明，和它算不算问题（标红）。 */
 private fun folderStatus(
-    resolution: Resolution,
+    resolution: UiResolution,
     idle: Boolean,
     running: Boolean,
 ): Pair<String, Boolean> =
     when (resolution) {
-        Resolution.Checking -> Strings.composerLinuxChecking() to false
-        is Resolution.Ready -> Strings.composerLinuxPathIs(resolution.linuxPath) to false
-        is Resolution.NeedsRestart ->
+        UiResolution.Checking -> Strings.composerLinuxChecking() to false
+        is UiResolution.Ready -> Strings.composerLinuxPathIs(resolution.linuxPath) to false
+        is UiResolution.NeedsRestart ->
             Strings.composerLinuxPathNeedsRestart(resolution.linuxPath, restartHint(idle)) to !idle
-        is Resolution.NeedsShare ->
+        is UiResolution.NeedsShare ->
             (resolution.problem?.let { Strings.composerNotVisibleCantShare(it) }
                 ?: needsShareText(
                     "${SharedFolders.LINUX_ROOT}/${resolution.name}",
                     idle,
                     running,
                 )) to (resolution.problem != null || (running && !idle))
-        is Resolution.Problem -> resolution.message to true
+        is UiResolution.Problem -> resolution.message to true
     }
 
 /** 进程要重启才看得到时，空闲与否的说法。 */
@@ -393,26 +364,13 @@ private fun needsShareText(path: String, idle: Boolean, running: Boolean): Strin
         else -> Strings.composerNeedsShareWait(path)
     }
 
-/**
- * 让对话的 Claude Code 下次起来时看得到新挂上的共享文件夹：每次进 Debian 各有自己的挂载，常驻的核心和它起的 Claude Code
- * 只看得到核心启动时挂着的（docs/core.md 「换一个看得到新挂载的核心」）。[end]
- * 时先结束对话的进程（conv.end）：交班后的新核心不接闲着的进程，不先结束的话下次发消息会接回这个看不到的； 再经一次新的进入跑 `zeta-helper
- * core-takeover`，让核心换成这次进入拉起的。都在后台线程上跑。成了返回 null，没成返回给人看的原因。
- */
 private suspend fun renewCore(
     hub: ConversationHub,
     conversation: Conversation,
     end: Boolean,
 ): String? {
-    val done = CompletableDeferred<HelperResult>()
-    val takeover: () -> Unit = {
-        done.complete(
-            runCatching { hub.helper("core-takeover", backend = conversation.backend) }
-                .getOrElse { HelperResult.Failed(it.message ?: Strings.composerNotRun()) },
-        )
-    }
-    if (end) conversation.shutdown(takeover) else withContext(Dispatchers.IO) { takeover() }
-    val failed = done.await() as? HelperResult.Failed ?: return null
+    val result = AttachPathCore.renewCore(hub, conversation, end, Strings.composerNotRun())
+    val failed = result as? HelperResult.Failed ?: return null
     return Strings.composerRenewFailed(failed.reason)
 }
 
@@ -420,7 +378,7 @@ private suspend fun renewCore(
 private suspend fun restartAndAttach(
     hub: ConversationHub,
     conversation: Conversation,
-    target: Resolution.NeedsRestart,
+    target: UiResolution.NeedsRestart,
     onAttach: (String) -> Unit,
     onDismiss: () -> Unit,
 ): String? {
@@ -430,43 +388,6 @@ private suspend fun restartAndAttach(
     onAttach(AttachedPaths.reference(target.linuxPath, target.folder))
     onDismiss()
     return null
-}
-
-/** 手机上的目录 [path] 在 Linux 里能不能被对话看到；看不到时给出共享它要用的名字。 */
-private fun resolveFolder(
-    hub: ConversationHub,
-    conversation: Conversation,
-    path: String,
-): Resolution {
-    val config = hub.settings.env ?: return Resolution.Problem(Strings.composerNoLinuxEnv())
-    val shares = hub.settings.sharedFolders
-    val linux =
-        AttachedPaths.linuxPathFor(path, shares, config.rootfs)
-            ?: return Resolution.NeedsShare(
-                SharedFolders.defaultName(path, shares),
-                SharedFolders.sourceProblem(path, shares, config.rootfs),
-            )
-    return checkLinux(hub, conversation, linux, wantFolder = true)
-}
-
-/** 把 [path] 加为共享文件夹 [name]，再以 Linux 用户的身份（新进入的环境）确认读得到。成功返回 null，否则是原因。 */
-private fun shareAndCheck(hub: ConversationHub, path: String, name: String): String? {
-    val config = hub.settings.env ?: return Strings.composerNoLinuxEnv()
-    val shares = hub.settings.sharedFolders
-    (SharedFolders.sourceProblem(path, shares, config.rootfs)
-            ?: SharedFolders.nameProblem(name, shares))
-        ?.let {
-            return it
-        }
-    val updated = shares + SharedFolder(name, path)
-    hub.settings.sharedFolders = updated
-    if (SharedFolders.isMediaStorage(path)) SharedFolders.ensureMediaGroup(config)
-    return when (PathCheck.check(EnvShell(config), "${SharedFolders.LINUX_ROOT}/$name", null)) {
-        PathKind.Folder -> null
-        PathKind.Denied -> Strings.composerSharedButDenied()
-        PathKind.Unknown -> Strings.composerSharedButUnknown()
-        else -> Strings.composerSharedButNotMounted()
-    }
 }
 
 /** 直接输入 Linux 里的路径，边输入边查它在不在。手机上的路径能对应到 Linux 里的，换成那边的路径。 */
@@ -480,7 +401,7 @@ private fun PathAttachDialog(
     onDismiss: () -> Unit,
 ) {
     var input by remember(opens) { mutableStateOf("") }
-    var resolution by remember(opens) { mutableStateOf<Resolution?>(null) }
+    var resolution by remember(opens) { mutableStateOf<UiResolution?>(null) }
     var working by remember(opens) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val home = hub.home(conversation.backend)
@@ -490,8 +411,11 @@ private fun PathAttachDialog(
         resolution = null
         if (input.isBlank()) return@LaunchedEffect
         delay(350)
-        resolution = Resolution.Checking
-        resolution = withContext(Dispatchers.IO) { resolvePath(hub, conversation, input, home) }
+        resolution = UiResolution.Checking
+        resolution =
+            withContext(Dispatchers.IO) {
+                AttachPathCore.resolvePath(hub, conversation, input, home).toUi()
+            }
     }
     val current = resolution
     val idle = conversation.canRestart()
@@ -502,14 +426,14 @@ private fun PathAttachDialog(
             else Strings.composerAttachLinuxPathTitle(),
         summary = pathDialogSummary(remote),
         confirmText =
-            if (current is Resolution.NeedsRestart) Strings.composerRestartAndAttach()
+            if (current is UiResolution.NeedsRestart) Strings.composerRestartAndAttach()
             else Strings.composerAttachRef(),
         confirmEnabled =
             !working &&
-                (current is Resolution.Ready || (current is Resolution.NeedsRestart && idle)),
+                (current is UiResolution.Ready || (current is UiResolution.NeedsRestart && idle)),
         onConfirm = {
             confirmPath(current, hub, conversation, scope, { working = it }, onAttach, onDismiss) {
-                resolution = Resolution.Problem(it)
+                resolution = UiResolution.Problem(it)
             }
         },
         onDismissRequest = onDismiss,
@@ -523,12 +447,8 @@ private fun pathDialogSummary(remote: Boolean): String =
     if (remote) Strings.composerAttachPathRemoteSummary()
     else Strings.composerAttachPathLocalSummary(SharedFolders.LINUX_ROOT)
 
-/**
- * 按下引用路径的确认键：看得到的直接引用；要重启的先结束进程、换核心（[restartAndAttach]），期间 [setWorking] 为真，没成时把原因交给 [onFailed]；
- * 别的情况不动。
- */
 private fun confirmPath(
-    current: Resolution?,
+    current: UiResolution?,
     hub: ConversationHub,
     conversation: Conversation,
     scope: CoroutineScope,
@@ -538,11 +458,11 @@ private fun confirmPath(
     onFailed: (String) -> Unit,
 ) {
     when (current) {
-        is Resolution.Ready -> {
+        is UiResolution.Ready -> {
             onAttach(AttachedPaths.reference(current.linuxPath, current.folder))
             onDismiss()
         }
-        is Resolution.NeedsRestart -> {
+        is UiResolution.NeedsRestart -> {
             setWorking(true)
             scope.launch {
                 restartAndAttach(hub, conversation, current, onAttach, onDismiss)?.let(onFailed)
@@ -556,7 +476,7 @@ private fun confirmPath(
 /** 引用路径对话框的内容：输入框末尾跟着查到的结果，下面一行说明。 */
 @Composable
 private fun PathDialogContent(
-    current: Resolution?,
+    current: UiResolution?,
     input: String,
     onInput: (String) -> Unit,
     home: String?,
@@ -569,7 +489,6 @@ private fun PathDialogContent(
         TextField(
             value = input,
             onValueChange = onInput,
-            // 占位提示是当前工作目录；查到的结果（文件、文件夹、不可用）跟在输入框末尾
             label = cwd.trimEnd('/') + "/…",
             singleLine = true,
             showClearButton = true,
@@ -582,7 +501,7 @@ private fun PathDialogContent(
                             text = text,
                             style = MiuixTheme.textStyles.footnote1,
                             color =
-                                if (current is Resolution.Ready) colors.primary
+                                if (current is UiResolution.Ready) colors.primary
                                 else colors.onSurfaceVariantSummary,
                             maxLines = 1,
                             modifier = Modifier.padding(start = 8.dp),
@@ -591,62 +510,31 @@ private fun PathDialogContent(
                 },
         )
         pathNote(current, input, home, idle)?.let {
-            SmallNote(it, Modifier.padding(vertical = 8.dp), error = current !is Resolution.Ready)
+            SmallNote(it, Modifier.padding(vertical = 8.dp), error = current !is UiResolution.Ready)
         }
     }
 }
 
 /** 跟在路径输入框末尾的查询结果：是文件还是文件夹、正在查。用不了时不写，原因只在框下面说一遍。 */
-private fun pathKindLabel(current: Resolution?): String? =
+private fun pathKindLabel(current: UiResolution?): String? =
     when (current) {
-        is Resolution.Ready ->
+        is UiResolution.Ready ->
             if (current.folder) Strings.composerKindFolder() else Strings.composerKindFile()
-        Resolution.Checking -> Strings.composerKindChecking()
+        UiResolution.Checking -> Strings.composerKindChecking()
         else -> null
     }
 
 /** 路径输入框下面的说明：手机路径换成了 Linux 路径、要重启进程或不可用的原因。 */
-private fun pathNote(current: Resolution?, input: String, home: String?, idle: Boolean): String? =
+private fun pathNote(current: UiResolution?, input: String, home: String?, idle: Boolean): String? =
     when (current) {
-        is Resolution.Ready ->
+        is UiResolution.Ready ->
             if (current.linuxPath != AttachedPaths.normalize(input, home))
                 Strings.composerPhonePathMapped(current.linuxPath)
             else null
-        is Resolution.NeedsRestart -> Strings.composerStartedBeforeShare(restartHint(idle))
-        is Resolution.Problem -> current.message
+        is UiResolution.NeedsRestart -> Strings.composerStartedBeforeShare(restartHint(idle))
+        is UiResolution.Problem -> current.message
         else -> null
     }
-
-/** 输入的路径：先当对话所在主机上的路径查；手机本机上没有的话，看它是不是手机上能对应到 Linux 的目录。 */
-private fun resolvePath(
-    hub: ConversationHub,
-    conversation: Conversation,
-    input: String,
-    home: String?,
-): Resolution {
-    if (hub.composerBridge == null)
-        return Resolution.Problem(
-            hub.unavailable(conversation.backend) ?: Strings.composerDeviceUnavailable(),
-        )
-    val path =
-        AttachedPaths.normalize(input, home)
-            ?: return Resolution.Problem(
-                if (input.trim().let { it.startsWith("/") || it.startsWith("~") })
-                    Strings.composerPathBadChars()
-                else Strings.composerPathNotAbsolute(),
-            )
-    val direct = checkLinux(hub, conversation, path, wantFolder = null)
-    if (direct !is Resolution.Problem || !direct.missing) return direct
-    val config =
-        hub.settings.env?.takeIf { conversation.backend == Backends.LOCAL } ?: return direct
-    val shares = hub.settings.sharedFolders
-    val mapped = AttachedPaths.linuxPathFor(path, shares, config.rootfs)?.takeIf { it != path }
-    if (mapped != null) return checkLinux(hub, conversation, mapped, wantFolder = null)
-    if (SharedFolders.bindSource(path).startsWith("/data/media/")) {
-        return Resolution.Problem(Strings.composerPathOnPhoneNotShared())
-    }
-    return direct
-}
 
 /** 引用文件夹对话框里“用系统选择器选”：从路径 [startPath] 打开选择器，选好的文件夹在 Linux 里的路径交给 [onPicked]（不在内部存储里是 null）。 */
 @Composable
