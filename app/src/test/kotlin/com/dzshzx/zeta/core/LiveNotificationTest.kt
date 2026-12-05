@@ -108,6 +108,20 @@ class LiveNotificationTest {
             AppVariant.current.notificationTitle("Claude 对话保持中"),
             idle.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
         )
+        val waitingConfirm =
+            service()
+                .notification(
+                    StatusNotice(
+                        active = true,
+                        busy = true,
+                        running = listOf("等确认"),
+                        wakeLock = false,
+                    ),
+                )
+        assertEquals(
+            AppVariant.current.notificationTitle("Claude 正在工作"),
+            waitingConfirm.extras.getCharSequence(Notification.EXTRA_TITLE).toString(),
+        )
         assertEquals(
             NotificationManager.IMPORTANCE_MIN,
             app.getSystemService(NotificationManager::class.java)

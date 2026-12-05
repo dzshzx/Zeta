@@ -75,7 +75,7 @@ class PhoneTools(
     /** 用这份手机工具的对话是否正在进行（后台任务在跑也算）：后台屏幕不休眠、不被腾掉。任何线程上都可能调用。 */
     isBusy: (PhoneTools) -> Boolean = { false },
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
-    onChanged: () -> Unit = {},
+    private val onChanged: () -> Unit = {},
 ) : PhoneSession {
     override val mcpConfig: String
         get() = MCP_CONFIG
@@ -487,7 +487,7 @@ class PhoneTools(
                     // Claude Code 在 _meta 里带上这次调用对应的 tool_use id，胶囊据此把描述对到聊天里正在跑的那一步
                     val toolUseId = params?.obj("_meta")?.str("claudecode/toolUseId")
                     if (name in ENGAGING) engage()
-                    callsInFlight.incrementAndGet()
+                    if (callsInFlight.incrementAndGet() == 1) main.post { onChanged() }
                     try {
                         runCatching {
                             // 用户暂停或接管时先在这里等着
@@ -497,7 +497,7 @@ class PhoneTools(
                             .getOrElse { toolFailure(it.message ?: it.javaClass.simpleName) }
                             .also { DiagEvents.phoneTool(name, it) }
                     } finally {
-                        callsInFlight.decrementAndGet()
+                        if (callsInFlight.decrementAndGet() == 0) main.post { onChanged() }
                     }
                 }
                 "ping" -> JsonObject(emptyMap())

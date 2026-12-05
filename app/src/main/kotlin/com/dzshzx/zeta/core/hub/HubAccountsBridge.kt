@@ -146,11 +146,19 @@ class HubAccountsBridge(
         Thread(r, "zeta-hub-accounts-read").apply { isDaemon = true }
     }
 
-    private val deltaListener: (HubDelta) -> Unit = {
-        if (!closed.get()) {
+    private val deltaListener: (HubDelta) -> Unit = { delta ->
+        if (!closed.get() && !isChatOnlyDelta(delta)) {
             notifyDeltaSignal()
             scheduleSyncWatched()
         }
+    }
+
+    /** 仅包含聊天流式增量的 delta 不会改变账号页，跳过无谓的全量账号刷新。 */
+    private fun isChatOnlyDelta(delta: HubDelta): Boolean {
+        if (delta.full) return false
+        val keys = delta.raw.keys
+        if ("chat" !in keys && "background" !in keys) return false
+        return keys.all { it in CHAT_ONLY_DELTA_KEYS }
     }
 
     private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
@@ -543,19 +551,15 @@ class HubAccountsBridge(
     }
 
     private fun waitNextDelta(seenEpoch: Long, deadline: Long): Boolean {
-        val remaining = deadline - System.currentTimeMillis()
-        if (remaining <= 0L) return false
+        val stepDeadline = (System.currentTimeMillis() + FALLBACK_POLL_MS).coerceAtMost(deadline)
         deltaLock.withLock {
-            if (deltaEpoch.get() == seenEpoch && !closed.get()) {
-                runCatching {
-                    deltaCondition.await(
-                        remaining.coerceAtMost(WAIT_STEP_MS),
-                        TimeUnit.MILLISECONDS,
-                    )
-                }
+            while (deltaEpoch.get() == seenEpoch && !closed.get()) {
+                val remaining = stepDeadline - System.currentTimeMillis()
+                if (remaining <= 0L) break
+                runCatching { deltaCondition.await(remaining, TimeUnit.MILLISECONDS) }
             }
         }
-        return System.currentTimeMillis() < deadline
+        return !closed.get() && System.currentTimeMillis() < deadline
     }
 
     private fun notifyDeltaSignal() {
@@ -650,7 +654,10 @@ class HubAccountsBridge(
 
         /** 等账号重读完最多多久：中枢读一次账号最多等 2 分钟（hub/accounts 的 opTimeout），界面不等那么久，到点用读到的。 */
         private const val READ_TIMEOUT_MS = 60_000L
-        private const val WAIT_STEP_MS = 100L
+
+        /** 未收到新 delta 时的兜底重查间隔，避免 100ms 级别高频空转 RPC。 */
+        private const val FALLBACK_POLL_MS = 2_000L
+        private val CHAT_ONLY_DELTA_KEYS = setOf("seq", "base_seq", "full", "chat", "background")
     }
 }
 

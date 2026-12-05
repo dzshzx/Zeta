@@ -449,7 +449,10 @@ class Conversation(
                 notice(Strings.coreConvNotSent(reason))
                 hub.onActivityChanged()
             },
-            onDone = { sending = false },
+            onDone = {
+                sending = false
+                hub.onActivityChanged()
+            },
         )
     }
 
@@ -937,6 +940,29 @@ class Conversation(
         phoneSession?.onTurnEnded()
         hub.onTurnFinished(this, stopped = stopped, text = text)
         hub.onActivityChanged()
+    }
+
+    /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清掉遗留的忙碌和等待态，避免后台对话滞留唤醒锁。 */
+    internal fun applyHubClosed() {
+        val wasActive = active || opening || connectedState
+        opening = false
+        sending = false
+        turnRunning = false
+        val st = view.state
+        if (st.busy || st.prompts.isNotEmpty() || st.tasks.any { it.running } || connectedState) {
+            updateView(
+                view.copy(
+                    state =
+                        st.copy(
+                            busy = false,
+                            prompts = emptyList(),
+                            tasks = st.tasks.filterNot { it.running },
+                        ),
+                    connected = false,
+                ),
+            )
+        }
+        if (wasActive) hub.onActivityChanged()
     }
 
     /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
