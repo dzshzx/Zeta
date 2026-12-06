@@ -13,7 +13,7 @@ import (
 )
 
 // OpenAI Codex CLI（codex）的配置目录与映射：
-//   - 主配置：~/.codex/config.toml（model、model_reasoning_effort、approval_policy、sandbox_mode、mcp_servers.*）
+//   - 主配置：~/.codex/config.toml（model、model_reasoning_effort、model_context_window、approval_policy、sandbox_mode、mcp_servers.*）
 //   - 全局指令与规则：~/.codex/AGENTS.md、~/.codex/rules/*.rules / *.md
 //   - 技能与子代理：~/.codex/skills、~/.codex/agents
 //   - 工作区定制：<wsRoot>/AGENTS.md、<wsRoot>/.agents/skills
@@ -35,6 +35,7 @@ func codexDefaultsOf(s *object) Defaults {
 	return Defaults{
 		Model:          nonBlank(s, "model"),
 		Effort:         nonBlank(s, "model_reasoning_effort"),
+		CompactWindow:  readCompactWindow(s, "model_context_window"),
 		PermissionMode: harnessdef.CodexPolicyToMode(approval, sandbox),
 		ApprovalPolicy: approval,
 		SandboxMode:    sandbox,

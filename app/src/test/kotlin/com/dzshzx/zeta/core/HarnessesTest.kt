@@ -61,6 +61,7 @@ class HarnessesTest {
         assertEquals("codex", codex.command)
         assertEquals("OpenAI", codex.provider)
         assertTrue(codex.caps.sandbox)
+        assertTrue(codex.caps.contextWindow)
         assertTrue(codex.caps.ruleFiles)
         assertFalse(codex.caps.permissionRules)
         assertTrue(codex.hasOrthogonalPermissions)

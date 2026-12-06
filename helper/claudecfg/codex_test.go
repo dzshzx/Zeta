@@ -120,6 +120,72 @@ command = "echo hi"
 	}
 }
 
+func TestCodexCompactWindow(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := filepath.Join(home, ".codex", "config.toml")
+	write(t, cfgPath, "model = \"gpt-5.4\"\nmodel_context_window = 50000\nmodel_auto_compact_token_limit = 360000\n")
+
+	st := New(home).ForHarness("codex")
+	ctx := context.Background()
+
+	// 小于 MinCompactWindow 的值视为未设
+	d, err := st.Defaults(ctx)
+	if err != nil {
+		t.Fatalf("Defaults: %v", err)
+	}
+	if d.CompactWindow != 0 {
+		t.Fatalf("CompactWindow = %d, want 0", d.CompactWindow)
+	}
+
+	// 小于下限时拒绝写入
+	if _, err := st.SetCompactWindow(ctx, MinCompactWindow-1); err == nil {
+		t.Fatal("SetCompactWindow(<MinCompactWindow) 应失败")
+	}
+
+	// 写入后以 TOML 整数存进 model_context_window，不写 Claude 的 autoCompactWindow，并保留其他字段
+	d, err = st.SetCompactWindow(ctx, 400_000)
+	if err != nil || d.CompactWindow != 400_000 {
+		t.Fatalf("SetCompactWindow(400000) = %+v, err=%v", d, err)
+	}
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("config.toml invalid: %v\n%s", err, raw)
+	}
+	if got, ok := doc["model_context_window"].(int64); !ok || got != 400_000 {
+		t.Fatalf("model_context_window = %#v, want int64(400000)", doc["model_context_window"])
+	}
+	if _, exists := doc["autoCompactWindow"]; exists {
+		t.Fatalf("不应向 config.toml 写入 autoCompactWindow：%s", raw)
+	}
+	if got, ok := doc["model_auto_compact_token_limit"].(int64); !ok || got != 360_000 {
+		t.Fatalf("model_auto_compact_token_limit 丢失：%#v", doc["model_auto_compact_token_limit"])
+	}
+
+	// 设为 0 删除 model_context_window，恢复模型默认窗口
+	d, err = st.SetCompactWindow(ctx, 0)
+	if err != nil || d.CompactWindow != 0 {
+		t.Fatalf("SetCompactWindow(0) = %+v, err=%v", d, err)
+	}
+	raw, err = os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc = nil
+	if err := toml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("config.toml invalid after clear: %v", err)
+	}
+	if _, exists := doc["model_context_window"]; exists {
+		t.Fatalf("清除后不应残留 model_context_window：%s", raw)
+	}
+	if doc["model"] != "gpt-5.4" {
+		t.Fatalf("清除后 model 丢失：%#v", doc)
+	}
+}
+
 func assertCodexOrthogonalDefaults(t *testing.T, ctx context.Context, st *Store) {
 	t.Helper()
 	got, err := st.SetDefaultApprovalPolicy(ctx, "untrusted")

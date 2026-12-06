@@ -126,11 +126,11 @@ func builtin(t *testing.T, name string) sessionproto.HarnessInfo {
 	return info
 }
 
-// Codex 使用正交审批策略与沙箱模式，不显示单一下拉「默认权限模式」，且隐藏「工具权限」入口。
+// Codex 使用正交审批策略与沙箱模式，不显示单一下拉「默认权限模式」，显示「上下文窗口」，且隐藏「工具权限」入口。
 func TestCodexOrthogonalDefaultsAndPermissionsHidden(t *testing.T) {
 	codex := builtin(t, sessionproto.HarnessCodex)
 	f := newFixture(t, Options{Harness: sessionproto.HarnessCodex, Describe: func(string) sessionproto.HarnessInfo { return codex }})
-	f.see(locales.ClaudecfgApprovalPolicy(), locales.ClaudecfgSandboxMode())
+	f.see(locales.ClaudecfgApprovalPolicy(), locales.ClaudecfgSandboxMode(), locales.ClaudecfgContextWindow())
 	for _, absent := range []string{locales.ClaudecfgDefaultMode(), locales.ClaudecfgPermissions()} {
 		if f.tt.HasText(absent) {
 			t.Errorf("Codex 不应显示 %q；%q", absent, f.tt.Texts())
