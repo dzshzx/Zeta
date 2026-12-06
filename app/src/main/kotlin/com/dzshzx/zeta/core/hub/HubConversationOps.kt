@@ -71,6 +71,9 @@ internal constructor(
     private val convWriteLanes = IdentityHashMap<Conversation, HubBridgeRuntime.SerialLane>()
     private var nextOpenSeq: Long = 0L
 
+    // 等在途打开的上限；测试里调小以便确定性地复现超时
+    @Volatile internal var pendingOpenWaitMs: Long = ZetaHubClient.DEFAULT_CALL_TIMEOUT_MS
+
     /** 中枢确认的当前前台对话编号（空串表示无前台对话），受 [mapLock] 保护。 */
     private var hubForegroundConvId: String = ""
 
@@ -173,22 +176,27 @@ internal constructor(
                 fail()
             },
         ) { client ->
-            val opened = runCatching {
+            val outcome = runCatching {
                 openChat(client, conversation, "new", params, ticket)
             }
                 .onFailure { err ->
                     fail()
                     throw err
                 }
-                .getOrDefault(false)
-            if (opened) {
-                runtime.main.post { conversation.onBlankOpened() }
-            } else {
-                fail()
+                .getOrThrow()
+            // 票据过期（对话已不是当前对话或被更新的打开取代）时静默返回，不把失败落到已离开的对话上
+            when (outcome) {
+                OpenOutcome.Bound -> runtime.main.post { conversation.onBlankOpened() }
+                OpenOutcome.Unbound -> fail()
+                OpenOutcome.Stale -> Unit
             }
         }
     }
 
+    /**
+     * 从 [source] 分叉出 [child]。`fork` 会换掉中枢的前台对话，所以和 `open`/`new` 一样走控制队列串行， 并给 [child]
+     * 签发打开票据；只有中枢返回的 `conv_id` 登记成功才回调 [onForked]，否则回调 [onFailed]。
+     */
     fun fork(
         source: Conversation,
         child: Conversation,
@@ -197,25 +205,59 @@ internal constructor(
         onFailed: (String) -> Unit = {},
     ) {
         if (source !== conversations?.current) return
-        val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
-        submitConvWrite(source, awaitControl = true, onUnavailable = unavailable) { client ->
-            if (source !== conversations?.current) return@submitConvWrite
-            val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
-            runCatching {
-                client.call("fork", params) { result ->
-                    registerOpenResult(
-                        result = result,
-                        conversation = child,
-                        foreground = true,
-                        foregroundTarget = source,
-                    )
+        val ticket = issueOpenTicket(child, requireForeground = false) ?: return
+        val unavailable = {
+            finishOpenTicket(child, ticket)
+            runtime.main.post { onFailed(Strings.coreConvHostLost()) }
+        }
+        submitControl(onUnavailable = unavailable) { client ->
+            runCatching { forkOnControl(client, source, child, last, ticket) }
+                .onSuccess { outcome ->
+                    when (outcome) {
+                        OpenOutcome.Bound -> runtime.main.post(onForked)
+                        OpenOutcome.Unbound ->
+                            runtime.main.post { onFailed(Strings.coreConvCantOpen()) }
+                        OpenOutcome.Stale -> Unit
+                    }
                 }
-            }
-                .onSuccess { runtime.main.post(onForked) }
                 .onFailure { err ->
                     val detail = err.message ?: Strings.coreFailedGeneric()
                     runtime.main.post { onFailed(detail) }
                 }
+        }
+    }
+
+    private fun forkOnControl(
+        client: HubTransport,
+        source: Conversation,
+        child: Conversation,
+        last: String,
+        ticket: OpenTicket,
+    ): OpenOutcome {
+        try {
+            val ready =
+                synchronized(mapLock) {
+                    source === conversations?.current && pendingOpenIds[child] == ticket.token
+                }
+            if (!ready) return OpenOutcome.Stale
+            val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
+            var outcome = OpenOutcome.Unbound
+            client.call("fork", params) { result ->
+                outcome =
+                    openOutcomeOf(
+                        result,
+                        registerOpenResult(
+                            result = result,
+                            conversation = child,
+                            foreground = true,
+                            foregroundTarget = source,
+                            token = ticket.token,
+                        ),
+                    )
+            }
+            return outcome
+        } finally {
+            finishOpenTicket(child, ticket)
         }
     }
 
@@ -348,14 +390,31 @@ internal constructor(
 
     fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
-    fun interrupt(conversation: Conversation) {
+    fun interrupt(conversation: Conversation) =
+        submitUrgentOnConv(conversation) { client, convId ->
+            client.call("interrupt", JsonObject(emptyMap()).onConv(convId))
+        }
+
+    /**
+     * 紧急交互（中断、答权限）：对话已绑定或在前台时直走工作池，不被同一对话写通道上的慢调用卡住； 尚未绑定的后台对话要先开后台对话， 这一步放到它自己的写通道上，和 [chatTarget]
+     * 的后台分支串行，避免两边各开一个、先开的那个成了孤儿。
+     */
+    private fun submitUrgentOnConv(
+        conversation: Conversation,
+        block: (HubTransport, String?) -> Unit,
+    ) {
         submitUrgent { client ->
             awaitPendingOpen(conversation)
-            val convId =
-                convIdOf(conversation)?.takeIf { it.isNotEmpty() }
-                    ?: if (isForeground(conversation)) null
-                    else ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
-            client.call("interrupt", JsonObject(emptyMap()).onConv(convId))
+            val convId = optionalConvId(conversation)
+            if (convId != null || isForeground(conversation)) {
+                block(client, convId)
+                return@submitUrgent
+            }
+            submitConvWrite(conversation) { laneClient ->
+                val opened =
+                    ensureBackgroundConvId(laneClient, conversation) ?: return@submitConvWrite
+                block(laneClient, opened)
+            }
         }
     }
 
@@ -377,11 +436,12 @@ internal constructor(
         }
     }
 
+    /** 插话要排在同一对话已提交的 `chat.send` 之后，否则会先于那条消息到达中枢而落空，所以走对话写通道。 */
     fun steer(conversation: Conversation) {
-        submitUrgent { client ->
+        submitConvWrite(conversation) { client ->
             awaitPendingOpen(conversation)
-            val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() }
-            if (convId == null && !isForeground(conversation)) return@submitUrgent
+            val convId = optionalConvId(conversation)
+            if (convId == null && !isForeground(conversation)) return@submitConvWrite
             client.call("composer.steer", JsonObject(emptyMap()).onConv(convId))
         }
     }
@@ -410,12 +470,7 @@ internal constructor(
 
     fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
         val params = HubConvParams.answerParams(requestId, reply)
-        submitUrgent { client ->
-            awaitPendingOpen(conversation)
-            val convId =
-                convIdOf(conversation)?.takeIf { it.isNotEmpty() }
-                    ?: if (isForeground(conversation)) null
-                    else ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
+        submitUrgentOnConv(conversation) { client, convId ->
             client.call("answer", params.onConv(convId))
         }
     }
@@ -1231,16 +1286,35 @@ internal constructor(
 
     private class OpenTicket(val token: Long, val future: CompletableFuture<Unit>)
 
+    /** 一次打开（`open`/`new`/`fork`）的结果：登记成功、中枢没给出 `conv_id`、或票据已过期（被切走或被更新的打开取代）。 */
+    private enum class OpenOutcome {
+        Bound,
+        Unbound,
+        Stale,
+    }
+
+    private fun openOutcomeOf(result: JsonElement, bound: Boolean): OpenOutcome =
+        when {
+            bound -> OpenOutcome.Bound
+            (result as? JsonObject)?.str("conv_id").isNullOrEmpty() -> OpenOutcome.Unbound
+            else -> OpenOutcome.Stale
+        }
+
     private data class DetachForegroundResult(val wasForeground: Boolean, val convId: String?)
 
+    /** 签发打开票据；[replace] 为假且已有在途票据时不签（返回 null），免得替换掉正在进行的打开、让中枢开出没人认领的对话。 */
     private fun issueOpenTicket(
         conversation: Conversation,
         requireForeground: Boolean,
+        replace: Boolean = true,
     ): OpenTicket? {
         var replaced: CompletableFuture<Unit>? = null
         val ticket =
             synchronized(mapLock) {
-                if (requireForeground && conversation !== conversations?.current) {
+                val blocked =
+                    (requireForeground && conversation !== conversations?.current) ||
+                        (!replace && pendingOpenFutures.containsKey(conversation))
+                if (blocked) {
                     null
                 } else {
                     val future = CompletableFuture<Unit>()
@@ -1264,9 +1338,12 @@ internal constructor(
         ticket.future.complete(Unit)
     }
 
-    private fun awaitPendingOpen(conversation: Conversation) {
-        val future = synchronized(mapLock) { pendingOpenFutures[conversation] } ?: return
-        runCatching { future.get(ZetaHubClient.DEFAULT_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+    /** 等这个对话在途的打开结束；没有在途打开或已结束时返回真，等超时返回假。 */
+    private fun awaitPendingOpen(conversation: Conversation): Boolean {
+        val future = synchronized(mapLock) { pendingOpenFutures[conversation] } ?: return true
+        return runCatching { future.get(pendingOpenWaitMs, TimeUnit.MILLISECONDS) }
+            .onFailure { if (it is InterruptedException) Thread.currentThread().interrupt() }
+            .isSuccess
     }
 
     private fun openChat(
@@ -1275,7 +1352,7 @@ internal constructor(
         method: String,
         params: JsonObject,
         ticket: OpenTicket,
-    ): Boolean {
+    ): OpenOutcome {
         val ready =
             synchronized(mapLock) {
                 if (
@@ -1292,23 +1369,24 @@ internal constructor(
             }
         if (!ready) {
             finishOpenTicket(conversation, ticket)
-            return false
+            return OpenOutcome.Stale
         }
-        var bound = false
+        var outcome = OpenOutcome.Unbound
         try {
             client.call(method, params) { result ->
-                bound =
+                val bound =
                     registerOpenResult(
                         result,
                         conversation,
                         foreground = true,
                         token = ticket.token,
                     )
+                outcome = openOutcomeOf(result, bound)
             }
         } finally {
             finishOpenTicket(conversation, ticket)
         }
-        return bound
+        return outcome
     }
 
     private fun registerOpenResult(
@@ -1367,7 +1445,8 @@ internal constructor(
     }
 
     private fun chatTarget(client: HubTransport, conversation: Conversation): String? {
-        awaitPendingOpen(conversation)
+        // 在途的打开迟迟不结束时以打不开失败，不另开一次（另开会让中枢开两次、先开的那个没人认领）
+        check(awaitPendingOpen(conversation)) { Strings.coreConvCantOpen() }
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
             return convIdOf(conversation)?.takeIf { it.isNotEmpty() }
@@ -1396,18 +1475,23 @@ internal constructor(
         if (convId == null) this else JsonObject(this + ("conv_id" to JsonPrimitive(convId)))
 
     private fun ensureCurrentOpened(client: HubTransport, conversation: Conversation) {
-        val alreadyOpen =
-            synchronized(mapLock) {
-                val id = idByConv[conversation]
-                !id.isNullOrEmpty() && id == hubForegroundConvId
-            }
-        if (alreadyOpen) return
+        if (isOpenInForeground(conversation)) return
         runtime.awaitControlSettled()
+        // 控制队列上排在前面的 open 可能已经把它打开了
+        if (isOpenInForeground(conversation)) return
         openCurrent(client, conversation)
     }
 
+    private fun isOpenInForeground(conversation: Conversation): Boolean =
+        synchronized(mapLock) {
+            val id = idByConv[conversation]
+            !id.isNullOrEmpty() && id == hubForegroundConvId
+        }
+
     private fun openCurrent(client: HubTransport, conversation: Conversation) {
-        val ticket = issueOpenTicket(conversation, requireForeground = false) ?: return
+        val ticket =
+            issueOpenTicket(conversation, requireForeground = false, replace = false)
+                ?: error(Strings.coreConvCantOpen())
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
             openChat(

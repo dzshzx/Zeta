@@ -299,7 +299,10 @@ internal constructor(
             source = source,
             child = child,
             last = turnItemId,
-            onForked = { if (current === source) replaceCurrent(child) },
+            // 分叉应答后、轮到这里之前用户已经切走：child 已在中枢绑定，却不是当前对话也不在后台列表里，没人会收它，这里放掉
+            onForked = {
+                if (current === source) replaceCurrent(child) else bridge.leaveBackground(child)
+            },
             onFailed = { detail -> source.notice(detail) },
         )
     }

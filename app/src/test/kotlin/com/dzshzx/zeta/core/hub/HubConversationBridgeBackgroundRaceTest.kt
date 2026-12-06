@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.Settings
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonElement
@@ -29,8 +30,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 确定性回归测试 [HubBridge] 后台对话复用已有 `conv_id` 时的两处并发边界：
- * 1. `bg.open_and_send` 的 `onResult` 已完成绑定后，若 `leaveBackground` 抢在 `call` 返回前解绑， 返回路径不得把已解绑的
- *    `conv_id` 重新写回映射表；
+ * 1. `bg.open_and_send` 的 `onResult` 已完成绑定、`call` 还没返回时请求 `leaveBackground`：两者在同一对话写通道上串行，
+ *    `bg.leave` 排在打开之后执行，最终映射表里不留这个 `conv_id`；
  * 2. 新对话对象接管中枢已有 `conv_id`、全量快照尚未到达前，若先收到省略了大字段（如 `prompts`）的非全量增量， 不得用半残增量污染新对象状态，应保持等待并请求全量对齐。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -57,11 +58,11 @@ class HubConversationBridgeBackgroundRaceTest {
     }
 
     @Test
-    fun leaveBackgroundAfterOpenResultDoesNotGetRevivedOnCallReturn() {
+    fun leaveBackgroundRequestedDuringOpenRunsAfterItAndUnbinds() {
         val convId = "r-conv0001/1"
         val onResultDone = CountDownLatch(1)
         val allowOpenReturn = CountDownLatch(1)
-        val leaveRpcDone = CountDownLatch(1)
+        val order = CopyOnWriteArrayList<String>()
 
         baseTransport.onCall("bg.open_and_send") {
             buildJsonObject {
@@ -77,7 +78,7 @@ class HubConversationBridgeBackgroundRaceTest {
             }
         }
         baseTransport.onCall("bg.leave") {
-            leaveRpcDone.countDown()
+            order += "bg.leave"
             buildJsonObject { put("ok", true) }
         }
         baseTransport.onCall("answer") { buildJsonObject { put("ok", true) } }
@@ -95,10 +96,8 @@ class HubConversationBridgeBackgroundRaceTest {
                     }
                     val result = baseTransport.call(method, params, timeoutMs, onResult)
                     onResultDone.countDown()
-                    assertTrue(
-                        "等待 leaveBackground 完成超时",
-                        allowOpenReturn.await(5, TimeUnit.SECONDS),
-                    )
+                    assertTrue("等待测试放行超时", allowOpenReturn.await(5, TimeUnit.SECONDS))
+                    order += "bg.open_and_send"
                     return result
                 }
             }
@@ -127,15 +126,11 @@ class HubConversationBridgeBackgroundRaceTest {
         assertEquals(convId, bridge.convIdOf(bgAnswer))
 
         bridge.conversations.leaveBackground(bgAnswer)
-        assertTrue("等待 bg.leave 执行超时", leaveRpcDone.await(5, TimeUnit.SECONDS))
-
         allowOpenReturn.countDown()
         bridge.flush()
 
-        assertNull(
-            "leaveBackground 解绑后，bg.open_and_send 返回路径不得复活 conv_id",
-            bridge.convIdOf(bgAnswer),
-        )
+        assertEquals(listOf("bg.open_and_send", "bg.leave"), order.toList())
+        assertNull("leaveBackground 之后不得留下 conv_id", bridge.convIdOf(bgAnswer))
     }
 
     @Test

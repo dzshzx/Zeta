@@ -9,7 +9,10 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -19,6 +22,7 @@ import kotlinx.serialization.json.put
 /**
  * 合并进统一 [HubBridge] 的配置与偏好操作子模块：
  * - 所有设置写操作走 [HubBridgeRuntime] 单一有序控制写队列，与会话/设备写及对话打开天然有序；
+ * - 同步只读调用不进控制队列，在调用方线程上等已提交的配置写落地后读取；
  * - 复用 [com.dzshzx.zeta.core.DeviceSettingsStore.writeGens] 单一写代次防旧，不再私藏多套写代次计数器。
  */
 class HubConfigOps
@@ -87,15 +91,13 @@ internal constructor(
         }
     }
 
-    fun readPrefs(): HubPrefs? =
-        runtime.runObtainSyncOnControl(null) { client -> fetchPrefs(client, sync = true) }
+    fun readPrefs(): HubPrefs? = readAfterWrites(null) { client -> fetchPrefs(client, sync = true) }
 
     fun readAndSyncPrefs(): HubPrefs? {
         if (runtime.closed.get()) return null
         val expectedGen = writeGens.current(SettingsWriteGenerations.PREFS)
         val prefs =
-            runtime.runObtainSyncOnControl(null) { client -> fetchPrefs(client, sync = true) }
-                ?: return null
+            readAfterWrites(null) { client -> fetchPrefs(client, sync = true) } ?: return null
         postPrefsIfCurrent(expectedGen, prefs)
         return prefs
     }
@@ -104,7 +106,7 @@ internal constructor(
         if (runtime.closed.get() || patch.isEmpty) return
         writeGens.advance(SettingsWriteGenerations.PREFS)
         val params = HubConfigDecoder.encodePrefsPatch(patch)
-        submitAsync { client -> writePrefs(client, params) }
+        submitWrite { client -> writePrefs(client, params) }
     }
 
     fun setPrefsSync(patch: HubPrefsPatch): Boolean {
@@ -112,7 +114,7 @@ internal constructor(
         if (patch.isEmpty) return true
         writeGens.advance(SettingsWriteGenerations.PREFS)
         val params = HubConfigDecoder.encodePrefsPatch(patch)
-        return runtime.runObtainSyncOnControl(false) { client ->
+        return runWriteSync(false) { client ->
             writePrefs(client, params, sync = true)
         }
     }
@@ -127,7 +129,7 @@ internal constructor(
     }
 
     fun readLocalClaude(backend: String): HubClaudeLocal? =
-        runtime.runObtainSyncOnControl(null) { client ->
+        readAfterWrites(null) { client ->
             fetchLocalClaude(client, backend, sync = true)
         }
 
@@ -150,8 +152,8 @@ internal constructor(
                 autoTitle,
                 harness,
             )
-        submitAsync { client ->
-            val local = writeLocalClaude(client, backend, params) ?: return@submitAsync
+        submitWrite { client ->
+            val local = writeLocalClaude(client, backend, params) ?: return@submitWrite
             postLocalClaudeIfCurrent(expectedGen, backend, local)
         }
     }
@@ -175,7 +177,7 @@ internal constructor(
                 autoTitle,
                 harness,
             )
-        return runtime.runObtainSyncOnControl(null) { client ->
+        return runWriteSync(null) { client ->
             writeLocalClaude(client, backend, params, sync = true)
         }
     }
@@ -183,13 +185,13 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
         if (runtime.closed.get()) return
         val params = defaultHarnessParams(backend, harness, ifUnset)
-        submitAsync { client -> writeDefaultHarness(client, backend, params) }
+        submitWrite { client -> writeDefaultHarness(client, backend, params) }
     }
 
     fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
         if (runtime.closed.get()) return false
         val params = defaultHarnessParams(backend, harness, ifUnset = false)
-        return runtime.runObtainSyncOnControl(false) { client ->
+        return runWriteSync(false) { client ->
             writeDefaultHarness(client, backend, params)
         }
     }
@@ -220,6 +222,48 @@ internal constructor(
             if (current >= gen) return false
             if (queuedRefreshGen.compareAndSet(current, gen)) return true
         }
+    }
+
+    /**
+     * 已提交的配置写（异步与同步）全部落地后才完成的标记。配置写仍走控制队列，和会话、设备写及对话打开保序；只读调用不再排进控制队列，
+     * 只等这个标记，免得被排在前面的慢控制任务（如对话打开）拖住。
+     */
+    private val writesSettled =
+        AtomicReference<CompletableFuture<*>>(CompletableFuture.completedFuture(Unit))
+
+    private fun beginWrite(): CompletableFuture<Unit> {
+        val mine = CompletableFuture<Unit>()
+        // 前面的写都已落地时直接换成这一笔，免得已完成的标记链越接越长
+        writesSettled.updateAndGet { prev ->
+            if (prev.isDone) mine else CompletableFuture.allOf(prev, mine)
+        }
+        return mine
+    }
+
+    private fun submitWrite(block: (HubTransport) -> Unit) {
+        val done = beginWrite()
+        submitAsync(onFinish = { done.complete(Unit) }, block = block)
+    }
+
+    private fun <T> runWriteSync(fallback: T, block: (HubTransport) -> T): T {
+        val done = beginWrite()
+        return runtime.runObtainSyncOnControl(fallback, onFinish = { done.complete(Unit) }, block)
+    }
+
+    /** 在调用方线程上读：先等已提交的配置写落地（读到的是写之后的值），再取客户端读取。 */
+    private fun <T> readAfterWrites(fallback: T, block: (HubTransport) -> T): T {
+        if (runtime.closed.get()) return fallback
+        val settled = runCatching {
+            writesSettled.get().get(READ_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+        }
+        if (settled.isFailure) {
+            if (settled.exceptionOrNull() is InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+            return fallback
+        }
+        val client = runtime.obtainClient() ?: return fallback
+        return block(client)
     }
 
     private fun submitAsync(
@@ -334,11 +378,13 @@ internal constructor(
 
     private fun readyClient(): HubTransport {
         if (runtime.closed.get()) throw ServeError("zeta-hub config bridge is closed")
-        return runtime.obtainClient() ?: throw ServeError("zeta-hub client unavailable")
+        return runCatching { runtime.obtainClientOrThrow() }
+            .getOrElse { err -> throw ServeError(err.message ?: err.javaClass.simpleName) }
     }
 
     companion object {
         private const val MODELS_TIMEOUT_MS = 65_000L
         private const val NO_REFRESH_QUEUED = -1L
+        private const val READ_WAIT_TIMEOUT_MS = 60_000L
     }
 }
