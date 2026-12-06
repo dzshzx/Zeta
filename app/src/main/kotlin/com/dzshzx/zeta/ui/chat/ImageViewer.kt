@@ -25,8 +25,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
@@ -255,21 +255,13 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
         GlassActionPillGroup(
             modifier = Modifier.align(Alignment.Center),
             backdrop = glass?.buttons,
-            cornerRadius = BarPillHeight / 2,
         ) {
-            Row(
-                // 两端留白和上下一样，按下的圆和胶囊两头同心
-                Modifier.height(BarPillHeight)
-                    .padding(horizontal = (BarPillHeight - IconButtonSize.Large.box) / 2),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
-                    export?.let(exporter::save)
-                }
-                BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
-                    export?.let(exporter::share)
-                }
+            BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
+                export?.let(exporter::save)
+            }
+            Spacer(Modifier.width(4.dp))
+            BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
+                export?.let(exporter::share)
             }
         }
         if (pager.pageCount > 1) {

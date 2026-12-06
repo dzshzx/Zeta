@@ -43,8 +43,8 @@ fun HostSwitcher(
             chevronDescription = Strings.sidebarSwitchDevice(),
             onClick = { open = true },
             leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
-            // 侧栏顶部和下面的「后台运行」入口（BackgroundTasksEntry，分组卡表面）同一个圆角
-            cornerRadius = if (forList) CardDefaults.CornerRadius else null,
+            // 侧栏顶部在 pageBlurSource 外可用透明液态玻璃；聊天空白页在 pageBlurSource 内不可自采样
+            glass = forList,
         )
         // 编号、名字、菜单里的小字
         AnchoredMenu(

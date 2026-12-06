@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -12,8 +11,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -31,14 +28,13 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassIconButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 是否在玻璃顶栏的按钮槽里：玻璃顶栏给它的按钮槽提供 true，是 [IconActionButton] 的 glass 参数的默认值。 */
 val LocalInGlassTopBar = staticCompositionLocalOf { false }
 
-/** 玻璃顶栏里图标的大小（照 Eta 的 TopBarButtons.kt）。 */
-private val GlassTopBarIconSize = 28.dp
+/** 玻璃圆钮里图标的大小（在 44dp 圆钮中留出透气留白）。 */
+private val GlassTopBarIconSize = 22.dp
 
 /**
  * 只放一个图标的按钮（顶栏的新建、刷新，侧栏的圆钮，回到底部）；图标按钮都从它建，不在页面里各自写一份。[glass] 时画成 Miuix 的玻璃圆钮（在玻璃顶栏里默认如此， 见
@@ -62,7 +58,7 @@ fun IconActionButton(
     iconModifier: Modifier = Modifier,
     tint: Color = MiuixTheme.colorScheme.onBackground,
     glass: Boolean = LocalInGlassTopBar.current,
-    backdrop: Backdrop? = if (LocalInGlassTopBar.current) null else LocalPageBackdrop.current,
+    backdrop: Backdrop? = LocalPageBackdrop.current,
     onClick: () -> Unit,
 ) {
     val active = enabled && !busy
@@ -133,10 +129,7 @@ private fun IconActionContent(
     }
 }
 
-/**
- * Miuix 的 GlassIconButton 没有 enabled 参数，内部无条件挂 clickable。不可点（禁用或忙态）时在外层于 Initial 阶段截断触摸并清理子级
- * OnClick 语义，避免出现可按压动画和矛盾的读屏状态。
- */
+/** 透明液态玻璃圆形操作钮：常驻显示玻璃轮廓与光边，不随顶栏滚动状态隐藏；不可点时同步读屏禁用状态。 */
 @Composable
 private fun GlassIconActionButton(
     modifier: Modifier,
@@ -149,29 +142,18 @@ private fun GlassIconActionButton(
     val wrapper =
         if (active) modifier
         else
-            modifier
-                .clearAndSetSemantics {
-                    role = Role.Button
-                    disabled()
-                    this.contentDescription = contentDescription
-                }
-                .pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            awaitPointerEvent(PointerEventPass.Initial).changes.forEach {
-                                it.consume()
-                            }
-                        }
-                    }
-                }
-    Box(wrapper) {
-        val handleClick = { if (active) onClick() }
-        if (backdrop != null) {
-            GlassIconButton(onClick = handleClick, backdrop = backdrop, content = content)
-        } else {
-            GlassIconButton(onClick = handleClick, content = content)
-        }
-    }
+            modifier.clearAndSetSemantics {
+                role = Role.Button
+                disabled()
+                this.contentDescription = contentDescription
+            }
+    ClearGlassButton(
+        onClick = onClick,
+        backdrop = backdrop,
+        modifier = wrapper,
+        enabled = active,
+        content = content,
+    )
 }
 
 /** 平的图标按钮的尺寸档位：外框（按下时的圆）和图标的大小。调用处按位置选一档，不各自传数。点按区都由 Compose 补足到 48dp，档位只管看上去多大。 */

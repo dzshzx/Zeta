@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -57,7 +58,9 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -92,13 +95,16 @@ import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -106,8 +112,10 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
+import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
+import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
@@ -343,90 +351,120 @@ fun SessionPane(
             actions = actions,
         )
 
-    Column(
-        modifier =
-            modifier
-                .width(width)
-                .fillMaxSize()
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Vertical + WindowInsetsSides.Start,
-                    ),
-                ),
-    ) {
-        PaneHeader(
-            selecting = selecting,
-            chosenCount = chosen.size,
-            allSelected = allSelected(selected, selectable),
-            canSelectAll = selectable.isNotEmpty(),
-            hub = hub,
-            searching = searching,
-            onToggleAll = { selected = toggleAll(selected, selectable) },
-            onExitSelection = exitSelection,
-            onExitReorder = exitReorder,
-            onNewChat = {
-                exitReorder()
-                onNewChat()
-            },
-            onOpenBackgroundTasks = {
-                exitReorder()
-                onOpenBackgroundTasks()
-            },
-        )
-        val fadeColor = paneBaseColor()
-        CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
-            LazyColumn(
+    val paneBackdrop = rememberPageBackdrop()
+    val density = LocalDensity.current
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var footerHeightPx by remember { mutableIntStateOf(0) }
+    val fadeColor = paneBaseColor()
+    Box(modifier = modifier.width(width).fillMaxSize()) {
+        Box(Modifier.fillMaxSize().background(fadeColor).pageBlurSource(paneBackdrop)) {
+            CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
+                LazyColumn(
+                    modifier =
+                        Modifier.fillMaxSize()
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
+                            )
+                            .paneListEdgeFade(listState, fadeColor),
+                    state = listState,
+                    userScrollEnabled = reorderState.draggingKey == null,
+                    contentPadding =
+                        PaddingValues(
+                            top = with(density) { headerHeightPx.toDp() } + 2.dp,
+                            bottom = with(density) { footerHeightPx.toDp() } + 16.dp,
+                        ),
+                ) {
+                    paneItems(
+                        searching = searching,
+                        results = results,
+                        hits = paneSearch.hits,
+                        searchProgress = paneSearch.progress,
+                        groups = groups,
+                        problem = hub.sessionList.problem,
+                        rows = rows,
+                        onSort = { applyPaneSort(hub, it, exitReorder) },
+                        onToggleReorder = toggleReorder,
+                    )
+                }
+            }
+        }
+        PageBlurHost(paneBackdrop) {
+            Column(
                 modifier =
-                    Modifier.weight(1f).fillMaxWidth().paneListEdgeFade(listState, fadeColor),
-                state = listState,
-                userScrollEnabled = reorderState.draggingKey == null,
-                contentPadding = PaddingValues(top = 2.dp, bottom = 16.dp),
+                    Modifier.align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { headerHeightPx = it.height }
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Top + WindowInsetsSides.Start,
+                            ),
+                        ),
             ) {
-                paneItems(
+                PaneHeader(
+                    selecting = selecting,
+                    chosenCount = chosen.size,
+                    allSelected = allSelected(selected, selectable),
+                    canSelectAll = selectable.isNotEmpty(),
+                    hub = hub,
                     searching = searching,
-                    results = results,
-                    hits = paneSearch.hits,
-                    searchProgress = paneSearch.progress,
-                    groups = groups,
-                    problem = hub.sessionList.problem,
-                    rows = rows,
-                    onSort = { applyPaneSort(hub, it, exitReorder) },
-                    onToggleReorder = toggleReorder,
+                    onToggleAll = { selected = toggleAll(selected, selectable) },
+                    onExitSelection = exitSelection,
+                    onExitReorder = exitReorder,
+                    onNewChat = {
+                        exitReorder()
+                        onNewChat()
+                    },
+                    onOpenBackgroundTasks = {
+                        exitReorder()
+                        onOpenBackgroundTasks()
+                    },
+                )
+            }
+            Column(
+                modifier =
+                    Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .onSizeChanged { footerHeightPx = it.height }
+                        .windowInsetsPadding(
+                            WindowInsets.safeDrawing.only(
+                                WindowInsetsSides.Bottom + WindowInsetsSides.Start,
+                            ),
+                        ),
+            ) {
+                PaneFooter(
+                    selecting = selecting,
+                    chosen = chosen,
+                    hub = hub,
+                    exporter = exporter,
+                    query = query,
+                    searchExpanded =
+                        canExpandSearch(
+                            searchExpanded,
+                            revealed,
+                            backHandlerEnabled,
+                            selecting,
+                            reordering,
+                        ),
+                    searching = searching,
+                    showArchived = showArchived,
+                    archivedCount = groups.archived.size,
+                    onQueryChange = { query = it },
+                    onSearchExpandedChange = { searchExpanded = it },
+                    onShowArchived = { showArchived = applyShowArchived(it, exitReorder) },
+                    onOpenSettings = {
+                        exitReorder()
+                        onOpenSettings()
+                    },
+                    onConfirm = { confirming = it },
+                    onBatchDelete = { skipped, removable ->
+                        batchSkipped = skipped
+                        batchDeleting = removable
+                    },
+                    onDropFar = dropFar,
+                    onExitSelection = exitSelection,
                 )
             }
         }
-        PaneFooter(
-            selecting = selecting,
-            chosen = chosen,
-            hub = hub,
-            exporter = exporter,
-            query = query,
-            searchExpanded =
-                canExpandSearch(
-                    searchExpanded,
-                    revealed,
-                    backHandlerEnabled,
-                    selecting,
-                    reordering,
-                ),
-            searching = searching,
-            showArchived = showArchived,
-            archivedCount = groups.archived.size,
-            onQueryChange = { query = it },
-            onSearchExpandedChange = { searchExpanded = it },
-            onShowArchived = { showArchived = applyShowArchived(it, exitReorder) },
-            onOpenSettings = {
-                exitReorder()
-                onOpenSettings()
-            },
-            onConfirm = { confirming = it },
-            onBatchDelete = { skipped, removable ->
-                batchSkipped = skipped
-                batchDeleting = removable
-            },
-            onDropFar = dropFar,
-            onExitSelection = exitSelection,
-        )
     }
 
     // 注册在 SearchBar 之后、多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
@@ -1054,12 +1092,7 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
     val dark = colors.isDark
     Row(
         modifier =
-            Modifier.fillMaxWidth()
-                .height(56.dp)
-                .padding(
-                    start = PaneHorizontalPadding,
-                    end = PaneHorizontalPadding - PaneButtonInset,
-                ),
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val accent = colors.primary
@@ -1092,10 +1125,10 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
             color = colors.onBackground,
             modifier = Modifier.weight(1f),
         )
-        FlatIconButton(
+        IconActionButton(
             icon = ZetaIcons.NewChat,
             contentDescription = Strings.sidebarNewConversation(),
-            size = IconButtonSize.Large,
+            glass = true,
             onClick = onNewChat,
         )
     }
@@ -1166,13 +1199,7 @@ private fun PaneBottomBar(
 ) {
     Row(
         modifier =
-            Modifier.fillMaxWidth()
-                .padding(
-                    start = PaneHorizontalPadding,
-                    end = PaneHorizontalPadding - PaneButtonInset,
-                    top = 10.dp,
-                    bottom = 10.dp,
-                ),
+            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchCapsule(
@@ -1182,15 +1209,26 @@ private fun PaneBottomBar(
             onExpandedChange = onSearchExpandedChange,
             modifier = Modifier.weight(1f),
         )
-        // 归档的入口固定在底部，不用滚到列表尽头去找；搜索时结果里本来就包括归档的，先收起来
-        if (!searching) ArchiveToggle(showArchived, archivedCount, onShowArchived)
         Spacer(Modifier.width(8.dp))
-        FlatIconButton(
-            icon = MiuixSymbolIcons.Settings,
-            contentDescription = Strings.sidebarSettings(),
-            size = IconButtonSize.Large,
-            onClick = onOpenSettings,
-        )
+        val hasArchiveAction = !searching && (showArchived || archivedCount > 0)
+        if (hasArchiveAction) {
+            GlassActionPillGroup {
+                ArchiveToggle(showArchived, archivedCount, onShowArchived)
+                FlatIconButton(
+                    icon = MiuixSymbolIcons.Settings,
+                    contentDescription = Strings.sidebarSettings(),
+                    size = IconButtonSize.Large,
+                    onClick = onOpenSettings,
+                )
+            }
+        } else {
+            IconActionButton(
+                icon = MiuixSymbolIcons.Settings,
+                contentDescription = Strings.sidebarSettings(),
+                glass = true,
+                onClick = onOpenSettings,
+            )
+        }
     }
 }
 
@@ -1203,7 +1241,6 @@ private fun ArchiveToggle(
 ) {
     when {
         showArchived -> {
-            Spacer(Modifier.width(8.dp))
             FlatIconButton(
                 icon = MiuixSymbolIcons.ChevronBackward,
                 contentDescription = Strings.sidebarBackToAll(),
@@ -1212,7 +1249,6 @@ private fun ArchiveToggle(
             )
         }
         archivedCount > 0 -> {
-            Spacer(Modifier.width(8.dp))
             FlatIconButton(
                 icon = ZetaIcons.Archive,
                 contentDescription = Strings.sidebarArchivedCount(archivedCount),
@@ -1407,6 +1443,7 @@ private fun SearchCapsule(
             keyboard?.hide()
         },
         color = paneFieldColor(),
+        glass = true,
     )
 }
 

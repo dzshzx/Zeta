@@ -32,7 +32,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StreamingGfmParserSession
@@ -214,10 +214,7 @@ fun ChatFindBar(
     val count = find.matches.size
     Column(
         modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanelSurface(glass = true)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
+            modifier.fillMaxWidth().chatPanelSurface().padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             // 一直是展开（编辑）状态：出现时就拿到焦点，搜索键跳到下一个
@@ -229,7 +226,7 @@ fun ChatFindBar(
                 onExpandedChange = {},
                 modifier = Modifier.weight(1f),
                 label = Strings.chatFindInChat(),
-                color = paneFieldColor(),
+                color = colors.tonalFill,
             )
             if (find.query.isNotEmpty()) {
                 Text(

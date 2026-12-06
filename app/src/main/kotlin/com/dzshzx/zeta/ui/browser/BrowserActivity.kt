@@ -458,44 +458,30 @@ private fun BrowserActionPill(url: String, glass: BottomBarGlass?) {
     val context = LocalContext.current
     val loading = AgentBrowser.loading
     val hasPage = AgentBrowser.hasPage()
-    GlassActionPillGroup(
-        backdrop = glass?.buttons,
-        cornerRadius = BrowserBarPillHeight / 2,
-    ) {
-        Row(
-            modifier =
-                Modifier.height(BrowserBarPillHeight)
-                    .padding(horizontal = (BrowserBarPillHeight - IconButtonSize.Large.box) / 2),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            FlatIconButton(
-                icon = MiuixSymbolIcons.ChevronForward,
-                contentDescription = Strings.browserForward(),
-                size = IconButtonSize.Large,
-                enabled = AgentBrowser.canGoForward,
-                onClick = AgentBrowser::forwardByUser,
-            )
-            FlatIconButton(
-                icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
-                contentDescription =
-                    if (loading) Strings.browserStop() else Strings.browserReload(),
-                size = IconButtonSize.Large,
-                enabled = hasPage,
-                onClick = AgentBrowser::reloadOrStopByUser,
-            )
-            FlatIconButton(
-                icon = ZetaIcons.Globe,
-                contentDescription = Strings.browserViewInBrowser(),
-                size = IconButtonSize.Large,
-                enabled = hasPage && url.isNotBlank(),
-                onClick = { openExternalBrowser(context, url) },
-            )
-        }
+    GlassActionPillGroup(backdrop = glass?.buttons) {
+        FlatIconButton(
+            icon = MiuixSymbolIcons.ChevronForward,
+            contentDescription = Strings.browserForward(),
+            size = IconButtonSize.Large,
+            enabled = AgentBrowser.canGoForward,
+            onClick = AgentBrowser::forwardByUser,
+        )
+        FlatIconButton(
+            icon = if (loading) MiuixSymbolIcons.Close1 else MiuixSymbolIcons.Refresh,
+            contentDescription = if (loading) Strings.browserStop() else Strings.browserReload(),
+            size = IconButtonSize.Large,
+            enabled = hasPage,
+            onClick = AgentBrowser::reloadOrStopByUser,
+        )
+        FlatIconButton(
+            icon = ZetaIcons.Globe,
+            contentDescription = Strings.browserViewInBrowser(),
+            size = IconButtonSize.Large,
+            enabled = hasPage && url.isNotBlank(),
+            onClick = { openExternalBrowser(context, url) },
+        )
     }
 }
-
-private val BrowserBarPillHeight = 44.dp
 
 private fun openExternalBrowser(context: Context, url: String) {
     val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return

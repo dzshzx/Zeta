@@ -91,6 +91,8 @@ fun PageDialog(
         show = show,
         backdrop = LocalPageBackdrop.current,
         modifier = modifier,
+        material = ClearGlass.panelMaterial(),
+        stroke = ClearGlass.stroke(),
         insideMargin = PanelInsideMargin,
     ) {
         Column(Modifier.fillMaxWidth()) {

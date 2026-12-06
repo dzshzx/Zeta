@@ -1,6 +1,13 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Stable
@@ -9,6 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -25,7 +33,6 @@ import top.yukonga.miuix.kmp.blur.ProgressiveBlur
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -121,26 +128,36 @@ private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
 val BottomBarBandHeight: Dp =
     TopAppBarDefaults.CollapsedHeight + GlassTopAppBarDefaults.BandOverhang
 
+/** 玻璃操作胶囊组的标准高度，与顶栏玻璃圆钮等高。 */
+val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
+
 /**
- * 玻璃操作胶囊容器：把一组操作按钮装进和玻璃顶栏圆钮同材质、同填充、同光边的玻璃胶囊里。 默认取 [LocalPageBackdrop]；放在底栏渐变毛玻璃上时传入
- * [BottomBarGlass.buttons]，透出压暗后的画面。
+ * 透明液态玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的透明玻璃胶囊里。 默认取
+ * [LocalPageBackdrop]；放在底栏渐变毛玻璃上时传入 [BottomBarGlass.buttons]。
  */
 @Composable
 fun GlassActionPillGroup(
     modifier: Modifier = Modifier,
     backdrop: Backdrop? = LocalPageBackdrop.current,
-    cornerRadius: Dp = GlassTopAppBarDefaults.ButtonSize / 2,
     outSidePadding: PaddingValues = PaddingValues(0.dp),
-    content: @Composable () -> Unit,
+    content: @Composable RowScope.() -> Unit,
 ) {
-    GlassFloatingToolbar(
-        modifier = modifier,
-        backdrop = backdrop,
-        cornerRadius = cornerRadius,
-        outSidePadding = outSidePadding,
-        material = GlassTopAppBarDefaults.buttonMaterial(),
-        fill = GlassTopAppBarDefaults.buttonFill(),
-        stroke = GlassTopAppBarDefaults.buttonStroke(),
+    val fallbackFill = GlassTopAppBarDefaults.buttonFill()
+    val endInset = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
+    Row(
+        modifier =
+            modifier
+                .padding(outSidePadding)
+                .height(GlassPillGroupHeight)
+                .clearGlass(
+                    backdrop = backdrop,
+                    shape = CapsuleGlassShape,
+                    fallback = Modifier.background(fallbackFill, CircleShape),
+                    edgeShape = CircleShape,
+                )
+                .padding(horizontal = endInset),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
 }

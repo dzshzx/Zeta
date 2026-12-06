@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -18,12 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -52,10 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -80,8 +74,6 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.components.FoldEnter
-import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.accentBlue
 import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
@@ -96,10 +88,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PickerList
 import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
-import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
@@ -209,49 +199,28 @@ fun Composer(
             lineHeight = 22.sp,
             lineHeightStyle = EditorialLineHeightStyle,
         )
-    var trayOpen by remember { mutableStateOf(false) }
-    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val keyboard = LocalSoftwareKeyboardController.current
-    LaunchedEffect(imeOpen, talking, enabled) {
-        if (imeOpen || talking || !enabled) trayOpen = false
-    }
-    Column(modifier = modifier.fillMaxWidth()) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .chatPanelSurface(ChatPanelShape, glass = true)
-                    .border(1.dp, talkBorder, ChatPanelShape)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)
-            if (attachments.isNotEmpty() || files.isNotEmpty()) {
-                ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
-            }
-            ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
-            ComposerActionRow(
-                state = state,
-                talk = talk,
-                cancelling = cancelling,
-                busy = busy,
-                canSend = canSend,
-                enabled = enabled,
-                trayOpen = trayOpen,
-                onToggleTray = {
-                    val next = !trayOpen
-                    if (next) keyboard?.hide()
-                    trayOpen = next
-                },
-                tools = tools,
-                status = status,
-                voice = voice,
-                onSend = onSend,
-                onStop = onStop,
-            )
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .chatPanelSurface(ChatPanelShape)
+                .border(1.dp, talkBorder, ChatPanelShape)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        ComposerSlash(state, commands, configCommandsEnabled, harness, onSlashTyped)
+        if (attachments.isNotEmpty() || files.isNotEmpty()) {
+            ComposerAttachments(attachments, files, onRemoveAttachment, onRemoveFile)
         }
-        AttachmentTray(
-            visible = trayOpen,
-            items =
-                attachmentTrayItems(
+        ComposerField(state, talk, busy, enabled, textStyle, focus, harness)
+        ComposerActionRow(
+            state = state,
+            talk = talk,
+            cancelling = cancelling,
+            busy = busy,
+            canSend = canSend,
+            enabled = enabled,
+            attachEntries =
+                attachmentMenuEntries(
                     onTakePhoto = onTakePhoto,
                     onPickImages = onPickImages,
                     onPickFiles = onPickFiles,
@@ -259,15 +228,16 @@ fun Composer(
                     onEnterPath = onEnterPath,
                     onOpenPrompts = onOpenPrompts,
                 ),
-            onPick = { item ->
-                trayOpen = false
-                item.onClick()
-            },
+            tools = tools,
+            status = status,
+            voice = voice,
+            onSend = onSend,
+            onStop = onStop,
         )
     }
 }
 
-/** 输入卡片底栏：说话时只留提示与麦克风，平时放附件切换键、工具、状态与发送键。 */
+/** 输入卡片底栏：说话时只留提示与麦克风，平时放附件菜单键、工具、状态与发送键。 */
 @Composable
 private fun ComposerActionRow(
     state: TextFieldState,
@@ -276,8 +246,7 @@ private fun ComposerActionRow(
     busy: Boolean,
     canSend: Boolean,
     enabled: Boolean,
-    trayOpen: Boolean,
-    onToggleTray: () -> Unit,
+    attachEntries: List<MenuEntry>,
     tools: @Composable () -> Unit,
     status: @Composable () -> Unit,
     voice: HoldToTalk?,
@@ -292,7 +261,13 @@ private fun ComposerActionRow(
         if (talk.active) {
             TalkHint(talk, cancelling, Modifier.weight(1f).padding(start = 6.dp))
         } else {
-            AttachToggleButton(trayOpen = trayOpen, enabled = enabled, onClick = onToggleTray)
+            BarMenuButton(
+                description = Strings.composerAttach(),
+                entries = attachEntries,
+                enabled = enabled,
+            ) {
+                Icon(imageVector = ZetaIcons.Plus, contentDescription = null)
+            }
             tools()
             Spacer(Modifier.weight(1f))
             status()
@@ -307,23 +282,6 @@ private fun ComposerActionRow(
             voice = voice,
             onSend = onSend,
             onStop = onStop,
-        )
-    }
-}
-
-/** 展开/收起底部附件托盘的 `+` / `×` 切换按钮。 */
-@Composable
-private fun AttachToggleButton(trayOpen: Boolean, enabled: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    BarButton(
-        description = if (trayOpen) Strings.commonClose() else Strings.composerAttach(),
-        enabled = enabled,
-        colors = barChipColors(if (trayOpen) colors.primary else null),
-        onClick = onClick,
-    ) {
-        Icon(
-            imageVector = if (trayOpen) MiuixSymbolIcons.Close1 else ZetaIcons.Plus,
-            contentDescription = null,
         )
     }
 }
@@ -619,91 +577,45 @@ private fun listeningText(phase: SpeechPhase): String =
     if (phase == SpeechPhase.Finishing) Strings.composerRecognizing()
     else Strings.composerListening()
 
-private data class TrayAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
-
-/** 附件托盘入口：第一行拍照、相册、文件，第二行文件夹（有的话）、输入路径、常用指令。 */
-private fun attachmentTrayItems(
+/** 附件与常用指令弹出菜单项：拍照、相册、文件、文件夹（可用时）、输入路径为一组，常用指令单独分组。 */
+private fun attachmentMenuEntries(
     onTakePhoto: () -> Unit,
     onPickImages: () -> Unit,
     onPickFiles: () -> Unit,
     onPickFolder: (() -> Unit)?,
     onEnterPath: () -> Unit,
     onOpenPrompts: () -> Unit,
-): List<TrayAction> =
-    listOfNotNull(
-        TrayAction(Strings.composerMenuCamera(), ZetaIcons.Camera, onTakePhoto),
-        TrayAction(Strings.composerMenuImages(), MiuixSymbolIcons.Image, onPickImages),
-        TrayAction(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onPickFiles),
-        onPickFolder?.let { TrayAction(Strings.composerMenuFolder(), MiuixSymbolIcons.Folder, it) },
-        TrayAction(Strings.composerMenuEnterPath(), MiuixSymbolIcons.Edit, onEnterPath),
-        TrayAction(Strings.composerMenuPrompts(), MiuixSymbolIcons.Favorites, onOpenPrompts),
+): List<MenuEntry> =
+    listOf(
+        MenuEntry(
+            listOfNotNull(
+                MenuItem(Strings.composerMenuCamera(), ZetaIcons.Camera, onClick = onTakePhoto),
+                MenuItem(
+                    Strings.composerMenuImages(),
+                    MiuixSymbolIcons.Image,
+                    onClick = onPickImages,
+                ),
+                MenuItem(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onClick = onPickFiles),
+                onPickFolder?.let {
+                    MenuItem(Strings.composerMenuFolder(), MiuixSymbolIcons.Folder, onClick = it)
+                },
+                MenuItem(
+                    Strings.composerMenuEnterPath(),
+                    MiuixSymbolIcons.Edit,
+                    onClick = onEnterPath,
+                ),
+            ),
+        ),
+        MenuEntry(
+            listOf(
+                MenuItem(
+                    Strings.composerMenuPrompts(),
+                    MiuixSymbolIcons.Favorites,
+                    onClick = onOpenPrompts,
+                ),
+            ),
+        ),
     )
-
-/** 输入面板下方悬浮的 3 列圆角玻璃附件托盘。 */
-@Composable
-private fun AttachmentTray(
-    visible: Boolean,
-    items: List<TrayAction>,
-    onPick: (TrayAction) -> Unit,
-) {
-    AnimatedVisibility(visible = visible, enter = FoldEnter, exit = FoldExit) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items.chunked(AttachmentTrayColumns).forEach { rowItems ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    rowItems.forEach { item ->
-                        AttachmentTrayCard(item, Modifier.weight(1f)) { onPick(item) }
-                    }
-                    repeat(AttachmentTrayColumns - rowItems.size) { Spacer(Modifier.weight(1f)) }
-                }
-            }
-        }
-    }
-}
-
-/** 附件托盘里的单张圆角玻璃操作卡。 */
-@Composable
-private fun AttachmentTrayCard(
-    item: TrayAction,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        modifier =
-            modifier
-                .height(AttachmentCardHeight)
-                .glassFloatSurface(cornerRadius = ZetaCorner.XL)
-                .clickable(role = Role.Button, onClick = onClick)
-                .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(
-            imageVector = item.icon,
-            contentDescription = null,
-            modifier = Modifier.size(24.dp),
-            tint = colors.onBackground,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = item.label,
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private const val AttachmentTrayColumns = 3
-
-private val AttachmentCardHeight = 82.dp
 
 /** 说话时底栏的提示：松开发送、上滑取消，滑进取消区时标红。 */
 @Composable
