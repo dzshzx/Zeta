@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -104,18 +105,21 @@ internal fun ChatScreenSheets(
     )
     val localCwd = visible as? ChatOverlay.LocalCwd
     val retainedCwdDraft = rememberRetained(localCwd?.draft) ?: ""
-    CwdEditDialog(
-        backend = conversation.backend,
-        show = localCwd != null,
-        cwd = conversation.cwd,
-        draft = localCwd?.draft ?: retainedCwdDraft,
-        onDraftChange = flow::updateLocalCwdDraft,
-        onDismiss = { flow.dismissIf<ChatOverlay.LocalCwd>() },
-        onChangeCwd = { path ->
-            flow.dismissIf<ChatOverlay.LocalCwd>()
-            conversations.startNew(path)
-        },
-    )
+    // 按对话分键：切走对话时取消还在跑的目录检查，免得检查通过后把用户带进以旧对话目录新建的对话
+    key(conversation) {
+        CwdEditDialog(
+            backend = conversation.backend,
+            show = localCwd != null,
+            cwd = conversation.cwd,
+            draft = localCwd?.draft ?: retainedCwdDraft,
+            onDraftChange = flow::updateLocalCwdDraft,
+            onDismiss = { flow.dismissIf<ChatOverlay.LocalCwd>() },
+            onChangeCwd = { path ->
+                flow.dismissIf<ChatOverlay.LocalCwd>()
+                conversations.startNew(path)
+            },
+        )
+    }
 }
 
 /** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
