@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
@@ -25,8 +24,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.LocalEdgeBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
@@ -36,23 +33,20 @@ import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 
-/** 侧栏顶部叠层：首行与聊天页顶栏严格等高且共享 [TopBarBlurOverhang] 柔和尾迹，第二行「全部设备」胶囊独立浮在列表上。 */
+/** 侧栏顶部叠层：与聊天页顶栏严格等高且共享 [TopBarBlurOverhang] 柔和尾迹。 */
 @Composable
 internal fun BoxScope.PaneTopOverlay(
     backdrop: PageLayerBackdrop?,
     blurEnabled: Boolean,
     scrolled: Boolean,
     surface: Color,
-    selecting: Boolean,
-    hub: ConversationHub,
-    onExitReorder: () -> Unit,
     onHeightChanged: (Int) -> Unit,
     bar: @Composable () -> Unit,
 ) {
     val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
     val overhangPx = with(LocalDensity.current) { TopBarBlurOverhang.roundToPx() }
     val topInsets = WindowInsetsSides.Top + WindowInsetsSides.Start
-    Column(
+    Box(
         modifier =
             Modifier.align(Alignment.TopCenter).fillMaxWidth().onSizeChanged {
                 onHeightChanged(it.height)
@@ -75,22 +69,6 @@ internal fun BoxScope.PaneTopOverlay(
                 }
             },
         )
-        if (!selecting) {
-            HostSwitcher(
-                hub,
-                forList = true,
-                onSelected = onExitReorder,
-                modifier =
-                    Modifier.windowInsetsPadding(
-                            WindowInsets.safeDrawing.only(WindowInsetsSides.Start),
-                        )
-                        .padding(
-                            start = PaneHorizontalPadding,
-                            end = PaneHorizontalPadding,
-                            bottom = 8.dp,
-                        ),
-            )
-        }
     }
 }
 

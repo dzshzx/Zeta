@@ -45,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 聊天页和左侧会话栏的推移抽屉。不论窗口多宽都是同一种形态：侧栏贴在聊天页左边，由同一个横向位移一起推动；整个容器都能横向拖（子级的滚动和文字选择先处理）， 越过一半去下一个停靠点。
@@ -111,13 +112,14 @@ private fun SidePaneDrawer(
     val backdrop = rememberPageBackdrop()
     val recording = rememberBlurRecording(drawer, visible)
     val indicatorsActive = LocalIndicatorsActive.current
+    val dark = MiuixTheme.colorScheme.isDark
     RecordedArea(backdrop, recording, Modifier.fillMaxSize().clipToBounds()) {
         PaneDrawerLayout(
             drawer = drawer,
             paneWidthPx = paneWidthPx,
             modifier =
                 Modifier.fillMaxSize()
-                    .background(paneBaseColor())
+                    .paneDimBackdrop(baseSurfaceColor(), drawer::progress, dark)
                     .anchoredDraggable(
                         state = drawer.anchored,
                         reverseDirection = false,
@@ -127,32 +129,36 @@ private fun SidePaneDrawer(
                         flingBehavior = rememberTrackedFling(drawer, report),
                     ),
             pane = {
-                PageBlurHost(backdrop) {
-                    CompositionLocalProvider(
-                        LocalIndicatorsActive provides (indicatorsActive && revealed),
-                    ) {
-                        pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
+                Box(
+                    Modifier.fillMaxSize()
+                        .paneTopSheet(drawer::progress, dark)
+                        .background(paneBaseColor()),
+                ) {
+                    PageBlurHost(backdrop) {
+                        CompositionLocalProvider(
+                            LocalIndicatorsActive provides (indicatorsActive && revealed),
+                        ) {
+                            pane(paneWidth, revealed, Modifier.shieldedWhen(!revealed))
+                        }
                     }
                 }
             },
-            content = { ChatStage(drawer, revealed, dismiss, content) },
+            content = { ChatStage(drawer, revealed, dark, dismiss, content) },
         )
     }
 }
 
-/** 聊天页槽位：底色、遮罩与影子；侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
+/** 聊天页槽位：底色与压暗遮罩；侧栏露出时屏蔽焦点和读屏，并盖一层点一下就收起侧栏的点击区。 */
 @Composable
 private fun ChatStage(
     drawer: PaneDrawerState,
     revealed: Boolean,
+    dark: Boolean,
     dismiss: () -> Unit,
     content: @Composable () -> Unit,
 ) {
     Box(
-        Modifier.fillMaxSize()
-            .paneStageClip(drawer::progress)
-            .background(baseSurfaceColor())
-            .paneScrim(drawer::progress),
+        Modifier.fillMaxSize().background(baseSurfaceColor()).paneDimScrim(drawer::progress, dark),
     ) {
         Box(Modifier.fillMaxSize().shieldedWhen(revealed)) { content() }
         if (revealed) {
