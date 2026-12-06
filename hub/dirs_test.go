@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -39,10 +40,12 @@ func TestListDirsUnlistedDevice(t *testing.T) {
 
 	var gotHost, gotPath string
 	var gotDirsOnly bool
-	f.devices.OnListDir = func(host, path string, dirsOnly bool) (coreapi.Listing, error) {
-		gotHost, gotPath, gotDirsOnly = host, path, dirsOnly
-		return coreapi.Listing{
-			Path:      path,
+	f.devices.Handle("files.ls", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		gotHost = l.Host
+		gotPath = c.Str("path")
+		gotDirsOnly, _ = c.Params["dirs_only"].(bool)
+		return hubtest.ListingReply(gotPath, coreapi.Listing{
+			Path:      gotPath,
 			Total:     2,
 			Truncated: false,
 			Entries: []coreapi.DirEntry{
@@ -50,8 +53,8 @@ func TestListDirsUnlistedDevice(t *testing.T) {
 				{Name: "notes", Dir: true, Kind: "link", Target: "/mnt/data/notes"},
 				{Name: "ignored.txt", Dir: false, Kind: "file"},
 			},
-		}, nil
-	}
+		}, gotDirsOnly)
+	})
 
 	res := f.hub.DirLister(bHost.ID)(context.Background(), "~/work/")
 
@@ -82,11 +85,17 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 	hostName := f.hub.Name(f.id)
 
 	// 1. 核心回复的 missing / not_dir / denied 映射到对应种类码与本地化文案
-	f.devices.DirsErr = map[string]error{
+	dirErrs := map[string]error{
 		"/no":     hubtest.Refuse("missing", coreapi.FileMissing),
 		"/a.txt":  hubtest.Refuse("not dir", coreapi.FileNotDir),
 		"/secret": hubtest.Refuse("denied", coreapi.FileDenied),
 	}
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if err := dirErrs[c.Str("path")]; err != nil {
+			return nil, err
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	lister := f.hub.DirLister(f.id)
 	if r := lister(context.Background(), "/no"); r.ProblemKind != dirpicker.ProblemMissing || r.Problem != locales.HostDirMissing(hostName, "/no") {
 		t.Fatalf("missing: %+v", r)
@@ -107,22 +116,24 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+	f.devices.FailMethod("files.ls", context.DeadlineExceeded)
 	r := f.hub.DirLister(neverHost.ID)(context.Background(), "/home/never")
 	if r.Unreachable != locales.HostNoResponse(f.hub.Name(neverHost.ID)) || r.Problem != "" {
 		t.Fatalf("timeout: %+v", r)
 	}
 	until("dead conn dropped", func() bool { return f.hub.conns[neverHost.ID] == nil })
 
-	f.devices.DirsErr = nil
-	f.devices.DirListings = map[string]coreapi.Listing{
-		"/home/never": {
-			Path:      "/home/never",
-			Total:     2100,
-			Truncated: true,
-			Entries:   []coreapi.DirEntry{{Name: "repo", Dir: true, Kind: "dir"}},
-		},
-	}
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("path") == "/home/never" {
+			return hubtest.ListingReply("/home/never", coreapi.Listing{
+				Path:      "/home/never",
+				Total:     2100,
+				Truncated: true,
+				Entries:   []coreapi.DirEntry{{Name: "repo", Dir: true, Kind: "dir"}},
+			}, true)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
 	r = f.hub.DirLister(neverHost.ID)(context.Background(), "/home/never")
 	if r.Unreachable != "" || r.Problem != "" || !r.Truncated || r.Total != 2100 || len(r.Entries) != 1 {
 		t.Fatalf("重试恢复失败：%+v", r)
@@ -132,7 +143,7 @@ func TestDirListerProblemsUnreachableAndRetry(t *testing.T) {
 	if err := f.hub.SetConnected(f.id, false); err != nil {
 		t.Fatal(err)
 	}
-	f.devices.DirsErr = map[string]error{"": errors.New("should not be called")}
+	f.devices.FailMethod("files.ls", errors.New("should not be called"))
 	r = f.hub.DirLister(f.id)(context.Background(), "/home/box")
 	if !r.Off || r.Unreachable == "" || r.Problem != "" {
 		t.Fatalf("连接关闭时结果不对：%+v", r)

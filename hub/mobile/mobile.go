@@ -42,8 +42,8 @@ type Config struct {
 	Changed func()
 	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/conv.mcp 等）时调；iOS 传 nil 不受影响。
 	Event func(Event)
-	// Devices 可选的自定义设备层（Android 子进程注入带管道 SSH 认证与本机 Debian 的 Devices）；nil 时按 iOS 默认用 KeyStore 构建。
-	Devices hub.Devices
+	// Ports 可选的自定义设备端口集合（Android 子进程注入带管道 SSH 认证与本机 Debian 的端口）；Conn 为 nil 时按 iOS 默认用 KeyStore 构建（不注入 SSHConfig 与 Local）。
+	Ports hub.Ports
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
 	TrackRunning bool
 	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
@@ -62,7 +62,7 @@ type Config struct {
 // Core 见包的说明。
 type Core struct {
 	hub      *hub.Hub
-	dev      hub.Devices
+	conn     hub.Connector
 	changed  func()
 	keys     host.KeyStore
 	memKeys  *MemoryKeyStore // 传入 MemoryKeyStore（iOS）时可用，提供 key / key.load / key.import / key.delete
@@ -155,12 +155,6 @@ type probed struct {
 	found  host.Found
 }
 
-// devices 是中枢要的 hub.Devices：iOS 上没有 ~/.ssh，导入配置和选私钥都答没有。
-type devices struct{ *host.Devices }
-
-func (devices) ConfigHosts() ([]string, error) { return nil, nil }
-func (devices) Keys() []string                 { return nil }
-
 // Start 起核心：读设置、取编进来的 zeta-helper，订阅列着的设备的会话列表。
 func Start(c Config) (core *Core, err error) {
 	defer func() {
@@ -173,12 +167,10 @@ func Start(c Config) (core *Core, err error) {
 	if err != nil {
 		log.Printf("zeta: %v", err)
 	}
-	var dev hub.Devices
+	ports := c.Ports
 	var resolver sshlink.Resolver
 	var links *sshlink.Links
-	if c.Devices != nil {
-		dev = c.Devices
-	} else {
+	if ports.Conn == nil {
 		if c.KeyStore == nil {
 			return nil, errors.New("key store is required")
 		}
@@ -189,9 +181,9 @@ func Start(c Config) (core *Core, err error) {
 		}
 		set.Device = c.Device
 		links = set.Links
-		dev = devices{set}
+		ports = hub.Ports{Conn: set, Files: set}
 	}
-	core = New(prefs, dev, c.Changed)
+	core = New(prefs, ports, c.Changed)
 	core.keys = c.KeyStore
 	core.memKeys, _ = c.KeyStore.(*MemoryKeyStore)
 	core.resolver = resolver
@@ -229,16 +221,16 @@ func Start(c Config) (core *Core, err error) {
 	return core, nil
 }
 
-// New 用设置 s、设备 d 建核心（测试里 d 是假设备），还没订阅设备：Start 建的已经订阅了，测试自己 Do(c.hub.Start)。
-func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
+// New 用设置 s、设备端口 p 建核心（测试里 p 为假设备端口），还没订阅设备：Start 建的已经订阅了，测试自己 Do(c.hub.Start)。
+func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{dev: d, changed: changed, probes: map[string]probed{}, said: map[string]saidHarnesses{}, wake: make(chan struct{}, 1),
+	c := &Core{conn: p.Conn, changed: changed, probes: map[string]probed{}, said: map[string]saidHarnesses{}, wake: make(chan struct{}, 1),
 		loopDone: make(chan struct{})}
 	c.seq.Store(1)
 	run := func(f func()) { sshlink.Go("mobile.run", f) }
-	c.hub = hub.New(s, d, run, c.post)
+	c.hub = hub.New(s, p, run, c.post)
 	go c.loop()
 	return c
 }
@@ -291,7 +283,7 @@ func (c *Core) Now() time.Time {
 // DropAll 在核心 goroutine 上触发断开直连并把经 Debian 主连接清理排入底层回收器，再在循环外等待清理完成。
 func (c *Core) DropAll() {
 	c.Do(c.hub.DropAll)
-	if w, ok := c.dev.(interface{ WaitCleanup() }); ok {
+	if w, ok := c.conn.(interface{ WaitCleanup() }); ok {
 		w.WaitCleanup()
 	}
 }
@@ -309,7 +301,7 @@ func (c *Core) Close() {
 		close(c.wake)
 		c.queueMu.Unlock()
 		<-c.loopDone
-		if closer, ok := c.dev.(interface{ Close() }); ok {
+		if closer, ok := c.conn.(interface{ Close() }); ok {
 			closer.Close()
 		}
 		// 核心循环停了，不会再交新的存盘：等已经交出去的草稿写完，进程收掉时最后一次改动不丢、图片不写到一半

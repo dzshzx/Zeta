@@ -1,16 +1,25 @@
 package hub
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
 // 回答里写的图：主机上的路径经核心的 images.file 取，网址从这台电脑下载；下载要 2xx，太大的不要。
 func TestLinkedImages(t *testing.T) {
 	f := newChatFixture(t)
-	f.devices.FileImages = map[string][]byte{"~/out/a.png": []byte("png!")}
+	f.devices.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("path") == "~/out/a.png" {
+			return hubtest.PNG([]byte("png!"))
+		}
+		return nil, errors.New("不是图片文件或读不到")
+	})
 	load := f.hub.LinkedImageLoader(f.id)
 	if data, err := load("~/out/a.png"); err != nil || string(data) != "png!" {
 		t.Fatalf("主机上的图：%q、%v", data, err)
@@ -41,7 +50,7 @@ func TestLinkedImages(t *testing.T) {
 			t.Errorf("%s 也取到了", p)
 		}
 	}
-	if calls := f.devices.SessionCalls(); len(calls) != 0 {
+	if calls := f.devices.TakeCalls("sessions."); len(calls) != 0 {
 		t.Errorf("取图算进了会话请求：%q", calls)
 	}
 }

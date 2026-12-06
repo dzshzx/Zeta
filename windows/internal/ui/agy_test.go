@@ -126,7 +126,7 @@ func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessag
 	}
 	run := func(fn func()) { fn() }
 	post := func(fn func()) { posts <- fn }
-	h := hub.New(s, d, run, post)
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, run, post)
 	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	h.Start()

@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -643,7 +644,7 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 	}
 	base := hubtest.NewDevices()
 	bd := &asyncRetainDevices{Devices: base}
-	c := New(s, bd, nil)
+	c := New(s, hub.Ports{Conn: bd, Files: base, Local: base}, nil)
 	t.Cleanup(c.Close)
 	c.Do(c.hub.Start)
 

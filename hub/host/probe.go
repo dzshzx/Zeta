@@ -67,11 +67,6 @@ func (f Found) Summary() string {
 	return strings.Join(parts, " · ")
 }
 
-// FetchHostKey 执行两步 TOFU 第一步：仅完成传输层握手取回对方主机公钥与 SHA-256 指纹，不进入私钥认证也不执行命令。阻塞。
-func FetchHostKey(ctx context.Context, links *sshlink.Links, target string) (sshlink.HostKeyInfo, error) {
-	return links.FetchHostKey(ctx, target)
-}
-
 // ProbeVerifiedWithTZ 执行两步 TOFU 第二步：要求 expected 为用户已确认的非空主机公钥，仅在公钥匹配时完成私钥认证并运行探测脚本。
 // 公钥为空或损坏返回错误，不匹配时返回 *sshlink.HostKeyChangedError。阻塞。
 func ProbeVerifiedWithTZ(ctx context.Context, links *sshlink.Links, target, expected, key, tz string) (Found, error) {

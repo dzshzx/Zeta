@@ -43,13 +43,13 @@ func NewCore(t *testing.T) *Core {
 	if err := s.SetHosts([]sshlink.Host{x}); err != nil {
 		t.Fatal(err)
 	}
-	devices := noSSHConfig{&host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute),
-		Helper: helper}}
+	devices := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute),
+		Helper: helper}
 	posts := make(chan func(), 1000)
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
-	return &Core{Server: server, Host: x, Hub: hub.New(s, devices, run, post), Posts: posts, Run: run, Post: post}
+	return &Core{Server: server, Host: x, Hub: hub.New(s, hub.Ports{Conn: devices, Files: devices}, run, post), Posts: posts, Run: run, Post: post}
 }
 
 // LoadProgram 是中枢内嵌的程序 name（hub/scripts/assets.sh 放好的）。
@@ -86,9 +86,3 @@ func (c *Core) FakeClaude(t *testing.T, script, scenario string) {
 		t.Fatal(err)
 	}
 }
-
-// noSSHConfig 是测试用的真设备：这台电脑的 SSH 配置和私钥不去读（设备页打开时会列私钥），当作没有。
-type noSSHConfig struct{ *host.Devices }
-
-func (noSSHConfig) Keys() []string                 { return nil }
-func (noSSHConfig) ConfigHosts() ([]string, error) { return nil, nil }

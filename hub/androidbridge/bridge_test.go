@@ -62,7 +62,7 @@ func startHarness(t *testing.T) *harness {
 	return startHarnessWithDevices(t, hubtest.NewDevices(), nil)
 }
 
-func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubtest.Devices) hub.Devices) *harness {
+func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubtest.Devices) hub.Ports) *harness {
 	t.Helper()
 	// 先要一次临时目录：删它的收尾登记在最前、最后才跑，那时中枢桥已经退出，不会再往设置目录里写日志
 	t.TempDir()
@@ -73,7 +73,7 @@ func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubt
 		log.SetFlags(origLogFlags)
 	})
 
-	var injected hub.Devices = dev
+	injected := hub.Ports{Conn: dev, Files: dev, Local: dev}
 	if wrap != nil {
 		injected = wrap(dev)
 	}
@@ -93,11 +93,11 @@ func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubt
 
 	opts := Options{
 		Idle: time.Minute,
-		NewDevices: func(
+		NewPorts: func(
 			auth sshlink.Resolver,
 			dial func(context.Context, string) (net.Conn, error),
 			onKeyMatched func(hostID, keyID string),
-		) (hub.Devices, *sshlink.Links, error) {
+		) (hub.Ports, *sshlink.Links, error) {
 			h.mu.Lock()
 			h.auth = auth
 			h.dial = dial
@@ -774,8 +774,8 @@ func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
 			close(release)
 		}
 	})
-	h := startHarnessWithDevices(t, hubtest.NewDevices(), func(d *hubtest.Devices) hub.Devices {
-		return &blockingDropDevices{Devices: d, entered: entered, release: release}
+	h := startHarnessWithDevices(t, hubtest.NewDevices(), func(d *hubtest.Devices) hub.Ports {
+		return hub.Ports{Conn: &blockingDropDevices{Devices: d, entered: entered, release: release}, Files: d, Local: d}
 	})
 	h.initDefault(nil)
 

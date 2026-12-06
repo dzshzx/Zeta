@@ -93,11 +93,11 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	if _, ok := f.tt.AccessByRole(ui.RoleTextField, "消息"); ok {
 		t.Error("输入栏还在")
 	}
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("卡片显示着时自己发了请求：%q", got)
 	}
 	f.click(t, "接管对话")
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.handoff {"session":"`+session+`"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.handoff {"session":"`+session+`"}`) {
 		t.Errorf("发出 %q", got)
 	}
 	// 核心解开 blocked：卡片收起
@@ -114,8 +114,7 @@ func TestHandoffStuck(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
 	f.tt.Frame()
-	session := f.hub.Conv(f.hub.ForegroundID()).Conv.Session()
-	f.devices.Handoffs = map[string]string{session: `{"handed":false,"status":"stuck"}`}
+	f.devices.Reply("sessions.handoff", `{"handed":false,"status":"stuck"}`)
 	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)
 	f.click(t, "接管对话")
 	f.tt.Frame()

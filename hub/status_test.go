@@ -1,8 +1,12 @@
 package hub
 
 import (
+	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,8 +98,23 @@ func TestSearchMatchesTitlesAndContent(t *testing.T) {
 		{ID: "a1", Title: "修 login 页", Updated: 30}, {ID: "a2", Preview: "看看 Login 日志", Updated: 20}, {ID: "a3", Title: "别的", Updated: 10, Archived: true},
 	}})
 	d.Push(b.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "b1", Title: "部署", Updated: 25}}})
-	d.SearchHits = map[string]map[string]string{a.ID: {"a3": "…加上 login 的重试…"}, b.ID: {"b1": "…LOGIN 失败…"}}
-	d.Partial = map[string]bool{b.ID: true}
+	hits := map[string]map[string]string{a.ID: {"a3": "…加上 login 的重试…"}, b.ID: {"b1": "…LOGIN 失败…"}}
+	partial := map[string]bool{b.ID: true}
+	var searchErr map[string]error
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if err := searchErr[l.Host]; err != nil {
+			return nil, err
+		}
+		q := strings.ToLower(c.Str("query"))
+		matched := 0
+		for _, sid := range slices.Sorted(maps.Keys(hits[l.Host])) {
+			if strings.Contains(strings.ToLower(hits[l.Host][sid]), q) {
+				l.PushMatch(c.Params["search"], sid, hits[l.Host][sid])
+				matched++
+			}
+		}
+		return hubtest.JSON(map[string]any{"scanned": len(hits[l.Host]), "total": len(hits[l.Host]), "matched": matched, "complete": !partial[l.Host]})
+	})
 	h.SetQuery("  login ")
 	if !h.Searching() || h.SearchProgress() != SearchPartial {
 		t.Fatalf("progress %v", h.SearchProgress())
@@ -110,11 +129,11 @@ func TestSearchMatchesTitlesAndContent(t *testing.T) {
 	}
 	// 两头空白不同、关键词一样时不重搜
 	h.SetQuery("login")
-	if n := len(d.Searched()); n != 2 {
-		t.Errorf("searched %v", d.Searched())
+	if searched := d.TakeCalls("sessions.search"); len(searched) != 2 {
+		t.Errorf("searched %v", searched)
 	}
 	// 都没搜成：只比对标题
-	d.SearchErr = map[string]error{a.ID: errors.New("连不上"), b.ID: errors.New("连不上")}
+	searchErr = map[string]error{a.ID: errors.New("连不上"), b.ID: errors.New("连不上")}
 	h.SetQuery("部署")
 	if h.SearchProgress() != SearchFailed || !reflect.DeepEqual(ids(h.Results(hostlink.Session{}, now)), []string{"b1"}) {
 		t.Errorf("failed: %v %v", h.SearchProgress(), ids(h.Results(hostlink.Session{}, now)))
@@ -194,11 +213,11 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 		{ID: "recent", Title: "needle recent", Replied: 100, Created: 100, Updated: 100},
 		{ID: "other", Title: "unrelated", Replied: 50, Created: 50, Updated: 50},
 	}})
-	d.SearchHits = map[string]map[string]string{
+	hits := map[string]map[string]string{
 		a.ID: {"recent": "needle in recent", "old-agy": "needle in older agy", "old-mid": "needle in older mid"},
 		b.ID: {"b-old": "needle on b"},
 	}
-	d.SearchItems = map[string]map[string]hostlink.Session{
+	items := map[string]map[string]hostlink.Session{
 		a.ID: {
 			"old-agy": {ID: "old-agy", Title: "Older Agy", Harness: "agy", Archived: true, Replied: 200, Created: 200, Updated: 200},
 			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "claude", Replied: 80, Created: 80, Updated: 80},
@@ -206,6 +225,21 @@ func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
 		},
 		b.ID: {"b-old": {ID: "b-old", Title: "B Older", Replied: 300}},
 	}
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		q := strings.ToLower(c.Str("query"))
+		matched := 0
+		for _, sid := range slices.Sorted(maps.Keys(hits[l.Host])) {
+			if strings.Contains(strings.ToLower(hits[l.Host][sid]), q) {
+				var it *hostlink.Session
+				if v, ok := items[l.Host][sid]; ok {
+					it = &v
+				}
+				l.PushMatchItem(c.Params["search"], sid, hits[l.Host][sid], it)
+				matched++
+			}
+		}
+		return hubtest.JSON(map[string]any{"scanned": len(hits[l.Host]), "total": len(hits[l.Host]), "matched": matched, "complete": true})
+	})
 	h.SetQuery("needle")
 	if h.SearchProgress() != SearchDone {
 		t.Fatalf("progress = %v, want done", h.SearchProgress())

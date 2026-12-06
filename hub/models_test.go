@@ -107,7 +107,7 @@ func newModelCacheHub(t *testing.T, run, post func(func())) (*Hub, *hubtest.Devi
 	}
 	d := hubtest.NewDevices()
 	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
-	h := New(s, d, run, post)
+	h := New(s, testPorts(d), run, post)
 	h.Start()
 	return h, d
 }

@@ -216,7 +216,9 @@ func TestEditSubmitFailureKeepsEditingStateAndDraft(t *testing.T) {
 func TestEditBringsBackImages(t *testing.T) {
 	f := openedForActions(t)
 	shot := testImagePNG(t)
-	f.devices.ImageData = shot
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG(shot)
+	})
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","rewindable":true,"text":"看这张图",
 		"images":[{"kind":"session","file":"/s.jsonl","ref":"3.0"}]},{"kind":"answer","id":"a1","text":"是一张渐变图"}]}`)
 	f.tt.Frame()
@@ -348,7 +350,9 @@ func TestForkFromAnAnswer(t *testing.T) {
 func TestViewAndSaveImage(t *testing.T) {
 	f := openedForActions(t)
 	shot := testImagePNG(t)
-	f.devices.ImageData = shot
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG(shot)
+	})
 	type saved struct {
 		title, name string
 		data        []byte
@@ -455,7 +459,13 @@ func sleepBriefly() { time.Sleep(10 * time.Millisecond) }
 func TestAnswerImagesFromTheHost(t *testing.T) {
 	f := openedForActions(t)
 	shot := testImagePNG(t)
-	f.devices.FileImages = map[string][]byte{"/tmp/p/page-0.png": shot, "/home/box/web/out/page-4.png": shot}
+	files := map[string][]byte{"/tmp/p/page-0.png": shot, "/home/box/web/out/page-4.png": shot}
+	f.devices.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if data := files[c.Str("path")]; data != nil {
+			return hubtest.PNG(data)
+		}
+		return nil, nil
+	})
 	var saved []byte
 	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
 		saved = data

@@ -127,7 +127,7 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var id, convID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", d.Found("box"))
@@ -175,7 +175,7 @@ func TestAwayKeepsChatConnWhileCoreCallInFlight(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var (
 		id string
 		r  *Remote

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"slices"
@@ -16,6 +17,23 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func stubDirListings(d *hubtest.Devices, listings map[string]coreapi.Listing, errs map[string]error) {
+	d.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		p := c.Str("path")
+		if err := errs[p]; err != nil {
+			return nil, err
+		}
+		if err := errs[""]; err != nil {
+			return nil, err
+		}
+		if l, ok := listings[p]; ok {
+			dirsOnly, _ := c.Params["dirs_only"].(bool)
+			return hubtest.ListingReply(p, l, dirsOnly)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
+}
+
 func (f *fixture) typePath(t *testing.T, p string) {
 	t.Helper()
 	uitest.ClickRole(t, f.tt, ui.RoleTextField, "目录路径")
@@ -27,11 +45,11 @@ func (f *fixture) typePath(t *testing.T, p string) {
 // 改默认工作目录：先到设备上看进不进得去。进不去时选择器留着、列表位置红字写原因，不存；换个进得去的才存。
 func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	f := newFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box": {Path: "/home/box"},
 		"/srv/gone": {Path: "/srv/gone"},
 		"/srv/ok":   {Path: "/srv/ok"},
-	}
+	}, nil)
 	f.devices.DirProblems = map[string]error{"/srv/gone": errors.New("「box」上没有 /srv/gone 这个目录")}
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
@@ -117,10 +135,10 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 // 核对期间关掉选择器：之后回来的结果不用，不存。
 func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	f := newFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box": {Path: "/home/box"},
 		"/srv/late": {Path: "/srv/late"},
-	}
+	}, nil)
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
 	f.app.open(pageDevice)
@@ -148,8 +166,8 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	}
 }
 
-// setupDirPickerPreview 把假设备和示例目录、最近会话摆成和设计图一致的场景。
-func setupDirPickerPreview(t *testing.T, f *fixture) {
+// setupDirPickerPreview 把假设备和示例目录、最近会话摆成和设计图一致的场景，返回可修改的目录表。
+func setupDirPickerPreview(t *testing.T, f *fixture) map[string]coreapi.Listing {
 	t.Helper()
 	x := f.withHosts(t, "box")[0]
 	x.DefaultCwd = "/home/box/workspace"
@@ -161,7 +179,7 @@ func setupDirPickerPreview(t *testing.T, f *fixture) {
 		{ID: "s2", Title: "B", Cwd: "/home/box/workspace/fleet-state", Updated: at(13)},
 		{ID: "s3", Title: "C", Cwd: "/home/box/workspace/dotfiles", Updated: at(12)},
 	}})
-	f.devices.DirListings = map[string]coreapi.Listing{
+	listings := map[string]coreapi.Listing{
 		"/home/box/workspace": {
 			Path: "/home/box/workspace",
 			Entries: []coreapi.DirEntry{
@@ -178,9 +196,11 @@ func setupDirPickerPreview(t *testing.T, f *fixture) {
 			Total: 9,
 		},
 	}
+	stubDirListings(f.devices, listings, nil)
 	f.app.device = x.ID
 	f.app.open(pageDevice)
 	f.tt.Frame()
+	return listings
 }
 
 // TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把目录选择器的几种典型状态画成 PNG（浅色、深色、英文）。
@@ -197,13 +217,13 @@ func TestDeviceCwdPreviews(t *testing.T) {
 		},
 		"dirpicker-offline": func(t *testing.T, f *fixture) {
 			setupDirPickerPreview(t, f)
-			f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+			f.devices.FailMethod("files.ls", context.DeadlineExceeded)
 			f.click(t, "默认工作目录")
 			f.tt.Move(1275, 5)
 		},
 		"dirpicker-problem": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			f.devices.DirsErr = map[string]error{"/srv/projects/stocktake": hubtest.Refuse("permission denied", coreapi.FileDenied)}
+			listings := setupDirPickerPreview(t, f)
+			stubDirListings(f.devices, listings, map[string]error{"/srv/projects/stocktake": hubtest.Refuse("permission denied", coreapi.FileDenied)})
 			f.click(t, "默认工作目录")
 			f.typePath(t, "/srv/projects/stocktake")
 			f.click(t, "前往")
@@ -216,12 +236,12 @@ func TestDeviceCwdPreviews(t *testing.T) {
 			f.tt.Move(1275, 5)
 		},
 		"dirpicker-truncated": func(t *testing.T, f *fixture) {
-			setupDirPickerPreview(t, f)
-			l := f.devices.DirListings["/home/box/workspace"]
+			listings := setupDirPickerPreview(t, f)
+			l := listings["/home/box/workspace"]
 			l.Entries = l.Entries[:7]
 			l.Total = 2500
 			l.Truncated = true
-			f.devices.DirListings["/home/box/workspace"] = l
+			listings["/home/box/workspace"] = l
 			f.click(t, "默认工作目录")
 			f.tt.Move(1275, 5)
 		},

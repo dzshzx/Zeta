@@ -94,8 +94,8 @@ func (h *Hub) bulkCall(backend string) *coreapi.Client {
 	b := h.bulks[backend]
 	if b == nil {
 		x, _ := h.Host(backend)
-		devices := h.devices
-		b = &bulkLink{open: func() host.ChatLink { return devices.OpenBulk(x) }, idle: h.bulkIdle}
+		conn := h.conn
+		b = &bulkLink{open: func() host.ChatLink { return conn.OpenBulk(x) }, idle: h.bulkIdle}
 		h.bulks[backend] = b
 	}
 	return coreapi.New(b)

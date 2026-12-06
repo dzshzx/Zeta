@@ -172,7 +172,7 @@ type asyncHub struct {
 	closed  bool
 }
 
-func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
+func newAsyncHub(t *testing.T, p Ports) *asyncHub {
 	t.Helper()
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
@@ -205,7 +205,7 @@ func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
 		a.mu.Unlock()
 		<-a.done
 	})
-	a.hub = New(s, dev, func(fn func()) { go fn() }, func(fn func()) {
+	a.hub = New(s, p, func(fn func()) { go fn() }, func(fn func()) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.closed {
@@ -267,7 +267,7 @@ func waitUntil(t *testing.T, timeout time.Duration, desc string, cond func() boo
 func openAsyncChat(t *testing.T) (*asyncHub, *serveLikeLink, string) {
 	t.Helper()
 	dev := &serveLikeDevices{Devices: hubtest.NewDevices()}
-	ah := newAsyncHub(t, dev)
+	ah := newAsyncHub(t, Ports{Conn: dev, Files: dev.Devices, SSHConfig: dev.Devices, Local: dev.Devices})
 	var hostID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", dev.Found("box"))

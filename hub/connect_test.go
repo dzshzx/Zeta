@@ -68,7 +68,7 @@ func TestConnectSwitchIsSaved(t *testing.T) {
 	if err := s.SetHosts(f.hub.Hosts()); err != nil {
 		t.Fatal(err)
 	}
-	h := New(s, f.devices, func(fn func()) { fn() }, func(fn func()) { fn() })
+	h := New(s, testPorts(f.devices), func(fn func()) { fn() }, func(fn func()) { fn() })
 	if err := h.SetConnected(f.id, false); err != nil {
 		t.Fatal(err)
 	}

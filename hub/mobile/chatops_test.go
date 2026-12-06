@@ -152,7 +152,7 @@ func TestHandover(t *testing.T) {
 	}
 	call[map[string]bool](t, c, "handover", nil)
 	until(t, c, changed, func() bool {
-		for _, s := range d.SessionCalls() {
+		for _, s := range d.TakeCallStrings("sessions.") {
 			if s == l.Host+` sessions.handoff {"session":"s1"}` {
 				return true
 			}
@@ -184,8 +184,15 @@ func TestElicit(t *testing.T) {
 // image 按图的种类取：会话记录里的经 sessions.image，回答里写的主机路径经 images.file。
 func TestImage(t *testing.T) {
 	c, d, _, _ := openChat(t, nil)
-	d.ImageData = []byte("png1")
-	d.FileImages = map[string][]byte{"~/a.png": []byte("png2")}
+	d.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG([]byte("png1"))
+	})
+	d.Handle("images.file", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("path") == "~/a.png" {
+			return hubtest.PNG([]byte("png2"))
+		}
+		return nil, nil
+	})
 	got := call[Picture](t, c, "image", map[string]string{"kind": "session", "file": "/p/s.jsonl", "ref": "3.0"})
 	if data, _ := base64.StdEncoding.DecodeString(got.Data); string(data) != "png1" {
 		t.Fatalf("会话记录里的图 %q", data)

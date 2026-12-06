@@ -21,7 +21,7 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
 
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	r1, err := h.AddHost("me@srv1", "", d.Found("srv1"))
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +40,7 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	}
 
 	// 重新加载 Hub 以加载预置的本地置顶键，并启用 local 与全部设备列表
-	h = New(s, d, syncRun, syncRun)
+	h = New(s, testPorts(d), syncRun, syncRun)
 	h.SetLocal(hostlink.DebianConfig{
 		Rootfs: hostlink.DebianOwnRootfs,
 		User:   "zeta",
@@ -52,23 +52,17 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	// 置顶的请求每台设备同时发几个（fanOut），回调在各自的 goroutine 上
 	var mu sync.Mutex
 	var localPinned, r1Pinned []string
-	d.OnSessions = func(hostID string, c hubtest.Call) {
-		if c.Method != "sessions.pin" {
-			return
-		}
-		var p struct {
-			Session string `json:"session"`
-		}
-		_ = json.Unmarshal([]byte(c.JSON()), &p)
+	d.Handle("sessions.pin", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
 		mu.Lock()
 		defer mu.Unlock()
-		switch hostID {
+		switch l.Host {
 		case settings.Local:
-			localPinned = append(localPinned, p.Session)
+			localPinned = append(localPinned, c.Str("session"))
 		case r1.ID:
-			r1Pinned = append(r1Pinned, p.Session)
+			r1Pinned = append(r1Pinned, c.Str("session"))
 		}
-	}
+		return json.RawMessage(`{}`), nil
+	})
 
 	// local 收到招呼：只迁移 local-1、local-2，绝不碰 r1/r2 的键
 	d.Greet(settings.Local, "phone")
@@ -104,7 +98,7 @@ func TestSyncPinsPersistsAndMigratesAlreadyGreetedDevice(t *testing.T) {
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
 
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	r1, err := h.AddHost("me@srv1", "", d.Found("srv1"))
 	if err != nil {
 		t.Fatal(err)
@@ -113,15 +107,12 @@ func TestSyncPinsPersistsAndMigratesAlreadyGreetedDevice(t *testing.T) {
 	d.Greet(r1.ID, "srv1")
 
 	var migrated []string
-	d.OnSessions = func(hostID string, c hubtest.Call) {
-		if hostID == r1.ID && c.Method == "sessions.pin" {
-			var p struct {
-				Session string `json:"session"`
-			}
-			_ = json.Unmarshal([]byte(c.JSON()), &p)
-			migrated = append(migrated, p.Session)
+	d.Handle("sessions.pin", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if l.Host == r1.ID {
+			migrated = append(migrated, c.Str("session"))
 		}
-	}
+		return json.RawMessage(`{}`), nil
+	})
 
 	if err := h.SyncPins([]string{"local-a", settings.PinKey(r1.ID, "s-restored"), "local-a", " "}); err != nil {
 		t.Fatalf("SyncPins: %v", err)

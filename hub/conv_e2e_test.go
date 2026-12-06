@@ -22,6 +22,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -68,7 +69,9 @@ func TestConversationThroughCore(t *testing.T) {
 
 	// 工具确认：允许以后工具跑完、接着回答
 	e.send(t, "看看有什么文件")
-	e.until(t, "工具确认", func() bool { return len(e.state.Prompts) == 1 })
+	e.until(t, "工具确认", func() bool {
+		return len(e.state.Prompts) == 1 && len(e.shown) > 0 && e.shown[len(e.shown)-1].Kind == items.Work
+	})
 	p := e.state.Prompts[0]
 	if p.Kind != prompt.KindPermission || p.ToolName != "Bash" || len(p.SuggestionLines) == 0 {
 		t.Fatalf("确认：%+v", p)
@@ -122,6 +125,9 @@ func TestConversationThroughCore(t *testing.T) {
 	e.until(t, "进程结束", func() bool { return !e.state.Process })
 	h.CloseChat()
 	e.flush(t)
+	if os.Getenv("ZETA_RECORD_DIR") == "" {
+		e.verifyRecorded(t)
+	}
 }
 
 // e2e 是一次端到端测试：真的 serve 和核心，中枢的 run 在后台跑，post 排进 posts 由测试的 goroutine 执行（像窗口的主线程）。
@@ -180,7 +186,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 	devices := &teeDevices{Devices: &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program},
 		tee: e.received}
 	run, post := func(f func()) { go f() }, func(f func()) { e.posts <- f }
-	e.hub = New(s, devices, run, post)
+	e.hub = New(s, Ports{Conn: devices, Files: devices}, run, post)
 	e.another = func(t *testing.T) *Hub {
 		s, err := settings.Load(t.TempDir())
 		if err == nil {
@@ -189,7 +195,8 @@ func newE2E(t *testing.T, scenario string) *e2e {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return New(s, &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}, run, post)
+		other := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
+		return New(s, Ports{Conn: other, Files: other}, run, post)
 	}
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e
@@ -327,7 +334,145 @@ func (e *e2e) send(t *testing.T, text string) {
 }
 
 // sessionLike 是录下的推送里每次不同的会话号、消息号这类 UUID。
-var sessionLike = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+var (
+	sessionLike  = regexp.MustCompile(`[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}`)
+	fakeMsgLike  = regexp.MustCompile(`msg_fake_[0-9a-f]+`)
+	fakeToolLike = regexp.MustCompile(`toolu_fake_[0-9a-f]+`)
+)
+
+var recordedStages = []string{
+	"open", "turn", "permission", "permission-answered",
+	"queued", "steered", "stopped", "reopened",
+}
+
+type noopChatCaller struct{}
+
+func (noopChatCaller) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
+}
+
+type recordedStageSnapshot struct {
+	State chat.State   `json:"state"`
+	Items []items.Item `json:"items"`
+}
+
+// replayStageSnapshots 用真实 chat.Client 依次重放各段推送，返回每个阶段结束时归一化后的终态 JSON 快照，
+// 屏蔽流式切分时序、时间戳、耗时、家目录与随机编号，用于检测仓内 hubtest/recorded 录音与真实核心协议漂移。
+func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string][]string, home string) map[string]string {
+	t.Helper()
+	cl := chat.NewClient(noopChatCaller{}, func() {})
+	conv, err := cl.Open(context.Background(), chat.Spec{})
+	if err != nil {
+		t.Fatalf("open replay conv: %v", err)
+	}
+	var shown []items.Item
+	idMap := map[string]string{}
+	msgMap := map[string]string{}
+	toolMap := map[string]string{}
+	mapToken := func(m map[string]string, prefix, raw string) string {
+		if v, ok := m[raw]; ok {
+			return v
+		}
+		v := fmt.Sprintf("%s%d", prefix, len(m)+1)
+		m[raw] = v
+		return v
+	}
+
+	out := make(map[string]string, len(stages))
+	for _, stage := range stages {
+		for _, line := range linesByStage[stage] {
+			if home != "" {
+				line = strings.ReplaceAll(line, home, "/home/zeta")
+			}
+			cl.Handle([]byte(line))
+		}
+		u := conv.Take()
+		for _, ch := range u.Items {
+			if ch.Full {
+				shown = ch.Items
+				continue
+			}
+			next, err := items.Splice(shown, ch.At, ch.Remove, ch.Items)
+			if err != nil {
+				t.Fatalf("stage %s splice: %v", stage, err)
+			}
+			shown = next
+		}
+		snap := normalizeStageSnapshot(stage, u.State, shown)
+		raw, err := json.Marshal(snap)
+		if err != nil {
+			t.Fatalf("marshal stage %s: %v", stage, err)
+		}
+		norm := sessionLike.ReplaceAllStringFunc(string(raw), func(s string) string { return mapToken(idMap, "UUID_", s) })
+		norm = fakeMsgLike.ReplaceAllStringFunc(norm, func(s string) string { return mapToken(msgMap, "MSG_", s) })
+		norm = fakeToolLike.ReplaceAllStringFunc(norm, func(s string) string { return mapToken(toolMap, "TOOL_", s) })
+		out[stage] = norm
+	}
+	return out
+}
+
+func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) recordedStageSnapshot {
+	st.LastActivity = 0
+	if len(st.Usage.Turns) > 0 {
+		turns := slices.Clone(st.Usage.Turns)
+		for i := range turns {
+			turns[i].DurationMs = nil
+		}
+		st.Usage.Turns = turns
+	}
+	cloned := slices.Clone(list)
+	for i := range cloned {
+		if len(cloned[i].Steps) > 0 {
+			steps := slices.Clone(cloned[i].Steps)
+			for j := range steps {
+				if steps[j].StartedAt != 0 {
+					steps[j].StartedAt = 1
+				}
+				if steps[j].EndedAt != 0 {
+					steps[j].EndedAt = 1
+				}
+			}
+			cloned[i].Steps = steps
+		}
+		// queued 阶段假 Claude 每 200ms 吐 2 字「慢慢说」，截断瞬间已吐出的前缀字数、streaming 标记与输出 token 取决于调度，
+		// steered/stopped/reopened 会保留被打断前的那条回答，将其前缀统一折成「慢*」以免误报。
+		if cloned[i].Kind == items.Answer && strings.HasPrefix(cloned[i].Text, "慢") && strings.HasPrefix("慢慢说", cloned[i].Text) {
+			cloned[i].Text = "慢*"
+			if stage == "queued" {
+				cloned[i].Streaming = false
+			}
+		}
+	}
+	// queued 阶段中流式 token 计数随已吐出字数微调，且在 steered 后的总输出 token 也会随之偏移 1-2 个 token。
+	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" {
+		st.Usage.ContextTokens = nil
+		st.Usage.Fraction = nil
+		st.Usage.Total = usage.Tokens{}
+		for i := range st.Usage.Turns {
+			st.Usage.Turns[i].Tokens = usage.Tokens{}
+		}
+	}
+	return recordedStageSnapshot{State: st, Items: cloned}
+}
+
+func (e *e2e) verifyRecorded(t *testing.T) {
+	t.Helper()
+	e.mu.Lock()
+	liveLines := maps.Clone(e.recorded)
+	e.mu.Unlock()
+	storedLines := make(map[string][]string, len(recordedStages))
+	for _, stage := range recordedStages {
+		storedLines[stage] = hubtest.Recorded(stage, hubtest.RecordedConv)
+	}
+	live := replayStageSnapshots(t, recordedStages, liveLines, e.server.Home)
+	stored := replayStageSnapshots(t, recordedStages, storedLines, "")
+	for _, stage := range recordedStages {
+		if live[stage] != stored[stage] {
+			t.Errorf("录音阶段 %q 终态与真实核心输出不一致（若协议有意变动，请跑 ZETA_RECORD_DIR=hubtest/recorded go test ./hub -run TestConversationThroughCore 更新录音）：\n实际：%s\n录音：%s",
+				stage, live[stage], stored[stage])
+		}
+	}
+}
 
 // record 把上次以后收到的推送记成一段。
 func (e *e2e) record(name string) {

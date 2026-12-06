@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
 )
@@ -16,14 +18,20 @@ func TestSidebarSearch(t *testing.T) {
 		{ID: "s2", File: "/home/box/.claude/projects/-w/s2.jsonl", Title: "看看日志", Cwd: "/srv/logs", Updated: at(10)},
 		{ID: "s3", File: "/home/box/.claude/projects/-w/s3.jsonl", Title: "部署脚本", Cwd: "/srv/deploy", Updated: at(5), Archived: true},
 	}})
-	f.devices.SearchHits = map[string]map[string]string{f.id: {"s3": "…部署前先跑登录的测试…"}}
+	f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if strings.Contains(strings.ToLower("…部署前先跑登录的测试…"), strings.ToLower(c.Str("query"))) {
+			l.PushMatch(c.Params["search"], "s3", "…部署前先跑登录的测试…")
+			return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+		}
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":0,"complete":true}`), nil
+	})
 	f.app.query = "登录"
 	f.tt.Frame()
 	f.tt.Frame()
 	// 标题里有的、内容里找到的（归档的也算，注明）；别的不列
 	f.see(t, "搜索结果", "修登录页", "部署脚本", "…部署前先跑登录的测试…")
 	f.notSee(t, "看看日志", "今天")
-	if got := f.devices.Searched(); len(got) != 1 || got[0] != f.id+" 登录" {
+	if got := f.devices.TakeCalls("sessions.search"); len(got) != 1 || got[0].Host != f.id || got[0].Str("query") != "登录" {
 		t.Errorf("searched %v", got)
 	}
 	f.app.query = "没有这个词"
@@ -73,7 +81,10 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.openChat(t)
 		f.listSample()
 		f.push(`"session":"s1"`)
-		f.devices.SearchHits = map[string]map[string]string{f.id: {"s3": "…日志里 README 的构建命令报错…"}}
+		f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+			l.PushMatch(c.Params["search"], "s3", "…日志里 README 的构建命令报错…")
+			return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+		})
 		f.app.query = "readme"
 		f.tt.Frame()
 		f.tt.Frame()

@@ -22,7 +22,7 @@ func TestHubWithoutLocalKeepsDesktopBehavior(t *testing.T) {
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	h.Start()
 
 	if h.HasLocal() || len(h.Hosts()) != 0 || h.Backend() != "" {
@@ -48,7 +48,7 @@ func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 
 	cfg := hostlink.DebianConfig{
 		Rootfs:      hostlink.DebianOwnRootfs,
@@ -124,7 +124,7 @@ func TestHubViaDebianProbeAddUpdateAndDropAll(t *testing.T) {
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	h.Start()
 
 	directFound, err := h.ProbeVia("me@direct", sshlink.ViaDirect, "", "")
@@ -198,7 +198,7 @@ func TestHubClosesUnopenedViaDebianMastersOnDisconnectRemoveUpdateAndDropAll(t *
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	// 不调用 h.Start()，确保从未订阅或打开过任何连接
 
 	// 1. SetConnected(false) 必须把 box-a 传给 Retain 清理
@@ -269,7 +269,7 @@ func TestHostChangesStillApplyWhenSaveFails(t *testing.T) {
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	h := New(s, d, syncRun, syncRun)
+	h := New(s, testPorts(d), syncRun, syncRun)
 	h.Start()
 
 	x, err := h.AddHost("me@box", "", d.Found("box"))

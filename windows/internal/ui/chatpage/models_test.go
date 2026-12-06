@@ -147,7 +147,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		}
 		fn()
 	}
-	h := hub.New(s, d, run, post)
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, run, post)
 	f := &chatFixture{fixture: newWindow(t, h, run, post, 860), answers: map[string]string{}}
 	f.devices, f.win = d, f.shell.window
 	f.app.now = func() time.Time { return now }

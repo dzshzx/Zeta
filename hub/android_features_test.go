@@ -22,7 +22,7 @@ func newSyncHub(t *testing.T) (*Hub, *hubtest.Devices) {
 	}
 	d := hubtest.NewDevices()
 	syncRun := func(fn func()) { fn() }
-	return New(s, d, syncRun, syncRun), d
+	return New(s, testPorts(d), syncRun, syncRun), d
 }
 
 func mustAddHostVia(t *testing.T, h *Hub, target, via string) sshlink.Host {

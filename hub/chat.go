@@ -622,7 +622,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 	h.wireClientEvents(id, c.client)
 	var mu sync.Mutex
 	var pendingConnect bool
-	link := h.devices.OpenChat(x,
+	link := h.conn.OpenChat(x,
 		c.received,
 		func(hello hostlink.Hello) {
 			h.post(func() {
@@ -684,26 +684,26 @@ func (h *Hub) ImageLoader(backend string) func(file, ref string, maxEdge int) ([
 	}
 }
 
-// Uploader 是往设备 backend 上传附件的办法（在后台 goroutine 上调用，见 Devices.Upload）。
+// Uploader 是往设备 backend 上传附件的办法（在后台 goroutine 上调用，见 Files.Upload）。
 func (h *Hub) Uploader(backend string) func(ctx context.Context, u host.Upload, progress func(int64)) (string, error) {
 	x, _ := h.Host(backend)
-	devices := h.devices
+	files := h.files
 	return func(ctx context.Context, u host.Upload, progress func(int64)) (string, error) {
-		return devices.Upload(ctx, x, u, progress)
+		return files.Upload(ctx, x, u, progress)
 	}
 }
 
 // UploadRemover 是删掉设备 backend 上已传附件的办法：传好了、还没发就从输入栏移除的（在后台 goroutine 上调用，
-// 见 Devices.RemoveUploaded）。
+// 见 Files.RemoveUploaded）。
 func (h *Hub) UploadRemover(backend string) func(path string) {
 	x, _ := h.Host(backend)
-	devices := h.devices
-	return func(path string) { devices.RemoveUploaded(x, path) }
+	files := h.files
+	return func(path string) { files.RemoveUploaded(x, path) }
 }
 
 // PathChecker 是查设备 backend 上路径的办法（在后台 goroutine 上调用）。
 func (h *Hub) PathChecker(backend string) func(path string) (hostlink.PathKind, error) {
 	x, _ := h.Host(backend)
-	devices := h.devices
-	return func(path string) (hostlink.PathKind, error) { return devices.CheckPath(x, path) }
+	files := h.files
+	return func(path string) (hostlink.PathKind, error) { return files.CheckPath(x, path) }
 }

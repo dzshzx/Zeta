@@ -1,66 +1,67 @@
-// Package hubtest 是测试用的假设备（hub.Devices）：不连 SSH，探测照预先给的结果答，会话列表由测试推。只给测试用。
+// Package hubtest 是测试用的轻量设备端口桩（实现 hub.Connector、hub.Files、hub.SSHConfig 与 hub.LocalEnv）：
+// 不连 SSH，探测照预先给的结果答，会话列表由测试推，对话与大块连接采用内存 RPC 桩。只给测试用。
 package hubtest
 
 import (
 	"cmp"
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"io"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"golang.org/x/crypto/ssh"
 )
 
-// Devices 是假设备。Config 是 ~/.ssh/config 里的主机，KeyList 是 ~/.ssh 里的私钥，Probes 是各地址探测的结果（没给的照 Found 答成功）。
+// RPCHandler 是内存连接桩对单个 RPC 方法的处理函数。
+type RPCHandler func(l *ChatLink, c Call) (json.RawMessage, error)
+
+// RecordedCall 记录内存连接桩收到的一次 RPC 请求。
+type RecordedCall struct {
+	Host string
+	Call
+}
+
+// String 返回「设备编号 方法 参数JSON」，便于测试断言整条调用。
+func (r RecordedCall) String() string { return r.Host + " " + r.Method + " " + r.JSON() }
+
+// Devices 是轻量的内存设备端口桩。
+//
+// 分为三类桩数据：
+//   - 连接与探测（hub.Connector）：Probes、OnChat、OnRPC 与 Handle 登记表；
+//   - 文件传输与路径检查（hub.Files）：DirProblems、DirCheckErr、Paths；
+//   - 可选平台扩展（hub.SSHConfig / hub.LocalEnv）：Config、ConfigErr、KeyList。
 type Devices struct {
+	// 连接与探测桩
+	Probes map[string]Probe
+	// OnChat 在每起一条对话连接时调（比如先定好该连接的 OnCall）。
+	OnChat func(*ChatLink)
+	// OnRPC 是所有 ChatLink/BulkLink 的统一内存 RPC 拦截器（可选）：
+	// 优先于 Handle 登记表与 ChatLink.OnCall；handled 返回 false 时继续往下流转。
+	OnRPC func(l *ChatLink, c Call) (res json.RawMessage, handled bool, err error)
+
+	// 文件传输与路径检查桩
+	DirProblems map[string]error
+	DirCheckErr map[string]error
+	Paths       map[string]hostlink.PathKind
+
+	// 可选平台扩展桩（SSHConfig / LocalEnv）
 	Config    []string
 	ConfigErr error
 	KeyList   []string
-	Probes    map[string]Probe
-	// DirProblems 是各目录进不去的原因（CheckDir 答它，没列的进得去），DirCheckErr 是 CheckDir 查不成时答的错
-	// （路径 → 错误，或 "" 表示全部路径）；ImageData 是 sessions.image 答的图，
-	// FileImages 是 images.file 答的各路径上的图（没列的答取不到）。
-	DirProblems map[string]error
-	DirCheckErr map[string]error
-	// DirListings 是假核心对 files.ls 答的目录列表（路径 → 结果）；DirsErr 是对 files.ls 答的错（路径 → 错误，或 "" 表示全部路径）。
-	// OnListDir 给了时优先由它答 files.ls（host 是设备编号，path 是请求路径，dirsOnly 是 dirs_only 参数）。
-	DirListings map[string]coreapi.Listing
-	DirsErr     map[string]error
-	OnListDir   func(host, path string, dirsOnly bool) (coreapi.Listing, error)
-	ImageData   []byte
-	FileImages  map[string][]byte
-	// Paths 是 CheckPath 答的各路径的种类（没列的是没有）；UploadErr、UploadGate 管 Upload 怎么答（见 Upload）。
-	Paths      map[string]hostlink.PathKind
-	UploadErr  error
-	UploadGate chan struct{}
-	// OnChat 在每起一条对话连接时调（比如先定好怎么应答）。
-	OnChat func(*ChatLink)
-	// SearchHits 是各台设备上对话内容里找得到的：设备编号 → 会话号 → 片段（sessions.search 照它答，片段里含关键词的算命中，
-	// 不分大小写）；SearchItems 是可选的额外列表项（模拟超出最新 100 个时随命中下发的 item）；SearchErr 是没搜成的设备的原因，Partial 里的设备报只搜了一部分。
-	SearchHits  map[string]map[string]string
-	SearchItems map[string]map[string]hostlink.Session
-	SearchErr   map[string]error
-	Partial     map[string]bool
-	// SessionsErr 是各个 sessions.* 方法答的错（方法名 → 错误）；ErrBySession 是对各个会话的 sessions.* 答的错（会话号 → 错误，
-	// 比如 Refuse 带的 code）。
-	ErrBySession map[string]error
-	// Handoffs 是 sessions.handoff 答的结果（会话号 → 结果 JSON）：没给的是交出来了。
-	Handoffs map[string]string
-	// OnSearch 给了时由它答 sessions.search（l 是那条连接，search 是客户端给这次搜索起的名字，命中用 PushMatch 推），不照 SearchHits 答。
-	OnSearch    func(l *ChatLink, search any, query string) (json.RawMessage, error)
-	SessionsErr map[string]error
-	// OnSessions 给了时在答每个 sessions.* 请求之前调（h 是设备编号），可以在这里等着，扮慢的核心。
-	OnSessions func(h string, c Call)
 
 	mu              sync.Mutex
 	hostKey         string
+	handlers        map[string]RPCHandler
+	rpcCalls        []RecordedCall
 	watchers        []*watcher
 	opened          map[string]int
 	retained        []string
@@ -76,10 +77,7 @@ type Devices struct {
 	checked         []string
 	uploaded        []host.Upload
 	removed         []string
-	// removedMore 在 removed 多了一项时叫醒 WaitRemoved（有人等时才有）。
-	removedMore *sync.Cond
-	searched    []string
-	sessions    []string
+	removedMore     *sync.Cond
 }
 
 // Probe 是一次探测的结果。
@@ -88,7 +86,7 @@ type Probe struct {
 	Err   error
 }
 
-// NewDevices 建一套假设备，各台的主机公钥都是同一把新生成的。
+// NewDevices 建一套轻量假设备，各台的主机公钥都是同一把新生成的。
 func NewDevices() *Devices {
 	public, _, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -98,7 +96,99 @@ func NewDevices() *Devices {
 	if err != nil {
 		panic(err)
 	}
-	return &Devices{Probes: map[string]Probe{}, hostKey: sshlink.EncodeHostKey(key), opened: map[string]int{}}
+	return &Devices{
+		Probes:   map[string]Probe{},
+		handlers: map[string]RPCHandler{},
+		hostKey:  sshlink.EncodeHostKey(key),
+		opened:   map[string]int{},
+	}
+}
+
+// Handle 登记（或传 nil 清除）针对单个 RPC 方法的处理器，覆盖该设备上所有 ChatLink 与 BulkLink。
+func (d *Devices) Handle(method string, fn RPCHandler) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.handlers == nil {
+		d.handlers = map[string]RPCHandler{}
+	}
+	if fn == nil {
+		delete(d.handlers, method)
+		return
+	}
+	d.handlers[method] = fn
+}
+
+// Reply 登记一个静态 JSON 应答（传空串清除）。
+func (d *Devices) Reply(method, raw string) {
+	if raw == "" {
+		d.Handle(method, nil)
+		return
+	}
+	d.Handle(method, func(*ChatLink, Call) (json.RawMessage, error) {
+		return json.RawMessage(raw), nil
+	})
+}
+
+// FailMethod 登记一个固定报错（传 nil 清除）。
+func (d *Devices) FailMethod(method string, err error) {
+	if err == nil {
+		d.Handle(method, nil)
+		return
+	}
+	d.Handle(method, func(*ChatLink, Call) (json.RawMessage, error) {
+		return nil, err
+	})
+}
+
+func (d *Devices) lookupHandler(method string) (func(*ChatLink, Call) (json.RawMessage, bool, error), RPCHandler) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.OnRPC, d.handlers[method]
+}
+
+func (d *Devices) recordCall(hostID string, c Call) {
+	d.mu.Lock()
+	d.rpcCalls = append(d.rpcCalls, RecordedCall{Host: hostID, Call: c})
+	d.mu.Unlock()
+}
+
+// TakeCalls 取走并返回截至目前各连接上收到的、方法名以任一 prefix 开头的请求（无参数时取走全部）；
+// 未匹配的调用留在队列中。不包含 system.cpu / system.harnesses / quota.watch。
+func (d *Devices) TakeCalls(prefixes ...string) []RecordedCall {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if len(prefixes) == 0 {
+		out := d.rpcCalls
+		d.rpcCalls = nil
+		return out
+	}
+	var out, rest []RecordedCall
+	for _, rc := range d.rpcCalls {
+		matched := false
+		for _, p := range prefixes {
+			if strings.HasPrefix(rc.Method, p) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			out = append(out, rc)
+		} else {
+			rest = append(rest, rc)
+		}
+	}
+	d.rpcCalls = rest
+	return out
+}
+
+// TakeCallStrings 同 TakeCalls，返回每条调用的「设备编号 方法 参数JSON」字符串。
+func (d *Devices) TakeCallStrings(prefixes ...string) []string {
+	calls := d.TakeCalls(prefixes...)
+	out := make([]string, len(calls))
+	for i, c := range calls {
+		out[i] = c.String()
+	}
+	return out
 }
 
 // HostKey 是各台的主机公钥（base64）。
@@ -109,12 +199,42 @@ func (d *Devices) Found(name string) host.Found {
 	return host.Found{Home: "/home/" + name, Claude: "2.1.330", System: "Linux x86_64", Hostname: name, HostKey: d.hostKey}
 }
 
-// Probe 见 hub.Devices。
+// FetchHostKey 见 hub.Connector。
+func (d *Devices) FetchHostKey(_ context.Context, target string) (sshlink.HostKeyInfo, error) {
+	d.mu.Lock()
+	p, ok := d.Probes[target]
+	d.mu.Unlock()
+	if ok && p.Err != nil {
+		return sshlink.HostKeyInfo{}, p.Err
+	}
+	hk := d.hostKey
+	if ok && p.Found.HostKey != "" {
+		hk = p.Found.HostKey
+	}
+	return sshlink.HostKeyInfo{HostKey: hk, Fingerprint: sshlink.Fingerprint(hk)}, nil
+}
+
+// Probe 见 hub.Connector。
 func (d *Devices) Probe(target, expected, key string) (host.Found, error) {
 	return d.ProbeVia(target, sshlink.ViaDirect, expected, key)
 }
 
-// ProbeVia 见 hub.Devices。
+// ProbeVerified 见 hub.Connector。
+func (d *Devices) ProbeVerified(_ context.Context, target, expected, key string) (host.Found, error) {
+	if strings.TrimSpace(expected) == "" {
+		return host.Found{}, errors.New("expected host key is required")
+	}
+	f, err := d.ProbeVia(target, sshlink.ViaDirect, expected, key)
+	if err != nil {
+		return host.Found{}, err
+	}
+	if f.HostKey != "" && f.HostKey != expected {
+		return host.Found{}, &sshlink.HostKeyChangedError{Seen: f.HostKey}
+	}
+	return f, nil
+}
+
+// ProbeVia 见 hub.Connector。
 func (d *Devices) ProbeVia(target, via, _, key string) (host.Found, error) {
 	d.mu.Lock()
 	d.probed = append(d.probed, target)
@@ -146,7 +266,7 @@ func (d *Devices) ProbedVias() []string {
 	return slices.Clone(d.probedVias)
 }
 
-// DropAll 见 hub.Devices。
+// DropAll 见 hub.Connector。
 func (d *Devices) DropAll(targets ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -164,13 +284,13 @@ func (d *Devices) Dropped() [][]string {
 	return out
 }
 
-// SetLocal 见 hub.Devices。
+// SetLocal 见 hub.LocalEnv。
 func (d *Devices) SetLocal(*hostlink.DebianEnv) {}
 
-// SetLocalConfig 见 hub.Devices。
+// SetLocalConfig 见 hub.LocalEnv。
 func (d *Devices) SetLocalConfig(hostlink.DebianConfig) {}
 
-// SetLocalSharedFolders 见 hub.Devices。
+// SetLocalSharedFolders 见 hub.LocalEnv。
 func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -184,7 +304,7 @@ func (d *Devices) SharedFolders() []hostlink.SharedFolder {
 	return slices.Clone(d.sharedFolders)
 }
 
-// SetTimeZone 见 hub.Devices。
+// SetTimeZone 见 hub.Connector。
 func (d *Devices) SetTimeZone(tz string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -205,18 +325,18 @@ func (d *Devices) Probed() []string {
 	return slices.Clone(d.probed)
 }
 
-// ConfigHosts 见 hub.Devices。
+// ConfigHosts 见 hub.SSHConfig / hub.LocalEnv。
 func (d *Devices) ConfigHosts() ([]string, error) { return slices.Clone(d.Config), d.ConfigErr }
 
-// EnsureLocalHelper 见 hub.Devices：假设备不装，答一个固定的路径。
+// EnsureLocalHelper 见 hub.LocalEnv：假设备不装，答一个固定的路径。
 func (d *Devices) EnsureLocalHelper() (string, error) {
 	return ".cache/zeta-dev/bin/zeta-helper-0000000000000000", nil
 }
 
-// Keys 见 hub.Devices。
+// Keys 见 hub.SSHConfig。
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
-// Retain 见 hub.Devices。
+// Retain 见 hub.Connector。
 func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	d.mu.Lock()
 	d.retained = slices.Clone(ids)
@@ -250,7 +370,7 @@ type watcher struct {
 
 func (w *watcher) Close() error { w.closed = true; return nil }
 
-// WatchSessions 见 hub.Devices：记下回调，等测试推。
+// WatchSessions 见 hub.Connector：记下回调，等测试推。
 func (d *Devices) WatchSessions(h sshlink.Host, sw host.SessionWatch) io.Closer {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -340,13 +460,6 @@ func withBackend(u hostlink.SessionsUpdate, id string) hostlink.SessionsUpdate {
 		s.Rank = cmp.Or(s.Rank, float64(s.Created))
 	}
 	return u
-}
-
-// Searched 是搜过的「设备编号 关键词」，按先后。
-func (d *Devices) Searched() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Clone(d.searched)
 }
 
 // Refuse 是假核心答出错时的错误：message 是给人看的原因，code 是应答里的 code（和真连接答的一样，hostlink.ReplyCode 认得出）。

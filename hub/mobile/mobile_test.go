@@ -7,10 +7,15 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
+
+func testPorts(d *hubtest.Devices) hub.Ports {
+	return hub.Ports{Conn: d, Files: d, SSHConfig: d, Local: d}
+}
 
 func newCore(t *testing.T) (*Core, *hubtest.Devices) {
 	c, d, _ := newWatchedCore(t)
@@ -26,7 +31,7 @@ func newWatchedCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}) {
 	}
 	d := hubtest.NewDevices()
 	changed := make(chan struct{}, 1)
-	c := New(s, d, func() {
+	c := New(s, testPorts(d), func() {
 		select {
 		case changed <- struct{}{}:
 		default:

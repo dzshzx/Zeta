@@ -603,7 +603,7 @@ func testSwitchBackWhileBackgroundOpening(t *testing.T) {
 		})
 	}
 
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var remoteID string
 	type bgRes struct {
 		id  string
@@ -823,7 +823,7 @@ func testActivityDuringInFlightKeyReopen(t *testing.T) {
 		})
 	}
 
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var remoteID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))
@@ -889,7 +889,7 @@ func testActivityDuringInFlightNewBackground(t *testing.T) {
 		})
 	}
 
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var remoteID string
 	bgDone := make(chan string, 1)
 	ah.do(func() {

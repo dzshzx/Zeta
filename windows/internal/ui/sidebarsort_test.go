@@ -118,7 +118,7 @@ func TestManualSortDragsARow(t *testing.T) {
 	f.hub.SetSort(settings.SortManual)
 	f.tt.Frame()
 	f.drag(t, "部署脚本", "修登录页", true)
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":350,"session":"s3"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":350,"session":"s3"}`) {
 		t.Fatalf("发出 %q", got)
 	}
 	if got := f.rowOrder(t, "修登录页", "看看日志", "部署脚本"); got != "修登录页 部署脚本 看看日志" {
@@ -126,7 +126,7 @@ func TestManualSortDragsARow(t *testing.T) {
 	}
 	// 拖到最上面：比第一行大 1000
 	f.drag(t, "看看日志", "修登录页", false)
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":1400,"session":"s2"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.HasSuffix(got[0], ` sessions.order {"rank":1400,"session":"s2"}`) {
 		t.Errorf("拖到最上面：发出 %q", got)
 	}
 	// 按下不动就松开：打开它，不发 sessions.order
@@ -137,22 +137,22 @@ func TestManualSortDragsARow(t *testing.T) {
 	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
 		t.Errorf("单击没打开：%+v", c)
 	}
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("单击发出 %q", got)
 	}
 	// 置顶的一组和其余之间拖不过去
 	f.hub.TogglePin(hostlink.Session{Backend: f.id, ID: "s1"}, func(err error) { t.Error(err) })
 	f.tt.Frame()
-	f.devices.SessionCalls()
+	f.devices.TakeCalls("sessions.")
 	f.drag(t, "看看日志", "修登录页", true)
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("拖进置顶：发出 %q", got)
 	}
 	// 多选时拖不动
 	f.tt.ClickWith(ui.Cmd, "看看日志")
 	f.tt.Frame()
 	f.drag(t, "部署脚本", "看看日志", false)
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("多选时：发出 %q", got)
 	}
 	f.app.clearSelection()
@@ -160,7 +160,7 @@ func TestManualSortDragsARow(t *testing.T) {
 	f.hub.SetSort(settings.SortReplied)
 	f.tt.Frame()
 	f.drag(t, "部署脚本", "看看日志", false)
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("最新回答时：发出 %q", got)
 	}
 }

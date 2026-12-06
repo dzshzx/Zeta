@@ -1,11 +1,13 @@
 package chatpage
 
 import (
+	"encoding/json"
 	"image"
 	"image/color"
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -42,7 +44,10 @@ func TestMessageActionPreviews(t *testing.T) {
 			f.clickButton(t, "重新生成", 3)
 		},
 		"msgactions-viewer": func(t *testing.T, f *chatFixture) {
-			f.devices.ImageData = picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+			shot := picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+			f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+				return hubtest.PNG(shot)
+			})
 			f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","text":"这几张截图里登录页哪里不对？",
 				"images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"},{"kind":"session","file":"/s.jsonl","ref":"3"}]}]}`)
 			waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
@@ -94,7 +99,10 @@ func TestMessageActionPreviews(t *testing.T) {
 // pushOneImage 让对话里有一条带一张截图（1600×1000）的用户消息，等它画出来。
 func pushOneImage(t *testing.T, f *chatFixture) {
 	t.Helper()
-	f.devices.ImageData = picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	shot := picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG(shot)
+	})
 	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","text":"登录页这样对吗？",
 		"images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]}`)
 	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })

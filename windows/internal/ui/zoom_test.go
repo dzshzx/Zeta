@@ -91,7 +91,7 @@ func TestZoomInSettings(t *testing.T) {
 		t.Fatalf("重开窗口缩放是 %d", got)
 	}
 	f.hub.Settings().SetZoom(130)
-	if got := New(hub.New(f.hub.Settings(), f.devices, sync, sync), sync, sync).zoom; got != 125 {
+	if got := New(hub.New(f.hub.Settings(), hub.Ports{Conn: f.devices, Files: f.devices, SSHConfig: f.devices}, sync, sync), sync, sync).zoom; got != 125 {
 		t.Fatalf("存着 130 时取了 %d", got)
 	}
 }

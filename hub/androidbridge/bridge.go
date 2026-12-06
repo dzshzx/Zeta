@@ -42,19 +42,19 @@ const Protocol = 1
 // callWait 是等待 Android 回应一次反向回调（public_key、sign、resolve、list_keys、imported_key）的最大时长。
 const callWait = 30 * time.Second
 
-// DevicesFactory 允许测试注入自定义的 hub.Devices（离线测试不连真 SSH）。
-type DevicesFactory func(
+// PortsFactory 允许测试注入自定义的 hub.Ports（离线测试不连真 SSH）。
+type PortsFactory func(
 	auth sshlink.Resolver,
 	dial func(context.Context, string) (net.Conn, error),
 	onKeyMatched func(hostID, keyID string),
-) (hub.Devices, *sshlink.Links, error)
+) (hub.Ports, *sshlink.Links, error)
 
 // Options 是 Run 的可选配置。
 type Options struct {
 	// Idle 是直连 SSH 连接最后一个通道关闭后的闲置断开时长；0 时默认 1 分钟。
 	Idle time.Duration
-	// NewDevices 可选的自定义设备层工厂；为 nil 时使用真实的 host.NewDevicesWithLinks。
-	NewDevices DevicesFactory
+	// NewPorts 可选的自定义设备端口工厂；为 nil 时使用真实的 host.NewDevicesWithLinks（注入 Conn、Files 与 Local）。
+	NewPorts PortsFactory
 }
 
 // Run 从 in 读取 JSON-line 请求、向 out 写入应答与主动推送，直到收到 shutdown 或 in 结束。
@@ -323,13 +323,13 @@ func (s *server) handleInit(r request) {
 		log.SetOutput(rl)
 	}
 
-	dev, links, err := s.buildDevices(p.Device)
+	ports, links, err := s.buildPorts(p.Device)
 	if err != nil {
 		s.sendReply(r.ID, nil, err)
 		return
 	}
-	if len(p.SharedFolders) > 0 {
-		dev.SetLocalSharedFolders(p.SharedFolders)
+	if len(p.SharedFolders) > 0 && ports.Local != nil {
+		ports.Local.SetLocalSharedFolders(p.SharedFolders)
 	}
 
 	trackRunning := true
@@ -344,7 +344,7 @@ func (s *server) handleInit(r request) {
 		Log:          rl,
 		TimeZone:     p.TimeZone,
 		Location:     loc,
-		Devices:      dev,
+		Ports:        ports,
 		KeyStore:     androidKeyStore{s},
 		TrackRunning: trackRunning,
 		Away:         p.Away,
@@ -389,17 +389,17 @@ func (s *server) handleInit(r request) {
 	s.sendReply(r.ID, initResult{OK: true, Seq: c.Seq()}, nil)
 }
 
-func (s *server) buildDevices(deviceName string) (hub.Devices, *sshlink.Links, error) {
-	if s.opts.NewDevices != nil {
-		return s.opts.NewDevices(s.resolver(), s.dial, s.onKeyMatched)
+func (s *server) buildPorts(deviceName string) (hub.Ports, *sshlink.Links, error) {
+	if s.opts.NewPorts != nil {
+		return s.opts.NewPorts(s.resolver(), s.dial, s.onKeyMatched)
 	}
 	links := s.currentLinks()
 	set, err := host.NewDevicesWithLinks(links)
 	if err != nil {
-		return nil, nil, err
+		return hub.Ports{}, nil, err
 	}
 	set.Device = deviceName
-	return set, links, nil
+	return hub.Ports{Conn: set, Files: set, Local: set}, links, nil
 }
 
 func (s *server) handleCall(r request) {
