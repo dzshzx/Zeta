@@ -135,7 +135,10 @@ func TestFork(t *testing.T) {
 	if x := tookCall(t, c, changed, l, "conv.fork"); x.Str("last") != "a1" {
 		t.Fatalf("分支 %s", x.JSON())
 	}
-	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && any(ch.Conv) != before })
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(c.hub.ForegroundID())
+		return ch != nil && ch.Conv != nil && any(ch.Conv) != before
+	})
 }
 
 // 会话被别处占着时 state 带着那边的样子；handover 请核心把会话接过来。

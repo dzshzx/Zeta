@@ -424,12 +424,13 @@ class HubConversationBridge(
     }
 
     override fun endCurrent() {
+        val convId = convIdOf(hub.current)?.takeIf { it.isNotEmpty() }
         if (!closeCurrentTarget()) {
             closeUnboundCurrent(end = true)
             return
         }
-        submitUrgent { client ->
-            runCatching { client.call("chat.end") }
+        submitControl { client ->
+            runCatching { client.call("chat.end", JsonObject(emptyMap()).onConv(convId)) }
             client.call("close")
         }
     }
@@ -621,12 +622,14 @@ class HubConversationBridge(
     override fun interrupt(conversation: Conversation) {
         submitUrgent { client ->
             awaitPendingOpen(conversation)
-            if (isForeground(conversation)) {
-                client.call("interrupt")
-            } else {
-                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
-                client.call("interrupt", HubConvParams.refParams(convId))
-            }
+            val convId =
+                convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+                    ?: if (isForeground(conversation)) {
+                        null
+                    } else {
+                        ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
+                    }
+            client.call("interrupt", JsonObject(emptyMap()).onConv(convId))
         }
     }
 
@@ -651,8 +654,8 @@ class HubConversationBridge(
     override fun steer(conversation: Conversation) {
         submitUrgent { client ->
             awaitPendingOpen(conversation)
-            val convId = if (isForeground(conversation)) null else convIdOf(conversation)
-            if (!isForeground(conversation) && convId.isNullOrEmpty()) return@submitUrgent
+            val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+            if (convId == null && !isForeground(conversation)) return@submitUrgent
             client.call("composer.steer", JsonObject(emptyMap()).onConv(convId))
         }
     }
@@ -684,12 +687,14 @@ class HubConversationBridge(
         val params = HubConvParams.answerParams(requestId, reply)
         submitUrgent { client ->
             awaitPendingOpen(conversation)
-            if (isForeground(conversation)) {
-                client.call("answer", params)
-            } else {
-                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
-                client.call("answer", params.onConv(convId))
-            }
+            val convId =
+                convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+                    ?: if (isForeground(conversation)) {
+                        null
+                    } else {
+                        ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
+                    }
+            client.call("answer", params.onConv(convId))
         }
     }
 
@@ -1459,14 +1464,14 @@ class HubConversationBridge(
     }
 
     /**
-     * 对 [conversation] 调按对话寻址的方法前定下落点：先等待同对话在途打开完成； 聊天页上的对话（[isForeground]）确保中枢聊天窗打开它，返回
-     * null（由中枢解析为前台）； 别的对话不换走聊天窗，返回它在中枢里的编号（没开着时在后台打开或接回），调用带上 `conv_id`。
+     * 对 [conversation] 调按对话寻址的方法前定下落点：先等待同对话在途打开完成；聊天页上的对话（[isForeground]）确保中枢聊天窗打开它，
+     * 其余对话在后台打开或接回；只要已知中枢编号就显式返回该 `conv_id`，避免切对话并发窗口中空 `conv_id` 串台到新前台。
      */
     private fun chatTarget(client: ZetaHubClient, conversation: Conversation): String? {
         awaitPendingOpen(conversation)
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
-            return null
+            return convIdOf(conversation)?.takeIf { it.isNotEmpty() }
         }
         convIdOf(conversation)
             ?.takeIf { it.isNotEmpty() }
@@ -1486,7 +1491,7 @@ class HubConversationBridge(
     }
 
     private fun optionalConvId(conversation: Conversation): String? =
-        if (isForeground(conversation)) null else convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+        convIdOf(conversation)?.takeIf { it.isNotEmpty() }
 
     private fun JsonObject.onConv(convId: String?): JsonObject =
         if (convId == null) this else JsonObject(this + ("conv_id" to JsonPrimitive(convId)))

@@ -232,15 +232,16 @@ func (c *Core) beginTakeRecalled(origConv *chat.Conversation) (draftKeyOut strin
 	if !c.doOK(func() {
 		m := c.comp()
 		ch := m.sync()
+		if ch == nil || ch.Conv != origConv {
+			return
+		}
 		r := origConv.State().Recalled
 		if r == nil || m.taking || r.UUID == m.took {
 			return
 		}
 		m.taking, m.took = true, r.UUID
 		shouldRun = true
-		if ch != nil && ch.Conv == origConv {
-			draftKeyOut = draftKey(ch, origConv.State())
-		}
+		draftKeyOut = draftKey(ch, origConv.State())
 	}) {
 		return "", false, errClosed
 	}
@@ -320,7 +321,7 @@ func (c *Core) waitComposerSendPrep(ctx context.Context, convID, text string) (c
 			resolvedID = c.hub.ForegroundID()
 		}
 		c.hub.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
-			p, perr := c.prepareComposerSend(ctx, m, resolvedID, text, conv, err)
+			p, perr := c.prepareComposerSend(ctx, m, text, conv, err)
 			sendPrep(p, perr)
 		})
 	}, false)
@@ -344,7 +345,7 @@ func (c *Core) waitComposerSendPrep(ctx context.Context, convID, text string) (c
 	}
 }
 
-func (c *Core) prepareComposerSend(ctx context.Context, m *composer, resolvedID, text string, conv *chat.Conversation, err error) (composerSendPrep, error) {
+func (c *Core) prepareComposerSend(ctx context.Context, m *composer, text string, conv *chat.Conversation, err error) (composerSendPrep, error) {
 	if err != nil {
 		return composerSendPrep{}, err
 	}
@@ -352,14 +353,15 @@ func (c *Core) prepareComposerSend(ctx context.Context, m *composer, resolvedID,
 		return composerSendPrep{}, ctx.Err()
 	}
 	ch := m.sync()
+	// WaitReady 期间前台若已切走对话，m 及其输入栏/附件已属于新对话，不得盗用或清空新对话的输入栏。
 	if ch == nil || ch.Conv != conv {
-		ch = c.hub.Conv(resolvedID)
+		return composerSendPrep{sent: &Sent{Sent: false}}, nil
 	}
-	if cmd := comp.ResolveSettingsCommand(text, false); cmd != "" && ch != nil && ch.Conv != nil {
+	if cmd := comp.ResolveSettingsCommand(text, false); cmd != "" {
 		m.setText("") // 附件留着
 		return composerSendPrep{sent: &Sent{Sent: true, Open: cmd}}, nil
 	}
-	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == nil
+	ready := ch.CwdProblem == nil
 	msg := coreapi.Message{Text: text, Images: m.att.Pictures(), Files: m.att.Entries()}
 	if !comp.CanSend(ready, m.att.Uploading(), text, len(msg.Images), len(msg.Files)) {
 		return composerSendPrep{sent: &Sent{Sent: false}}, nil

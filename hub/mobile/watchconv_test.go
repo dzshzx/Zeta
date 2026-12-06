@@ -92,7 +92,10 @@ func TestBackgroundWatchDelta(t *testing.T) {
 
 	// 换进聊天窗格：条目归 chat（整份），background 不再带它
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "sid-b"})
-	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() == bg.ConvID })
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(c.hub.ForegroundID())
+		return ch != nil && !ch.Opening && c.hub.ForegroundID() == bg.ConvID
+	})
 	dl = call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
 	if dl.State == nil || dl.State.Chat == nil || dl.State.Chat.ConvID != bg.ConvID || len(dl.State.Background) != 0 {
 		t.Fatalf("换进聊天窗格后应由 chat 交、background 不带：%+v", dl)
@@ -107,7 +110,10 @@ func TestBackgroundWatchDelta(t *testing.T) {
 	// 取消订阅：再有变化也不交
 	call[OKReply](t, c, "bg.watch", map[string]any{"conv_ids": []string{}})
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() != bg.ConvID })
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(c.hub.ForegroundID())
+		return ch != nil && !ch.Opening && c.hub.ForegroundID() != bg.ConvID
+	})
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
 	if len(cur.Background) != 0 {
 		t.Fatalf("没订阅时不该有 background：%+v", cur.Background)
@@ -132,7 +138,10 @@ func TestBackgroundWatchAfterLeavingChat(t *testing.T) {
 	d.Chat(id).Push(`{"type":"conv.state","conv":"` + name + `","busy":true}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.Busy() })
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() != first })
+	until(t, c, changed, func() bool {
+		ch := c.hub.Conv(c.hub.ForegroundID())
+		return ch != nil && !ch.Opening && c.hub.ForegroundID() != first
+	})
 	var open bool
 	c.Do(func() { ch := c.hub.Conv(first); open = ch != nil && ch.Conv != nil })
 	if !open {

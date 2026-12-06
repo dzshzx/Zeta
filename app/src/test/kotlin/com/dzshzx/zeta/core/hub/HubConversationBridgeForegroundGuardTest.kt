@@ -408,6 +408,39 @@ class HubConversationBridgeForegroundGuardTest {
         }
     }
 
+    @Test
+    fun foregroundOpsIncludeExplicitConvIdAndEndCurrentOrdersBeforeOpen() {
+        val convA = hub.current
+        bridge.openSession(convA, "local", "s-a", null, "/workspace", "A", Harnesses.CLAUDE)
+        bridge.flush()
+        val convAId = bridge.convIdOf(convA)
+        assertEquals("c-fg-1", convAId)
+
+        bridge.send(convA, "hello", emptyList(), emptyList(), {}) {}
+        bridge.interrupt(convA)
+        bridge.answer(convA, "req-1", com.dzshzx.zeta.core.PermissionReply.Allow)
+        bridge.steer(convA)
+        bridge.flush()
+
+        val calls = recordedCalls()
+        for (method in listOf("chat.send", "interrupt", "answer", "composer.steer")) {
+            val hit = calls.lastOrNull { it.call == method }
+            assertEquals("$method 应显式携带 conv_id", convAId, hit?.convId)
+        }
+
+        // endCurrent 与随后的 openSession 必须同走控制通道单线有序，不得并发乱序误杀新对话。
+        bridge.endCurrent()
+        bridge.openSession(hub.current, "local", "s-b", null, "/workspace", "B", Harnesses.CLAUDE)
+        bridge.flush()
+
+        val afterEnd = recordedCalls().dropWhile { it.call != "chat.end" }
+        assertTrue("应发出 chat.end、close、open 且有序，实际=${afterEnd.map { it.call }}", afterEnd.size >= 3)
+        assertEquals("chat.end", afterEnd[0].call)
+        assertEquals(convAId, afterEnd[0].convId)
+        assertEquals("close", afterEnd[1].call)
+        assertEquals("open", afterEnd[2].call)
+    }
+
     private data class RecordedCall(val call: String, val convId: String?)
 
     private fun recordedCalls(): List<RecordedCall> {
