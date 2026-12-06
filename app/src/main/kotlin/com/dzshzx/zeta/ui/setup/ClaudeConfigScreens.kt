@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DiscardChangesDialog
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -554,14 +555,10 @@ private fun EditorConfirmDialogs(
         onConfirm = onForceSave,
         onDismissRequest = onDismissConflict,
     )
-    ConfirmDialog(
+    DiscardChangesDialog(
         show = confirmLeave,
-        title = Strings.setupClaudeDiscardTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeDiscard(),
-        destructive = true,
-        onConfirm = onLeave,
-        onDismissRequest = onDismissLeave,
+        onDiscard = onLeave,
+        onDismiss = onDismissLeave,
     )
     if (onDelete != null) {
         ConfirmDialog(

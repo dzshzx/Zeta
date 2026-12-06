@@ -11,7 +11,6 @@ import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgyPlugin
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -21,6 +20,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
+import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 
 @Composable
@@ -53,11 +53,13 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
         },
         dialogs = {
             ConfigNoticeDialog(state.notice) { state.notice = null }
-            ConfirmDialog(
+            TextInputDialog(
                 show = showInstall,
                 title = Strings.setupAgyPluginInstall(),
-                summary = null,
+                value = target,
+                onValueChange = { target = it },
                 confirmText = Strings.setupAgyPluginInstall(),
+                label = "plugin-name / path / URL",
                 confirmEnabled = target.isNotBlank() && !installing,
                 onConfirm = {
                     val t = target.trim()
@@ -65,15 +67,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                     state.change(key = InstallPluginKey) { client.installPlugin(t) }
                 },
                 onDismissRequest = { showInstall = false },
-            ) {
-                DialogTextField(
-                    value = target,
-                    onValueChange = { target = it },
-                    title = Strings.setupAgyPluginInstall(),
-                    hint = "plugin-name / path / URL",
-                    enabled = !installing,
-                )
-            }
+            )
             ConfirmDialog(
                 show = removing != null,
                 title = Strings.setupAgyPluginUninstall(),

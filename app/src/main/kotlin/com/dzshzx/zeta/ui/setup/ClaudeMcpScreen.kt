@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -15,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -30,6 +27,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
@@ -39,6 +39,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -384,76 +385,82 @@ private fun AddServerDialog(
             }
         }
     }
-    ConfirmDialog(
+    PageBottomSheet(
         show = visible,
-        title = Strings.setupMcpAdd(),
-        summary = null,
-        confirmText = if (working) Strings.setupMcpAdding() else Strings.setupAdd(),
-        confirmEnabled = !working,
-        onConfirm = confirm,
         onDismissRequest = { if (!working) onDismiss() },
+        title = Strings.setupMcpAdd(),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.commonCancel(),
+                    enabled = !working,
+                    onClick = { if (!working) onDismiss() },
+                ),
+                ButtonBarAction(
+                    if (working) Strings.setupMcpAdding() else Strings.setupAdd(),
+                    enabled = !working,
+                    role = ButtonRole.Primary,
+                    onClick = confirm,
+                ),
+            )
+        },
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            ServerTypeTabs(type = type, enabled = !working, onSelect = { type = it })
+        ServerTypeTabs(type = type, enabled = !working, onSelect = { type = it })
+        DialogTextField(
+            value = name,
+            onValueChange = { name = it },
+            title = Strings.setupMcpName(),
+            hint = Strings.setupMcpNameHint(),
+            enabled = !working,
+            showClearButton = true,
+        )
+        if (type == "stdio") {
             DialogTextField(
-                value = name,
-                onValueChange = { name = it },
-                title = Strings.setupMcpName(),
-                hint = Strings.setupMcpNameHint(),
+                value = command,
+                onValueChange = { command = it },
+                title = Strings.setupMcpTypeCommand(),
+                hint = Strings.setupMcpCommandHint(),
                 enabled = !working,
                 showClearButton = true,
             )
-            if (type == "stdio") {
-                DialogTextField(
-                    value = command,
-                    onValueChange = { command = it },
-                    title = Strings.setupMcpTypeCommand(),
-                    hint = Strings.setupMcpCommandHint(),
-                    enabled = !working,
-                    showClearButton = true,
-                )
-                DialogTextField(
-                    value = args,
-                    onValueChange = { args = it },
-                    title = Strings.setupMcpArgs(),
-                    hint = "-y @modelcontextprotocol/server-everything",
-                    enabled = !working,
-                    showClearButton = true,
-                )
-                DialogTextField(
-                    value = env,
-                    onValueChange = { env = it },
-                    title = Strings.setupMcpEnv(),
-                    hint = "API_KEY=…",
-                    singleLine = false,
-                    minLines = 2,
-                    maxLines = 4,
-                    enabled = !working,
-                )
-            } else {
-                DialogTextField(
-                    value = url,
-                    onValueChange = { url = it },
-                    title = Strings.setupMcpUrl(),
-                    hint = "https://",
-                    enabled = !working,
-                    showClearButton = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                )
-                DialogTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    title = Strings.setupMcpTokenOptional(),
-                    hint = Strings.setupMcpTokenHint(),
-                    enabled = !working,
-                    password = true,
-                )
-            }
-            error?.let { SmallNote(it, error = true) }
+            DialogTextField(
+                value = args,
+                onValueChange = { args = it },
+                title = Strings.setupMcpArgs(),
+                hint = "-y @modelcontextprotocol/server-everything",
+                enabled = !working,
+                showClearButton = true,
+            )
+            DialogTextField(
+                value = env,
+                onValueChange = { env = it },
+                title = Strings.setupMcpEnv(),
+                hint = "API_KEY=…",
+                singleLine = false,
+                minLines = 2,
+                maxLines = 4,
+                enabled = !working,
+            )
+        } else {
+            DialogTextField(
+                value = url,
+                onValueChange = { url = it },
+                title = Strings.setupMcpUrl(),
+                hint = "https://",
+                enabled = !working,
+                showClearButton = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            )
+            DialogTextField(
+                value = token,
+                onValueChange = { token = it },
+                title = Strings.setupMcpTokenOptional(),
+                hint = Strings.setupMcpTokenHint(),
+                enabled = !working,
+                password = true,
+            )
         }
+        error?.let { SmallNote(it, error = true) }
     }
 }
 

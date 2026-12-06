@@ -86,6 +86,12 @@ private fun WheelDialog(
         show = visible,
         onDismissRequest = onDismiss,
         title = title,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(Strings.commonOk(), role = ButtonRole.Primary, onClick = onConfirm),
+            )
+        },
         enableNestedScroll = false,
         scrollable = false,
     ) {
@@ -94,10 +100,6 @@ private fun WheelDialog(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             content = wheels,
-        )
-        ButtonBar(
-            ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-            ButtonBarAction(Strings.commonOk(), role = ButtonRole.Primary, onClick = onConfirm),
         )
     }
 }

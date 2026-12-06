@@ -54,6 +54,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
         if (show) scope.launch { state.refresh() } else state.closeLogin()
     }
     val login = state.login
+    var draft by remember(login?.name, login?.authUrl) { mutableStateOf("") }
     PageBottomSheet(
         show = show,
         onDismissRequest = onDismissRequest,
@@ -74,13 +75,25 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
                     scope.launch { state.refresh() }
                 }
         },
+        bottomBar =
+            login?.let { view ->
+                {
+                    McpLoginBottomBar(
+                        view = view,
+                        draft = draft,
+                        onOpen = { openUrl(uris, view.authUrl) },
+                        onSubmit = { scope.launch { state.submitCallback(draft) } },
+                        onRefresh = { scope.launch { state.finishLogin() } },
+                    )
+                }
+            },
     ) {
         if (login != null)
             McpLoginBody(
                 view = login,
+                draft = draft,
+                onDraftChange = { draft = it },
                 onOpen = { openUrl(uris, login.authUrl) },
-                onSubmit = { url -> scope.launch { state.submitCallback(url) } },
-                onRefresh = { scope.launch { state.finishLogin() } },
             )
         else
             McpListBody(
@@ -218,42 +231,68 @@ private fun statusTone(status: McpServerStatus): StatusTone =
  * 连接器）只说做完回来点刷新。
  */
 @Composable
+private fun McpLoginBottomBar(
+    view: McpLoginView,
+    draft: String,
+    onOpen: () -> Unit,
+    onSubmit: () -> Unit,
+    onRefresh: () -> Unit,
+) {
+    if (view.callbackExpected) {
+        ButtonBar(
+            ButtonBarAction(
+                Strings.chatMcpLoginSubmit(),
+                enabled = draft.isNotBlank(),
+                role = ButtonRole.Primary,
+                busy = view.submitting,
+                onClick = onSubmit,
+            ),
+        )
+    } else {
+        ButtonBar(
+            ButtonBarAction(Strings.chatMcpLoginReopen(), onClick = onOpen),
+            ButtonBarAction(
+                Strings.chatMcpRefresh(),
+                role = ButtonRole.Primary,
+                onClick = onRefresh,
+            ),
+        )
+    }
+}
+
+@Composable
 private fun McpLoginBody(
     view: McpLoginView,
+    draft: String,
+    onDraftChange: (String) -> Unit,
     onOpen: () -> Unit,
-    onSubmit: (String) -> Unit,
-    onRefresh: () -> Unit,
 ) {
     GlassSectionCard {
         Column(
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (view.callbackExpected) CallbackLogin(view, onOpen, onSubmit)
+            if (view.callbackExpected) CallbackLogin(view, draft, onDraftChange, onOpen)
             else {
                 Text(
                     Strings.chatMcpLoginNoCallback(),
                     style = MiuixTheme.textStyles.body2,
                     color = MiuixTheme.colorScheme.onSurface,
                 )
-                ButtonBar(
-                    ButtonBarAction(Strings.chatMcpLoginReopen(), onClick = onOpen),
-                    ButtonBarAction(
-                        Strings.chatMcpRefresh(),
-                        role = ButtonRole.Primary,
-                        onClick = onRefresh,
-                    ),
-                )
             }
         }
     }
 }
 
-/** 要粘回网址的登录：三步说明、两个次按钮、输入框、出错原因和「提交」。 */
+/** 要粘回网址的登录：三步说明、两个次按钮、输入框和出错原因（「提交」在面板固定底栏）。 */
 @Composable
-private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (String) -> Unit) {
+private fun CallbackLogin(
+    view: McpLoginView,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onOpen: () -> Unit,
+) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-    var draft by remember(view.name, view.authUrl) { mutableStateOf("") }
     Steps(
         listOf(
             Strings.chatMcpLoginStep1(),
@@ -270,7 +309,7 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
     DialogTextField(
         value = draft,
         // 一整段网址：显示时可以折行，回车不换行
-        onValueChange = { draft = it.replace("\n", "") },
+        onValueChange = { onDraftChange(it.replace("\n", "")) },
         hint = Strings.chatMcpLoginPaste(),
         enabled = !view.submitting,
         singleLine = false,
@@ -278,16 +317,6 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
         showClearButton = true,
     )
     view.error?.let { SmallNote(it, error = true) }
-    ButtonBar(
-        ButtonBarAction(
-            Strings.chatMcpLoginSubmit(),
-            enabled = draft.isNotBlank(),
-            role = ButtonRole.Primary,
-            busy = view.submitting,
-        ) {
-            onSubmit(draft)
-        },
-    )
 }
 
 /** 编号的几步说明（字和不用粘贴时的那一句说明一样）：编号单占一列，一步折成几行时后面的行和第一行的字对齐（悬挂缩进）。 */

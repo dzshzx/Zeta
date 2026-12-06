@@ -34,6 +34,7 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -44,6 +45,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -552,24 +554,37 @@ private fun RuleEditorDialog(
             saving = false
         }
     }
-    ConfirmDialog(
+    PageBottomSheet(
         show = draft != null,
+        onDismissRequest = { if (!saving) onDismiss() },
         title =
             if (shown?.original == null) Strings.setupToolPermAddRule()
             else Strings.setupToolPermEditRule(),
-        summary = null,
-        confirmText = if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
-        confirmEnabled = !saving,
-        onConfirm = {
-            val current = shown ?: return@ConfirmDialog
-            saving = true
-            error = null
-            onSave(current.copy(behavior = behavior, rule = text.trim())) { problem ->
-                saving = false
-                error = problem
-            }
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.commonCancel(),
+                    enabled = !saving,
+                    onClick = { if (!saving) onDismiss() },
+                ),
+                ButtonBarAction(
+                    if (saving) Strings.setupToolPermSaving() else Strings.setupClaudeSave(),
+                    enabled = !saving,
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        shown?.let { current ->
+                            saving = true
+                            error = null
+                            onSave(current.copy(behavior = behavior, rule = text.trim())) { problem
+                                ->
+                                saving = false
+                                error = problem
+                            }
+                        }
+                    },
+                ),
+            )
         },
-        onDismissRequest = { if (!saving) onDismiss() },
     ) {
         RuleEditorBody(
             behavior = behavior,

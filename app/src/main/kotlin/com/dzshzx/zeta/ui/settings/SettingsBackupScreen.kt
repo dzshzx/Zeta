@@ -4,9 +4,9 @@ import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -14,7 +14,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
@@ -34,10 +33,14 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.writeText
 import com.dzshzx.zeta.ui.components.miuix.ActionRow
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -201,19 +204,9 @@ private fun SettingsBackupDialogs(hub: ConversationHub, state: SettingsBackupSta
         summary = failed?.reason,
         onDismissRequest = { state.review = null },
     )
-    NoticeDialog(
-        show = shown is ImportReview.Ready && shown.plan.changes.isEmpty(),
-        title = Strings.settingsBackupNothingToChange(),
-        summary = null,
-        onDismissRequest = { state.review = null },
-    ) {
-        ready?.let { PlanDetails(it.plan) }
-    }
-    ConfirmDialog(
-        show = shown is ImportReview.Ready && shown.plan.changes.isNotEmpty(),
-        title = Strings.settingsBackupImportConfirm(),
-        summary = null,
-        confirmText = Strings.settingsBackupImportButton(),
+    ImportPlanSheet(
+        show = shown is ImportReview.Ready,
+        plan = ready?.plan,
         onConfirm = {
             val confirmed = state.review as? ImportReview.Ready
             state.review = null
@@ -228,45 +221,87 @@ private fun SettingsBackupDialogs(hub: ConversationHub, state: SettingsBackupSta
                 }
             }
         },
-        onDismissRequest = { state.review = null },
+        onDismiss = { state.review = null },
+    )
+}
+
+/** 导入前的变更清单半屏面板：有变更时提供取消/导入，无变更时只提供关闭。 */
+@Composable
+private fun ImportPlanSheet(
+    show: Boolean,
+    plan: ImportPlan?,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val hasChanges = plan?.changes?.isNotEmpty() == true
+    PageBottomSheet(
+        show = show,
+        onDismissRequest = onDismiss,
+        title =
+            if (hasChanges) Strings.settingsBackupImportConfirm()
+            else Strings.settingsBackupNothingToChange(),
+        bottomBar = {
+            if (hasChanges) {
+                ButtonBar(
+                    ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                    ButtonBarAction(
+                        Strings.settingsBackupImportButton(),
+                        role = ButtonRole.Primary,
+                        onClick = onConfirm,
+                    ),
+                )
+            } else {
+                ButtonBar(
+                    ButtonBarAction(
+                        Strings.commonClose(),
+                        role = ButtonRole.Primary,
+                        onClick = onDismiss,
+                    ),
+                )
+            }
+        },
     ) {
-        ready?.let { PlanDetails(it.plan) }
+        if (plan != null) PlanDetails(plan)
     }
 }
 
-/** 确认框里的清单：会改的（原来 → 备份里的）、跳过的及原因、和当前一样的。 */
+/** 确认面板里的清单：会改的（原来 → 备份里的）、跳过的及原因、和当前一样的。 */
 @Composable
 private fun PlanDetails(plan: ImportPlan) {
     val colors = MiuixTheme.colorScheme
     val body = MiuixTheme.textStyles.body2
-    Column(Modifier.fillMaxWidth()) {
-        if (plan.changes.isNotEmpty()) {
-            DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
-            for (change in plan.changes) {
-                Text(
-                    Strings.settingsBackupChange(change.label, change.from, change.to),
-                    style = body,
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+    val cardPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
+    if (plan.changes.isNotEmpty()) {
+        DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
+        GlassSectionCard(insideMargin = cardPadding) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (change in plan.changes) {
+                    Text(
+                        Strings.settingsBackupChange(change.label, change.from, change.to),
+                        style = body,
+                        color = colors.onBackground,
+                    )
+                }
             }
         }
-        if (plan.skipped.isNotEmpty()) {
-            DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
-            for (item in plan.skipped) {
-                SmallNote(
-                    Strings.settingsBackupSkipReason(item.label, item.reason),
-                    Modifier.padding(top = 4.dp),
-                )
+    }
+    if (plan.skipped.isNotEmpty()) {
+        DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
+        GlassSectionCard(insideMargin = cardPadding) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (item in plan.skipped) {
+                    SmallNote(Strings.settingsBackupSkipReason(item.label, item.reason))
+                }
             }
         }
-        if (plan.unchanged.isNotEmpty()) {
+    }
+    if (plan.unchanged.isNotEmpty()) {
+        GlassSectionCard(insideMargin = cardPadding) {
             SmallNote(
                 Strings.settingsBackupUnchanged(
                     plan.unchanged.size,
                     plan.unchanged.joinToString(Strings.commonListSeparator()),
                 ),
-                Modifier.padding(top = 12.dp),
             )
         }
     }

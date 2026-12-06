@@ -101,6 +101,24 @@ private fun ToolSheet(
         onDismissRequest = {},
         title = Strings.composerAllowTitle(),
         allowDismiss = false,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
+                    onClick = { onReply(request, PermissionReply.Deny(feedback)) },
+                ),
+                ButtonBarAction(
+                    Strings.composerAllow(),
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        onReply(
+                            request,
+                            if (remember) PermissionReply.AllowAlways else PermissionReply.Allow,
+                        )
+                    },
+                ),
+            )
+        },
     ) {
         if (summary != null) DialogSummaryText(summary)
         if (detail.isNotBlank()) MonoBlock(detail)
@@ -117,22 +135,6 @@ private fun ToolSheet(
             }
         }
         SheetTextField(feedback, { feedback = it }, denyHintFor(harness))
-        ButtonBar(
-            ButtonBarAction(
-                if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
-                onClick = { onReply(request, PermissionReply.Deny(feedback)) },
-            ),
-            ButtonBarAction(
-                Strings.composerAllow(),
-                role = ButtonRole.Primary,
-                onClick = {
-                    onReply(
-                        request,
-                        if (remember) PermissionReply.AllowAlways else PermissionReply.Allow,
-                    )
-                },
-            ),
-        )
     }
 }
 
@@ -152,6 +154,20 @@ private fun PlanSheet(
         onDismissRequest = {},
         title = Strings.composerPlanTitle(),
         allowDismiss = false,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.composerPlanKeepRefining(),
+                    enabled = feedback.isNotBlank(),
+                    onClick = { onReply(request, PermissionReply.Deny(feedback)) },
+                ),
+                ButtonBarAction(
+                    Strings.composerApprove(),
+                    role = ButtonRole.Primary,
+                    onClick = { onReply(request, PermissionReply.ApprovePlan(mode)) },
+                ),
+            )
+        },
     ) {
         if (plan.isNotBlank()) {
             val scroll = rememberScrollState()
@@ -181,18 +197,6 @@ private fun PlanSheet(
             )
         }
         SheetTextField(feedback, { feedback = it }, Strings.composerPlanFeedbackHint())
-        ButtonBar(
-            ButtonBarAction(
-                Strings.composerPlanKeepRefining(),
-                enabled = feedback.isNotBlank(),
-                onClick = { onReply(request, PermissionReply.Deny(feedback)) },
-            ),
-            ButtonBarAction(
-                Strings.composerApprove(),
-                role = ButtonRole.Primary,
-                onClick = { onReply(request, PermissionReply.ApprovePlan(mode)) },
-            ),
-        )
     }
 }
 
@@ -259,6 +263,20 @@ private fun QuestionSheet(
         onDismissRequest = {},
         title = Strings.composerQuestionTitle(),
         allowDismiss = false,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.composerSkip(),
+                    onClick = { onReply(request, PermissionReply.Deny(null)) },
+                ),
+                ButtonBarAction(
+                    Strings.composerOk(),
+                    enabled = complete,
+                    role = ButtonRole.Primary,
+                    onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
+                ),
+            )
+        },
     ) {
         single?.question?.let { DialogSummaryText(it) }
         request.questions.forEachIndexed { index, question ->
@@ -270,18 +288,6 @@ private fun QuestionSheet(
             onClick = { onReply(request, PermissionReply.Clarify(answers(), notes())) },
             style = MiuixTheme.textStyles.footnote1,
             modifier = Modifier.padding(vertical = 4.dp),
-        )
-        ButtonBar(
-            ButtonBarAction(
-                Strings.composerSkip(),
-                onClick = { onReply(request, PermissionReply.Deny(null)) },
-            ),
-            ButtonBarAction(
-                Strings.composerOk(),
-                enabled = complete,
-                role = ButtonRole.Primary,
-                onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
-            ),
         )
     }
 }

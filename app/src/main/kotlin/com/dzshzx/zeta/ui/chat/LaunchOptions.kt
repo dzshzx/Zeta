@@ -18,10 +18,14 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -108,27 +112,23 @@ internal fun LaunchDialog(
             sandbox = initialSandbox
         }
     }
-    ConfirmDialog(
+    PageBottomSheet(
         show = open,
-        title = Strings.composerClaudeLaunchTitle(Harnesses.title(harness)),
-        summary = null,
-        confirmText = Strings.commonSave(),
-        onConfirm = {
-            val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            onSave(agent.trim(), dirs, sandbox)
-        },
         onDismissRequest = onDismiss,
-        options =
-            if (sandboxable) {
-                {
-                    DialogOptionRow(
-                        title = Strings.setupAgySandbox(),
-                        checked = sandbox,
-                        onCheckedChange = { sandbox = it },
-                        kind = DialogOptionKind.Switch,
-                    )
-                }
-            } else null,
+        title = Strings.composerClaudeLaunchTitle(Harnesses.title(harness)),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(
+                    Strings.commonSave(),
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
+                        onSave(agent.trim(), dirs, sandbox)
+                    },
+                ),
+            )
+        },
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -156,6 +156,16 @@ internal fun LaunchDialog(
                 minLines = 2,
                 maxLines = 6,
             )
+        }
+        if (sandboxable) {
+            GlassSectionCard {
+                DialogOptionRow(
+                    title = Strings.setupAgySandbox(),
+                    checked = sandbox,
+                    onCheckedChange = { sandbox = it },
+                    kind = DialogOptionKind.Switch,
+                )
+            }
         }
     }
 }

@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
@@ -17,7 +15,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteDirPickerMode
@@ -29,8 +26,12 @@ import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
+import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -38,6 +39,7 @@ import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
@@ -263,39 +265,43 @@ private fun TypeAddressDialog(
 ) {
     val target = RemoteHosts.targetFor(draft, via)
     val viaDebian = via == RemoteHost.Via.Debian
-    ConfirmDialog(
+    val summary =
+        when {
+            viaDebian -> Strings.setupRemoteTypeViaDebian(RemoteHosts.DEBIAN_TARGET_HINT)
+            keyReady -> Strings.setupRemoteTypeDirect(RemoteHosts.DIRECT_TARGET_HINT)
+            else -> Strings.setupRemoteNoKey()
+        }
+    PageBottomSheet(
         show = show,
-        title = Strings.setupRemoteTypeAddress(),
-        summary =
-            when {
-                viaDebian -> Strings.setupRemoteTypeViaDebian(RemoteHosts.DEBIAN_TARGET_HINT)
-                keyReady -> Strings.setupRemoteTypeDirect(RemoteHosts.DIRECT_TARGET_HINT)
-                else -> Strings.setupRemoteNoKey()
-            },
-        confirmText = Strings.setupRemoteConnectAndAdd(),
-        confirmEnabled = target != null && idle && (viaDebian || keyReady),
-        onConfirm = { onConfirm(target) },
         onDismissRequest = onDismiss,
+        title = Strings.setupRemoteTypeAddress(),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(
+                    Strings.setupRemoteConnectAndAdd(),
+                    enabled = target != null && idle && (viaDebian || keyReady),
+                    role = ButtonRole.Primary,
+                    onClick = { onConfirm(target) },
+                ),
+            )
+        },
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            if (debian) {
-                SegmentedTabs(
-                    tabs = Vias.map { it.label },
-                    selectedIndex = Vias.indexOf(via),
-                    onSelect = { index -> Vias.getOrNull(index)?.let(onViaChange) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-            DialogTextField(
-                value = draft,
-                onValueChange = onDraftChange,
-                hint = if (viaDebian) Strings.setupRemoteAddressHintAlias() else "user@example.com",
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        DialogSummaryText(summary)
+        if (debian) {
+            SegmentedTabs(
+                tabs = Vias.map { it.label },
+                selectedIndex = Vias.indexOf(via),
+                onSelect = { index -> Vias.getOrNull(index)?.let(onViaChange) },
+                modifier = Modifier.fillMaxWidth(),
             )
         }
+        DialogTextField(
+            value = draft,
+            onValueChange = onDraftChange,
+            hint = if (viaDebian) Strings.setupRemoteAddressHintAlias() else "user@example.com",
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+        )
     }
 }
 
