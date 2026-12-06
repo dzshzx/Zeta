@@ -25,6 +25,7 @@ func init() {
 				delete(c.bgShown, id)
 			}
 		}
+		c.hub.SetBackgroundWatching(len(c.bgWatch) > 0)
 		return ok, nil
 	})
 }

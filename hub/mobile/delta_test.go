@@ -256,3 +256,301 @@ func TestStateAndDeltaMixedDoNotLoseItems(t *testing.T) {
 		t.Fatalf("只用 state 时不该每次整份：%+v", again.Chat.Items)
 	}
 }
+
+// TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes 验证：
+// 1. 流式增量 state.delta 省略未变化的 Commands/Composer/RawUsage/Tasks/Todos/Artifacts/Swarm/Prompts/RawQueued，字节数大幅下降；
+// 2. 仅 last_activity 变化时不重发整块 Chat；
+// 3. 大字段从非空变为空时显式下发 [] / null，ApplyDelta 与 state.snapshot 完全一致；
+// 4. conv.items 的 append 增量经 hub/chat 合并并透传到 state.delta。
+func TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	waitHarnessesFetched(t, c, changed, id)
+	waitModelCatalogReady(t, c, changed)
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+
+	// 注入贴近手机真机大小的 80 条斜杠命令（~65 KB）+ tasks/todos/artifacts/prompts/usage/queued
+	l := d.Chat(id)
+	var cmds []map[string]string
+	desc := strings.Repeat("详细说明文字用于模拟真实技能与斜杠命令体积，包含用法与触发条件。", 25)
+	for i := range 80 {
+		cmds = append(cmds, map[string]string{
+			"name":         fmt.Sprintf("skill-%02d", i),
+			"description":  desc,
+			"argumentHint": "[参数]",
+		})
+	}
+	l.Push(string(mustJSON(map[string]any{
+		"type":          "conv.state",
+		"conv":          "w1",
+		"busy":          true,
+		"process":       true,
+		"commands":      cmds,
+		"tasks":         []map[string]any{{"id": "t1", "kind": "bash", "description": "build", "state": "running"}},
+		"todos":         []map[string]any{{"key": "k1", "content": "优化增量", "status": "in_progress"}},
+		"artifacts":     []map[string]any{{"name": "plan.md", "kind": "markdown", "group": "document", "size": 120}},
+		"prompts":       []map[string]any{{"request_id": "p1", "kind": "permission", "tool_name": "Bash"}},
+		"queued":        []map[string]any{{"uuid": "q1", "text": "排队消息", "images": []any{}, "files": []string{}}},
+		"last_activity": 1700000001000,
+		"usage": map[string]any{
+			"context_tokens": 80000,
+			"context_window": 200000,
+			"model":          "claude-opus-4-6",
+			"total":          map[string]int{"input": 1000, "output": 500, "total": 1500},
+			"level":          "normal",
+		},
+	})))
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"开头","streaming":true}]}`)
+	c.Do(func() {})
+
+	// 首轮变化会带上完整 commands 等字段；记录旧版整块 Chat 序列化体积作对照基线
+	rawFirst := c.Call("state.delta", mustJSON(map[string]any{"since": cur.Seq}))
+	fullChatDeltaBytes := len(rawFirst)
+	var dFirst StateDelta
+	if err := json.Unmarshal(rawFirst, &dFirst); err != nil {
+		t.Fatal(err)
+	}
+	cur = ApplyDelta(cur, dFirst)
+	if len(cur.Chat.Commands) != 80 {
+		t.Fatalf("commands 应有 80 条，得到 %d", len(cur.Chat.Commands))
+	}
+
+	// 仅 last_activity 变化：不重发 chat（返回空 delta）
+	l.Push(`{"type":"conv.state","conv":"w1","last_activity":1700000002000}`)
+	c.Do(func() {})
+	rawActivityOnly := c.Call("state.delta", mustJSON(map[string]any{"since": cur.Seq}))
+	var actObj map[string]any
+	_ = json.Unmarshal(rawActivityOnly, &actObj)
+	if _, hasChat := actObj["chat"]; hasChat {
+		t.Fatalf("仅 last_activity 变化不应重发 chat：%d B", len(rawActivityOnly))
+	}
+	var actDelta StateDelta
+	_ = json.Unmarshal(rawActivityOnly, &actDelta)
+	cur = ApplyDelta(cur, actDelta)
+
+	// 流式连续 append 5 次，验证 state.delta 省略全部 9 个未变大字段且合并后与 snapshot 一致
+	totalDeltaBytes := 0
+	for i := range 5 {
+		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"第%d段文字内容"}}`, i))
+		c.Do(func() {})
+		raw := c.Call("state.delta", mustJSON(map[string]any{"since": cur.Seq}))
+		totalDeltaBytes += len(raw)
+
+		var outer map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &outer); err != nil {
+			t.Fatal(err)
+		}
+		var chatKeys map[string]json.RawMessage
+		if err := json.Unmarshal(outer["chat"], &chatKeys); err != nil {
+			t.Fatalf("delta 缺少 chat：%s", raw)
+		}
+		for _, omitted := range []string{"commands", "composer", "raw_usage", "tasks", "todos", "artifacts", "swarm", "prompts", "raw_queued"} {
+			if _, present := chatKeys[omitted]; present {
+				t.Fatalf("未变化的大字段 %q 不应出现在流式 state.delta 中", omitted)
+			}
+		}
+		var dStream StateDelta
+		if err := json.Unmarshal(raw, &dStream); err != nil {
+			t.Fatal(err)
+		}
+		cur = ApplyDelta(cur, dStream)
+	}
+
+	avgDeltaBytes := totalDeltaBytes / 5
+	t.Logf("流式增量 state.delta 体积对比：整块 Chat 增量(旧版口径)=%d B，优化后单次流式增量均值=%d B（下降 %.2f%%）",
+		fullChatDeltaBytes, avgDeltaBytes, float64(fullChatDeltaBytes-avgDeltaBytes)*100/float64(fullChatDeltaBytes))
+	if avgDeltaBytes*20 >= fullChatDeltaBytes {
+		t.Fatalf("流式增量体积降幅不够：fullChat=%d B, avgDelta=%d B", fullChatDeltaBytes, avgDeltaBytes)
+	}
+	if cur.Chat.Items[0].Items[0].Text != "开头第0段文字内容第1段文字内容第2段文字内容第3段文字内容第4段文字内容" {
+		t.Fatalf("append 合并文本不对：%q", cur.Chat.Items[0].Items[0].Text)
+	}
+
+	// 清空大字段时，增量 JSON 必须显式输出 []，且 ApplyDelta 后与 snapshot 完全一致
+	l.Push(string(mustJSON(map[string]any{
+		"type":      "conv.state",
+		"conv":      "w1",
+		"commands":  []any{},
+		"tasks":     []any{},
+		"todos":     []any{},
+		"artifacts": []any{},
+		"prompts":   []any{},
+		"queued":    []any{},
+	})))
+	c.Do(func() {})
+	rawClear := c.Call("state.delta", mustJSON(map[string]any{"since": cur.Seq}))
+	var clearOuter map[string]json.RawMessage
+	_ = json.Unmarshal(rawClear, &clearOuter)
+	var clearChat map[string]json.RawMessage
+	_ = json.Unmarshal(clearOuter["chat"], &clearChat)
+	for _, cleared := range []string{"commands", "tasks", "todos", "artifacts", "prompts", "raw_queued"} {
+		if string(clearChat[cleared]) != "[]" {
+			t.Fatalf("清空字段 %q 应显式下发 []，实际 %s", cleared, clearChat[cleared])
+		}
+	}
+	var dClear StateDelta
+	if err := json.Unmarshal(rawClear, &dClear); err != nil {
+		t.Fatal(err)
+	}
+	cur = ApplyDelta(cur, dClear)
+	snap := call[State](t, c, "state.snapshot", nil)
+	if !reflect.DeepEqual(cur, snap) {
+		t.Fatalf("清空并应用增量后与 snapshot 不一致：\napplied=%s\nsnapshot=%s", mustJSON(cur), mustJSON(snap))
+	}
+}
+
+// TestStateDeltaExplicitClearWhenAllLargeFieldsChange 验证即使同一增量里全部 9 个大字段同时变化（omit == 0），
+// 被清空的 commands、raw_usage、raw_queued 仍显式输出 [] / null，不会被 omitempty 吞掉。
+func TestStateDeltaExplicitClearWhenAllLargeFieldsChange(t *testing.T) {
+	ch := Chat{
+		ConvID:    "r1/w1",
+		Backend:   "r1",
+		delta:     true,
+		omit:      0,
+		Commands:  nil,
+		RawUsage:  nil,
+		RawQueued: nil,
+	}
+	raw, err := json.Marshal(ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		t.Fatal(err)
+	}
+	if string(obj["commands"]) != "[]" {
+		t.Fatalf("omit==0 时清空 commands 应显式输出 []，实际 %q", obj["commands"])
+	}
+	if string(obj["raw_usage"]) != "null" {
+		t.Fatalf("omit==0 时清空 raw_usage 应显式输出 null，实际 %q", obj["raw_usage"])
+	}
+	if string(obj["raw_queued"]) != "[]" {
+		t.Fatalf("omit==0 时清空 raw_queued 应显式输出 []，实际 %q", obj["raw_queued"])
+	}
+}
+
+// TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch 验证退后台（away=true）且无 bg.watch 时，
+// 流式 conv.items 不会高频唤醒 changed；关键变化（prompts、turnFinished/busy 翻转）、切回前台或有 bg.watch 时立即唤醒。
+func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	waitHarnessesFetched(t, c, changed, id)
+	waitModelCatalogReady(t, c, changed)
+	l := d.Chat(id)
+	l.Push(`{"type":"conv.state","conv":"w1","busy":true,"process":true}`)
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}`)
+	c.Do(func() {})
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+
+	// 退后台（无 bg.watch）
+	call[OKReply](t, c, "away", map[string]any{"away": true})
+	for len(changed) > 0 {
+		<-changed
+	}
+
+	// 推送 5 次流式文本追加 + last_activity：不应触发 changed 唤醒
+	for i := range 5 {
+		l.Push(fmt.Sprintf(`{"type":"conv.state","conv":"w1","last_activity":%d}`, 1700000010000+i*1000))
+		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"%d"}}`, i))
+	}
+	// 用 reading 同步确保核心 goroutine 已消化完前面所有 post（reading 本身是 quiet，不触发 changed）
+	_ = call[State](t, c, "state.snapshot", nil)
+	// 重新建立 delta 基准后再推 3 次流式
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	for len(changed) > 0 {
+		<-changed
+	}
+	for i := range 3 {
+		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"+%d"}}`, i))
+	}
+	// 等待队列消化：使用 reading 方法不会触发 changed
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+		t.Fatal("退后台且无 bg.watch 时，纯流式 conv.items 不应唤醒 changed")
+	default:
+	}
+
+	// 等待确认到达（prompts 从 0 -> 1）：必须立即唤醒 changed
+	l.Push(`{"type":"conv.state","conv":"w1","prompts":[{"request_id":"req1","kind":"permission","tool_name":"Bash"}]}`)
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("退后台时等待确认到来必须立即唤醒 changed")
+	}
+	dPrompt := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	if dPrompt.Full || dPrompt.Chat == nil || len(dPrompt.Chat.Prompts) != 1 {
+		t.Fatalf("应增量拿到 prompts 与攒下的流式追加：%+v", dPrompt)
+	}
+	cur = ApplyDelta(cur, dPrompt)
+	if !strings.HasSuffix(cur.Chat.Items[0].Items[0].Text, "+0+1+2") {
+		t.Fatalf("攒下的流式追加应合并完整：%q", cur.Chat.Items[0].Items[0].Text)
+	}
+
+	// 退后台期间切换工具步骤或 status 变化必须立即唤醒 changed（刷新超级岛/通知栏进度）
+	for len(changed) > 0 {
+		<-changed
+	}
+	l.Push(`{"type":"conv.items","conv":"w1","at":1,"remove":0,"items":[{"kind":"work","id":"w:t1","steps":[{"kind":"tool","id":"t1","name":"Bash","status":"running"}]}]}`)
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("退后台时新工具步骤到来必须立即唤醒 changed")
+	}
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+
+	for len(changed) > 0 {
+		<-changed
+	}
+	l.Push(`{"type":"conv.state","conv":"w1","status":"正在压缩"}`)
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("退后台时 status 变化必须立即唤醒 changed")
+	}
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+
+	// 再推流式被抑制，切回前台（away=false）后立即唤醒并一次拉齐
+	for len(changed) > 0 {
+		<-changed
+	}
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}`)
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+		t.Fatal("退后台流式追加不应唤醒 changed")
+	default:
+	}
+	call[OKReply](t, c, "away", map[string]any{"away": false})
+	select {
+	case <-changed:
+	default:
+		t.Fatal("切回前台必须立即唤醒 changed")
+	}
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+	if !strings.HasSuffix(cur.Chat.Items[0].Items[0].Text, "尾") {
+		t.Fatalf("切回前台后应拿到后台攒下的文本：%q", cur.Chat.Items[0].Items[0].Text)
+	}
+
+	// 有 bg.watch 时退后台不抑制 changed
+	call[OKReply](t, c, "bg.watch", map[string]any{"conv_ids": []string{"other/1"}})
+	call[OKReply](t, c, "away", map[string]any{"away": true})
+	for len(changed) > 0 {
+		<-changed
+	}
+	l.Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[],"append":{"id":"a1","text":"!"}}`)
+	_ = call[Prompts](t, c, "prompts", nil)
+	select {
+	case <-changed:
+	default:
+		t.Fatal("存在 bg.watch 观看者时，退后台不应抑制 changed")
+	}
+}

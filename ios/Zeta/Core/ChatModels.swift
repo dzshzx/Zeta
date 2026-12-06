@@ -14,13 +14,13 @@ struct Item: Decodable, Sendable, Identifiable {
 
     let kind: Kind
     let id: String
-    let text: String
+    var text: String
     let images: [ChatImage]?
     let files: [String]?
     let peer: String?
     let streaming: Bool?
     let error: Bool?
-    let steps: [Step]?
+    var steps: [Step]?
     /// 这一轮能改写、重新生成、删除、还原代码（rewindable），能分支（forkable）；操作挂在哪一项下面（roundLast）。
     let rewindable: Bool?
     let forkable: Bool?
@@ -37,6 +37,23 @@ struct Item: Decodable, Sendable, Identifiable {
         return steps.map {
             ([$0.text, $0.name, $0.title ?? ""] + ($0.input?.texts ?? []) + [$0.result]).joined(separator: "\n")
         }.joined(separator: "\n")
+    }
+
+    /// 套上单条流式文本/思考追加增量；条目编号、种类或思考步骤不匹配时返回 nil。
+    func appending(_ append: ItemAppend) -> Item? {
+        guard id == append.id else { return nil }
+        var copy = self
+        if let stepID = append.stepID, !stepID.isEmpty {
+            guard kind == .work, var list = copy.steps,
+                  let idx = list.lastIndex(where: { $0.id == stepID }),
+                  list[idx].kind == "thinking" else { return nil }
+            list[idx].text += append.text
+            copy.steps = list
+            return copy
+        }
+        guard kind == .answer || kind == .thought else { return nil }
+        copy.text += append.text
+        return copy
     }
 }
 
@@ -95,7 +112,7 @@ struct ChatImage: Decodable, Sendable, Hashable {
 struct Step: Decodable, Sendable, Identifiable {
     let kind: String
     let id: String
-    let text: String
+    var text: String
     let running: Bool
     let seconds: Int?
     let name: String

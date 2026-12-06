@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -90,7 +91,15 @@ type messageView struct {
 	Files  []string `json:"files"`
 }
 
-// itemsMsg 是 conv.items：Full 时 Items 是整份，否则从 At 起去掉 Remove 项、换成 Items。
+// itemAppend 是单条流式文本/思考的追加增量：把下标 At 的条目（核对 ID）的 Text 追加 Text；
+// StepID 非空时追加到该工作组对应思考步骤的 Text。
+type itemAppend struct {
+	ID     string `json:"id"`
+	StepID string `json:"step_id,omitempty"`
+	Text   string `json:"text"`
+}
+
+// itemsMsg 是 conv.items：Full 时 Items 是整份，Append 非空时是单条文本追加，否则从 At 起去掉 Remove 项、换成 Items。
 type itemsMsg struct {
 	Type   string             `json:"type"`
 	Conv   string             `json:"conv"`
@@ -98,18 +107,87 @@ type itemsMsg struct {
 	At     int                `json:"at"`
 	Remove int                `json:"remove"`
 	Items  []*transcript.Item `json:"items"`
+	Append *itemAppend        `json:"append,omitempty"`
 }
 
-// publishedItems 记着上次推出去的条目（哪一项、改到第几次），下次只推变了的那一段。
+type publishedSnap struct {
+	rev        int
+	appendRev  int
+	kind       transcript.Kind
+	id         string
+	text       string
+	stepsLen   int
+	lastStep   *transcript.Step
+	lastStepID string
+	lastText   string
+}
+
+func snapOf(it *transcript.Item) publishedSnap {
+	s := publishedSnap{
+		rev:       it.Rev(),
+		appendRev: it.AppendRev(),
+		kind:      it.Kind,
+		id:        it.ID,
+		text:      it.Text,
+		stepsLen:  len(it.Steps),
+	}
+	if n := len(it.Steps); n > 0 {
+		last := it.Steps[n-1]
+		s.lastStep = last
+		s.lastStepID = last.ID
+		s.lastText = last.Text
+	}
+	return s
+}
+
+func tryItemAppend(idx int, prev publishedSnap, it *transcript.Item) *itemsMsg {
+	revDelta := it.Rev() - prev.rev
+	if revDelta <= 0 || revDelta != it.AppendRev()-prev.appendRev {
+		return nil
+	}
+	if it.Kind != prev.kind || it.ID != prev.id {
+		return nil
+	}
+	switch it.Kind {
+	case transcript.KindAnswer, transcript.KindThought:
+		if len(it.Text) <= len(prev.text) || !strings.HasPrefix(it.Text, prev.text) {
+			return nil
+		}
+		return &itemsMsg{
+			At:     idx,
+			Items:  []*transcript.Item{},
+			Append: &itemAppend{ID: it.ID, Text: it.Text[len(prev.text):]},
+		}
+	case transcript.KindWork:
+		if len(it.Steps) != prev.stepsLen || len(it.Steps) == 0 {
+			return nil
+		}
+		last := it.Steps[len(it.Steps)-1]
+		if last != prev.lastStep || last.Kind != transcript.StepThinking || last.ID != prev.lastStepID {
+			return nil
+		}
+		if len(last.Text) <= len(prev.lastText) || !strings.HasPrefix(last.Text, prev.lastText) {
+			return nil
+		}
+		return &itemsMsg{
+			At:     idx,
+			Items:  []*transcript.Item{},
+			Append: &itemAppend{ID: it.ID, StepID: last.ID, Text: last.Text[len(prev.lastText):]},
+		}
+	}
+	return nil
+}
+
+// publishedItems 记着上次推出去的条目（哪一项、改到第几次与文本快照），下次只推变了的那一段或流式追加增量。
 type publishedItems struct {
 	items []*transcript.Item
-	revs  []int
+	snaps []publishedSnap
 }
 
 // delta 是从上次推出去的到 now 的一次替换：前后都没变的部分不动，中间这段换掉。没变时为 nil。
-// 流式回答时变的是最后一两项；往前接更早的一页时是在开头插入。
-func (p *publishedItems) delta(now []*transcript.Item) *itemsMsg {
-	same := func(i, j int) bool { return now[i] == p.items[j] && now[i].Rev() == p.revs[j] }
+// 当本次变更完全等价于单条条目的纯流式文本追加时，第二个返回值给出极小的追加增量，供声明了 item_append 的客户端使用。
+func (p *publishedItems) delta(now []*transcript.Item) (splice, appendOnly *itemsMsg) {
+	same := func(i, j int) bool { return now[i] == p.items[j] && now[i].Rev() == p.snaps[j].rev }
 	head := 0
 	for head < len(now) && head < len(p.items) && same(head, head) {
 		head++
@@ -119,15 +197,20 @@ func (p *publishedItems) delta(now []*transcript.Item) *itemsMsg {
 		tail++
 	}
 	if head == len(now) && head == len(p.items) {
-		return nil
+		return nil, nil
 	}
-	d := &itemsMsg{At: head, Remove: len(p.items) - head - tail, Items: nonNilSlice(now[head : len(now)-tail])}
+	remove := len(p.items) - head - tail
+	changed := now[head : len(now)-tail]
+	if remove == 1 && len(changed) == 1 && changed[0] == p.items[head] {
+		appendOnly = tryItemAppend(head, p.snaps[head], changed[0])
+	}
+	d := &itemsMsg{At: head, Remove: remove, Items: nonNilSlice(changed)}
 	p.items = append(p.items[:0], now...)
-	p.revs = p.revs[:0]
+	p.snaps = p.snaps[:0]
 	for _, it := range now {
-		p.revs = append(p.revs, it.Rev())
+		p.snaps = append(p.snaps, snapOf(it))
 	}
-	return d
+	return d, appendOnly
 }
 
 // usageView 是用量快照：Claude Code 报了上下文窗口就记进这台主机学到的那份（别的对话、下次进程还没报时用）。

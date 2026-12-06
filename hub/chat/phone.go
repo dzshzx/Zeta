@@ -77,6 +77,20 @@ func (c *Conversation) SetPhone(ctx context.Context, opts OpenOptions) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) })
 }
 
+// SetAway 通知核心该对话的持有者当前是否不在前台观看（经 conv.options 下发，重连时沿用）。值未变化时跳过发送。
+func (c *Conversation) SetAway(ctx context.Context, away bool) error {
+	c.mu.Lock()
+	if c.spec.Options.Away == away {
+		c.mu.Unlock()
+		return nil
+	}
+	o := MergeOptions(c.spec.Options, OpenOptions{Phone: c.spec.Phone, MCPConfig: c.spec.MCPConfig})
+	o.Away = away
+	c.spec.Options.Away = away
+	c.mu.Unlock()
+	return c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) })
+}
+
 // MCPReply 回送手机工具的执行结果或错误（对应 conv.mcp 的 request_id）。
 func (c *Conversation) MCPReply(ctx context.Context, requestID string, response json.RawMessage) error {
 	if len(bytes.TrimSpace(response)) == 0 {

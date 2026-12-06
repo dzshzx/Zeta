@@ -133,6 +133,10 @@ func (a *Page) Sync() {
 	for _, ch := range u.Items {
 		if ch.Full {
 			p.list.SetItems(ch.Items)
+		} else if ch.Append != nil {
+			if p.list.Append(ch.At, *ch.Append) != nil {
+				p.list.SetItems(c.Conv.Items()) // 对不上了（不该发生）：整份重来
+			}
 		} else if p.list.Splice(ch.At, ch.Remove, ch.Items) != nil {
 			p.list.SetItems(c.Conv.Items()) // 对不上了（不该发生）：整份重来
 		}

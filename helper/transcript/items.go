@@ -49,11 +49,16 @@ type Item struct {
 
 	Steps []*Step `json:"steps,omitempty"` // work
 
-	rev int
+	rev       int
+	appendRev int
 }
 
 // Rev 是这一项改过几次：归约器每改一次加一，推送时据此只送变了的项。
 func (it *Item) Rev() int { return it.rev }
+
+// AppendRev 是这一项经纯流式文本追加（回答、中间说明、折叠思考）改过几次；
+// 两次发布间 Rev 与 AppendRev 增量一致时，说明没有任何其他字段或步骤被改过。
+func (it *Item) AppendRev() int { return it.appendRev }
 
 // Round 是用户消息所在这一轮能做什么（Item 的 Rewindable、Forkable、RoundLast）。
 type Round struct {

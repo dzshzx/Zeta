@@ -22,7 +22,11 @@ import (
 
 // publishDelay：托管进程的输出攒多久推一次。流式回答时每推一次客户端就要重排一次版，
 // 回答的字由客户端的逐字显现平滑带出来，合并得粗一点看不出来；远程主机上也省流量。
-const publishDelay = 100 * time.Millisecond
+// 所有持有者都不在前台观看（options.away）时放宽到 awayPublishDelay，降低移动网络射频唤醒。
+const (
+	publishDelay     = 100 * time.Millisecond
+	awayPublishDelay = 2 * time.Second
+)
 
 // Send 把一条消息发给一个客户端（编号由核心定）。要在调用时就编成 JSON：消息里的条目之后还会在对话的 goroutine 里改。
 type Send func(client int, msg any)
@@ -151,6 +155,10 @@ type Options struct {
 	Desk bool `json:"desk"`
 	// ImageRefs：推给这个客户端的条目里实时收到的图只带 key、不带原文，要看时用 conv.image 取（images.go）
 	ImageRefs bool `json:"image_refs"`
+	// ItemAppend：推给这个客户端的 conv.items 对流式增长的文本/思考只发追加增量（append）
+	ItemAppend bool `json:"item_append"`
+	// Away：这个客户端当前不在前台观看对话；全部持有者都 Away 时放宽流式推送间隔并暂停落盘实时用量轮询
+	Away bool `json:"away"`
 }
 
 // Spec 是打开一个对话时给的。
@@ -244,12 +252,38 @@ func (c *Conversation) close() {
 	<-c.done
 }
 
+// allHoldersAway 报告是否有持有者且全部持有者当前都不在前台观看。
+func (c *Conversation) allHoldersAway() bool {
+	if len(c.holders) == 0 {
+		return false
+	}
+	for client := range c.holders {
+		if !c.options[client].Away {
+			return false
+		}
+	}
+	return true
+}
+
 // changed 记下有变化，稍后合成一次推出去。
 func (c *Conversation) changed() {
 	c.dirty = true
 	if c.flushTimer == nil {
-		c.flushTimer = time.AfterFunc(publishDelay, func() { c.do(c.flush) })
+		delay := publishDelay
+		if c.allHoldersAway() {
+			delay = awayPublishDelay
+		}
+		c.flushTimer = time.AfterFunc(delay, func() { c.do(c.flush) })
 	}
+}
+
+// changedUrgent 记下关键状态变化（如等待用户确认）：前台照常攒批，后台全 away 时立刻推出不延迟。
+func (c *Conversation) changedUrgent() {
+	if c.allHoldersAway() {
+		c.flush()
+		return
+	}
+	c.changed()
 }
 
 // flush 把攒下的变化推出去：先状态、再条目。忙闲先记进对话表再推：客户端看到回答就可能马上发 sessions.delete，
@@ -267,9 +301,12 @@ func (c *Conversation) flush() {
 		fields["type"] = raw("conv.state")
 		c.broadcast(func(name string) any { fields["conv"] = raw(name); return fields }, false)
 	}
-	if d := c.published.delta(c.r.Items); d != nil {
+	if d, ap := c.published.delta(c.r.Items); d != nil {
 		d.Type = "conv.items"
-		c.broadcastItems(d)
+		if ap != nil {
+			ap.Type = "conv.items"
+		}
+		c.broadcastItems(d, ap)
 	}
 }
 
@@ -301,18 +338,25 @@ func (c *Conversation) broadcast(msg func(name string) any, phoneOnly bool) {
 	}
 }
 
-// broadcastItems 把条目的一次变化 d 发给拿着这个对话的各个客户端：声明了 image_refs 的收到去掉实时图片原文的那份（只做一次）。
-func (c *Conversation) broadcastItems(d *itemsMsg) {
+// broadcastItems 把条目的一次变化 d 发给拿着这个对话的各个客户端：
+// 声明了 item_append 且这次是纯文本追加（ap != nil）时发 ap；否则声明了 image_refs 的收到去掉实时图片原文的那份（只做一次）。
+func (c *Conversation) broadcastItems(d, ap *itemsMsg) {
 	var lean *itemsMsg
 	for client, name := range c.holders {
-		msg := d
-		if c.options[client].ImageRefs {
+		opts := c.options[client]
+		var msg *itemsMsg
+		switch {
+		case ap != nil && opts.ItemAppend:
+			msg = ap
+		case opts.ImageRefs:
 			if lean == nil {
 				copied := *d
 				copied.Items = withoutImageData(d.Items)
 				lean = &copied
 			}
 			msg = lean
+		default:
+			msg = d
 		}
 		msg.Conv = name
 		c.send(client, msg)

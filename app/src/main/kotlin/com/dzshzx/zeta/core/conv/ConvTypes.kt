@@ -1,8 +1,12 @@
 package com.dzshzx.zeta.core.conv
 
 import androidx.compose.runtime.Immutable
+import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.WorkItem
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
@@ -30,22 +34,55 @@ data class ConvView(
     val problem: String? = null,
 )
 
-/** 条目的一次变化：[full] 时 [items] 是整份，否则从 [at] 起去掉 [remove] 项、换成 [items]。 */
+/** 单条流式文本/思考的追加增量（`conv.items` 的 `append`）：[stepId] 为空时追加到条目正文，否则追加到工作组对应思考步骤。 */
+internal data class ItemAppend(val id: String, val stepId: String = "", val text: String)
+
+/** 条目的一次变化：[full] 时 [items] 是整份，[append] 非空时为单条文本追加，否则从 [at] 起去掉 [remove] 项、换成 [items]。 */
 internal class ItemsChange(
     val full: Boolean,
     val at: Int,
     val remove: Int,
     val items: List<ChatItem>,
+    val append: ItemAppend? = null,
 ) {
-    /** 套到 [list] 上；不是整份又越界时是 null。 */
+    /** 套到 [list] 上；不是整份又越界或不匹配时是 null。 */
     fun applyTo(list: List<ChatItem>): List<ChatItem>? {
         if (full) return items
+        if (append != null) return applyAppendTo(list, append)
         if (at < 0 || remove < 0 || at + remove > list.size) return null
         return buildList(list.size - remove + items.size) {
             addAll(list.subList(0, at))
             addAll(items)
             addAll(list.subList(at + remove, list.size))
         }
+    }
+
+    private fun applyAppendTo(list: List<ChatItem>, ap: ItemAppend): List<ChatItem>? {
+        if (at !in list.indices) return null
+        val target = list[at]
+        if (target.id != ap.id) return null
+        val updated = appendItem(target, ap) ?: return null
+        return buildList(list.size) {
+            addAll(list.subList(0, at))
+            add(updated)
+            addAll(list.subList(at + 1, list.size))
+        }
+    }
+
+    private fun appendItem(target: ChatItem, ap: ItemAppend): ChatItem? {
+        if (ap.stepId.isEmpty()) {
+            return when (target) {
+                is AnswerItem -> target.copy(text = target.text + ap.text)
+                is ThoughtItem -> target.copy(text = target.text + ap.text)
+                else -> null
+            }
+        }
+        val work = target as? WorkItem ?: return null
+        val idx = work.steps.indexOfLast { it.id == ap.stepId }
+        val step = work.steps.getOrNull(idx) as? ThinkingStep ?: return null
+        val updatedSteps = work.steps.toMutableList()
+        updatedSteps[idx] = step.copy(text = step.text + ap.text)
+        return work.copy(steps = updatedSteps)
     }
 }
 

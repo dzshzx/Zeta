@@ -184,8 +184,15 @@ func (h *Hub) SetDefaultHarness(backend, harness string) error {
 // 自动压缩的环境变量只给工具描述里有自动压缩的工具）。远程主机在那边 tmux 里开窗口（Desk），手机本机 Debian 不开。
 func (h *Hub) options(backend, harness string) coreapi.Options {
 	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
-	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB
-	o := coreapi.Options{AutoTitle: d.AutoTitle(), Desk: backend != settings.Local, ImageRefs: true}
+	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB；
+	// 声明 item_append 接收流式文本追加增量，避免长回答/思考反复重发全文。
+	o := coreapi.Options{
+		AutoTitle:  d.AutoTitle(),
+		Desk:       backend != settings.Local,
+		ImageRefs:  true,
+		ItemAppend: true,
+		Away:       h.effectiveAway(),
+	}
 	o.Env, o.CompactPercent = d.CompactEnv(h.Harness(backend, harness).Caps.AutoCompact)
 	return chat.MergeOptions(o, h.phoneCfg)
 }

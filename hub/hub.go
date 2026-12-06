@@ -102,6 +102,7 @@ type Hub struct {
 	hasEventHandler atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
 	trackRunning    bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
 	away            atomic.Bool                   // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
+	bgWatching      bool                          // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 	bg              map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
 	opening         []*openingConv                // 正在进行 conv.open 的在途请求（open.go）
 	forking         []*forkingConv                // 正在进行 conv.fork 的在途请求（fork.go）

@@ -69,12 +69,13 @@ type Update struct {
 	Turns []Turn
 }
 
-// ItemsChange 是条目的一次变化（conv.items）：Full 时 Items 是整份，否则从 At 起去掉 Remove 项、换成 Items。
+// ItemsChange 是条目的一次变化（conv.items）：Full 时 Items 是整份，Append 非空时是单条流式文本追加，否则从 At 起去掉 Remove 项、换成 Items。
 type ItemsChange struct {
-	Full   bool         `json:"full"`
-	At     int          `json:"at"`
-	Remove int          `json:"remove"`
-	Items  []items.Item `json:"items"`
+	Full   bool          `json:"full"`
+	At     int           `json:"at"`
+	Remove int           `json:"remove"`
+	Items  []items.Item  `json:"items"`
+	Append *items.Append `json:"append,omitempty"`
 }
 
 // Turn 是 conv.turn：一轮的起止，界面据此提醒（比如回答完了而窗口不在前台时发通知）。
@@ -378,6 +379,28 @@ func (c *Conversation) applyItems(line []byte) bool {
 		c.pending.Items = []ItemsChange{msg}
 		return true
 	}
+	if msg.Append != nil {
+		next, err := items.ApplyAppend(c.items, msg.At, *msg.Append)
+		if err != nil {
+			log.Printf("chat: %s：%v，重新打开", c.name, err)
+			go c.resync()
+			return false
+		}
+		c.items = next
+		c.state.hasItems = len(c.items) > 0
+		if n := len(c.pending.Items); n > 0 {
+			last := &c.pending.Items[n-1]
+			if !last.Full && last.Append != nil && last.At == msg.At &&
+				last.Append.ID == msg.Append.ID && last.Append.StepID == msg.Append.StepID {
+				merged := *last.Append
+				merged.Text += msg.Append.Text
+				last.Append = &merged
+				return true
+			}
+		}
+		c.pending.Items = append(c.pending.Items, msg)
+		return true
+	}
 	next, err := items.Splice(c.items, msg.At, msg.Remove, msg.Items)
 	if err != nil {
 		// 和核心那份对不上了（不该发生）：重新打开，核心再推一份整份的
@@ -425,6 +448,49 @@ func (c *Conversation) State() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.state
+}
+
+// Connected 报告连接是否在且核心那边这个对话正开着。可以在任何 goroutine 里调。
+func (c *Conversation) Connected() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.connected
+}
+
+// StepSig 是对话末尾条目与工作组末尾步骤的轻量只读签名（不含流式正文 Text，零分配），
+// 供退后台推送节流在忽略纯流式吐字的同时，及时感知工具步骤与条目切换。
+type StepSig struct {
+	ItemCount  int
+	LastKind   items.Kind
+	LastID     string
+	StepCount  int
+	StepID     string
+	StepKind   items.StepKind
+	StepName   string
+	StepStatus items.ToolStatus
+	StepRun    bool
+}
+
+// StepSignature 返回对话当前末尾条目与步骤的轻量签名（可在任意 goroutine 调用）。
+func (c *Conversation) StepSignature() StepSig {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.items)
+	if n == 0 {
+		return StepSig{}
+	}
+	last := c.items[n-1]
+	sig := StepSig{ItemCount: n, LastKind: last.Kind, LastID: last.ID}
+	if last.Kind == items.Work && len(last.Steps) > 0 {
+		st := last.Steps[len(last.Steps)-1]
+		sig.StepCount = len(last.Steps)
+		sig.StepID = st.ID
+		sig.StepKind = st.Kind
+		sig.StepName = st.Name
+		sig.StepStatus = st.Status
+		sig.StepRun = st.Running()
+	}
+	return sig
 }
 
 // changed 叫醒在 Wait 的：推送带来了变化。

@@ -293,8 +293,18 @@ var asks = map[string]askSpec{
 var handlers = map[string]func(c *Conversation, client int, r request) (any, error){
 	"conv.options": func(c *Conversation, client int, r request) (any, error) {
 		if r.Options != nil {
+			wasAway := c.allHoldersAway()
 			c.options[client] = *r.Options
 			c.failPendingMCP()
+			c.syncLiveUsagePoll()
+			if wasAway && !c.allHoldersAway() {
+				if c.dirty {
+					c.flush()
+				}
+				if _, ok := c.liveUsagePollInterval(); ok {
+					c.refreshLiveUsage()
+				}
+			}
 		}
 		return nil, nil
 	},
@@ -480,6 +490,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		c.unwatchTaskOutputs(client)
 		c.unwatchSwarm(client)
 		c.syncSwarmPoll()
+		c.syncLiveUsagePoll()
 		return nil, nil
 	})
 }

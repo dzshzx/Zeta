@@ -30,6 +30,9 @@ func (c *Conversation) liveUsagePollInterval() (time.Duration, bool) {
 	if c.session == "" || c.tool().LiveUsage == nil {
 		return 0, false
 	}
+	if c.allHoldersAway() {
+		return 0, false
+	}
 	if !c.busy && c.backgroundTasks == 0 && c.swarmWorkingCount() == 0 {
 		return 0, false
 	}

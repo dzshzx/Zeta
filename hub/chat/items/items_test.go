@@ -207,3 +207,45 @@ func TestRounds(t *testing.T) {
 		t.Fatalf("第二轮：%+v", u)
 	}
 }
+
+func TestApplyAppend(t *testing.T) {
+	list := []Item{
+		{Kind: User, ID: "u1", Text: "hi"},
+		{Kind: Answer, ID: "a1", Text: "你好", Streaming: true},
+		{Kind: Thought, ID: "t1", Text: "先看", Streaming: true},
+		{Kind: Work, ID: "w1", Steps: []Step{
+			{Kind: Tool, ID: "tool1", Name: "Bash", Status: ToolSuccess, Result: "ok"},
+			{Kind: Thinking, ID: "th1", Text: "步骤一", Thinking: true},
+		}},
+	}
+	got, err := ApplyAppend(list, 1, Append{ID: "a1", Text: "，世界"})
+	if err != nil || got[1].Text != "你好，世界" || list[1].Text != "你好" {
+		t.Fatalf("回答追加失败：got=%+v orig=%q err=%v", got, list[1].Text, err)
+	}
+	got, err = ApplyAppend(got, 2, Append{ID: "t1", Text: "代码"})
+	if err != nil || got[2].Text != "先看代码" {
+		t.Fatalf("中间说明追加失败：got=%+v err=%v", got, err)
+	}
+	got, err = ApplyAppend(got, 3, Append{ID: "w1", StepID: "th1", Text: "→步骤二"})
+	if err != nil || got[3].Steps[1].Text != "步骤一→步骤二" || list[3].Steps[1].Text != "步骤一" {
+		t.Fatalf("工作组思考追加失败：got=%+v orig=%q err=%v", got, list[3].Steps[1].Text, err)
+	}
+	// 越界、ID 不匹配、种类不对、找不到思考步骤均返回错误
+	bad := []struct {
+		at int
+		ap Append
+	}{
+		{-1, Append{ID: "a1", Text: "x"}},
+		{9, Append{ID: "a1", Text: "x"}},
+		{1, Append{ID: "wrong", Text: "x"}},
+		{0, Append{ID: "u1", Text: "x"}},
+		{1, Append{ID: "a1", StepID: "th1", Text: "x"}},
+		{3, Append{ID: "w1", StepID: "tool1", Text: "x"}},
+		{3, Append{ID: "w1", StepID: "missing", Text: "x"}},
+	}
+	for _, tc := range bad {
+		if _, err := ApplyAppend(list, tc.at, tc.ap); err == nil {
+			t.Errorf("预期失败却成功：at=%d ap=%+v", tc.at, tc.ap)
+		}
+	}
+}

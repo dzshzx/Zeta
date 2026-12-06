@@ -48,6 +48,10 @@ type Options struct {
 	Desk bool `json:"desk,omitempty"`
 	// ImageRefs：推来的条目里实时收到的图只带 key、不带原文，要看时用 ConvImage 取。
 	ImageRefs bool `json:"image_refs,omitempty"`
+	// ItemAppend：推来的 conv.items 对流式增长的文本/思考只发追加增量（append），避免重发整条全文。
+	ItemAppend bool `json:"item_append,omitempty"`
+	// Away：这个客户端当前不在前台观看对话；所有持有者都 Away 时，核心放宽流式推送间隔并暂停落盘实时用量轮询。
+	Away bool `json:"away,omitempty"`
 }
 
 // Outgoing 是要发的一条消息（conv.send；conv.rewrite、conv.restore_code 带的新消息只看 Text、Images、Files）。

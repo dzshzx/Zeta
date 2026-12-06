@@ -111,12 +111,41 @@ type Core struct {
 	// 订阅着的后台对话（watchconv.go，也只在核心的 goroutine 上读写）：编号排好序；各自上次交了条目的是哪个对话，换了或还没交过时整份重发。
 	bgWatch []string
 	bgShown map[string]*chat.Conversation
+
+	// 退后台推送节流：hub.Away() 且无 bgWatch 时，非关键流式推送（conv.items 正文追加、last_activity、live_usage）
+	// 不唤醒界面；关键状态变化、工具步骤变化、关键事件、客户端主动请求或切回前台时立即推送。
+	awayUrgent atomic.Bool
+	awaySnap   awaySummary
 }
 
 // job 是排给核心 goroutine 的一件事；quiet 的（界面自己来取状态）跑完不算有变化，不然界面每取一次就又被叫来取一次。
+// urgent 为真表示由客户端主动发起的调用（Do / onLoop），退后台时也立即通知界面；后台异步推送（post）为假。
 type job struct {
-	run   func()
-	quiet bool
+	run    func()
+	quiet  bool
+	urgent bool
+}
+
+// awaySummary 是退后台节流时用于判断关键状态与当前步骤是否变化的零分配轻量快照。
+type awaySummary struct {
+	hasChat      bool
+	conv         *chat.Conversation
+	backend      string
+	opening      bool
+	connected    bool
+	busy         bool
+	blocked      bool
+	rewinding    bool
+	status       string
+	statusCode   string
+	step         chat.StepSig
+	hasProblem   bool
+	prompts      int
+	runningTasks int
+	swarmWorking int
+	hasFailed    bool
+	sideAlerts   int
+	sideFailed   bool
 }
 
 type probed struct {
@@ -329,17 +358,69 @@ func (c *Core) loop() {
 				break
 			}
 			changed := false
+			urgent := false
 			for _, j := range batch {
 				sshlink.RunSafe("mobile.loop", j.run)
 				if !j.quiet {
 					c.seq.Add(1)
 					changed = true
+					if j.urgent {
+						urgent = true
+					}
 				}
 			}
 			if changed {
-				sshlink.RunSafe("mobile.changed", c.changed)
+				c.maybeNotifyChanged(urgent)
 			}
 		}
+	}
+}
+
+func (c *Core) awaySummary() awaySummary {
+	s := awaySummary{
+		hasFailed:  c.problem != "",
+		sideAlerts: len(c.sidebar.alerts),
+		sideFailed: c.sidebar.failed != "",
+	}
+	ch := c.hub.Chat()
+	if ch == nil {
+		return s
+	}
+	s.hasChat = true
+	s.conv = ch.Conv
+	s.backend = ch.Backend
+	s.opening = ch.Opening
+	s.hasProblem = ch.Problem != nil || ch.CwdProblem != nil || c.hub.ChatLinkProblem() != ""
+	if ch.Conv != nil {
+		st := ch.Conv.State()
+		s.connected = ch.Conv.Connected()
+		s.busy = ch.Conv.Busy()
+		s.blocked = st.Blocked
+		s.rewinding = st.Rewinding
+		s.status = st.Status
+		s.statusCode = st.StatusCode
+		s.step = ch.Conv.StepSignature()
+		s.prompts = len(st.Prompts)
+		s.runningTasks = st.RunningTasks()
+		if st.Swarm != nil {
+			s.swarmWorking = st.Swarm.WorkingCount
+		}
+	}
+	return s
+}
+
+func (c *Core) maybeNotifyChanged(urgent bool) {
+	snap := c.awaySummary()
+	if !c.hub.Away() || len(c.bgWatch) > 0 {
+		c.awaySnap = snap
+		c.awayUrgent.Store(false)
+		sshlink.RunSafe("mobile.changed", c.changed)
+		return
+	}
+	if urgent || c.awayUrgent.Swap(false) || snap != c.awaySnap {
+		c.awaySnap = snap
+		sshlink.RunSafe("mobile.changed", c.changed)
+		return
 	}
 }
 
@@ -368,7 +449,7 @@ func (c *Core) waitRan(f func(), quiet bool) (ran bool, panicked any) {
 			close(done)
 		}()
 		f()
-	}, quiet: quiet}) {
+	}, quiet: quiet, urgent: !quiet}) {
 		return false, nil
 	}
 	<-done
@@ -522,8 +603,16 @@ func init() {
 		c.baseline = nil
 		return c.state(), nil
 	})
-	reading("state.snapshot", func(c *Core, _ none) (any, error) { return c.stateSnapshot(), nil })
-	reading("state.delta", func(c *Core, p deltaParams) (any, error) { return c.stateDelta(p.Since), nil })
+	reading("state.snapshot", func(c *Core, _ none) (any, error) {
+		st := c.stateSnapshot()
+		c.awaySnap = c.awaySummary()
+		return st, nil
+	})
+	reading("state.delta", func(c *Core, p deltaParams) (any, error) {
+		d := c.stateDelta(p.Since)
+		c.awaySnap = c.awaySummary()
+		return d, nil
+	})
 	onLoop("resync", func(c *Core, _ none) (any, error) {
 		c.forgetShown() // 下一次 state 整份交条目
 		c.resynced = true
