@@ -211,6 +211,7 @@ type subagentRead struct {
 	nextOffset int64
 	line       int64
 	full       bool
+	reset      bool // 无法按偏移续读而整份重读（如压缩记录增大后从头解压）
 }
 
 // readJSONLSubagentChunk 从普通 .jsonl 文件按字节偏移增量读取整行块。
@@ -297,6 +298,7 @@ func readSubagent(e *env, req conv.SubagentRequest, chunk int) (conv.SubagentRes
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
+	reset = reset || read.reset
 	rawEvents, next := rec.subagentEvents(read.data, read.line)
 	skipped := max(0, len(rawEvents)-maxEvents)
 	events := rawEvents[skipped:]
