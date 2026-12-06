@@ -302,6 +302,13 @@ object Strings {
     fun chatSignIn(tool: String): String = catalog.say("chatSignIn", mapOf("tool" to tool))
 
     /**
+     * 「登录账号」
+     *
+     * 新对话空白页未登录提示下方的紧凑登录按钮。
+     */
+    fun chatSignInShort(): String = catalog.say("chatSignInShort")
+
+    /**
      * 「工作目录」
      *
      * 新对话空白页改工作目录的对话框标题。

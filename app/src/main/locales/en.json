@@ -42,6 +42,7 @@
   "chatEmptyGreeting": "How can I help?",
   "chatNotSignedIn": "{tool} isn't signed in here yet",
   "chatSignIn": "Sign in to {tool}",
+  "chatSignInShort": "Sign in",
   "chatCwdTitle": "Working directory",
   "chatCwdLocal": "The directory in Debian this conversation works in",
   "chatCwdRemote": "The directory on “{device}” this conversation works in",

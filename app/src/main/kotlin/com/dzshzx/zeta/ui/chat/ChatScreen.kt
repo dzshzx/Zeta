@@ -111,6 +111,7 @@ import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ClearGlassActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -1430,6 +1431,7 @@ private fun AgentModelPill(
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
     belowAnchor: Boolean = false,
+    glass: Boolean = com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar.current,
 ) {
     val harness = conversation.harness
     val modelName = conversation.shownModelName
@@ -1444,6 +1446,7 @@ private fun AgentModelPill(
             onClick = openMenu,
             leadIcon = leadIcon,
             showIndication = false,
+            glass = glass,
         )
     }
 }
@@ -1613,83 +1616,85 @@ private fun EmptyState(
     val colors = MiuixTheme.colorScheme
     var editingCwd by remember { mutableStateOf(false) }
     var cwdDraft by remember { mutableStateOf(cwd) }
+    val emptyBackdrop = rememberPageBackdrop()
     // 键盘弹出后地方不够时内容照原样排、能上下滚，不让 Column 把下面的登录提示压扁；地方够时在上下留白之间居中
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .heightIn(min = maxHeight)
-                    .padding(contentPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                text = Strings.chatEmptyGreeting(),
-                style = MiuixTheme.textStyles.title2,
-                color = colors.onBackground,
-            )
-            Spacer(Modifier.height(16.dp))
-            AgentModelPill(
-                conversation = conversation,
-                leadIcon = ZetaIcons.Sparkle,
-                modifier = Modifier.padding(bottom = 10.dp),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+        // 底层仅录纯底板供空白页内透明液态玻璃胶囊采样，避免与外层 ChatScreen 的 pageBlurSource 自采样
+        Box(Modifier.fillMaxSize().pageBlurSource(emptyBackdrop).background(baseSurfaceColor()))
+        PageBlurHost(emptyBackdrop) {
+            Column(
                 modifier =
-                    Modifier.clip(CircleShape)
-                        .clickable {
-                            if (conversation.backend == Backends.LOCAL) {
-                                cwdDraft = cwd
-                                editingCwd = true
-                            } else {
-                                onPickRemoteCwd()
-                            }
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .heightIn(min = maxHeight)
+                        .padding(contentPadding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
             ) {
-                Icon(
-                    ZetaIcons.FolderOpen,
-                    contentDescription = null,
-                    modifier = Modifier.size(13.dp),
-                    tint = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.width(5.dp))
                 Text(
-                    text = cwd,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.StartEllipsis,
-                    modifier = Modifier.widthIn(max = 248.dp),
+                    text = Strings.chatEmptyGreeting(),
+                    style = MiuixTheme.textStyles.title2,
+                    color = colors.onBackground,
                 )
-                Spacer(Modifier.width(4.dp))
-                Icon(
-                    MiuixSymbolIcons.Edit,
-                    contentDescription = null,
-                    modifier = Modifier.size(12.dp),
-                    tint = colors.onSurfaceVariantSummary,
+                Spacer(Modifier.height(16.dp))
+                AgentModelPill(
+                    conversation = conversation,
+                    leadIcon = ZetaIcons.Sparkle,
+                    glass = true,
+                    modifier = Modifier.padding(bottom = 10.dp),
                 )
-            }
-            // 还没登录时发什么都只会报错，先把人领去登录
-            if (needsLogin) {
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                )
-                Spacer(Modifier.height(14.dp))
-                ButtonBar(
-                    ButtonBarAction(
-                        Strings.chatSignIn(Harnesses.shortTitle(conversation.harness)),
-                        role = ButtonRole.Primary,
-                    ) {
-                        onLogin(conversation.harness)
-                    },
-                    modifier = Modifier.widthIn(max = 260.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier =
+                        Modifier.clip(CircleShape)
+                            .clickable {
+                                if (conversation.backend == Backends.LOCAL) {
+                                    cwdDraft = cwd
+                                    editingCwd = true
+                                } else {
+                                    onPickRemoteCwd()
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        ZetaIcons.FolderOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(13.dp),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = cwd,
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                        overflow = TextOverflow.StartEllipsis,
+                        modifier = Modifier.widthIn(max = 248.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        MiuixSymbolIcons.Edit,
+                        contentDescription = null,
+                        modifier = Modifier.size(12.dp),
+                        tint = colors.onSurfaceVariantSummary,
+                    )
+                }
+                // 还没登录时发什么都只会报错，先把人领去登录
+                if (needsLogin) {
+                    Spacer(Modifier.height(18.dp))
+                    Text(
+                        text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onSurfaceVariantSummary,
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    ClearGlassActionPill(
+                        text = Strings.chatSignInShort(),
+                        accent = true,
+                        onClick = { onLogin(conversation.harness) },
+                    )
+                }
             }
         }
     }
