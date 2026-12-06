@@ -21,8 +21,8 @@
 |---|---|---|---|---|---|---|
 | 1 | **已定稿** | 收口三引擎账号槽位、中转与额度缓存为深度 `accounts` 模块 | `Strong`（`local-substitutable`） | `helper/accounts/`（合并删除 `agyacct/`、`codexacct/`）、`helper/harness.go` | `agyacct` 与 `codexacct` 逐行克隆状态机、中转与额度缓存，已在 `codexacct` 出现 4 处真实分叉缺陷且未接 `accountGate` | 已补登记至排队区 |
 | 2 | **已定稿** | 深化 `bridgekit` 为 `agybridge` 与 `codexbridge` 共用的协议桥接内核 | `Strong`（`ports & adapters`） | `helper/bridgekit/`、`helper/agybridge/`、`helper/codexbridge/` | 双向 JSON-RPC stdio 传输、`turnStream`、入站消息/提示骨架双份维护，`codexbridge` 漏掉进程组强杀与超时 | 直接消化排队「拆分 `agybridge/bridge.go`」并协同「合并重复测试辅助」 |
-| 3 | 待探讨 | 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝 | `Strong`（`local-substitutable`） | `helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`coreapi/system.go` | Claude 存储混在 1.17 万行根包、6 处绕缝硬编码三引擎，三家 store 经无类型 `[]map[string]any` 二次转译 | 对应延后「存储页」「`helper/` 迁 `internal/`」及排队 Codex 子代理 |
-| 4 | 待探讨 | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
+| 3 | **已定稿** | 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝 | `Strong`（`local-substitutable`） | `helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`coreapi/system.go` | Claude 存储混在 1.2 万行根包、6 处绕缝硬编码三引擎，三家 store 经无类型 `[]map[string]any` 二次转译 | 对应延后「存储页」「`helper/` 迁 `internal/`」及排队 Codex 子代理 |
+| 4 | **已定稿** | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
 | 5 | **已定稿** | 收拢 `hub` 五套分裂活跃对话状态表，统一前后台寻址、并发与错误回传 | `Strong`（`in-process`） | `hub/`、`hub/mobile/`、`windows/internal/ui/chatpage/`、`app/.../core/hub/`、`ios/Zeta/Core/` | `chat`/`bg`/`opening`/`forking`/`convs` 五表分裂导致遍历漏项，`inChat` 在异步吞错与同步阻塞间语义撕裂 | 直接消化排队「断线重连发消息丢失与失败回传」，并前置 `#6` / `#8` |
 | 6 | **已定稿** | 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像 | `Strong`（`in-process`） | `hub/chat/conv.go`、`hub/mobile/`、`app/.../core/`、`ios/Zeta/` | `state()` 夹带破坏性消费与草稿切换副作用，大字段增量和退后台节流手工镜像 7 遍 | 直接消化排队「前后台统一推送通道」「下发 `needsDebian`」 |
 | 7 | **已定稿** | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层，另背负 1,100 行低频 Debian 多候选私钥试探旁路 | 直接消化排队「本机目录拆开保存」，前置「两步 TOFU」并在 L74 落地时退掉 Debian 多候选试探 |
@@ -30,10 +30,10 @@
 | 9 | **已定稿** | 按重心三层归位配置语义、本地状态与 `"core"` 透传契约（深化 `helper/claudecfg` 与 `hub/claudecfg`） | `Strong`（`ports & adapters`） | `helper/claudecfg/`、`hub/claudecfg/`、`hub/mobile/`、三端配置页 | MCP 校验、权限单飞与摘要、CLI 文案与 AgySettings 补丁在三端重复漂移，超时表三处硬编码；但把 6 个简单增删改查硬包进中枢会造出 7 层浅壳 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
 | 10 | **已定稿** | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片）下沉进 `hub/chat` 与远端核心 | `Strong`（`in-process`） | `hub/chat/`、`helper/transcript/` 及三端聊天/任务视图 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）三端重复抄写；对话内查找与 MCP 面板查实后明确不下沉 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
 | 11 | **已定稿** | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
-| 12 | 待探讨 | 为 Android `PhoneTools` 屏幕自动化引入 `ScreenRuntime` 接缝，解耦全局单例并打通接口级测试 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/root/浏览器单例，单测只能测外抽纯函数碎片，真实盲点重读与切屏编排无法在 JVM 上经接口测试 | 协同先核实「虚拟屏偶发超时」与延后「拆出 Gradle 子模块」 |
-| 13 | 待探讨 | 下沉 `hub.Devices` 18 方法宽接口至传输接缝，瘦身 `hub/host` 浅透传与 `hubtest` 假核心 | `Worth exploring`（`ports & adapters`） | `hub/hub.go`、`hub/host/`、`hub/connect.go`、`hub/hubtest/` | 宽接口混装 5 类职责导致 iOS 空实现、`hub/host` 浅转发与 ~940 行 `hubtest` 高层假核心漂移 | 协同排队「录音防漂移」与「合并重复测试辅助」，排在 `#7` 后 |
+| 12 | **已定稿** | 为 Android `PhoneTools` 引入极窄 3 接缝（后台屏句柄 / root 与时钟 / 观察钩子），消除测试专用重载与真机耦合 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/虚拟屏/root 单例与硬编码 `sleep`，迫使生产代码开 4-lambda 测试重载且单测需起 `FakeCore`；拒绝包装全套 Android SDK | 协同先核实「虚拟屏回退测试屏」与延后「拆出 Gradle 子模块」 |
+| 13 | **已定稿** | 将 `hub.Devices` 18 方法宽接口按平台能力拆为 3 个内聚端口，瘦身 `hub/host` 与 `hubtest` 假核心 | `Worth exploring`（`ports & adapters`） | `hub/hub.go`、`hub/host/`、`hub/connect.go`、`hub/hubtest/` | 宽接口混装 5 类职责导致 iOS 空实现、`hub/host` 浅转发与 ~940 行 `hubtest` 高层假核心漂移 | 协同排队「录音防漂移」与「合并重复测试辅助」，排在 `#7` 后 |
 | 14 | **已定稿** | 重整 `helper/claudecfg` 权限接缝并把模式映射与 `host.Tracker` 工具分类收归 `harnessdef` 单一来源 | `Worth exploring`（`local-substitutable`） | `helper/claudecfg/`、`helper/codexbridge/modes.go`、`helper/host/tracker.go`、`helper/harnessdef/`、三端模式菜单 | `codexSpec` 借壳 `agyPermissionsView` 架空 Codex 工具表，Codex 硬套 Claude 5 档模式致读写口径分叉，`host.Tracker` 漏 Codex 工具 | 已补登记至排队区（分两步推进） |
-| 15 | 待探讨 | 收口 Android `ChatScreen`/`SessionPane` 与 Windows `chatpage` 中与渲染纠缠的界面流转状态 | `Worth exploring`（`in-process`） | `ChatScreen.kt`、`SessionPane.kt`、`MessageActions.kt`、`windows/.../chatpage/` | 顶层渲染函数平铺 7–9 个布尔态、20 参透传与 11 回调壳，`SessionPane.kt` 逼近 2,000 行上限 | 排在 `#8` / `#10` 之后 |
+| 15 | **已定稿** | 将 Android `ChatScreen`/`SessionPane` 互斥流转态收口为密封状态值，并在 `#8`/`#10` 后整理 `chatpage` | `Worth exploring`（`in-process`） | `ChatScreen.kt`、`SessionPane.kt`、`MessageActions.kt`、`windows/.../chatpage/` | 顶层渲染函数平铺 7–9 个布尔态、20 参透传，`ChatScreen`/`SessionPane` 逼近 detekt 2,000 行上限 | 严格排在 `#8` / `#10` 之后执行，避免返工 |
 
 ---
 
@@ -394,3 +394,109 @@
 #### 4. 二阶效应与衔接
 - **与 `#14`、`#8` 协同**：在 `#14` 第 1 步拆清 `helper/claudecfg` 31 字段 `harnessSpec` 之后推进本项的远端语义下沉；Android 侧删除重复超时表、MCP 解析、权限单飞与 AgySettings diff 后，`HubConfigBridge.kt` 同步减重，与 `#8` 互为助力。
 - **已知体验权衡**：将 MCP 复杂语法校验迁至远端后，高延迟 SSH 下提交格式错误需一次网络往返才弹出提示（名称/命令判空仍留在本地即时响应），换取三端 100% 一致的解析规则与 4 层而非 7 层的长期维护路径。
+
+---
+
+### #12 为 Android `PhoneTools` 引入极窄 3 接缝，消除测试专用重载并收口编排单测
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` 及对应 `app/src/test/.../phone/` 单测。
+- **本次明确不动**：
+  - 不做包罗万象、1:1 包装全部 Android SDK（`Bitmap`、`AccessibilityNodeInfo`、`Path`、`PowerManager`、`AudioFocusGuard`）的重型 `ScreenRuntime` 大接口（`PhoneTools` 仅 Android 一套生产实现，全套 SDK 包装壳会带来 400–600 行浅层样板）；
+  - `BrowserGate` 因提示文案与生命周期独立，继续与 `ControlGate` 分离，不合并；
+  - 澎湃系统/无障碍延迟/虚拟屏 `su` 超时等真实 OS 行为继续留在模拟器与真机验收，不幻想用 JVM 假实现替代。
+
+#### 2. 现状根因与不改代价
+- `PhoneTools` 8 个文件（约 2,000 行）直调 `ZetaAccessibilityService.instance`、`VirtualScreen.create`、`rootShell`、硬编码 `Thread.sleep(1500)` 与主线程 `Handler`，导致为了写单测被迫在生产代码 `AgentDisplaySlot.kt:74` 开了 4-lambda 测试专用重载，`PhoneToolsInputTest` 只能测 3 个外抽字符串拼装函数，`PhoneCallInFlightTest` 要靠 Robolectric + `Fixtures.readyHub` + `FakeCore` 起整套对话才能测一个在途计数。
+- 不补极窄接缝，后续每次往 JVM 搬编排单测或拆分 `phone/` 内部 Gradle 子模块（`TODO.md` 延后区）都要继续往生产代码里打测试补丁。
+
+#### 3. 定稿架构形状（极窄 3 接缝）
+1. **后台屏句柄接口 `AgentDisplay` + 工厂**：仅暴露 `displayId`/`width`/`height`/`alive`/`asleep`/`wake`/`sleep`/`close` 与 `onGone` 回调；`VirtualScreen` 直接实现该接口，**彻底删除 `AgentDisplaySlot.kt:74` 的 4-lambda 测试专用重载**。
+2. **命令执行、时钟与主线程派发注入**：复用现有 `RootExec` 签名注入 `root` 执行、`sleep`/时钟与主线程投递（默认指向真实 `rootShell`、`Thread.sleep` 与 `MainLooper`），测试中零真实 `su`、零 1.5 秒硬等、免起 `FakeCore`。
+3. **读屏/手势极窄观察钩子**：在 `PhoneToolsObserve` / `PhoneToolsDispatch` 边界留出极窄可替换接口，把 4 条核心编排不变量收进毫秒级 JVM 单测：
+   - 用户手动操作后台屏后，下一条盲操作（`tap`/`swipe`/`type_text`/`press_key`）必须跳过、作废旧编号并交回新画面，而 `screen`/`open_app` 不跳过；
+   - 同回复内连续动作锁定同一份 `seen` 编号，直至 `onReply` 换新消息号才切到 `latest`；
+   - 后台屏意外消失后保持 `onAgentDisplay = true` 并报失屏说明，绝不静默退回主屏误点；
+   - `AgentDisplaySlot` 休眠/唤醒/超上限淘汰/销毁竞态，以及测试模式下 `open_app` 失败不回退到测试屏（协同 `TODO.md` L44）。
+
+#### 4. 二阶效应与衔接
+- 改动量控制在百来行接缝注入，不引入单实现 SDK 包装税，且直接把 `phone/` 与 `core/` 的测试耦合切断，为 `TODO.md` 延后区拆出内部 Gradle 子模块铺平边界。
+
+---
+
+### #13 将 `hub.Devices` 18 方法宽接口按平台能力拆为 3 个内聚端口，瘦身 `hub/host` 与 `hubtest`
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`hub/hub.go`（`Devices` 接口拆分）、`hub/host/`、`hub/connect.go`、`hub/hubtest/`；严格排在 `#7` 之后（`#7` 已先删 4 对 `Prepare*` 闭包并收口探测与 `KeyStore`）。
+- **本次明确不动**：不引入碎片化的 1-method 微接口造成调用处类型断言泛滥；不改变 `client/hostlink` / `client/sshlink` 外部连接语义。
+
+#### 2. 现状根因与不改代价
+- `hub.Devices`（`hub/hub.go:32-70`）混装 18 个方法覆盖 5 类职责（探测、本机 SSH 配置、本机 Debian 环境、会话/对话连接、文件上传与路径检查），迫使 iOS 为本机 Debian 与 `~/.ssh/config` 留空实现，且让 `hub/hubtest/` 膨胀出约 940 行带几十个模拟字段的高层假核心，与真实 `helper` 行为持续漂移。
+
+#### 3. 定稿架构形状
+1. **按平台能力拆为 3 个内聚端口**：
+   - **连接与探测端口**（必选）：`WatchSessions`、`OpenChat`、`OpenBulk`、`Probe`/`ProbeVia`、`DropAll`、`SetTimeZone`；
+   - **文件传输端口**（必选）：`CheckDir`、`CheckPath`、`Upload`、`RemoveUploaded`；
+   - **平台扩展端口**（可选注入，无空壳实现）：Windows 注入本机 OpenSSH 配置端口（`ConfigHosts`/`Keys`），Android 注入本机 Debian 环境端口（`SetLocal*`/`EnsureLocalHelper`），iOS 两者均不注入。
+2. **瘦身 `hub/host` 与 `hubtest`**：
+   - 清理 `hub/host` 中无额外逻辑的纯转发方法；
+   - `hub/hubtest/` 收敛为基于内存连接桩的轻量测试双打，不再手写维护几十个模拟 `sessions.*` 行为分支；与 `TODO.md`「中枢测试重放录音防漂移」和「合并重复测试辅助」协同，以真链路 `conv_e2e_test` 录制的终态快照校验协议一致性。
+
+#### 4. 二阶效应
+- 每次改动 `hub/` 连接或文件能力时，不再牵动全套假核心与三端空实现；平台差异在编译期通过可选端口表达清晰。
+
+---
+
+### #3 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`handoff.go`、`claudeupdate.go`、`oneshots.go`、`coreapi/system.go`，并新抽 `helper/claudestore`（与 `agystore`/`codexstore` 对等）。
+- **推进顺序**：排在 `#1`、`#2`、`#4` 之后，与 `TODO.md`「补齐 Codex 子代理回放」「存储页按工具提供」「解除双工具二元假设」「`helper/` 迁 `internal/`」协同落地。
+
+#### 2. 现状根因与不改代价
+- `agystore` 与 `codexstore` 早已独立成包，但 Claude 磁盘解析、历史时间线、导出、搜索与存储清理仍平铺在 `helper/` 根 `package main`（约 1.2 万行）；6 处根文件绕过 `harness` 接缝硬编码三引擎分支（直接导致 `subagent.go` 漏掉 Codex）；三家 store 先拼无类型 `[]map[string]any` 再由 `history.go:837-1024`（近 190 行）反射式二次转译为强类型 `conv.HistoryEvent`。
+
+#### 3. 定稿架构形状（分两步）
+1. **第 1 步：补齐 `harness`/`record` 接缝并淘汰 `[]map[string]any`**：
+   - 将存储占用统计与清理计划、子代理定位与读取（同步补齐 `TODO.md` Codex 子代理回放）、`SessionStart` 交接识别、CLI 安装/更新（`system.cli_install`/`system.cli_update` 参数化 `harness`）全部收归 `harness`/`record` 接缝，消除 6 处绕缝三引擎硬编码；
+   - 让三家 store 直接输出强类型 `conv.HistoryEvent` / `transcript` 结构体，整块删除 `history.go:837-1024` 字典转结构体代码与二次序列化。
+2. **第 2 步：抽离 `helper/claudestore` 并建立 `helper/internal/` 封装边界**：
+   - 将 Claude 专属磁盘读写、时间线解析与清理逻辑迁入独立 `claudestore` 包，与 `agystore`/`codexstore` 共用同一套黑盒历史/子代理/存储契约测试；
+   - 按 `TODO.md` 延后项将内部子域逐步收进 `helper/internal/`，根 `package main` 只保留入口与路由装配（严格遵守 `scripts/check.sh` 依赖方向门禁，避免循环导入）。
+
+---
+
+### #4 收窄 `helper/conv` 外部接缝，切断对 `agystore` 泄漏并删除 `helper/hostlink.go`
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`helper/conv/`（`deps.go`、`conv.go`、`agy_options.go`、`swarm.go`、`subagent*.go`）、`helper/sessionproto/`、`helper/conversations.go`、删除 `helper/hostlink.go`。
+- **推进顺序**：建议紧接 `#14`、排在 `#3` 之前，先切断 `conv → agystore` 反向依赖，再推进 `#3` 强类型历史与 `claudestore`。
+
+#### 2. 现状根因与不改代价
+- `conv.Deps` 膨胀至 26 个扁平字段（18 个零散可空回调 + 4 个测试轮询间隔），叠加 `conv.Harness` 9 个字段，调用方与单测被迫维护大量隐式可空约定；
+- `conv` 中 5 个非测试文件直接导入 `helper/agystore`，将 `ArtifactInfo`/`SwarmSnapshot`/`IsSwarmTool`/`IsSessionID` 泄漏进通用对话状态机；
+- `helper/hostlink.go`（106 行）纯粹把 `host.Attached`/`Line`/`Exit` 1:1 转发为同构 `conv.*` 类型，还为每个托管对话多起一条常驻 `pump` goroutine，而 `conv` 本来就已直接导入 `helper/host`。
+
+#### 3. 定稿架构形状
+1. **删除 `helper/hostlink.go` 与逐进程 `pump` goroutine**：`conv` 的托管运行时端口直接消费 `host.Event`（`host.Attached`/`Line`/`Exit`），消除 1:1 结构体复制与每对话一条额外 goroutine；`launchArgs`/`stopOwnHosts` 归位 `helper/harness.go` 与 `helper/conversations.go`。
+2. **彻底切断 `conv` 对 `agystore` 的反向导入**：将 `ArtifactInfo`/`ArtifactContent` 与 `Swarm*` 协议视图类型迁入 `helper/sessionproto`（与 `Todo`/`Occupancy` 同层），将 `IsSwarmTool`/`IsSessionID` 收归 `harnessdef` 或 `conv.Harness` 能力回调，`conv` 对具体引擎存储实现达到 0 导入。
+3. **26 字段 `conv.Deps` 收拢为 3 个内聚端口 + 1 个轮询配置**：
+   - `HostRuntime`（起停/附着托管进程、更新元信息、读输出日志）；
+   - `SessionStore`（历史、子代理、会话文件定位、改名、取图、已有标题）；
+   - `SessionCoord`（外部占用查询、交接、客户端设备与语言、会话号/忙闲回调与 tmux 交接）；
+   - `PollConfig`（4 个轮询间隔）；
+   - 同时在 `conv` 内部将 Swarm 观察器与 Subagent 观察器收口为独立子结构体，不再与主对话裸共享 68 个字段。
+
+---
+
+### #15 收口 Android `ChatScreen`/`SessionPane` 与 Windows `chatpage` 中与渲染纠缠的界面流转状态
+
+#### 1. 范围与严格时序
+- **严格排在 `#8` 与 `#10` 之后执行**：`#8` 会移除 Android `ConversationHub` 浅门面与旧桥接态，`#5`/`#10` 会从 Windows `chatpage` 剥离隐式前台与 `swarm.go`/`handoff.go` 重复领域逻辑；在此之前搬动界面状态只会改两遍。
+- **本次覆盖**：Android `ChatScreen.kt`（1,823 行）、`SessionPane.kt`（1,849 行）、`MessageActions.kt`（422 行），以及 `#5`/`#10` 瘦身后仍超 500 行的 Windows `windows/internal/ui/chatpage/` 流转文件。
+
+#### 2. 现状根因与定稿方案
+- `ChatScreen.kt` 与 `SessionPane.kt` 双双逼近 detekt 2,000 行上限，顶层 Composable 平铺 7–9 个独立弹窗/抽屉布尔态与 20 参透传，既容易出现多个互斥弹窗同时为真的非法组合，又让局部改动牵动整页重组。
+- **定稿收法（不造重型 ViewModel 壳）**：
+  1. **Android 互斥流转态收口为密封状态值（`sealed interface`）**：把互斥弹窗、重命名/删除/分支确认、抽屉与菜单态合为单一按值表示的状态对象（编译期消灭多弹窗同时打开的非法态），并按职责拆出独立子视图文件，将 `ChatScreen.kt` 与 `SessionPane.kt` 压回 1,000 行以内安全线；
+  2. **Windows `chatpage` 轻量整理**：等 `#5`/`#10` 剥离完领域逻辑后，只对剩余超 500 行的界面流转文件按「单页一状态结构」做收口，不强行引入额外中间层。
