@@ -113,6 +113,9 @@ struct ConfigDefaults: Decodable, Sendable {
     let compactWindow: Int64
     /// 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），Claude Code 没有这一项。
     let toolPermission: String?
+    /// 只有 Codex CLI 有：~/.codex/config.toml 顶层的 approval_policy 与 sandbox_mode。
+    @Zeroed var approvalPolicy = ""
+    @Zeroed var sandboxMode = ""
 }
 
 struct IdleReply: Decodable, Sendable {

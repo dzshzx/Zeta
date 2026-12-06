@@ -357,7 +357,7 @@ func (c *Core) prepareComposerSend(ctx context.Context, m *composer, text string
 	if ch == nil || ch.Conv != conv {
 		return composerSendPrep{sent: &Sent{Sent: false}}, nil
 	}
-	if cmd := comp.ResolveSettingsCommand(text, false); cmd != "" {
+	if cmd := comp.ResolveSettingsCommandFor(ch.Harness(), text, false); cmd != "" {
 		m.setText("") // 附件留着
 		return composerSendPrep{sent: &Sent{Sent: true, Open: cmd}}, nil
 	}

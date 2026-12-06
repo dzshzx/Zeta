@@ -134,30 +134,6 @@
       }
     }
   },
-  "claudecfgModeDefault": "逐项确认",
-  "@claudecfgModeDefault": {
-    "description": "权限模式：每次改动和命令都问（Claude Code 的 default）。"
-  },
-  "claudecfgModeAcceptEdits": "自动接受编辑",
-  "@claudecfgModeAcceptEdits": {
-    "description": "权限模式：Claude Code 的 acceptEdits。"
-  },
-  "claudecfgModePlan": "计划模式",
-  "@claudecfgModePlan": {
-    "description": "权限模式：Claude Code 的 plan。"
-  },
-  "claudecfgModeAuto": "自动判断",
-  "@claudecfgModeAuto": {
-    "description": "权限模式：Claude Code 的 auto。"
-  },
-  "claudecfgModeDontAsk": "不再询问",
-  "@claudecfgModeDontAsk": {
-    "description": "权限模式：Claude Code 的 dontAsk。"
-  },
-  "composerModeBypass": "完全放行",
-  "@composerModeBypass": {
-    "description": "权限模式的一项：所有操作都不问（Claude Code 的 bypassPermissions）。"
-  },
   "chatNewTitle": "新对话",
   "@chatNewTitle": {
     "description": "还没有标题的对话在顶栏的标题。"

@@ -2906,6 +2906,118 @@ object CoreStrings {
     fun harnessModeUnsetMode(): String = catalog.say("harnessModeUnsetMode")
 
     /**
+     * 「逐项确认」
+     *
+     * 权限模式选项：每次需要权限时逐项询问用户。
+     */
+    fun harnessModeDefault(): String = catalog.say("harnessModeDefault")
+
+    /**
+     * 「自动接受编辑」
+     *
+     * 权限模式选项：自动放行文件编辑，其余操作仍询问。
+     */
+    fun harnessModeAcceptEdits(): String = catalog.say("harnessModeAcceptEdits")
+
+    /**
+     * 「计划模式」
+     *
+     * 权限模式选项：只读规划，不修改文件。
+     */
+    fun harnessModePlan(): String = catalog.say("harnessModePlan")
+
+    /**
+     * 「自动判断」
+     *
+     * 权限模式选项：由工具自动判断是否放行。
+     */
+    fun harnessModeAuto(): String = catalog.say("harnessModeAuto")
+
+    /**
+     * 「不再询问」
+     *
+     * 权限模式选项：仅放行已配置规则允许的操作，其余直接拒绝而不弹窗。
+     */
+    fun harnessModeDontAsk(): String = catalog.say("harnessModeDontAsk")
+
+    /**
+     * 「完全放行」
+     *
+     * 权限模式选项：跳过全部权限确认与沙箱限制。
+     */
+    fun harnessModeBypass(): String = catalog.say("harnessModeBypass")
+
+    /**
+     * 「只读规划」
+     *
+     * Codex 权限快捷档：approval_policy=on-request + sandbox_mode=read-only。
+     */
+    fun harnessModeCodexReadOnly(): String = catalog.say("harnessModeCodexReadOnly")
+
+    /**
+     * 「按需询问」
+     *
+     * Codex 权限快捷档：approval_policy=on-request + sandbox_mode=workspace-write。
+     */
+    fun harnessModeCodexOnRequest(): String = catalog.say("harnessModeCodexOnRequest")
+
+    /**
+     * 「全自动工作区」
+     *
+     * Codex 权限快捷档：approval_policy=never + sandbox_mode=workspace-write。
+     */
+    fun harnessModeCodexFullAuto(): String = catalog.say("harnessModeCodexFullAuto")
+
+    /**
+     * 「完全放行」
+     *
+     * Codex 权限快捷档：approval_policy=never + sandbox_mode=danger-full-access。
+     */
+    fun harnessModeCodexFullAccess(): String = catalog.say("harnessModeCodexFullAccess")
+
+    /**
+     * 「仅信任安全命令」
+     *
+     * Codex config.toml approval_policy=untrusted：仅安全只读命令免确认，其余操作逐项询问。
+     */
+    fun harnessCodexApprovalUntrusted(): String = catalog.say("harnessCodexApprovalUntrusted")
+
+    /**
+     * 「按需询问」
+     *
+     * Codex config.toml approval_policy=on-request：由模型在需要时请求用户审批。
+     */
+    fun harnessCodexApprovalOnRequest(): String = catalog.say("harnessCodexApprovalOnRequest")
+
+    /**
+     * 「从不询问」
+     *
+     * Codex config.toml approval_policy=never：不弹窗审批，按沙箱策略直接执行。
+     */
+    fun harnessCodexApprovalNever(): String = catalog.say("harnessCodexApprovalNever")
+
+    /**
+     * 「只读」
+     *
+     * Codex config.toml sandbox_mode=read-only：仅允许读取文件，不允许写入。
+     */
+    fun harnessCodexSandboxReadOnly(): String = catalog.say("harnessCodexSandboxReadOnly")
+
+    /**
+     * 「工作区可写」
+     *
+     * Codex config.toml sandbox_mode=workspace-write：允许在工作区内读写文件与运行命令。
+     */
+    fun harnessCodexSandboxWorkspaceWrite(): String = catalog.say("harnessCodexSandboxWorkspaceWrite")
+
+    /**
+     * 「完全访问」
+     *
+     * Codex config.toml sandbox_mode=danger-full-access：关闭沙箱隔离，允许完全访问主机。
+     */
+    fun harnessCodexSandboxDangerFullAccess(): String = catalog.say("harnessCodexSandboxDangerFullAccess")
+
+    /**
      * 「读取文件」
      *
      * Subagent 可用工具的叫法：读文件的工具。

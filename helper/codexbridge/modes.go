@@ -1,48 +1,39 @@
 package codexbridge
 
-import "strings"
+import (
+	"strings"
 
-// validPermissionMode 判断是否为 Zeta 支持的 5 档权限模式（空串等同 default）。
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+)
+
+// validPermissionMode 判断是否为 Codex 支持的权限快捷档（含旧别名；空串等同 on-request）。
 func validPermissionMode(mode string) bool {
-	switch mode {
-	case "", "default", "acceptEdits", "plan", "auto", "bypassPermissions":
-		return true
-	default:
-		return false
-	}
+	_, ok := harnessdef.NormalizeCodexMode(mode)
+	return ok
 }
 
 func normalizePermissionMode(mode string) string {
-	if mode == "" {
-		return "default"
+	norm, ok := harnessdef.NormalizeCodexMode(mode)
+	if !ok {
+		return harnessdef.CodexModeOnRequest
 	}
-	return mode
+	return norm
 }
 
 // threadSandboxMode 返回 thread/start 与 thread/resume 使用的 sandbox 字符串；
 // sandbox=true 时收紧策略，禁止 danger-full-access。
 func threadSandboxMode(mode string, sandbox bool) string {
-	switch normalizePermissionMode(mode) {
-	case "plan":
-		return "read-only"
-	case "bypassPermissions":
-		if sandbox {
-			return "workspace-write"
-		}
-		return "danger-full-access"
-	default:
-		return "workspace-write"
+	_, sb, _ := harnessdef.CodexModeToPolicy(normalizePermissionMode(mode))
+	if sandbox && sb == harnessdef.CodexSandboxDangerFullAccess {
+		return harnessdef.CodexSandboxWorkspaceWrite
 	}
+	return sb
 }
 
 // threadApprovalPolicy 返回 thread/start 与 thread/resume 使用的 approvalPolicy 字符串。
 func threadApprovalPolicy(mode string) string {
-	switch normalizePermissionMode(mode) {
-	case "auto", "bypassPermissions":
-		return "never"
-	default:
-		return "on-request"
-	}
+	ap, _, _ := harnessdef.CodexModeToPolicy(normalizePermissionMode(mode))
+	return ap
 }
 
 type turnPolicy struct {
@@ -51,20 +42,20 @@ type turnPolicy struct {
 	collaborationMode map[string]any
 }
 
-// buildTurnPolicy 把 Zeta 5 档权限模式映射为 codex app-server turn/start 参数：
-//   - default:           approvalPolicy="on-request", sandboxPolicy=workspaceWrite
-//   - acceptEdits:       approvalPolicy="on-request", sandboxPolicy=workspaceWrite（fileChange 审批自动 accept）
-//   - plan:              collaborationMode={mode:"plan", settings:{model,...}}, sandboxPolicy=readOnly
-//   - auto:              approvalPolicy="never", sandboxPolicy=workspaceWrite
-//   - bypassPermissions: approvalPolicy="never", sandboxPolicy=dangerFullAccess（若 sandbox=true 则收紧为 workspaceWrite）
+// buildTurnPolicy 把 Codex 原生权限快捷档（与 harnessdef.CodexModeToPolicy 同源）映射为 codex app-server turn/start 参数：
+//   - read-only:          approvalPolicy="on-request", sandboxPolicy=readOnly（带 model 时附带 collaborationMode=plan）
+//   - on-request:         approvalPolicy="on-request", sandboxPolicy=workspaceWrite
+//   - full-auto:          approvalPolicy="never", sandboxPolicy=workspaceWrite
+//   - danger-full-access: approvalPolicy="never", sandboxPolicy=dangerFullAccess（若 sandbox=true 则收紧为 workspaceWrite）
 func buildTurnPolicy(mode, cwd string, extraDirs []string, model, effort, devInstr string, sandbox bool) turnPolicy {
-	m := normalizePermissionMode(mode)
-	switch m {
-	case "plan":
-		p := turnPolicy{
-			approvalPolicy: "on-request",
-			sandboxPolicy:  map[string]any{"type": "readOnly", "networkAccess": false},
-		}
+	ap, sb, _ := harnessdef.CodexModeToPolicy(normalizePermissionMode(mode))
+	if sandbox && sb == harnessdef.CodexSandboxDangerFullAccess {
+		sb = harnessdef.CodexSandboxWorkspaceWrite
+	}
+	p := turnPolicy{approvalPolicy: ap}
+	switch sb {
+	case harnessdef.CodexSandboxReadOnly:
+		p.sandboxPolicy = map[string]any{"type": "readOnly", "networkAccess": false}
 		if model != "" {
 			settings := map[string]any{"model": model}
 			if effort != "" {
@@ -78,28 +69,12 @@ func buildTurnPolicy(mode, cwd string, extraDirs []string, model, effort, devIns
 				"settings": settings,
 			}
 		}
-		return p
-	case "auto":
-		return turnPolicy{
-			approvalPolicy: "never",
-			sandboxPolicy:  workspaceWritePolicy(cwd, extraDirs),
-		}
-	case "bypassPermissions":
-		sp := map[string]any{"type": "dangerFullAccess"}
-		if sandbox {
-			sp = workspaceWritePolicy(cwd, extraDirs)
-		}
-		return turnPolicy{
-			approvalPolicy: "never",
-			sandboxPolicy:  sp,
-		}
+	case harnessdef.CodexSandboxDangerFullAccess:
+		p.sandboxPolicy = map[string]any{"type": "dangerFullAccess"}
 	default:
-		// default 与 acceptEdits 的 turn/start 策略一致；差异在 fileChange 审批时自动 accept。
-		return turnPolicy{
-			approvalPolicy: "on-request",
-			sandboxPolicy:  workspaceWritePolicy(cwd, extraDirs),
-		}
+		p.sandboxPolicy = workspaceWritePolicy(cwd, extraDirs)
 	}
+	return p
 }
 
 func workspaceWritePolicy(cwd string, extraDirs []string) map[string]any {

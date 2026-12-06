@@ -266,21 +266,21 @@ func (a *Page) sendWith(text string, clear func()) bool {
 	return true
 }
 
-// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单与按钮文案按工具由中枢给；
+// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单、风险等级与按钮文案均从工具描述读取；
 // 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
-	harness := cmp.Or(p.state.Harness, p.tool())
+	info := a.harness(p)
 	current := comp.EffectiveMode(p.state.Mode)
-	label := comp.ModeLabelFor(harness, current)
+	label := comp.ModeLabelForInfo(info, current)
 	allowAll := p.state.AllowAll
-	icon, tint := modeIcon(widget.Of(c), current, allowAll)
-	allowAllGroup := a.harness(p).Caps.AllowAll
+	icon, tint := modeIcon(widget.Of(c), info.PermissionModeRisk(current), allowAll)
+	allowAllGroup := info.Caps.AllowAll
 	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, tint) }, func(m *widget.Menu) {
 		if allowAllGroup {
 			m.Heading(locales.ComposerModeGroup())
 		}
-		for _, mode := range comp.ModeChoicesFor(harness) {
-			if m.Choice(mode.Name, mode.Value == current) {
+		for _, mode := range chat.PermissionModesForInfo(info) {
+			if m.Choice(mode.Label(), mode.Value == current) {
 				value := mode.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
 			}
@@ -310,21 +310,20 @@ func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
 	return e
 }
 
-// modeIcon 是权限模式按钮上的盾牌和颜色（同手机版 PermissionModeChip）：逐项确认和没指定时是灰色的 M，
-// 计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。Antigravity 对话开着本对话全部放行时
-// 不论哪种模式都用完全放行的红色感叹号（按钮上的字仍是模式名）。
-func modeIcon(k *widget.Colors, mode string, allowAll *chat.AllowAll) (*ui.SVG, ui.Color) {
+// modeIcon 是权限模式按钮上的盾牌和颜色（按工具描述里的风险等级）：safe/未指定为灰，
+// plan 为青，edits 为紫，auto 为蓝，danger 为红。开着本对话全部放行时一律显示红色危险盾牌。
+func modeIcon(k *widget.Colors, risk string, allowAll *chat.AllowAll) (*ui.SVG, ui.Color) {
 	if allowAll != nil && allowAll.On {
 		return widget.IconShieldBypass, k.Error
 	}
-	switch mode {
-	case "auto":
+	switch risk {
+	case sessionproto.RiskAuto:
 		return widget.IconShieldAuto, k.Blue
-	case "plan":
+	case sessionproto.RiskPlan:
 		return widget.IconShieldPlan, k.Cyan
-	case "acceptEdits":
+	case sessionproto.RiskEdits:
 		return widget.IconShieldEdits, k.Purple
-	case "bypassPermissions":
+	case sessionproto.RiskDanger:
 		return widget.IconShieldBypass, k.Error
 	}
 	return widget.IconShieldDefault, ui.Color{}

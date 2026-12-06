@@ -38,7 +38,9 @@ private struct ClaudeConfigForm: View {
                 NavigationLink("Skills") { SkillsView(calls: store.calls) }
                 NavigationLink("MCP 服务器") { McpView(calls: store.calls, cwd: store.cwd) }
                 NavigationLink("Subagent") { AgentsView(calls: store.calls) }
-                NavigationLink("工具权限") { PermissionsView(calls: store.calls, cwd: store.cwd) }
+                if info.caps.permissionRules {
+                    NavigationLink("工具权限") { PermissionsView(calls: store.calls, cwd: store.cwd) }
+                }
                 ForEach(info.caps.pages.compactMap(HarnessPage.init(rawValue:)), id: \.self) { page($0, info) }
             } header: {
                 Text("\(info.names.title) 配置")
@@ -74,11 +76,24 @@ private struct DefaultsSection: View {
             if let defaults = store.defaults {
                 DefaultModelMenu(store: store, defaults: defaults)
                 effortRow(defaults)
-                // 另有默认工具放行一行的工具，这一行只管模式
-                Picker(info.caps.toolPermission ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
-                    ForEach(modes(defaults), id: \.self) { Text(ConfigLabels.permissionMode($0)).tag($0) }
+                if info.hasOrthogonalPermissions {
+                    orthogonalPicker(
+                        "审批策略",
+                        options: info.approvalPolicies,
+                        current: defaults.approvalPolicy,
+                        method: "config.defaults.setApprovalPolicy")
+                    orthogonalPicker(
+                        "沙箱模式",
+                        options: info.sandboxModes,
+                        current: defaults.sandboxMode,
+                        method: "config.defaults.setSandboxMode")
+                } else {
+                    // 另有默认工具放行一行的工具，这一行只管模式
+                    Picker(info.caps.toolPermission ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
+                        ForEach(modes(defaults), id: \.self) { Text(info.permissionModeLabel($0)).tag($0) }
+                    }
+                    .disabled(store.working)
                 }
-                .disabled(store.working)
                 if info.caps.toolPermission {
                     Picker("默认工具放行", selection: toolPermissionBinding(defaults)) {
                         ForEach(toolPermissions(defaults), id: \.self) {
@@ -180,6 +195,31 @@ private struct DefaultsSection: View {
         }
     }
 
+    @ViewBuilder
+    private func orthogonalPicker(
+        _ title: LocalizedStringKey,
+        options: [HarnessInfo.Option],
+        current: String,
+        method: String
+    ) -> some View {
+        let values = options.map(\.value)
+        let all = current.isEmpty || values.contains(current)
+            ? options
+            : options + [HarnessInfo.Option(value: current, label: current)]
+        let binding = Binding<String> {
+            current
+        } set: { value in
+            if value != current, value.isEmpty || values.contains(value) {
+                store.setDefault(method, ["value": value])
+            }
+        }
+        Picker(title, selection: binding) {
+            Text("\(info.names.title) 内置默认值").tag("")
+            ForEach(all, id: \.value) { Text($0.label).tag($0.value) }
+        }
+        .disabled(store.working)
+    }
+
     /// 设着的默认工具放行；没写时是逐项审核（settings.json 的 toolPermission 不写时的那档）。
     private func currentToolPermission(_ defaults: ConfigDefaults) -> String {
         let value = defaults.toolPermission ?? ""
@@ -226,73 +266,6 @@ private struct DefaultsSection: View {
             parts.append(String(localized: "其他模型") + " " + ConfigLabels.effort(defaults.effort))
         }
         return parts.joined(separator: String(localized: "，"))
-    }
-}
-
-/// 默认模型的菜单（同桌面版 modelChoice）：第一项是不设，接着是各系列最新的，旧版本收在「更多模型」里；设着的不在清单里时也列在上层。
-private struct DefaultModelMenu: View {
-    let store: ClaudeConfigStore
-    let defaults: ConfigDefaults
-
-    var body: some View {
-        let current = defaults.model == "default" ? "" : defaults.model
-        let all = store.models.models
-        var top = all.filter { !$0.older }
-        let older = all.filter(\.older)
-        if !current.isEmpty, !all.contains(where: { $0.value == current }) {
-            let extra = ModelChoice(
-                value: current, label: ConfigLabels.readableModel(current),
-                id: "", older: false, effortLevels: nil, orchestrator: nil, preset: nil)
-            top.append(extra)
-        }
-        let orchestrators = top.filter(\.isOrchestrator)
-        let regular = top.filter { !$0.isOrchestrator }
-        let defaultLabel = store.models.source == "harness"
-            ? String(localized: "\(store.info.names.title) 内置默认值")
-            : String(localized: "默认")
-        let shown = (top + older).first { $0.value == current }?.label ?? defaultLabel
-        let disabled = store.working || store.models.source == "unknown"
-        return LabeledContent("默认模型") {
-            Menu {
-                choice(defaultLabel, value: "", current: current)
-                topChoices(orchestrators, regular: regular, current: current)
-                if !older.isEmpty {
-                    Menu("更多模型") {
-                        ForEach(older, id: \.value) { choice($0.label, value: $0.value, current: current) }
-                    }
-                }
-            } label: {
-                Text(shown)
-            }
-            .disabled(disabled)
-        }
-    }
-
-    @ViewBuilder
-    private func topChoices(_ orchestrators: [ModelChoice], regular: [ModelChoice], current: String) -> some View {
-        if orchestrators.count >= 2 {
-            Menu {
-                ForEach(orchestrators, id: \.value) {
-                    choice($0.presetLabel, value: $0.value, current: current)
-                }
-            } label: {
-                Text("Orchestrator")
-                if let active = orchestrators.first(where: { $0.value == current }) {
-                    Text(active.presetLabel)
-                }
-            }
-        } else {
-            ForEach(orchestrators, id: \.value) { choice($0.label, value: $0.value, current: current) }
-        }
-        ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
-    }
-
-    private func choice(_ label: String, value: String, current: String) -> some View {
-        Button {
-            if value != current { store.setDefault("config.defaults.setModel", ["value": value]) }
-        } label: {
-            if value == current { Label(label, systemImage: "checkmark") } else { Text(label) }
-        }
     }
 }
 

@@ -136,11 +136,6 @@ func (b *bridge) onFileChangeApproval(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "decline"})
 		return
 	}
-	// acceptEdits 模式下文件修改审批自动放行，命令执行仍走交互审批。
-	if normalizePermissionMode(b.userMode) == "acceptEdits" {
-		_ = b.rpc.Reply(rpcID, map[string]any{"decision": "accept"})
-		return
-	}
 	input := map[string]any{}
 	if p.GrantRoot != "" {
 		input["path"] = p.GrantRoot
@@ -247,7 +242,7 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	_ = json.Unmarshal(resp, &perm)
 	setMode, hasAllowAlways := bridgekit.ParseUpdatedPermissions(perm.UpdatedPermissions)
 	if setMode != "" && validPermissionMode(setMode) {
-		b.userMode = setMode
+		b.userMode = normalizePermissionMode(setMode)
 		b.emitModeStatus()
 	}
 

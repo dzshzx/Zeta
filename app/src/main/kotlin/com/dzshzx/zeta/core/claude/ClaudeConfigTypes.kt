@@ -32,6 +32,9 @@ data class ClaudeDefaults(
      * request-review）；Claude Code 为 null。
      */
     val toolPermission: String? = null,
+    /** 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy 与 sandbox_mode。 */
+    val approvalPolicy: String? = null,
+    val sandboxMode: String? = null,
 )
 
 // ---------- 记忆 ----------

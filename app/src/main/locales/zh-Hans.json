@@ -871,26 +871,6 @@
   "@chatNoMicPermission": {
     "description": "没授麦克风权限时的提示。"
   },
-  "composerModeDefault": "逐项确认",
-  "@composerModeDefault": {
-    "description": "权限模式：每次改动和命令都问用户（Claude Code 的 default）。输入栏权限菜单和设置里列。"
-  },
-  "composerModeAcceptEdits": "自动接受编辑",
-  "@composerModeAcceptEdits": {
-    "description": "权限模式：改文件不问（acceptEdits）。"
-  },
-  "composerModePlan": "计划模式",
-  "@composerModePlan": {
-    "description": "权限模式：只出计划不动手（plan）。"
-  },
-  "composerModeAuto": "自动判断",
-  "@composerModeAuto": {
-    "description": "权限模式：由 Claude Code 自己判断要不要问（auto）。"
-  },
-  "composerModeBypass": "完全放行",
-  "@composerModeBypass": {
-    "description": "权限模式：什么都不问（bypassPermissions）。"
-  },
   "composerAgyAllowAll": "本对话全部放行",
   "@composerAgyAllowAll": {
     "description": "Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。"
@@ -910,6 +890,14 @@
   "settingsDefaultsAgyToolPerm": "默认工具放行",
   "@settingsDefaultsAgyToolPerm": {
     "description": "设备页 Antigravity「新对话默认」的一行：toolPermission。"
+  },
+  "settingsDefaultsApprovalPolicy": "审批策略",
+  "@settingsDefaultsApprovalPolicy": {
+    "description": "设备页 Codex「新对话默认」的一行：approval_policy。"
+  },
+  "settingsDefaultsSandboxMode": "沙箱模式",
+  "@settingsDefaultsSandboxMode": {
+    "description": "设备页 Codex「新对话默认」的一行：sandbox_mode。"
   },
   "settingsAgyToolPermRequestReview": "逐项审核",
   "@settingsAgyToolPermRequestReview": {

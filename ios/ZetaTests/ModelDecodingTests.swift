@@ -331,6 +331,39 @@ struct ModelDecodingTests {
     }
 }
 
+@Suite struct HarnessPermissionDecodingTests {
+    /// Codex 正交默认值与结构化权限模式选项解码。
+    @Test func codexOrthogonalAndModeOptions() throws {
+        let defaultsJSON = #"""
+            {"model":"gpt-5.4","permissionMode":"full-auto","efforts":[],"effort":"high",\#
+            "compactWindow":0,"approvalPolicy":"never","sandboxMode":"workspace-write"}
+            """#
+        let defaults = try JSONDecoder().decode(ConfigDefaults.self, from: Data(defaultsJSON.utf8))
+        #expect(defaults.approvalPolicy == "never")
+        #expect(defaults.sandboxMode == "workspace-write")
+
+        let harnessJSON = #"""
+            {"harnesses":[
+              {"name":"codex","names":{"title":"Codex"},
+               "permission_modes":["read-only","on-request","full-auto","danger-full-access"],
+               "permission_mode_options":[
+                 {"value":"read-only","label":"只读规划","risk":"plan"},
+                 {"value":"danger-full-access","label":"完全放行","risk":"danger"}
+               ],
+               "approval_policies":[{"value":"on-request","label":"按需询问"}],
+               "sandbox_modes":[{"value":"workspace-write","label":"工作区可写"}],
+               "caps":{"sandbox":true,"permission_rules":false}}
+            ]}
+            """#
+        let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(harnessJSON.utf8)).harnesses
+        let codex = try #require(HarnessInfo.find(list, Harness.codex))
+        #expect(!codex.caps.permissionRules)
+        #expect(codex.hasOrthogonalPermissions)
+        #expect(codex.permissionModeLabel("read-only") == "只读规划")
+        #expect(codex.permissionModeRisk("danger-full-access") == HarnessInfo.Option.riskDanger)
+    }
+}
+
 @Suite struct UsageModelDecodingTests {
     /// 用量统计与各轮明细解码：包含累计区与缓存开关、缓存率及中枢拼好的单轮明细。
     @Test func usageWithTurnsAndCacheRate() throws {

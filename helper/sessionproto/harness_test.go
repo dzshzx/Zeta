@@ -70,3 +70,38 @@ func TestFindHarness(t *testing.T) {
 		t.Error("没下发的工具不该查到")
 	}
 }
+
+func TestHarnessInfoPermissionModeOptionsAndOrthogonal(t *testing.T) {
+	h := HarnessInfo{
+		Name: HarnessCodex,
+		PermissionModeOptions: []HarnessOption{
+			{Value: "read-only", Label: "只读规划", LabelCode: "harnessModeCodexReadOnly", Description: "仅读取", DescriptionCode: "harnessCodexSandboxReadOnly", Risk: RiskPlan},
+			{Value: "danger-full-access", Label: "完全放行", LabelCode: "harnessModeCodexFullAccess", Risk: RiskDanger},
+		},
+		ApprovalPolicies: []HarnessOption{{Value: "on-request", Label: "按需询问", LabelCode: "harnessCodexApprovalOnRequest"}},
+		SandboxModes:     []HarnessOption{{Value: "workspace-write", Label: "工作区可写", LabelCode: "harnessCodexSandboxWorkspaceWrite"}},
+	}
+	if !h.HasOrthogonalPermissions() {
+		t.Fatal("应识别为正交权限模型")
+	}
+	if got := h.PermissionModeRisk("read-only"); got != RiskPlan {
+		t.Fatalf("PermissionModeRisk(read-only) = %q, want %q", got, RiskPlan)
+	}
+	if got := h.PermissionModeRisk("missing"); got != "" {
+		t.Fatalf("PermissionModeRisk(missing) = %q, want empty", got)
+	}
+	en := h.In("en")
+	if en.PermissionModeOptions[0].Label != "Read-only plan" {
+		t.Fatalf("英文模式标签 = %q", en.PermissionModeOptions[0].Label)
+	}
+	if en.PermissionModeOptions[0].Description != "Read-only" {
+		t.Fatalf("英文模式说明 = %q", en.PermissionModeOptions[0].Description)
+	}
+	if en.ApprovalPolicies[0].Label != "On request" || en.SandboxModes[0].Label != "Workspace write" {
+		t.Fatalf("英文正交选项 = %+v / %+v", en.ApprovalPolicies, en.SandboxModes)
+	}
+	// 原对象未被 In 修改
+	if h.PermissionModeOptions[0].Label != "只读规划" {
+		t.Fatal("In 改了原对象")
+	}
+}

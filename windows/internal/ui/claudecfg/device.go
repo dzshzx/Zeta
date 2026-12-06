@@ -12,6 +12,7 @@ import (
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,7 +37,9 @@ func (p *Page) Sections(c *ui.Context) {
 				e.open()
 			})
 		}
-		entry(l, "permissions", locales.ClaudecfgPermissions(), "", "", true, func() { p.OpenPermissions(p.opts.Cwd) })
+		if h.Caps.PermissionRules {
+			entry(l, "permissions", locales.ClaudecfgPermissions(), "", "", true, func() { p.OpenPermissions(p.opts.Cwd) })
+		}
 		pages := p.extraPages()
 		for _, name := range h.Caps.Pages {
 			e, ok := pages[name]
@@ -119,7 +122,12 @@ func (p *Page) defaultsSection(c *ui.Context) {
 		case sessionproto.EffortFixed:
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d, h.Names.Title), "", true, func() { p.push(viewEffort) })
 		}
-		p.permissionModeRow(l, *d, disabled)
+		if h.HasOrthogonalPermissions() {
+			p.approvalPolicyRow(l, *d, disabled)
+			p.sandboxModeRow(l, *d, disabled)
+		} else {
+			p.permissionModeRow(l, *d, disabled)
+		}
 		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
 		}
@@ -268,7 +276,7 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 // （caps.tool_permission）这一行只叫「默认模式」。
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	h := p.harness()
-	modes := chat.PermissionModesFor(h.Name)
+	modes := chat.PermissionModesForInfo(h)
 	title, unset := locales.ClaudecfgDefaultMode(), h.DefaultMode
 	if h.Caps.ToolPermission {
 		title = locales.ClaudecfgDefaultModeShort()
@@ -282,6 +290,35 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 			return p.opts.Core.SetDefaultPermissionMode(ctx, mode)
 		})
+	})
+}
+
+func (p *Page) approvalPolicyRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	p.orthogonalChoiceRow(l, "default-approval-policy", locales.ClaudecfgApprovalPolicy(), p.harness().ApprovalPolicies, d.ApprovalPolicy, disabled,
+		func(ctx context.Context, v string) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultApprovalPolicy(ctx, v)
+		})
+}
+
+func (p *Page) sandboxModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	p.orthogonalChoiceRow(l, "default-sandbox-mode", locales.ClaudecfgSandboxMode(), p.harness().SandboxModes, d.SandboxMode, disabled,
+		func(ctx context.Context, v string) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultSandboxMode(ctx, v)
+		})
+}
+
+func (p *Page) orthogonalChoiceRow(l *widget.List, key, title string, opts []sessionproto.HarnessOption, current string, disabled bool, set func(context.Context, string) (coreapi.Defaults, error)) {
+	loc := i18n.Locale()
+	values := make([]string, 0, len(opts)+1)
+	labels := make([]string, 0, len(opts)+1)
+	values = append(values, "")
+	labels = append(labels, locales.ClaudecfgModelBuiltin(p.harness().Names.Title))
+	for _, o := range opts {
+		values = append(values, o.Value)
+		labels = append(labels, o.In(loc).Label)
+	}
+	valueChoice(l, key, title, values, labels, current, disabled, func(v string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) { return set(ctx, v) })
 	})
 }
 

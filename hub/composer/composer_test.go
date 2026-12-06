@@ -74,6 +74,12 @@ func TestSlashAndUTF16Rules(t *testing.T) {
 	if ResolveSettingsCommand("/config", true) != "" {
 		t.Fatal("editing message should not intercept settings command")
 	}
+	if ResolveSettingsCommandFor("codex", "/permissions", false) != "" {
+		t.Fatal("codex should not intercept /permissions")
+	}
+	if ResolveSettingsCommandFor("claude", "/permissions", false) != chat.PermissionsCommand {
+		t.Fatal("claude should intercept /permissions")
+	}
 	if !ShouldPrepareForSlash(false, true, true, "", chat.State{}) {
 		t.Fatal("should prepare on slash start")
 	}

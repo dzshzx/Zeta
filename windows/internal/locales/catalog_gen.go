@@ -16049,6 +16049,38 @@ func (msgs Messages) ClaudecfgDefaultToolPerm() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultToolPerm", nil)
 }
 
+// ClaudecfgApprovalPolicy says "审批策略"
+// in the language the app shows.
+//
+// 设备页「新对话默认」组里选 Codex
+// 审批策略（approval_policy）的那一行。
+func ClaudecfgApprovalPolicy() string { return In(i18n.Locale()).ClaudecfgApprovalPolicy() }
+
+// ClaudecfgApprovalPolicy says "审批策略"
+// in the language of msgs.
+//
+// 设备页「新对话默认」组里选 Codex
+// 审批策略（approval_policy）的那一行。
+func (msgs Messages) ClaudecfgApprovalPolicy() string {
+	return Catalog.Format(msgs.locale, "claudecfgApprovalPolicy", nil)
+}
+
+// ClaudecfgSandboxMode says "沙箱模式"
+// in the language the app shows.
+//
+// 设备页「新对话默认」组里选 Codex
+// 沙箱模式（sandbox_mode）的那一行。
+func ClaudecfgSandboxMode() string { return In(i18n.Locale()).ClaudecfgSandboxMode() }
+
+// ClaudecfgSandboxMode says "沙箱模式"
+// in the language of msgs.
+//
+// 设备页「新对话默认」组里选 Codex
+// 沙箱模式（sandbox_mode）的那一行。
+func (msgs Messages) ClaudecfgSandboxMode() string {
+	return Catalog.Format(msgs.locale, "claudecfgSandboxMode", nil)
+}
+
 // ClaudecfgToolPermReview says "逐项审核"
 // in the language the app shows.
 //

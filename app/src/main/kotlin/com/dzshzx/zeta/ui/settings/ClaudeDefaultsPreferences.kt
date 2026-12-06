@@ -220,6 +220,46 @@ internal fun DefaultToolPermissionPreference(
     }
 }
 
+/** 「审批策略」：正交权限模型工具（Codex）的 ~/.codex/config.toml 顶层 approval_policy。 */
+@Composable
+internal fun DefaultApprovalPolicyPreference(
+    hub: ConversationHub,
+    backend: String,
+    harness: String,
+) {
+    val desc = Harnesses.desc(harness)
+    val write = rememberDefaultsWriter(hub, backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsApprovalPolicy(),
+        choices = desc.approvalPolicies.map { it.value to it.label },
+        value = defaults?.approvalPolicy,
+        followLabel = Strings.settingsDefaultsModelBuiltin(desc.title),
+    ) { value ->
+        write { setDefaultApprovalPolicy(value) }
+    }
+}
+
+/** 「沙箱模式」：正交权限模型工具（Codex）的 ~/.codex/config.toml 顶层 sandbox_mode。 */
+@Composable
+internal fun DefaultSandboxModePreference(
+    hub: ConversationHub,
+    backend: String,
+    harness: String,
+) {
+    val desc = Harnesses.desc(harness)
+    val write = rememberDefaultsWriter(hub, backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsSandboxMode(),
+        choices = desc.sandboxModes.map { it.value to it.label },
+        value = defaults?.sandboxMode,
+        followLabel = Strings.settingsDefaultsModelBuiltin(desc.title),
+    ) { value ->
+        write { setDefaultSandboxMode(value) }
+    }
+}
+
 /**
  * 「默认思考强度」（思考强度分固定几档的工具 [harness]）：右边的值列出各模型的设置（和同组下拉行一样写在右边，放不下时省略），点开逐个模型改
  * （[DefaultEffortScreen]）。设置还没读到时整组只有一行说明（[DefaultsGroupPending]），不画这一行。

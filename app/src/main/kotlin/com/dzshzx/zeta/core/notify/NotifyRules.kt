@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.notify
 
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LocalTimeSerializer
 import com.dzshzx.zeta.core.arr
@@ -158,12 +159,13 @@ object NotifyRules {
     val COOLDOWN_CHOICES = listOf(1, 5, 10, 30, 60, 180, 720, 1440)
     val DAILY_LIMIT_CHOICES = listOf(1, 3, 5, 10, 20, 50, 100)
 
-    /** 不会自动放行危险操作的权限模式；别的模式下通知里的诱导文字可能让 Claude 不经确认改文件、执行命令。 */
-    val SAFE_MODES = setOf("default", "plan")
+    /** 不会自动放行危险操作的风险等级；别的模式下通知里的诱导文字可能让工具不经确认改文件、执行命令。 */
+    val SAFE_RISKS = setOf(HarnessOption.RISK_SAFE, HarnessOption.RISK_PLAN)
 
-    /** 权限配置是不是有自动放行风险：[mode] 不在安全模式里，或工具开着全部放行。 */
+    /** 权限配置是不是有自动放行风险：[mode] 的风险等级不在安全档位里，或工具开着全部放行。 */
     fun hasRisk(harness: String, mode: String, allowAll: Boolean): Boolean =
-        mode !in SAFE_MODES || Harnesses.allowAll(harness, allowAll)
+        Harnesses.desc(harness).permissionModeRisk(mode) !in SAFE_RISKS ||
+            Harnesses.allowAll(harness, allowAll)
 
     /** 填进指令的通知内容各自最多多少字：标题、正文、应用名。 */
     const val MAX_TITLE = 300

@@ -27,6 +27,8 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.setModel":          withParams(setDefaultModel),
 	"config.defaults.setPermissionMode": withParams(setDefaultPermissionMode),
 	"config.defaults.setToolPermission": withParams(setDefaultToolPermission),
+	"config.defaults.setApprovalPolicy": withParams(setDefaultApprovalPolicy),
+	"config.defaults.setSandboxMode":    withParams(setDefaultSandboxMode),
 	"config.defaults.setEffort":         withParams(setDefaultEffort),
 	"config.defaults.setCompactWindow":  withParams(setCompactWindow),
 	"config.defaults.setAutoCompact":    withParams(setAutoCompact),
@@ -218,6 +220,14 @@ func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valuePa
 
 func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
 	return s.SetDefaultToolPermission(ctx, p.Value)
+}
+
+func setDefaultApprovalPolicy(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+	return s.SetDefaultApprovalPolicy(ctx, p.Value)
+}
+
+func setDefaultSandboxMode(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+	return s.SetDefaultSandboxMode(ctx, p.Value)
 }
 
 func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {
