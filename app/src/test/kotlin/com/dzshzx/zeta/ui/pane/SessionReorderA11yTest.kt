@@ -75,6 +75,8 @@ class SessionReorderA11yTest : ShotTest() {
         assertTrue(middleActions[0].action())
         assertTrue(middleActions[1].action())
         assertEquals(listOf(1 to 0, 1 to 2), commits)
+        val surface = compose.onNodeWithTag("row-a").fetchSemanticsNode().children.single()
+        assertNull(surface.config.getOrNull(SemanticsActions.OnLongClick))
     }
 
     @Test

@@ -56,7 +56,10 @@ class SessionPaneSortTest : ShotTest() {
 
     private val reorderRowMatcher =
         SemanticsMatcher("可拖动调整顺序") {
-            it.config.getOrNull(SemanticsActions.OnLongClick)?.label == Strings.sidebarReorderRow()
+            val actions = it.config.getOrNull(SemanticsActions.CustomActions).orEmpty()
+            actions.any { action ->
+                action.label == Strings.sidebarMoveUp() || action.label == Strings.sidebarMoveDown()
+            }
         }
 
     private fun show(
@@ -245,15 +248,16 @@ class SessionPaneSortTest : ShotTest() {
 
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
         settle()
-        // 合并节点保留「已结束」状态且携带长按调序语义标签
+        // 合并节点保留「已结束」状态且携带调序自定义操作，不暴露空长按无障碍动作
         val endedNode = compose.onNodeWithText("已结束会话").fetchSemanticsNode()
         assertEquals(
             Strings.sidebarEnded(),
             endedNode.config.getOrNull(SemanticsProperties.StateDescription),
         )
+        assertEquals(null, endedNode.config.getOrNull(SemanticsActions.OnLongClick))
         assertEquals(
-            Strings.sidebarReorderRow(),
-            endedNode.config.getOrNull(SemanticsActions.OnLongClick)?.label,
+            listOf(Strings.sidebarMoveUp()),
+            endedNode.config.getOrNull(SemanticsActions.CustomActions)?.map { it.label },
         )
 
         // 切回按时间排序应同步退出调序态

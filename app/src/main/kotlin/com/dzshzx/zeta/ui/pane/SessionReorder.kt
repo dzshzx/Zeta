@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -34,7 +35,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -45,7 +45,6 @@ import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 侧栏手动排序的原地调序态：页面顶部、底部与分组标题保持不变，行尾也不显示拖动手柄。
 // 进入调序态后，短长按任意可拖动会话行即可浮起并在同组（「置顶」或「对话」）内拖动换位，
@@ -134,14 +133,16 @@ internal class SessionReorderState(
         if (previewGroup.isEmpty()) return 0f
         val info = listState.layoutInfo
         val item = info.visibleItemsInfo.firstOrNull { it.key == activeKey } ?: return 0f
+        val contentStart = info.viewportStartOffset + info.beforeContentPadding
+        val contentEnd = info.viewportEndOffset - info.afterContentPadding
         val draggedTop = item.offset + dragOffsetY
         val draggedBottom = draggedTop + item.size
-        val topGap = info.viewportStartOffset + edgeZonePx - draggedTop
-        val bottomGap = draggedBottom - (info.viewportEndOffset - edgeZonePx)
+        val topGap = contentStart + edgeZonePx - draggedTop
+        val bottomGap = draggedBottom - (contentEnd - edgeZonePx)
         return when {
-            topGap > 0f && canScrollGroupBackward(info) ->
+            topGap > 0f && canScrollGroupBackward(info, contentStart) ->
                 -((topGap / edgeZonePx).coerceIn(0f, 1f) * EdgeScrollMaxPxPerFrame)
-            bottomGap > 0f && canScrollGroupForward(info) ->
+            bottomGap > 0f && canScrollGroupForward(info, contentEnd) ->
                 (bottomGap / edgeZonePx).coerceIn(0f, 1f) * EdgeScrollMaxPxPerFrame
             else -> 0f
         }
@@ -201,18 +202,18 @@ internal class SessionReorderState(
         return expected >= 0
     }
 
-    private fun canScrollGroupBackward(info: LazyListLayoutInfo): Boolean {
+    private fun canScrollGroupBackward(info: LazyListLayoutInfo, contentStart: Int): Boolean {
         if (!listState.canScrollBackward) return false
         val firstKey = previewGroup.first().pinKey
         val firstItem = info.visibleItemsInfo.firstOrNull { it.key == firstKey } ?: return true
-        return firstItem.offset < info.viewportStartOffset
+        return firstItem.offset < contentStart
     }
 
-    private fun canScrollGroupForward(info: LazyListLayoutInfo): Boolean {
+    private fun canScrollGroupForward(info: LazyListLayoutInfo, contentEnd: Int): Boolean {
         if (!listState.canScrollForward) return false
         val lastKey = previewGroup.last().pinKey
         val lastItem = info.visibleItemsInfo.firstOrNull { it.key == lastKey } ?: return true
-        return lastItem.offset + lastItem.size > info.viewportEndOffset
+        return lastItem.offset + lastItem.size > contentEnd
     }
 
     private fun swapPreview(from: Int, to: Int, offsetShiftPx: Int) {
@@ -299,14 +300,15 @@ private class ReorderRowLook(
 )
 
 @Composable
-private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook {
-    val colors = MiuixTheme.colorScheme
-    return when {
-        dragging -> ReorderRowLook(6.dp, 1f, paneBaseColor(), paneBaseColor())
-        selected -> ReorderRowLook(0.dp, 0f, paneCardColor(), paneCardColor())
+private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook =
+    when {
+        dragging -> ReorderRowLook(6.dp, 1f, paneCardColor(), paneCardColor())
+        selected -> {
+            val bg = selectedRowBackground()
+            ReorderRowLook(0.dp, 0f, bg, bg.compositeOver(paneBaseColor()))
+        }
         else -> ReorderRowLook(0.dp, 0f, Color.Transparent, paneBaseColor())
     }
-}
 
 /** 调序态下的行容器：复用常态 [SessionRowSurface]，可拖动分组内的整行支持短长按浮起拖动，拖动每帧只改 graphicsLayer 偏移和缩放，不触发重组。 */
 @Composable
@@ -328,7 +330,6 @@ internal fun ReorderableRowFrame(
         if (started) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         started
     }
-    val rowHint = Strings.sidebarReorderRow()
     val moveUpLabel = Strings.sidebarMoveUp()
     val moveDownLabel = Strings.sidebarMoveDown()
     Box(
@@ -350,7 +351,6 @@ internal fun ReorderableRowFrame(
             modifier =
                 Modifier.reorderRowSemantics(
                         canDrag = canDrag,
-                        rowHint = rowHint,
                         state = state,
                         group = group,
                         sessionKey = sessionKey,
@@ -371,7 +371,6 @@ internal fun ReorderableRowFrame(
 
 private fun Modifier.reorderRowSemantics(
     canDrag: Boolean,
-    rowHint: String,
     state: SessionReorderState,
     group: List<SessionSummary>,
     sessionKey: String,
@@ -380,7 +379,6 @@ private fun Modifier.reorderRowSemantics(
 ): Modifier =
     semantics(mergeDescendants = true) {
         if (canDrag) {
-            onLongClick(label = rowHint, action = null)
             val actions = reorderCustomActions(state, group, sessionKey, moveUpLabel, moveDownLabel)
             if (actions.isNotEmpty()) customActions = actions
         }

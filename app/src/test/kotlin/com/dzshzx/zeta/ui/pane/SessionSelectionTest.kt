@@ -146,25 +146,15 @@ class SessionSelectionTest {
     }
 
     @Test
-    fun chosenSessionsUsesSearchResultsWhenSearching() {
+    fun chosenSessionsFiltersOnlyCurrentScope() {
         val older = session("older-1")
         assertEquals(
             listOf(older),
-            chosenSessions(
-                all = listOf(a, b),
-                results = listOf(a, older),
-                searching = true,
-                selected = setOf(older.id, c.id),
-            ),
+            chosenSessions(scope = listOf(a, older), selected = setOf(older.id, c.id)),
         )
         assertEquals(
             listOf(a),
-            chosenSessions(
-                all = listOf(a, b),
-                results = listOf(a, older),
-                searching = false,
-                selected = setOf(a.id, older.id),
-            ),
+            chosenSessions(scope = listOf(a, b), selected = setOf(a.id, c.id, older.id)),
         )
     }
 }

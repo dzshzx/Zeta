@@ -10,12 +10,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -27,6 +30,7 @@ import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 侧栏搜索态按返回键的顺序与边界：展开且无上层页面时先清搜索再关侧栏；侧栏收起或上层有页时不偷吃返回键。 */
 class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
@@ -135,6 +139,85 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.waitForIdle()
         assertEquals(2, outerBack)
+    }
+
+    @Test
+    fun selectionAndReorderBackRespectBackHandlerEnabled() {
+        val hub = Fixtures.readyHub(app)
+        hub.sessionList.setSort(SessionSort.Manual)
+        val twoSessions =
+            sessions +
+                SessionSummary(
+                    id = "s3",
+                    file = "/home/u/.claude/projects/-w/s3.jsonl",
+                    cwd = "/w",
+                    title = "第二条会话",
+                    preview = "",
+                    updated = 1_699_500_000_000L,
+                    backend = "local",
+                    today = true,
+                )
+        var backEnabled by mutableStateOf(true)
+        var outerBack = 0
+        compose.mainClock.autoAdvance = true
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                CompositionLocalProvider(LocalHub provides hub) {
+                    BackHandler(enabled = true) { outerBack += 1 }
+                    Scaffold {
+                        SessionPane(
+                            width = 320.dp,
+                            sessions = twoSessions,
+                            currentSessionId = null,
+                            revealed = true,
+                            backHandlerEnabled = backEnabled,
+                            statusOf = { null },
+                            onNewChat = {},
+                            onOpen = {},
+                            onDelete = {},
+                            onRename = { _, _ -> },
+                            onArchive = { _, _ -> },
+                            onOpenSettings = {},
+                        )
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        // 进入调序态后，上层有覆盖页（backHandlerEnabled = false）时不拦截返回
+        compose.onNodeWithContentDescription(Strings.sidebarReorder()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.commonDone()).assertExists()
+
+        backEnabled = false
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, outerBack)
+        compose.onNodeWithContentDescription(Strings.commonDone()).assertExists()
+
+        // 恢复 backHandlerEnabled = true 后，返回键正常退出调序态
+        backEnabled = true
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(1, outerBack)
+        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertExists()
+
+        // 进入多选态后，backHandlerEnabled = false 时不拦截返回
+        compose.onNodeWithText("编译报错排查").performTouchInput { longClick() }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.sidebarSelect()).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertExists()
+
+        backEnabled = false
+        compose.waitForIdle()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+        assertEquals(2, outerBack)
+        compose.onNodeWithContentDescription(Strings.sidebarExitSelection()).assertExists()
     }
 
     private val sessionsWithArchived =
