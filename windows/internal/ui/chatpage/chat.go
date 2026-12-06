@@ -2,22 +2,17 @@ package chatpage
 
 import (
 	"context"
-	"strconv"
 	"strings"
-	"time"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
-	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
-	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -74,19 +69,14 @@ type chatPane struct {
 	wait waitMark
 	// alerted 是提醒过的最后一个等回应的请求；alertNote 是正为它显示着的通知的编号，没有时为空（notify.go）。
 	alerted, alertNote string
-	// cwd 是新对话顶栏上换工作目录的远程目录选择器。
-	cwd dirpicker.Dialog
 	// earlier 是载入更早记录的情况：这边发出了请求、上次没读成的原因、那个原因能不能重试。
 	earlier struct {
 		asked  bool
 		failed error
 		stale  bool
 	}
-	launch launchState
-	// mcp 是对话菜单里打开的 MCP 服务器面板（mcp.go）。
-	mcp mcpPanel
-	// askEnd 是顶栏菜单点「结束对话」后的确认框。
-	askEnd bool
+	// dialog 是聊天窗格上互斥的模态对话框状态（结束对话确认、消息确认、启动项、MCP 面板、工作目录选择，panedialog.go）。
+	dialog paneDialog
 }
 
 // newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取。
@@ -96,17 +86,26 @@ func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge int) ([]b
 	return &chatPane{convID: c.ConvID, src: c, list: list}
 }
 
+// leavePane 离开旧窗格时关闭其模态对话框并把草稿落盘。
+func (a *Page) leavePane(p *chatPane) {
+	if p == nil {
+		return
+	}
+	p.dialog.close()
+	a.leaveDraft(p)
+}
+
 // Sync 在每一帧开头跟上中枢的对话：换了对话换一个新的窗格（开着的看大图一起关上）；取走协议层的变化，套给聊天列表；
 // 一轮结束而窗口不在前台时发通知；有撤回放回输入框的消息时取过来。
 func (a *Page) Sync() {
 	c := a.hub.Conv(a.hub.ForegroundID())
 	if c == nil {
-		a.leaveDraft(a.pane)
+		a.leavePane(a.pane)
 		a.pane, a.viewer = nil, nil
 		return
 	}
 	if a.pane == nil || a.pane.convID != c.ConvID {
-		a.leaveDraft(a.pane)
+		a.leavePane(a.pane)
 		p := newChatPane(c, a.hub.ImageLoader(c.Backend))
 		p.list.Now = a.now
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
@@ -240,9 +239,7 @@ func (a *Page) View(c *ui.Context) {
 		a.findShortcuts(c, p)
 		a.pathDialog(c, p)
 		a.savedPrompts(c, p)
-		a.messageDialogs(c, p)
-		a.cwdDialog(c, p)
-		a.mcpDialog(c, p)
+		a.paneDialogs(c, p)
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.hub.Off(p.src.Backend):
@@ -404,174 +401,6 @@ func (p *chatPane) canSwitchHarness() bool {
 	return p != nil && p.src != nil && p.src.Conv != nil && emptyChat(p) && p.state.CanSwitchHarness() && p.src.Conv.CanSwitchHarness()
 }
 
-// openCwdPicker 打开新对话切换工作目录的远程目录选择器：选定前经 DirChecker 核对，进不去时原因显示在列表位置不关弹窗，
-// 连不上时照常用该目录开新对话。
-func (a *Page) openCwdPicker(p *chatPane, cwd string) {
-	id := p.src.Backend
-	p.cwd.Open(dirpicker.Options{
-		Hub:      a.hub,
-		HostID:   id,
-		Title:    locales.ChatCwdTitle,
-		Summary:  func() string { return locales.ChatCwdSummary(a.hub.Name(id)) },
-		Mode:     hubpicker.ModeNewChat,
-		Current:  cwd,
-		Async:    a.async,
-		OnAccept: func(path string) { a.hub.NewChatIn(path) },
-	})
-}
-
-// cwdDialog 是新对话换工作目录的远程目录选择器。
-func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
-	p.cwd.View(c)
-}
-
-// chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。
-func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
-	if why := clientlocales.ErrorText(p.src.CwdProblem); why != "" {
-		widget.Notice(c, locales.ChatCwdProblem(a.harness(p).Names.Title, why), widget.Failure)
-	}
-	if why := a.hub.ConvLinkProblem(p.convID); why != "" && p.src.Conv != nil {
-		widget.Notice(c, locales.ChatReconnecting(why), widget.Caution)
-	}
-	if p.failed != nil {
-		widget.Notice(c, clientlocales.ErrorText(p.failed), widget.Failure)
-	}
-}
-
-// chatStatus 是等待指示一行：在回答时转圈和核心给的一句（后台任务在输入栏上方的 taskStrip 里）；一轮里 idleHint 没有新动静时
-// 后面写「已等待 N 秒」（同手机版的 IdleHintSeconds），每秒走一次。等你回应的卡片开着时不算：那是在等你。
-func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
-	s := p.state
-	now := c.Now()
-	idle := p.wait.idle(s, now)
-	if !s.Busy {
-		return
-	}
-	k := widget.Of(c)
-	waiting := len(s.Prompts) > 0
-	status := s.StatusIn(c.Locale())
-	if status == "" {
-		if waiting {
-			status = locales.TasksChatWaiting()
-		} else {
-			status = locales.ChatAnswering()
-		}
-	}
-	if !waiting {
-		if idle >= idleHint {
-			status = locales.ChatWaited(status, int(idle/time.Second))
-			c.After(time.Second - idle%time.Second)
-		} else {
-			c.After(idleHint - idle)
-		}
-	}
-	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		if waiting {
-			widget.StatusDotHollow(c, widget.StatusWarning, widget.StatusDotMD)
-		} else {
-			widget.Spinner(c).Size(widget.SpinnerXS, widget.SpinnerXS)
-		}
-		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
-	})
-}
-
-// idleHint 是一轮里多久没有新动静就在等待行上写「已等待 N 秒」。
-const idleHint = 15 * time.Second
-
-// waitMark 记着「已等待」从界面时钟的哪一刻算起：开始回答、核心推来的最近活动时刻（last_activity）变了、等回应的请求来了或答完了时
-// 重新记。不拿 last_activity 和这台电脑的钟相减：主机的钟可能差着几秒到几分钟，只看它变没变。
-type waitMark struct {
-	activity int64
-	prompts  int
-	since    time.Time
-}
-
-// idle 是到 now 为止多久没有动静；不在回答时清掉，返回 0。
-func (w *waitMark) idle(s chat.State, now time.Time) time.Duration {
-	if !s.Busy {
-		w.since = time.Time{}
-		return 0
-	}
-	if w.since.IsZero() || s.LastActivity != w.activity || len(s.Prompts) != w.prompts {
-		w.activity, w.prompts, w.since = s.LastActivity, len(s.Prompts), now
-	}
-	return now.Sub(w.since)
-}
-
-// queueStrip 是输入栏上方的排队条（同手机版 QueueStrip.kt）：回答中发的消息排在这里。点正文撤回到输入框接着改，
-// 「立即插话」把排队的马上送进这一轮，「删除」撤回不要。
-func (a *Page) queueStrip(c *ui.Context, p *chatPane) {
-	queued := p.state.Queued
-	if len(queued) == 0 {
-		return
-	}
-	k := widget.Of(c)
-	panel(c, func() {
-		ui.Row(c).Padding(3, 4, 3, 12).Gap(8).AlignItems(ui.Center).Children(func() {
-			widget.StatusDot(c, widget.StatusRunning, widget.StatusDotSM)
-			title := locales.ChatQueued()
-			switch {
-			case p.state.Steering:
-				title = locales.ChatSteering()
-			case len(queued) > 1:
-				title = locales.ChatQueuedCount(len(queued))
-			}
-			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Text)
-			ui.Spacer(c)
-			if !p.state.Steering {
-				steer := ui.ButtonBase(c).Label(locales.ChatSteerNow()).Padding(5, 10).Radius(widget.RadiusPill).Gap(4).AlignItems(ui.Center).
-					Cursor(ui.CursorPointer)
-				if steer.Hovered() {
-					steer.Background(k.Halftone)
-				}
-				steer.Children(func() {
-					ui.Icon(c, widget.IconBolt).Size(14, 14).TextColor(k.PrimaryText)
-					ui.Text(c, locales.ChatSteerNow()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText)
-				})
-				steer.OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Steer(ctx) })
-				})
-			}
-		})
-		for i, m := range queued {
-			if i > 0 {
-				ui.Box(c).Height(1).Margin(0, 12).Background(k.Divider)
-			}
-			ui.Row(c.Key("queued/"+m.UUID)).Padding(2, 4, 2, 14).Gap(8).AlignItems(ui.Center).Children(func() {
-				preview := ui.Text(c, queuedPreview(m)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…").
-					Grow(1).MinWidth(0).Cursor(ui.CursorPointer).Role(ui.RoleButton).Tooltip(locales.ChatUnqueue())
-				preview.OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, true) })
-				})
-				widget.FlatButton(c, widget.IconDelete, locales.CommonDelete(), widget.FlatMD, widget.FlatIconMD).OnClick(func() {
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, m.UUID, false) })
-				})
-			})
-		}
-	})
-}
-
-// queuedPreview 是一条排队消息的一行：复用 hub/composer.SummarizeQueued。
-func queuedPreview(m coreapi.Message) string {
-	item := comp.SummarizeQueued(m)
-	switch {
-	case item.Preview != "" && item.Extra > 0:
-		return item.Preview + " +" + strconv.Itoa(item.Extra)
-	case item.Preview != "":
-		return item.Preview
-	case item.Images > 0:
-		return locales.ChatQueuedImages(item.Images)
-	}
-	return locales.ChatQueuedFiles(item.Files)
-}
-
-// panel 是输入栏一带的一块面板，和输入栏一样（Composer.kt）：淡灰底、细边、24 的平滑圆角、淡淡的阴影。
-func panel(c *ui.Context, fn func()) {
-	k := widget.Of(c)
-	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c)).FillWidth().Padding(6, 0).Gap(2).
-		Shadow(0, 2, 16, 0, k.PanelShadow).Children(fn)
-}
-
 // loadEarlier 载入更早的一页（列表往上翻到顶附近、或点了「载入更早的」时），rest 时一次载完（查找时）。新的经推送从最前面插进来，
 // 列表保住正看着的位置。没读成时说原因；会话记录在别处改过的重试没用，不给重试。正在载或不用再试时不发，返回 false。
 func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
@@ -611,7 +440,8 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 				a.shell.NewChat()
 			}
 			if (p.state.Process || p.state.Blocked) && m.Add(widget.Entry{Icon: widget.IconStop, Label: locales.SessionEnd()}) {
-				p.askEnd = true
+				p.prepareModal()
+				p.dialog.openEndChat()
 			}
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind(), Shortcut: "Ctrl+F"}) {
 				p.find.open, p.find.focus = true, true
@@ -628,21 +458,6 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 		})
 	})
-	a.endChatAlert(c, p)
-}
-
-func (a *Page) endChatAlert(c *ui.Context, p *chatPane) {
-	if !p.askEnd {
-		return
-	}
-	what := locales.SessionEndIdle()
-	if p.state.Busy || len(p.state.Prompts) > 0 || p.hasRunningTasks() {
-		what = locales.SessionEndBusy()
-	}
-	if widget.Alert(c, &p.askEnd, locales.SessionEndTitle(), locales.SessionEndConfirm(what),
-		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.SessionEndButton(), Style: widget.Destructive}) == 1 {
-		a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.End(ctx) })
-	}
 }
 
 func (p *chatPane) hasRunningTasks() bool {
