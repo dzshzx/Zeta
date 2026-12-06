@@ -60,13 +60,13 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	devices.Config, devices.Device = config, host.ThisDevice()
+	devices.Device = host.ThisDevice()
 
 	// 后台 goroutine 的结果经窗口的 Update 回到主线程，改完重画
 	var win *mygo.Window
 	post := func(f func()) { win.Update(f) }
 	run := func(f func()) { go f() }
-	h := hub.New(prefs, devices, run, post)
+	h := hub.New(prefs, hub.Ports{Conn: devices, Files: devices, SSHConfig: config}, run, post)
 	app := zui.New(h, run, post)
 	// 自动更新：只有正式版查（Updater.Enabled），关于页能下载安装
 	updater := &update.Updater{

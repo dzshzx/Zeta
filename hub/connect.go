@@ -89,7 +89,7 @@ func (h *Hub) dropLinks(id string, dropDebian ...string) {
 	h.closeBulk(id)
 	delete(h.remotes, id)
 	keep := h.connectedIDs()
-	h.devices.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
+	h.conn.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
 }
 
 // unretainedDebianTargets 从候选经 Debian 目标中去掉空串与仍在 keep 里保持连接的其它 ViaDebian 设备目标，去重后返回。
@@ -135,43 +135,45 @@ func (h *Hub) connectedIDs() []string {
 // offline 是「连接」关着的设备 x 上要连设备的请求得到的错误。
 func offline(x sshlink.Host) error { return errors.New(locales.HubOffline(x.Name())) }
 
-// gated 是中枢实际用的 Devices：「连接」关着的设备（sshlink.Host.Off）不去连，要连它的都答已断开。
+// gatedConn 与 gatedFiles 是中枢实际用的连接/文件端口：「连接」关着的设备（sshlink.Host.Off）不去连，要连它的都答已断开。
 // 要连设备的入口都带着那台的 Host，在这里拦一次，中枢里取连接、传附件、查路径的地方不用各自判断。
-type gated struct{ Devices }
+type gatedConn struct{ Connector }
 
-func (g gated) OpenChat(x sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
+func (g gatedConn) OpenChat(x sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) host.ChatLink {
 	if x.Off {
 		return offLink{offline(x)}
 	}
-	return g.Devices.OpenChat(x, push, hello, problem)
+	return g.Connector.OpenChat(x, push, hello, problem)
 }
 
-func (g gated) OpenBulk(x sshlink.Host) host.ChatLink {
+func (g gatedConn) OpenBulk(x sshlink.Host) host.ChatLink {
 	if x.Off {
 		return offLink{offline(x)}
 	}
-	return g.Devices.OpenBulk(x)
+	return g.Connector.OpenBulk(x)
 }
 
-func (g gated) CheckDir(x sshlink.Host, path string) (error, error) {
+type gatedFiles struct{ Files }
+
+func (g gatedFiles) CheckDir(x sshlink.Host, path string) (error, error) {
 	if x.Off {
 		return nil, offline(x)
 	}
-	return g.Devices.CheckDir(x, path)
+	return g.Files.CheckDir(x, path)
 }
 
-func (g gated) Upload(ctx context.Context, x sshlink.Host, u host.Upload, progress func(int64)) (string, error) {
+func (g gatedFiles) Upload(ctx context.Context, x sshlink.Host, u host.Upload, progress func(int64)) (string, error) {
 	if x.Off {
 		return "", offline(x)
 	}
-	return g.Devices.Upload(ctx, x, u, progress)
+	return g.Files.Upload(ctx, x, u, progress)
 }
 
-func (g gated) CheckPath(x sshlink.Host, path string) (hostlink.PathKind, error) {
+func (g gatedFiles) CheckPath(x sshlink.Host, path string) (hostlink.PathKind, error) {
 	if x.Off {
 		return 0, offline(x)
 	}
-	return g.Devices.CheckPath(x, path)
+	return g.Files.CheckPath(x, path)
 }
 
 // offLink 是「连接」关着的设备上的假连接：不连设备，每个请求都答已断开。

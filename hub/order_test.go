@@ -94,7 +94,7 @@ func session(id, sid string) hostlink.Session { return hostlink.Session{Backend:
 func orders(t *testing.T, d *hubtest.Devices) map[string]float64 {
 	t.Helper()
 	out := map[string]float64{}
-	for _, call := range d.SessionCalls() {
+	for _, call := range d.TakeCallStrings("sessions.") {
 		var sid string
 		var rank float64
 		_, rest, _ := strings.Cut(call, " sessions.order ")
@@ -189,7 +189,7 @@ func TestMoveStaysInItsGroup(t *testing.T) {
 	nope("落回原处（下面那行的上半）", "s2", "s3", false)
 	nope("落回原处（上面那行的下半）", "s3", "s2", true)
 	nope("拖到自己身上", "s2", "s2", true)
-	if got := d.SessionCalls(); len(got) != 0 {
+	if got := d.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("发出了 %v", got)
 	}
 	if !h.Move(session(id, "s1"), session(id, "s0"), false, func(err error) { t.Error(err) }) {
@@ -206,7 +206,7 @@ func TestMoveStaysInItsGroup(t *testing.T) {
 // 核心没记下时改回原来的位置，原因交给 failed。
 func TestMoveRevertsWhenTheCoreRefuses(t *testing.T) {
 	h, d, id := manualHub(t, []float64{400, 300, 200})
-	d.SessionsErr = map[string]error{"sessions.order": errors.New("写不进去")}
+	d.FailMethod("sessions.order", errors.New("写不进去"))
 	var failed []error
 	if !h.Move(session(id, "s2"), session(id, "s0"), false, func(err error) { failed = append(failed, err) }) {
 		t.Fatal("没挪")

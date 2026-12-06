@@ -282,7 +282,7 @@ func (h *Hub) launchOpenAttempt(e *convEntry, x sshlink.Host, phone *bool, mcpCo
 		var cwdProblem error
 		if checkCwd {
 			// 查不成（连不上等）时不拦：打开时会报连不上
-			cwdProblem, _ = h.devices.CheckDir(x, chatSpec.Cwd)
+			cwdProblem, _ = h.files.CheckDir(x, chatSpec.Cwd)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 		defer cancel()

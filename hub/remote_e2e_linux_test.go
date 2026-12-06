@@ -193,7 +193,7 @@ func newDebianE2E(t *testing.T, scenario string) (*e2e, *viaDebian) {
 	}
 	e := &e2e{server: server, posts: make(chan func(), 1000), recorded: map[string][]string{}}
 	devices := &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}
-	e.hub = New(s, devices, func(f func()) { go f() }, func(f func()) { e.posts <- f })
+	e.hub = New(s, Ports{Conn: devices, Files: devices, Local: devices}, func(f func()) { go f() }, func(f func()) { e.posts <- f })
 	e.hub.SetLocalEnv(env)
 	t.Cleanup(func() { hubtest.StopCore(server.Home) })
 	return e, d

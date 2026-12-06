@@ -57,7 +57,7 @@ func newSettingsFixture(t *testing.T) *settingsFixture {
 	}
 	run := func(fn func()) { fn() }
 	post := func(fn func()) { f.posts <- fn }
-	h := hub.New(s, d, run, post)
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, run, post)
 	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	app.About = &about.Page{Version: appversion.Version{Code: 80, Name: "0.8.0"}, Updates: f.updates, Prefs: s}

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -66,7 +67,7 @@ func TestSessionOps(t *testing.T) {
 	seen := ""
 	want := []string{"sessions.pin", "sessions.rename", "sessions.archive", "sessions.delete", "sessions.order"}
 	until(t, c, changed, func() bool {
-		seen += strings.Join(d.SessionCalls(), "\n") + "\n"
+		seen += strings.Join(d.TakeCallStrings("sessions."), "\n") + "\n"
 		got := seen
 		return !slices.ContainsFunc(want, func(m string) bool { return !strings.Contains(got, m) })
 	})
@@ -108,11 +109,11 @@ func TestEndAndFailure(t *testing.T) {
 	seen := ""
 	call[map[string]bool](t, c, "end", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}})
 	until(t, c, changed, func() bool {
-		seen += strings.Join(d.SessionCalls(), "\n") + "\n"
+		seen += strings.Join(d.TakeCallStrings("sessions."), "\n") + "\n"
 		got := seen
 		return strings.Contains(got, "sessions.end ") && strings.Contains(got, "sessions.end_elsewhere")
 	})
-	d.SessionsErr = map[string]error{"sessions.pin": hubtest.Refuse("不让置顶", "")}
+	d.FailMethod("sessions.pin", hubtest.Refuse("不让置顶", ""))
 	call[map[string]bool](t, c, "pin", map[string]string{"backend": id, "id": "s1"})
 	var failed string
 	until(t, c, changed, func() bool { failed = c.sidebar.failed; return failed != "" })
@@ -127,6 +128,7 @@ func TestEndAndFailure(t *testing.T) {
 // 导出：等设备答来，交回文件名和 Markdown。
 func TestExport(t *testing.T) {
 	c, d := newCore(t)
+	d.Handle("sessions.export", hubtest.ExportReply)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 1})
 	e := call[Exported](t, c, "export", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}}})
 	if e.Name == "" || !strings.Contains(e.Content, "# 对话 s1") {
@@ -137,8 +139,11 @@ func TestExport(t *testing.T) {
 // 搜索：sessions 换成搜索结果，命中内容的带片段；清空后回到整个列表。
 func TestSearch(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
-	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Title: "苹果", Updated: 2}, hostlink.Session{ID: "s2", Title: "香蕉", Updated: 1})
-	d.SearchHits = map[string]map[string]string{id: {"s2": "里面有苹果"}}
+	addDevice(t, c, d, hostlink.Session{ID: "s1", Title: "苹果", Updated: 2}, hostlink.Session{ID: "s2", Title: "香蕉", Updated: 1})
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		l.PushMatch(c.Params["search"], "s2", "里面有苹果")
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	})
 	call[map[string]bool](t, c, "search", map[string]string{"query": "苹果"})
 	var st State
 	until(t, c, changed, func() bool { st = c.state(); return st.Side.Search == "done" })
@@ -201,9 +206,14 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 		slices.Sort(out)
 		return out
 	}
-	d.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
 	answer := make(chan struct{})
-	d.OnSessions = func(string, hubtest.Call) { <-answer }
+	d.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		<-answer
+		if c.Str("session") == "s1" {
+			return nil, hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	call[map[string]bool](t, c, "delete", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}})
 	if got := keys(call[DraftsReply](t, c, "drafts.list", nil).Drafts); !slices.Equal(got, []string{"s1", "s2"}) {
 		t.Fatalf("核心还没答，草稿已经是 %v", got)
@@ -232,9 +242,14 @@ func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
 	snap := call[State](t, c, "state.snapshot", nil)
 	since := snap.Seq
 
-	d.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
 	answer := make(chan struct{})
-	d.OnSessions = func(string, hubtest.Call) { <-answer }
+	d.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		<-answer
+		if c.Str("session") == "s1" {
+			return nil, hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	call[map[string]bool](t, c, "delete", map[string]any{
 		"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}},
 	})
@@ -272,8 +287,12 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 	c.Do(func() { c.hub.SearchDelay = 0 })
 	id := addDevice(t, c, d, hostlink.Session{ID: "top-1", Title: "recent", Updated: 20})
 	older := hostlink.Session{ID: "old-agy", File: "/tmp/agy/transcript.jsonl", Cwd: "/w/agy", Title: "Old Agy", Harness: "agy", Updated: 5, Replied: 5}
-	d.SearchHits = map[string]map[string]string{id: {"old-agy": "old agy snippet"}}
-	d.SearchItems = map[string]map[string]hostlink.Session{id: {"old-agy": older}}
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		l.PushMatchItem(c.Params["search"], "old-agy", "old agy snippet", &older)
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	})
+	d.Handle("sessions.rename", hubtest.RenameReply)
+	d.Handle("sessions.export", hubtest.ExportReply)
 
 	call[map[string]bool](t, c, "search", map[string]string{"query": "old agy"})
 	var st State

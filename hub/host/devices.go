@@ -27,10 +27,9 @@ type cleanupJob struct {
 	kickAfter bool
 }
 
-// Devices 是中枢碰设备的几样事的真实现：探测、会话列表的订阅、这台电脑的 SSH 配置，以及可选的手机本机 Debian 环境。
+// Devices 是中枢碰设备的真实现：探测、会话列表订阅、对话与大块连接、文件传输，以及可选的手机本机 Debian 环境。
 type Devices struct {
 	Links  *sshlink.Links
-	Config *sshlink.OpenSSH
 	Helper *hostlink.Program
 	// Device 是这台设备的名字，对话连接连上时报给核心（core.client），空是不报（见 ThisDevice）。
 	Device string
@@ -52,12 +51,12 @@ type Devices struct {
 	closeMastersFn func(local *hostlink.DebianEnv, targets []string)
 }
 
-// NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Config、Device 由调用方填。
+// NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Device 由调用方填。
 func NewDevices(auth sshlink.Resolver) (*Devices, error) {
 	return NewDevicesWithLinks(sshlink.NewLinks(auth, time.Minute))
 }
 
-// NewDevicesWithLinks 用已建好的 SSH 连接池 links 建 Devices，复用调用方配置的拨号器与回调；Config、Device 由调用方填。
+// NewDevicesWithLinks 用已建好的 SSH 连接池 links 建 Devices，复用调用方配置的拨号器与回调；Device 由调用方填。
 func NewDevicesWithLinks(links *sshlink.Links) (*Devices, error) {
 	helper, err := LoadProgram(hostlink.ZetaHelper)
 	if err != nil {
@@ -203,7 +202,7 @@ func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
 
 // FetchHostKey 执行两步 TOFU 第一步：仅握手取远端主机公钥与 SHA-256 指纹，不进入私钥认证。阻塞。
 func (d *Devices) FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error) {
-	return FetchHostKey(ctx, d.Links, target)
+	return d.Links.FetchHostKey(ctx, target)
 }
 
 // ProbeVerified 执行两步 TOFU 第二步：仅在远端主机公钥严格匹配 expected 时完成认证和远端探测。阻塞。
@@ -289,23 +288,12 @@ func parseNormalizedSessions(line []byte, backend string) (hostlink.SessionsUpda
 	return u, nil
 }
 
-// ConfigHosts 是 ~/.ssh/config 里能选的主机：优先桌面 Config，否则走本机 Debian 单次进环境的快速扫描。
+// ConfigHosts 经本机 Debian 单次进环境扫描 ~/.ssh/config 里可选的主机别名；未配置本机 Debian 时返回 nil。
 func (d *Devices) ConfigHosts() ([]string, error) {
-	if d.Config != nil {
-		return d.Config.ConfigHosts()
-	}
 	if local := d.LocalEnv(); local != nil {
 		return local.ConfigHosts()
 	}
 	return nil, nil
-}
-
-// Keys 是这台电脑 ~/.ssh 里能选的私钥。
-func (d *Devices) Keys() []string {
-	if d.Config == nil {
-		return nil
-	}
-	return d.Config.Keys()
 }
 
 // Retain 只留下 ids 这几台的直连 SSH 连接，并把不再保留的主机及 dropDebianTargets 的 OpenSSH ControlMaster

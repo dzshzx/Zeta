@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,7 +19,6 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	convID := f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
 	conv := f.hub.Conv(convID).Conv.Name()
 	f.take()
-	f.devices.ImageData = []byte("png!")
 	started, release := make(chan struct{}), make(chan struct{})
 	t.Cleanup(func() {
 		select {
@@ -27,12 +27,11 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 			close(release)
 		}
 	})
-	f.devices.OnSessions = func(_ string, c hubtest.Call) {
-		if c.Method == "sessions.image" {
-			close(started)
-			<-release
-		}
-	}
+	f.devices.Handle("sessions.image", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
+		close(started)
+		<-release
+		return hubtest.PNG([]byte("png!"))
+	})
 	load := f.hub.ImageLoader(f.id)
 	loaded := make(chan error, 1)
 	go func() {
@@ -67,7 +66,10 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 func TestBulkLinkOpensLazilyAndClosesWhenIdle(t *testing.T) {
 	f := newChatFixture(t)
 	f.hub.bulkIdle = 20 * time.Millisecond
-	f.devices.ImageData = []byte("png!")
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG([]byte("png!"))
+	})
+	f.devices.Handle("sessions.export", hubtest.ExportReply)
 	load := f.hub.ImageLoader(f.id)
 	if n := len(f.devices.Bulks()); n != 0 {
 		t.Fatalf("还没取就连了 %d 条", n)
@@ -110,16 +112,17 @@ func TestBatchesRunFourAtATimePerHost(t *testing.T) {
 	var mu sync.Mutex
 	busy, peak := map[string]int{}, map[string]int{}
 	release := make(chan struct{})
-	d.OnSessions = func(host string, _ hubtest.Call) {
+	d.Handle("sessions.archive", func(l *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
 		mu.Lock()
-		busy[host]++
-		peak[host] = max(peak[host], busy[host])
+		busy[l.Host]++
+		peak[l.Host] = max(peak[l.Host], busy[l.Host])
 		mu.Unlock()
 		<-release
 		mu.Lock()
-		busy[host]--
+		busy[l.Host]--
 		mu.Unlock()
-	}
+		return json.RawMessage(`{}`), nil
+	})
 	done := make(chan struct{})
 	go func() { // 测试里后台的事就地做：SetArchived 等到都答完才返回
 		defer close(done)
@@ -145,7 +148,7 @@ func TestBatchesRunFourAtATimePerHost(t *testing.T) {
 	if peak[a.ID] != perDevice || peak[b.ID] != 2 {
 		t.Errorf("同时发的最多：a %d、b %d", peak[a.ID], peak[b.ID])
 	}
-	if got := d.SessionCalls(); len(got) != len(list) {
+	if got := d.TakeCalls("sessions."); len(got) != len(list) {
 		t.Errorf("发出 %q", got)
 	}
 }
@@ -159,16 +162,17 @@ func TestExportKeepsTheOrder(t *testing.T) {
 	b, _ := h.AddHost("b", "", d.Found("b"))
 	list := []hostlink.Session{{Backend: b.ID, ID: "b0"}, {Backend: a.ID, ID: "a0"}, {Backend: b.ID, ID: "b1"}}
 	answered := make(chan struct{})
-	d.OnSessions = func(host string, _ hubtest.Call) {
-		if host == a.ID {
+	d.Handle("sessions.export", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if l.Host == a.ID {
 			defer close(answered)
-			return
+			return hubtest.ExportReply(l, c)
 		}
 		select { // 等 a 答完再答
 		case <-answered:
 		case <-time.After(5 * time.Second):
 		}
-	}
+		return hubtest.ExportReply(l, c)
+	})
 	var got Exported
 	h.Export(list, time.Date(2026, 11, 22, 9, 5, 0, 0, time.UTC), func(e Exported) { got = e }, func(err error) { t.Error(err) })
 	var order []string
@@ -178,7 +182,7 @@ func TestExportKeepsTheOrder(t *testing.T) {
 	if fmt.Sprint(order) != "[b0 a0 b1]" || got.Name != "Zeta-3个对话-20261122-0905.md" {
 		t.Errorf("接起来的先后 %v，文件名 %q", order, got.Name)
 	}
-	if calls := d.SessionCalls(); len(calls) != 2 {
+	if calls := d.TakeCalls("sessions."); len(calls) != 2 {
 		t.Errorf("发出 %q", calls)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -56,7 +57,7 @@ func openComposerWith(t *testing.T, dir string, uiDrafts bool) *composerChat {
 	}
 	d := hubtest.NewDevices()
 	x := &composerChat{d: d, changed: make(chan struct{}, 1)}
-	x.c = New(s, d, func() {
+	x.c = New(s, testPorts(d), func() {
 		select {
 		case x.changed <- struct{}{}:
 		default:
@@ -698,7 +699,7 @@ func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
 		bothIn:  make(chan struct{}),
 		errPath: "/err",
 	}
-	c := New(s, pd, nil)
+	c := New(s, hub.Ports{Conn: base, Files: pd, Local: base}, nil)
 	t.Cleanup(c.Close)
 	c.Do(c.hub.Start)
 

@@ -35,7 +35,7 @@ func TestConvTableMergesConcurrentOpens(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var hostID, fgID, bgReturnedID string
 	bgDone := make(chan string, 1)
 	ah.do(func() {
@@ -144,7 +144,7 @@ func TestWaitReadyTimeoutMutuallyExclusiveWithExecution(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var convID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))
@@ -211,7 +211,7 @@ func TestFullTraversalCoversInFlightOpeningConversations(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var convID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))

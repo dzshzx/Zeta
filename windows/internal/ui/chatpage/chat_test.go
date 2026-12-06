@@ -322,10 +322,17 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	if dir, ok := f.tt.Find("切换工作目录"); !ok || dir.W > 400 {
 		t.Errorf("工作目录那一行横跨整个顶栏、字居中了，没和标题一样靠左：%v", dir)
 	}
-	f.devices.DirListings = map[string]coreapi.Listing{
+	listings := map[string]coreapi.Listing{
 		"/home/box": {Path: "/home/box"},
 		"/srv/work": {Path: "/srv/work"},
 	}
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		p := c.Str("path")
+		if l, ok := listings[p]; ok {
+			return hubtest.ListingReply(p, l, true)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
 	f.click(t, "切换工作目录")
 	f.clickField(t, "目录路径")
 	f.tt.Key(ui.Cmd, ui.KeyA)
@@ -344,10 +351,17 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 
 func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
 	f := newChatFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	listings := map[string]coreapi.Listing{
 		"/home/box":   {Path: "/home/box"},
 		"/srv/denied": {Path: "/srv/denied"},
 	}
+	f.devices.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		p := c.Str("path")
+		if l, ok := listings[p]; ok {
+			return hubtest.ListingReply(p, l, true)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
 	f.devices.DirProblems = map[string]error{"/srv/denied": errors.New("无权限访问「box」上的 /srv/denied")}
 	f.click(t, "新对话")
 	f.click(t, "切换工作目录")
@@ -362,7 +376,7 @@ func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
 		t.Fatal("进不去时「使用此目录」应置灰")
 	}
 	// 查不成（连不上）时照常用该目录开新对话
-	f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+	f.devices.FailMethod("files.ls", context.DeadlineExceeded)
 	f.devices.DirCheckErr = map[string]error{"/srv/offline": context.DeadlineExceeded}
 	f.clickField(t, "目录路径")
 	f.tt.Key(ui.Cmd, ui.KeyA)

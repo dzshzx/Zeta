@@ -18,7 +18,7 @@ func TestSessionRowAndGroupsRules(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := hubtest.NewDevices()
-	h := New(s, d, func(f func()) { f() }, func(f func()) { f() })
+	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 	h.Start()
 
 	found, err := h.Probe("me@box", "", "")
@@ -82,7 +82,7 @@ func TestHubSafeRunRecoversPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := hubtest.NewDevices()
-	h := New(s, d, func(f func()) { f() }, func(f func()) { f() })
+	h := New(s, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 
 	// 直接通过 hub 内部 run / post 触发 panic，必须被 recover 隔离而不崩
 	h.run(func() { panic("hub run boom") })

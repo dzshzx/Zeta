@@ -42,13 +42,12 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 
 	// 改名：发用户输入的原样，换成核心答的（空白压过的）
 	var shown string
-	f.devices.OnSessions = func(_ string, c hubtest.Call) {
-		if c.Method == "sessions.rename" {
-			shown = find(f.hub, "s1").Title
-		}
-	}
+	f.devices.Handle("sessions.rename", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		shown = find(f.hub, "s1").Title
+		return hubtest.RenameReply(l, c)
+	})
 	f.hub.Rename(list[0], "  新的   名字 ", failed)
-	f.devices.OnSessions = nil
+	f.devices.Handle("sessions.rename", hubtest.RenameReply)
 	if got := find(f.hub, "s1").Title; shown != "  新的   名字 " || got != "新的 名字" {
 		t.Errorf("等核心时 %q，答了以后 %q", shown, got)
 	}
@@ -60,12 +59,13 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 		f.id + ` sessions.rename {"session":"s1","title":"  新的   名字 "}`,
 		f.id + ` sessions.archive {"archived":true,"session":"s1"}`,
 	}
-	if got := f.devices.SessionCalls(); !reflect.DeepEqual(got, want) {
+	if got := f.devices.TakeCallStrings("sessions."); !reflect.DeepEqual(got, want) {
 		t.Errorf("发出 %q", got)
 	}
 
 	// 没成：改回去，说原因
-	f.devices.SessionsErr = map[string]error{"sessions.rename": errors.New("写不进去"), "sessions.archive": errors.New("连不上")}
+	f.devices.FailMethod("sessions.rename", errors.New("写不进去"))
+	f.devices.FailMethod("sessions.archive", errors.New("连不上"))
 	f.hub.Rename(find(f.hub, "s3"), "别的", failed)
 	f.hub.SetArchived([]hostlink.Session{find(f.hub, "s1")}, false, failed)
 	if find(f.hub, "s3").Title != "部署" || !find(f.hub, "s1").Archived {
@@ -76,17 +76,18 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 	}
 
 	// 删除：列表马上去掉；没删成时重读那台的列表
-	f.devices.SessionCalls()
-	f.devices.SessionsErr = nil
+	f.devices.TakeCalls("sessions.")
+	f.devices.Handle("sessions.rename", hubtest.RenameReply)
+	f.devices.FailMethod("sessions.archive", nil)
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s3")}, nil, failed)
 	if find(f.hub, "s3").ID != "" {
 		t.Errorf("删了还在：%+v", f.hub.Sessions())
 	}
-	if got := f.devices.SessionCalls(); !reflect.DeepEqual(got, []string{f.id + ` sessions.delete {"session":"s3"}`}) {
+	if got := f.devices.TakeCallStrings("sessions."); !reflect.DeepEqual(got, []string{f.id + ` sessions.delete {"session":"s3"}`}) {
 		t.Errorf("发出 %q", got)
 	}
 	opened := f.devices.Opened(f.id)
-	f.devices.SessionsErr = map[string]error{"sessions.delete": errors.New("没有权限")}
+	f.devices.FailMethod("sessions.delete", errors.New("没有权限"))
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, nil, failed)
 	if f.devices.Opened(f.id) != opened+1 || failures[len(failures)-1] != "没有权限" {
 		t.Errorf("没删成：订阅 %d 次，原因 %q", f.devices.Opened(f.id), failures)
@@ -101,8 +102,9 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 	fail := func(err error) { t.Error(err) }
 
 	// 开着的也走 sessions.rename（核心跟着改开着的对话的标题）；聊天窗格的标题跟着换
+	f.devices.Handle("sessions.rename", hubtest.RenameReply)
 	f.hub.Rename(list[0], "新名字", fail)
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], "sessions.rename") {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], "sessions.rename") {
 		t.Errorf("改名发出 %q", got)
 	}
 	if f.hub.Conv(convID).Session.Title != "新名字" {
@@ -117,7 +119,7 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 	if got := f.link().Methods(); !reflect.DeepEqual(got, []string{"conv.close"}) {
 		t.Errorf("删除时发出 %v", got)
 	}
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], "sessions.delete") {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], "sessions.delete") {
 		t.Errorf("发出 %q", got)
 	}
 
@@ -135,14 +137,20 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f.listed()
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
 	f.hub.OpenSession(find(f.hub, "s1"))
-	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	errBySession := map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	f.devices.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if err := errBySession[c.Str("session")]; err != nil {
+			return nil, err
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	opened := f.devices.Opened(f.id)
 	var why error
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s3")}, nil, func(err error) { why = err })
 	if !errors.Is(why, ErrActive) || why.Error() != "1 项操作失败：对话正在进行，请结束后再删除" {
 		t.Errorf("原因 %v", why)
 	}
-	if got := f.devices.SessionCalls(); len(got) != 2 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 2 {
 		t.Errorf("发出 %q", got)
 	}
 	if f.hub.ForegroundID() == "" || f.devices.Opened(f.id) != opened {
@@ -152,7 +160,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 		t.Errorf("放回去的列表 %v", f.hub.Sessions())
 	}
 	// 核心说已经没有的算删成了
-	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
+	errBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
 	why = nil
 	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, nil, func(err error) { why = err })
 	if why != nil || f.hub.ForegroundID() != "" {
@@ -164,7 +172,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 func TestFailedDeletesRewatchEachDeviceOnce(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
-	f.devices.SessionsErr = map[string]error{"sessions.delete": errors.New("没有权限")}
+	f.devices.FailMethod("sessions.delete", errors.New("没有权限"))
 	opened := f.devices.Opened(f.id)
 	var why error
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s2"), find(f.hub, "s3")}, nil, func(err error) { why = err })
@@ -181,13 +189,14 @@ func TestExport(t *testing.T) {
 	var got []Exported
 	done := func(e Exported) { got = append(got, e) }
 	fail := func(err error) { t.Error(err) }
+	f.devices.Handle("sessions.export", hubtest.ExportReply)
 	f.hub.Export(list[:1], now, done, fail)
 	f.hub.Export([]hostlink.Session{list[2], list[0]}, now, done, fail)
 	want := []string{
 		f.id + ` sessions.export {"sessions":["s1"],"utc_offset":345}`,
 		f.id + ` sessions.export {"sessions":["s3","s1"],"utc_offset":345}`,
 	}
-	if calls := f.devices.SessionCalls(); !reflect.DeepEqual(calls, want) {
+	if calls := f.devices.TakeCallStrings("sessions."); !reflect.DeepEqual(calls, want) {
 		t.Errorf("发出 %q", calls)
 	}
 	if len(got) != 2 || got[0].Name != "Zeta-对话 s1-20261122-0905.md" || got[0].Content != "# 对话 s1\n\n正文\n" {
@@ -196,7 +205,7 @@ func TestExport(t *testing.T) {
 	if got[1].Name != "Zeta-2个对话-20261122-0905.md" || got[1].Content != "# 对话 s3\n\n正文\n\n---\n\n# 对话 s1\n\n正文\n" {
 		t.Errorf("几个：%+v", got[1])
 	}
-	f.devices.SessionsErr = map[string]error{"sessions.export": errors.New("读不了")}
+	f.devices.FailMethod("sessions.export", errors.New("读不了"))
 	var why error
 	f.hub.Export(list[:1], now, done, func(err error) { why = err })
 	if why == nil || why.Error() != "读不了" {
@@ -214,7 +223,7 @@ func TestPinsGoThroughTheCore(t *testing.T) {
 	if !find(f.hub, "s3").Pinned || !reflect.DeepEqual(ids(f.hub.Groups(time.Now(), hostlink.Session{}).Pinned), []string{"s3"}) {
 		t.Errorf("置顶后 %+v", f.hub.Sessions())
 	}
-	f.devices.SessionsErr = map[string]error{"sessions.pin": errors.New("连不上")}
+	f.devices.FailMethod("sessions.pin", errors.New("连不上"))
 	f.hub.TogglePin(find(f.hub, "s3"), failed)
 	f.hub.TogglePin(find(f.hub, "s1"), failed)
 	if !find(f.hub, "s3").Pinned || find(f.hub, "s1").Pinned || len(failures) != 2 {
@@ -225,7 +234,7 @@ func TestPinsGoThroughTheCore(t *testing.T) {
 		f.id + ` sessions.pin {"pinned":false,"session":"s3"}`,
 		f.id + ` sessions.pin {"pinned":true,"session":"s1"}`,
 	}
-	if got := f.devices.SessionCalls(); !reflect.DeepEqual(got, want) {
+	if got := f.devices.TakeCallStrings("sessions."); !reflect.DeepEqual(got, want) {
 		t.Errorf("发出 %q", got)
 	}
 	// 核心推来的列表里置顶的（不在最新 100 个里的也在）就在置顶组
@@ -260,24 +269,30 @@ func TestLocalPinsMoveToTheCore(t *testing.T) {
 	if slices.Contains(s.Pins(), keys[3]) || h.Pinned(find(h, "mine")) {
 		t.Errorf("取消后本机还记着 %v", s.Pins())
 	}
-	d.SessionCalls()
+	d.TakeCalls("sessions.")
 	// 对话连接的招呼只补主机名
 	h.chatConn(x.ID)
 	d.Chat(x.ID).Greet("")
-	if got := d.SessionCalls(); len(got) != 0 {
+	if got := d.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("对话连接的招呼也迁了：%q", got)
 	}
-	d.ErrBySession = map[string]error{
+	pinErr := map[string]error{
 		"gone":  hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession),
 		"later": hubtest.Refuse("写不进去", ""), // 别的出错：留着下次启动再迁
 	}
+	d.Handle("sessions.pin", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if err := pinErr[c.Str("session")]; err != nil {
+			return nil, err
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	d.Greet(x.ID, "")
 	want := []string{
 		x.ID + ` sessions.pin {"pinned":true,"session":"gone"}`,
 		x.ID + ` sessions.pin {"pinned":true,"session":"later"}`,
 		x.ID + ` sessions.pin {"pinned":true,"session":"ok"}`,
 	}
-	got := d.SessionCalls()
+	got := d.TakeCallStrings("sessions.")
 	slices.Sort(got) // 几个一起发，先后不定
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("发出 %q", got)
@@ -286,9 +301,9 @@ func TestLocalPinsMoveToTheCore(t *testing.T) {
 		t.Errorf("迁过以后本机记的 %v，列表 %+v", s.Pins(), h.Sessions())
 	}
 	// 同一个进程里再连上也不再试
-	d.ErrBySession = nil
+	d.Handle("sessions.pin", nil)
 	d.Greet(x.ID, "")
-	if got := d.SessionCalls(); len(got) != 0 {
+	if got := d.TakeCalls("sessions."); len(got) != 0 {
 		t.Errorf("没迁成的又试了：%q", got)
 	}
 	// 下次启动（从同一个设置目录重新读设置、新建中枢）再迁剩下的；迁完了不再发
@@ -297,10 +312,10 @@ func TestLocalPinsMoveToTheCore(t *testing.T) {
 		t.Fatal(err)
 	}
 	sync := func(f func()) { f() }
-	New(s2, d, sync, sync).Start()
+	New(s2, testPorts(d), sync, sync).Start()
 	d.Greet(x.ID, "")
 	d.Greet(x.ID, "")
-	if got := d.SessionCalls(); !reflect.DeepEqual(got, []string{x.ID + ` sessions.pin {"pinned":true,"session":"later"}`}) {
+	if got := d.TakeCallStrings("sessions."); !reflect.DeepEqual(got, []string{x.ID + ` sessions.pin {"pinned":true,"session":"later"}`}) {
 		t.Errorf("再启动发出 %q", got)
 	}
 	if !reflect.DeepEqual(s2.Pins(), []string{other}) {
@@ -328,12 +343,14 @@ func TestHelloNamesTheDevice(t *testing.T) {
 
 func TestImagesComeFromTheCore(t *testing.T) {
 	f := newChatFixture(t)
-	f.devices.ImageData = []byte("png!")
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG([]byte("png!"))
+	})
 	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0)
 	if err != nil || string(data) != "png!" {
 		t.Fatalf("取到 %q、%v", data, err)
 	}
-	f.devices.ImageData = nil
+	f.devices.Handle("sessions.image", nil)
 	if _, err := f.hub.ImageLoader(f.id)("/f", "0.0", 0); err == nil {
 		t.Error("没有的图也取到了")
 	}
@@ -342,30 +359,30 @@ func TestImagesComeFromTheCore(t *testing.T) {
 func TestHandOver(t *testing.T) {
 	f := newChatFixture(t)
 	convID := f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
-	f.devices.Handoffs = map[string]string{"s1": `{"handed":false,"status":"busy"}`}
+	f.devices.Reply("sessions.handoff", `{"handed":false,"status":"busy"}`)
 	f.hub.HandOver(convID)
 	if ho := f.hub.Conv(convID).Handoff; ho.Problem != nil || ho.Handing {
 		t.Errorf("正忙：%+v", ho)
 	}
-	f.devices.Handoffs["s1"] = `{"handed":false,"status":"stuck"}`
+	f.devices.Reply("sessions.handoff", `{"handed":false,"status":"stuck"}`)
 	f.hub.HandOver(convID)
 	if ho := f.hub.Conv(convID).Handoff; !strings.Contains(locales.ErrorText(ho.Problem), "尚未退出") {
 		t.Errorf("没退：%q", locales.ErrorText(ho.Problem))
 	}
-	f.devices.Handoffs = nil
+	f.devices.Reply("sessions.handoff", `{"handed":true,"status":null}`)
 	f.hub.HandOver(convID)
 	want := []string{f.id + ` sessions.handoff {"session":"s1"}`, f.id + ` sessions.handoff {"session":"s1"}`, f.id + ` sessions.handoff {"session":"s1"}`}
-	if got, ho := f.devices.SessionCalls(), f.hub.Conv(convID).Handoff; !reflect.DeepEqual(got, want) || ho.Problem != nil {
+	if got, ho := f.devices.TakeCallStrings("sessions."), f.hub.Conv(convID).Handoff; !reflect.DeepEqual(got, want) || ho.Problem != nil {
 		t.Errorf("发出 %q，%+v", got, ho)
 	}
 	// 核心没答成：说接管失败和原因，不再显示正在接管；再接时清掉原因
 	down := errors.New("连不上")
-	f.devices.SessionsErr = map[string]error{"sessions.handoff": down}
+	f.devices.FailMethod("sessions.handoff", down)
 	f.hub.HandOver(convID)
 	if ho := f.hub.Conv(convID).Handoff; ho.Handing || !errors.Is(ho.Problem, down) || ho.Problem.Error() != locales.HandoffFailed("连不上") {
 		t.Errorf("没答成：%+v", ho)
 	}
-	f.devices.SessionsErr = nil
+	f.devices.Reply("sessions.handoff", `{"handed":true,"status":null}`)
 	f.hub.HandOver(convID)
 	if ho := f.hub.Conv(convID).Handoff; ho.Problem != nil || ho.Handing {
 		t.Errorf("再接成了：%+v", ho)
@@ -389,7 +406,7 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	posts := make(chan func(), 100)
-	h := New(s, d, func(f func()) { go f() }, func(f func()) { posts <- f })
+	h := New(s, testPorts(d), func(f func()) { go f() }, func(f func()) { posts <- f })
 	h.SearchDelay = 0
 	x, err := h.AddHost("box", "", d.Found("box"))
 	if err != nil {
@@ -410,7 +427,8 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 	// 上一次的命中两处推来：新的一次正在搜时（这条连接上最近的名字已经是新的），和新的一次答完以后
 	oldStarted, release, stalePushed := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	afterNew, oldDone := make(chan struct{}), make(chan struct{})
-	d.OnSearch = func(l *hubtest.ChatLink, name any, query string) (json.RawMessage, error) {
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		name, query := c.Params["search"], c.Str("query")
 		if query == "old" {
 			close(oldStarted)
 			<-release // 核心收到新的一次才停掉这个
@@ -425,7 +443,7 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 		<-stalePushed
 		l.PushMatch(name, "fresh", "new 的命中")
 		return json.RawMessage(`{"scanned":300,"total":300,"matched":1,"complete":true}`), nil
-	}
+	})
 	h.SetQuery("old")
 	<-oldStarted
 	h.SetQuery("new")
@@ -449,7 +467,7 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 		t.Fatal(err)
 	}
 	posts := make(chan func(), 100)
-	h := New(s, d, func(f func()) { go f() }, func(f func()) { posts <- f })
+	h := New(s, testPorts(d), func(f func()) { go f() }, func(f func()) { posts <- f })
 	h.SearchDelay = 0
 	x, err := h.AddHost("box", "", d.Found("box"))
 	if err != nil {
@@ -470,7 +488,8 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	d.OnSearch = func(l *hubtest.ChatLink, name any, query string) (json.RawMessage, error) {
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		name := c.Params["search"]
 		select {
 		case started <- struct{}{}:
 		default:
@@ -484,7 +503,7 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 		}()
 		<-release
 		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
-	}
+	})
 
 	h.SetQuery("needle")
 	<-started
@@ -497,12 +516,12 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 	// 另直接构造解锁后迟到的 hit 回调：搜索结束后调用不应 panic 或阻塞
 	var capturedHit func(session, snippet string, item *hostlink.Session)
 	conn := h.chatConn(x.ID)
-	d.OnSearch = func(_ *hubtest.ChatLink, _ any, _ string) (json.RawMessage, error) {
+	d.Handle("sessions.search", func(_ *hubtest.ChatLink, _ hubtest.Call) (json.RawMessage, error) {
 		conn.searchMu.Lock()
 		capturedHit = conn.searchHit
 		conn.searchMu.Unlock()
 		return json.RawMessage(`{"scanned":1,"total":1,"matched":0,"complete":true}`), nil
-	}
+	})
 	h.SetQuery("second")
 	for h.SearchProgress() != SearchDone {
 		(<-posts)()
@@ -526,10 +545,16 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 func TestDeleteHandsOverWhatIsGone(t *testing.T) {
 	f := newChatFixture(t)
 	f.listed()
-	f.devices.ErrBySession = map[string]error{
+	errBySession := map[string]error{
 		"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive),
 		"s2": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession),
 	}
+	f.devices.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if err := errBySession[c.Str("session")]; err != nil {
+			return nil, err
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	var order []string
 	gone := func(deleted []hostlink.Session) func() {
 		got := ids(deleted)
@@ -600,8 +625,11 @@ func TestOpsWorkOnBeyondLimitSearchHits(t *testing.T) {
 	}
 	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "top-1", Title: "recent", Replied: 10}}})
 	older := hostlink.Session{ID: "older-agy", File: "/tmp/agy/transcript.jsonl", Cwd: "/w", Title: "Old Agy", Harness: "agy", Replied: 5}
-	d.SearchHits = map[string]map[string]string{x.ID: {"older-agy": "old agy hit"}}
-	d.SearchItems = map[string]map[string]hostlink.Session{x.ID: {"older-agy": older}}
+	d.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		l.PushMatchItem(c.Params["search"], "older-agy", "old agy hit", &older)
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	})
+	d.Handle("sessions.rename", hubtest.RenameReply)
 
 	h.SetQuery("old agy")
 	if h.SearchProgress() != SearchDone {
@@ -629,13 +657,13 @@ func TestOpsWorkOnBeyondLimitSearchHits(t *testing.T) {
 	}
 
 	// ErrActive 删除失败时，forget 的 restore 必须把超限命中放回 Results
-	d.ErrBySession = map[string]error{"older-agy": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	d.FailMethod("sessions.delete", hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive))
 	h.Delete([]hostlink.Session{after}, nil, failed)
 	if len(h.Results(hostlink.Session{}, time.Now())) != 1 {
 		t.Fatal("failed delete did not restore extra search hit")
 	}
 
-	delete(d.ErrBySession, "older-agy")
+	d.FailMethod("sessions.delete", nil)
 	h.Delete([]hostlink.Session{after}, nil, failed)
 	if len(h.Results(hostlink.Session{}, time.Now())) != 0 {
 		t.Fatal("successful delete did not remove extra search hit")

@@ -22,7 +22,7 @@ func Hub(t testing.TB) (*hubtest.Devices, *hub.Hub) {
 	}
 	d := hubtest.NewDevices()
 	sync := func(f func()) { f() }
-	h := hub.New(s, d, sync, sync)
+	h := hub.New(s, hub.Ports{Conn: d, Files: d, SSHConfig: d}, sync, sync)
 	h.SearchDelay = 0
 	return d, h
 }

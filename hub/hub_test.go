@@ -13,6 +13,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
+func testPorts(d *hubtest.Devices) Ports {
+	return Ports{Conn: d, Files: d, SSHConfig: d, Local: d}
+}
+
 func newHub(t *testing.T, devices *hubtest.Devices) (*Hub, *settings.Settings) {
 	t.Helper()
 	h, s, _ := newHubIn(t, devices)
@@ -27,7 +31,7 @@ func newHubIn(t *testing.T, devices *hubtest.Devices) (*Hub, *settings.Settings,
 		t.Fatal(err)
 	}
 	sync := func(f func()) { f() }
-	h := New(s, devices, sync, sync)
+	h := New(s, testPorts(devices), sync, sync)
 	h.SearchDelay = 0
 	return h, s, dir
 }
@@ -137,11 +141,11 @@ func TestGroupsAndPins(t *testing.T) {
 		t.Errorf("groups %v %v %v", ids(g.Pinned), ids(g.Today), ids(g.Earlier))
 	}
 	// 置顶记在核心里，本机设置不记
-	if got := d.SessionCalls(); !reflect.DeepEqual(got, []string{a.ID + ` sessions.pin {"pinned":true,"session":"pinned-old"}`}) || s.Pins() != nil {
+	if got := d.TakeCallStrings("sessions."); !reflect.DeepEqual(got, []string{a.ID + ` sessions.pin {"pinned":true,"session":"pinned-old"}`}) || s.Pins() != nil {
 		t.Errorf("发出 %q，本机记的 %v", got, s.Pins())
 	}
 	h.TogglePin(h.Sessions()[1], failed)
-	if got := d.SessionCalls(); len(h.Groups(now, hostlink.Session{}).Pinned) != 0 || len(got) != 1 || !strings.Contains(got[0], `"pinned":false`) {
+	if got := d.TakeCallStrings("sessions."); len(h.Groups(now, hostlink.Session{}).Pinned) != 0 || len(got) != 1 || !strings.Contains(got[0], `"pinned":false`) {
 		t.Errorf("取消置顶：发出 %q", got)
 	}
 }
@@ -311,7 +315,7 @@ func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	sync := func(f func()) { f() }
-	h := New(s, d, sync, sync)
+	h := New(s, Ports{Conn: d, Files: d.Devices, SSHConfig: d.Devices, Local: d.Devices}, sync, sync)
 	h.SearchDelay = 0
 	h.Start()
 	direct, err := h.AddHost("box", "", d.Found("box"))
@@ -382,7 +386,7 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h2 := New(s2, d, func(f func()) { f() }, func(f func()) { f() })
+	h2 := New(s2, testPorts(d), func(f func()) { f() }, func(f func()) { f() })
 	h2.SetLocal(baseCfg)
 	got2, ok := h2.Host(settings.Local)
 	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" || h2.LocalCwd() != "/home/zeta/proj" {
@@ -403,5 +407,74 @@ func TestLocalConfigPersistenceAndIndependentWrites(t *testing.T) {
 	}
 	if got4, _ := h2.Host(settings.Local); got4.DefaultCwd != "/home/zeta/default" || h2.LocalCwd() != "" {
 		t.Fatalf("after clearing user cwd: %+v userCwd=%q", got4, h2.LocalCwd())
+	}
+}
+
+func TestOptionalPlatformPortsAreTrulyOptional(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.Config = []string{"box", "localhost", "lab"}
+	d.KeyList = []string{"~/.ssh/id_ed25519"}
+	sync := func(f func()) { f() }
+
+	// 1. iOS 形态：只注入必选 Conn + Files，不注入 SSHConfig 与 Local
+	sIOS, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hIOS := New(sIOS, Ports{Conn: d, Files: d}, sync, sync)
+	if hosts, err := hIOS.ConfigHosts(nil); err != nil || hosts != nil {
+		t.Fatalf("iOS ConfigHosts = %v, %v", hosts, err)
+	}
+	if keys := hIOS.Keys(); keys != nil {
+		t.Fatalf("iOS Keys = %v, want nil", keys)
+	}
+	if _, err := hIOS.EnsureLocalHelper(); err == nil {
+		t.Fatal("iOS EnsureLocalHelper should fail without LocalEnv port")
+	}
+	hIOS.SetLocal(hostlink.DebianConfig{Rootfs: hostlink.DebianOwnRootfs, User: "zeta", Home: "/home/zeta"})
+	hIOS.SetLocalSharedFolders([]hostlink.SharedFolder{{Name: "dl", Source: "/sdcard"}})
+	if hIOS.HasLocal() {
+		t.Fatal("iOS hub must stay without local device when LocalEnv port is nil")
+	}
+
+	// 2. Windows 形态：Conn + Files + SSHConfig（不注入 Local）
+	sWin, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hWin := New(sWin, Ports{Conn: d, Files: d, SSHConfig: d}, sync, sync)
+	if hosts, err := hWin.ConfigHosts([]string{"box"}); err != nil || !reflect.DeepEqual(hosts, []string{"lab"}) {
+		t.Fatalf("Windows ConfigHosts = %v, %v", hosts, err)
+	}
+	if keys := hWin.Keys(); !reflect.DeepEqual(keys, []string{"~/.ssh/id_ed25519"}) {
+		t.Fatalf("Windows Keys = %v", keys)
+	}
+	if _, err := hWin.EnsureLocalHelper(); err == nil {
+		t.Fatal("Windows EnsureLocalHelper should fail without LocalEnv port")
+	}
+
+	// 3. Android 形态：Conn + Files + Local（不注入 SSHConfig）
+	sAnd, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hAnd := New(sAnd, Ports{Conn: d, Files: d, Local: d}, sync, sync)
+	if hosts, err := hAnd.ConfigHosts(nil); err != nil || !reflect.DeepEqual(hosts, []string{"box", "lab"}) {
+		t.Fatalf("Android ConfigHosts = %v, %v", hosts, err)
+	}
+	if keys := hAnd.Keys(); keys != nil {
+		t.Fatalf("Android Keys = %v, want nil", keys)
+	}
+	if helperPath, err := hAnd.EnsureLocalHelper(); err != nil || helperPath == "" {
+		t.Fatalf("Android EnsureLocalHelper = %q, %v", helperPath, err)
+	}
+
+	// 4. 两步 TOFU 探测原语直通 Connector 端口
+	info, err := hIOS.FetchHostKey(t.Context(), "me@box")
+	if err != nil || info.HostKey != d.HostKey() || info.Fingerprint == "" {
+		t.Fatalf("FetchHostKey = %+v, %v", info, err)
+	}
+	if found, err := hIOS.ProbeVerified(t.Context(), "me@box", info.HostKey, ""); err != nil || found.HostKey != info.HostKey {
+		t.Fatalf("ProbeVerified = %+v, %v", found, err)
 	}
 }

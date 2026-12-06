@@ -14,6 +14,25 @@ import (
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
+func stubDirListings(d *hubtest.Devices, listings map[string]coreapi.Listing, errs *map[string]error) {
+	d.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		p := c.Str("path")
+		if errs != nil {
+			if err := (*errs)[p]; err != nil {
+				return nil, err
+			}
+			if err := (*errs)[""]; err != nil {
+				return nil, err
+			}
+		}
+		if l, ok := listings[p]; ok {
+			dirsOnly, _ := c.Params["dirs_only"].(bool)
+			return hubtest.ListingReply(p, l, dirsOnly)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
+}
+
 func TestDirPickerOpenAndBrowse(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	id := addBareDevice(t, c)
@@ -46,7 +65,8 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 	}
 
 	// 2. dirpicker.go reload 拉取初始目录（含隐藏目录、符号链接 target）
-	d.DirListings = map[string]coreapi.Listing{
+	var dirErrs map[string]error
+	stubDirListings(d, map[string]coreapi.Listing{
 		home: {
 			Path:  home,
 			Total: 3,
@@ -67,7 +87,7 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 			Truncated: true,
 			Entries:   []coreapi.DirEntry{{Name: "etc", Dir: true, Kind: "dir"}},
 		},
-	}
+	}, &dirErrs)
 	got := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
 		"picker_id": opened.PickerID,
 		"action":    "reload",
@@ -116,7 +136,7 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 	}
 
 	// 4. 目录不存在 / 路径非法：entries 为 []（非 null），shortcuts 仍返回，can_confirm 为假
-	d.DirsErr = map[string]error{"/missing": hubtest.Refuse("missing", coreapi.FileMissing)}
+	dirErrs = map[string]error{"/missing": hubtest.Refuse("missing", coreapi.FileMissing)}
 	raw := c.Call("dirpicker.go", []byte(`{"picker_id":"`+opened.PickerID+`","path":"/missing"}`))
 	if !strings.Contains(string(raw), `"entries":[]`) {
 		t.Fatalf("出错时 entries 应为 []：%s", raw)
@@ -140,7 +160,7 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 	}
 
 	// 5. 连不上与「连接」关着：status=unreachable、can_confirm=true，带 input 重试切到新路径
-	d.DirsErr = map[string]error{"": errors.New("connection refused")}
+	dirErrs = map[string]error{"": errors.New("connection refused")}
 	unreach := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{
 		"picker_id": opened.PickerID,
 		"path":      home,
@@ -149,7 +169,7 @@ func TestDirPickerOpenAndBrowse(t *testing.T) {
 		t.Fatalf("unreachable 快照不对：%+v", unreach)
 	}
 
-	d.DirsErr = nil
+	dirErrs = nil
 	retried := call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]any{
 		"picker_id": opened.PickerID,
 		"action":    "reload",
@@ -177,11 +197,12 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 	home := device(t, c, id).Home
 	origCwd := device(t, c, id).DefaultCwd
 
-	d.DirListings = map[string]coreapi.Listing{
+	var dirErrs map[string]error
+	stubDirListings(d, map[string]coreapi.Listing{
 		home:          {Path: home},
 		home + "/ok":  {Path: home + "/ok"},
 		"/srv/denied": {Path: "/srv/denied"},
-	}
+	}, &dirErrs)
 	d.DirProblems = map[string]error{"/srv/denied": errors.New("无权限")}
 	d.DirCheckErr = map[string]error{"/srv/timeout": errors.New("connection timed out")}
 
@@ -208,7 +229,7 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 	}
 
 	// 3. StatusUnreachable 下传本地最新 input（~/proj/ 与非法路径）
-	d.DirsErr = map[string]error{"": errors.New("offline")}
+	dirErrs = map[string]error{"": errors.New("offline")}
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": chat.PickerID, "path": home})
 	unreachAcc := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{
 		"picker_id": chat.PickerID,
@@ -228,12 +249,12 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 	call[OKReply](t, c, "dirpicker.close", map[string]string{"picker_id": chat.PickerID})
 
 	// --- ModeDefaultCwd ---
-	d.DirsErr = nil
+	dirErrs = nil
 	cwd := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": id, "mode": "default_cwd", "current": origCwd,
 	})
 	// 未改动默认目录：即使连不上也直接 accept
-	d.DirsErr = map[string]error{"": errors.New("offline")}
+	dirErrs = map[string]error{"": errors.New("offline")}
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": cwd.PickerID, "action": "reload"})
 	same := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": cwd.PickerID})
 	if same.ConfirmOutcome != dirConfirmAccept || same.ConfirmPath != origCwd {
@@ -262,7 +283,7 @@ func TestDirPickerConfirmModesAndUnreachableInput(t *testing.T) {
 
 	// 打开连接并确认有效新目录：accept 且自动写回 DefaultCwd
 	call[OKReply](t, c, "connect", map[string]any{"id": id, "on": true})
-	d.DirsErr = nil
+	dirErrs = nil
 	call[DirPickerSnapshot](t, c, "dirpicker.go", map[string]string{"picker_id": cwd.PickerID, "path": home + "/ok"})
 	saved := call[DirPickerSnapshot](t, c, "dirpicker.confirm", map[string]string{"picker_id": cwd.PickerID})
 	if saved.ConfirmOutcome != dirConfirmAccept || saved.ConfirmPath != home+"/ok" {
@@ -283,22 +304,24 @@ func TestDirPickerStaleAndClosed(t *testing.T) {
 	closeStarted := make(chan struct{})
 	closeRelease := make(chan struct{})
 
-	d.OnListDir = func(_ string, path string, _ bool) (coreapi.Listing, error) {
+	d.Handle("files.ls", func(_ *hubtest.ChatLink, req hubtest.Call) (json.RawMessage, error) {
+		path := req.Str("path")
+		dirsOnly, _ := req.Params["dirs_only"].(bool)
 		switch path {
 		case "/slow":
 			close(slowStarted)
 			<-slowRelease
-			return coreapi.Listing{Path: "/slow", Entries: []coreapi.DirEntry{{Name: "old", Dir: true}}}, nil
+			return hubtest.ListingReply(path, coreapi.Listing{Path: "/slow", Entries: []coreapi.DirEntry{{Name: "old", Dir: true}}}, dirsOnly)
 		case "/fast":
-			return coreapi.Listing{Path: "/fast", Entries: []coreapi.DirEntry{{Name: "new", Dir: true}}}, nil
+			return hubtest.ListingReply(path, coreapi.Listing{Path: "/fast", Entries: []coreapi.DirEntry{{Name: "new", Dir: true}}}, dirsOnly)
 		case "/slow-close":
 			close(closeStarted)
 			<-closeRelease
-			return coreapi.Listing{Path: "/slow-close"}, nil
+			return hubtest.ListingReply(path, coreapi.Listing{Path: "/slow-close"}, dirsOnly)
 		default:
-			return coreapi.Listing{Path: path}, nil
+			return hubtest.ListingReply(path, coreapi.Listing{Path: path}, dirsOnly)
 		}
-	}
+	})
 
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{"id": id})
 
@@ -363,10 +386,10 @@ func TestDirPickerConfirmLocalDefaultCwdPersisted(t *testing.T) {
 		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
 	}
 	call[LocalStatus](t, c, "local.set_env", env)
-	d.DirListings = map[string]coreapi.Listing{
+	stubDirListings(d, map[string]coreapi.Listing{
 		"/home/zeta/a": {Path: "/home/zeta/a"},
 		"/home/zeta/c": {Path: "/home/zeta/c"},
-	}
+	}, nil)
 
 	// 1. 主动确认与推导默认值相同的目录，必须落盘保存至 LocalCwd
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
@@ -401,7 +424,8 @@ func TestDirPickerConfirmWhileBusyDoesNotWedge(t *testing.T) {
 	id := addBareDevice(t, c)
 	home := device(t, c, id).Home
 
-	d.DirsErr = map[string]error{"": errors.New("offline")}
+	dirErrs := map[string]error{"": errors.New("offline")}
+	stubDirListings(d, nil, &dirErrs)
 	opened := call[DirPickerSnapshot](t, c, "dirpicker.open", map[string]string{
 		"id": id, "mode": "new_chat", "current": home,
 	})

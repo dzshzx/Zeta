@@ -38,7 +38,10 @@ const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜�
 func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	t.Helper()
 	f.newChat(t)
-	f.devices.ImageData = picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	shot := picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	f.devices.Handle("sessions.image", func(*hubtest.ChatLink, hubtest.Call) (json.RawMessage, error) {
+		return hubtest.PNG(shot)
+	})
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if c.Method != "conv.artifact_read" {
 			return nil, nil

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -21,8 +22,8 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 )
 
-// ChatLink 是假的对话连接，扮主机上的 serve 和核心：记下发来的请求，按 OnCall 应答（没给时答成功、没有 result）；
-// 推送、招呼、连接的变化由测试经 Push、Greet、Connect、Drop 送来，像 serve 那样在调用者的 goroutine 上交给中枢。
+// ChatLink 是内存对话/大块连接桩：记下发来的请求，按 Devices.OnRPC → Devices.Handle → ChatLink.OnCall 应答
+// （均未拦截时答空对象 {}）；推送、招呼、连接的变化由测试经 Push、Greet、Connect、Drop 送来。
 // 像 serve 那条连接上一行行写出那样，sessions.image 的应答没写完时，推送等着它（wire）。
 type ChatLink struct {
 	Host string
@@ -67,24 +68,12 @@ func (c Call) JSON() string {
 	return string(b)
 }
 
-// Call 见 host.ChatLink。sessions.* 和 images.file 由假设备答（sessions.go），不记进 Took。
+// Call 见 host.ChatLink。
 func (l *ChatLink) Call(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	l.mu.Lock()
 	if l.closed {
 		l.mu.Unlock()
 		return nil, errors.New("和 zeta-helper serve 的连接已关闭")
-	}
-	if strings.HasPrefix(method, "sessions.") || method == "images.file" {
-		l.mu.Unlock()
-		if method == "sessions.image" {
-			l.wire.Lock()
-			defer l.wire.Unlock()
-		}
-		return l.devices.answerSessions(l, Call{Method: method, Params: params})
-	}
-	if method == "files.ls" && l.devices.hasListDirMock() {
-		l.mu.Unlock()
-		return l.devices.answerListDir(l.Host, Call{Method: method, Params: params})
 	}
 	c := Call{Method: method, Params: params}
 	if method == "quota.watch" {
@@ -100,23 +89,49 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 		}
 		return answer()
 	}
-	if method != "system.cpu" { // 输入栏的负载标识隔几秒问一次，不记，免得各测试核对的请求清单里混进它
-		l.calls = append(l.calls, c)
+	if method != "system.cpu" { // 输入栏的负载标识隔几秒问一次，不记
+		l.devices.recordCall(l.Host, c)
+		if !strings.HasPrefix(method, "sessions.") && method != "images.file" && method != "files.ls" {
+			l.calls = append(l.calls, c)
+		}
 	}
 	onCall := l.onCall
 	l.mu.Unlock()
-	before := l.pushes()
-	var result json.RawMessage
-	var err error
-	if onCall != nil {
-		result, err = onCall(c)
+
+	if method == "sessions.image" {
+		l.wire.Lock()
+		defer l.wire.Unlock()
 	}
+	before := l.pushes()
+	result, err := l.dispatch(c, onCall)
 	if method == "conv.prepare" && err == nil && l.pushes() == before {
 		// 测试没让它推东西：当作这台上起不来 Claude Code（同核心，条目里加一条「启动失败」），要模型清单的不用等到超时
 		l.Push(`{"type":"conv.items","conv":"` + c.Conv() + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：假设备上没有 claude",` +
 			`"code":"noticeStartFailed","args":{"reason":"假设备上没有 claude"}}]}`)
 	}
 	return result, err
+}
+
+func (l *ChatLink) dispatch(c Call, onCall func(Call) (json.RawMessage, error)) (json.RawMessage, error) {
+	onRPC, handler := l.devices.lookupHandler(c.Method)
+	if onRPC != nil {
+		if res, handled, err := onRPC(l, c); handled {
+			return res, err
+		}
+	}
+	if handler != nil {
+		return handler(l, c)
+	}
+	if onCall != nil {
+		res, err := onCall(c)
+		if res != nil || err != nil {
+			return res, err
+		}
+	}
+	if strings.HasPrefix(c.Method, "sessions.") || c.Method == "files.ls" {
+		return json.RawMessage(`{}`), nil
+	}
+	return nil, nil
 }
 
 // Close 见 host.ChatLink。
@@ -141,7 +156,7 @@ func (l *ChatLink) OnCall(fn func(Call) (json.RawMessage, error)) {
 	l.onCall = fn
 }
 
-// Took 取走到现在发来的请求。
+// Took 取走到现在发来的对话/配置请求。
 func (l *ChatLink) Took() []Call {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -150,7 +165,7 @@ func (l *ChatLink) Took() []Call {
 	return c
 }
 
-// Methods 取走到现在发来的请求，只留方法名。
+// Methods 取走到现在发来的对话/配置请求，只留方法名。
 func (l *ChatLink) Methods() []string {
 	var out []string
 	for _, c := range l.Took() {
@@ -174,6 +189,24 @@ func (l *ChatLink) Push(line string) {
 	l.push([]byte(line))
 }
 
+// PushMatch 推一行名叫 search 的搜索命中（sessions.match）。
+func (l *ChatLink) PushMatch(search any, session, snippet string) {
+	l.PushMatchItem(search, session, snippet, nil)
+}
+
+// PushMatchItem 推一行名叫 search 的搜索命中（sessions.match），可选带上会话列表项 item。
+func (l *ChatLink) PushMatchItem(search any, session, snippet string, item *hostlink.Session) {
+	m := map[string]any{"type": "sessions.match", "search": search, "id": session, "role": "user", "snippet": snippet}
+	if item != nil {
+		m["item"] = struct {
+			hostlink.Session
+			Live bool `json:"live"`
+		}{Session: *item, Live: !item.Ended}
+	}
+	line, _ := json.Marshal(m)
+	l.Push(string(line))
+}
+
 // Greet 交来 serve 的招呼（像每次连上时那样），带主机名 hostname。
 func (l *ChatLink) Greet(hostname string) {
 	if l.hello != nil {
@@ -185,7 +218,7 @@ func (l *ChatLink) Greet(hostname string) {
 func (l *ChatLink) Connect()        { l.problem("") }
 func (l *ChatLink) Drop(why string) { l.problem(why) }
 
-// OpenChat 见 hub.Devices：起一条假连接，记下来，测试用 Chat 拿到它。
+// OpenChat 见 hub.Connector：起一条内存连接桩，记下来，测试用 Chat 拿到它。
 func (d *Devices) OpenChat(h sshlink.Host, push func([]byte), hello func(hostlink.Hello), problem func(string)) host.ChatLink {
 	l := &ChatLink{Host: h.ID, devices: d, push: push, hello: hello, problem: problem}
 	d.mu.Lock()
@@ -210,7 +243,7 @@ func (d *Devices) Chat(id string) *ChatLink {
 	return nil
 }
 
-// OpenBulk 见 hub.Devices：起一条假连接，只答 sessions.*，不收推送；记下来，测试用 Bulks 拿到。
+// OpenBulk 见 hub.Connector：起一条内存大块连接桩，不收推送；记下来，测试用 Bulks 拿到。
 func (d *Devices) OpenBulk(h sshlink.Host) host.ChatLink {
 	l := &ChatLink{Host: h.ID, devices: d, push: func([]byte) {}, problem: func(string) {}}
 	d.mu.Lock()
@@ -233,7 +266,7 @@ func (d *Devices) Chats() int {
 	return len(d.chats)
 }
 
-// CheckDir 见 hub.Devices：先看 DirCheckErr（按路径或 "" 兜底），再照 DirProblems 答（没列的进得去）。
+// CheckDir 见 hub.Files：先看 DirCheckErr（按路径或 "" 兜底），再照 DirProblems 答（没列的进得去）。
 func (d *Devices) CheckDir(_ sshlink.Host, path string) (error, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -245,62 +278,6 @@ func (d *Devices) CheckDir(_ sshlink.Host, path string) (error, error) {
 		return nil, err
 	}
 	return d.DirProblems[path], nil
-}
-
-func (d *Devices) hasListDirMock() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.OnListDir != nil || d.DirsErr != nil || d.DirListings != nil
-}
-
-func (d *Devices) answerListDir(host string, c Call) (json.RawMessage, error) {
-	path := c.Str("path")
-	dirsOnly, _ := c.Params["dirs_only"].(bool)
-	d.mu.Lock()
-	onList := d.OnListDir
-	err := d.DirsErr[path]
-	if err == nil {
-		err = d.DirsErr[""]
-	}
-	listing, found := d.DirListings[path]
-	hasListings := d.DirListings != nil
-	d.mu.Unlock()
-
-	if onList != nil {
-		got, err := onList(host, path, dirsOnly)
-		if err != nil {
-			return nil, err
-		}
-		return marshalListing(path, got, dirsOnly)
-	}
-	if err != nil {
-		return nil, err
-	}
-	if found {
-		return marshalListing(path, listing, dirsOnly)
-	}
-	if hasListings {
-		return nil, Refuse("no such directory", coreapi.FileMissing)
-	}
-	return marshalListing(path, coreapi.Listing{Path: path}, dirsOnly)
-}
-
-func marshalListing(path string, l coreapi.Listing, dirsOnly bool) (json.RawMessage, error) {
-	if l.Path == "" {
-		l.Path = path
-	}
-	entries := make([]coreapi.DirEntry, 0, len(l.Entries))
-	for _, e := range l.Entries {
-		if dirsOnly && !e.Dir {
-			continue
-		}
-		entries = append(entries, e)
-	}
-	l.Entries = entries
-	if l.Total == 0 {
-		l.Total = len(entries)
-	}
-	return json.Marshal(l)
 }
 
 // Checked 是查过的目录。
@@ -332,16 +309,8 @@ func Recorded(name, conv string) []string {
 // RecordedConv 是录的时候的对话名。
 const RecordedConv = "w1"
 
-// Upload 见 hub.Devices：不连设备，内容读进 Uploaded，路径照真的格式编（/home/<名字>/.cache/zeta/files/<序号>/<名字>）。
-// UploadErr 给了时答它；UploadGate 给了时先等它关上（测试里看「正在传」的样子），ctx 取消时返回 ctx 的错误。
-func (d *Devices) Upload(ctx context.Context, h sshlink.Host, u host.Upload, progress func(int64)) (string, error) {
-	if d.UploadGate != nil {
-		select {
-		case <-d.UploadGate:
-		case <-ctx.Done():
-			return "", ctx.Err()
-		}
-	}
+// Upload 见 hub.Files：不连设备，内容读进 Uploaded，路径照真的格式编（/home/<名字>/.cache/zeta/files/<序号>/<名字>）。
+func (d *Devices) Upload(_ context.Context, h sshlink.Host, u host.Upload, progress func(int64)) (string, error) {
 	name, size := u.Name, int64(len(u.Data))
 	if u.Local != "" {
 		name = filepath.Base(u.Local)
@@ -354,14 +323,11 @@ func (d *Devices) Upload(ctx context.Context, h sshlink.Host, u host.Upload, pro
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.UploadErr != nil {
-		return "", d.UploadErr
-	}
 	d.uploaded = append(d.uploaded, u)
 	return fmt.Sprintf("%s/.cache/zeta/files/%08d/%s", h.Home, len(d.uploaded), hostlink.CleanName(name)), nil
 }
 
-// RemoveUploaded 见 hub.Devices：不连设备，只把路径记进 Removed。
+// RemoveUploaded 见 hub.Files：不连设备，只把路径记进 Removed。
 func (d *Devices) RemoveUploaded(_ sshlink.Host, path string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -398,7 +364,7 @@ func (d *Devices) Uploaded() []host.Upload {
 	return slices.Clone(d.uploaded)
 }
 
-// CheckPath 见 hub.Devices：照 Paths 答，没列的是没有。
+// CheckPath 见 hub.Files：照 Paths 答，没列的是没有。
 func (d *Devices) CheckPath(_ sshlink.Host, path string) (hostlink.PathKind, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -423,4 +389,53 @@ func (l *ChatLink) SetHarnesses(fn func() (json.RawMessage, error)) {
 // builtinHarnesses 是同一份源码构建的核心给的 system.harnesses 结果。
 func builtinHarnesses() (json.RawMessage, error) {
 	return json.Marshal(sessionproto.HarnessesReply{Harnesses: harnessdef.Infos()})
+}
+
+// JSON 把任意结构编成 RPC 应答 JSON。
+func JSON(v any) (json.RawMessage, error) { return json.Marshal(v) }
+
+// PNG 把图片字节编成 sessions.image / images.file 的应答 JSON。
+func PNG(data []byte) (json.RawMessage, error) {
+	return json.Marshal(map[string]any{"media_type": "image/png", "data": data})
+}
+
+// RenameReply 是 sessions.rename 的纯协议应答助手。
+func RenameReply(_ *ChatLink, c Call) (json.RawMessage, error) {
+	return JSON(map[string]any{"title": sessionproto.CleanTitle(c.Str("title"))})
+}
+
+// ExportReply 是 sessions.export 的纯协议应答助手（与核心的 CombineExports / ExportFileName 格式一致）。
+func ExportReply(_ *ChatLink, c Call) (json.RawMessage, error) {
+	ids := c.Strs("sessions")
+	parts := make([]sessionproto.ExportPart, len(ids))
+	for i, id := range ids {
+		parts[i] = sessionproto.ExportPart{Session: id, Title: "对话 " + id, Markdown: "# 对话 " + id + "\n\n正文\n"}
+	}
+	title, markdown := sessionproto.CombineExports(parts, "")
+	offset, _ := c.Params["utc_offset"].(int)
+	at := time.Date(2026, 11, 22, 15, 0, 0, 0, time.FixedZone("", offset*60))
+	return JSON(map[string]any{
+		"title": title, "markdown": markdown,
+		"file_name": sessionproto.ExportFileName(title, at, ""),
+		"exported":  ids, "failed": []string{}, "parts": parts,
+	})
+}
+
+// ListingReply 把 coreapi.Listing 按 dirsOnly 过滤并编成 files.ls 的应答 JSON。
+func ListingReply(path string, l coreapi.Listing, dirsOnly bool) (json.RawMessage, error) {
+	if l.Path == "" {
+		l.Path = path
+	}
+	entries := make([]coreapi.DirEntry, 0, len(l.Entries))
+	for _, e := range l.Entries {
+		if dirsOnly && !e.Dir {
+			continue
+		}
+		entries = append(entries, e)
+	}
+	l.Entries = entries
+	if l.Total == 0 {
+		l.Total = len(entries)
+	}
+	return json.Marshal(l)
 }

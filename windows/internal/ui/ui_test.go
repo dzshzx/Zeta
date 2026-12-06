@@ -197,10 +197,10 @@ func TestEditingADevice(t *testing.T) {
 	}
 
 	// 默认工作目录：~ 开头的换成家目录下
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box":     {Path: "/home/box"},
 		"/home/box/src": {Path: "/home/box/src"},
-	}
+	}, nil)
 	f.click(t, "默认工作目录")
 	f.typePath(t, "~/src/")
 	f.click(t, "前往")

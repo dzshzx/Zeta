@@ -76,7 +76,7 @@ func newGatedForkFixture(t *testing.T) *gatedForkFixture {
 			return fx.handleCall(l, c)
 		})
 	}
-	fx.ah = newAsyncHub(t, d)
+	fx.ah = newAsyncHub(t, testPorts(d))
 	fx.ah.do(func() {
 		x, err := fx.ah.hub.AddHost("box", "", d.Found("box"))
 		if err != nil {
@@ -292,7 +292,7 @@ func TestWaitReadyUnblocksImmediatelyWhenOpeningClosed(t *testing.T) {
 			return nil, nil
 		})
 	}
-	ah := newAsyncHub(t, d)
+	ah := newAsyncHub(t, testPorts(d))
 	var convID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", d.Found("box"))

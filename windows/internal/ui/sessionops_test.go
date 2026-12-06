@@ -51,6 +51,7 @@ func TestSessionMenu(t *testing.T) {
 	}
 
 	// 重命名：框里是原来的标题，改了确定
+	f.devices.Handle("sessions.rename", hubtest.RenameReply)
 	f.menu(t, "看看日志", "重命名")
 	if f.app.ops.renaming.draft != "看看日志" {
 		t.Fatalf("草稿 %q", f.app.ops.renaming.draft)
@@ -59,7 +60,7 @@ func TestSessionMenu(t *testing.T) {
 	f.tt.Frame()
 	f.click(t, "确定")
 	f.see(t, "查 nginx 日志") // 核心答的：空白压过
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.rename {"session":"s2","title":"  查 nginx   日志 "}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.rename {"session":"s2","title":"  查 nginx   日志 "}`) {
 		t.Errorf("发出 %q", got)
 	}
 
@@ -69,7 +70,7 @@ func TestSessionMenu(t *testing.T) {
 	f.click(t, "已归档 · 1")
 	f.menu(t, "部署脚本", "取消归档")
 	f.see(t, "部署脚本")
-	if got := f.devices.SessionCalls(); len(got) != 2 || !strings.Contains(got[0], `sessions.archive {"archived":true,"session":"s3"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[0], `sessions.archive {"archived":true,"session":"s3"}`) {
 		t.Errorf("发出 %q", got)
 	}
 
@@ -83,7 +84,7 @@ func TestSessionMenu(t *testing.T) {
 	f.clickNamed(t, "归档", 0)
 	f.tt.Frame()
 	f.notSee(t, "查 nginx 日志")
-	if got := f.devices.SessionCalls(); len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) ||
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) ||
 		!strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s2"}`) {
 		t.Errorf("发出 %q", got)
 	}
@@ -92,7 +93,7 @@ func TestSessionMenu(t *testing.T) {
 	f.notSee(t, "部署脚本")
 	f.menu(t, "查 nginx 日志", "取消归档")
 	f.see(t, "部署脚本", "查 nginx 日志") // 没有归档的了：回到全部对话
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `"archived":false`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `"archived":false`) {
 		t.Errorf("发出 %q", got)
 	}
 }
@@ -103,25 +104,30 @@ func TestDeleteAsksFirst(t *testing.T) {
 	f.see(t, "删除这个对话？", "部署脚本\n对话记录文件会被一并删除，无法恢复。")
 	f.click(t, "取消")
 	f.tt.Frame()
-	if f.shows("删除这个对话？") || len(f.devices.SessionCalls()) != 0 {
+	if f.shows("删除这个对话？") || len(f.devices.TakeCalls("sessions.")) != 0 {
 		t.Fatal("取消了还删")
 	}
 	f.menu(t, "部署脚本", "删除")
 	f.clickNamed(t, "删除", 0)
 	f.tt.Frame()
 	f.notSee(t, "部署脚本")
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"s3"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"s3"}`) {
 		t.Errorf("发出 %q", got)
 	}
 
 	// 正在进行的也不置灰，交给核心：它说正在进行的没删，放回列表，说一声
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "answering"}})
-	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	f.devices.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("session") == "s1" {
+			return nil, hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	f.menu(t, "修登录页", "删除")
 	f.clickNamed(t, "删除", 0)
 	f.tt.Frame()
 	f.see(t, "该对话正在进行中", "对话正在进行，请结束后再删除")
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"s1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"s1"}`) {
 		t.Errorf("发出 %q", got)
 	}
 	f.click(t, "好")
@@ -156,7 +162,12 @@ func TestMultiSelect(t *testing.T) {
 		t.Errorf("菜单 %q", got)
 	}
 	// 删除：这边不筛，都交给核心；它说正在进行的（等确认的 s1）没删，说一声，其余照删
-	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	f.devices.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("session") == "s1" {
+			return nil, hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	if err := f.tt.ChooseMenuItem("删除 3 个对话"); err != nil {
 		t.Fatal(err)
 	}
@@ -164,7 +175,7 @@ func TestMultiSelect(t *testing.T) {
 	f.see(t, "删除 3 个对话？")
 	f.clickNamed(t, "删除", 0) // 对话框开着时只有它的按钮
 	f.tt.Frame()
-	got := f.devices.SessionCalls()
+	got := f.devices.TakeCallStrings("sessions.")
 	slices.Sort(got) // 几个一起发，先后不定
 	if len(got) != 3 || !strings.Contains(got[0], `"s1"`) || !strings.Contains(got[1], `"s2"`) || !strings.Contains(got[2], `"s3"`) {
 		t.Errorf("发出 %q", got)
@@ -178,7 +189,7 @@ func TestMultiSelect(t *testing.T) {
 		t.Errorf("删完还选着 %v", f.app.ops.selected)
 	}
 
-	f.devices.ErrBySession = nil
+	f.devices.Handle("sessions.delete", nil)
 	// Delete 键问删不删选中的；Esc 取消选择
 	f.ctrlClick(t, "修登录页")
 	f.tt.Key(0, ui.KeyDelete)
@@ -197,7 +208,7 @@ func TestMultiSelect(t *testing.T) {
 	f.clickNamed(t, "归档", 0)
 	f.tt.Frame()
 	f.notSee(t, "修登录页")
-	if got := f.devices.SessionCalls(); len(got) != 2 || !strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 2 || !strings.Contains(got[1], `sessions.archive {"archived":true,"session":"s1"}`) {
 		t.Errorf("发出 %q", got)
 	}
 }
@@ -274,6 +285,7 @@ func TestSelectAll(t *testing.T) {
 
 func TestExportSavesWhereTheUserChose(t *testing.T) {
 	f := newOpsFixture(t)
+	f.devices.Handle("sessions.export", hubtest.ExportReply)
 	var asked []string
 	var data []byte
 	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, content []byte) (string, error) {
@@ -366,13 +378,13 @@ func TestEndConversation(t *testing.T) {
 	f.see(t, "结束这个对话？", "结束将停止其后台对话进程。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "取消", 0)
 	f.tt.Frame()
-	if got := f.devices.SessionCalls(); len(got) != 0 {
+	if got := f.devices.TakeCalls("sessions."); len(got) != 0 {
 		t.Fatalf("取消了还发 %q", got)
 	}
 	f.menu(t, "看看日志", "结束对话")
 	f.clickNamed(t, "结束", 0)
 	f.tt.Frame()
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s2"}`) {
 		t.Fatalf("发出 %q", got)
 	}
 	if !f.ended("s2") {
@@ -386,7 +398,7 @@ func TestEndConversation(t *testing.T) {
 	f.see(t, "结束这个对话？", "该对话仍在进行（正在回答、等待确认或有后台任务），结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "结束", 0)
 	f.tt.Frame()
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) {
 		t.Fatalf("发出 %q", got)
 	}
 
@@ -399,7 +411,7 @@ func TestEndConversation(t *testing.T) {
 	f.see(t, "该对话正在别处运行，结束将停止对方进程及当前操作。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "结束", 0)
 	f.tt.Frame()
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.end_elsewhere {"session":"s4"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.end_elsewhere {"session":"s4"}`) {
 		t.Fatalf("发出 %q", got)
 	}
 }
@@ -415,7 +427,7 @@ func TestEndSelectedConversations(t *testing.T) {
 	f.see(t, "结束 2 个对话？", "其中包含正在进行（正在回答、等待确认或有后台任务）或在别处运行的对话，结束将一并停止。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "结束", 0)
 	f.tt.Frame()
-	got := f.devices.SessionCalls()
+	got := f.devices.TakeCallStrings("sessions.")
 	slices.Sort(got)
 	if len(got) != 2 || !strings.Contains(got[0], `sessions.end {"session":"s1"}`) || !strings.Contains(got[1], `sessions.end {"session":"s2"}`) {
 		t.Fatalf("发出 %q", got)
@@ -482,17 +494,19 @@ func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 
 func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 	f := newOpsFixture(t)
-	f.devices.SearchHits = map[string]map[string]string{f.id: {"old-1": "早期配置命中"}}
-	f.devices.SearchItems = map[string]map[string]hostlink.Session{
-		f.id: {"old-1": {ID: "old-1", File: "/home/box/.claude/projects/-w/old-1.jsonl", Title: "早期配置", Cwd: "/w", Updated: at(1), Created: at(1), Replied: at(1), Ended: true}},
-	}
+	older := hostlink.Session{ID: "old-1", File: "/home/box/.claude/projects/-w/old-1.jsonl", Title: "早期配置", Cwd: "/w", Updated: at(1), Created: at(1), Replied: at(1), Ended: true}
+	f.devices.Handle("sessions.search", func(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		l.PushMatchItem(c.Params["search"], "old-1", "早期配置命中", &older)
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	})
 	f.app.query = "早期配置"
 	f.tt.Frame()
 	f.tt.Frame()
+	f.devices.TakeCalls("sessions.search")
 	f.see(t, "早期配置")
 	f.ctrlClick(t, "早期配置")
 	f.menu(t, "早期配置", "归档")
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.archive {"archived":true,"session":"old-1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.archive {"archived":true,"session":"old-1"}`) {
 		t.Fatalf("archive call = %q", got)
 	}
 	if s, ok := f.hub.Session(f.id, "old-1"); !ok || !s.Archived {
@@ -504,7 +518,7 @@ func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 	f.clickNamed(t, "删除", 0)
 	f.tt.Frame()
 	f.notSee(t, "早期配置")
-	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"old-1"}`) {
+	if got := f.devices.TakeCallStrings("sessions."); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"old-1"}`) {
 		t.Fatalf("delete call = %q", got)
 	}
 }
@@ -574,7 +588,12 @@ func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
 	}
 
 	// 2. 批量删 s1（核心答 ErrActive）与 s2（成功）：s2 草稿清掉，s1 草稿留在内存与盘上
-	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	f.devices.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		if c.Str("session") == "s1" {
+			return nil, hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	f.ctrlClick(t, "修登录页")
 	f.ctrlClick(t, "看看日志")
 	f.menu(t, "看看日志", "删除 2 个对话")

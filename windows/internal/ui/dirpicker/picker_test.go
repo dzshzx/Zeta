@@ -2,6 +2,7 @@ package dirpicker
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -12,6 +13,23 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
+
+func stubDirListings(d *hubtest.Devices, listings map[string]coreapi.Listing, errs map[string]error) {
+	d.Handle("files.ls", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+		p := c.Str("path")
+		if err := errs[p]; err != nil {
+			return nil, err
+		}
+		if err := errs[""]; err != nil {
+			return nil, err
+		}
+		if l, ok := listings[p]; ok {
+			dirsOnly, _ := c.Params["dirs_only"].(bool)
+			return hubtest.ListingReply(p, l, dirsOnly)
+		}
+		return nil, hubtest.Refuse("no such directory", coreapi.FileMissing)
+	})
+}
 
 type pickerFixture struct {
 	devices  *hubtest.Devices
@@ -74,7 +92,7 @@ func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 		{ID: "s3", Title: "3", Cwd: "/srv/b/app", Updated: 700},     // 重名：b/app
 		{ID: "s4", Title: "4", Cwd: "/opt/zeta", Updated: 600},
 	}})
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box/work": {
 			Path: "/home/box/work",
 			Entries: []coreapi.DirEntry{
@@ -91,7 +109,7 @@ func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 			Path:    "/",
 			Entries: []coreapi.DirEntry{{Name: "home", Dir: true}, {Name: "srv", Dir: true}},
 		},
-	}
+	}, nil)
 
 	f.open(hubpicker.ModeNewChat, "/home/box/work")
 	uitest.See(t, f.tt, "默认目录", "家目录", "根目录", "a/app", "b/app", "zeta", "Zeta", "notes", "→ /mnt/data/notes")
@@ -132,7 +150,7 @@ func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
 // 覆盖全部五种状态：输入中、进不去、连不上+重试、超过 2000 项截断、以及正常确认。
 func TestFiveStatesAndConfirm(t *testing.T) {
 	f := newPickerFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	listings := map[string]coreapi.Listing{
 		"/home/box/work": {
 			Path:      "/home/box/work",
 			Entries:   []coreapi.DirEntry{{Name: "alpha", Dir: true}},
@@ -144,6 +162,7 @@ func TestFiveStatesAndConfirm(t *testing.T) {
 			Entries: []coreapi.DirEntry{{Name: "work", Dir: true}},
 		},
 	}
+	stubDirListings(f.devices, listings, nil)
 
 	// 1. 超过 2000 项截断态：末尾提示行 + 按钮可用
 	f.open(hubpicker.ModeDefaultCwd, "/home/box/work")
@@ -163,7 +182,7 @@ func TestFiveStatesAndConfirm(t *testing.T) {
 	}
 
 	// 3. 进不去态（不存在/无权限）：列表位置红字写原因、按钮置灰、上级目录可点
-	f.devices.DirsErr = map[string]error{"/home/box/secret": hubtest.Refuse("denied", coreapi.FileDenied)}
+	stubDirListings(f.devices, listings, map[string]error{"/home/box/secret": hubtest.Refuse("denied", coreapi.FileDenied)})
 	f.typePath(t, "/home/box/secret")
 	uitest.Click(t, f.tt, "前往")
 	uitest.See(t, f.tt, "无权限访问「box」上的 /home/box/secret")
@@ -176,13 +195,13 @@ func TestFiveStatesAndConfirm(t *testing.T) {
 	}
 
 	// 4. 连不上态：原因 + 重试 + 提示，按钮仍可用；点重试恢复正常
-	f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+	f.devices.FailMethod("files.ls", context.DeadlineExceeded)
 	uitest.Click(t, f.tt, "默认目录")
 	uitest.See(t, f.tt, "「box」无响应（超时）", "重试", "无法浏览时仍可直接输入路径")
 	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); a.Disabled {
 		t.Fatal("连不上时「使用此目录」应可用")
 	}
-	f.devices.DirsErr = nil
+	stubDirListings(f.devices, listings, nil)
 	uitest.Click(t, f.tt, "重试")
 	uitest.See(t, f.tt, "alpha")
 
@@ -195,10 +214,10 @@ func TestFiveStatesAndConfirm(t *testing.T) {
 
 func TestStaleCallbackDroppedAfterDialogZeroReset(t *testing.T) {
 	f := newPickerFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box/a": {Path: "/home/box/a", Entries: []coreapi.DirEntry{{Name: "from-a", Dir: true}}},
 		"/home/box/b": {Path: "/home/box/b", Entries: []coreapi.DirEntry{{Name: "from-b", Dir: true}}},
-	}
+	}, nil)
 	var pending []func()
 	async := func(work func() func()) {
 		done := work()
@@ -230,10 +249,10 @@ func TestStaleCallbackDroppedAfterDialogZeroReset(t *testing.T) {
 
 func TestPathBarEnterSubmitsLoad(t *testing.T) {
 	f := newPickerFixture(t)
-	f.devices.DirListings = map[string]coreapi.Listing{
+	stubDirListings(f.devices, map[string]coreapi.Listing{
 		"/home/box/work": {Path: "/home/box/work", Entries: []coreapi.DirEntry{{Name: "initial", Dir: true}}},
 		"/srv/entered":   {Path: "/srv/entered", Entries: []coreapi.DirEntry{{Name: "loaded-by-enter", Dir: true}}},
-	}
+	}, nil)
 	f.open(hubpicker.ModeNewChat, "/home/box/work")
 	// 打开弹窗后自动聚焦路径输入框，直接全选输入并 Enter 前往
 	f.tt.Key(ui.Cmd, ui.KeyA)
