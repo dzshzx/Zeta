@@ -179,7 +179,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.mcp.remove` | `cwd`、`scope`、`name` | 慢 |
 | `config.mcp.setToken` | `cwd`、`scope`（user、local）、`name`、`token`（空串是去掉） | 慢。删掉重加，重加失败时放回原样 |
 | `config.agy.settings.read` | 无 | 读 `~/.gemini/antigravity-cli/settings.json` 中的 Antigravity 专有设置（权限策略、终端沙箱、工作区外访问、产物审查策略、AI Credits、排队消息、规划/执行双模型——除原串 `planner`/`executor` 外按模型目录解析返回 `plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`、沙箱代理仅返回 `hasPassword` 不返回密码明文、可信工作区总是规范化为非 null 数组、自定义模型配置、GCP） |
-| `config.agy.settings.update` | `draft`（完整结构化草稿）或 `patch`（局部补丁） | 更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；提交 `draft` 时由核心结合模型目录校验落盘（`toolPermission` 为 null 时保留原值，密码留空不变、`clearPassword` 显式清空，`trustedWorkspaces` 自动归一化）；提交 `patch` 时按角色与非空指针字段局部更新 |
+| `config.agy.settings.update` | `base`（打开设置页时读到的设置）加 `draft`（整页结构化草稿），或 `patch`（局部补丁） | 更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；带 `base` 的 `draft` 由核心算出相对 `base` 改过的字段再按 `patch` 写，页面打开期间别处改过、用户没动的项不被盖掉（模型没换不改写原来的写法，密码留空不变、`clearPassword` 清空，信任工作区按列表比较，都没改时不写文件）；只带 `draft` 不带 `base` 是旧客户端的整页写入：由核心结合模型目录校验落盘（`toolPermission` 为 null 时保留原值，密码留空不变、`clearPassword` 显式清空，`trustedWorkspaces` 自动归一化）；提交 `patch` 时按角色与非空指针字段局部更新 |
 | `config.plugins.list` | 无 | 跑 `agy plugin list --json`，返回已安装插件列表 |
 | `config.plugins.setEnabled` | `name`、`enabled` | 跑 `agy plugin enable|disable <name>` 并返回最新插件列表 |
 | `config.plugins.install`、`config.plugins.uninstall` | `target` / `name` | 慢。跑 `agy plugin install|uninstall` 并返回最新插件列表 |

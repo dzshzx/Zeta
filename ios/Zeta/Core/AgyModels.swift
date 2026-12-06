@@ -26,7 +26,7 @@ struct AgyOrchestratorPatch: Encodable, Sendable {
     }
 }
 
-struct AgySandboxProxy: Decodable, Sendable {
+struct AgySandboxProxy: Codable, Sendable {
     let http: String
     let https: String
     let noProxy: String
@@ -66,7 +66,7 @@ struct AgyGCP: Codable, Sendable {
     var location: String
 }
 
-struct AgySettings: Decodable, Sendable {
+struct AgySettings: Codable, Sendable {
     let enableTerminalSandbox: Bool
     let allowNonWorkspaceAccess: Bool
     let artifactReviewPolicy: String
@@ -91,6 +91,67 @@ struct AgySettingsPatch: Encodable, Sendable {
     var trustedWorkspaces: [String]?
     var customModelsConfig: String?
     var gcp: AgyGCP?
+}
+
+/// 设置页的整页草稿（对应 Go coreapi.AgySettingsDraft），和打开时读到的 AgySettings 一起发给 config.agy.settings.update：
+/// 核心只写草稿相对读到的设置改过的字段，页面打开期间别处对 settings.json 的修改不被盖掉。
+/// 代理密码留空表示不变；编排模型照读到的原值填就不会被改写。
+struct AgySettingsDraft: Encodable, Sendable {
+    struct Orchestrator: Encodable, Sendable {
+        var plannerModel: String
+        var plannerEffort: String
+        var executorModel: String
+        var executorEffort: String
+    }
+
+    struct SandboxProxy: Encodable, Sendable {
+        var http: String
+        var https: String
+        var noProxy: String
+        var username: String
+        var password = ""
+        var clearPassword = false
+    }
+
+    var enableTerminalSandbox: Bool
+    var allowNonWorkspaceAccess: Bool
+    var artifactReviewPolicy: String
+    var useG1Credits: Bool
+    var queuedMessages: String
+    var orchestrator: Orchestrator
+    var sandboxProxy: SandboxProxy
+    var trustedWorkspaces: [String]
+    var customModelsConfig: String
+    var gcp: AgyGCP
+
+    /// 照读到的设置原样填的草稿（没有改动）。
+    init(_ settings: AgySettings) {
+        let orch = settings.orchestrator
+        enableTerminalSandbox = settings.enableTerminalSandbox
+        allowNonWorkspaceAccess = settings.allowNonWorkspaceAccess
+        artifactReviewPolicy = settings.artifactReviewPolicy
+        useG1Credits = settings.useG1Credits
+        queuedMessages = settings.queuedMessages
+        orchestrator = Orchestrator(
+            plannerModel: Self.model(orch.plannerModel, raw: orch.planner),
+            plannerEffort: orch.plannerEffort ?? "",
+            executorModel: Self.model(orch.executorModel, raw: orch.executor),
+            executorEffort: orch.executorEffort ?? "")
+        sandboxProxy = SandboxProxy(
+            http: settings.sandboxProxy.http,
+            https: settings.sandboxProxy.https,
+            noProxy: settings.sandboxProxy.noProxy,
+            username: settings.sandboxProxy.username)
+        trustedWorkspaces = settings.trustedWorkspaces
+        customModelsConfig = settings.customModelsConfig
+        gcp = settings.gcp
+    }
+
+    /// 编排角色的模型：按目录认出的基础模型，认不出时用 settings.json 里的原串（同 Go 的 cmp.Or）。
+    private static func model(_ resolved: String?, raw: String) -> String {
+        guard let resolved, !resolved.isEmpty else { return raw }
+        return resolved
+    }
 }
 
 struct AgyPlugin: Decodable, Sendable, Identifiable {

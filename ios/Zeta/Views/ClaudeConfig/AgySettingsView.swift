@@ -27,6 +27,8 @@ private enum AgyPolicyLabels {
 struct AgySettingsView: View {
     let store: ClaudeConfigStore
     @State private var settings: AgySettings?
+    /// 文本框上次照着填的设置：保存文本框时作为 base 发给核心，核心只写改过的项。
+    @State private var fieldsBase: AgySettings?
     @State private var working = false
     @State private var failure: ConfigFailure?
     @State private var proxyHTTP = ""
@@ -248,6 +250,7 @@ struct AgySettingsView: View {
     private func apply(_ data: AgySettings, syncFields: Bool) {
         settings = data
         guard syncFields else { return }
+        fieldsBase = data
         proxyHTTP = data.sandboxProxy.http
         proxyHTTPS = data.sandboxProxy.https
         proxyNo = data.sandboxProxy.noProxy
@@ -259,28 +262,34 @@ struct AgySettingsView: View {
         workspaces = data.trustedWorkspaces.joined(separator: "\n")
     }
 
+    /// 保存文本框：开关和下拉改了就各自立即保存，这里草稿只换上文本框的内容，连同它们上次照着填的设置一起发，
+    /// 核心只写改过的项，页面打开期间别处对 settings.json 的修改（如终端里新加的信任工作区）不被盖掉。
     private func saveFields() {
-        patch(
-            AgySettingsPatch(
-                sandboxProxy: AgySandboxProxyPatch(
-                    http: proxyHTTP,
-                    https: proxyHTTPS,
-                    noProxy: proxyNo,
-                    username: proxyUser,
-                    password: proxyPass.isEmpty ? nil : proxyPass),
-                trustedWorkspaces: workspaces.nonEmptyLines,
-                customModelsConfig: customModels,
-                gcp: AgyGCP(project: gcpProject, location: gcpLocation)),
-            syncFields: true)
+        guard let base = fieldsBase else { return }
+        var draft = AgySettingsDraft(base)
+        draft.sandboxProxy = AgySettingsDraft.SandboxProxy(
+            http: proxyHTTP,
+            https: proxyHTTPS,
+            noProxy: proxyNo,
+            username: proxyUser,
+            password: proxyPass)
+        draft.trustedWorkspaces = workspaces.nonEmptyLines
+        draft.customModelsConfig = customModels
+        draft.gcp = AgyGCP(project: gcpProject, location: gcpLocation)
+        save(syncFields: true) { try await store.calls.saveAgySettings(base: base, draft: draft) }
     }
 
-    private func patch(_ body: AgySettingsPatch, syncFields: Bool = false) {
+    private func patch(_ body: AgySettingsPatch) {
+        save(syncFields: false) { try await store.calls.updateAgySettings(body) }
+    }
+
+    private func save(syncFields: Bool, _ call: @escaping @MainActor () async throws -> AgySettings) {
         guard !working else { return }
         working = true
         Task {
             defer { working = false }
             do {
-                apply(try await store.calls.updateAgySettings(body), syncFields: syncFields)
+                apply(try await call(), syncFields: syncFields)
             } catch {
                 failure = ConfigFailure(String(localized: "保存失败"), error)
             }

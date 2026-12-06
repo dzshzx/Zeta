@@ -106,7 +106,8 @@ type AgySandboxProxyDraft struct {
 	ClearPassword bool   `json:"clearPassword,omitempty"`
 }
 
-// AgySettingsDraft 用于直接提交整页结构化草稿，由核心结合模型目录校验落盘并保留未知键（以及 nil 的 ToolPermission）。
+// AgySettingsDraft 是设置页的整页结构化草稿：带着打开时读到的 AgySettings 提交时只写改过的字段（SaveAgySettingsFrom），
+// 不带时整页写入（SaveAgySettings，旧客户端）；两种都保留未知键以及 nil 的 ToolPermission。
 type AgySettingsDraft struct {
 	ToolPermission          *string              `json:"toolPermission,omitempty"`
 	EnableTerminalSandbox   bool                 `json:"enableTerminalSandbox"`

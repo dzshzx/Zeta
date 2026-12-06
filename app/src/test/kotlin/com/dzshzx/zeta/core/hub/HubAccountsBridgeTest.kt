@@ -321,12 +321,13 @@ class HubAccountsBridgeTest {
         val rereadPerms = configClient.permissions(query)
         assertTrue(rule in rereadPerms.rules)
 
-        // 8. Antigravity 高级设置经 `"core"` 透传（config.agy.settings.read / update）以完整结构化草稿读写
+        // 8. Antigravity 高级设置经 `"core"` 透传（config.agy.settings.read / update），带打开时读到的设置和整页草稿读写
         val agyInitial = bridge.readAgySettings(host.id)
         assertFalse(agyInitial.enableTerminalSandbox)
         val agyUpdated =
             bridge.saveAgySettings(
                 host.id,
+                agyInitial,
                 AgySettingsSaveDraft(
                     enableTerminalSandbox = true,
                     sandboxProxy =

@@ -5,6 +5,13 @@ private struct AgySettingsUpdateParams: Encodable, Sendable {
     let patch: AgySettingsPatch
 }
 
+/// 保存整页草稿：带上打开（或上次保存）时读到的设置，核心只写改过的字段。
+struct AgySettingsSaveParams: Encodable, Sendable {
+    let harness: String
+    let base: AgySettings
+    let draft: AgySettingsDraft
+}
+
 /// 一台设备的工具配置的请求：config.*、system.* 经核心桥 core 转给那台的核心（config.* 带上 harness），
 /// 慢方法超时由核心桥 routes.go 的 slowMethods 统一接管。都在后台线程上等。
 @MainActor
@@ -47,6 +54,14 @@ struct ConfigCalls {
             backend,
             "config.agy.settings.update",
             params: AgySettingsUpdateParams(harness: harness, patch: patch),
+            as: AgySettings.self)
+    }
+
+    func saveAgySettings(base: AgySettings, draft: AgySettingsDraft) async throws -> AgySettings {
+        try await model.device(
+            backend,
+            "config.agy.settings.update",
+            params: AgySettingsSaveParams(harness: harness, base: base, draft: draft),
             as: AgySettings.self)
     }
 
