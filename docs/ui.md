@@ -15,7 +15,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 ### 页面骨架与表面
 
 - `MiuixPage`（列表页）、`MiuixPageScaffold`（内容随意）：页面骨架。顶栏是 Miuix 的玻璃顶栏（`GlassTopAppBar`：手机上大标题随上滑折叠，宽屏时是固定的小标题；页面滚离顶部时显出渐进模糊），页面录进背景图给顶栏和弹出的东西做毛玻璃，宽屏时内容居中，键盘弹出时让位。顶栏的按钮槽里放 `IconActionButton`，它自己画成玻璃圆钮（`LocalInGlassTopBar`）。
-- `PageTopBar`（`PageTopBar.kt`）：页面骨架和聊天页共用的玻璃顶栏，看图页也用它，只用 `band` 把底换成透明；不在页面里直接用 `GlassTopAppBar`。毛玻璃用不了时，页面滚离顶部后铺一条不透明的页面底色，只在下缘外淡掉，标题不和滚上来的字叠在一起；只有按钮槽和 `bottomContent` 接触摸，空白处和标题透给下面的页面（Miuix 的顶栏整条接点按，这里用只露出按钮槽的裁切图层挡住它，`TopBarTouchTest` 验）。
+- `PageTopBar`（`PageTopBar.kt`）：页面骨架和聊天页共用的玻璃顶栏，看图页也用它，只用 `band` 把底换成透明；不在页面里直接用 `GlassTopAppBar`。直接组合渐进模糊背景带与标题/按钮布局，毛玻璃用不了时页面滚离顶部后铺一条不透明的页面底色（只在下缘外淡掉），标题不和滚上来的字叠在一起；容器本身不拦截触摸，只有按钮槽、`bottomContent` 和 `titleContent` 里的可点击件接触摸，空白处和纯文本标题直接透给下面的页面，不需要离屏重录图层（`TopBarTouchTest` 验）。
 - `MiuixBlur.kt`：毛玻璃接线。页面骨架用 `rememberPageBackdrop()` 建这一页的毛玻璃（录制范围只录一遍，屏幕上显示的就是录下的这一层），`Modifier.pageBlurSource(backdrop)` 标出录进背景图的范围，`PageBlurHost(backdrop) { }` 包住要弹东西的槽位（顶栏、内容），五处（`MiuixPageScaffold`、聊天页、侧栏容器、浏览器、看图页）都这么接；盖在录制范围上面、从屏幕底边往上淡掉的毛玻璃用 `rememberBottomBarGlass(backdrop)` 加 `Modifier.bottomBarGlass(glass)`（玻璃顶栏的渐进模糊和压暗倒过来；栏上的玻璃按钮拿 `glass.buttons` 取样，看大图的底栏这么画）；`LocalMiuixBlurEnabled`（截图测试里关掉）。
 - `Modifier.miuixPageScroll(scope)`、`SyncMiuixTopBar`、`MiuixTopBarStyle`（`MiuixPage.kt`）：用 `MiuixPageScaffold` 自己排列表时要的滚动修饰（滚到头的触感、越界回弹、和顶栏折叠联动）；程序滚动（`scrollToItem`）时补上大标题的折叠；顶栏是会折叠的大标题还是固定的小标题。
 - `SlideInPage`（`ui/components/SlideInPage.kt`）：一层层盖上去的页面，写法见上面「照什么写」。`BackHandler`（`ui/components/BackHandler.kt`）：`enabled` 时把返回键、返回手势交给 `onBack`。
@@ -68,7 +68,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `FoldToggleRow`（`FoldHeader.kt`）：卡片末尾展开、收起的一行（「展开」「收起」或带行数的说法，后面跟 `Chevron`，整行可点，footnote1、说明灰），`contentPadding` 让字对齐卡片里正文的左缘；`textBlock` 的长文字和文件改动卡的长对比都用它。
 - 展开收起的动画（`ui/components/Fold.kt`）：竖向展开收起用 `FoldEnter`、`FoldExit`（从顶上展开、往顶上收起用 `foldEnter(Alignment.Top)`、`foldExit(Alignment.Top)`），横向用 `FoldHorizontalEnter`、`FoldHorizontalExit`，`animateContentSize` 用 `FoldResize`。时长固定（Compose 默认的弹簧内容越高收得越慢），展开收起一段内容都用这几个，不另写时长。
 - `Modifier.overflowFade(scrollState, orientation)`（`ui/components/OverflowFade.kt`）：能滚动的内容在还有东西没露出来的那一头渐隐，提示可以往那边滚，也不让字被边缘齐刷刷切掉一半。有边界的滚动区（等宽块、横排的胶囊、弹层里的列表、表格）都加，紧挨着写在 `horizontalScroll`、`verticalScroll` 的前面；整页滚动的页面不加。内容没超出时什么都不加。
-- `rememberIndicatorClock()`、`turn`、`pingPong`、`Modifier.breathing(active)`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」；「进行中」的呼吸全应用只有 `breathing` 这一种（状态圆点、可折叠块进行中的标题）。
+- `rememberIndicatorClock(pace)`、`IndicatorPace`、`turn`、`pingPong`、`Modifier.breathing(active)`（`ui/components/IndicatorClock.kt`）：一直循环的提示动画的时钟，用法见下面「坑」；「进行中」的呼吸全应用只有 `breathing` 这一种（状态圆点、可折叠块进行中的标题）。
 - 组合里用的几样记忆（`ui/components/Remembered.kt`）：`rememberRetained(value)` 记住最后一个非空值，对话框、页面退场动画期间内容还在；`rememberNow()` 每秒走一次的当前时间，界面在后台时暂停，只在显示时间的那一小块里读；`whileStarted { }` 只在界面看得见时跟着变的值，流式输出时频繁变的状态经它读；`rememberLineHeight(style)` 按样式排一行字的高度，图标、记号放在这么高的框里居中就对着第一行字（`ChatStrip`、`SmallNote` 都用它）。
 
 ### 文字、代码与图片
@@ -183,4 +183,4 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - 浮层（对话框、胶囊、弹窗这类面板）上不用卡片配色 `surfaceContainer`：深色下它和面板底色一样，分不出层次。按钮底用 `secondaryVariant`，提示字 `onSecondaryContainer`；输入框底由 `TextField` 按在不在玻璃面板上自己取（见上面 `TextField`）。
 - 换主题时 Miuix 就地改同一个配色对象，`remember(colorScheme)` 会拿到旧颜色；要按具体的颜色值做键。
 - 截图测试画不出：平滑圆角（着色器裁剪，块会整块空白，截图里可以临时关掉 `LocalSquircleEnabled`）、毛玻璃和玻璃顶栏的渐进模糊、公式。这些装到设备上看。`ScheduleStore`、`NotifyRuleStore` 是进程级单例，同一个 JVM 里前面测试留下的数据会串到后面，用到的测试先清空。
-- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock()`，配 `turn`、`pingPong` 换算（「进行中」的呼吸直接用 `Modifier.breathing`，转圈统一用 `LoadingSpinner`），值只在绘制阶段读；同一窗口内共用一条时钟协程，同屏几处提示不管何时出现都同一相位（`IndicatorClockPhaseTest`）；不用 `rememberInfiniteTransition`、`infiniteRepeatable` 与 Miuix `InfiniteProgressIndicator`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。
+- 一直循环的提示动画（转圈、呼吸、闪烁的点）用 `ui/components/IndicatorClock.kt` 的 `rememberIndicatorClock(pace)`，配 `turn`、`pingPong` 换算（「进行中」的呼吸直接用 `Modifier.breathing`，转圈统一用 `LoadingSpinner`），值只在绘制阶段读；呼吸、跳点与边缘流光用默认 `IndicatorPace.Slow`（10 fps / 100 ms 一步），绕圈小点（`LoadingSpinner`、`StatusMark`）用 `IndicatorPace.Fast`（20 fps / 50 ms 一步）；同一窗口内共用唯一一条时钟协程，仅存在慢提示时按 100 ms 唤醒，快慢同屏时按 50 ms 唤醒并在偶数格上 2:1 同相更新慢提示，同屏几处提示不管何时出现都同一相位（`IndicatorClockPhaseTest`）；逐字显现（`RevealCoordinator`）共用 50 ms 格对齐函数，保持 20 fps 同相；不用 `rememberInfiniteTransition`、`infiniteRepeatable` 与 Miuix `InfiniteProgressIndicator`（`IndicatorClockTest` 拦着）：它们每帧要一次新画面，回答进行中整窗按刷新率一直重画，耗电。

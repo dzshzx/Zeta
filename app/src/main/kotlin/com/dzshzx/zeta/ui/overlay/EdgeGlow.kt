@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import com.dzshzx.zeta.phone.OverlayPhase
+import com.dzshzx.zeta.ui.components.IndicatorPace
 import com.dzshzx.zeta.ui.components.rememberIndicatorClock
 import com.dzshzx.zeta.ui.components.turn
 import top.yukonga.miuix.kmp.squircle.addSquircleRect
@@ -67,7 +68,7 @@ internal fun EdgeGlow(phase: OverlayPhase, visible: Boolean, hidden: Boolean, co
     val running = phase == OverlayPhase.RUNNING
     // 只在运行且可见（或正在淡出）时转动；时钟只在绘制阶段读取，每步不重组
     val animating = running && !hidden && (visible || reveal.isRunning)
-    val clock = if (animating) rememberIndicatorClock() else null
+    val clock = if (animating) rememberIndicatorClock(IndicatorPace.Slow) else null
     val outlineColor =
         phaseAccent(
             if (phase == OverlayPhase.CONTROLLING) OverlayPhase.CONTROLLING

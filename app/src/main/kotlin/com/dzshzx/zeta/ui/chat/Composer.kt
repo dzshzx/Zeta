@@ -15,12 +15,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -38,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,10 +49,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -545,6 +551,8 @@ private fun ComposerField(
     // 行内代码的圆角底块：输入框的排版结果里没有注解，照着色的那份画（同回答、用户气泡里的行内代码）；跟着输入框自己的滚动走
     val backdrop = rememberInlineCodeBackdrop(markdown.styled(state.text.toString()))
     val scroll = rememberScrollState()
+    val fieldFocused = remember { mutableStateOf(false) }
+    ClearFocusOnImeHide(isFieldFocused = { fieldFocused.value })
     Box(
         modifier =
             Modifier.fillMaxWidth()
@@ -572,7 +580,10 @@ private fun ComposerField(
         BasicTextField(
             state = state,
             modifier =
-                Modifier.fillMaxWidth().focusRequester(focus).inlineCodeBackdrop(backdrop, scroll),
+                Modifier.fillMaxWidth()
+                    .focusRequester(focus)
+                    .onFocusChanged { fieldFocused.value = it.isFocused }
+                    .inlineCodeBackdrop(backdrop, scroll),
             enabled = enabled,
             textStyle = textStyle,
             outputTransformation = markdown,
@@ -582,6 +593,22 @@ private fun ComposerField(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 1, maxHeightInLines = 6),
         )
+    }
+}
+
+/** 软键盘从可见变为不可见时自动清除输入框焦点，避免非输入态光标闪烁触发整窗重绘；发送消息时不清焦点，免得打断连续输入。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClearFocusOnImeHide(isFieldFocused: () -> Boolean) {
+    val imeVisible = WindowInsets.isImeVisible
+    val focusManager = LocalFocusManager.current
+    val currentFocused by rememberUpdatedState(isFieldFocused)
+    var wasImeVisible by remember { mutableStateOf(imeVisible) }
+    LaunchedEffect(imeVisible) {
+        if (wasImeVisible && !imeVisible && currentFocused()) {
+            focusManager.clearFocus()
+        }
+        wasImeVisible = imeVisible
     }
 }
 
