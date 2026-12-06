@@ -92,7 +92,7 @@ class InterruptedAlertTest {
                     program = ::hubBinary,
                 )
                 .also { closers += it::shutdown }
-        val bridge = HubConversationBridge(hub, { client }).also { closers += it::close }
+        val bridge = HubBridge(hub = hub) { client }.also { closers += it::close }
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)
         hub.foreground = false

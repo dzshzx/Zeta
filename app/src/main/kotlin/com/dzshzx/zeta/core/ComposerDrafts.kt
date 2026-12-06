@@ -117,6 +117,9 @@ class ComposerDrafts {
     /** Go 共用中枢桥接；草稿持久化、图片读取与远端文件校验统一走 `zeta-hub`。 */
     @Volatile private var hubBridge: ComposerHubBridge? = null
 
+    internal val bridge: ComposerHubBridge?
+        get() = hubBridge
+
     /** 挂载 Go 共用中枢草稿桥接，并在主线程同步初始草稿簿。 */
     fun attachHubBridge(bridge: ComposerHubBridge) {
         hubBridge = bridge

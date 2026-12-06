@@ -17,14 +17,10 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
-import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
-import com.dzshzx.zeta.core.hub.HubComposerBridge
-import com.dzshzx.zeta.core.hub.HubConfigBridge
-import com.dzshzx.zeta.core.hub.HubConversationBridge
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
-import com.dzshzx.zeta.core.hub.HubSessionBridge
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
@@ -58,7 +54,8 @@ fun Context.showToast(text: String, long: Boolean = false) {
 }
 
 /**
- * Android 端运行期宿主：管理 `zeta-hub` 子进程及其五类桥接、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及进程级 [ConversationHub] 单例登记。
+ * Android 端运行期宿主：管理 `zeta-hub` 子进程及其统一中枢桥接 [HubBridge]、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及进程级
+ * [ConversationHub] 单例登记。
  */
 internal class HubHost(
     private val app: Application,
@@ -74,11 +71,7 @@ internal class HubHost(
     val hubDir: File
         get() = File(app.filesDir, HUB_DIR_NAME)
 
-    @Volatile private var sessionBridge: HubSessionBridge? = null
-    @Volatile private var conversationBridge: HubConversationBridge? = null
-    @Volatile private var accountsBridge: HubAccountsBridge? = null
-    @Volatile private var configBridge: HubConfigBridge? = null
-    @Volatile private var composerBridge: HubComposerBridge? = null
+    @Volatile private var hubBridge: HubBridge? = null
     private var screenOffReceiver: BroadcastReceiver? = null
     private var started = false
 
@@ -156,11 +149,6 @@ internal class HubHost(
             }
         }
 
-    /**
-     * Go 共用中枢子进程客户端（惰性创建）。启动时按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言发 `init`，并按版本戳提取 APK 外部资产目录。
-     * 子进程正常运行过后意外退出时客户端结束应用进程（由系统重新拉起），启动即失败时弹提示（[hubStartFailures]）。[hubDir] 下的文件由 `zeta-hub`
-     * 统一维护。
-     */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
         ZetaHubClient(
                 ownKey = keyFactory,
@@ -171,11 +159,7 @@ internal class HubHost(
             )
             .also { client ->
                 client.addObserver(hubStartFailures)
-                sessionBridge?.bindClient(client)
-                conversationBridge?.bindClient(client)
-                accountsBridge?.bindClient(client)
-                configBridge?.bindClient(client)
-                composerBridge?.bindClient(client)
+                hubBridge?.bindClient(client)
             }
     }
 
@@ -207,16 +191,15 @@ internal class HubHost(
         }
     }
 
-    /** [ConversationHub] 各字段就绪后启动桥接、前后台/息屏/网络监听与后台入口。 */
+    /** [ConversationHub] 各字段就绪后启动统一中枢桥、前后台/息屏/网络监听与后台入口。 */
     fun start() {
         started = true
         activateHubBridges()
         registerScreenOffReceiver()
         registerLifecycleCallbacks()
-        hub.scheduleRunner.onAppStart()
+        hub.platform.startServices()
         AccessibilityGuard.start(app)
         watchNetwork()
-        hub.phoneHost.start()
     }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */
@@ -228,14 +211,10 @@ internal class HubHost(
 
     /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
     fun flushSync(timeoutMs: Long = 10_000L) {
-        sessionBridge?.flush(timeoutMs)
-        conversationBridge?.flush(timeoutMs)
-        accountsBridge?.flush(timeoutMs)
-        configBridge?.flush(timeoutMs)
-        composerBridge?.flush(timeoutMs)
+        hubBridge?.flush(timeoutMs)
     }
 
-    /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
+    /** 优雅关闭已创建的 `zeta-hub` 子进程与统一中枢桥；尚未创建时不做任何操作。 */
     fun shutdown() {
         screenOffReceiver?.let {
             runCatching { app.unregisterReceiver(it) }
@@ -249,7 +228,7 @@ internal class HubHost(
 
     /** 本机 Debian 环境检查就绪后向已运行的 `zeta-hub` 补报 `local.set_env` 与时区。 */
     fun onLocalEnvironmentReady() {
-        val bridge = conversationBridge ?: return
+        val bridge = hubBridge ?: return
         val env = settings.env ?: return
         bridge.syncLocalEnv(buildLocalEnvSpec(env))
         bridge.syncTimeZone(TimeZone.getDefault().id)
@@ -266,44 +245,24 @@ internal class HubHost(
 
     private fun activateHubBridges() {
         if (!attachHubBridges) return
-        val bridge = HubSessionBridge(hub, hub.sessionList) { zetaHub }
-        sessionBridge = bridge
-        val acctBridge = HubAccountsBridge(hub) { zetaHub }
-        accountsBridge = acctBridge
-        val cfgBridge = HubConfigBridge(hub) { zetaHub }
-        configBridge = cfgBridge
-        val compBridge =
-            HubComposerBridge(
+        val bridge =
+            HubBridge(
+                hub = hub,
+                sessionList = hub.sessionList,
                 drafts = hub.drafts,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),
             ) {
                 zetaHub
             }
-        composerBridge = compBridge
-        val convBridge =
-            HubConversationBridge(hub, { zetaHub }) {
-                configBridge?.flushPendingWrites(10_000L)
-                sessionBridge?.flushPendingWrites(10_000L)
-            }
-        conversationBridge = convBridge
+        hubBridge = bridge
         if (zetaHubLazy.isInitialized()) {
-            val client = zetaHubLazy.value
-            bridge.bindClient(client)
-            acctBridge.bindClient(client)
-            cfgBridge.bindClient(client)
-            compBridge.bindClient(client)
-            convBridge.bindClient(client)
+            bridge.bindClient(zetaHubLazy.value)
         }
-        hub.sessionList.attachHubBridge(bridge)
-        hub.attachDeviceBridge(bridge)
-        hub.attachAccountsBridge(acctBridge)
-        hub.attachConfigBridge(cfgBridge)
-        hub.attachComposerBridge(compBridge)
-        hub.attachConversationBridge(convBridge)
+        hub.attachHubBridge(bridge)
     }
 
     private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
-        val bridge = conversationBridge ?: return
+        val bridge = hubBridge ?: return
         if ("phoneTools" in changedKeys) bridge.syncPhoneConfig()
         if ("sharedFolders" in changedKeys) {
             bridge.syncSharedFolders(sharedFolderSpecs())
@@ -315,28 +274,9 @@ internal class HubHost(
     }
 
     private fun detachAllBridges(attached: Boolean) {
-        composerBridge
-            ?.also { composerBridge = null }
-            ?.let { if (attached) hub.detachComposerBridge() else it.close() }
-        conversationBridge
-            ?.also { conversationBridge = null }
-            ?.let { if (attached) hub.detachConversationBridge() else it.close() }
-        sessionBridge
-            ?.also { sessionBridge = null }
-            ?.let {
-                if (attached) {
-                    hub.detachDeviceBridge()
-                    hub.sessionList.detachHubBridge()
-                } else {
-                    it.close()
-                }
-            }
-        accountsBridge
-            ?.also { accountsBridge = null }
-            ?.let { if (attached) hub.detachAccountsBridge() else it.close() }
-        configBridge
-            ?.also { configBridge = null }
-            ?.let { if (attached) hub.detachConfigBridge() else it.close() }
+        hubBridge
+            ?.also { hubBridge = null }
+            ?.let { if (attached) hub.detachHubBridge() else it.close() }
     }
 
     private fun buildLocalEnvSpec(env: LinuxEnvConfig): LocalEnvSpec =
@@ -355,8 +295,7 @@ internal class HubHost(
     private fun buildHubInitConfig(): HubInitConfig {
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
-            conversationBridge?.currentPhoneConfig()
-                ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools)
+            hubBridge?.currentPhoneConfig() ?: HubPhoneBridge.phoneConfigFor(settings.phoneTools)
         return HubInitConfig(
             dir = hubDir.path,
             device = deviceName,
@@ -420,10 +359,6 @@ internal class HubHost(
         )
     }
 
-    /**
-     * 手机换了网络或断网恢复（如 Wi-Fi 与移动数据切换、开关飞行模式）：通知已运行的 `zeta-hub` 统一断开全部远程连接 （直连 SSH 与经 Debian 的 OpenSSH
-     * 主连接都归中枢管理）并立即唤醒重连退避，不等保活包超时。
-     */
     private fun watchNetwork() {
         val connectivity = app.getSystemService(ConnectivityManager::class.java) ?: return
         runCatching {
@@ -449,7 +384,6 @@ internal class HubHost(
         }
     }
 
-    /** 通知已运行的 `zeta-hub` 断开所有远程连接并唤醒退避（网络切换或恢复时调用，不因此惰性拉起子进程）。 */
     private fun dropHubLinks() {
         if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) {
             DiagLog.info(DiagTopic.App, "中枢未运行，跳过网络切换断连")
@@ -480,7 +414,6 @@ internal class HubHost(
                         Build.MODEL.replace(Regex("[^A-Za-z0-9._-]+"), "-"),
                 )
                 .also { key ->
-                    // 公钥那一行也放进应用的私有目录：设备测试（和用 adb 的人）从这里取，不用开设置页
                     runCatching {
                         File(app.filesDir, PUBLIC_KEY_FILE).writeText(key.authorizedKey + "\n")
                     }
@@ -504,7 +437,6 @@ internal class HubHost(
                         }
                 }
 
-        /** 等着本进程的 hub 建出来再做的事（[whenHubCreated]），同一个只记一次。持本对象的锁读写。 */
         private val awaitingHub = LinkedHashSet<() -> Unit>()
 
         /** 本进程的 hub 已经有了就马上做 [action]，还没有就等它建出来后在主线程上做；自己不去建它。在主线程上调用。 */

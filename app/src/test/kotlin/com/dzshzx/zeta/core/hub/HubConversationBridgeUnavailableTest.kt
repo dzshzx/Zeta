@@ -31,7 +31,7 @@ class HubConversationBridgeUnavailableTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val providerCalls = AtomicInteger()
     private lateinit var hub: ConversationHub
-    private lateinit var bridge: HubConversationBridge
+    private lateinit var bridge: HubBridge
 
     @Before
     fun setUp() {
@@ -44,13 +44,10 @@ class HubConversationBridgeUnavailableTest {
                 attachHubBridges = false,
             )
         bridge =
-            HubConversationBridge(
-                hub,
-                {
-                    providerCalls.incrementAndGet()
-                    error("zeta-hub 没起来")
-                },
-            )
+            HubBridge(hub = hub) {
+                providerCalls.incrementAndGet()
+                error("zeta-hub 没起来")
+            }
         hub.attachConversationBridge(bridge)
     }
 

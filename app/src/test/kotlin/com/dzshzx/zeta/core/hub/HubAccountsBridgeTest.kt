@@ -65,8 +65,7 @@ class HubAccountsBridgeTest {
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
-    private val accountsBridges = mutableListOf<HubAccountsBridge>()
-    private val configBridges = mutableListOf<HubConfigBridge>()
+    private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val hubs = mutableListOf<ConversationHub>()
 
@@ -79,10 +78,8 @@ class HubAccountsBridgeTest {
 
     @After
     fun tearDown() {
-        accountsBridges.forEach { runCatching { it.close() } }
-        accountsBridges.clear()
-        configBridges.forEach { runCatching { it.close() } }
-        configBridges.clear()
+        bridges.forEach { runCatching { it.close() } }
+        bridges.clear()
         hubs.forEach { runCatching { it.shutdownHub() } }
         hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
@@ -200,10 +197,9 @@ class HubAccountsBridgeTest {
         hub.selectBackend(host.id)
 
         val client = startRealHubClient(hubDir)
-        val acctBridge = HubAccountsBridge(hub) { client }.also(accountsBridges::add)
-        val cfgBridge = HubConfigBridge(hub) { client }.also(configBridges::add)
-        hub.attachAccountsBridge(acctBridge)
-        hub.attachConfigBridge(cfgBridge)
+        val bridge = HubBridge(hub = hub) { client }.also(bridges::add)
+        hub.attachAccountsBridge(bridge)
+        hub.attachConfigBridge(bridge)
 
         val service = hub.accounts(host.id, Harnesses.CLAUDE)
         val quota = hub.quota(host.id, Harnesses.CLAUDE)
@@ -286,21 +282,21 @@ class HubAccountsBridgeTest {
         hub.updateClaudeDefaults(host.id, afterEffort, Harnesses.CLAUDE)
 
         // 6. 本地 Claude 设置（claudecfg.setlocal）与默认工具（device.setharness）写进 hubDir/zeta.json
-        cfgBridge.setLocalClaude(
+        bridge.setLocalClaude(
             backend = host.id,
             autoCompact = false,
             compactPercent = 70,
             autoTitle = false,
         )
-        cfgBridge.setLocalClaude(
+        bridge.setLocalClaude(
             backend = Backends.LOCAL,
             autoCompact = false,
             compactPercent = 60,
             autoTitle = false,
         )
-        cfgBridge.setDefaultHarness(host.id, Harnesses.AGY)
-        cfgBridge.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
-        cfgBridge.flush()
+        bridge.setDefaultHarness(host.id, Harnesses.AGY)
+        bridge.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+        bridge.flush()
 
         val stored = HubJsonStore.readEntries(HubJsonStore.fileIn(hubDir))
         val remoteClaudeValues =

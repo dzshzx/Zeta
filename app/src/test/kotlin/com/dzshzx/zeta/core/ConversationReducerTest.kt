@@ -1,0 +1,279 @@
+package com.dzshzx.zeta.core
+
+import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.ItemAppend
+import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.hub.ChatOmittedField
+import com.dzshzx.zeta.core.hub.HubBackgroundInfo
+import com.dzshzx.zeta.core.hub.HubChatState
+import kotlinx.serialization.json.JsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 纯 JVM 确定性单测：验证 [ConversationReducer] 的单一有序不可变归约语义（乱序序号、增量合并与越界重同步、 空白打开复位、晚到后台快照防护与断连恢复）。 */
+class ConversationReducerTest {
+    private fun initialSnapshot(sessionId: String? = null) =
+        ConversationSnapshot(
+            key = sessionId ?: "new-test-1",
+            initialCwd = "/workspace",
+            initialSession = sessionId,
+            initialTitle = "",
+            initialHarness = Harnesses.CLAUDE,
+        )
+
+    private fun permission(id: String) =
+        PermissionRequest(
+            requestId = id,
+            toolName = "Bash",
+            input = JsonObject(emptyMap()),
+            notice = "执行 $id",
+            look = ToolLook(icon = "terminal", title = "执行 $id"),
+        )
+
+    private fun chatState(
+        convId: String = "c-1",
+        connected: Boolean = true,
+        busy: Boolean = false,
+        title: String = "",
+        items: List<ItemsChange> = emptyList(),
+        omitted: Set<ChatOmittedField> = emptySet(),
+        prompts: List<UserPrompt> = emptyList(),
+    ) =
+        HubChatState(
+            convId = convId,
+            backend = Backends.LOCAL,
+            opening = false,
+            connected = connected,
+            problem = if (connected) null else "disconnected",
+            handing = false,
+            handoffProblem = null,
+            state =
+                ConvState(
+                    session = "s-1",
+                    title = title,
+                    busy = busy,
+                    prompts = prompts,
+                ),
+            itemChanges = items,
+            omittedFields = omitted,
+        )
+
+    @Test
+    fun blankOpenLifecycleResetsOnFailureAndAttachesOnSuccess() {
+        val s0 = initialSnapshot()
+        val r1 = ConversationReducer.reduce(s0, ConversationEvent.BeginBlankOpen)
+        assertEquals(ConversationOpenPhase.OpeningBlank, r1.snapshot.openPhase)
+
+        // 模拟 `new` 失败或缺少 conv_id：精确复位回 Idle，允许再次尝试
+        val r2 = ConversationReducer.reduce(r1.snapshot, ConversationEvent.BlankOpenFailed)
+        assertEquals(ConversationOpenPhase.Idle, r2.snapshot.openPhase)
+
+        // 再次发起并成功拿到 conv_id
+        val r3 = ConversationReducer.reduce(r2.snapshot, ConversationEvent.BeginBlankOpen)
+        val r4 = ConversationReducer.reduce(r3.snapshot, ConversationEvent.BlankOpenSucceeded)
+        assertEquals(ConversationOpenPhase.Attached, r4.snapshot.openPhase)
+    }
+
+    @Test
+    fun outOfOrderDeltaAndStaleEventsAreIgnoredWhileFullResyncReanchorsSeq() {
+        val s0 = initialSnapshot("s-1")
+        val p10 =
+            ConversationReducer.reduce(
+                s0,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, title = "新标题"),
+                    seq = 10L,
+                    full = false,
+                ),
+            )
+        assertTrue(p10.snapshot.busy)
+        assertEquals(10L, p10.snapshot.lastProjectionSeq)
+
+        // 更旧的 delta（seq=8 < 10）被直接丢弃，不把 busy 覆写回 false
+        val staleDelta =
+            ConversationReducer.reduce(
+                p10.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = false, title = "旧标题"),
+                    seq = 8L,
+                    full = false,
+                ),
+            )
+        assertTrue(staleDelta.snapshot.busy)
+        assertEquals("新标题", staleDelta.snapshot.view.state.title)
+
+        // 落后于投影序号的 turnFinished（seq=9 <= 10）：触发完成通知但保留新忙碌态
+        val staleFinished =
+            ConversationReducer.reduce(
+                p10.snapshot,
+                ConversationEvent.HubTurnFinished(
+                    stopped = false,
+                    text = "已完成",
+                    answer = "旧轮回答",
+                    seq = 9L,
+                ),
+            )
+        assertTrue("落后序号的 turnFinished 不得覆盖新忙碌态", staleFinished.snapshot.busy)
+        assertEquals("旧轮回答", staleFinished.effects.turnFinished?.answer)
+
+        // 落后于投影序号的 pendingChanged（seq=10 <= 10）被忽略
+        val stalePending =
+            ConversationReducer.reduce(
+                p10.snapshot,
+                ConversationEvent.HubPendingChanged(listOf(permission("req-old")), seq = 10L),
+            )
+        assertTrue(stalePending.snapshot.prompts.isEmpty())
+
+        // 重连后的全量快照即使 seq 重置为 1 也会正确重锚并恢复最新状态
+        val reconnectFull =
+            ConversationReducer.reduce(
+                p10.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(connected = true, busy = false, title = "重连后标题"),
+                    seq = 1L,
+                    full = true,
+                ),
+            )
+        assertFalse(reconnectFull.snapshot.busy)
+        assertEquals(1L, reconnectFull.snapshot.lastProjectionSeq)
+        assertEquals("重连后标题", reconnectFull.snapshot.view.state.title)
+    }
+
+    @Test
+    fun incrementalAppendMergesAndOutOfBoundsMarksStaleUntilFullSnapshot() {
+        val s0 = initialSnapshot("s-1")
+        val fullItems =
+            ItemsChange(
+                full = true,
+                at = 0,
+                remove = 0,
+                items = listOf(AnswerItem("a1", "你好", streaming = true)),
+            )
+        val r1 =
+            ConversationReducer.reduce(
+                s0,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, items = listOf(fullItems)),
+                    seq = 1L,
+                    full = true,
+                ),
+            )
+        assertTrue(r1.effects.itemsFit)
+        assertEquals("你好", (r1.snapshot.view.items.single() as AnswerItem).text)
+
+        val append =
+            ItemsChange(
+                full = false,
+                at = 0,
+                remove = 0,
+                items = emptyList(),
+                append = ItemAppend(id = "a1", stepId = "", text = "，世界"),
+            )
+        val r2 =
+            ConversationReducer.reduce(
+                r1.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, items = listOf(append)),
+                    seq = 2L,
+                    full = false,
+                ),
+            )
+        assertTrue(r2.effects.itemsFit)
+        assertEquals("你好，世界", (r2.snapshot.view.items.single() as AnswerItem).text)
+
+        // 越界增量：保留原条目、置 hubItemsStale = true 并返回 itemsFit = false 通知桥请整份重发
+        val bad = ItemsChange(full = false, at = 99, remove = 1, items = emptyList())
+        val r3 =
+            ConversationReducer.reduce(
+                r2.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = true, items = listOf(bad)),
+                    seq = 3L,
+                    full = false,
+                ),
+            )
+        assertFalse(r3.effects.itemsFit)
+        assertTrue(r3.snapshot.hubItemsStale)
+        assertEquals("你好，世界", (r3.snapshot.view.items.single() as AnswerItem).text)
+
+        // 整份重同步到达后恢复 fits = true
+        val resync =
+            ItemsChange(
+                full = true,
+                at = 0,
+                remove = 0,
+                items = listOf(AnswerItem("a1", "重同步完整回答", streaming = false)),
+            )
+        val r4 =
+            ConversationReducer.reduce(
+                r3.snapshot,
+                ConversationEvent.HubProjection(
+                    chat = chatState(busy = false, items = listOf(resync)),
+                    seq = 4L,
+                    full = true,
+                ),
+            )
+        assertTrue(r4.effects.itemsFit)
+        assertFalse(r4.snapshot.hubItemsStale)
+        assertEquals("重同步完整回答", (r4.snapshot.view.items.single() as AnswerItem).text)
+    }
+
+    @Test
+    fun lateBackgroundSnapshotDoesNotOverwriteSettledBusyPromptsOrReleased() {
+        val s0 = initialSnapshot()
+        val started = ConversationReducer.reduce(s0, ConversationEvent.BackgroundSendStarted)
+        val baseRev = started.snapshot.revision
+        assertTrue(started.snapshot.busy)
+
+        // 先收到 turnFinished 与新的 pendingChanged
+        val finished =
+            ConversationReducer.reduce(
+                started.snapshot,
+                ConversationEvent.HubTurnFinished(stopped = false, text = "完成", answer = "OK"),
+            )
+        val withPrompt =
+            ConversationReducer.reduce(
+                finished.snapshot,
+                ConversationEvent.HubPendingChanged(listOf(permission("req-new"))),
+            )
+
+        // 晚到的 bg.open_and_send 快照（busy=true, prompts=[]）不得回退 busy 或清空新确认
+        val lateInfo =
+            HubBackgroundInfo(
+                convId = "c-bg",
+                backend = Backends.LOCAL,
+                sessionId = "s-bg",
+                key = "k-bg",
+                title = "后台任务",
+                cwd = "/workspace",
+                harness = Harnesses.CLAUDE,
+                busy = true,
+                prompts = emptyList(),
+            )
+        val afterLate =
+            ConversationReducer.reduce(
+                withPrompt.snapshot,
+                ConversationEvent.HubBackgroundSnapshot(lateInfo, baseRevision = baseRev),
+            )
+        assertFalse("晚到快照不得复活已结束的 busy", afterLate.snapshot.busy)
+        assertEquals(listOf("req-new"), afterLate.snapshot.prompts.map { it.requestId })
+        assertEquals("s-bg", afterLate.snapshot.sessionId)
+
+        // 释放后晚到快照同样不得复活
+        val released =
+            ConversationReducer.reduce(
+                started.snapshot,
+                ConversationEvent.ReleaseRequested(hasUnattended = true),
+            )
+        assertTrue(released.snapshot.released)
+        val afterReleaseLate =
+            ConversationReducer.reduce(
+                released.snapshot,
+                ConversationEvent.HubBackgroundSnapshot(lateInfo, baseRevision = baseRev),
+            )
+        assertTrue(afterReleaseLate.snapshot.released)
+        assertFalse(afterReleaseLate.snapshot.busy)
+    }
+}

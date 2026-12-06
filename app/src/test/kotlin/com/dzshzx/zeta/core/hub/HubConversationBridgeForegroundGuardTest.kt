@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
@@ -25,10 +24,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 验证 [HubConversationBridge] 在发送前台打开请求和执行前台关闭前都会核对 [ConversationHub.current]， 防止过期的
- * `activeChatTarget` 触发前台覆盖或误关后台对话。
- */
+/** 验证 [HubBridge] 在发送前台打开请求和执行前台关闭前都会核对 [ConversationHub.current]，防止过期前台引用触发前台覆盖或误关后台对话。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubConversationBridgeForegroundGuardTest {
@@ -40,8 +36,7 @@ class HubConversationBridgeForegroundGuardTest {
     private lateinit var rpcLog: File
     private lateinit var hub: ConversationHub
     private lateinit var client: ZetaHubClient
-    private lateinit var bridge: HubConversationBridge
-    @Volatile private var onFlushSettings: (() -> Unit)? = null
+    private lateinit var bridge: HubBridge
 
     @Before
     fun setUp() {
@@ -73,13 +68,12 @@ class HubConversationBridgeForegroundGuardTest {
                 },
                 program = { script },
             )
-        bridge = HubConversationBridge(hub, { client }) { onFlushSettings?.invoke() }
+        bridge = HubBridge(hub = hub) { client }
         hub.attachConversationBridge(bridge)
     }
 
     @After
     fun tearDown() {
-        onFlushSettings = null
         runCatching { bridge.close() }
         runCatching { client.shutdown() }
         runCatching { hub.shutdownHub() }
@@ -119,22 +113,46 @@ class HubConversationBridgeForegroundGuardTest {
 
     @Test
     fun queuedOpenIsDroppedWhenCurrentChangesBeforeOpenChatRuns() {
-        val first = hub.current
-        val switched = AtomicBoolean(false)
-        onFlushSettings = {
-            if (switched.compareAndSet(false, true)) {
-                hub.endCurrent()
-            }
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        val transport = InMemoryHubTransport()
+        transport.onCall("sort") {
+            entered.countDown()
+            gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            InMemoryHubTransport.OK_REPLY
         }
+        val gatedBridge = HubBridge(hub = hub) { transport }
+        hub.attachConversationBridge(gatedBridge)
+        hub.sessionList.attachHubBridge(gatedBridge)
+        try {
+            val first = hub.current
+            // 先占住同一条有序控制写队列，确保随后的 openSession 排队在后
+            gatedBridge.setSort(com.dzshzx.zeta.core.SessionSort.Manual)
+            assertTrue("前置控制写应已进入执行", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
 
-        bridge.openSession(first, "local", "s-first", null, "/workspace", "旧对话", Harnesses.CLAUDE)
-        bridge.flush()
+            gatedBridge.openSession(
+                first,
+                "local",
+                "s-first",
+                null,
+                "/workspace",
+                "旧对话",
+                Harnesses.CLAUDE,
+            )
+            // 在 openSession 尚未轮到执行前切走当前对话
+            hub.endCurrent()
+            assertNotSame(first, hub.current)
 
-        assertTrue("测试应先在 flushSettingsSync 中切走当前对话", switched.get())
-        assertNotSame(first, hub.current)
-        val calls = recordedCallNames()
-        assertTrue("当前对话切走后不应发出前台 open：$calls", "open" !in calls)
-        assertNull(bridge.convIdOf(first))
+            gate.countDown()
+            gatedBridge.flush()
+
+            val calls = transport.recordedCalls.map { it.method }
+            assertTrue("当前对话切走后不应发出前台 open：$calls", "open" !in calls)
+            assertNull(gatedBridge.convIdOf(first))
+        } finally {
+            gate.countDown()
+            gatedBridge.close()
+        }
     }
 
     @Test
@@ -146,7 +164,7 @@ class HubConversationBridgeForegroundGuardTest {
         assertEquals("c-fg-1", firstConvId)
 
         // 让 first 处于活跃状态，再经 openConversation 切到未打开的 second：
-        // first 留在后台、activeChatTarget 仍指向 first，而 hub.current 已是 second。
+        // first 留在后台、中枢前台仍记为 first，而 hub.current 已是 second。
         first.send("后台继续跑")
         bridge.flush()
         val second =
@@ -172,15 +190,15 @@ class HubConversationBridgeForegroundGuardTest {
         val after = recordedCalls().drop(before)
         val names = after.map { it.call }
         assertTrue(
-            "过期的 activeChatTarget 不应触发前台打开：$names",
+            "后台对话操作不应触发前台打开：$names",
             names.none { it in FOREGROUND_OPEN_CALLS },
         )
         assertTrue(
-            "activeChatTarget 不是当前对话时不应发 close 或 chat.end：$names",
+            "未打开的当前对话不应触发 close 或 chat.end：$names",
             "close" !in names && "chat.end" !in names,
         )
         assertEquals(
-            "过期的 activeChatTarget 映射不应被 closeCurrent 清掉",
+            "后台对话映射不应被 closeCurrent 清掉",
             firstConvId,
             bridge.convIdOf(first),
         )
@@ -296,7 +314,7 @@ class HubConversationBridgeForegroundGuardTest {
                 },
                 program = { gatedScript },
             )
-        val gBridge = HubConversationBridge(gHub, { gClient })
+        val gBridge = HubBridge(hub = gHub) { gClient }
         gHub.attachConversationBridge(gBridge)
         try {
             val convA = gHub.current

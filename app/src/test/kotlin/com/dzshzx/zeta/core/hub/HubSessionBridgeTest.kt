@@ -60,7 +60,7 @@ class HubSessionBridgeTest {
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
-    private val bridges = mutableListOf<HubSessionBridge>()
+    private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val hubs = mutableListOf<ConversationHub>()
 
@@ -166,7 +166,7 @@ class HubSessionBridgeTest {
                 )
                 .also(clients::add)
         val hub = newOfflineHub()
-        val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
+        val bridge = HubBridge(hub, hub.sessionList) { client }.also(bridges::add)
         bridge.bindClient(client)
         fun snapshots() = if (snapshotAsked.exists()) snapshotAsked.readLines().size else 0
         client.start()
@@ -266,7 +266,7 @@ class HubSessionBridgeTest {
         val hub = newOfflineHub()
 
         val client = startRealHubClient(hubDir)
-        val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
+        val bridge = HubBridge(hub, hub.sessionList) { client }.also(bridges::add)
         hub.sessionList.attachHubBridge(bridge)
         hub.attachDeviceBridge(bridge)
         assertNotNull(hub.sessionList.bridge)
@@ -738,7 +738,7 @@ class HubSessionBridgeTest {
     fun configHostsCallsLocalConfigHostsThroughRealZetaHub() {
         val hub = newOfflineHub()
         val client = startRealHubClient(hubDir)
-        val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
+        val bridge = HubBridge(hub, hub.sessionList) { client }.also(bridges::add)
         hub.attachDeviceBridge(bridge)
 
         // 未配置本机 Debian 时，经中枢 local.config_hosts 返回未就绪错误而非空列表
