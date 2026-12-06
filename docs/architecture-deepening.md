@@ -28,7 +28,7 @@
 | 7 | **已定稿** | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层，另背负 1,100 行低频 Debian 多候选私钥试探旁路 | 直接消化排队「本机目录拆开保存」，前置「两步 TOFU」并在 L74 落地时退掉 Debian 多候选试探 |
 | 8 | **已定稿** | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 直接消化排队「单处当前对话状态」、先核实「`blankOpening`」与延后「`core/hub/` 迁 `@Serializable`」 |
 | 9 | 待探讨 | 深化 `hub/claudecfg` 并堵住 `"core"` 原始透传接缝，统一三端配置逻辑 | `Strong`（`ports & adapters`） | `hub/claudecfg/`、`hub/mobile/routes.go`、三端配置页面与 store | 无类型 `"core"` 透传导致 AgySettings diff、MCP 校验、权限单飞与 CLI 文案在三端重复超 1.4 万行且 iOS 已漂移 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
-| 10 | 待探讨 | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片、会话内 MCP）下沉进 `hub/chat` | `Strong`（`in-process`） | `hub/chat/` 及三端聊天/任务视图逻辑 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）、会话内 MCP 面板三端重复抄写 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
+| 10 | **已定稿** | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片）下沉进 `hub/chat` 与远端核心 | `Strong`（`in-process`） | `hub/chat/`、`helper/transcript/` 及三端聊天/任务视图 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）三端重复抄写；对话内查找与 MCP 面板查实后明确不下沉 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
 | 11 | **已定稿** | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
 | 12 | 待探讨 | 为 Android `PhoneTools` 屏幕自动化引入 `ScreenRuntime` 接缝，解耦全局单例并打通接口级测试 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/root/浏览器单例，单测只能测外抽纯函数碎片，真实盲点重读与切屏编排无法在 JVM 上经接口测试 | 协同先核实「虚拟屏偶发超时」与延后「拆出 Gradle 子模块」 |
 | 13 | 待探讨 | 下沉 `hub.Devices` 18 方法宽接口至传输接缝，瘦身 `hub/host` 浅透传与 `hubtest` 假核心 | `Worth exploring`（`ports & adapters`） | `hub/hub.go`、`hub/host/`、`hub/connect.go`、`hub/hubtest/` | 宽接口混装 5 类职责导致 iOS 空实现、`hub/host` 浅转发与 ~940 行 `hubtest` 高层假核心漂移 | 协同排队「录音防漂移」与「合并重复测试辅助」，排在 `#7` 后 |
@@ -321,3 +321,37 @@
 #### 4. 二阶效应与测试策略
 - **时序与安全不退化**：延迟至 L74 通用指纹弹窗合入时一并删掉 `DebianDirectFlow`，保证 Android 从 `~/.ssh/config` 建直连不会出现「无指纹确认」的空窗期；之后全端只剩一条统一的直连探测与指纹确认路径。
 - **测试清理与防泄漏**：`host.Devices` 内部回收器提供 `WaitCleanup` / `Close` 等待点，确保测试退出与设备切换不残留异步 `closeDebianMasters` 子进程；统一认证解析与两步 TOFU 握手原语直接在 Go 侧用内存 SSH 测试桩一次覆盖 Android 与 iOS 行为；下游 `#8` 与 `#13` 在 `probe_candidates` 退场后可进一步减重 Android `SshBridge` 与 `hub.Devices`。
+
+---
+
+### #10 将跨端聊天展示领域逻辑（别处运行接管、Swarm 看板整理、回答图片拆解）下沉进 `hub/chat` 与远端核心
+
+#### 1. 范围与明确剔除边界
+- **本次覆盖**：
+  1. 「别处运行」接管卡片展示文案（`hub/chat` 与三端 `ExternalSessionNotice.kt` / `handoff.go` / `HandoffCard.swift`）；
+  2. Swarm 协同工作板的数据整理、告警归并、顶栏副摘要与正文词法切分（`hub/chat/swarm.go` 与三端看板视图辅助）；
+  3. 回答内 Markdown 图片拆解、主机文件版本标注与删图回退（`helper/transcript/`、`hub/chat/` 与三端图片加载视图）。
+- **源码核实后明确剔除（不下沉）**：
+  - **对话内查找（`ChatFind`）**：Windows 查找深度绑定 mygo Markdown 渲染器偏移与 `<mark>`/`<u>` 原文注入，Android 绑定 Compose `TextFinder` 与 `LazyColumn` 根坐标，iOS 目前无查找；且需要逐字实时高亮与滚动，下沉进 Go 既增加跨进程延迟又无法适配各端渲染偏移，留在各端。
+  - **会话内 MCP 面板（`McpPanel`）**：真正的业务判断（状态文案、按钮动作、能否退出登录、OAuth 网址）已在 `helper` 完成，客户端仅留百行面板临时界面态（行忙态、行报错、登录弹层开关）；硬迁进 `hub/mobile` 反增 6 条有状态会话 RPC 与关闭清理负担，留在各端。
+
+#### 2. 现状根因与不改代价
+- **别处运行接管**：三端各自对协议字面量（`"terminal"`/`"zeta-dev"`/`"idle"`/`"waiting"` 等）拼装标题、说明与按钮状态，Android 与 Windows 各写一遍中英补空格函数，iOS 措辞与空格规则已漂移。
+- **Swarm 看板**：`hub/chat/swarm.go` 已做了状态词、角色词、告警文案和 `#序号` 查找，但把最易漂移的名册分组排序、告警严重度归并、顶栏副摘要与正文正则切词留在三端各写一遍。
+- **回答内 Markdown 图片**：三端重复维护 Markdown 图片正则、代码块跳过、`maxAnswerImages = 12` 截断、相对路径拼 `cwd` 与按空行分组，iOS 已漏掉主机文件失效后的 `ReadFrom` 工具图回退；且 `TODO.md` 排队区要求给本地图片附带文件修改时间与大小版本，而文件位于远端主机（`helper` 侧）。
+
+#### 3. 定稿架构形状
+1. **「别处运行」接管卡片（下沉 `hub/chat`）**：
+   - 由 `hub/chat` 结合 `hub/locales`、设备名与 `harnesses` 直接算出 4 字段展示结构（`Title`、`Summary`、`Button`、`Enabled`），随状态投影下发；三端删除重复 `occupantPlace`、`spaceMixed` 与文案分支。
+2. **Swarm 看板展示推导与正文切词（收齐 `hub/chat/swarm.go`）**：
+   - 在 `hub/chat/swarm.go` 补全名册分组排序（活跃「工作中 → 等待 → 其余」+ 折叠已终止）、成员告警严重度归并（出错 / 额度用完）、顶栏副摘要行，以及消息正文词法切分（行内代码 / `@提及` / `#序号`），随 `SwarmBoard` 快照直接下发；
+   - 成员/频道筛选选中项、页签切换与发帖草稿等本地交互留在客户端，不产生跨进程 RPC 往返。
+3. **回答内 Markdown 图片拆解、文件版本与删图回退（直接放远端 `helper`，不兜底老版本）**：
+   - 在 `helper/transcript` 实现唯一的 Markdown 图片解析与分组逻辑（跳过代码块、限 12 张、按 `cwd` 解析相对路径、识别 `data:image/` 与网络图）；回答定稿（`Streaming == false`）与读取历史时，对主机本地图片路径顺手执行一次 `os.Stat` 附带修改时间与大小作为版本号，将拆好的正文与图片组直接随 `Answer` 条目下发；
+   - **流式性能约束**：回答逐字流式输出过程中不做反复磁盘 `Stat`，仅在回答定稿与历史加载时标注文件版本；
+   - **不保留老版本 `helper` 兜底解析器**：Zeta 连接主机时按客户端内嵌版本哈希自动同步 `zeta-helper`，不存在长期跨版本旧核心并存，因此不在 `hub/chat` 重复保留一套兼容兜底解析代码；
+   - 主机图片读取失败时按会话内最近一次 `ReadFrom` 工具图回退的逻辑统一收口在共享层（补齐 iOS 缺失），三端删除各自手写的 Markdown 图片正则与分组代码。
+
+#### 4. 二阶效应与 `TODO.md` 衔接
+- **与图片排队组一次对齐**：本项的远端图片拆解与版本标注直接为 `TODO.md` 排队区「聊天里按路径引用的图片被覆写后，仍显示旧图」提供带版本缓存键来源，并可被「正常渲染产物文档中嵌入的图片」复用同一套 Markdown 图片解析器，避免在 `hub/chat` 写一遍后再搬回 `helper` 返工。
+- **测试替换**：接管文案、Swarm 分组/告警/副摘要/词法切分、回答图片拆解与文件版本全部在 Go 侧以纯内存 / 临时目录单测一次验证，替代三端分散重复的正则与文案单测。
