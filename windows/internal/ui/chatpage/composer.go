@@ -586,7 +586,9 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 	if u.Fraction != nil {
 		widget.ProgressBar(c, float32(*u.Fraction), contextColor(k, u.Level), locales.ComposerContextUsage())
 	}
-	ui.Text(c, strings.Join(contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+	if notes := contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions); len(notes) > 0 {
+		ui.Text(c, strings.Join(notes, "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+	}
 	showCacheRead := u.Total.CacheRead > 0
 	showCacheWrite := u.Total.CacheWrite > 0
 	if comp.ShowUsageTotals(u, p.state.Earlier) {
@@ -616,8 +618,8 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 	}
 }
 
-// contextNotes 是用量弹出框里上下文一节的说明，一句一行（同手机版 UsageControls.kt 的 ContextSection）：按程度说现在怎样、
-// 数是估的还是实测的，自动压缩点和它占窗口的比例（仅 supportsAutoCompact 为真时提示），压缩过几次，最后是「模型 · 思考强度」。
+// contextNotes 是用量弹出框里上下文一节的说明（同手机版 UsageControls.kt 的 ContextSection）：非默认或告警状态、
+// 「模型 · 思考强度」、「自动压缩点 · 压缩次数」（自动压缩仅 supportsAutoCompact 为真时提示）；常态实测不输出多余说明。
 func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.ModelOption) []string {
 	off := supportsAutoCompact && u.AutoCompact != nil && !*u.AutoCompact
 	var notes []string
@@ -632,18 +634,6 @@ func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.
 		notes = append(notes, locales.ComposerContextFull())
 	case u.ContextEstimated:
 		notes = append(notes, locales.ComposerContextEstimated())
-	default:
-		notes = append(notes, locales.ComposerContextMeasured())
-	}
-	if supportsAutoCompact && u.CompactAt != nil && !off {
-		at := locales.ComposerCompactAt(usage.FormatTokens(*u.CompactAt))
-		if u.CompactFraction != nil {
-			at = locales.ComposerCompactAtPercent(usage.FormatTokens(*u.CompactAt), int(*u.CompactFraction*100))
-		}
-		notes = append(notes, at)
-	}
-	if u.Compactions > 0 {
-		notes = append(notes, locales.ComposerCompactions(u.Compactions))
 	}
 	var meta []string
 	if u.Model != "" {
@@ -654,6 +644,20 @@ func contextNotes(u usage.Usage, supportsAutoCompact bool, modelLists ...[]chat.
 	}
 	if len(meta) > 0 {
 		notes = append(notes, strings.Join(meta, " · "))
+	}
+	var compact []string
+	if supportsAutoCompact && u.CompactAt != nil && !off {
+		at := locales.ComposerCompactAt(usage.FormatTokens(*u.CompactAt))
+		if u.CompactFraction != nil {
+			at = locales.ComposerCompactAtPercent(usage.FormatTokens(*u.CompactAt), int(*u.CompactFraction*100))
+		}
+		compact = append(compact, at)
+	}
+	if u.Compactions > 0 {
+		compact = append(compact, locales.ComposerCompactions(u.Compactions))
+	}
+	if len(compact) > 0 {
+		notes = append(notes, strings.Join(compact, " · "))
 	}
 	return notes
 }

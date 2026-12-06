@@ -392,6 +392,7 @@ class ChatPartsShots : ShotTest() {
                     canCompact = true,
                     onCompact = {},
                     onDismissRequest = {},
+                    supportsAutoCompact = false,
                     modelLabel = { "Gemini 3 Pro" },
                 )
             }

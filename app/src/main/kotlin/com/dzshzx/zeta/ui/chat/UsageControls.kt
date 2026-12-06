@@ -170,6 +170,7 @@ fun UsageDialog(
     canCompact: Boolean,
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
+    supportsAutoCompact: Boolean = true,
     modelLabel: () -> String? = { usage.model },
     quota: (@Composable () -> Unit)? = null,
 ) {
@@ -196,7 +197,7 @@ fun UsageDialog(
         GlassSectionCard(insideMargin = UsageCardPadding) {
             // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
             quota?.invoke()
-            ContextSection(usage, modelLabel())
+            ContextSection(usage, modelLabel(), supportsAutoCompact)
         }
         if (shouldShowTotals(usage, skippedHistory)) {
             GlassSectionCard(insideMargin = UsageCardPadding) {
@@ -233,11 +234,8 @@ private fun TotalsLines(usage: ChatUsage) {
     val total = usage.total
     val showCacheRead = total.cacheRead > 0
     val showCacheWrite = total.cacheWrite > 0
-    val inputLabel =
-        if (showCacheRead || showCacheWrite) Strings.composerInputUncached()
-        else Strings.composerInput()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatLine(inputLabel, "${formatExactTokens(total.input)} tok")
+        StatLine(Strings.composerInput(), "${formatExactTokens(total.input)} tok")
         if (showCacheRead) {
             StatLine(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
             total.formatCacheHitRate()?.let { StatLine(Strings.composerCacheRate(), it) }
@@ -253,12 +251,11 @@ private fun TotalsLines(usage: ChatUsage) {
     }
 }
 
-private fun totalsNotes(usage: ChatUsage, skippedHistory: Int): String = buildList {
-    if (usage.costEstimated) add(Strings.composerCostEstimatedNote())
+internal fun totalsNotes(usage: ChatUsage, skippedHistory: Int): String = buildList {
     if (usage.costPartial) add(Strings.composerCostPartialNote())
     if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
 }
-    .joinToString(Strings.composerSentenceGap())
+    .joinToString(" · ")
 
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
 @Composable
@@ -274,8 +271,11 @@ private fun TurnsSection(usage: ChatUsage) {
 }
 
 @Composable
-private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) {
-    val colors = MiuixTheme.colorScheme
+private fun ContextSection(
+    usage: ChatUsage,
+    modelLabel: String? = usage.model,
+    supportsAutoCompact: Boolean = true,
+) {
     val tokens = usage.contextTokens
     val window = usage.contextWindow
     val percent = usage.fraction?.let { String.format(java.util.Locale.US, "%.1f%%", it * 100) }
@@ -287,41 +287,60 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
             else -> "${formatTokens(tokens)} / ${formatTokens(window)} · $percent"
         },
     )
+    val detail = contextNotes(usage, modelLabel, supportsAutoCompact)
     usage.fraction?.let { fraction ->
         val color = levelColor(usage.level)
         UsageBar(fraction, color)
-        Spacer(Modifier.height(8.dp))
+        if (detail.isNotEmpty()) Spacer(Modifier.height(8.dp))
     }
-    val compactAt = usage.compactAt
-    val detail = buildList {
-        add(
-            when {
-                tokens == null -> Strings.composerContextEmpty()
-                usage.autoCompact == false && usage.level == ContextLevel.Critical ->
-                    Strings.composerContextFullNoAuto()
-                usage.autoCompact == false -> Strings.composerContextNoAuto()
-                usage.level == ContextLevel.Critical -> Strings.composerContextFull()
-                usage.contextEstimated -> Strings.composerContextEstimated()
-                else -> Strings.composerContextMeasured()
-            },
-        )
-        if (compactAt != null && usage.autoCompact != false) {
-            add(
-                usage.compactFraction?.let {
-                    Strings.composerCompactAtPercent(formatTokens(compactAt), (it * 100).toInt())
-                } ?: Strings.composerCompactAt(formatTokens(compactAt)),
+    if (detail.isNotEmpty()) {
+        SmallNote(detail.joinToString("\n"))
+    }
+}
+
+/** 上下文一节的状态与元信息行：常态实测不显示状态句，仅在非默认或告警状态提示；模型与思考、自动压缩与压缩次数各占一行。 */
+internal fun contextNotes(
+    usage: ChatUsage,
+    modelLabel: String? = usage.model,
+    supportsAutoCompact: Boolean = true,
+): List<String> = buildList {
+    contextStatusNote(usage, supportsAutoCompact)?.let(::add)
+    val meta =
+        listOfNotNull(
+                modelLabel?.takeIf { it.isNotBlank() },
+                effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
             )
-        }
-        if (usage.compactions > 0) add(Strings.composerCompactions(usage.compactions))
-        val meta =
-            listOfNotNull(
-                    modelLabel?.let { Strings.composerUsageModel(it) },
-                    effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
-                )
-                .joinToString(Strings.composerSentenceGap())
-        if (meta.isNotEmpty()) add(meta)
+            .joinToString(" · ")
+    if (meta.isNotEmpty()) add(meta)
+    val compactLine = contextCompactLine(usage, supportsAutoCompact)
+    if (compactLine.isNotEmpty()) add(compactLine)
+}
+
+private fun contextStatusNote(usage: ChatUsage, supportsAutoCompact: Boolean): String? {
+    val off = supportsAutoCompact && usage.autoCompact == false
+    return when {
+        usage.contextTokens == null -> Strings.composerContextEmpty()
+        off && usage.level == ContextLevel.Critical -> Strings.composerContextFullNoAuto()
+        off -> Strings.composerContextNoAuto()
+        usage.level == ContextLevel.Critical -> Strings.composerContextFull()
+        usage.contextEstimated -> Strings.composerContextEstimated()
+        else -> null
     }
-    SmallNote(detail.joinToString("\n"))
+}
+
+private fun contextCompactLine(usage: ChatUsage, supportsAutoCompact: Boolean): String {
+    val compactAt = usage.compactAt
+    val autoCompact =
+        if (supportsAutoCompact && compactAt != null && usage.autoCompact != false) {
+            usage.compactFraction?.let {
+                Strings.composerCompactAtPercent(formatTokens(compactAt), (it * 100).toInt())
+            } ?: Strings.composerCompactAt(formatTokens(compactAt))
+        } else {
+            null
+        }
+    val compactions =
+        if (usage.compactions > 0) Strings.composerCompactions(usage.compactions) else null
+    return listOfNotNull(autoCompact, compactions).joinToString(" · ")
 }
 
 /** 用量弹窗里各段之间的距离（额度、上下文、累计、各轮）。 */

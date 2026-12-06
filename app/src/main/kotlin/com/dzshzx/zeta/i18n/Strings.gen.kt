@@ -1991,16 +1991,9 @@ object Strings {
     /**
      * 「输入」
      *
-     * 用量对话框的一行：整场对话没有缓存读写时的输入 token。
+     * 用量对话框的一行：输入 token。
      */
     fun composerInput(): String = catalog.say("composerInput")
-
-    /**
-     * 「输入（未走缓存）」
-     *
-     * 用量对话框的一行：没走提示缓存的输入 token。
-     */
-    fun composerInputUncached(): String = catalog.say("composerInputUncached")
 
     /**
      * 「缓存读取」
@@ -2031,39 +2024,25 @@ object Strings {
     fun composerOutput(): String = catalog.say("composerOutput")
 
     /**
-     * 「费用（按 API 标价）」
+     * 「费用」
      *
-     * 用量对话框的一行：按 API 标价算的费用。
+     * 用量对话框的一行：本对话累计费用。
      */
     fun composerCost(): String = catalog.say("composerCost")
 
     /**
-     * 「带 ≈ 的金额按 token 数与 API 标价估算（对话记录里没有费用）。」
-     *
-     * 用量对话框累计一节下的注：费用是估的。
-     */
-    fun composerCostEstimatedNote(): String = catalog.say("composerCostEstimatedNote")
-
-    /**
-     * 「部分轮次使用的模型不在价目表中，对应费用未计入。」
+     * 「部分轮次未计费」
      *
      * 用量对话框累计一节下的注：有的模型不知道价钱。
      */
     fun composerCostPartialNote(): String = catalog.say("composerCostPartialNote")
 
     /**
-     * 「更早的记录尚未读取，暂未计入统计。」
+     * 「未含更早历史」
      *
      * 用量对话框累计一节下的注：更早的记录没载入。
      */
     fun composerSkippedHistoryNote(): String = catalog.say("composerSkippedHistoryNote")
-
-    /**
-     * 「」
-     *
-     * 几句注连成一段时句子之间的分隔：中文不加，英文空一格。
-     */
-    fun composerSentenceGap(): String = catalog.say("composerSentenceGap")
 
     /**
      * 「各轮」
@@ -2080,79 +2059,65 @@ object Strings {
     fun composerContext(): String = catalog.say("composerContext")
 
     /**
-     * 「完成一轮回答后显示，之后可以压缩。」
+     * 「首轮后显示」
      *
      * 上下文一节的说明：还没有数。
      */
     fun composerContextEmpty(): String = catalog.say("composerContextEmpty")
 
     /**
-     * 「上下文即将写满，且自动压缩已关闭，请手动压缩，以免很快无法发送消息。」
+     * 「接近上限，请手动压缩」
      *
      * 上下文一节的说明：快满了且关了自动压缩。
      */
     fun composerContextFullNoAuto(): String = catalog.say("composerContextFullNoAuto")
 
     /**
-     * 「自动压缩已关闭（受 Zeta 或 Agent 设置影响），接近上限时请手动压缩。」
+     * 「自动压缩已关」
      *
      * 上下文一节的说明：关了自动压缩。
      */
     fun composerContextNoAuto(): String = catalog.say("composerContextNoAuto")
 
     /**
-     * 「上下文即将写满，即将自动压缩；你也可以立即手动压缩。」
+     * 「接近上限，即将自动压缩」
      *
      * 上下文一节的说明：快满了。
      */
     fun composerContextFull(): String = catalog.say("composerContextFull")
 
     /**
-     * 「当前为估算值，下一轮后将以实测为准；接近上限时会自动压缩。」
+     * 「估算值」
      *
      * 上下文一节的说明：数是估的。
      */
     fun composerContextEstimated(): String = catalog.say("composerContextEstimated")
 
     /**
-     * 「按上一轮实测结果计算；接近上限时会自动压缩。」
-     *
-     * 上下文一节的说明：按上一轮实测。
-     */
-    fun composerContextMeasured(): String = catalog.say("composerContextMeasured")
-
-    /**
-     * 「自动压缩点：{tokens}。」
+     * 「自动压缩 {tokens}」
      *
      * 上下文一节：到多少 token 时自动压缩。
      */
     fun composerCompactAt(tokens: String): String = catalog.say("composerCompactAt", mapOf("tokens" to tokens))
 
     /**
-     * 「自动压缩点：{tokens}（窗口的 {percent}%）。」
+     * 「自动压缩 {tokens} ({percent}%)」
      *
      * 上下文一节：到多少 token 时自动压缩，占窗口百分之几。
      */
     fun composerCompactAtPercent(tokens: String, percent: Int): String = catalog.say("composerCompactAtPercent", mapOf("tokens" to tokens, "percent" to percent))
 
     /**
-     * 「已压缩 {count} 次。」
+     * 「已压缩 {count} 次」
      *
      * 上下文一节：这个对话压缩过几次。
      */
     fun composerCompactions(count: Int): String = catalog.say("composerCompactions", mapOf("count" to count))
 
     /**
-     * 「模型：{model}。」
+     * 「思考 {level}」
      *
-     * 上下文一节最后一句：这个对话用的模型（显示名）。
-     */
-    fun composerUsageModel(model: String): String = catalog.say("composerUsageModel", mapOf("model" to model))
-
-    /**
-     * 「思考强度：{level}。」
-     *
-     * 上下文一节最后一句，接在模型后面：用的思考强度。
+     * 上下文一节元信息，接在模型后面：用的思考强度。
      */
     fun composerEffortMeta(level: String): String = catalog.say("composerEffortMeta", mapOf("level" to level))
 

@@ -2208,35 +2208,31 @@
   "@composerOutput": {
     "description": "用量弹出框累计一节的一行：输出 token。"
   },
-  "composerCost": "费用（按 API 标价）",
+  "composerCost": "费用",
   "@composerCost": {
-    "description": "用量弹出框累计一节的一行：按 API 标价算的费用。"
+    "description": "用量弹出框累计一节的一行：费用。"
   },
-  "composerContextNotYet": "发出第一条消息后显示。",
+  "composerContextNotYet": "首轮后显示",
   "@composerContextNotYet": {
     "description": "用量弹出框上下文一节的说明：还没有数。"
   },
-  "composerContextFullOff": "上下文即将用满，自动压缩已关闭，请手动压缩，否则很快无法发送新消息。",
+  "composerContextFullOff": "接近上限，请手动压缩",
   "@composerContextFullOff": {
     "description": "用量弹出框上下文一节的说明：快满了且自动压缩关着。"
   },
-  "composerContextOff": "自动压缩已关闭（受 Zeta 或 CLI 设置控制），即将用满时请手动压缩。",
+  "composerContextOff": "自动压缩已关",
   "@composerContextOff": {
     "description": "用量弹出框上下文一节的说明：自动压缩关着。"
   },
-  "composerContextFull": "上下文即将用满，将很快自动压缩，你也可以现在手动压缩。",
+  "composerContextFull": "接近上限，即将自动压缩",
   "@composerContextFull": {
     "description": "用量弹出框上下文一节的说明：快满了。"
   },
-  "composerContextEstimated": "此为估算值，下一轮起将按实测值显示；接近上限时会自动压缩。",
+  "composerContextEstimated": "估算值",
   "@composerContextEstimated": {
     "description": "用量弹出框上下文一节的说明：数是 Claude Code 估的。"
   },
-  "composerContextMeasured": "按上一轮实测值显示；接近上限时会自动压缩。",
-  "@composerContextMeasured": {
-    "description": "用量弹出框上下文一节的说明：数是上一轮实测的。"
-  },
-  "composerCompactAt": "自动压缩点：{tokens}。",
+  "composerCompactAt": "自动压缩 {tokens}",
   "@composerCompactAt": {
     "description": "用量弹出框上下文一节的说明：用到多少 token 时自动压缩。",
     "placeholders": {
@@ -2245,7 +2241,7 @@
       }
     }
   },
-  "composerCompactAtPercent": "自动压缩点：{tokens}（窗口的 {percent}%）。",
+  "composerCompactAtPercent": "自动压缩 {tokens} ({percent}%)",
   "@composerCompactAtPercent": {
     "description": "用量弹出框上下文一节的说明：自动压缩点和它占上下文窗口的比例。",
     "placeholders": {
@@ -2257,7 +2253,7 @@
       }
     }
   },
-  "composerCompactions": "已压缩 {count} 次。",
+  "composerCompactions": "已压缩 {count} 次",
   "@composerCompactions": {
     "description": "用量弹出框上下文一节的说明：这个对话压缩过几次。",
     "placeholders": {
@@ -2266,21 +2262,13 @@
       }
     }
   },
-  "usageCostEstimated": "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。",
-  "@usageCostEstimated": {
-    "description": "用量弹出框累计一节下面的说明：费用是估的。"
-  },
-  "usageCostPartial": "部分轮次所用模型不在价目表中，未计入费用。",
+  "usageCostPartial": "部分轮次未计费",
   "@usageCostPartial": {
     "description": "用量弹出框累计一节下面的说明：有的轮次算不出费用。"
   },
-  "usageEarlierNotCounted": "更早的记录尚未载入，未计入统计。",
+  "usageEarlierNotCounted": "未含更早历史",
   "@usageEarlierNotCounted": {
     "description": "用量弹出框累计一节下面的说明：更早的记录没载入。"
-  },
-  "usageNoteSeparator": "",
-  "@usageNoteSeparator": {
-    "description": "用量弹出框累计一节下面几句说明之间的分隔（中文直接连写，英文隔一个空格）。"
   },
   "usageTurns": "各轮",
   "@usageTurns": {

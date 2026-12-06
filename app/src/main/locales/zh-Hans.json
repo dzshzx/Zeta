@@ -1508,11 +1508,7 @@
   },
   "composerInput": "输入",
   "@composerInput": {
-    "description": "用量对话框的一行：整场对话没有缓存读写时的输入 token。"
-  },
-  "composerInputUncached": "输入（未走缓存）",
-  "@composerInputUncached": {
-    "description": "用量对话框的一行：没走提示缓存的输入 token。"
+    "description": "用量对话框的一行：输入 token。"
   },
   "composerCacheRead": "缓存读取",
   "@composerCacheRead": {
@@ -1530,25 +1526,17 @@
   "@composerOutput": {
     "description": "用量对话框的一行：输出 token。"
   },
-  "composerCost": "费用（按 API 标价）",
+  "composerCost": "费用",
   "@composerCost": {
-    "description": "用量对话框的一行：按 API 标价算的费用。"
+    "description": "用量对话框的一行：本对话累计费用。"
   },
-  "composerCostEstimatedNote": "带 ≈ 的金额按 token 数与 API 标价估算（对话记录里没有费用）。",
-  "@composerCostEstimatedNote": {
-    "description": "用量对话框累计一节下的注：费用是估的。"
-  },
-  "composerCostPartialNote": "部分轮次使用的模型不在价目表中，对应费用未计入。",
+  "composerCostPartialNote": "部分轮次未计费",
   "@composerCostPartialNote": {
     "description": "用量对话框累计一节下的注：有的模型不知道价钱。"
   },
-  "composerSkippedHistoryNote": "更早的记录尚未读取，暂未计入统计。",
+  "composerSkippedHistoryNote": "未含更早历史",
   "@composerSkippedHistoryNote": {
     "description": "用量对话框累计一节下的注：更早的记录没载入。"
-  },
-  "composerSentenceGap": "",
-  "@composerSentenceGap": {
-    "description": "几句注连成一段时句子之间的分隔：中文不加，英文空一格。"
   },
   "composerPerTurn": "各轮",
   "@composerPerTurn": {
@@ -1558,31 +1546,27 @@
   "@composerContext": {
     "description": "用量对话框的一节：上下文窗口用了多少。"
   },
-  "composerContextEmpty": "完成一轮回答后显示，之后可以压缩。",
+  "composerContextEmpty": "首轮后显示",
   "@composerContextEmpty": {
     "description": "上下文一节的说明：还没有数。"
   },
-  "composerContextFullNoAuto": "上下文即将写满，且自动压缩已关闭，请手动压缩，以免很快无法发送消息。",
+  "composerContextFullNoAuto": "接近上限，请手动压缩",
   "@composerContextFullNoAuto": {
     "description": "上下文一节的说明：快满了且关了自动压缩。"
   },
-  "composerContextNoAuto": "自动压缩已关闭（受 Zeta 或 Agent 设置影响），接近上限时请手动压缩。",
+  "composerContextNoAuto": "自动压缩已关",
   "@composerContextNoAuto": {
     "description": "上下文一节的说明：关了自动压缩。"
   },
-  "composerContextFull": "上下文即将写满，即将自动压缩；你也可以立即手动压缩。",
+  "composerContextFull": "接近上限，即将自动压缩",
   "@composerContextFull": {
     "description": "上下文一节的说明：快满了。"
   },
-  "composerContextEstimated": "当前为估算值，下一轮后将以实测为准；接近上限时会自动压缩。",
+  "composerContextEstimated": "估算值",
   "@composerContextEstimated": {
     "description": "上下文一节的说明：数是估的。"
   },
-  "composerContextMeasured": "按上一轮实测结果计算；接近上限时会自动压缩。",
-  "@composerContextMeasured": {
-    "description": "上下文一节的说明：按上一轮实测。"
-  },
-  "composerCompactAt": "自动压缩点：{tokens}。",
+  "composerCompactAt": "自动压缩 {tokens}",
   "@composerCompactAt": {
     "description": "上下文一节：到多少 token 时自动压缩。",
     "placeholders": {
@@ -1592,7 +1576,7 @@
       }
     }
   },
-  "composerCompactAtPercent": "自动压缩点：{tokens}（窗口的 {percent}%）。",
+  "composerCompactAtPercent": "自动压缩 {tokens} ({percent}%)",
   "@composerCompactAtPercent": {
     "description": "上下文一节：到多少 token 时自动压缩，占窗口百分之几。",
     "placeholders": {
@@ -1606,7 +1590,7 @@
       }
     }
   },
-  "composerCompactions": "已压缩 {count} 次。",
+  "composerCompactions": "已压缩 {count} 次",
   "@composerCompactions": {
     "description": "上下文一节：这个对话压缩过几次。",
     "placeholders": {
@@ -1616,19 +1600,9 @@
       }
     }
   },
-  "composerUsageModel": "模型：{model}。",
-  "@composerUsageModel": {
-    "description": "上下文一节最后一句：这个对话用的模型（显示名）。",
-    "placeholders": {
-      "model": {
-        "type": "String",
-        "example": "Opus 5.5"
-      }
-    }
-  },
-  "composerEffortMeta": "思考强度：{level}。",
+  "composerEffortMeta": "思考 {level}",
   "@composerEffortMeta": {
-    "description": "上下文一节最后一句，接在模型后面：用的思考强度。",
+    "description": "上下文一节元信息，接在模型后面：用的思考强度。",
     "placeholders": {
       "level": {
         "type": "String",

@@ -1345,6 +1345,7 @@ private fun ConversationInput(
             canCompact = !conversation.busy && !conversation.loadingHistory && items.isNotEmpty(),
             onCompact = conversation::compact,
             onDismissRequest = { viewingUsage = false },
+            supportsAutoCompact = Harnesses.desc(conversation.harness).caps.autoCompact,
             modelLabel = { conversation.usageModelLabel },
             quota = {
                 QuotaDialogSection(

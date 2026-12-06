@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.chat.contextNotes
 import com.dzshzx.zeta.ui.chat.formatTurnTokens
 import com.dzshzx.zeta.ui.chat.shouldShowTotals
+import com.dzshzx.zeta.ui.chat.totalsNotes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -115,6 +117,192 @@ class ChatUsageTest {
             assertEquals(
                 "In 1.2K · Out 640",
                 formatTurnTokens(noCacheRead, showCacheRead = false, showCacheWrite = false),
+            )
+        }
+    }
+
+    @Test
+    fun contextNotesOmitsMeasuredAndMergesMetaAndCompactLines() {
+        val typical =
+            ChatUsage(
+                contextTokens = 214_300,
+                contextWindow = 400_000,
+                model = "claude-opus-5-5",
+                appliedEffort = "high",
+                autoCompact = true,
+                compactAt = 266_000,
+                compactFraction = 266_000f / 400_000,
+                compactions = 1,
+                level = ContextLevel.Warning,
+            )
+
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals(
+                listOf("Opus 5.5 · 思考 高", "自动压缩 266K (66%) · 已压缩 1 次"),
+                contextNotes(typical, modelLabel = "Opus 5.5", supportsAutoCompact = true),
+            )
+            assertEquals(
+                listOf("Gemini 3 Pro"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 49_320,
+                        contextWindow = 200_000,
+                        autoCompact = false,
+                        compactAt = 160_000,
+                        compactFraction = 0.8f,
+                    ),
+                    modelLabel = "Gemini 3 Pro",
+                    supportsAutoCompact = false,
+                ),
+            )
+            assertEquals(
+                emptyList<String>(),
+                contextNotes(
+                    ChatUsage(contextTokens = 10_000),
+                    modelLabel = null,
+                    supportsAutoCompact = false,
+                ),
+            )
+            assertEquals(
+                listOf("首轮后显示"),
+                contextNotes(ChatUsage(), modelLabel = null, supportsAutoCompact = true),
+            )
+            assertEquals(
+                listOf("估算值", "自动压缩 160K"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 10_000,
+                        contextEstimated = true,
+                        compactAt = 160_000,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("自动压缩已关", "已压缩 2 次"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 100_000,
+                        autoCompact = false,
+                        compactAt = 160_000,
+                        compactions = 2,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("接近上限，请手动压缩"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 190_000,
+                        autoCompact = false,
+                        level = ContextLevel.Critical,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("接近上限，即将自动压缩"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 190_000,
+                        autoCompact = true,
+                        level = ContextLevel.Critical,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+        }
+
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals(
+                listOf("Opus 5.5 · High effort", "Auto-compact 266K (66%) · Compacted once"),
+                contextNotes(typical, modelLabel = "Opus 5.5", supportsAutoCompact = true),
+            )
+            assertEquals(
+                listOf("Shown after first turn"),
+                contextNotes(ChatUsage(), modelLabel = null, supportsAutoCompact = true),
+            )
+            assertEquals(
+                listOf("Estimated", "Auto-compact 160K · Compacted 2 times"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 10_000,
+                        contextEstimated = true,
+                        compactAt = 160_000,
+                        compactions = 2,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("Auto-compact off"),
+                contextNotes(
+                    ChatUsage(contextTokens = 100_000, autoCompact = false),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("Almost full, compact manually"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 190_000,
+                        autoCompact = false,
+                        level = ContextLevel.Critical,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+            assertEquals(
+                listOf("Almost full, auto-compacting soon"),
+                contextNotes(
+                    ChatUsage(
+                        contextTokens = 190_000,
+                        autoCompact = true,
+                        level = ContextLevel.Critical,
+                    ),
+                    modelLabel = null,
+                    supportsAutoCompact = true,
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun totalsNotesOmitsEstimateAndJoinsExceptions() {
+        val estimatedOnly = ChatUsage(costEstimated = true)
+        val partialAndSkipped = ChatUsage(costEstimated = true, costPartial = true)
+
+        UiLanguage.within(UiLanguage.SOURCE) {
+            assertEquals("", totalsNotes(estimatedOnly, skippedHistory = 0))
+            assertEquals(
+                "部分轮次未计费",
+                totalsNotes(ChatUsage(costPartial = true), skippedHistory = 0),
+            )
+            assertEquals("未含更早历史", totalsNotes(estimatedOnly, skippedHistory = 2))
+            assertEquals(
+                "部分轮次未计费 · 未含更早历史",
+                totalsNotes(partialAndSkipped, skippedHistory = 2),
+            )
+        }
+
+        UiLanguage.within(UiLanguage.ENGLISH) {
+            assertEquals("", totalsNotes(estimatedOnly, skippedHistory = 0))
+            assertEquals(
+                "Some turns unpriced",
+                totalsNotes(ChatUsage(costPartial = true), skippedHistory = 0),
+            )
+            assertEquals("Earlier history excluded", totalsNotes(estimatedOnly, skippedHistory = 2))
+            assertEquals(
+                "Some turns unpriced · Earlier history excluded",
+                totalsNotes(partialAndSkipped, skippedHistory = 2),
             )
         }
     }
