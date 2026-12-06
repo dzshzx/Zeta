@@ -19,7 +19,7 @@
 
 | # | 状态 | 深化候选 | 强度（依赖类别） | 核心涉及路径 | 一句话问题 | `TODO.md` 对应关系 |
 |---|---|---|---|---|---|---|
-| 1 | 待探讨 | 收口三引擎账号槽位、中转与额度缓存为深度 `accounts` 模块 | `Strong`（`local-substitutable`） | `helper/agyacct/`、`helper/codexacct/`、`helper/accounts.go`、`helper/harness.go` | `agyacct` 与 `codexacct` 逐行克隆状态机、中转与额度缓存，已在 `codexacct` 出现 4 处真实分叉缺陷 | 未登记盲区 |
+| 1 | **已定稿** | 收口三引擎账号槽位、中转与额度缓存为深度 `accounts` 模块 | `Strong`（`local-substitutable`） | `helper/accounts/`（合并删除 `agyacct/`、`codexacct/`）、`helper/harness.go` | `agyacct` 与 `codexacct` 逐行克隆状态机、中转与额度缓存，已在 `codexacct` 出现 4 处真实分叉缺陷且未接 `accountGate` | 已补登记至排队区 |
 | 2 | 待探讨 | 深化 `bridgekit` 为 `agybridge` 与 `codexbridge` 共用的协议桥接内核 | `Strong`（`ports & adapters`） | `helper/bridgekit/`、`helper/agybridge/`、`helper/codexbridge/` | 双向 JSON-RPC stdio 传输、`turnStream` 与提示调度双份维护，`codexbridge` 漏掉进程组强杀与超时 | 覆盖排队「拆分 `agybridge/bridge.go`」并根治跨桥漂移 |
 | 3 | 待探讨 | 抽离 `claudestore` 并把多引擎存储、子代理与强类型历史收口到统一 `harness` 接缝 | `Strong`（`local-substitutable`） | `helper/harness.go`、`storage*.go`、`subagent.go`、`history.go`、`coreapi/system.go` | Claude 存储混在 1.17 万行根包、6 处绕缝硬编码三引擎，三家 store 经无类型 `[]map[string]any` 二次转译 | 对应延后「存储页」「`helper/` 迁 `internal/`」及排队 Codex 子代理 |
 | 4 | 待探讨 | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
@@ -166,3 +166,39 @@
 #### 4. 二阶效应与测试替换策略
 - **测试替换（Replace, don't layer）**：撤掉 758 行 `FakeCore` 及 `Fake*Bridge` 协议模拟器，让 `core/`、`schedule/`、`ui/` 测试直接穿过真实投影与 `@Serializable` 解码层，在纯 JVM 上确定性验证乱序事件、增量合并、断连恢复与主机删除联动；设置页等单测不再需要挂载假 Debian 与假手机工具。
 - **与 `TODO.md` 的销项关系**：落地后直接销掉排队区「手机版对『聊天窗格当前是哪个对话』只保留一处状态维护」、先核实区「`new` 缺对话 ID 时 `blankOpening` 不复位」与延后区「Android 端 `core/hub/` 手写 JSON 解码迁向 `kotlinx-serialization`」，并直接为延后区「拆出 Gradle 内部子模块」与 `#15` 扫清上层依赖。
+
+---
+
+### #1 收口三引擎账号槽位、中转与额度缓存为深度 `accounts` 模块
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`helper/accounts/`、`helper/agyacct/`（1,881 行，重构后删除）、`helper/codexacct/`（1,874 行，重构后删除）、`helper/harness.go` 及全仓 5 个非测试调用方（`helper/codexbridge/bridge.go`、`helper/env.go`、`helper/desk.go`、`helper/main.go`、`helper/harness.go`）。
+- **本次明确不动**：
+  - 不改造 `cmd/claude-switch/claudeswitch` 底层实现：经源码核查，`scripts/check.sh:163` 禁止 `cmd/claude-switch` 导入 `helper/`、`cmd/claude-switch/go-deps-allowlist.txt` 要求纯标准库零三方依赖，且 `claudeswitch` 采用无副本剪贴式冷切换、两文件字段级拆分、Claude 目录锁、`pending.json` 崩溃现场与 `--settings` 非账号目标，与 `agy`/`codex` 的单文件 0600 副本槽位 + SHA-256 指纹 + `flock` + 环境变量中转在底层机制上不同构，强合属伪抽象；
+  - 不改登录交互协议，各引擎专属登录流（`login.go`）保留在对应薄子包内，与 `TODO.md` 排队区 Codex `--device-auth` 登录互不干扰；
+  - 不改变老主机任何现有磁盘目录名、文件名与 `state.json` 字段格式（`~/.local/state/zeta-agy-accounts/`、`~/.local/state/zeta-codex-accounts/`、`~/.cache/zeta-quota/{agy,codex}*.json` 100% 兼容，升级零迁移、零丢号）。
+
+#### 2. 现状根因与不改代价
+- `agyacct` 与 `codexacct` 逐行克隆了同一套文件槽位状态机、文件锁、中转 CRUD 与双槽额度缓存，已在 `codexacct` 产生 4 处真实分叉缺陷与 1 处安全缺口：
+  1. `codexacct/relays.go:260` 校验错误残留 `locales.Err("errAgyRelayName")`；
+  2. `codexacct/relays.go:320-335` 的 `loadRelays` 漏填 `HasKey` 与 `KeyEditable: true`；
+  3. `codexacct/relays.go:286` 未过滤保留名 `codex`；
+  4. `codexacct/accounts.go:111-119` 的 `List` 与换号前缺少活跃进程冲突检测（`Blocker`），运行中换号可能撕裂 `~/.codex/auth.json`；
+  5. `agyacct` 与 `codexacct` 均未接入 `e.accountGate`，核心退出或交班时不会等待正在落盘的换号完成。
+- `helper/harness.go` 另行维护三份重复的 `AccountHost` / `quotaBackend` / `claudecfg.RelayOps` 包装与 `toConfigCatalog` 转换。
+
+#### 3. 定稿架构形状
+
+1. **账号域统一收归 `helper/accounts/` 子树**
+   - 删除 `helper/agyacct` 与 `helper/codexacct` 两个顶层包，全仓仅 5 个非测试文件更新 import，依赖图保持单向无环：
+     - `helper/accounts`：三引擎共享类型、统一对外门面、并发闸门 `Gate`、进程冲突 `Blocker` 与 Claude 适配（继续委托零依赖的独立包 `cmd/claude-switch/claudeswitch`）；
+     - `helper/accounts/slotstore`：Agy 与 Codex 共用的深度文件槽位内核，集中实现文件槽位状态机、SHA-256 指纹反认与续期同步、`flock` 状态锁、`Gate` 接入、中转 CRUD 与校验、双槽额度缓存与槽位迁移、以及标准的活跃进程扫描与 `Blocker` 阻断；
+     - `helper/accounts/agy` 与 `helper/accounts/codex`：两个薄引擎适配子包，仅保留各自真正的引擎差异——活跃凭据路径与有效性校验、中转/切换时的配置文件钩子与环境变量名、活跃进程扫描器、登录流（`login.go`）、上游模型与额度抓取。
+2. **收窄 `helper/harness.go` 装配胶水**
+   - 合并三份重复的 `relayOps` 与 `toConfigCatalog` 转换，三家统一经单一装配工厂对接 `core.Mux` 与 `claudecfg`。
+3. **一次性清零 4 处 Codex 缺陷与 `Gate` 缺口**
+   - 统一保留名校验、报错文案键名参数化、`HasKey`/`KeyEditable` 填充，并在 `slotstore` 中为 Codex 补齐基于托管目录与占用扫描的活跃进程检测与 `Blocker` 阻断；三家全部接入 `e.accountGate`。
+
+#### 4. 二阶效应与测试替换策略
+- **测试替换（Replace, don't layer）**：在 `helper/accounts/slotstore` 与统一账号 **interface** 上基于临时 `HOME` 编写一套共享契约测试，覆盖全部槽位切换、指纹同步、保留名校验、中转密钥读写、双槽额度迁移、`Gate` 并发保护与 `Blocker` 阻断；删除两包中逐行重复的状态机单测，薄子包仅保留各自凭据格式、配置钩子与上游解析的针对性测试。
+- **长期杠杆**：后续接入新引擎的账号、中转与额度管理时只需实现极薄的差异适配器，并自动获得完整状态机、锁、`Gate` 与进程冲突保护；同时 `TODO.md` 先核实「切换 Antigravity 账号后核对 `agy` 缓存」可直接落入 `agy` 适配器的切换钩子。
