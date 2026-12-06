@@ -818,7 +818,7 @@ private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
             Modifier.size(
                 when (shown) {
                     SendFace.Mic -> BarIconSize
-                    SendFace.Stop -> 13.dp
+                    SendFace.Stop -> 14.dp
                     SendFace.Send -> BarIconSize
                 },
             ),
