@@ -121,7 +121,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 侧栏的外沿线：品牌标、设备入口、卡片、搜索框的左缘，新对话、设置两个图标和卡片的右缘，都离侧栏边这么远。 */
+/** 侧栏的外沿线：设备入口、卡片、搜索框的左缘，新对话、设置两个图标和卡片的右缘，都离侧栏边这么远。 */
 internal val PaneHorizontalPadding = 16.dp
 
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
@@ -149,7 +149,7 @@ private class RowActions(
 )
 
 /**
- * 侧栏：品牌头 + 新对话；“置顶 / 今天 / 更早”分组的历史会话；底部搜索框、归档入口和设置。 搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
+ * 侧栏：设备切换 + 新对话；“置顶 / 今天 / 更早”分组的历史会话；底部搜索框、归档入口和设置。 搜索时列表换成结果：标题当场比对，对话内容交给助手在 Debian 里边找边出。
  * 长按菜单里的“选择”进入多选（见 SessionSelection.kt），[revealed] 是侧栏是否正露在外面，收起时退出多选。
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -1014,7 +1014,7 @@ private fun PaneListLayer(
     }
 }
 
-/** 侧栏首行顶栏：多选头或常态品牌头（固定 56dp，与聊天页顶栏对齐）。 */
+/** 侧栏首行顶栏：多选头或常态顶栏（固定 56dp，与聊天页顶栏对齐）。 */
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
