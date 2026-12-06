@@ -183,7 +183,7 @@ internal constructor(
     }
 }
 
-/** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供：JVM 截图测试里关掉，那里模糊既慢又会错位。 */
+/** 是否用毛玻璃。ZetaTheme 按 windowBackdrop 提供，截图测试默认开启；悬浮窗与非截图的行为单测按需关闭。 */
 val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，页面上弹出的玻璃对话框、底部面板、菜单用它做模糊；毛玻璃关掉时为 null。 */
