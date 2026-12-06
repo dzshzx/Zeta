@@ -24,11 +24,15 @@ import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.IdentityHashMap
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -61,7 +65,13 @@ interface ConversationHubBridge {
         onFailed: () -> Unit = {},
     )
 
-    fun fork(child: Conversation, last: String)
+    fun fork(
+        source: Conversation,
+        child: Conversation,
+        last: String,
+        onForked: () -> Unit = {},
+        onFailed: (String) -> Unit = {},
+    )
 
     fun closeCurrent()
 
@@ -236,9 +246,20 @@ class HubConversationBridge(
 ) : ConversationHubBridge {
     private val main = MainHandler()
     private val mapLock = Any()
+    private val inFlightLock = ReentrantLock()
+    private val inFlightIdle = inFlightLock.newCondition()
+    private var inFlightCount = 0
 
-    private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "zeta-hub-conv").apply { isDaemon = true }
+    /** 单线有序控制通道：负责 open / new / close / 环境同步 / bg.watch / resync。 */
+    private val controlExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-control").apply { isDaemon = true }
+    }
+
+    private val workerSeq = AtomicInteger(0)
+
+    /** 共享工作池：供按对话分桶的写通道与紧急交互直通通道并发执行，互不阻塞。 */
+    private val workerPool: ExecutorService = Executors.newCachedThreadPool { r ->
+        Thread(r, "zeta-hub-worker-${workerSeq.incrementAndGet()}").apply { isDaemon = true }
     }
 
     /** 取工具详情（`tool.detail`）：中枢那边只算不碰状态，不排在对话请求后面，免得确认卡和提醒跟着慢请求一起等。 */
@@ -252,13 +273,15 @@ class HubConversationBridge(
     /** 请了中枢整份重发聊天页（[requestResync]），还没收到整份。 */
     private val resyncPending = AtomicBoolean(false)
 
-    // 对话与中枢 conv_id 的双向映射，以及在途打开令牌和最近状态序号
-    private val convById = ConcurrentHashMap<String, Conversation>()
+    // 对话与中枢 conv_id 的双向映射、在途打开令牌/等待句柄、写通道分桶、最近状态序号与前台目标，统一受 mapLock 保护
+    private val convById = HashMap<String, Conversation>()
     private val idByConv = IdentityHashMap<Conversation, String>()
     private val pendingOpenIds = IdentityHashMap<Conversation, Long>()
+    private val pendingOpenFutures = IdentityHashMap<Conversation, CompletableFuture<Unit>>()
+    private val convWriteLanes = IdentityHashMap<Conversation, SerialLane>()
     private var nextOpenSeq: Long = 0L
-    private val lastProjectionSeq = ConcurrentHashMap<String, Long>()
-    @Volatile private var activeChatTarget: Conversation? = null
+    private val lastProjectionSeq = HashMap<String, Long>()
+    private var activeChatTarget: Conversation? = null
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
@@ -269,7 +292,7 @@ class HubConversationBridge(
     /** 订阅了实时内容的对话和各有几处在看（[watchLive]），在 [mapLock] 里读写。 */
     private val liveWatchers = IdentityHashMap<Conversation, Int>()
 
-    /** 上次经 `bg.watch` 交给中枢的对话编号；null 是还没交过或中枢换了，下次照这边的整份重交。只在对话 RPC 线程上碰。 */
+    /** 上次经 `bg.watch` 交给中枢的对话编号；null 是还没交过或中枢换了，下次照这边的整份重交。只在控制通道线程上碰。 */
     private var sentLiveWatch: List<String>? = null
 
     private val phoneBridge =
@@ -285,7 +308,7 @@ class HubConversationBridge(
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) {
-                    runCatching { rpcExecutor.execute { ensureReadyClient() } }
+                    executeTracked(controlExecutor) { ensureReadyClient() }
                 }
                 // 新起的中枢不知道这边订阅了哪些后台对话
                 scheduleLiveWatchSync(resend = true)
@@ -301,10 +324,19 @@ class HubConversationBridge(
     /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
 
-    /** 等待已排队的对话 RPC 任务执行完毕（供测试确定性等待）。 */
+    /** 等待三类通道上已排队的对话 RPC 任务全部执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
         if (closed.get()) return
-        runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        val deadline = System.currentTimeMillis() + timeoutMs
+        inFlightLock.withLock {
+            while (inFlightCount > 0 && !closed.get()) {
+                val remain = deadline - System.currentTimeMillis()
+                if (remain <= 0L) break
+                runCatching { inFlightIdle.await(remain, TimeUnit.MILLISECONDS) }
+            }
+        }
+        val remain = (deadline - System.currentTimeMillis()).coerceAtLeast(1L)
+        runCatching { controlExecutor.submit {}.get(remain, TimeUnit.MILLISECONDS) }
     }
 
     /** 供测试/调用方查询某个对话当前绑定的中枢 `conv_id`。 */
@@ -320,10 +352,13 @@ class HubConversationBridge(
         title: String,
         harness: String,
     ) {
-        val token = prepareOpen(conversation) ?: return
+        val ticket = prepareOpen(conversation) ?: return
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
-        submitRpc(flushSettings = true) { client ->
-            openChat(client, conversation, "open", params, token)
+        submitControl(
+            flushSettings = true,
+            onUnavailable = { finishOpenTicket(conversation, ticket) },
+        ) { client ->
+            openChat(client, conversation, "open", params, ticket)
         }
     }
 
@@ -335,15 +370,21 @@ class HubConversationBridge(
         onFailed: () -> Unit,
     ) {
         val fail = { main.post(onFailed) }
-        val token =
+        val ticket =
             prepareOpen(conversation)
                 ?: run {
                     fail()
                     return
                 }
         val params = HubConvParams.newParams(backend, cwd, harness)
-        submitRpc(flushSettings = true, onUnavailable = fail) { client ->
-            runCatching { openChat(client, conversation, "new", params, token) }
+        submitControl(
+            flushSettings = true,
+            onUnavailable = {
+                finishOpenTicket(conversation, ticket)
+                fail()
+            },
+        ) { client ->
+            runCatching { openChat(client, conversation, "new", params, ticket) }
                 .onFailure { err ->
                     fail()
                     throw err
@@ -351,10 +392,27 @@ class HubConversationBridge(
         }
     }
 
-    override fun fork(child: Conversation, last: String) {
-        val token = prepareOpen(child) ?: return
-        val params = buildJsonObject { put("last", last) }
-        submitRpc(flushSettings = true) { client -> openChat(client, child, "fork", params, token) }
+    override fun fork(
+        source: Conversation,
+        child: Conversation,
+        last: String,
+        onForked: () -> Unit,
+        onFailed: (String) -> Unit,
+    ) {
+        if (source !== hub.current) return
+        val unavailable = { main.post { onFailed(Strings.coreConvHostLost()) } }
+        submitConvWrite(source, flushSettings = true, onUnavailable = unavailable) { client ->
+            if (source !== hub.current) return@submitConvWrite
+            val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
+            runCatching {
+                client.call("fork", params) { result -> registerForkResult(result, source, child) }
+            }
+                .onSuccess { main.post(onForked) }
+                .onFailure { err ->
+                    val detail = err.message ?: Strings.coreFailedGeneric()
+                    main.post { onFailed(detail) }
+                }
+        }
     }
 
     override fun closeCurrent() {
@@ -362,7 +420,7 @@ class HubConversationBridge(
             closeUnboundCurrent(end = false)
             return
         }
-        submitRpc { client -> client.call("close") }
+        submitControl { client -> client.call("close") }
     }
 
     override fun endCurrent() {
@@ -370,7 +428,7 @@ class HubConversationBridge(
             closeUnboundCurrent(end = true)
             return
         }
-        submitRpc { client ->
+        submitUrgent { client ->
             runCatching { client.call("chat.end") }
             client.call("close")
         }
@@ -387,7 +445,7 @@ class HubConversationBridge(
             } else {
                 HubConvParams.refParams(convId)
             }
-        submitRpc { client -> client.call("bg.leave", params) }
+        submitControl { client -> client.call("bg.leave", params) }
     }
 
     override fun send(
@@ -400,7 +458,7 @@ class HubConversationBridge(
     ) {
         val params = HubConvParams.sendParams(text, images, files)
         val unavailable = { main.post { onFailed(Strings.coreConvHostLost()) } }
-        submitRpc(onUnavailable = unavailable) { client ->
+        submitConvWrite(conversation, onUnavailable = unavailable) { client ->
             runCatching {
                 client.call("chat.send", params.onConv(chatTarget(client, conversation)))
             }
@@ -419,7 +477,7 @@ class HubConversationBridge(
     ) {
         val snapshot = conversation.captureBackgroundEpoch()
         val unavailable = { main.post { onDone(null, Strings.coreConvHostLost()) } }
-        submitRpc(flushSettings = true, onUnavailable = unavailable) { client ->
+        submitConvWrite(conversation, flushSettings = true, onUnavailable = unavailable) { client ->
             runCatching { openBackgroundFor(client, conversation, spec, snapshot) }
                 .onSuccess { info ->
                     val err = if (info == null) Strings.coreConvCantOpen() else null
@@ -441,7 +499,10 @@ class HubConversationBridge(
         allowAll: Boolean,
         onDone: (String?) -> Unit,
     ) {
-        submitRpc(onUnavailable = { main.post { onDone(Strings.coreConvHostLost()) } }) { client ->
+        submitConvWrite(
+            conversation,
+            onUnavailable = { main.post { onDone(Strings.coreConvHostLost()) } },
+        ) { client ->
             val err =
                 deliverBackgroundSend(client, conversation, text, mode, rules, unattended, allowAll)
             main.post { onDone(err) }
@@ -457,10 +518,19 @@ class HubConversationBridge(
         unattended: HubUnattendedSpec?,
         allowAll: Boolean,
     ): String? {
+        awaitPendingOpen(conversation)
         val convId = convIdOf(conversation).orEmpty()
         if (convId.isNotEmpty()) {
-            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended, allowAll)
-            return runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
+            val params =
+                HubConvParams.sendParams(
+                        text = text,
+                        mode = mode,
+                        rules = rules,
+                        unattended = unattended,
+                        allowAll = allowAll,
+                    )
+                    .onConv(convId)
+            return runCatching { client.call("chat.send", params, BG_CALL_TIMEOUT_MS) }
                 .exceptionOrNull()
                 ?.let { it.message ?: Strings.coreFailedGeneric() }
         }
@@ -549,21 +619,22 @@ class HubConversationBridge(
     override fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
     override fun interrupt(conversation: Conversation) {
-        submitRpc { client ->
+        submitUrgent { client ->
+            awaitPendingOpen(conversation)
             if (isForeground(conversation)) {
                 client.call("interrupt")
             } else {
-                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitRpc
-                client.call("bg.stop", HubConvParams.refParams(convId))
+                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
+                client.call("interrupt", HubConvParams.refParams(convId))
             }
         }
     }
 
     override fun leaveBackground(conversation: Conversation, force: Boolean) {
-        submitRpc { client ->
-            if (isForeground(conversation)) return@submitRpc
+        submitConvWrite(conversation) { client ->
+            if (isForeground(conversation)) return@submitConvWrite
             val convId =
-                unregisterConv(conversation)?.takeIf { it.isNotEmpty() } ?: return@submitRpc
+                unregisterConv(conversation)?.takeIf { it.isNotEmpty() } ?: return@submitConvWrite
             val params =
                 if (force) {
                     buildJsonObject {
@@ -577,7 +648,14 @@ class HubConversationBridge(
         }
     }
 
-    override fun steer(conversation: Conversation) = submitChatRpc(conversation, "composer.steer")
+    override fun steer(conversation: Conversation) {
+        submitUrgent { client ->
+            awaitPendingOpen(conversation)
+            val convId = if (isForeground(conversation)) null else convIdOf(conversation)
+            if (!isForeground(conversation) && convId.isNullOrEmpty()) return@submitUrgent
+            client.call("composer.steer", JsonObject(emptyMap()).onConv(convId))
+        }
+    }
 
     override fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) =
         submitChatRpc(
@@ -594,20 +672,23 @@ class HubConversationBridge(
 
     override fun takeRecalled(conversation: Conversation): ConvMessage? {
         val client = ensureReadyClient() ?: return null
-        val obj = runCatching { client.call("chat.take_recalled") as? JsonObject }.getOrNull()
+        val params = JsonObject(emptyMap()).onConv(optionalConvId(conversation))
+        val obj = runCatching {
+            client.call("chat.take_recalled", params) as? JsonObject
+        }
+            .getOrNull()
         return obj?.let(::convMessageOf)
     }
 
     override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
-        submitRpc { client ->
+        val params = HubConvParams.answerParams(requestId, reply)
+        submitUrgent { client ->
+            awaitPendingOpen(conversation)
             if (isForeground(conversation)) {
-                client.call("answer", HubConvParams.answerParams(requestId, reply))
+                client.call("answer", params)
             } else {
-                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitRpc
-                client.call(
-                    "bg.reply_prompt",
-                    HubConvParams.bgReplyParams(convId, requestId, reply),
-                )
+                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitUrgent
+                client.call("answer", params.onConv(convId))
             }
         }
     }
@@ -620,9 +701,11 @@ class HubConversationBridge(
         onErrors: (Map<String, String>) -> Unit,
     ) {
         val params = HubConvParams.elicitParams(requestId, action, values)
-        submitRpc { client ->
+        submitUrgent { client ->
+            awaitPendingOpen(conversation)
+            val target = optionalConvId(conversation)
             val res = runCatching {
-                client.call("elicit", params, LONG_CALL_TIMEOUT_MS)
+                client.call("elicit", params.onConv(target), LONG_CALL_TIMEOUT_MS)
             }
                 .getOrNull()
             val problems = HubChatDecoder.decodeElicitProblems(res as? JsonObject)
@@ -651,13 +734,13 @@ class HubConversationBridge(
         target: String,
         onResult: (CodeRewind.Changes?) -> Unit,
     ) {
-        submitRpc(onUnavailable = { main.post { onResult(null) } }) { client ->
+        submitConvWrite(conversation, onUnavailable = { main.post { onResult(null) } }) { client ->
+            val params = buildJsonObject {
+                put("target", target)
+            }
+                .onConv(optionalConvId(conversation))
             val res = runCatching {
-                client.call(
-                    "codechanges",
-                    buildJsonObject { put("target", target) },
-                    LONG_CALL_TIMEOUT_MS,
-                ) as? JsonObject
+                client.call("codechanges", params, LONG_CALL_TIMEOUT_MS) as? JsonObject
             }
                 .getOrNull()
             val changes = res?.let(::codeChangesOf)
@@ -666,7 +749,7 @@ class HubConversationBridge(
     }
 
     override fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
-        submitRpc(detailExecutor, onUnavailable = { main.post { onResult(null) } }) { client ->
+        submitOn(detailExecutor, onUnavailable = { main.post { onResult(null) } }) { client ->
             val text = runCatching {
                 val params = buildJsonObject {
                     put("name", name)
@@ -708,7 +791,7 @@ class HubConversationBridge(
         dirs: List<String>,
         sandbox: Boolean?,
     ) {
-        submitRpc { client ->
+        submitConvWrite(conversation) { client ->
             val target = chatTarget(client, conversation)
             client.call(
                 "composer.set_agent",
@@ -749,14 +832,16 @@ class HubConversationBridge(
 
     override fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
         if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
-        submitRpc { client ->
+        submitConvWrite(conversation) { client ->
+            val convId = optionalConvId(conversation)
             client.call(
                 "watch",
                 buildJsonObject {
-                    put("kind", "output")
-                    put("id", taskId)
-                    put("on", watching)
-                },
+                        put("kind", "output")
+                        put("id", taskId)
+                        put("on", watching)
+                    }
+                    .onConv(convId),
             )
             if (watching) fetchTaskOutput(client, conversation, taskId)
         }
@@ -764,14 +849,16 @@ class HubConversationBridge(
 
     override fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
         if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
-        submitRpc { client ->
+        submitConvWrite(conversation) { client ->
+            val convId = optionalConvId(conversation)
             client.call(
                 "watch",
                 buildJsonObject {
-                    put("kind", "subagent")
-                    put("id", toolUseId)
-                    put("on", watching)
-                },
+                        put("kind", "subagent")
+                        put("id", toolUseId)
+                        put("on", watching)
+                    }
+                    .onConv(convId),
             )
             if (watching) fetchSubagent(client, conversation, toolUseId)
         }
@@ -785,13 +872,15 @@ class HubConversationBridge(
             watchedSwarm = null
             watchedSwarmMember = ""
         }
-        submitRpc { client ->
+        submitConvWrite(conversation) { client ->
+            val convId = optionalConvId(conversation)
             client.call(
                 "watch",
                 buildJsonObject {
-                    put("kind", "swarm")
-                    put("on", watching)
-                },
+                        put("kind", "swarm")
+                        put("on", watching)
+                    }
+                    .onConv(convId),
             )
             if (watching) fetchSwarmNow(client, conversation, watchedSwarmMember)
         }
@@ -799,7 +888,7 @@ class HubConversationBridge(
 
     override fun fetchSwarm(conversation: Conversation, member: String) {
         if (watchedSwarm === conversation) watchedSwarmMember = member
-        submitRpc { client -> fetchSwarmNow(client, conversation, member) }
+        submitConvWrite(conversation) { client -> fetchSwarmNow(client, conversation, member) }
     }
 
     override fun watchLive(conversation: Conversation, watching: Boolean) {
@@ -813,28 +902,27 @@ class HubConversationBridge(
     private fun isLiveWatched(conversation: Conversation): Boolean =
         synchronized(mapLock) { liveWatchers.containsKey(conversation) }
 
-    /** 订阅了的对话或它们的编号变了：在对话 RPC 线程上把此刻的整份编号交给中枢（和上次交的一样就不交）。[resend] 是中枢换了一个，上次交的不算数。 */
+    /** 订阅了的对话或它们的编号变了：在控制通道线程上把此刻的整份编号交给中枢（和上次交的一样就不交）。[resend] 是中枢换了一个，上次交的不算数。 */
     private fun scheduleLiveWatchSync(resend: Boolean = false) {
         if (closed.get()) return
-        runCatching {
-            rpcExecutor.execute {
-                if (resend) sentLiveWatch = null
-                val ids =
-                    synchronized(mapLock) {
-                        liveWatchers.keys
-                            .mapNotNull { idByConv[it]?.takeIf(String::isNotEmpty) }
-                            .sorted()
-                    }
-                if (ids == sentLiveWatch || (ids.isEmpty() && sentLiveWatch == null)) return@execute
-                val client = ensureReadyClient() ?: return@execute
-                runCatching {
-                    client.call(
-                        "bg.watch",
-                        buildJsonObject { put("conv_ids", JsonArray(ids.map(::JsonPrimitive))) },
-                    )
+        executeTracked(controlExecutor) {
+            if (resend) sentLiveWatch = null
+            val ids =
+                synchronized(mapLock) {
+                    liveWatchers.keys
+                        .mapNotNull { idByConv[it]?.takeIf(String::isNotEmpty) }
+                        .sorted()
                 }
-                    .onSuccess { sentLiveWatch = ids }
+            if (ids == sentLiveWatch || (ids.isEmpty() && sentLiveWatch == null))
+                return@executeTracked
+            val client = ensureReadyClient() ?: return@executeTracked
+            runCatching {
+                client.call(
+                    "bg.watch",
+                    buildJsonObject { put("conv_ids", JsonArray(ids.map(::JsonPrimitive))) },
+                )
             }
+                .onSuccess { sentLiveWatch = ids }
         }
     }
 
@@ -855,11 +943,14 @@ class HubConversationBridge(
         val unavailable = {
             main.post { onResult(null, IllegalStateException(Strings.coreConvHostLost())) }
         }
-        submitRpc(onUnavailable = unavailable) { client ->
+        submitConvWrite(conversation, onUnavailable = unavailable) { client ->
             val outcome = runCatching {
                 val res =
-                    client.call("swarm.earlier", params, LONG_CALL_TIMEOUT_MS) as? JsonObject
-                        ?: error(Strings.coreFailedGeneric())
+                    client.call(
+                        "swarm.earlier",
+                        params.onConv(optionalConvId(conversation)),
+                        LONG_CALL_TIMEOUT_MS,
+                    ) as? JsonObject ?: error(Strings.coreFailedGeneric())
                 HubChatDecoder.decodeSwarmEarlier(res)
             }
             main.post {
@@ -882,28 +973,32 @@ class HubConversationBridge(
         val unavailable = {
             main.post { onDone(IllegalStateException(Strings.coreConvHostLost())) }
         }
-        submitRpc(onUnavailable = unavailable) { client ->
+        submitConvWrite(conversation, onUnavailable = unavailable) { client ->
             val err = runCatching {
-                client.call("earlier", buildJsonObject { put("rest", rest) }, timeout)
+                val params = buildJsonObject {
+                    put("rest", rest)
+                }
+                    .onConv(optionalConvId(conversation))
+                client.call("earlier", params, timeout)
             }
                 .exceptionOrNull()
             main.post { onDone(err) }
         }
     }
 
-    /** 交接只对聊天页上的对话做（`handover` 不收 `conv_id`）；别的对话不做，也不为此在后台打开它。 */
     override fun handOver(conversation: Conversation) {
-        submitRpc { client ->
+        submitConvWrite(conversation) { client ->
             check(isForeground(conversation)) { Strings.coreConvClosed() }
             ensureCurrentOpened(client, conversation)
-            client.call("handover")
+            client.call("handover", JsonObject(emptyMap()).onConv(optionalConvId(conversation)))
         }
     }
 
     override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? {
         val client = ensureReadyClient() ?: return null
+        val params = buildJsonObject { put("name", name) }.onConv(optionalConvId(conversation))
         val obj = runCatching {
-            client.call("chat.artifact_read", buildJsonObject { put("name", name) }) as? JsonObject
+            client.call("chat.artifact_read", params) as? JsonObject
         }
             .getOrNull()
         return obj?.let(::artifactContentOf)
@@ -912,18 +1007,18 @@ class HubConversationBridge(
     override fun syncPhoneConfig() {
         val client = binding.running ?: return
         val params = phoneBridge.buildSetConfigParams()
-        submitRpc { runCatching { client.call("phone.set_config", params) } }
+        submitControl { runCatching { client.call("phone.set_config", params) } }
     }
 
     override fun syncLocalEnv(env: LocalEnvSpec) {
         val client = binding.running ?: return
         val params = HubConvParams.localEnvParams(env)
-        submitRpc { runCatching { client.call("local.set_env", params) } }
+        submitControl { runCatching { client.call("local.set_env", params) } }
     }
 
     override fun clearLocalEnv() {
         val client = binding.running ?: return
-        submitRpc { runCatching { client.call("local.clear_env") } }
+        submitControl { runCatching { client.call("local.clear_env") } }
     }
 
     override fun detachBackend(backend: String) {
@@ -933,10 +1028,11 @@ class HubConversationBridge(
     override fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) {
         detachWhere { needsDebian(it.backend) }
         val client = binding.running ?: return
-        submitRpc { runCatching { client.call("local.drop_conversations") } }
+        submitControl { runCatching { client.call("local.drop_conversations") } }
     }
 
     private fun detachWhere(predicate: (Conversation) -> Boolean) {
+        val droppedFutures = mutableListOf<CompletableFuture<Unit>>()
         synchronized(mapLock) {
             val dropEntries =
                 idByConv.entries
@@ -948,6 +1044,10 @@ class HubConversationBridge(
                 lastProjectionSeq.remove(id)
             }
             pendingOpenIds.keys.filter(predicate).forEach(pendingOpenIds::remove)
+            pendingOpenFutures.keys.filter(predicate).forEach { conv ->
+                pendingOpenFutures.remove(conv)?.let(droppedFutures::add)
+            }
+            convWriteLanes.keys.filter(predicate).forEach(convWriteLanes::remove)
             if (activeChatTarget?.let(predicate) == true) {
                 activeChatTarget = null
             }
@@ -956,17 +1056,18 @@ class HubConversationBridge(
                 watchedSwarmMember = ""
             }
         }
+        droppedFutures.forEach { it.complete(Unit) }
     }
 
     override fun syncSharedFolders(folders: List<SharedFolderSpec>) {
         val client = binding.running ?: return
         val params = HubConvParams.sharedFoldersParams(folders)
-        submitRpc { runCatching { client.call("local.set_shared_folders", params) } }
+        submitControl { runCatching { client.call("local.set_shared_folders", params) } }
     }
 
     override fun syncTimeZone(timeZone: String) {
         val client = binding.running ?: return
-        submitRpc {
+        submitControl {
             runCatching {
                 client.call("local.set_timezone", buildJsonObject { put("timezone", timeZone) })
             }
@@ -976,7 +1077,14 @@ class HubConversationBridge(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
-        rpcExecutor.shutdownNow()
+        val futures =
+            synchronized(mapLock) {
+                pendingOpenFutures.values.toList().also { pendingOpenFutures.clear() }
+            }
+        futures.forEach { it.complete(Unit) }
+        inFlightLock.withLock { inFlightIdle.signalAll() }
+        controlExecutor.shutdownNow()
+        workerPool.shutdownNow()
         detailExecutor.shutdownNow()
     }
 
@@ -985,7 +1093,7 @@ class HubConversationBridge(
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return
-        if (!patch.hasChat) refreshWatchedExtras(activeChatTarget ?: hub.current)
+        if (!patch.hasChat) refreshWatchedExtras(currentActiveTarget())
         if (patch.hasChat || patch.background.isNotEmpty()) postPatch(delta.seq, patch)
     }
 
@@ -1000,8 +1108,9 @@ class HubConversationBridge(
         val chat = patch.chat ?: return
         val convId = chat.convId
         if (convId.isEmpty()) return
-        val target = synchronized(mapLock) { convById[convId] } ?: return
-        val current = activeChatTarget ?: hub.current
+        val (target, current) =
+            synchronized(mapLock) { convById[convId] to (activeChatTarget ?: hub.current) }
+        if (target == null) return
         if (target !== current && target !in hub.liveConversations) return
         recordProjectionSeq(convId, seq)
         if (!target.applyHubProjection(chat)) {
@@ -1023,13 +1132,20 @@ class HubConversationBridge(
         }
     }
 
+    private fun currentActiveTarget(): Conversation =
+        synchronized(mapLock) { activeChatTarget } ?: hub.current
+
     private fun recordProjectionSeq(convId: String, seq: Long) {
-        if (seq > 0L) lastProjectionSeq.merge(convId, seq, ::maxOf)
+        if (seq <= 0L) return
+        synchronized(mapLock) {
+            val prev = lastProjectionSeq[convId] ?: 0L
+            if (seq > prev) lastProjectionSeq[convId] = seq
+        }
     }
 
     private fun isStaleEvent(event: HubEvent): Boolean {
         if (event.seq <= 0L || event.convId.isEmpty()) return false
-        val projected = lastProjectionSeq[event.convId] ?: 0L
+        val projected = synchronized(mapLock) { lastProjectionSeq[event.convId] ?: 0L }
         return event.seq <= projected
     }
 
@@ -1047,7 +1163,7 @@ class HubConversationBridge(
     /** 请中枢下一次整份交聊天页（`resync`，下一次 state.delta 是整份）；已经请了、还没收到整份时不再请。 */
     private fun requestResync() {
         if (!resyncPending.compareAndSet(false, true)) return
-        submitRpc { client ->
+        submitControl { client ->
             runCatching { client.call("resync") }
                 .onFailure { resyncPending.set(false) }
                 .getOrThrow()
@@ -1059,11 +1175,9 @@ class HubConversationBridge(
         if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
             val tasks = watchedTasks.toList()
             val agents = watchedSubagents.toList()
-            runCatching {
-                rpcExecutor.execute {
-                    tasks.forEach { fetchTaskOutput(client, target, it) }
-                    agents.forEach { fetchSubagent(client, target, it) }
-                }
+            executeTracked(laneFor(target)) {
+                tasks.forEach { fetchTaskOutput(client, target, it) }
+                agents.forEach { fetchSubagent(client, target, it) }
             }
         }
         if (watchedSwarm === target) scheduleSwarmRefresh(client)
@@ -1071,17 +1185,20 @@ class HubConversationBridge(
 
     private fun scheduleSwarmRefresh(client: ZetaHubClient) {
         if (closed.get() || !swarmRefreshPending.compareAndSet(false, true)) return
-        val queued = runCatching {
-            rpcExecutor.execute {
-                swarmRefreshPending.set(false)
-                if (closed.get()) return@execute
-                val target = watchedSwarm ?: return@execute
-                val current = activeChatTarget ?: hub.current
-                if (target !== current) return@execute
-                fetchSwarmNow(client, target, watchedSwarmMember)
-            }
+        val target = watchedSwarm
+        if (target == null) {
+            swarmRefreshPending.set(false)
+            return
         }
-        if (queued.isFailure) swarmRefreshPending.set(false)
+        val queued =
+            executeTracked(laneFor(target)) {
+                swarmRefreshPending.set(false)
+                if (closed.get()) return@executeTracked
+                val watched = watchedSwarm ?: return@executeTracked
+                if (watched !== currentActiveTarget()) return@executeTracked
+                fetchSwarmNow(client, watched, watchedSwarmMember)
+            }
+        if (!queued) swarmRefreshPending.set(false)
     }
 
     private fun onEvent(event: HubEvent) {
@@ -1172,23 +1289,18 @@ class HubConversationBridge(
     }
 
     private fun fetchTaskOutput(client: ZetaHubClient, conv: Conversation, taskId: String) {
+        val params = buildJsonObject { put("task", taskId) }.onConv(optionalConvId(conv))
         val res =
-            runCatching {
-                client.call("taskoutput", buildJsonObject { put("task", taskId) }) as? JsonObject
-            }
-                .getOrNull() ?: return
+            runCatching { client.call("taskoutput", params) as? JsonObject }.getOrNull() ?: return
         if (!res.flag("got")) return
         val output = taskOutputOf(res)
         main.post { conv.coreTaskOutput(taskId, output) }
     }
 
     private fun fetchSubagent(client: ZetaHubClient, conv: Conversation, toolUseId: String) {
+        val params = buildJsonObject { put("tool_use_id", toolUseId) }.onConv(optionalConvId(conv))
         val res =
-            runCatching {
-                client.call("subagent", buildJsonObject { put("tool_use_id", toolUseId) })
-                    as? JsonObject
-            }
-                .getOrNull() ?: return
+            runCatching { client.call("subagent", params) as? JsonObject }.getOrNull() ?: return
         val items =
             (res["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
                 com.dzshzx.zeta.core.chatItemOf(it, conv.view.state.key)
@@ -1198,29 +1310,63 @@ class HubConversationBridge(
     }
 
     private fun fetchSwarmNow(client: ZetaHubClient, conv: Conversation, member: String) {
-        val params = buildJsonObject { if (member.isNotEmpty()) put("member", member) }
+        val params = buildJsonObject {
+            if (member.isNotEmpty()) put("member", member)
+        }
+            .onConv(optionalConvId(conv))
         val res = runCatching { client.call("swarm", params) as? JsonObject }.getOrNull() ?: return
         val page = HubChatDecoder.decodeSwarmPage(res)
         conv.coreSwarmBoard(page)
     }
 
-    private fun prepareOpen(conversation: Conversation): Long? =
+    private class OpenTicket(val token: Long, val future: CompletableFuture<Unit>)
+
+    private fun prepareOpen(conversation: Conversation): OpenTicket? {
+        var replaced: CompletableFuture<Unit>? = null
+        val ticket =
+            synchronized(mapLock) {
+                if (conversation !== hub.current) {
+                    null
+                } else {
+                    activeChatTarget = conversation
+                    val future = CompletableFuture<Unit>()
+                    replaced = pendingOpenFutures.put(conversation, future)
+                    val token = ++nextOpenSeq
+                    pendingOpenIds[conversation] = token
+                    OpenTicket(token, future)
+                }
+            }
+        replaced?.complete(Unit)
+        return ticket
+    }
+
+    private fun beginOpenTicket(conversation: Conversation): OpenTicket {
+        var replaced: CompletableFuture<Unit>? = null
+        val ticket =
+            synchronized(mapLock) {
+                val future = CompletableFuture<Unit>()
+                replaced = pendingOpenFutures.put(conversation, future)
+                val token = ++nextOpenSeq
+                pendingOpenIds[conversation] = token
+                OpenTicket(token, future)
+            }
+        replaced?.complete(Unit)
+        return ticket
+    }
+
+    private fun finishOpenTicket(conversation: Conversation, ticket: OpenTicket) {
         synchronized(mapLock) {
-            if (conversation !== hub.current) {
-                null
-            } else {
-                activeChatTarget = conversation
-                (++nextOpenSeq).also { pendingOpenIds[conversation] = it }
+            if (pendingOpenIds[conversation] == ticket.token) pendingOpenIds.remove(conversation)
+            if (pendingOpenFutures[conversation] === ticket.future) {
+                pendingOpenFutures.remove(conversation)
             }
         }
+        ticket.future.complete(Unit)
+    }
 
-    private fun beginOpenToken(conversation: Conversation): Long =
-        synchronized(mapLock) { (++nextOpenSeq).also { pendingOpenIds[conversation] = it } }
-
-    private fun finishOpenToken(conversation: Conversation, token: Long) {
-        synchronized(mapLock) {
-            if (pendingOpenIds[conversation] == token) pendingOpenIds.remove(conversation)
-        }
+    private fun awaitPendingOpen(conversation: Conversation) {
+        val future = synchronized(mapLock) { pendingOpenFutures[conversation] } ?: return
+        runCatching { future.get(ZetaHubClient.DEFAULT_CALL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
     }
 
     private fun openChat(
@@ -1228,12 +1374,14 @@ class HubConversationBridge(
         conversation: Conversation,
         method: String,
         params: JsonObject,
-        token: Long,
+        ticket: OpenTicket,
     ) {
         val ready =
             synchronized(mapLock) {
-                if (conversation !== hub.current || pendingOpenIds[conversation] != token) {
-                    if (pendingOpenIds[conversation] == token) pendingOpenIds.remove(conversation)
+                if (conversation !== hub.current || pendingOpenIds[conversation] != ticket.token) {
+                    if (pendingOpenIds[conversation] == ticket.token) {
+                        pendingOpenIds.remove(conversation)
+                    }
                     if (activeChatTarget === conversation) activeChatTarget = null
                     false
                 } else {
@@ -1241,13 +1389,16 @@ class HubConversationBridge(
                     true
                 }
             }
-        if (!ready) return
+        if (!ready) {
+            finishOpenTicket(conversation, ticket)
+            return
+        }
         try {
             client.call(method, params) { result ->
-                registerOpenResult(result, conversation, token)
+                registerOpenResult(result, conversation, ticket.token)
             }
         } finally {
-            finishOpenToken(conversation, token)
+            finishOpenTicket(conversation, ticket)
         }
     }
 
@@ -1268,8 +1419,25 @@ class HubConversationBridge(
         if (isLiveWatched(conversation)) scheduleLiveWatchSync()
     }
 
+    private fun registerForkResult(
+        result: JsonElement,
+        source: Conversation,
+        child: Conversation,
+    ) {
+        val convId = (result as? JsonObject)?.str("conv_id").orEmpty()
+        if (convId.isEmpty()) return
+        synchronized(mapLock) {
+            if (hub.current === source) {
+                activeChatTarget = child
+            }
+            bindConvLocked(convId, child)
+        }
+        if (isLiveWatched(child)) scheduleLiveWatchSync()
+    }
+
     private fun closeCurrentTarget(): Boolean {
         val current = hub.current
+        var droppedFuture: CompletableFuture<Unit>? = null
         val closed =
             synchronized(mapLock) {
                 if (activeChatTarget !== current) {
@@ -1277,6 +1445,7 @@ class HubConversationBridge(
                 } else {
                     activeChatTarget = null
                     pendingOpenIds.remove(current)
+                    droppedFuture = pendingOpenFutures.remove(current)
                     if (watchedSwarm === current) {
                         watchedSwarm = null
                         watchedSwarmMember = ""
@@ -1284,15 +1453,17 @@ class HubConversationBridge(
                     true
                 }
             }
+        droppedFuture?.complete(Unit)
         if (closed) unregisterConv(current)
         return closed
     }
 
     /**
-     * 对 [conversation] 调只认聊天窗的方法前定下落点。聊天页上的对话（[isForeground]）让中枢的聊天窗打开它，返回 null，照旧对聊天窗做；
-     * 别的对话不换走聊天窗，返回它在中枢里的编号（没开着时在后台打开或接回），调用带上 `conv_id`。
+     * 对 [conversation] 调按对话寻址的方法前定下落点：先等待同对话在途打开完成； 聊天页上的对话（[isForeground]）确保中枢聊天窗打开它，返回
+     * null（由中枢解析为前台）； 别的对话不换走聊天窗，返回它在中枢里的编号（没开着时在后台打开或接回），调用带上 `conv_id`。
      */
     private fun chatTarget(client: ZetaHubClient, conversation: Conversation): String? {
+        awaitPendingOpen(conversation)
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
             return null
@@ -1314,18 +1485,25 @@ class HubConversationBridge(
             ?: error(Strings.coreConvCantOpen())
     }
 
+    private fun optionalConvId(conversation: Conversation): String? =
+        if (isForeground(conversation)) null else convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+
     private fun JsonObject.onConv(convId: String?): JsonObject =
         if (convId == null) this else JsonObject(this + ("conv_id" to JsonPrimitive(convId)))
 
     private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
-        if (activeChatTarget === conversation && !convIdOf(conversation).isNullOrEmpty()) return
+        val alreadyOpen =
+            synchronized(mapLock) {
+                activeChatTarget === conversation && !idByConv[conversation].isNullOrEmpty()
+            }
+        if (alreadyOpen) return
         flushSettingsSync()
         openCurrent(client, conversation)
     }
 
     /** 让中枢的聊天窗格打开 [conversation]：有会话号按会话号，否则按核心 key 接回（没有 key 时是新对话）。 */
     private fun openCurrent(client: ZetaHubClient, conversation: Conversation) {
-        val token = beginOpenToken(conversation)
+        val ticket = beginOpenTicket(conversation)
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
             openChat(
@@ -1340,7 +1518,7 @@ class HubConversationBridge(
                     title = conversation.title,
                     harness = conversation.harness,
                 ),
-                token,
+                ticket,
             )
         } else {
             openChat(
@@ -1353,7 +1531,7 @@ class HubConversationBridge(
                     harness = conversation.harness,
                     key = conversation.view.state.key,
                 ),
-                token,
+                ticket,
             )
         }
     }
@@ -1385,6 +1563,7 @@ class HubConversationBridge(
                     convById.remove(id, conversation)
                     lastProjectionSeq.remove(id)
                 }
+                convWriteLanes.remove(conversation)
                 id
             }
             .also { if (it != null && isLiveWatched(conversation)) scheduleLiveWatchSync() }
@@ -1395,6 +1574,7 @@ class HubConversationBridge(
                 val conv = convById.remove(convId)
                 if (conv != null && idByConv[conv] == convId) {
                     idByConv.remove(conv)
+                    convWriteLanes.remove(conv)
                 }
                 lastProjectionSeq.remove(convId)
                 conv
@@ -1402,20 +1582,43 @@ class HubConversationBridge(
             ?.let { if (isLiveWatched(it)) scheduleLiveWatchSync() }
     }
 
+    private fun laneFor(conversation: Conversation): SerialLane =
+        synchronized(mapLock) { convWriteLanes.getOrPut(conversation) { SerialLane(workerPool) } }
+
     private fun submitChatRpc(
         conversation: Conversation,
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
     ) {
-        submitRpc { client -> client.call(method, params.onConv(chatTarget(client, conversation))) }
+        submitConvWrite(conversation) { client ->
+            client.call(method, params.onConv(chatTarget(client, conversation)))
+        }
     }
 
+    private fun submitControl(
+        flushSettings: Boolean = false,
+        onUnavailable: (() -> Unit)? = null,
+        block: (ZetaHubClient) -> Unit,
+    ) = submitOn(controlExecutor, flushSettings, onUnavailable, block)
+
+    private fun submitConvWrite(
+        conversation: Conversation,
+        flushSettings: Boolean = false,
+        onUnavailable: (() -> Unit)? = null,
+        block: (ZetaHubClient) -> Unit,
+    ) = submitOn(laneFor(conversation), flushSettings, onUnavailable, block)
+
+    private fun submitUrgent(
+        onUnavailable: (() -> Unit)? = null,
+        block: (ZetaHubClient) -> Unit,
+    ) = submitOn(workerPool, flushSettings = false, onUnavailable = onUnavailable, block = block)
+
     /**
-     * 在对话 RPC 线程上用就绪的客户端执行 [block]。桥已关闭、排不进队或取不到就绪的客户端（中枢没起来、初始快照没拉成）时不执行 [block]，改调
+     * 在指定调度器上用就绪的客户端执行 [block]。桥已关闭、排不进队或取不到就绪的客户端（中枢没起来、初始快照没拉成）时不执行 [block]， 改调
      * [onUnavailable]：带回调的调用经它回一次失败，调用方不会一直等。
      */
-    private fun submitRpc(
-        executor: ExecutorService = rpcExecutor,
+    private fun submitOn(
+        dispatcher: java.util.concurrent.Executor,
         flushSettings: Boolean = false,
         onUnavailable: (() -> Unit)? = null,
         block: (ZetaHubClient) -> Unit,
@@ -1424,12 +1627,12 @@ class HubConversationBridge(
             onUnavailable?.invoke()
             return
         }
-        val queued = runCatching {
-            executor.execute {
+        val queued =
+            executeTracked(dispatcher) {
                 val client = if (closed.get()) null else ensureReadyClient()
                 if (client == null) {
                     onUnavailable?.invoke()
-                    return@execute
+                    return@executeTracked
                 }
                 if (flushSettings) flushSettingsSync()
                 runCatching { block(client) }
@@ -1440,14 +1643,47 @@ class HubConversationBridge(
                         )
                     }
             }
+        if (!queued) onUnavailable?.invoke()
+    }
+
+    private fun executeTracked(
+        dispatcher: java.util.concurrent.Executor,
+        task: () -> Unit,
+    ): Boolean {
+        inFlightLock.withLock {
+            if (closed.get()) return false
+            inFlightCount++
         }
-        if (queued.isFailure) onUnavailable?.invoke()
+        val queued = runCatching {
+            dispatcher.execute {
+                try {
+                    task()
+                } finally {
+                    finishTrackedTask()
+                }
+            }
+        }
+        if (queued.isFailure) {
+            finishTrackedTask()
+            return false
+        }
+        return true
+    }
+
+    private fun finishTrackedTask() {
+        inFlightLock.withLock {
+            inFlightCount--
+            if (inFlightCount <= 0) {
+                inFlightCount = 0
+                inFlightIdle.signalAll()
+            }
+        }
     }
 
     private fun ensureReadyClient(): ZetaHubClient? = binding.obtainSynced(initialSynced, "chat")
 
     override fun mcpStatus(conversation: Conversation): List<McpServer> =
-        mcpServersOf(callMcp("chat.mcp_status", JsonObject(emptyMap())))
+        mcpServersOf(callMcp(conversation, "chat.mcp_status", JsonObject(emptyMap())))
 
     override fun mcpToggle(
         conversation: Conversation,
@@ -1456,6 +1692,7 @@ class HubConversationBridge(
     ): List<McpServer> =
         mcpServersOf(
             callMcp(
+                conversation,
                 "chat.mcp_toggle",
                 buildJsonObject {
                     put("name", name)
@@ -1465,13 +1702,17 @@ class HubConversationBridge(
         )
 
     override fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> =
-        mcpServersOf(callMcp("chat.mcp_reconnect", buildJsonObject { put("name", name) }))
+        mcpServersOf(
+            callMcp(conversation, "chat.mcp_reconnect", buildJsonObject { put("name", name) }),
+        )
 
     override fun mcpLogout(conversation: Conversation, name: String): List<McpServer> =
-        mcpServersOf(callMcp("chat.mcp_logout", buildJsonObject { put("name", name) }))
+        mcpServersOf(
+            callMcp(conversation, "chat.mcp_logout", buildJsonObject { put("name", name) }),
+        )
 
     override fun mcpLogin(conversation: Conversation, name: String): McpLogin =
-        mcpLoginOf(callMcp("chat.mcp_login", buildJsonObject { put("name", name) }))
+        mcpLoginOf(callMcp(conversation, "chat.mcp_login", buildJsonObject { put("name", name) }))
 
     override fun mcpLoginCallback(
         conversation: Conversation,
@@ -1480,6 +1721,7 @@ class HubConversationBridge(
     ): List<McpServer> =
         mcpServersOf(
             callMcp(
+                conversation,
                 "chat.mcp_login_callback",
                 buildJsonObject {
                     put("name", name)
@@ -1488,9 +1730,61 @@ class HubConversationBridge(
             ),
         )
 
-    private fun callMcp(method: String, params: JsonObject): JsonObject? {
+    private fun callMcp(
+        conversation: Conversation,
+        method: String,
+        params: JsonObject,
+    ): JsonObject? {
         val client = ensureReadyClient() ?: error(Strings.coreConvHostLost())
-        return client.call(method, params, MCP_CALL_TIMEOUT_MS) as? JsonObject
+        return client.call(method, params.onConv(optionalConvId(conversation)), MCP_CALL_TIMEOUT_MS)
+            as? JsonObject
+    }
+
+    /** 基于共享线程池的单对话串行执行桶：保证同一对话的写操作先进先出，同时不阻塞其他对话。 */
+    private class SerialLane(private val pool: ExecutorService) : java.util.concurrent.Executor {
+        private val queue = ArrayDeque<Runnable>()
+        private var running = false
+
+        override fun execute(command: Runnable) {
+            val start =
+                synchronized(queue) {
+                    queue.addLast(command)
+                    if (running) {
+                        false
+                    } else {
+                        running = true
+                        true
+                    }
+                }
+            if (start) scheduleNext()
+        }
+
+        private fun scheduleNext() {
+            val next =
+                synchronized(queue) {
+                    if (queue.isEmpty()) {
+                        running = false
+                        null
+                    } else {
+                        queue.removeFirst()
+                    }
+                } ?: return
+            try {
+                pool.execute {
+                    try {
+                        next.run()
+                    } finally {
+                        scheduleNext()
+                    }
+                }
+            } catch (err: RuntimeException) {
+                synchronized(queue) {
+                    running = false
+                    queue.clear()
+                }
+                throw err
+            }
+        }
     }
 
     companion object {

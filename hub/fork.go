@@ -3,147 +3,129 @@ package hub
 import (
 	"cmp"
 	"context"
-	"slices"
-	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
-	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-type forkingConv struct {
-	chat       *Chat
-	srcChat    *Chat
-	convID     string
-	conv       atomic.Pointer[chat.Conversation]
-	abandoned  bool
-	srcHandled bool
-	waiters    []func(conv *chat.Conversation, err error)
-}
-
-func (h *Hub) findForkingForChat(c *Chat) *forkingConv {
-	for _, fk := range h.forking {
-		if !fk.abandoned && fk.chat == c {
-			return fk
+// Fork 从编号为 srcConvID（空则解析为 ForegroundID）的对话在条目 last 所在轮次之后分支（conv.fork）：
+// 不做抢先占位，等待远端 conv.fork 成功后再切焦点（若源对话当时在前台且等待期间焦点代次未变），
+// 失败时原对话保持不动并直接将错误交给 done。若等待期间用户切至其他对话或源对话释放，则作废本次分支并立即 conv.close 防止孤立分支泄漏。
+// ctx 无 deadline 时默认补上 chat.OpenTimeout（30s）。主线程上调用。
+func (h *Hub) Fork(ctx context.Context, srcConvID, last string, done func(convID string, err error)) {
+	var cancel context.CancelFunc
+	if ctx == nil {
+		ctx, cancel = context.WithTimeout(context.Background(), chat.OpenTimeout)
+	} else if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		ctx, cancel = context.WithTimeout(ctx, chat.OpenTimeout)
+	}
+	finish := func(convID string, err error) {
+		if cancel != nil {
+			cancel()
+		}
+		if done != nil {
+			done(convID, err)
 		}
 	}
-	return nil
-}
 
-func (h *Hub) removeForking(fk *forkingConv) {
-	h.forking = slices.DeleteFunc(h.forking, func(item *forkingConv) bool { return item == fk })
-}
-
-func (h *Hub) detachChatForking(ch *Chat, reason string) {
-	for _, fk := range h.forking {
-		if fk.abandoned || fk.chat != ch {
-			continue
-		}
-		fk.abandoned = true
-		if reason != "closed" && fk.srcChat != nil && fk.srcChat.Conv != nil {
-			fk.srcHandled = true
-			h.endConv(fk.srcChat.Backend, fk.srcChat.Conv, reason)
-		}
-		notifyChatWaiters(&fk.waiters, nil, locales.Err(locales.MobileChatNotOpen))
-	}
-}
-
-// Fork 从聊天窗格里对话的条目 last 所在那一轮之后分支（conv.fork）：主线程立即切到预分配编号的 Opening 占位对话，
-// 完成后新对话由这个客户端拿着、原对话在成功后才放开（conv.close）；没分成时把原对话放回聊天窗格并把原因交给 failed。
-func (h *Hub) Fork(last string, failed func(err error)) {
-	c := h.chat
-	if c == nil || c.Conv == nil {
+	resolvedSrcID := h.convs.resolveID(srcConvID)
+	if resolvedSrcID == "" {
+		finish("", chatNotOpenErr())
 		return
 	}
-	src := c.Conv
-	convID := h.allocConvID(c.Backend)
-	cwd := cmp.Or(src.State().Cwd, c.Session.Cwd)
-	harness := sessionproto.NormalizeHarness(cmp.Or(src.State().Harness, c.Harness()))
-	next := &Chat{
-		Backend: c.Backend,
-		Session: hostlink.Session{Cwd: cwd, Backend: c.Backend, Harness: harness},
-		Opening: true,
-		convID:  convID,
-	}
-	fk := &forkingConv{
-		chat:    next,
-		srcChat: c,
-		convID:  convID,
-	}
-	h.chat = next
-	h.forking = append(h.forking, fk)
 
-	h.background(chat.OpenTimeout, func(ctx context.Context) func() {
-		fork, err := src.ForkWith(ctx, chat.ForkSpec{
-			Last: last,
-			BeforeFork: func(f *chat.Conversation) {
-				h.bindConv(c.Backend, convID, f, "", nil)
-				fk.conv.Store(f)
-			},
-		})
-		return func() {
-			h.finishFork(fk, fork, err, failed)
+	h.WaitReady(ctx, resolvedSrcID, func(srcConv *chat.Conversation, err error) {
+		if err != nil {
+			finish("", err)
+			return
 		}
+		if ctx.Err() != nil {
+			finish("", ctx.Err())
+			return
+		}
+		srcEntry := h.convs.get(resolvedSrcID)
+		if srcEntry == nil || srcEntry.conv != srcConv {
+			finish("", chatNotOpenErr())
+			return
+		}
+
+		backend := srcEntry.backend
+		wantFocus := h.convs.foregroundID == resolvedSrcID
+		startGen := h.convs.focusGen
+		newConvID := h.convs.allocID(backend)
+		cwd := cmp.Or(srcConv.State().Cwd, srcEntry.session.Cwd)
+		harness := sessionproto.NormalizeHarness(cmp.Or(srcConv.State().Harness, srcEntry.harness()))
+		pendingEntry := &convEntry{
+			id:      newConvID,
+			backend: backend,
+			session: hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness},
+			status:  convReady,
+		}
+		h.convs.addForking(backend)
+
+		var createdConv *chat.Conversation
+		h.run(func() {
+			fork, ferr := srcConv.ForkWith(ctx, chat.ForkSpec{
+				Last: last,
+				BeforeFork: func(f *chat.Conversation) {
+					createdConv = f
+					h.convs.bindConv(f, pendingEntry)
+				},
+			})
+			h.post(func() {
+				h.convs.doneForking(backend)
+				h.finishFork(resolvedSrcID, srcConv, wantFocus, startGen, pendingEntry, createdConv, fork, ferr, finish)
+			})
+		})
 	})
 }
 
-func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, failed func(err error)) {
-	h.removeForking(fk)
-	if fk.abandoned || h.chat != fk.chat {
-		if fork != nil {
-			h.unbindConv(fork)
-			h.closeConv(fork, nil)
-		} else if created := fk.conv.Load(); created != nil {
-			h.unbindConv(created)
-		}
-		if !fk.srcHandled && fk.srcChat != nil && fk.srcChat.Conv != nil {
-			h.leaveSrcChat(fk.srcChat)
-		}
-		h.closeIdleConnsIfAway()
-		werr := locales.Err(locales.MobileChatNotOpen)
-		if err != nil {
-			werr = err
-		}
-		notifyChatWaiters(&fk.waiters, nil, werr)
-		return
-	}
-
+func (h *Hub) finishFork(
+	srcID string,
+	srcConv *chat.Conversation,
+	wantFocus bool,
+	startGen uint64,
+	entry *convEntry,
+	createdConv *chat.Conversation,
+	fork *chat.Conversation,
+	err error,
+	finish func(convID string, err error),
+) {
 	if err != nil {
-		if created := fk.conv.Load(); created != nil {
-			h.unbindConv(created)
+		if createdConv != nil {
+			h.convs.unbindConv(createdConv)
 		}
-		h.chat = fk.srcChat
-		if failed != nil {
-			failed(err)
-		}
-		notifyChatWaiters(&fk.waiters, nil, err)
 		h.closeIdleConnsIfAway()
+		finish("", err)
 		return
 	}
 
-	h.leaveSrcChat(fk.srcChat)
-	cwd := cmp.Or(fork.State().Cwd, fk.chat.Session.Cwd)
-	harness := fk.chat.Harness()
-	if fh := fork.State().Harness; fh != "" {
-		harness = sessionproto.NormalizeHarness(fh)
+	curSrc := h.convs.get(srcID)
+	srcGone := curSrc == nil || curSrc.conv != srcConv
+	focusMoved := wantFocus && (h.convs.foregroundID != srcID || h.convs.focusGen != startGen)
+	if srcGone || focusMoved {
+		// 等待期间源对话已释放或焦点已切走：立即关闭孤立分支，绝不抢切当前焦点
+		h.convs.unbindConv(fork)
+		h.closeConv(fork, nil)
+		h.closeIdleConnsIfAway()
+		finish("", chatNotOpenErr())
+		return
 	}
-	fk.chat.Session.Cwd = cwd
-	fk.chat.Session.Harness = harness
-	fk.chat.Opening = false
-	fk.chat.Conv = fork
-	fk.chat.key = fork.Key()
-	h.syncOneConvAway(fork)
-	notifyChatWaiters(&fk.waiters, fork, nil)
-}
 
-func (h *Hub) leaveSrcChat(c *Chat) {
-	if c == nil || c.Conv == nil {
-		return
+	st := fork.State()
+	entry.conv = fork
+	entry.session.Cwd = cmp.Or(st.Cwd, entry.session.Cwd)
+	if st.Harness != "" {
+		entry.session.Harness = sessionproto.NormalizeHarness(st.Harness)
 	}
-	if h.trackRunning && isConvActive(c.Conv) {
-		h.parkChat(c)
-		return
+	entry.key = cmp.Or(fork.Key(), st.Key, entry.key)
+	h.convs.add(entry)
+	h.convs.bindConv(fork, entry)
+
+	if wantFocus {
+		h.Focus(entry.id)
 	}
-	h.endConv(c.Backend, c.Conv, "closed")
+	h.syncOpenedConvConfig(fork, false)
+	finish(entry.id, nil)
 }

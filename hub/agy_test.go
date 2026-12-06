@@ -36,22 +36,22 @@ func TestAddHostDefaultsToAgyWhenClaudeMissing(t *testing.T) {
 	if h.DefaultHarness(x.ID) != "agy" {
 		t.Fatalf("DefaultHarness = %q, want agy", h.DefaultHarness(x.ID))
 	}
-	h.NewChat()
+	convID := h.NewChat()
 	calls := d.Chat(x.ID).Took()
 	if len(calls) != 1 || calls[0].Method != "conv.open" || calls[0].Str("harness") != "agy" {
 		t.Fatalf("NewChat calls: %+v", calls)
 	}
-	if h.Chat().Harness() != "agy" {
-		t.Fatalf("Chat.Harness = %q", h.Chat().Harness())
+	if h.Conv(convID).Harness() != "agy" {
+		t.Fatalf("Chat.Harness = %q", h.Conv(convID).Harness())
 	}
 }
 
 // 未开始的新对话允许切工具（conv.harness）；已有会话按会话的 Harness 打开且不可再切。
 func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	f := newChatFixture(t)
-	f.hub.NewChat()
+	convID := f.hub.NewChat()
 	f.take()
-	if !f.hub.Chat().Conv.CanSwitchHarness() || f.state.Harness != "claude" {
+	if !f.hub.Conv(convID).Conv.CanSwitchHarness() || f.state.Harness != "claude" {
 		t.Fatalf("initial state: %+v", f.state)
 	}
 	f.link().Took()
@@ -62,8 +62,8 @@ func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	if len(calls) != 1 || calls[0].Method != "conv.harness" || calls[0].Str("value") != "agy" {
 		t.Fatalf("SetHarness calls: %+v", calls)
 	}
-	if f.hub.Chat().Harness() != "agy" {
-		t.Fatalf("Harness after switch = %q", f.hub.Chat().Harness())
+	if f.hub.Conv(convID).Harness() != "agy" {
+		t.Fatalf("Harness after switch = %q", f.hub.Conv(convID).Harness())
 	}
 
 	f.hub.OpenSession(hostlink.Session{ID: "s-agy", File: "/home/box/.gemini/antigravity/s-agy.pb", Cwd: "/w", Harness: "agy", Backend: f.id})

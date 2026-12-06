@@ -7,7 +7,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
-	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -96,20 +95,12 @@ func init() {
 		}
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Watch(ctx, target, p.On) }, nil
 	})
-	reading("taskoutput", func(c *Core, p taskParams) (any, error) {
-		conv, err := c.conv()
-		if err != nil {
-			return nil, err
-		}
+	convReading("taskoutput", func(_ *Core, conv *chat.Conversation, p taskParams) (any, error) {
 		out, got := conv.TaskOutput(p.Task)
 		return TaskOutput{Got: got, Text: strings.TrimRight(tasks.PlainTerminalText(out.Text), " \t\r\n"), TotalBytes: out.TotalBytes,
 			Truncated: out.Truncated, Error: out.ErrorIn(i18n.Locale())}, nil
 	})
-	reading("subagent", func(c *Core, p agentParams) (any, error) {
-		conv, err := c.conv()
-		if err != nil {
-			return nil, err
-		}
+	convReading("subagent", func(c *Core, conv *chat.Conversation, p agentParams) (any, error) {
 		s, watched := conv.Subagent(p.ToolUseID)
 		list := s.Items
 		if list == nil {
@@ -122,12 +113,4 @@ func init() {
 		return SubagentPage{Subagent: s, Items: said(list, i18n.Locale()), Rev: s.Rev, Watched: watched,
 			SwarmStatusText: chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), ModelName: modelName}, nil
 	})
-}
-
-// conv 是聊天页里的对话。
-func (c *Core) conv() (*chat.Conversation, error) {
-	if ch := c.hub.Chat(); ch != nil && ch.Conv != nil {
-		return ch.Conv, nil
-	}
-	return nil, locales.Err(locales.MobileChatNotOpen)
 }

@@ -20,6 +20,7 @@ type (
 		Member string `json:"member,omitempty"`
 	}
 	swarmEarlierParams struct {
+		ConvID string `json:"conv_id,omitempty"`
 		// BeforeSeq 取严格早于该序号的帖子；<=0 时自动取当前已加载最早帖子的序号。
 		BeforeSeq int `json:"before_seq,omitempty"`
 		// Limit 单次拉取条数，<=0 时取核心默认 200（上限 500）。
@@ -118,21 +119,13 @@ type SwarmEarlierReply struct {
 }
 
 func init() {
-	reading("swarm", func(c *Core, p swarmParams) (any, error) {
-		conv, err := c.conv()
-		if err != nil {
-			return nil, err
-		}
+	convReading("swarm", func(c *Core, conv *chat.Conversation, p swarmParams) (any, error) {
 		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale(), c.convModelLists(conv)...), nil
 	})
 	blocking("swarm.earlier", func(c *Core, p swarmEarlierParams) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
-		defer cancel()
-		return handleSwarmEarlier(ctx, conv, p, c.convModelListsBlocking(conv)...)
+		return c.runConvBlocking(p.ConvID, chatOpTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			return handleSwarmEarlier(ctx, conv, p, c.convModelListsBlocking(conv)...)
+		})
 	})
 }
 

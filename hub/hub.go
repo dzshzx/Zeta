@@ -14,7 +14,6 @@ import (
 	"log"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -89,7 +88,7 @@ type Hub struct {
 	search   search                                  // 侧栏的搜索（search.go）
 	view     view                                    // 侧栏的分组和归档，算好的（Groups）
 
-	chat        *Chat                     // 聊天窗格里的对话
+	convs       *convTable                // 唯一的活跃对话注册表（convtable.go）
 	conns       map[string]*chatConn      // 各台给对话用的 serve 连接
 	bulks       map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
 	remotes     map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
@@ -98,18 +97,13 @@ type Hub struct {
 	modelSeq    uint64                    // 模型来源唯一键序号
 	alerted     func(Alert)               // 收提醒的（notify.go）
 
-	phoneCfg        chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
-	onConvEvent     func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
-	hasEventHandler atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
-	trackRunning    bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
-	away            atomic.Bool                   // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
-	bgWatching      bool                          // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
-	bg              map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
-	opening         []*openingConv                // 正在进行 conv.open 的在途请求（open.go）
-	forking         []*forkingConv                // 正在进行 conv.fork 的在途请求（fork.go）
-	metaMu          sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
-	convs           map[*chat.Conversation]*convMeta
-	convSeq         uint64 // 已发出的 ConvID 个数，metaMu 保护
+	phoneCfg        chat.OpenOptions // 新开对话默认的手机工具与 MCP 配置（events.go）
+	phoneGen        uint64           // phoneCfg 变更代次，供打开中对话在就绪时补齐配置（主线程读写）
+	onConvEvent     func(ConvEvent)  // 全部活跃对话的结构化事件回调（events.go）
+	hasEventHandler atomic.Bool      // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
+	trackRunning    bool             // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
+	away            atomic.Bool      // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
+	bgWatching      bool             // 是否有悬浮胶囊/数字助理正在后台观看对话（away.go，主线程读写）
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
@@ -128,7 +122,7 @@ func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 		modelLists: map[modelKey]*ModelSource{},
 		activity:   map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
 		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle,
-		bg: map[string]*BackgroundSession{}, convs: map[*chat.Conversation]*convMeta{}}
+		convs: newConvTable()}
 }
 
 func safeWrap(where string, sched func(func())) func(func()) {
@@ -462,8 +456,8 @@ func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
 	if s, ok := h.search.extra[Key(hostlink.Session{Backend: backend, ID: id})]; ok {
 		return s, true
 	}
-	if c := h.chat; c != nil && c.Backend == backend && c.Session.ID == id {
-		return c.Session, true
+	if e := h.convs.findByIdentity(backend, id, "", true); e != nil {
+		return e.session, true
 	}
 	return hostlink.Session{}, false
 }
@@ -727,10 +721,7 @@ func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	h.unwatch(id)
 	h.ForgetModels(id)
 	h.Refresh()
-	if c := h.chat; c != nil && c.Backend == id {
-		h.closeChatWithReason("host_removed")
-	}
-	h.closeBackgroundForBackend(id, "host_removed")
+	h.closeBackendConvs(id, "host_removed")
 	var dropDebian []string
 	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
 		dropDebian = append(dropDebian, removed.Target)

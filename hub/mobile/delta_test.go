@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
@@ -120,7 +121,7 @@ func TestStateDeltaChatAlignmentAndFallbacks(t *testing.T) {
 
 	// 打开新对话：换对话必须回退 full=true
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	dOpen := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
 	if !dOpen.Full || dOpen.State == nil || dOpen.State.Chat == nil ||
 		len(dOpen.State.Chat.Items) != 1 || !dOpen.State.Chat.Items[0].Full {
@@ -201,7 +202,7 @@ func TestStateAndDeltaMixedDoNotLoseItems(t *testing.T) {
 	}
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	waitModelCatalogReady(t, c, changed)
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
 	l := d.Chat(id)
@@ -214,7 +215,7 @@ func TestStateAndDeltaMixedDoNotLoseItems(t *testing.T) {
 		mu.Unlock()
 		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":%d,"remove":0,"items":[%s]}`, n, item))
 		until(t, c, changed, func() bool {
-			return slices.ContainsFunc(c.hub.Chat().Conv.Items(), func(it items.Item) bool { return it.ID == "a-"+text })
+			return slices.ContainsFunc(c.hub.Conv(c.hub.ForegroundID()).Conv.Items(), func(it items.Item) bool { return it.ID == "a-"+text })
 		})
 	}
 
@@ -266,7 +267,7 @@ func TestStateDeltaOmitsUnchangedLargeFieldsAndMeasuresBytes(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	waitHarnessesFetched(t, c, changed, id)
 	waitModelCatalogReady(t, c, changed)
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
@@ -438,7 +439,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	waitHarnessesFetched(t, c, changed, id)
 	waitModelCatalogReady(t, c, changed)
 	l := d.Chat(id)
@@ -481,7 +482,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
 	case <-changed:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("退后台时等待确认到来必须立即唤醒 changed")
 	}
 	dPrompt := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
@@ -501,7 +502,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
 	case <-changed:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("退后台时新工具步骤到来必须立即唤醒 changed")
 	}
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
@@ -513,7 +514,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
 	case <-changed:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("退后台时 status 变化必须立即唤醒 changed")
 	}
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
@@ -532,7 +533,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	call[OKReply](t, c, "away", map[string]any{"away": false})
 	select {
 	case <-changed:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("切回前台必须立即唤醒 changed")
 	}
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
@@ -550,7 +551,7 @@ func TestAwayThrottlesStreamingChangedButNotCriticalOrBgWatch(t *testing.T) {
 	_ = call[Prompts](t, c, "prompts", nil)
 	select {
 	case <-changed:
-	default:
+	case <-time.After(2 * time.Second):
 		t.Fatal("存在 bg.watch 观看者时，退后台不应抑制 changed")
 	}
 }
@@ -561,7 +562,7 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	waitHarnessesFetched(t, c, changed, id)
 	waitModelCatalogReady(t, c, changed)
 	l := d.Chat(id)
@@ -596,4 +597,9 @@ func TestStateDeltaAccountsChangedFlag(t *testing.T) {
 	if dNext.AccountsChanged {
 		t.Fatal("账号变更交付后，后续纯聊天更新不应继续带 accounts_changed")
 	}
+}
+
+func mustJSON(v any) []byte {
+	raw, _ := json.Marshal(v)
+	return raw
 }

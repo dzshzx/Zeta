@@ -334,7 +334,7 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	f.click(t, "使用此目录")
 	f.tt.Frame()
 	f.notSee(t, "Claude Code 无法启动：「box」上不存在目录 /home/box。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
-	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != nil {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != nil {
 		t.Fatalf("换目录后：%+v", c)
 	}
 	if open := f.sent("conv.open"); len(open) == 0 || !strings.Contains(open[len(open)-1], `"cwd":"/srv/work"`) {
@@ -371,7 +371,7 @@ func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
 	f.see(t, "无法浏览时仍可直接输入路径")
 	f.click(t, "使用此目录")
 	f.tt.Frame()
-	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/offline" {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.Cwd != "/srv/offline" {
 		t.Fatalf("连不上时新对话应照常在目标目录打开：%+v", c)
 	}
 }

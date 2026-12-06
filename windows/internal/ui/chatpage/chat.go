@@ -27,8 +27,9 @@ import (
 // chatPane 是聊天窗格的界面状态：跟着中枢的一个对话（src），换了对话就换一个新的。对话的状态和条目每一帧开头从
 // 协议层 Take 下来（主线程上），条目的变化依次套给聊天列表。
 type chatPane struct {
-	src   *hub.Chat
-	list  *chatview.Chat
+	convID string
+	src    *hub.Chat
+	list   *chatview.Chat
 	state chat.State
 	// harness 是第一次看到这份对话状态时那台设备的工具模型清单；还是它时才拿对话报的清单去更新。
 	harness *hub.ModelHarness
@@ -89,19 +90,19 @@ type chatPane struct {
 func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge int) ([]byte, error), loadLinked func(url string) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage, list.LoadMarkdownImage = loadImage, loadLinked
-	return &chatPane{src: c, list: list}
+	return &chatPane{convID: c.ConvID, src: c, list: list}
 }
 
 // Sync 在每一帧开头跟上中枢的对话：换了对话换一个新的窗格（开着的看大图一起关上）；取走协议层的变化，套给聊天列表；
 // 一轮结束而窗口不在前台时发通知；有撤回放回输入框的消息时取过来。
 func (a *Page) Sync() {
-	c := a.hub.Chat()
+	c := a.hub.Conv(a.hub.ForegroundID())
 	if c == nil {
 		a.leaveDraft(a.pane)
 		a.pane, a.viewer = nil, nil
 		return
 	}
-	if a.pane == nil || a.pane.src != c {
+	if a.pane == nil || a.pane.convID != c.ConvID {
 		a.leaveDraft(a.pane)
 		p := newChatPane(c, a.hub.ImageLoader(c.Backend), a.hub.LinkedImageLoader(c.Backend))
 		p.list.Now = a.now
@@ -116,6 +117,8 @@ func (a *Page) Sync() {
 		a.messageCallbacks(p)
 		a.pane, a.viewer = p, nil
 		a.enterDraft(p)
+	} else {
+		a.pane.src = c
 	}
 	p := a.pane
 	if c.Conv == nil {
@@ -149,7 +152,7 @@ func (a *Page) Sync() {
 	// 同一条只取一次：取走以后核心推来 recalled 为空之前，这一条还挂在状态里
 	if r := u.State.Recalled; r != nil && !p.taking && r.UUID != p.took {
 		p.taking, p.took = true, r.UUID
-		a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+		a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 			m, err := conv.TakeRecalled(ctx)
 			return func() {
 				p.taking = false
@@ -171,6 +174,19 @@ func (p *chatPane) recall(text string) {
 
 func (p *chatPane) fail(err error) { p.failed = err }
 
+// runOnPane 在后台对窗格 p 持有的 convID 执行 do，出错时在确认 convID 仍有效后把原因交给 failed。
+func (a *Page) runOnPane(p *chatPane, do func(ctx context.Context, conv *chat.Conversation) error, failed func(error)) {
+	if p == nil {
+		return
+	}
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
+		if err := do(ctx, conv); err != nil && failed != nil {
+			return func() { failed(err) }
+		}
+		return nil
+	})
+}
+
 // act 在后台对对话做一件事；没成时原因显示在输入栏上方。
 func (a *Page) act(do func(ctx context.Context, conv *chat.Conversation) error) {
 	p := a.pane
@@ -178,7 +194,7 @@ func (a *Page) act(do func(ctx context.Context, conv *chat.Conversation) error) 
 		return
 	}
 	p.failed = nil
-	a.hub.RunChat(do, p.fail)
+	a.runOnPane(p, do, p.fail)
 }
 
 // chatTitle 是对话的标题：核心报的，接着旧会话时是侧栏上那个，新对话是「新对话」。
@@ -412,7 +428,7 @@ func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	if why := clientlocales.ErrorText(p.src.CwdProblem); why != "" {
 		widget.Notice(c, locales.ChatCwdProblem(a.harness(p).Names.Title, why), widget.Failure)
 	}
-	if why := a.hub.ChatLinkProblem(); why != "" && p.src.Conv != nil {
+	if why := a.hub.ConvLinkProblem(p.convID); why != "" && p.src.Conv != nil {
 		widget.Notice(c, locales.ChatReconnecting(why), widget.Caution)
 	}
 	if p.failed != nil {
@@ -561,7 +577,7 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 		return false
 	}
 	p.earlier.asked, p.earlier.failed = true, nil
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		err := conv.LoadEarlier(ctx, rest)
 		return func() {
 			p.earlier.asked = false

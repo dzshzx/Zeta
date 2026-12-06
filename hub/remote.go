@@ -208,20 +208,21 @@ func (h *Hub) options(backend, harness string) coreapi.Options {
 	return chat.MergeOptions(o, h.phoneCfg)
 }
 
-// ApplyOptions 把设备 backend 改过的自动标题、自动压缩交给开着的对话（conv.options），下次起进程时生效。离开设备页时调。
+// ApplyOptions 扫单表把设备 backend 改过的自动标题、自动压缩交给该设备上所有已打开的对话（conv.options），下次起进程时生效。离开设备页时调。
 func (h *Hub) ApplyOptions(backend string) {
-	c := h.chat
-	if c == nil || c.Backend != backend {
-		return
+	for _, e := range h.convs.forBackend(backend) {
+		if e.conv == nil {
+			continue
+		}
+		o := h.options(backend, e.conv.State().Harness)
+		h.RunOnConv(context.Background(), e.id, func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.SetOptions(ctx, o)
+		}, func(err error) {
+			if err != nil {
+				log.Printf("zeta: 对话的设置没改成：%v", err)
+			}
+		})
 	}
-	harness := ""
-	if c.Conv != nil {
-		harness = c.Conv.State().Harness
-	}
-	o := h.options(backend, harness)
-	h.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetOptions(ctx, o) }, func(err error) {
-		log.Printf("zeta: 对话的设置没改成：%v", err)
-	})
 }
 
 // Settings 是设置（外观、更新这些不归中枢管的项，界面直接读写）。

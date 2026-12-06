@@ -7,9 +7,9 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
@@ -26,7 +26,7 @@ type (
 	OKReply struct {
 		OK bool `json:"ok"`
 	}
-	// OpenReply 是 open、new、fork 的应答：立即带回预分配或已有的 conv_id，不阻塞等待远端 conv.open/conv.fork 完成。
+	// OpenReply 是 open、new、fork 的应答：携带稳定 conv_id。
 	OpenReply struct {
 		OK     bool   `json:"ok"`
 		ConvID string `json:"conv_id,omitempty"`
@@ -51,17 +51,18 @@ func RegisteredMethods() []string {
 //
 // 三种跑法：
 //   - onLoop：在核心 goroutine 上跑（读写中枢都在这里），很快返回。
-//   - inChat：对聊天页里的对话做的事，在后台做，没成的原因放进下一次 state 的 chat.failed。
+//   - inChat：按 conv_id（空则解析为 foregroundID）等待对话就绪并执行，等待真实结果直接回传错误。
 //   - blocking：在调用方的线程上跑，可以等网络（Swift 在后台线程上调）；要碰中枢时自己 c.Do。
 var routes = map[string]route{}
 
-// convDo 是 inChat 的方法算出来、要对聊天页里的对话做的事。
+// convDo 是 inChat 的方法算出来、要对目标活跃对话做的事。
 type convDo = func(ctx context.Context, conv *chat.Conversation) error
 
 type route struct {
 	loop     func(c *Core, raw json.RawMessage) (any, error)
 	chat     func(raw json.RawMessage) (convDo, error)
 	blocking func(c *Core, raw json.RawMessage) (any, error)
+	deliver  func(c *Core, raw json.RawMessage, deliver func(any, error))
 	quiet    bool // 只读：跑完不算有变化（见 job.quiet）
 }
 
@@ -91,8 +92,8 @@ func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 	routes[name] = r
 }
 
-// inChat 登记一个对聊天页里的对话做的事：f 由参数算出要做的事，返回 nil 是什么都不做（比如空消息）。
-// 参数带 conv_id 时改对那个编号的活跃对话做（不在聊天页上的对话用它，聊天窗格不换），出错直接交回调用方。
+// inChat 登记一个按 conv_id（空解析为 foregroundID）定位活跃对话的操作：
+// 共享 30s 预算覆盖 WaitReady + 执行，并在 Hub 主循环内与超时严格原子互斥，执行结果与错误直接回传调用方。
 func inChat[P any](name string, f func(p P) (convDo, error)) {
 	register(name, route{chat: func(raw json.RawMessage) (convDo, error) {
 		p, err := decode[P](raw)
@@ -103,7 +104,7 @@ func inChat[P any](name string, f func(p P) (convDo, error)) {
 	}})
 }
 
-// convIDOf 取 inChat 方法参数里的 conv_id；没有或解不出时为空。
+// convIDOf 取路由参数里的 conv_id；没有或解不出时为空（由中枢解析为 foregroundID）。
 func convIDOf(raw json.RawMessage) string {
 	var ref struct {
 		ConvID string `json:"conv_id"`
@@ -125,17 +126,43 @@ func blocking[P any](name string, f func(c *Core, p P) (any, error)) {
 	}})
 }
 
-// convBlocking 登记一个对聊天页里打开成的对话做的请求：在调用方线程上等结果，最多 timeout。
+// blockingDeliver 同 blocking，但将 deliver 交给实现方（可在核心 goroutine 上于 changed 推送前同步写出应答）。
+func blockingDeliver[P any](name string, f func(c *Core, p P, deliver func(any, error))) {
+	register(name, route{deliver: func(c *Core, raw json.RawMessage, deliver func(any, error)) {
+		p, err := decode[P](raw)
+		if err != nil {
+			deliver(nil, err)
+			return
+		}
+		f(c, p, deliver)
+	}})
+}
+
+// convBlocking 登记一个按 conv_id（空解析为 foregroundID）等待活跃对话就绪并执行的阻塞请求：
+// 共享 timeout 覆盖 WaitReady + 执行，在 Hub 主循环内与超时严格原子互斥。
 func convBlocking[P any](name string, timeout time.Duration, f func(ctx context.Context, conv *chat.Conversation, p P) (any, error)) {
-	blocking(name, func(c *Core, p P) (any, error) {
-		conv, err := c.chatConv()
+	register(name, route{blocking: func(c *Core, raw json.RawMessage) (any, error) {
+		p, err := decode[P](raw)
 		if err != nil {
 			return nil, err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		defer cancel()
-		return f(ctx, conv, p)
-	})
+		return c.runConvBlocking(convIDOf(raw), timeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			return f(ctx, conv, p)
+		})
+	}})
+}
+
+// convReading 登记一个按 conv_id（空解析为 foregroundID）等待活跃对话就绪并只读查询的路由（quiet，不触发 changed）。
+func convReading[P any](name string, f func(c *Core, conv *chat.Conversation, p P) (any, error)) {
+	register(name, route{blocking: func(c *Core, raw json.RawMessage) (any, error) {
+		p, err := decode[P](raw)
+		if err != nil {
+			return nil, err
+		}
+		return c.runConvSync(convIDOf(raw), chat.OpenTimeout, true, func(conv *chat.Conversation) (any, error) {
+			return f(c, conv, p)
+		})
+	}})
 }
 
 func decode[P any](raw json.RawMessage) (P, error) {
@@ -150,11 +177,15 @@ func decode[P any](raw json.RawMessage) (P, error) {
 type none struct{}
 
 // dispatchWith 按方法表跑 method，并在完成时把 (result, err) 交给 deliver。
-// 对 onLoop/reading 及已就绪的 inChat 方法，deliver 在核心 goroutine 上当场调用，严格早于本批结束的 changed 通知和后续推送。
+// 对 onLoop/reading 方法，deliver 在核心 goroutine 上当场调用，严格早于本批结束的 changed 通知和后续推送。
 func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any, error)) {
 	r, found := routes[method]
 	if !found {
 		deliver(nil, fmt.Errorf("%w: %s", errUnknown, method))
+		return
+	}
+	if r.deliver != nil {
+		r.deliver(c, raw, deliver)
 		return
 	}
 	if r.blocking != nil {
@@ -168,12 +199,13 @@ func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any
 			deliver(ok, err)
 			return
 		}
-		if id := convIDOf(raw); id != "" {
-			_, err := c.await(func(done func(error)) { c.hub.RunOnConv(id, do, done) })
-			deliver(ok, err)
-			return
-		}
-		c.runChatRoute(do, deliver)
+		res, rerr := c.runConvBlocking(convIDOf(raw), chat.OpenTimeout, false, nil, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			if err := do(ctx, conv); err != nil {
+				return nil, err
+			}
+			return ok, nil
+		})
+		deliver(res, rerr)
 		return
 	}
 	ran := false
@@ -190,106 +222,133 @@ func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any
 	}
 }
 
-type chatReadyResult struct {
-	conv *chat.Conversation
-	err  error
+type convCallResult struct {
+	res any
+	err error
 }
 
-// awaitChatReady 在核心 goroutine 上等待当前聊天窗格对话就绪（正在打开或分支时在调用方线程上等至 OpenTimeout）。
-// 若当场就绪（或已出错），onSync 在核心 goroutine 上同步调用；handled 为真表示已由 onSync 交付结果。
-func (c *Core) awaitChatReady(
+// runConvBlocking 在共享 timeout 预算内按 convID（空解析为 ForegroundID）等待对话就绪并在后台执行 do。
+// WaitReady 的超时/取消与启动执行 do(ctx, conv) 在 Hub 主循环内严格原子互斥，绝不在超时后晚发。
+// onLoopSetup（可选）在进入 WaitReady 之前于核心主循环同步执行（例如 chat.send 携带 unattended 时标记 keepAlive）。
+func (c *Core) runConvBlocking(
+	convID string,
+	timeout time.Duration,
 	quiet bool,
-	onLoopReady func(conv *chat.Conversation) error,
-	onSync func(conv *chat.Conversation, err error),
-	closedErr error,
-) (*chat.Conversation, error, bool) {
-	ch := make(chan chatReadyResult, 1)
+	onLoopSetup func(resolvedID string),
+	do func(ctx context.Context, conv *chat.Conversation) (any, error),
+) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	resCh := make(chan convCallResult, 1)
+	sendRes := func(res any, err error) {
+		select {
+		case resCh <- convCallResult{res: res, err: err}:
+		default:
+		}
+	}
+
 	started := false
-	syncDone := false
-	var timedOut atomic.Bool
 	panicked := c.wait(func() {
 		started = true
-		c.hub.WaitChatReady(func(conv *chat.Conversation, err error) {
-			if timedOut.Load() {
+		resolvedID := convID
+		if resolvedID == "" {
+			resolvedID = c.hub.ForegroundID()
+		}
+		if onLoopSetup != nil && resolvedID != "" {
+			onLoopSetup(resolvedID)
+		}
+		c.hub.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
+			if err != nil {
+				sendRes(nil, err)
 				return
 			}
-			if err == nil && conv != nil && onLoopReady != nil {
-				err = onLoopReady(conv)
+			if ctx.Err() != nil {
+				sendRes(nil, ctx.Err())
+				return
 			}
-			select {
-			case ch <- chatReadyResult{conv: conv, err: err}:
-			default:
-			}
+			sshlink.Go("mobile.conv", func() {
+				res, rerr := do(ctx, conv)
+				sendRes(res, rerr)
+			})
 		})
-		if onSync != nil {
-			select {
-			case r := <-ch:
-				syncDone = true
-				onSync(r.conv, r.err)
-			default:
-			}
-		}
 	}, quiet)
 	if panicked != nil {
-		return nil, fmt.Errorf("internal panic: %v", panicked), false
+		return nil, fmt.Errorf("internal panic: %v", panicked)
 	}
 	if !started {
-		return nil, closedErr, false
+		return nil, errClosed
 	}
-	if syncDone {
-		return nil, nil, true
-	}
-	timer := time.NewTimer(chat.OpenTimeout)
-	defer timer.Stop()
+
 	select {
-	case r := <-ch:
-		return r.conv, r.err, false
+	case r := <-resCh:
+		return r.res, r.err
 	case <-c.loopDone:
 		select {
-		case r := <-ch:
-			return r.conv, r.err, false
+		case r := <-resCh:
+			return r.res, r.err
 		default:
-			return nil, closedErr, false
-		}
-	case <-timer.C:
-		timedOut.Store(true)
-		select {
-		case r := <-ch:
-			return r.conv, r.err, false
-		default:
-			return nil, locales.Err(locales.MobileChatNotOpen), false
+			return nil, errClosed
 		}
 	}
 }
 
-func (c *Core) runChatRoute(do convDo, deliver func(any, error)) {
-	_, err, handled := c.awaitChatReady(
-		false,
-		func(conv *chat.Conversation) error {
-			if cur := c.hub.Chat(); cur != nil && cur.Conv == conv {
-				c.problem = ""
-				c.hub.RunChat(do, func(err error) { c.problem = locales.ErrorText(err) })
-				return nil
-			}
-			return locales.Err(locales.MobileChatNotOpen)
-		},
-		func(_ *chat.Conversation, err error) {
+// runConvSync 按 convID（空解析为 ForegroundID）等待对话就绪后，在核心主循环同步执行 read（用于只读快照读取）。
+func (c *Core) runConvSync(
+	convID string,
+	timeout time.Duration,
+	quiet bool,
+	read func(conv *chat.Conversation) (any, error),
+) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	resCh := make(chan convCallResult, 1)
+	sendRes := func(res any, err error) {
+		select {
+		case resCh <- convCallResult{res: res, err: err}:
+		default:
+		}
+	}
+
+	started := false
+	panicked := c.wait(func() {
+		started = true
+		resolvedID := convID
+		if resolvedID == "" {
+			resolvedID = c.hub.ForegroundID()
+		}
+		c.hub.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
 			if err != nil {
-				deliver(nil, err)
-			} else {
-				deliver(ok, nil)
+				sendRes(nil, err)
+				return
 			}
-		},
-		nil,
-	)
-	if handled {
-		return
+			if ctx.Err() != nil {
+				sendRes(nil, ctx.Err())
+				return
+			}
+			res, rerr := read(conv)
+			sendRes(res, rerr)
+		})
+	}, quiet)
+	if panicked != nil {
+		return nil, fmt.Errorf("internal panic: %v", panicked)
 	}
-	if err != nil {
-		deliver(nil, err)
-		return
+	if !started {
+		return nil, errClosed
 	}
-	deliver(ok, nil)
+
+	select {
+	case r := <-resCh:
+		return r.res, r.err
+	case <-c.loopDone:
+		select {
+		case r := <-resCh:
+			return r.res, r.err
+		default:
+			return nil, errClosed
+		}
+	}
 }
 
 // 转给一台设备核心的方法（docs/core.md 的 config.*、diag.*、system.*、storage.*、images.* 及只读的 sessions.image、sessions.export、conv.image）：

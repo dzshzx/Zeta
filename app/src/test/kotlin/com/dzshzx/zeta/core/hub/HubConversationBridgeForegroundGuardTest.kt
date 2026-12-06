@@ -100,7 +100,16 @@ class HubConversationBridgeForegroundGuardTest {
 
         bridge.openSession(other, "local", "s-other", null, "/workspace", "别的对话", Harnesses.CLAUDE)
         bridge.startNew(other, "local", "/workspace", Harnesses.CLAUDE)
-        bridge.fork(other, "turn-1")
+        val child =
+            Conversation(
+                hub = hub,
+                cwd = "/workspace",
+                sessionId = null,
+                title = "",
+                backend = "local",
+                harness = Harnesses.CLAUDE,
+            )
+        bridge.fork(other, child, "turn-1")
         bridge.flush()
 
         val calls = recordedCallNames()
@@ -204,6 +213,199 @@ class HubConversationBridgeForegroundGuardTest {
         bridge.flush()
         assertNull(bridge.convIdOf(conv))
         assertEquals(listOf("chat.end", "close"), recordedCalls().drop(beforeEnd).map { it.call })
+    }
+
+    @Test
+    fun slowSendDoesNotBlockUrgentInterruptAnswerOrOtherConvSend() {
+        val sendGate = File(tempDir, "send-gate")
+        val slowEntered = File(tempDir, "slow-entered")
+        val otherSendDone = File(tempDir, "other-send-done")
+        val urgentDone = File(tempDir, "urgent-done")
+        val gatedLog = File(tempDir, "gated-rpc.jsonl")
+        val gatedScript =
+            File(tempDir, "gated-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    fg=0
+                    bg=0
+                    while IFS= read -r line; do
+                      printf '%s\n' "${'$'}line" >> "${gatedLog.path}"
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"state.snapshot"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","chat":null,"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""},"background":[]}}' ;;
+                        *'"call":"open"'*|*'"call":"new"'*)
+                          fg=$((fg + 1))
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fg-'${'$'}fg'"}}' ;;
+                        *'"call":"bg.open_and_send"'*)
+                          bg=$((bg + 1))
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-bg-'${'$'}bg'","backend":"local","cwd":"/workspace","session":"","harness":"claude"}}' ;;
+                        *'"call":"chat.send"'*'"text":"slow-a"'*)
+                          (
+                            : > "${slowEntered.path}"
+                            while [ ! -f "${sendGate.path}" ]; do sleep 0.02; done
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          ) & ;;
+                        *'"call":"chat.send"'*'"text":"fast-b"'*)
+                          : > "${otherSendDone.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"interrupt"'*)
+                          : > "${urgentDone.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"fork"'*'"last":"fail-turn"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"error":"fork rejected"}' ;;
+                        *'"call":"fork"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fork-1"}}' ;;
+                        *)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+
+        val gHubDir = File(tempDir, "gated-hub-dir").apply { mkdirs() }
+        val gAssets = fakeHubAssets(tempDir, "conv-gated")
+        val gKey = SshKey.generate("zeta-conv-gated")
+        val gHub =
+            ConversationHub(
+                context = app,
+                keyFactory = { gKey },
+                keyStore = MemorySshKeyStore(),
+                attachHubBridges = false,
+            )
+        val gClient =
+            ZetaHubClient(
+                ownKey = { gKey },
+                keyStore = MemorySshKeyStore(),
+                initConfig = {
+                    HubInitConfig(
+                        dir = gHubDir.path,
+                        device = "Pixel-Gated",
+                        lang = "zh-Hans",
+                        assetsDir = gAssets.path,
+                        timeZone = "UTC",
+                        trackRunning = false,
+                    )
+                },
+                program = { gatedScript },
+            )
+        val gBridge = HubConversationBridge(gHub, { gClient })
+        gHub.attachConversationBridge(gBridge)
+        try {
+            val convA = gHub.current
+            gBridge.openSession(convA, "local", "s-a", null, "/workspace", "A", Harnesses.CLAUDE)
+            val convB =
+                Conversation(
+                    hub = gHub,
+                    cwd = "/workspace",
+                    sessionId = "s-b",
+                    title = "B",
+                    backend = "local",
+                    harness = Harnesses.CLAUDE,
+                )
+            gHub.park(convB)
+            gBridge.openBackgroundAndSend(
+                convB,
+                HubBackgroundSendSpec(backend = "local", sessionId = "s-b"),
+            ) { _, _ ->
+            }
+            gBridge.flush()
+
+            // 启动 A 会话慢 chat.send（阻塞在 sendGate）
+            val slowDone = java.util.concurrent.CountDownLatch(1)
+            gBridge.send(convA, "slow-a", emptyList(), emptyList(), { slowDone.countDown() }) {
+                slowDone.countDown()
+            }
+            val deadline = System.currentTimeMillis() + 5_000L
+            while (!slowEntered.isFile && System.currentTimeMillis() < deadline) {
+                Thread.sleep(10)
+            }
+            assertTrue("慢 send 应已到达中枢", slowEntered.isFile)
+
+            // 慢 send 阻塞期间：B 会话发消息、A 会话紧急 interrupt 与 answer 均应立即完成
+            val fastBDone = java.util.concurrent.CountDownLatch(1)
+            gBridge.sendBackground(convB, "fast-b", null, null, null) { fastBDone.countDown() }
+            gBridge.interrupt(convA)
+            gBridge.answer(convA, "req-1", com.dzshzx.zeta.core.PermissionReply.Allow)
+
+            val concurrentDeadline = System.currentTimeMillis() + 3_000L
+            while (
+                (fastBDone.count > 0 || !urgentDone.isFile) &&
+                    System.currentTimeMillis() < concurrentDeadline
+            ) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                Thread.sleep(10)
+            }
+            assertTrue("跨会话写通道被 A 的慢 send 阻塞", fastBDone.count == 0L)
+            assertTrue("紧急 interrupt 被 A 的慢 send 阻塞", urgentDone.isFile)
+            assertTrue("B 会话 chat.send 应已送达", otherSendDone.isFile)
+
+            // 放行慢 send 并验证 fork 失败不切 current、成功才切
+            sendGate.writeText("go")
+            val releaseDeadline = System.currentTimeMillis() + 3_000L
+            while (slowDone.count > 0 && System.currentTimeMillis() < releaseDeadline) {
+                org.robolectric.shadows.ShadowLooper.idleMainLooper()
+                Thread.sleep(10)
+            }
+            assertTrue("放行后慢 send 应完成", slowDone.count == 0L)
+
+            val failChild =
+                Conversation(
+                    hub = gHub,
+                    cwd = "/workspace",
+                    sessionId = null,
+                    title = "",
+                    backend = "local",
+                    harness = Harnesses.CLAUDE,
+                )
+            var forkErr: String? = null
+            var forkedCount = 0
+            gBridge.fork(
+                source = convA,
+                child = failChild,
+                last = "fail-turn",
+                onForked = { forkedCount++ },
+                onFailed = { forkErr = it },
+            )
+            gBridge.flush()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            assertEquals(0, forkedCount)
+            assertTrue("fork 失败应回传错误：$forkErr", forkErr?.contains("fork rejected") == true)
+            assertNull("fork 失败不应登记 child", gBridge.convIdOf(failChild))
+            assertSame("fork 失败不应切走 current", convA, gHub.current)
+
+            val okChild =
+                Conversation(
+                    hub = gHub,
+                    cwd = "/workspace",
+                    sessionId = null,
+                    title = "",
+                    backend = "local",
+                    harness = Harnesses.CLAUDE,
+                )
+            gBridge.fork(
+                source = convA,
+                child = okChild,
+                last = "ok-turn",
+                onForked = { forkedCount++ },
+                onFailed = { forkErr = "unexpected: $it" },
+            )
+            gBridge.flush()
+            org.robolectric.shadows.ShadowLooper.idleMainLooper()
+            assertEquals(1, forkedCount)
+            assertEquals("c-fork-1", gBridge.convIdOf(okChild))
+        } finally {
+            runCatching { gBridge.close() }
+            runCatching { gClient.shutdown() }
+            runCatching { gHub.shutdownHub() }
+        }
     }
 
     private data class RecordedCall(val call: String, val convId: String?)

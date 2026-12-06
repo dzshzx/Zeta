@@ -280,7 +280,8 @@ func openAsyncChat(t *testing.T) (*asyncHub, *serveLikeLink, string) {
 	waitUntil(t, 3*time.Second, "initial chat open", func() bool {
 		var ok bool
 		ah.do(func() {
-			ok = ah.hub.Chat() != nil && ah.hub.Chat().Conv != nil && ah.hub.Chat().Conv.Take().Connected
+			c := ah.hub.Conv(ah.hub.ForegroundID())
+			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
 		})
 		return ok
 	})
@@ -329,8 +330,9 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 	waitUntil(t, 3*time.Second, "conversation reconnected after concurrent drops", func() bool {
 		var ok bool
 		ah.do(func() {
-			c := ah.hub.Chat()
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ChatLinkProblem() == ""
+			id := ah.hub.ForegroundID()
+			c := ah.hub.Conv(id)
+			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ConvLinkProblem(id) == ""
 		})
 		return ok
 	})
@@ -343,8 +345,9 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 	waitUntil(t, 3*time.Second, "conversation reconnected after rapid flapping", func() bool {
 		var ok bool
 		ah.do(func() {
-			c := ah.hub.Chat()
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ChatLinkProblem() == ""
+			id := ah.hub.ForegroundID()
+			c := ah.hub.Conv(id)
+			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ConvLinkProblem(id) == ""
 		})
 		return ok
 	})
@@ -372,7 +375,7 @@ func TestReconnectRetriesAfterTransientOpenFailure(t *testing.T) {
 	waitUntil(t, 3*time.Second, "conversation recovered after transient errors", func() bool {
 		var ok bool
 		ah.do(func() {
-			c := ah.hub.Chat()
+			c := ah.hub.Conv(ah.hub.ForegroundID())
 			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
 		})
 		return ok
@@ -409,7 +412,7 @@ func TestReconnectRecoversFromDuplicateNameAfterTimeout(t *testing.T) {
 	waitUntil(t, 3*time.Second, "conversation recovered after duplicate-name timeout", func() bool {
 		var ok bool
 		ah.do(func() {
-			c := ah.hub.Chat()
+			c := ah.hub.Conv(ah.hub.ForegroundID())
 			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
 		})
 		return ok

@@ -1409,8 +1409,18 @@ internal constructor(
                 fork = Conversation.Fork(source, turnItemId),
                 harness = source.harness,
             )
-        replaceCurrent(child)
-        conversationBridge?.fork(child, turnItemId)
+        val bridge = conversationBridge
+        if (bridge == null) {
+            replaceCurrent(child)
+            return
+        }
+        bridge.fork(
+            source = source,
+            child = child,
+            last = turnItemId,
+            onForked = { if (current === source) replaceCurrent(child) },
+            onFailed = { detail -> source.notice(detail) },
+        )
     }
 
     /**

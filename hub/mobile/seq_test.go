@@ -51,12 +51,12 @@ func TestUnifiedSeqAcrossChangedAndEventsDoesNotBreakDelta(t *testing.T) {
 	if !openRep.OK || openRep.ConvID == "" {
 		t.Fatalf("openRep = %+v", openRep)
 	}
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
 
 	l := d.Chat(id)
 	convName := ""
-	c.Do(func() { convName = c.hub.Chat().Conv.Name() })
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 	for _, line := range hubtest.Recorded("permission", convName) {
 		l.Push(line)
 	}
@@ -207,23 +207,51 @@ func TestOpenNewForkImmediateConvIDAndWaitChatReady(t *testing.T) {
 	}, "conv.open")
 	env.waitMethods(t, "conv.send", "conv.model", "conv.prepare", "conv.code_changes")
 
-	// 2. conv.fork 阻塞期间：fork 立即返回新 conv_id，chat.send 等待分支完成后再发往新对话
-	forkRep := call[OpenReply](t, env.c, "fork", map[string]string{"last": "a1"})
-	if !forkRep.OK || forkRep.ConvID == "" || forkRep.ConvID == newRep.ConvID {
-		t.Fatalf("forkRep = %+v (old=%q)", forkRep, newRep.ConvID)
+	// 2. conv.fork 阻塞等待远端成功后才切焦点并返回新 conv_id；期间原前景保持不变，无抢先占位
+	var origConvName string
+	env.c.Do(func() { origConvName = env.c.hub.Conv(env.c.hub.ForegroundID()).Conv.Name() })
+	type forkRes struct {
+		rep OpenReply
+		err string
 	}
-	assertOpeningConvID(t, env.c, forkRep.ConvID)
-	runInFlightAndRelease(t, env, env.releaseFork, [][2]string{
-		{"chat.send", `{"text":"after fork"}`},
-	}, "conv.fork")
+	forkCh := make(chan forkRes, 1)
+	go func() {
+		raw := env.c.Call("fork", []byte(`{"last":"a1"}`))
+		var fail struct{ Error string }
+		_ = json.Unmarshal(raw, &fail)
+		var rep OpenReply
+		_ = json.Unmarshal(raw, &rep)
+		forkCh <- forkRes{rep: rep, err: fail.Error}
+	}()
+	env.waitMethods(t, "conv.fork")
+	if st := call[State](t, env.c, "state", nil); st.Chat == nil || st.Chat.ConvID != newRep.ConvID || st.Chat.Opening {
+		t.Fatalf("while fork in flight, foreground must stay on original conv %q, got %+v", newRep.ConvID, st.Chat)
+	}
+	close(env.releaseFork)
+	fr := <-forkCh
+	if fr.err != "" || !fr.rep.OK || fr.rep.ConvID == "" || fr.rep.ConvID == newRep.ConvID {
+		t.Fatalf("forkRes = %+v (old=%q)", fr, newRep.ConvID)
+	}
+	call[OKReply](t, env.c, "chat.send", map[string]string{"text": "after fork"})
 	sendCall := env.waitMethods(t, "conv.send")["conv.send"]
 	var forkConvName string
-	env.c.Do(func() { forkConvName = env.c.hub.Chat().Conv.Name() })
-	if sendCall.Conv() != forkConvName {
-		t.Fatalf("send after fork went to %q, want %q", sendCall.Conv(), forkConvName)
+	env.c.Do(func() { forkConvName = env.c.hub.Conv(env.c.hub.ForegroundID()).Conv.Name() })
+	if sendCall.Conv() != forkConvName || forkConvName == origConvName {
+		t.Fatalf("send after fork went to %q, want %q (orig=%q)", sendCall.Conv(), forkConvName, origConvName)
 	}
 
-	// 3. open 失败时 WaitChatReady 返回打开错误，而不是 MobileChatNotOpen
+	// 2b. conv.fork 失败直接回传 RPC 错误，且原前景对话保持不变
+	env.gateMu.Lock()
+	env.releaseFork, env.forkErr = nil, errors.New("fork denied")
+	env.gateMu.Unlock()
+	if why := failure(env.c, "fork", `{"last":"a2"}`); !strings.Contains(why, "fork denied") {
+		t.Fatalf("expected fork failure error, got %q", why)
+	}
+	if st := call[State](t, env.c, "state", nil); st.Chat == nil || st.Chat.ConvID != fr.rep.ConvID {
+		t.Fatalf("after failed fork, foreground should stay on %q, got %+v", fr.rep.ConvID, st.Chat)
+	}
+
+	// 3. open 失败时 WaitReady 返回打开错误，而不是 MobileChatNotOpen
 	verifyOpenFailurePropagates(t, env)
 
 	// 4. 离线设备打开仍分配确定性 conv_id 并出现在 OpenReply 与 state.Chat 中

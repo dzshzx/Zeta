@@ -34,13 +34,12 @@ func TestBackgroundWatchDelta(t *testing.T) {
 	}
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	waitModelCatalogReady(t, c, changed)
 	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{"backend": id, "session_id": "sid-b"})
 	var name string
 	c.Do(func() {
-		s, _ := c.hub.BackgroundSession(bg.ConvID)
-		name = s.Conv.Name()
+		name = c.hub.Conv(bg.ConvID).Conv.Name()
 	})
 	l := d.Chat(id)
 	push := func(text string) {
@@ -51,8 +50,8 @@ func TestBackgroundWatchDelta(t *testing.T) {
 		mu.Unlock()
 		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"%s","at":%d,"remove":0,"items":[%s]}`, name, n, item))
 		until(t, c, changed, func() bool {
-			conv, _, ok := c.hub.FindConv(bg.ConvID)
-			return ok && slices.ContainsFunc(conv.Items(), func(it items.Item) bool { return it.ID == "b-"+text })
+			ch := c.hub.Conv(bg.ConvID)
+			return ch != nil && ch.Conv != nil && slices.ContainsFunc(ch.Conv.Items(), func(it items.Item) bool { return it.ID == "b-"+text })
 		})
 	}
 	delta := func() StateDelta {
@@ -93,7 +92,7 @@ func TestBackgroundWatchDelta(t *testing.T) {
 
 	// 换进聊天窗格：条目归 chat（整份），background 不再带它
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "sid-b"})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && c.hub.ChatConvID() == bg.ConvID })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() == bg.ConvID })
 	dl = call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
 	if dl.State == nil || dl.State.Chat == nil || dl.State.Chat.ConvID != bg.ConvID || len(dl.State.Background) != 0 {
 		t.Fatalf("换进聊天窗格后应由 chat 交、background 不带：%+v", dl)
@@ -108,7 +107,7 @@ func TestBackgroundWatchDelta(t *testing.T) {
 	// 取消订阅：再有变化也不交
 	call[OKReply](t, c, "bg.watch", map[string]any{"conv_ids": []string{}})
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && c.hub.ChatConvID() != bg.ConvID })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() != bg.ConvID })
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
 	if len(cur.Background) != 0 {
 		t.Fatalf("没订阅时不该有 background：%+v", cur.Background)
@@ -120,8 +119,8 @@ func TestBackgroundWatchAfterLeavingChat(t *testing.T) {
 	c, d, changed, id := setupDeltaCore(t)
 	c.Do(func() { c.hub.SetTrackRunning(true) })
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
-	first := c.hub.ChatConvID()
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
+	first := c.hub.ForegroundID()
 	call[OKReply](t, c, "bg.watch", map[string]any{"conv_ids": []string{first}})
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
 	if len(cur.Background) != 0 {
@@ -129,13 +128,13 @@ func TestBackgroundWatchAfterLeavingChat(t *testing.T) {
 	}
 	// 让它忙着：换走聊天窗格时留在后台
 	var name string
-	c.Do(func() { name = c.hub.Chat().Conv.Name() })
+	c.Do(func() { name = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 	d.Chat(id).Push(`{"type":"conv.state","conv":"` + name + `","busy":true}`)
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.Busy() })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.Busy() })
 	call[OKReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && c.hub.ChatConvID() != first })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && c.hub.ForegroundID() != first })
 	var open bool
-	c.Do(func() { _, _, open = c.hub.FindConv(first) })
+	c.Do(func() { ch := c.hub.Conv(first); open = ch != nil && ch.Conv != nil })
 	if !open {
 		t.Fatal("忙着的对话换走后应留在后台")
 	}

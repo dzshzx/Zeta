@@ -34,10 +34,10 @@ func TestAnotherClientsTurnShowsAsAnsweringThenUnread(t *testing.T) {
 	peer := e.another(t)
 	peer.Start()
 	e.until(t, "另一个客户端列出它", func() bool { return find(peer, id).ID != "" })
-	peer.OpenSession(find(peer, id))
-	e.until(t, "另一个客户端打开它", func() bool { c := peer.Chat(); return c != nil && !c.Opening && c.Conv != nil })
+	peerID := peer.OpenSession(find(peer, id))
+	e.until(t, "另一个客户端打开它", func() bool { c := peer.Conv(peerID); return c != nil && !c.Opening && c.Conv != nil })
 	sent := make(chan error, 1)
-	conv := peer.Chat().Conv
+	conv := peer.Conv(peerID).Conv
 	go func() { sent <- conv.Send(context.Background(), coreapi.Outgoing{Text: "别处发的一条"}) }()
 	e.until(t, "侧栏显示回答中", func() bool { return h.Status(session, Local{}).Activity == Answering })
 	if err := <-sent; err != nil {

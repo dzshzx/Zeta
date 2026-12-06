@@ -43,7 +43,7 @@ func TestChatItemsAndAnswer(t *testing.T) {
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening })
 	st := call[State](t, c, "state", nil)
 	if st.Chat == nil || st.Chat.Opening || !st.Chat.Connected || len(st.Chat.Items) != 1 || !st.Chat.Items[0].Full {
 		t.Fatalf("打开后 %+v", st.Chat)
@@ -119,7 +119,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
 
 	l := d.Chat(id)
 	for _, line := range hubtest.Recorded("turn", "w1") {
@@ -146,7 +146,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 		t.Fatalf("切换后残留旧条目：%d", len(shown))
 	}
 	close(releaseOpen)
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
 
 	// 2) 设备断开（Off=true）后再打开新对话：Chat.Off 为真，且同样清空条目
 	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})

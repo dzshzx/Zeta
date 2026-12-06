@@ -304,9 +304,15 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         openInternal(conversation, id, null, null, cwd, "", harness)
     }
 
-    override fun fork(child: Conversation, last: String) {
-        val childId = idOf(child)
-        val sourceId = convs.keys.firstOrNull { it != childId } ?: childId
+    override fun fork(
+        source: Conversation,
+        child: Conversation,
+        last: String,
+        onForked: () -> Unit,
+        onFailed: (String) -> Unit,
+    ) {
+        val sourceId = synchronized(ids) { ids[source] } ?: idOf(source)
+        idOf(child)
         runCatching {
             dispatch(
                 "conv.fork",
@@ -316,6 +322,8 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                 },
             )
         }
+            .onSuccess { onForked() }
+            .onFailure { err -> onFailed(err.message ?: "fork failed") }
     }
 
     override fun closeCurrent() {

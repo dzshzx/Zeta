@@ -191,11 +191,11 @@ func sectionText(c *ui.Context, title string) ui.Element {
 
 // currentSession 是聊天窗格里开着的会话；新对话有了会话号以后也算，标题用核心报的。还没有会话号时是零值。
 func (a *App) currentSession() hostlink.Session {
-	c := a.hub.Chat()
+	c := a.hub.Conv(a.hub.ForegroundID())
 	if c == nil {
 		return hostlink.Session{}
 	}
-	if state, src := a.chat.State(); state != nil && src == c {
+	if state, src := a.chat.State(); state != nil && src != nil && src.ConvID == c.ConvID {
 		return hub.MergeCurrentSession(c, state)
 	}
 	return hub.MergeCurrentSession(c, nil)

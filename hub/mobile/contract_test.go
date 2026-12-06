@@ -39,7 +39,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
 		}
 	}
-	for _, deleted := range []string{"devices.sync", "settings.sync"} {
+	for _, deleted := range []string{"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt"} {
 		if slices.Contains(methods, deleted) {
 			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
 		}

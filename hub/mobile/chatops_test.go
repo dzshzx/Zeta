@@ -33,7 +33,7 @@ func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) 
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
 	for !call[State](t, c, "state", nil).Chat.Connected {
 		<-changed
 	}
@@ -130,19 +130,19 @@ func TestCodeChanges(t *testing.T) {
 func TestFork(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	var before any
-	c.Do(func() { before = c.hub.Chat().Conv })
+	c.Do(func() { before = c.hub.Conv(c.hub.ForegroundID()).Conv })
 	call[OpenReply](t, c, "fork", map[string]string{"last": "a1"})
 	if x := tookCall(t, c, changed, l, "conv.fork"); x.Str("last") != "a1" {
 		t.Fatalf("分支 %s", x.JSON())
 	}
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && any(ch.Conv) != before })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && any(ch.Conv) != before })
 }
 
 // 会话被别处占着时 state 带着那边的样子；handover 请核心把会话接过来。
 func TestHandover(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.State().Blocked })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Blocked })
 	st := call[State](t, c, "state", nil)
 	if !st.Chat.Blocked || st.Chat.Occupant == nil || !st.Chat.Occupant.HandsOver || st.Chat.Occupant.App != "terminal" {
 		t.Fatalf("占着时 %+v", st.Chat)

@@ -21,6 +21,7 @@ struct ComposerView: View {
     @State private var showingUsage = false
     @State private var takingPhoto = false
     @State private var pickingDir = false
+    @State private var sending = false
     /// 单独发了 /config 或 /permissions：要打开的那一页。
     @State private var settingsPage: SettingsPage?
 
@@ -30,7 +31,9 @@ struct ComposerView: View {
     private var hasAttachments: Bool {
         state?.attachments.contains { !$0.uploading && $0.failed.isEmpty } == true
     }
-    private var sendable: Bool { enabled && state?.uploading == false && (!blank || hasAttachments) }
+    private var sendable: Bool {
+        enabled && !sending && state?.uploading == false && (!blank || hasAttachments)
+    }
     /// 回答中、没东西可发时圆钮是停止。
     private var stopping: Bool { chat.busy && blank && !hasAttachments }
 
@@ -154,18 +157,31 @@ struct ComposerView: View {
             if stopping {
                 model.perform("interrupt")
             } else {
-                let sent = model.sendComposer(text)
-                if sent.sent {
-                    text = ""
-                    selection = nil
-                }
-                settingsPage = sent.open.flatMap(SettingsPage.init(rawValue:))
+                submitSend()
             }
         }
         .labelStyle(.iconOnly)
         .buttonStyle(.glassProminent)
         .buttonBorderShape(.circle)
         .disabled(!stopping && !sendable)
+    }
+
+    private func submitSend() {
+        guard !sending else { return }
+        let draftText = text
+        let originConvID = chat.convID
+        let revBefore = shownRev
+        sending = true
+        text = ""
+        selection = nil
+        Task {
+            let sent = await model.sendComposer(draftText)
+            sending = false
+            if !sent.sent, chat.convID == originConvID, shownRev == revBefore, text.isEmpty {
+                text = draftText
+            }
+            settingsPage = sent.open.flatMap(SettingsPage.init(rawValue:))
+        }
     }
 
     private var placeholder: String {

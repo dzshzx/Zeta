@@ -134,7 +134,7 @@ func TestManualSortDragsARow(t *testing.T) {
 	f.tt.Press(b.X+b.W/2, b.Y+b.H/2)
 	f.tt.Release(b.X+b.W/2, b.Y+b.H/2)
 	f.tt.Frame()
-	if c := f.hub.Chat(); c == nil || c.Session.ID != "s3" {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s3" {
 		t.Errorf("单击没打开：%+v", c)
 	}
 	if got := f.devices.SessionCalls(); len(got) != 0 {

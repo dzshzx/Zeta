@@ -23,8 +23,8 @@ func (h *Hub) PrepareSetConnected(id string, on bool) (func(), error) {
 	hosts := slices.Clone(h.hosts)
 	hosts[i].Off = !on
 	err := h.setHosts(hosts)
-	c := h.chat
-	here := c != nil && c.Backend == id
+	fg := h.convs.foreground()
+	here := fg != nil && fg.backend == id
 	if !on {
 		h.releaseChatsForDisconnect(id)
 	}
@@ -36,7 +36,7 @@ func (h *Hub) PrepareSetConnected(id string, on bool) (func(), error) {
 	closeMasters := h.dropLinksAsync(id, dropDebian...)
 	h.Refresh()
 	if here && on {
-		h.reopen(c)
+		h.reopenEntry(fg)
 	}
 	if closeMasters == nil {
 		closeMasters = func() {}
@@ -58,27 +58,41 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	return err
 }
 
-// releaseChatsForDisconnect 在设备断开或同步关闭时放开聊天窗格里该设备的对话，并关掉它的全部后台对话。
+// releaseChatsForDisconnect 扫单表放开设备 id 上的全部对话：前台对话留作离线占位（保留原 convID 与会话/key 供重连恢复），其余直接关闭。
 func (h *Hub) releaseChatsForDisconnect(id string) {
-	if c := h.chat; c != nil && c.Backend == id {
-		convID := c.convID
-		key := c.key
-		if c.Conv != nil {
-			st := c.Conv.State()
-			convID = cmp.Or(h.convIDIfTracked(c.Conv), convID)
-			key = cmp.Or(c.Conv.Key(), key)
-			h.handleConvClosed(c.Backend, c.Conv, st.Key, c.Conv.Session(), "host_disconnected")
-		} else if fk := h.findForkingForChat(c); fk != nil {
-			if src := fk.srcChat; src != nil && src.Conv != nil && src.Conv.Session() != "" {
-				c = src
-				convID = cmp.Or(h.convIDIfTracked(src.Conv), src.convID)
-				key = cmp.Or(src.Conv.Key(), src.key)
-			}
-			h.detachChatForking(fk.chat, "host_disconnected")
+	for _, e := range h.convs.forBackend(id) {
+		if e.id != h.convs.foregroundID {
+			h.closeEntry(e, "host_disconnected", nil)
+			continue
 		}
-		h.chat = released(c, convID, key) // 正在打开的那次回来时对话已经换走，打开的随即关掉
+		if e.opening != nil {
+			e.opening.abandoned = true
+			e.opening = nil
+		}
+		werr := locales.Err(locales.MobileChatNotOpen)
+		notifyReadyWaiters(e, nil, werr)
+		notifyOpenWaiters(e, nil, "", werr)
+
+		s := e.session
+		key := e.key
+		if e.conv != nil {
+			st := e.conv.State()
+			if sid := e.conv.Session(); sid != "" {
+				s.ID = sid
+			}
+			key = cmp.Or(e.conv.Key(), key)
+			h.handleConvClosed(e.backend, e.conv, st.Key, e.conv.Session(), "host_disconnected")
+			h.convs.unbindConv(e.conv)
+		}
+		s.Harness = e.harness()
+		e.session = s
+		e.key = key
+		e.conv = nil
+		e.status = convFailed
+		e.problem = nil
+		e.cwdProblem = nil
+		e.handoff = Handoff{}
 	}
-	h.closeBackgroundForBackend(id, "host_disconnected")
 }
 
 // dropLinksAsync 同步关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置缓存，只保留「连接」开着的直连 SSH，
@@ -106,16 +120,6 @@ func (h *Hub) unretainedDebianTargets(keep, candidates []string) []string {
 		}
 	}
 	return out
-}
-
-// released 是断开设备后聊天窗格里留着的对话：还是那个会话（新对话已经有了会话号的接着它，没有会话号的记着 key 和原编号），没有打开着的对话。
-func released(c *Chat, convID, key string) *Chat {
-	s := c.Session
-	if c.Conv != nil && c.Conv.Session() != "" {
-		s.ID = c.Conv.Session()
-	}
-	s.Harness = c.Harness()
-	return &Chat{Backend: c.Backend, Session: s, convID: convID, key: key}
 }
 
 // Working：设备 id 上本客户端开着的对话有在进行的（在回答、等确认、有后台任务），断开前要问一声。

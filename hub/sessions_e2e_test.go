@@ -202,8 +202,8 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 		return os.IsNotExist(err) && s.byID(e2eLogin).ID == ""
 	})
 
-	h.NewChat()
-	s.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening })
+	convID := h.NewChat()
+	s.until(t, "打开新对话", func() bool { c := h.Conv(convID); return c != nil && !c.Opening })
 	s.send(t, "你好")
 	s.until(t, "答完", func() bool { return s.finished(t, chat.OutcomeDone) && s.state.Process && s.state.Session != "" })
 	live := s.state.Session
@@ -214,7 +214,7 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	h.Delete([]hostlink.Session{s.byID(live)}, nil, s.failed)
 	s.until(t, "进程结束、记录删掉、聊天窗格关掉", func() bool {
 		files, _ := filepath.Glob(filepath.Join(s.server.Home, ".claude/projects/*", live+".jsonl"))
-		return len(files) == 0 && !running(pid) && s.byID(live).ID == "" && h.Chat() == nil
+		return len(files) == 0 && !running(pid) && s.byID(live).ID == "" && h.ForegroundID() == ""
 	})
 }
 
@@ -231,13 +231,13 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 		t.Errorf("删别处占着的：%v", refused)
 	}
 
-	h.OpenSession(s.byID(e2eHeld))
-	s.until(t, "打开占着的会话", func() bool { c := h.Chat(); return c != nil && !c.Opening && s.state.Blocked })
+	heldID := h.OpenSession(s.byID(e2eHeld))
+	s.until(t, "打开占着的会话", func() bool { c := h.Conv(heldID); return c != nil && !c.Opening && s.state.Blocked })
 	s.until(t, "核心推来它闲着", func() bool {
 		o := s.state.Occupant
 		return o != nil && status(o) == sessionproto.StatusIdle && o.HandsOver
 	})
-	h.HandOver()
+	h.HandOver(heldID)
 	s.until(t, "接管后解开 blocked", func() bool { return !s.state.Blocked && s.state.Occupant == nil })
 	select {
 	case <-outsideDone:
@@ -246,7 +246,7 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 	}
 
 	// 接过来以后再发一条：对话开在经 SSH 连着的那台（s.id）上，那边的核心按会话号 --resume 起假 Claude，接着原会话答完一轮
-	if c := h.Chat(); c.Backend != s.id {
+	if c := h.Conv(heldID); c.Backend != s.id {
 		t.Fatalf("对话开在 %q，该在经 SSH 连着的 %q", c.Backend, s.id)
 	}
 	s.send(t, "continue here")
@@ -429,9 +429,9 @@ func TestSearchBeyondLimitThroughCore(t *testing.T) {
 	}
 
 	// 仅传 {backend, id} 打开超限 Claude 会话
-	h.OpenSession(hostlink.Session{Backend: s.id, ID: olderClaudeID})
+	oldID := h.OpenSession(hostlink.Session{Backend: s.id, ID: olderClaudeID})
 	s.until(t, "打开超限会话", func() bool {
-		ch := h.Chat()
+		ch := h.Conv(oldID)
 		return ch != nil && !ch.Opening && ch.Conv != nil && ch.Session.ID == olderClaudeID
 	})
 	if len(s.failures) != 0 {

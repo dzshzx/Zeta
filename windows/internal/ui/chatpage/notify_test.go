@@ -47,7 +47,7 @@ func TestNotifications(t *testing.T) {
 	// 点通知打开 s1
 	f.win.opens[len(f.win.opens)-1]()
 	f.tt.Frame()
-	if c := f.hub.Chat(); c == nil || c.Session.ID != "s1" || c.Session.File == "" {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s1" || c.Session.File == "" {
 		t.Fatalf("点通知后：%+v", c)
 	}
 
@@ -129,7 +129,7 @@ func TestWaitingNotificationsWithdrawn(t *testing.T) {
 
 	// 换到别的对话以后，原来开着的那个（还等着 p4）由核心报的忙闲来撤
 	f.click(t, "修登录页")
-	if c := f.hub.Chat(); c == nil || c.Session.ID != "s2" {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Session.ID != "s2" {
 		t.Fatalf("换对话：%+v", c)
 	}
 	withdrawn("换对话")

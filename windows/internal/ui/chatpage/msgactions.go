@@ -136,7 +136,11 @@ func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later i
 	if user.Forkable {
 		chatview.ActionButton(c, widget.IconBranch, locales.MessageFork(), on).OnClick(func() {
 			p.failed = nil
-			a.hub.Fork(user.RoundLast, p.fail)
+			a.hub.Fork(context.Background(), p.convID, user.RoundLast, func(_ string, err error) {
+				if err != nil {
+					p.fail(err)
+				}
+			})
 		})
 	}
 }
@@ -145,7 +149,7 @@ func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later i
 func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
 	cf := &confirm{kind: kind, user: user, later: later, open: true, code: true}
 	p.acts.confirm = cf
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		changes, err := conv.CodeChanges(ctx, user.ID)
 		return func() {
 			cf.asked, cf.changes = true, changes
@@ -263,7 +267,7 @@ func (a *Page) submitEdit(p *chatPane, text string, clear func()) bool {
 	editing.submitting = true
 	p.list.ScrollToEnd()
 	p.failed = nil
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		err := conv.Rewrite(ctx, target, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 		return func() {
 			if p.acts.editing != editing {

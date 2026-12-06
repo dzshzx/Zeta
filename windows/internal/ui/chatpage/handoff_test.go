@@ -82,7 +82,7 @@ func TestHandoffCardReplacesTheComposer(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
 	f.tt.Frame()
-	session := f.hub.Chat().Conv.Session() // 录的对话报的会话号
+	session := f.hub.Conv(f.hub.ForegroundID()).Conv.Session() // 录的对话报的会话号
 	f.push(`"blocked":true,"occupant":null`)
 	f.tt.Frame()
 	f.see(t, "对话正在别处运行", "正在查询运行状态。")
@@ -114,7 +114,7 @@ func TestHandoffStuck(t *testing.T) {
 	f := newChatFixture(t)
 	f.click(t, "修登录页")
 	f.tt.Frame()
-	session := f.hub.Chat().Conv.Session()
+	session := f.hub.Conv(f.hub.ForegroundID()).Conv.Session()
 	f.devices.Handoffs = map[string]string{session: `{"handed":false,"status":"stuck"}`}
 	f.push(`"blocked":true,"occupant":{"status":"idle","waiting_for":null,"hands_over":true}`)
 	f.click(t, "接管对话")

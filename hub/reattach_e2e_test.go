@@ -33,13 +33,13 @@ func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
 	}
 	h := e.hub
 	h.Start()
-	h.NewChat()
-	e.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening && c.Conv != nil })
+	convID := h.NewChat()
+	e.until(t, "打开新对话", func() bool { c := h.Conv(convID); return c != nil && !c.Opening && c.Conv != nil })
 	plan := "plan"
 	e.do(t, func(conv *chat.Conversation) error { return conv.SetMode(e.ctx(), &plan) })
 	e.send(t, "fake-reattach-1")
 	e.until(t, "开始回答", func() bool { return e.state.Busy && e.last() == "answer:开始回答" && e.state.Session != "" })
-	session, backend := e.state.Session, h.Chat().Backend
+	session, backend := e.state.Session, h.Conv(convID).Backend
 	hostDir := hostDirOf(t, e.server.Home)
 	pid := hostedPID(t, e.server.Home)
 	e.until(t, "用户的模式记进托管目录", func() bool {
@@ -68,14 +68,14 @@ func TestReattachedConversationKeepsTheUsersMode(t *testing.T) {
 	cold.Start()
 	e.hub = cold
 	e.until(t, "后台打开还在回答的对话", func() bool {
-		return slices.ContainsFunc(cold.BackgroundSessions(), func(b *BackgroundSession) bool { return b.Session.ID == session })
+		return slices.ContainsFunc(cold.Convs(), func(c *Chat) bool { return !c.Foreground && c.Session.ID == session })
 	})
-	if cold.Chat() != nil {
+	if cold.ForegroundID() != "" {
 		t.Fatal("后台打开不该换当前页面")
 	}
 	// 按会话号切过去（假 Claude 不写会话记录，列表里没有它；Android 版从通知、胶囊也是按会话号打开）
-	cold.OpenSession(hostlink.Session{ID: session, Backend: backend})
-	e.until(t, "切到它", func() bool { c := cold.Chat(); return c != nil && !c.Opening && c.Conv != nil && e.state.Busy })
+	reID := cold.OpenSession(hostlink.Session{ID: session, Backend: backend})
+	e.until(t, "切到它", func() bool { c := cold.Conv(reID); return c != nil && !c.Opening && c.Conv != nil && e.state.Busy })
 	marks := filepath.Join(e.server.Home, ".local/bin/marks")
 	if err := os.MkdirAll(marks, 0o755); err != nil {
 		t.Fatal(err)

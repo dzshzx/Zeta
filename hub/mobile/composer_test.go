@@ -102,7 +102,7 @@ func openComposerWith(t *testing.T, dir string, uiDrafts bool) *composerChat {
 	call[AddReply](t, x.c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, x.c, "state", nil).Devices[0].ID
 	call[OpenReply](t, x.c, "new", map[string]string{"backend": id})
-	until(t, x.c, x.changed, func() bool { ch := x.c.hub.Chat(); return ch != nil && ch.Conv != nil })
+	until(t, x.c, x.changed, func() bool { ch := x.c.hub.Conv(x.c.hub.ForegroundID()); return ch != nil && ch.Conv != nil })
 	x.link = d.Chat(id)
 	return x
 }
@@ -258,7 +258,7 @@ func TestComposerModelsAndChoices(t *testing.T) {
 		`{"value":"claude-opus-4-6"}],"mode":{"user":"","process":"plan"}`)
 	composerOf(t, x.c) // 头一次画输入栏时去读模型目录
 	until(t, x.c, x.changed, func() bool {
-		ch := x.c.hub.Chat()
+		ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 		if ch == nil {
 			return false
 		}
@@ -449,21 +449,25 @@ func TestComposerTakeRecalledPicksUpNextOne(t *testing.T) {
 	x.recalled, x.takeGate = first, gate
 	x.mu.Unlock()
 	x.push(t, `"queued":[],"recalled":`+first)
-	call[map[string]bool](t, x.c, "composer.take_recalled", nil)
+	firstDone := make(chan string, 1)
+	go func() { firstDone <- failure(x.c, "composer.take_recalled", "{}") }()
 	x.waitCall(t, "conv.take_recalled")
 	// 假核心取走第一条时推的「没有了」先到，第二条才不会被它盖掉
-	until(t, x.c, x.changed, func() bool { return x.c.hub.Chat().Conv.State().Recalled == nil })
+	until(t, x.c, x.changed, func() bool { return x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Recalled == nil })
 	x.mu.Lock()
 	x.recalled = second
 	x.mu.Unlock()
 	x.push(t, `"recalled":`+second)
 	// 界面是在状态里看到第二条才请求的
 	until(t, x.c, x.changed, func() bool {
-		r := x.c.hub.Chat().Conv.State().Recalled
+		r := x.c.hub.Conv(x.c.hub.ForegroundID()).Conv.State().Recalled
 		return r != nil && r.UUID == "q2"
 	})
 	call[map[string]bool](t, x.c, "composer.take_recalled", nil)
 	close(gate)
+	if why := <-firstDone; why != "" {
+		t.Fatalf("first composer.take_recalled failed: %s", why)
+	}
 	for {
 		if got := composerOf(t, x.c).Text; strings.Contains(got, "第一条") && strings.Contains(got, "第二条") {
 			return
@@ -559,7 +563,7 @@ func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 
 			call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s1"})
 			until(t, x.c, x.changed, func() bool {
-				ch := x.c.hub.Chat()
+				ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 				return ch != nil && ch.Session.ID == "s1" && ch.Conv != nil
 			})
 			st1 := call[State](t, x.c, "state", nil)
@@ -569,7 +573,7 @@ func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 
 			call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s2"})
 			until(t, x.c, x.changed, func() bool {
-				ch := x.c.hub.Chat()
+				ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 				return ch != nil && ch.Session.ID == "s2" && ch.Conv != nil
 			})
 			st2 := call[State](t, x.c, "state", nil)
@@ -816,5 +820,134 @@ func TestDraftsAndComposerRoutesReturnErrorAfterClose(t *testing.T) {
 		if gotErr == nil {
 			t.Errorf("%s 在 Core.Close() 后应返回错误", tc.method)
 		}
+	}
+}
+
+// composer.send 失败时：仍在原对话则回填当前输入栏并推进 rev 且直接返错；
+// 若发送途中已切走对话，则回写原对话的 DraftBook 草稿键，绝不污染新对话的输入栏。
+func TestComposerSendAndTakeRecalledPutBackGuardsOwnership(t *testing.T) {
+	t.Run("send_fail_same_conv_puts_back_and_returns_error", testComposerSendFailSameConv)
+	t.Run("send_fail_after_switch_writes_original_draft_without_polluting_new_conv", testComposerSendFailAfterSwitch)
+	t.Run("take_recalled_after_switch_writes_original_draft", testComposerTakeRecalledAfterSwitch)
+}
+
+func testComposerSendFailSameConv(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		if req.Method == "conv.send" {
+			return nil, errors.New("send rejected")
+		}
+		return nil, nil
+	})
+	beforeRev := composerOf(t, x.c).Rev
+	why := failure(x.c, "composer.send", `{"text":"未发出正文"}`)
+	if !strings.Contains(why, "send rejected") {
+		t.Fatalf("composer.send error = %q, want send rejected", why)
+	}
+	got := composerOf(t, x.c)
+	if got.Text != "未发出正文" || got.Rev <= beforeRev {
+		t.Fatalf("expected text put back with bumped rev: got=%+v beforeRev=%d", got, beforeRev)
+	}
+}
+
+func openTwoComposerSessions(t *testing.T, s1, s2 string) (*composerChat, string) {
+	t.Helper()
+	x := openComposer(t, t.TempDir())
+	id := call[State](t, x.c, "state", nil).Devices[0].ID
+	x.d.Push(id, hostlink.SessionsUpdate{
+		Full: true,
+		Upsert: []hostlink.Session{
+			{ID: s1, Title: "原会话", Updated: 2},
+			{ID: s2, Title: "新会话", Updated: 1},
+		},
+	})
+	x.c.Do(func() {})
+	switchComposerSession(t, x, id, s1)
+	return x, id
+}
+
+func switchComposerSession(t *testing.T, x *composerChat, backendID, sessionID string) {
+	t.Helper()
+	call[OpenReply](t, x.c, "open", map[string]string{"backend": backendID, "id": sessionID})
+	until(t, x.c, x.changed, func() bool {
+		ch := x.c.hub.Conv(x.c.hub.ForegroundID())
+		return ch != nil && ch.Session.ID == sessionID && ch.Conv != nil
+	})
+}
+
+func draftTextOf(x *composerChat, key string) (string, bool) {
+	var text string
+	var ok bool
+	x.c.Do(func() {
+		rec, found := x.c.comp().drafts().Record(key)
+		text, ok = rec.Text, found
+	})
+	return text, ok
+}
+
+func testComposerSendFailAfterSwitch(t *testing.T) {
+	x, id := openTwoComposerSessions(t, "s-orig", "s-next")
+
+	sendEntered := make(chan struct{})
+	releaseSend := make(chan struct{})
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		switch req.Method {
+		case "conv.open":
+			for _, line := range hubtest.Recorded("open", req.Conv()) {
+				x.link.Push(line)
+			}
+		case "conv.send":
+			close(sendEntered)
+			<-releaseSend
+			return nil, errors.New("link dropped")
+		}
+		return nil, nil
+	})
+
+	errCh := make(chan string, 1)
+	go func() { errCh <- failure(x.c, "composer.send", `{"text":"属于原会话的话"}`) }()
+	<-sendEntered
+
+	switchComposerSession(t, x, id, "s-next")
+	call[SlashView](t, x.c, "composer.draft", map[string]any{"text": "新会话草稿", "caret": 5})
+
+	close(releaseSend)
+	if why := <-errCh; !strings.Contains(why, "link dropped") {
+		t.Fatalf("composer.send error = %q, want link dropped", why)
+	}
+	if cur := composerOf(t, x.c); cur.Text != "新会话草稿" {
+		t.Fatalf("new conv composer polluted: %q", cur.Text)
+	}
+	if origDraft, ok := draftTextOf(x, "s-orig"); !ok || origDraft != "属于原会话的话" {
+		t.Fatalf("original draft = %q (found=%v), want 属于原会话的话", origDraft, ok)
+	}
+}
+
+func testComposerTakeRecalledAfterSwitch(t *testing.T) {
+	x, id := openTwoComposerSessions(t, "s-r1", "s-r2")
+
+	const msg = `{"uuid":"q-rec","text":"撤回给原对话","images":[],"files":[]}`
+	gate := make(chan struct{})
+	x.mu.Lock()
+	x.recalled, x.takeGate = msg, gate
+	x.mu.Unlock()
+	x.push(t, `"recalled":`+msg)
+
+	doneCh := make(chan string, 1)
+	go func() { doneCh <- failure(x.c, "composer.take_recalled", "{}") }()
+	x.waitCall(t, "conv.take_recalled")
+
+	switchComposerSession(t, x, id, "s-r2")
+	call[SlashView](t, x.c, "composer.draft", map[string]any{"text": "新页输入", "caret": 4})
+
+	close(gate)
+	if why := <-doneCh; why != "" {
+		t.Fatalf("composer.take_recalled failed: %s", why)
+	}
+	if cur := composerOf(t, x.c); cur.Text != "新页输入" {
+		t.Fatalf("new conv composer polluted by take_recalled: %q", cur.Text)
+	}
+	if origDraft, ok := draftTextOf(x, "s-r1"); !ok || origDraft != "撤回给原对话" {
+		t.Fatalf("original draft = %q (found=%v), want 撤回给原对话", origDraft, ok)
 	}
 }

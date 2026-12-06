@@ -261,7 +261,7 @@ func (sl *Slot) Pin() func() bool {
 	return func() bool { return sl.isCurrent(gen) }
 }
 
-// Begin 为外部自定义调度器（如 hub.RunChatThen）开启一次槽占用：取消旧请求并返回新 ctx、有效判定与释放函数。
+// Begin 为外部自定义调度器（如 hub.RunOnConvThen）开启一次槽占用：取消旧请求并返回新 ctx、有效判定与释放函数。
 func (sl *Slot) Begin() (ctx context.Context, current func() bool, release func()) {
 	ctx, gen, cancel, ok := sl.start()
 	if !ok {

@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/i18n"
 )
@@ -58,15 +56,6 @@ type ConvEvent struct {
 	Reason     string          `json:"reason,omitempty"`
 }
 
-// convMeta 追踪每个活跃 *chat.Conversation 的稳定 ID、来源标记以及上次观测到的身份与待确认请求列表。
-type convMeta struct {
-	convID      string
-	backend     string
-	unattended  *Unattended
-	lastIdent   string
-	lastPrompts []string
-}
-
 // OnConvEvent 设置接收全部活跃对话结构化事件的回调（主线程上调用）；传 nil 关闭监听。
 func (h *Hub) OnConvEvent(fn func(ConvEvent)) {
 	h.onConvEvent = fn
@@ -86,30 +75,25 @@ func (h *Hub) PhoneConfig() chat.OpenOptions {
 	}
 }
 
-// activeConvs 去重收集当前全部已打开的活跃对话（前台对话与后台会话）。主线程上调用。
-func (h *Hub) activeConvs() []*chat.Conversation {
-	var targets []*chat.Conversation
-	if h.chat != nil && h.chat.Conv != nil {
-		targets = append(targets, h.chat.Conv)
-	}
-	for _, bg := range h.bg {
-		if bg.Conv != nil && !slices.Contains(targets, bg.Conv) {
-			targets = append(targets, bg.Conv)
-		}
-	}
-	return targets
-}
-
-// SetPhoneConfig 更新默认的手机工具与 MCP 配置，并动态下发到当前所有已打开的活跃对话。主线程上调用。
+// SetPhoneConfig 更新默认的手机工具与 MCP 配置，并单表遍历动态下发到全部活跃对话（含正在打开中的对话）。主线程上调用。
 func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
 	h.phoneCfg = chat.OpenOptions{
 		Phone:     opts.Phone,
 		MCPConfig: slices.Clone(opts.MCPConfig),
 	}
+	h.phoneGen++
 	o := h.PhoneConfig() // SetDesiredPhone 自行复制，各对话共用一份只读快照
-	for _, conv := range h.activeConvs() {
+	for _, e := range h.convs.entries {
+		conv := e.activeOrPendingConv()
+		if conv == nil {
+			continue
+		}
+		conv.SetDesiredPhone(o)
+		if e.conv == nil {
+			// 尚在打开中：finishOpening 会统一 FlushOptions
+			continue
+		}
 		c := conv
-		c.SetDesiredPhone(o)
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
@@ -120,14 +104,15 @@ func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
 	}
 }
 
-// ConvID 返回设备 backend 上对话 conv 的标识（第一次问到时登记）；conv 为 nil 时返回空串。
+// ConvID 返回设备 backend 上对话 conv 的稳定标识（未登记时补登）；conv 为 nil 时返回空串。
 // 标识形如「设备/序号」，在这个中枢里只发一次：对话的名字（chat.Client 里的 w1、w2）在连接重建后会从头再来，
 // 拿它当标识时客户端手里的旧编号会指到另一个对话上。
 func (h *Hub) ConvID(backend string, conv *chat.Conversation) string {
 	if conv == nil {
 		return ""
 	}
-	return h.trackConv(backend, conv, nil).convID
+	st := conv.State()
+	return h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts).id
 }
 
 func cloneUnattended(u *Unattended) *Unattended {
@@ -138,106 +123,13 @@ func cloneUnattended(u *Unattended) *Unattended {
 	return &cp
 }
 
-func (h *Hub) trackConv(backend string, conv *chat.Conversation, u *Unattended) *convMeta {
-	if conv == nil {
-		return nil
-	}
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	m := h.convs[conv]
-	if m == nil {
-		st := conv.State()
-		m = h.registerLocked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts)
-	}
-	if u != nil {
-		m.unattended = cloneUnattended(u)
-	}
-	return m
-}
-
-// allocConvID 为设备 backend 上的新对话分配一个唯一编号。
-func (h *Hub) allocConvID(backend string) string {
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	h.convSeq++
-	return backend + "/" + strconv.FormatUint(h.convSeq, 10)
-}
-
-// convIDIfTracked 返回已登记对话的编号；未登记时返回空串，不新分配编号。
-func (h *Hub) convIDIfTracked(conv *chat.Conversation) string {
-	if conv == nil {
-		return ""
-	}
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	if m := h.convs[conv]; m != nil {
-		return m.convID
-	}
-	return ""
-}
-
-// bindConv 在发出 conv.open 之前把 conv 绑定到指定编号 convID（空时自动分配）和初始元数据。
-func (h *Hub) bindConv(backend, convID string, conv *chat.Conversation, ident string, u *Unattended) {
-	if conv == nil {
-		return
-	}
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	if m := h.convs[conv]; m != nil {
-		if u != nil {
-			m.unattended = cloneUnattended(u)
-		}
-		return
-	}
-	if convID == "" {
-		h.convSeq++
-		convID = backend + "/" + strconv.FormatUint(h.convSeq, 10)
-	}
-	h.convs[conv] = &convMeta{
-		convID:     convID,
-		backend:    backend,
-		unattended: cloneUnattended(u),
-		lastIdent:  ident,
-	}
-}
-
-// unbindConv 在连接重建换对象或打开失败/作废时摘除 conv 的登记，并抢占其关闭事件资格，避免误发关闭事件。
-func (h *Hub) unbindConv(conv *chat.Conversation) (convID string, u *Unattended) {
-	if conv == nil {
-		return "", nil
-	}
-	conv.ClaimCloseNotify()
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	if m := h.convs[conv]; m != nil {
-		convID = m.convID
-		u = cloneUnattended(m.unattended)
-		delete(h.convs, conv)
-	}
-	return convID, u
-}
-
-// registerLocked 按身份 ident 与待确认列表 prompts 登记 conv 的元数据；调用方须持有 metaMu。
-func (h *Hub) registerLocked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convMeta {
-	h.convSeq++
-	m := &convMeta{
-		convID:      backend + "/" + strconv.FormatUint(h.convSeq, 10),
-		backend:     backend,
-		lastIdent:   ident,
-		lastPrompts: promptSignature(prompts),
-	}
-	h.convs[conv] = m
-	return m
-}
-
 func (h *Hub) metaSnapshot(backend string, conv *chat.Conversation) (convID string, u *Unattended) {
-	m := h.trackConv(backend, conv, nil)
-	if m == nil {
+	if conv == nil {
 		return "", nil
 	}
-	h.metaMu.Lock()
-	defer h.metaMu.Unlock()
-	return m.convID, cloneUnattended(m.unattended)
+	st := conv.State()
+	e := h.convs.ensureTracked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts)
+	return e.id, cloneUnattended(e.unattended)
 }
 
 func (h *Hub) emitConvEvent(ev ConvEvent) {
@@ -288,13 +180,9 @@ func (h *Hub) handlePhoneEvent(backend string, conv *chat.Conversation, kind str
 }
 
 func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, next chat.State) {
-	h.metaMu.Lock()
-	m := h.convs[conv]
-	if m == nil {
-		m = h.registerLocked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.Prompts)
-	}
-	convID := m.convID
-	u := cloneUnattended(m.unattended)
+	e := h.convs.ensureTracked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.Prompts)
+	convID := e.id
+	u := cloneUnattended(e.unattended)
 
 	// 1. 检测会话改号（rekey）：临时 key -> 真实 session_id，或 /clear 切换 session_id
 	newIdent := cmp.Or(next.Session, next.Key)
@@ -302,24 +190,27 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	if newIdent != "" {
 		switch {
 		case prev.Session == "" && next.Session != "":
-			rekeyFrom = cmp.Or(m.lastIdent, prev.Key, conv.Name())
+			rekeyFrom = cmp.Or(e.lastIdent, prev.Key, conv.Name())
 			rekeyTo = next.Session
-		case m.lastIdent != "" && m.lastIdent != newIdent:
-			rekeyFrom = m.lastIdent
+		case e.lastIdent != "" && e.lastIdent != newIdent:
+			rekeyFrom = e.lastIdent
 			rekeyTo = newIdent
 		}
-		m.lastIdent = newIdent
+		e.lastIdent = newIdent
 	}
 
 	// 2. 检测待用户确认的 prompts 列表变化
 	nextSig := promptSignature(next.Prompts)
-	promptsChanged := !slices.Equal(m.lastPrompts, nextSig)
+	promptsChanged := !slices.Equal(e.lastPrompts, nextSig)
 	if promptsChanged {
-		m.lastPrompts = nextSig
+		e.lastPrompts = nextSig
 	}
-	h.metaMu.Unlock()
 
-	h.syncBackgroundMeta(convID, next)
+	if e.id != h.convs.foregroundID {
+		e.syncBackgroundState(next)
+	} else if next.Key != "" {
+		e.key = next.Key
+	}
 
 	gainedSession := prev.Session == "" && next.Session != ""
 	unnamedStopped := conv.Session() == "" && !isConvActive(conv) && (prev.Busy || len(prev.Prompts) > 0 || prev.RunningTasks() > 0)
@@ -360,38 +251,19 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	if gainedSession || unnamedStopped {
 		h.retryPendingActivity(backend)
 	}
-	h.reapLeftBackgroundIfIdle(convID)
+	h.reapIfIdle(convID)
 }
 
-func (h *Hub) reapLeftBackgroundIfIdle(convID string) {
-	if convID == "" {
+func (h *Hub) reapIfIdle(convID string) {
+	if convID == "" || convID == h.convs.foregroundID {
 		return
 	}
-	bg := h.bg[convID]
-	if bg == nil || !bg.closeWhenIdle || isConvActive(bg.Conv) {
+	e := h.convs.get(convID)
+	if e == nil || e.keepAlive || !e.closeWhenIdle || e.conv == nil || isConvActive(e.conv) {
 		return
 	}
-	delete(h.bg, convID)
-	h.closeConv(bg.Conv, nil)
-}
-
-func (h *Hub) syncBackgroundMeta(convID string, next chat.State) {
-	bg := h.bg[convID]
-	if bg == nil {
-		return
-	}
-	if next.Session != "" {
-		bg.Session.ID = next.Session
-	}
-	if next.Title != "" {
-		bg.Session.Title = next.Title
-	}
-	if next.Cwd != "" {
-		bg.Session.Cwd = next.Cwd
-	}
-	if next.Harness != "" {
-		bg.Session.Harness = sessionproto.NormalizeHarness(next.Harness)
-	}
+	h.convs.remove(convID)
+	h.closeConv(e.conv, nil)
 }
 
 func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn chat.Turn, answer string, clearBusy func()) {
@@ -433,7 +305,7 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	if conv.Session() == "" && !isConvActive(conv) {
 		h.retryPendingActivity(backend)
 	}
-	h.reapLeftBackgroundIfIdle(convID)
+	h.reapIfIdle(convID)
 }
 
 // handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。
@@ -448,21 +320,10 @@ func (h *Hub) emitConvClosed(backend string, conv *chat.Conversation, key, sessi
 	if conv == nil {
 		return
 	}
-	h.metaMu.Lock()
-	m := h.convs[conv]
-	convID := "" // 没登记过的对话没交出过标识
-	var u *Unattended
-	var lastIdent string
-	if m != nil {
-		convID = m.convID
-		u = cloneUnattended(m.unattended)
-		lastIdent = m.lastIdent
-		delete(h.convs, conv)
-	}
-	h.metaMu.Unlock()
+	convID, u, lastIdent := h.convs.takeClosedMeta(conv)
 
-	if bg := h.bg[convID]; bg != nil && bg.Conv == conv {
-		delete(h.bg, convID)
+	if e := h.convs.get(convID); e != nil && e.conv == conv && convID != h.convs.foregroundID {
+		h.convs.remove(convID)
 	}
 	sid := cmp.Or(session, conv.Session())
 	k := cmp.Or(key, lastIdent)

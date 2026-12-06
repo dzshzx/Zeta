@@ -152,6 +152,6 @@ func (a *Page) handoffCard(c *ui.Context, p *chatPane) {
 	ho := p.src.Handoff
 	title, summary, button, enabled := handoffText(p.state.Occupant, ho.Handing, clientlocales.ErrorText(ho.Problem))
 	widget.Panel(c, title, summary, 200, func() {}, func() {
-		widget.DialogButton(c, button, widget.Recommend).Disabled(!enabled).OnClick(a.hub.HandOver)
+		widget.DialogButton(c, button, widget.Recommend).Disabled(!enabled).OnClick(func() { a.hub.HandOver(p.convID) })
 	})
 }

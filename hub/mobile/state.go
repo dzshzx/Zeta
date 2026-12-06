@@ -109,8 +109,6 @@ type Chat struct {
 	Earlier          int                `json:"earlier"`
 	Prompts          []prompt.Prompt    `json:"prompts"`
 	Items            []chat.ItemsChange `json:"items"`
-	// Failed 是最近一次操作（发消息、停止、回应确认）没成的原因，交出去一次就清掉。
-	Failed string `json:"failed"`
 	// Tasks、Todos、Process 同 conv.state；Finished 是上次 state 以后答完的各轮的结局（通知用，tasks.go）。
 	Tasks     []tasks.Task           `json:"tasks"`
 	Todos     []Todo                 `json:"todos"`
@@ -235,19 +233,19 @@ func (c *Core) state() State {
 
 func (c *Core) chatState(locale string) *Chat {
 	h := c.hub
-	ch := h.Chat()
+	fgID := h.ForegroundID()
+	ch := h.Conv(fgID)
 	if ch == nil {
 		c.shown = nil
 		return nil
 	}
-	out := &Chat{ConvID: h.ChatConvID(), Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
+	out := &Chat{ConvID: ch.ConvID, Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
 		Title: hub.SessionLabel(ch.Session, locale), Device: h.Name(ch.Backend),
 		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), locales.ErrorText(ch.CwdProblem)),
-		LinkProblem: h.ChatLinkProblem(), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Failed: c.problem}
+		LinkProblem: h.ConvLinkProblem(fgID), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}}
 	out.Handing, out.HandoffProblem = ch.Handoff.Handing, locales.ErrorText(ch.Handoff.Problem)
 	out.AutoImages = h.Settings().AutoLoadRemoteImages()
 	out.SessionLink = h.ChatLink(ch)
-	c.problem = ""
 	if ch.Conv == nil {
 		c.shown = nil
 		out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}

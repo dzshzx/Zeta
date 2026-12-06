@@ -53,7 +53,7 @@ func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	v := &taskView{id: t.ID, watching: t.Readable()}
 	p.pages.stack = append(p.pages.stack, subpage{task: v})
 	if v.watching {
-		a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+		a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Watch(ctx, chat.OutputTarget(t.ID), true)
 		}, func(err error) { v.failed = err.Error() })
 	}
@@ -90,7 +90,7 @@ func (a *Page) back(p *chatPane) {
 	}) {
 		return
 	}
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, target, false)
 	}, nil)
 }

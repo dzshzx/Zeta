@@ -25,8 +25,8 @@ func TestTasks(t *testing.T) {
 	}
 	id := addDevice(t, c, d)
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && ch.Conv != nil })
-	conv := c.hub.Chat().Conv.Name()
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
+	conv := c.hub.Conv(c.hub.ForegroundID()).Conv.Name()
 	l := d.Chat(id)
 	l.Push(`{"type":"conv.state","conv":"` + conv + `","tasks":[{"id":"t1","type":"local_bash","kind":"command","description":"跑测试","started_at":1,"state":"running"}],` +
 		`"todos":[{"key":"1","content":"写代码","active_form":"在写代码","status":"in_progress"}]}`)
@@ -42,19 +42,19 @@ func TestTasks(t *testing.T) {
 	until(t, c, changed, func() bool { return took(l, "conv.task_output") })
 	l.Push(`{"type":"conv.task_output","conv":"` + conv + `","task":"t1","text":"\u001b[32mok\u001b[0m\n","total_bytes":3}`)
 	var out TaskOutput
-	until(t, c, changed, func() bool { _, got := c.hub.Chat().Conv.TaskOutput("t1"); return got })
+	until(t, c, changed, func() bool { _, got := c.hub.Conv(c.hub.ForegroundID()).Conv.TaskOutput("t1"); return got })
 	out = call[TaskOutput](t, c, "taskoutput", map[string]string{"task": "t1"})
 	if out.Text != "ok" {
 		t.Fatalf("输出 %+v", out)
 	}
 	call[map[string]bool](t, c, "watch", map[string]any{"kind": "subagent", "id": "tu1", "on": true})
-	until(t, c, changed, func() bool { _, ok := c.hub.Chat().Conv.Subagent("tu1"); return ok })
+	until(t, c, changed, func() bool { _, ok := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1"); return ok })
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); !p.Watched {
 		t.Fatalf("子代理 %+v", p)
 	}
 	// 协同工作板成员：看板上的状态照看板的说法出好字
 	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口"}`)
-	until(t, c, changed, func() bool { s, _ := c.hub.Chat().Conv.Subagent("tu1"); return s.SwarmStatus == "waiting" })
+	until(t, c, changed, func() bool { s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1"); return s.SwarmStatus == "waiting" })
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); p.State != "waiting" || p.Prompt != "写接口" ||
 		p.SwarmStatusText != chat.SwarmStatusText("waiting", i18n.Locale()) || p.SwarmStatusText == "waiting" {
 		t.Fatalf("成员页 %+v", p)

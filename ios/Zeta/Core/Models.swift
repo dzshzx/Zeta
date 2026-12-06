@@ -59,6 +59,7 @@ struct SessionRow: Decodable, Sendable, Hashable {
 }
 
 struct ChatState: Decodable, Sendable {
+    let convID: String?
     let backend: String
     let session: String
     let title: String
@@ -76,7 +77,6 @@ struct ChatState: Decodable, Sendable {
     let earlier: Int
     let prompts: [Prompt]
     let items: [ItemsChange]
-    let failed: String
     let composer: ComposerState?
 
     let tasks: [TaskInfo]
@@ -103,8 +103,9 @@ struct ChatState: Decodable, Sendable {
     var harness: String { Harness.named(rawHarness) }
 
     enum CodingKeys: String, CodingKey {
+        case convID = "conv_id"
         case backend, session, title, device, cwd, off, opening, problem, connected, busy, blocked
-        case status, model, earlier, prompts, items, failed, composer
+        case status, model, earlier, prompts, items, composer
         case tasks, todos, artifacts, swarm, process, finished
         case rawHarness = "harness"
         case canSwitchHarness = "can_switch_harness"

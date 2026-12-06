@@ -108,8 +108,8 @@ func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 
 	// 清空本机 Debian 配置后，停用 local 并回退到远程主机
 	h.SetLocal(hostlink.DebianConfig{})
-	if h.HasLocal() || h.Backend() != remote.ID || h.Chat() != nil {
-		t.Fatalf("after clearing local: HasLocal=%v Backend=%q Chat=%v", h.HasLocal(), h.Backend(), h.Chat())
+	if h.HasLocal() || h.Backend() != remote.ID || h.ForegroundID() != "" {
+		t.Fatalf("after clearing local: HasLocal=%v Backend=%q ForegroundID=%q", h.HasLocal(), h.Backend(), h.ForegroundID())
 	}
 	if slices.Contains(d.Watching(), settings.Local) {
 		t.Fatalf("still watching local: %v", d.Watching())

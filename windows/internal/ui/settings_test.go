@@ -328,9 +328,9 @@ func TestSettingsPreviews(t *testing.T) {
 		}},
 		{"chat-quota", 900, func(t *testing.T, f *settingsFixture) {
 			f.click(t, "新对话")
-			f.until(t, "打开新对话", func() bool { c := f.hub.Chat(); return c != nil && c.Conv != nil })
-			for _, line := range hubtest.Recorded("turn", f.hub.Chat().Conv.Name()) {
-				f.devices.Chat(f.hub.Chat().Backend).Push(line)
+			f.until(t, "打开新对话", func() bool { c := f.hub.Conv(f.hub.ForegroundID()); return c != nil && c.Conv != nil })
+			for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
+				f.devices.Chat(f.hub.Conv(f.hub.ForegroundID()).Backend).Push(line)
 			}
 			f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
 			f.click(t, "上下文 0%")
@@ -364,8 +364,8 @@ func TestUsagePopoverShowsQuota(t *testing.T) {
 	f := newSettingsFixture(t)
 	x := f.withHosts(t, "box")[0]
 	f.click(t, "新对话")
-	f.until(t, "打开新对话", func() bool { c := f.hub.Chat(); return c != nil && c.Conv != nil })
-	for _, line := range hubtest.Recorded("turn", f.hub.Chat().Conv.Name()) {
+	f.until(t, "打开新对话", func() bool { c := f.hub.Conv(f.hub.ForegroundID()); return c != nil && c.Conv != nil })
+	for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
 		f.devices.Chat(x.ID).Push(line)
 	}
 	f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
@@ -414,8 +414,8 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.relay = "cpa"
 	x := f.withHosts(t, "box")[0]
 	f.click(t, "新对话")
-	f.until(t, "打开新对话", func() bool { c := f.hub.Chat(); return c != nil && c.Conv != nil })
-	for _, line := range hubtest.Recorded("turn", f.hub.Chat().Conv.Name()) {
+	f.until(t, "打开新对话", func() bool { c := f.hub.Conv(f.hub.ForegroundID()); return c != nil && c.Conv != nil })
+	for _, line := range hubtest.Recorded("turn", f.hub.Conv(f.hub.ForegroundID()).Conv.Name()) {
 		f.devices.Chat(x.ID).Push(line)
 	}
 	f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })

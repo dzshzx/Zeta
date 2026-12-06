@@ -459,7 +459,7 @@ func (a *Page) loadSwarmEarlier(p *chatPane, v *swarmView) {
 		return
 	}
 	v.loadingEarlier, v.earlierError = true, ""
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		_, err := conv.LoadSwarmEarlier(ctx, 0, 0, 0)
 		return func() {
 			v.loadingEarlier = false
@@ -476,7 +476,7 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 	}
 	ctx, current, release := v.locate.Begin()
 	v.locateError = ""
-	a.hub.RunChatThen(func(hubCtx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(hubCtx context.Context, conv *chat.Conversation) func() {
 		defer release()
 		callCtx, cancel := context.WithCancel(hubCtx)
 		defer cancel()

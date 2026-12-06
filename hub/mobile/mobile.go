@@ -101,7 +101,6 @@ type Core struct {
 	resynced bool               // 调用 resync 后下次 state.delta 强制回退全量
 	baseline *stateBaseline     // 上次交付给客户端的基准快照（用于计算增量 state.delta）
 	shown    *chat.Conversation // 上次 state 交给界面的对话：换了对话时条目整份重发
-	problem  string             // 最近一次操作没成的原因，界面显示一次就清掉（state 的 failed）
 	sidebar  sidebar            // 侧栏的提醒和没成的操作（sessions.go）
 	composer *composer          // 输入栏（composer.go），comp 建
 	relay    *relayDraft        // 账号页上正在添加或编辑的中转（accounts.go）
@@ -148,7 +147,6 @@ type awaySummary struct {
 	prompts        int
 	runningTasks   int
 	swarmWorking   int
-	hasFailed      bool
 	sideAlerts     int
 	sideFailed     bool
 	accountsSeq    uint64
@@ -385,13 +383,13 @@ func (c *Core) loop() {
 
 func (c *Core) awaySummary() awaySummary {
 	s := awaySummary{
-		hasFailed:   c.problem != "",
 		sideAlerts:  len(c.sidebar.alerts),
 		sideFailed:  c.sidebar.failed != "",
 		accountsSeq: c.accountsSeqValue(),
 		bgDigest:    c.backgroundAwayDigest(),
 	}
-	ch := c.hub.Chat()
+	fgID := c.hub.ForegroundID()
+	ch := c.hub.Conv(fgID)
 	if ch == nil {
 		return s
 	}
@@ -401,7 +399,7 @@ func (c *Core) awaySummary() awaySummary {
 	s.opening = ch.Opening
 	s.handing = ch.Handoff.Handing
 	s.handoffProblem = ch.Handoff.Problem != nil
-	s.hasProblem = ch.Problem != nil || ch.CwdProblem != nil || c.hub.ChatLinkProblem() != ""
+	s.hasProblem = ch.Problem != nil || ch.CwdProblem != nil || c.hub.ConvLinkProblem(fgID) != ""
 	if ch.Conv != nil {
 		st := ch.Conv.State()
 		s.connected = ch.Conv.Connected()
@@ -439,7 +437,10 @@ func (c *Core) backgroundAwayDigest() uint64 {
 		return mixU64(h, 0)
 	}
 	h := fnvOffset
-	for _, bg := range c.hub.BackgroundSessions() {
+	for _, bg := range c.hub.Convs() {
+		if bg.Foreground {
+			continue
+		}
 		h = mixStr(h, bg.ConvID)
 		h = mixBool(h, bg.Conv != nil)
 		if bg.Conv == nil {
@@ -657,9 +658,6 @@ type (
 	earlierParams struct {
 		Rest bool `json:"rest,omitempty"`
 	}
-	textParams struct {
-		Text string `json:"text"`
-	}
 	answerParams struct {
 		RequestID string          `json:"request_id"`
 		Reply     json.RawMessage `json:"reply"`
@@ -738,42 +736,16 @@ func init() {
 		c.hub.SetAway(p.Away)
 		return ok, nil
 	})
+	registerChatRoutes()
+}
+
+func registerChatRoutes() {
 	onLoop("open", func(c *Core, p openParams) (any, error) {
-		// 列表里有它时用列表里的那份（带记录文件、标题）；没有时（比如点通知打开另一台上的）只带设备和会话号，同桌面版 openListed
-		s, found := c.session(p.Backend, p.ID)
-		if !found {
-			if _, known := c.hub.Host(p.Backend); !known || p.ID == "" {
-				return nil, locales.Err(locales.MobileSessionGone)
-			}
-			s = hostlink.Session{
-				Backend: p.Backend,
-				ID:      p.ID,
-				File:    p.File,
-				Cwd:     p.Cwd,
-				Title:   p.Title,
-				Harness: p.Harness,
-			}
-		}
-		c.hub.OpenSession(s)
-		return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
+		return c.openConv(p)
 	})
 	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
-		if p.Key != "" && p.Backend != "" {
-			if _, known := c.hub.Host(p.Backend); !known {
-				return OpenReply{OK: true}, nil
-			}
-			c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
-			return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
-		}
-		if p.Backend != "" && !c.hub.UseBackend(p.Backend) {
-			return OpenReply{OK: true}, nil
-		}
-		if _, known := c.hub.Host(c.hub.Backend()); !known {
-			return OpenReply{OK: true}, nil
-		}
-		c.hub.NewChatIn(p.Cwd)
-		return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
+		return c.newConv(p)
 	})
 	onLoop("close", func(c *Core, _ none) (any, error) {
 		c.hub.CloseChat()
@@ -792,6 +764,55 @@ func init() {
 	inChat("earlier", func(p earlierParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.LoadEarlier(ctx, p.Rest) }, nil
 	})
+}
+
+func (c *Core) openConv(p openParams) (OpenReply, error) {
+	// 列表里有它时用列表里的那份（带记录文件、标题）；没有时（比如点通知打开另一台上的）只带设备和会话号，同桌面版 openListed
+	s, found := c.session(p.Backend, p.ID)
+	if !found {
+		if _, known := c.hub.Host(p.Backend); !known || p.ID == "" {
+			return OpenReply{}, locales.Err(locales.MobileSessionGone)
+		}
+		s = hostlink.Session{
+			Backend: p.Backend,
+			ID:      p.ID,
+			File:    p.File,
+			Cwd:     p.Cwd,
+			Title:   p.Title,
+			Harness: p.Harness,
+		}
+	}
+	prevFG := c.hub.ForegroundID()
+	convID := c.hub.OpenSession(s)
+	if convID != "" && convID == prevFG {
+		// 客户端显式重新 open 已在前台的同一对话（例如断线重连后重建本地视图对象），强制下一次 delta 整份对齐
+		c.forgetShown()
+		c.resynced = true
+	}
+	return OpenReply{OK: true, ConvID: convID}, nil
+}
+
+func (c *Core) newConv(p openParams) (OpenReply, error) {
+	if p.Key != "" && p.Backend != "" {
+		if _, known := c.hub.Host(p.Backend); !known {
+			return OpenReply{OK: true}, nil
+		}
+		prevFG := c.hub.ForegroundID()
+		convID := c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
+		if convID != "" && convID == prevFG {
+			c.forgetShown()
+			c.resynced = true
+		}
+		return OpenReply{OK: true, ConvID: convID}, nil
+	}
+	if p.Backend != "" && !c.hub.UseBackend(p.Backend) {
+		return OpenReply{OK: true}, nil
+	}
+	if _, known := c.hub.Host(c.hub.Backend()); !known {
+		return OpenReply{OK: true}, nil
+	}
+	convID := c.hub.NewChatIn(p.Cwd)
+	return OpenReply{OK: true, ConvID: convID}, nil
 }
 
 // session 从列表、搜索额外命中和当前打开的对话里按设备和会话号找会话。

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -35,7 +37,11 @@ type (
 		Drop bool `json:"drop"`
 	}
 	forkParams struct {
-		Last string `json:"last"`
+		ConvID string `json:"conv_id,omitempty"`
+		Last   string `json:"last"`
+	}
+	handoverParams struct {
+		ConvID string `json:"conv_id,omitempty"`
 	}
 	elicitParams struct {
 		RequestID string              `json:"request_id"`
@@ -44,6 +50,7 @@ type (
 	}
 	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge）、linked（url）。
 	imageParams struct {
+		ConvID  string `json:"conv_id,omitempty"`
 		Kind    string `json:"kind"`
 		Key     string `json:"key"`
 		File    string `json:"file"`
@@ -57,12 +64,14 @@ type (
 		Original  string `json:"original,omitempty"`
 	}
 	chatSendParams struct {
-		Text     string           `json:"text"`
-		Images   []chatImageParam `json:"images,omitempty"`
-		Files    []string         `json:"files,omitempty"`
-		Mode     string           `json:"mode,omitempty"`
-		AllowAll bool             `json:"allow_all,omitempty"`
-		Rules    json.RawMessage  `json:"rules,omitempty"`
+		ConvID     string           `json:"conv_id,omitempty"`
+		Text       string           `json:"text"`
+		Images     []chatImageParam `json:"images,omitempty"`
+		Files      []string         `json:"files,omitempty"`
+		Mode       string           `json:"mode,omitempty"`
+		AllowAll   bool             `json:"allow_all,omitempty"`
+		Rules      json.RawMessage  `json:"rules,omitempty"`
+		Unattended *hub.Unattended  `json:"unattended,omitempty"`
 	}
 )
 
@@ -103,13 +112,7 @@ func init() {
 			return conv.RestoreCode(ctx, p.Target, p.Drop)
 		}, nil
 	})
-	blocking("codechanges", func(c *Core, p roundParams) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
-		defer cancel()
+	convBlocking("codechanges", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, p roundParams) (any, error) {
 		changes, err := conv.CodeChanges(ctx, p.Target)
 		if err != nil {
 			return nil, err
@@ -119,28 +122,15 @@ func init() {
 		}
 		return changes, nil
 	})
-	onLoop("fork", func(c *Core, p forkParams) (any, error) {
-		c.problem = ""
-		before := c.hub.Chat()
-		c.hub.Fork(p.Last, func(err error) { c.problem = locales.ErrorText(err) })
-		convID := ""
-		if cur := c.hub.Chat(); cur != nil && cur != before {
-			convID = c.hub.ChatConvID()
-		}
-		return OpenReply{OK: true, ConvID: convID}, nil
+	blockingDeliver("fork", func(c *Core, p forkParams, deliver func(any, error)) {
+		c.runFork(p, deliver)
 	})
-	onLoop("handover", func(c *Core, _ none) (any, error) {
-		c.hub.HandOver()
+	onLoop("handover", func(c *Core, p handoverParams) (any, error) {
+		c.hub.HandOver(p.ConvID)
 		return ok, nil
 	})
-	blocking("elicit", func(c *Core, p elicitParams) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
-		defer cancel()
-		err = conv.Elicit(ctx, p.RequestID, prompt.ElicitAction(p.Action), p.Values)
+	convBlocking("elicit", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, p elicitParams) (any, error) {
+		err := conv.Elicit(ctx, p.RequestID, prompt.ElicitAction(p.Action), p.Values)
 		var form chat.FormError
 		if errors.As(err, &form) {
 			return Elicited{Problems: form}, nil
@@ -150,10 +140,17 @@ func init() {
 	blocking("image", func(c *Core, p imageParams) (any, error) {
 		return c.loadImage(p)
 	})
-	inChat("chat.send", func(p chatSendParams) (convDo, error) {
+	blocking("chat.send", func(c *Core, p chatSendParams) (any, error) {
 		imgs := p.outgoingImages()
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.Send(ctx, coreapi.Outgoing{
+		var setup func(string)
+		if p.Unattended != nil {
+			u := p.Unattended
+			setup = func(resolvedID string) {
+				c.hub.MarkKeepAlive(resolvedID, u)
+			}
+		}
+		return c.runConvBlocking(p.ConvID, chat.OpenTimeout, false, setup, func(ctx context.Context, conv *chat.Conversation) (any, error) {
+			err := conv.Send(ctx, coreapi.Outgoing{
 				Text:     p.Text,
 				Images:   imgs,
 				Files:    p.Files,
@@ -161,7 +158,11 @@ func init() {
 				AllowAll: p.AllowAll,
 				Rules:    p.Rules,
 			})
-		}, nil
+			if err != nil {
+				return nil, err
+			}
+			return ok, nil
+		})
 	})
 	inChat("chat.prepare", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil
@@ -174,6 +175,50 @@ func init() {
 	})
 }
 
+func (c *Core) runFork(p forkParams, deliver func(any, error)) {
+	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+	defer cancel()
+
+	done := make(chan struct{}, 1)
+	finish := func(res any, err error) {
+		deliver(res, err)
+		select {
+		case done <- struct{}{}:
+		default:
+		}
+	}
+	started := false
+	panicked := c.wait(func() {
+		started = true
+		c.hub.Fork(ctx, p.ConvID, p.Last, func(convID string, err error) {
+			// 在核心 goroutine 本次任务返回前同步写出应答，确保 reply 严格早于本批结束的 changed 通知
+			if err != nil {
+				finish(nil, err)
+				return
+			}
+			finish(OpenReply{OK: true, ConvID: convID}, nil)
+		})
+	}, false)
+	if panicked != nil {
+		finish(nil, fmt.Errorf("internal panic: %v", panicked))
+		return
+	}
+	if !started {
+		finish(nil, errClosed)
+		return
+	}
+
+	select {
+	case <-done:
+	case <-c.loopDone:
+		select {
+		case <-done:
+		default:
+			finish(nil, errClosed)
+		}
+	}
+}
+
 func (c *Core) loadImage(p imageParams) (any, error) {
 	var data []byte
 	var err error
@@ -181,7 +226,11 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 	case items.Inline:
 		var load func(string) ([]byte, error)
 		c.Do(func() {
-			if ch := c.hub.Chat(); ch != nil && ch.Conv != nil {
+			id := p.ConvID
+			if id == "" {
+				id = c.hub.ForegroundID()
+			}
+			if ch := c.hub.Conv(id); ch != nil && ch.Conv != nil {
 				load = c.hub.InlineImageLoader(ch.Backend, ch.Conv)
 			}
 		})
@@ -190,13 +239,13 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		}
 		data, err = load(p.Key)
 	case items.Session:
-		load, cerr := c.chatLoader(func(backend string) any { return c.hub.ImageLoader(backend) })
+		load, cerr := c.chatLoader(p.ConvID, func(backend string) any { return c.hub.ImageLoader(backend) })
 		if cerr != nil {
 			return nil, cerr
 		}
 		data, err = load.(func(string, string, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge)
 	default:
-		load, cerr := c.chatLoader(func(backend string) any { return c.hub.LinkedImageLoader(backend) })
+		load, cerr := c.chatLoader(p.ConvID, func(backend string) any { return c.hub.LinkedImageLoader(backend) })
 		if cerr != nil {
 			return nil, cerr
 		}
@@ -208,23 +257,15 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 	return Picture{Data: base64.StdEncoding.EncodeToString(data)}, nil
 }
 
-// chatConv 是聊天页里打开成的对话（正在打开或分支时等待其完成，在调用方线程上取）。
-func (c *Core) chatConv() (*chat.Conversation, error) {
-	conv, err, _ := c.awaitChatReady(true, nil, nil, errClosed)
-	if err != nil {
-		return nil, err
-	}
-	if conv == nil {
-		return nil, locales.Err(locales.MobileChatNotOpen)
-	}
-	return conv, nil
-}
-
-// chatLoader 在核心 goroutine 上按聊天页所在的设备建取图的办法。
-func (c *Core) chatLoader(build func(backend string) any) (any, error) {
+// chatLoader 在核心 goroutine 上按目标对话所在的设备建取图的办法。
+func (c *Core) chatLoader(convID string, build func(backend string) any) (any, error) {
 	var load any
 	c.Do(func() {
-		if ch := c.hub.Chat(); ch != nil {
+		id := convID
+		if id == "" {
+			id = c.hub.ForegroundID()
+		}
+		if ch := c.hub.Conv(id); ch != nil {
 			load = build(ch.Backend)
 		}
 	})

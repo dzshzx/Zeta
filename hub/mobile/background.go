@@ -2,8 +2,6 @@ package mobile
 
 import (
 	"cmp"
-	"encoding/json"
-	"fmt"
 
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub"
@@ -24,28 +22,10 @@ type BackgroundInfo struct {
 	Unattended *hub.Unattended `json:"unattended,omitempty"`
 }
 
-type (
-	bgRefParams struct {
-		ConvID string `json:"conv_id"`
-	}
-	bgLeaveParams struct {
-		ConvID string `json:"conv_id"`
-		Force  bool   `json:"force,omitempty"`
-	}
-	bgSendParams struct {
-		ConvID     string          `json:"conv_id"`
-		Text       string          `json:"text"`
-		Mode       string          `json:"mode,omitempty"`
-		AllowAll   bool            `json:"allow_all,omitempty"`
-		Rules      json.RawMessage `json:"rules,omitempty"`
-		Unattended *hub.Unattended `json:"unattended,omitempty"`
-	}
-	bgReplyPromptParams struct {
-		ConvID    string          `json:"conv_id"`
-		RequestID string          `json:"request_id"`
-		Reply     json.RawMessage `json:"reply"`
-	}
-)
+type bgLeaveParams struct {
+	ConvID string `json:"conv_id"`
+	Force  bool   `json:"force,omitempty"`
+}
 
 func init() {
 	blocking("bg.open_and_send", func(c *Core, p hub.BackgroundOpenSpec) (any, error) {
@@ -68,88 +48,51 @@ func init() {
 		return info, nil
 	})
 
-	blocking("bg.send", func(c *Core, p bgSendParams) (any, error) {
-		return c.await(func(done func(error)) {
-			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.AllowAll, p.Rules, p.Unattended, done)
-		})
-	})
-
 	reading("bg.list", func(c *Core, _ none) (any, error) {
-		sessions := c.hub.BackgroundSessions()
-		out := make([]BackgroundInfo, 0, len(sessions))
-		for _, bg := range sessions {
-			out = append(out, c.bgInfoFrom(bg))
+		convs := c.hub.Convs()
+		out := make([]BackgroundInfo, 0, len(convs))
+		for _, ch := range convs {
+			if ch.Foreground || ch.Conv == nil {
+				continue
+			}
+			out = append(out, c.bgInfoFrom(ch))
 		}
 		return out, nil
 	})
 
-	blocking("bg.stop", func(c *Core, p bgRefParams) (any, error) {
-		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvID, done) })
-	})
-
 	blocking("bg.leave", func(c *Core, p bgLeaveParams) (any, error) {
 		return c.await(func(done func(error)) {
-			if p.Force {
-				c.hub.BackgroundClose(p.ConvID, done)
-				return
-			}
-			c.hub.BackgroundLeave(p.ConvID, done)
+			c.hub.Leave(p.ConvID, p.Force, done)
 		})
-	})
-
-	blocking("bg.reply_prompt", func(c *Core, p bgReplyPromptParams) (any, error) {
-		var r prompt.Reply
-		if err := json.Unmarshal(p.Reply, &r); err != nil {
-			return nil, fmt.Errorf("bad reply: %w", err)
-		}
-		return c.await(func(done func(error)) { c.hub.BackgroundReplyPrompt(p.ConvID, p.RequestID, r, done) })
 	})
 }
 
 func (c *Core) backgroundInfo(convID string) BackgroundInfo {
-	if bg, ok := c.hub.BackgroundSession(convID); ok {
-		return c.bgInfoFrom(bg)
-	}
-	if conv, backend, ok := c.hub.FindConv(convID); ok {
-		st := conv.State()
-		prompts := []prompt.Prompt{}
-		if st.Prompts != nil {
-			prompts = promptsSaid(st.Prompts, i18n.Locale())
-		}
-		return BackgroundInfo{
-			ConvID:    convID,
-			Backend:   backend,
-			SessionID: conv.Session(),
-			Key:       st.Key,
-			Title:     st.Title,
-			Cwd:       st.Cwd,
-			Harness:   st.Harness,
-			Busy:      conv.Busy(),
-			Prompts:   prompts,
-		}
+	if ch := c.hub.Conv(convID); ch != nil {
+		return c.bgInfoFrom(ch)
 	}
 	return BackgroundInfo{ConvID: convID, Prompts: []prompt.Prompt{}}
 }
 
-func (c *Core) bgInfoFrom(bg *hub.BackgroundSession) BackgroundInfo {
+func (c *Core) bgInfoFrom(ch *hub.Chat) BackgroundInfo {
 	info := BackgroundInfo{
-		ConvID:     bg.ConvID,
-		Backend:    bg.Backend,
-		SessionID:  bg.Session.ID,
-		Title:      bg.Session.Title,
-		Cwd:        bg.Session.Cwd,
-		Harness:    bg.Session.Harness,
+		ConvID:     ch.ConvID,
+		Backend:    ch.Backend,
+		SessionID:  ch.Session.ID,
+		Title:      ch.Session.Title,
+		Cwd:        ch.Session.Cwd,
+		Harness:    ch.Session.Harness,
 		Prompts:    []prompt.Prompt{},
-		Unattended: bg.Unattended,
+		Unattended: ch.Unattended,
 	}
-	if bg.Conv != nil {
-		st := bg.Conv.State()
-		info.SessionID = cmp.Or(st.Session, bg.Conv.Session(), info.SessionID)
+	if ch.Conv != nil {
+		st := ch.Conv.State()
+		info.SessionID = cmp.Or(st.Session, ch.Conv.Session(), info.SessionID)
 		info.Key = st.Key
 		info.Title = cmp.Or(st.Title, info.Title)
 		info.Cwd = cmp.Or(st.Cwd, info.Cwd)
 		info.Harness = cmp.Or(st.Harness, info.Harness)
-		info.Busy = bg.Conv.Busy()
+		info.Busy = ch.Conv.Busy()
 		if st.Prompts != nil {
 			info.Prompts = promptsSaid(st.Prompts, i18n.Locale())
 		}

@@ -64,11 +64,8 @@ func (h *Hub) DropDebianConversations() {
 		}
 	}
 
-	if h.chat != nil && h.NeedsDebian(h.chat.Backend) {
-		h.closeChatWithReason("debian_env_changed")
-	}
 	for _, id := range debianIDs {
-		h.closeBackgroundForBackend(id, "debian_env_changed")
+		h.closeBackendConvs(id, "debian_env_changed")
 		h.unwatch(id)
 		h.closeConn(id)
 		h.closeBulk(id)

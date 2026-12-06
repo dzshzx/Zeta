@@ -46,9 +46,9 @@ func TestConversationThroughCore(t *testing.T) {
 `)
 	h := e.hub
 
-	h.NewChat()
-	e.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening })
-	c := h.Chat()
+	convID := h.NewChat()
+	e.until(t, "打开新对话", func() bool { c := h.Conv(convID); return c != nil && !c.Opening })
+	c := h.Conv(convID)
 	if c.Conv == nil || c.Problem != nil || c.CwdProblem != nil {
 		t.Fatalf("打开：%+v", c)
 	}
@@ -110,8 +110,8 @@ func TestConversationThroughCore(t *testing.T) {
 	// 断线：重连以后接着这个会话重新打开，条目整份再来一份
 	session, before := e.state.Session, e.texts()
 	e.server.DropAll()
-	e.until(t, "看到断线", func() bool { return h.ChatLinkProblem() != "" })
-	e.until(t, "重连以后重新打开", func() bool { return h.ChatLinkProblem() == "" && e.connected && e.fulls == 2 })
+	e.until(t, "看到断线", func() bool { return h.ConvLinkProblem(convID) != "" })
+	e.until(t, "重连以后重新打开", func() bool { return h.ConvLinkProblem(convID) == "" && e.connected && e.fulls == 2 })
 	if e.state.Session != session || !slices.Equal(e.texts(), before) {
 		t.Fatalf("重新打开后：会话 %s（原来 %s），条目 %v", e.state.Session, session, e.texts())
 	}
@@ -234,14 +234,14 @@ func (e *e2e) until(t *testing.T, what string, done func() bool) {
 		case <-time.After(20 * time.Millisecond):
 		case <-deadline:
 			t.Fatalf("30 秒内没等到%s；条目 %v，状态 busy %v queued %d prompts %d，连接 %q，会话列表 %q", what, e.texts(), e.state.Busy,
-				len(e.state.Queued), len(e.state.Prompts), e.hub.ChatLinkProblem(), e.hub.Problem())
+				len(e.state.Queued), len(e.state.Prompts), e.hub.ConvLinkProblem(e.hub.ForegroundID()), e.hub.Problem())
 		}
 	}
 }
 
 func (e *e2e) take(t *testing.T) {
 	t.Helper()
-	c := e.hub.Chat()
+	c := e.hub.Conv(e.hub.ForegroundID())
 	if c == nil || c.Conv == nil {
 		return
 	}
@@ -300,11 +300,11 @@ func (e *e2e) ctx() context.Context {
 	return ctx
 }
 
-// do 在测试的 goroutine 上对对话做一件事（真界面里经 RunChat 放到后台）。
+// do 在测试的 goroutine 上对对话做一件事（真界面里经 RunOnConv 放到后台）。
 func (e *e2e) do(t *testing.T, f func(conv *chat.Conversation) error) {
 	t.Helper()
 	done := make(chan error, 1)
-	conv := e.hub.Chat().Conv
+	conv := e.hub.Conv(e.hub.ForegroundID()).Conv
 	go func() { done <- f(conv) }()
 	for {
 		select {
