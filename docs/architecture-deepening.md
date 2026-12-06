@@ -32,7 +32,7 @@
 | 11 | 待探讨 | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
 | 12 | 待探讨 | 为 Android `PhoneTools` 屏幕自动化引入 `ScreenRuntime` 接缝，解耦全局单例并打通接口级测试 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/root/浏览器单例，单测只能测外抽纯函数碎片，真实盲点重读与切屏编排无法在 JVM 上经接口测试 | 协同先核实「虚拟屏偶发超时」与延后「拆出 Gradle 子模块」 |
 | 13 | 待探讨 | 下沉 `hub.Devices` 18 方法宽接口至传输接缝，瘦身 `hub/host` 浅透传与 `hubtest` 假核心 | `Worth exploring`（`ports & adapters`） | `hub/hub.go`、`hub/host/`、`hub/connect.go`、`hub/hubtest/` | 宽接口混装 5 类职责导致 iOS 空实现、`hub/host` 浅转发与 ~940 行 `hubtest` 高层假核心漂移 | 协同排队「录音防漂移」与「合并重复测试辅助」，排在 `#7` 后 |
-| 14 | 待探讨 | 重整 `helper/claudecfg` 权限接缝并把模式映射与 `host.Tracker` 工具分类收归 `harnessdef` 单一来源 | `Worth exploring`（`local-substitutable`） | `helper/claudecfg/harness.go`、`codex.go`、`codexbridge/modes.go`、`helper/host/tracker.go`、`helper/harnessdef/` | `codexSpec` 借壳 `agyPermissionsView` 架空 Codex 工具表，Codex 模式映射两处分叉，`host.Tracker` 漏掉 Codex 工具名 | 未登记盲区（协同排队「进程没了后台任务仍运行中」） |
+| 14 | **已定稿** | 重整 `helper/claudecfg` 权限接缝并把模式映射与 `host.Tracker` 工具分类收归 `harnessdef` 单一来源 | `Worth exploring`（`local-substitutable`） | `helper/claudecfg/`、`helper/codexbridge/modes.go`、`helper/host/tracker.go`、`helper/harnessdef/`、三端模式菜单 | `codexSpec` 借壳 `agyPermissionsView` 架空 Codex 工具表，Codex 硬套 Claude 5 档模式致读写口径分叉，`host.Tracker` 漏 Codex 工具 | 已补登记至排队区（分两步推进） |
 | 15 | 待探讨 | 收口 Android `ChatScreen`/`SessionPane` 与 Windows `chatpage` 中与渲染纠缠的界面流转状态 | `Worth exploring`（`in-process`） | `ChatScreen.kt`、`SessionPane.kt`、`MessageActions.kt`、`windows/.../chatpage/` | 顶层渲染函数平铺 7–9 个布尔态、20 参透传与 11 回调壳，`SessionPane.kt` 逼近 2,000 行上限 | 排在 `#8` / `#10` 之后 |
 
 ---
@@ -232,3 +232,32 @@
 #### 4. 二阶效应与测试替换策略
 - **测试替换（Replace, don't layer）**：在 `bridgekit` 内存管道 **interface** 上一次性覆盖 RPC 超时、迟到应答清理、进程组强杀、入站排队撤回、待确认提示快照与 `TurnStream` 帧合成；同步删减两桥重复的假子进程脚本（直接协同 `TODO.md`「合并各处重复的测试辅助代码」中点名的 12 份重复假 `agy` 脚本）。
 - **与 `TODO.md` 的销项关系**：落地后直接销掉排队区「按职责拆分 `helper/agybridge/bridge.go`」，并大幅降低未来接入新 stdio JSON-RPC Agent 桥的成本。
+
+---
+
+### #14 重整 `helper/claudecfg` 权限接缝、权限模式自描述与 `host.Tracker` 工具分类收口
+
+#### 1. 范围与不改边界
+- **本次覆盖（分两步独立可合入）**：
+  - **第 1 步（纯 Go `helper/` 内）**：`helper/claudecfg/`（`harness.go`、`agyperm.go`、`codex.go` 等）、`helper/host/tracker.go`、`helper/harnessdef/`、`helper/conv/` 的共享流生命周期帧解析；
+  - **第 2 步（跨端协议与模式菜单）**：`helper/sessionproto/` 与 `helper/harnessdef/info.go`（`PermissionModes` 结构化自描述）、`helper/codexbridge/modes.go`、`helper/claudecfg/codex.go`、`hub/chat/permissions.go`、Android / Windows / iOS 权限模式菜单与风险提示。
+- **本次明确不动**：不把不同 Agent 的权限模式强行统一成同一套枚举（吸取 Antigravity 历史教训，各引擎保留各自原生权限模型）；不重做 `hub/claudecfg` 跨端配置状态模块（留给 `#9`）。
+
+#### 2. 现状根因与不改代价
+- **Codex 工具权限表被静默架空**：`claudecfg/harness.go:146-148, 181-185` 为 `codexSpec` 填了 `CodexCommonTools`/`CodexOtherTools`/`CodexBuiltinGroup`，但挂载的 `agyPermissionsView`（`agyperm.go:238-245`）硬编码读取 `Agy*` 常量；`codex.go:123` 报错残留 `errAgyConfigUnsupported`；`harnessSpec` 膨胀至 31 个扁平字段。
+- **Codex 硬套 Claude 5 档模式导致读写分叉**：`HarnessInfo.PermissionModes` 只传裸字符串列表，三端 UI 全靠硬编码 `switch` Claude 模式名（`"acceptEdits"`/`"bypassPermissions"`/`"dontAsk"`）渲染名称、图标和风险色，迫使 Codex 硬凑 Claude 5 档枚举——结果 `claudecfg/codex.go:108` 写盘把 `default` 映成 `untrusted`，而 `codexbridge/modes.go:44, 99` 运行时却发 `on-request`，设置页与运行时互相打架。
+- **`host.Tracker` 漏掉 Codex 工具**：`helper/host/tracker.go:13-16` 另写 7 项硬编码 `trackedTaskTools`，漏掉 `harnessdef/tools.go:263-291` 已定义的 Codex `exec_command`/`shell`/`spawn_agent`，且与 `conv` 各写一套 stream-json 生命周期解析。
+
+#### 3. 定稿架构形状
+
+1. **第 1 步：Go `helper/` 内部收口（零协议、零 UI 改动）**
+   - 将 `helper/claudecfg` 的 31 字段扁平 `harnessSpec` 按职责拆分为内聚配置适配组（文件路径、Defaults、MCP、Memory/Skills、Permissions）。
+   - 权限视图与批量规则引擎彻底参数化（读取各引擎自己的工具表与允许动作表），修复 `codex.go:123` 残留错误码，补齐三引擎共用权限契约测试。
+   - `helper/host` 导入单向无环的 `helper/harnessdef`，用 `harnessdef.ToolNamed`（按 `ToolKind`/任务标记）替换 `host/tracker.go` 的硬编码 `trackedTaskTools`；抽出纯内存的 stream-json 生命周期帧解析 helper 供 `host.Tracker` 与 `conv` 共同复用，确保实时消费与核心交班 `Adopt` 恢复语义天然同源。
+2. **第 2 步：权限模式由 `harnessdef` 自描述 + Codex 回归原生正交模型**
+   - 升级 `sessionproto.HarnessInfo.PermissionModes` 为结构化自描述选项（自带本地化标签、说明与图标/风险级别），`hub/chat/permissions.go` 与 Android / Windows / iOS 三端照下发清单渲染与判定风险（含 `NotifyTriggerScreen`），消除三端硬编码 Claude 模式名。
+   - Codex 不再借用 Claude `acceptEdits` 语义：设置页直接读写 `~/.codex/config.toml` 的两个原生正交字段 `approval_policy`（`untrusted` / `on-request` / `never`）与 `sandbox_mode`（`read-only` / `workspace-write` / `danger-full-access`）；对话栏提供与这两个字段一一对应的 Codex 原生快捷档（只读规划 / 按需询问 / 全自动工作区 / 完全放行），`claudecfg` 与 `codexbridge` 共享 `harnessdef` 中的 Codex 原生定义。
+
+#### 4. 二阶效应与测试替换策略
+- **测试替换**：第 1 步在 `claudecfg` 权限接口上用统一三引擎契约测试验证工具视图，并用同一批录制 stream-json 样本验证 `host.Tracker` 与 `conv.Adopt` 状态一致；第 2 步核对 `harnessdef/harnesses.json` 黄金样本与三端模式菜单渲染（iOS 改 2 个文件 `ConfigSupport.swift`、`ComposerMenus.swift`，合入后按需跑 `ios-ci.yml` 核对编译）。
+- **长期杠杆**：后续再接新 Agent 时，其原生权限模型由 `harnessdef` 声明即自动驱动三端界面，不再把新引擎硬塞进 Claude 枚举。
