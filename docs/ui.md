@@ -90,7 +90,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `ChatStrip`、`ChatStripList`、`ChatStripItem`、`ChatStripAction`、`ChatStripDivider`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里点开的清单（折叠展开、限高滚动、边缘渐隐），清单的一行，条上的小图标键，条里的分隔线。输入栏一带的面板（输入卡片、这些条、查找卡片、「别处运行」的说明卡）都是浮层这一档 `chatPanelSurface`（轻阴影加 `floatSurface`，主底栏卡片形状是 `ChatPanelShape`）。
 - `ChatStripStatusLines`（`ChatStrip.kt`）：条里「圆点加两行」的那块（后台任务与协同工作板、后台屏幕）：第一行是 `StatusDotLabel`，第二行是正文大小的内容，缩进 `StatusDotLabelIndent` 和第一行的字对齐，圆点挂在字的左边。
 
-聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：与发送/停止键同尺寸（36dp）、同透明液态玻璃材质的单色圆形图标按钮，一句说明同时当读屏说明和长按提示。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。
+聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：与发送/停止键同尺寸（36dp）、同透明液态玻璃材质的单色圆形图标按钮，一句说明同时当读屏说明和长按提示。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools`（右侧固定只留发送/停止/语音键），间距由 `Composer` 统一给。
 
 输入框里的 Markdown 只改显示（`ui/chat/ComposerMarkdown.kt`，接在 `outputTransformation` 上）：标记符号留在文字里、调淡，内容显示成加粗、斜体、删除线、等宽代码（行内的连两头的反引号画回答里那样的圆角底块，输入框跟着自己的滚动画；代码块只换字体）、标题、引用、列表，发出去的还是原文。认哪些写法和桌面版共用 `client/mdmarks` 的规则与用例（`testdata/cases.json`），改规则时两边一起改。用户自己的消息气泡照同一套样式显示原文（`markdownSourceText`，输入框和气泡共用），查找高亮叠在上面；另一个会话发来的消息不是在输入框里写的，不着色。
 

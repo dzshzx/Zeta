@@ -312,8 +312,8 @@ class GlassBackdropContractTest : ShotTest() {
                                 ),
                                 onClick = {},
                             )
+                            HostCpuButton({ HostCpu(50, 8) }, onClick = {})
                         },
-                        status = { HostCpuButton({ HostCpu(50, 8) }, onClick = {}) },
                     )
                     BarButton(
                         description = "测试底栏钮",
@@ -344,6 +344,15 @@ class GlassBackdropContractTest : ShotTest() {
             assertEquals("$desc 宽度应与停止键一致", stopBounds.width.value, bounds.width.value, 0.5f)
             assertEquals("$desc 高度应与停止键一致", stopBounds.height.value, bounds.height.value, 0.5f)
         }
+        val usageBounds =
+            compose
+                .onNodeWithContentDescription(Strings.composerContextUsagePercent(50))
+                .getBoundsInRoot()
+        val cpuBounds =
+            compose.onNodeWithContentDescription(Strings.chatDeviceLoadCpu(50)).getBoundsInRoot()
+        val gapToUsage = cpuBounds.left.value - usageBounds.right.value
+        val gapToStop = stopBounds.left.value - cpuBounds.right.value
+        assertTrue("负载按钮应排在左侧上下文圆环之后，右侧仅留停止键", gapToUsage < gapToStop)
 
         compose.onNodeWithContentDescription("测试底栏钮").performClick()
         compose.waitForIdle()

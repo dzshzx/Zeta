@@ -148,7 +148,7 @@ fun permissionModeLabel(mode: String): String =
     PermissionModes.firstOrNull { it.first == mode }?.second ?: mode
 
 /**
- * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边 [status] 和圆形发送键，空出来的地方在中间。
+ * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边仅放圆形发送/停止/语音键，空出来的地方在中间。
  * 底栏只放定宽的图标按钮（[BarButton]、[BarMenuButton]），间距在这里统一给，窄屏也不会挤。
  */
 @Composable
@@ -176,10 +176,8 @@ fun Composer(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
     modifier: Modifier = Modifier,
-    /** 附件键后面的底栏按钮（权限模式、思考强度、上下文圆环）。 */
+    /** 附件键后面的底栏按钮（权限模式、思考强度、上下文圆环、主机负载）。 */
     tools: @Composable () -> Unit = {},
-    /** 发送键左边的底栏按钮（主机负载）。 */
-    status: @Composable () -> Unit = {},
     /** 按住说话（见 HoldToTalk.kt）；手机上没有识别服务时为 null。 */
     voice: HoldToTalk? = null,
     /** 挂在输入框上的焦点，调用方用它把焦点给输入框。 */
@@ -247,7 +245,6 @@ fun Composer(
             enabled = enabled,
             attachEntries = attachEntries,
             tools = tools,
-            status = status,
             voice = voice,
             onSend = onSend,
             onStop = onStop,
@@ -255,7 +252,7 @@ fun Composer(
     }
 }
 
-/** 输入卡片底栏：说话时只留提示与麦克风，平时放附件菜单键、工具、状态与发送键。 */
+/** 输入卡片底栏：说话时只留提示与麦克风，平时左侧放附件菜单键与 [tools]，右侧只放发送/停止/语音键。 */
 @Composable
 private fun ComposerActionRow(
     state: TextFieldState,
@@ -266,7 +263,6 @@ private fun ComposerActionRow(
     enabled: Boolean,
     attachEntries: List<MenuEntry>,
     tools: @Composable () -> Unit,
-    status: @Composable () -> Unit,
     voice: HoldToTalk?,
     onSend: (String) -> Unit,
     onStop: () -> Unit,
@@ -288,7 +284,6 @@ private fun ComposerActionRow(
             }
             tools()
             Spacer(Modifier.weight(1f))
-            status()
         }
         SendButton(
             state = state,

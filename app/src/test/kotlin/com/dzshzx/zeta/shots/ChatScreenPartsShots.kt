@@ -170,6 +170,11 @@ class ChatScreenPartsShots : ShotTest() {
     @Test
     fun crowdedComposerBar() {
         val hub = chatHub()
+        val core = FakeCore().install(hub)
+        core.respond = { call ->
+            if (call.method == "system.cpu") """{"percent":50,"cores":8}"""
+            else core.defaultReply(call)
+        }
         val now = ShotNow
         hub.quota(Backends.LOCAL)
             .received(
