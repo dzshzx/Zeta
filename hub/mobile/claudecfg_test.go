@@ -2,9 +2,11 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -61,5 +63,53 @@ func TestClaudeModelChoices(t *testing.T) {
 	got = call[modelChoices](t, c, "claudecfg.models", map[string]string{"backend": id})
 	if got.Source != "harness" || len(got.Models) == 0 || got.Models[0].Value != "fable" {
 		t.Fatalf("Claude Code %+v", got)
+	}
+	if len(got.OrchestratorModels) == 0 {
+		t.Fatalf("expected orchestratorModels populated: %+v", got)
+	}
+}
+
+func TestClaudeDefaultsMergeAndAutoCompactSync(t *testing.T) {
+	c, d := newCore(t)
+	failSet := false
+	synced := false
+	id := addAnswering(t, c, d, func(call hubtest.Call) (json.RawMessage, error) {
+		switch call.Method {
+		case "config.defaults.read":
+			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"","compactWindow":0,"autoCompactEnabled":false}`), nil
+		case "config.defaults.setAutoCompact":
+			if failSet {
+				return nil, errors.New("remote write failed")
+			}
+			synced = true
+			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"","compactWindow":0,"autoCompactEnabled":true}`), nil
+		default:
+			return nil, nil
+		}
+	})
+	merged := call[cfg.DeviceDefaults](t, c, "claudecfg.defaults", map[string]string{"backend": id, "harness": "claude"})
+	if merged.Defaults.Model != "opus" || merged.Local.AutoCompact {
+		t.Fatalf("merged defaults = %+v", merged)
+	}
+	// 远端同步失败时本地不改写。
+	failSet = true
+	raw, _ := json.Marshal(map[string]any{"backend": id, "harness": "claude", "autoCompact": true})
+	if out := string(c.Call("claudecfg.setlocal", raw)); !strings.Contains(out, `"error"`) {
+		t.Fatalf("expected sync error, got %s", out)
+	}
+	if afterFail := call[claudeLocal](t, c, "claudecfg.local", map[string]string{"backend": id}); afterFail.AutoCompact {
+		t.Fatalf("local autoCompact should stay false after sync failure: %+v", afterFail)
+	}
+	// 远端同步成功后本地更新。
+	failSet = false
+	afterOK := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "harness": "claude", "autoCompact": true})
+	if !synced || !afterOK.AutoCompact {
+		t.Fatalf("expected synced=true and autoCompact=true, got synced=%v local=%+v", synced, afterOK)
+	}
+	// 未指定 harness 时（如备份导入/离线写入）仅写本地，不触发远端同步。
+	failSet = true
+	localOnly := call[claudeLocal](t, c, "claudecfg.setlocal", map[string]any{"backend": id, "autoCompact": false})
+	if localOnly.AutoCompact {
+		t.Fatalf("local-only setlocal should update local without remote sync: %+v", localOnly)
 	}
 }

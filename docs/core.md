@@ -153,6 +153,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.defaults.setSandboxMode` | `value`（`read-only`、`workspace-write`、`danger-full-access`；空串是删掉） | 同上。只写 Codex 的 `sandbox_mode`，`approval_policy` 不动；非 Codex 工具答出错 |
 | `config.defaults.setEffort` | `model`（完整模型 ID，空串是顶层那一档）、`value`（空串是删掉） | 同上。Antigravity（非中转）只更新 `settings.json` 的 `model` 键为当前默认模型对应档位的原生展示名。 |
 | `config.defaults.setCompactWindow` | `value`（token 数，0 是删掉，最小 100000；Claude Code 写 `autoCompactWindow`，Codex 写 `model_context_window`） | 同上 |
+| `config.defaults.setAutoCompact` | `value`（布尔值） | 同上。写入 settings.json 的 `autoCompactEnabled`，与终端设置保持同步；不支持自动压缩的工具答出错 |
 | `config.memory.read` | `cwd`、`project` | 记忆页：自动记忆开关、CLAUDE.md、可选的项目（默认工作目录所在的排第一，worktree 算主仓库）、选中项目的 MEMORY.md 和每条记忆 |
 | `config.memory.readFile` | `path` | `{content, sha, exists}`；只认 CLAUDE.md 和记忆目录里的 .md |
 | `config.memory.writeFile` | `path`、`content`、`sha`（读到时的；原来不存在时空串）、`force` | `{sha}`；编辑期间被别人改过时 `{conflict: true}`，什么都不写 |
@@ -165,20 +166,20 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.agents.list` | | `[{file, name, description, model, effort, tools, toolLabels, prompt, extraKeys, sha}]`（`tools` 为 null 是全部工具；`toolLabels` 是 `tools` 各自给人看的叫法，同下标，按这条连接的语言：工具描述 `tools` 里有的用它的叫法，MCP 工具 `mcp__服务器__工具` 写成「服务器 · 工具」，别的照名字（`sessionproto.HarnessInfo.ToolLabel`）；`effort` 是前言里 effort 的原值，没写为空，不在 low、medium、high、xhigh、max 里的也照原样带出来；Antigravity 不管 effort，那边的 effort 算在 `extraKeys` 里，`effort` 总为空） |
 | `config.agents.save` | `original`（编辑时是读到的那一项，新建为 null）、`draft`（`{name, description, model, effort, tools, prompt}`） | `{file}`；改名时旧文件删掉，不认识的 frontmatter 字段原样留着。`effort` 为空时不写这一行（原来有的去掉），否则只能是 low、medium、high、xhigh、max 之一，或原文件里没改动的原值，别的值报错；Antigravity 下忽略 `effort` |
 | `config.agents.delete` | `file` | |
-| `config.permissions.read` | `cwd`、`server`、`tools` | 工具权限页：`rules`、`builtin`（每个内置工具的状态；`own` 是它自己那条规则，`rule` 是改它时交给 `setTool` 的名字）、`builtinBulk`、`servers`（每个 MCP 服务器整体的状态和一键开关会加删的规则）；给了 `server` 时 `serverTools` 是它这几个工具的状态，`focus` 是它整体的设置（同 `servers` 的一项；不在配置里的服务器也有，比如手机版的手机工具 `phone`，这时 `scope` 为空），没给时 `focus` 为 null |
-| `config.permissions.setTool` | `tool`、`behavior`（allow、ask、deny，空串是去掉），和 read 的参数 | 同 read |
-| `config.permissions.add`、`config.permissions.remove` | `behavior`、`rule`，和 read 的参数 | 同 read |
-| `config.permissions.replace` | `old`、`new`（各是 `{behavior, rule}`），和 read 的参数 | 同 read；`old` 已经不在了时出错 |
-| `config.permissions.bulk` | `group`（`{tools}` 或 `{server}`，两样都空时出错）、`enable`，和 read 的参数 | 同 read |
-| `config.mcp.list` | `cwd` | `[{name, scope, type, url, command, args, envKeys, headerKeys, bearer, authHeader, oauth, shadowedBy}]`，密钥只说有没有 |
-| `config.mcp.status` | `cwd` | 慢。`claude mcp list` 的结果 `{servers: {"范围/名字": {state, issue}}, connectors}`；`connectors` 每项 `{name, label, state}`，`name` 是它报的名字（`claude.ai Gmail`），`label` 是给人看的（去掉 `claude.ai ` 前缀的 `Gmail`） |
+| `config.permissions.read` | `cwd`、`server`、`tools` | 工具权限页：`version`（持久化权限配置内容哈希，写回时可作并发校验）、`rules`、`builtin`（每个内置工具的状态；`own` 是它自己那条规则，`rule` 是改它时交给 `setTool` 的名字）、`builtinBulk`（每项含 `add`、`remove` 与核心按客户端语言生成的确认弹窗摘要 `summary`）、`servers`（每个 MCP 服务器整体的状态和一键开关会加删的规则与 `summary`）；给了 `server` 时 `serverTools` 是它这几个工具的状态，`focus` 是它整体的设置（同 `servers` 的一项；不在配置里的服务器也有，比如手机版的手机工具 `phone`，这时 `scope` 为空），没给时 `focus` 为 null |
+| `config.permissions.setTool` | `tool`、`behavior`（allow、ask、deny，空串是去掉）、可选 `expectedVersion`，和 read 的参数 | 同 read；所有权限写操作在核心按 `Store` 共享互斥锁串行化，带 `expectedVersion` 且与持久化配置内容版本不符时报错不写 |
+| `config.permissions.add`、`config.permissions.remove` | `behavior`、`rule`、可选 `expectedVersion`，和 read 的参数 | 同 read |
+| `config.permissions.replace` | `old`、`new`（各是 `{behavior, rule}`）、可选 `expectedVersion`，和 read 的参数 | 同 read；`old` 已经不在了时出错 |
+| `config.permissions.bulk` | `group`（`{tools}` 或 `{server}`，两样都空时出错）、`enable`、可选 `expectedVersion`，和 read 的参数 | 同 read |
+| `config.mcp.list` | `cwd` | `[{name, scope, type, url, command, args, envKeys, headerKeys, bearer, authHeader, oauth, shadowedBy, state}]`，密钥只说有没有；被更高优先级同名服务器遮蔽时直接带 `state: {state: "shadowed", issue}` |
+| `config.mcp.status` | `cwd` | 慢。`claude mcp list` 的结果 `{servers: {"范围/名字": {state, issue}}, connectors}`（含被遮蔽服务器的 `shadowed` 终态）；`connectors` 每项 `{name, label, state}`，`name` 是它报的名字（`claude.ai Gmail`），`label` 是给人看的（去掉 `claude.ai ` 前缀的 `Gmail`） |
 | `config.mcp.tools` | `cwd`、`scope`、`name` | 慢。连上服务器取工具清单 `[{name, description}]`：HTTP、SSE 从主机连，stdio 经登录 shell 起 |
-| `config.mcp.addHttp` | `name`、`type`（http、sse）、`url`、`token` | 慢。加到用户配置（`claude mcp add-json`，Token 只走标准输入） |
-| `config.mcp.addStdio` | `name`、`command`、`args`、`env` | 慢。同上 |
+| `config.mcp.addHttp` | `name`、`type`（http、sse）、`url`、`token` | 慢。由核心统一校验名称与地址格式后加到用户配置（`claude mcp add-json`，Token 只走标准输入） |
+| `config.mcp.addStdio` | `name`、`command`、`args` 或原始参数串 `argsText`、`env` 或多行 `KEY=VALUE` 文本 `envText` | 慢。由核心统一解析参数与环境变量并校验后加到用户配置 |
 | `config.mcp.remove` | `cwd`、`scope`、`name` | 慢 |
 | `config.mcp.setToken` | `cwd`、`scope`（user、local）、`name`、`token`（空串是去掉） | 慢。删掉重加，重加失败时放回原样 |
-| `config.agy.settings.read` | 无 | 读 `~/.gemini/antigravity-cli/settings.json` 中的 Antigravity 专有设置（权限策略、终端沙箱、工作区外访问、产物审查策略、AI Credits、排队消息、规划/执行双模型——除原串 `planner`/`executor` 外按模型目录解析返回 `plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`、沙箱代理仅返回 `hasPassword` 不返回密码明文、可信工作区、自定义模型配置、GCP） |
-| `config.agy.settings.update` | `patch` | 局部更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；`orchestrator` 支持按角色局部更新结构化字段（`plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`，空串清除、拒绝把 Orchestrator 预设自身设为角色、仅终端 `agy` 使用 Orchestrator 模式时生效，当前 `agy acp` 仍按所选预设运行）或兼容原始 `planner`/`executor` 字符串；沙箱代理支持 `password` 与 `clearPassword` |
+| `config.agy.settings.read` | 无 | 读 `~/.gemini/antigravity-cli/settings.json` 中的 Antigravity 专有设置（权限策略、终端沙箱、工作区外访问、产物审查策略、AI Credits、排队消息、规划/执行双模型——除原串 `planner`/`executor` 外按模型目录解析返回 `plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`、沙箱代理仅返回 `hasPassword` 不返回密码明文、可信工作区总是规范化为非 null 数组、自定义模型配置、GCP） |
+| `config.agy.settings.update` | `draft`（完整结构化草稿）或 `patch`（局部补丁） | 更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；提交 `draft` 时由核心结合模型目录校验落盘（`toolPermission` 为 null 时保留原值，密码留空不变、`clearPassword` 显式清空，`trustedWorkspaces` 自动归一化）；提交 `patch` 时按角色与非空指针字段局部更新 |
 | `config.plugins.list` | 无 | 跑 `agy plugin list --json`，返回已安装插件列表 |
 | `config.plugins.setEnabled` | `name`、`enabled` | 跑 `agy plugin enable|disable <name>` 并返回最新插件列表 |
 | `config.plugins.install`、`config.plugins.uninstall` | `target` / `name` | 慢。跑 `agy plugin install|uninstall` 并返回最新插件列表 |
@@ -256,7 +257,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `system.idle` | 无 | `{minutes}`：这台主机设的闲置超时（多久结束进程，分钟，0 是不自动结束），没设时是 10 |
 | `system.set_idle` | `minutes`（0～1440 的整数） | 写下这台主机的闲置时长，结果同 `system.idle`；不合要求时出错、不写 |
 | `system.cli` | 可选 `harness`（空为默认工具 `claude`） | `{version}`：这台主机上对应 CLI 的版本（`--version` 提取的版本号，没装或跑不起来时为 `null`；Claude Code 另附 `installMethod`、`autoUpdatesChannel`、`lastUpdateResult`）。和对话起的是同一个 CLI：登录 shell 的环境，PATH 末尾补 `~/.local/bin`（`helper/internal/sysops/cli.go`，核心同步兼容按工具名调用的旧别名） |
-| `system.cli_update` | 可选 `harness` | 在这台主机上更新对应 CLI（Claude Code 跑 `claude update`，Antigravity 跑 `agy update`，Codex 跑 `codex update`；最多 5 分钟），`{ok, before, version, output}`：`ok` 是退出码为 0，`before`、`version` 是更新前后的版本（没装为 `null`），`output` 是输出的最后 8 行。各工具独立互斥锁，已在跑的对话进程不受影响 |
+| `system.cli_update` | 可选 `harness` | 在这台主机上更新对应 CLI（Claude Code 跑 `claude update`，Antigravity 跑 `agy update`，Codex 跑 `codex update`；最多 5 分钟），`{ok, before, version, output, note}`：`ok` 是退出码为 0，`before`、`version` 是更新前后的版本（没装为 `null`），`output` 是输出的最后 8 行，`note` 是核心按客户端语言生成的结果说明文案。各工具独立互斥锁，已在跑的对话进程不受影响 |
 | `system.cli_install` | 可选 `harness` | 在这台主机上安装对应 CLI（三者均走各自官方独立版安装脚本；最多 5 分钟），返回格式同 `system.cli_update`；与对应工具的更新共用互斥锁，Antigravity 成功时清掉模型目录缓存，装完读不到可执行版本时 `ok` 为假 |
 | `system.harnesses` | 无 | `{harnesses: [...]}`：核心认得的每种工具的描述，默认工具在最前，见下面「工具描述」 |
 
@@ -269,7 +270,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 Claude Code 和 Antigravity CLI 各叫什么、文件在哪、能做什么、配置页用哪几张表，由核心说（`system.harnesses`），各端和中枢照着画，不按工具名分支。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/internal/harness/harness.go` 的 `All` 逐个答。每一项：
 
 - `name`：协议里的工具名（`claude`、`agy`）。
-- 名称与文案：`names`（`title` 界面上的名字、`short` 位置紧时的短名、`cli` 说命令行工具本身时的名字、`command` 终端里的命令、`site` 账号的网站（`claude.ai`：账号同步来的 Skill、账号的 MCP 连接器在那里管）、`provider` 登录用的账号是哪家的（`Google`），后两个没有时省略）；`files`（项目指令文件 `instructions`：`CLAUDE.md` 或 `AGENTS.md`，`instructions_alt` 是也认的另一个名字；所有项目通用的用户级指令或规则文件 `global_rules`；工作区里放规则文件的目录 `rules_dir`；自动记忆的索引 `memory_index`；`config_dir`、`settings`、`agents`、`skills`；`skills` 之外也加载、Zeta 只读的 Skill 目录 `readonly_skills`；钩子页的用户级、项目级钩子文件 `hooks`、`project_hooks`，Sidecars 页的配置文件 `sidecars`。都是给人看的路径，家目录写成 `~`，工作区里的写相对路径；配置页的说明照这些字段拼，不按能力字段选整段某个工具的说法）；`login` 是登录时粘贴的东西（`code_with_state`：带 # 的授权码；`code_or_url`：回调网址或授权码）；`relay`（中转讲的接口 `protocol`、密钥框的占位 `key_hint`、地址可以不填 `url_optional`）；`rule_example` 是工具权限规则的写法举例。
+- 名称与文案：`names`（`title` 界面上的名字、`short` 位置紧时的短名、`cli` 说命令行工具本身时的名字、`command` 终端里的命令、`site` 账号的网站（`claude.ai`：账号同步来的 Skill、账号的 MCP 连接器在那里管）、`provider` 登录用的账号是哪家的（`Google`），后两个没有时省略）；`files`（项目指令文件 `instructions`：`CLAUDE.md` 或 `AGENTS.md`，`instructions_alt` 是也认的另一个名字；所有项目通用的用户级指令或规则文件 `global_rules`；工作区里放规则文件的目录 `rules_dir`；自动记忆的索引 `memory_index`；`config_dir`、`settings`、`agents`、`skills`；`skills` 之外也加载、Zeta 只读的 Skill 目录 `readonly_skills`；钩子页的用户级、项目级钩子文件 `hooks`、`project_hooks`，Sidecars 页的配置文件 `sidecars`。都是给人看的路径，家目录写成 `~`，工作区里的写相对路径；配置页的说明照这些字段拼，不按能力字段选整段某个工具的说法）；`login` 是登录时粘贴的东西（`code_with_state`：带 # 的授权码；`code_or_url`：回调网址或授权码）；`relay`（中转讲的接口 `protocol`、密钥框的占位 `key_hint`、地址可以不填 `url_optional`）；`rule_example` 是工具权限规则的写法举例；`effort_command` 是终端中保存默认思考强度的斜杠命令（如 Claude Code 的 `/effort`，无对应命令时省略）。
 - 能力 `caps`（为假的省略）：`mcp_panel` 对话里的 MCP 面板、`sandbox` 启动沙箱、`allow_all` 本对话全部放行、`auto_compact` 自动压缩（设备设置的自动压缩和压缩时机只对它起作用）、`context_window` 新对话默认值里的上下文窗口、`auto_memory` 自动记忆和它的开关、`rule_files` 记忆页列的是规则文件、`skill_toggle` Skill 单独启停、`tool_permission` 默认工具放行、`subagent_effort` Subagent 定义里的思考强度、`auto_title` 自动标题、`in_process_quota` 额度经对话进程问（`conv.quota`）、`catalog_models` 模型目录（`config.models.read`）就是工具自己的模型清单（对话还没报清单时先拿它当清单，中枢的 `chat.CatalogModels`）；`effort` 是思考强度怎么分档（`fixed`：固定的几档 `effort_levels`；`per_model`：每个模型各有几档，见模型清单）；`pages` 是这种工具另有的配置页（`agy_settings`、`agy_plugins`、`agy_hooks`、`agy_sidecars`）。协同工作板的入口不在这里：各端看对话状态里有没有 `swarm`。
 - 数据表：`permission_modes` 是对话能用的权限模式（按菜单先后），`default_mode` 是没设时工具用的那个，`mode_unset` 是还没选、进程也还没报时模式按钮上的叫法；`fallback_models` 是工具还没报模型清单、模型目录也不是清单时模型菜单列的模型（别名）；`model_efforts` 是模型清单没说档位时按模型 ID 认的限定（`{match, levels}`：ID 不分大小写含 `match` 的只有 `levels` 这几档）；`tool_permissions` 是默认工具放行的几档；`subagent_models` 是 Subagent 的模型选项（`value` 为空是不写，`inherit` 是跟随主对话）；`tools` 是给 Subagent 的工具起叫法的表（核心那张工具调用名表里有叫法的那些），`common` 为真的是编辑页上逐个勾选的常用工具，不在表里的工具照工具名显示。
 

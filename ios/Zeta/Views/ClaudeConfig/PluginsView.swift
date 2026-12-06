@@ -93,24 +93,20 @@ struct PluginsView: View {
     private func install() {
         let trimmed = target.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        runAction("config.plugins.install", ["target": trimmed], slow: true)
+        runAction("config.plugins.install", ["target": trimmed])
     }
 
     private func uninstall(_ name: String) {
-        runAction("config.plugins.uninstall", ["name": name], slow: true)
+        runAction("config.plugins.uninstall", ["name": name])
     }
 
-    private func runAction(_ method: String, _ params: [String: any Sendable], slow: Bool = false) {
+    private func runAction(_ method: String, _ params: [String: any Sendable]) {
         guard !working else { return }
         working = true
         Task {
             defer { working = false }
             do {
-                if slow {
-                    plugins = try await calls.slow(method, params, as: [AgyPlugin].self)
-                } else {
-                    plugins = try await calls.get(method, params, as: [AgyPlugin].self)
-                }
+                plugins = try await calls.get(method, params, as: [AgyPlugin].self)
             } catch {
                 failure = ConfigFailure(String(localized: "操作失败"), error)
             }

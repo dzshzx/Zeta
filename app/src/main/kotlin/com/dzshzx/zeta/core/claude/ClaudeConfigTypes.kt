@@ -35,6 +35,8 @@ data class ClaudeDefaults(
     /** 只有 Codex CLI 有：~/.codex/config.toml 的 approval_policy 与 sandbox_mode。 */
     val approvalPolicy: String? = null,
     val sandboxMode: String? = null,
+    /** Claude Code 的 settings.json 中 autoCompactEnabled，null 表示未显式设置。 */
+    val autoCompactEnabled: Boolean? = null,
 )
 
 // ---------- 记忆 ----------
@@ -146,6 +148,9 @@ data class McpServer(
     val oauth: Boolean,
     /** 同名的服务器在优先级更高的范围里也有，这一个实际不会用到。 */
     val shadowedBy: String? = null,
+    val disabled: Boolean = false,
+    /** 核心直接合成的展示终态（如被同名服务器覆盖时的 shadowed 状态）；非空时界面直接使用。 */
+    val state: McpState? = null,
 )
 
 /** `claude mcp list` 报的一个服务器的状态：connected、partial、failed、auth、pending、rejected、disabled…… */
@@ -210,8 +215,12 @@ data class ToolView(
     val state: ToolState,
 )
 
-/** 一组工具一键开启或关闭会加、会删的规则；空的说明已经全是那个状态。 */
-data class BulkChange(val add: List<PermissionRule>, val remove: List<PermissionRule>) {
+/** 一组工具一键开启或关闭会加、会删的规则；空的说明已经全是那个状态。[summary] 为核心生成的本地化确认框说明。 */
+data class BulkChange(
+    val add: List<PermissionRule>,
+    val remove: List<PermissionRule>,
+    val summary: String = "",
+) {
     val isEmpty: Boolean
         get() = add.isEmpty() && remove.isEmpty()
 }
@@ -233,11 +242,15 @@ data class ServerView(
 /** 一键开关的一组：内置工具（[tools]）或一个 MCP 服务器（[server]）。 */
 data class PermissionGroup(val tools: List<String> = emptyList(), val server: String = "")
 
-/** 权限页要怎么算：MCP 服务器按 [cwd] 列；给了 [server] 时另算它整体的设置（[PermissionsView.focus]）和它的 [tools]。 */
+/**
+ * 权限页要怎么算：MCP 服务器按 [cwd] 列；给了 [server] 时另算它整体的设置（[PermissionsView.focus]）和它的 [tools]。 写操作携带
+ * [expectedVersion]（持久化权限配置内容哈希）由核心做并发冲突校验。
+ */
 data class PermissionsQuery(
     val cwd: String,
     val server: String = "",
     val tools: List<String> = emptyList(),
+    val expectedVersion: String = "",
 )
 
 /** 工具权限页，核心按规则算好。 */
@@ -254,6 +267,8 @@ data class PermissionsView(
     val serverTools: List<ToolView>,
     /** 查询里给的服务器整体的设置。 */
     val focus: ServerView?,
+    /** 持久化权限配置的内容版本，写操作原样带回供核心检测并发修改。 */
+    val version: String = "",
 ) {
     /** 一键开关内置工具时的那一组。 */
     val builtinGroup: PermissionGroup

@@ -76,7 +76,6 @@
 
 ## 延后
 
-- [ ] **默认思考强度页的说明文案不写死 `/effort`。** 默认思考强度页（手机版 `ClaudeDefaultsPreferences.kt` 的 `settingsDefaultsEffortFooter`、`settingsDefaultsEffortFooterPending`，桌面版 `claudecfg/device.go` 的 `claudecfgEffortFooter`，iOS 的 `EffortView.swift`）目前提示「与终端中 /effort 保存的默认值为同一份配置」，其中 `/effort` 是 Claude Code 的斜杠命令。该页面当前只对固定分档思考强度的工具（`caps.effort` 为 `fixed`）显示，所以暂时不会出错，但以后若新增同类工具就会对不上。做法：在工具描述里增加保存默认思考强度的命令字段（可为空），说明文案按该字段拼接，为空时去掉对应半句；可与 [docs/architecture-deepening.md（#9）](docs/architecture-deepening.md#9-按重心三层归位配置语义本地状态与-core-透传契约) 一并收口。等再接入一种固定分档思考强度的工具时再做。
 - [ ] **Skills 页支持识别带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 结构的目录只会加载一个版本：有 `stable` 时用 `stable`，否则取 SemVer 最高的版本。`helper/claudecfg/agy.go` 的 `readSkillDir` 目前只扫一层目录，导致这类包在用户级目录里显示为缺少 `SKILL.md` 的技能，在工作区、插件等目录里只有包名、没有说明。仅通过读代码发现，手头暂时没有这种目录结构的技能。做法：按 `agy` 的规则选出对应版本并读取其 `SKILL.md`。等手头有这类技能时再做。
 - [ ] **给 iOS 补界面和状态模型的测试。** `ios/ZetaTests/` 现有 17 个用例：真起 Go 核心核对 C 接口和 JSON 两头对得上、模型 JSON 编解码、子代理、Markdown 与公式各一组。相比另两端缺的是界面和状态模型（`AppModel`、会话操作、输入栏）的测试、和 Go 共用的 testdata（`hub/mobile/testdata` 的状态样例、`client/mdmarks/testdata` 的 Markdown 用例）、文字表检查。等 iOS 版不再是试验阶段、`ios-ci.yml` 进了日常流程以后再做：现在写了也没有地方跑。
 - [ ] **Android 端 `core/hub/` 手写 JSON 解码迁向 `kotlinx-serialization`。** `app/src/main/kotlin/com/dzshzx/zeta/core/hub/` 共 15 个文件、约 7,570 行，目前全为手写 `JsonObject` 字段提取（数百处、0 处 `@Serializable`）。已纳入 [docs/architecture-deepening.md（#8）](docs/architecture-deepening.md#8-将-android-6-个宽-hubbridge三处对话镜像与手写-json-编解码收口到单一-hubtransport-接缝)，等 `#5`、`#6` 中枢协议收敛后推进。

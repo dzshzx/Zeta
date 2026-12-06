@@ -24,6 +24,7 @@
         "key_hint": "sk-…"
       },
       "rule_example": "Bash(npm run test:*)",
+      "effort_command": "/effort",
       "caps": {
         "mcp_panel": true,
         "auto_compact": true,

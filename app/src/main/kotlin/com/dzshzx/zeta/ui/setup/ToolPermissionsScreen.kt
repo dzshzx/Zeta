@@ -148,8 +148,9 @@ internal fun ToolPermissionsScreen(
     LaunchedEffect(harness) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
-    val apply: ApplyRules = { block -> state.change { client.block(query) } }
     val current = state.value
+    val writeQuery = { query.copy(expectedVersion = state.value?.version.orEmpty()) }
+    val apply: ApplyRules = { block -> state.change { client.block(writeQuery()) } }
     val working = state.working
     val editable = current != null && !working
 
@@ -188,7 +189,9 @@ internal fun ToolPermissionsScreen(
                         editor = null
                         done(null)
                     }
-                    state.change(done = saved, onError = done) { client.saveRule(query, draft) }
+                    state.change(done = saved, onError = done) {
+                        client.saveRule(writeQuery(), draft)
+                    }
                 },
             )
             ConfirmDialog(
@@ -307,7 +310,6 @@ private fun BuiltinToolsGroup(
                         view.builtinGroup,
                         enable,
                         change,
-                        warnNoTools = !enable,
                     ),
                 )
             }
@@ -641,7 +643,9 @@ private fun McpPermissionDetail(
     LaunchedEffect(query) {
         state.load(Strings.setupToolPermCantRead()) { client.permissions(query) }
     }
-    val apply: ApplyRules = { block -> state.change { client.block(query) } }
+    val apply: ApplyRules = { block ->
+        state.change { client.block(query.copy(expectedVersion = state.value?.version.orEmpty())) }
+    }
     val view = state.value
     val editable = view != null && !state.working
     var bulk by remember { mutableStateOf<BulkRequest?>(null) }
@@ -735,14 +739,12 @@ private fun ServerWholeGroup(
     }
 }
 
-/** 点了“全部开启 / 全部关闭”、等确认的那一组。[change] 是按页面上的规则算的，确认后核心按文件里最新的内容重算再写。 */
+/** 点了“全部开启 / 全部关闭”、等确认的那一组。[change] 携带核心生成的本地化摘要，确认后核心按文件里最新的内容校验并写入。 */
 internal data class BulkRequest(
     val label: String,
     val group: PermissionGroup,
     val enable: Boolean,
     val change: BulkChange,
-    /** 关的是全部内置工具：确认框里另外说清后果。 */
-    val warnNoTools: Boolean = false,
 )
 
 /** 一组上面的一对按钮；已经全是那个状态（没什么可加可删）时置灰。[pair] 是核心算的，还没算出来时为 null。 */
@@ -783,7 +785,7 @@ private fun BulkConfirmDialog(
                 if (it.enable) Strings.setupToolPermEnableAllTitle(it.label)
                 else Strings.setupToolPermDisableAllTitle(it.label)
             },
-        summary = shown?.let { bulkMessage(it.change, warnNoTools = it.warnNoTools) },
+        summary = shown?.change?.summary?.ifBlank { null },
         confirmText =
             if (shown?.enable == false) Strings.setupToolPermDisableAll()
             else Strings.setupToolPermEnableAll(),
@@ -796,33 +798,3 @@ private fun BulkConfirmDialog(
         onDismissRequest = onDismiss,
     )
 }
-
-/** 确认框里的说明：按表列出会加、会删的规则。关闭内置工具时另外说清后果。什么时候生效页面说明里说过，这里不重复。 */
-internal fun bulkMessage(change: BulkChange, warnNoTools: Boolean): String = buildString {
-    PermissionBehavior.entries.forEach { b ->
-        val rules = change.add.filter { it.behavior == b }.map { it.rule }
-        if (rules.isNotEmpty())
-            append(
-                    Strings.setupToolPermBulkAdd(
-                        behaviorLabel(b),
-                        rules.size,
-                        rules.joinToString(Strings.setupListSeparator()),
-                    ),
-                )
-                .append("\n")
-    }
-    PermissionBehavior.entries.forEach { b ->
-        val rules = change.remove.filter { it.behavior == b }.map { it.rule }
-        if (rules.isNotEmpty())
-            append(
-                    Strings.setupToolPermBulkRemove(
-                        behaviorLabel(b),
-                        rules.size,
-                        rules.joinToString(Strings.setupListSeparator()),
-                    ),
-                )
-                .append("\n")
-    }
-    if (warnNoTools) append("\n").append(Strings.setupToolPermNoToolsWarning())
-}
-    .trimEnd()

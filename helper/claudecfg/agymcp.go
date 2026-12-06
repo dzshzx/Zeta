@@ -145,9 +145,12 @@ func (s *Store) agyMcpStatus(ctx context.Context, cwd string) (McpStatus, error)
 		for _, e := range entries {
 			st.Servers[McpStatusKey(e.scope, e.name)] = McpState{State: "unknown"}
 		}
+		applyShadowedMcpStates(entries, s.lang, &st)
 		return st, nil
 	}
-	return parseAgyMcpList(text, entries), nil
+	st = parseAgyMcpList(text, entries)
+	applyShadowedMcpStates(entries, s.lang, &st)
+	return st, nil
 }
 
 func parseAgyMcpList(output string, entries []mcpEntry) McpStatus {

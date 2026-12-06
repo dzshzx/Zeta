@@ -19,19 +19,20 @@ import (
 
 // McpServer 是给界面看的一个 MCP 服务器：密钥都只说有没有，不带值。
 type McpServer struct {
-	Name       string   `json:"name"`
-	Scope      string   `json:"scope"`   // user、local、project
-	Type       string   `json:"type"`    // http、sse、stdio、ws…
-	URL        string   `json:"url"`     // 查询参数的值、用户名密码已经抹掉
-	Command    string   `json:"command"` //
-	Args       []string `json:"args"`    // 像是密钥的参数已经换成“…”
-	EnvKeys    []string `json:"envKeys"`
-	HeaderKeys []string `json:"headerKeys"` // Authorization 之外的请求头
-	Bearer     bool     `json:"bearer"`
-	AuthHeader bool     `json:"authHeader"`
-	OAuth      bool     `json:"oauth"`
-	ShadowedBy string   `json:"shadowedBy"`         // 同名的服务器在优先级更高的范围里也有（local 高于 project 高于 user），这一个实际不会用到
-	Disabled   bool     `json:"disabled,omitempty"` // 在当前项目中被禁用（disabledMcpServers / disabledMcpjsonServers）
+	Name       string    `json:"name"`
+	Scope      string    `json:"scope"`   // user、local、project
+	Type       string    `json:"type"`    // http、sse、stdio、ws…
+	URL        string    `json:"url"`     // 查询参数的值、用户名密码已经抹掉
+	Command    string    `json:"command"` //
+	Args       []string  `json:"args"`    // 像是密钥的参数已经换成“…”
+	EnvKeys    []string  `json:"envKeys"`
+	HeaderKeys []string  `json:"headerKeys"` // Authorization 之外的请求头
+	Bearer     bool      `json:"bearer"`
+	AuthHeader bool      `json:"authHeader"`
+	OAuth      bool      `json:"oauth"`
+	ShadowedBy string    `json:"shadowedBy"`         // 同名的服务器在优先级更高的范围里也有（local 高于 project 高于 user），这一个实际不会用到
+	Disabled   bool      `json:"disabled,omitempty"` // 在当前项目中被禁用（disabledMcpServers / disabledMcpjsonServers）
+	State      *McpState `json:"state,omitempty"`    // 配置层即可确定的展示终态（如被同名高优先级服务器遮蔽）；其余由健康检查给出
 }
 
 // McpState 是 claude mcp list 报的一个服务器的状态。
@@ -84,6 +85,9 @@ func (e mcpEntry) typ() string {
 
 var (
 	serverNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	mcpURLFormPattern = regexp.MustCompile(`^https?://\S+$`)
+	mcpEnvKeyPattern  = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	mcpEnvLinePattern = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	secretArg         = regexp.MustCompile(`(?i)(key|token|secret|password|passwd|auth|bearer|credential)`)
 	tokenLike         = regexp.MustCompile(`^(sk|ghp|gho|ghs|github_pat|xox[a-z]|AKIA)[-_A-Za-z0-9]{12,}$`)
 	urlPattern        = regexp.MustCompile(`https?://\S+`)
@@ -92,6 +96,86 @@ var (
 
 // ValidMcpName：字母、数字、下划线和连字符，最长 64。
 func ValidMcpName(name string) bool { return serverNamePattern.MatchString(name) }
+
+// SplitMcpArgs 把命令行参数文本拆成参数列表：空白分隔，单双引号内的空白保留。
+func SplitMcpArgs(line string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote rune
+	has := false
+	for _, r := range line {
+		switch {
+		case quote != 0 && r == quote:
+			quote = 0
+		case quote != 0:
+			cur.WriteRune(r)
+		case r == '"' || r == '\'':
+			quote, has = r, true
+		case r == ' ' || r == '\t' || r == '\n' || r == '\r':
+			if has || cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+				has = false
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if has || cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+// ParseMcpEnvText 解析多行环境变量文本（每行 KEY=VALUE，空行忽略）；格式不对时返回本地化报错。
+func ParseMcpEnvText(text string) (map[string]string, error) {
+	out := map[string]string{}
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		m := mcpEnvLinePattern.FindStringSubmatch(line)
+		if m == nil {
+			return nil, locales.Err("cfgMcpEnvInvalid")
+		}
+		out[m[1]] = m[2]
+	}
+	return out, nil
+}
+
+func mcpScopeMsg(scope string) any {
+	switch scope {
+	case "user":
+		return locales.M("cfgMcpScopeUser")
+	case "local":
+		return locales.M("cfgMcpScopeLocal")
+	case "project":
+		return locales.M("cfgMcpScopeProject")
+	case "plugin":
+		return locales.M("cfgMcpScopePlugin")
+	default:
+		return scope
+	}
+}
+
+func shadowedMcpState(shadowedBy, lang string) McpState {
+	return McpState{
+		State: "shadowed",
+		Issue: locales.M("cfgMcpShadowedBy", "scope", mcpScopeMsg(shadowedBy)).In(lang),
+	}
+}
+
+func applyShadowedMcpStates(entries []mcpEntry, lang string, st *McpStatus) {
+	if st.Servers == nil {
+		st.Servers = map[string]McpState{}
+	}
+	for _, e := range entries {
+		if w := mcpWinner(entries, e.name); w != nil && w.scope != e.scope {
+			st.Servers[McpStatusKey(e.scope, e.name)] = shadowedMcpState(w.scope, lang)
+		}
+	}
+}
 
 // mcpEntries 读配置里的服务器：cwd 是默认工作目录（空是家目录），本地配置按它或它所在的 git 仓库的根找。
 func (s *Store) mcpEntries(cwd string) []mcpEntry {
@@ -202,12 +286,12 @@ func (s *Store) McpServers(cwd string) ([]McpServer, error) {
 	}
 	out := make([]McpServer, len(entries))
 	for i, e := range entries {
-		out[i] = describeMcp(e, entries)
+		out[i] = describeMcp(e, entries, s.lang)
 	}
 	return out, nil
 }
 
-func describeMcp(e mcpEntry, all []mcpEntry) McpServer {
+func describeMcp(e mcpEntry, all []mcpEntry, lang string) McpServer {
 	cfg := e.config
 	s := McpServer{Name: e.name, Scope: e.scope, Type: e.typ(), OAuth: cfg.obj("oauth") != nil, Disabled: e.disabled, EnvKeys: []string{}, HeaderKeys: []string{}}
 	u, _ := cfg.str("url")
@@ -231,6 +315,8 @@ func describeMcp(e mcpEntry, all []mcpEntry) McpServer {
 	}
 	if w := mcpWinner(all, e.name); w != nil && w.scope != e.scope {
 		s.ShadowedBy = w.scope
+		st := shadowedMcpState(w.scope, lang)
+		s.State = &st
 	}
 	return s
 }
@@ -447,7 +533,9 @@ func (s *Store) claudeMcpStatus(ctx context.Context, cwd string) (McpStatus, err
 	if err != nil {
 		return McpStatus{}, err
 	}
-	return parseMcpStatus(text, entries), nil
+	st := parseMcpStatus(text, entries)
+	applyShadowedMcpStates(entries, s.lang, &st)
+	return st, nil
 }
 
 // claudeScript 在 $1 里跑 claude，其余参数交给它；cwd 不在时在家目录里跑。
@@ -540,6 +628,14 @@ func bearerValue(token string) string {
 
 // AddHTTPServer 加一个 HTTP 或 SSE（typ）服务器到用户配置（所有项目可用）。token 只经标准输入交给 claude mcp add-json。
 func (s *Store) AddHTTPServer(ctx context.Context, name, typ, rawURL, token string) error {
+	name = strings.TrimSpace(name)
+	rawURL = strings.TrimSpace(rawURL)
+	if !ValidMcpName(name) {
+		return locales.Err("cfgMcpBadName")
+	}
+	if !mcpURLFormPattern.MatchString(rawURL) {
+		return locales.Err("cfgMcpURLInvalid")
+	}
 	cfg := newObject()
 	cfg.set("type", typ)
 	cfg.set("url", rawURL)
@@ -553,6 +649,19 @@ func (s *Store) AddHTTPServer(ctx context.Context, name, typ, rawURL, token stri
 
 // AddStdioServer 加一个命令行（stdio）服务器到用户配置。env 的顺序按键排。
 func (s *Store) AddStdioServer(ctx context.Context, name, command string, args []string, env map[string]string) error {
+	name = strings.TrimSpace(name)
+	command = strings.TrimSpace(command)
+	if !ValidMcpName(name) {
+		return locales.Err("cfgMcpBadName")
+	}
+	if command == "" {
+		return locales.Err("cfgMcpCommandMissing")
+	}
+	for k := range env {
+		if !mcpEnvKeyPattern.MatchString(k) {
+			return locales.Err("cfgMcpEnvInvalid")
+		}
+	}
 	cfg := newObject()
 	cfg.set("type", "stdio")
 	cfg.set("command", command)
@@ -569,6 +678,15 @@ func (s *Store) AddStdioServer(ctx context.Context, name, command string, args [
 		cfg.set("env", e)
 	}
 	return s.addServer(ctx, name, cfg)
+}
+
+// AddStdioServerForm 直接接受原始参数串与多行环境变量文本，统一解析校验后添加命令行服务器。
+func (s *Store) AddStdioServerForm(ctx context.Context, name, command, argsText, envText string) error {
+	env, err := ParseMcpEnvText(envText)
+	if err != nil {
+		return err
+	}
+	return s.AddStdioServer(ctx, name, command, SplitMcpArgs(argsText), env)
 }
 
 // RemoveMcp 删掉一个服务器（claude mcp remove）。

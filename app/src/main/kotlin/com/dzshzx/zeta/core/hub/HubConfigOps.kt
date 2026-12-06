@@ -4,15 +4,10 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SettingsWriteGenerations
-import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
-import com.dzshzx.zeta.core.claude.parseAgySettings
-import com.dzshzx.zeta.core.claude.toJsonObject
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
-import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -74,6 +69,22 @@ internal class HubConfigOps(
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
         return HubConfigDecoder.decodeModels(result)
+    }
+
+    override fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
+        val normalized = Harnesses.normalize(harness)
+        val client = readyClient()
+        val params = buildJsonObject {
+            put("backend", backend)
+            put("harness", normalized)
+        }
+        val result = runCatching {
+            client.call("claudecfg.defaults", params, MODELS_TIMEOUT_MS).jsonObject
+        }
+            .getOrElse { err ->
+                throw ServeError(err.message ?: err.javaClass.simpleName)
+            }
+        return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
     override fun refreshPrefs() {
@@ -138,6 +149,7 @@ internal class HubConfigOps(
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
+        harness: String?,
     ) {
         if (runtime.closed.get()) return
         val expectedGen = writeGens.advance(SettingsWriteGenerations.localClaude(backend))
@@ -148,6 +160,7 @@ internal class HubConfigOps(
                 compactPercent,
                 clearCompactPercent,
                 autoTitle,
+                harness,
             )
         submitAsync { client ->
             val local = writeLocalClaude(client, backend, params) ?: return@submitAsync
@@ -161,6 +174,7 @@ internal class HubConfigOps(
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
+        harness: String?,
     ): HubClaudeLocal? {
         if (runtime.closed.get()) return null
         writeGens.advance(SettingsWriteGenerations.localClaude(backend))
@@ -171,6 +185,7 @@ internal class HubConfigOps(
                 compactPercent,
                 clearCompactPercent,
                 autoTitle,
+                harness,
             )
         return runtime.runObtainSyncOnControl(null) { client ->
             writeLocalClaude(client, backend, params, sync = true)
@@ -190,18 +205,6 @@ internal class HubConfigOps(
             writeDefaultHarness(client, backend, params)
         }
     }
-
-    override fun readAgySettings(backend: String): AgySettings =
-        callAgySettings("claudecfg.agy.read", buildJsonObject { put("backend", backend) })
-
-    override fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings =
-        callAgySettings(
-            "claudecfg.agy.update",
-            buildJsonObject {
-                put("backend", backend)
-                put("patch", patch.toJsonObject())
-            },
-        )
 
     override fun close() = runtime.close()
 
@@ -224,18 +227,6 @@ internal class HubConfigOps(
             DiagLog.warn(DiagTopic.App, "zeta-hub 写入默认工具失败（$backend）：${err.message}")
         }
         .getOrDefault(false)
-
-    private fun callAgySettings(method: String, params: JsonObject): AgySettings {
-        val client = readyClient()
-        val raw = runCatching {
-            client.call(method, params, AGY_SETTINGS_TIMEOUT_MS)
-        }
-            .getOrElse { err ->
-                throw ServeError(err.message ?: err.javaClass.simpleName)
-            }
-        val obj = raw as? JsonObject ?: throw ServeError(Strings.coreConfigBadReply(method))
-        return parseAgySettings(obj)
-    }
 
     private fun tryQueuePrefsRefresh(gen: Long): Boolean {
         while (true) {
@@ -342,11 +333,13 @@ internal class HubConfigOps(
         compactPercent: Int?,
         clearCompactPercent: Boolean,
         autoTitle: Boolean?,
+        harness: String?,
     ): JsonObject =
         HubWireJson.encodeObject(
             ClaudeLocalSetParamsWire.serializer(),
             ClaudeLocalSetParamsWire(
                 backend = backend,
+                harness = harness?.let(Harnesses::normalize),
                 autoCompact = autoCompact,
                 compactPercent = if (clearCompactPercent) 0 else compactPercent,
                 autoTitle = autoTitle,
@@ -360,7 +353,6 @@ internal class HubConfigOps(
 
     companion object {
         private const val MODELS_TIMEOUT_MS = 65_000L
-        private const val AGY_SETTINGS_TIMEOUT_MS = 65_000L
         private const val NO_REFRESH_QUEUED = -1L
     }
 }

@@ -53,19 +53,26 @@ final class ClaudeConfigStore {
 
     func load() async {
         async let defaults: Void = refreshDefaults()
-        async let local: Void = loadLocal()
         async let idle: Void = loadIdle()
         async let claude: Void = loadClaude()
         async let models: Void = loadModels()
-        _ = await (defaults, local, idle, claude, models)
+        _ = await (defaults, idle, claude, models)
     }
 
     func refreshDefaults() async {
         do {
-            defaults = try await calls.get("config.defaults.read", as: ConfigDefaults.self)
+            let loaded = try await calls.hub(
+                "claudecfg.defaults",
+                ["harness": calls.harness],
+                as: DeviceDefaults.self)
+            defaults = loaded.defaults
+            local = loaded.local
             defaultsProblem = ""
         } catch {
             defaultsProblem = error.localizedDescription
+            if local == nil {
+                await loadLocal()
+            }
         }
     }
 
@@ -125,7 +132,10 @@ final class ClaudeConfigStore {
     func setLocal(_ key: String, _ value: any Sendable) {
         Task {
             do {
-                local = try await calls.hub("claudecfg.setlocal", [key: value], as: ClaudeLocal.self)
+                local = try await calls.hub(
+                    "claudecfg.setlocal",
+                    ["harness": calls.harness, key: value],
+                    as: ClaudeLocal.self)
             } catch {
                 failure = ConfigFailure(String(localized: "保存失败"), error)
             }
@@ -148,15 +158,12 @@ final class ClaudeConfigStore {
         let action: CLIAction = cliNotInstalled ? .install : .update
         busyAction = action
         claudeNote = ""
-        let names = info.names
         Task {
             defer { busyAction = nil }
             do {
                 let result = action == .install ? try await calls.installCLI() : try await calls.updateCLI()
                 claudeVersion = result.version
-                claudeNote = action == .install
-                    ? Self.installNote(result, cli: names.cli)
-                    : Self.note(result, command: names.command)
+                claudeNote = result.note
                 if result.succeeded, !result.version.isEmpty {
                     await loadModels()
                 }
@@ -166,30 +173,6 @@ final class ClaudeConfigStore {
                     : String(localized: "更新失败：\(error.localizedDescription)")
             }
         }
-    }
-
-    /// 安装完的一句话：成了说新版本，没成说输出的最后一行（没有输出时说 cli 安装失败）。
-    static func installNote(_ update: ClaudeUpdate, cli: String) -> String {
-        if !update.succeeded || update.version.isEmpty {
-            let fallback = String(localized: "\(cli) 安装失败")
-            let reason = update.output.nonEmptyLines.last ?? fallback
-            return String(localized: "安装失败：\(reason)")
-        }
-        return String(localized: "已安装 \(update.version)")
-    }
-
-    /// 更新完的一句话：成了说新旧版本，没成说 update 输出的最后一行（没有输出时说 command update 执行失败）。
-    static func note(_ update: ClaudeUpdate, command: String) -> String {
-        if !update.succeeded {
-            let fallback = String(localized: "\(command) update 执行失败")
-            let reason = update.output.nonEmptyLines.last ?? fallback
-            return String(localized: "更新失败：\(reason)")
-        }
-        if !update.version.isEmpty, update.version != update.before {
-            let before = update.before.isEmpty ? String(localized: "未安装") : update.before
-            return String(localized: "已从 \(before) 更新到 \(update.version)")
-        }
-        return String(localized: "已是最新")
     }
 
     /// 给人看的模型名：模型清单里有就用清单的标签，没有按 ID 写。

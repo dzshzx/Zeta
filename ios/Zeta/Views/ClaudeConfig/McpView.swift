@@ -92,18 +92,15 @@ struct McpView: View {
         statusProblem = ""
         defer { checking = false }
         do {
-            status = try await calls.slow("config.mcp.status", ["cwd": cwd], as: McpStatus.self)
+            status = try await calls.get("config.mcp.status", ["cwd": cwd], as: McpStatus.self)
         } catch {
             statusProblem = error.localizedDescription
         }
     }
 
-    /// 列表和详情里显示的状态：被同名服务器盖住的不看健康检查；nil 是还在检查。
+    /// 列表和详情里显示的状态：核心在配置层已确定终态（如被同名服务器盖住）时直接展示；nil 是还在检查。
     private func stateOf(_ server: McpServer) -> McpState? {
-        if !server.shadowedBy.isEmpty {
-            let scope = McpLabels.scope(server.shadowedBy)
-            return McpState(state: "shadowed", issue: String(localized: "已被“\(scope)”中的同名服务器覆盖"))
-        }
+        if let fixed = server.state { return fixed }
         if let found = status?.servers?[server.key] { return found }
         return status != nil || !statusProblem.isEmpty ? McpState(state: "unknown", issue: "") : nil
     }
@@ -275,7 +272,7 @@ struct McpServerView: View {
         toolsProblem = ""
         defer { toolsBusy = false }
         do {
-            tools = try await calls.slow("config.mcp.tools", params, as: ListOf<McpTool>.self).items
+            tools = try await calls.get("config.mcp.tools", params, as: ListOf<McpTool>.self).items
         } catch {
             toolsProblem = error.localizedDescription
         }
@@ -289,7 +286,7 @@ struct McpServerView: View {
         Task {
             defer { working = false }
             do {
-                _ = try await calls.slow("config.mcp.setToken", all, as: Ignored.self)
+                try await calls.run("config.mcp.setToken", all)
                 changed()
                 await loadTools()
             } catch {
@@ -303,7 +300,7 @@ struct McpServerView: View {
         Task {
             defer { working = false }
             do {
-                _ = try await calls.slow("config.mcp.remove", params, as: Ignored.self)
+                try await calls.run("config.mcp.remove", params)
                 changed()
                 dismiss()
             } catch {

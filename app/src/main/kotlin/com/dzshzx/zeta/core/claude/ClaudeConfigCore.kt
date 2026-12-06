@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DEFAULT_CORE_TIMEOUT_MS
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.arr
@@ -46,12 +47,6 @@ class ClaudeConfigCore(
                 hub.callCore(backend, method, params, timeoutMs)
             }
 
-        /** 快的方法（只读写小文件）最多等多久。 */
-        const val TIMEOUT_MS = 60_000L
-
-        /** 标「慢」的方法（跑 claude、连 MCP 服务器）：核心自己最多做 2 分钟（helper/claudecfg 的 mcp list），这里多留半分钟。 */
-        const val SLOW_TIMEOUT_MS = 150_000L
-
         /**
          * 能导入的 Skill ZIP 的上限：经 serve 的一行最长 64 MiB，base64 以后要放得下（同 helper/coreapi 的 MaxSkillZip）。
          */
@@ -60,7 +55,7 @@ class ClaudeConfigCore(
 
     private fun request(
         method: String,
-        timeoutMs: Long = TIMEOUT_MS,
+        timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): JsonElement? =
         call(
@@ -78,7 +73,7 @@ class ClaudeConfigCore(
     /** 发 [method]，结果须是 JSON 对象（[AgyConfigCore] 也用它）。 */
     internal fun result(
         method: String,
-        timeoutMs: Long = TIMEOUT_MS,
+        timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): JsonObject =
         request(method, timeoutMs, params) as? JsonObject
@@ -87,7 +82,7 @@ class ClaudeConfigCore(
     /** 发 [method]，取结果数组里的对象（[AgyConfigCore] 也用它）。 */
     internal fun list(
         method: String,
-        timeoutMs: Long = TIMEOUT_MS,
+        timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): List<JsonObject> = (request(method, timeoutMs, params) as? JsonArray).objects()
 
@@ -205,7 +200,7 @@ class ClaudeConfigCore(
         if (zip.size > MAX_SKILL_ZIP)
             throw ServeError(Strings.coreConfigZipTooLarge(MAX_SKILL_ZIP shr 20))
         val o =
-            result("config.skills.import", SLOW_TIMEOUT_MS) {
+            result("config.skills.import") {
                 put("fileName", fileName)
                 put("zip", Base64.getEncoder().encodeToString(zip))
                 put("replace", replace)
@@ -285,12 +280,14 @@ class ClaudeConfigCore(
                     authHeader = it.bool("authHeader") == true,
                     oauth = it.bool("oauth") == true,
                     shadowedBy = it.str("shadowedBy")?.ifEmpty { null },
+                    disabled = it.bool("disabled") == true,
+                    state = it.obj("state")?.let(::mcpState),
                 )
             }
 
     /** 逐个连接做健康检查（claude mcp list），可能要十几秒；它会把配置里的 stdio 服务器都起一遍（和每次开对话时一样）。 */
     fun mcpStatus(cwd: String): McpStatus {
-        val o = result("config.mcp.status", SLOW_TIMEOUT_MS) { put("cwd", cwd) }
+        val o = result("config.mcp.status") { put("cwd", cwd) }
         return McpStatus(
             statuses =
                 o.obj("servers")
@@ -313,18 +310,27 @@ class ClaudeConfigCore(
 
     /** 连上服务器要工具清单：HTTP、SSE 从主机连，stdio 在主机上经登录 shell 起。 */
     fun mcpTools(scope: String, name: String, cwd: String): List<McpTool> =
-        (request("config.mcp.tools", SLOW_TIMEOUT_MS) { serverParams(scope, name, cwd) }
-                as? JsonArray)
+        (request("config.mcp.tools") { serverParams(scope, name, cwd) } as? JsonArray)
             .objects()
             .map { McpTool(it.str("name").orEmpty(), it.str("description").orEmpty()) }
 
     /** 新服务器放进用户配置（所有项目可用）。[token] 只经标准输入交给 claude mcp add-json。 */
     fun addHttpServer(name: String, type: String, url: String, token: String) {
-        request("config.mcp.addHttp", SLOW_TIMEOUT_MS) {
+        request("config.mcp.addHttp") {
             put("name", name)
             put("type", type)
             put("url", url)
             put("token", token)
+        }
+    }
+
+    /** 新建 stdio 服务器：直接将原始参数串与环境变量文本交给核心统一解析和校验。 */
+    fun addStdioServerForm(name: String, command: String, argsText: String, envText: String) {
+        request("config.mcp.addStdio") {
+            put("name", name)
+            put("command", command)
+            put("argsText", argsText)
+            put("envText", envText)
         }
     }
 
@@ -334,7 +340,7 @@ class ClaudeConfigCore(
         args: List<String>,
         env: Map<String, String>,
     ) {
-        request("config.mcp.addStdio", SLOW_TIMEOUT_MS) {
+        request("config.mcp.addStdio") {
             put("name", name)
             put("command", command)
             put("args", jsonStrings(args))
@@ -343,12 +349,12 @@ class ClaudeConfigCore(
     }
 
     fun removeMcp(server: McpServer, cwd: String) {
-        request("config.mcp.remove", SLOW_TIMEOUT_MS) { serverParams(server, cwd) }
+        request("config.mcp.remove") { serverParams(server, cwd) }
     }
 
     /** 换掉 Bearer Token；空串表示去掉身份认证。核心经 claude mcp 删掉重加，重加失败时把原样放回去。 */
     fun setMcpToken(server: McpServer, cwd: String, token: String) {
-        request("config.mcp.setToken", SLOW_TIMEOUT_MS) {
+        request("config.mcp.setToken") {
             serverParams(server, cwd)
             put("token", token.trim())
         }
@@ -427,6 +433,9 @@ class ClaudeConfigCore(
                     put("server", query.server)
                     put("tools", jsonStrings(query.tools))
                 }
+                if (query.expectedVersion.isNotEmpty()) {
+                    put("expectedVersion", query.expectedVersion)
+                }
                 params()
             },
         )
@@ -439,7 +448,7 @@ private fun JsonArray?.objects(): List<JsonObject> = orEmpty().mapNotNull { it a
 private fun JsonArray?.strings(): List<String> =
     orEmpty().mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content }
 
-private fun parseDefaults(o: JsonObject): ClaudeDefaults =
+internal fun parseDefaults(o: JsonObject): ClaudeDefaults =
     ClaudeDefaults(
         model = o.str("model")?.ifEmpty { null },
         permissionMode = o.str("permissionMode")?.ifEmpty { null },
@@ -456,6 +465,7 @@ private fun parseDefaults(o: JsonObject): ClaudeDefaults =
         toolPermission = o.str("toolPermission")?.ifEmpty { null },
         approvalPolicy = o.str("approvalPolicy")?.ifEmpty { null },
         sandboxMode = o.str("sandboxMode")?.ifEmpty { null },
+        autoCompactEnabled = o.bool("autoCompactEnabled"),
     )
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {
@@ -523,7 +533,7 @@ private fun toolState(o: JsonObject?): ToolState =
     )
 
 private fun bulkChange(o: JsonObject?): BulkChange =
-    BulkChange(rules(o?.arr("add")), rules(o?.arr("remove")))
+    BulkChange(rules(o?.arr("add")), rules(o?.arr("remove")), o?.str("summary").orEmpty())
 
 private fun bulkPair(o: JsonObject?): BulkPair =
     BulkPair(bulkChange(o?.obj("enable")), bulkChange(o?.obj("disable")))
@@ -558,5 +568,6 @@ private fun parsePermissions(o: JsonObject): PermissionsView {
         servers = o.arr("servers").objects().map(::serverView),
         serverTools = o.arr("serverTools").objects().map(::toolView),
         focus = o.obj("focus")?.let(::serverView),
+        version = o.str("version").orEmpty(),
     )
 }

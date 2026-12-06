@@ -299,6 +299,7 @@ internal constructor(
         compactPercent: Int? = null,
         clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
+        harness: String? = null,
     ) {
         writeGens.advance(SettingsWriteGenerations.localClaude(backend))
         val current = claudeLocal(backend)
@@ -320,6 +321,7 @@ internal constructor(
                 compactPercent = compactPercent,
                 clearCompactPercent = clearCompactPercent,
                 autoTitle = autoTitle,
+                harness = harness,
             )
     }
 
@@ -765,15 +767,18 @@ internal constructor(
     private fun readClaudeDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingDefaults != null) return
-        if (configBridgeProvider() == null || !usable(backend)) return
+        val activeBridge = configBridgeProvider() ?: return
+        if (!usable(backend)) return
+        val localGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
         readOnce(
             backend,
             harness,
             "zeta-defaults",
-            ClaudeConfigCore::defaults,
+            { activeBridge.fetchDeviceDefaults(backend, harness) },
             DeviceModelState::readingDefaults,
-        ) {
-            defaults = it
+        ) { merged ->
+            defaults = merged.defaults
+            merged.local?.let { applyHubClaudeLocal(backend, it, localGen) }
         }
     }
 

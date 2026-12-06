@@ -69,11 +69,14 @@ const defaultTimeout = time.Minute
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
 	home     string
-	lang     string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
+	lang     string            // 结果里 Zeta 自己写的说明（工具权限页的工具说明、MCP 遮蔽与批量摘要）用这个语言，见 In
 	spec     *harnessSpec      // specs 里的一份
 	opts     Options           // 外层注入的中转与探测回调
 	agyProbe *agyCatalogProber // 同一 Store 及其派生副本共享的 Antigravity 目录探测去重器
+	permMu   *sync.Mutex       // 同一 Store 及其 In/ForHarness 副本共享的权限读写串行锁
 }
+
+var fallbackPermMu sync.Mutex
 
 // New 是家目录 home 下默认工具（harnessdef.Default）的配置。
 func New(home string) *Store {
@@ -87,7 +90,17 @@ func NewWithOptions(home string, opts Options) *Store {
 		spec:     specs[harnessdef.Default],
 		opts:     opts,
 		agyProbe: newAgyCatalogProber(opts.ProbeAgyModels),
+		permMu:   new(sync.Mutex),
 	}
+}
+
+func (s *Store) lockPermissions() func() {
+	mu := s.permMu
+	if mu == nil {
+		mu = &fallbackPermMu
+	}
+	mu.Lock()
+	return mu.Unlock
 }
 
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：

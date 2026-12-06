@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -17,13 +18,7 @@ import (
 // 默认模型下拉的清单（复用 hub 模型来源缓存），和要等得比 core 的 60 秒久的几个慢方法。
 
 // claudeLocal 是方法 claudecfg.local 的结果。
-type claudeLocal struct {
-	AutoCompact     bool   `json:"autoCompact"`
-	CompactPercent  int    `json:"compactPercent"` // 0 是 Claude Code 自己的（快满时）
-	CompactPercents []int  `json:"compactPercents"`
-	AutoTitle       bool   `json:"autoTitle"`
-	Cwd             string `json:"cwd"` // 这台的默认工作目录：记忆、MCP、权限页按它找
-}
+type claudeLocal = cfg.LocalSettings
 
 type backendParams struct {
 	Backend string `json:"backend"`
@@ -32,6 +27,7 @@ type backendParams struct {
 
 type setLocalParams struct {
 	Backend        string `json:"backend"`
+	Harness        string `json:"harness"`
 	AutoCompact    *bool  `json:"autoCompact"`
 	CompactPercent *int   `json:"compactPercent"`
 	AutoTitle      *bool  `json:"autoTitle"`
@@ -41,45 +37,101 @@ type setLocalParams struct {
 type ModelChoice = chat.ModelChoice
 
 // modelChoices 是 claudecfg.models 的结果。Source：harness（工具自报或后备清单）、relay（中转报的具体 ID）、
-// unknown（读不到、账号正在切换：默认模型不能改）。
+// unknown（读不到、账号正在切换：默认模型不能改）。OrchestratorModels 为过滤预设并规范好思考强度档位后的编排可选模型。
 type modelChoices struct {
-	Source string        `json:"source"`
-	Models []ModelChoice `json:"models"`
+	Source             string                  `json:"source"`
+	Models             []ModelChoice           `json:"models"`
+	OrchestratorModels []cfg.OrchestratorModel `json:"orchestratorModels,omitempty"`
+}
+
+func (c *Core) deviceCwd(backend string) (string, error) {
+	x, found := c.hub.Host(backend)
+	if !found && backend != settings.Local {
+		return "", fmt.Errorf("no such device: %s", backend)
+	}
+	return cmp.Or(x.DefaultCwd, x.Home), nil
 }
 
 func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
-	x, found := c.hub.Host(backend)
-	if !found && backend != settings.Local {
-		return claudeLocal{}, fmt.Errorf("no such device: %s", backend)
+	cwd, err := c.deviceCwd(backend)
+	if err != nil {
+		return claudeLocal{}, err
 	}
 	d := cfg.DeviceSettings(c.hub.Settings().Store(), backend)
-	return claudeLocal{AutoCompact: d.AutoCompact(), CompactPercent: d.CompactPercent(), CompactPercents: cfg.CompactPercents,
-		AutoTitle: d.AutoTitle(), Cwd: cmp.Or(x.DefaultCwd, x.Home)}, nil
+	return cfg.ReadLocal(d, cwd), nil
 }
 
 func init() {
 	reading("claudecfg.local", func(c *Core, p backendParams) (any, error) { return c.claudeLocal(p.Backend) })
-	onLoop("claudecfg.setlocal", func(c *Core, p setLocalParams) (any, error) {
-		if _, err := c.claudeLocal(p.Backend); err != nil {
-			return nil, err
-		}
-		d := cfg.DeviceSettings(c.hub.Settings().Store(), p.Backend)
-		var err error
-		if p.AutoCompact != nil {
-			err = d.SetAutoCompact(*p.AutoCompact)
-		}
-		if p.CompactPercent != nil && err == nil {
-			err = d.SetCompactPercent(*p.CompactPercent)
-		}
-		if p.AutoTitle != nil && err == nil {
-			err = d.SetAutoTitle(*p.AutoTitle)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return c.claudeLocal(p.Backend)
+	blocking("claudecfg.defaults", func(c *Core, p backendParams) (any, error) {
+		return c.claudeDefaults(p.Backend, p.Harness)
+	})
+	blocking("claudecfg.setlocal", func(c *Core, p setLocalParams) (any, error) {
+		return c.setClaudeLocal(p)
 	})
 	blocking("claudecfg.models", func(c *Core, p backendParams) (any, error) { return c.modelChoices(p.Backend, p.Harness) })
+}
+
+func (c *Core) claudeDefaults(backend, harness string) (cfg.DeviceDefaults, error) {
+	var (
+		cwd   string
+		store *settings.Store
+		err   error
+	)
+	c.Do(func() {
+		cwd, err = c.deviceCwd(backend)
+		store = c.hub.Settings().Store()
+	})
+	if err != nil {
+		return cfg.DeviceDefaults{}, err
+	}
+	r, err := c.remote(backend)
+	if err != nil {
+		return cfg.DeviceDefaults{}, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+	defer cancel()
+	h := sessionproto.NormalizeHarness(harness)
+	return cfg.ReadDefaults(ctx, r.CoreFor(h), cfg.DeviceSettings(store, backend), cwd)
+}
+
+func (c *Core) setClaudeLocal(p setLocalParams) (claudeLocal, error) {
+	var (
+		cwd                 string
+		store               *settings.Store
+		supportsAutoCompact bool
+		r                   *hub.Remote
+		err                 error
+	)
+	hasHarness := p.Harness != ""
+	h := sessionproto.NormalizeHarness(p.Harness)
+	c.Do(func() {
+		cwd, err = c.deviceCwd(p.Backend)
+		if err != nil {
+			return
+		}
+		store = c.hub.Settings().Store()
+		if hasHarness {
+			supportsAutoCompact = c.hub.Harness(p.Backend, h).Caps.AutoCompact
+			if supportsAutoCompact {
+				r = c.hub.Remote(p.Backend)
+			}
+		}
+	})
+	if err != nil {
+		return claudeLocal{}, err
+	}
+	var coreClient *coreapi.Client
+	if r != nil {
+		coreClient = r.CoreFor(h)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
+	defer cancel()
+	return cfg.SetLocal(ctx, coreClient, cfg.DeviceSettings(store, p.Backend), cwd, supportsAutoCompact, cfg.LocalPatch{
+		AutoCompact:    p.AutoCompact,
+		CompactPercent: p.CompactPercent,
+		AutoTitle:      p.AutoTitle,
+	})
 }
 
 // modelChoices 复用 hub 模型来源缓存：有生效中转时是中转报的具体 ID；没有时是对应工具报的清单分好的两层
@@ -124,7 +176,8 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			return
 		}
 		if s.Catalog().Relay != "" {
-			out, done = modelChoices{Source: "relay", Models: s.BuildChoices()}, true
+			models := s.BuildChoices()
+			out, done = modelChoices{Source: "relay", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}, true
 			return
 		}
 		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil && ch.Backend == backend && ch.Conv != nil {
@@ -139,7 +192,8 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			waitProbe = s.Probe(cwd)
 		}
 		if waitProbe == nil {
-			out, done = modelChoices{Source: "harness", Models: s.BuildChoices()}, true
+			models := s.BuildChoices()
+			out, done = modelChoices{Source: "harness", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}, true
 		}
 	})
 	if done {
@@ -150,7 +204,8 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 	case <-ctx.Done():
 	}
 	c.Do(func() {
-		out = modelChoices{Source: "harness", Models: s.BuildChoices()}
+		models := s.BuildChoices()
+		out = modelChoices{Source: "harness", Models: models, OrchestratorModels: cfg.OrchestratorModels(models)}
 	})
 	if out.Source == "" {
 		return unknown, nil

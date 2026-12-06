@@ -3212,4 +3212,165 @@ object CoreStrings {
      * Subagent 可用工具的叫法：读取 MCP 资源的工具。
      */
     fun harnessToolReadResource(): String = catalog.say("harnessToolReadResource")
+
+    /**
+     * 「地址须以 http:// 或 https:// 开头」
+     *
+     * 添加 HTTP/SSE MCP 服务器时输入的地址格式不正确。
+     */
+    fun cfgMcpURLInvalid(): String = catalog.say("cfgMcpURLInvalid")
+
+    /**
+     * 「请输入要运行的命令」
+     *
+     * 添加命令行 MCP 服务器时未输入命令。
+     */
+    fun cfgMcpCommandMissing(): String = catalog.say("cfgMcpCommandMissing")
+
+    /**
+     * 「环境变量每行一条，格式为 KEY=VALUE」
+     *
+     * 添加命令行 MCP 服务器时输入的环境变量行格式不正确。
+     */
+    fun cfgMcpEnvInvalid(): String = catalog.say("cfgMcpEnvInvalid")
+
+    /**
+     * 「用户配置」
+     *
+     * MCP 服务器作用域名称：用户级配置。
+     */
+    fun cfgMcpScopeUser(): String = catalog.say("cfgMcpScopeUser")
+
+    /**
+     * 「本地配置」
+     *
+     * MCP 服务器作用域名称：当前项目本地配置。
+     */
+    fun cfgMcpScopeLocal(): String = catalog.say("cfgMcpScopeLocal")
+
+    /**
+     * 「项目配置」
+     *
+     * MCP 服务器作用域名称：仓库内 .mcp.json 项目配置。
+     */
+    fun cfgMcpScopeProject(): String = catalog.say("cfgMcpScopeProject")
+
+    /**
+     * 「插件配置」
+     *
+     * MCP 服务器作用域名称：插件提供的只读配置。
+     */
+    fun cfgMcpScopePlugin(): String = catalog.say("cfgMcpScopePlugin")
+
+    /**
+     * 「已被{scope}中的同名服务器覆盖」
+     *
+     * MCP 服务器被更高优先级作用域中的同名服务器覆盖时的说明。
+     */
+    fun cfgMcpShadowedBy(scope: String): String = catalog.say("cfgMcpShadowedBy", mapOf("scope" to scope))
+
+    /**
+     * 「工具权限已在别处修改，请刷新后重试」
+     *
+     * 修改工具权限时持久化配置文件内容版本与客户端基线不一致。
+     */
+    fun cfgPermissionsConflict(): String = catalog.say("cfgPermissionsConflict")
+
+    /**
+     * 「允许」
+     *
+     * 工具权限规则表名称：allow。
+     */
+    fun cfgBehaviorAllow(): String = catalog.say("cfgBehaviorAllow")
+
+    /**
+     * 「询问」
+     *
+     * 工具权限规则表名称：ask。
+     */
+    fun cfgBehaviorAsk(): String = catalog.say("cfgBehaviorAsk")
+
+    /**
+     * 「拒绝」
+     *
+     * 工具权限规则表名称：deny。
+     */
+    fun cfgBehaviorDeny(): String = catalog.say("cfgBehaviorDeny")
+
+    /**
+     * 「添加到「{behavior}」（{count} 条）：{rules}」
+     *
+     * 一键开启或关闭一组工具的确认弹窗中，列出会添加的规则。
+     */
+    fun cfgPermBulkAdd(count: Int, behavior: String, rules: String): String = catalog.say("cfgPermBulkAdd", mapOf("count" to count, "behavior" to behavior, "rules" to rules))
+
+    /**
+     * 「从「{behavior}」移除（{count} 条）：{rules}」
+     *
+     * 一键开启或关闭一组工具的确认弹窗中，列出会移除的规则。
+     */
+    fun cfgPermBulkRemove(count: Int, behavior: String, rules: String): String = catalog.say("cfgPermBulkRemove", mapOf("count" to count, "behavior" to behavior, "rules" to rules))
+
+    /**
+     * 「关闭后，{tool} 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。」
+     *
+     * 一键关闭全部内置工具时的后果提示。
+     */
+    fun cfgPermNoToolsWarning(tool: String): String = catalog.say("cfgPermNoToolsWarning", mapOf("tool" to tool))
+
+    /**
+     * 「未安装」
+     *
+     * 更新前 CLI 尚未安装时的占位版本。
+     */
+    fun cliNotInstalled(): String = catalog.say("cliNotInstalled")
+
+    /**
+     * 「已安装 {version}」
+     *
+     * CLI 安装成功后的结果说明。
+     */
+    fun cliInstalled(version: String): String = catalog.say("cliInstalled", mapOf("version" to version))
+
+    /**
+     * 「{cli} 安装失败」
+     *
+     * CLI 安装失败且无输出时的兜底原因。
+     */
+    fun cliInstallError(cli: String): String = catalog.say("cliInstallError", mapOf("cli" to cli))
+
+    /**
+     * 「安装失败：{reason}」
+     *
+     * CLI 安装失败后的结果说明。
+     */
+    fun cliInstallFailed(reason: String): String = catalog.say("cliInstallFailed", mapOf("reason" to reason))
+
+    /**
+     * 「已从 {before} 更新到 {version}」
+     *
+     * CLI 更新成功且版本发生变化时的结果说明。
+     */
+    fun cliUpdated(before: String, version: String): String = catalog.say("cliUpdated", mapOf("before" to before, "version" to version))
+
+    /**
+     * 「已是最新」
+     *
+     * CLI 更新成功且已是最新版本时的结果说明。
+     */
+    fun cliUpToDate(): String = catalog.say("cliUpToDate")
+
+    /**
+     * 「{command} update 执行失败」
+     *
+     * CLI 更新失败且无输出时的兜底原因。
+     */
+    fun cliUpdateError(command: String): String = catalog.say("cliUpdateError", mapOf("command" to command))
+
+    /**
+     * 「更新失败：{reason}」
+     *
+     * CLI 更新失败后的结果说明。
+     */
+    fun cliUpdateFailed(reason: String): String = catalog.say("cliUpdateFailed", mapOf("reason" to reason))
 }

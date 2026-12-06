@@ -9,7 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.cliUpdateDetail
+import com.dzshzx.zeta.core.cliActionNote
 import com.dzshzx.zeta.core.cliVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.installCli
@@ -101,14 +101,11 @@ private fun runCliAction(
             .onSuccess {
                 onVersion(it.version)
                 if (it.ok && it.version != null) onChanged()
-                onDone(cliActionNote(action, it, harness))
+                onDone(cliActionNote(it, harness))
             }
             .onFailure { onDone(cliActionError(action, it)) }
     }
 }
-
-private fun cliActionNote(action: CliAction, update: ClaudeUpdate, harness: String): String =
-    if (action == CliAction.INSTALL) installNote(update, harness) else updateNote(update, harness)
 
 private fun cliActionError(action: CliAction, error: Throwable): String =
     if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
@@ -137,22 +134,3 @@ private fun cliRowSummary(
         notInstalled -> Strings.settingsClaudeInstallHint()
         else -> Strings.settingsClaudeUpdateHint()
     }
-
-/** 安装完的一句话：成了说新版本，没成说输出里的最后一行。 */
-internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
-    val after = u.version
-    val fallbackError = Strings.settingsClaudeInstallError(Harnesses.cliName(harness))
-    return if (!u.ok || after == null) {
-        Strings.settingsClaudeInstallFailed(
-            u.output.lines().lastOrNull { it.isNotBlank() } ?: fallbackError,
-        )
-    } else {
-        Strings.settingsClaudeInstalled(after)
-    }
-}
-
-/** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */
-internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
-    val detail = cliUpdateDetail(u, harness)
-    return if (u.ok) detail else Strings.settingsClaudeUpdateFailed(detail)
-}

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
@@ -134,11 +133,6 @@ func idleLabel(minutes int) string {
 	}
 	return locales.ClaudecfgIdleMinutes(minutes)
 }
-
-var mcpNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
-
-// validMcpName：字母、数字、下划线和连字符，最长 64（添加前在表单里先查一遍，核心还会再查）。
-func validMcpName(name string) bool { return mcpNamePattern.MatchString(name) }
 
 // managedOn 是账号同步来的那一组（Skill、MCP 连接器）下面的说明：在账号的网站（工具描述的 names.site）上管、这里只能看；
 // 描述里没有网站时为空。

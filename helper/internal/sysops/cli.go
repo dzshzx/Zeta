@@ -46,6 +46,8 @@ type CLITool struct {
 	mu              sync.Mutex
 	Script          string
 	Argv0           string
+	CLIName         string
+	Command         string
 	InstallURL      string
 	InstallEnv      []string
 	BusyErr         func() error
@@ -108,7 +110,45 @@ func tailLines(out string, limit int) string {
 	return strings.Join(lines[max(0, len(lines)-limit):], "\n")
 }
 
-func (t *CLITool) runAction(home, lang string, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
+func lastNonEmptyLine(out string) string {
+	lines := strings.Split(out, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.TrimSpace(lines[i]) != "" {
+			return lines[i]
+		}
+	}
+	return ""
+}
+
+func (t *CLITool) actionNote(isInstall, ok bool, before, after, output, lang string) string {
+	if isInstall {
+		if !ok || after == "" {
+			reason := any(lastNonEmptyLine(output))
+			if reason == "" {
+				reason = locales.M("cliInstallError", "cli", t.CLIName)
+			}
+			return locales.M("cliInstallFailed", "reason", reason).In(lang)
+		}
+		return locales.M("cliInstalled", "version", after).In(lang)
+	}
+	if !ok {
+		reason := any(lastNonEmptyLine(output))
+		if reason == "" {
+			reason = locales.M("cliUpdateError", "command", t.Command)
+		}
+		return locales.M("cliUpdateFailed", "reason", reason).In(lang)
+	}
+	if after != "" && after != before {
+		prev := any(before)
+		if before == "" {
+			prev = locales.M("cliNotInstalled")
+		}
+		return locales.M("cliUpdated", "before", prev, "version", after).In(lang)
+	}
+	return locales.M("cliUpToDate").In(lang)
+}
+
+func (t *CLITool) runAction(home, lang string, isInstall bool, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
 	if !t.mu.TryLock() {
 		return nil, t.BusyErr()
 	}
@@ -132,15 +172,17 @@ func (t *CLITool) runAction(home, lang string, extraEnv []string, timeoutErr fun
 	if ok && t.OnSuccess != nil {
 		t.OnSuccess(home)
 	}
+	tail := tailLines(out, cliOutputLines)
 	reply := VersionReply(after)
 	reply["before"] = VersionReply(before)["version"]
 	reply["ok"] = ok
-	reply["output"] = tailLines(out, cliOutputLines)
+	reply["output"] = tail
+	reply["note"] = t.actionNote(isInstall, ok, before, after, tail, lang)
 	return reply, nil
 }
 
 func (t *CLITool) Update(home, lang string) (any, error) {
-	return t.runAction(home, lang, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
+	return t.runAction(home, lang, false, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
 }
 
 func (t *CLITool) Install(home, lang string) (any, error) {
@@ -151,7 +193,7 @@ func (t *CLITool) Install(home, lang string) (any, error) {
 	tmpPath := tmp.Name()
 	_ = tmp.Close()
 	defer os.Remove(tmpPath)
-	return t.runAction(home, lang, t.InstallEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.InstallURL, tmpPath)
+	return t.runAction(home, lang, true, t.InstallEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.InstallURL, tmpPath)
 }
 
 func VersionReply(version string) fsutil.Obj {

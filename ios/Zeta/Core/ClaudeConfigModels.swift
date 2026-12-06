@@ -75,6 +75,12 @@ struct ClaudeLocal: Decodable, Sendable {
     let cwd: String
 }
 
+/// claudecfg.defaults：合并读取的远端默认配置与同步后的本地偏好。
+struct DeviceDefaults: Decodable, Sendable {
+    let defaults: ConfigDefaults
+    let local: ClaudeLocal
+}
+
 /// claudecfg.models 的一项。
 struct ModelChoice: Decodable, Sendable, Hashable {
     let value: String
@@ -92,10 +98,24 @@ struct ModelChoice: Decodable, Sendable, Hashable {
     }
 }
 
+/// claudecfg.models 返回的双模型编排可选基础模型及其规范化思考强度档位。
+struct OrchestratorModel: Decodable, Sendable, Hashable {
+    let value: String
+    let label: String
+    @Zeroed var id = ""
+    @OrEmpty var effortLevels: [String] = []
+    @Zeroed var defaultEffort = ""
+
+    func matches(_ target: String) -> Bool {
+        !target.isEmpty && (value == target || (!id.isEmpty && id == target))
+    }
+}
+
 struct ModelChoices: Decodable, Sendable {
     /// harness、relay、unknown
     let source: String
     @OrEmpty var models: [ModelChoice] = []
+    @OrEmpty var orchestratorModels: [OrchestratorModel] = []
 }
 
 // MARK: 新对话默认、主机
@@ -131,17 +151,19 @@ struct ClaudeUpdate: Decodable, Sendable {
     let before: String
     let version: String
     let output: String
+    let note: String
 
     enum CodingKeys: String, CodingKey {
-        case before, version, output
+        case before, version, output, note
         case succeeded = "ok"
     }
 
-    init(succeeded: Bool, before: String, version: String, output: String) {
+    init(succeeded: Bool, before: String, version: String, output: String, note: String = "") {
         self.succeeded = succeeded
         self.before = before
         self.version = version
         self.output = output
+        self.note = note
     }
 
     init(from decoder: Decoder) throws {
@@ -150,6 +172,7 @@ struct ClaudeUpdate: Decodable, Sendable {
         before = try container.decodeIfPresent(String.self, forKey: .before) ?? ""
         version = try container.decodeIfPresent(String.self, forKey: .version) ?? ""
         output = try container.decodeIfPresent(String.self, forKey: .output) ?? ""
+        note = try container.decodeIfPresent(String.self, forKey: .note) ?? ""
     }
 }
 
@@ -303,9 +326,12 @@ struct ToolView: Decodable, Sendable, Hashable {
 struct BulkChange: Decodable, Sendable, Hashable {
     @OrEmpty var add: [PermRule]
     @OrEmpty var remove: [PermRule]
+    @Zeroed var summary = ""
 
     var isEmpty: Bool { add.isEmpty && remove.isEmpty }
-    static func == (lhs: BulkChange, rhs: BulkChange) -> Bool { lhs.add == rhs.add && lhs.remove == rhs.remove }
+    static func == (lhs: BulkChange, rhs: BulkChange) -> Bool {
+        lhs.add == rhs.add && lhs.remove == rhs.remove && lhs.summary == rhs.summary
+    }
     func hash(into hasher: inout Hasher) { hasher.combine(add.count) }
 }
 
@@ -324,60 +350,13 @@ struct ServerView: Decodable, Sendable, Hashable {
 }
 
 struct PermissionsPage: Decodable, Sendable {
+    @Zeroed var version = ""
     @OrEmpty var rules: [RuleView]
     @OrEmpty var builtin: [ToolView]
     let builtinBulk: BulkPair
     @OrEmpty var servers: [ServerView]
     @OrEmpty var serverTools: [ToolView]
     let focus: ServerView?
-}
-
-// MARK: MCP
-
-struct McpServer: Decodable, Sendable, Hashable {
-    let name: String
-    let scope: String
-    let type: String
-    let url: String
-    let command: String
-    @OrEmpty var args: [String]
-    @OrEmpty var envKeys: [String]
-    @OrEmpty var headerKeys: [String]
-    let bearer: Bool
-    let authHeader: Bool
-    let oauth: Bool
-    let shadowedBy: String
-
-    var key: String { scope + "/" + name }
-    var target: String { type == "stdio" ? ([command] + args).joined(separator: " ") : url }
-
-    static func == (lhs: McpServer, rhs: McpServer) -> Bool { lhs.key == rhs.key && lhs.target == rhs.target }
-    func hash(into hasher: inout Hasher) { hasher.combine(key) }
-}
-
-struct McpState: Decodable, Sendable, Hashable {
-    let state: String
-    let issue: String
-}
-
-/// 账号的连接器：name 是原名，登录等操作用它；label 是核心给的显示名（缺了按空，显示时退回原名）。
-struct McpConnector: Decodable, Sendable, Hashable {
-    let name: String
-    @Zeroed var label = ""
-    let state: McpState
-
-    /// 给人看的名字：核心给的显示名，没有时是原名。
-    var shownName: String { label.isEmpty ? name : label }
-}
-
-struct McpStatus: Decodable, Sendable {
-    let servers: [String: McpState]?
-    @OrEmpty var connectors: [McpConnector]
-}
-
-struct McpTool: Decodable, Sendable, Hashable {
-    let name: String
-    let description: String
 }
 
 /// 一个 [McpServer]、[McpTool] 或 [Subagent]：null 是一个都没有。

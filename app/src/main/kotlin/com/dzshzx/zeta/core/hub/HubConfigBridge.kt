@@ -3,9 +3,10 @@ package com.dzshzx.zeta.core.hub
 import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
-import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.claude.parseDefaults
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalWire
+import com.dzshzx.zeta.core.hub.wire.DeviceDefaultsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.ModelChoicesWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
@@ -77,11 +78,27 @@ data class HubModelChoice(
         get() = preset.ifEmpty { label }
 }
 
+/** 从 `zeta-hub` 的 `claudecfg.defaults` 返回的设备本地偏好与远端默认值合并快照。 */
+data class HubDeviceDefaults(
+    val local: HubClaudeLocal?,
+    val defaults: ClaudeDefaults,
+)
+
+/** 从 `zeta-hub` 的 `claudecfg.models` 返回的 Orchestrator 可选基础模型与支持思考强度档位。 */
+@Immutable
+data class HubOrchestratorModel(
+    val value: String,
+    val label: String,
+    val id: String = "",
+    val effortLevels: List<String> = emptyList(),
+)
+
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的模型来源与清单。 */
 @Immutable
 data class HubModelChoices(
     val source: String,
     val models: List<HubModelChoice>,
+    val orchestratorModels: List<HubOrchestratorModel> = emptyList(),
 ) {
     val isHarness: Boolean
         get() = source == SOURCE_HARNESS
@@ -120,6 +137,9 @@ interface ConfigHubBridge {
     /** 拉取设备 [backend] 指定 [harness] 的模型来源与清单（`claudecfg.models`）。 */
     fun fetchModels(backend: String, harness: String): HubModelChoices
 
+    /** 合并拉取设备 [backend] 本地偏好与指定 [harness] 的远端默认值（`claudecfg.defaults`）。 */
+    fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults
+
     /** 异步拉取中枢偏好项（`prefs`）并投射到 [ConversationHub]。 */
     fun refreshPrefs()
 
@@ -141,13 +161,14 @@ interface ConfigHubBridge {
     /** 同步读取设备 [backend] 的本地 Claude 设置（`claudecfg.local`，供备份在后台线程调用）。 */
     fun readLocalClaude(backend: String): HubClaudeLocal?
 
-    /** 异步写入设备 [backend] 的本地 Claude 设置（`claudecfg.setlocal`）。 */
+    /** 异步写入设备 [backend] 的本地 Claude 设置（`claudecfg.setlocal`），带 [harness] 时由中枢同步远端设置。 */
     fun setLocalClaude(
         backend: String,
         autoCompact: Boolean? = null,
         compactPercent: Int? = null,
         clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
+        harness: String? = null,
     )
 
     /** 同步写入设备 [backend] 的本地 Claude 设置（`claudecfg.setlocal`，供备份导入在后台线程调用）。 */
@@ -157,6 +178,7 @@ interface ConfigHubBridge {
         compactPercent: Int? = null,
         clearCompactPercent: Boolean = false,
         autoTitle: Boolean? = null,
+        harness: String? = null,
     ): HubClaudeLocal?
 
     /** 写入设备 [backend] 的新对话默认工具（`device.setharness`）；[ifUnset] 为真时仅在该设备尚未显式配置过时写入。 */
@@ -164,12 +186,6 @@ interface ConfigHubBridge {
 
     /** 同步写入设备 [backend] 的新对话默认工具（`device.setharness`，供备份导入在后台线程调用）。 */
     fun setDefaultHarnessSync(backend: String, harness: String): Boolean
-
-    /** 读取设备 [backend] 的 Antigravity 高级设置（`claudecfg.agy.read`）。 */
-    fun readAgySettings(backend: String): AgySettings
-
-    /** 按类型化补丁局部更新设备 [backend] 的 Antigravity 高级设置（`claudecfg.agy.update`）。 */
-    fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings
 
     fun close()
 }
@@ -203,11 +219,22 @@ internal object HubConfigDecoder {
 
     fun decodeLocal(obj: JsonObject): HubClaudeLocal {
         val wire = HubWireJson.decode(ClaudeLocalWire.serializer(), obj, "claudecfg.local")
-        return HubClaudeLocal(
+        return decodeLocalWire(wire)
+    }
+
+    private fun decodeLocalWire(wire: ClaudeLocalWire): HubClaudeLocal =
+        HubClaudeLocal(
             autoCompact = wire.autoCompact,
             compactPercent = wire.compactPercent.takeIf { it in 1..100 },
             autoTitle = wire.autoTitle,
             cwd = wire.cwd,
+        )
+
+    fun decodeDeviceDefaults(obj: JsonObject): HubDeviceDefaults {
+        val wire = HubWireJson.decode(DeviceDefaultsWire.serializer(), obj, "claudecfg.defaults")
+        return HubDeviceDefaults(
+            local = decodeLocalWire(wire.local),
+            defaults = parseDefaults(wire.defaults ?: JsonObject(emptyMap())),
         )
     }
 
@@ -228,6 +255,20 @@ internal object HubConfigDecoder {
                     preset = row.preset,
                 )
             }
-        return HubModelChoices(source = source, models = models)
+        val orchestratorModels =
+            wire.orchestratorModels.orEmpty().mapNotNull { row ->
+                if (row.value.isEmpty() && row.id.isEmpty()) return@mapNotNull null
+                HubOrchestratorModel(
+                    value = row.value.ifEmpty { row.id },
+                    label = row.label.ifEmpty { row.id.ifEmpty { row.value } },
+                    id = row.id,
+                    effortLevels = row.effortLevels.orEmpty(),
+                )
+            }
+        return HubModelChoices(
+            source = source,
+            models = models,
+            orchestratorModels = orchestratorModels,
+        )
     }
 }

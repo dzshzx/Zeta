@@ -271,10 +271,13 @@ func TestMcpServers(t *testing.T) {
 		t.Errorf("连接器名带着前缀：%q", f.tt.Texts())
 	}
 	f.click("添加服务器")
+	f.click("添加")
+	f.see(locales.ClaudecfgMcpNameMissing())
+
 	f.typeInto("名称", "bad name")
 	f.typeInto("服务器地址", "https://mcp.invalid/mcp")
 	f.click("添加")
-	f.see("名称仅支持字母、数字、下划线和连字符")
+	f.see("名称只能包含字母、数字、下划线和连字符")
 
 	f.press("名称")
 	f.tt.Key(ui.Cmd, ui.KeyA)

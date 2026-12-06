@@ -122,6 +122,8 @@ func (agyHarness) DebugLogs(e *Env) (string, string) { return e.Agy + "/log", ".
 var agyCLI = sysops.CLITool{
 	Script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" "$@"`,
 	Argv0:           "zeta-agy",
+	CLIName:         "Antigravity CLI",
+	Command:         "agy",
 	InstallURL:      "https://antigravity.google/cli/install.sh",
 	BusyErr:         func() error { return locales.Err("errAgyUpdating") },
 	InstallNoBinMsg: locales.M("errAgyInstallVerify"),

@@ -266,7 +266,7 @@ private struct PermServerView: View {
         defer { busy = false }
         do {
             let params: [String: any Sendable] = ["cwd": store.cwd, "scope": server.scope, "name": server.name]
-            let tools = try await store.calls.slow("config.mcp.tools", params, as: ListOf<McpTool>.self).items
+            let tools = try await store.calls.get("config.mcp.tools", params, as: ListOf<McpTool>.self).items
             store.server = name
             store.serverTools = tools
             store.reload()  // 算这些工具的状态

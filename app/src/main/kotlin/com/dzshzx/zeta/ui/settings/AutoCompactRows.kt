@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.runtime.Composable
 import com.dzshzx.zeta.core.AutoCompact
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -19,31 +20,45 @@ internal fun compactPercentLabel(percent: Int?): String =
  * 已经在跑的对话不受影响，下次起进程时生效。
  */
 @Composable
-internal fun AutoCompactSwitch(hub: ConversationHub, backend: String) {
+internal fun AutoCompactSwitch(
+    hub: ConversationHub,
+    backend: String,
+    harness: String = Harnesses.DEFAULT,
+) {
     val claude = hub.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAuto(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Backup) },
         checked = claude.autoCompact,
-        onCheckedChange = { on -> hub.setLocalClaude(backend, autoCompact = on) },
+        onCheckedChange = { on ->
+            hub.setLocalClaude(backend, autoCompact = on, harness = harness)
+        },
     )
 }
 
 /** 自动标题的开关：主机 [backend] 上的新对话第一轮回答后，由 Claude Code 用它的快速模型（Haiku）起个简短标题；改过名的不动。 */
 @Composable
-internal fun AutoTitleSwitch(hub: ConversationHub, backend: String) {
+internal fun AutoTitleSwitch(
+    hub: ConversationHub,
+    backend: String,
+    harness: String = Harnesses.DEFAULT,
+) {
     val claude = hub.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAutoTitle(),
         startAction = { SettingsIcon(ZetaIcons.Sparkle) },
         checked = claude.autoTitle,
-        onCheckedChange = { on -> hub.setLocalClaude(backend, autoTitle = on) },
+        onCheckedChange = { on -> hub.setLocalClaude(backend, autoTitle = on, harness = harness) },
     )
 }
 
 /** 设备页「压缩时机」（主机 [backend] 上的）：用到窗口的百分之几时压缩（百分比按窗口扣掉回答预留后算）；关掉自动压缩时不能选。 */
 @Composable
-internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
+internal fun CompactTimingPreference(
+    hub: ConversationHub,
+    backend: String,
+    harness: String = Harnesses.DEFAULT,
+) {
     val claude = hub.claudeLocal(backend)
     val percent = claude.compactPercent
     // 菜单第一项是“默认”（null）；存着的值不在可选的几档里时也列出来，免得显示成别的
@@ -65,6 +80,7 @@ internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
                 backend,
                 compactPercent = chosen,
                 clearCompactPercent = chosen == null,
+                harness = harness,
             )
         },
     )

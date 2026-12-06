@@ -1,16 +1,22 @@
 package claudecfg
 
-import "slices"
+import (
+	"slices"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
+)
 
 // 工具权限页要显示的，都在这边按规则算好：界面只画，不另写一份规则的解析。
 
 // PermissionsView 是工具权限页的内容。
 type PermissionsView struct {
-	Rules       []RuleView   `json:"rules"`       // 全部规则，按拒绝、询问、允许排
-	Builtin     []ToolView   `json:"builtin"`     // 内置工具，常用的在前，More 的收在“更多内置工具”里
-	BuiltinBulk BulkPair     `json:"builtinBulk"` // 内置工具一键开启、关闭会加、删的规则
-	Servers     []ServerView `json:"servers"`     // 配置里的 MCP 服务器（同名的只列一次）
-	ServerTools []ToolView   `json:"serverTools"` // 请求里给了 server 和 tools 时，那个服务器的每个工具
+	Version     string       `json:"version,omitempty"` // 持久化权限配置内容的稳定版本哈希，写回时可作并发校验
+	Rules       []RuleView   `json:"rules"`             // 全部规则，按拒绝、询问、允许排
+	Builtin     []ToolView   `json:"builtin"`           // 内置工具，常用的在前，More 的收在“更多内置工具”里
+	BuiltinBulk BulkPair     `json:"builtinBulk"`       // 内置工具一键开启、关闭会加、删的规则
+	Servers     []ServerView `json:"servers"`           // 配置里的 MCP 服务器（同名的只列一次）
+	ServerTools []ToolView   `json:"serverTools"`       // 请求里给了 server 和 tools 时，那个服务器的每个工具
 	// Focus 是请求里给的 server 整体的设置（同 Servers 的一项）；不在配置里的服务器（比如手机版自己接的 phone）也有，Scope 为空。没给 server 时为 null
 	Focus *ServerView `json:"focus"`
 	// AutoMode 是 settings.json 顶层 autoMode 规则集（仅 Claude Code）。
@@ -74,7 +80,7 @@ type permissionSpec struct {
 	groupToolKey   func(tool string) string
 	hasWholeTool   func(present []string, target Behavior, toolKey string) bool
 	hasWholeServer func(present []string, target Behavior, server string) bool
-	fillExtras     func(s *Store, v *PermissionsView)
+	fillExtras     func(settings *object, v *PermissionsView)
 }
 
 func emptyPermissionsView() PermissionsView {
@@ -84,6 +90,60 @@ func emptyPermissionsView() PermissionsView {
 		Servers:     []ServerView{},
 		ServerTools: []ToolView{},
 	}
+}
+
+func behaviorLocaleMsg(b Behavior) locales.Msg {
+	switch b {
+	case Allow:
+		return locales.M("cfgBehaviorAllow")
+	case Ask:
+		return locales.M("cfgBehaviorAsk")
+	default:
+		return locales.M("cfgBehaviorDeny")
+	}
+}
+
+// formatBulkSummary 生成一键开启/关闭确认弹窗的本地化摘要文案，三端直接展示不再各自拼接。
+func formatBulkSummary(ch BulkChange, warnNoTools bool, toolName, lang string) string {
+	if ch.Empty() {
+		return ""
+	}
+	sep := locales.M("listSeparator").In(lang)
+	order := []Behavior{Allow, Ask, Deny}
+	var lines []string
+	appendLines := func(add bool, rules []Rule) {
+		for _, be := range order {
+			var texts []string
+			for _, r := range rules {
+				if r.Behavior == be {
+					texts = append(texts, r.Text)
+				}
+			}
+			if len(texts) == 0 {
+				continue
+			}
+			joined := strings.Join(texts, sep)
+			var msg locales.Msg
+			if add {
+				msg = locales.M("cfgPermBulkAdd", "count", len(texts), "behavior", behaviorLocaleMsg(be), "rules", joined)
+			} else {
+				msg = locales.M("cfgPermBulkRemove", "count", len(texts), "behavior", behaviorLocaleMsg(be), "rules", joined)
+			}
+			lines = append(lines, msg.In(lang))
+		}
+	}
+	appendLines(true, ch.Add)
+	appendLines(false, ch.Remove)
+	out := strings.Join(lines, "\n")
+	if warnNoTools {
+		warn := locales.M("cfgPermNoToolsWarning", "tool", toolName).In(lang)
+		if out != "" {
+			out += "\n\n" + warn
+		} else {
+			out = warn
+		}
+	}
+	return out
 }
 
 // bulk 按当前引擎的语法与工具分组，计算整组开启（设为允许）或关闭（设为拒绝）要加、要删的规则。
@@ -119,8 +179,12 @@ func (p *permissionSpec) bulk(rs Rules, g PermissionGroup, enable bool) BulkChan
 	return ch
 }
 
-func (p *permissionSpec) bulkPair(rs Rules, g PermissionGroup) BulkPair {
-	return BulkPair{p.bulk(rs, g, true), p.bulk(rs, g, false)}
+func (p *permissionSpec) bulkPair(s *Store, rs Rules, g PermissionGroup) BulkPair {
+	en := p.bulk(rs, g, true)
+	dis := p.bulk(rs, g, false)
+	en.Summary = formatBulkSummary(en, false, s.spec.DisplayName(), s.lang)
+	dis.Summary = formatBulkSummary(dis, g.Server == "", s.spec.DisplayName(), s.lang)
+	return BulkPair{Enable: en, Disable: dis}
 }
 
 func (p *permissionSpec) withBulk(s *object, g PermissionGroup, enable bool) error {
@@ -143,10 +207,13 @@ func (p *permissionSpec) withBulk(s *object, g PermissionGroup, enable bool) err
 	})
 }
 
-func (p *permissionSpec) view(s *Store, rs Rules, cwd, server string, tools []string) PermissionsView {
+func (p *permissionSpec) view(s *Store, settings *object, rs Rules, cwd, server string, tools []string) PermissionsView {
 	v := emptyPermissionsView()
+	if settings != nil {
+		v.Version = permissionsVersion(settings)
+	}
 	if p.fillExtras != nil {
-		p.fillExtras(s, &v)
+		p.fillExtras(settings, &v)
 	}
 	for _, r := range rs {
 		v.Rules = append(v.Rules, RuleView{r, p.ruleMalformed(r.Text)})
@@ -161,7 +228,7 @@ func (p *permissionSpec) view(s *Store, rs Rules, cwd, server string, tools []st
 			State:    st,
 		})
 	}
-	v.BuiltinBulk = p.bulkPair(rs, p.builtinGroup())
+	v.BuiltinBulk = p.bulkPair(s, rs, p.builtinGroup())
 	var seen []string
 	for _, e := range s.mcpEntries(cwd) {
 		if slices.Contains(seen, e.name) {
@@ -174,7 +241,7 @@ func (p *permissionSpec) view(s *Store, rs Rules, cwd, server string, tools []st
 			Scope: e.scope,
 			OAuth: e.config.obj("oauth") != nil,
 			State: p.serverState(rs, e.name),
-			Bulk:  p.bulkPair(rs, PermissionGroup{Server: e.name}),
+			Bulk:  p.bulkPair(s, rs, PermissionGroup{Server: e.name}),
 		})
 	}
 	if server != "" {
@@ -182,7 +249,7 @@ func (p *permissionSpec) view(s *Store, rs Rules, cwd, server string, tools []st
 			Name:  server,
 			Rule:  p.mcpServerRule(server),
 			State: p.serverState(rs, server),
-			Bulk:  p.bulkPair(rs, PermissionGroup{Server: server}),
+			Bulk:  p.bulkPair(s, rs, PermissionGroup{Server: server}),
 		}
 		if i := slices.IndexFunc(v.Servers, func(sv ServerView) bool { return sv.Name == server }); i >= 0 {
 			focus = v.Servers[i]
@@ -207,5 +274,5 @@ func (s *Store) PermissionsView(rs Rules, cwd, server string, tools []string) Pe
 	if s.spec.permissions == nil || !s.spec.Caps().PermissionRules {
 		return emptyPermissionsView()
 	}
-	return s.spec.permissions.view(s, rs, cwd, server, tools)
+	return s.spec.permissions.view(s, s.lenientSettings(), rs, cwd, server, tools)
 }

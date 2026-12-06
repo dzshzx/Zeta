@@ -37,10 +37,11 @@ func (cl *Client) SetIdleMinutes(ctx context.Context, minutes int) (int, error) 
 
 // ClaudeUpdate 是在主机上跑一次 CLI 安装或更新的结果。
 type ClaudeUpdate struct {
-	OK      bool   `json:"ok"`      // 命令退出码为 0
-	Before  string `json:"before"`  // 更新前的版本，没装时为空串
-	Version string `json:"version"` // 更新后的版本，没装时为空串
-	Output  string `json:"output"`  // 输出的最后 8 行
+	OK      bool   `json:"ok"`             // 命令退出码为 0
+	Before  string `json:"before"`         // 更新前的版本，没装时为空串
+	Version string `json:"version"`        // 更新后的版本，没装时为空串
+	Output  string `json:"output"`         // 输出的最后 8 行
+	Note    string `json:"note,omitempty"` // 核心按客户端语言生成的结果说明文案
 }
 
 // CLIVersion 按当前 Client 绑定的 harness 查询对应 CLI 版本（system.cli），没装或跑不起来时为空串。

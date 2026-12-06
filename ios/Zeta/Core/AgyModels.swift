@@ -93,11 +93,6 @@ struct AgySettingsPatch: Encodable, Sendable {
     var gcp: AgyGCP?
 }
 
-struct AgySettingsUpdateRequest: Encodable, Sendable {
-    let backend: String
-    let patch: AgySettingsPatch
-}
-
 struct AgyPlugin: Decodable, Sendable, Identifiable {
     let name: String
     let version: String?

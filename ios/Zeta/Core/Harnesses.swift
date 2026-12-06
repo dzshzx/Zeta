@@ -25,6 +25,8 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     @Zeroed var relay = Relay()
     /// 工具权限规则的写法举例
     @Zeroed var ruleExample = ""
+    /// 终端中保存默认思考强度的斜杠命令（如 "/effort"）；没有对应命令时为空
+    @Zeroed var effortCommand = ""
     @Zeroed var caps = Caps()
     /// 对话能用的权限模式，按菜单里的先后
     @Zeroed var permissionModes: [String] = []
@@ -196,6 +198,7 @@ extension HarnessInfo {
     enum CodingKeys: String, CodingKey {
         case name, names, files, login, relay, caps, tools
         case ruleExample = "rule_example"
+        case effortCommand = "effort_command"
         case permissionModes = "permission_modes"
         case permissionModeOptions = "permission_mode_options"
         case defaultMode = "default_mode"

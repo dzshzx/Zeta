@@ -6,32 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-// 参数一行按空白拆开，单双引号里的空白不拆、引号本身去掉；空的引号是一个空参数；没收尾的引号到行尾为止。
-func TestSplitArgs(t *testing.T) {
-	for _, c := range []struct {
-		in   string
-		want []string
-	}{
-		{"", nil},
-		{"  -y   @acme/mcp\t--verbose ", []string{"-y", "@acme/mcp", "--verbose"}},
-		{`--root "/home/me/my docs" --name 'a b'`, []string{"--root", "/home/me/my docs", "--name", "a b"}},
-		{`-v "" ''`, []string{"-v", "", ""}},
-		{`a"b c"d`, []string{"ab cd"}},
-		{`say "it's"`, []string{"say", "it's"}},
-		{`"没收尾 的`, []string{"没收尾 的"}},
-	} {
-		if got := splitArgs(c.in); !slices.Equal(got, c.want) {
-			t.Errorf("splitArgs(%q) = %q，要 %q", c.in, got, c.want)
-		}
-	}
-}
-
-// 按命令方式添加 MCP 服务器：没填命令、环境变量有一行不是 KEY=VALUE 时说明哪里不对、不发给核心；填好后命令去掉首尾空白，
-// 参数按引号拆开，环境变量每行一项（值里可以有 =，空行和首尾空白不算），加好后出现在列表里。
+// 按命令方式添加 MCP 服务器：没填命令时本地即时提示不发核心；格式错的环境变量由核心返回本地化报错；
+// 填好后直接发原始 argsText/envText 交由核心解析校验，加好后出现在列表里。
 func TestAddCommandServer(t *testing.T) {
 	f := newFixture(t, Options{})
 	var sent []map[string]any
@@ -47,32 +28,35 @@ func TestAddCommandServer(t *testing.T) {
 	f.typeInto(locales.ClaudecfgName(), "files")
 	f.click(locales.CommonAdd())
 	f.see(locales.ClaudecfgMcpCommandMissing())
+	if len(sent) != 0 {
+		t.Fatalf("命令为空时不应发给核心：%v", sent)
+	}
 
 	f.typeInto(locales.ClaudecfgMcpTypeCommand(), "  /opt/mcp/files  ")
 	f.typeInto(locales.ClaudecfgMcpArgs(), `--root "/home/me/my docs" -v ''`)
 	f.typeInto(locales.ClaudecfgMcpEnv(), "TOKEN=abc=def\nnot valid")
 	f.click(locales.CommonAdd())
-	f.see(locales.ClaudecfgMcpEnvInvalid())
-	if len(sent) != 0 {
-		t.Fatalf("表单不对时发给了核心：%v", sent)
+	f.see("环境变量每行一条，格式为 KEY=VALUE")
+	if len(sent) != 1 {
+		t.Fatalf("环境变量校验应交给核心，实际发送 %d 次", len(sent))
 	}
 
 	f.press(locales.ClaudecfgMcpEnv())
 	f.tt.Key(ui.Cmd, ui.KeyA)
 	f.tt.Type("TOKEN=abc=def\n\n  DEBUG=1  ")
 	f.click(locales.CommonAdd())
-	if len(sent) != 1 {
+	if len(sent) != 2 {
 		t.Fatalf("发给核心的：%v", sent)
 	}
-	got := sent[0]
+	got := sent[1]
 	if got["name"] != "files" || got["command"] != "/opt/mcp/files" {
 		t.Errorf("名字、命令：%v", got)
 	}
-	if args, _ := got["args"].([]string); !slices.Equal(args, []string{"--root", "/home/me/my docs", "-v", ""}) {
-		t.Errorf("参数：%q", got["args"])
+	if got["argsText"] != `--root "/home/me/my docs" -v ''` || got["args"] != nil {
+		t.Errorf("参数应原样走 argsText：%v", got)
 	}
-	if env, _ := got["env"].(map[string]string); len(env) != 2 || env["TOKEN"] != "abc=def" || env["DEBUG"] != "1" {
-		t.Errorf("环境变量：%v", got["env"])
+	if got["envText"] != "TOKEN=abc=def\n\n  DEBUG=1  " || got["env"] != nil {
+		t.Errorf("环境变量应原样走 envText：%v", got)
 	}
 	f.see("files", "/opt/mcp/files --root /home/me/my docs -v")
 }
@@ -123,6 +107,103 @@ func TestChangeFailureIsShown(t *testing.T) {
 	f.click(locales.ClaudecfgOK())
 	if got := f.dropdownValue("Bash"); got != before {
 		t.Errorf("改不成以后 Bash 是 %q，原来是 %q", got, before)
+	}
+}
+
+// MCP 服务器列表与详情直接使用核心下发的终态 State（含 shadowed 与本地化 Issue），不再按 ShadowedBy 拼接。
+func TestMcpStatePrefersServerTerminalState(t *testing.T) {
+	m := &mcpState{
+		status: &coreapi.McpStatus{
+			Servers: map[string]coreapi.McpState{
+				"user/dup": {State: "connected"},
+			},
+		},
+	}
+	got := m.stateOf(coreapi.McpServer{
+		Name:       "dup",
+		Scope:      "user",
+		ShadowedBy: "local",
+		State:      &coreapi.McpState{State: "shadowed", Issue: "已被本地配置中的同名服务器覆盖"},
+	})
+	if got == nil || got.State != "shadowed" || got.Issue != "已被本地配置中的同名服务器覆盖" {
+		t.Fatalf("stateOf = %+v", got)
+	}
+}
+
+// 工具权限写入带上当前快照的 ExpectedVersion；批量操作确认弹窗直接使用核心生成的 Summary。
+func TestPermissionsExpectedVersionAndBulkSummary(t *testing.T) {
+	f := newFixture(t, Options{})
+	var gotVersion string
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "config.permissions.read":
+			return coreapi.Permissions{
+				Version: "perm-v1",
+				Builtin: []coreapi.ToolView{{Name: "Bash", Label: "执行命令", Rule: "Bash"}},
+				BuiltinBulk: coreapi.BulkPair{
+					Enable: coreapi.BulkChange{
+						Add:     []coreapi.Rule{{Behavior: coreapi.Allow, Text: "Bash"}},
+						Summary: "核心摘要：将允许 Bash",
+					},
+				},
+			}, true, nil
+		case "config.permissions.bulk":
+			gotVersion, _ = params["expectedVersion"].(string)
+			return coreapi.Permissions{
+				Version: "perm-v2",
+				Builtin: []coreapi.ToolView{{Name: "Bash", Label: "执行命令", Rule: "Bash", Own: coreapi.Allow}},
+			}, true, nil
+		}
+		return nil, false, nil
+	})
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermissions()))
+	f.press(locales.ClaudecfgPermEnableAllBuiltin())
+	f.see("核心摘要：将允许 Bash")
+	f.click(locales.ClaudecfgPermEnableAll())
+	if gotVersion != "perm-v1" {
+		t.Fatalf("expectedVersion = %q, want perm-v1", gotVersion)
+	}
+	if f.page.perm.data == nil || f.page.perm.data.Version != "perm-v2" {
+		t.Fatalf("保存后版本未更新：%+v", f.page.perm.data)
+	}
+}
+
+// RefreshDefaults 将远端 autoCompactEnabled 同步到本地；切换自动压缩在远端失败时弹错且不修改本地偏好。
+func TestAutoCompactSyncAndRollbackOnFailure(t *testing.T) {
+	f := newFixture(t, Options{})
+	remoteOff := false
+	failSync := true
+	f.script(func(method string, _ map[string]any) (any, bool, error) {
+		switch method {
+		case "config.defaults.read":
+			return coreapi.Defaults{AutoCompactEnabled: &remoteOff}, true, nil
+		case "config.defaults.setAutoCompact":
+			if failSync {
+				return nil, true, errors.New("settings.json 只读")
+			}
+			on := true
+			return coreapi.Defaults{AutoCompactEnabled: &on}, true, nil
+		}
+		return nil, false, nil
+	})
+
+	f.page.RefreshDefaults()
+	f.tt.Frame()
+	if f.page.opts.Device.AutoCompact() {
+		t.Fatal("RefreshDefaults 应把远端 autoCompactEnabled=false 同步到本地")
+	}
+
+	f.press(locales.ClaudecfgAutoCompact())
+	f.see(locales.ClaudecfgChangeFailed(), "settings.json 只读")
+	f.click(locales.ClaudecfgOK())
+	if f.page.opts.Device.AutoCompact() {
+		t.Fatal("远端同步失败时不应改写本地 autoCompact")
+	}
+
+	failSync = false
+	f.press(locales.ClaudecfgAutoCompact())
+	if !f.page.opts.Device.AutoCompact() {
+		t.Fatal("远端同步成功后本地 autoCompact 应变为 true")
 	}
 }
 

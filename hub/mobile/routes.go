@@ -367,6 +367,7 @@ var forwardedExact = map[string]bool{
 const coreTimeout = 60 * time.Second
 
 var slowMethods = map[string]time.Duration{
+	"config.skills.import":     cfg.SlowCallTimeout,
 	"config.mcp.status":        cfg.SlowCallTimeout,
 	"config.mcp.tools":         cfg.SlowCallTimeout,
 	"config.mcp.addHttp":       cfg.SlowCallTimeout,
@@ -375,6 +376,7 @@ var slowMethods = map[string]time.Duration{
 	"config.mcp.setToken":      cfg.SlowCallTimeout,
 	"config.plugins.install":   cfg.SlowCallTimeout,
 	"config.plugins.uninstall": cfg.SlowCallTimeout,
+	"config.plugins.update":    cfg.SlowCallTimeout,
 	"sessions.export":          2 * time.Minute,
 	"system.cli_update":        cfg.CLIActionTimeout,
 	"system.cli_install":       cfg.CLIActionTimeout,

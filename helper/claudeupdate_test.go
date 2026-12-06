@@ -54,11 +54,13 @@ func TestSystemClaude(t *testing.T) {
 		t.Errorf("版本：%v", v)
 	}
 	r := result(c, "system.claude_update", "")
-	if r["ok"] != true || r["before"] != "2.1.330" || r["version"] != "2.1.331" || r["output"] != "Current version: 2.1.330\nSuccessfully updated from 2.1.330 to version 2.1.331" {
+	if r["ok"] != true || r["before"] != "2.1.330" || r["version"] != "2.1.331" ||
+		r["output"] != "Current version: 2.1.330\nSuccessfully updated from 2.1.330 to version 2.1.331" ||
+		r["note"] != "已从 2.1.330 更新到 2.1.331" {
 		t.Errorf("更新到新版：%v", r)
 	}
 	installFakeClaude(t, e, "2.1.331", "")
-	if r := result(c, "system.claude_update", ""); r["ok"] != true || r["before"] != r["version"] {
+	if r := result(c, "system.claude_update", ""); r["ok"] != true || r["before"] != r["version"] || r["note"] != "已是最新" {
 		t.Errorf("已是最新：%v", r)
 	}
 	// 更新退出 0 但把可执行文件删掉了，不能误报 ok=true。

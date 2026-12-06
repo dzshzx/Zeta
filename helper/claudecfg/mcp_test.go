@@ -136,7 +136,7 @@ func TestMcpConfigStatusAndTools(t *testing.T) {
 	}
 	user := byKey["user/gh"]
 	if user.URL != "https://…@api.example.invalid/mcp?key=…&x=…" || !user.Bearer || !slices.Equal(user.HeaderKeys, []string{"X-Extra"}) ||
-		user.ShadowedBy != "local" {
+		user.ShadowedBy != "local" || user.State == nil || user.State.State != "shadowed" {
 		t.Errorf("user gh %+v", user)
 	}
 	if lt := byKey["user/local-tools"]; lt.Type != "stdio" || !slices.Equal(lt.Args, []string{"mcp-server", "--api-key=…"}) ||
@@ -156,7 +156,7 @@ func TestMcpConfigStatusAndTools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.Servers["user/gh"].State != "connected" || st.Servers["user/local-tools"].State != "failed" ||
+	if st.Servers["user/gh"].State != "shadowed" || st.Servers["user/local-tools"].State != "failed" ||
 		st.Servers["user/local-tools"].Issue != "see …" {
 		t.Errorf("status %+v", st.Servers)
 	}

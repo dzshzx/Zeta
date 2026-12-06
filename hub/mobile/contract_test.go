@@ -16,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 )
 
 func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
@@ -32,7 +33,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"local.set_env", "local.clear_env", "local.config_hosts", "local.ensure_helper",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
-		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
+		"core", "claudecfg.defaults", "claudecfg.local", "claudecfg.setlocal", "claudecfg.models",
 		"watch", "swarm", "swarm.earlier",
 	} {
 		if !slices.Contains(methods, mustHave) {
@@ -43,6 +44,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"devices.sync", "settings.sync", "bg.send", "bg.stop", "bg.reply_prompt",
 		"bg.list", "bg.watch", "state", "state.snapshot", "resync",
 		"device.listdir", "device.dirshortcuts", "device.checkdir",
+		"claudecfg.agy.read", "claudecfg.agy.update",
 	} {
 		if slices.Contains(methods, deleted) {
 			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
@@ -407,5 +409,118 @@ func TestSwarmContractCompatibility(t *testing.T) {
 		if !reflect.DeepEqual(sample, out) {
 			t.Fatalf("ConfigHostsReply 往返不一致：want=%+v got=%+v", sample, out)
 		}
+	}
+}
+
+// TestCoreForwardContract 锁住 "core" 透传允许方法白名单、slowMethods 超时表以及中枢 claudecfg.* 载荷形状。
+func TestCoreForwardContract(t *testing.T) {
+	// 1. 允许透传的方法前缀与精确方法清单。
+	for _, allowed := range []string{
+		"config.memory.read",
+		"config.skills.import",
+		"config.agents.list",
+		"config.permissions.read",
+		"config.mcp.addStdio",
+		"config.agy.settings.read",
+		"config.agy.settings.update",
+		"config.plugins.install",
+		"config.hooks.read",
+		"config.sidecars.list",
+		"system.cli",
+		"system.cli_update",
+		"system.cli_install",
+		"diag.list",
+		"storage.scan",
+		"images.file",
+		"sessions.image",
+		"sessions.export",
+		"sessions.lookup",
+		"conv.image",
+	} {
+		if !forwardable(allowed) {
+			t.Errorf("%q 必须允许经 core 透传", allowed)
+		}
+	}
+	for _, blocked := range []string{
+		"conv.send",
+		"conv.open",
+		"sessions.delete",
+		"sessions.rename",
+		"accounts.list",
+		"accounts.switch",
+		"quota.get",
+	} {
+		if forwardable(blocked) {
+			t.Errorf("%q 不得绕过中枢经 core 透传", blocked)
+		}
+	}
+
+	// 2. 慢操作超时表：所有慢配置与 CLI 维护方法必须大于默认 coreTimeout。
+	for _, slowMethod := range []string{
+		"config.skills.import",
+		"config.mcp.status",
+		"config.mcp.tools",
+		"config.mcp.addHttp",
+		"config.mcp.addStdio",
+		"config.mcp.remove",
+		"config.mcp.setToken",
+		"config.plugins.install",
+		"config.plugins.uninstall",
+		"config.plugins.update",
+		"sessions.export",
+		"system.cli_update",
+		"system.cli_install",
+	} {
+		d, ok := slowMethods[slowMethod]
+		if !ok || d <= coreTimeout {
+			t.Errorf("slowMethods[%q] = %v (ok=%v), 必须大于 coreTimeout (%v)", slowMethod, d, ok, coreTimeout)
+		}
+	}
+
+	// 3. 中枢 claudecfg.models（含 orchestratorModels）与 claudecfg.defaults 严格往返校验。
+	autoCompact := true
+	modelsReply := modelChoices{
+		Source: "harness",
+		Models: []ModelChoice{{Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro", EffortLevels: []string{"low", "high"}}},
+		OrchestratorModels: []cfg.OrchestratorModel{{
+			Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "gemini-3-pro",
+			EffortLevels: []string{"low", "high"}, DefaultEffort: "high",
+		}},
+	}
+	rawModels, err := json.Marshal(modelsReply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotModels modelChoices
+	dec := json.NewDecoder(bytes.NewReader(rawModels))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&gotModels); err != nil {
+		t.Fatalf("modelChoices strict decode: %v", err)
+	}
+	if !reflect.DeepEqual(modelsReply, gotModels) {
+		t.Fatalf("modelChoices mismatch: want=%+v got=%+v", modelsReply, gotModels)
+	}
+
+	defaultsReply := cfg.DeviceDefaults{
+		Defaults: coreapi.Defaults{
+			Model: "opus", PermissionMode: "default", Efforts: []coreapi.ModelEffort{},
+			AutoCompactEnabled: &autoCompact,
+		},
+		Local: cfg.LocalSettings{
+			AutoCompact: true, CompactPercent: 70, CompactPercents: cfg.CompactPercents, AutoTitle: true, Cwd: "/work",
+		},
+	}
+	rawDefaults, err := json.Marshal(defaultsReply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotDefaults cfg.DeviceDefaults
+	dec2 := json.NewDecoder(bytes.NewReader(rawDefaults))
+	dec2.DisallowUnknownFields()
+	if err := dec2.Decode(&gotDefaults); err != nil {
+		t.Fatalf("DeviceDefaults strict decode: %v", err)
+	}
+	if !reflect.DeepEqual(defaultsReply, gotDefaults) {
+		t.Fatalf("DeviceDefaults mismatch: want=%+v got=%+v", defaultsReply, gotDefaults)
 	}
 }

@@ -2,10 +2,7 @@ package claudecfg
 
 import (
 	"context"
-	"strings"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -86,11 +83,9 @@ func (p *Page) runCLI(action cliAction) {
 	p.claude.action, p.claude.note = action, nil
 	exec := p.opts.Core.UpdateCLI
 	failNote := locales.ClaudecfgClaudeUpdateFailed
-	doneNote := updateNote
 	if action == cliInstalling {
 		exec = p.opts.Core.InstallCLI
 		failNote = locales.ClaudecfgClaudeInstallFailed
-		doneNote = installNote
 	}
 	p.asyncTimeout(cliActionTimeout, func(ctx context.Context) func() {
 		u, err := exec(ctx)
@@ -101,46 +96,13 @@ func (p *Page) runCLI(action cliAction) {
 				return
 			}
 			p.claude.version = u.Version
-			names := p.harness().Names
-			p.claude.note = func() string { return doneNote(u, names) }
+			if u.Note != "" {
+				note := u.Note
+				p.claude.note = func() string { return note }
+			}
 			if u.OK && u.Version != "" && p.opts.OnCLIChanged != nil {
 				p.opts.OnCLIChanged()
 			}
 		}
 	})
-}
-
-func lastNonEmptyLine(output, fallback string) string {
-	last := fallback
-	for _, line := range strings.Split(output, "\n") {
-		if strings.TrimSpace(line) != "" {
-			last = line
-		}
-	}
-	return last
-}
-
-// installNote 是安装完的一句话：成了说新版本，没成说输出的最后一行。
-func installNote(u coreapi.ClaudeUpdate, names sessionproto.HarnessNames) string {
-	if !u.OK || u.Version == "" {
-		fallback := locales.ClaudecfgClaudeInstallError(names.CLI)
-		return locales.ClaudecfgClaudeInstallFailed(lastNonEmptyLine(u.Output, fallback))
-	}
-	return locales.ClaudecfgClaudeInstalled(u.Version)
-}
-
-// updateNote 是更新完的一句话：成了说新旧版本，没成说「<命令> update」输出的最后一行（同手机版的 updateNote）。
-func updateNote(u coreapi.ClaudeUpdate, names sessionproto.HarnessNames) string {
-	switch {
-	case !u.OK:
-		fallback := locales.ClaudecfgClaudeUpdateError(names.Command)
-		return locales.ClaudecfgClaudeUpdateFailed(lastNonEmptyLine(u.Output, fallback))
-	case u.Version != "" && u.Version != u.Before:
-		before := u.Before
-		if before == "" {
-			before = locales.ClaudecfgClaudeNotInstalled()
-		}
-		return locales.ClaudecfgClaudeUpdated(before, u.Version)
-	}
-	return locales.ClaudecfgClaudeUpToDate()
 }

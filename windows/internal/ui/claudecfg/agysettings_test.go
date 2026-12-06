@@ -3,36 +3,40 @@ package claudecfg
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-func TestAgySettingsDiffAndOrchestratorEffortRules(t *testing.T) {
-	models := []Model{
+func TestAgySettingsDraftAndOrchestratorEffortRules(t *testing.T) {
+	p := New(Options{Harness: "agy"})
+	p.SetModelChoices([]Model{
 		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "models/gemini-4-neon", EffortLevels: []string{"low", "medium", "high"}},
 		{Value: "claude-sonnet", Label: "Claude Sonnet", ID: "claude-sonnet-4-6", EffortLevels: []string{"low", "medium"}},
-	}
+		{Value: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)", ID: "gemini-pro-orchestrator-neon"},
+	}, ModelSourceHarness, false)
 
 	// 支持原档位则保留（同时兼容 ID 匹配）
-	if got := resolveDraftOrchestratorEffort(models, "models/gemini-4-neon", "medium"); got != "medium" {
+	if got := cfg.ResolveOrchestratorEffort(p.orchModels, "models/gemini-4-neon", "medium"); got != "medium" {
 		t.Fatalf("期望保留原档位 medium，实际 %q", got)
 	}
 	// 不支持原档位但支持 high 则选 high
-	if got := resolveDraftOrchestratorEffort(models, "gemini-4-neon", "xhigh"); got != "high" {
+	if got := cfg.ResolveOrchestratorEffort(p.orchModels, "gemini-4-neon", "xhigh"); got != "high" {
 		t.Fatalf("期望回退到 high，实际 %q", got)
 	}
 	// 不支持原档位且不支持 high 则取首个档位
-	if got := resolveDraftOrchestratorEffort(models, "claude-sonnet-4-6", "high"); got != "low" {
+	if got := cfg.ResolveOrchestratorEffort(p.orchModels, "claude-sonnet-4-6", "high"); got != "low" {
 		t.Fatalf("期望取首个档位 low，实际 %q", got)
 	}
 	// 跟随默认或未知模型清空
-	if got := resolveDraftOrchestratorEffort(models, "", "high"); got != "" {
+	if got := cfg.ResolveOrchestratorEffort(p.orchModels, "", "high"); got != "" {
 		t.Fatalf("跟随默认应清空思考强度，实际 %q", got)
 	}
-	if got := resolveDraftOrchestratorEffort(models, "custom-unknown", "high"); got != "" {
+	if got := cfg.ResolveOrchestratorEffort(p.orchModels, "custom-unknown", "high"); got != "" {
 		t.Fatalf("未知模型应清空思考强度，实际 %q", got)
 	}
 
@@ -49,79 +53,98 @@ func TestAgySettingsDiffAndOrchestratorEffortRules(t *testing.T) {
 			HTTP:        "http://127.0.0.1:7890",
 			HasPassword: true,
 		},
-		GCP: coreapi.AgyGCP{Project: "p1", Location: "us-central1"},
+		TrustedWorkspaces: []string{"/w/a"},
+		GCP:               coreapi.AgyGCP{Project: "p1", Location: "us-central1"},
 	}
 
-	p := New(Options{Harness: "agy"})
 	p.applyAgySettingsData(base)
 
-	// 模型目录尚未加载完时，不能误清已有 effort，且未改动时不脏
-	if _, dirty := agySettingsDiff(base, &p.agySet, nil); dirty {
+	// 刚加载完未修改不应为脏，也不能清空已有 effort
+	if p.agySettingsDirty() {
 		t.Fatal("刚加载完未修改不应为脏")
 	}
 	if p.agySet.executorEffort != "medium" {
-		t.Fatalf("模型目录未加载不应清空 executorEffort，实际 %q", p.agySet.executorEffort)
+		t.Fatalf("不应清空 executorEffort，实际 %q", p.agySet.executorEffort)
 	}
 
-	// 只改 executorEffort：未知 planner 不进入 patch，未改的 gcp/proxy 也不进入 patch
+	// 只改 executorEffort：生成完整 draft，未知 planner 保持原样，ToolPermission 为 nil，密码留空不变
 	p.agySet.executorEffort = "high"
-	patch, dirty := agySettingsDiff(base, &p.agySet, models)
-	if !dirty {
+	if !p.agySettingsDirty() {
 		t.Fatal("改了 executorEffort 后应为脏")
 	}
-	if patch.Orchestrator == nil || patch.Orchestrator.PlannerModel != nil || patch.Orchestrator.Planner != nil {
-		t.Fatalf("未改动的未知 planner 不应出现在 patch 中：%+v", patch.Orchestrator)
+	draft := p.agySettingsDraft()
+	if draft.ToolPermission != nil {
+		t.Fatalf("ToolPermission 应为 nil，实际 %v", *draft.ToolPermission)
 	}
-	if patch.Orchestrator.ExecutorModel == nil || *patch.Orchestrator.ExecutorModel != "gemini-4-neon" ||
-		patch.Orchestrator.ExecutorEffort == nil || *patch.Orchestrator.ExecutorEffort != "high" {
-		t.Fatalf("executor patch 不符预期：%+v", patch.Orchestrator)
+	if draft.Orchestrator.PlannerModel != "custom-unknown-raw" || draft.Orchestrator.PlannerEffort != "" {
+		t.Fatalf("未知 planner 应原样保留：%+v", draft.Orchestrator)
 	}
-	if patch.GCP != nil || patch.SandboxProxy != nil || patch.TrustedWorkspaces != nil {
-		t.Fatalf("未改动字段不应出现在 patch 中：%+v", patch)
+	if draft.Orchestrator.ExecutorModel != "gemini-4-neon" || draft.Orchestrator.ExecutorEffort != "high" {
+		t.Fatalf("executor draft 不符预期：%+v", draft.Orchestrator)
+	}
+	if draft.SandboxProxy.Password != "" || draft.SandboxProxy.ClearPassword {
+		t.Fatalf("未改密码时不应清空或带密码：%+v", draft.SandboxProxy)
+	}
+	if !slices.Equal(draft.TrustedWorkspaces, []string{"/w/a"}) {
+		t.Fatalf("trustedWorkspaces 不符预期：%v", draft.TrustedWorkspaces)
 	}
 
 	// 仅标记清除密码
 	p.applyAgySettingsData(base)
 	p.agySet.clearProxyPass = true
-	patch, dirty = agySettingsDiff(base, &p.agySet, models)
-	if !dirty || patch.SandboxProxy == nil || !patch.SandboxProxy.ClearPassword || patch.SandboxProxy.Password != nil {
-		t.Fatalf("仅清除密码 patch 不符预期：%+v", patch.SandboxProxy)
+	if !p.agySettingsDirty() {
+		t.Fatal("标记清除密码后应为脏")
+	}
+	draft = p.agySettingsDraft()
+	if !draft.SandboxProxy.ClearPassword || draft.SandboxProxy.Password != "" {
+		t.Fatalf("仅清除密码 draft 不符预期：%+v", draft.SandboxProxy)
 	}
 }
 
-func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]coreapi.AgySettingsPatch) {
+func newAgySettingsFixture(t *testing.T, initial coreapi.AgySettings) (*fixture, *[]coreapi.AgySettingsDraft) {
 	t.Helper()
-	var patches []coreapi.AgySettingsPatch
+	var drafts []coreapi.AgySettingsDraft
 	f := newFixture(t, Options{Harness: "agy"})
 	f.script(func(method string, params map[string]any) (any, bool, error) {
 		switch method {
 		case "config.agy.settings.read":
 			return initial, true, nil
 		case "config.agy.settings.update":
-			b, err := json.Marshal(params["patch"])
+			b, err := json.Marshal(params["draft"])
 			if err != nil {
 				return nil, true, err
 			}
-			var got coreapi.AgySettingsPatch
+			var got coreapi.AgySettingsDraft
 			if err := json.Unmarshal(b, &got); err != nil {
 				return nil, true, err
 			}
-			patches = append(patches, got)
-			if got.EnableTerminalSandbox != nil {
-				initial.EnableTerminalSandbox = *got.EnableTerminalSandbox
-			}
-			if got.SandboxProxy != nil && got.SandboxProxy.ClearPassword {
+			drafts = append(drafts, got)
+			initial.EnableTerminalSandbox = got.EnableTerminalSandbox
+			initial.AllowNonWorkspaceAccess = got.AllowNonWorkspaceAccess
+			initial.ArtifactReviewPolicy = got.ArtifactReviewPolicy
+			initial.UseG1Credits = got.UseG1Credits
+			initial.QueuedMessages = got.QueuedMessages
+			initial.SandboxProxy.HTTP = got.SandboxProxy.HTTP
+			initial.SandboxProxy.HTTPS = got.SandboxProxy.HTTPS
+			initial.SandboxProxy.NoProxy = got.SandboxProxy.NoProxy
+			initial.SandboxProxy.Username = got.SandboxProxy.Username
+			if got.SandboxProxy.ClearPassword {
 				initial.SandboxProxy.HasPassword = false
+			} else if got.SandboxProxy.Password != "" {
+				initial.SandboxProxy.HasPassword = true
 			}
+			initial.TrustedWorkspaces = got.TrustedWorkspaces
+			initial.CustomModelsConfig = got.CustomModelsConfig
+			initial.GCP = got.GCP
 			return initial, true, nil
 		}
 		return nil, false, nil
 	})
-	return f, &patches
+	return f, &drafts
 }
 
 func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
-	f, patches := newAgySettingsFixture(t, coreapi.AgySettings{
+	f, drafts := newAgySettingsFixture(t, coreapi.AgySettings{
 		ArtifactReviewPolicy: "asks-for-review",
 		QueuedMessages:       "queue",
 		SandboxProxy:         coreapi.AgySandboxProxy{HTTP: "http://127.0.0.1:7890", HasPassword: true},
@@ -144,8 +167,8 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	f.press(locales.ClaudecfgSandbox())
 	f.clickButtonN(locales.CommonDelete(), 0)
 	f.see(locales.ClaudecfgAgyProxyClearPassPending())
-	if len(*patches) != 0 {
-		t.Fatalf("编辑草稿不应立刻提交，收到 %d 次", len(*patches))
+	if len(*drafts) != 0 {
+		t.Fatalf("编辑草稿不应立刻提交，收到 %d 次", len(*drafts))
 	}
 	// 可点取消撤销待清除标记，再点一次重新标记
 	f.clickButtonN(locales.CommonCancel(), 0)
@@ -154,20 +177,20 @@ func TestAgySettingsLocalizedAndDraftSave(t *testing.T) {
 	}
 	f.clickButtonN(locales.CommonDelete(), 0)
 
-	// 点击顶部保存：合并成一次差量 patch
+	// 点击顶部保存：直接提交整页草稿
 	f.click(locales.CommonSave())
-	if len(*patches) != 1 {
-		t.Fatalf("点保存应发送 1 次 patch，实际 %d 次", len(*patches))
+	if len(*drafts) != 1 {
+		t.Fatalf("点保存应发送 1 次 draft，实际 %d 次", len(*drafts))
 	}
-	got := (*patches)[0]
-	if got.EnableTerminalSandbox == nil || !*got.EnableTerminalSandbox {
-		t.Fatalf("应包含 enableTerminalSandbox=true：%+v", got)
+	got := (*drafts)[0]
+	if got.ToolPermission != nil || !got.EnableTerminalSandbox {
+		t.Fatalf("应包含 enableTerminalSandbox=true 且 toolPermission=nil：%+v", got)
 	}
-	if got.SandboxProxy == nil || !got.SandboxProxy.ClearPassword || got.SandboxProxy.HTTP != nil {
-		t.Fatalf("proxy patch 应只包含 clearPassword=true：%+v", got.SandboxProxy)
+	if !got.SandboxProxy.ClearPassword || got.SandboxProxy.Password != "" || got.SandboxProxy.HTTP != "http://127.0.0.1:7890" {
+		t.Fatalf("proxy draft 不符预期：%+v", got.SandboxProxy)
 	}
-	if got.GCP != nil || got.TrustedWorkspaces != nil || got.Orchestrator != nil || f.page.agySettingsDirty() {
-		t.Fatalf("未改动字段不应提交且保存后不应仍为脏：%+v", got)
+	if got.GCP.Project != "p1" || got.GCP.Location != "us-central1" || f.page.agySettingsDirty() {
+		t.Fatalf("保存后未改动字段应保留且不再为脏：%+v", got)
 	}
 }
 

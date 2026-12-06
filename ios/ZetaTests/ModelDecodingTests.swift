@@ -134,14 +134,15 @@ struct ModelDecodingTests {
         #expect(parsed.trustedWorkspaces.isEmpty)
     }
 
-    /// CLI 安装/更新回包中的 before、version 为 null 时解成空串。
+    /// CLI 安装/更新回包中的 before、version 为 null 时解成空串，note 存在时解码、缺省为空串。
     @Test func claudeUpdateDecodesNullVersions() throws {
-        let installedJSON = #"{"ok":true,"before":null,"version":"1.5.20","output":"installed"}"#
+        let installedJSON = #"{"ok":true,"before":null,"version":"1.5.20","output":"installed","note":"已安装 1.5.20"}"#
         let installed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(installedJSON.utf8))
         #expect(installed.succeeded)
         #expect(installed.before.isEmpty)
         #expect(installed.version == "1.5.20")
         #expect(installed.output == "installed")
+        #expect(installed.note == "已安装 1.5.20")
 
         let failedJSON = #"{"ok":false,"before":null,"version":null,"output":"network error"}"#
         let failed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(failedJSON.utf8))
@@ -149,6 +150,7 @@ struct ModelDecodingTests {
         #expect(failed.before.isEmpty)
         #expect(failed.version.isEmpty)
         #expect(failed.output == "network error")
+        #expect(failed.note.isEmpty)
     }
 
     /// 工具描述（方法 harnesses）：比自己新的核心多给的字段不解，没给的字段按零值；不认识的工具不列，按名字找时大小写、空白不算，
@@ -158,6 +160,7 @@ struct ModelDecodingTests {
             {"harnesses":[
              {"name":"claude","names":{"title":"Claude Code","short":"Claude","cli":"Claude Code","command":"claude",
               "site":"claude.ai","emoji":"x"},"files":{"global_rules":"~/.claude/CLAUDE.md"},
+              "effort_command":"/effort",
               "caps":{"mcp_panel":true,"effort":"fixed","effort_levels":["low","high"],"teleport":true},
               "tools":[{"name":"Read","label":"读取文件","label_code":"toolRead","common":true},
                        {"name":"Task","label":"子任务"}],
@@ -183,6 +186,7 @@ struct ModelDecodingTests {
         #expect(claude.modelLabel("OPUS") == "Opus")
         #expect(claude.modelLabel("") == "默认")
         #expect(claude.names.site == "claude.ai")
+        #expect(claude.effortCommand == "/effort")
         #expect(claude.names.provider.isEmpty)
         #expect(claude.files.globalRules == "~/.claude/CLAUDE.md")
         #expect(claude.files.instructions.isEmpty)
@@ -191,6 +195,7 @@ struct ModelDecodingTests {
 
         let agy = try #require(HarnessInfo.find(list, "agy"))
         #expect(agy.login == HarnessInfo.loginCodeOrURL)
+        #expect(agy.effortCommand.isEmpty)
         #expect(agy.names.provider == "Google")
         #expect(agy.names.site.isEmpty)
         #expect(agy.files.instructionsAlt == "GEMINI.md")

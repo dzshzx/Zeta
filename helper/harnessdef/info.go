@@ -57,6 +57,7 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Login:                 sessionproto.LoginCodeWithState,
 		Relay:                 sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
 		RuleExample:           "Bash(npm run test:*)",
+		EffortCommand:         "/effort",
 		Caps:                  c.Caps().HarnessCaps,
 		PermissionModes:       optionValues(modeOpts),
 		PermissionModeOptions: modeOpts,

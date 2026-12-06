@@ -12,14 +12,14 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.AgyGCP
-import com.dzshzx.zeta.core.claude.AgySandboxProxyPatch
-import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.AgySandboxProxyDraft
+import com.dzshzx.zeta.core.claude.AgySettingsSaveDraft
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.PermissionBehavior
 import com.dzshzx.zeta.core.claude.PermissionRule
 import com.dzshzx.zeta.core.claude.PermissionsQuery
 import com.dzshzx.zeta.core.claude.readAgySettings
-import com.dzshzx.zeta.core.claude.updateAgySettings
+import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -321,16 +321,16 @@ class HubAccountsBridgeTest {
         val rereadPerms = configClient.permissions(query)
         assertTrue(rule in rereadPerms.rules)
 
-        // 8. Antigravity 高级设置经 zeta-hub 类型化接口（claudecfg.agy.read / update）读写
+        // 8. Antigravity 高级设置经 `"core"` 透传（config.agy.settings.read / update）以完整结构化草稿读写
         val agyInitial = hub.readAgySettings(host.id)
         assertFalse(agyInitial.enableTerminalSandbox)
         val agyUpdated =
-            hub.updateAgySettings(
+            hub.saveAgySettings(
                 host.id,
-                AgySettingsPatch(
+                AgySettingsSaveDraft(
                     enableTerminalSandbox = true,
                     sandboxProxy =
-                        AgySandboxProxyPatch(
+                        AgySandboxProxyDraft(
                             http = "http://127.0.0.1:7890",
                             password = "secret",
                         ),
@@ -342,8 +342,7 @@ class HubAccountsBridgeTest {
         assertTrue(agyUpdated.sandboxProxy.hasPassword)
         assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
         assertEquals("p1", agyUpdated.gcp.project)
-        // 没传的项保留、空列表清空、clearPassword 清密码：核心合并（helper/claudecfg）与中枢转发（hub/mobile）的 Go 测试锁定，
-        // 补丁怎么写成 JSON 见 AgySettingsPatchTest
+        // 核心落盘与归一化见 helper/claudecfg 测试，草稿序列化见 AgySettingsPatchTest
         assertEquals(agyUpdated, hub.readAgySettings(host.id))
     }
 }

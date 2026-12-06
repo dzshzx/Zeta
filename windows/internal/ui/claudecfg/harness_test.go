@@ -115,6 +115,16 @@ func TestConfigTextsFollowDescriptor(t *testing.T) {
 	if got := hooksFooter(future.Files); got != "" {
 		t.Errorf("描述里没有钩子文件时不该说：%q", got)
 	}
+
+	if got := effortFooter(claude); got != locales.ClaudecfgEffortFooterWithCommand("/effort") {
+		t.Errorf("Claude 思考强度说明：%q", got)
+	}
+	if got := effortFooter(codex); got != locales.ClaudecfgEffortFooter() {
+		t.Errorf("Codex 思考强度说明：%q", got)
+	}
+	if got := effortFooter(future); got != locales.ClaudecfgEffortFooter() {
+		t.Errorf("无终端命令的思考强度说明：%q", got)
+	}
 }
 
 func builtin(t *testing.T, name string) sessionproto.HarnessInfo {

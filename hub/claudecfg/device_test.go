@@ -1,11 +1,15 @@
 package claudecfg_test
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -85,5 +89,85 @@ func TestDeviceAutoCompactSync(t *testing.T) {
 	}
 	if !d.EffectiveAutoCompact(&tr) {
 		t.Error("EffectiveAutoCompact should be true")
+	}
+}
+
+type stubCaller func(ctx context.Context, method string, params map[string]any) (json.RawMessage, error)
+
+func (f stubCaller) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	return f(ctx, method, params)
+}
+
+func TestReadDefaultsAndSetLocalMerge(t *testing.T) {
+	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := claudecfg.DeviceSettings(p, "h1")
+	var remoteAutoCompact *bool
+	core := coreapi.New(stubCaller(func(_ context.Context, method string, params map[string]any) (json.RawMessage, error) {
+		switch method {
+		case "config.defaults.read":
+			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0,"autoCompactEnabled":false}`), nil
+		case "config.defaults.setAutoCompact":
+			v := params["value"].(bool)
+			remoteAutoCompact = &v
+			return json.RawMessage(`{"model":"opus","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0,"autoCompactEnabled":true}`), nil
+		default:
+			return nil, errors.New("unexpected " + method)
+		}
+	}))
+
+	got, err := claudecfg.ReadDefaults(context.Background(), core, dev, "/work")
+	if err != nil {
+		t.Fatalf("ReadDefaults: %v", err)
+	}
+	if got.Defaults.Model != "opus" || got.Local.AutoCompact || got.Local.Cwd != "/work" {
+		t.Fatalf("merged defaults = %+v", got)
+	}
+	if dev.AutoCompact() {
+		t.Fatal("ReadDefaults should sync remote autoCompactEnabled=false into local store")
+	}
+
+	on := true
+	pct := 70
+	local, err := claudecfg.SetLocal(context.Background(), core, dev, "/work", true, claudecfg.LocalPatch{
+		AutoCompact:    &on,
+		CompactPercent: &pct,
+	})
+	if err != nil {
+		t.Fatalf("SetLocal: %v", err)
+	}
+	if remoteAutoCompact == nil || !*remoteAutoCompact || !local.AutoCompact || local.CompactPercent != 70 {
+		t.Fatalf("after SetLocal: remote=%v local=%+v", remoteAutoCompact, local)
+	}
+}
+
+func TestOrchestratorModelsAndEffortResolution(t *testing.T) {
+	choices := []chat.ModelChoice{
+		{Value: "default", Label: "默认"},
+		{Value: "neon", Label: "Neon", Orchestrator: true},
+		{Value: "gemini-3-pro", Label: "Gemini 3 Pro", ID: "g3p", EffortLevels: []string{"max", "low", "high", "unknown"}},
+		{Value: "gemini-3-flash", Label: "Gemini 3 Flash", EffortLevels: []string{"low", "medium"}},
+		{Value: "gemini-lite", Label: "Gemini Lite"},
+	}
+	orch := claudecfg.OrchestratorModels(choices)
+	if len(orch) != 3 {
+		t.Fatalf("expected 3 base models, got %+v", orch)
+	}
+	if !slices.Equal(orch[0].EffortLevels, []string{"low", "high", "max"}) || orch[0].DefaultEffort != "high" {
+		t.Fatalf("pro levels = %+v", orch[0])
+	}
+	if orch[1].DefaultEffort != "low" {
+		t.Fatalf("flash default effort = %q", orch[1].DefaultEffort)
+	}
+	if got := claudecfg.ResolveOrchestratorEffort(orch, "g3p", "low"); got != "low" {
+		t.Fatalf("keep supported effort: %q", got)
+	}
+	if got := claudecfg.ResolveOrchestratorEffort(orch, "gemini-3-pro", "medium"); got != "high" {
+		t.Fatalf("fallback to default effort: %q", got)
+	}
+	if got := claudecfg.ResolveOrchestratorEffort(orch, "gemini-lite", "high"); got != "" {
+		t.Fatalf("no effort support should return empty: %q", got)
 	}
 }

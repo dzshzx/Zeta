@@ -94,6 +94,8 @@ func (claudeHarness) DebugLogs(e *Env) (string, string) {
 var claudeCLI = sysops.CLITool{
 	Script:          `PATH="$PATH:$HOME/.local/bin"; exec claude "$@"`,
 	Argv0:           "zeta-claude",
+	CLIName:         "Claude Code",
+	Command:         "claude",
 	InstallURL:      "https://claude.ai/install.sh",
 	BusyErr:         func() error { return locales.Err("errClaudeUpdating") },
 	InstallNoBinMsg: locales.M("errClaudeInstallVerify"),
