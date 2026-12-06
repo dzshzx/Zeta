@@ -377,15 +377,73 @@ func TestRunOnConvThenSkipsWhenTheChatChanged(t *testing.T) {
 	f := newChatFixture(t)
 	s1ID := f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
 	ran := 0
-	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() { return func() { ran++ } })
+	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() { return func() { ran++ } }, nil)
 	if ran != 1 {
 		t.Fatalf("对话没换：跑了 %d 次", ran)
 	}
 	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() {
 		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id}) // 做的时候换走了
 		return func() { ran++ }
-	})
+	}, nil)
 	if ran != 1 {
 		t.Fatal("对话换走了，结果还交给了新对话")
+	}
+}
+
+// RunOnConvThen 放弃时（找不到对话、对话没能就绪、做完回来对话已换走）在主线程把原因交给 abandoned，
+// 调用方据此复位「进行中」的状态、放回草稿；正常交回结果时不调。
+func TestRunOnConvThenReportsWhenItGivesUp(t *testing.T) {
+	f := newChatFixture(t)
+	s1ID := f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
+	var gaveUp []error
+	abandoned := func(err error) { gaveUp = append(gaveUp, err) }
+	ran := 0
+
+	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() { return func() { ran++ } }, abandoned)
+	if ran != 1 || len(gaveUp) != 0 {
+		t.Fatalf("正常交回：ran=%d gaveUp=%v", ran, gaveUp)
+	}
+
+	did := false
+	f.hub.RunOnConvThen("gone", func(context.Context, *chat.Conversation) func() { did = true; return nil }, abandoned)
+	if did || len(gaveUp) != 1 || gaveUp[0] == nil {
+		t.Fatalf("对话不在：did=%v gaveUp=%v", did, gaveUp)
+	}
+
+	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() {
+		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id}) // 做的时候换走了
+		return func() { ran++ }
+	}, abandoned)
+	if ran != 1 || len(gaveUp) != 2 || gaveUp[1] == nil {
+		t.Fatalf("对话换走了：ran=%d gaveUp=%v", ran, gaveUp)
+	}
+
+	// 什么也不用交回时，换走了也不算放弃
+	s3ID := f.hub.OpenSession(hostlink.Session{ID: "s3", File: "/f3", Cwd: "/w", Backend: f.id})
+	f.hub.RunOnConvThen(s3ID, func(context.Context, *chat.Conversation) func() {
+		f.hub.OpenSession(hostlink.Session{ID: "s4", File: "/f4", Cwd: "/w", Backend: f.id})
+		return nil
+	}, abandoned)
+	if len(gaveUp) != 2 {
+		t.Fatalf("没有结果要交回：gaveUp=%v", gaveUp)
+	}
+}
+
+// 对话打开失败（WaitReady 报错）时 RunOnConvThen 不做事，把打开失败的原因交给 abandoned。
+func TestRunOnConvThenReportsTheOpenFailure(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.OnCall(func(hubtest.Call) (json.RawMessage, error) {
+			return nil, errors.New("连不上 box：connection refused")
+		})
+	}
+	h, _ := newHub(t, d)
+	x, _ := h.AddHost("box", "", d.Found("box"))
+	id := h.OpenSession(hostlink.Session{ID: "s1", Backend: x.ID})
+	var got error
+	did := false
+	h.RunOnConvThen(id, func(context.Context, *chat.Conversation) func() { did = true; return nil }, func(err error) { got = err })
+	if did || got == nil || !strings.Contains(got.Error(), "connection refused") {
+		t.Fatalf("打开失败：did=%v err=%v", did, got)
 	}
 }

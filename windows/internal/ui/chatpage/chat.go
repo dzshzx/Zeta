@@ -164,6 +164,10 @@ func (a *Page) Sync() {
 					p.fail(err)
 				}
 			}
+		}, func(err error) {
+			// 没取成：下次推来时再取
+			p.taking, p.took = false, ""
+			p.fail(err)
 		})
 	}
 }
@@ -175,7 +179,8 @@ func (p *chatPane) recall(text string) {
 
 func (p *chatPane) fail(err error) { p.failed = err }
 
-// runOnPane 在后台对窗格 p 持有的 convID 执行 do，出错时在确认 convID 仍有效后把原因交给 failed。
+// runOnPane 在后台对窗格 p 持有的 convID 执行 do，出错时在确认 convID 仍有效后把原因交给 failed；
+// 对话已不可用、do 没跑或结果交不回来时，也把原因交给 failed。
 func (a *Page) runOnPane(p *chatPane, do func(ctx context.Context, conv *chat.Conversation) error, failed func(error)) {
 	if p == nil {
 		return
@@ -185,7 +190,7 @@ func (a *Page) runOnPane(p *chatPane, do func(ctx context.Context, conv *chat.Co
 			return func() { failed(err) }
 		}
 		return nil
-	})
+	}, failed)
 }
 
 // act 在后台对对话做一件事；没成时原因显示在输入栏上方。
@@ -408,16 +413,17 @@ func (a *Page) loadEarlier(p *chatPane, rest bool) bool {
 		return false
 	}
 	p.earlier.asked, p.earlier.failed = true, nil
+	done := func(err error) {
+		p.earlier.asked = false
+		if err != nil {
+			p.earlier.failed = clientlocales.Wrap(err, locales.ChatEarlierFailed)
+			p.earlier.stale = chat.IsEarlierStale(err)
+		}
+	}
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		err := conv.LoadEarlier(ctx, rest)
-		return func() {
-			p.earlier.asked = false
-			if err != nil {
-				p.earlier.failed = clientlocales.Wrap(err, locales.ChatEarlierFailed)
-				p.earlier.stale = chat.IsEarlierStale(err)
-			}
-		}
-	})
+		return func() { done(err) }
+	}, done)
 	return true
 }
 

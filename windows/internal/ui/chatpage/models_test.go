@@ -241,3 +241,15 @@ func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
 	f.tt.Frame()
 	f.see(t, "默认（Relay B）")
 }
+
+// 对话后推来的模型清单也用来解析按钮上的名字：中转时它不进模型来源（来源代数不变），按钮也要跟着换成显示名，不停在原始 ID。
+func TestComposerModelButtonFollowsReportedModels(t *testing.T) {
+	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"}]}`
+	f.newChat(t)
+	f.push(`"process":true,"reported_model":"x-model"`)
+	f.see(t, "x-model")
+	f.push(`"models":[{"value":"x-model","displayName":"X Model"}]`)
+	f.see(t, "X Model")
+	f.notSee(t, "x-model")
+}

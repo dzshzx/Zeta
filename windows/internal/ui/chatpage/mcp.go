@@ -65,8 +65,8 @@ func (a *Page) openMCP(p *chatPane) {
 }
 
 // mcpRun 在后台对对话做一件 MCP 的事，最多等 chat.MCPTimeout（核心自己最多等 Claude Code 2 分钟）；done 交回主线程，
-// 那时面板已经关上或重新打开过就不跑。
-func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Conversation) func()) {
+// 那时面板已经关上或重新打开过就不跑。对话已不可用、work 没跑或结果交不回来时，把原因交给 abandoned（同样只在面板还是那一次时）。
+func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Conversation) func(), abandoned func(error)) {
 	s := p.dialog.mcpState()
 	if s == nil {
 		return
@@ -81,6 +81,10 @@ func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Con
 				done()
 			}
 		}
+	}, func(err error) {
+		if p.dialog.mcpFor(seq) != nil {
+			abandoned(err)
+		}
 	})
 }
 
@@ -91,17 +95,18 @@ func (a *Page) refreshMCP(p *chatPane) {
 		return
 	}
 	s.loading, s.failed = true, nil
+	done := func(st coreapi.MCPStatus, err error) {
+		s.loading = false
+		if err != nil {
+			s.failed = err
+			return
+		}
+		s.servers, s.rowFailed = st.Servers, nil
+	}
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		st, err := conv.MCPStatus(ctx)
-		return func() {
-			s.loading = false
-			if err != nil {
-				s.failed = err
-				return
-			}
-			s.servers, s.rowFailed = st.Servers, nil
-		}
-	})
+		return func() { done(st, err) }
+	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
 // mcpAct 对服务器 name 做一件回来整份状态的事（开关、重连、退出登录）：那一行显示进度，成了换上新状态，没成时原因写在那一行下面。
@@ -111,13 +116,14 @@ func (a *Page) mcpAct(p *chatPane, name string, do func(ctx context.Context, con
 		return
 	}
 	s.mark(name, true)
+	done := func(st coreapi.MCPStatus, err error) {
+		s.mark(name, false)
+		s.settle(name, st.Servers, err)
+	}
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		st, err := do(ctx, conv)
-		return func() {
-			s.mark(name, false)
-			s.settle(name, st.Servers, err)
-		}
-	})
+		return func() { done(st, err) }
+	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
 // mcpLoginStart 是点了「登录」：核心给了登录页就打开浏览器、换成登录视图；不用登录时换上它给的状态。
@@ -138,6 +144,9 @@ func (a *Page) mcpLoginStart(p *chatPane, name string) {
 			s.login = &mcpLogin{name: name, url: l.AuthURL, callback: l.CallbackExpected}
 			s.browse = l.AuthURL
 		}
+	}, func(err error) {
+		s.mark(name, false)
+		s.settle(name, nil, err)
 	})
 }
 
@@ -153,20 +162,21 @@ func (a *Page) mcpSubmit(p *chatPane) {
 	}
 	l.working, l.failed = true, nil
 	name, url := l.name, strings.TrimSpace(l.input)
+	done := func(st coreapi.MCPStatus, err error) {
+		l.working = false
+		if err != nil {
+			l.failed = err
+			return
+		}
+		if s.login == l {
+			s.login = nil
+		}
+		s.settle(name, st.Servers, nil)
+	}
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		st, err := conv.MCPLoginCallback(ctx, name, url)
-		return func() {
-			l.working = false
-			if err != nil {
-				l.failed = err
-				return
-			}
-			if s.login == l {
-				s.login = nil
-			}
-			s.settle(name, st.Servers, nil)
-		}
-	})
+		return func() { done(st, err) }
+	}, func(err error) { done(coreapi.MCPStatus{}, err) })
 }
 
 // mark 记下服务器 name 的操作开始（on）或结束了。

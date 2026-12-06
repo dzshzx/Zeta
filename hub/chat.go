@@ -350,16 +350,28 @@ func (h *Hub) RunOnConv(ctx context.Context, convID string, op func(context.Cont
 }
 
 // RunOnConvThen 在后台对编号为 convID（空则解析为 ForegroundID）的对话执行 do，
-// 返回的 apply（非 nil 时）交回主线程执行；若回到主线程时 convID 对应的对话已离开或换对象则跳过，防止异步回调串页。主线程上调用。
-func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *chat.Conversation) func()) {
+// 返回的 apply（非 nil 时）交回主线程执行；若回到主线程时 convID 对应的对话已离开或换对象则跳过，防止异步回调串页。
+// 放弃时（找不到对话、等不到对话就绪、apply 因对话换走被跳过）在主线程把原因交给 abandoned（可为 nil），
+// 调用方据此复位「进行中」的状态、放回草稿；do 跑完且 apply 为 nil 时不调。主线程上调用。
+func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *chat.Conversation) func(), abandoned func(error)) {
+	giveUp := func(err error) {
+		if abandoned != nil {
+			h.post(func() { abandoned(err) })
+		}
+	}
 	resolvedID := h.convs.resolveID(convID)
 	if resolvedID == "" {
+		giveUp(chatNotOpenErr())
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 	h.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
-		if err != nil || ctx.Err() != nil {
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err != nil {
 			cancel()
+			giveUp(err)
 			return
 		}
 		h.run(func() {
@@ -371,6 +383,8 @@ func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *ch
 			h.post(func() {
 				if e := h.convs.get(resolvedID); e != nil && e.conv == conv {
 					apply()
+				} else if abandoned != nil {
+					abandoned(chatNotOpenErr())
 				}
 			})
 		})

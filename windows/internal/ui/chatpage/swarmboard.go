@@ -399,15 +399,16 @@ func (a *Page) loadSwarmEarlier(p *chatPane, v *swarmView) {
 		return
 	}
 	v.loadingEarlier, v.earlierError = true, ""
+	done := func(err error) {
+		v.loadingEarlier = false
+		if err != nil {
+			v.earlierError = err.Error()
+		}
+	}
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		_, err := conv.LoadSwarmEarlier(ctx, 0, 0, 0)
-		return func() {
-			v.loadingEarlier = false
-			if err != nil {
-				v.earlierError = err.Error()
-			}
-		}
-	})
+		return func() { done(err) }
+	}, done)
 }
 
 func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
@@ -445,6 +446,11 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 			v.pendingScrollSeq = seq
 			v.highlightSeq = seq
 			v.highlightUntil = a.now().Add(swarmHighlightDuration)
+		}
+	}, func(err error) {
+		release()
+		if current() {
+			v.locateError = locales.SwarmLocateFailed(seq, err.Error())
 		}
 	})
 }

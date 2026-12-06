@@ -427,18 +427,23 @@ func (p *Page) runSection(c *ui.Context) {
 	})
 }
 
-// compactRows 是自动压缩的开关和压缩时机。
+// compactRows 是自动压缩的开关和压缩时机。开关先在后台写远端 settings.json，成了再回到界面线程写本机这一项：
+// 本机的自动压缩、压缩时机、自动标题存在同一串里、整串读改写，只在界面线程上写才不会互相盖掉。
 func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
 	on := dev.AutoCompact()
 	if l.SwitchRow("auto-compact", locales.ClaudecfgAutoCompact(), "", &on, p.compactWorking) {
 		nextOn := on
 		p.compactWorking = true
 		p.async(func(ctx context.Context) func() {
-			_, err := cfg.SetLocal(ctx, p.opts.Core, dev, p.opts.Cwd, true, cfg.LocalPatch{AutoCompact: &nextOn})
+			_, err := p.opts.Core.SetAutoCompactEnabled(ctx, nextOn)
 			return func() {
 				p.compactWorking = false
 				if err != nil {
 					p.failed(locales.ClaudecfgChangeFailed(), err)
+					return
+				}
+				if err := dev.SetAutoCompact(nextOn); err != nil {
+					p.saveDevice(err)
 					return
 				}
 				if p.defaults != nil {
