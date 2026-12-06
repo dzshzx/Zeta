@@ -77,8 +77,8 @@ import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
-import com.dzshzx.zeta.ui.components.miuix.BottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -98,7 +98,7 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.glassFloatSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -406,7 +406,7 @@ private fun BrowserBottomOverlay(canGoBack: Boolean, onGoBack: () -> Unit, url: 
 @Composable
 private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: String) {
     val backdrop = LocalPageBackdrop.current
-    val glass = backdrop?.let { rememberBottomBarGlass(it) }
+    val glass = backdrop?.let { rememberEdgeBarGlass(it) }
     val surface = MiuixTheme.colorScheme.surface
     val fallbackScrim =
         remember(surface) {
@@ -454,7 +454,7 @@ private fun BrowserBottomBar(canGoBack: Boolean, onGoBack: () -> Unit, url: Stri
 
 /** 底栏右侧三合一玻璃胶囊：前进、刷新/停止、外部浏览器打开。 */
 @Composable
-private fun BrowserActionPill(url: String, glass: BottomBarGlass?) {
+private fun BrowserActionPill(url: String, glass: EdgeBarGlass?) {
     val context = LocalContext.current
     val loading = AgentBrowser.loading
     val hasPage = AgentBrowser.hasPage()

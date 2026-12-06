@@ -687,6 +687,20 @@ object Strings {
     fun chatDecline(): String = catalog.say("chatDecline")
 
     /**
+     * 「单选」
+     *
+     * 表单选择题题干右侧的单选标识。
+     */
+    fun chatChoiceSingle(): String = catalog.say("chatChoiceSingle")
+
+    /**
+     * 「多选」
+     *
+     * 表单选择题题干右侧的多选标识。
+     */
+    fun chatChoiceMulti(): String = catalog.say("chatChoiceMulti")
+
+    /**
      * 「打开网页」
      *
      * MCP 服务器请求对话框的按钮：去网页上操作。

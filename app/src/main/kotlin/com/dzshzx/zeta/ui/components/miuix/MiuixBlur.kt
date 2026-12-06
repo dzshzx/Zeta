@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.DrawTransform
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -77,8 +79,8 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 页面的毛玻璃（HyperOS 4 的玻璃材质，做法照 Eta 的 GlassBackdrop.kt）：页面先录进一张背景图，
-// 玻璃顶栏、玻璃对话框、底部面板、菜单再拿它做模糊。各页面骨架（MiuixPageScaffold、聊天页、侧栏容器、浏览器）都经 [rememberPageBackdrop] 接，不各自拼。
+// 页面的毛玻璃：页面先录进一张背景图（[LocalPageBackdrop]），顶/底栏再按统一渐进模糊引擎合成局部背景（[LocalEdgeBarBackdrop]）
+// 下发给栏内玻璃控件串联采样；弹层、对话框与弹出菜单始终采样整页 [LocalPageBackdrop]。
 
 /**
  * 页面背景图：把页面内容录进 [graphicsLayer]，供玻璃顶栏、底栏与弹层取样。
@@ -186,8 +188,8 @@ val LocalMiuixBlurEnabled = staticCompositionLocalOf { true }
 /** 当前页面录下来的背景，由 [PageBlurHost] 提供，页面上弹出的玻璃对话框、底部面板、菜单用它做模糊；毛玻璃关掉时为 null。 */
 val LocalPageBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
-/** 底栏渐进模糊录下的局部背景，专供底栏浮岛和底栏胶囊取样，避免覆写 [LocalPageBackdrop] 影响弹层与菜单。 */
-val LocalBottomBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
+/** 顶/底栏渐进模糊录下的局部背景，专供栏内玻璃圆钮、胶囊与输入浮岛串联取样，避免覆写 [LocalPageBackdrop] 影响弹层与菜单。 */
+val LocalEdgeBarBackdrop = staticCompositionLocalOf<Backdrop?> { null }
 
 /**
  * 录制范围：把这一块录进页面背景 [backdrop]（[rememberPageBackdrop]）。毛玻璃关掉时什么都不做。
@@ -207,21 +209,21 @@ fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
 }
 
 /**
- * 底栏的毛玻璃，[rememberBottomBarGlass] 建：[page] 是页面的背景图，[buttons] 是连这条栏一起录下的画面，栏上的玻璃按钮拿它取样
- * （和玻璃顶栏里的按钮一样，透出来的是压暗、模糊之后的画面，不是原图）。
+ * 顶/底边栏的毛玻璃状态，由 [rememberEdgeBarGlass] 创建：[page] 是页面背景图，[buttons] 是「页面背景 + 本栏渐进模糊与蒙版」
+ * 合成后的局部背景，栏内所有玻璃控件一律拿它串联取样，保证物理因果一致。
  */
 @Stable
-class BottomBarGlass internal constructor(internal val page: Backdrop) {
+class EdgeBarGlass internal constructor(internal val page: Backdrop) {
     internal var coordinates by mutableStateOf<LayoutCoordinates?>(null)
     lateinit var buttons: LayerBackdrop
         internal set
 }
 
-/** 建一条底栏的毛玻璃；[page] 取 [LocalPageBackdrop]，毛玻璃关掉时那里是 null，由调用方画替代。 */
+/** 创建一条顶/底边栏的毛玻璃状态；[page] 取 [LocalPageBackdrop]，毛玻璃关闭时由调用方画替代底色。 */
 @Composable
-fun rememberBottomBarGlass(page: Backdrop): BottomBarGlass {
-    val glass = remember(page) { BottomBarGlass(page) }
-    // 栏只录一遍：屏幕上画这一份，按钮取样的图是「页面背景 + 这一份」，页面背景只垫在录下的图里。
+fun rememberEdgeBarGlass(page: Backdrop): EdgeBarGlass {
+    val glass = remember(page) { EdgeBarGlass(page) }
+    // 栏只录一遍：屏幕上画这一份，栏内玻璃取样的图是「页面背景 + 这一份」，页面背景只垫在录下的图里。
     glass.buttons =
         rememberLayerBackdrop(
             onDrawUnderlay = {
@@ -236,85 +238,111 @@ fun rememberBottomBarGlass(page: Backdrop): BottomBarGlass {
     return glass
 }
 
-/**
- * 从屏幕底边往上渐渐淡掉的毛玻璃，没有分明的边，是玻璃顶栏那条渐进模糊倒过来：同样的模糊半径和曲线、不掺底色、同样一层往中间淡掉的压暗（顶栏的数值见 Miuix 的
- * GlassTopAppBar）。铺在录制范围之外的栏后面（铺在里面会模糊到自己）。
- */
+/** 从屏幕底边往上渐渐淡掉的轻柔毛玻璃，供聊天底栏、侧栏底栏、普通页底栏、浏览器与看图底栏铺底。 必须铺在录制范围之外的独立兄弟背景层上（铺在子内容父层会自采样死循环）。 */
 @Composable
 fun Modifier.bottomBarGlass(
-    glass: BottomBarGlass,
+    glass: EdgeBarGlass,
     surface: Color = MiuixTheme.colorScheme.surface,
-): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = false)
+    visible: Boolean = true,
+): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = false, visible = visible)
 
-/**
- * 从屏幕顶边往下渐渐淡掉的毛玻璃，与 [bottomBarGlass] 镜像对称，供侧栏顶部等非 [PageTopBar] 悬浮头栏铺底，防止滚动列表穿透标题叠字。
- * 必须铺在录制范围之外的独立兄弟背景层上。
- */
+/** 从屏幕顶边往下渐渐淡掉的轻柔毛玻璃，与 [bottomBarGlass] 镜像对称，供 [PageTopBar] 与侧栏首行顶栏共用铺底。 必须铺在录制范围之外的独立兄弟背景层上。 */
 @Composable
 fun Modifier.topBarGlass(
-    glass: BottomBarGlass,
+    glass: EdgeBarGlass,
     surface: Color = MiuixTheme.colorScheme.surface,
-): Modifier = edgeBarGlass(glass = glass, surface = surface, fromTop = true)
+    visible: Boolean = true,
+    startFraction: Float = 0f,
+): Modifier =
+    edgeBarGlass(
+        glass = glass,
+        surface = surface,
+        fromTop = true,
+        visible = visible,
+        startFraction = startFraction,
+    )
 
 @Composable
 private fun Modifier.edgeBarGlass(
-    glass: BottomBarGlass,
+    glass: EdgeBarGlass,
     surface: Color,
     fromTop: Boolean,
+    visible: Boolean,
+    startFraction: Float = 0f,
 ): Modifier {
+    val alpha by
+        animateFloatAsState(
+            targetValue = if (visible) 1f else 0f,
+            animationSpec = tween(EdgeBarFadeMillis),
+            label = "edge-bar-blur",
+        )
+    val blurActive = alpha > EdgeBarActiveAlphaThreshold
     val scrim =
         remember(surface, fromTop) {
             val stops =
                 if (fromTop) {
-                    EdgeScrimStops.asReversed().map { (stop, alpha) ->
-                        (1f - stop) to surface.copy(alpha = alpha)
+                    EdgeScrimStops.asReversed().map { (stop, a) ->
+                        (1f - stop) to surface.copy(alpha = a)
                     }
                 } else {
-                    EdgeScrimStops.map { (stop, alpha) -> stop to surface.copy(alpha = alpha) }
+                    EdgeScrimStops.map { (stop, a) -> stop to surface.copy(alpha = a) }
                 }
             Brush.verticalGradient(*stops.toTypedArray())
         }
-    val gradient = if (fromTop) TopBarGradient else BottomBarGradient
+    val gradient =
+        remember(fromTop, startFraction) {
+            if (fromTop) TopBarGradient.copy(startFraction = startFraction) else BottomBarGradient
+        }
     return onGloballyPositioned { glass.coordinates = it }
         .layerBackdrop(glass.buttons)
+        .graphicsLayer { this.alpha = alpha }
         .progressiveTextureBlur(
             backdrop = glass.page,
             shape = RectangleShape,
             gradient = gradient,
-            blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
+            blurRadius = EdgeBarBlurRadius.value,
+            enabled = blurActive,
         )
         .drawWithContent {
+            if (!blurActive) return@drawWithContent
             drawContent()
             drawRect(scrim)
         }
 }
 
+private const val EdgeBarFadeMillis = 180
+private const val EdgeBarActiveAlphaThreshold = 0.005f
+
+/** 全应用顶/底边栏统一的克制轻模糊峰值半径：兼顾标题遮蔽、柔顺边界与玻璃按钮通透折射感。 */
+val EdgeBarBlurRadius: Dp = 16.dp
+
+/** 顶栏按钮下沿向下微探的柔和尾迹高度：托住副标题防叠字，同时不波及下方正常正文。 */
+val TopBarBlurOverhang: Dp = 12.dp
+
+/** 清晰端拉平缓出、屏幕边缘上限 34% 的表面色蒙版：避免清晰边界折点硬切，也避免栏内玻璃二次叠白。 */
 private val EdgeScrimStops =
     listOf(
         0f to 0f,
-        0.1f to 0.05f,
-        0.25f to 0.16f,
-        0.5f to 0.34f,
-        0.75f to 0.48f,
-        1f to 0.56f,
+        0.16f to 0.015f,
+        0.34f to 0.06f,
+        0.55f to 0.14f,
+        0.78f to 0.25f,
+        1f to 0.34f,
     )
 
-/** 和玻璃顶栏同一条曲线，方向朝上。 */
-private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.6f)
+/** 渐进模糊衰减曲线（较平缓的 0.5 幂次配合 16dp 轻半径压低清晰端斜率）。 */
+private val BottomBarGradient = ProgressiveBlur.Bottom.copy(curve = 0.5f)
+private val TopBarGradient = ProgressiveBlur.Top.copy(curve = 0.5f)
 
-/** 和玻璃顶栏同一条曲线，方向朝下。 */
-private val TopBarGradient = ProgressiveBlur.Top.copy(curve = 0.6f)
-
-/** 底部渐变毛玻璃在导航栏以上的高度，和玻璃顶栏在状态栏以下的高度对称：小顶栏高度加往下淡出的那一截。 */
-val BottomBarBandHeight: Dp =
-    TopAppBarDefaults.CollapsedHeight + GlassTopAppBarDefaults.BandOverhang
+/** 底部渐变毛玻璃在导航栏以上的标准高度，与单行玻璃顶栏在状态栏以下的高度对称。 */
+val BottomBarBandHeight: Dp = TopAppBarDefaults.CollapsedHeight + TopBarBlurOverhang
 
 /** 玻璃操作胶囊组的标准高度，与顶栏玻璃圆钮等高。 */
 val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
 
 /**
- * 透明液态玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的透明玻璃胶囊里。 默认取
- * [LocalPageBackdrop]；放在底栏渐变毛玻璃上时传入 [BottomBarGlass.buttons]。
+ * 透明液态玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的透明玻璃胶囊里。 默认经 [currentGlassBackdrop]
+ * 优先取边栏合成背景 [LocalEdgeBarBackdrop]，脱离边栏时回退 [LocalPageBackdrop]。
  */
 @Composable
 fun GlassActionPillGroup(

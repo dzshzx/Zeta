@@ -97,6 +97,8 @@
   "chatElicitUrl": "{server} needs you to continue on a web page",
   "chatElicitForm": "{server} needs some information",
   "chatDecline": "Decline",
+  "chatChoiceSingle": "Single",
+  "chatChoiceMulti": "Multi",
   "chatOpenWebPage": "Open web page",
   "chatSubmit": "Submit",
   "chatDeviceLoad": "Device load",

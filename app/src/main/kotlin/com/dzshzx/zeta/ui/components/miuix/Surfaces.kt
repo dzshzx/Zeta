@@ -17,6 +17,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.material.GlassShape
+import top.yukonga.miuix.kmp.material.GlassStyle
 import top.yukonga.miuix.kmp.squircle.squircleSurface
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -95,7 +96,7 @@ val ChatPanelShape: Shape = SquircleShape(ZetaCorner.XXL)
 private val ChatPanelGlassShape = GlassShape(ZetaCorner.XXL)
 
 /**
- * 透明液态玻璃浮层表面：有底栏或页面背景图时渲染 [ClearGlass] 透明折射与高光边，否则退回 [floatSurface]。 仅用于 [pageBlurSource]
+ * 透明液态玻璃浮层表面：有边栏或页面背景图时渲染液态玻璃折射与高光边，否则退回 [floatSurface]。 仅用于 [pageBlurSource]
  * 录制范围之外的浮层，放在录制范围内会自采样。
  */
 @Composable
@@ -106,20 +107,23 @@ fun Modifier.glassFloatSurface(
     backdrop: Backdrop? = currentGlassBackdrop(),
     edgeShape: Shape =
         if (cornerRadius == ZetaCorner.XXL) ChatPanelShape else SquircleShape(cornerRadius),
+    style: GlassStyle = ClearGlass.style(),
 ): Modifier =
     clearGlass(
         backdrop = backdrop,
         shape = shape,
         edgeShape = edgeShape,
+        style = style,
         fallback = { Modifier.floatSurface(edgeShape) },
     )
 
-/** 输入区浮在聊天列表上的透明液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）。 */
+/** 输入区浮在聊天列表上的液态玻璃面板外观（输入卡片、状态横条、查找卡片、外部会话卡共用）：微增厚磨砂防多行文字与正文叠字。 */
 @Composable
 fun Modifier.chatPanelSurface(
     shape: Shape = ChatPanelShape,
     glassShape: GlassShape = ChatPanelGlassShape,
-): Modifier = glassFloatSurface(shape = glassShape, edgeShape = shape)
+): Modifier =
+    glassFloatSurface(shape = glassShape, edgeShape = shape, style = ClearGlass.inputStyle())
 
 /** 侧栏的底板：浅色和别的底板一样；深色下纯黑的侧栏和纯黑的聊天页推在一起分不开，提一档用分组卡的深灰。 侧栏里的分组卡（选中的会话行、入口卡）跟着用 [paneCardColor]。 */
 @Composable

@@ -37,6 +37,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +56,6 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -96,7 +96,6 @@ import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LocalBottomBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -109,14 +108,11 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.paneBaseColor
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
-import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
-import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
@@ -365,6 +361,8 @@ fun SessionPane(
             )
         }
     val fadeColor = paneBaseColor()
+    val effectiveSearchExpanded =
+        canExpandSearch(searchExpanded, revealed, backHandlerEnabled, selecting, reordering)
     Box(modifier = modifier.width(width).fillMaxSize()) {
         PaneListLayer(
             activeBackdrop = activeBackdrop,
@@ -385,34 +383,35 @@ fun SessionPane(
             onSort = { applyPaneSort(hub, it, exitReorder) },
             onToggleReorder = toggleReorder,
         )
+        val topScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
         PageBlurHost(paneBackdrop) {
-            PaneOverlayBar(
+            PaneTopOverlay(
                 backdrop = paneBackdrop,
                 blurEnabled = revealed,
+                scrolled = topScrolled,
                 surface = fadeColor,
-                fromTop = true,
+                selecting = selecting,
+                hub = hub,
+                onExitReorder = exitReorder,
                 onHeightChanged = { headerHeightPx = it },
             ) {
-                PaneHeader(
+                PaneHeaderBar(
                     selecting = selecting,
                     chosenCount = chosen.size,
                     allSelected = allSelected(selected, selectable),
                     canSelectAll = selectable.isNotEmpty(),
-                    hub = hub,
                     onToggleAll = { selected = toggleAll(selected, selectable) },
                     onExitSelection = exitSelection,
-                    onExitReorder = exitReorder,
                     onNewChat = {
                         exitReorder()
                         onNewChat()
                     },
                 )
             }
-            PaneOverlayBar(
+            PaneBottomOverlay(
                 backdrop = paneBackdrop,
                 blurEnabled = revealed,
                 surface = fadeColor,
-                fromTop = false,
                 onHeightChanged = { footerHeightPx = it },
             ) {
                 PaneFooter(
@@ -421,14 +420,7 @@ fun SessionPane(
                     hub = hub,
                     exporter = exporter,
                     query = query,
-                    searchExpanded =
-                        canExpandSearch(
-                            searchExpanded,
-                            revealed,
-                            backHandlerEnabled,
-                            selecting,
-                            reordering,
-                        ),
+                    searchExpanded = effectiveSearchExpanded,
                     searching = searching,
                     showArchived = showArchived,
                     archivedCount = groups.archived.size,
@@ -450,6 +442,15 @@ fun SessionPane(
             }
         }
     }
+
+    DismissEmptySearchOnImeHide(
+        active = effectiveSearchExpanded,
+        queryEmpty = query.isEmpty(),
+        onDismiss = {
+            focusManager.clearFocus()
+            searchExpanded = false
+        },
+    )
 
     // 注册在 SearchBar 之后、多选/调序与弹窗之前，保证返回顺序：弹窗/菜单 -> 多选/调序 -> 退出搜索 -> 关闭侧栏
     SearchBackHandler(
@@ -1015,70 +1016,15 @@ private fun PaneListLayer(
     }
 }
 
-/** 侧栏顶/底浮层容器：按 [fromTop] 推导对齐与安全区，并稳定持有 [rememberBottomBarGlass] 仅在 [blurEnabled] 时启用模糊。 */
+/** 侧栏首行顶栏：多选头或常态品牌头（固定 56dp，与聊天页顶栏对齐）。 */
 @Composable
-private fun androidx.compose.foundation.layout.BoxScope.PaneOverlayBar(
-    backdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
-    blurEnabled: Boolean,
-    surface: Color,
-    fromTop: Boolean,
-    onHeightChanged: (Int) -> Unit,
-    content: @Composable () -> Unit,
-) {
-    val edgeGlass = backdrop?.let { rememberBottomBarGlass(it) }
-    val alignment = if (fromTop) Alignment.TopCenter else Alignment.BottomCenter
-    val insetsSides =
-        (if (fromTop) WindowInsetsSides.Top else WindowInsetsSides.Bottom) + WindowInsetsSides.Start
-    Box(
-        modifier =
-            Modifier.align(alignment).fillMaxWidth().onSizeChanged { onHeightChanged(it.height) },
-    ) {
-        Box(
-            Modifier.matchParentSize()
-                .then(paneOverlayBgModifier(edgeGlass, blurEnabled, surface, fromTop)),
-        )
-        CompositionLocalProvider(
-            LocalBottomBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
-        ) {
-            Column(
-                modifier =
-                    Modifier.fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.safeDrawing.only(insetsSides)),
-            ) {
-                content()
-            }
-        }
-    }
-}
-
-@Composable
-private fun paneOverlayBgModifier(
-    edgeGlass: com.dzshzx.zeta.ui.components.miuix.BottomBarGlass?,
-    blurEnabled: Boolean,
-    surface: Color,
-    fromTop: Boolean,
-): Modifier {
-    if (edgeGlass != null && blurEnabled) {
-        return if (fromTop) Modifier.topBarGlass(edgeGlass, surface)
-        else Modifier.bottomBarGlass(edgeGlass, surface)
-    }
-    val colors =
-        if (fromTop) listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent)
-        else listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface)
-    return Modifier.background(Brush.verticalGradient(colors))
-}
-
-/** 侧栏顶部区域：多选头或常态品牌头。 */
-@Composable
-private fun PaneHeader(
+private fun PaneHeaderBar(
     selecting: Boolean,
     chosenCount: Int,
     allSelected: Boolean,
     canSelectAll: Boolean,
-    hub: ConversationHub,
     onToggleAll: () -> Unit,
     onExitSelection: () -> Unit,
-    onExitReorder: () -> Unit,
     onNewChat: () -> Unit,
 ) {
     if (selecting) {
@@ -1090,7 +1036,7 @@ private fun PaneHeader(
             onExit = onExitSelection,
         )
     } else {
-        PaneTop(hub, onExitReorder, onNewChat)
+        PaneBrandHeader(onNewChat)
     }
 }
 
@@ -1235,27 +1181,6 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
     }
 }
 
-/** 不在多选时的顶部：品牌头与加过远程主机时的主机胶囊（点开换一台）。 */
-@Composable
-private fun PaneTop(
-    hub: ConversationHub,
-    onExitReorder: () -> Unit,
-    onNewChat: () -> Unit,
-) {
-    PaneBrandHeader(onNewChat)
-    HostSwitcher(
-        hub,
-        forList = true,
-        onSelected = onExitReorder,
-        modifier =
-            Modifier.padding(
-                start = PaneHorizontalPadding,
-                end = PaneHorizontalPadding,
-                bottom = 8.dp,
-            ),
-    )
-}
-
 /** 延迟到列表测量阶段读取顶底栏像素高度，避免 onSizeChanged 引发整块 SessionPane 重组。 */
 @androidx.compose.runtime.Stable
 private class PaneDynamicPadding(
@@ -1316,25 +1241,27 @@ private fun PaneBottomBar(
             onExpandedChange = onSearchExpandedChange,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(8.dp))
-        val hasArchiveAction = !searching && (showArchived || archivedCount > 0)
-        if (hasArchiveAction) {
-            GlassActionPillGroup {
-                ArchiveToggle(showArchived, archivedCount, onShowArchived)
-                FlatIconButton(
+        if (!searchExpanded) {
+            Spacer(Modifier.width(8.dp))
+            val hasArchiveAction = !searching && (showArchived || archivedCount > 0)
+            if (hasArchiveAction) {
+                GlassActionPillGroup {
+                    ArchiveToggle(showArchived, archivedCount, onShowArchived)
+                    FlatIconButton(
+                        icon = MiuixSymbolIcons.Settings,
+                        contentDescription = Strings.sidebarSettings(),
+                        size = IconButtonSize.Large,
+                        onClick = onOpenSettings,
+                    )
+                }
+            } else {
+                IconActionButton(
                     icon = MiuixSymbolIcons.Settings,
                     contentDescription = Strings.sidebarSettings(),
-                    size = IconButtonSize.Large,
+                    glass = true,
                     onClick = onOpenSettings,
                 )
             }
-        } else {
-            IconActionButton(
-                icon = MiuixSymbolIcons.Settings,
-                contentDescription = Strings.sidebarSettings(),
-                glass = true,
-                onClick = onOpenSettings,
-            )
         }
     }
 }

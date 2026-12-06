@@ -55,7 +55,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 特点：中央极轻模糊、边缘透镜折射、浅色下适度白亮提亮与清晰镜面亮边、外沿 0.5dp 极细轮廓线与紧贴边缘的短微托影（不铺大扩散灰晕）。
 // 玻璃只用于浮在内容之上的操作控件层（顶栏圆钮、操作胶囊、搜索/筛选胶囊、聊天底部面板、弹出菜单、弹层）。
 
-private fun clearStyle(lift: Float, rimLight: Float) =
+private fun clearStyle(
+    lift: Float,
+    rimLight: Float,
+    tint: Color = Color.White,
+    blurSmall: Float = 4.5f,
+) =
     GlassStyle(
         blend =
             GlassBlend(
@@ -73,7 +78,7 @@ private fun clearStyle(lift: Float, rimLight: Float) =
         inner =
             GlassInner(
                 bottom = 0f,
-                tint = Color.White,
+                tint = tint,
                 tintStrength = 1f,
                 colorWhite = 0f,
                 colorMix = lift,
@@ -94,13 +99,18 @@ private fun clearStyle(lift: Float, rimLight: Float) =
             ),
         refract = GlassRefract(ior = 1.5f),
         background = GlassBackground(saturation = 0f, brightness = 0f, burn = 0f, unShade = 0f),
-        // 约 1.5dp 极轻模糊：文字与画面轮廓保持清晰
-        blur = GlassBlur(small = 4.5f, big = 300f),
+        blur = GlassBlur(small = blurSmall, big = 300f),
     )
 
-// 浅色下 24% 白亮提亮让玻璃在浅灰底板上自然浮起且保持高通透；深色下 18% 提亮与黑底拉开层次
+// 小操作控件（圆钮、胶囊、搜索框）：高通透、约 1.5dp 极轻模糊，保留折射层次
 private val LightStyle = clearStyle(lift = 0.24f, rimLight = 1.25f)
 private val DarkStyle = clearStyle(lift = 0.18f, rimLight = 1.3f)
+
+// 输入浮岛面板（聊天输入栏、查找栏、外部会话卡）：微增厚柔糊（约 6.5dp）与雾底，保证多行输入不与背后正文叠字
+private val LightInputStyle =
+    clearStyle(lift = 0.48f, rimLight = 1.2f, tint = Color.White, blurSmall = 20f)
+private val DarkInputStyle =
+    clearStyle(lift = 0.54f, rimLight = 1.25f, tint = Color(0xFF1C1E22), blurSmall = 20f)
 
 private val LightStroke =
     EdgeStroke(
@@ -147,14 +157,32 @@ private fun overlayMaterial(blur: Dp, dark: Boolean) =
 
 private val LightMenuMaterial = overlayMaterial(12.dp, dark = false)
 private val DarkMenuMaterial = overlayMaterial(12.dp, dark = true)
-private val LightPanelMaterial = overlayMaterial(10.dp, dark = false)
-private val DarkPanelMaterial = overlayMaterial(10.dp, dark = true)
+
+// 半屏弹层与对话框是承载表单与大段文字的容器，使用厚磨砂 + 高不透明柔雾底隔离底层花斑文字
+private val LightPanelMaterial =
+    GlassMaterial(
+        blurRadius = 28.dp,
+        first = GlassColorLayer(Color(0xD8F6F7F9), GlassColorBlendMode.SrcOver),
+        second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
+    )
+private val DarkPanelMaterial =
+    GlassMaterial(
+        blurRadius = 28.dp,
+        first = GlassColorLayer(Color(0xDE1B1D20), GlassColorBlendMode.SrcOver),
+        second = GlassColorLayer(Color(0x18FFFFFF), GlassColorBlendMode.SoftLight),
+    )
 
 /** 全应用统一的透明液态玻璃参数出口。 */
 object ClearGlass {
     @Composable
     @ReadOnlyComposable
     fun style(): GlassStyle = if (MiuixTheme.colorScheme.isDark) DarkStyle else LightStyle
+
+    /** 输入浮岛面板的微增厚磨砂液态玻璃档：保留边缘折射与高光边，同时隔绝背后清晰正文干扰。 */
+    @Composable
+    @ReadOnlyComposable
+    fun inputStyle(): GlassStyle =
+        if (MiuixTheme.colorScheme.isDark) DarkInputStyle else LightInputStyle
 
     @Composable
     @ReadOnlyComposable
@@ -182,11 +210,11 @@ object ClearGlass {
         )
 }
 
-/** 当前玻璃控件应采样的背景：在渐进模糊顶/底栏内优先取栏背景，否则取整页背景。 */
+/** 当前玻璃控件应采样的背景：在渐进模糊顶/底栏内优先取边栏合成背景，否则取整页背景。 */
 @Composable
 @ReadOnlyComposable
 internal fun currentGlassBackdrop(): Backdrop? =
-    LocalBottomBarBackdrop.current ?: LocalPageBackdrop.current
+    LocalEdgeBarBackdrop.current ?: LocalPageBackdrop.current
 
 /** 胶囊形玻璃轮廓：圆角按短边自动收成半圆。 */
 val CapsuleGlassShape: GlassShape =
@@ -227,13 +255,14 @@ fun Modifier.clearGlass(
     backdrop: Backdrop?,
     shape: GlassShape,
     edgeShape: Shape = shape,
+    style: GlassStyle = ClearGlass.style(),
     fallback: @Composable () -> Modifier,
 ): Modifier {
     if (backdrop == null) return then(fallback())
     return glassPanel(
             backdrop = backdrop,
             shape = shape,
-            style = ClearGlass.style(),
+            style = style,
             stroke = ClearGlass.stroke(),
             shadow = ClearGlass.shadow(),
             fallback = null,

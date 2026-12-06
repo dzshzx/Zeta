@@ -96,7 +96,7 @@ fun PageDialog(
         stroke = ClearGlass.stroke(),
         insideMargin = PanelInsideMargin,
     ) {
-        CompositionLocalProvider(LocalBottomBarBackdrop provides null) {
+        CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
             Column(Modifier.fillMaxWidth()) {
                 if (title != null) DialogTitle(title)
                 if (summary != null || customContent != null) {

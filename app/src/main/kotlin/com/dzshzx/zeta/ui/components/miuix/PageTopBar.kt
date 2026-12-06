@@ -24,13 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LinearGradientShader
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TransformOrigin
@@ -53,8 +51,6 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.ProgressiveBlur
-import top.yukonga.miuix.kmp.blur.progressiveTextureBlur
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -96,19 +92,24 @@ fun PageTopBar(
             animationSpec = tween(durationMillis = BandFadeDurationMs, easing = LinearEasing),
             label = "pageTopBarBand",
         )
-    val rawBackdrop = backdrop?.takeIf { isRuntimeShaderSupported() }
+    val edgeGlass = backdrop?.let { rememberEdgeBarGlass(it) }
+    val blurEnabled = edgeGlass != null && isRuntimeShaderSupported()
     val useCenteredTitle = centeredTitle || titleContent != null
     val measurements = remember { TopBarBandMeasurements() }
     PageBlurHost(backdrop) {
-        CompositionLocalProvider(LocalInGlassTopBar provides true) {
+        CompositionLocalProvider(
+            LocalInGlassTopBar provides true,
+            LocalEdgeBarBackdrop provides edgeGlass?.buttons,
+        ) {
             PageTopBarLayout(
                 modifier = modifier,
                 useCenteredTitle = useCenteredTitle,
-                progressiveBlur = rawBackdrop != null,
+                progressiveBlur = blurEnabled,
                 measurements = measurements,
                 background = { bgModifier ->
                     PageTopBarBackground(
-                        rawBackdrop = rawBackdrop,
+                        edgeGlass = edgeGlass.takeIf { blurEnabled },
+                        contentScrolled = contentScrolled,
                         bandProgress = bandProgress,
                         band = band,
                         measurements = measurements,
@@ -140,7 +141,8 @@ private class TopBarBandMeasurements {
 
 @Composable
 private fun PageTopBarBackground(
-    rawBackdrop: Backdrop?,
+    edgeGlass: EdgeBarGlass?,
+    contentScrolled: Boolean,
     bandProgress: State<Float>,
     band: Brush?,
     measurements: TopBarBandMeasurements,
@@ -148,13 +150,15 @@ private fun PageTopBarBackground(
 ) {
     val surface = MiuixTheme.colorScheme.surface
     val tagged = modifier.testTag(PageTopBarBackgroundTag)
-    if (rawBackdrop != null) {
-        ProgressiveTopBarBand(
-            rawBackdrop = rawBackdrop,
-            surface = surface,
-            bandProgress = bandProgress,
-            measurements = measurements,
-            modifier = tagged,
+    if (edgeGlass != null) {
+        Box(
+            modifier =
+                tagged.topBarGlass(
+                    glass = edgeGlass,
+                    surface = surface,
+                    visible = contentScrolled,
+                    startFraction = measurements.progressiveStartFraction,
+                ),
         )
     } else {
         SolidTopBarBand(
@@ -164,49 +168,6 @@ private fun PageTopBarBackground(
             modifier = tagged,
         )
     }
-}
-
-@Composable
-private fun ProgressiveTopBarBand(
-    rawBackdrop: Backdrop,
-    surface: Color,
-    bandProgress: State<Float>,
-    measurements: TopBarBandMeasurements,
-    modifier: Modifier = Modifier,
-) {
-    val startFraction = measurements.progressiveStartFraction
-    val progressiveGradient =
-        remember(startFraction) {
-            ProgressiveBlur.Top.copy(startFraction = startFraction, curve = 0.6f)
-        }
-    val scrimBrush =
-        remember(surface) {
-            Brush.verticalGradient(
-                0f to surface.copy(alpha = 0.56f),
-                0.25f to surface.copy(alpha = 0.48f),
-                0.5f to surface.copy(alpha = 0.34f),
-                0.75f to surface.copy(alpha = 0.16f),
-                0.9f to surface.copy(alpha = 0.05f),
-                1f to Color.Transparent,
-            )
-        }
-    val bandActive by remember(bandProgress) { derivedStateOf { bandProgress.value > 0.001f } }
-    Box(
-        modifier =
-            modifier
-                .graphicsLayer { alpha = bandProgress.value }
-                .progressiveTextureBlur(
-                    backdrop = rawBackdrop,
-                    shape = RectangleShape,
-                    gradient = progressiveGradient,
-                    blurRadius = GlassTopAppBarDefaults.ProgressiveBlurRadius.value,
-                    enabled = bandActive,
-                )
-                .drawWithContent {
-                    drawContent()
-                    if (bandActive) drawRect(brush = scrimBrush)
-                },
-    )
 }
 
 @Composable
@@ -534,4 +495,32 @@ private class SolidBandBrush(private val color: Color, private val overhang: Flo
         other is SolidBandBrush && other.color == color && other.overhang == overhang
 
     override fun hashCode() = 31 * color.hashCode() + overhang.hashCode()
+}
+
+/**
+ * 顶栏容器：报告的布局高度只等于前景内容（[foreground]），而背景层（[background]）在高度上向下多探出 [overhangPx]，
+ * 让顶部渐进模糊在按钮下沿柔和淡出，同时不撑高侧栏顶部布局占位。
+ */
+@Composable
+internal fun TopBarWithOverhang(
+    overhangPx: Int,
+    modifier: Modifier = Modifier,
+    background: @Composable () -> Unit,
+    foreground: @Composable () -> Unit,
+) {
+    Layout(
+        modifier = modifier,
+        content = {
+            background()
+            foreground()
+        },
+    ) { measurables, constraints ->
+        val fg = measurables[1].measure(constraints.copy(minHeight = 0))
+        val bgHeight = if (fg.height > 0) fg.height + overhangPx else 0
+        val bg = measurables[0].measure(Constraints.fixed(fg.width, bgHeight))
+        layout(fg.width, fg.height) {
+            bg.placeRelative(0, 0)
+            fg.placeRelative(0, 0)
+        }
+    }
 }

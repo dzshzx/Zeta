@@ -84,7 +84,7 @@ import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
-import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import java.time.LocalDateTime
 import kotlin.math.abs
@@ -237,7 +237,7 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
     val exporter = rememberPhoneImageExporter()
     val export = remember(ref, bytes) { ImageExport.of(ref, bytes, LocalDateTime.now()) }
     val backdrop = LocalPageBackdrop.current
-    val glass = backdrop?.let { rememberBottomBarGlass(it) }
+    val glass = backdrop?.let { rememberEdgeBarGlass(it) }
     Box(Modifier.fillMaxWidth()) {
         // 渐变的毛玻璃：导航栏以上 [BottomBarBandHeight]，再铺到屏幕底边，和顶栏那条一样高（顶栏是状态栏加同样的高度）
         Box(
