@@ -146,12 +146,20 @@ class Conversation(
     val blockedByExternal: Boolean
         get() = state.blocked
 
-    /** [blockedByExternal] 时占着会话的那边的样子（核心盯着、推来的），「别处运行」卡片照它说话；还没查到时为 null。 */
+    /** [blockedByExternal] 时占着会话的那边的样子（核心盯着、推来的）；还没查到时为 null。 */
     val occupant: Occupant?
         get() = state.occupant
 
+    /** [blockedByExternal] 时中枢算好的「别处运行」卡片与结束确认文案；不 blocked 时为 null。 */
+    val handoffCard: HandoffCard?
+        get() = state.handoff
+
     /** 把会话接过来（「别处运行」卡片的「接管」），经 Go 共用中枢 `handover`。 */
     val handoff = SessionHandoff(onHubHandOver = { hubBridge?.handOver(this) })
+
+    /** 本对话当前绑定的中枢 `conv_id`（供按对话取图等 RPC 寻址）；尚未绑定时为 null。 */
+    internal val hubConvId: String?
+        get() = hubBridge?.convIdOf(this)
 
     private val hubBridge: ConversationHubBridge?
         get() = hub.conversationBridge

@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
+import com.dzshzx.zeta.core.conv.memberStatus
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDot
@@ -53,16 +54,12 @@ internal fun LazyListScope.swarmOverviewItems(
 ) {
     if (board.alerts.isNotEmpty()) {
         item(key = "swarm-alerts") {
-            SwarmAlertsList(
-                alerts = board.alerts,
-                members = board.members,
-                onOpenMember = onOpenMember,
-            )
+            SwarmAlertsList(alerts = board.alerts, onOpenMember = onOpenMember)
         }
     }
     val plan = board.plan
     if (plan != null && plan.hasContent) {
-        item(key = "swarm-plan") { SwarmPlanGroup(plan, board.members, board.alerts) }
+        item(key = "swarm-plan") { SwarmPlanGroup(plan, board.members) }
     }
     item(key = "swarm-members") {
         SwarmMembersGroup(
@@ -77,7 +74,6 @@ internal fun LazyListScope.swarmOverviewItems(
 @Composable
 private fun SwarmAlertsList(
     alerts: List<SwarmAlertView>,
-    members: List<SwarmBoardMember>,
     onOpenMember: (String) -> Unit,
 ) {
     Column(
@@ -85,10 +81,10 @@ private fun SwarmAlertsList(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         alerts.forEach { alert ->
-            val convId = resolveAlertConversationId(alert, members)
+            val convId = alert.conversationId
             NoticeBlock(
                 text = alert.text.ifBlank { alert.detail.ifBlank { alert.member } },
-                tone = alertKindTone(alert.kind) ?: StatusTone.Warning,
+                tone = alertSeverityTone(alert.severity) ?: StatusTone.Warning,
                 onClick = if (convId.isNotBlank()) ({ onOpenMember(convId) }) else null,
             )
         }
@@ -115,12 +111,8 @@ private fun planSections(plan: SwarmPlan): List<SwarmPlanSection> {
 private fun SwarmPlanGroup(
     plan: SwarmPlan,
     members: List<SwarmBoardMember>,
-    alerts: List<SwarmAlertView>,
 ) {
-    val byName =
-        remember(members, alerts) {
-            rosterMembers(members, alerts).associateBy { it.member.name.lowercase() }
-        }
+    val byName = remember(members) { members.associateBy { it.name.lowercase() } }
     val sections = planSections(plan)
     val goal = plan.goal ?: SwarmPlanGoal()
     PreferenceGroup(title = Strings.swarmPlanTitle()) {
@@ -180,7 +172,7 @@ private fun SwarmThreadLabel(thread: SwarmPlanThread) {
 }
 
 @Composable
-private fun SwarmTaskRow(name: String, task: String, member: RosterMember?) {
+private fun SwarmTaskRow(name: String, task: String, member: SwarmBoardMember?) {
     val word = member?.let(::memberStatusWord).orEmpty()
     BasicComponent(
         title = name,
@@ -194,17 +186,14 @@ private fun SwarmTaskRow(name: String, task: String, member: RosterMember?) {
     )
 }
 
-/** 成员的状态词：有告警时说告警（出错、额度用完）并取告警的颜色，和名字前的圆点、页顶的提示块说的是同一件事；没有告警时是成员自己的状态（工作中是进行中的颜色，其余中性）。 */
-private fun memberStatusWord(row: RosterMember): String =
-    when (row.alert) {
-        StatusTone.Error -> Strings.swarmMemberErrored()
-        StatusTone.Warning -> Strings.swarmMemberOutOfQuota()
-        else -> row.member.statusText.ifBlank { row.member.status }
-    }
+/** 成员的状态词：直接消费中枢算好的 `displayStatusText`，缺省回退 `statusText` / `status`。 */
+private fun memberStatusWord(member: SwarmBoardMember): String =
+    member.displayStatusText.ifBlank { member.statusText.ifBlank { member.status } }
 
 @Composable
-private fun RowScope.MemberStatusValue(row: RosterMember, word: String) {
-    PreferenceValue(word, color = statusTextColor(row.alert ?: row.status.textTone))
+private fun RowScope.MemberStatusValue(member: SwarmBoardMember, word: String) {
+    val tone = alertSeverityTone(member.alertSeverity) ?: memberStatus(member.status).textTone
+    PreferenceValue(word, color = statusTextColor(tone))
 }
 
 @Composable
@@ -214,45 +203,53 @@ private fun SwarmMembersGroup(
     onToggleTerminated: () -> Unit,
     onOpenMember: (String) -> Unit,
 ) {
-    val groups = remember(board.members, board.alerts) { swarmRoster(board.members, board.alerts) }
-    val footer = if (board.members.isNotEmpty()) Strings.swarmMembersFooter() else null
+    val active = board.activeMembers
+    val terminated = board.terminatedMembers
+    val hasAny = active.isNotEmpty() || terminated.isNotEmpty()
+    val footer = if (hasAny) Strings.swarmMembersFooter() else null
 
     PreferenceGroup(title = Strings.swarmMembersTitle(), footer = footer) {
-        if (board.members.isEmpty()) {
+        if (!hasAny) {
             item(key = "empty") {
                 if (board.loaded) EmptyRow(Strings.swarmMembersEmpty())
                 else LoadingRow(Strings.swarmLoading())
             }
             return@PreferenceGroup
         }
-        swarmMemberRows("active", groups.active, onOpenMember)
-        if (groups.terminated.isNotEmpty()) {
-            item(key = "terminated-toggle") {
-                SwarmTerminatedToggleRow(
-                    count = groups.terminated.size,
-                    expanded = terminatedExpanded,
-                    onClick = onToggleTerminated,
-                )
-            }
-            if (terminatedExpanded) {
-                swarmMemberRows("term", groups.terminated, onOpenMember)
-            }
-        }
+        swarmMemberRows("active", active, onOpenMember)
+        swarmTerminatedSection(terminated, terminatedExpanded, onToggleTerminated, onOpenMember)
+    }
+}
+
+private fun PreferenceGroupScope.swarmTerminatedSection(
+    terminated: List<SwarmBoardMember>,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOpenMember: (String) -> Unit,
+) {
+    if (terminated.isEmpty()) return
+    item(key = "terminated-toggle") {
+        SwarmTerminatedToggleRow(
+            count = terminated.size,
+            expanded = expanded,
+            onClick = onToggle,
+        )
+    }
+    if (expanded) {
+        swarmMemberRows("term", terminated, onOpenMember)
     }
 }
 
 private fun PreferenceGroupScope.swarmMemberRows(
     keyPrefix: String,
-    members: List<RosterMember>,
+    members: List<SwarmBoardMember>,
     onOpenMember: (String) -> Unit,
 ) {
-    members.forEach { row ->
-        item(key = "$keyPrefix:${row.member.name}") {
+    members.forEach { member ->
+        item(key = "$keyPrefix:${member.name}") {
             val openAction =
-                row.member.conversationId
-                    .takeIf { it.isNotBlank() }
-                    ?.let { id -> { onOpenMember(id) } }
-            SwarmMemberRow(row, onOpen = openAction)
+                member.conversationId.takeIf { it.isNotBlank() }?.let { id -> { onOpenMember(id) } }
+            SwarmMemberRow(member, onOpen = openAction)
         }
     }
 }
@@ -263,18 +260,18 @@ private fun PreferenceGroupScope.swarmMemberRows(
  * 能打开时再跟一个箭头。
  */
 @Composable
-private fun SwarmMemberRow(row: RosterMember, onOpen: (() -> Unit)?) {
+private fun SwarmMemberRow(member: SwarmBoardMember, onOpen: (() -> Unit)?) {
     val colors = MiuixTheme.colorScheme
-    val member = row.member
+    val status = memberStatus(member.status)
     BasicComponent(
         endActions = {
-            MemberStatusValue(row, memberStatusWord(row))
+            MemberStatusValue(member, memberStatusWord(member))
             if (onOpen != null) RowArrow()
         },
         onClick = onOpen,
     ) {
-        MemberTitleRow(row)
-        if (row.status == MemberStatus.Working && member.activity.isNotBlank()) {
+        MemberTitleRow(member, status)
+        if (status == MemberStatus.Working && member.activity.isNotBlank()) {
             Text(
                 text = member.activity,
                 style = MiuixTheme.textStyles.body2,
@@ -294,13 +291,13 @@ private fun SwarmMemberRow(row: RosterMember, onOpen: (() -> Unit)?) {
 }
 
 @Composable
-private fun MemberTitleRow(row: RosterMember) {
+private fun MemberTitleRow(member: SwarmBoardMember, status: MemberStatus) {
     val colors = MiuixTheme.colorScheme
-    val member = row.member
     val roleLabel = member.roleText.ifBlank { member.role }
+    val dotTone = alertSeverityTone(member.alertSeverity) ?: status.dotTone
     Row(verticalAlignment = Alignment.CenterVertically) {
         // 状态圆点各行一样大，只换颜色；有告警时圆点和状态词都用告警的语义
-        StatusDot(row.alert ?: row.status.dotTone)
+        StatusDot(dotTone)
         Spacer(Modifier.width(8.dp))
         // 名字太长时自己省略，后面的角色词留着
         Text(

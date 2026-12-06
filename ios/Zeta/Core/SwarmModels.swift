@@ -14,11 +14,19 @@ struct SwarmControl: Decodable, Sendable, Hashable {
     }
 }
 
+/// 协同工作板消息正文拆出的单个词法片段（hub/chat.SwarmTextToken）：plain、code、mention、seq_ref。
+struct SwarmTextToken: Decodable, Sendable, Hashable {
+    @Zeroed var kind = ""
+    @Zeroed var text = ""
+    @Zeroed var seq = 0
+}
+
 struct SwarmMessage: Decodable, Sendable, Identifiable, Hashable {
     @Zeroed var seq = 0
     @Zeroed var agent = ""
     @Zeroed var text = ""
     @Zeroed var time = ""
+    @Zeroed var shortTime = ""
     @Zeroed var timestamp: Int64 = 0
     @Zeroed var kind = ""
     @Zeroed var requestId = ""
@@ -29,6 +37,7 @@ struct SwarmMessage: Decodable, Sendable, Identifiable, Hashable {
     @OrEmpty var channelMentions: [String]
     @OrEmpty var viaChannel: [String]
     @OrEmpty var seqRefs: [Int]
+    @OrEmpty var tokens: [SwarmTextToken]
 
     var id: Int { seq }
 
@@ -118,10 +127,11 @@ struct SwarmAlertView: Decodable, Sendable, Identifiable, Hashable {
     @Zeroed var detail = ""
     @Zeroed var since: Int64 = 0
     @Zeroed var text = ""
+    @Zeroed var severity = ""
 
     enum CodingKeys: String, CodingKey {
         case alertId = "id"
-        case kind, member, conversationId, detail, since, text
+        case kind, member, conversationId, detail, since, text, severity
     }
 
     var id: String { alertId.isEmpty ? "\(kind):\(member):\(since)" : alertId }
@@ -141,6 +151,7 @@ struct SwarmBoardMember: Decodable, Sendable, Identifiable, Hashable {
     @Zeroed var modelName = ""
     @Zeroed var status = ""
     @Zeroed var statusText = ""
+    @Zeroed var displayStatusText = ""
     @Zeroed var wakeMode = ""
     @Zeroed var conversationId = ""
     @Zeroed var steps = 0
@@ -153,22 +164,14 @@ struct SwarmBoardMember: Decodable, Sendable, Identifiable, Hashable {
     @OrEmpty var channels: [String]
     var failure: SwarmFailure?
     @Zeroed var isRoleWorker = false
+    @Zeroed var terminated = false
+    @Zeroed var alertSeverity = ""
 
     var id: String { name }
     var statusLabel: String { statusText.isEmpty ? status : statusText }
+    var displayStatusLabel: String { displayStatusText.isEmpty ? statusLabel : displayStatusText }
     var roleLabel: String { roleText.isEmpty ? role : roleText }
     var modelLabel: String { modelName.isEmpty ? model : modelName }
-    var isTerminated: Bool { status == "killed" || status == "stopped" }
-
-    var sortRank: Int {
-        switch status {
-        case "working": 0
-        case "waiting": 1
-        case "stopped": 3
-        case "killed": 4
-        default: 2
-        }
-    }
 }
 
 struct SwarmPage: Decodable, Sendable {
@@ -177,6 +180,7 @@ struct SwarmPage: Decodable, Sendable {
     @Zeroed var rev = 0
     @Zeroed var id = ""
     @Zeroed var title = ""
+    @Zeroed var subtitle = ""
     @Zeroed var backend = ""
     @Zeroed var remoteUnsupported = false
     @Zeroed var remoteNotice = ""
@@ -193,8 +197,11 @@ struct SwarmPage: Decodable, Sendable {
     @Zeroed var memberFilter = ""
     var plan: SwarmPlan?
     @OrEmpty var channels: [SwarmChannel]
+    @OrEmpty var visibleChannels: [SwarmChannel]
     @OrEmpty var alerts: [SwarmAlertView]
     @OrEmpty var members: [SwarmBoardMember]
+    @OrEmpty var activeMembers: [SwarmBoardMember]
+    @OrEmpty var terminatedMembers: [SwarmBoardMember]
     @OrEmpty var messages: [SwarmMessage]
 
     init() {}
@@ -204,7 +211,7 @@ struct SwarmPage: Decodable, Sendable {
         var page = SwarmPage()
         guard let swarm else { return page }
         page.title = swarm.title ?? ""
-        page.members = swarm.members.map { member in
+        let mapped = swarm.members.map { member in
             var boardMember = SwarmBoardMember()
             boardMember.name = member.name
             boardMember.role = member.role ?? ""
@@ -212,9 +219,14 @@ struct SwarmPage: Decodable, Sendable {
             boardMember.modelName = member.modelName ?? ""
             boardMember.status = member.status
             boardMember.statusText = member.statusText ?? ""
+            boardMember.displayStatusText = member.statusText ?? ""
             boardMember.conversationId = member.conversationId ?? ""
+            boardMember.terminated = member.status == "killed" || member.status == "stopped"
             return boardMember
         }
+        page.members = mapped
+        page.activeMembers = mapped.filter { !$0.terminated }
+        page.terminatedMembers = mapped.filter(\.terminated)
         return page
     }
 }
@@ -232,106 +244,13 @@ struct SwarmEarlierReply: Decodable, Sendable {
     let board: SwarmPage
 }
 
-enum SwarmAlertTone: Sendable {
-    case error
-    case warning
-}
-
-struct SwarmRosterEntry: Identifiable, Sendable {
-    let member: SwarmBoardMember
-    let alertTone: SwarmAlertTone?
-
-    var id: String { member.id }
-
-    var statusWord: String {
-        switch alertTone {
-        case .error: String(localized: "出错")
-        case .warning: String(localized: "额度用完")
-        case nil: member.statusLabel
-        }
-    }
-}
-
 enum SwarmFormatting {
-    static func alertTone(for kind: String) -> SwarmAlertTone? {
-        switch kind {
-        case "error": .error
-        case "quota": .warning
-        default: nil
-        }
-    }
-
-    static func roster(members: [SwarmBoardMember], alerts: [SwarmAlertView]) -> [SwarmRosterEntry] {
-        var kindsByMember: [String: Set<String>] = [:]
-        for alert in alerts {
-            kindsByMember[alert.member.lowercased(), default: []].insert(alert.kind)
-        }
-        return members.map { member in
-            let kinds = kindsByMember[member.name.lowercased()] ?? []
-            var tones = kinds.compactMap(alertTone(for:))
-            if let failure = member.failure {
-                tones.append(alertTone(for: failure.kind) ?? .error)
-            }
-            let tone: SwarmAlertTone? = tones.contains(.error) ? .error : tones.first
-            return SwarmRosterEntry(member: member, alertTone: tone)
-        }
-    }
-
-    static func resolveConversationId(alert: SwarmAlertView, members: [SwarmBoardMember]) -> String {
-        if !alert.conversationId.isEmpty { return alert.conversationId }
-        return members.first { $0.name.caseInsensitiveCompare(alert.member) == .orderedSame }?.conversationId ?? ""
-    }
-
-    static func visibleChannels(_ channels: [SwarmChannel]) -> [SwarmChannel] {
-        channels.filter { !$0.name.isEmpty && $0.name.caseInsensitiveCompare("main") != .orderedSame && !$0.archived }
-    }
-
     static func filterMessages(_ messages: [SwarmMessage], channel: String) -> [SwarmMessage] {
         guard !channel.isEmpty else { return messages }
         return messages.filter { msg in
             msg.channel.caseInsensitiveCompare(channel) == .orderedSame
                 || msg.channelMentions.contains { $0.caseInsensitiveCompare(channel) == .orderedSame }
         }
-    }
-
-    static func shortTime(_ raw: String) -> String {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        let chars = Array(trimmed)
-        if chars.count == 8, chars[2] == ":", chars[5] == ":" {
-            return String(chars[0..<5])
-        }
-        if chars.count >= 16, chars[4] == "-", chars[7] == "-", chars[13] == ":" {
-            let sep = chars[10]
-            if sep == " " || sep == "T" {
-                return String(chars[5..<10]) + " " + String(chars[11..<16])
-            }
-        }
-        return trimmed
-    }
-
-    static func subtitle(for board: SwarmPage) -> String {
-        if !board.loaded, board.members.isEmpty, !board.remoteUnsupported {
-            return String(localized: "正在读取…")
-        }
-        let entries = roster(members: board.members, alerts: board.alerts)
-        let ended = entries.filter(\.member.isTerminated)
-        let live = entries.filter { !$0.member.isTerminated }
-        let working = board.members.isEmpty
-            ? board.workingCount
-            : live.filter { $0.alertTone == nil && $0.member.status == "working" }.count
-        let waiting = live.filter { $0.alertTone == nil && $0.member.status == "waiting" }.count
-        let errored = live.filter { $0.alertTone == .error }.count
-        let outOfQuota = live.filter { $0.alertTone == .warning }.count
-        var parts: [String] = []
-        if working > 0 { parts.append(String(localized: "\(working) 工作中")) }
-        if waiting > 0 { parts.append(String(localized: "\(waiting) 等待")) }
-        if errored > 0 { parts.append(String(localized: "\(errored) 出错")) }
-        if outOfQuota > 0 { parts.append(String(localized: "\(outOfQuota) 额度用完")) }
-        if !ended.isEmpty { parts.append(String(localized: "\(ended.count) 已终止")) }
-        if !board.lastPostTime.isEmpty {
-            parts.append(String(localized: "最新消息 \(shortTime(board.lastPostTime))"))
-        }
-        return parts.joined(separator: " · ")
     }
 
     static func memberMetaLine(_ member: SwarmBoardMember) -> String {

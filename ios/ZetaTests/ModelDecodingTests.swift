@@ -256,38 +256,6 @@ struct ModelDecodingTests {
         #expect(parsed.files[0].harness == "agy")
         #expect(parsed.files[1].harness == nil)
     }
-
-    /// 协同工作板快照与翻页回包解码，含计划、频道、告警、成员跳转 ID 与 `#序号` 引用。
-    @Test func swarmPageAndEarlierDecoding() throws {
-        let json = #"""
-            {"watched":true,"loaded":true,"rev":3,"id":"sw-1","title":"协同发布","head":12,"omitted":5,"total":12,
-             "lastPostTime":"2026-12-05 21:53:10",
-             "plan":{"goal":{"title":"发布","line":"完成四端修复"},
-                     "tasks":{"ios-fix":"补齐 iOS 工作板","extra-task":"收尾"},
-                     "threads":[{"id":"t1","title":"客户端","goal":"同步体验","tasks":["ios-fix"]}]},
-             "channels":[{"name":"main"},{"name":"ios","topic":"iOS 同步"}],
-             "alerts":[{"id":"a1","kind":"error","member":"ios-fix","text":"ios-fix 出错"}],
-             "members":[{"name":"ios-fix","status":"working","statusText":"工作中","modelName":"Pro",
-                         "conversationId":"conv-1","steps":4,"posts":2,"unread":1}],
-             "messages":[{"seq":12,"agent":"ios-fix","text":"参考 #6","time":"21:53:10",
-                          "channel":"ios","mentions":["coordinator"],"seqRefs":[6]}]}
-            """#
-        let page = try JSONDecoder().decode(SwarmPage.self, from: Data(json.utf8))
-        #expect(page.watched && page.loaded && page.omitted == 5)
-        #expect(page.plan?.sections.count == 2)
-        #expect(SwarmFormatting.visibleChannels(page.channels).map(\.name) == ["ios"])
-        #expect(SwarmFormatting.resolveConversationId(alert: page.alerts[0], members: page.members) == "conv-1")
-        #expect(page.messages[0].recipientsText == "@coordinator")
-        #expect(page.messages[0].seqRefs == [6])
-
-        let earlierJSON = #"""
-            {"messages":[],"omitted":0,"total":12,"located":true,"found":true,
-             "locateSeq":6,"locateIndex":0,"board":\#(json)}
-            """#
-        let earlier = try JSONDecoder().decode(SwarmEarlierReply.self, from: Data(earlierJSON.utf8))
-        #expect(earlier.located && earlier.found && earlier.locateSeq == 6 && earlier.locateIndex == 0)
-        #expect(earlier.board.id == "sw-1")
-    }
 }
 
 @Suite struct CodexModelDecodingTests {

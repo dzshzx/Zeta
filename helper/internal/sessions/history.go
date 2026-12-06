@@ -3,13 +3,61 @@ package sessions
 import (
 	"encoding/json"
 	"errors"
+	"os"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
+
+// FileVersionOf 在主机文件系统上读取 path 的修改时刻与大小版本串；读不到或非常规文件时返回空串。
+func FileVersionOf(path string) string {
+	fi, err := os.Stat(path)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	return sessionproto.FormatFileVersion(fi.ModTime().UnixNano(), fi.Size())
+}
+
+// collectMessageImageVersions 从一组 assistant 消息的文本块中拆出本地图片路径并一次性 Stat 采集版本。
+func collectMessageImageVersions(cwd, home string, texts []string) map[string]string {
+	versions := map[string]string{}
+	seen := map[string]bool{}
+	for _, text := range texts {
+		parsed := sessionproto.SplitMarkdownImages(text, cwd, home)
+		if parsed == nil {
+			continue
+		}
+		for _, p := range parsed.FilePaths() {
+			if seen[p] {
+				continue
+			}
+			seen[p] = true
+			if v := FileVersionOf(p); v != "" {
+				versions[p] = v
+			}
+		}
+	}
+	return versions
+}
+
+func assistantTextsFromHistory(events []conv.HistoryEvent) []string {
+	var texts []string
+	for _, ev := range events {
+		if ev.Type != "assistant" || ev.Message == nil {
+			continue
+		}
+		for _, b := range ev.Message.Content.Blocks {
+			if b.Type == "text" && strings.Contains(b.Text, "![") {
+				texts = append(texts, b.Text)
+			}
+		}
+	}
+	return texts
+}
 
 var ErrReadArgs = errors.New("读会话记录的参数不对")
 
@@ -92,6 +140,7 @@ func ReadHistory(e *harness.Env, req conv.HistoryRequest) (conv.HistoryResult, e
 		}
 	}
 	res.Events = events
+	res.FileVersions = collectMessageImageVersions(req.Cwd, e.Home, assistantTextsFromHistory(events))
 	return res, nil
 }
 

@@ -7,6 +7,8 @@ struct ItemView: View {
     let item: Item
     /// 查找时命中的项铺一层底色。
     var highlighted = false
+    /// 子代理详情页传入所属子代理 ID，供回答内文件图片走中枢子代理删图回退。
+    var subagentID: String?
 
     var body: some View {
         content
@@ -24,9 +26,9 @@ struct ItemView: View {
         case .user:
             UserBubble(item: item)
         case .answer:
-            AnswerText(text: item.text)
+            AnswerView(item: item, subagentID: subagentID)
         case .thought:
-            AnswerText(text: item.text)
+            MarkdownView(text: item.text)
                 .font(.callout)
                 .foregroundStyle(.secondary)
         case .notice:
@@ -36,24 +38,52 @@ struct ItemView: View {
                     item.error == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(HierarchicalShapeStyle.secondary))
                 .textSelection(.enabled)
         case .work:
-            WorkView(steps: item.steps ?? [])
+            WorkView(steps: item.steps ?? [], subagentID: subagentID)
         case .unknown:
             EmptyView()
         }
     }
 }
 
-/// 回答的 Markdown；里面引用的图（单独一行的 ![…](…)）照桌面版的 LinkedImageLoader 取。
-struct AnswerText: View {
-    let text: String
+/// 回答正文与核心拆出的 Markdown 图片分组（去图后的正文 + 下方按空行分组的缩略图，点开看大图）。
+private struct AnswerView: View {
+    let item: Item
+    var subagentID: String?
 
     var body: some View {
-        MarkdownView(text: text) { alt, url in
-            AnyView(
-                VStack(alignment: .leading, spacing: 2) {
-                    ChatImageView(image: ChatImage(linked: url))
-                    if !alt.isEmpty { Text(alt).font(.caption).foregroundStyle(.secondary) }
-                })
+        let bodyText = item.displayText
+        let groups = (item.answerImages?.groups ?? []).filter { !$0.isEmpty }
+        VStack(alignment: .leading, spacing: 8) {
+            if !bodyText.isEmpty {
+                MarkdownView(text: bodyText)
+            }
+            if !groups.isEmpty {
+                AnswerImageGroups(groups: groups, subagentID: subagentID)
+            }
+        }
+    }
+}
+
+private struct AnswerImageGroups: View {
+    let groups: [[ChatImage]]
+    var subagentID: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                if group.count == 1, let single = group.first {
+                    ChatImageView(image: single, maxHeight: 240, subagentID: subagentID)
+                } else {
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(group.enumerated()), id: \.offset) { _, image in
+                                ChatImageView(image: image, maxHeight: 160, subagentID: subagentID)
+                            }
+                        }
+                    }
+                    .scrollIndicators(.hidden)
+                }
+            }
         }
     }
 }

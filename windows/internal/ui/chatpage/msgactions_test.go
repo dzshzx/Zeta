@@ -472,7 +472,7 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 		return `C:\Users\me\Pictures\` + name, nil
 	}
 	f.push(`"cwd":"/home/box/web"`)
-	f.pushItems(`[{"kind":"answer","id":"a","text":"样图出来了：\n\n![区域汇总样图](/tmp/p/page-0.png)\n\n![蚌马区域样图](out/page-4.png)"}]`)
+	f.pushItems(`[{"kind":"answer","id":"a","text":"样图出来了：\n\n![区域汇总样图](/tmp/p/page-0.png)\n\n![蚌马区域样图](out/page-4.png)","answer_images":{"text":"样图出来了：","groups":[[{"kind":"file","path":"/tmp/p/page-0.png"},{"kind":"file","path":"/home/box/web/out/page-4.png"}]]}}]`)
 	waitFor(t, f, func() bool {
 		n := 0
 		for _, a := range f.tt.AccessAll() {

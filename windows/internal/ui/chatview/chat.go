@@ -59,14 +59,9 @@ type Chat struct {
 	// AutoLoadRemote：为真时回答里的网络图直接取，不先显示「加载图片」等用户点（设置「常规」里的「自动加载网络图片」）。
 	// 每帧问一次，改了设置马上跟着变；没给时等用户点。
 	AutoLoadRemote func() bool
-	// LoadMarkdownImage 取回答的 Markdown 里写的图片（answerimages.go 从正文里取出来的）：url 是主机上的路径（绝对路径，
-	// 或 ~ 开头）或 http、https 的网址，返回图片文件的内容。在单独的 goroutine 里调，同一个地址只调一次。
-	// 没给时这些图显示为取不到。显示前设好，之后不再换。
+	// LoadMarkdownImage 取回答的 Markdown 里写的图片（核心拆解进 AnswerImages 的 file 路径或 remote 网址）：
+	// 返回图片文件的内容。在单独的 goroutine 里调，同一缓存键只调一次。没给时这些图显示为取不到。
 	LoadMarkdownImage func(url string) ([]byte, error)
-	// Cwd 是对话的工作目录：回答里图片的相对路径按它解析。为空时相对路径的图留在正文里。
-	Cwd string
-	// Home 是对话所在主机的家目录：回答里 ~ 开头的图片读不到时，按它找 Read 读那个文件的那一步（readImage）。
-	Home string
 	// Earlier 是更早记录的情况。
 	Earlier Earlier
 	// Top 是列表顶上被浮着的东西（标题栏）盖住的高度：内容从它下面开始排，往上翻时从它底下滚过去。
@@ -113,8 +108,6 @@ type Chat struct {
 	viewport ui.Rect
 	// hidden 是看大图正从它放大出来、缩回到它的那张图（按缓存键，看大图每帧交代，只管下一帧）：聊天里的这张这时不画。
 	hidden, hiding string
-	// parts 是各段回答拆出的正文和图（按条目 id），原文或工作目录变了时重拆。
-	parts map[string]*answerParts
 	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
 	marks  map[string]*widget.MarkdownCache
 	paging paging
@@ -133,7 +126,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, parts: map[string]*answerParts{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, marks: map[string]*widget.MarkdownCache{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -157,22 +150,6 @@ func New() *Chat {
 	return ch
 }
 
-// answerParts 是回答 it 拆出的正文和图（splitAnswerImages），原文和工作目录没变时用上次拆的。
-func (ch *Chat) answerParts(it items.Item) *answerParts {
-	if p := ch.parts[it.ID]; p != nil && p.src == it.Text && p.cwd == ch.Cwd {
-		return p
-	}
-	p := splitAnswerImages(it.Text, ch.Cwd)
-	ch.parts[it.ID] = &p
-	return &p
-}
-
-// shownAnswer 是回答 it 照常排版的那部分：拿掉了取出来直接显示的图。
-func (ch *Chat) shownAnswer(it items.Item) items.Item {
-	it.Text = ch.answerParts(it).text
-	return it
-}
-
 // Items 返回现在显示的条目。
 func (ch *Chat) Items() []items.Item { return ch.items }
 
@@ -183,7 +160,6 @@ func (ch *Chat) SetItems(list []items.Item) {
 	ch.find.dirty = true
 	clear(ch.changes)
 	clear(ch.details)
-	clear(ch.parts)
 	clear(ch.marks)
 }
 
@@ -218,9 +194,8 @@ func (ch *Chat) Append(at int, ap items.Append) error {
 	return nil
 }
 
-// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，回答拆出的图，用户消息的着色），下次显示时照新内容重算。
+// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，用户消息的着色），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
-	delete(ch.parts, it.ID)
 	delete(ch.marks, it.ID)
 	for _, s := range it.Steps {
 		delete(ch.changes, s.ID)

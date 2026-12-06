@@ -30,9 +30,7 @@ struct SwarmFeedSections: View {
         return names
     }
 
-    private var channels: [SwarmChannel] {
-        SwarmFormatting.visibleChannels(board.channels)
-    }
+    private var channels: [SwarmChannel] { board.visibleChannels }
 
     var body: some View {
         filterSection
@@ -153,8 +151,9 @@ private struct SwarmPostRow: View {
                         .background(.quaternary, in: Capsule())
                 }
                 Spacer(minLength: 4)
-                if !msg.time.isEmpty {
-                    Text(SwarmFormatting.shortTime(msg.time))
+                let displayTime = msg.shortTime.isEmpty ? msg.time : msg.shortTime
+                if !displayTime.isEmpty {
+                    Text(displayTime)
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -164,10 +163,19 @@ private struct SwarmPostRow: View {
                     .font(.caption)
                     .foregroundStyle(Color.accentColor)
             }
-            if !msg.text.isEmpty {
-                Text(msg.text)
+            if !msg.tokens.isEmpty || !msg.text.isEmpty {
+                Text(renderedBody)
                     .font(.callout)
                     .textSelection(.enabled)
+                    .environment(\.openURL, OpenURLAction { url in
+                        if url.scheme == "zeta-swarm-seq",
+                           let host = url.host(),
+                           let seq = Int(host) {
+                            onLocateSeq(seq)
+                            return .handled
+                        }
+                        return .systemAction
+                    })
             }
             if !msg.seqRefs.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -184,5 +192,31 @@ private struct SwarmPostRow: View {
         }
         .padding(.vertical, 4)
         .listRowBackground(highlighted ? Color.accentColor.opacity(0.12) : nil)
+    }
+
+    private var renderedBody: AttributedString {
+        guard !msg.tokens.isEmpty else { return AttributedString(msg.text) }
+        var result = AttributedString()
+        for token in msg.tokens {
+            var segment = AttributedString(token.text)
+            switch token.kind {
+            case "code":
+                segment.font = .callout.monospaced()
+                segment.backgroundColor = Color.secondary.opacity(0.14)
+            case "mention":
+                segment.foregroundColor = Color.accentColor
+                segment.font = .callout.weight(.medium)
+            case "seq_ref":
+                segment.foregroundColor = Color.accentColor
+                segment.font = .callout.monospacedDigit().weight(.medium)
+                if token.seq > 0, let url = URL(string: "zeta-swarm-seq://\(token.seq)") {
+                    segment.link = url
+                }
+            default:
+                break
+            }
+            result.append(segment)
+        }
+        return result
     }
 }

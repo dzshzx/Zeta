@@ -153,14 +153,14 @@ class ChatFindTest {
                 answer,
                 AnswerItem("a2", "还在写 findme", streaming = true),
             )
-        val first = segments.of(items) { it }
+        val first = segments.of(items)
         assertEquals(listOf("u1", "a1"), first.map { it.itemId })
         assertEquals("粗体 findme 段落", first[1].text)
         assertNull(staticMarkdownDocumentCache.get(answer.text, TestInlineStyle))
         // 再算一遍：同一段回答拿的是记下的那份
-        assertSame(first[1], segments.of(items) { it }[1])
+        assertSame(first[1], segments.of(items)[1])
         // 改了的（编辑后同一项换了内容）重算
         val edited = listOf(items[0], answer.copy(text = "换了 findme"))
-        assertEquals("换了 findme", segments.of(edited) { it }[1].text)
+        assertEquals("换了 findme", segments.of(edited)[1].text)
     }
 }

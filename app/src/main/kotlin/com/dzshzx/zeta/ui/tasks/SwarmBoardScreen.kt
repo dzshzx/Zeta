@@ -340,7 +340,7 @@ private fun LazyListScope.swarmPageItems(
     onOpenMember: (String) -> Unit,
     onOpenConversation: () -> Unit,
 ) {
-    val subtitle = swarmSubtitle(board)
+    val subtitle = board.subtitle
     if (subtitle.isNotEmpty()) {
         item(key = "swarm-subtitle") { FooterHint(subtitle) }
     }
@@ -396,7 +396,7 @@ private fun LazyListScope.swarmPageItems(
 
 private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
     var count = 2 // tabs + filters
-    if (swarmSubtitle(board).isNotEmpty()) count++
+    if (board.subtitle.isNotEmpty()) count++
     if (board.readError.isNotBlank()) count++
     if (!statusHint.isNullOrBlank()) count++
     if (board.omitted > 0) count++

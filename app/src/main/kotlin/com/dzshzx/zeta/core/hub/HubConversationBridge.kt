@@ -204,6 +204,16 @@ interface ConversationHubBridge {
 
     fun handOver(conversation: Conversation)
 
+    /** 查询对话当前绑定的中枢 `conv_id`（尚未绑定时为 null）。 */
+    fun convIdOf(conversation: Conversation): String? = null
+
+    /** 经中枢 `image` RPC 按 `kind="file"` 取图（文件缺失时由中枢自动回退主对话或 [subagentId] 子代理的 ReadFrom 工具图）。 */
+    fun fetchFileImage(
+        convId: String? = null,
+        path: String,
+        subagentId: String = "",
+    ): JsonObject? = null
+
     fun readArtifact(conversation: Conversation, name: String): ArtifactContent?
 
     fun mcpStatus(conversation: Conversation): List<McpServer> = emptyList()
@@ -349,8 +359,23 @@ class HubConversationBridge(
     }
 
     /** 供测试/调用方查询某个对话当前绑定的中枢 `conv_id`。 */
-    fun convIdOf(conversation: Conversation): String? =
+    override fun convIdOf(conversation: Conversation): String? =
         synchronized(mapLock) { idByConv[conversation] }
+
+    override fun fetchFileImage(
+        convId: String?,
+        path: String,
+        subagentId: String,
+    ): JsonObject? {
+        val client = ensureReadyClient() ?: return null
+        val params = buildJsonObject {
+            put("kind", "file")
+            put("path", path)
+            if (subagentId.isNotEmpty()) put("subagent_id", subagentId)
+        }
+            .onConv(convId?.takeIf { it.isNotEmpty() })
+        return runCatching { client.call("image", params) as? JsonObject }.getOrNull()
+    }
 
     override fun openSession(
         conversation: Conversation,

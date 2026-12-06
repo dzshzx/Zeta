@@ -1,0 +1,127 @@
+package chat
+
+import (
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/locales"
+)
+
+// HandoffCard 是「别处运行」接管卡片与结束确认框的本地化展示结构，由中枢按 occupant、接管状态、
+// 失败原因、工具清单与界面语言统一算出，三端直接展示不再各自拼装文案。
+type HandoffCard struct {
+	Title      string `json:"title"`
+	Summary    string `json:"summary"`
+	Button     string `json:"button"`
+	Enabled    bool   `json:"enabled"`
+	Place      string `json:"place,omitempty"`
+	EndSummary string `json:"end_summary,omitempty"`
+}
+
+// BuildHandoffCard 按占用状态 o（还没查到时为 nil）、接管进行中 handing、上次没接过来的原因 problem、
+// 该设备的工具描述 harnesses 与界面语言 locale 算出「别处运行」卡片与结束确认说明。
+func BuildHandoffCard(o *sessionproto.Occupancy, handing bool, problem string, harnesses []sessionproto.HarnessInfo, locale string) HandoffCard {
+	msgs := locales.In(locale)
+	title := msgs.HandoffTitle()
+	var place, summary string
+	if o == nil {
+		summary = msgs.HandoffQuerying()
+	} else {
+		if place = OccupantPlace(*o, harnesses, locale); place != "" {
+			title = locales.SpaceWide(msgs.HandoffTitleAt(place))
+		}
+		summary = occupantSummary(msgs, o.App, derefStr(o.Status), derefStr(o.WaitingFor))
+	}
+	if problem != "" {
+		summary = problem
+	}
+	endPlace := place
+	if endPlace == "" {
+		endPlace = msgs.HandoffPlaceElsewhere()
+	}
+	endSummary := locales.SpaceWide(msgs.HandoffEndExternal(endPlace))
+
+	button := msgs.HandoffWaitIdle()
+	enabled := false
+	switch {
+	case handing:
+		button = msgs.HandoffTaking()
+	case o == nil || o.HandsOver:
+		button = msgs.HandoffTakeOver()
+		enabled = o != nil
+	}
+	return HandoffCard{
+		Title:      title,
+		Summary:    summary,
+		Button:     button,
+		Enabled:    enabled,
+		Place:      place,
+		EndSummary: endSummary,
+	}
+}
+
+// OccupantPlace 是占着会话的进程在哪，接在「对话正在」后面：
+// 本机的是「本机终端中」「本机的 Zeta 测试版中」，有设备名的是「work-pc 的终端中」，
+// 不知道设备时只说应用（「终端中」）；VS Code、Claude 桌面版同样。占着的是某工具自己的应用（AppAgy 或 app == harness）时，
+// 说 harnesses 里对应工具的命令行名；说不出是什么应用时返回空串，由调用方说「别处」。
+func OccupantPlace(o sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
+	msgs := locales.In(locale)
+	var what string
+	switch o.App {
+	case sessionproto.AppTerminal:
+		what = msgs.HandoffAppTerminal()
+	case sessionproto.AppZeta:
+		what = "Zeta"
+	case sessionproto.AppZetaDev:
+		what = msgs.HandoffAppZetaDev()
+	case "claude-vscode":
+		what = "VS Code"
+	case "claude-desktop":
+		what = msgs.HandoffAppClaudeDesktop()
+	default:
+		// 占着的是工具自己的应用（如 agy / codex）时，用该工具描述里的命令行名；
+		// 空的 harness FindHarness 会当成默认工具，这里必须非空才查。
+		if o.App == "" || o.Harness == "" || (o.App != sessionproto.AppAgy && o.App != o.Harness) {
+			return ""
+		}
+		info, ok := sessionproto.FindHarness(harnesses, o.Harness)
+		if !ok {
+			return ""
+		}
+		what = info.Names.CLI
+	}
+	switch {
+	case o.Local && o.App == sessionproto.AppTerminal:
+		return msgs.HandoffPlaceLocalTerminal()
+	case o.Local:
+		return locales.SpaceWide(msgs.HandoffPlaceLocal(what))
+	case o.Device != "":
+		return locales.SpaceWide(msgs.HandoffPlaceDevice(o.Device, what))
+	}
+	return locales.SpaceWide(msgs.HandoffPlaceApp(what))
+}
+
+func occupantSummary(msgs locales.Messages, app, status, waitingFor string) string {
+	switch status {
+	case sessionproto.StatusIdle:
+		if app == sessionproto.AppZeta || app == sessionproto.AppZetaDev {
+			return msgs.HandoffIdle(msgs.HandoffEffectZeta())
+		}
+		return msgs.HandoffIdle(msgs.HandoffEffectOther())
+	case sessionproto.StatusWaiting:
+		if waitingFor != "" {
+			return msgs.HandoffWaitingFor(waitingFor)
+		}
+		return msgs.HandoffWaiting()
+	case sessionproto.StatusUnknown:
+		return msgs.HandoffUnknown()
+	case sessionproto.StatusShell:
+		return msgs.HandoffShell()
+	}
+	return msgs.HandoffBusy()
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

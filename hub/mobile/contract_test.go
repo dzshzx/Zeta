@@ -346,7 +346,7 @@ func TestSwarmContractCompatibility(t *testing.T) {
 
 	// SwarmPage 与 SwarmEarlierReply 严格往返校验。
 	reply := SwarmEarlierReply{
-		Messages:    []coreapi.SwarmMessage{{Seq: 1, Agent: "coordinator", Text: "hi"}},
+		Messages:    []chat.SwarmBoardMessage{{SwarmMessage: coreapi.SwarmMessage{Seq: 1, Agent: "coordinator", Text: "hi"}, Tokens: []chat.SwarmTextToken{{Kind: chat.SwarmTokenPlain, Text: "hi"}}}},
 		Omitted:     0,
 		Total:       1,
 		BoardEpoch:  1,
@@ -355,17 +355,21 @@ func TestSwarmContractCompatibility(t *testing.T) {
 		LocateSeq:   1,
 		LocateIndex: 0,
 		Board: SwarmPage{
-			Watched:  true,
-			Loaded:   true,
-			Rev:      2,
-			ID:       "sw-1",
-			Title:    "发布",
-			Head:     1,
-			Total:    1,
-			Channels: []coreapi.SwarmChannel{},
-			Alerts:   []SwarmAlertView{{SwarmAlert: coreapi.SwarmAlert{ID: "a1", Kind: "stuck", Member: "w1"}, Text: "w1 stuck"}},
-			Members:  []SwarmMemberView{{SwarmBoardMember: coreapi.SwarmBoardMember{Name: "w1", Status: "working"}, StatusText: "Working", RoleText: "Worker"}},
-			Messages: []coreapi.SwarmMessage{{Seq: 1, Agent: "coordinator", Text: "hi"}},
+			Watched:           true,
+			Loaded:            true,
+			Rev:               2,
+			ID:                "sw-1",
+			Title:             "发布",
+			Subtitle:          "1 working",
+			Head:              1,
+			Total:             1,
+			Channels:          []coreapi.SwarmChannel{},
+			VisibleChannels:   []coreapi.SwarmChannel{},
+			Alerts:            []SwarmAlertView{{SwarmAlert: coreapi.SwarmAlert{ID: "a1", Kind: "stuck", Member: "w1"}, Text: "w1 stuck"}},
+			Members:           []SwarmMemberView{{SwarmBoardMember: coreapi.SwarmBoardMember{Name: "w1", Status: "working"}, StatusText: "Working", DisplayStatusText: "Working", RoleText: "Worker"}},
+			ActiveMembers:     []SwarmMemberView{{SwarmBoardMember: coreapi.SwarmBoardMember{Name: "w1", Status: "working"}, StatusText: "Working", DisplayStatusText: "Working", RoleText: "Worker"}},
+			TerminatedMembers: []SwarmMemberView{},
+			Messages:          []chat.SwarmBoardMessage{{SwarmMessage: coreapi.SwarmMessage{Seq: 1, Agent: "coordinator", Text: "hi"}, Tokens: []chat.SwarmTextToken{{Kind: chat.SwarmTokenPlain, Text: "hi"}}}},
 		},
 	}
 	encoded, err := json.Marshal(reply)

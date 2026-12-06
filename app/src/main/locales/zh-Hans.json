@@ -18,11 +18,11 @@
   },
   "chatEndSummaryAt": "该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。",
   "@chatEndSummaryAt": {
-    "description": "结束确认框的说明：会话正在别处运行。place 是 chatPlace* 那几句说的在哪，或 chatPlaceElsewhere。",
+    "description": "结束确认框的说明：会话正在别处运行（中枢未下发 end_summary 时的缺省文案，如侧栏未打开的外部会话）。",
     "placeholders": {
       "place": {
         "type": "String",
-        "example": "work-pc 的终端里"
+        "example": "别处"
       }
     }
   },
@@ -36,117 +36,7 @@
   },
   "chatPlaceElsewhere": "别处",
   "@chatPlaceElsewhere": {
-    "description": "占着会话的进程在哪说不出时，接在「它正在」「会话正在」后面。"
-  },
-  "chatPlaceLocalTerminal": "本机终端里",
-  "@chatPlaceLocalTerminal": {
-    "description": "占着会话的进程在哪：本机的终端。接在「它正在」「会话正在」后面。"
-  },
-  "chatPlaceLocalApp": "本机的{app}里",
-  "@chatPlaceLocalApp": {
-    "description": "占着会话的进程在哪：本机的某个应用（Zeta、VS Code 等）。中文和英文字母相接处会自动加空格。",
-    "placeholders": {
-      "app": {
-        "type": "String",
-        "example": "Zeta 测试版"
-      }
-    }
-  },
-  "chatPlaceDeviceApp": "{device}的{app}里",
-  "@chatPlaceDeviceApp": {
-    "description": "占着会话的进程在哪：某台设备上的某个应用。中文和英文字母相接处会自动加空格。",
-    "placeholders": {
-      "device": {
-        "type": "String",
-        "example": "work-pc"
-      },
-      "app": {
-        "type": "String",
-        "example": "终端"
-      }
-    }
-  },
-  "chatPlaceApp": "{app}里",
-  "@chatPlaceApp": {
-    "description": "占着会话的进程在哪：只知道是哪个应用。中文和英文字母相接处会自动加空格。",
-    "placeholders": {
-      "app": {
-        "type": "String",
-        "example": "VS Code"
-      }
-    }
-  },
-  "chatAppTerminal": "终端",
-  "@chatAppTerminal": {
-    "description": "占着会话的应用：终端里的 Claude Code。放进 chatPlace* 的 app。"
-  },
-  "chatAppZetaDev": "Zeta 测试版",
-  "@chatAppZetaDev": {
-    "description": "占着会话的应用：Zeta 测试版。放进 chatPlace* 的 app。"
-  },
-  "chatAppClaudeDesktop": "Claude 桌面版",
-  "@chatAppClaudeDesktop": {
-    "description": "占着会话的应用：Claude 桌面应用。放进 chatPlace* 的 app。"
-  },
-  "chatSessionRunningAt": "对话正在{place}运行",
-  "@chatSessionRunningAt": {
-    "description": "「别处运行」卡片的标题。place 是 chatPlace* 那几句或 chatPlaceElsewhere。",
-    "placeholders": {
-      "place": {
-        "type": "String",
-        "example": "work-pc 的终端里"
-      }
-    }
-  },
-  "chatOccupantChecking": "正在读取对方的状态…",
-  "@chatOccupantChecking": {
-    "description": "「别处运行」卡片的说明：还没查到那边的样子。"
-  },
-  "chatOccupantIdleZeta": "当前空闲。接管后对方那边停下，对话在这里继续。",
-  "@chatOccupantIdleZeta": {
-    "description": "「别处运行」卡片的说明：占着的是另一个 Zeta，闲着。"
-  },
-  "chatOccupantIdleOther": "当前空闲。接管后对方进程退出，对话在 Zeta 继续。",
-  "@chatOccupantIdleOther": {
-    "description": "「别处运行」卡片的说明：占着的是终端等，闲着。"
-  },
-  "chatOccupantWaiting": "正在等待确认。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
-  "@chatOccupantWaiting": {
-    "description": "「别处运行」卡片的说明：那边在等确认，不知道等的是什么。"
-  },
-  "chatOccupantWaitingFor": "正在等待确认：{what}。接管后该确认将失效，需要让 Zeta 重新执行这一步。",
-  "@chatOccupantWaitingFor": {
-    "description": "「别处运行」卡片的说明：那边在等确认。what 是核心给的在等什么（原样）。",
-    "placeholders": {
-      "what": {
-        "type": "String",
-        "example": "Bash"
-      }
-    }
-  },
-  "chatOccupantUnknown": "无法判断是否空闲。接管会使对方进程退出，进行中的操作将被中断。",
-  "@chatOccupantUnknown": {
-    "description": "「别处运行」卡片的说明：看不出那边闲不闲。"
-  },
-  "chatOccupantShell": "正在执行 ! 命令，完成后即可接管。",
-  "@chatOccupantShell": {
-    "description": "「别处运行」卡片的说明：那边在执行 ! 开头的 shell 命令。"
-  },
-  "chatOccupantAnswering": "正在回答，本轮结束后可以接管。",
-  "@chatOccupantAnswering": {
-    "description": "「别处运行」卡片的说明：那边正在回答。"
-  },
-  "chatTakingOver": "正在接管…",
-  "@chatTakingOver": {
-    "description": "「别处运行」卡片的按钮：正在接管。"
-  },
-  "chatTakeOver": "接管对话",
-  "@chatTakeOver": {
-    "description": "「别处运行」卡片的按钮：把会话接到这里。"
-  },
-  "chatWaitIdle": "等待对方空闲",
-  "@chatWaitIdle": {
-    "description": "「别处运行」卡片的按钮（不可点）：那边忙着，等它空闲。"
+    "description": "占着会话的进程在哪说不出时，接在「该对话正在」后面。"
   },
   "chatHistory": "历史对话",
   "@chatHistory": {
@@ -12690,60 +12580,6 @@
       }
     }
   },
-  "swarmSummaryWorking": "{count} 工作中",
-  "@swarmSummaryWorking": {
-    "description": "协同工作板顶部副摘要里的工作中成员数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmSummaryWaiting": "{count} 等待",
-  "@swarmSummaryWaiting": {
-    "description": "协同工作板顶部副摘要里的等待成员数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmSummaryErrored": "{count} 出错",
-  "@swarmSummaryErrored": {
-    "description": "协同工作板顶部副摘要里有出错告警的成员数（名册里状态词是「出错」的那些）。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmSummaryOutOfQuota": "{count} 额度用完",
-  "@swarmSummaryOutOfQuota": {
-    "description": "协同工作板顶部副摘要里额度用完的成员数（名册里状态词是「额度用完」的那些）。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmSummaryTerminated": "{count} 已终止",
-  "@swarmSummaryTerminated": {
-    "description": "协同工作板顶部副摘要里的已终止成员数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "swarmSummaryLastPost": "最新消息 {time}",
-  "@swarmSummaryLastPost": {
-    "description": "协同工作板顶部副摘要里的最新发帖时间。",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      }
-    }
-  },
   "swarmLoading": "正在读取协同工作板…",
   "@swarmLoading": {
     "description": "首次进入协同工作板、等待首份快照时的提示。"
@@ -12790,14 +12626,6 @@
         "type": "int"
       }
     }
-  },
-  "swarmMemberErrored": "出错",
-  "@swarmMemberErrored": {
-    "description": "协同工作板成员行尾和任务进度行尾的状态词：成员身上有出错告警（最后一步执行出错）时，代替「等待」之类的状态。"
-  },
-  "swarmMemberOutOfQuota": "额度用完",
-  "@swarmMemberOutOfQuota": {
-    "description": "协同工作板成员行尾和任务进度行尾的状态词：成员身上有额度告警时，代替「等待」之类的状态。"
   },
   "swarmTerminatedGroup": "已终止成员 ({count})",
   "@swarmTerminatedGroup": {

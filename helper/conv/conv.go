@@ -49,11 +49,12 @@ type Conversation struct {
 	session string
 	file    string // 会话记录，载入历史用
 
-	r          *transcript.Reducer
-	published  publishedItems
-	lastState  map[string]json.RawMessage
-	dirty      bool
-	flushTimer *time.Timer
+	r            *transcript.Reducer
+	published    publishedItems
+	answerImages map[*transcript.Item]answerImageStamp
+	lastState    map[string]json.RawMessage
+	dirty        bool
+	flushTimer   *time.Timer
 
 	busy               bool
 	status             locales.Msg             // 等待指示旁的一句（正在压缩、正在重试），没有时 Key 为空；推送见 stateFields
@@ -230,10 +231,15 @@ func (c *Conversation) initObservers() {
 		},
 	})
 	c.subagents = newSubagentObserver(subagentHost{
-		do:     c.do,
-		now:    c.deps.now,
-		send:   c.send,
-		reader: func() func(SubagentRequest) (SubagentResult, error) { return c.deps.Store.Subagent },
+		do:          c.do,
+		bgAdd:       c.bg.Add,
+		bgDone:      c.bg.Done,
+		now:         c.deps.now,
+		send:        c.send,
+		cwd:         func() string { return c.cwd },
+		home:        c.deps.Store.Home,
+		fileVersion: c.deps.Store.FileVersion,
+		reader:      func() func(SubagentRequest) (SubagentResult, error) { return c.deps.Store.Subagent },
 		sessions: func() []string {
 			var out []string
 			for _, s := range []string{c.session, c.forkSource} {
@@ -382,6 +388,7 @@ func (c *Conversation) flush() {
 	}
 	c.dirty = false
 	c.syncHostMeta()
+	c.syncAnswerImages()
 	c.markRounds()
 	c.reportActivity()
 	if fields := c.stateDelta(); len(fields) > 0 {

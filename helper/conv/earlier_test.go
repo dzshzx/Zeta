@@ -35,7 +35,7 @@ func TestEarlierPage(t *testing.T) {
 	h.call(1, "conv.earlier", map[string]any{"conv": "a"})
 	h.settle(c)
 
-	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 12, Anchor: "u1"}
+	wantReq := HistoryRequest{File: "/f.jsonl", Cwd: "/w", Paging: true, End: 12, Anchor: "u1"}
 	if got := h.historyReqs[1]; got != wantReq {
 		t.Fatalf("要页的请求：%+v，应为 %+v", got, wantReq)
 	}
@@ -78,7 +78,7 @@ func TestEarlierStaleAndRest(t *testing.T) {
 		t.Fatalf("记录在别处改过：%v", err)
 	}
 	h.settle(c)
-	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 5, Anchor: "u1", Rest: true}
+	wantReq := HistoryRequest{File: "/f.jsonl", Cwd: "/w", Paging: true, End: 5, Anchor: "u1", Rest: true}
 	if got := h.historyReqs[1]; got != wantReq {
 		t.Fatalf("要剩下全部的请求：%+v，应为 %+v", got, wantReq)
 	}
@@ -146,7 +146,7 @@ func TestEarlierWaitsForRewind(t *testing.T) {
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:早的问题", "user:一", "answer:回答一"}) {
 		t.Fatalf("条目：%v", got)
 	}
-	wantReq := HistoryRequest{File: "/f.jsonl", Paging: true, End: 4, Anchor: "u1"}
+	wantReq := HistoryRequest{File: "/f.jsonl", Cwd: "/w", Paging: true, End: 4, Anchor: "u1"}
 	if got := h.historyReqs[len(h.historyReqs)-1]; got != wantReq {
 		t.Fatalf("要页的请求：%+v，应为 %+v", got, wantReq)
 	}

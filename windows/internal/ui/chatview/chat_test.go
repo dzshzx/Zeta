@@ -573,19 +573,26 @@ func TestPictureFileShownOnlyAsItsThumbnail(t *testing.T) {
 	}
 }
 
-// 回答里的链接交给调用方打开；Markdown 里的图经调用方给的函数取，相对路径按工作目录解析。
+// 回答里的链接交给调用方打开；Markdown 里的图（核心拆解在 AnswerImages 里）经调用方给的函数取。
 func TestAnswerLinksAndImages(t *testing.T) {
 	shot := testPNG(t, 120, 80)
 	var opened []string
 	asked := make(chan string, 4)
 	ch := New()
-	ch.Cwd = "/w"
 	ch.OpenLink = func(url string) { opened = append(opened, url) }
 	ch.LoadMarkdownImage = func(url string) ([]byte, error) {
 		asked <- url
 		return shot, nil
 	}
-	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a", Text: "看 [文档](https://example.com/doc)。\n\n![架构图](diagram.png)"}})
+	ch.SetItems([]items.Item{{
+		Kind: items.Answer,
+		ID:   "a",
+		Text: "看 [文档](https://example.com/doc)。\n\n![架构图](diagram.png)",
+		AnswerImages: &items.AnswerImages{
+			Text:   "看 [文档](https://example.com/doc)。",
+			Groups: [][]items.Image{{{Kind: items.File, Path: "/w/diagram.png"}}},
+		},
+	}})
 	tt := newTester(ch, 700, 600, false)
 	mustClick(t, tt, "文档")
 	if !slices.Equal(opened, []string{"https://example.com/doc"}) {

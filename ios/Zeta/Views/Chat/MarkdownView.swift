@@ -1,22 +1,16 @@
 import SwiftUI
 
-/// 块级 Markdown：自己把块拆出来（标题、列表与任务列表、引用、表格、代码块、公式、分隔线、段落、图片），
+/// 块级 Markdown：自己把块拆出来（标题、列表与任务列表、引用、表格、代码块、公式、分隔线、段落），
 /// 行内的样式交给 AttributedString(markdown:)。每块是一个 Equatable 的视图，流式输出时只有内容变了的那块（一般是最后一块）重排。
 /// 公式照核心排（MathView）：先经 math.source 认出哪些 $ 是公式，块公式（$$…$$、\[…\]、math 代码块）居中，行内的 \( \) 跟着文字折行。
 struct MarkdownView: View {
     let text: String
-    /// 回答里用 Markdown 引用的图怎么画（聊天页给，别处不给时只显示替代文字）。
-    var image: ((String, String) -> AnyView)?
 
     var body: some View {
         let blocks = MarkdownBlock.parse(MathStore.shared.source(text))
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-                if case .image(let alt, let url) = block {
-                    if let image { image(alt, url) } else { Text(alt).foregroundStyle(.secondary) }
-                } else {
-                    BlockView(block: block).equatable()
-                }
+                BlockView(block: block).equatable()
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -44,7 +38,6 @@ enum MarkdownBlock: Equatable {
     case math(String)
     case table(header: [String], rows: [[String]])
     case rule
-    case image(alt: String, url: String)
 
     struct ListItem: Equatable {
         let depth: Int
@@ -92,10 +85,6 @@ enum MarkdownBlock: Equatable {
                     list()
                 } else if trimmed.hasPrefix("|"), pos + 1 < lines.count, Self.isDivider(lines[pos + 1]) {
                     table()
-                } else if let image = Self.image(trimmed) {
-                    flush()
-                    out.append(image)
-                    pos += 1
                 } else {
                     paragraph.append(line)
                     pos += 1
@@ -255,15 +244,6 @@ enum MarkdownBlock: Equatable {
             if trimmed.hasSuffix("|") { trimmed.removeLast() }
             return trimmed.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
         }
-
-        /// 单独一行的图 ![替代文字](地址)。
-        static func image(_ line: String) -> MarkdownBlock? {
-            guard line.hasPrefix("!["), line.hasSuffix(")"), let mid = line.range(of: "](") else { return nil }
-            let alt = String(line[line.index(line.startIndex, offsetBy: 2)..<mid.lowerBound])
-            let url = String(line[mid.upperBound..<line.index(before: line.endIndex)])
-                .components(separatedBy: " ").first ?? ""
-            return url.isEmpty ? nil : .image(alt: alt, url: url)
-        }
     }
 
     /// 行内的样式（粗体、斜体、行内代码、链接、删除线）。
@@ -331,8 +311,6 @@ private struct BlockView: View, Equatable {
             TableBlock(header: header, rows: rows)
         case .rule:
             Divider()
-        case .image(let alt, _):
-            Text(alt)
         }
     }
 }

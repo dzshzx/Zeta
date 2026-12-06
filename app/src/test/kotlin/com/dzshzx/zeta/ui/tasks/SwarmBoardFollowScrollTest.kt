@@ -51,6 +51,20 @@ class SwarmBoardFollowScrollTest : ShotTest() {
                                 model = "sonnet",
                                 status = "working",
                                 statusText = "工作中",
+                                displayStatusText = "工作中",
+                                conversationId = "c1",
+                            ),
+                        ),
+                    activeMembers =
+                        listOf(
+                            SwarmBoardMember(
+                                name = "worker-1",
+                                role = "worker",
+                                roleText = "执行成员",
+                                model = "sonnet",
+                                status = "working",
+                                statusText = "工作中",
+                                displayStatusText = "工作中",
                                 conversationId = "c1",
                             ),
                         ),

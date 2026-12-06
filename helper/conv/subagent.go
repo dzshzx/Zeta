@@ -45,8 +45,13 @@ func (p subagentPace) delay(running bool, idle int) time.Duration {
 // subagentHost 是 subagentObserver 与主对话之间的窄回调接缝。
 type subagentHost struct {
 	do               func(func())
+	bgAdd            func(int)
+	bgDone           func()
 	now              func() int64
 	send             Send
+	cwd              func() string
+	home             string
+	fileVersion      func(path string) string
 	reader           func() func(SubagentRequest) (SubagentResult, error)
 	sessions         func() []string
 	holderName       func(client int) (string, bool)
@@ -98,6 +103,10 @@ type subagentLog struct {
 	// swarmMember：通过本对话 swarm 名册成员会话号打开的子代理查看页
 	swarmMember bool
 	swarm       swarmMemberView
+
+	// answerImages / answerStatted 缓存已定稿子代理回答的 Markdown 图片拆解与异步 Stat 状态（键为 itemID\x00text\x00cwd）。
+	answerImages  map[string]*sessionproto.MarkdownImages
+	answerStatted map[string]bool
 }
 
 // subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
@@ -374,12 +383,17 @@ func (s *subagentObserver) read(l *subagentLog) {
 	if s.host.subagentID != nil {
 		fallbackID = s.host.subagentID(l.toolUseID)
 	}
+	var cwd string
+	if s.host.cwd != nil {
+		cwd = s.host.cwd()
+	}
 	req := SubagentRequest{
 		Offset:   l.t.offset,
 		Line:     l.t.line,
 		ToolUse:  l.toolUseID,
 		AgentID:  cmp.Or(s.agentID(l), fallbackID),
 		Sessions: sessions,
+		Cwd:      cwd,
 	}
 	l.reading = true
 	go func() {
@@ -390,6 +404,10 @@ func (s *subagentObserver) read(l *subagentLog) {
 				l.failure = err.Error()
 			} else {
 				l.failure = ""
+				if res.Reset || (l.t.file != "" && res.File != l.t.file) {
+					l.answerImages = nil
+					l.answerStatted = nil
+				}
 				l.t.applyRead(res)
 			}
 			s.publish(l)
@@ -459,6 +477,7 @@ func (s *subagentObserver) publish(l *subagentLog) {
 		return
 	}
 	items := l.t.items(l.running)
+	s.applyAnswerImages(l, items)
 	l.items = make([]json.RawMessage, len(items))
 	for i, it := range items {
 		l.items[i] = raw(it)
@@ -579,4 +598,77 @@ func subagentState(s subagentStatus) string {
 		return sessionproto.SubagentWaiting
 	}
 	return sessionproto.SubagentUnfinished
+}
+
+// applyAnswerImages 为已定稿的子代理回答条目填充 Markdown 图片拆解结果；
+// 读盘阶段已采集过文件版本的直接复用，实时流定稿但尚未采集版本的则在后台 goroutine 异步 Stat 并回写后重推。
+func (s *subagentObserver) applyAnswerImages(l *subagentLog, list []*transcript.Item) {
+	var cwd string
+	if s.host.cwd != nil {
+		cwd = s.host.cwd()
+	}
+	for _, it := range list {
+		s.applySubagentAnswerItem(l, it, cwd)
+	}
+}
+
+func (s *subagentObserver) applySubagentAnswerItem(l *subagentLog, it *transcript.Item, cwd string) {
+	if it.Kind != transcript.KindAnswer || it.Streaming {
+		return
+	}
+	key := it.ID + "\x00" + it.Text + "\x00" + cwd
+	if cached, ok := l.answerImages[key]; ok {
+		it.AnswerImages = cached
+		return
+	}
+	parsed := sessionproto.SplitMarkdownImages(it.Text, cwd, s.host.home)
+	if parsed == nil {
+		return
+	}
+	paths := parsed.FilePaths()
+	if len(paths) == 0 || s.host.fileVersion == nil {
+		cacheSubagentAnswerImages(l, key, parsed)
+		it.AnswerImages = parsed
+		return
+	}
+	if l.t.fileVersionsKnown && len(l.t.liveEvents) == 0 {
+		parsed.ApplyVersions(l.t.fileVersions)
+		cacheSubagentAnswerImages(l, key, parsed)
+		it.AnswerImages = parsed
+		return
+	}
+	s.statSubagentImagesAsync(l, key, parsed, paths)
+}
+
+func cacheSubagentAnswerImages(l *subagentLog, key string, parsed *sessionproto.MarkdownImages) {
+	if l.answerImages == nil {
+		l.answerImages = map[string]*sessionproto.MarkdownImages{}
+	}
+	l.answerImages[key] = parsed
+}
+
+func (s *subagentObserver) statSubagentImagesAsync(l *subagentLog, key string, parsed *sessionproto.MarkdownImages, paths []string) {
+	if l.answerStatted[key] {
+		return
+	}
+	if l.answerStatted == nil {
+		l.answerStatted = map[string]bool{}
+	}
+	l.answerStatted[key] = true
+	statFn := s.host.fileVersion
+	if s.host.bgAdd != nil {
+		s.host.bgAdd(1)
+	}
+	go func() {
+		if s.host.bgDone != nil {
+			defer s.host.bgDone()
+		}
+		parsed.ApplyVersions(statFileVersions(paths, statFn))
+		s.host.do(func() {
+			cacheSubagentAnswerImages(l, key, parsed)
+			if len(l.watchers) > 0 {
+				s.publish(l)
+			}
+		})
+	}()
 }

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
+import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
@@ -47,13 +48,12 @@ class ImageZoomTest : ShotTest() {
     private fun open() {
         Fixtures.readyHub(app)
         val ref =
-            answerImages(
-                    "![](${testPicture(800, 600, 0xFF3D7BF7.toInt(), "1")})",
-                    "/workspace",
-                    null,
-                )
-                .groups
-                .single()
+            listOf(
+                InlineImage(
+                    "zoom:1",
+                    testPicture(800, 600, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,"),
+                ),
+            )
         compose.setContent { ZetaTheme(windowBackdrop = false) { ImageViewer(ref, 0) {} } }
         awaitMain(5_000) {
             compose.waitForIdle()

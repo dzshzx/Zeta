@@ -51,6 +51,34 @@ type Item struct {
 	Args map[string]any `json:"args"`
 	// Steps：work 里的各步。
 	Steps []Step `json:"steps"`
+	// AnswerImages：answer 定稿后核心拆解好的 Markdown 图片（展示正文与按空行分组的图片列表）；无图时为 nil。
+	AnswerImages *AnswerImages `json:"answer_images,omitempty"`
+}
+
+// AnswerImages 是回答正文里用 Markdown 引用的图片拆解结果（对应 helper/sessionproto.MarkdownImages）。
+type AnswerImages struct {
+	Text   string    `json:"text"`
+	Groups [][]Image `json:"groups,omitempty"`
+}
+
+// Flat 返回各组图片顺序展开后的完整列表（看大图左右翻页用）。
+func (a *AnswerImages) Flat() []Image {
+	if a == nil {
+		return nil
+	}
+	var all []Image
+	for _, g := range a.Groups {
+		all = append(all, g...)
+	}
+	return all
+}
+
+// DisplayText 返回回答在界面上排版的正文：有拆出的 Markdown 图片时返回去图后的正文，否则返回原 Text。
+func (it Item) DisplayText() string {
+	if it.AnswerImages != nil {
+		return it.AnswerImages.Text
+	}
+	return it.Text
 }
 
 // Running 报告工作组里还有没有在跑的一步。
@@ -186,23 +214,28 @@ type ImageKind string
 const (
 	Inline  ImageKind = "inline"  // 实时收到的，带着数据
 	Session ImageKind = "session" // 会话记录里的，只有位置，要另外取
-	// Linked 是回答的 Markdown 里写的图（客户端从正文里取出来的，serve 不发）：URL 是主机上的路径（绝对路径或 ~ 开头）
-	// 或 http、https 的网址。
+	// File 是回答的 Markdown 里写的主机本地图片路径（核心拆出并附带文件版本 Version）。
+	File ImageKind = "file"
+	// Remote 是回答的 Markdown 里写的网络图片（http/https 网址）。
+	Remote ImageKind = "remote"
+	// Linked 保留给调用方直接按网址/路径构造的场景（等价于 Remote 或 File）。
 	Linked ImageKind = "linked"
 )
 
 // Image 是聊天里的一张图。
 type Image struct {
-	Kind ImageKind `json:"kind"`
-	Key  string    `json:"key"`  // inline：缓存键
-	Data string    `json:"data"` // inline：base64
-	File string    `json:"file"` // session：会话记录的路径
-	Ref  string    `json:"ref"`  // session：在记录里的位置
-	URL  string    `json:"url"`  // linked：主机上的路径或网址
+	Kind    ImageKind `json:"kind"`
+	Key     string    `json:"key,omitempty"`     // inline：缓存键
+	Data    string    `json:"data,omitempty"`    // inline：base64
+	File    string    `json:"file,omitempty"`    // session：会话记录的路径
+	Ref     string    `json:"ref,omitempty"`     // session：在记录里的位置
+	Path    string    `json:"path,omitempty"`    // file：主机上的路径
+	URL     string    `json:"url,omitempty"`     // remote / linked：网址或路径
+	Version string    `json:"version,omitempty"` // file：文件修改时刻与大小版本
 	// Original：用户消息里这张图是 Files 里这一项（传上去的图片文件）的缩小图，两者画成一张；单独的图是空的。
-	Original string `json:"original"`
+	Original string `json:"original,omitempty"`
 	// ReadFrom：这张图是读图片的工具（Read 一类）读到的，读的是这个文件（核心标的）。回答里写的图片路径读不到时拿它找这张图代替。
-	ReadFrom string `json:"read_from"`
+	ReadFrom string `json:"read_from,omitempty"`
 	// MaxEdge：session 图只要缩略图时最长边最多多少像素（sessions.image 的 max_edge），核心推来的条目里没有；0 是原图。
 	MaxEdge int `json:"max_edge,omitempty"`
 }
@@ -215,12 +248,23 @@ func (im Image) Thumbnail(maxEdge int) Image {
 	return im
 }
 
-// CacheKey 是认这张图的键：同一张图在列表里出现几次、条目被整份换掉，都只取一次。
+// CacheKey 是认这张图的键：同一张图在列表里出现几次、条目被整份换掉，都只取一次；
+// file 类型带 Version 时纳入缓存键，文件被覆写后自动失效刷新。
 func (im Image) CacheKey() string {
 	switch im.Kind {
 	case Inline:
 		return "inline:" + im.Key
+	case File:
+		if im.Version != "" {
+			return "file:" + im.Path + "@" + im.Version
+		}
+		return "file:" + im.Path
+	case Remote:
+		return "remote:" + im.URL
 	case Linked:
+		if im.Version != "" {
+			return "linked:" + im.URL + "@" + im.Version
+		}
 		return "linked:" + im.URL
 	}
 	if im.MaxEdge > 0 {
@@ -229,9 +273,23 @@ func (im Image) CacheKey() string {
 	return "session:" + im.File + "#" + im.Ref
 }
 
-// Remote：网络上的图（linked 的 http、https 网址）。取它会把这台电脑的 IP 交给对方的服务器，显示前先等用户点一下。
+// Remote：网络上的图（remote，或 linked 的 http、https 网址）。取它会把这台设备的 IP 交给对方服务器，显示前先等用户点一下。
 func (im Image) Remote() bool {
+	if im.Kind == Remote {
+		return true
+	}
 	return im.Kind == Linked && (strings.HasPrefix(im.URL, "https://") || strings.HasPrefix(im.URL, "http://"))
+}
+
+// FilePath 返回这张图对应的主机文件路径（file 类型为 Path，本地 linked 类型为 URL）；其余种类返回空串。
+func (im Image) FilePath() string {
+	if im.Kind == File {
+		return im.Path
+	}
+	if im.Kind == Linked && !im.Remote() {
+		return im.URL
+	}
+	return ""
 }
 
 // Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：Claude Code 给了 structuredPatch 时照它，

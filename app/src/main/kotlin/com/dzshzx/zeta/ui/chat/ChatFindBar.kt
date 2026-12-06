@@ -56,15 +56,15 @@ fun Modifier.findViewport(find: ChatFindState): Modifier = onGloballyPositioned 
 }
 
 /**
- * 能查的段：提问的正文，和已经写完的回答排版后的文字（[answerText] 先去掉单独显示的图片，和回答块画的是同一份）。
+ * 能查的段：提问的正文，和已经写完的回答排版后的文字（优先核心拆图后的 [AnswerItem.displayText]，和回答块画的是同一份）。
  * 工具步骤和思考折叠着，不查。写完的回答不再变，它的段按消息记下来，重算时只解析新来的（或改过的）回答。
  * 解析结果不放进回答显示共用的缓存：那里只放得下几十份，整个对话解析一遍会把屏上回答的挤掉，滚动时又要重新解析。 只在一个线程上用（查找的那个协程）。
  */
 class FindSegments(private val inline: MarkdownInlineStyle) {
-    /** 回答 id → 算段时的原文和段。 */
+    /** 回答 id → 算段时的正文和段。 */
     private var answers = HashMap<String, Pair<String, List<FindSegment>>>()
 
-    fun of(items: List<ChatItem>, answerText: (String) -> String): List<FindSegment> {
+    fun of(items: List<ChatItem>): List<FindSegment> {
         val kept = HashMap<String, Pair<String, List<FindSegment>>>()
         val segments = ArrayList<FindSegment>()
         for (item in items) {
@@ -72,14 +72,14 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
                 segments += FindSegment(item.id, 0, item.text)
             val written =
                 when {
-                    item is AnswerItem && !item.streaming -> item.text
+                    item is AnswerItem && !item.streaming -> item.displayText
                     item is ThoughtItem && !item.streaming -> item.text
                     else -> null
                 }
             if (written != null) {
                 val entry =
                     answers[item.id]?.takeIf { it.first == written }
-                        ?: (written to parse(item.id, answerText(written)))
+                        ?: (written to parse(item.id, written))
                 kept[item.id] = entry
                 segments += entry.second
             }
@@ -108,7 +108,6 @@ class FindSegments(private val inline: MarkdownInlineStyle) {
 fun ChatFindDriver(
     find: ChatFindState,
     items: List<ChatItem>,
-    answerText: (String) -> String,
     listState: LazyListState,
     leading: Int,
     topInset: Dp,
@@ -117,7 +116,6 @@ fun ChatFindDriver(
 ) {
     val inline = rememberMarkdownStyle(MarkdownTone.Answer).inline
     val latestItems by rememberUpdatedState(items)
-    val latestText by rememberUpdatedState(answerText)
     val latestLeading by rememberUpdatedState(leading)
     val latestBottomInsetPx by rememberUpdatedState(bottomInsetPx)
     // 打字和流式输出时节流而不是防抖：一直有新内容时也能定时算一遍
@@ -129,9 +127,7 @@ fun ChatFindDriver(
             .collect { (query, list) ->
                 // 命中和条目的先后（换选中哪个时用）都在后台算，主线程只收结果
                 val (found, order) =
-                    withContext(Dispatchers.Default) {
-                        findMatches(segments, list, query, latestText)
-                    }
+                    withContext(Dispatchers.Default) { findMatches(segments, list, query) }
                 find.update(query, found, order)
                 delay(120)
             }
@@ -163,10 +159,9 @@ private fun findMatches(
     segments: FindSegments,
     list: List<ChatItem>,
     query: String,
-    answerText: (String) -> String,
 ): Pair<List<FindMatch>, Map<String, Int>> {
     if (query.isEmpty()) return emptyList<FindMatch>() to emptyMap()
-    val found = ChatFind.matches(segments.of(list, answerText), query)
+    val found = ChatFind.matches(segments.of(list), query)
     if (found.isEmpty()) return found to emptyMap()
     return found to list.withIndex().associate { it.value.id to it.index }
 }

@@ -9,6 +9,8 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/chat"
+	hublocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -402,7 +404,7 @@ func (a *App) confirm(title, summary, button string, action func()) {
 
 // endSummary 是结束 list 的说明（endConfirmSummary）：其中有还在进行或在别处运行的，说会一并停掉。
 func (a *App) endSummary(list []hostlink.Session) string {
-	return endConfirmSummary(list, slices.ContainsFunc(list, a.endStopsWork), a.occupantOf(list[0]))
+	return endConfirmSummary(list, slices.ContainsFunc(list, a.endStopsWork), a.occupantOf(list[0]), a.hub.Harnesses(list[0].Backend), i18n.Locale())
 }
 
 // endStopsWork：结束 s 会停掉正在做的事——它在别处运行（会停掉那边的进程），或还在进行。
@@ -420,7 +422,7 @@ func (a *App) endStopsWork(s hostlink.Session) bool {
 // endConfirmSummary 是结束确认框的说明（同手机版 endConfirmSummary、侧栏的 endPrompt）：在别处运行的连那边的进程一起
 // 停掉，还在进行的（busy）一并停掉，闲着的只停掉背后的进程。o 是那边的样子（结束的正是开着的这个对话、核心查到了占着它的
 // 进程时），不知道时为 nil，只说「别处」。
-func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occupancy) string {
+func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occupancy, harnesses []sessionproto.HarnessInfo, locale string) string {
 	var what string
 	switch {
 	case len(list) > 1 && busy:
@@ -430,9 +432,9 @@ func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occup
 	case list[0].External:
 		place := locales.SessionEndElsewhere()
 		if o != nil {
-			place = cmp.Or(chatpage.OccupantPlace(*o), place)
+			place = cmp.Or(chat.OccupantPlace(*o, harnesses, locale), place)
 		}
-		what = cjkSpaced(locales.SessionEndExternal(place))
+		what = hublocales.SpaceWide(locales.SessionEndExternal(place))
 	case busy:
 		what = locales.SessionEndBusy()
 	default:
@@ -448,9 +450,6 @@ func (a *App) occupantOf(s hostlink.Session) *sessionproto.Occupancy {
 	}
 	return nil
 }
-
-// cjkSpaced 在 s 里汉字和英文字母、数字相接处补一个空格（见 chatpage.Spaced）：拼进整句的地点（「work-pc 的终端里」）两边用。
-func cjkSpaced(s string) string { return chatpage.Spaced(strings.Split(s, "")...) }
 
 // deleteName 是删除确认框里这个对话的名字：标题或首句，最多 60 字。
 func deleteName(s hostlink.Session) string {

@@ -19,11 +19,12 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
-import com.dzshzx.zeta.ui.chat.answerImages
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import java.io.ByteArrayOutputStream
 import java.util.Base64
@@ -51,12 +52,30 @@ internal fun testPicture(width: Int, height: Int, color: Int, label: String): St
 }
 
 /** 三张比例不同的图（横、竖、方）连在一起的一段回答。 */
-internal fun galleryAnswer(): String =
-    "截了三张图：\n\n" +
-        "![首页](${testPicture(1600, 900, 0xFF3D7BF7.toInt(), "1")})\n" +
-        "![设置](${testPicture(600, 1400, 0xFFF08A24.toInt(), "2")})\n" +
-        "![关于](${testPicture(1000, 1000, 0xFF2EAD6B.toInt(), "3")})\n\n" +
-        "第一张是首页，第二张是设置页。"
+internal fun galleryAnswerItem(): AnswerItem {
+    val images =
+        listOf(
+            InlineImage(
+                "shot:1",
+                testPicture(1600, 900, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,"),
+            ),
+            InlineImage(
+                "shot:2",
+                testPicture(600, 1400, 0xFFF08A24.toInt(), "2").substringAfter(";base64,"),
+            ),
+            InlineImage(
+                "shot:3",
+                testPicture(1000, 1000, 0xFF2EAD6B.toInt(), "3").substringAfter(";base64,"),
+            ),
+        )
+    val body = "截了三张图：\n\n第一张是首页，第二张是设置页。"
+    return AnswerItem(
+        id = "a1",
+        text = body,
+        streaming = false,
+        answerImages = AnswerImages(text = body, groups = listOf(images)),
+    )
+}
 
 /** 等回答里的图取出来（在后台线程上解码）：每轮时钟走一帧，5 秒内等不到就失败。 */
 internal fun AndroidComposeTestRule<*, *>.awaitImages() =
@@ -69,14 +88,10 @@ internal fun AndroidComposeTestRule<*, *>.awaitImages() =
 /** 回答里连着的几张图合成的图片组：展开（默认）、收起、翻到第二张、点开全屏看。 */
 class ImageGalleryShots : ShotTest() {
     @Composable
-    private fun Answer(text: String) {
+    private fun Answer(item: AnswerItem) {
         Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                AnswerBlock(
-                    AnswerItem("a1", text, streaming = false),
-                    cache = remember { StreamingMarkdownStateCache() },
-                    imagesOf = { answerImages(it, "/workspace", "/home/zeta") },
-                )
+                AnswerBlock(item, cache = remember { StreamingMarkdownStateCache() })
             }
         }
     }
@@ -84,14 +99,14 @@ class ImageGalleryShots : ShotTest() {
     @Test
     fun expanded() {
         Fixtures.readyHub(app)
-        val text = galleryAnswer()
-        shoot("chat-image-gallery", prepare = { awaitImages() }) { Answer(text) }
+        val item = galleryAnswerItem()
+        shoot("chat-image-gallery", prepare = { awaitImages() }) { Answer(item) }
     }
 
     @Test
     fun collapsed() {
         Fixtures.readyHub(app)
-        val text = galleryAnswer()
+        val item = galleryAnswerItem()
         shoot(
             "chat-image-gallery-collapsed",
             prepare = {
@@ -99,19 +114,19 @@ class ImageGalleryShots : ShotTest() {
                 tap(Strings.chatImageCount(3))
             },
         ) {
-            Answer(text)
+            Answer(item)
         }
     }
 
     @Test
     fun secondPage() {
         Fixtures.readyHub(app)
-        val text = galleryAnswer()
+        val item = galleryAnswerItem()
         shoot(
             "chat-image-gallery-second",
             prepare = { swipeToSecond() },
         ) {
-            Answer(text)
+            Answer(item)
         }
     }
 
@@ -119,15 +134,15 @@ class ImageGalleryShots : ShotTest() {
     @Test
     fun viewer() {
         Fixtures.readyHub(app)
-        val text = galleryAnswer()
-        shoot("chat-image-viewer", prepare = { openSecondInViewer() }) { Answer(text) }
+        val item = galleryAnswerItem()
+        shoot("chat-image-viewer", prepare = { openSecondInViewer() }) { Answer(item) }
     }
 
     /** 全屏看图时点一下图：顶栏、页码和保存、分享一起收起，只剩图。 */
     @Test
     fun viewerImmersive() {
         Fixtures.readyHub(app)
-        val text = galleryAnswer()
+        val item = galleryAnswerItem()
         shoot(
             "chat-image-viewer-immersive",
             prepare = {
@@ -144,7 +159,7 @@ class ImageGalleryShots : ShotTest() {
                 }
             },
         ) {
-            Answer(text)
+            Answer(item)
         }
     }
 

@@ -11,13 +11,29 @@ data class SwarmControl(
     val members: List<String> = emptyList(),
 )
 
-/** 共享消息板上的一条帖子（对应 `helper/coreapi.SwarmMessage`）。 */
+/** 协同工作板消息正文的单个词法片段（对应 `hub/chat.SwarmTextToken`）。 */
+@Immutable
+data class SwarmTextToken(
+    val kind: String,
+    val text: String,
+    val seq: Int = 0,
+) {
+    companion object {
+        const val PLAIN = "plain"
+        const val CODE = "code"
+        const val MENTION = "mention"
+        const val SEQ_REF = "seq_ref"
+    }
+}
+
+/** 共享消息板上的一条帖子（对应 `hub/chat.SwarmBoardMessage`），附带中枢预切分的正文词法片段与短时间。 */
 @Immutable
 data class SwarmMessage(
     val seq: Int,
     val agent: String,
     val text: String,
     val time: String = "",
+    val shortTime: String = "",
     val timestamp: Long = 0L,
     val kind: String = "",
     val requestId: String = "",
@@ -28,6 +44,7 @@ data class SwarmMessage(
     val channelMentions: List<String> = emptyList(),
     val viaChannel: List<String> = emptyList(),
     val seqRefs: List<Int> = emptyList(),
+    val tokens: List<SwarmTextToken> = emptyList(),
 )
 
 /** 共享消息板的频道元信息（对应 `helper/coreapi.SwarmChannel`）。 */
@@ -68,7 +85,7 @@ data class SwarmPlan(
 /** 成员最后一步出错的归类结果（对应 `helper/coreapi.SwarmFailure`）。 */
 @Immutable data class SwarmFailure(val kind: String = "", val text: String = "")
 
-/** 移动端看板中的一条告警（对应 `hub/mobile.SwarmAlertView`），带已本地化的展示文案。 */
+/** 移动端看板中的一条告警（对应 `hub/mobile.SwarmAlertView`），带中枢本地化的展示文案、归并严重度与已补齐的会话号。 */
 @Immutable
 data class SwarmAlertView(
     val id: String,
@@ -78,9 +95,10 @@ data class SwarmAlertView(
     val detail: String = "",
     val since: Long = 0L,
     val text: String = "",
+    val severity: String = "",
 )
 
-/** 移动端看板中的单个成员（对应 `hub/mobile.SwarmMemberView`），带已本地化的状态与角色文案。 */
+/** 移动端看板中的单个成员（对应 `hub/mobile.SwarmMemberView`），带已本地化的状态、展示状态、角色文案、已终止标记与告警严重度。 */
 @Immutable
 data class SwarmBoardMember(
     val name: String,
@@ -90,6 +108,7 @@ data class SwarmBoardMember(
     val modelName: String = "",
     val status: String = "",
     val statusText: String = "",
+    val displayStatusText: String = "",
     val wakeMode: String = "",
     val conversationId: String = "",
     val steps: Int = 0,
@@ -102,9 +121,11 @@ data class SwarmBoardMember(
     val channels: List<String> = emptyList(),
     val failure: SwarmFailure? = null,
     val isRoleWorker: Boolean = false,
+    val terminated: Boolean = false,
+    val alertSeverity: String = "",
 )
 
-/** 移动端只读协同工作板快照（对应 `hub/mobile.SwarmPage`）。 */
+/** 移动端只读协同工作板快照（对应 `hub/mobile.SwarmPage`），已由中枢完成副摘要、频道过滤、名册分组排序与正文词法切分。 */
 @Immutable
 data class SwarmPage(
     val watched: Boolean = false,
@@ -112,6 +133,7 @@ data class SwarmPage(
     val rev: Int = 0,
     val id: String = "",
     val title: String = "",
+    val subtitle: String = "",
     val backend: String = "",
     val remoteUnsupported: Boolean = false,
     val remoteNotice: String = "",
@@ -128,8 +150,11 @@ data class SwarmPage(
     val memberFilter: String = "",
     val plan: SwarmPlan? = null,
     val channels: List<SwarmChannel> = emptyList(),
+    val visibleChannels: List<SwarmChannel> = emptyList(),
     val alerts: List<SwarmAlertView> = emptyList(),
     val members: List<SwarmBoardMember> = emptyList(),
+    val activeMembers: List<SwarmBoardMember> = emptyList(),
+    val terminatedMembers: List<SwarmBoardMember> = emptyList(),
     val messages: List<SwarmMessage> = emptyList(),
 )
 

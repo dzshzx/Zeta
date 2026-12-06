@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.conv.SwarmPlan
 import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
@@ -45,6 +46,7 @@ internal object HubSwarmDecoder {
             rev = obj.int("rev") ?: 0,
             id = obj.str("id").orEmpty(),
             title = obj.str("title").orEmpty(),
+            subtitle = obj.str("subtitle").orEmpty(),
             backend = obj.str("backend").orEmpty(),
             remoteUnsupported = obj.flag("remoteUnsupported"),
             remoteNotice = obj.str("remoteNotice").orEmpty(),
@@ -61,8 +63,11 @@ internal object HubSwarmDecoder {
             memberFilter = obj.str("memberFilter").orEmpty(),
             plan = obj.obj("plan")?.let(::decodePlan),
             channels = obj.objectArray("channels").map(::decodeChannel),
+            visibleChannels = obj.objectArray("visibleChannels").map(::decodeChannel),
             alerts = obj.objectArray("alerts").map(::decodeAlert),
             members = obj.objectArray("members").map(::decodeBoardMember),
+            activeMembers = obj.objectArray("activeMembers").map(::decodeBoardMember),
+            terminatedMembers = obj.objectArray("terminatedMembers").map(::decodeBoardMember),
             messages = obj.objectArray("messages").map(::decodeMessage),
         )
 
@@ -99,6 +104,7 @@ internal object HubSwarmDecoder {
             modelName = obj.str("modelName").orEmpty(),
             status = obj.str("status").orEmpty(),
             statusText = obj.str("statusText").orEmpty(),
+            displayStatusText = obj.str("displayStatusText").orEmpty(),
             wakeMode = obj.str("wakeMode").orEmpty(),
             conversationId = obj.str("conversationId").orEmpty(),
             steps = obj.int("steps") ?: 0,
@@ -111,6 +117,8 @@ internal object HubSwarmDecoder {
             channels = obj.stringList("channels"),
             failure = obj.obj("failure")?.let(::decodeFailure),
             isRoleWorker = obj.flag("isRoleWorker"),
+            terminated = obj.flag("terminated"),
+            alertSeverity = obj.str("alertSeverity").orEmpty(),
         )
 
     private fun decodeFailure(obj: JsonObject): SwarmFailure =
@@ -125,6 +133,7 @@ internal object HubSwarmDecoder {
             detail = obj.str("detail").orEmpty(),
             since = obj.long("since") ?: 0L,
             text = obj.str("text").orEmpty(),
+            severity = obj.str("severity").orEmpty(),
         )
 
     private fun decodeChannel(obj: JsonObject): SwarmChannel =
@@ -161,12 +170,20 @@ internal object HubSwarmDecoder {
             members = obj.stringList("members"),
         )
 
+    private fun decodeToken(obj: JsonObject): SwarmTextToken =
+        SwarmTextToken(
+            kind = obj.str("kind").orEmpty(),
+            text = obj.str("text").orEmpty(),
+            seq = obj.int("seq") ?: 0,
+        )
+
     private fun decodeMessage(obj: JsonObject): SwarmMessage =
         SwarmMessage(
             seq = obj.int("seq") ?: 0,
             agent = obj.str("agent").orEmpty(),
             text = obj.str("text").orEmpty(),
             time = obj.str("time").orEmpty(),
+            shortTime = obj.str("shortTime").orEmpty(),
             timestamp = obj.long("timestamp") ?: 0L,
             kind = obj.str("kind").orEmpty(),
             requestId = obj.str("requestId").orEmpty(),
@@ -177,6 +194,7 @@ internal object HubSwarmDecoder {
             channelMentions = obj.stringList("channelMentions"),
             viaChannel = obj.stringList("viaChannel"),
             seqRefs = obj.intArray("seqRefs"),
+            tokens = obj.objectArray("tokens").map(::decodeToken),
         )
 
     private fun JsonObject.objectArray(key: String): List<JsonObject> =

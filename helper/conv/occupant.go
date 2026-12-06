@@ -112,19 +112,20 @@ type freshRecord struct {
 func (c *Conversation) recordAfterBlock() *freshRecord {
 	v, err := c.Call(func() (any, error) {
 		if !c.blocked || c.proc != nil || c.loadingHistory || c.deps.Store.History == nil {
-			return "", nil
+			return [2]string{}, nil
 		}
 		file := c.recordFile()
 		if file == "" || stampOf(file) == c.blockedRecord {
-			return "", nil
+			return [2]string{}, nil
 		}
-		return file, nil
+		return [2]string{file, c.cwd}, nil
 	})
-	file, _ := v.(string)
+	pair, _ := v.([2]string)
+	file, cwd := pair[0], pair[1]
 	if err != nil || file == "" {
 		return nil
 	}
-	res, err := c.deps.Store.History(HistoryRequest{File: file})
+	res, err := c.deps.Store.History(HistoryRequest{File: file, Cwd: cwd})
 	return &freshRecord{file, res, err}
 }
 

@@ -65,6 +65,29 @@ data class Occupant(
     }
 }
 
+/** 「别处运行」接管卡片与结束确认说明（由中枢 `hub/chat.BuildHandoffCard` 统一按界面语言算出）。 */
+@Immutable
+data class HandoffCard(
+    val title: String,
+    val summary: String,
+    val button: String,
+    val enabled: Boolean,
+    val place: String = "",
+    val endSummary: String = "",
+) {
+    companion object {
+        fun of(o: JsonObject): HandoffCard =
+            HandoffCard(
+                title = o.str("title").orEmpty(),
+                summary = o.str("summary").orEmpty(),
+                button = o.str("button").orEmpty(),
+                enabled = o.bool("enabled") == true,
+                place = o.str("place").orEmpty(),
+                endSummary = o.str("end_summary").orEmpty(),
+            )
+    }
+}
+
 /** 一次接过来（核心的 conv.handoff）的结果。 */
 sealed interface HandoffResult {
     /** 那边退出了（或本来就没人占着），核心解开了 blocked。 */

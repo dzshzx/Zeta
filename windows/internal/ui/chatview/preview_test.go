@@ -70,7 +70,6 @@ func TestPreviews(t *testing.T) {
 			ch := New()
 			ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
 			ch.LoadMarkdownImage = func(string) ([]byte, error) { return shot, nil }
-			ch.Cwd = "/w"
 			ch.LoadEarlier = func() {}
 			ch.Earlier = scene.earlier
 			ch.SetItems(scene.items(t))
@@ -96,6 +95,10 @@ func answerImageItems(t *testing.T) []items.Item {
 	return decodeItems(t, `[
 		{"kind":"user","id":"u","text":"把这三张截图里的门店数据整理成区域汇总表和蚌马区域的明细表，做成两张样图给我看看，字号要能在手机上看清。",
 			"images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"},{"kind":"session","file":"/s.jsonl","ref":"3"}]},
-		{"kind":"answer","id":"a","text":"样图出来了，用的是今天上午的数据：\n\n![区域汇总样图](/tmp/p/page-0.png)\n\n![蚌马区域样图](out/page-4.png)\n\n**改了什么：** 字号放大到 14。\n\n![参考](https://example.com/ref.png)"}
+		{"kind":"answer","id":"a","text":"样图出来了，用的是今天上午的数据：\n\n![区域汇总样图](/tmp/p/page-0.png)\n\n![蚌马区域样图](out/page-4.png)\n\n**改了什么：** 字号放大到 14。\n\n![参考](https://example.com/ref.png)",
+			"answer_images":{"text":"样图出来了，用的是今天上午的数据：\n\n**改了什么：** 字号放大到 14。","groups":[
+				[{"kind":"file","path":"/tmp/p/page-0.png"},{"kind":"file","path":"/w/out/page-4.png"}],
+				[{"kind":"remote","url":"https://example.com/ref.png"}]
+			]}}
 	]`)
 }

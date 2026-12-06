@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -23,7 +24,13 @@ fun chatItemOf(o: JsonObject, conv: String = ""): ChatItem {
                 roundLast = o.str("round_last")?.ifEmpty { null },
                 peer = o.str("peer")?.ifEmpty { null },
             )
-        "answer" -> AnswerItem(id, o.str("text").orEmpty(), o.bool("streaming") == true)
+        "answer" ->
+            AnswerItem(
+                id = id,
+                text = o.str("text").orEmpty(),
+                streaming = o.bool("streaming") == true,
+                answerImages = o.obj("answer_images")?.let { answerImagesOf(it, conv) },
+            )
         "thought" -> ThoughtItem(id, o.str("text").orEmpty(), o.bool("streaming") == true)
         "work" ->
             WorkItem(
@@ -99,10 +106,20 @@ private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
                 original,
                 readFrom = readFrom,
             )
-        "file" -> FileImage(o.str("path").orEmpty())
+        "file" -> FileImage(o.str("path").orEmpty(), o.str("version").orEmpty())
         "remote" -> RemoteImage(o.str("url").orEmpty())
         else -> null
     }
+}
+
+private fun answerImagesOf(o: JsonObject, conv: String): AnswerImages {
+    val groups =
+        o.arr("groups").orEmpty().mapNotNull { g ->
+            (g as? JsonArray)
+                ?.mapNotNull { (it as? JsonObject)?.let { im -> imageRefOf(im, conv) } }
+                ?.takeIf { it.isNotEmpty() }
+        }
+    return AnswerImages(text = o.str("text").orEmpty(), groups = groups)
 }
 
 private fun fileDiffOf(o: JsonObject): FileDiff =

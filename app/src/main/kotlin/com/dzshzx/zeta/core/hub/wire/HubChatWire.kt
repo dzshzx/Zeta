@@ -35,6 +35,7 @@ internal data class ChatWire(
     val occupant: JsonObject? = null,
     val handing: Boolean = false,
     @SerialName("handoff_problem") val handoffProblem: String = "",
+    val handoff: JsonObject? = null,
     @SerialName("session_link") val sessionLink: String = "",
     val key: String = "",
     @SerialName("loading_history") val loadingHistory: Boolean = false,

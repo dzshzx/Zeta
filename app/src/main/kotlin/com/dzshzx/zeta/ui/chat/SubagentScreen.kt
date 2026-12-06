@@ -87,28 +87,19 @@ fun SubagentScreen(
         conversation.tasks.list.firstOrNull {
             it.kind == TaskKind.Agent && it.toolUseId == toolUseId
         }
-    val home = hub.home(conversation.backend)
     // 模型按设备的模型清单说显示名（和设置页一样），清单还没读到时先显示原始 ID
     LaunchedEffect(conversation.backend, conversation.harness) {
         hub.ensureModelChoices(conversation.backend, conversation.harness)
     }
     val models = hub.modelChoices(conversation.backend, conversation.harness)
-    val imagesOf =
-        remember(conversation.cwd, home) {
-            { text: String -> answerImages(text, conversation.cwd, home) }
-        }
-    val readImageAt =
-        remember(conversation, toolUseId) {
-            { path: String -> readImage(conversation.subagent(toolUseId)?.items.orEmpty(), path) }
-        }
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
-        LocalReadImage provides readImageAt,
+        LocalImageContext provides
+            remember(conversation, toolUseId) { ImageLoadContext(conversation, toolUseId) },
     ) {
         SubagentPage(
             conversation.subagent(toolUseId) ?: ConvSubagent(toolUseId),
             onBack,
-            imagesOf,
             onOpenSubagent = { nested = it },
             modelName = models::idName,
             onRetry = {
@@ -150,7 +141,6 @@ class SubagentOwner(val label: String, val onOpen: () -> Unit)
 fun SubagentPage(
     log: ConvSubagent,
     onBack: () -> Unit,
-    imagesOf: (String) -> AnswerImages = { AnswerImages(it, emptyList()) },
     onOpenSubagent: ((String) -> Unit)? = null,
     task: SubagentTask? = null,
     owner: SubagentOwner? = null,
@@ -219,7 +209,7 @@ fun SubagentPage(
             contentType = { _, item -> item::class },
         ) { index, item ->
             // 和聊天页一样直接排在底板上：工作组自己是分组卡，再套一层卡片就超过两层了
-            SubagentStep(index, count, item, markdownCache, imagesOf, onOpenSubagent)
+            SubagentStep(index, count, item, markdownCache, onOpenSubagent)
         }
         if (tail) {
             item(key = "working") { TypingRow(Strings.chatWorking()) }
@@ -340,15 +330,12 @@ private fun SubagentStep(
     count: Int,
     item: ChatItem,
     markdownCache: StreamingMarkdownStateCache,
-    imagesOf: (String) -> AnswerImages,
     onOpenSubagent: ((String) -> Unit)?,
 ) {
     if (index == 0) Spacer(Modifier.height(10.dp))
     when (item) {
-        is AnswerItem ->
-            AnswerBlock(item, markdownCache, imagesOf = imagesOf, inset = StepTextInset)
-        is ThoughtItem ->
-            ThoughtBlock(item, markdownCache, imagesOf = imagesOf, inset = StepTextInset)
+        is AnswerItem -> AnswerBlock(item, markdownCache, inset = StepTextInset)
+        is ThoughtItem -> ThoughtBlock(item, markdownCache, inset = StepTextInset)
         is WorkItem ->
             WorkGroup(
                 item,

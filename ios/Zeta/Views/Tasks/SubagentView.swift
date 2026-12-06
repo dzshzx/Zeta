@@ -45,7 +45,7 @@ struct SubagentView: View {
             }
             Section("步骤") {
                 if let page, !page.items.isEmpty {
-                    ForEach(page.items) { ItemView(item: $0) }
+                    ForEach(page.items) { ItemView(item: $0, subagentID: toolUseID) }
                     if page.running {
                         ProgressView().frame(maxWidth: .infinity)
                     }

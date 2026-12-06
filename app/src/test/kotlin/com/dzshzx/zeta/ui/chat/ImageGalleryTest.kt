@@ -10,7 +10,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import com.dzshzx.zeta.core.AnswerImages
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
@@ -25,19 +27,34 @@ class ImageGalleryTest : ShotTest() {
     @Test
     fun growingGroupKeepsCurrentPage() {
         Fixtures.readyHub(app)
-        val first =
-            "![](${testPicture(800, 600, 0xFF3D7BF7.toInt(), "1")})\n" +
-                "![](${testPicture(800, 600, 0xFFF08A24.toInt(), "2")})\n"
-        val third = "![](${testPicture(800, 600, 0xFF2EAD6B.toInt(), "3")})\n"
-        var item by mutableStateOf(AnswerItem("a1", first, streaming = true))
+        val img1 =
+            InlineImage(
+                "g:1",
+                testPicture(800, 600, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,"),
+            )
+        val img2 =
+            InlineImage(
+                "g:2",
+                testPicture(800, 600, 0xFFF08A24.toInt(), "2").substringAfter(";base64,"),
+            )
+        val img3 =
+            InlineImage(
+                "g:3",
+                testPicture(800, 600, 0xFF2EAD6B.toInt(), "3").substringAfter(";base64,"),
+            )
+        var item by
+            mutableStateOf(
+                AnswerItem(
+                    id = "a1",
+                    text = "",
+                    streaming = true,
+                    answerImages = AnswerImages(text = "", groups = listOf(listOf(img1, img2))),
+                ),
+            )
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
-                AnswerBlock(
-                    item,
-                    remember { StreamingMarkdownStateCache() },
-                    imagesOf = { answerImages(it, "/workspace", null) },
-                )
+                AnswerBlock(item, remember { StreamingMarkdownStateCache() })
             }
         }
         compose.awaitImages()
@@ -46,7 +63,13 @@ class ImageGalleryTest : ShotTest() {
         compose.mainClock.advanceTimeBy(1_000)
         awaitPage("2 / 2")
 
-        compose.runOnUiThread { item = item.copy(text = first + third) }
+        compose.runOnUiThread {
+            item =
+                item.copy(
+                    answerImages =
+                        AnswerImages(text = "", groups = listOf(listOf(img1, img2, img3))),
+                )
+        }
         awaitPage("2 / 3")
         compose.onNodeWithText("3 张图片").assertExists()
     }

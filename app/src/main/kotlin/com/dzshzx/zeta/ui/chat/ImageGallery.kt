@@ -51,7 +51,7 @@ private val GalleryMaxHeight = 360.dp
 private val GalleryPlaceholderHeight = 120.dp
 
 /**
- * 回答里连着的几张图（[answerImages] 分的组）：和思考与工具调用的一组是同一张卡片（[WorkCard]），标题行写「N 张图片」，点了收起或展开，
+ * 回答里连着的几张图（核心 `answer_images` 分的组）：和思考与工具调用的一组是同一张卡片（[WorkCard]），标题行写「N 张图片」，点了收起或展开，
  * 默认展开。展开是横向翻页，一次一张，角上标第几张；点图全屏看，在那里也能左右翻到组里别的图。
  */
 @Composable

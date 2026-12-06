@@ -187,6 +187,7 @@ type Chat struct {
 	Occupant         *sessionproto.Occupancy               `json:"occupant"`
 	Handing          bool                                  `json:"handing"`
 	HandoffProblem   string                                `json:"handoff_problem"`
+	Handoff          *chat.HandoffCard                     `json:"handoff,omitempty"`
 	AutoImages       bool                                  `json:"auto_images"`
 	SessionLink      string                                `json:"session_link,omitempty"`
 	Key              string                                `json:"key,omitempty"`
@@ -343,6 +344,10 @@ func (c *Core) buildChat(ch *hub.Chat, isFG bool, u *chat.Update, mask chatField
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
+	if s.Blocked {
+		card := chat.BuildHandoffCard(s.Occupant, out.Handing, out.HandoffProblem, h.Harnesses(ch.Backend), locale)
+		out.Handoff = &card
+	}
 	out.CanSwitchHarness = ch.Session.ID == "" && u.CanSwitchHarness
 
 	fillAndroidScalarFields(&out, s)

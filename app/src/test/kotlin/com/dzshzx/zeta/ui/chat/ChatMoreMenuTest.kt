@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.UserItem
@@ -149,22 +150,30 @@ class ChatMoreMenuTest : ShotTest() {
     @Test
     fun endingAnExternalSessionEndsTheOtherProcess() {
         show()
+        val card =
+            HandoffCard(
+                title = "对话正在别处运行",
+                summary = "当前空闲。",
+                button = "接管对话",
+                enabled = true,
+                endSummary = "该对话正在 work-pc 的终端中运行，结束会停止对应进程并中断正在进行的操作。",
+            )
         core.respond = { call ->
             core.defaultReply(call)
             if (call.method == "conv.open") {
                 core.state(call.conv) {
-                    it.copy(blocked = true, occupant = Occupant(Occupant.IDLE))
+                    it.copy(blocked = true, occupant = Occupant(Occupant.IDLE), handoff = card)
                 }
             }
             null
         }
         val chat = open("s-held")
-        awaitCore { chat.blockedByExternal && chat.occupant != null }
+        awaitCore { chat.blockedByExternal && chat.handoffCard != null }
         compose.waitForIdle()
 
         openMenu()
         compose.tap(Strings.chatEndChat())
-        assertEquals(1, placed(endConfirmSummary(true, chat.occupant, busy = false)))
+        assertEquals(1, placed(endConfirmSummary(true, chat.handoffCard, busy = false)))
         compose.runOnIdle {
             assertSame(chat, hub.current)
             assertEquals("还没确认就去结束别处的进程了", emptyList<List<SessionRef>>(), ended)

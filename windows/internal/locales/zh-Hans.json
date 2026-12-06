@@ -4455,130 +4455,6 @@
       }
     }
   },
-  "handoffTitle": "对话正在别处运行",
-  "@handoffTitle": {
-    "description": "会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。"
-  },
-  "handoffTitleAt": "对话正在{place}运行",
-  "@handoffTitleAt": {
-    "description": "同上，说得出在哪；place 是 handoffPlace… 那几句。",
-    "placeholders": {
-      "place": {
-        "type": "String",
-        "example": "work-pc 的终端里"
-      }
-    }
-  },
-  "handoffQuerying": "正在查询运行状态。",
-  "@handoffQuerying": {
-    "description": "别处运行卡片的说明：还没查到那边的样子。"
-  },
-  "handoffTaking": "正在接管…",
-  "@handoffTaking": {
-    "description": "别处运行卡片的按钮：正在接。"
-  },
-  "handoffTakeOver": "接管对话",
-  "@handoffTakeOver": {
-    "description": "别处运行卡片的按钮。"
-  },
-  "handoffWaitIdle": "等待对方空闲",
-  "@handoffWaitIdle": {
-    "description": "别处运行卡片的按钮（不能点）：那边正忙。"
-  },
-  "handoffAppTerminal": "终端",
-  "@handoffAppTerminal": {
-    "description": "占着会话的应用：终端，填进 handoffPlace… 的 app。"
-  },
-  "handoffAppZetaDev": "Zeta 测试版",
-  "@handoffAppZetaDev": {
-    "description": "占着会话的应用：Zeta 测试版，填进 handoffPlace… 的 app。"
-  },
-  "handoffAppClaudeDesktop": "Claude 桌面版",
-  "@handoffAppClaudeDesktop": {
-    "description": "占着会话的应用：Claude 桌面版，填进 handoffPlace… 的 app。"
-  },
-  "handoffPlaceLocalTerminal": "本机终端中",
-  "@handoffPlaceLocalTerminal": {
-    "description": "会话在哪运行：本机的终端里。接在「会话正在」「它正在」后面。"
-  },
-  "handoffPlaceLocal": "本机的{app}中",
-  "@handoffPlaceLocal": {
-    "description": "会话在哪运行：本机的某个应用里。接在「会话正在」「它正在」后面。",
-    "placeholders": {
-      "app": {
-        "type": "String",
-        "example": "Zeta"
-      }
-    }
-  },
-  "handoffPlaceDevice": "{device}的{app}中",
-  "@handoffPlaceDevice": {
-    "description": "会话在哪运行：某台设备的某个应用里（中文的空格由程序在中西文相接处补）。",
-    "placeholders": {
-      "device": {
-        "type": "String",
-        "example": "work-pc"
-      },
-      "app": {
-        "type": "String",
-        "example": "Zeta"
-      }
-    }
-  },
-  "handoffPlaceApp": "{app}中",
-  "@handoffPlaceApp": {
-    "description": "会话在哪运行：只知道应用。",
-    "placeholders": {
-      "app": {
-        "type": "String",
-        "example": "VS Code"
-      }
-    }
-  },
-  "handoffIdle": "当前空闲。{effect}",
-  "@handoffIdle": {
-    "description": "别处运行卡片的说明：那边闲着；effect 是 handoffEffect… 那句。",
-    "placeholders": {
-      "effect": {
-        "type": "String",
-        "example": "接管后那边会退出，会话转到 Zeta 继续。"
-      }
-    }
-  },
-  "handoffWaiting": "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。",
-  "@handoffWaiting": {
-    "description": "别处运行卡片的说明：那边在等确认。"
-  },
-  "handoffWaitingFor": "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。",
-  "@handoffWaitingFor": {
-    "description": "别处运行卡片的说明：那边在等确认，what 是等确认的工具。",
-    "placeholders": {
-      "what": {
-        "type": "String",
-        "example": "Bash"
-      }
-    }
-  },
-  "handoffUnknown": "无法判断是否空闲。接管会导致对方退出，进行中的操作将被中断。",
-  "@handoffUnknown": {
-    "description": "别处运行卡片的说明：看不出那边的状态。"
-  },
-  "handoffShell": "正在执行 ! 命令，执行完后可以接管。",
-  "@handoffShell": {
-    "description": "别处运行卡片的说明：那边在跑 ! 命令。"
-  },
-  "handoffBusy": "正在回答，本轮结束后可以接管。",
-  "@handoffBusy": {
-    "description": "别处运行卡片的说明：那边正在回答。"
-  },
-  "handoffEffectZeta": "接管后原设备将停止运行，对话转至此设备继续。",
-  "@handoffEffectZeta": {
-    "description": "接管的后果：占着的是 Zeta。"
-  },
-  "handoffEffectOther": "接管后对方将退出，对话转至 Zeta 继续。",
-  "@handoffEffectOther": {
-    "description": "接管的后果：占着的是终端等。"
-  },
   "subagentStateReadFailed": "读取失败",
   "@subagentStateReadFailed": {
     "description": "子代理页概要右边的状态。"
@@ -6333,36 +6209,6 @@
       }
     }
   },
-  "swarmCountWorking": "{count} 工作中",
-  "@swarmCountWorking": {
-    "description": "协同工作板顶栏或入口行里的工作中成员计数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
-  "swarmCountWaiting": "{count} 等待",
-  "@swarmCountWaiting": {
-    "description": "协同工作板顶栏或入口行里的等待中成员计数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "2"
-      }
-    }
-  },
-  "swarmCountEnded": "{count} 已终止",
-  "@swarmCountEnded": {
-    "description": "协同工作板顶栏或入口行里的已终止成员计数。",
-    "placeholders": {
-      "count": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "swarmAlertCount": "{count} 条告警",
   "@swarmAlertCount": {
     "description": "协同工作板入口行或摘要里的告警条数。",
@@ -6370,16 +6216,6 @@
       "count": {
         "type": "int",
         "example": "1"
-      }
-    }
-  },
-  "swarmLastPost": "最新发帖 {time}",
-  "@swarmLastPost": {
-    "description": "协同工作板顶栏显示的最新一条消息发帖时间。",
-    "placeholders": {
-      "time": {
-        "type": "String",
-        "example": "21:53"
       }
     }
   },
@@ -6468,28 +6304,6 @@
   "swarmCollapse": "收起",
   "@swarmCollapse": {
     "description": "协同工作板收起已终止成员的标签。"
-  },
-  "swarmFailureError": "出错",
-  "@swarmFailureError": {
-    "description": "成员状态旁标注最后一步执行出错的短标签。"
-  },
-  "swarmFailureQuota": "额度耗尽",
-  "@swarmFailureQuota": {
-    "description": "成员状态旁标注额度耗尽的短标签。"
-  },
-  "swarmStatusFailure": "{status} · {failure}",
-  "@swarmStatusFailure": {
-    "description": "成员行右侧同时展示状态和异常标签。",
-    "placeholders": {
-      "status": {
-        "type": "String",
-        "example": "等待"
-      },
-      "failure": {
-        "type": "String",
-        "example": "出错"
-      }
-    }
   },
   "swarmFilterAll": "全部",
   "@swarmFilterAll": {

@@ -92,7 +92,7 @@ private fun endSummary(sessions: List<SessionSummary>, isActive: (String) -> Boo
     val busy = sessions.any { inProgress(it, isActive) }
     val one = sessions.singleOrNull()
     return when {
-        one != null -> endConfirmSummary(one.external, occupant = null, busy = busy)
+        one != null -> endConfirmSummary(one.external, handoff = null, busy = busy)
         busy -> Strings.sidebarEndManySummaryActive()
         else -> Strings.sidebarEndManySummaryIdle()
     }

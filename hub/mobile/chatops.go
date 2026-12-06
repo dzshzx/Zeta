@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -48,15 +49,18 @@ type (
 		Action    string              `json:"action"`
 		Values    map[string][]string `json:"values"`
 	}
-	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge）、linked（url）。
+	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge）、
+	// file（path，缺失时回退主对话或 subagent_id 子代理中最近一次 ReadFrom 同路径的图）、remote / linked（url）。
 	imageParams struct {
-		ConvID  string `json:"conv_id,omitempty"`
-		Kind    string `json:"kind"`
-		Key     string `json:"key"`
-		File    string `json:"file"`
-		Ref     string `json:"ref"`
-		MaxEdge int    `json:"max_edge"`
-		URL     string `json:"url"`
+		ConvID     string `json:"conv_id,omitempty"`
+		SubagentID string `json:"subagent_id,omitempty"`
+		Kind       string `json:"kind"`
+		Key        string `json:"key"`
+		File       string `json:"file"`
+		Ref        string `json:"ref"`
+		MaxEdge    int    `json:"max_edge"`
+		URL        string `json:"url"`
+		Path       string `json:"path"`
 	}
 	chatImageParam struct {
 		MediaType string `json:"media_type"`
@@ -244,12 +248,22 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 			return nil, cerr
 		}
 		data, err = load.(func(string, string, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge)
-	default:
-		load, cerr := c.chatLoader(p.ConvID, func(backend string) any { return c.hub.LinkedImageLoader(backend) })
+	case items.File:
+		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
+			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)
+		})
 		if cerr != nil {
 			return nil, cerr
 		}
-		data, err = load.(func(string) ([]byte, error))(p.URL)
+		data, err = load.(func(string) ([]byte, error))(cmp.Or(p.Path, p.URL))
+	default:
+		load, cerr := c.chatConvLoader(p.ConvID, func(ch *hub.Chat) any {
+			return c.hub.MarkdownImageLoader(ch.Backend, ch.Conv, p.SubagentID)
+		})
+		if cerr != nil {
+			return nil, cerr
+		}
+		data, err = load.(func(string) ([]byte, error))(cmp.Or(p.URL, p.Path))
 	}
 	if err != nil {
 		return nil, err
@@ -259,6 +273,10 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 
 // chatLoader 在核心 goroutine 上按目标对话所在的设备建取图的办法。
 func (c *Core) chatLoader(convID string, build func(backend string) any) (any, error) {
+	return c.chatConvLoader(convID, func(ch *hub.Chat) any { return build(ch.Backend) })
+}
+
+func (c *Core) chatConvLoader(convID string, build func(ch *hub.Chat) any) (any, error) {
 	var load any
 	c.Do(func() {
 		id := convID
@@ -266,7 +284,7 @@ func (c *Core) chatLoader(convID string, build func(backend string) any) (any, e
 			id = c.hub.ForegroundID()
 		}
 		if ch := c.hub.Conv(id); ch != nil {
-			load = build(ch.Backend)
+			load = build(ch)
 		}
 	})
 	if load == nil {

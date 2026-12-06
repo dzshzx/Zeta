@@ -75,18 +75,8 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("delta.Seq=%d 应大于 baseSeq=%d", delta.Seq, baseSeq)
 	}
 
-	// 中文界面取看板快照。
-	page := call[SwarmPage](t, c, "swarm", nil)
-	if !page.Watched || !page.Loaded || page.Rev != 1 || page.Title != "协同发布" || page.Omitted != 10 || page.Total != 12 {
-		t.Fatalf("中文看板快照不对：%+v", page)
-	}
-	if len(page.Members) != 2 || page.Members[0].RoleText != "协调者" || page.Members[0].StatusText != "等待" ||
-		page.Members[1].RoleText != "执行成员" || page.Members[1].StatusText != "工作中" {
-		t.Fatalf("中文成员文案不对：%+v", page.Members)
-	}
-	if len(page.Alerts) != 1 || !strings.Contains(page.Alerts[0].Text, "w1") || !strings.Contains(page.Alerts[0].Text, "额度") {
-		t.Fatalf("中文告警文案不对：%+v", page.Alerts)
-	}
+	// 中文界面取看板快照（活跃成员按工作中→等待排序，w1 在前，带告警严重度与展示状态、顶栏副摘要、正文词法切分与短时间）。
+	assertSwarmZhPage(t, call[SwarmPage](t, c, "swarm", nil))
 
 	// 按成员筛选。
 	filtered := call[SwarmPage](t, c, "swarm", map[string]string{"member": "w1"})
@@ -100,11 +90,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 
 	// 切英文界面再取，文案切为英文。
 	i18n.SetLocaleFunc(func() string { return "en" })
-	enPage := call[SwarmPage](t, c, "swarm", nil)
-	if enPage.Members[0].RoleText != "Coordinator" || enPage.Members[0].StatusText != "Waiting" ||
-		enPage.Members[1].StatusText != "Working" || !strings.Contains(enPage.Alerts[0].Text, "quota") {
-		t.Fatalf("英文文案不对：members=%+v alerts=%+v", enPage.Members, enPage.Alerts)
-	}
+	assertSwarmEnPage(t, call[SwarmPage](t, c, "swarm", nil))
 
 	// 多机远端不支持说明（中英文）。
 	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-remote","backend":"remote-box","remoteUnsupported":true,"members":[]}`)
@@ -129,6 +115,43 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	rawState := c.Call("state.delta", []byte(`{"since":0}`))
 	if !strings.Contains(string(rawState), `"members":[]`) {
 		t.Fatalf("Chat.Swarm.Members 应序列化为空数组以兼容旧端：%s", rawState)
+	}
+}
+
+func assertSwarmZhPage(t *testing.T, page SwarmPage) {
+	t.Helper()
+	if !page.Watched || !page.Loaded || page.Rev != 1 || page.Title != "协同发布" || page.Omitted != 10 || page.Total != 12 {
+		t.Fatalf("中文看板快照不对：%+v", page)
+	}
+	if len(page.ActiveMembers) != 2 || len(page.TerminatedMembers) != 0 ||
+		page.ActiveMembers[0].Name != "w1" || page.ActiveMembers[0].RoleText != "执行成员" ||
+		page.ActiveMembers[0].StatusText != "工作中" || page.ActiveMembers[0].DisplayStatusText != "额度用完" ||
+		page.ActiveMembers[0].AlertSeverity != "warning" ||
+		page.ActiveMembers[1].Name != "coordinator" || page.ActiveMembers[1].RoleText != "协调者" ||
+		page.ActiveMembers[1].StatusText != "等待" || page.ActiveMembers[1].DisplayStatusText != "等待" {
+		t.Fatalf("中文成员整理与文案不对：%+v", page.ActiveMembers)
+	}
+	if !strings.Contains(page.Subtitle, "1 额度用完") || !strings.Contains(page.Subtitle, "1 等待") || !strings.Contains(page.Subtitle, "11:00") {
+		t.Fatalf("中文顶栏副摘要不对：%q", page.Subtitle)
+	}
+	if len(page.Alerts) != 1 || !strings.Contains(page.Alerts[0].Text, "w1") || !strings.Contains(page.Alerts[0].Text, "额度") ||
+		page.Alerts[0].Severity != "warning" || page.Alerts[0].ConversationID != "conv-w1" {
+		t.Fatalf("中文告警文案/严重度/会话号不对：%+v", page.Alerts)
+	}
+	if len(page.VisibleChannels) != 1 || page.VisibleChannels[0].Name != "hub" {
+		t.Fatalf("可见频道不对：%+v", page.VisibleChannels)
+	}
+	if len(page.Messages) != 2 || len(page.Messages[0].Tokens) < 2 || page.Messages[0].Tokens[0].Kind != "mention" || page.Messages[0].Tokens[0].Text != "@all" {
+		t.Fatalf("消息正文词法切分不对：%+v", page.Messages)
+	}
+}
+
+func assertSwarmEnPage(t *testing.T, enPage SwarmPage) {
+	t.Helper()
+	if enPage.ActiveMembers[0].StatusText != "Working" || enPage.ActiveMembers[0].DisplayStatusText != "Out of quota" ||
+		enPage.ActiveMembers[1].RoleText != "Coordinator" || enPage.ActiveMembers[1].StatusText != "Waiting" ||
+		!strings.Contains(enPage.Alerts[0].Text, "quota") || !strings.Contains(enPage.Subtitle, "out of quota") {
+		t.Fatalf("英文文案不对：members=%+v alerts=%+v subtitle=%q", enPage.ActiveMembers, enPage.Alerts, enPage.Subtitle)
 	}
 }
 

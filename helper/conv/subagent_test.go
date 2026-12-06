@@ -220,11 +220,11 @@ func TestSubagentWatchReadsIncrementally(t *testing.T) {
 		return len(items) == 2
 	})
 	// 第一次带 offset 0、还不知道子代理 id；后面还有时马上接着从上次读到的地方读，用记录里的子代理 id
-	wantFirst := SubagentRequest{Offset: 0, Line: 0, ToolUse: "toolu_1", AgentID: "", Sessions: []string{"s1"}}
+	wantFirst := SubagentRequest{Offset: 0, Line: 0, ToolUse: "toolu_1", AgentID: "", Sessions: []string{"s1"}, Cwd: "/w"}
 	if got := fake.call(0); !reflect.DeepEqual(got, wantFirst) {
 		t.Fatalf("第一次读的请求：%+v，应为 %+v", got, wantFirst)
 	}
-	wantSecond := SubagentRequest{Offset: 100, Line: 2, ToolUse: "toolu_1", AgentID: "a1", Sessions: []string{"s1"}}
+	wantSecond := SubagentRequest{Offset: 100, Line: 2, ToolUse: "toolu_1", AgentID: "a1", Sessions: []string{"s1"}, Cwd: "/w"}
 	if got := fake.call(1); !reflect.DeepEqual(got, wantSecond) {
 		t.Fatalf("接着读的请求：%+v，应为 %+v", got, wantSecond)
 	}

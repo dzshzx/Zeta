@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ChatUsage
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.SlashCommand
@@ -283,6 +284,7 @@ internal object HubChatDecoder {
             status = wire.status,
             blocked = wire.blocked,
             occupant = wire.occupant?.let(Occupant::of),
+            handoff = wire.handoff?.let(HandoffCard::of),
             loadingHistory = wire.loadingHistory,
             earlier = wire.earlier,
             earlierLoading = wire.earlierLoading,

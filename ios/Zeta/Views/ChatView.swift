@@ -44,9 +44,13 @@ struct ChatView: View {
                 .confirmationDialog("结束这个对话？", isPresented: $confirmingEnd, titleVisibility: .visible) {
                     Button("结束", role: .destructive) { model.perform("chat.end") }
                 } message: {
-                    Text(chat.blocked
-                        ? "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。"
-                        : "结束对话进程，保留对话内容并在下次发送消息时恢复。")
+                    if chat.blocked, let endSummary = chat.handoff?.endSummary, !endSummary.isEmpty {
+                        Text(endSummary)
+                    } else {
+                        Text(chat.blocked
+                            ? "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的对话也会被一并结束，无论其是否空闲。"
+                            : "结束对话进程，保留对话内容并在下次发送消息时恢复。")
+                    }
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
                 .sheet(isPresented: $artifactsShown) { ArtifactsSheet(artifacts: chat.artifacts ?? []) }
@@ -96,7 +100,7 @@ struct ChatView: View {
                 Banner(text: Text(chat.linkProblem), icon: "wifi.exclamationmark")
             }
             if chat.blocked {
-                HandoffCard(chat: chat)
+                HandoffCardView(chat: chat)
             }
             ChatTaskBar(chat: chat)
             if let prompt = chat.prompts.first {

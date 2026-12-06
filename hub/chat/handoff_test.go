@@ -1,0 +1,94 @@
+package chat
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+func strPtr(s string) *string { return &s }
+
+func TestOccupantPlace(t *testing.T) {
+	harnesses := harnessdef.Infos()
+	for _, c := range []struct {
+		app, harness, device string
+		local                bool
+		wantZh               string
+	}{
+		{"terminal", "claude", "", true, "本机终端中"},
+		{"terminal", "claude", "work-pc", false, "work-pc 的终端中"},
+		{"terminal", "claude", "100.64.0.9", false, "100.64.0.9 的终端中"},
+		{"terminal", "agy", "", false, "终端中"},
+		{"zeta", "claude", "", true, "本机的 Zeta 中"},
+		{"zeta", "claude", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},
+		{"zeta-dev", "claude", "work-pc", false, "work-pc 的 Zeta 测试版中"},
+		{"zeta-dev", "claude", "", true, "本机的 Zeta 测试版中"},
+		{"zeta-dev", "agy", "", false, "Zeta 测试版中"},
+		{"claude-vscode", "claude", "", false, "VS Code 中"},
+		{"claude-vscode", "claude", "小米 17", false, "小米 17 的 VS Code 中"},
+		{"claude-desktop", "claude", "", true, "本机的 Claude 桌面版中"},
+		{"agy", "agy", "", false, "Antigravity CLI 中"},
+		{"agy", "agy", "work-pc", false, "work-pc 的 Antigravity CLI 中"},
+		{"codex", "codex", "", false, "Codex CLI 中"},
+		{"codex", "codex", "work-pc", false, "work-pc 的 Codex CLI 中"},
+		{"agy", "codex", "work-pc", false, "work-pc 的 Codex CLI 中"},
+		{"terminal", "codex", "", false, "终端中"},
+		{"agy", "", "work-pc", false, ""},
+		{"agy", "foo", "", false, ""},
+		{"sdk-ts", "claude", "work-pc", false, ""},
+		{"", "", "", true, ""},
+	} {
+		o := sessionproto.Occupancy{App: c.app, Harness: c.harness, Device: c.device, Local: c.local}
+		if got := OccupantPlace(o, harnesses, "zh-Hans"); got != c.wantZh {
+			t.Errorf("%q %q %q %v：got %q, want %q", c.app, c.harness, c.device, c.local, got, c.wantZh)
+		}
+	}
+	enLocal := OccupantPlace(sessionproto.Occupancy{App: "terminal", Local: true}, harnesses, "en")
+	if enLocal != "in a terminal on this device" {
+		t.Errorf("en local terminal = %q", enLocal)
+	}
+}
+
+func TestBuildHandoffCard(t *testing.T) {
+	harnesses := harnessdef.Infos()
+	for _, c := range []struct {
+		o       *sessionproto.Occupancy
+		handing bool
+		problem string
+		title   string
+		summary string
+		button  string
+		enabled bool
+		endSub  string
+	}{
+		{nil, false, "", "对话正在别处运行", "正在查询运行状态", "接管对话", false, "该对话正在别处运行"},
+		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "terminal", Local: true}, false, "",
+			"对话正在本机终端中运行", "当前空闲。接管后对方将退出，对话转至 Zeta 继续。", "接管对话", true, "该对话正在本机终端中运行"},
+		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true, App: "zeta-dev", Device: "Xiaomi 17"}, false, "",
+			"对话正在 Xiaomi 17 的 Zeta 测试版中运行", "接管后原设备将停止运行", "接管对话", true, "该对话正在 Xiaomi 17 的 Zeta 测试版中运行"},
+		{&sessionproto.Occupancy{Status: strPtr("waiting"), WaitingFor: strPtr("Bash"), HandsOver: true}, false, "",
+			"对话正在别处运行", "正在等待确认：Bash。", "接管对话", true, "该对话正在别处运行"},
+		{&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "",
+			"对话正在 work-pc 的终端中运行", "正在回答，本轮结束后可以接管。", "等待对方空闲", false, "该对话正在 work-pc 的终端中运行"},
+		{&sessionproto.Occupancy{Status: strPtr("shell"), App: "terminal"}, false, "",
+			"对话正在终端中运行", "! 命令", "等待对方空闲", false, "该对话正在终端中运行"},
+		{&sessionproto.Occupancy{Status: strPtr("unknown"), HandsOver: true}, false, "",
+			"对话正在别处运行", "无法判断是否空闲", "接管对话", true, "该对话正在别处运行"},
+		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true}, true, "",
+			"对话正在别处运行", "当前空闲", "正在接管…", false, "该对话正在别处运行"},
+		{&sessionproto.Occupancy{Status: strPtr("idle"), HandsOver: true}, false, "接管失败：连不上",
+			"对话正在别处运行", "接管失败：连不上", "接管对话", true, "该对话正在别处运行"},
+	} {
+		card := BuildHandoffCard(c.o, c.handing, c.problem, harnesses, "zh-Hans")
+		if card.Title != c.title || !strings.Contains(card.Summary, c.summary) || card.Button != c.button || card.Enabled != c.enabled || !strings.Contains(card.EndSummary, c.endSub) {
+			t.Errorf("%+v => %+v", c.o, card)
+		}
+	}
+
+	enCard := BuildHandoffCard(&sessionproto.Occupancy{Status: strPtr("busy"), App: "terminal", Device: "work-pc"}, false, "", harnesses, "en")
+	if enCard.Title != "Conversation is running in a terminal on work-pc" || enCard.Button != "Waiting until idle" || enCard.Enabled || !strings.Contains(enCard.EndSummary, "in a terminal on work-pc") {
+		t.Errorf("enCard = %+v", enCard)
+	}
+}

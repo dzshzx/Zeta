@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"maps"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -40,7 +41,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	c.earlierLoading = true
 	c.changed()
 	file, skipped, anchor := c.earlierFile, c.earlier, c.earlierAnchor
-	req := HistoryRequest{File: file, Paging: true, End: skipped, Anchor: anchor, Rest: rest}
+	req := HistoryRequest{File: file, Cwd: c.cwd, Paging: true, End: skipped, Anchor: anchor, Rest: rest}
 	done := make(chan error, 1)
 	go func() {
 		res, err := c.deps.Store.History(req)
@@ -72,6 +73,12 @@ func (c *Conversation) applyEarlier(res HistoryResult, err error, file string, s
 		return errEarlierStale
 	}
 	read := readHistory(res, file, "p"+strconv.Itoa(skipped)+"-", false)
+	stamps := applyHistoryAnswerImages(read.reducer.Items, c.cwd, c.deps.Store.Home, res.FileVersions)
+	if c.answerImages == nil {
+		c.answerImages = stamps
+	} else {
+		maps.Copy(c.answerImages, stamps)
+	}
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
 	c.earlier, c.earlierAnchor = res.Skipped, res.Anchor
 	c.todoSeed = res.TodoSeed

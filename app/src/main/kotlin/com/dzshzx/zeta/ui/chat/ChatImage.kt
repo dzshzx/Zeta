@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -23,16 +21,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ChatItem
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
-import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.RemoteImage
-import com.dzshzx.zeta.core.ToolStep
-import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
@@ -54,39 +48,38 @@ val ChatImageShape = SquircleShape(ZetaCorner.M)
 /** 聊天页正显示的对话在哪台主机上（[Backends]）：会话记录、文件里的图片从那台取。由聊天页提供。 */
 val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }
 
-/** 按路径找 [readImage] 的函数：由聊天页、子代理页按各自的条目提供；没提供时不代替。 */
-val LocalReadImage = staticCompositionLocalOf<(String) -> ImageRef?> { { null } }
+/** 聊天页与子代理页提供给 [rememberChatImage] 的来源上下文：用于 `FileImage` 经中枢 `image` RPC 定位对话与子代理的 ReadFrom 回退。 */
+data class ImageLoadContext(
+    val conversation: Conversation? = null,
+    val subagentId: String = "",
+)
 
-/**
- * 回答里写的图片文件 [path] 读不到（被删了、挪走了）时用来代替的图：工具读这个文件时结果里的那张（核心给读图片的工具读到的图标上 [ImageRef.readFrom]），在
- * [items] 里找，读过几次取最后一次；没读过、结果里没图时为 null。图在会话记录里，跟着会话记录走，Zeta
- * 不另存。只在读文件失败时找（[rememberChatImage]），不在条目每次变化时预先建表。
- */
-fun readImage(items: List<ChatItem>, path: String): ImageRef? {
-    for (item in items.asReversed()) {
-        val steps = (item as? WorkItem)?.steps ?: continue
-        for (step in steps.asReversed()) {
-            val image = (step as? ToolStep)?.images?.firstOrNull { it.readFrom == path }
-            if (image != null) return image
-        }
-    }
-    return null
-}
+val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 
-/** 取一张图：null 表示还在取。回答里写的图片文件读不到时改取 [readImage] 的那张。 */
+/** 取一张图：null 表示还在取。回答里写的图片文件缺失时由中枢统一回退到对话或子代理里的 ReadFrom 工具图。 */
 @Composable
 fun rememberChatImage(ref: ImageRef): Loaded? {
     val hub = LocalHub.current
     val backend = LocalBackend.current
-    val readImageAt = LocalReadImage.current
+    val imageContext = LocalImageContext.current
     return produceState(
             initialValue = ImageStore.cached(ref, backend)?.let(::Loaded),
             ref.key,
             backend,
+            imageContext,
         ) {
             if (value == null) {
-                val fallback = { (ref as? FileImage)?.let { readImageAt(it.path) } }
-                value = Loaded(ImageStore.load(hub, ref, backend, fallback))
+                val convId = imageContext.conversation?.hubConvId.orEmpty()
+                value =
+                    Loaded(
+                        ImageStore.load(
+                            hub = hub,
+                            ref = ref,
+                            backend = backend,
+                            convId = convId,
+                            subagentId = imageContext.subagentId,
+                        ),
+                    )
             }
         }
         .value
@@ -207,78 +200,3 @@ fun FileChip(
         trailing = trailing?.let { { it() } },
     )
 }
-
-private val MarkdownImage = Regex("""!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")
-private val CodeFence = Regex("""```.*?(```|$)""", RegexOption.DOT_MATCHES_ALL)
-
-/**
- * 一段回答拆成两部分：照常排版的正文，和从正文里取出来直接显示的图片。图片按原文里的先后分成 [groups]： 只隔着空白的几张连成一组（显示成一个能左右翻的图片组），被正文隔开的各成一组。
- */
-class AnswerImages(val text: String, val groups: List<List<ImageRef>>)
-
-/** 一段回答里最多直接显示几张图，多的原样留在正文里。 */
-private const val MaxAnswerImages = 12
-
-/**
- * 找出回答里用 Markdown 引用的图片（`![说明](/路径)`、网络地址、内嵌的 data:），并把这些写法从正文里拿掉——图片本身会显示在正文下面，
- * 不必再留一行替代文字。相对路径按工作目录解析；代码块里的不算；同一张图只显示一次。
- */
-fun answerImages(text: String, cwd: String, home: String?): AnswerImages {
-    if (!text.contains("![")) return AnswerImages(text, emptyList())
-    val fences = CodeFence.findAll(text).map { it.range }.toList()
-    val picker = ImagePicker(text)
-    val shown =
-        MarkdownImage.replace(text) { match ->
-            val ref =
-                if (fences.any { match.range.first in it }) null
-                else localImage(match.groupValues[1], cwd, home)
-            if (ref != null && picker.take(ref, match.range)) "" else match.value
-        }
-    return AnswerImages(if (picker.groups.isEmpty()) text else shown.trimEnd(), picker.groups)
-}
-
-/** 按原文里的先后收下回答里的图片，顺带分组：和上一张之间只有空白的接进上一组。 */
-private class ImagePicker(private val text: String) {
-    val groups = ArrayList<MutableList<ImageRef>>()
-    private val seen = HashSet<String>()
-    private var lastEnd = -1
-    private var open = false
-
-    /** 收下原文 [range] 处的 [ref] 就返回 true，这处写法要从正文里拿掉；收满了的新图返回 false，留在正文里。 */
-    fun take(ref: ImageRef, range: IntRange): Boolean {
-        val fresh = ref.key !in seen
-        if (fresh && seen.size >= MaxAnswerImages) return false
-        // 重复的图不再显示，也不打断连着的一组；它前面隔着正文时，后面的图另起一组
-        if (lastEnd < 0 || text.substring(lastEnd, range.first).isNotBlank()) open = false
-        if (fresh) {
-            if (open) groups.last().add(ref) else groups.add(mutableListOf(ref))
-            seen.add(ref.key)
-            open = true
-        }
-        lastEnd = range.last + 1
-        return true
-    }
-}
-
-private fun localImage(target: String, cwd: String, home: String?): ImageRef? =
-    when {
-        target.startsWith("data:image/") && target.contains(";base64,") ->
-            InlineImage(
-                "d:${target.hashCode()}:${target.length}",
-                target.substringAfter(";base64,"),
-            )
-        target.startsWith("https://") || target.startsWith("http://") -> RemoteImage(target)
-        target.contains("://") && !target.startsWith("file://") -> null
-        else -> {
-            val raw = target.removePrefix("file://").replace("%20", " ")
-            val path =
-                when {
-                    raw.startsWith("/") -> raw
-                    raw.startsWith("~/") && home != null -> home + raw.substring(1)
-                    else -> cwd.trimEnd('/') + "/" + raw.removePrefix("./")
-                }
-            if (path.substringAfterLast('.', "").lowercase() in AttachedPaths.ImageSuffixes)
-                FileImage(path)
-            else null
-        }
-    }

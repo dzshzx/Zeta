@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
+import com.dzshzx.zeta.core.conv.SwarmTextToken
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -84,7 +85,7 @@ internal fun LazyListScope.swarmFeedItems(
     displayedMessages: List<SwarmMessage>,
     callbacks: SwarmFeedCallbacks,
 ) {
-    val channels = visibleChannels(board.channels)
+    val channels = board.visibleChannels
     item(key = "feed-filters") {
         SwarmFeedFilterSection(
             members = memberFilterChoices(board),
@@ -307,7 +308,7 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
     val seqTime = buildString {
         append('#')
         append(msg.seq)
-        val t = formatBoardTime(msg.time)
+        val t = msg.shortTime.ifBlank { msg.time }
         if (t.isNotBlank()) {
             append(" · ")
             append(t)
@@ -376,10 +377,10 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
 private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
     val annotated =
-        remember(msg.text, msg.seqRefs, colors.primary, onLocateSeq) {
+        remember(msg.tokens, msg.text, colors.primary, onLocateSeq) {
             buildSwarmBodyText(
-                text = msg.text,
-                seqRefs = msg.seqRefs.toSet(),
+                tokens = msg.tokens,
+                fallbackText = msg.text,
                 primary = colors.primary,
                 onLocateSeq = onLocateSeq,
             )
@@ -397,12 +398,11 @@ private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
 }
 
 private fun buildSwarmBodyText(
-    text: String,
-    seqRefs: Set<Int>,
+    tokens: List<SwarmTextToken>,
+    fallbackText: String,
     primary: Color,
     onLocateSeq: (Int) -> Unit,
 ): AnnotatedString {
-    val tokens = tokenizeSwarmBody(text, seqRefs)
     val mentionStyle = SpanStyle(color = primary, fontWeight = FontWeight.Medium)
     // 编号引用和行内代码同一种圆角底块，底色用主题色的淡底表示能点；按下时字变淡
     val seqStyles =
@@ -412,12 +412,15 @@ private fun buildSwarmBodyText(
         )
     val seqFill = primary.copy(alpha = 0.12f)
     return buildAnnotatedString {
+        if (tokens.isEmpty()) {
+            append(fallbackText)
+            return@buildAnnotatedString
+        }
         tokens.forEach { token ->
-            when (token) {
-                is SwarmTextToken.Plain -> append(token.text)
-                is SwarmTextToken.InlineCode -> withInlineCode { append(token.code) }
-                is SwarmTextToken.Mention -> withStyle(mentionStyle) { append(token.text) }
-                is SwarmTextToken.SeqRef ->
+            when (token.kind) {
+                SwarmTextToken.CODE -> withInlineCode { append(token.text) }
+                SwarmTextToken.MENTION -> withStyle(mentionStyle) { append(token.text) }
+                SwarmTextToken.SEQ_REF ->
                     withLink(
                         LinkAnnotation.Clickable(
                             tag = "seq-${token.seq}",
@@ -425,8 +428,9 @@ private fun buildSwarmBodyText(
                             linkInteractionListener = { onLocateSeq(token.seq) },
                         ),
                     ) {
-                        withInlineBlock(SpanStyle(), fill = seqFill) { append(token.label) }
+                        withInlineBlock(SpanStyle(), fill = seqFill) { append(token.text) }
                     }
+                else -> append(token.text)
             }
         }
     }

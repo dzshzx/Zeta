@@ -94,9 +94,9 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
-import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
@@ -162,18 +162,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 结束一个对话的确认框说明（结束一律先问，顶栏和侧栏同一条规则）：正在别处运行的（[external]）连那边的进程一起停掉，说得出在哪 （[occupant]，核心查到的那边的样子，没查到是
- * null）时说在哪；还在进行的（[busy]）一并停掉；闲着的只停掉背后的进程。 同桌面版 `windows/internal/ui/sessionops.go` 的
- * endConfirmSummary。
+ * 结束一个对话的确认框说明（结束一律先问，顶栏和侧栏同一条规则）：正在别处运行的（[external]）优先用中枢算好的 [HandoffCard.endSummary]，
+ * 缺省（如侧栏未打开的外部会话）用「别处」；还在进行的（[busy]）一并停掉；闲着的只停掉背后的进程。
  */
-fun endConfirmSummary(external: Boolean, occupant: Occupant?, busy: Boolean): String =
+fun endConfirmSummary(external: Boolean, handoff: HandoffCard?, busy: Boolean): String =
     if (external)
-        spaceMixed(
-            Strings.chatEndSummaryAt(
-                occupant?.let { occupantPlace(it.app, it.device, it.local, it.harness) }
-                    ?: Strings.chatPlaceElsewhere(),
-            ),
-        )
+        handoff?.endSummary?.takeIf { it.isNotEmpty() }
+            ?: Strings.chatEndSummaryAt(Strings.chatPlaceElsewhere())
     else if (busy) Strings.chatEndSummaryActive() else Strings.chatEndSummaryIdle()
 
 /**
@@ -251,7 +246,7 @@ fun ChatScreen(
                                 endSummary =
                                     endConfirmSummary(
                                         conversation.blockedByExternal,
-                                        conversation.occupant,
+                                        conversation.handoffCard,
                                         conversation.active,
                                     )
                             }
@@ -369,8 +364,8 @@ private fun ChatMainContent(
             CompositionLocalProvider(
                 LocalTextFinder provides find,
                 LocalBackend provides conversation.backend,
-                LocalReadImage provides
-                    remember { { path: String -> readImage(conversation.items, path) } },
+                LocalImageContext provides
+                    remember(conversation) { ImageLoadContext(conversation) },
                 LocalHub provides hub,
             ) {
                 ConversationBody(
@@ -597,11 +592,6 @@ private fun ConversationBody(
         hub.incoming = null
         sink.accept(incoming)
     }
-    val home = hub.home(conversation.backend)
-    val imagesOf =
-        remember(conversation.cwd, home) {
-            { text: String -> answerImages(text, conversation.cwd, home) }
-        }
     // 撤回的排队消息（点了它，或按了停止）：放回输入框，接在已有草稿前面
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
@@ -630,7 +620,6 @@ private fun ConversationBody(
     ChatFindDriver(
         find = find,
         items = shown,
-        answerText = { imagesOf(it).text },
         listState = listState,
         leading = leading,
         topInset = padding.calculateTopPadding(),
@@ -648,7 +637,6 @@ private fun ConversationBody(
             find,
             prompts,
             markdownCache,
-            imagesOf,
             openSubagent,
         ) {
             ChatRows(
@@ -658,7 +646,6 @@ private fun ConversationBody(
                 find,
                 prompts,
                 markdownCache,
-                imagesOf,
                 openSubagent,
             )
         }
@@ -1093,7 +1080,7 @@ internal fun BackToBottomButton(
     }
 }
 
-/** 聊天列表里画一条消息要用的东西：这个对话、各轮能做的操作、Markdown 缓存、回答里的图片和打开子代理查看页。 */
+/** 聊天列表里画一条消息要用的东西：这个对话、各轮能做的操作、Markdown 缓存和打开子代理查看页。 */
 private class ChatRows(
     val conversation: Conversation,
     val turns: TurnIndex,
@@ -1101,7 +1088,6 @@ private class ChatRows(
     val find: ChatFindState,
     val prompts: PromptsUi,
     val markdownCache: StreamingMarkdownStateCache,
-    val imagesOf: (String) -> AnswerImages,
     val openSubagent: (String) -> Unit,
 )
 
@@ -1199,7 +1185,6 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             AnswerBlock(
                 item,
                 rows.markdownCache,
-                imagesOf = rows.imagesOf,
                 actions = {
                     ReadAloudButton(item)
                     TurnActionButtons(item.id, turns, conversation, actions)
@@ -1207,7 +1192,7 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
             )
         is ThoughtItem ->
             Column {
-                ThoughtBlock(item, rows.markdownCache, imagesOf = rows.imagesOf)
+                ThoughtBlock(item, rows.markdownCache)
                 TurnActionRow(item.id, turns, conversation, actions)
             }
         is WorkItem ->

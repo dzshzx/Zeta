@@ -125,10 +125,11 @@ func TestSwarmOverviewInteractions(t *testing.T) {
 
 	// 总览页内容：目标、任务线、告警条、成员名册。
 	f.see(t,
-		"1 工作中 · 2 等待 · 1 已终止 · 最新发帖 21:53",
+		"1 工作中 · 1 等待 · 1 出错 · 1 已终止 · 最新消息 21:53",
 		"Run Sample Swarm verification test",
 		"Minimal echo verification",
 		"beta 执行出错：step timed out",
+		"出错",
 		"Running command: echo alpha-ok",
 		"8 步 · 1 帖 · 0 未读",
 		"已终止成员 (1)",
@@ -228,21 +229,21 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 		t.Fatalf("定位后状态：highlightSeq=%d followLatest=%v", v.highlightSeq, v.followLatest)
 	}
 
-	// 推送包含非 main 频道的更新：应出现频道筛选芯片并可按频道筛选。
+	// 推送包含非 main 频道与行内代码的更新：应出现频道筛选芯片并可按频道筛选，行内代码去掉反引号正常显示。
 	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
-		"head":5,"boardEpoch":1,"omitted":0,"total":5,"lastPostTime":"21:54",
+		"head":5,"boardEpoch":1,"omitted":0,"total":5,"lastPostTime":"21:54:09",
 		"channels":[{"name":"main"},{"name":"backend"}],
 		"members":[
 			{"name":"coordinator","role":"coordinator","status":"waiting"},
 			{"name":"alpha","role":"worker","status":"waiting"}
 		],
 		"messages":[
-			{"seq":4,"agent":"alpha","text":"Main post text","time":"21:53","channel":"main"},
-			{"seq":5,"agent":"coordinator","text":"Backend channel post","time":"21:54","channel":"backend"}
+			{"seq":4,"agent":"alpha","text":"Main post text","time":"21:53:12","channel":"main"},
+			{"seq":5,"agent":"coordinator","text":"Run ` + "`go test`" + ` on backend","time":"21:54:09","channel":"backend"}
 		]}`)
-	f.see(t, "全部频道", "#backend", "Main post text", "Backend channel post")
+	f.see(t, "全部频道", "#backend", "Main post text", "go test", "#5 · 21:54")
 	f.click(t, "#backend")
-	f.see(t, "Backend channel post")
+	f.see(t, "go test")
 	f.notSee(t, "Main post text")
 }
 
@@ -370,28 +371,6 @@ func TestSwarmLoadEarlierAndFollowLatest(t *testing.T) {
 		t.Fatalf("点回到最新后应重新开启跟随最新")
 	}
 	f.see(t, "Message line 30")
-}
-
-func TestTokenizeSwarmText(t *testing.T) {
-	tokens := tokenizeSwarmText("Hello @alpha and @#backend and @all, see #12 and user@example.com and #99.", []int{12})
-	var kinds []swarmTokenKind
-	var texts []string
-	for _, tok := range tokens {
-		kinds = append(kinds, tok.kind)
-		texts = append(texts, tok.text)
-	}
-	wantTexts := []string{"Hello ", "@alpha", " and ", "@#backend", " and ", "@all", ", see ", "#12", " and user@example.com and #99."}
-	if len(texts) != len(wantTexts) {
-		t.Fatalf("tokens=%q, want=%q", texts, wantTexts)
-	}
-	for i := range wantTexts {
-		if texts[i] != wantTexts[i] {
-			t.Fatalf("token[%d]=%q, want=%q", i, texts[i], wantTexts[i])
-		}
-	}
-	if kinds[1] != swarmTokMention || kinds[3] != swarmTokMention || kinds[5] != swarmTokMention || kinds[7] != swarmTokSeqRef {
-		t.Fatalf("kinds=%v", kinds)
-	}
 }
 
 // 连续点击不同 #序号 定位，或中途切换筛选/开启跟随最新时，晚到的旧定位回调应被序号保护忽略。

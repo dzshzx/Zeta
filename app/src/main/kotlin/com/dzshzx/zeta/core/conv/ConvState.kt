@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
+import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
@@ -61,6 +62,8 @@ data class ConvState(
     val blocked: Boolean = false,
     /** [blocked] 时占着会话的那个进程的样子（核心每 3 秒查一次，变了才推）；不 blocked 或还没查到时为 null。 */
     val occupant: Occupant? = null,
+    /** [blocked] 时中枢按界面语言算好的接管卡片与结束确认文案；不 blocked 时为 null。 */
+    val handoff: HandoffCard? = null,
     val loadingHistory: Boolean = false,
     /** 会话记录里还没载入的更早事件数，0 是全载入了。 */
     val earlier: Int = 0,

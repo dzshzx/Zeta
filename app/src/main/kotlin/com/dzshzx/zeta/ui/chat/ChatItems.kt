@@ -362,8 +362,6 @@ fun AnswerBlock(
     item: AnswerItem,
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
-    /** 把回答正文里要直接显示的图片分出来。 */
-    imagesOf: (String) -> AnswerImages = { AnswerImages(it, emptyList()) },
     /** 复制键后面的操作（这一轮的最后一段回答才有：重新生成、删除、分支）。 */
     actions: (@Composable () -> Unit)? = null,
     /** 左右留白：聊天页 20dp，数字助理的浮窗照 Eta 是 16dp。 */
@@ -371,7 +369,8 @@ fun AnswerBlock(
     /** 写完后下面带复制键（和 [actions]）；中间说明不带。 */
     copyable: Boolean = true,
 ) {
-    val parts = remember(item.text) { imagesOf(item.text) }
+    val displayText = item.displayText
+    val imageGroups = item.answerImages?.groups.orEmpty()
     // 流式状态跟着消息走：结束后等逐字显现收尾，再换成可选中文本的静态排版。
     val streamingState =
         if (item.streaming || cache.states.containsKey(item.id)) cache.getOrCreate(item.id)
@@ -391,7 +390,7 @@ fun AnswerBlock(
                 }
                 StreamingMarkdown(
                     state = streamingState,
-                    content = parts.text,
+                    content = displayText,
                     isStreaming = item.streaming,
                     tone = MarkdownTone.Answer,
                     onRevealCompleteChange = { complete ->
@@ -405,14 +404,14 @@ fun AnswerBlock(
             else ->
                 SelectionContainer {
                     StaticMarkdown(
-                        content = parts.text,
+                        content = displayText,
                         tone = MarkdownTone.Answer,
                         modifier = Modifier.fillMaxWidth(),
                         findItem = item.id,
                     )
                 }
         }
-        AnswerImageGroups(parts.groups)
+        AnswerImageGroups(imageGroups)
         if (copyable && !item.streaming && item.text.isNotBlank()) {
             Row(
                 modifier = Modifier.padding(top = 6.dp),
@@ -435,14 +434,12 @@ fun ThoughtBlock(
     item: ThoughtItem,
     cache: StreamingMarkdownStateCache,
     modifier: Modifier = Modifier,
-    imagesOf: (String) -> AnswerImages = { AnswerImages(it, emptyList()) },
     inset: Dp = 20.dp,
 ) {
     AnswerBlock(
         AnswerItem(item.id, item.text, item.streaming),
         cache,
         modifier,
-        imagesOf = imagesOf,
         inset = inset,
         copyable = false,
     )
