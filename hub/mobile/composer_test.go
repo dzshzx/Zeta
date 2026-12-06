@@ -951,3 +951,138 @@ func testComposerTakeRecalledAfterSwitch(t *testing.T) {
 		t.Fatalf("original draft = %q (found=%v), want 撤回给原对话", origDraft, ok)
 	}
 }
+
+func TestComposerSendDuringWaitReadySwitchDoesNotStealNewConvInput(t *testing.T) {
+	x, id := openTwoComposerSessions(t, "s-w1", "s-w2")
+	// 切回 s-w2 再重新打开 s-w1，并卡住 s-w1 的 conv.open 让 composer.send 停在 WaitReady。
+	switchComposerSession(t, x, id, "s-w2")
+
+	openAEntered := make(chan struct{})
+	releaseOpenA := make(chan struct{})
+	sentToA := false
+	var mu sync.Mutex
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		switch req.Method {
+		case "conv.open":
+			if req.Params["session"] == "s-w1" {
+				close(openAEntered)
+				<-releaseOpenA
+			}
+			for _, line := range hubtest.Recorded("open", req.Conv()) {
+				x.link.Push(line)
+			}
+		case "conv.send":
+			mu.Lock()
+			sentToA = true
+			mu.Unlock()
+		}
+		return nil, nil
+	})
+
+	convA := call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s-w1"}).ConvID
+	<-openAEntered
+	// 标记 convA 为 keepAlive，使切走后 convA 仍会在后台完成打开并以 err==nil 唤醒 WaitReady。
+	x.c.Do(func() { _ = x.c.hub.MarkKeepAlive(convA, nil) })
+
+	sendDone := make(chan Sent, 1)
+	sendErr := make(chan error, 1)
+	go func() {
+		var got Sent
+		x.c.CallValueWith("composer.send", []byte(`{"conv_id":"`+convA+`","text":"旧对话发送"}`), func(v any, err error) {
+			if err != nil {
+				sendErr <- err
+				return
+			}
+			got = v.(Sent)
+			sendDone <- got
+		})
+	}()
+	// 确保 composer.send 已进入 WaitReady。
+	x.c.Do(func() {})
+
+	// 在 convA 尚在打开途中切到 s-w2 并在新对话输入框打字。
+	switchComposerSession(t, x, id, "s-w2")
+	call[SlashView](t, x.c, "composer.draft", map[string]any{"text": "新对话草稿", "caret": 5})
+
+	close(releaseOpenA)
+	select {
+	case err := <-sendErr:
+		t.Fatalf("unexpected error: %v", err)
+	case got := <-sendDone:
+		if got.Sent {
+			t.Fatalf("composer.send should abort without sending after switching conv: %+v", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for composer.send")
+	}
+
+	mu.Lock()
+	didSend := sentToA
+	mu.Unlock()
+	if didSend {
+		t.Fatal("must not call conv.send after foreground switched away")
+	}
+	if cur := composerOf(t, x.c); cur.Text != "新对话草稿" {
+		t.Fatalf("new conv input stolen/cleared: got %q, want 新对话草稿", cur.Text)
+	}
+}
+
+func TestTakeRecalledDuringWaitReadySwitchDoesNotLockNewConv(t *testing.T) {
+	x, id := openTwoComposerSessions(t, "s-t1", "s-t2")
+	switchComposerSession(t, x, id, "s-t2")
+
+	openAEntered := make(chan struct{})
+	releaseOpenA := make(chan struct{})
+	var takeCount int
+	var mu sync.Mutex
+	const recA = `{"uuid":"q-a","text":"A撤回","images":[],"files":[]}`
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		switch req.Method {
+		case "conv.open":
+			if req.Params["session"] == "s-t1" {
+				close(openAEntered)
+				<-releaseOpenA
+				for _, line := range hubtest.Recorded("open", req.Conv()) {
+					x.link.Push(line)
+				}
+				x.link.Push(`{"type":"conv.state","conv":"` + req.Conv() + `","recalled":` + recA + `}`)
+				return nil, nil
+			}
+			for _, line := range hubtest.Recorded("open", req.Conv()) {
+				x.link.Push(line)
+			}
+		case "conv.take_recalled":
+			mu.Lock()
+			takeCount++
+			mu.Unlock()
+			return json.RawMessage(`{"message":` + recA + `}`), nil
+		}
+		return nil, nil
+	})
+
+	convA := call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s-t1"}).ConvID
+	<-openAEntered
+	x.c.Do(func() { _ = x.c.hub.MarkKeepAlive(convA, nil) })
+
+	doneCh := make(chan string, 1)
+	go func() { doneCh <- failure(x.c, "composer.take_recalled", `{"conv_id":"`+convA+`"}`) }()
+	x.c.Do(func() {})
+
+	switchComposerSession(t, x, id, "s-t2")
+	close(releaseOpenA)
+	if why := <-doneCh; why != "" {
+		t.Fatalf("composer.take_recalled returned error: %s", why)
+	}
+
+	mu.Lock()
+	gotTake := takeCount
+	mu.Unlock()
+	if gotTake != 0 {
+		t.Fatalf("expected 0 conv.take_recalled after switch, got %d", gotTake)
+	}
+	var taking bool
+	x.c.Do(func() { taking = x.c.comp().taking })
+	if taking {
+		t.Fatal("new conv composer.taking must remain false after switched take_recalled")
+	}
+}

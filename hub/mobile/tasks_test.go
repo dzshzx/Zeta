@@ -54,7 +54,10 @@ func TestTasks(t *testing.T) {
 	}
 	// 协同工作板成员：看板上的状态照看板的说法出好字
 	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口"}`)
-	until(t, c, changed, func() bool { s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1"); return s.SwarmStatus == "waiting" })
+	until(t, c, changed, func() bool {
+		s, _ := c.hub.Conv(c.hub.ForegroundID()).Conv.Subagent("tu1")
+		return s.SwarmStatus == "waiting"
+	})
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); p.State != "waiting" || p.Prompt != "写接口" ||
 		p.SwarmStatusText != chat.SwarmStatusText("waiting", i18n.Locale()) || p.SwarmStatusText == "waiting" {
 		t.Fatalf("成员页 %+v", p)

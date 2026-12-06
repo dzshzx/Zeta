@@ -30,7 +30,7 @@ type chatPane struct {
 	convID string
 	src    *hub.Chat
 	list   *chatview.Chat
-	state chat.State
+	state  chat.State
 	// harness 是第一次看到这份对话状态时那台设备的工具模型清单；还是它时才拿对话报的清单去更新。
 	harness *hub.ModelHarness
 	// modelMenu 缓存按当前模型来源与对话状态算好的 ModelMenuSpec，输入不变时每帧直接复用。

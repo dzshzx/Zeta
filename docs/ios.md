@@ -120,7 +120,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `diag.export` | `header`、`env` | 打诊断包（`hub/diagbundle`，同桌面版），写进临时目录，答 `{path}`；阻塞 |
 | `about`、`license` | `file`（`license`） | 版本、源码的 tag 或提交和链接、开源许可清单（`ios`、`host` 两组）；一项许可的全文 |
 
-`send`、`interrupt`、`answer`、`earlier`、`rewrite`、`regenerate`、`drop`、`restorecode`、`fork` 在后台做，没成的原因放在下一次 `state` 的 `chat.failed` 里。
+`send`、`interrupt`、`answer`、`earlier`、`rewrite`、`regenerate`、`drop`、`restorecode`、`fork` 按 `conv_id`（空解析为当前聊天窗对话）阻塞执行，失败原因直接经 RPC 错误返回调用方。
 
 ## 聊天
 
