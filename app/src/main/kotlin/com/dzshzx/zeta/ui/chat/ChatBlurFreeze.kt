@@ -318,8 +318,7 @@ private fun hasBodyOverlayOpen(
     findActive: Boolean,
 ): Boolean =
     findActive ||
-        actions.editing != null ||
-        actions.confirm != null ||
+        actions.flow != MessageActionFlow.Idle ||
         prompts.listOpen ||
         prompts.editing != null ||
         prompts.deleting != null ||

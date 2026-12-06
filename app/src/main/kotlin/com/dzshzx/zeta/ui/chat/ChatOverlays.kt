@@ -1,0 +1,257 @@
+package com.dzshzx.zeta.ui.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.CwdProblem
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
+import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
+import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.setup.LoginScreen
+import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项、本机目录编辑）：挂在 PageBlurHost 内以复用页面背景。 */
+@Composable
+internal fun ChatScreenSheets(
+    conversation: Conversation,
+    paneOpen: Boolean,
+    flow: ChatFlowState,
+    mcp: McpPanelState,
+    mcpAvailable: Boolean,
+    usable: Boolean,
+) {
+    val conversations = LocalConversations.current
+    LaunchedEffect(conversation.hasItems) {
+        if (conversation.hasItems) flow.dismissIf<ChatOverlay.LocalCwd>()
+    }
+    PromptSheet(
+        prompt = conversation.pending.takeUnless { paneOpen },
+        onReply = conversation::reply,
+        onElicit = conversation::answerElicitation,
+        harness = conversation.harness,
+        minimized = flow.isPromptMinimized(conversation.pending),
+        onMinimize = { conversation.pending?.let(flow::minimizePrompt) },
+    )
+    val endConfirm = flow.overlay as? ChatOverlay.EndConfirm
+    val shownEndSummary = rememberRetained(endConfirm?.summary)
+    ConfirmDialog(
+        show = endConfirm != null,
+        title = Strings.chatEndTitle(),
+        summary = shownEndSummary,
+        confirmText = Strings.chatEnd(),
+        destructive = true,
+        onConfirm = {
+            flow.dismissIf<ChatOverlay.EndConfirm>()
+            if (conversations.current === conversation) conversations.endCurrent()
+        },
+        onDismissRequest = { flow.dismissIf<ChatOverlay.EndConfirm>() },
+    )
+    McpSheet(
+        show = flow.isMcpOpen(mcpAvailable),
+        state = mcp,
+        onDismissRequest = { flow.dismissIf<ChatOverlay.McpPanel>() },
+    )
+    ConversationLaunchDialog(
+        conversation = conversation,
+        open = flow.isLaunchOpen(usable),
+        available = usable,
+        onDismiss = { flow.dismissIf<ChatOverlay.LaunchOptions>() },
+    )
+    val localCwd = flow.overlay as? ChatOverlay.LocalCwd
+    val retainedCwdDraft = rememberRetained(localCwd?.draft) ?: ""
+    CwdEditDialog(
+        backend = conversation.backend,
+        show = usable && !conversation.hasItems && localCwd != null,
+        cwd = conversation.cwd,
+        draft = localCwd?.draft ?: retainedCwdDraft,
+        onDraftChange = flow::updateLocalCwdDraft,
+        onDismiss = { flow.dismissIf<ChatOverlay.LocalCwd>() },
+        onChangeCwd = { path ->
+            flow.dismissIf<ChatOverlay.LocalCwd>()
+            conversations.startNew(path)
+        },
+    )
+}
+
+/** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
+@Composable
+internal fun ChatReloginOverlay(conversation: Conversation, flow: ChatFlowState) {
+    val accounts = LocalAccounts.current
+    val visible = flow.overlay is ChatOverlay.Relogin
+    val dismiss = { flow.dismissIf<ChatOverlay.Relogin>() }
+    val leave = {
+        accounts.accounts(conversation.backend, conversation.harness).login.cancel()
+        dismiss()
+    }
+    SlideInPage(visible, onBack = leave) {
+        LoginScreen(
+            backend = conversation.backend,
+            harness = conversation.harness,
+            onBack = dismiss,
+        )
+    }
+}
+
+@Composable
+internal fun ChatRemoteDirPickerOverlay(conversation: Conversation, flow: ChatFlowState) {
+    val conversations = LocalConversations.current
+    val picker = flow.overlay as? ChatOverlay.RemoteDirPicker
+    val visible = picker != null
+    val dismiss = { flow.dismissIf<ChatOverlay.RemoteDirPicker>() }
+    SlideInPage(visible, onBack = dismiss) {
+        RemoteDirPickerScreen(
+            backend = conversation.backend,
+            mode = RemoteDirPickerMode.NewChat,
+            initialPath = conversation.cwd,
+            openKey = picker?.openKey ?: flow.remoteCwdOpenKey,
+            active = visible,
+            onSelected = { picked ->
+                dismiss()
+                conversations.startNew(picked)
+            },
+            onBack = dismiss,
+        )
+    }
+}
+
+/** 叠在 pageBlurSource 外面的回到底部玻璃圆钮，按底部栏实测高度紧贴其右上方。 */
+@Composable
+internal fun BoxScope.BackToBottomOverlay(usable: Boolean, state: BackToBottomOverlayState) {
+    BackToBottomButton(
+        visible = usable && state.visible,
+        onClick = state.onClick,
+        modifier =
+            Modifier.align(Alignment.BottomEnd)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+                .padding(end = 12.dp, bottom = 8.dp)
+                .offset { IntOffset(0, -state.bottomBarHeightPx) },
+    )
+}
+
+/** 不贴底时浮在列表底部的“回到底部”按钮：与底栏圆钮同尺寸（36dp）、同透明液态玻璃材质。 */
+@Composable
+internal fun BackToBottomButton(
+    visible: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(160)) + scaleIn(tween(180), initialScale = 0.82f),
+        exit = fadeOut(tween(100)) + scaleOut(tween(120), targetScale = 0.86f),
+    ) {
+        ClearGlassButton(
+            onClick = onClick,
+            backdrop = currentGlassBackdrop(),
+            size = BarButtonSize,
+        ) {
+            Icon(
+                imageVector = ZetaIcons.ArrowDown,
+                contentDescription = Strings.chatScrollToBottom(),
+                modifier = Modifier.size(BarIconSize),
+                tint = MiuixTheme.colorScheme.onBackground,
+            )
+        }
+    }
+}
+
+/** 当前对话所在的远程主机「连接」关着（[DeviceSettingsStore.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
+@Composable
+internal fun DisconnectedMessage(backend: String, padding: PaddingValues) {
+    val deviceSettings = LocalDeviceSettings.current
+    PageMessage(
+        modifier = Modifier.padding(padding),
+        title = Strings.chatDisconnectedTitle(deviceSettings.backendName(backend)),
+        message = Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
+    ) {
+        ButtonBar(
+            ButtonBarAction(Strings.chatConnect(), role = ButtonRole.Primary) {
+                deviceSettings.setConnected(backend, true)
+            },
+        )
+    }
+}
+
+@Composable
+private fun CwdEditDialog(
+    backend: String,
+    show: Boolean,
+    cwd: String,
+    draft: String,
+    onDraftChange: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onChangeCwd: (String) -> Unit,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    val platform = LocalPlatform.current
+    val scope = rememberCoroutineScope()
+    TextInputDialog(
+        show = show,
+        title = Strings.chatCwdTitle(),
+        summary = Strings.chatCwdLocal(),
+        value = draft,
+        onValueChange = onDraftChange,
+        label = "/workspace",
+        confirmText = Strings.chatOk(),
+        confirmEnabled = draft.trim().startsWith("/"),
+        onConfirm = {
+            val path = draft.trim()
+            // 先看那台上进不进得去：进不去就留着对话框让用户改，不然发出消息才知道起不来
+            scope.launch {
+                val problem =
+                    withContext(Dispatchers.IO) {
+                        CwdProblem.check(deviceSettings, bridge, backend, path)
+                    }
+                if (problem == null) {
+                    if (path != cwd) onChangeCwd(path) else onDismiss()
+                } else platform.toast(problem, long = true)
+            }
+        },
+        onDismissRequest = onDismiss,
+    )
+}
