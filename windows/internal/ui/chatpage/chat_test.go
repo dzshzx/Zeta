@@ -244,16 +244,21 @@ func TestPlanAndQuestionCards(t *testing.T) {
 	f.push(`"prompts":[{"kind":"permission","request_id":"q1","tool_name":"AskUserQuestion","input":{},"asks_input":true,
 		"questions":[{"question":"用哪个库？","header":"库","options":[{"label":"标准库","description":"不加依赖"},{"label":"第三方","description":"","preview":"go get x"}],"takes_notes":true},
 		{"question":"要测试吗？","header":"测试","options":[{"label":"单元"},{"label":"端到端"}],"multi_select":true}]}]`)
-	f.see(t, "需要你的选择", "用哪个库？", "标准库", "不加依赖")
-	if a, _ := f.tt.AccessByRole(ui.RoleButton, "确定"); !a.Disabled {
-		t.Error("没答完也能确定")
+	f.see(t, "需要你的选择", "库", "测试", "1 / 2", "用哪个库？", "标准库", "不加依赖")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "下一题"); !a.Disabled {
+		t.Error("当前题没答完也能点下一题")
 	}
 	f.click(t, "第三方")
 	f.see(t, "go get x")
 	f.click(t, "备注")
 	f.tt.Type("要最新版")
+	f.click(t, "下一题")
+	f.see(t, "2 / 2", "要测试吗？", "可多选")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "确定"); !a.Disabled {
+		t.Error("第 2 题没答完也能确定")
+	}
 	f.click(t, "单元")
-	f.clickButton(t, "其他", 1)
+	f.click(t, "其他")
 	f.click(t, "自己写")
 	f.tt.Type("冒烟")
 	f.click(t, "确定")
@@ -269,6 +274,9 @@ func TestElicitationForm(t *testing.T) {
 	f.push(`"prompts":[{"kind":"elicitation","request_id":"e1","server":"部署","message":"填一下端口","notice":"","asks_input":true,
 		"fields":[{"key":"port","title":"端口","kind":"integer","required":true},{"key":"tls","title":"加密","kind":"toggle","default":["false"]}]}]`)
 	f.see(t, "部署 需要你填写", "填一下端口", "端口 *", "加密")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "提交"); !a.Disabled {
+		t.Error("必填项空着也能提交")
+	}
 	f.clickField(t, "端口 *")
 	f.tt.Type("八十")
 	f.click(t, "加密")

@@ -1,23 +1,36 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
@@ -27,6 +40,7 @@ import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -42,14 +56,17 @@ import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -111,12 +128,20 @@ internal fun PromptCardSheet(
     )
 }
 
-/** 待回应弹层右上角的向下收起圆钮：收起卡片查看对话正文，不触发拒绝或清空草稿。 */
+/** 待回应弹层右上角的轻量向下收起圆钮：视觉权重退居标题之后，收起卡片查看对话正文，不触发拒绝或清空草稿。 */
 @Composable
 private fun PromptMinimizeAction(onMinimize: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
     IconActionButton(
         icon = ZetaIcons.ChevronDown,
         contentDescription = Strings.promptMinimize(),
+        glass = false,
+        backgroundColor = colors.tonalFill,
+        tint = colors.onSurfaceVariantActions,
+        minWidth = 34.dp,
+        minHeight = 34.dp,
+        cornerRadius = 17.dp,
+        iconModifier = Modifier.size(18.dp),
         onClick = onMinimize,
     )
 }
@@ -344,7 +369,7 @@ private class QuestionAnswer {
         else ""
 }
 
-/** TUI 的 AskUserQuestion：每题选一个或几个，也可以自己写；带预览的单选题显示选中那项的预览、能写备注；也可以先不答，和 Claude 聊聊。 */
+/** TUI 的 AskUserQuestion：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；也可以先不答，和工具聊聊。 */
 @Composable
 private fun QuestionSheet(
     visible: Boolean,
@@ -353,22 +378,28 @@ private fun QuestionSheet(
     harness: String = Harnesses.DEFAULT,
     onMinimize: (() -> Unit)? = null,
 ) {
-    val state =
-        remember(request.requestId) { request.questions.indices.associateWith { QuestionAnswer() } }
+    val questions = request.questions
+    val state = remember(request.requestId) { questions.indices.associateWith { QuestionAnswer() } }
+    var activeIndex by remember(request.requestId) { mutableIntStateOf(0) }
+    val safeIndex = activeIndex.coerceIn(0, (questions.size - 1).coerceAtLeast(0))
     fun answer(index: Int) = state.getValue(index)
-    val complete =
-        request.questions.indices.all { answer(it).text(request.questions[it]).isNotEmpty() }
-    val single = request.questions.singleOrNull()
+    fun answered(index: Int) = answer(index).text(questions[index]).isNotEmpty()
+    val complete = questions.indices.all { answered(it) }
+    val activeQuestion = questions[safeIndex]
+    val activeAnswered = answered(safeIndex)
+    val showNext = questions.size > 1 && !complete && safeIndex < questions.lastIndex
+
     fun answers() =
-        request.questions
+        questions
             .withIndex()
             .associate { (i, q) -> q.question to answer(i).text(q) }
             .filterValues { it.isNotEmpty() }
     fun notes() =
-        request.questions
+        questions
             .withIndex()
             .associate { (i, q) -> q.question to answer(i).visibleNotes(q) }
             .filterValues { it.isNotBlank() }
+
     PromptCardSheet(
         visible = visible,
         prompt = request,
@@ -379,88 +410,237 @@ private fun QuestionSheet(
                     Strings.composerSkip(),
                     onClick = { onReply(request, PermissionReply.Deny(null)) },
                 ),
-                ButtonBarAction(
-                    Strings.composerOk(),
-                    enabled = complete,
-                    role = ButtonRole.Primary,
-                    onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
-                ),
+                if (showNext) {
+                    ButtonBarAction(
+                        Strings.composerQuestionNext(),
+                        enabled = activeAnswered,
+                        role = ButtonRole.Primary,
+                        onClick = {
+                            val next =
+                                questions.indices.firstOrNull { it > safeIndex && !answered(it) }
+                                    ?: (safeIndex + 1)
+                            activeIndex = next.coerceAtMost(questions.lastIndex)
+                        },
+                    )
+                } else {
+                    ButtonBarAction(
+                        Strings.composerOk(),
+                        enabled = complete,
+                        role = ButtonRole.Primary,
+                        onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
+                    )
+                },
             )
         },
     ) {
-        single?.question?.let { DialogSummaryText(it) }
-        request.questions.forEachIndexed { index, question ->
-            if (single == null) {
-                DialogSectionTitle(
-                    title = question.question,
-                    badge =
-                        if (question.multiSelect) Strings.chatChoiceMulti()
-                        else Strings.chatChoiceSingle(),
-                    badgeSecondary = question.multiSelect,
+        if (questions.size > 1) {
+            QuestionStepBar(
+                questions = questions,
+                activeIndex = safeIndex,
+                isAnswered = ::answered,
+                onSelect = { activeIndex = it },
+            )
+        }
+        DialogSectionTitle(
+            title = activeQuestion.question,
+            annotatedTitle =
+                remember(activeQuestion.question) { annotateQuestionText(activeQuestion.question) },
+            badge = if (activeQuestion.multiSelect) Strings.composerQuestionMultiHint() else null,
+        )
+        QuestionOptions(activeQuestion, answer(safeIndex))
+        if (!request.noClarify) {
+            LinkText(
+                text = questionClarifyFor(harness),
+                onClick = { onReply(request, PermissionReply.Clarify(answers(), notes())) },
+                style = MiuixTheme.textStyles.footnote1,
+                modifier = Modifier.padding(vertical = 2.dp),
+            )
+        }
+    }
+}
+
+/** 多题问答顶部的轻量步骤切换栏：有 header 时直接展示简短主题名，否则显示「第 N 题」；标明当前题与已答状态，点击可随时跳回修改。 */
+@Composable
+private fun QuestionStepBar(
+    questions: List<Question>,
+    activeIndex: Int,
+    isAnswered: (Int) -> Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            questions.forEachIndexed { index, question ->
+                val label = question.header.ifBlank { Strings.composerQuestionStep(index + 1) }
+                QuestionStepChip(
+                    label = label,
+                    selected = index == activeIndex,
+                    done = isAnswered(index),
+                    onClick = { onSelect(index) },
                 )
             }
-            QuestionOptions(question, answer(index))
         }
-        LinkText(
-            text = questionClarifyFor(harness),
-            onClick = { onReply(request, PermissionReply.Clarify(answers(), notes())) },
+        Text(
+            text = "${activeIndex + 1} / ${questions.size}",
             style = MiuixTheme.textStyles.footnote1,
-            modifier = Modifier.padding(vertical = 4.dp),
+            fontWeight = FontWeight.Medium,
+            color = colors.onSurfaceVariantSummary,
         )
     }
 }
 
-/** 一个问题的选项：单选题是圆形单选行，多选题是方形复选行，最后一行是自己写。 */
+@Composable
+private fun QuestionStepChip(
+    label: String,
+    selected: Boolean,
+    done: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val bg =
+        when {
+            selected -> colors.surfaceContainer
+            else -> colors.tonalFill
+        }
+    val borderColor =
+        when {
+            selected -> colors.onSurface.copy(alpha = if (colors.isDark) 0.22f else 0.16f)
+            else -> colors.onSurface.copy(alpha = 0f)
+        }
+    val textColor =
+        when {
+            selected -> colors.onBackground
+            done -> colors.onBackground
+            else -> colors.onSurfaceVariantSummary
+        }
+    Row(
+        modifier =
+            Modifier.height(30.dp)
+                .clip(CircleShape)
+                .background(bg, CircleShape)
+                .then(if (selected) Modifier.border(1.dp, borderColor, CircleShape) else Modifier)
+                .clickable(role = Role.Tab, onClick = onClick)
+                .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        if (done) {
+            Icon(
+                imageVector = MiuixSymbolIcons.Ok,
+                contentDescription = null,
+                modifier = Modifier.size(13.dp),
+                tint = colors.primary,
+            )
+        }
+        Text(
+            text = label,
+            style = MiuixTheme.textStyles.footnote1,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = textColor,
+        )
+    }
+}
+
+/** 一个问题的选项：单选题是圆形单选行，多选题是方形复选行，最后一行是同卡片内的「其他」。 */
 @Composable
 private fun QuestionOptions(question: Question, answer: QuestionAnswer) {
-    val multi = question.multiSelect
     GlassSectionCard {
         question.options.forEachIndexed { index, option ->
-            val checked = option.label in answer.chosen && (multi || !answer.otherOn)
-            DialogOptionRow(
-                title = option.label,
-                summary = option.description.ifBlank { null },
-                kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
-                checked = checked,
-                showDivider = index > 0,
-                onCheckedChange = { answer.pick(option.label, multi) },
-            )
-            // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
-            if (!multi && checked) ChosenExtras(question, option.preview, answer)
+            QuestionOptionItem(question, option, answer, showDivider = index > 0)
         }
-        DialogOptionRow(
-            title = Strings.composerQuestionOther(),
-            kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
-            checked = answer.otherOn,
-            showDivider = question.options.isNotEmpty(),
-            onCheckedChange = { answer.pickOther(multi) },
+        QuestionOtherRow(question, answer)
+    }
+}
+
+@Composable
+private fun QuestionOptionItem(
+    question: Question,
+    option: com.dzshzx.zeta.core.QuestionOption,
+    answer: QuestionAnswer,
+    showDivider: Boolean,
+) {
+    val multi = question.multiSelect
+    val checked = option.label in answer.chosen && (multi || !answer.otherOn)
+    val headline = option.displayTitle
+    val detail = option.displayDetail.ifBlank { null }
+    val annotatedHeadline = remember(headline) { annotateQuestionText(headline) }
+    val annotatedDetail = remember(detail) { detail?.let(::annotateQuestionText) }
+    DialogOptionRow(
+        title = headline,
+        summary = detail,
+        badge = if (option.recommended) Strings.composerQuestionRecommended() else null,
+        annotatedTitle = annotatedHeadline,
+        annotatedSummary = annotatedDetail,
+        kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
+        checked = checked,
+        showDivider = showDivider,
+        onCheckedChange = { answer.pick(option.label, multi) },
+    )
+    // 预览和备注紧跟在选中的那一项下面，不排到整组末尾（那样像是「其他」的内容）
+    if (!multi && checked) ChosenExtras(question, option.preview, answer)
+}
+
+@Composable
+private fun QuestionOtherRow(question: Question, answer: QuestionAnswer) {
+    val multi = question.multiSelect
+    DialogOptionRow(
+        title = Strings.composerQuestionOther(),
+        summary = if (answer.otherOn) null else Strings.composerQuestionOtherHint(),
+        kind = if (multi) DialogOptionKind.Checkbox else DialogOptionKind.Radio,
+        checked = answer.otherOn,
+        showDivider = question.options.isNotEmpty(),
+        onCheckedChange = { answer.pickOther(multi) },
+    )
+    if (!answer.otherOn) return
+    val colors = MiuixTheme.colorScheme
+    val selectedBg = colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
+    Box(
+        Modifier.fillMaxWidth()
+            .background(selectedBg)
+            .padding(start = DialogContentPadding, end = DialogContentPadding, bottom = 12.dp),
+    ) {
+        SheetTextField(
+            answer.other,
+            { answer.other = it },
+            Strings.composerQuestionOtherHint(),
         )
-        if (answer.otherOn) {
-            SheetTextField(
-                answer.other,
-                { answer.other = it },
-                Strings.composerQuestionOtherHint(),
-                Modifier.padding(horizontal = DialogContentPadding, vertical = 8.dp),
-            )
-        }
     }
 }
 
 /** 单选题选中那项的预览 [preview]（代码、示意），TUI 在选项旁边显示；带预览的单选题可以给选中的写备注。 */
 @Composable
 private fun ChosenExtras(question: Question, preview: String?, answer: QuestionAnswer) {
-    if (preview != null) {
-        MonoBlock(preview, Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp))
-    }
-    if (question.takesNotes && answer.chosen.isNotEmpty()) {
-        DialogTextField(
-            value = answer.notes,
-            onValueChange = { answer.notes = it },
-            modifier = Modifier.padding(horizontal = DialogContentPadding, vertical = 4.dp),
-            hint = Strings.composerQuestionNotesHint(),
-            singleLine = false,
-            maxLines = 3,
-        )
+    val showNotes = question.takesNotes && answer.chosen.isNotEmpty()
+    if (preview == null && !showNotes) return
+    val colors = MiuixTheme.colorScheme
+    val selectedBg = colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.08f)
+    Box(
+        Modifier.fillMaxWidth()
+            .background(selectedBg)
+            .padding(start = DialogContentPadding, end = DialogContentPadding, bottom = 10.dp),
+    ) {
+        androidx.compose.foundation.layout.Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (preview != null) MonoBlock(preview)
+            if (showNotes) {
+                DialogTextField(
+                    value = answer.notes,
+                    onValueChange = { answer.notes = it },
+                    hint = Strings.composerQuestionNotesHint(),
+                    singleLine = false,
+                    maxLines = 3,
+                )
+            }
+        }
     }
 }
 

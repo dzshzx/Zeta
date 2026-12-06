@@ -32,12 +32,13 @@ type acpElicitParams struct {
 }
 
 type pendingPrompt struct {
-	reqID    string
-	rpcID    json.RawMessage
-	kind     string // "permission" | "elicitation"
-	agentID  string
-	options  []acpPermOpt
-	wireLine json.RawMessage
+	reqID           string
+	rpcID           json.RawMessage
+	kind            string // "permission" | "elicitation"
+	agentID         string
+	options         []acpPermOpt
+	elicitQuestions *elicitQuestionMap
+	wireLine        json.RawMessage
 }
 
 func (b *bridge) handleACPRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
@@ -131,6 +132,17 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 	b.promptSeq++
 	reqID := "agy-elicit-" + strconv.Itoa(b.promptSeq)
 
+	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
+		reqBody := map[string]any{
+			"subtype":    "can_use_tool",
+			"tool_name":  "ask_question",
+			"no_clarify": true,
+			"input":      askInput,
+		}
+		b.registerPromptWithElicitMap(reqID, "permission", rpcID, nil, mapped, reqBody)
+		return
+	}
+
 	reqBody := map[string]any{
 		"subtype":         "elicitation",
 		"mcp_server_name": cmp.Or(strings.TrimSpace(p.ServerName), "Antigravity"),
@@ -145,10 +157,14 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 }
 
 func (b *bridge) registerPrompt(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, reqBody map[string]any) {
+	b.registerPromptWithElicitMap(reqID, kind, rpcID, opts, nil, reqBody)
+}
+
+func (b *bridge) registerPromptWithElicitMap(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, mapped *elicitQuestionMap, reqBody map[string]any) {
 	aid, _ := reqBody["agent_id"].(string)
 	wireMap := map[string]any{"type": "control_request", "request_id": reqID, "request": reqBody}
 	wireBytes, _ := json.Marshal(wireMap)
-	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, agentID: aid, options: opts, wireLine: wireBytes})
+	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, agentID: aid, options: opts, elicitQuestions: mapped, wireLine: wireBytes})
 	b.emitRaw(wireBytes)
 }
 
@@ -186,6 +202,19 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 		Interrupt          bool              `json:"interrupt"`
 	}
 	_ = json.Unmarshal(resp, &perm)
+	if pp.elicitQuestions != nil {
+		if perm.Behavior == "allow" {
+			content := pp.elicitQuestions.buildContent(perm.UpdatedInput)
+			_ = b.acp.reply(pp.rpcID, map[string]any{"action": "accept", "content": content})
+			return
+		}
+		action := "decline"
+		if perm.Interrupt {
+			action = "cancel"
+		}
+		_ = b.acp.reply(pp.rpcID, map[string]any{"action": action})
+		return
+	}
 	if perm.Behavior == "allow" {
 		b.replyPermissionAllow(pp, perm.UpdatedPermissions, perm.UpdatedInput)
 		return
@@ -618,7 +647,7 @@ func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
 	b.prompts = kept
 
 	for _, pp := range toCancel {
-		if pp.kind == "elicitation" {
+		if pp.kind == "elicitation" || pp.elicitQuestions != nil {
 			_ = b.acp.reply(pp.rpcID, map[string]any{"action": "cancel"})
 		} else {
 			_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})

@@ -14,12 +14,21 @@ const (
 	MarkSwitch
 )
 
-// Choice 是对话框、设置里能点选的一行：标题（14），下面一行说明（13，可以空）。复选框和单选的标记在标题左边，
+// Choice 是对话框、设置里能点选的一行：标题（14），下面一行说明（13，可以空）。复选框和单选的标记在标题左边并对齐首行，
 // 开关在右边（同 Windows 的设置）。整行是按钮，读屏名字是标题；点了做什么由调用方 OnClick。左右留 DialogPadding，
 // 和对话框标题对齐。
 func Choice(c *ui.Context, title, summary string, mark Mark, on bool) ui.Element {
+	return ChoiceWithBadge(c, title, summary, "", mark, on)
+}
+
+// ChoiceWithBadge 是带克制小标签（如「推荐」）的选项行，复选/单选标记对齐第一行文字，避免多行说明把圆圈拉到段落腰部。
+func ChoiceWithBadge(c *ui.Context, title, summary, badge string, mark Mark, on bool) ui.Element {
 	k := Of(c)
-	row := ui.ButtonBase(c).Label(title).FillWidth().MinHeight(36).Padding(7, DialogPadding).Gap(10).AlignItems(ui.Center).
+	align := ui.Start
+	if mark == MarkSwitch {
+		align = ui.Center
+	}
+	row := ui.ButtonBase(c).Label(title).FillWidth().MinHeight(36).Padding(9, DialogPadding).Gap(10).AlignItems(align).
 		Cursor(ui.CursorPointer).FocusRingOffset(-2)
 	if mark == MarkSwitch {
 		row.Role(ui.RoleSwitch).Checked(on)
@@ -32,12 +41,21 @@ func Choice(c *ui.Context, title, summary string, mark Mark, on bool) ui.Element
 	}
 	row.Children(func() {
 		if mark != MarkSwitch {
-			MarkLook(c, mark, on)
+			ui.Box(c).Padding(1, 0, 0, 0).Shrink(0).Children(func() { MarkLook(c, mark, on) })
 		}
-		ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-			ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text).MaxLines(2)
+		ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
+			if badge != "" {
+				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+					ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text)
+					ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Shrink(0).Children(func() {
+						ui.Text(c, badge).FontSize(SizeBodyXS).TextColor(k.Secondary)
+					})
+				})
+			} else {
+				ui.Text(c, title).FontSize(SizeBodyM).TextColor(k.Text)
+			}
 			if summary != "" {
-				ui.Text(c, summary).FontSize(SizeBodyS).TextColor(k.Secondary).MaxLines(4)
+				ui.Text(c, summary).FontSize(SizeBodyS).TextColor(k.Secondary)
 			}
 		})
 		if mark == MarkSwitch {

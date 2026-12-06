@@ -687,20 +687,6 @@ object Strings {
     fun chatDecline(): String = catalog.say("chatDecline")
 
     /**
-     * 「单选」
-     *
-     * 表单选择题题干右侧的单选标识。
-     */
-    fun chatChoiceSingle(): String = catalog.say("chatChoiceSingle")
-
-    /**
-     * 「多选」
-     *
-     * 表单选择题题干右侧的多选标识。
-     */
-    fun chatChoiceMulti(): String = catalog.say("chatChoiceMulti")
-
-    /**
      * 「打开网页」
      *
      * MCP 服务器请求对话框的按钮：去网页上操作。
@@ -1700,6 +1686,34 @@ object Strings {
      * 提问对话框里选了选项后附备注的输入框占位。
      */
     fun composerQuestionNotesHint(): String = catalog.say("composerQuestionNotesHint")
+
+    /**
+     * 「推荐」
+     *
+     * 提问对话框里推荐选项的小标签。
+     */
+    fun composerQuestionRecommended(): String = catalog.say("composerQuestionRecommended")
+
+    /**
+     * 「下一题」
+     *
+     * 多题提问对话框底部主按钮：跳到下一题。
+     */
+    fun composerQuestionNext(): String = catalog.say("composerQuestionNext")
+
+    /**
+     * 「第 {index} 题」
+     *
+     * 多题提问对话框顶部的题号切换标签。
+     */
+    fun composerQuestionStep(index: Int): String = catalog.say("composerQuestionStep", mapOf("index" to index))
+
+    /**
+     * 「可多选」
+     *
+     * 多选题题干旁的轻量提示。
+     */
+    fun composerQuestionMultiHint(): String = catalog.say("composerQuestionMultiHint")
 
     /**
      * 「该指令已收藏在常用指令中」

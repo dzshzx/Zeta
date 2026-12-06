@@ -12,6 +12,13 @@ struct ElicitPrompt: View {
 
     private var isURL: Bool { prompt.url?.isEmpty == false }
     private var server: String { prompt.server.nonEmpty ?? "MCP" }
+    private var canSubmit: Bool {
+        (prompt.fields ?? []).allSatisfy { field in
+            guard field.required == true, field.kind != "toggle" else { return true }
+            let cur = values[field.key] ?? field.default ?? []
+            return cur.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        }
+    }
 
     var body: some View {
         Text(isURL ? String(localized: "\(server) 请你打开网页") : String(localized: "\(server) 请你填写"))
@@ -46,6 +53,7 @@ struct ElicitPrompt: View {
                 Spacer()
                 Button("提交") { send("accept") }
                     .buttonStyle(.glassProminent)
+                    .disabled(!canSubmit)
             }
             .disabled(sending)
         }
@@ -90,7 +98,17 @@ private struct FieldView: View {
                     get: { current.first == "true" },
                     set: { values[field.key] = [$0 ? "true" : "false"] }))
             case "single", "multi":
-                Text(title).font(.subheadline)
+                HStack(spacing: 6) {
+                    Text(title).font(.subheadline)
+                    if field.kind == "multi" {
+                        Text("可多选")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(.fill.tertiary, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                }
                 ForEach(field.choices ?? [], id: \.value) { choice in
                     ChoiceRow(
                         picked: current.contains(choice.value), multi: field.kind == "multi",

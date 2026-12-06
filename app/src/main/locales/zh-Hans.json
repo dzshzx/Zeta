@@ -549,14 +549,6 @@
   "@chatDecline": {
     "description": "MCP 服务器请求对话框的按钮：不填。"
   },
-  "chatChoiceSingle": "单选",
-  "@chatChoiceSingle": {
-    "description": "表单选择题题干右侧的单选标识。"
-  },
-  "chatChoiceMulti": "多选",
-  "@chatChoiceMulti": {
-    "description": "表单选择题题干右侧的多选标识。"
-  },
   "chatOpenWebPage": "打开网页",
   "@chatOpenWebPage": {
     "description": "MCP 服务器请求对话框的按钮：去网页上操作。"
@@ -1244,6 +1236,27 @@
   "composerQuestionNotesHint": "备注（可选）",
   "@composerQuestionNotesHint": {
     "description": "提问对话框里选了选项后附备注的输入框占位。"
+  },
+  "composerQuestionRecommended": "推荐",
+  "@composerQuestionRecommended": {
+    "description": "提问对话框里推荐选项的小标签。"
+  },
+  "composerQuestionNext": "下一题",
+  "@composerQuestionNext": {
+    "description": "多题提问对话框底部主按钮：跳到下一题。"
+  },
+  "composerQuestionStep": "第 {index} 题",
+  "@composerQuestionStep": {
+    "description": "多题提问对话框顶部的题号切换标签。",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "composerQuestionMultiHint": "可多选",
+  "@composerQuestionMultiHint": {
+    "description": "多选题题干旁的轻量提示。"
   },
   "composerPromptAlreadySaved": "该指令已收藏在常用指令中",
   "@composerPromptAlreadySaved": {

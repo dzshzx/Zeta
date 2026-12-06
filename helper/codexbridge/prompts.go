@@ -193,6 +193,7 @@ func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMes
 		"subtype":     "can_use_tool",
 		"tool_name":   "AskUserQuestion",
 		"tool_use_id": p.ItemID,
+		"no_clarify":  true,
 		"input":       map[string]any{"questions": qs},
 	}
 	b.registerPrompt(&pendingPrompt{reqID: reqID, rpcID: rpcID, kind: "userInput", questions: p.Questions}, reqBody)
