@@ -5,7 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.i18n.Strings
-import java.io.File
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObject
 
@@ -313,13 +312,12 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         val user = ready.user ?: return Strings.coreInstallNoUser()
         val home = ready.home ?: "/home/$user"
         val config = LinuxEnvConfig(rootfs, user, ready.uid, ready.gid, home, home)
-        return installCliSteps(cli, ready, root, config)
+        return installCliSteps(cli, ready, config)
     }
 
     private fun installCliSteps(
         cli: InstallCli,
         ready: EnvStatus,
-        root: LinuxEnvConfig,
         config: LinuxEnvConfig,
     ): String? {
         val plans =
@@ -333,11 +331,6 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
             if (step !in wanted) continue
             if (doneAlready) markDone(step)
             else {
-                if (step == InstallStep.Codex && !hasNpm(config.rootfs)) {
-                    runDebian(step, root, "node")?.let {
-                        return it
-                    }
-                }
                 runDebian(step, config, cmd)?.let {
                     return it
                 }
@@ -345,9 +338,6 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         }
         return null
     }
-
-    private fun hasNpm(rootfs: String): Boolean =
-        File(rootfs, "usr/local/bin/npm").exists() || File(rootfs, "usr/bin/npm").exists()
 
     private fun markDone(vararg steps: InstallStep) = main.post { done = done + steps }
 

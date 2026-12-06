@@ -35,15 +35,7 @@ else
   echo "curl or wget is required" >&2
   exit 1
 fi
-bash "$2"`
-
-	codexNpmInstallScript = `set -o pipefail
-PATH="$PATH:$HOME/.local/bin"
-if ! command -v npm >/dev/null 2>&1; then
-  echo "npm is required to install or update @openai/codex" >&2
-  exit 1
-fi
-npm install -g @openai/codex@latest`
+CODEX_NON_INTERACTIVE=1 bash "$2"`
 )
 
 var (
@@ -56,8 +48,6 @@ type cliTool struct {
 	script          string
 	argv0           string
 	installURL      string
-	updateScript    string
-	installScript   string
 	busyErr         func() error
 	installNoBinMsg locales.Msg
 	parseVersion    func(string) string
@@ -155,16 +145,10 @@ func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script
 }
 
 func (t *cliTool) update(e *env) (any, error) {
-	if t.updateScript != "" {
-		return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.updateScript, false)
-	}
 	return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.script, false, "update")
 }
 
 func (t *cliTool) install(e *env, lang string) (any, error) {
-	if t.installScript != "" {
-		return t.runAction(e, lang, func() error { return locales.Err("errCliInstallTimeout") }, t.installScript, true)
-	}
 	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
 	if err != nil {
 		return nil, err
