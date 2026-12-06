@@ -8,7 +8,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -28,16 +27,13 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -48,6 +44,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.EdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassPillActionGap
@@ -55,17 +52,17 @@ import com.dzshzx.zeta.ui.components.miuix.GlassPillEndInset
 import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LocalEdgeBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop
 import com.dzshzx.zeta.ui.components.miuix.TopBarBlurOverhang
 import com.dzshzx.zeta.ui.components.miuix.TopBarWithOverhang
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.miuix.glassActionPillSurface
 import com.dzshzx.zeta.ui.components.miuix.paneFieldColor
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
+import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import com.dzshzx.zeta.ui.components.miuix.topBarGlass
 
 /** 侧栏顶部叠层：与聊天页顶栏严格等高且共享 [TopBarBlurOverhang] 柔和尾迹。 */
@@ -89,9 +86,7 @@ internal fun BoxScope.PaneTopOverlay(
         overhangPx = overhangPx,
         background = { Box(paneTopBgModifier(edgeGlass, blurEnabled, scrolled, surface)) },
         foreground = {
-            CompositionLocalProvider(
-                LocalEdgeBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
-            ) {
+            EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
                 Box(
                     Modifier.fillMaxWidth()
                         .windowInsetsPadding(WindowInsets.safeDrawing.only(topInsets)),
@@ -103,7 +98,7 @@ internal fun BoxScope.PaneTopOverlay(
     )
 }
 
-/** 侧栏底部浮层容器：渐进模糊贴齐底栏上沿，并向搜索胶囊与操作胶囊组下发 [LocalEdgeBarBackdrop]。 */
+/** 侧栏底部浮层容器：渐进模糊贴齐底栏上沿，并向搜索胶囊与操作胶囊组下发边栏背景与玻璃上下文。 */
 @Composable
 internal fun BoxScope.PaneBottomOverlay(
     backdrop: PageLayerBackdrop?,
@@ -121,11 +116,10 @@ internal fun BoxScope.PaneBottomOverlay(
             },
     ) {
         Box(
-            Modifier.matchParentSize().then(paneBottomBgModifier(edgeGlass, blurEnabled, surface)),
+            Modifier.matchParentSize()
+                .bottomBarSurface(edgeGlass, surface, blurEnabled = blurEnabled),
         )
-        CompositionLocalProvider(
-            LocalEdgeBarBackdrop provides edgeGlass?.buttons?.takeIf { blurEnabled },
-        ) {
+        EdgeBarBackdropHost(edgeGlass?.buttons?.takeIf { blurEnabled }) {
             Column(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -147,28 +141,7 @@ private fun paneTopBgModifier(
     if (edgeGlass != null) {
         return Modifier.topBarGlass(edgeGlass, surface, visible = blurEnabled && scrolled)
     }
-    if (!scrolled) return Modifier
-    val brush =
-        remember(surface) {
-            Brush.verticalGradient(listOf(surface, surface.copy(alpha = 0.85f), Color.Transparent))
-        }
-    return Modifier.background(brush)
-}
-
-@Composable
-private fun paneBottomBgModifier(
-    edgeGlass: EdgeBarGlass?,
-    blurEnabled: Boolean,
-    surface: Color,
-): Modifier {
-    if (edgeGlass != null && blurEnabled) {
-        return Modifier.bottomBarGlass(edgeGlass, surface)
-    }
-    val brush =
-        remember(surface) {
-            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface))
-        }
-    return Modifier.background(brush)
+    return if (scrolled) Modifier.topBarFallbackScrim(surface) else Modifier
 }
 
 /** 空搜索态下软键盘被系统返回收起时自动退出搜索；已输入关键词时保留搜索结果，由下一次返回退出。 */

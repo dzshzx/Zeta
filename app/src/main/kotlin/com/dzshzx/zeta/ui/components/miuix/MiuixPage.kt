@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.components.miuix
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -22,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -31,8 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -47,7 +43,6 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -235,16 +230,9 @@ private fun MiuixPageBottomBar(
     bottomBar: @Composable () -> Unit,
 ) {
     val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
-    val surface = MiuixTheme.colorScheme.surface
-    val fallbackBrush =
-        remember(surface) {
-            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface))
-        }
-    val bgModifier =
-        if (bottomGlass != null) Modifier.bottomBarGlass(bottomGlass)
-        else Modifier.background(fallbackBrush)
+    val bgModifier = Modifier.bottomBarSurface(bottomGlass)
     PageBlurHost(pageBackdrop) {
-        CompositionLocalProvider(LocalEdgeBarBackdrop provides bottomGlass?.buttons) {
+        EdgeBarBackdropHost(bottomGlass?.buttons) {
             Layout(
                 modifier = Modifier.fillMaxWidth(),
                 content = {

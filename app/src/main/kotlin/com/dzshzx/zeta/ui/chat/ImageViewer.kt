@@ -47,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
@@ -71,6 +70,7 @@ import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.BottomBarBandHeight
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassPillGroupHeight
@@ -81,10 +81,11 @@ import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageTopBar
-import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
+import com.dzshzx.zeta.ui.components.miuix.bottomBarSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
 import com.dzshzx.zeta.ui.components.miuix.rememberEdgeBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.topBarFallbackScrim
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
@@ -194,22 +195,22 @@ private fun ViewerBars(
     }
 }
 
-/** 毛玻璃关着时栏后面的渐变压暗：靠屏幕边的一头是 [BarFallbackAlpha] 的底色，往图片中间淡到透明。 */
-@Composable
-private fun scrim(towardsBottom: Boolean): Brush {
-    val edge = MiuixTheme.colorScheme.surface.copy(alpha = BarFallbackAlpha)
-    return Brush.verticalGradient(
-        if (towardsBottom) listOf(Color.Transparent, edge) else listOf(edge, Color.Transparent),
-    )
-}
-
 /** 顶栏：共用的玻璃顶栏（只有返回钮接点按，顶栏后面的图照样能点、能拖），后面是往下渐渐淡掉的毛玻璃，没有一条分明的边；毛玻璃关着时是渐变压暗。 */
 @Composable
 private fun ViewerTopBar(title: String, onBack: () -> Unit) {
     val backdrop = LocalPageBackdrop.current
     Box(
         Modifier.fillMaxWidth()
-            .then(if (backdrop == null) Modifier.background(scrim(false)) else Modifier),
+            .then(
+                if (backdrop == null) {
+                    Modifier.topBarFallbackScrim(
+                        midAlpha = BarFallbackAlpha / 2f,
+                        edgeAlpha = BarFallbackAlpha,
+                    )
+                } else {
+                    Modifier
+                },
+            ),
     ) {
         PageTopBar(
             title = title,
@@ -242,9 +243,10 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
         Box(
             Modifier.align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .then(
-                    if (glass != null) Modifier.bottomBarGlass(glass)
-                    else Modifier.background(scrim(true)),
+                .bottomBarSurface(
+                    glass = glass,
+                    fallbackMidAlpha = BarFallbackAlpha / 2f,
+                    fallbackEdgeAlpha = BarFallbackAlpha,
                 ),
         ) {
             BarExtent(BottomBarBandHeight)
@@ -252,15 +254,14 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
         // 胶囊的位置由这一段定：导航栏以上 [BottomBarHeight] 再铺到屏幕底边，胶囊立在它的正中，不跟着渐变的高度走
         BarExtent(BottomBarHeight)
         // 两项装在一个玻璃胶囊里；和顶栏的返回圆钮一套：一样的材质和描边，透出来的也是压暗后的画面
-        GlassActionPillGroup(
-            modifier = Modifier.align(Alignment.Center),
-            backdrop = glass?.buttons,
-        ) {
-            BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
-                export?.let(exporter::save)
-            }
-            BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
-                export?.let(exporter::share)
+        EdgeBarBackdropHost(glass?.buttons) {
+            GlassActionPillGroup(modifier = Modifier.align(Alignment.Center)) {
+                BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
+                    export?.let(exporter::save)
+                }
+                BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
+                    export?.let(exporter::share)
+                }
             }
         }
         if (pager.pageCount > 1) {

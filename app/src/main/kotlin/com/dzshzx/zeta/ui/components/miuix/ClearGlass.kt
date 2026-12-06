@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -306,12 +308,14 @@ fun Modifier.clearGlassCapsule(
         fallback = { Modifier.background(fallbackFill, CircleShape).outerEdge(CircleShape) },
     )
 
-/** 玻璃胶囊共用的按压缩放与禁用穿透拦截修饰符。 */
+/** 玻璃胶囊共用的按压缩放、点击/长按与禁用穿透拦截修饰符。 */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun Modifier.glassClickable(
     enabled: Boolean,
     onClick: () -> Unit,
     holdDownState: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
 ): Modifier {
     if (!enabled) {
         return pointerInput(Unit) { detectTapGestures {} }
@@ -331,16 +335,27 @@ internal fun Modifier.glassClickable(
             interaction.tryEmit(PressInteraction.Release(press))
         }
     }
-    return glassPress(interaction)
-        .clickable(
-            interactionSource = interaction,
-            indication = null,
-            role = Role.Button,
-            onClick = onClick,
-        )
+    val click =
+        if (onLongClick != null) {
+            Modifier.combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onLongClick = onLongClick,
+                onClick = onClick,
+            )
+        } else {
+            Modifier.clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+        }
+    return glassPress(interaction).then(click)
 }
 
-/** 透明液态玻璃圆形操作钮：顶栏按钮、侧栏主按钮、回到底部圆钮与浏览器底栏圆钮共用，常驻可见且不随滚动状态消失。 */
+/** 透明液态玻璃圆形操作钮：顶栏按钮、侧栏主按钮、输入底栏圆钮、回到底部圆钮与浏览器底栏圆钮共用，常驻可见且不随滚动状态消失。 */
 @Composable
 fun ClearGlassButton(
     onClick: () -> Unit,
@@ -349,6 +364,7 @@ fun ClearGlassButton(
     enabled: Boolean = true,
     holdDownState: Boolean = false,
     size: Dp = GlassTopAppBarDefaults.ButtonSize,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val pressedOverlay =
@@ -357,7 +373,12 @@ fun ClearGlassButton(
     Box(
         modifier
             .size(size)
-            .glassClickable(enabled, onClick, holdDownState = holdDownState)
+            .glassClickable(
+                enabled = enabled,
+                onClick = onClick,
+                holdDownState = holdDownState,
+                onLongClick = onLongClick,
+            )
             .clearGlassCapsule(backdrop)
             .then(
                 if (pressedOverlay != Color.Transparent) {

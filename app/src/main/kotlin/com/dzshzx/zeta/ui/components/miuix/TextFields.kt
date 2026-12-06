@@ -211,7 +211,7 @@ internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
 
 private class FieldLines(val singleLine: Boolean, val maxLines: Int, val minLines: Int)
 
-/** 框本身：Miuix 的输入框，[compact] 时换小一档的内边距和字，占位字由 [CompactPlaceholder] 画。 */
+/** 框本身：Miuix 的输入框，[compact] 时换小一档的内边距和字，占位字由 [SingleLinePlaceholder] 画。 */
 @Composable
 private fun FieldBox(
     value: TextFieldValue,
@@ -257,17 +257,35 @@ private fun FieldBox(
                 if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         )
         if (showCompactPlaceholder) {
-            CompactPlaceholder(
-                label = label,
+            SingleLinePlaceholder(
+                text = label,
                 style = textStyle,
-                margin = margin,
-                enabled = enabled,
-                leading = leadingIcon != null,
-                endPadding = compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
+                color = compactPlaceholderColor(enabled),
+                modifier =
+                    compactPlaceholderModifier(
+                        margin = margin,
+                        leading = leadingIcon != null,
+                        endPadding =
+                            compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
+                    ),
             )
         }
     }
 }
+
+@Composable
+@ReadOnlyComposable
+private fun compactPlaceholderColor(enabled: Boolean): Color {
+    val colors = MiuixTheme.colorScheme
+    return if (enabled) colors.onSecondaryContainer else colors.disabledOnSecondaryVariant
+}
+
+private fun compactPlaceholderModifier(margin: DpSize, leading: Boolean, endPadding: Dp): Modifier =
+    Modifier.padding(
+        start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
+        top = margin.height,
+        end = endPadding,
+    )
 
 private fun compactLabelSemantics(compact: Boolean, label: String): Modifier =
     if (compact && label.isNotEmpty()) Modifier.semantics { contentDescription = label }
@@ -285,31 +303,22 @@ private fun fieldBackground(): Color {
     return if (colors.isDark) colors.tonalFill else colors.fill8
 }
 
-/** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），右边让出行尾按钮，上边让出框的内边距。 无障碍提示已同步到输入框节点，此处对读屏隐藏。 */
+/** 单行省略占位提示：供紧凑输入框与胶囊搜索框共用，避免折行撑高输入容器；无障碍提示已同步到外层输入节点，此处对读屏隐藏。 */
 @Composable
-private fun CompactPlaceholder(
-    label: String,
+private fun SingleLinePlaceholder(
+    text: String,
     style: TextStyle,
-    margin: DpSize,
-    enabled: Boolean,
-    leading: Boolean,
-    endPadding: Dp,
+    color: Color,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
     Text(
-        text = label,
+        text = text,
         style = style,
-        color = if (enabled) colors.onSecondaryContainer else colors.disabledOnSecondaryVariant,
+        color = color,
         maxLines = 1,
         softWrap = false,
         overflow = TextOverflow.Ellipsis,
-        modifier =
-            Modifier.padding(
-                    start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
-                    top = margin.height,
-                    end = endPadding,
-                )
-                .semantics { hideFromAccessibility() },
+        modifier = modifier.semantics { hideFromAccessibility() },
     )
 }
 
@@ -409,8 +418,8 @@ private fun fieldTextStyle(compact: Boolean) =
 /** 小一档的内边距：框高约 42dp，和 Miuix 搜索框（最低 45dp）、图标按钮（40dp）同一量级。 */
 private val CompactInsideMargin = DpSize(12.dp, 10.dp)
 
-/** 框里图标的大小，同 Miuix 搜索框的图标和清除键。 */
-private val IconSize = 20.dp
+/** 框里图标的大小（20dp），对齐 [IconButtonSize.Medium] 图标与 Miuix 搜索框清除键图标。 */
+private val IconSize = IconButtonSize.Medium.icon
 
 /** 前置图标和文字的间隔，同 Miuix 搜索框。 */
 private val LeadingGap = 8.dp
@@ -418,8 +427,8 @@ private val LeadingGap = 8.dp
 /** 显示切换键用的平图标按钮档位：图标同 [IconSize]，外框撑到 [ButtonSize]，和 Miuix 的清除键一样大。 */
 private val KeySize = IconButtonSize.Medium
 
-/** 框里键的点击区边长，同 Miuix 搜索框的清除键。 */
-private val ButtonSize = 40.dp
+/** 框里键的点击区边长（40dp），对齐 [IconButtonSize.Large] 外框与 Miuix 搜索框的清除键。 */
+private val ButtonSize = IconButtonSize.Large.box
 
 /** 键的图标到点击区边缘的空白。 */
 private val ButtonInset = (ButtonSize - IconSize) / 2
@@ -531,34 +540,22 @@ fun GlassSearchInputField(
             modifier = fieldModifier,
         )
         if (showPlaceholder) {
-            SingleLineSearchPlaceholder(label)
-        }
-    }
-}
-
-/**
- * 搜索框单行占位提示：Miuix `InputField` 的内置 label 允许折行并撑高胶囊，由这里按相同字体与图标缩进强制单行省略绘制，
- * 避免窄屏、大字号或长英文占位符在稳态与动画中撑高搜索框。无障碍提示已同步到 `InputField` 节点，此处对读屏隐藏。
- */
-@Composable
-private fun SingleLineSearchPlaceholder(label: String) {
-    val baseStyle = MiuixTheme.textStyles.main
-    val style =
-        remember(baseStyle) {
-            baseStyle.copy(
-                fontSize = SearchBarDefaults.InputFieldFontSize,
-                fontWeight = FontWeight.Medium,
+            val baseStyle = MiuixTheme.textStyles.main
+            val style =
+                remember(baseStyle) {
+                    baseStyle.copy(
+                        fontSize = SearchBarDefaults.InputFieldFontSize,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            SingleLinePlaceholder(
+                text = label,
+                style = style,
+                color = MiuixTheme.colorScheme.onSurfaceContainerHigh,
+                modifier = SearchPlaceholderModifier,
             )
         }
-    Text(
-        text = label,
-        color = MiuixTheme.colorScheme.onSurfaceContainerHigh,
-        style = style,
-        maxLines = 1,
-        softWrap = false,
-        overflow = TextOverflow.Ellipsis,
-        modifier = SearchPlaceholderModifier.semantics { hideFromAccessibility() },
-    )
+    }
 }
 
 /** 搜索框展开时右侧的关闭图标按钮：玻璃模式下使用同尺寸液态玻璃 `×` 圆钮，避免无底文字在滚动列表上叠字。 */

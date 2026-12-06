@@ -1,9 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -15,21 +11,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
+import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
-import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
 import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
-import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -43,7 +33,6 @@ val BarIconSize = 20.dp
  * 输入栏底栏的透明液态玻璃圆钮：36dp 见方的圆、20dp 单色图标，底栏上不写字。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
  * 图标自己的读屏说明给 null，颜色经 LocalContentColor 给。
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BarButton(
     description: String,
@@ -53,36 +42,18 @@ fun BarButton(
     icon: @Composable () -> Unit,
 ) {
     val haptic = LocalHapticFeedback.current
-    val backdrop = currentGlassBackdrop()
-    val interaction = remember { MutableInteractionSource() }
     val content =
         if (enabled) MiuixTheme.colorScheme.onBackground
         else MiuixTheme.colorScheme.disabledOnSurface
-    val interactive =
-        if (enabled) {
-            Modifier.glassPress(interaction)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    enabled = true,
-                    role = Role.Button,
-                    onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
-                    onClick = onClick,
-                )
-                .semantics { contentDescription = description }
-        } else {
-            Modifier.clearAndSetSemantics {
-                    role = Role.Button
-                    disabled()
-                    contentDescription = description
-                }
-                .pointerInput(Unit) { detectTapGestures {} }
-        }
     // 长按时在按钮上方弹出带左右安全边距的说明，过一会儿自己收起，并忽略松手那一下，不再算一次点击；按钮自己的长按只管震动
     AnchoredTooltip(text = description, modifier = modifier, enabled = enabled) {
-        Box(
-            Modifier.size(BarButtonSize).then(interactive).clearGlassCapsule(backdrop),
-            contentAlignment = Alignment.Center,
+        ClearGlassButton(
+            onClick = onClick,
+            backdrop = currentGlassBackdrop(),
+            modifier = Modifier.semantics { contentDescription = description },
+            enabled = enabled,
+            size = BarButtonSize,
+            onLongClick = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
         ) {
             Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
                 CompositionLocalProvider(LocalContentColor provides content) { icon() }

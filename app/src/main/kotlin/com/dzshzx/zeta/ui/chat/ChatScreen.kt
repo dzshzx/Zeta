@@ -117,9 +117,9 @@ import com.dzshzx.zeta.ui.components.miuix.ClearGlassActionPill
 import com.dzshzx.zeta.ui.components.miuix.ClearGlassButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
+import com.dzshzx.zeta.ui.components.miuix.EdgeBarBackdropHost
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.LocalEdgeBarBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -811,7 +811,7 @@ private fun BoxScope.ConversationBottomOverlay(
             // 渐进模糊铺在独立兄弟背景层并贴齐输入浮岛上沿，绝不能挂在包含子内容的父 Box 上防自采样死循环
             Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
         }
-        CompositionLocalProvider(LocalEdgeBarBackdrop provides bottomGlass?.buttons) {
+        EdgeBarBackdropHost(bottomGlass?.buttons) {
             val bottomModifier =
                 Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
                     .windowInsetsPadding(bottomInsets)

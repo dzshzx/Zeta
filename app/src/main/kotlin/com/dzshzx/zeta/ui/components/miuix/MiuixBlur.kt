@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -209,6 +210,20 @@ fun PageBlurHost(backdrop: Backdrop?, content: @Composable () -> Unit) {
     CompositionLocalProvider(LocalPageBackdrop provides backdrop, content = content)
 }
 
+/** 顶/底玻璃边栏内容容器：统一下发 [LocalInGlassTopBar] 与边栏合成背景 [LocalEdgeBarBackdrop]，避免各边栏漏下发导致玻璃控件退化。 */
+@Composable
+fun EdgeBarBackdropHost(
+    edgeBackdrop: Backdrop?,
+    inGlassBar: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    CompositionLocalProvider(
+        LocalInGlassTopBar provides inGlassBar,
+        LocalEdgeBarBackdrop provides edgeBackdrop,
+        content = content,
+    )
+}
+
 /**
  * 顶/底边栏的毛玻璃状态，由 [rememberEdgeBarGlass] 创建：[page] 是页面背景图，[buttons] 是「页面背景 + 本栏渐进模糊与蒙版」
  * 合成后的局部背景，栏内所有玻璃控件一律拿它串联取样，保证物理因果一致。
@@ -262,6 +277,64 @@ fun Modifier.topBarGlass(
         visible = visible,
         startFraction = startFraction,
     )
+
+/** 顶栏无毛玻璃时的降级渐隐铺底：从顶边 [surface] 向下渐隐至透明。 */
+@Composable
+fun Modifier.topBarFallbackScrim(
+    surface: Color = MiuixTheme.colorScheme.surface,
+    midAlpha: Float = EdgeFallbackMidAlpha,
+    edgeAlpha: Float = 1f,
+): Modifier {
+    val brush =
+        remember(surface, midAlpha, edgeAlpha) {
+            Brush.verticalGradient(
+                listOf(
+                    surface.copy(alpha = edgeAlpha),
+                    surface.copy(alpha = midAlpha),
+                    Color.Transparent,
+                ),
+            )
+        }
+    return background(brush)
+}
+
+/** 底栏无毛玻璃时的降级渐隐铺底：从透明向下渐隐至底边 [surface]（深色看图底栏等可按需覆盖透明度）。 */
+@Composable
+fun Modifier.bottomBarFallbackScrim(
+    surface: Color = MiuixTheme.colorScheme.surface,
+    midAlpha: Float = EdgeFallbackMidAlpha,
+    edgeAlpha: Float = 1f,
+): Modifier {
+    val brush =
+        remember(surface, midAlpha, edgeAlpha) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.Transparent,
+                    surface.copy(alpha = midAlpha),
+                    surface.copy(alpha = edgeAlpha),
+                ),
+            )
+        }
+    return background(brush)
+}
+
+/** 底栏背景铺底：有 [glass] 且 [blurEnabled] 时铺渐进毛玻璃，否则按需退回 [bottomBarFallbackScrim]。 */
+@Composable
+fun Modifier.bottomBarSurface(
+    glass: EdgeBarGlass?,
+    surface: Color = MiuixTheme.colorScheme.surface,
+    visible: Boolean = true,
+    blurEnabled: Boolean = true,
+    fallbackMidAlpha: Float = EdgeFallbackMidAlpha,
+    fallbackEdgeAlpha: Float = 1f,
+): Modifier =
+    when {
+        glass != null && blurEnabled -> bottomBarGlass(glass, surface, visible = visible)
+        visible -> bottomBarFallbackScrim(surface, fallbackMidAlpha, fallbackEdgeAlpha)
+        else -> this
+    }
+
+private const val EdgeFallbackMidAlpha = 0.85f
 
 @Composable
 private fun Modifier.edgeBarGlass(
