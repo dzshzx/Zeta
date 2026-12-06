@@ -2,7 +2,7 @@
 
 ## 提 Issue
 
-欢迎提 Issue：遇到 bug、有想要的功能，都可以在 [Issues](https://github.com/dzshzx/Zeta/issues) 里按模板写。报 bug 时请写上 Zeta 的版本号（设置 › 关于）、设备型号和系统版本、root 方案，能复现的话附上步骤；设置 › 诊断 里的「导出诊断包」会打码，贴出来之前仍请先看一眼有没有不想公开的内容。
+欢迎提 Issue：遇到 bug、有想要的功能，都可以在 [Issues](https://github.com/dzshzx/Zeta/issues) 里按模板写。报 bug 时请写上 Zeta 的版本号（设置 › 关于）、设备型号和系统版本、root 方案（仅 Android），能复现的话附上步骤；设置 › 诊断 里的「导出诊断包」会打码，贴出来之前仍请先看一眼有没有不想公开的内容。
 
 安全问题不要开公开的 Issue，见 [SECURITY.md](SECURITY.md)。
 
