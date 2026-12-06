@@ -63,32 +63,70 @@ func MergeOptions(base coreapi.Options, opts OpenOptions) coreapi.Options {
 	return base
 }
 
-// SetPhone 在运行期动态开关或更新该对话的手机工具与 MCP 配置：先更新本地 spec（供断线重连时沿用），
-// 再经 conv.options 下发给核心。
-func (c *Conversation) SetPhone(ctx context.Context, opts OpenOptions) error {
+// SetDesiredPhone 同步更新本地手机工具与 MCP 期望配置并推进选项序号（供主线程先落地目标状态再异步 FlushOptions）。
+func (c *Conversation) SetDesiredPhone(opts OpenOptions) {
 	c.mu.Lock()
 	c.spec.Phone = opts.Phone
 	c.spec.MCPConfig = slices.Clone(opts.MCPConfig)
-	o := c.spec.Options
-	o.Phone = opts.Phone
-	o.MCPConfig = normalizeMCPConfig(opts.MCPConfig)
-	c.spec.Options = o
+	c.spec.Options.Phone = opts.Phone
+	c.spec.Options.MCPConfig = normalizeMCPConfig(opts.MCPConfig)
+	c.optSeq++
 	c.mu.Unlock()
-	return c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) })
 }
 
-// SetAway 通知核心该对话的持有者当前是否不在前台观看（经 conv.options 下发，重连时沿用）。值未变化时跳过发送。
-func (c *Conversation) SetAway(ctx context.Context, away bool) error {
+// SetPhone 在运行期动态开关或更新该对话的手机工具与 MCP 配置：先更新本地 spec（供断线重连时沿用），
+// 再经 conv.options 串行下发给核心。
+func (c *Conversation) SetPhone(ctx context.Context, opts OpenOptions) error {
+	c.SetDesiredPhone(opts)
+	return c.FlushOptions(ctx)
+}
+
+// SetDesiredAway 同步更新本地 away 期望状态；值变化或此前下发失败尚未对齐时返回 true，提示调用方触发 FlushOptions。
+func (c *Conversation) SetDesiredAway(away bool) bool {
 	c.mu.Lock()
-	if c.spec.Options.Away == away {
-		c.mu.Unlock()
+	defer c.mu.Unlock()
+	if c.spec.Options.Away != away {
+		c.spec.Options.Away = away
+		c.optSeq++
+	}
+	return c.optSeq > c.sentOptSeq
+}
+
+// SetAway 通知核心该对话的持有者当前是否不在前台观看（经 conv.options 串行下发，重连时沿用）。已对齐时跳过发送。
+func (c *Conversation) SetAway(ctx context.Context, away bool) error {
+	if !c.SetDesiredAway(away) {
 		return nil
 	}
-	o := MergeOptions(c.spec.Options, OpenOptions{Phone: c.spec.Phone, MCPConfig: c.spec.MCPConfig})
-	o.Away = away
-	c.spec.Options.Away = away
-	c.mu.Unlock()
-	return c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) })
+	return c.FlushOptions(ctx)
+}
+
+// FlushOptions 在单对话串行锁保护下把最新合并后的 Options 下发给核心；
+// 若下发期间又有新改动，则自动再冲刷一轮，避免并发切换乱序覆盖；若失败则保留未对齐序号供下次重试。
+func (c *Conversation) FlushOptions(ctx context.Context) error {
+	c.optMu.Lock()
+	defer c.optMu.Unlock()
+	for {
+		c.mu.Lock()
+		seq := c.optSeq
+		if c.sentOptSeq >= seq {
+			c.mu.Unlock()
+			return nil
+		}
+		o := MergeOptions(c.spec.Options, OpenOptions{Phone: c.spec.Phone, MCPConfig: c.spec.MCPConfig})
+		c.mu.Unlock()
+		if err := c.do(func(v coreapi.Conv) error { return v.SetOptions(ctx, o) }); err != nil {
+			return err
+		}
+		c.mu.Lock()
+		if c.sentOptSeq < seq {
+			c.sentOptSeq = seq
+		}
+		done := c.optSeq <= c.sentOptSeq
+		c.mu.Unlock()
+		if done {
+			return nil
+		}
+	}
 }
 
 // MCPReply 回送手机工具的执行结果或错误（对应 conv.mcp 的 request_id）。

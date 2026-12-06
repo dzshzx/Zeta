@@ -45,6 +45,9 @@ func (r *Remote) AccountsFor(harness string) *accounts.Service { return r.tool(h
 // QuotaFor 是这台设备上工具 harness 的额度。
 func (r *Remote) QuotaFor(harness string) *accounts.Quota { return r.tool(harness).quota }
 
+// AccountsSeq 返回账号与额度异步状态变更的累计序号（可在任意 goroutine 调用）。
+func (h *Hub) AccountsSeq() uint64 { return h.accountsSeq.Load() }
+
 // Remote 是设备 id 的那几样；没有这台、它的「连接」关着、或依赖的本机 Debian 未就绪时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
 func (h *Hub) Remote(id string) *Remote {
 	x, ok := h.Host(id)
@@ -65,7 +68,15 @@ func (h *Hub) Remote(id string) *Remote {
 		},
 	}
 	core := coreapi.New(caller)
-	loop := accounts.Loop{Run: h.run, Post: h.post}
+	loop := accounts.Loop{
+		Run: h.run,
+		Post: func(f func()) {
+			h.post(func() {
+				h.accountsSeq.Add(1)
+				f()
+			})
+		},
+	}
 	r := &Remote{Core: core, tools: map[string]remoteTool{}, conn: conn}
 	for _, d := range harnessdef.All {
 		name := d.Name()

@@ -133,6 +133,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 	fk.chat.Opening = false
 	fk.chat.Conv = fork
 	fk.chat.key = fork.Key()
+	h.syncOneConvAway(fork)
 	notifyChatWaiters(&fk.waiters, fork, nil)
 }
 

@@ -31,7 +31,25 @@ const (
 	omitSwarm
 	omitPrompts
 	omitRawQueued
+
+	allChatOmit = omitCommands | omitComposer | omitRawUsage | omitTasks | omitTodos |
+		omitArtifacts | omitSwarm | omitPrompts | omitRawQueued
 )
+
+var chatOmitKeys = [...]struct {
+	key string
+	bit chatOmit
+}{
+	{"commands", omitCommands},
+	{"composer", omitComposer},
+	{"raw_usage", omitRawUsage},
+	{"tasks", omitTasks},
+	{"todos", omitTodos},
+	{"artifacts", omitArtifacts},
+	{"swarm", omitSwarm},
+	{"prompts", omitPrompts},
+	{"raw_queued", omitRawQueued},
+}
 
 // explicitPtr 用于在非全量 deltaChat 编码中区分「字段省略（外层指针为 nil）」与「字段显式置空（V 为 nil，编成 null）」。
 type explicitPtr[T any] struct{ V *T }
@@ -48,6 +66,21 @@ func nonNilSlice[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+func deltaSlice[T any](omit, bit chatOmit, s []T) *[]T {
+	if omit&bit != 0 {
+		return nil
+	}
+	v := nonNilSlice(s)
+	return &v
+}
+
+func deltaPtr[T any](omit, bit chatOmit, p *T) *explicitPtr[T] {
+	if omit&bit != 0 {
+		return nil
+	}
+	return &explicitPtr[T]{V: p}
 }
 
 // MarshalJSON 在全量快照（!ch.delta）时原样编码；
@@ -70,71 +103,26 @@ func (ch Chat) MarshalJSON() ([]byte, error) {
 		Prompts   *[]prompt.Prompt          `json:"prompts,omitempty"`
 		RawQueued *[]coreapi.Message        `json:"raw_queued,omitempty"`
 	}
-	w := deltaChat{plain: plain(ch)}
-	if ch.omit&omitCommands == 0 {
-		v := nonNilSlice(ch.Commands)
-		w.Commands = &v
-	}
-	if ch.omit&omitComposer == 0 {
-		w.Composer = &explicitPtr[Composer]{V: ch.Composer}
-	}
-	if ch.omit&omitRawUsage == 0 {
-		w.RawUsage = &explicitPtr[usage.Usage]{V: ch.RawUsage}
-	}
-	if ch.omit&omitTasks == 0 {
-		v := nonNilSlice(ch.Tasks)
-		w.Tasks = &v
-	}
-	if ch.omit&omitTodos == 0 {
-		v := nonNilSlice(ch.Todos)
-		w.Todos = &v
-	}
-	if ch.omit&omitArtifacts == 0 {
-		v := nonNilSlice(ch.Artifacts)
-		w.Artifacts = &v
-	}
-	if ch.omit&omitSwarm == 0 {
-		w.Swarm = &explicitPtr[ChatSwarm]{V: ch.Swarm}
-	}
-	if ch.omit&omitPrompts == 0 {
-		v := nonNilSlice(ch.Prompts)
-		w.Prompts = &v
-	}
-	if ch.omit&omitRawQueued == 0 {
-		v := nonNilSlice(ch.RawQueued)
-		w.RawQueued = &v
-	}
-	return json.Marshal(w)
+	return json.Marshal(deltaChat{
+		plain:     plain(ch),
+		Commands:  deltaSlice(ch.omit, omitCommands, ch.Commands),
+		Composer:  deltaPtr(ch.omit, omitComposer, ch.Composer),
+		RawUsage:  deltaPtr(ch.omit, omitRawUsage, ch.RawUsage),
+		Tasks:     deltaSlice(ch.omit, omitTasks, ch.Tasks),
+		Todos:     deltaSlice(ch.omit, omitTodos, ch.Todos),
+		Artifacts: deltaSlice(ch.omit, omitArtifacts, ch.Artifacts),
+		Swarm:     deltaPtr(ch.omit, omitSwarm, ch.Swarm),
+		Prompts:   deltaSlice(ch.omit, omitPrompts, ch.Prompts),
+		RawQueued: deltaSlice(ch.omit, omitRawQueued, ch.RawQueued),
+	})
 }
 
 func chatOmitFromKeys(present map[string]json.RawMessage) chatOmit {
 	var m chatOmit
-	if _, ok := present["commands"]; !ok {
-		m |= omitCommands
-	}
-	if _, ok := present["composer"]; !ok {
-		m |= omitComposer
-	}
-	if _, ok := present["raw_usage"]; !ok {
-		m |= omitRawUsage
-	}
-	if _, ok := present["tasks"]; !ok {
-		m |= omitTasks
-	}
-	if _, ok := present["todos"]; !ok {
-		m |= omitTodos
-	}
-	if _, ok := present["artifacts"]; !ok {
-		m |= omitArtifacts
-	}
-	if _, ok := present["swarm"]; !ok {
-		m |= omitSwarm
-	}
-	if _, ok := present["prompts"]; !ok {
-		m |= omitPrompts
-	}
-	if _, ok := present["raw_queued"]; !ok {
-		m |= omitRawQueued
+	for _, entry := range chatOmitKeys {
+		if _, ok := present[entry.key]; !ok {
+			m |= entry.bit
+		}
 	}
 	return m
 }
@@ -158,6 +146,8 @@ type StateDelta struct {
 	Side      *Side      `json:"side,omitempty"`
 	// Background 只带订阅着的后台对话里这期间有变化的那几个（条目是各自的增量），没带的照旧。
 	Background []Chat `json:"background,omitempty"`
+	// AccountsChanged 为真表示自上次交付后账号、中转或订阅额度有过变化，客户端按需同步 accounts 视图。
+	AccountsChanged bool `json:"accounts_changed,omitempty"`
 }
 
 // UnmarshalJSON 解码 StateDelta，并在 Full 为假时根据 JSON 键存在性还原 Chat 与 Background 的省略位掩码，
@@ -190,18 +180,19 @@ func (d *StateDelta) UnmarshalJSON(data []byte) error {
 
 // stateBaseline 记录上次交付给客户端的稳态快照（瞬态一次性事件已归零），用于零序列化地按块计算最小增量。
 type stateBaseline struct {
-	seq       uint64
-	conv      *chat.Conversation
-	hasChat   bool
-	devices   []Device
-	localName string
-	listed    string
-	backend   string
-	sessions  []Session
-	problem   string
-	side      Side
-	chat      *Chat
-	bg        map[string]Chat // 订阅着的后台对话按编号的稳态快照
+	seq         uint64
+	accountsSeq uint64
+	conv        *chat.Conversation
+	hasChat     bool
+	devices     []Device
+	localName   string
+	listed      string
+	backend     string
+	sessions    []Session
+	problem     string
+	side        Side
+	chat        *Chat
+	bg          map[string]Chat // 订阅着的后台对话按编号的稳态快照
 }
 
 func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
@@ -283,6 +274,9 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 			d.Background = append(d.Background, deltaBg)
 		}
 	}
+	if next.accountsSeq != prev.accountsSeq {
+		d.AccountsChanged = true
+	}
 	return d
 }
 
@@ -310,16 +304,17 @@ func hasTransientChat(ch *Chat) bool {
 func (c *Core) makeBaseline(st State) *stateBaseline {
 	hasChat, conv := c.currentConv()
 	b := &stateBaseline{
-		seq:       st.Seq,
-		conv:      conv,
-		hasChat:   hasChat,
-		devices:   st.Devices,
-		localName: st.LocalName,
-		listed:    st.Listed,
-		backend:   st.Backend,
-		sessions:  st.Sessions,
-		problem:   st.Problem,
-		side:      stableSide(st.Side),
+		seq:         st.Seq,
+		accountsSeq: c.accountsSeqValue(),
+		conv:        conv,
+		hasChat:     hasChat,
+		devices:     st.Devices,
+		localName:   st.LocalName,
+		listed:      st.Listed,
+		backend:     st.Backend,
+		sessions:    st.Sessions,
+		problem:     st.Problem,
+		side:        resetOneShotSide(st.Side),
 	}
 	if st.Chat != nil {
 		ch := stableChat(*st.Chat)
@@ -332,13 +327,6 @@ func (c *Core) makeBaseline(st State) *stateBaseline {
 		}
 	}
 	return b
-}
-
-func stableSide(s Side) Side {
-	s.Alerts = nil
-	s.Failed = ""
-	s.DraftsForgotten = nil
-	return s
 }
 
 func sideEqual(a, b Side) bool {
@@ -430,56 +418,36 @@ func sameUsage(a, b *usage.Usage) bool {
 // 剥离 LastActivity（避免每秒无意义整块重发），并将未变化的大字段标记到 omit 掩码中省略编码。
 func diffChat(prev, cur Chat) (delta Chat, changed bool) {
 	var omit chatOmit
-	anyBigChanged := false
-
 	if sameComparableSlice(prev.Commands, cur.Commands) {
 		omit |= omitCommands
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepPtr(prev.Composer, cur.Composer) {
 		omit |= omitComposer
-	} else {
-		anyBigChanged = true
 	}
 	if sameUsage(prev.RawUsage, cur.RawUsage) {
 		omit |= omitRawUsage
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepSlice(prev.Tasks, cur.Tasks) {
 		omit |= omitTasks
-	} else {
-		anyBigChanged = true
 	}
 	if sameComparableSlice(prev.Todos, cur.Todos) {
 		omit |= omitTodos
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepSlice(prev.Artifacts, cur.Artifacts) {
 		omit |= omitArtifacts
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepPtr(prev.Swarm, cur.Swarm) {
 		omit |= omitSwarm
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepSlice(prev.Prompts, cur.Prompts) {
 		omit |= omitPrompts
-	} else {
-		anyBigChanged = true
 	}
 	if sameDeepSlice(prev.RawQueued, cur.RawQueued) {
 		omit |= omitRawQueued
-	} else {
-		anyBigChanged = true
 	}
 
 	coreChanged := !reflect.DeepEqual(chatCore(prev), chatCore(cur))
-	if !coreChanged && !anyBigChanged && !hasTransientChat(&cur) {
+	if !coreChanged && omit == allChatOmit && !hasTransientChat(&cur) {
 		return Chat{}, false
 	}
 	delta = cur

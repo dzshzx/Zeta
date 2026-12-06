@@ -207,6 +207,7 @@ internal constructor(
                     backend = conv.backend,
                     active = conv.active,
                     busy = conv.busy,
+                    backgroundTasks = conv.backgroundTasks,
                     offline = conv.offline,
                     quiet = quiet(conv),
                     pending = conv.pending,

@@ -89,13 +89,14 @@ type Hub struct {
 	search   search                                  // 侧栏的搜索（search.go）
 	view     view                                    // 侧栏的分组和归档，算好的（Groups）
 
-	chat       *Chat                     // 聊天窗格里的对话
-	conns      map[string]*chatConn      // 各台给对话用的 serve 连接
-	bulks      map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
-	remotes    map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
-	modelLists map[modelKey]*ModelSource // 各台设备各工具的模型来源缓存（models.go）
-	modelSeq   uint64                    // 模型来源唯一键序号
-	alerted    func(Alert)               // 收提醒的（notify.go）
+	chat        *Chat                     // 聊天窗格里的对话
+	conns       map[string]*chatConn      // 各台给对话用的 serve 连接
+	bulks       map[string]*bulkLink      // 各台取大块数据的 serve 连接（bulk.go）
+	remotes     map[string]*Remote        // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
+	accountsSeq atomic.Uint64             // 账号/额度异步回调推进序号，供 state.delta 发出显式变更信号
+	modelLists  map[modelKey]*ModelSource // 各台设备各工具的模型来源缓存（models.go）
+	modelSeq    uint64                    // 模型来源唯一键序号
+	alerted     func(Alert)               // 收提醒的（notify.go）
 
 	phoneCfg        chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
 	onConvEvent     func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）

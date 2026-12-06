@@ -108,10 +108,10 @@ internal data class HubChatState(
 
     private fun mergeComposerFields(cur: ConvState, prev: ConvState): ConvState =
         cur.copy(
-            model = cur.model ?: prev.model,
+            model = cur.model ?: prev.composerModel.chosen.ifEmpty { null },
             effort = prev.effort,
             effortLevels = prev.effortLevels,
-            mode = cur.mode.copy(shown = prev.mode.shown),
+            mode = cur.mode.copy(shown = cur.mode.shown.ifEmpty { prev.mode.shown }),
             modeLabel = prev.modeLabel,
             modes = prev.modes,
             allowAll = prev.allowAll,
@@ -209,7 +209,7 @@ internal object HubChatDecoder {
             failed = obj.str("failed")?.takeIf { it.isNotEmpty() },
             state = convState,
             itemChanges = decodeItemChanges(obj, coreKey),
-            omittedFields = if (isDelta) detectOmittedFields(obj, composer) else emptySet(),
+            omittedFields = if (isDelta) detectOmittedFields(obj) else emptySet(),
         )
     }
 
@@ -223,17 +223,12 @@ internal object HubChatDecoder {
             "artifacts" to ChatOmittedField.Artifacts,
             "swarm" to ChatOmittedField.Swarm,
             "prompts" to ChatOmittedField.Prompts,
+            "raw_queued" to ChatOmittedField.RawQueued,
         )
 
-    private fun detectOmittedFields(
-        obj: JsonObject,
-        composer: JsonObject?,
-    ): Set<ChatOmittedField> = buildSet {
+    private fun detectOmittedFields(obj: JsonObject): Set<ChatOmittedField> = buildSet {
         for ((key, field) in omittableFields) {
             if (key !in obj) add(field)
-        }
-        if ("raw_queued" !in obj && composer?.containsKey("queued") != true) {
-            add(ChatOmittedField.RawQueued)
         }
     }
 

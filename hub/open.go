@@ -488,6 +488,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 	}
 
 	h.refreshOpenedOptions(op, conv, sess.Harness)
+	h.syncOneConvAway(conv)
 	for _, w := range op.waiters {
 		w(conv, op.convID, nil)
 	}

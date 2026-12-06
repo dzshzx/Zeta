@@ -729,6 +729,7 @@ func init() {
 		if ch := c.hub.Chat(); ch != nil {
 			if r := c.hub.Remote(ch.Backend); r != nil {
 				r.QuotaFor(ch.Harness()).Refresh(p.Force)
+				c.accountsSeq++
 			}
 		}
 		return ok, nil

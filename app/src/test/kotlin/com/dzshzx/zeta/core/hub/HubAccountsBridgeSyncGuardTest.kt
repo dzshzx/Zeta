@@ -5,7 +5,6 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -26,11 +25,10 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 验证 [HubAccountsBridge] 的前后台门控与增量过滤：
- * - 前台稳态下，仅含 `chat` / `sessions` / `background` 的无关增量不会反复触发 `accounts` RPC；
- * - 前台有账号或额度操作在途时，合并的 `chat` 增量经节流收敛后自动停止；
- * - 前台收到空载荷增量或 `devices` 增量时正常同步；
- * - 退后台时取消待执行的节流任务并跳过全部被动同步（含仅经 `AccountService.refresh` 加入、未建 `QuotaService` 的目标），回前台再补同步。
+ * 验证 [HubAccountsBridge] 的前后台门控与显式 `accounts_changed` 过滤：
+ * - 前台下，仅含 `chat` / `sessions` / `background` 或无载荷（如 `last_activity` 被剥离）的无关增量不会触发 `accounts` RPC；
+ * - 携带 `accounts_changed: true`（无论单独还是与 `chat` 合并）或 `devices` 的增量立刻同步；
+ * - 退后台时跳过全部被动同步（含仅经 `AccountService.refresh` 加入、未建 `QuotaService` 的目标），回前台再补同步。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -105,23 +103,24 @@ class HubAccountsBridgeSyncGuardTest {
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 连续到达聊天、会话列表与后台对话增量：稳态下不触发任何 accounts RPC
+        // 连续到达聊天、会话列表、后台对话与无载荷（如 last_activity 剥离）增量：不触发任何 accounts RPC
         val beforeStreaming = accountsCallCount()
         emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
         emitDelta("""{"sessions":[]}""")
         emitDelta("""{"background":[{"conv_id":"c2","busy":true}]}""")
+        emitDelta("{}")
         advanceAndFlush(3_000L)
         assertEquals(
-            "前台稳态下 chat/sessions/background 增量不应触发 accounts RPC",
+            "前台下无关或空载荷增量不应触发 accounts RPC",
             beforeStreaming,
             accountsCallCount(),
         )
 
-        // 无载荷增量（账号变更广播）-> 立刻同步
+        // 中枢显式标记 accounts_changed -> 立刻同步
         writeSettledAccountsReply("b@example.com")
-        emitDelta("{}")
+        emitDelta("""{"accounts_changed":true}""")
         drainAll()
-        assertTrue("空载荷增量应触发 accounts RPC", accountsCallCount() > beforeStreaming)
+        assertTrue("accounts_changed 增量应触发 accounts RPC", accountsCallCount() > beforeStreaming)
         awaitMain(5_000L) { hub.accounts(Backends.LOCAL).state?.current?.email == "b@example.com" }
 
         // devices 增量 -> 立刻同步
@@ -132,53 +131,43 @@ class HubAccountsBridgeSyncGuardTest {
     }
 
     @Test
-    fun foregroundCoalescedDeltaSyncsWhileInFlightAndStopsOnceSettled() {
+    fun foregroundCoalescedAccountsAndChatDeltaSyncsImmediately() {
         hub.foreground = true
-        // 先让 accounts 返回在途操作（working 非空）
-        writeAccountsReply(
-            email = "a@example.com",
-            working = "正在切换账号",
-            reading = false,
-        )
-        bridge.switchAccount(Backends.LOCAL, Harnesses.CLAUDE, "claude-b")
+        refreshLocalAccountAndWait()
         drainAll()
 
-        // 切换完成后的增量恰好和 chat 合并：在途态应走节流同步拉回稳态
+        // 账号/被动额度刷新与 chat 流式更新在同一增量合并：accounts_changed=true 立即触发同步，无需定时器
         writeSettledAccountsReply("b@example.com")
         val beforeCoalesced = accountsCallCount()
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
-        advanceAndFlush(2_000L)
-        assertTrue("操作在途时合并的 chat 增量应节流拉取 accounts", accountsCallCount() > beforeCoalesced)
+        emitDelta("""{"chat":{"conv_id":"c1","busy":true},"accounts_changed":true}""")
+        drainAll()
+        assertTrue(
+            "合并的 accounts_changed+chat 增量应立即拉取 accounts",
+            accountsCallCount() > beforeCoalesced,
+        )
         awaitMain(5_000L) { hub.accounts(Backends.LOCAL).state?.current?.email == "b@example.com" }
 
-        // 已收敛回稳态后，后续 chat 增量不再触发 accounts RPC
-        val afterSettled = accountsCallCount()
+        // 后续纯 chat 增量不再触发 accounts RPC
+        val afterSynced = accountsCallCount()
         emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
         emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
         advanceAndFlush(3_000L)
-        assertEquals("收敛后 chat 增量应停止触发 accounts RPC", afterSettled, accountsCallCount())
+        assertEquals("后续纯 chat 增量不应触发 accounts RPC", afterSynced, accountsCallCount())
     }
 
     @Test
-    fun backgroundCancelsPendingSyncAndBlocksNonQuotaWatchedTargetsUntilForeground() {
+    fun backgroundBlocksNonQuotaWatchedTargetsUntilForeground() {
         hub.foreground = true
         // 只调 AccountService.refresh，不创建 QuotaService
         refreshLocalAccountAndWait()
         drainAll()
 
-        // 先挂一个在途操作并安排节流任务，再立刻退后台：节流任务必须被取消
-        writeAccountsReply(email = "a@example.com", working = "正在刷新", reading = false)
-        bridge.switchAccount(Backends.LOCAL, Harnesses.CLAUDE, "claude-a")
-        drainAll()
-        emitDelta("""{"chat":{"conv_id":"c1","busy":true}}""")
-
         hub.foreground = false
         val afterBackground = accountsCallCount()
 
-        // 退后台后即使时间推进、收到空增量或 devices 增量，也不触发任何 accounts RPC
+        // 退后台后即使收到 accounts_changed 或 devices 增量，也不触发任何 accounts RPC
         writeSettledAccountsReply("after-bg@example.com")
-        advanceAndFlush(3_000L)
-        emitDelta("{}")
+        emitDelta("""{"accounts_changed":true}""")
         emitDelta("""{"devices":[]}""")
         advanceAndFlush(3_000L)
         assertEquals(
@@ -204,7 +193,7 @@ class HubAccountsBridgeSyncGuardTest {
         drainAll()
 
         val afterRefresh = accountsCallCount()
-        emitDelta("{}")
+        emitDelta("""{"accounts_changed":true}""")
         emitDelta("""{"devices":[]}""")
         advanceAndFlush(3_000L)
         assertEquals("冷启动后台态不应被动同步 accounts RPC", afterRefresh, accountsCallCount())

@@ -265,6 +265,7 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 			if h.conns[id] == c {
 				if r := h.Remote(id); r != nil {
 					r.QuotaFor(st.Harness).ApplyState(st)
+					h.accountsSeq.Add(1)
 				}
 			}
 		})

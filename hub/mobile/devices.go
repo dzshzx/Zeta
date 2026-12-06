@@ -666,11 +666,17 @@ func (c *Core) refreshDeviceHarness(id, h string) {
 		return
 	}
 	acct, q := r.AccountsFor(h), r.QuotaFor(h)
+	changed := false
 	if _, ok := acct.State(); !ok && acct.Working() == "" {
 		acct.Refresh()
+		changed = true
 	}
 	if _, ok := q.Snapshot(); !ok && !q.Refreshing() {
 		q.Refresh(false)
+		changed = true
+	}
+	if changed {
+		c.accountsSeq++
 	}
 }
 

@@ -45,11 +45,7 @@ internal data class HubAccountsPatch(
     val quota: QuotaView?,
     /** 中枢仍在重读账号列表（`accounts.open` / `accounts.refresh` 尚未应答）。 */
     val reading: Boolean = false,
-) {
-    /** 该目标当前是否有异步账号、登录或额度刷新尚未收敛。 */
-    val inFlight: Boolean
-        get() = reading || working != null || loginUrl != null || quota?.refreshing == true
-}
+)
 
 /** 账号、中转、登录与额度和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
 interface AccountsHubBridge {
@@ -148,7 +144,6 @@ class HubAccountsBridge(
     private val syncDirty = AtomicBoolean(false)
     private val watched = ConcurrentHashMap.newKeySet<AccountTarget>()
     private val paused = ConcurrentHashMap.newKeySet<AccountTarget>()
-    private val inFlight = ConcurrentHashMap.newKeySet<AccountTarget>()
 
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-accounts").apply { isDaemon = true }
@@ -162,44 +157,19 @@ class HubAccountsBridge(
         Thread(r, "zeta-hub-accounts-read").apply { isDaemon = true }
     }
 
-    private val throttledSyncScheduled = AtomicBoolean(false)
-    private val throttledSyncTask = Runnable {
-        throttledSyncScheduled.set(false)
-        if (!closed.get() && foreground.get() && hasActiveInFlight()) {
-            scheduleSyncWatched()
-        }
-    }
-
     private val deltaListener: (HubDelta) -> Unit = { delta ->
         if (!closed.get()) {
             notifyDeltaSignal()
-            if (foreground.get()) onForegroundDelta(delta)
-        }
-    }
-
-    private fun onForegroundDelta(delta: HubDelta) {
-        when {
-            mayAffectAccounts(delta) -> {
-                cancelThrottledSync()
+            if (foreground.get() && mayAffectAccounts(delta)) {
                 scheduleSyncWatched()
             }
-            hasActiveInFlight() && throttledSyncScheduled.compareAndSet(false, true) ->
-                main.postDelayed(throttledSyncTask, THROTTLED_SYNC_MS)
         }
     }
 
-    /** 只对全量对齐、设备变化或无载荷推进（账号变更广播）触发账号页同步，跳过聊天/会话等无关增量。 */
+    /** 只对全量对齐、设备列表变化或中枢显式标记 `accounts_changed` 的增量触发账号页同步，跳过聊天/会话等无关增量。 */
     private fun mayAffectAccounts(delta: HubDelta): Boolean {
         if (delta.full) return true
-        val keys = delta.raw.keys
-        return "devices" in keys || keys.all { it in EMPTY_DELTA_KEYS }
-    }
-
-    private fun hasActiveInFlight(): Boolean = inFlight.any { it !in paused }
-
-    private fun cancelThrottledSync() {
-        throttledSyncScheduled.set(false)
-        main.removeCallbacks(throttledSyncTask)
+        return "devices" in delta.raw || delta.raw.flag("accounts_changed")
     }
 
     private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
@@ -396,7 +366,6 @@ class HubAccountsBridge(
         } else {
             this.foreground.set(false)
             syncDirty.set(false)
-            cancelThrottledSync()
         }
     }
 
@@ -404,12 +373,10 @@ class HubAccountsBridge(
         val target = AccountTarget(backend, Harnesses.normalize(harness))
         paused.remove(target)
         watched.remove(target)
-        inFlight.remove(target)
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        cancelThrottledSync()
         notifyDeltaSignal()
         binding.unbind()
         rpcExecutor.shutdownNow()
@@ -614,7 +581,6 @@ class HubAccountsBridge(
             val epoch = deltaEpoch.get()
             val raw = readAccounts(client, target) ?: return last
             val patch = decodeAccounts(raw) ?: return last
-            recordPatchState(target, patch)
             last = patch
             if (!patch.reading || !waitNextDelta(epoch, deadline)) return last
         }
@@ -669,11 +635,7 @@ class HubAccountsBridge(
     private fun activeTargets(): List<AccountTarget> = watched.filter { it !in paused }
 
     private fun fetchPatch(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? =
-        readAccounts(client, target)?.let(::decodeAccounts)?.also { recordPatchState(target, it) }
-
-    private fun recordPatchState(target: AccountTarget, patch: HubAccountsPatch) {
-        if (patch.inFlight) inFlight += target else inFlight.remove(target)
-    }
+        readAccounts(client, target)?.let(::decodeAccounts)
 
     /** 解账号页；格式不对时记一条诊断日志、这一份不用（不当成没有账号把界面清空），返回 null。 */
     private fun decodeAccounts(raw: JsonObject): HubAccountsPatch? = runCatching {
@@ -735,10 +697,6 @@ class HubAccountsBridge(
 
         /** 未收到新 delta 时的兜底重查间隔，避免 100ms 级别高频空转 RPC。 */
         private const val FALLBACK_POLL_MS = 2_000L
-
-        /** 有账号或额度操作在途时，非空增量合并携带变更的节流同步间隔。 */
-        private const val THROTTLED_SYNC_MS = 1_500L
-        private val EMPTY_DELTA_KEYS = setOf("seq", "base_seq", "full")
     }
 }
 

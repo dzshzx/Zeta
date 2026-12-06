@@ -5,8 +5,10 @@ import androidx.compose.ui.unit.IntSize
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.EarlierState
+import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.WorkItem
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -298,6 +300,19 @@ class ChatBlurFreezeTest {
             activeIndicatorKeys(
                 listOf(user, AnswerItem("a1", "已有内容", streaming = true)),
                 busy = true,
+            ),
+        )
+        // 运行中的 WorkItem 与加载更早记录时的顶部行也要纳入防穿帮集合
+        val runningWork =
+            WorkItem("w1", listOf(ThinkingStep("s1", "思考中", running = true, seconds = 3)))
+        val doneWork =
+            WorkItem("w2", listOf(ThinkingStep("s2", "已完成", running = false, seconds = 2)))
+        assertEquals(
+            setOf<Any>(EarlierRowKey, "w1", CHAT_WAITING_ITEM_KEY),
+            activeIndicatorKeys(
+                listOf(user, doneWork, runningWork),
+                busy = true,
+                earlierState = EarlierState.Loading,
             ),
         )
     }
