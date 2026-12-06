@@ -410,14 +410,33 @@ object ZetaIcons {
 
     /** Claude Code 工具标识。 */
     val HarnessClaude: ImageVector by lazy {
-        icon { line("M12 3.5V20.5M3.5 12H20.5M6 6L18 18M18 6L6 18") }
+        icon {
+            solid(
+                "M7.81 2.60L8.64 2.70L8.93 2.99L12.10 9.81L12.73 3.96L13.02 3.28L13.46 2.94" +
+                    "L14.05 3.09L14.39 3.57L13.46 9.22L17.41 4.79L18.33 4.69L18.87 5.47" +
+                    "L18.67 6.45L16.19 9.66L15.51 10.88L20.67 10.00L21.30 10.34L21.11 11.17" +
+                    "L15.02 12.68L20.43 13.02L21.40 14.00L21.35 14.29L20.23 14.73L14.92 13.51" +
+                    "L19.35 17.80L19.40 18.19L19.16 18.48L18.92 18.43L14.92 15.26L17.07 18.67" +
+                    "L17.02 19.84L16.58 19.99L15.99 19.79L12.97 15.12L12.78 15.51L12.29 20.96" +
+                    "L11.56 21.40L11.03 21.01L10.83 20.28L11.95 14.58L7.96 19.55L7.37 19.99" +
+                    "L6.79 19.74L6.98 18.96L10.83 13.90L5.86 17.11L4.89 17.21L4.60 16.92" +
+                    "L4.79 16.14L10.05 12.97L10.00 12.73L9.52 12.68L3.28 12.44L2.60 11.85" +
+                    "L2.99 11.32L10.10 11.81L4.16 7.47L4.06 6.64L4.40 6.25L5.38 6.20" +
+                    "L9.71 9.52L10.00 9.47L7.13 4.45L6.93 3.53L7.47 2.75Z",
+            )
+        }
     }
 
     /** Antigravity 工具标识。 */
     val HarnessAgy: ImageVector by lazy {
         icon {
-            line("M4.5 19.5C7.4 9.5 9.6 4.5 12 4.5C14.4 4.5 16.6 9.5 19.5 19.5")
-            line("M7.4 14.4Q12 11.4 16.6 14.4")
+            solid(
+                "M12 3.45C8.75 3.45 7.45 7.40 6.50 12.15C5.60 16.45 4.15 18.25 2.75 19.55" +
+                    "C2.30 19.98 2.68 20.55 3.45 20.55C5.60 20.55 7.20 17.55 8.55 15.10" +
+                    "C9.60 13.25 10.65 12.55 12 12.55C13.35 12.55 14.40 13.25 15.45 15.10" +
+                    "C16.80 17.55 18.40 20.55 20.55 20.55C21.32 20.55 21.70 19.98 21.25 19.55" +
+                    "C19.85 18.25 18.40 16.45 17.50 12.15C16.55 7.40 15.25 3.45 12 3.45Z",
+            )
         }
     }
 
@@ -425,10 +444,16 @@ object ZetaIcons {
     val HarnessCodex: ImageVector by lazy {
         icon {
             line(
-                "M7.5 4.5h9a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-9a3 3 0 0 1-3-3v-9a3 3 0 0 1 3-3Z",
+                "M19.43 10.01C21.72 12.46 20.65 16.46 17.44 17.44" +
+                    "C16.46 20.65 12.46 21.72 10.01 19.43" +
+                    "C6.74 20.19 3.81 17.26 4.57 13.99" +
+                    "C2.28 11.54 3.35 7.54 6.56 6.56" +
+                    "C7.54 3.35 11.54 2.28 13.99 4.57" +
+                    "C17.26 3.81 20.19 6.74 19.43 10.01Z",
+                width = 1.95f,
             )
-            line("M8.5 9.5L11.5 12L8.5 14.5")
-            line("M13 14.5H16")
+            line("M8.8 9.6L10.7 12L8.8 14.4", width = 1.95f)
+            line("M12.8 14.4H15.8", width = 1.95f)
         }
     }
 
@@ -500,15 +525,20 @@ object ZetaIcons {
     /** 圆形图形（刻度表、输入栏的上下文圆环）连线宽的外径，在 24 的画布里：和盾牌这类图标看上去一样大。 */
     const val ROUND_OUTER = 19.5f
 
-    /** 描边：线宽 1.7，圆头圆角。 */
-    private fun ImageVector.Builder.line(d: String) = line(addPathNodes(d))
+    /** 描边：默认线宽 1.7，圆头圆角。 */
+    private fun ImageVector.Builder.line(d: String, width: Float = STROKE) =
+        line(addPathNodes(d), width = width)
 
-    private fun ImageVector.Builder.line(nodes: List<PathNode>, alpha: Float = 1f) {
+    private fun ImageVector.Builder.line(
+        nodes: List<PathNode>,
+        alpha: Float = 1f,
+        width: Float = STROKE,
+    ) {
         addPath(
             nodes,
             stroke = SolidColor(Color.Black),
             strokeAlpha = alpha,
-            strokeLineWidth = STROKE,
+            strokeLineWidth = width,
             strokeLineCap = StrokeCap.Round,
             strokeLineJoin = StrokeJoin.Round,
         )
