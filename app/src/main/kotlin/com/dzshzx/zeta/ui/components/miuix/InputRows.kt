@@ -156,6 +156,7 @@ fun DropdownField(
                 text = value,
                 chevronDescription = title,
                 onClick = { if (enabled) expanded = true },
+                enabled = enabled,
                 cornerRadius = ZetaCorner.M,
                 modifier = Modifier.fillMaxWidth(),
             )

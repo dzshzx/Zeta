@@ -48,6 +48,9 @@ import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
@@ -686,15 +689,17 @@ fun DropdownPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
+    enabled: Boolean = true,
     showIndication: Boolean = true,
     cornerRadius: Dp? = null,
     glass: Boolean = LocalInGlassTopBar.current,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val colors = dropdownPillColors(glass = glass, enabled = enabled)
     val surfaceModifier =
         dropdownPillSurface(
             glass = glass,
             cornerRadius = cornerRadius,
+            enabled = enabled,
             showIndication = showIndication,
             onClick = onClick,
         )
@@ -712,14 +717,14 @@ fun DropdownPill(
                 imageVector = leadIcon,
                 contentDescription = null,
                 modifier = Modifier.size(15.dp),
-                tint = colors.primary,
+                tint = colors.lead,
             )
             Spacer(Modifier.width(6.dp))
         }
         Text(
             text = text,
             style = MiuixTheme.textStyles.button,
-            color = colors.onBackground,
+            color = colors.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
@@ -729,15 +734,36 @@ fun DropdownPill(
             imageVector = ZetaIcons.ChevronDown,
             contentDescription = chevronDescription,
             modifier = Modifier.size(14.dp),
-            tint = colors.onSurfaceVariantActions,
+            tint = colors.chevron,
         )
     }
+}
+
+private class DropdownPillColors(
+    val lead: androidx.compose.ui.graphics.Color,
+    val text: androidx.compose.ui.graphics.Color,
+    val chevron: androidx.compose.ui.graphics.Color,
+)
+
+@Composable
+private fun dropdownPillColors(glass: Boolean, enabled: Boolean): DropdownPillColors {
+    val scheme = MiuixTheme.colorScheme
+    if (!enabled) {
+        val disabled = if (glass) scheme.disabledOnSurface else scheme.disabledOnSecondaryVariant
+        return DropdownPillColors(lead = disabled, text = disabled, chevron = disabled)
+    }
+    return DropdownPillColors(
+        lead = scheme.primary,
+        text = scheme.onBackground,
+        chevron = scheme.onSurfaceVariantActions,
+    )
 }
 
 @Composable
 private fun dropdownPillSurface(
     glass: Boolean,
     cornerRadius: Dp?,
+    enabled: Boolean,
     showIndication: Boolean,
     onClick: () -> Unit,
 ): Modifier {
@@ -760,7 +786,7 @@ private fun dropdownPillSurface(
                     fallback = { Modifier.background(fill, glassShape).outerEdge(glassShape) },
                 )
             }
-        return Modifier.glassClickable(enabled = true, onClick = onClick)
+        return Modifier.glassClickable(enabled = enabled, onClick = onClick)
             .then(glassSurface)
             .clip(edgeShape)
     }
@@ -770,15 +796,23 @@ private fun dropdownPillSurface(
         if (cornerRadius == null) Modifier.background(fill, CircleShape)
         // 半透明的底在超椭圆上用 squircleSurface 画
         else Modifier.squircleSurface(fill, cornerRadius)
-    val clickModifier =
-        if (showIndication) Modifier.clickable(onClick = onClick)
-        else
-            Modifier.clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-            )
-    return baseSurface.clip(shape).then(clickModifier)
+    val interactionModifier =
+        when {
+            !enabled ->
+                Modifier.semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    disabled()
+                }
+            showIndication -> Modifier.clickable(role = Role.Button, onClick = onClick)
+            else ->
+                Modifier.clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+        }
+    return baseSurface.clip(shape).then(interactionModifier)
 }
 
 /** 弹层、长按说明与屏幕左右边缘保持的安全距离（同 Miuix 玻璃弹窗）。 */

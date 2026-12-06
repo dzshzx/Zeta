@@ -13,7 +13,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
@@ -68,7 +67,8 @@ fun IconActionButton(
             icon = icon,
             contentDescription = contentDescription,
             busy = busy,
-            iconModifier = if (glass) Modifier.size(GlassTopBarIconSize) else iconModifier,
+            iconModifier =
+                if (glass) Modifier.size(GlassTopBarIconSize).then(iconModifier) else iconModifier,
             iconTint = iconTint,
         )
     }
@@ -77,6 +77,8 @@ fun IconActionButton(
             modifier = modifier,
             contentDescription = contentDescription,
             active = active,
+            busy = busy,
+            holdDownState = holdDownState,
             backdrop = backdrop,
             onClick = onClick,
             content = content,
@@ -129,29 +131,24 @@ private fun IconActionContent(
     }
 }
 
-/** 透明液态玻璃圆形操作钮：常驻显示玻璃轮廓与光边，不随顶栏滚动状态隐藏；不可点时同步读屏禁用状态。 */
+/** 透明液态玻璃圆形操作钮：常驻显示玻璃轮廓与光边，不随顶栏滚动状态隐藏；不可点时同步读屏禁用状态并保留调用方语义。 */
 @Composable
 private fun GlassIconActionButton(
     modifier: Modifier,
     contentDescription: String,
     active: Boolean,
+    busy: Boolean,
+    holdDownState: Boolean,
     backdrop: Backdrop?,
     onClick: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val wrapper =
-        if (active) modifier
-        else
-            modifier.clearAndSetSemantics {
-                role = Role.Button
-                disabled()
-                this.contentDescription = contentDescription
-            }
     ClearGlassButton(
         onClick = onClick,
         backdrop = backdrop,
-        modifier = wrapper,
+        modifier = modifier.disabledButtonSemantics(active, busy, contentDescription),
         enabled = active,
+        holdDownState = holdDownState,
         content = content,
     )
 }

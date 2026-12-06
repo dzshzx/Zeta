@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -26,16 +27,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
@@ -45,6 +47,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -224,7 +227,7 @@ private fun LazyListState.readTopAnchor(): TopAnchor? {
 
 private data class TopAnchor(val atTop: Boolean, val anchorKey: Any?)
 
-/** 页面骨架底栏：当底栏有实际内容高度时铺上对称的渐进模糊并下发 [LocalEdgeBarBackdrop]，隐藏态不留空模糊带。 */
+/** 页面骨架底栏：底栏有内容高度时同帧铺上对称的渐进模糊（降级模式用表面色渐隐垫底）并留出底部导航栏高度；无内容时收起为 0 高度，不留空模糊带。 */
 @Composable
 private fun MiuixPageBottomBar(
     pageBackdrop: Backdrop?,
@@ -232,25 +235,40 @@ private fun MiuixPageBottomBar(
     bottomBar: @Composable () -> Unit,
 ) {
     val bottomGlass = pageBackdrop?.let { rememberEdgeBarGlass(it) }
-    var hasBarContent by remember { mutableStateOf(false) }
+    val surface = MiuixTheme.colorScheme.surface
+    val fallbackBrush =
+        remember(surface) {
+            Brush.verticalGradient(listOf(Color.Transparent, surface.copy(alpha = 0.85f), surface))
+        }
+    val bgModifier =
+        if (bottomGlass != null) Modifier.bottomBarGlass(bottomGlass)
+        else Modifier.background(fallbackBrush)
     PageBlurHost(pageBackdrop) {
-        Box(Modifier.fillMaxWidth()) {
-            if (bottomGlass != null && hasBarContent) {
-                Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
-            }
-            CompositionLocalProvider(
-                LocalEdgeBarBackdrop provides bottomGlass?.buttons?.takeIf { hasBarContent },
-            ) {
-                WidePageContent(fillMaxHeight = false) { sidePadding ->
-                    Box(
-                        Modifier.padding(
-                                start = sidePadding,
-                                end = sidePadding,
-                                bottom = if (hasBarContent) bottomInset else 0.dp,
-                            )
-                            .onSizeChanged { hasBarContent = it.height > 0 },
-                    ) {
-                        bottomBar()
+        CompositionLocalProvider(LocalEdgeBarBackdrop provides bottomGlass?.buttons) {
+            Layout(
+                modifier = Modifier.fillMaxWidth(),
+                content = {
+                    Box(bgModifier)
+                    WidePageContent(fillMaxHeight = false) { sidePadding ->
+                        Box(Modifier.padding(horizontal = sidePadding)) { bottomBar() }
+                    }
+                },
+            ) { measurables, constraints ->
+                val contentPlaceable = measurables[1].measure(constraints.copy(minHeight = 0))
+                val width =
+                    contentPlaceable.width.coerceIn(constraints.minWidth, constraints.maxWidth)
+                if (contentPlaceable.height == 0) {
+                    layout(width, 0) {}
+                } else {
+                    val totalHeight =
+                        (contentPlaceable.height + bottomInset.roundToPx()).coerceIn(
+                            constraints.minHeight,
+                            constraints.maxHeight,
+                        )
+                    val bgPlaceable = measurables[0].measure(Constraints.fixed(width, totalHeight))
+                    layout(width, totalHeight) {
+                        bgPlaceable.placeRelative(0, 0)
+                        contentPlaceable.placeRelative(0, 0)
                     }
                 }
             }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -21,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
@@ -226,11 +229,15 @@ private fun FieldBox(
 ) {
     val margin = insideMargin(compact)
     val textStyle = fieldTextStyle(compact)
+    var trailingWidthPx by remember { mutableIntStateOf(0) }
+    val measuredTrailingWidth = with(LocalDensity.current) { trailingWidthPx.toDp() }
+    val showCompactPlaceholder = compact && label.isNotEmpty() && value.text.isEmpty()
     // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框
     Box(modifier, propagateMinConstraints = true) {
         MiuixTextField(
             value = value,
             onValueChange = onValueChange,
+            modifier = compactLabelSemantics(compact, label),
             insideMargin = margin,
             colors = TextFieldDefaults.textFieldColors(backgroundColor = fieldBackground()),
             label = if (compact) "" else label,
@@ -240,18 +247,31 @@ private fun FieldBox(
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             leadingIcon = leadingIcon?.let { { LeadingIcon(it, margin) } },
-            trailingIcon = if (ends.isEmpty) null else ({ TrailingIcons(ends, margin) }),
+            trailingIcon =
+                if (ends.isEmpty) null
+                else ({ TrailingIcons(ends, margin) { trailingWidthPx = it } }),
             singleLine = lines.singleLine,
             maxLines = lines.maxLines,
             minLines = lines.minLines,
             visualTransformation =
                 if (masked) PasswordVisualTransformation() else VisualTransformation.None,
         )
-        if (compact && label.isNotEmpty() && value.text.isEmpty()) {
-            CompactPlaceholder(label, textStyle, margin, leading = leadingIcon != null)
+        if (showCompactPlaceholder) {
+            CompactPlaceholder(
+                label = label,
+                style = textStyle,
+                margin = margin,
+                enabled = enabled,
+                leading = leadingIcon != null,
+                endPadding = compactPlaceholderEndPadding(ends, margin, measuredTrailingWidth),
+            )
         }
     }
 }
+
+private fun compactLabelSemantics(compact: Boolean, label: String): Modifier =
+    if (compact && label.isNotEmpty()) Modifier.semantics { contentDescription = label }
+    else Modifier
 
 /**
  * 框的底：页面上照 Miuix 的输入框用实色 secondaryContainer；玻璃面板（对话框、半屏弹层，[LocalOnGlassPanel]）上： 深色取
@@ -265,22 +285,46 @@ private fun fieldBackground(): Color {
     return if (colors.isDark) colors.tonalFill else colors.fill8
 }
 
-/** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），上边让出框的内边距。只是字，点按照常落到下面的框上。 */
+/** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），右边让出行尾按钮，上边让出框的内边距。 无障碍提示已同步到输入框节点，此处对读屏隐藏。 */
 @Composable
-private fun CompactPlaceholder(label: String, style: TextStyle, margin: DpSize, leading: Boolean) {
+private fun CompactPlaceholder(
+    label: String,
+    style: TextStyle,
+    margin: DpSize,
+    enabled: Boolean,
+    leading: Boolean,
+    endPadding: Dp,
+) {
+    val colors = MiuixTheme.colorScheme
     Text(
         text = label,
         style = style,
-        color = MiuixTheme.colorScheme.onSecondaryContainer,
+        color = if (enabled) colors.onSecondaryContainer else colors.disabledOnSecondaryVariant,
         maxLines = 1,
+        softWrap = false,
         overflow = TextOverflow.Ellipsis,
         modifier =
             Modifier.padding(
-                start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
-                top = margin.height,
-                end = margin.width,
-            ),
+                    start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
+                    top = margin.height,
+                    end = endPadding,
+                )
+                .semantics { hideFromAccessibility() },
     )
+}
+
+/** 计算紧凑占位提示右侧应预留的避让宽度：优先用行尾区域实测宽度，首帧未测量前按显式尾标估算，避免与密码切换键或自定义尾标叠字。 */
+private fun compactPlaceholderEndPadding(
+    ends: FieldEnds,
+    margin: DpSize,
+    measuredTrailingWidth: Dp,
+): Dp {
+    if (ends.isEmpty) return margin.width
+    if (measuredTrailingWidth > 0.dp) return measuredTrailingWidth
+    val revealedWidth = if (ends.revealed != null) ButtonSize else 0.dp
+    val trailingWidth = if (ends.trailing != null) ButtonSize else 0.dp
+    val endInset = if (ends.trailing != null) margin.width else margin.width - ButtonInset
+    return revealedWidth + trailingWidth + endInset
 }
 
 /** 框末尾的几样：清除键（[onClear] 不为空时）、显示切换键（[revealed] 不为空时）、调用方的 [trailing]。 */
@@ -307,9 +351,16 @@ private fun LeadingIcon(icon: ImageVector, margin: DpSize) {
 
 /** Miuix 框有行尾内容时不留末尾内边距，由这里留：最后一样是键时，键本身四周就空着 [ButtonInset]，只补差额；是调用方的内容时留满框的内边距。 */
 @Composable
-private fun TrailingIcons(ends: FieldEnds, margin: DpSize) {
+private fun TrailingIcons(
+    ends: FieldEnds,
+    margin: DpSize,
+    onWidthChanged: (Int) -> Unit = {},
+) {
     val end = if (ends.trailing != null) margin.width else margin.width - ButtonInset
-    Row(Modifier.padding(end = end), verticalAlignment = Alignment.CenterVertically) {
+    Row(
+        Modifier.onSizeChanged { onWidthChanged(it.width) }.padding(end = end),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         ends.onClear?.let {
             SearchClearButton(
                 onClick = it,

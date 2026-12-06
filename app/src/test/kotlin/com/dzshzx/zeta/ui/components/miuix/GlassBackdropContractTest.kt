@@ -426,4 +426,31 @@ class GlassBackdropContractTest : ShotTest() {
             0.5f,
         )
     }
+
+    @Test
+    fun disabledGlassIconActionButtonPreservesCallerTestTagAndSemantics() {
+        var clicks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                IconActionButton(
+                    icon = MiuixSymbolIcons.Ok,
+                    contentDescription = "提交",
+                    modifier = Modifier.testTag("glass-submit-btn"),
+                    enabled = false,
+                    holdDownState = true,
+                    glass = true,
+                    onClick = { clicks++ },
+                )
+            }
+        }
+        compose.waitForIdle()
+
+        val node = compose.onNodeWithTag("glass-submit-btn").fetchSemanticsNode()
+        assertEquals(Role.Button, node.config[SemanticsProperties.Role])
+        assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in node.config)
+        assertFalse("玻璃圆钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in node.config)
+        compose.onNodeWithTag("glass-submit-btn").performClick()
+        compose.waitForIdle()
+        assertEquals(0, clicks)
+    }
 }
