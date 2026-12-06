@@ -370,4 +370,4 @@ private fun TurnRow(number: Int, turn: TurnUsage) {
 }
 
 /** 上下文圆环的线宽（见 [ContextRing]）。 */
-private val RING_STROKE = 1.5.dp
+private val RING_STROKE = 1.6.dp

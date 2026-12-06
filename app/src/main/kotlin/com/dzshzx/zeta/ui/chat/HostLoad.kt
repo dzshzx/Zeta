@@ -33,7 +33,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val HOST_CPU_POLL_MS = 5_000L
 
 /** 负载数字的字高（按 dp 定，不随系统字体放大：图标位是定宽的，放大了会被裁）。 */
-private val DIGIT_SIZE = 12.5.dp
+private val DIGIT_SIZE = 14.dp
 
 /** 负载数字往上挪多少才在图标位的视觉正中（截图测试 ChatPartsShots.usageChips 里量的，真机截图核对过）。 */
 private val DIGIT_RAISE = (-0.45).dp

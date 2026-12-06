@@ -36,11 +36,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 底栏圆形玻璃按钮的直径：输入栏所有操作按钮与发送/停止键共用同一尺寸。 */
 internal val BarButtonSize = 36.dp
 
-/** 底栏按钮里图标的位置（18dp，超出的裁掉）：底栏上自己画的图形（上下文圆环、负载数字、发送键）按它对齐。 */
-val BarIconSize = 18.dp
+/** 底栏按钮里图标的位置（20dp，超出的裁掉）：底栏上自己画的图形（上下文圆环、负载数字、发送键、回到底部键）按它对齐。 */
+val BarIconSize = 20.dp
 
 /**
- * 输入栏底栏的透明液态玻璃圆钮：36dp 见方的圆、18dp 单色图标，底栏上不写字。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
+ * 输入栏底栏的透明液态玻璃圆钮：36dp 见方的圆、20dp 单色图标，底栏上不写字。[description] 同时是读屏说明和长按弹出的说明，档位名、百分比都写在这句话里；
  * 图标自己的读屏说明给 null，颜色经 LocalContentColor 给。
  */
 @OptIn(ExperimentalFoundationApi::class)
