@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.core.hub.wire.SetTimeZoneParamsWire
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import java.util.Collections
 import java.util.IdentityHashMap
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
@@ -291,6 +292,9 @@ class HubConversationBridge(
     private val idByConv = IdentityHashMap<Conversation, String>()
     /** 中枢最近一次快照/增量已纳入游标的活跃 conv_id 集合，用于识别复用已有 conv_id 时触发整份对齐。 */
     private val knownServerConvIds = HashSet<String>()
+    /** 刚接管中枢已有 conv_id、等待全量快照对齐的对话，在全量到达前不应用省略字段的非全量增量。 */
+    private val awaitingFullSyncConvs: MutableSet<Conversation> =
+        Collections.newSetFromMap(IdentityHashMap())
     private val pendingOpenIds = IdentityHashMap<Conversation, Long>()
     private val pendingOpenFutures = IdentityHashMap<Conversation, CompletableFuture<Unit>>()
     private val convWriteLanes = IdentityHashMap<Conversation, SerialLane>()
@@ -605,8 +609,8 @@ class HubConversationBridge(
                 }
             } as? JsonObject
         val info = decoded ?: res?.let(HubChatDecoder::decodeBackgroundInfo) ?: return null
-        registerConvId(info.convId, conversation)
         if (decoded == null) {
+            registerOpenResult(res ?: return null, conversation)
             main.post { conversation.applyHubBackgroundInfo(info, snapshot) }
         }
         return info
@@ -1079,6 +1083,7 @@ class HubConversationBridge(
                 pendingOpenFutures.remove(conv)?.let(droppedFutures::add)
             }
             convWriteLanes.keys.filter(predicate).forEach(convWriteLanes::remove)
+            awaitingFullSyncConvs.removeIf(predicate)
             if (activeChatTarget?.let(predicate) == true) {
                 activeChatTarget = null
             }
@@ -1156,7 +1161,10 @@ class HubConversationBridge(
 
     private fun applyOnMain(seq: Long, patch: HubChatPatch) {
         if (closed.get()) return
-        if (patch.full) resyncPending.set(false)
+        if (patch.full) {
+            resyncPending.set(false)
+            synchronized(mapLock) { awaitingFullSyncConvs.clear() }
+        }
         if (patch.hasForegroundConvId) {
             hubForegroundConvId = patch.foregroundConvId.orEmpty()
         }
@@ -1185,17 +1193,24 @@ class HubConversationBridge(
         target: ProjectionTarget,
         chat: HubChatState,
     ): Boolean {
-        val itemsOk = target.conv.applyHubProjection(chat)
-        val incompleteLazy =
+        val needsFullSync =
+            target.lazyCreated || synchronized(mapLock) { target.conv in awaitingFullSyncConvs }
+        val incomplete =
             !patch.full &&
-                target.lazyCreated &&
+                needsFullSync &&
                 (chat.itemChanges.firstOrNull()?.full != true || chat.omittedFields.isNotEmpty())
-        if (!itemsOk || incompleteLazy) {
+        if (incomplete) {
             DiagLog.warn(
                 DiagTopic.App,
-                if (incompleteLazy) "增量懒建活跃对话缺少完整历史或省略字段，请 zeta-hub 整份重发"
-                else "对话条目的增量和这边的对不上，请 zeta-hub 整份重发",
+                if (target.lazyCreated) "增量懒建活跃对话缺少完整历史或省略字段，请 zeta-hub 整份重发"
+                else "新绑定已有对话在全量对齐前收到不完整增量，请 zeta-hub 整份重发",
             )
+            requestResync()
+            return false
+        }
+        val itemsOk = target.conv.applyHubProjection(chat)
+        if (!itemsOk) {
+            DiagLog.warn(DiagTopic.App, "对话条目的增量和这边的对不上，请 zeta-hub 整份重发")
             requestResync()
             return false
         }
@@ -1544,7 +1559,9 @@ class HubConversationBridge(
                 }
                 val existedOnServer = convId in knownServerConvIds
                 val prev = bindConvLocked(convId, conversation)
-                prev to (prev != null || existedOnServer)
+                val needsResync = prev != null || existedOnServer
+                if (needsResync) awaitingFullSyncConvs.add(conversation)
+                prev to needsResync
             }
         replaced?.let { main.post { hub.unpark(it) } }
         if (needsResync) requestResync()
@@ -1564,7 +1581,9 @@ class HubConversationBridge(
                 }
                 val existedOnServer = convId in knownServerConvIds
                 val prev = bindConvLocked(convId, child)
-                prev to (prev != null || existedOnServer)
+                val needsResync = prev != null || existedOnServer
+                if (needsResync) awaitingFullSyncConvs.add(child)
+                prev to needsResync
             }
         replaced?.let { main.post { hub.unpark(it) } }
         if (needsResync) requestResync()
@@ -1688,6 +1707,7 @@ class HubConversationBridge(
         val prevConv = convById.put(convId, conversation)
         if (prevConv != null && prevConv !== conversation) {
             if (idByConv[prevConv] == convId) idByConv.remove(prevConv)
+            awaitingFullSyncConvs.remove(prevConv)
             return prevConv
         }
         return null
@@ -1701,6 +1721,7 @@ class HubConversationBridge(
                 lastProjectionSeq.remove(id)
             }
             convWriteLanes.remove(conversation)
+            awaitingFullSyncConvs.remove(conversation)
             id
         }
 
@@ -1711,6 +1732,7 @@ class HubConversationBridge(
             if (conv != null && idByConv[conv] == convId) {
                 idByConv.remove(conv)
                 convWriteLanes.remove(conv)
+                awaitingFullSyncConvs.remove(conv)
             }
             if (conv != null && activeChatTarget === conv) {
                 activeChatTarget = null
