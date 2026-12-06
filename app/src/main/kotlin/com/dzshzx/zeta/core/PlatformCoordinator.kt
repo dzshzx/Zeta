@@ -2,7 +2,9 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.net.Uri
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
+import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 
 /**
@@ -14,10 +16,13 @@ class PlatformCoordinator
 internal constructor(
     val context: Application,
     val settings: Settings,
-    private val hub: ConversationHub,
+    private val deviceSettingsProvider: () -> DeviceSettingsStore,
+    private val conversationsProvider: () -> ConversationStore,
+    private val sessionListProvider: () -> SessionList,
+    private val accountsProvider: () -> AccountsStore,
+    private val bridgeProvider: () -> HubBridge?,
+    private val onEnvironmentReady: () -> Unit,
     private val deviceNameProvider: () -> String,
-    private val needsDebian: (String) -> Boolean,
-    private val unavailableReason: (String) -> String,
     private val ensureLocalHelper: () -> Result<String>,
     turnEventsOverride: TurnEvents? = null,
     phoneRegistryOverride: PhoneRegistry? = null,
@@ -32,24 +37,51 @@ internal constructor(
         get() = deviceNameProvider()
 
     /** 本机 Linux 环境控制器：检查、安装、维护、SSH、账号登录状态。 */
-    val environment: EnvController =
-        EnvController(hub) { name ->
+    val environment: EnvController by lazy {
+        EnvController(
+            settings = settings,
+            deviceSettings = deviceSettingsProvider(),
+            conversations = conversationsProvider(),
+            accountsStore = accountsProvider(),
+            bridgeProvider = bridgeProvider,
+            onEnvironmentReady = onEnvironmentReady,
+        ) { name ->
             context.assets.open(name).bufferedReader().use { it.readText() }
         }
+    }
 
     /** 手机工具与后台虚拟屏宿主。 */
-    internal val phoneHost: PhoneHost = PhoneHost(context, settings, hub)
+    internal val phoneHost: PhoneHost = PhoneHost(context, settings, conversationsProvider)
 
     /** 会话级手机工具登记入口（真机为 [phoneHost]，测试可注入假 [PhoneRegistry]）。 */
     internal val phoneRegistry: PhoneRegistry = phoneRegistryOverride ?: phoneHost
 
     /** 胶囊、结果卡片与唯一保活/超级岛焦点协调器适配器。 */
-    val alerts: TurnAlerts = TurnAlerts(hub, focusCoordinator)
+    val alerts: TurnAlerts =
+        TurnAlerts(
+            app = context,
+            settings = settings,
+            conversationsProvider = conversationsProvider,
+            isEnvironmentWorking = { environment.working },
+            phoneHostProvider = { phoneHost },
+            bridgeProvider = bridgeProvider,
+            coordinator = focusCoordinator,
+        )
 
     internal val turnEvents: TurnEvents = turnEventsOverride ?: alerts
 
     /** 定时任务与通知触发的后台运行协调器。 */
-    val scheduleRunner: ScheduleRunner by lazy { ScheduleRunner(context, hub) }
+    val scheduleRunner: ScheduleRunner by lazy {
+        ScheduleRunner(
+            app = context,
+            deviceSettings = deviceSettingsProvider(),
+            conversations = conversationsProvider(),
+            sessionList = sessionListProvider(),
+            whenLocalChecked = ::whenLocalChecked,
+            showedResultCard = alerts::showedResultCard,
+            bridgeProvider = bridgeProvider,
+        )
+    }
 
     /** Zeta 之外经 root 连进来用手机工具的客户端（[PhoneHost.bridgeFoci]）。 */
     internal val bridgeFoci: List<BridgeFocus>
@@ -57,6 +89,21 @@ internal constructor(
 
     /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装。 */
     private val localHelper = LocalHelper(ensureLocalHelper)
+
+    internal fun createOverlayFocus(
+        conversations: ConversationStore,
+        conversation: Conversation,
+        phone: PhoneTools,
+    ): ConversationFocus =
+        ConversationFocus(
+            context = context,
+            settings = settings,
+            conversations = conversations,
+            alerts = alerts,
+            hasRoot = { environment.setup != SetupState.NoRoot },
+            conversation = conversation,
+            phone = phone,
+        )
 
     /** 弹一句不用回应的提示。 */
     fun toast(text: String, long: Boolean = false) = context.showToast(text, long)
@@ -73,7 +120,7 @@ internal constructor(
 
     /** 主机 [backend] 依赖手机本机 Debian 且本进程尚未检查过环境时触发检查并在完成后回调 [action]。在主线程调用。 */
     fun whenLocalChecked(backend: String, action: () -> Unit): Boolean {
-        if (environment.checked || !needsDebian(backend)) return false
+        if (environment.checked || !deviceSettingsProvider().needsDebian(backend)) return false
         environment.whenChecked(action)
         return true
     }
@@ -85,7 +132,9 @@ internal constructor(
         timeoutMs: Long = 30_000,
         backend: String = Backends.LOCAL,
     ): HelperResult {
-        val envShell = shell(backend) ?: return HelperResult.Failed(unavailableReason(backend))
+        val envShell =
+            shell(backend)
+                ?: return HelperResult.Failed(deviceSettingsProvider().unavailableReason(backend))
         val result = runCatching {
             localHelper.run(envShell, subcommand, arguments, timeoutMs)
         }

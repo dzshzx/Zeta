@@ -4,21 +4,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
-import com.dzshzx.zeta.core.hub.AccountsHubBridge
+import com.dzshzx.zeta.core.hub.HubAccountsOps
 import com.dzshzx.zeta.core.hub.HubAccountsPatch
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 
-/** 一台主机（[backend]）的账号页背后的状态：由 Go 共用中枢 `zeta-hub` 经 [AccountsHubBridge] 驱动并投射到界面。 */
+/** 一台主机（[backend]）的账号页背后的状态：由 Go 共用中枢 `zeta-hub` 经 [HubBridge.accounts] 驱动并投射到界面。 */
 class AccountService(
-    private val hub: ConversationHub,
+    private val bridgeProvider: () -> HubBridge?,
+    private val deviceSettings: DeviceSettingsStore,
     internal val backend: String,
     val harness: String = Harnesses.DEFAULT,
+    private val quotaProvider: () -> QuotaService = {
+        QuotaService(bridgeProvider, backend, harness)
+    },
+    private val canChangeLogin: (backend: String, harness: String?) -> Boolean = { _, _ -> true },
+    private val closeIdleConversations: (backend: String, harness: String?) -> Boolean = { _, _ ->
+        true
+    },
+    private val onAccountSourceChanged: (AccountService) -> Unit = {},
+    private val syncLocalAccountView: (AccountsState) -> Unit = {},
 ) {
-    internal val bridge: AccountsHubBridge?
-        get() = hub.accountsBridge
+    internal val bridge: HubAccountsOps?
+        get() = bridgeProvider()?.accounts
 
     /** 这台设备的模型来源、清单和新对话默认。 */
-    var config = ClaudeConfigCore.of(hub, backend, harness)
+    var config: ClaudeConfigCore =
+        ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+            val active =
+                bridgeProvider() ?: throw ServeError(deviceSettings.unavailableReason(backend))
+            active.callCore(backend, method, params, timeoutMs)
+        }
 
     var state by mutableStateOf<AccountsState?>(null)
         private set
@@ -62,7 +78,7 @@ class AccountService(
                 hadState &&
                     (prevAccount != patch.state.current?.id || prevRelay != patch.state.relay?.name)
             ) {
-                hub.accountSourceChanged(backend, this)
+                onAccountSourceChanged(this)
                 syncLocalAccountView(patch.state)
             }
         }
@@ -71,26 +87,11 @@ class AccountService(
         login.applyHubPatch(patch)
     }
 
-    private fun syncLocalAccountView(listed: AccountsState) {
-        if (backend != Backends.LOCAL) return
-        val local = hub.environment
-        listed.relay?.let {
-            local.showRelay(harness, it.name, it.baseUrl)
-            return
-        }
-        val current =
-            listed.current?.takeIf {
-                listed.loggedIn && it.email.isNotBlank() && it.subscription.isNotBlank()
-            }
-        if (current != null) local.showAccount(harness, current.email, current.plan)
-        else local.refreshAccount()
-    }
-
     /** 现在能不能动登录状态（切换或添加账号）；不能时给出原因。在主线程上调用。 */
     private fun localBlocker(): String? =
         when {
             working != null -> Strings.coreAccountsBusy()
-            !hub.canChangeLogin(backend, harness) -> Strings.coreAccountsOwnBusy()
+            !canChangeLogin(backend, harness) -> Strings.coreAccountsOwnBusy()
             login.inProgress -> Strings.coreAccountsLoggingIn()
             else -> null
         }
@@ -112,7 +113,7 @@ class AccountService(
             problem = it
             return
         }
-        if (!hub.closeIdleConversations(backend, harness)) {
+        if (!closeIdleConversations(backend, harness)) {
             problem = Strings.coreAccountsOwnBusy()
             return
         }
@@ -123,10 +124,10 @@ class AccountService(
 
     /** 登录状态换了（切换或新登录了一个账号）：账号、额度跟着刷新。在主线程上调用。 */
     fun switched() {
-        hub.accountSourceChanged(backend, this)
-        hub.quota(backend, harness).forget()
+        onAccountSourceChanged(this)
+        quotaProvider().forget()
         refresh { listed ->
-            val quota = hub.quota(backend, harness)
+            val quota = quotaProvider()
             if (listed != null) quota.noteRelay(listed.relay?.name)
             quota.refresh(force = true)
             if (listed != null) syncLocalAccountView(listed)
@@ -135,11 +136,11 @@ class AccountService(
 
     /** 添加（[create]）或修改中转：保存成了重读账号，在主线程上调 [onDone]（没成时带原因）。在主线程上调用。 */
     fun saveRelay(draft: RelayDraft, create: Boolean, onDone: (String?) -> Unit) {
-        val activeBridge = bridge ?: return onDone(hub.unavailableReason(backend))
+        val activeBridge = bridge ?: return onDone(deviceSettings.unavailableReason(backend))
         val active = state?.relay?.name == draft.name
         activeBridge.saveRelay(backend, harness, draft, create) { err ->
             if (err == null && !create && (active || state?.relay?.name == draft.name)) {
-                hub.accountSourceChanged(backend, this)
+                onAccountSourceChanged(this)
             }
             onDone(err)
         }
@@ -147,7 +148,7 @@ class AccountService(
 
     /** 删掉一个不在用的中转；做完在主线程上调 [onDone]（没成时带原因）。在主线程上调用。 */
     fun removeRelay(target: ClaudeRelay, onDone: (String?) -> Unit) {
-        val active = bridge ?: return onDone(hub.unavailableReason(backend))
+        val active = bridge ?: return onDone(deviceSettings.unavailableReason(backend))
         active.removeRelay(backend, harness, target.name, onDone)
     }
 
@@ -157,7 +158,7 @@ class AccountService(
             bridge
                 ?: return onDone(
                     Result.failure(
-                        ServeError(hub.unavailableReason(backend)),
+                        ServeError(deviceSettings.unavailableReason(backend)),
                     ),
                 )
         val existing = state?.relays?.any { it.name == draft.name.trim() } == true
@@ -176,7 +177,7 @@ class AccountService(
             problem = it
             return
         }
-        if (!hub.closeIdleConversations(backend, harness)) {
+        if (!closeIdleConversations(backend, harness)) {
             problem = Strings.coreAccountsOwnBusy()
             return
         }
@@ -206,8 +207,7 @@ class AccountService(
             val blocker = listed?.blocker
             when {
                 blocker != null -> problem = blocker
-                !hub.closeIdleConversations(backend, harness) ->
-                    problem = Strings.coreAccountsOwnBusy()
+                !closeIdleConversations(backend, harness) -> problem = Strings.coreAccountsOwnBusy()
                 else -> onReady()
             }
         }
@@ -215,7 +215,7 @@ class AccountService(
 
     /** 开始登录前（在主线程上）：本包有对话在进行时不能登录，返回原因；能时关掉闲着的对话进程。 */
     internal fun closeForLogin(): String? =
-        if (hub.closeIdleConversations(backend, harness)) null else Strings.coreAccountsOwnBusy()
+        if (closeIdleConversations(backend, harness)) null else Strings.coreAccountsOwnBusy()
 }
 
 sealed interface LoginState {
@@ -233,7 +233,7 @@ sealed interface LoginState {
     data class Failed(val message: String) : LoginState
 }
 
-/** 在一台主机上登录一个新的账号（添加账号）；状态由 Go `zeta-hub` 经 [AccountsHubBridge] 驱动。 */
+/** 在一台主机上登录一个新的账号（添加账号）；状态由 Go `zeta-hub` 经 [HubBridge.accounts] 驱动。 */
 class LoginFlow internal constructor(private val service: AccountService) {
     var state by mutableStateOf<LoginState>(LoginState.Idle)
         private set

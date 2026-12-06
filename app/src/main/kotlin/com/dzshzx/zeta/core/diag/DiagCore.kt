@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core.diag
 
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.callCore
+import com.dzshzx.zeta.core.hub.HubBridge
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -24,17 +24,17 @@ object DiagCore {
 
     /** 列出设备 [backend] 上的可看日志文件；失败抛异常。 */
     fun files(
-        hub: ConversationHub,
+        bridge: HubBridge,
         backend: String,
         timeoutMs: Long = TIMEOUT_MS,
     ): List<LogFile> {
-        val result = hub.callCore(backend, "diag.files", JsonObject(emptyMap()), timeoutMs)
+        val result = bridge.callCore(backend, "diag.files", JsonObject(emptyMap()), timeoutMs)
         return parseFiles(result)
     }
 
     /** 读取设备 [backend] 上日志文件 [path] 的最后 64 KB；失败抛异常。 */
     fun tail(
-        hub: ConversationHub,
+        bridge: HubBridge,
         backend: String,
         path: String,
         redact: Boolean = true,
@@ -44,7 +44,7 @@ object DiagCore {
             put("path", path)
             put("redact", redact)
         }
-        return parseTail(hub.callCore(backend, "diag.tail", params, timeoutMs))
+        return parseTail(bridge.callCore(backend, "diag.tail", params, timeoutMs))
     }
 
     /** 解析核心 `diag.files` 的应答，忽略未知类别，按类别顺序与修改时间倒序排列。 */

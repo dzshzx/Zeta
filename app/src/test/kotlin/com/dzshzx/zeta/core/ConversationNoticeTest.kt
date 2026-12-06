@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.force
@@ -35,6 +37,7 @@ import org.robolectric.annotation.Config
 class ConversationNoticeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val driver = NoticeTestDriver(app)
+    private var activeRuntime: ZetaRuntime? = null
     private val manager
         get() = driver.manager
 
@@ -43,7 +46,29 @@ class ConversationNoticeTest {
     @After
     fun tearDown() {
         OverlayBridge.capsuleBounds = null
+        activeRuntime?.host?.shutdown()
+        activeRuntime = null
+        ZetaRuntime.setForTest(null)
         driver.tearDown()
+    }
+
+    private fun runtime(
+        transport: InMemoryHubTransport? = null,
+    ): Pair<ZetaRuntime, InMemoryHubTransport> {
+        Settings.of(app).env = Fixtures.env
+        val resolved = transport ?: InMemoryHubTransport().installDefaultConvHandlers()
+        val rt =
+            testRuntime(
+                app,
+                transport = resolved,
+                attachHubBridge = transport != null,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        rt.platform.environment.setup = SetupState.Ready
+        activeRuntime = rt
+        return rt to resolved
     }
 
     private fun statusNotification(): Notification? = driver.statusNotification()
@@ -71,27 +96,28 @@ class ConversationNoticeTest {
     /** 按钮的 PendingIntent 发到 [AlertReplyReceiver]，收到后照按钮回答那个请求。 */
     @Test
     fun buttonBroadcastAnswersTheRequest() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, transport) = runtime(InMemoryHubTransport().installDefaultConvHandlers())
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core { it.copy(prompts = listOf(bash("rcv-r1"))) }
+        rt.host.flushSync()
+        shadowOf(android.os.Looper.getMainLooper()).idle()
         val allow = statusNotification()!!.actions.first()
         assertEquals("允许", allow.title.toString())
         val intent = shadowOf(allow.actionIntent).savedIntent
         assertEquals(ComponentName(app, AlertReplyReceiver::class.java), intent.component)
         AlertReplyReceiver().onReceive(app, intent)
-        val answered = core.next("conv.answer")
-        assertEquals("rcv-r1", answered.str("request_id"))
+        val answered = transport.awaitCall("answer")
+        assertEquals("rcv-r1", answered.params.str("request_id"))
         assertEquals("allow", answered.params.obj("reply")?.str("kind"))
     }
 
     /** 等你那一次要提醒：首次在「对话进展」渠道响铃并弹岛；同一个请求再发时入静音组、不弹岛。 */
     @Test
     fun waitingAlertsAndFloatsTheIsland() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = runtime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core { it.copy(busy = true, prompts = listOf(bash("float-r1"))) }
         val first = statusNotification()!!
         assertEquals(Notifier.CHANNEL_ALERT, first.channelId)
@@ -100,8 +126,8 @@ class ConversationNoticeTest {
         assertTrue(focus(first)["islandFirstFloat"]!!.jsonPrimitive.boolean)
         assertNotNull(manager.getNotificationChannel(Notifier.CHANNEL_ALERT))
 
-        hub.foreground = true
-        hub.foreground = false
+        rt.conversations.foreground = true
+        rt.conversations.foreground = false
         val again = statusNotification()!!
         assertEquals(Notifier.CHANNEL_ALERT, again.channelId)
         assertEquals(Notifier.SILENT_GROUP, again.group)
@@ -112,16 +138,16 @@ class ConversationNoticeTest {
     /** 一轮从进行中、等你确认（带按钮）、又进行中，到全部结束换成普通「已完成」通知；全程任意时刻最多 1 条通知，且不申请实时通知。 */
     @Test
     fun oneTurnOnOneNotificationWithoutPromotion() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = runtime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core {
             it.copy(
                 busy = true,
                 todos = todos(TodoStatus.Completed, TodoStatus.InProgress, TodoStatus.Pending),
             )
         }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         val progress = statusNotification()!!
         record(progress)
         assertEquals(1, allNotifications().size)
@@ -140,8 +166,8 @@ class ConversationNoticeTest {
         assertEquals(1, allNotifications().size)
 
         chat.core { it.copy(busy = false) }
-        hub.alerts.turnFinished(chat, stopped = false)
-        hub.alerts.sync()
+        rt.platform.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.sync()
         val done = completedNotification()!!
         record(done)
         assertEquals("已完成", text(done))
@@ -167,24 +193,24 @@ class ConversationNoticeTest {
     /** 顶部胶囊显示着这个对话时，前台服务通知退回普通保活（不上岛）；胶囊一退场就恢复超级岛。 */
     @Test
     fun capsuleShowingThisConversationDropsItsNotice() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = runtime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         assertTrue("没用手机、没有胶囊：上岛", statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
 
         chat.phone.force("engagedThisTurn", true)
         OverlayBridge.capsuleBounds = Rect(0, 0, 400, 120)
-        assertEquals(chat.overlay, hub.alerts.overlayFocus)
-        hub.alerts.sync()
+        assertEquals(chat.overlay, rt.platform.alerts.overlayFocus)
+        rt.platform.alerts.sync()
         assertNull(
             "胶囊显示着这个对话：退回普通保活，不上岛",
             statusNotification()!!.extras.getString(FocusParam.EXTRA),
         )
 
         OverlayBridge.capsuleBounds = null
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         val restored = statusNotification()!!
         assertTrue("胶囊退场：恢复上岛", restored.extras.containsKey(FocusParam.EXTRA))
         assertEquals("胶囊退场：恢复步骤", chat.overlay!!.stepInfo.text, text(restored))

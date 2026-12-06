@@ -13,6 +13,7 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.shots.testPicture
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,7 +47,7 @@ class ImageZoomTest : ShotTest() {
     }
 
     private fun open() {
-        Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val ref =
             listOf(
                 InlineImage(
@@ -54,7 +55,11 @@ class ImageZoomTest : ShotTest() {
                     testPicture(800, 600, 0xFF3D7BF7.toInt(), "1").substringAfter(";base64,"),
                 ),
             )
-        compose.setContent { ZetaTheme(windowBackdrop = false) { ImageViewer(ref, 0) {} } }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) { ImageViewer(ref, 0) {} }
+            }
+        }
         awaitMain(5_000) {
             compose.waitForIdle()
             runCatching { zoom() }.getOrDefault("").isNotEmpty()

@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.ScheduleScreen
 import java.time.DayOfWeek
 import java.time.Instant
@@ -71,30 +72,32 @@ class ScheduleShots : ShotTest() {
 
     @Test
     fun list() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot("schedules") {
-            ScheduleScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                ScheduleScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 编辑页上半：名称、指令、每周的星期选择。 */
     @Test
     fun editor() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot("schedule-editor", prepare = { onNodeWithText("周报").performClick() }) {
-            ScheduleScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                ScheduleScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
@@ -112,7 +115,7 @@ class ScheduleShots : ShotTest() {
     }
 
     private fun editorBottom(name: String) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             name,
@@ -121,19 +124,20 @@ class ScheduleShots : ShotTest() {
                 repeat(2) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
-            ScheduleScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                ScheduleScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 只在有变化时提醒的任务：编辑页下半的“提醒”一组，上次运行是“没有变化”和 Claude 的说明。 */
     @Test
     fun onlyOnChange() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             "schedule-only-on-change",
@@ -142,18 +146,19 @@ class ScheduleShots : ShotTest() {
                 repeat(3) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
-            ScheduleScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                ScheduleScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     @Test
     fun timeDialog() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             "schedule-time",
@@ -165,12 +170,13 @@ class ScheduleShots : ShotTest() {
                 onNodeWithText("08:00").performClick()
             },
         ) {
-            ScheduleScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                ScheduleScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 }

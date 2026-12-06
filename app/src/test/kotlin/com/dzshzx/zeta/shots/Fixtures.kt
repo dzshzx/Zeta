@@ -4,29 +4,30 @@ import android.app.Application
 import androidx.compose.runtime.MutableState
 import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.ui.components.ProcessHub
+import com.dzshzx.zeta.core.testRuntime
 import java.security.KeyFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.security.spec.X509EncodedKeySpec
 
 /**
- * 截图用的假数据。界面读的是真的 [ConversationHub]：先把设置写成“环境已装好”的样子再建 hub， 只有 root
- * 才查得到的状态（环境就绪、账号已登录）和对话内容直接摆进去，不起 Claude 进程。
+ * 截图用的假数据。界面读的是真的 [ZetaRuntime] 独立模块：先把设置写成“环境已装好”的样子再建 runtime， 只有 root
+ * 才查得到的状态（环境就绪、账号已登录）和对话内容直接摆进去，不起 Claude 与 `zeta-hub` 子进程。
  *
  * 单元测试的 PATH 里有一个总是失败的 `su`（app/src/test/no-root），所以界面里要经 root 查的东西 （共享文件夹的子目录、权限健康里的 root
  * 项）在图上显示成查不到，不会碰到开发机自己的 su。
@@ -141,36 +142,62 @@ object Fixtures {
     }
 
     /**
-     * 一个环境已就绪、账号已登录的 hub，并装成全应用共用的那个（[ConversationHub.get] 拿到的就是它）。对话不连核心（[NoCore]）， 要连的测试另装
-     * [com.dzshzx.zeta.core.FakeCore]。
+     * 一个环境已就绪、账号已登录的 [ZetaRuntime]，默认登记成进程级实例。传入 [transport] 时挂载统一中枢桥接并走内存传输；默认不挂桥接，避免纯静态截图触发后台调用。
      */
-    fun readyHub(app: Application): ConversationHub {
+    internal fun readyRuntime(
+        app: Application,
+        transport: InMemoryHubTransport? = null,
+        registerProcess: Boolean = true,
+        syncInitialSnapshot: Boolean = true,
+    ): ZetaRuntime {
         nameThePhone(app)
         Settings.of(app).env = env
-        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore(), attachHubBridges = false)
-        ProcessHub.current = hub
-        hub.environment.setup = SetupState.Ready
-        hub.environment.setAccount(
+        val runtime =
+            testRuntime(
+                app = app,
+                transport = transport ?: InMemoryHubTransport(),
+                attachHubBridge = transport != null,
+                syncInitialSnapshot = syncInitialSnapshot,
+                keyFactory = { sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = registerProcess,
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        runtime.platform.environment.setAccount(
             Harnesses.CLAUDE,
             AccountStatus(loggedIn = true, email = "shots@example.invalid", plan = null),
         )
-        return hub
+        return runtime
     }
 
-    /** 手机上没有 Debian 环境的 hub（[state] 是检查的结果），装成全应用共用的那个。 */
-    fun bareHub(app: Application, state: SetupState = SetupState.NoEnvironment): ConversationHub {
+    /** 手机上没有 Debian 环境的 [ZetaRuntime]（[state] 是检查的结果），默认登记成进程级实例。 */
+    internal fun bareRuntime(
+        app: Application,
+        state: SetupState = SetupState.NoEnvironment,
+        transport: InMemoryHubTransport? = null,
+        registerProcess: Boolean = true,
+        syncInitialSnapshot: Boolean = true,
+    ): ZetaRuntime {
         nameThePhone(app)
         Settings.of(app).env = null
-        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore(), attachHubBridges = false)
-        ProcessHub.current = hub
-        hub.environment.setup = state
-        return hub
+        val runtime =
+            testRuntime(
+                app = app,
+                transport = transport ?: InMemoryHubTransport(),
+                attachHubBridge = transport != null,
+                syncInitialSnapshot = syncInitialSnapshot,
+                keyFactory = { sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = registerProcess,
+            )
+        runtime.platform.environment.setup = state
+        return runtime
     }
 
     /** 把当前对话换成这些聊天内容（标题 [title]）。 */
-    fun ConversationHub.showChat(title: String, items: List<ChatItem>) {
-        current.core { it.copy(title = title) }
-        current.coreItems(items)
+    fun ZetaRuntime.showChat(title: String, items: List<ChatItem>) {
+        conversations.current.core { it.copy(title = title) }
+        conversations.current.coreItems(items)
     }
 
     /**

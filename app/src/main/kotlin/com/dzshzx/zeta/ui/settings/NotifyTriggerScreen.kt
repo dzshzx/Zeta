@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
@@ -40,6 +39,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.InstalledApps
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
@@ -116,7 +116,6 @@ internal fun NotifyTriggerEntry(backend: String, onOpen: () -> Unit) {
 /** 主机 [backend] 上的“通知触发”：列出规则、开关；点一条进去编辑、删除。通知都在手机上收，命中后在那台上起对话。 */
 @Composable
 internal fun NotifyTriggerScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
@@ -148,7 +147,7 @@ internal fun NotifyTriggerScreen(
         },
     ) {
         if (!listenerGranted) {
-            item(key = "listener") { ListenerMissing(hub, rules) }
+            item(key = "listener") { ListenerMissing(rules) }
         }
         item(key = "rules") {
             RulesGroup(rules, now, zone, app) { rule ->
@@ -160,7 +159,6 @@ internal fun NotifyTriggerScreen(
     SlideInPage(editing, onBack = { editing = null }) { target ->
         key(target.openId) {
             RuleEditor(
-                hub = hub,
                 backend = backend,
                 current = target.id?.let { id -> rules.firstOrNull { it.id == id } },
                 defaultHarness = defaultHarness,
@@ -173,9 +171,8 @@ internal fun NotifyTriggerScreen(
 
 /** 还没有通知使用权：规则不会触发（有开着的规则时标红）。 */
 @Composable
-private fun ListenerMissing(hub: ConversationHub, rules: List<NotifyRule>) {
+private fun ListenerMissing(rules: List<NotifyRule>) {
     PermissionFixNotice(
-        hub,
         PermissionId.NotificationListener,
         Strings.notifyListenerMissing(),
         Strings.notifyListenerMissingSummary(),
@@ -251,7 +248,6 @@ private enum class RuleDialog {
 /** 新建或编辑一条规则；编辑时下面还有运行记录和删除。[current] 是清单里这条规则此刻的样子，页面退场期间停在退场前那一刻。 */
 @Composable
 private fun RuleEditor(
-    hub: ConversationHub,
     backend: String,
     current: NotifyRule?,
     defaultHarness: String = Harnesses.DEFAULT,
@@ -259,6 +255,7 @@ private fun RuleEditor(
     onOpenConversation: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
+    val deviceSettings = LocalDeviceSettings.current
     val zone = ZoneId.systemDefault()
     val closing = remember { CloseOnce() }
     val original = heldWhileLeaving(current)
@@ -297,7 +294,7 @@ private fun RuleEditor(
     val dirty = draft != initialDraft
     val problem = NotifyRules.problem(draft)
     val visibleProblem = problem?.takeIf { draftStarted(draft) || original != null }
-    val defaultCwd = hub.defaultCwd(backend)
+    val defaultCwd = deviceSettings.defaultCwd(backend)
     val now = WallClock.millis()
     fun save() {
         if (problem != null) return
@@ -371,13 +368,13 @@ private fun RuleEditor(
         }
         item(key = "limits") { RuleLimitsGroup(draft, update) }
         item(key = "run") {
-            RuleRunGroup(hub, backend, draft, update) { dialog = RuleDialog.Cwd }
+            RuleRunGroup(backend, draft, update) { dialog = RuleDialog.Cwd }
         }
         item(key = "alert") {
-            OnlyOnChangeGroup(hub, draft.onlyOnChange) { on -> update { copy(onlyOnChange = on) } }
+            OnlyOnChangeGroup(draft.onlyOnChange) { on -> update { copy(onlyOnChange = on) } }
         }
         if (original != null) {
-            item(key = "record") { RuleRecordGroup(hub, original, now, zone, onOpenConversation) }
+            item(key = "record") { RuleRecordGroup(original, now, zone, onOpenConversation) }
             item(key = "delete") {
                 PreferenceGroup {
                     item { DangerRow(Strings.notifyDeleteRule()) { dialog = RuleDialog.Delete } }
@@ -638,14 +635,12 @@ private fun RuleLimitsGroup(draft: RuleDraft, update: (RuleDraft.() -> RuleDraft
 /** 运行方式：工作目录、模型、权限模式；不在安全模式时说明风险。 */
 @Composable
 private fun RuleRunGroup(
-    hub: ConversationHub,
     backend: String,
     draft: RuleDraft,
     update: (RuleDraft.() -> RuleDraft) -> Unit,
     onPickCwd: () -> Unit,
 ) {
     UnattendedRunGroup(
-        hub = hub,
         backend = backend,
         params =
             RunParams(
@@ -698,7 +693,6 @@ private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
 /** 运行记录：上一次运行、今天触发几次（和冷却到什么时候），有跳过的说明跳过了几次。 */
 @Composable
 private fun RuleRecordGroup(
-    hub: ConversationHub,
     original: NotifyRule,
     now: Long,
     zone: ZoneId,
@@ -707,7 +701,7 @@ private fun RuleRecordGroup(
     PreferenceGroup(title = Strings.commonRunHistory()) {
         original.lastRun?.let { run ->
             item(key = "last") {
-                LastRunRow(hub, run, Instant.ofEpochMilli(now), zone, onOpenConversation)
+                LastRunRow(run, Instant.ofEpochMilli(now), zone, onOpenConversation)
             }
         }
         item(key = "today") {

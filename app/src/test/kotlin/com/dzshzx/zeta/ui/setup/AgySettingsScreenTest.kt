@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -11,24 +12,30 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.TestDeviceHarness
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgySandboxProxy
 import com.dzshzx.zeta.core.claude.AgySettings
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -37,28 +44,38 @@ import org.junit.Test
 
 /** 验证 [AgySettingsScreen] 与 [AgyOrchestratorGroup] 整页草稿、完整结构化提交与未保存离开确认。 */
 class AgySettingsScreenTest : ShotTest() {
+    private var harness: TestDeviceHarness? = null
+
+    @After
+    fun closeHarness() {
+        harness?.close()
+        harness = null
+    }
+
     /** 打开设置页，等读完；核心收到的每个 update 草稿按顺序记进返回的列表，回 [updated]。 */
     private fun open(
         initial: String = INITIAL_SETTINGS,
         updated: String = UPDATED_SETTINGS,
         onBack: () -> Unit = {},
     ): List<JsonObject> {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val updateDrafts = CopyOnWriteArrayList<JsonObject>()
-        core.respond = { call ->
-            when (call.method) {
-                "config.agy.settings.read" -> initial
-                "config.agy.settings.update" -> {
-                    updateDrafts += call.params["draft"]!!.jsonObject
-                    updated
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.agy.settings.read") { Json.parseToJsonElement(initial) }
+                .onCore("config.agy.settings.update") { params ->
+                    updateDrafts += params["draft"]!!.jsonObject
+                    Json.parseToJsonElement(updated)
                 }
-                else -> core.defaultReply(call)
-            }
-        }
+        val current = testDeviceHarness(app, transport = transport).also { harness = it }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = onBack)
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    AgySettingsScreen(backend = Backends.LOCAL, onBack = onBack)
+                }
             }
         }
         awaitNodes(hasText(Strings.setupAgySandbox()))

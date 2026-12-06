@@ -27,14 +27,16 @@ import com.dzshzx.zeta.core.Attachments
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.CoreImage
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.InlineImage
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.Turn
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.voice.ReadAloud
@@ -89,7 +91,9 @@ class PendingConfirm(val turn: Turn, val regenerate: Boolean) {
 /** 一个对话的消息操作状态：正在编辑哪条、在等哪个确认。编辑时借这个对话的输入栏草稿 [draft] 放被编辑的消息。随对话重建。 */
 @Stable
 class MessageActions(
-    private val hub: ConversationHub,
+    private val conversations: ConversationStore,
+    private val bridge: HubBridge?,
+    private val platform: PlatformCoordinator,
     private val conversation: Conversation,
     private val draft: ComposerDraft,
     private val scope: CoroutineScope,
@@ -132,12 +136,12 @@ class MessageActions(
             scope.launch {
                 val restored =
                     withContext(Dispatchers.IO) {
-                        images.map { reattach(hub, conversation.backend, it) }
+                        images.map { reattach(bridge, platform, conversation.backend, it) }
                     }
                 if (editing !== turn) return@launch
                 draft.attachments.addAll(draft.putBackImages(restored.filterNotNull()))
                 if (restored.any { it == null }) {
-                    hub.toast(Strings.composerImagesNotRestored(), long = true)
+                    platform.toast(Strings.composerImagesNotRestored(), long = true)
                 }
             }
     }
@@ -157,7 +161,7 @@ class MessageActions(
     fun submitEdit(text: String, attachments: List<Attachment>, files: List<String>): Boolean {
         val turn = editing ?: return false
         if (!conversation.canRewind) {
-            hub.toast(Strings.composerWaitTurnEnd())
+            platform.toast(Strings.composerWaitTurnEnd())
             return false
         }
         editing = null
@@ -198,7 +202,7 @@ class MessageActions(
     }
 
     /** 从这一轮之后分支（conv.fork 认这一轮里的任何一项）。 */
-    fun branch(turn: Turn) = hub.branch(turn.user.id)
+    fun branch(turn: Turn) = conversations.branch(turn.user.id)
 }
 
 /** 挂在 [itemId] 下面的那一轮的操作键（重新生成、删除、分支）；[itemId] 不是哪一轮的最后一项时什么都不画。 最后一轮还在进行时不出现；有别的事在进行时变灰。 */
@@ -398,25 +402,29 @@ private fun CodeRestoreChoice(confirm: PendingConfirm) {
 }
 
 /** 把消息里的一张图片还原成能再发出去的附件（编辑、重新生成时用）；取不回来返回 null。耗时，别在主线程调用。 */
-private fun reattach(hub: ConversationHub, backend: String, ref: ImageRef): Attachment? =
-    runCatching {
-        val (mediaType, data) =
-            when (ref) {
-                is InlineImage ->
-                    (imageMediaType(Base64.getMimeDecoder().decode(ref.base64)) ?: "image/jpeg") to
-                        ref.base64
-                is SessionImage,
-                is CoreImage -> {
-                    val reply = ImageStore.fetch(hub, backend, ref) ?: return null
-                    (reply.str("media_type") ?: return null) to (reply.str("data") ?: return null)
-                }
-                else -> return null
+private fun reattach(
+    bridge: HubBridge?,
+    platform: PlatformCoordinator,
+    backend: String,
+    ref: ImageRef,
+): Attachment? = runCatching {
+    val (mediaType, data) =
+        when (ref) {
+            is InlineImage ->
+                (imageMediaType(Base64.getMimeDecoder().decode(ref.base64)) ?: "image/jpeg") to
+                    ref.base64
+            is SessionImage,
+            is CoreImage -> {
+                val reply = ImageStore.fetch(bridge, platform, backend, ref) ?: return null
+                (reply.str("media_type") ?: return null) to (reply.str("data") ?: return null)
             }
-        Attachments.restore(
-            UUID.randomUUID().toString(),
-            mediaType,
-            Base64.getMimeDecoder().decode(data),
-            ref.original,
-        )
-    }
+            else -> return null
+        }
+    Attachments.restore(
+        UUID.randomUUID().toString(),
+        mediaType,
+        Base64.getMimeDecoder().decode(data),
+        ref.original,
+    )
+}
     .getOrNull()

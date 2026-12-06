@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
@@ -20,6 +19,25 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class SessionListTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun pair(): Pair<SessionList, ConversationStore> {
+        val deviceSettings =
+            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true })
+        lateinit var conversations: ConversationStore
+        val sessionList =
+            SessionList(
+                deviceSettings = deviceSettings,
+                currentSessionId = { conversations.current.sessionId },
+                onStartNew = { conversations.startNew() },
+                onCloseSessions = { conversations.closeSessions(it) },
+            )
+        conversations =
+            ConversationStore(
+                deviceSettings = deviceSettings,
+                sessionListProvider = { sessionList },
+            )
+        return sessionList to conversations
+    }
 
     private fun summary(id: String, title: String = "会话 $id") =
         SessionSummary(
@@ -66,7 +84,7 @@ class SessionListTest {
     /** 自动起的标题先记着：在它写进会话记录之前读到的列表用记着的，读到写进去的以后就不再替它补。 */
     @Test
     fun freshTitleSurvivesAStaleList() {
-        val list = Fixtures.readyHub(app).sessionList
+        val (list, _) = pair()
         list.listed(listOf(summary("a", "你好")))
         list.titled("a", "起好的标题")
         assertEquals("起好的标题", list.sessions.single().title)
@@ -81,7 +99,7 @@ class SessionListTest {
     /** 答完一轮只重读那一个会话：换掉同一会话的旧项、新会话加进来；刚起好的标题照样替它补。 */
     @Test
     fun mergedReplacesOnlyTheReadSessions() {
-        val list = Fixtures.readyHub(app).sessionList
+        val (list, _) = pair()
         list.listed(
             listOf(
                 summary("b").copy(updated = 20),
@@ -99,17 +117,16 @@ class SessionListTest {
 
     @Test
     fun renameShowsInTheListAtOnce() {
-        val hub = Fixtures.readyHub(app)
-        val list = hub.sessionList
+        val (list, conversations) = pair()
         list.listed(listOf(summary("a"), summary("b")))
-        hub.open(list.sessions.first())
+        conversations.open(list.sessions.first())
         list.rename(list.sessions.first(), "  新的   名字 ")
         assertEquals(listOf("新的 名字", "会话 b"), list.sessions.map { it.title })
     }
 
     @Test
     fun archiveOnlyFlagsTheChosen() {
-        val list = Fixtures.readyHub(app).sessionList
+        val (list, _) = pair()
         list.listed(listOf(summary("a"), summary("b"), summary("c")))
         list.archive(list.sessions.take(2), true)
         assertEquals(listOf(true, true, false), list.sessions.map { it.archived })
@@ -120,16 +137,15 @@ class SessionListTest {
     /** 删除：从列表去掉，开着的对话换成空的新对话，置顶标记一并去掉。 */
     @Test
     fun deleteClosesTheOpenConversation() {
-        val hub = Fixtures.readyHub(app)
-        val list = hub.sessionList
+        val (list, conversations) = pair()
         list.listed(listOf(summary("a"), summary("b")))
         list.replacePinnedKeys(setOf("a", "b"))
-        hub.open(list.sessions.first())
-        val opened = hub.current
+        conversations.open(list.sessions.first())
+        val opened = conversations.current
         list.delete(list.sessions.first())
         assertEquals(listOf("b"), list.sessions.map { it.id })
         assertEquals(setOf("b"), list.pinnedKeys)
-        assertNotSame(opened, hub.current)
-        assertTrue(hub.current.sessionId == null && hub.current.items.isEmpty())
+        assertNotSame(opened, conversations.current)
+        assertTrue(conversations.current.sessionId == null && conversations.current.items.isEmpty())
     }
 }

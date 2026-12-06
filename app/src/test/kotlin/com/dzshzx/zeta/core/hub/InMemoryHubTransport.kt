@@ -7,11 +7,16 @@ import com.dzshzx.zeta.core.hub.wire.StateWire
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -43,7 +48,10 @@ internal class InMemoryHubTransport(
     @Volatile private var defaultHandler: (String, JsonObject) -> JsonElement = { _, _ -> OK_REPLY }
 
     private val handlers = ConcurrentHashMap<String, (JsonObject) -> JsonElement>()
+    private val coreHandlers = ConcurrentHashMap<String, (JsonObject) -> JsonElement?>()
     private val calls = CopyOnWriteArrayList<RecordedCall>()
+    private val callQueue = LinkedBlockingQueue<RecordedCall>()
+    private val convSeq = AtomicInteger(0)
     private val observers = CopyOnWriteArrayList<HubTransport.LifecycleObserver>()
     private val deltaListeners = CopyOnWriteArrayList<(HubDelta) -> Unit>()
     private val eventListeners = CopyOnWriteArrayList<(HubEvent) -> Unit>()
@@ -73,6 +81,147 @@ internal class InMemoryHubTransport(
     /** 清空已记录的请求历史。 */
     fun clearCalls() {
         calls.clear()
+        callQueue.clear()
+    }
+
+    /** 分配一个单调递增的新状态序号，供测试推送增量使用。 */
+    fun nextSeq(): Long = seq.incrementAndGet()
+
+    /** 阻塞等待下一条指定 [method] 的 RPC 请求（跳过期间其他方法），超时抛 [AssertionError]。 */
+    fun awaitCall(method: String, timeoutMs: Long = 5_000L): RecordedCall {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            val left = deadline - System.currentTimeMillis()
+            if (left <= 0L) throw AssertionError("${timeoutMs}ms 内没有收到中枢调用 $method")
+            val call = callQueue.poll(left, TimeUnit.MILLISECONDS) ?: continue
+            if (call.method == method) return call
+        }
+    }
+
+    /** 注册转发型 `core` RPC 处理器（按内层 `params.method` 分发，传给处理器的是 `params.params` 与完整外层参数）。 */
+    fun onCore(
+        coreMethod: String,
+        handler: (params: JsonObject, envelope: JsonObject) -> JsonElement?,
+    ): InMemoryHubTransport = apply {
+        coreHandlers[coreMethod] = { envelope ->
+            val inner = envelope["params"] as? JsonObject ?: JsonObject(emptyMap())
+            handler(inner, envelope)
+        }
+        handlers.putIfAbsent("core") { envelope -> dispatchCore(envelope) }
+    }
+
+    /** 注册简化版 `core` RPC 处理器（仅按内层 `params` 处理）。 */
+    fun onCore(coreMethod: String, handler: (JsonObject) -> JsonElement?): InMemoryHubTransport =
+        onCore(coreMethod) { inner, _ -> handler(inner) }
+
+    /** 按内层 `core` 方法名筛选已记录的 `core` 转发请求，返回内层 `params`。 */
+    fun coreCalls(coreMethod: String): List<JsonObject> =
+        calls("core")
+            .filter { (it.params["method"] as? JsonPrimitive)?.content == coreMethod }
+            .map { it.params["params"] as? JsonObject ?: JsonObject(emptyMap()) }
+
+    /** 注册标准对话生命周期应答（`open`/`new`/`fork`/`bg.open_and_send` 返回递增 `conv_id`），便于集成测试穿过真实桥接。 */
+    fun installDefaultConvHandlers(): InMemoryHubTransport = apply {
+        onCall("open") { buildJsonObject { put("conv_id", "c${convSeq.incrementAndGet()}") } }
+        onCall("new") { buildJsonObject { put("conv_id", "c${convSeq.incrementAndGet()}") } }
+        onCall("fork") { buildJsonObject { put("conv_id", "c${convSeq.incrementAndGet()}") } }
+        onCall("bg.open_and_send") { params ->
+            val convId = "c${convSeq.incrementAndGet()}"
+            val session =
+                (params["session_id"] as? JsonPrimitive)?.content
+                    ?: (params["session"] as? JsonPrimitive)?.content.orEmpty()
+            val cwd = (params["cwd"] as? JsonPrimitive)?.content.orEmpty()
+            val harness = (params["harness"] as? JsonPrimitive)?.content.orEmpty()
+            buildJsonObject {
+                put("conv_id", convId)
+                put("key", "k-$convId")
+                put("session_id", session)
+                put("cwd", cwd)
+                put("harness", harness)
+                put("busy", true)
+            }
+        }
+    }
+
+    /** 构造并推送一条仅含对话集合变化的 `state.delta`，穿过真实 `@Serializable` 解码与投影管线。 */
+    fun pushConversationsDelta(
+        conversations: List<JsonObject>,
+        foregroundConvId: String? = null,
+        removedConvIds: List<String> = emptyList(),
+        full: Boolean = false,
+        devices: List<JsonObject>? = null,
+        sessions: List<JsonObject>? = null,
+        deltaSeq: Long = nextSeq(),
+    ) {
+        val raw =
+            if (full) {
+                buildFullConversationsDelta(
+                    deltaSeq = deltaSeq,
+                    conversations = conversations,
+                    foregroundConvId = foregroundConvId,
+                    devices = devices,
+                    sessions = sessions,
+                )
+            } else {
+                buildIncrementalConversationsDelta(
+                    deltaSeq = deltaSeq,
+                    conversations = conversations,
+                    foregroundConvId = foregroundConvId,
+                    removedConvIds = removedConvIds,
+                    devices = devices,
+                    sessions = sessions,
+                )
+            }
+        pushDelta(raw)
+    }
+
+    private fun buildFullConversationsDelta(
+        deltaSeq: Long,
+        conversations: List<JsonObject>,
+        foregroundConvId: String?,
+        devices: List<JsonObject>?,
+        sessions: List<JsonObject>?,
+    ): JsonObject = buildJsonObject {
+        put("seq", deltaSeq)
+        put("base_seq", 0L)
+        put("full", true)
+        put(
+            "state",
+            buildJsonObject {
+                put("seq", deltaSeq)
+                foregroundConvId?.let { put("foreground_conv_id", it) }
+                put("devices", JsonArray(devices.orEmpty()))
+                put("sessions", JsonArray(sessions.orEmpty()))
+                put("conversations", JsonArray(conversations))
+            },
+        )
+    }
+
+    private fun buildIncrementalConversationsDelta(
+        deltaSeq: Long,
+        conversations: List<JsonObject>,
+        foregroundConvId: String?,
+        removedConvIds: List<String>,
+        devices: List<JsonObject>?,
+        sessions: List<JsonObject>?,
+    ): JsonObject = buildJsonObject {
+        put("seq", deltaSeq)
+        put("base_seq", deltaSeq - 1L)
+        put("full", false)
+        foregroundConvId?.let { put("foreground_conv_id", it) }
+        devices?.let { put("devices", JsonArray(it)) }
+        sessions?.let { put("sessions", JsonArray(it)) }
+        if (conversations.isNotEmpty()) put("conversations", JsonArray(conversations))
+        if (removedConvIds.isNotEmpty()) {
+            put("removed_conv_ids", JsonArray(removedConvIds.map(::JsonPrimitive)))
+        }
+    }
+
+    private fun dispatchCore(envelope: JsonObject): JsonElement {
+        val coreMethod = (envelope["method"] as? JsonPrimitive)?.content.orEmpty()
+        val handler = coreHandlers[coreMethod]
+        return if (handler != null) handler(envelope) ?: JsonNull
+        else defaultHandler("core", envelope)
     }
 
     /** 注册指定 [method] 的应答处理器。 */
@@ -162,7 +311,9 @@ internal class InMemoryHubTransport(
         onResult: ((JsonElement) -> Unit)?,
     ): JsonElement {
         start()
-        calls.add(RecordedCall(method, params, timeoutMs))
+        val recorded = RecordedCall(method, params, timeoutMs)
+        calls.add(recorded)
+        callQueue.offer(recorded)
         val handler = handlers[method]
         val result = if (handler != null) handler(params) else defaultHandler(method, params)
         onResult?.invoke(result)

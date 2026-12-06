@@ -8,23 +8,26 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
-import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.str
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
-import kotlinx.serialization.json.Json
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -41,7 +44,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * 端到端验证 [HubComposerBridge] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
+ * 端到端验证 [HubComposerOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务，及经
+ * [InMemoryHubTransport] 确定性验证草稿同步细节：
  * - 草稿同步、切换对话保留草稿、新对话共用草稿、改号（rekey）、删会话经中枢回推清草稿与侧栏预览
  * - `drafts.save` 仅传新增图片 `data`、已落盘图片省略 `data`、保存失败不污染集合、`rekey`/`forget` 同步更新集合
  * - 常用指令经 `prompts.*` RPC 增删改排
@@ -60,9 +64,9 @@ class HubComposerBridgeTest {
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
+    private val transports = mutableListOf<InMemoryHubTransport>()
     private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
-    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -75,8 +79,8 @@ class HubComposerBridgeTest {
     fun tearDown() {
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
-        hubs.forEach { runCatching { it.shutdownHub() } }
-        hubs.clear()
+        transports.forEach { runCatching { it.shutdown() } }
+        transports.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -126,13 +130,16 @@ class HubComposerBridgeTest {
         File(dir, "$id.jsonl").writeText(lines.joinToString("\n") + "\n")
     }
 
+    private fun newConvStore(): ConversationStore =
+        ConversationStore(DeviceSettingsStore(Settings.of(app)))
+
     private fun testConv(
-        hub: ConversationHub,
+        store: ConversationStore,
         sessionId: String? = null,
         backend: String = "local",
     ): Conversation =
         Conversation(
-            hub = hub,
+            store = store,
             sessionId = sessionId,
             title = "",
             backend = backend,
@@ -156,21 +163,13 @@ class HubComposerBridgeTest {
 
     @Test
     fun draftsSwitchRekeyForgetAndPreviewManagedByZetaHub() {
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
+        val store = newConvStore()
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
             HubBridge(
-                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage"),
                     clientProvider = { client },
@@ -181,17 +180,17 @@ class HubComposerBridgeTest {
         bridge.flush()
 
         // 1. 新对话共用草稿
-        val newConv1 = testConv(hub)
+        val newConv1 = testConv(store)
         val newDraft1 = drafts.of(newConv1)
         newDraft1.input.setTextAndPlaceCursorAtEnd("还没发出的新对话草稿")
         drafts.save(newDraft1)
         bridge.flush()
 
-        val newConv2 = testConv(hub)
+        val newConv2 = testConv(store)
         assertEquals("还没发出的新对话草稿", drafts.of(newConv2).input.text.toString())
 
         // 2. 切到已有会话并保存带图草稿，再修改文字后重新拉起草稿簿确认图片仍可读
-        val convA = testConv(hub, sessionId = "s-comp-a")
+        val convA = testConv(store, sessionId = "s-comp-a")
         val draftA = drafts.of(convA)
         val imgA = sampleAttachment("img-e2e-1", 0xFF336699.toInt())
         draftA.attachments += imgA
@@ -209,7 +208,7 @@ class HubComposerBridgeTest {
         assertTrue("草稿图片应落盘到 hubDir/drafts/", File(File(hubDir, "drafts"), imgA.id).isFile)
         assertEquals(
             Base64.getDecoder().decode(imgA.base64).toList(),
-            bridge.readDraftImage(imgA.id)?.toList(),
+            bridge.composer.readDraftImage(imgA.id)?.toList(),
         )
 
         // 3. 改号（rekey）：草稿、磁盘图片与侧栏预览跟着改到新会话号
@@ -236,141 +235,131 @@ class HubComposerBridgeTest {
         writeSessionFile(sshHome, sGone, "待删会话")
         writeSessionFile(sshHome, sKept, "保留会话")
 
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
-        val bridge =
-            HubBridge(hub, hub.sessionList, hub.drafts, File(tempDir, "stage-del")) { client }
+        lateinit var bridge: HubBridge
+        val deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        val sessionList = SessionList(deviceSettings)
+        val drafts = ComposerDrafts()
+        val store = ConversationStore(deviceSettings, bridgeProvider = { bridge })
+        bridge =
+            HubBridge(
+                    deviceSettings = deviceSettings,
+                    sessionList = sessionList,
+                    drafts = drafts,
+                    tempUploadDir = File(tempDir, "stage-del"),
+                ) {
+                    client
+                }
                 .also(bridges::add)
         bridge.bindClient(client)
-        hub.sessionList.attachHubBridge(bridge)
-        hub.attachDeviceBridge(bridge)
-        hub.attachComposerBridge(bridge)
+        sessionList.attachHubBridge(bridge)
+        drafts.attachHubBridge(bridge)
         bridge.flush()
 
-        hub.sessionList.refresh()
-        awaitMain(15_000L) { hub.sessionList.sessions.map { it.id }.toSet() == setOf(sGone, sKept) }
+        sessionList.refresh()
+        awaitMain(15_000L) { sessionList.sessions.map { it.id }.toSet() == setOf(sGone, sKept) }
 
-        val convGone = testConv(hub, sessionId = sGone, backend = host.id)
-        val draftGone = hub.drafts.of(convGone)
+        val convGone = testConv(store, sessionId = sGone, backend = host.id)
+        val draftGone = drafts.of(convGone)
         val imgGone = sampleAttachment("img-del-1", 0xFFCC4422.toInt())
         draftGone.attachments += imgGone
         draftGone.input.setTextAndPlaceCursorAtEnd("待删会话里的草稿")
-        hub.drafts.save(draftGone)
+        drafts.save(draftGone)
 
-        val convKept = testConv(hub, sessionId = sKept, backend = host.id)
-        val draftKept = hub.drafts.of(convKept)
+        val convKept = testConv(store, sessionId = sKept, backend = host.id)
+        val draftKept = drafts.of(convKept)
         draftKept.input.setTextAndPlaceCursorAtEnd("保留会话里的草稿")
-        hub.drafts.save(draftKept)
+        drafts.save(draftKept)
         bridge.flush()
         awaitMain(5_000L) {
-            hub.drafts.preview(sGone) == "待删会话里的草稿" && hub.drafts.preview(sKept) == "保留会话里的草稿"
+            drafts.preview(sGone) == "待删会话里的草稿" && drafts.preview(sKept) == "保留会话里的草稿"
         }
         assertTrue(File(File(hubDir, "drafts"), imgGone.id).isFile)
 
-        // 通过 SessionList.delete 删除会话（不再在 Kotlin 调 hub.drafts.forget，完全交由中枢 gone 回调清理并回推）
-        val goneSummary = hub.sessionList.sessions.first { it.id == sGone }
-        hub.sessionList.delete(listOf(goneSummary))
+        // 通过 SessionList.delete 删除会话（不再在 Kotlin 调 drafts.forget，完全交由中枢 gone 回调清理并回推）
+        val goneSummary = sessionList.sessions.first { it.id == sGone }
+        sessionList.delete(listOf(goneSummary))
         bridge.flush()
 
         awaitMain(15_000L) {
-            hub.drafts.preview(sGone) == null && !File(File(hubDir, "drafts"), imgGone.id).exists()
+            drafts.preview(sGone) == null && !File(File(hubDir, "drafts"), imgGone.id).exists()
         }
-        assertEquals("保留会话里的草稿", hub.drafts.preview(sKept))
+        assertEquals("保留会话里的草稿", drafts.preview(sKept))
         // live 映射已清干净：重新打开该会话号返回空草稿，且旧 draft 引用再次 save 不会写回中枢
         assertTrue(
-            hub.drafts.of(testConv(hub, sessionId = sGone, backend = host.id)).input.text.isEmpty(),
+            drafts.of(testConv(store, sessionId = sGone, backend = host.id)).input.text.isEmpty(),
         )
-        hub.drafts.save(draftGone)
+        drafts.save(draftGone)
         bridge.flush()
         val afterReply = HubComposerDecoder.decodeDraftsReply(client.call("drafts.list").jsonObject)
         assertEquals(listOf(sKept), afterReply.records.map { it.key })
     }
 
-    /** 记录每次 drafts.save 请求并按序号脚本化返回（第 4 次 save 故意返回错误）的假中枢，用于验证已落盘图片省略 data。 */
-    private fun recordingDraftsHub(logFile: File): File =
-        File(tempDir, "recording-drafts-hub.sh").apply {
-            writeText(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                saves=0
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"drafts.list"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[],"previews":{}}}' ;;
-                    *'"call":"drafts.save"'*)
-                      printf '%s\n' "${'$'}line" >> '${logFile.path}'
-                      saves=$((saves + 1))
-                      case "${'$'}saves" in
-                        1) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s1","text":"第一版","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":1}],"previews":{"s1":"第一版"}}}' ;;
-                        2) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s1","text":"改了字","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":2}],"previews":{"s1":"改了字"}}}' ;;
-                        3) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s1","text":"加第二张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10}],"files":[],"at":3}],"previews":{"s1":"加第二张"}}}' ;;
-                        4) echo '{"type":"reply","id":'${'$'}id',"error":"simulated disk full"}' ;;
-                        5) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s1","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s1":"加第三张"}}}' ;;
-                        6) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s2","text":"改号后","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":6}],"previews":{"s2":"改号后"}}}' ;;
-                        *) echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s3","text":"重新带图","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":7}],"previews":{"s3":"重新带图"}}}' ;;
-                      esac ;;
-                    *'"call":"drafts.rekey"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[{"key":"s2","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s2":"加第三张"}}}' ;;
-                    *'"call":"drafts.forget"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[],"previews":{}}}' ;;
-                    *'"method":"shutdown"'*) exit 0 ;;
-                  esac
-                done
-                """
-                    .trimIndent() + "\n",
-            )
-            setExecutable(true)
-        }
-
-    private fun parseSavedImages(logLine: String): Map<String, String?> {
-        val root = Json.parseToJsonElement(logLine).jsonObject
-        val params = root.optObject("params") ?: error("missing params in $logLine")
-        return params.objectList("images").associate { item ->
+    private fun parseSavedImages(params: JsonObject): Map<String, String?> =
+        params.objectList("images").associate { item ->
             (item.str("id") ?: error("missing id")) to item.str("data")
         }
-    }
+
+    private fun scriptedDraftSaveReply(attempt: Int): JsonObject =
+        when (attempt) {
+            1 ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s1","text":"第一版","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":1}],"previews":{"s1":"第一版"}}""",
+                )
+            2 ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s1","text":"改了字","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":2}],"previews":{"s1":"改了字"}}""",
+                )
+            3 ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s1","text":"加第二张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10}],"files":[],"at":3}],"previews":{"s1":"加第二张"}}""",
+                )
+            4 -> throw HubException("simulated disk full")
+            5 ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s1","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s1":"加第三张"}}""",
+                )
+            6 ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s2","text":"改号后","selection":[3,3],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":6}],"previews":{"s2":"改号后"}}""",
+                )
+            else ->
+                ZetaHubProtocol.parseObject(
+                    """{"drafts":[{"key":"s3","text":"重新带图","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10}],"files":[],"at":7}],"previews":{"s3":"重新带图"}}""",
+                )
+        }
 
     @Test
     fun saveDraftOmitsPersistedImageDataAndHandlesFailureRekeyForget() {
-        val logFile = File(tempDir, "drafts-save-calls.log")
-        val script = recordingDraftsHub(logFile)
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
+        val saves = AtomicInteger(0)
+        val transport =
+            InMemoryHubTransport()
+                .apply {
+                    onCall("drafts.list") {
+                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{}}""")
+                    }
+                    onCall("drafts.save") { scriptedDraftSaveReply(saves.incrementAndGet()) }
+                    onCall("drafts.rekey") {
+                        ZetaHubProtocol.parseObject(
+                            """{"drafts":[{"key":"s2","text":"加第三张","selection":[4,4],"images":[{"id":"img-1","type":"image/jpeg","bytes":10},{"id":"img-2","type":"image/jpeg","bytes":10},{"id":"img-3","type":"image/jpeg","bytes":10}],"files":[],"at":5}],"previews":{"s2":"加第三张"}}""",
+                        )
+                    }
+                    onCall("drafts.forget") {
+                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{}}""")
+                    }
+                }
+                .also(transports::add)
+        val store = newConvStore()
         val drafts = ComposerDrafts()
-        val client =
-            ZetaHubClient(
-                    ownKey = { key },
-                    keyStore = MemorySshKeyStore(),
-                    initConfig = { HubInitConfig(dir = hubDir.path, device = "Pixel-Img") },
-                    program = { script },
-                )
-                .also(clients::add)
         val bridge =
-            HubBridge(hub, hub.sessionList, drafts, File(tempDir, "uploads-img")) { client }
+            HubBridge(drafts = drafts, tempUploadDir = File(tempDir, "uploads-img")) { transport }
                 .also(bridges::add)
         drafts.attachHubBridge(bridge)
         bridge.flush()
 
-        val conv = testConv(hub, sessionId = "s1")
+        val conv = testConv(store, sessionId = "s1")
         val draft = drafts.of(conv)
         val img1 = sampleAttachment("img-1", 0xFF112233.toInt())
         val img2 = sampleAttachment("img-2", 0xFF445566.toInt())
@@ -417,7 +406,7 @@ class HubComposerBridgeTest {
         drafts.forget(listOf("s2"))
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s2") == null }
-        val conv3 = testConv(hub, sessionId = "s3")
+        val conv3 = testConv(store, sessionId = "s3")
         val draft3 = drafts.of(conv3)
         draft3.attachments += img1
         draft3.input.setTextAndPlaceCursorAtEnd("重新带图")
@@ -425,7 +414,7 @@ class HubComposerBridgeTest {
         bridge.flush()
         awaitMain(5_000L) { drafts.preview("s3") == "重新带图" }
 
-        val calls = logFile.readLines().map(::parseSavedImages)
+        val calls = transport.calls("drafts.save").map { parseSavedImages(it.params) }
         assertEquals(7, calls.size)
         assertEquals(mapOf("img-1" to img1.base64), calls[0])
         assertEquals(mapOf("img-1" to null), calls[1])
@@ -446,21 +435,12 @@ class HubComposerBridgeTest {
 
     @Test
     fun savedPromptsCrudThroughZetaHub() {
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
             HubBridge(
-                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage-prompts"),
                     clientProvider = { client },
@@ -468,27 +448,29 @@ class HubComposerBridgeTest {
                 .also(bridges::add)
         bridge.bindClient(client)
 
-        assertTrue(bridge.loadPrompts().isEmpty())
+        assertTrue(bridge.composer.loadPrompts().isEmpty())
         val seeded =
-            bridge.replacePrompts(listOf(SavedPrompt("prompt-1", "旧指令", "总结本周改动"))).getOrThrow()
+            bridge.composer
+                .replacePrompts(listOf(SavedPrompt("prompt-1", "旧指令", "总结本周改动")))
+                .getOrThrow()
         assertEquals(listOf("旧指令" to "总结本周改动"), seeded.map { it.name to it.text })
 
         // 新增、修改、排序、删除均走 prompts.* RPC
-        val afterAdd = bridge.addPrompt("巡检", "检查服务健康状态").getOrThrow()
+        val afterAdd = bridge.composer.addPrompt("巡检", "检查服务健康状态").getOrThrow()
         assertEquals(2, afterAdd.size)
         assertEquals("巡检", afterAdd[0].name)
 
         val addedId = afterAdd[0].id
-        val afterEdit = bridge.updatePrompt(addedId, "深度巡检", "检查服务与磁盘状态").getOrThrow()
+        val afterEdit = bridge.composer.updatePrompt(addedId, "深度巡检", "检查服务与磁盘状态").getOrThrow()
         assertEquals("深度巡检", afterEdit.first { it.id == addedId }.name)
 
-        val afterMove = bridge.movePrompt(addedId, +1)
+        val afterMove = bridge.composer.movePrompt(addedId, +1)
         assertEquals(addedId, afterMove[1].id)
 
-        val afterRemove = bridge.removePrompt(addedId)
+        val afterRemove = bridge.composer.removePrompt(addedId)
         assertEquals(1, afterRemove.size)
         assertEquals("prompt-1", afterRemove[0].id)
-        awaitMain(5) { bridge.observedPrompts.map { it.id } == listOf("prompt-1") }
+        awaitMain(5) { bridge.composer.observedPrompts.map { it.id } == listOf("prompt-1") }
     }
 
     @Test
@@ -499,21 +481,12 @@ class HubComposerBridgeTest {
         val existingDir = File(sshHome, "workspace").apply { mkdirs() }
         val missingPath = File(sshHome, "no-such-file.txt").path
 
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
             HubBridge(
-                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage-upload"),
                     clientProvider = { client },
@@ -523,94 +496,60 @@ class HubComposerBridgeTest {
 
         // 1. 路径校验走 composer.check_paths RPC
         val kinds =
-            bridge.checkPaths(host.id, listOf(existingFile.path, existingDir.path, missingPath))
+            bridge.composer.checkPaths(
+                host.id,
+                listOf(existingFile.path, existingDir.path, missingPath),
+            )
         assertEquals(listOf(PathKind.File, PathKind.Folder, PathKind.Missing), kinds)
 
         // 2. 流式文件上传走 composer.upload RPC
         val payload = "来自 Android 输入栏的附件内容".toByteArray(Charsets.UTF_8)
         val copied =
-            bridge.uploadFile(host.id, "report.txt", 1024L * 1024L) { payload.inputStream() }
+            bridge.composer.uploadFile(host.id, "report.txt", 1024L * 1024L) {
+                payload.inputStream()
+            }
         assertFalse(copied.tooLarge)
         val remotePath = checkNotNull(copied.path) { "经 zeta-hub 上传应返回远端路径" }
         assertTrue("远端上传的文件应真实存在", File(remotePath).isFile)
         assertTrue("远端文件内容必须一致", File(remotePath).readBytes().contentEquals(payload))
 
         // 3. 超限文件直接拦截返回 tooLarge
-        val tooBig = bridge.uploadFile(host.id, "big.bin", 4L) { ByteArray(10).inputStream() }
+        val tooBig =
+            bridge.composer.uploadFile(host.id, "big.bin", 4L) { ByteArray(10).inputStream() }
         assertTrue(tooBig.tooLarge)
         assertNull(tooBig.path)
 
         // 4. 移除已上传附件走 composer.remove_upload RPC
-        bridge.removeUpload(host.id, remotePath)
+        bridge.composer.removeUpload(host.id, remotePath)
         assertFalse("移除后远端文件应被删掉", File(remotePath).exists())
 
         // 5. 字节附件上传走 composer.upload RPC
-        val bytesPath = bridge.uploadBytes(host.id, "note.md", "# 摘要".toByteArray(Charsets.UTF_8))
+        val bytesPath =
+            bridge.composer.uploadBytes(host.id, "note.md", "# 摘要".toByteArray(Charsets.UTF_8))
         assertNotNull(bytesPath)
         assertEquals("# 摘要", File(bytesPath!!).readText(Charsets.UTF_8))
     }
 
-    /** 前两次 drafts.list 答出错、之后答一份草稿预览的假中枢；`push` 答完再推一次 changed，state.delta 答一份空增量。 */
-    private fun flakyDraftsHub(): File =
-        File(tempDir, "flaky-drafts-hub.sh").apply {
-            writeText(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                lists=0
-                seq=1
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"drafts.list"'*)
-                      lists=$((lists + 1))
-                      if [ "${'$'}lists" -le 2 ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"error":"busy"}'
-                      else
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[],"previews":{"s1":"留着的草稿"}}}'
-                      fi ;;
-                    *'"call":"push"'*)
-                      seq=$((seq + 1))
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
-                      echo '{"type":"changed","seq":'${'$'}seq'}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":0,"full":true,"cursor":"c-'${'$'}seq'","state":{"seq":'${'$'}seq',"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"state.delta"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":1,"full":false}}' ;;
-                    *'"method":"shutdown"'*) exit 0 ;;
-                  esac
-                done
-                """
-                    .trimIndent() + "\n",
-            )
-            setExecutable(true)
-        }
-
     /** 开头读草稿簿没成（挂上桥、子进程起来时读的都没成）：之后中枢一有变化就再读，直到读成，不是这次运行里再也不同步。 */
     @Test
     fun draftsSyncRetriesAfterFirstListFails() {
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                )
-                .also(hubs::add)
+        val listCalls = AtomicInteger(0)
+        val transport =
+            InMemoryHubTransport()
+                .apply {
+                    onCall("drafts.list") {
+                        if (listCalls.incrementAndGet() <= 2) {
+                            throw HubException("busy")
+                        }
+                        ZetaHubProtocol.parseObject("""{"drafts":[],"previews":{"s1":"留着的草稿"}}""")
+                    }
+                }
+                .also(transports::add)
         val drafts = ComposerDrafts()
-        val script = flakyDraftsHub()
-        val client =
-            ZetaHubClient(
-                    ownKey = { key },
-                    keyStore = MemorySshKeyStore(),
-                    initConfig = { HubInitConfig(dir = hubDir.path, device = "Pixel-Retry") },
-                    program = { script },
-                )
-                .also(clients::add)
         val bridge =
-            HubBridge(hub, hub.sessionList, drafts, File(tempDir, "uploads-retry")) { client }
+            HubBridge(drafts = drafts, tempUploadDir = File(tempDir, "uploads-retry")) { transport }
                 .also(bridges::add)
+        bridge.bindClient(transport)
         val failures = { DiagLog.entries().count { it.message.contains("zeta-hub 草稿操作失败") } }
         val before = failures()
         drafts.attachHubBridge(bridge)
@@ -618,9 +557,9 @@ class HubComposerBridgeTest {
         assertNull(drafts.preview("s1"))
 
         // 前两次读都答出错：第一次变化时再读仍没成，第二次变化时读成
-        client.call("push")
+        transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 1L, full = false))
         awaitMain(10_000L) { failures() >= before + 2 }
-        client.call("push")
+        transport.pushDelta(StateDeltaWire(seq = transport.nextSeq(), baseSeq = 2L, full = false))
         awaitMain(10_000L) { drafts.preview("s1") == "留着的草稿" }
     }
 }

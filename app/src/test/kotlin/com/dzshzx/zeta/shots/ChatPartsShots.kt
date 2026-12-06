@@ -26,7 +26,6 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
@@ -46,6 +45,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
@@ -65,6 +65,7 @@ import com.dzshzx.zeta.ui.chat.UsageButton
 import com.dzshzx.zeta.ui.chat.UsageDialog
 import com.dzshzx.zeta.ui.chat.UserBubble
 import com.dzshzx.zeta.ui.chat.WorkGroup
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -90,8 +91,9 @@ class ChatPartsShots : ShotTest() {
         }
     }
 
-    private fun ConversationHub.fakeQuota(backend: String = Backends.LOCAL) {
-        quota(backend)
+    private fun ZetaRuntime.fakeQuota(backend: String = Backends.LOCAL) {
+        accounts
+            .quota(backend)
             .received(
                 QuotaView(
                     plan = "Max",
@@ -144,7 +146,7 @@ class ChatPartsShots : ShotTest() {
     /** 用户消息（正在编辑的描边、附件）、回答、通知、图片占位、附件标签、打字中。 */
     @Test
     fun items() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("chat-parts-items") {
             Host {
                 UserBubble(
@@ -193,7 +195,7 @@ class ChatPartsShots : ShotTest() {
     /** 长按自己的消息弹出的菜单。 */
     @Test
     fun userMenu() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot(
             "chat-parts-user-menu",
             prepare = {
@@ -209,7 +211,7 @@ class ChatPartsShots : ShotTest() {
     /** 折叠着的工作组：摘要下面露出前三处文件改动，每处收成一行（文件名、改动方式、增删行数），多的提示展开。 */
     @Test
     fun workCollapsed() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("chat-parts-work") {
             Host { WorkGroup(WorkItem("w1", fileSteps)) }
         }
@@ -218,7 +220,7 @@ class ChatPartsShots : ShotTest() {
     /** 同上，点了第一处的文件名：它的对比展开，别的还是一行。 */
     @Test
     fun workCollapsedCardOpen() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("chat-parts-work-open", prepare = { onNodeWithText("hello.sh").performClick() }) {
             Host { WorkGroup(WorkItem("w1", fileSteps)) }
         }
@@ -227,7 +229,7 @@ class ChatPartsShots : ShotTest() {
     /** 同上，点开的是一处长改动：对比只露前几行，卡片末尾是「展开全部」那一行。 */
     @Test
     fun workCollapsedLongCardOpen() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot(
             "chat-parts-work-long-open",
             prepare = { onNodeWithText("build.gradle.kts").performClick() },
@@ -239,7 +241,7 @@ class ChatPartsShots : ShotTest() {
     /** 展开的工作组里点开三步：思考的正文、命令的详情块、改文件的对比，都和标题行同宽（左缘对行首图标，右缘对箭头）。 */
     @Test
     fun workStepsOpen() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot(
             "chat-parts-work-steps-open",
             prepare = {
@@ -270,7 +272,7 @@ class ChatPartsShots : ShotTest() {
     /** 输入栏底栏的控件：权限模式按钮（没指定和五种模式各自的字母、颜色）；思考强度（默认、指定）； 用量按钮：上下文圆环，够用、快满、马上要压缩三档各一个颜色。 */
     @Test
     fun usageChips() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("chat-parts-chips") {
             Host {
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -328,7 +330,7 @@ class ChatPartsShots : ShotTest() {
     /** 点思考强度弹出的档位菜单。 */
     @Test
     fun effortMenu() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot(
             "chat-parts-effort-menu",
             prepare = {
@@ -346,20 +348,22 @@ class ChatPartsShots : ShotTest() {
     /** 用量弹窗：订阅额度、上下文、本对话累计、各轮。 */
     @Test
     fun usageDialog() {
-        val hub = Fixtures.readyHub(app)
-        hub.fakeQuota()
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.fakeQuota()
         shoot("chat-parts-usage") {
-            Host {
-                UsageDialog(
-                    visible = true,
-                    usage = usage,
-                    skippedHistory = 2,
-                    canCompact = true,
-                    onCompact = {},
-                    onDismissRequest = {},
-                    modelLabel = { "Opus 5.5" },
-                    quota = { QuotaDialogSection(hub, Backends.LOCAL, visible = true) },
-                )
+            ProvideAppModules(runtime) {
+                Host {
+                    UsageDialog(
+                        visible = true,
+                        usage = usage,
+                        skippedHistory = 2,
+                        canCompact = true,
+                        onCompact = {},
+                        onDismissRequest = {},
+                        modelLabel = { "Opus 5.5" },
+                        quota = { QuotaDialogSection(Backends.LOCAL, visible = true) },
+                    )
+                }
             }
         }
     }
@@ -367,7 +371,7 @@ class ChatPartsShots : ShotTest() {
     /** 用量弹窗（隐式缓存无 cacheWrite）：隐藏缓存写入、展示缓存率、单轮无缓存读不带率、0-token 轮次隐藏明细行。 */
     @Test
     fun usageDialogNoCacheWrite() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val implicitCacheUsage =
             ChatUsage(
                 contextTokens = 49_320,
@@ -402,15 +406,17 @@ class ChatPartsShots : ShotTest() {
     /** 引用文件夹：JVM 上没有 root，列不出子目录：只报打不开（不再说怎么共享），按钮是不能点的「引用」。 */
     @Test
     fun attachFolder() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         // 列目录在后台线程上跑，等它的结果落到界面上
         shoot(
             "chat-parts-attach-folder",
             prepare = { waitForText(Strings.composerBrowseFailed()) },
         ) {
-            Host {
-                val state = remember { PathAttach().apply { openFolder() } }
-                AttachPathDialogs(state, hub, hub.current, onAttach = {})
+            ProvideAppModules(runtime) {
+                Host {
+                    val state = remember { PathAttach().apply { openFolder() } }
+                    AttachPathDialogs(state, runtime.conversations.current, onAttach = {})
+                }
             }
         }
     }
@@ -418,16 +424,18 @@ class ChatPartsShots : ShotTest() {
     /** 引用 Linux 路径：输入后去查，JVM 上进不了 Linux 环境，显示查不了。 */
     @Test
     fun attachPath() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "chat-parts-attach-path",
             prepare = {
                 onNode(hasSetTextAction()).performTextInput("/workspace/claude/zeta/docs")
             },
         ) {
-            Host {
-                val state = remember { PathAttach().apply { openPath() } }
-                AttachPathDialogs(state, hub, hub.current, onAttach = {})
+            ProvideAppModules(runtime) {
+                Host {
+                    val state = remember { PathAttach().apply { openPath() } }
+                    AttachPathDialogs(state, runtime.conversations.current, onAttach = {})
+                }
             }
         }
     }

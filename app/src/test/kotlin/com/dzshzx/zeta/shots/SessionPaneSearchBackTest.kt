@@ -23,7 +23,7 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
 import com.dzshzx.zeta.ui.pane.SessionPane
 import kotlin.math.abs
@@ -50,12 +50,12 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
 
     @Test
     fun backClearsSearchBeforeDismissingPane() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         var dismissed = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+                ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { dismissed += 1 }
                     SessionPane(
                         width = 320.dp,
@@ -94,14 +94,14 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
 
     @Test
     fun searchBackDoesNotStealWhenOverlayPageOpenOrHidden() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         var revealed by mutableStateOf(true)
         var backEnabled by mutableStateOf(true)
         var outerBack = 0
         compose.mainClock.autoAdvance = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+                ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { outerBack += 1 }
                     SessionPane(
                         width = 320.dp,
@@ -143,8 +143,8 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
 
     @Test
     fun selectionAndReorderBackRespectBackHandlerEnabled() {
-        val hub = Fixtures.readyHub(app)
-        hub.sessionList.setSort(SessionSort.Manual)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.sessionList.setSort(SessionSort.Manual)
         val twoSessions =
             sessions +
                 SessionSummary(
@@ -162,7 +162,7 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
         compose.mainClock.autoAdvance = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+                ProvideAppModules(runtime) {
                     BackHandler(enabled = true) { outerBack += 1 }
                     Scaffold {
                         SessionPane(
@@ -235,11 +235,11 @@ class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
             )
 
     private fun setSessionPaneContent(items: List<SessionSummary>) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+                ProvideAppModules(runtime) {
                     SessionPane(
                         width = 320.dp,
                         sessions = items,

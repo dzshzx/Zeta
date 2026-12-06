@@ -20,6 +20,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -48,7 +49,7 @@ class AgyScheduleNotifyTest : ShotTest() {
 
     @Test
     fun notifyTriggerShowsHighRiskWarningForAgyAllowAllInSafeMode() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         NotifyRuleStore.update(app) {
             listOf(
                 NotifyRule(
@@ -74,13 +75,14 @@ class AgyScheduleNotifyTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                NotifyTriggerScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    NotifyTriggerScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText("agy 默认模式开全部放行").performClick()
@@ -99,7 +101,7 @@ class AgyScheduleNotifyTest : ShotTest() {
 
     @Test
     fun notifyTriggerHidesRiskWarningForAgySafeModeWithoutAllowAll() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         NotifyRuleStore.update(app) {
             listOf(
                 NotifyRule(
@@ -115,13 +117,14 @@ class AgyScheduleNotifyTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                NotifyTriggerScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    NotifyTriggerScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText("agy 计划模式关全部放行").performClick()
@@ -138,7 +141,7 @@ class AgyScheduleNotifyTest : ShotTest() {
 
     @Test
     fun scheduleEditorShowsAgyAllowAllToggleAndHidesItForClaude() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         ScheduleStore.update(app) {
             listOf(
                 ScheduledTask(
@@ -161,13 +164,14 @@ class AgyScheduleNotifyTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ScheduleScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ScheduleScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText("agy 巡检").performClick()
@@ -183,7 +187,7 @@ class AgyScheduleNotifyTest : ShotTest() {
     /** 打开通知触发页时，权限提示行在首帧就在位，后续刷新不会把规则列表往下顶。 */
     @Test
     fun notifyTriggerPermissionBannerDoesNotShiftListAfterFirstFrame() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         NotifyRuleStore.update(app) {
             listOf(
                 NotifyRule(
@@ -196,13 +200,14 @@ class AgyScheduleNotifyTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                NotifyTriggerScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    NotifyTriggerScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText(Strings.notifyListenerMissing()).assertExists()
@@ -223,7 +228,7 @@ class AgyScheduleNotifyTest : ShotTest() {
     /** 打开定时任务页时，精确闹钟权限提示行在首帧就在位，后续刷新不会把任务列表往下顶。 */
     @Test
     fun schedulePermissionBannerDoesNotShiftListAfterFirstFrame() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         ScheduleStore.update(app) {
             listOf(
                 ScheduledTask(
@@ -235,13 +240,14 @@ class AgyScheduleNotifyTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ScheduleScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ScheduleScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText(Strings.settingsScheduleExactAlarmMissing()).assertExists()
@@ -262,10 +268,12 @@ class AgyScheduleNotifyTest : ShotTest() {
     /** 打开权限健康页时，在后台线程异步加载本地权限快照，加载完成后不再显示「检查中」。 */
     @Test
     fun permissionHealthScreenLoadsSnapshotAsynchronously() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    PermissionHealthScreen(onBack = {}, onOpenLinux = {})
+                }
             }
         }
         awaitMain(5_000L) {

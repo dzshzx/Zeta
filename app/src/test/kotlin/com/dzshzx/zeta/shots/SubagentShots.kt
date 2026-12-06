@@ -21,6 +21,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.SubagentOwner
 import com.dzshzx.zeta.ui.chat.SubagentPage
 import com.dzshzx.zeta.ui.chat.SubagentTask
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -231,8 +232,8 @@ class SubagentShots : ShotTest() {
     /** 聊天里发起子代理的那一步：右边是进入的箭头，不在原地展开。 */
     @Test
     fun chatStep() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
             "审查后台任务面板",
             listOf(
                 UserItem("u1", "让子代理看看后台任务面板的排版"),
@@ -260,13 +261,14 @@ class SubagentShots : ShotTest() {
             "subagent-chat-step",
             prepare = { onNodeWithText(Strings.chatStepsDone(2)).performClick() },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 }

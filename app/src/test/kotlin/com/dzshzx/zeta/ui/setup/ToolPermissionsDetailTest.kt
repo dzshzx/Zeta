@@ -1,16 +1,23 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.hub.HubException
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSettings
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,68 +28,83 @@ class ToolPermissionsDetailTest : ShotTest() {
 
     @Test
     fun serverPageLoadFailureCanRetry() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val failServer = AtomicBoolean(true)
-        core.respond = { call ->
-            when {
-                call.method != "config.permissions.read" -> core.defaultReply(call)
-                call.str("server") != SERVER -> SERVERS
-                failServer.get() -> throw ServeError("connection lost")
-                else -> FOCUS
+        val transport =
+            InMemoryHubTransport().onCore("config.permissions.read") { params ->
+                when {
+                    params.str("server") != SERVER -> Json.parseToJsonElement(SERVERS)
+                    failServer.get() -> throw HubException("connection lost")
+                    else -> Json.parseToJsonElement(FOCUS)
+                }
             }
-        }
         val retry = hasContentDescription(Strings.commonRetry())
 
-        shoot(
-            "claude-permissions-server-load-failed",
-            prepare = {
-                tapNode(scrollListTo(SERVER))
-                awaitUi { present(retry) }
-            },
-        ) {
-            ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
-        }
-        assertTrue(present(hasText(Strings.setupToolPermCantRead())))
-        assertTrue(present(hasText("connection lost")))
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            shoot(
+                "claude-permissions-server-load-failed",
+                prepare = {
+                    tapNode(scrollListTo(SERVER))
+                    awaitUi { present(retry) }
+                },
+            ) {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+            assertTrue(present(hasText(Strings.setupToolPermCantRead())))
+            assertTrue(present(hasText("connection lost")))
 
-        failServer.set(false)
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonRetry()))
-        awaitUi { !present(retry) && present(hasText(Strings.setupToolPermWholeServer())) }
+            failServer.set(false)
+            compose.tapNode(compose.onNodeWithContentDescription(Strings.commonRetry()))
+            awaitUi { !present(retry) && present(hasText(Strings.setupToolPermWholeServer())) }
+        }
     }
 
     /** 用户配置里的服务器进页面就去取工具清单；取不到时「工具」一组里是出错行，点重试取到后每个工具一行。 */
     @Test
     fun toolListFailureCanRetry() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val failTools = AtomicBoolean(true)
-        core.respond = { call ->
-            when {
-                call.method == "config.mcp.tools" ->
-                    if (failTools.get()) throw ServeError("connect timed out") else TOOLS
-                call.method != "config.permissions.read" -> core.defaultReply(call)
-                call.str("server") != SERVER -> USER_SERVERS
-                else -> USER_FOCUS
-            }
-        }
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.mcp.tools") {
+                    if (failTools.get()) throw HubException("connect timed out")
+                    else Json.parseToJsonElement(TOOLS)
+                }
+                .onCore("config.permissions.read") { params ->
+                    val raw = if (params.str("server") != SERVER) USER_SERVERS else USER_FOCUS
+                    Json.parseToJsonElement(raw)
+                }
         val retry = hasContentDescription(Strings.commonRetry())
 
-        shoot(
-            "claude-permissions-server-tools-error",
-            prepare = {
-                tapNode(scrollListTo(SERVER))
-                awaitUi { present(retry) }
-            },
-        ) {
-            ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
-        }
-        assertTrue(present(hasText(Strings.setupClaudeToolsError())))
-        assertTrue(present(hasText("connect timed out")))
+        testDeviceHarness(app, transport = transport).use { harness ->
+            harness.settings.env = Fixtures.env
+            shoot(
+                "claude-permissions-server-tools-error",
+                prepare = {
+                    tapNode(scrollListTo(SERVER))
+                    awaitUi { present(retry) }
+                },
+            ) {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+                }
+            }
+            assertTrue(present(hasText(Strings.setupClaudeToolsError())))
+            assertTrue(present(hasText("connect timed out")))
 
-        failTools.set(false)
-        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonRetry()))
-        awaitUi { !present(retry) && present(hasText("create_issue")) }
+            failTools.set(false)
+            compose.tapNode(compose.onNodeWithContentDescription(Strings.commonRetry()))
+            awaitUi { !present(retry) && present(hasText("create_issue")) }
+        }
     }
 
     private companion object {

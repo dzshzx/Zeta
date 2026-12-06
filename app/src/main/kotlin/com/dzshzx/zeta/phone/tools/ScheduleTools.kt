@@ -2,9 +2,9 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.Application
 import android.content.Context
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessOption
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.claude.McpNames
@@ -576,7 +576,9 @@ internal object ScheduleTools : PhoneToolGroup {
             ScheduleStore.find(context, id)
                 ?: return toolFailure("没有 id 为 $id 的定时任务，用 list_scheduled_tasks 看看现有的")
         val app = context.applicationContext as Application
-        val reason = onMain { ConversationHub.get(app).scheduleRunner.start(task, manual = true) }
+        val reason = onMain {
+            ZetaRuntime.get(app).platform.scheduleRunner.start(task, manual = true)
+        }
         if (reason != null) return toolFailure("「${task.name}」这次没有运行：$reason")
         return toolText(
             "已在后台开始运行「${task.name}」，定时不受影响。结果不会回到这个对话里：跑完照任务的设置发通知" +

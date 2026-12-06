@@ -1,10 +1,11 @@
 package com.dzshzx.zeta.core.claude
 
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
@@ -93,14 +94,14 @@ data class AgySettingsSaveDraft(
 )
 
 /** 经 `"core"` 透传 `config.agy.settings.read` 读取主机 [backend] 的 Antigravity 高级设置。阻塞，别在主线程上调用。 */
-fun ConversationHub.readAgySettings(backend: String): AgySettings =
+fun HubBridge.readAgySettings(backend: String): AgySettings =
     AgyConfigCore.of(this, backend).settings()
 
 /**
  * 经 `"core"` 透传 `config.agy.settings.update` 以完整结构化草稿保存主机 [backend] 的 Antigravity 高级设置。阻塞，
  * 别在主线程上调用。
  */
-fun ConversationHub.saveAgySettings(backend: String, draft: AgySettingsSaveDraft): AgySettings =
+fun HubBridge.saveAgySettings(backend: String, draft: AgySettingsSaveDraft): AgySettings =
     AgyConfigCore.of(this, backend).saveSettings(draft)
 
 data class AgyPlugin(
@@ -159,8 +160,13 @@ class AgyConfigCore(
     call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
     companion object {
-        fun of(hub: ConversationHub, backend: String) = AgyConfigCore { method, params, timeoutMs ->
-            hub.callCore(backend, method, params, timeoutMs)
+        fun of(transport: HubTransport, backend: String) =
+            AgyConfigCore { method, params, timeoutMs ->
+                transport.callCore(backend, method, params, timeoutMs)
+            }
+
+        fun of(bridge: HubBridge, backend: String) = AgyConfigCore { method, params, timeoutMs ->
+            bridge.callCore(backend, method, params, timeoutMs)
         }
     }
 

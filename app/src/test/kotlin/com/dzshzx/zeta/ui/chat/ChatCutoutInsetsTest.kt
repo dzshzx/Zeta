@@ -8,13 +8,14 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.awaitCore
-import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -37,27 +38,34 @@ class ChatCutoutInsetsTest : ShotTest() {
 
     @Test
     fun topBarListAndInputRespectHorizontalDisplayCutout() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val conversation = hub.current
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"横屏安全区消息"},""" +
-                """{"kind":"answer","id":"a1","text":"这是回答内容，用来验证消息列表也避开了左侧屏幕挖孔。"}]}""",
-        )
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true) {
+            put("title", "挖孔测试对话")
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u1","text":"横屏安全区消息"},""" +
+                        """{"kind":"answer","id":"a1","text":"这是回答内容，用来验证消息列表也避开了左侧屏幕挖孔。"}]""",
+                ),
+            )
+        }
         awaitCore { conversation.items.size == 2 }
-        conversation.core { it.copy(title = "挖孔测试对话") }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()

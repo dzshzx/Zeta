@@ -19,6 +19,7 @@ import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.shots.awaitImages
 import com.dzshzx.zeta.shots.testPicture
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import org.junit.Test
 
@@ -26,7 +27,7 @@ import org.junit.Test
 class ImageGalleryTest : ShotTest() {
     @Test
     fun growingGroupKeepsCurrentPage() {
-        Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val img1 =
             InlineImage(
                 "g:1",
@@ -53,8 +54,10 @@ class ImageGalleryTest : ShotTest() {
             )
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                AnswerBlock(item, remember { StreamingMarkdownStateCache() })
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    AnswerBlock(item, remember { StreamingMarkdownStateCache() })
+                }
             }
         }
         compose.awaitImages()

@@ -23,15 +23,22 @@ import com.dzshzx.zeta.core.AttachPathCore
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.HelperResult
 import com.dzshzx.zeta.core.PathProblemKind
 import com.dzshzx.zeta.core.PathResolution
+import com.dzshzx.zeta.core.PlatformCoordinator
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.ShareCheckResult
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -82,14 +89,9 @@ class PathAttach {
  * 路径可见性检查、共享目录映射与 `media_rw` 自愈在 [AttachPathCore]，这里只负责对话框交互与文案映射。
  */
 @Composable
-fun AttachPathDialogs(
-    state: PathAttach,
-    hub: ConversationHub,
-    conversation: Conversation,
-    onAttach: (String) -> Unit,
-) {
-    FolderAttachDialog(state.folder, state.opens, hub, conversation, onAttach, state::dismiss)
-    PathAttachDialog(state.path, state.opens, hub, conversation, onAttach, state::dismiss)
+fun AttachPathDialogs(state: PathAttach, conversation: Conversation, onAttach: (String) -> Unit) {
+    FolderAttachDialog(state.folder, state.opens, conversation, onAttach, state::dismiss)
+    PathAttachDialog(state.path, state.opens, conversation, onAttach, state::dismiss)
 }
 
 /** 进程能不能停下来重启：这一轮没在跑、没有等确认、没有后台任务。重启后下次发送用 --resume 接上，对话内容不变。 */
@@ -168,11 +170,14 @@ private class AndroidFolderBrowser(start: String) {
 private fun FolderAttachDialog(
     visible: Boolean,
     opens: Int,
-    hub: ConversationHub,
     conversation: Conversation,
     onAttach: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     val browser = remember(opens) { AndroidFolderBrowser("/sdcard") }
     val pickTree = rememberFolderTreePicker { path ->
@@ -202,13 +207,16 @@ private fun FolderAttachDialog(
                             browser.navigate(typed)
                         } else {
                             confirmFolder(
-                                resolution,
-                                browser,
-                                hub,
-                                conversation,
-                                scope,
-                                onAttach,
-                                onDismiss,
+                                resolution = resolution,
+                                browser = browser,
+                                settings = settings,
+                                deviceSettings = deviceSettings,
+                                bridge = bridge,
+                                platform = platform,
+                                conversation = conversation,
+                                scope = scope,
+                                onAttach = onAttach,
+                                onDismiss = onDismiss,
                             )
                         }
                     },
@@ -216,7 +224,15 @@ private fun FolderAttachDialog(
             )
         },
     ) {
-        FolderDialogContent(browser, resolution, idle, hub, conversation) {
+        FolderDialogContent(
+            browser = browser,
+            resolution = resolution,
+            idle = idle,
+            settings = settings,
+            deviceSettings = deviceSettings,
+            bridge = bridge,
+            conversation = conversation,
+        ) {
             pickTree(browser.path)
         }
     }
@@ -247,7 +263,10 @@ private fun folderConfirmAllowed(
 private fun confirmFolder(
     resolution: UiResolution,
     browser: AndroidFolderBrowser,
-    hub: ConversationHub,
+    settings: Settings,
+    deviceSettings: DeviceSettingsStore,
+    bridge: HubBridge?,
+    platform: PlatformCoordinator,
     conversation: Conversation,
     scope: CoroutineScope,
     onAttach: (String) -> Unit,
@@ -261,14 +280,25 @@ private fun confirmFolder(
         is UiResolution.NeedsRestart -> {
             browser.working = true
             scope.launch {
-                browser.error = restartAndAttach(hub, conversation, resolution, onAttach, onDismiss)
+                browser.error =
+                    restartAndAttach(platform, conversation, resolution, onAttach, onDismiss)
                 browser.working = false
             }
         }
         is UiResolution.NeedsShare -> {
             browser.working = true
             scope.launch {
-                shareAndAttach(resolution.name, browser, hub, conversation, onAttach, onDismiss)
+                shareAndAttach(
+                    name = resolution.name,
+                    browser = browser,
+                    settings = settings,
+                    deviceSettings = deviceSettings,
+                    bridge = bridge,
+                    platform = platform,
+                    conversation = conversation,
+                    onAttach = onAttach,
+                    onDismiss = onDismiss,
+                )
             }
         }
         else -> Unit
@@ -279,26 +309,37 @@ private fun confirmFolder(
 private suspend fun shareAndAttach(
     name: String,
     browser: AndroidFolderBrowser,
-    hub: ConversationHub,
+    settings: Settings,
+    deviceSettings: DeviceSettingsStore,
+    bridge: HubBridge?,
+    platform: PlatformCoordinator,
     conversation: Conversation,
     onAttach: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val failure =
         withContext(Dispatchers.IO) {
-            AttachPathCore.shareAndCheck(hub, browser.path, name).toErrorMessage()
-        } ?: renewCore(hub, conversation, end = conversation.isProcessAlive)
+            AttachPathCore.shareAndCheck(settings, browser.path, name).toErrorMessage()
+        } ?: renewCore(platform, conversation, end = conversation.isProcessAlive)
     browser.working = false
     if (failure != null) {
         browser.error = failure
         browser.resolution =
             withContext(Dispatchers.IO) {
-                AttachPathCore.resolveFolder(hub, conversation, browser.path).toUi()
+                AttachPathCore.resolveFolder(
+                        settings,
+                        deviceSettings,
+                        bridge,
+                        conversation,
+                        browser.path,
+                    )
+                    .toUi()
             }
         return
     }
-    AttachedPaths.linuxPathFor(browser.path, hub.settings.sharedFolders, hub.settings.env?.rootfs)
-        ?.let { onAttach(AttachedPaths.reference(it, folder = true)) }
+    AttachedPaths.linuxPathFor(browser.path, settings.sharedFolders, settings.env?.rootfs)?.let {
+        onAttach(AttachedPaths.reference(it, folder = true))
+    }
     onDismiss()
 }
 
@@ -308,7 +349,9 @@ private fun FolderDialogContent(
     browser: AndroidFolderBrowser,
     resolution: UiResolution,
     idle: Boolean,
-    hub: ConversationHub,
+    settings: Settings,
+    deviceSettings: DeviceSettingsStore,
+    bridge: HubBridge?,
     conversation: Conversation,
     onPickTree: () -> Unit,
 ) {
@@ -317,7 +360,10 @@ private fun FolderDialogContent(
         browser.resolution = UiResolution.Checking
         val path = browser.path
         val resolving =
-            async(Dispatchers.IO) { AttachPathCore.resolveFolder(hub, conversation, path).toUi() }
+            async(Dispatchers.IO) {
+                AttachPathCore.resolveFolder(settings, deviceSettings, bridge, conversation, path)
+                    .toUi()
+            }
         val found = withContext(Dispatchers.IO) { SharedFolders.subfolders(path) }
         browser.entries = found.orEmpty()
         browser.browseError = if (found == null) Strings.composerBrowseFailed() else null
@@ -383,24 +429,24 @@ private fun needsShareText(path: String, idle: Boolean, running: Boolean): Strin
     }
 
 private suspend fun renewCore(
-    hub: ConversationHub,
+    platform: PlatformCoordinator,
     conversation: Conversation,
     end: Boolean,
 ): String? {
-    val result = AttachPathCore.renewCore(hub, conversation, end, Strings.composerNotRun())
+    val result = AttachPathCore.renewCore(platform, conversation, end, Strings.composerNotRun())
     val failed = result as? HelperResult.Failed ?: return null
     return Strings.composerRenewFailed(failed.reason)
 }
 
 /** 引用要重启才看得到的 [target]：先结束进程、换核心（[renewCore]），成了再引用并关掉对话框；没成返回原因，对话框留着。 */
 private suspend fun restartAndAttach(
-    hub: ConversationHub,
+    platform: PlatformCoordinator,
     conversation: Conversation,
     target: UiResolution.NeedsRestart,
     onAttach: (String) -> Unit,
     onDismiss: () -> Unit,
 ): String? {
-    renewCore(hub, conversation, end = true)?.let {
+    renewCore(platform, conversation, end = true)?.let {
         return it
     }
     onAttach(AttachedPaths.reference(target.linuxPath, target.folder))
@@ -413,16 +459,19 @@ private suspend fun restartAndAttach(
 private fun PathAttachDialog(
     visible: Boolean,
     opens: Int,
-    hub: ConversationHub,
     conversation: Conversation,
     onAttach: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    val platform = LocalPlatform.current
     var input by remember(opens) { mutableStateOf("") }
     var resolution by remember(opens) { mutableStateOf<UiResolution?>(null) }
     var working by remember(opens) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val home = hub.home(conversation.backend)
+    val home = deviceSettings.home(conversation.backend)
     val remote = conversation.backend != Backends.LOCAL
     LaunchedEffect(visible, input) {
         if (!visible) return@LaunchedEffect
@@ -432,7 +481,15 @@ private fun PathAttachDialog(
         resolution = UiResolution.Checking
         resolution =
             withContext(Dispatchers.IO) {
-                AttachPathCore.resolvePath(hub, conversation, input, home).toUi()
+                AttachPathCore.resolvePath(
+                        settings,
+                        deviceSettings,
+                        bridge,
+                        conversation,
+                        input,
+                        home,
+                    )
+                    .toUi()
             }
     }
     val current = resolution
@@ -440,7 +497,8 @@ private fun PathAttachDialog(
     ConfirmDialog(
         show = visible,
         title =
-            if (remote) Strings.composerAttachPathOnTitle(hub.backendName(conversation.backend))
+            if (remote)
+                Strings.composerAttachPathOnTitle(deviceSettings.backendName(conversation.backend))
             else Strings.composerAttachLinuxPathTitle(),
         summary = pathDialogSummary(remote),
         confirmText =
@@ -450,7 +508,15 @@ private fun PathAttachDialog(
             !working &&
                 (current is UiResolution.Ready || (current is UiResolution.NeedsRestart && idle)),
         onConfirm = {
-            confirmPath(current, hub, conversation, scope, { working = it }, onAttach, onDismiss) {
+            confirmPath(
+                current,
+                platform,
+                conversation,
+                scope,
+                { working = it },
+                onAttach,
+                onDismiss,
+            ) {
                 resolution = UiResolution.Problem(it)
             }
         },
@@ -467,7 +533,7 @@ private fun pathDialogSummary(remote: Boolean): String =
 
 private fun confirmPath(
     current: UiResolution?,
-    hub: ConversationHub,
+    platform: PlatformCoordinator,
     conversation: Conversation,
     scope: CoroutineScope,
     setWorking: (Boolean) -> Unit,
@@ -483,7 +549,8 @@ private fun confirmPath(
         is UiResolution.NeedsRestart -> {
             setWorking(true)
             scope.launch {
-                restartAndAttach(hub, conversation, current, onAttach, onDismiss)?.let(onFailed)
+                restartAndAttach(platform, conversation, current, onAttach, onDismiss)
+                    ?.let(onFailed)
                 setWorking(false)
             }
         }

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.tasks
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmMessage
@@ -10,6 +11,7 @@ import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.components.StatusTone
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -22,6 +24,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class SwarmBoardHelpersTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    @After
+    fun tearDown() {
+        ZetaRuntime.ifCreated()?.host?.shutdown()
+        ZetaRuntime.setForTest(null)
+    }
 
     @Test
     fun channelFilterAndRecipientsFormatCorrectly() {
@@ -68,8 +76,8 @@ class SwarmBoardHelpersTest {
 
     @Test
     fun swarmWorkingCountCountsTowardConversationBackgroundTasks() {
-        val hub = Fixtures.readyHub(app)
-        val conv = Conversation(hub, "/workspace/demo", "s1", "Swarm")
+        val runtime = Fixtures.readyRuntime(app)
+        val conv = Conversation(runtime.conversations, "/workspace/demo", "s1", "Swarm")
         conv.core {
             it.copy(
                 swarm =

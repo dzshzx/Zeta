@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmChannel
 import com.dzshzx.zeta.core.conv.SwarmMessage
@@ -18,6 +17,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -137,15 +137,16 @@ class SwarmBoardSaveStateTest : ShotTest() {
 
     @Test
     fun openedMemberDetailSurvivesRecreation() {
-        val hub = Fixtures.readyHub(app)
-        FakeCore().install(hub)
+        val runtime = Fixtures.readyRuntime(app)
         val board = sampleBoard()
-        compose.runOnUiThread { hub.current.mirrorSwarmBoard(board) }
-        val key = hub.current.key
+        compose.runOnUiThread { runtime.conversations.current.mirrorSwarmBoard(board) }
+        val key = runtime.conversations.current.key
         val tester = StateRestorationTester(compose)
         tester.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                SwarmBoardScreen(hub = hub, conversationKey = key, onBack = {})
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    SwarmBoardScreen(conversationKey = key, onBack = {})
+                }
             }
         }
         compose.waitForIdle()

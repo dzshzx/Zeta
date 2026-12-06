@@ -28,11 +28,14 @@ import com.dzshzx.zeta.core.BackgroundRunHandle
 import com.dzshzx.zeta.core.BackgroundRunObserver
 import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -60,7 +63,8 @@ import kotlinx.coroutines.launch
  * 主界面正开着的对话；回答显示在面板上。上推把手或点「在 Zeta 中继续」打开 Zeta 接着这个对话。 切走（按主屏、锁屏）就收起；在后台的对话照样跑完，Zeta 照常提醒。
  */
 class AssistantActivity : ComponentActivity() {
-    private lateinit var hub: ConversationHub
+    private lateinit var conversations: ConversationStore
+    private lateinit var deviceSettings: DeviceSettingsStore
     private lateinit var chat: AssistantChat
     private var panelVisible by mutableStateOf(true)
     private var closing = false
@@ -71,10 +75,18 @@ class AssistantActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
-        hub = ConversationHub.get(application)
-        hub.onUiStarted()
+        val runtime = ZetaRuntime.get(application)
+        conversations = runtime.conversations
+        deviceSettings = runtime.deviceSettings
+        runtime.host.onUiStarted()
         showing = true
-        chat = AssistantChat(hub, captureFrom(intent))
+        chat =
+            AssistantChat(
+                settings = runtime.settings,
+                deviceSettings = runtime.deviceSettings,
+                conversations = runtime.conversations,
+                capture = captureFrom(intent),
+            )
         // ASSIST 带着问题来的（快捷方式之类，SearchManager.QUERY）：先填进输入框，由用户确认再发
         if (savedInstanceState == null && intent?.action == Intent.ACTION_ASSIST) {
             intent
@@ -87,8 +99,8 @@ class AssistantActivity : ComponentActivity() {
         val corner = cornerRadius(RoundedCorner.POSITION_TOP_LEFT)
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
-            SystemBarsFollowTheme(hub.darkTheme)
-            ZetaTheme(darkTheme = hub.darkTheme) {
+            SystemBarsFollowTheme(deviceSettings.darkTheme)
+            ZetaTheme(darkTheme = deviceSettings.darkTheme) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AssistantScreen(
                         screen = chat.screenChip,
@@ -183,7 +195,7 @@ class AssistantActivity : ComponentActivity() {
                 val shot = chat.capture?.screenshot?.takeIf { chat.includeScreen }
                 val text = chat.draft.text.toString().trim().ifEmpty { null }
                 if (shot != null || text != null)
-                    hub.offerIntake(
+                    conversations.offerIntake(
                         Intake(IntakeSource.Screenshot, text = text, images = listOfNotNull(shot)),
                     )
                 Intent(this, MainActivity::class.java)
@@ -231,10 +243,15 @@ class AssistantActivity : ComponentActivity() {
 
 /** 浮窗这一次的状态和发送：带上的屏幕、草稿、发出去以后的那个对话。只在主线程上用。 */
 @Stable
-internal class AssistantChat(private val hub: ConversationHub, val capture: AssistCapture?) {
+internal class AssistantChat(
+    private val settings: Settings,
+    private val deviceSettings: DeviceSettingsStore,
+    private val conversations: ConversationStore,
+    val capture: AssistCapture?,
+) {
     val harness: String =
         Harnesses.normalize(
-            hub.settings.assistantHarness ?: hub.defaultHarness(Backends.LOCAL),
+            settings.assistantHarness ?: deviceSettings.defaultHarness(Backends.LOCAL),
         )
     val inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(harness))
     val draft = TextFieldState()
@@ -322,7 +339,7 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
             it.send(question)
             return
         }
-        if (hub.settings.env == null) {
+        if (settings.env == null) {
             problem = Strings.assistantNoEnv()
             return
         }
@@ -334,8 +351,8 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
             val block = capture?.let { ScreenDigest.contextBlock(it.apps, shot != null) }
             val started =
                 Conversation(
-                    hub,
-                    hub.defaultCwd(Backends.LOCAL),
+                    conversations,
+                    deviceSettings.defaultCwd(Backends.LOCAL),
                     sessionId = null,
                     title = "",
                     harness = harness,
@@ -345,8 +362,8 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
                     backend = started.backend,
                     cwd = started.cwd,
                     harness = started.harness,
-                    model = hub.settings.assistantModel.orEmpty(),
-                    effort = hub.settings.assistantEffort.orEmpty(),
+                    model = settings.assistantModel.orEmpty(),
+                    effort = settings.assistantEffort.orEmpty(),
                     hint = HINT,
                     text = ScreenDigest.message(question, block),
                     images =
@@ -355,10 +372,10 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
                         },
                 )
             var sendError: String? = null
-            // 统一经 ConversationHub.runInBackground 停放、开启实时订阅并刷新保活；
+            // 统一经 ConversationStore.runInBackground 停放、开启实时订阅并刷新保活；
             // 设置 › 能力 › 数字助理 里单独定的模型和思考强度随打开请求带上（没定时跟随默认）
             val handle =
-                hub.runInBackground(
+                conversations.runInBackground(
                     BackgroundRunRequest(
                         conversation = started,
                         spec = spec,

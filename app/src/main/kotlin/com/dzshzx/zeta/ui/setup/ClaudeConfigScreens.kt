@@ -45,11 +45,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
@@ -92,10 +94,27 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 /** 主机 [backend] 上 Claude Code 自己的配置（~/.claude）的读写口子（经那台的核心），设置里各主机页面下的几页都用它。 */
 @Composable
 internal fun rememberConfigClient(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
-): ClaudeConfigCore = remember(hub, backend, harness) { ClaudeConfigCore.of(hub, backend, harness) }
+): ClaudeConfigCore {
+    val bridge = LocalHubBridge.current
+    return remember(bridge, backend, harness) {
+        bridge?.let { ClaudeConfigCore.of(it, backend, harness) }
+            ?: ClaudeConfigCore(Harnesses.normalize(harness)) { _, _, _ ->
+                throw ServeError(Strings.coreNotConnected())
+            }
+    }
+}
+
+/** 主机 [backend] 上 Antigravity 专有配置（plugins / hooks / sidecars）的读写口子。 */
+@Composable
+internal fun rememberAgyConfigClient(backend: String): AgyConfigCore {
+    val bridge = LocalHubBridge.current
+    return remember(bridge, backend) {
+        bridge?.let { AgyConfigCore.of(it, backend) }
+            ?: AgyConfigCore { _, _, _ -> throw ServeError(Strings.coreNotConnected()) }
+    }
+}
 
 /** 在后台线程跑一个阻塞的配置操作，回到主线程交结果。 */
 internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> Unit) {

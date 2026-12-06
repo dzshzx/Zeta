@@ -7,7 +7,6 @@ import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -15,22 +14,23 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.core.app.ActivityOptionsCompat
 import com.dzshzx.zeta.core.CameraPhotos
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
-import com.dzshzx.zeta.core.Uploads
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.hub.ComposerHubBridge
-import com.dzshzx.zeta.core.hub.FakeComposerBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.offerIntake
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.File
-import java.io.InputStream
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,25 +43,23 @@ import org.robolectric.shadows.ShadowDialog
  * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。借截图测试的 Robolectric 环境，不出图。
  */
 class ComposerPhotosTest : ShotTest() {
-    /** 记下复制进主机、从主机删掉的中枢桥接；别的照 [FakeComposerBridge]。 */
-    private class RecordingBridge(inner: FakeComposerBridge) : ComposerHubBridge by inner {
+    /** 记下经中枢 `composer.upload` / `composer.remove_upload` 上传与删除的文件路径。 */
+    private class UploadRecorder {
         val uploaded = LinkedBlockingQueue<String>()
         val removed = LinkedBlockingQueue<String>()
 
-        override fun uploadFile(
-            backend: String,
-            name: String,
-            limit: Long,
-            open: () -> InputStream?,
-        ): Uploads.Copied {
-            open()?.use { it.readBytes() } ?: return Uploads.Copied(null)
-            val path = "/home/zeta/.cache/zeta-dev/files/${uploaded.size}/$name"
-            uploaded.put(path)
-            return Uploads.Copied(path)
-        }
-
-        override fun removeUpload(backend: String, path: String) {
-            removed.put(path)
+        fun install(transport: InMemoryHubTransport): UploadRecorder = apply {
+            transport
+                .onCall("composer.upload") { params ->
+                    val name = params.str("name").orEmpty()
+                    val path = "/home/zeta/.cache/zeta-dev/files/${uploaded.size}/$name"
+                    uploaded.put(path)
+                    buildJsonObject { put("path", path) }
+                }
+                .onCall("composer.remove_upload") { params ->
+                    removed.put(params.str("path").orEmpty())
+                    InMemoryHubTransport.OK_REPLY
+                }
         }
     }
 
@@ -81,18 +79,22 @@ class ComposerPhotosTest : ShotTest() {
 
     private val camera = Camera()
 
-    private fun show(hub: ConversationHub): RecordingBridge {
-        val bridge = RecordingBridge(FakeComposerBridge(hub.drafts))
-        hub.attachComposerBridge(bridge)
+    private fun show(): Pair<ZetaRuntime, UploadRecorder> {
+        val recorder = UploadRecorder()
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .also(InMemoryDraftServer()::install)
+                .also(recorder::install)
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         val owner =
             object : ActivityResultRegistryOwner {
                 override val activityResultRegistry: ActivityResultRegistry = camera
             }
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
+            ProvideAppModules(runtime, LocalActivityResultRegistryOwner provides owner) {
                 ZetaTheme(windowBackdrop = false) {
                     ChatScreen(
-                        hub = hub,
                         onOpenPane = {},
                         onOpenSettings = {},
                         onOpenInstall = {},
@@ -101,7 +103,7 @@ class ComposerPhotosTest : ShotTest() {
                 }
             }
         }
-        return bridge
+        return runtime to recorder
     }
 
     private fun png(): ByteArray {
@@ -143,19 +145,18 @@ class ComposerPhotosTest : ShotTest() {
         (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher.onBackPressed()
     }
 
-    private fun removeAndExpect(bridge: RecordingBridge, path: String) {
+    private fun removeAndExpect(recorder: UploadRecorder, path: String) {
         compose.onNodeWithContentDescription(Strings.composerRemove()).performClick()
-        assertEquals(path, bridge.removed.poll(10, TimeUnit.SECONDS))
+        assertEquals(path, recorder.removed.poll(10, TimeUnit.SECONDS))
         compose.onAllNodesWithContentDescription(Strings.composerRemove()).assertCountEquals(0)
     }
 
     @Test
     fun sharedImageOpensInViewerAndStaysUntilRemoved() {
-        val hub = Fixtures.readyHub(app)
-        val bridge = show(hub)
+        val (runtime, recorder) = show()
         val file = File(app.filesDir, NAME).apply { writeBytes(png()) }
         compose.runOnUiThread {
-            hub.offerIntake(
+            runtime.conversations.offerIntake(
                 Intake(IntakeSource.Share, uris = listOf(Uri.fromFile(file).toString())),
             )
         }
@@ -168,15 +169,14 @@ class ComposerPhotosTest : ShotTest() {
         awaitMain(10_000) { !viewerOpen() }
         assertEquals("返回后缩略图还在输入栏", 1, thumbnails(shown))
 
-        val path = bridge.uploaded.poll(10, TimeUnit.SECONDS)!!
-        removeAndExpect(bridge, path)
+        val path = recorder.uploaded.poll(10, TimeUnit.SECONDS)!!
+        removeAndExpect(recorder, path)
         assertEquals(0, thumbnails(shown))
     }
 
     @Test
     fun cancelledPhotoLeavesNothingAndTakenPhotoIsAttached() {
-        val hub = Fixtures.readyHub(app)
-        val bridge = show(hub)
+        val (_, recorder) = show()
         val photos = File(app.cacheDir, CameraPhotos.DIR)
         val taken = Regex("""IMG_\d{8}_\d{6}\.jpg""")
 
@@ -189,7 +189,7 @@ class ComposerPhotosTest : ShotTest() {
         compose.waitForIdle()
         assertFalse("取消的照片文件删掉了", File(photos, target.lastPathSegment!!).exists())
         compose.onAllNodesWithContentDescription(Strings.composerRemove()).assertCountEquals(0)
-        assertTrue(bridge.uploaded.isEmpty())
+        assertTrue(recorder.uploaded.isEmpty())
 
         // 拍成：相机写进交给它的地址，照片的缩略图进了输入栏、复制进了主机
         compose.onNodeWithContentDescription(Strings.composerAttach()).performClick()
@@ -198,10 +198,10 @@ class ComposerPhotosTest : ShotTest() {
         app.contentResolver.openOutputStream(photo)!!.use { it.write(png()) }
         compose.runOnUiThread { camera.dispatchResult(shot, true) }
         awaitMain(10_000) { thumbnails(taken) == 1 }
-        val path = bridge.uploaded.poll(10, TimeUnit.SECONDS)!!
+        val path = recorder.uploaded.poll(10, TimeUnit.SECONDS)!!
         assertEquals(photo.lastPathSegment, path.substringAfterLast('/'))
 
-        removeAndExpect(bridge, path)
+        removeAndExpect(recorder, path)
         assertEquals(0, thumbnails(taken))
     }
 

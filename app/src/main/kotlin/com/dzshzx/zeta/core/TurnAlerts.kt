@@ -1,10 +1,12 @@
 package com.dzshzx.zeta.core
 
+import android.app.Application
 import android.os.SystemClock
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
@@ -43,11 +45,16 @@ interface TurnEvents {
  */
 class TurnAlerts
 internal constructor(
-    private val hub: ConversationHub,
+    private val app: Application,
+    private val settings: Settings,
+    private val conversationsProvider: () -> ConversationStore,
+    private val isEnvironmentWorking: () -> Boolean,
+    private val phoneHostProvider: () -> PhoneHost,
+    private val bridgeProvider: () -> HubBridge?,
     private val coordinator: FocusCoordinator = FocusCoordinator(),
 ) : TurnEvents {
-    private val app
-        get() = hub.context
+    private val conversations: ConversationStore
+        get() = conversationsProvider()
 
     private val main = MainHandler()
 
@@ -87,15 +94,16 @@ internal constructor(
      * - Zeta 的聊天页正显示着这个对话、它又没有后台屏幕时不显示（聊天页上已经看得到进度，照 Eta）。 只读可观察的状态，由 [focusState] 缓存。
      */
     private fun pickFocus(): OverlayFocus? {
-        fun visible(c: Conversation) = !(hub.isWatching(c) && c.phoneTools?.agentDisplay == null)
+        fun visible(c: Conversation) =
+            !(conversations.isWatching(c) && c.phoneTools?.agentDisplay == null)
         linger
             ?.focus
             ?.takeIf { !it.conversation.busy && visible(it.conversation) }
             ?.let {
                 return it
             }
-        val conversations =
-            hub.liveConversations.mapNotNull { c ->
+        val items =
+            conversations.liveConversations.mapNotNull { c ->
                 val phone = c.phoneTools ?: return@mapNotNull null
                 val focus = c.overlay ?: return@mapNotNull null
                 val eligible =
@@ -103,8 +111,9 @@ internal constructor(
                         visible(c)
                 if (eligible) FocusCandidate(focus, phone.engagedAt) else null
             }
-        val clients = hub.bridgeFoci.filter { it.shown }.map { FocusCandidate(it, it.usedAt) }
-        return choose(conversations + clients)
+        val clients =
+            phoneHostProvider().bridgeFoci.filter { it.shown }.map { FocusCandidate(it, it.usedAt) }
+        return choose(items + clients)
     }
 
     /** [focus] 正停留在“已完成”时的那一句，否则为 null。 */
@@ -166,7 +175,7 @@ internal constructor(
 
     /** 用户看着的、后台运行起的对话不发通知（后台运行的由 ScheduleRunner 提醒）。 */
     private fun quiet(conversation: Conversation) =
-        hub.isWatching(conversation) || conversation.unattended != null
+        conversations.isWatching(conversation) || conversation.unattended != null
 
     /** 采一份当前快照交给 [FocusCoordinator] 归约，并把结果渲染到 [AgentService] 与 [Notifier]。 */
     internal fun sync() {
@@ -185,9 +194,14 @@ internal constructor(
     private fun fetchToolDetailSync(fetch: ToolDetailFetch): Boolean {
         var inSync = true
         var fetchedSync = false
-        hub.toolDetail(fetch.toolName, fetch.input) { detail ->
-            if (!coordinator.onToolDetail(fetch.requestId, detail)) return@toolDetail
-            if (inSync) fetchedSync = true else sync()
+        val bridge = bridgeProvider()
+        if (bridge == null) {
+            if (coordinator.onToolDetail(fetch.requestId, null)) fetchedSync = true
+        } else {
+            bridge.toolDetail(fetch.toolName, fetch.input) { detail ->
+                if (!coordinator.onToolDetail(fetch.requestId, detail)) return@toolDetail
+                if (inSync) fetchedSync = true else sync()
+            }
         }
         inSync = false
         return fetchedSync
@@ -198,9 +212,9 @@ internal constructor(
         val capsuleKey =
             if (capsuleVisible) (overlayFocus as? ConversationFocus)?.conversation?.openKey
             else null
-        val watchingKey = if (hub.foreground) hub.current.openKey else null
-        val conversations =
-            hub.liveConversations.map { conv ->
+        val watchingKey = if (conversations.foreground) conversations.current.openKey else null
+        val statuses =
+            conversations.liveConversations.map { conv ->
                 ConversationStatus(
                     key = conv.openKey,
                     title = conv.title,
@@ -215,11 +229,12 @@ internal constructor(
                     agentDisplayApp = conv.phoneSession?.agentDisplayApp,
                 )
             }
+        val phoneHost = phoneHostProvider()
         return FocusSnapshot(
-            conversations = conversations,
-            environmentWorking = hub.environment.working,
-            externalClientConnected = hub.phoneHost.externalClientConnected,
-            phoneCallRunning = hub.phoneHost.phoneCallRunning(),
+            conversations = statuses,
+            environmentWorking = isEnvironmentWorking(),
+            externalClientConnected = phoneHost.externalClientConnected,
+            phoneCallRunning = phoneHost.phoneCallRunning(),
             capsuleVisible = capsuleVisible,
             capsuleConversationKey = capsuleKey,
             watchingKey = watchingKey,
@@ -256,7 +271,7 @@ internal constructor(
      * 回答后请求没了，[pendingChanged] 随即刷新通知；已经处理掉的不再回答，顺手刷新掉过时的焦点。
      */
     internal fun reply(key: String, requestId: String, index: Int) {
-        val conversation = hub.findConversation(key)
+        val conversation = conversations.findConversation(key)
         val pending = conversation?.pending
         if (conversation == null || pending == null) {
             sync()
@@ -287,15 +302,15 @@ internal constructor(
         usedPhone: Boolean,
         stopped: Boolean,
     ): Boolean {
-        val others = hub.liveConversations.filter { it !== conversation }
+        val others = conversations.liveConversations.filter { it !== conversation }
         // 后台运行上报了没有变化：跑完不提醒，卡片也不弹
         val show =
             conversation.unattended?.quiet != true &&
                 ResultCardPolicy.shows(
                     usedPhone = usedPhone,
                     stopped = stopped,
-                    zetaForeground = hub.foreground,
-                    locked = ScreenLock.hides(hub.settings.phoneDisplay),
+                    zetaForeground = conversations.foreground,
+                    locked = ScreenLock.hides(settings.phoneDisplay),
                     overlayReady = AccessibilityGuard.connected,
                     phoneInUse = others.any { it.busy && it.phoneTools?.engagedThisTurn == true },
                 )
@@ -306,9 +321,9 @@ internal constructor(
 
     /** 显示着的结果卡片还留不留（见 [ResultCardPolicy.keeps]）。只读可观察的状态，悬浮层据此收起；[locked] 是锁屏或息屏。 */
     internal fun keepsResultCard(card: TurnResult, locked: Boolean): Boolean {
-        val others = hub.liveConversations.filter { it !== card.conversation }
+        val others = conversations.liveConversations.filter { it !== card.conversation }
         return ResultCardPolicy.keeps(
-            zetaForeground = hub.foreground,
+            zetaForeground = conversations.foreground,
             locked = locked,
             newTurn = card.conversation.busy || others.any { it.busy && it !in card.busyBefore },
             phoneInUse = others.any { it.busy && it.phoneTools?.engagedThisTurn == true },
@@ -327,8 +342,8 @@ internal constructor(
     /** 开了“回答自动朗读”时，正显示着的对话这一轮以回答收尾就念出来（出错、停在工具步骤上的不念）。 定时任务起的对话不念：用户多半不在跟前。 */
     private fun autoRead(conversation: Conversation) {
         if (
-            !hub.settings.autoReadAnswers ||
-                conversation !== hub.current ||
+            !settings.autoReadAnswers ||
+                conversation !== conversations.current ||
                 conversation.unattended != null
         )
             return

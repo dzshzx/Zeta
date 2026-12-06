@@ -23,7 +23,7 @@ import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ClaudeAccount
 import com.dzshzx.zeta.core.ClaudeRelay
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.SetupState
@@ -32,6 +32,10 @@ import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
 import com.dzshzx.zeta.ui.chat.severityColor
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -60,17 +64,17 @@ private class EntryAccount(val loggedIn: Boolean, val email: String?, val relay:
 /** 主机 [backend] 上登录着的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun entryAccount(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     ready: Boolean,
 ): EntryAccount? {
+    val accounts = LocalAccounts.current
     if (backend == Backends.LOCAL) {
-        hub.environment.account(harness)?.let {
+        LocalPlatform.current.environment.account(harness)?.let {
             return EntryAccount(it.loggedIn, it.email, it.relay)
         }
     }
-    val service = hub.accounts(backend, harness)
+    val service = accounts.accounts(backend, harness)
     LaunchedEffect(backend, harness, ready) {
         if (ready && service.state == null) service.refresh()
     }
@@ -96,24 +100,37 @@ private fun entrySummary(problem: String?, account: EntryAccount?): String =
 /** 各台设备页上的入口：那台上当前的账号，和最要紧的一个额度窗口。 */
 @Composable
 internal fun AccountsEntry(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
     onOpen: () -> Unit,
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val accounts = LocalAccounts.current
+    val platform = LocalPlatform.current
     val ready =
         if (backend == Backends.LOCAL)
-            hub.environment.setup == SetupState.Ready && hub.settings.env != null
-        else hub.usable(backend)
-    val account = entryAccount(hub, backend, harness, ready)
-    val quota = hub.quota(backend, harness)
+            platform.environment.setup == SetupState.Ready && settings.env != null
+        else deviceSettings.usable(backend)
+    val account = entryAccount(backend, harness, ready)
+    val quota = accounts.quota(backend, harness)
     LaunchedEffect(backend, harness, ready) { if (ready) quota.watch() }
     if (ready) KeepQuotaCurrent(quota)
     val headline = quota.view?.headline
     // 摘要只放账号，最要紧的额度窗口用了多少放右侧（按紧张程度上色）；是哪个窗口点进去看，摘要才不折行
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
-        summary = entrySummary(unusableReason(hub, backend, ready), account),
+        summary =
+            entrySummary(
+                unusableReason(
+                    deviceSettings,
+                    backend,
+                    ready,
+                    platform.environment.setup,
+                    settings.env?.user,
+                ),
+                account,
+            ),
         startAction = { SettingsIcon(MiuixSymbolIcons.ContactsBook, enabled = ready) },
         endActions = {
             // 在用中转时没有订阅额度，也不显示上一个账号留下的数
@@ -141,13 +158,14 @@ internal fun AccountsEntry(
  */
 @Composable
 internal fun AccountsScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val service = hub.accounts(backend, harness)
-    val quota = hub.quota(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val accounts = LocalAccounts.current
+    val service = accounts.accounts(backend, harness)
+    val quota = accounts.quota(backend, harness)
     var adding by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<ClaudeAccount?>(null) }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
@@ -164,7 +182,7 @@ internal fun AccountsScreen(
         MiuixPage(
             title =
                 if (backend == Backends.LOCAL) Strings.settingsAccountsTitle()
-                else Strings.settingsAccountsTitleOnDevice(hub.backendName(backend)),
+                else Strings.settingsAccountsTitleOnDevice(deviceSettings.backendName(backend)),
             onBack = onBack,
             actions = {
                 if (quota.unavailableNote == null && quota.view != null)
@@ -249,7 +267,6 @@ internal fun AccountsScreen(
         }
         SlideInPage(adding) {
             LoginScreen(
-                hub = hub,
                 backend = backend,
                 harness = harness,
                 onBack = { adding = false },
@@ -515,9 +532,17 @@ private fun RelaysGroup(
  * 设备用不了时入口上写的原因，和设备页上的说法一样：手机本机是 Linux 环境的状态（[linuxState]，如「无 root」；本机 [ready] 为 false 时 Debian
  * 没就绪或没有环境，不会是用户名），远程主机是 [hostProblem]（如「已断开」）。
  */
-internal fun unusableReason(hub: ConversationHub, backend: String, ready: Boolean): String? =
+internal fun unusableReason(
+    deviceSettings: DeviceSettingsStore,
+    backend: String,
+    ready: Boolean,
+    setup: SetupState? = null,
+    linuxUser: String? = null,
+): String? =
     when {
         ready -> null
-        backend == Backends.LOCAL -> linuxState(hub).text
-        else -> hostProblem(hub, backend)?.text
+        backend == Backends.LOCAL ->
+            if (setup != null) linuxState(setup, linuxUser).text
+            else hostProblem(deviceSettings, backend)?.text
+        else -> hostProblem(deviceSettings, backend, setup, linuxUser)?.text
     }

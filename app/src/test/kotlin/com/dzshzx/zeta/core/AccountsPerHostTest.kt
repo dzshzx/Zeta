@@ -19,29 +19,34 @@ class AccountsPerHostTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val remote = Fixtures.workstation.id
 
-    private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
+    private fun store(): AccountsStore {
+        val deviceSettings =
+            DeviceSettingsStore(settings = Settings.of(app), isLocalDebianReady = { true }).also {
+                it.updateRemoteHosts(listOf(Fixtures.workstation))
+            }
+        return AccountsStore(deviceSettings = deviceSettings, bridgeProvider = { null })
+    }
 
     @Test
     fun eachHostKeepsItsOwnQuota() {
-        val hub = hub()
-        assertSame(hub.quota(remote), hub.quota(remote))
-        assertNotSame(hub.quota(Backends.LOCAL), hub.quota(remote))
-        assertNotSame(hub.accounts(Backends.LOCAL), hub.accounts(remote))
-        hub.quota(Backends.LOCAL).received(QuotaView(plan = "Max"))
-        hub.quota(remote).received(QuotaView(plan = "Team"))
-        assertEquals("Max", hub.quota(Backends.LOCAL).view?.plan)
-        assertEquals("Team", hub.quota(remote).view?.plan)
+        val accounts = store()
+        assertSame(accounts.quota(remote), accounts.quota(remote))
+        assertNotSame(accounts.quota(Backends.LOCAL), accounts.quota(remote))
+        assertNotSame(accounts.accounts(Backends.LOCAL), accounts.accounts(remote))
+        accounts.quota(Backends.LOCAL).received(QuotaView(plan = "Max"))
+        accounts.quota(remote).received(QuotaView(plan = "Team"))
+        assertEquals("Max", accounts.quota(Backends.LOCAL).view?.plan)
+        assertEquals("Team", accounts.quota(remote).view?.plan)
         // 不在本地存盘：重开应用后内存里没有额度，等中枢推送
-        val reopened = hub()
+        val reopened = store()
         assertNull(reopened.quota(Backends.LOCAL).view)
         assertNull(reopened.quota(remote).view)
         // 一台换了账号，只清它的
-        hub.quota(remote).forget()
-        assertNull(hub.quota(remote).view)
-        assertEquals("Max", hub.quota(Backends.LOCAL).view?.plan)
+        accounts.quota(remote).forget()
+        assertNull(accounts.quota(remote).view)
+        assertEquals("Max", accounts.quota(Backends.LOCAL).view?.plan)
         // 中枢说不显示额度：内存里的也清掉
-        hub.quota(Backends.LOCAL).received(null)
-        assertNull(hub.quota(Backends.LOCAL).view)
+        accounts.quota(Backends.LOCAL).received(null)
+        assertNull(accounts.quota(Backends.LOCAL).view)
     }
 }

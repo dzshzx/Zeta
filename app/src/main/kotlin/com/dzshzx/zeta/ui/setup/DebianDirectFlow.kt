@@ -6,10 +6,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.PassphraseDialog
@@ -27,7 +30,6 @@ internal class DebianFallbackPrompt(
 
 /** 统一编排「加主机从 ~/.ssh/config 选」与「已有主机转直连」的探测、信任确认与口令输入流程。 */
 internal class DebianDirectFlow(
-    private val hub: ConversationHub,
     private val scope: CoroutineScope,
     private val allowDebianFallback: Boolean,
     private val onReady: (DebianDirectMigration.Outcome.Ready) -> Unit,
@@ -179,32 +181,38 @@ internal class DebianDirectFlow(
  */
 internal val LocalDebianDirectProbe =
     staticCompositionLocalOf<
-        (ConversationHub, String, String?, Map<String, String>) -> DebianDirectMigration.Outcome,
+        (
+            PlatformCoordinator,
+            SshBridge,
+            String,
+            String?,
+            Map<String, String>,
+        ) -> DebianDirectMigration.Outcome,
     > {
-        { hub, target, accept, secrets ->
-            DebianDirectMigration.probe(hub, target, accept, secrets)
+        { platform, ssh, target, accept, secrets ->
+            DebianDirectMigration.probe(platform, ssh, target, accept, secrets)
         }
     }
 
 @Composable
 internal fun rememberDebianDirectFlow(
-    hub: ConversationHub,
     scope: CoroutineScope,
     allowDebianFallback: Boolean,
     onReady: (DebianDirectMigration.Outcome.Ready) -> Unit,
     onFallbackDebian: ((String) -> Unit)? = null,
     onNotice: (title: String, message: String) -> Unit,
 ): DebianDirectFlow {
+    val platform = LocalPlatform.current
+    val ssh = LocalSsh.current
     val probe = LocalDebianDirectProbe.current
-    return remember(hub, allowDebianFallback) {
+    return remember(platform, ssh, allowDebianFallback) {
         DebianDirectFlow(
-            hub = hub,
             scope = scope,
             allowDebianFallback = allowDebianFallback,
             onReady = onReady,
             onFallbackDebian = onFallbackDebian,
             onNotice = onNotice,
-            probe = { target, accept, secrets -> probe(hub, target, accept, secrets) },
+            probe = { target, accept, secrets -> probe(platform, ssh, target, accept, secrets) },
         )
     }
 }

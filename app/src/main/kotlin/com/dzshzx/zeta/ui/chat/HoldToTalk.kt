@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import kotlinx.coroutines.flow.StateFlow
 
 /*
@@ -89,8 +89,8 @@ class HoldToTalk(val input: TalkInput, private val toast: ToastSink) {
 @Composable
 fun rememberHoldToTalk(): HoldToTalk? {
     val input = rememberSpeechTalk() ?: return null
-    val hub = LocalHub.current
-    val voice = remember(input) { HoldToTalk(input, hub::toast) }
+    val platform = LocalPlatform.current
+    val voice = remember(input, platform) { HoldToTalk(input, platform::toast) }
     DisposableEffect(voice) { onDispose { voice.cancel() } }
     return voice
 }

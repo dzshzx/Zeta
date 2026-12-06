@@ -21,7 +21,8 @@ import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.isWide
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalPrompts
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -148,8 +149,9 @@ class PromptsUi(
 
 @Composable
 fun rememberPromptsUi(input: TextFieldState): PromptsUi {
-    val hub = LocalHub.current
-    return remember(input) { PromptsUi(hub.prompts, hub::toast, input) }
+    val prompts = LocalPrompts.current
+    val platform = LocalPlatform.current
+    return remember(input, prompts, platform) { PromptsUi(prompts, platform::toast, input) }
 }
 
 /** 把常用指令放进输入框：空着就整个换上；有字就插在光标处，替换选中的字，光标停在插入内容的后面。 */

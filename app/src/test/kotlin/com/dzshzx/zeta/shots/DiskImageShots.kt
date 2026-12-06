@@ -4,6 +4,7 @@ import com.dzshzx.zeta.core.DiskImageOp
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.core.InstallStep
 import com.dzshzx.zeta.shots.Fixtures.force
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.setup.DiskImageScreen
 import com.dzshzx.zeta.ui.setup.EnvInstallScreen
 import org.junit.Test
@@ -44,55 +45,59 @@ class DiskImageShots : ShotTest() {
     /** 还没查到状态（这里没有 root，一直查不到）：状态一行写「正在读取…」。 */
     @Test
     fun reading() {
-        val hub = Fixtures.readyHub(app)
-        shoot("disk-image-reading") { DiskImageScreen(hub = hub, onBack = {}) }
+        val runtime = Fixtures.readyRuntime(app)
+        shoot("disk-image-reading") { ProvideAppModules(runtime) { DiskImageScreen(onBack = {}) } }
     }
 
     /** 页面每次打开都会重新查一遍（没有 root，查出来是空的），查完再把状态摆上去。 */
     @Test
     fun copying() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "disk-image-copy",
-            prepare = { hub.environment.image.force("status", status(copying)) },
+            prepare = { runtime.platform.environment.image.force("status", status(copying)) },
         ) {
-            DiskImageScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { DiskImageScreen(onBack = {}) }
         }
     }
 
     @Test
     fun measuring() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val measuring = op("measure", null, stepSeconds = 48)
         shoot(
             "disk-image-measure",
-            prepare = { hub.environment.image.force("status", status(measuring)) },
+            prepare = { runtime.platform.environment.image.force("status", status(measuring)) },
         ) {
-            DiskImageScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { DiskImageScreen(onBack = {}) }
         }
     }
 
     /** 还是普通目录、没在转：状态和「转为镜像」一行，为什么要转、转的时候会怎样都在组下说明里。 */
     @Test
     fun convertIdle() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "disk-image-convert",
-            prepare = { hub.environment.image.force("status", status(copying).copy(op = null)) },
+            prepare = {
+                runtime.platform.environment.image.force("status", status(copying).copy(op = null))
+            },
         ) {
-            DiskImageScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { DiskImageScreen(onBack = {}) }
         }
     }
 
     @Test
     fun installing() {
-        val hub = Fixtures.readyHub(app)
-        val installer = hub.environment.installer
+        val runtime = Fixtures.readyRuntime(app)
+        val installer = runtime.platform.environment.installer
         installer.force("running", true)
         installer.force("step", InstallStep.Image)
         installer.force("done", InstallStep.entries.takeWhile { it != InstallStep.Image }.toSet())
         installer.force("imageOp", copying)
         installer.force("progress", copying.fraction)
-        shoot("disk-image-install") { EnvInstallScreen(hub = hub, onBack = {}, onOpenLogin = {}) }
+        shoot("disk-image-install") {
+            ProvideAppModules(runtime) { EnvInstallScreen(onBack = {}, onOpenLogin = {}) }
+        }
     }
 }

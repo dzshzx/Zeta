@@ -17,7 +17,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.EnvHealth
@@ -35,6 +34,10 @@ import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.optionalName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -71,15 +74,16 @@ private enum class LinuxEdit {
 /** Linux 环境的管理页：用哪个环境、安装、体检与修复、Claude Code 的版本和账号。 */
 @Composable
 internal fun LinuxScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenInstall: () -> Unit,
     onOpenLogin: (String) -> Unit,
     onOpenSsh: () -> Unit,
     onOpenImage: () -> Unit,
 ) {
-    val env = hub.settings.env
-    val ready = hub.environment.setup == SetupState.Ready && env != null
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
+    val env = settings.env
+    val ready = environment.setup == SetupState.Ready && env != null
     var editing by remember { mutableStateOf<LinuxEdit?>(null) }
     var lastEditing by remember { mutableStateOf(LinuxEdit.Rootfs) }
     var draft by remember { mutableStateOf("") }
@@ -90,10 +94,10 @@ internal fun LinuxScreen(
     var lastRemoving by remember { mutableStateOf("go") }
     removing?.let { lastRemoving = it }
     var filesPage by rememberSaveable { mutableStateOf<LinuxFilesPage?>(null) }
-    val own = hub.environment.ownStatus
-    val maintenance = hub.environment.maintenance
-    val current = env?.rootfs ?: hub.environment.rootfsHint
-    LaunchedEffect(ready, env?.rootfs) { if (ready) loadMissingStatus(hub.environment) }
+    val own = environment.ownStatus
+    val maintenance = environment.maintenance
+    val current = env?.rootfs ?: environment.rootfsHint
+    LaunchedEffect(ready, env?.rootfs) { if (ready) loadMissingStatus(environment) }
     val edit: (LinuxEdit, String) -> Unit = { kind, value ->
         draft = value
         lastEditing = kind
@@ -113,8 +117,8 @@ internal fun LinuxScreen(
                 onConfirm = {
                     val value = draft.trim()
                     when (editing) {
-                        LinuxEdit.Rootfs -> hub.environment.redetect(value)
-                        LinuxEdit.Cwd -> hub.environment.setDefaultCwd(value)
+                        LinuxEdit.Rootfs -> environment.redetect(value)
+                        LinuxEdit.Cwd -> environment.setDefaultCwd(value)
                         null -> Unit
                     }
                     editing = null
@@ -128,7 +132,7 @@ internal fun LinuxScreen(
                 confirmText = Strings.setupUninstall(),
                 destructive = true,
                 onConfirm = {
-                    removing?.let(hub.environment::removeOptional)
+                    removing?.let(environment::removeOptional)
                     removing = null
                 },
                 onDismissRequest = { removing = null },
@@ -139,7 +143,7 @@ internal fun LinuxScreen(
                 summary = Strings.setupLogoutSummary(Harnesses.cliName(lastLogout)),
                 confirmText = Strings.setupLogoutConfirm(),
                 onConfirm = {
-                    confirmLogout?.let(hub.environment::logout)
+                    confirmLogout?.let(environment::logout)
                     confirmLogout = null
                 },
                 onDismissRequest = { confirmLogout = null },
@@ -147,18 +151,19 @@ internal fun LinuxScreen(
         },
     ) {
         // Zeta 经 root 进入这个 Debian 环境，以其中的普通用户（运行用户）身份运行 Claude Code
-        item(key = "env") { EnvGroup(hub, env, current, onEdit = edit) }
+        item(key = "env") { EnvGroup(env, current, onEdit = edit) }
 
         if (own?.complete != true) {
             // 装在 LinuxEnv.OWN_BASE，不在任何应用的数据目录里，卸载 Zeta 或别的应用都不会把它删掉
             item(key = "install") {
-                InstallGroup(hub.environment.installer.running, own, onOpenInstall)
+                InstallGroup(environment.installer.running, own, onOpenInstall)
             }
         }
 
         if (ready) {
             readyItems(
-                hub = hub,
+                environment = environment,
+                ownRootfs = env.rootfs == LinuxEnv.OWN_ROOTFS,
                 maintenanceRunning = maintenance?.running == true,
                 onRemove = { removing = it },
                 onOpenFiles = { filesPage = it },
@@ -171,11 +176,11 @@ internal fun LinuxScreen(
 
         if (maintenance != null) {
             item(key = "maintenance") {
-                MaintenanceGroup(maintenance, onDismiss = hub.environment::dismissMaintenance)
+                MaintenanceGroup(maintenance, onDismiss = environment::dismissMaintenance)
             }
         }
     }
-    LinuxFilesPages(hub, page = filesPage.takeIf { ready }, onClose = { filesPage = null })
+    LinuxFilesPages(page = filesPage.takeIf { ready }, onClose = { filesPage = null })
 }
 
 /** 环境可用后，体检结果和 SSH 状态还没有的先查一次。 */
@@ -249,24 +254,25 @@ private fun InstallGroup(running: Boolean, own: EnvStatus?, onOpenInstall: () ->
 /** 「环境」一组：状态、位置、路径、运行用户、默认工作目录、重新检测。 */
 @Composable
 private fun EnvGroup(
-    hub: ConversationHub,
     env: LinuxEnvConfig?,
     current: String,
     onEdit: (LinuxEdit, String) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupEnvGroup(), footer = Strings.setupEnvFooter()) {
         item {
-            ValueRow(Strings.setupStatus(), setupStateText(hub.environment.setup))
+            ValueRow(Strings.setupStatus(), setupStateText(environment.setup))
         }
         item {
             val choose: (String) -> Unit = { target ->
-                if (target != env?.rootfs) hub.environment.redetect(target)
+                if (target != env?.rootfs) environment.redetect(target)
             }
             DropdownPreference(
                 title = Strings.setupLocation(),
                 value = locationName(current),
                 // 有对话正在进行时不能切换
-                enabled = hub.environment.canSwitchEnvironment,
+                enabled = environment.canSwitchEnvironment,
                 entries =
                     listOf(
                         MenuEntry(
@@ -293,7 +299,7 @@ private fun EnvGroup(
                 ValueRow(Strings.setupRunUser(), "${env.user} (${env.uid})")
             }
             item {
-                val localCwd = hub.defaultCwd(Backends.LOCAL)
+                val localCwd = deviceSettings.defaultCwd(Backends.LOCAL)
                 BasicComponent(
                     title = Strings.setupDefaultCwd(),
                     summary = localCwd,
@@ -305,7 +311,7 @@ private fun EnvGroup(
             BasicComponent(
                 title = Strings.setupRedetect(),
                 summary = Strings.setupRedetectSummary(),
-                onClick = { hub.environment.redetect(current) },
+                onClick = { environment.redetect(current) },
             )
         }
     }
@@ -313,7 +319,8 @@ private fun EnvGroup(
 
 /** 环境可用时才有的几组：体检、可选工具、文件与远程访问、Claude Code。 */
 private fun LazyListScope.readyItems(
-    hub: ConversationHub,
+    environment: EnvController,
+    ownRootfs: Boolean,
     maintenanceRunning: Boolean,
     onRemove: (String) -> Unit,
     onOpenFiles: (LinuxFilesPage) -> Unit,
@@ -322,8 +329,8 @@ private fun LazyListScope.readyItems(
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
-    val health = hub.environment.health
-    item(key = "health") { HealthGroup(hub, health, maintenanceRunning) }
+    val health = environment.health
+    item(key = "health") { HealthGroup(health, maintenanceRunning) }
     // 基础环境里已经有 git、ripgrep 这些常用工具，这里是按需再装的。环境里原来就有的（不是 Zeta 装的）只显示版本。
     // Go 顺带配好 ~/go/bin；Python 是 uv 管理的最新版，带 pip；Node.js 的全局包装在 ~/.npm-global；
     // APK 分析包括 jadx、apktool、smali/baksmali，环境里没有 Java 时一并装上 OpenJDK。
@@ -345,7 +352,7 @@ private fun LazyListScope.readyItems(
                             pitch = pitch,
                             health = health,
                             enabled = !maintenanceRunning && health != null,
-                            onInstall = { hub.environment.installOptional(name) },
+                            onInstall = { environment.installOptional(name) },
                             onRemove = { onRemove(name) },
                         )
                     }
@@ -354,37 +361,35 @@ private fun LazyListScope.readyItems(
     }
     item(key = "files") {
         FilesGroup(
-            ssh = hub.environment.ssh,
+            ssh = environment.ssh,
             // 磁盘镜像只管 Zeta 自带的环境
-            image =
-                hub.environment.image.status.takeIf {
-                    hub.settings.env?.rootfs == LinuxEnv.OWN_ROOTFS
-                },
+            image = environment.image.status.takeIf { ownRootfs },
             onOpenFiles = onOpenFiles,
             onOpenSsh = onOpenSsh,
             onOpenImage = onOpenImage,
         )
     }
     item(key = "claude") {
-        ClaudeGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
+        ClaudeGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
     item(key = "agy") {
-        AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
+        AgyGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
     item(key = "codex") {
-        CodexGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
+        CodexGroup(health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
 }
 
 /** 「体检」一组：检查环境的结果和修复。 */
 @Composable
-private fun HealthGroup(hub: ConversationHub, health: EnvHealth?, maintenanceRunning: Boolean) {
+private fun HealthGroup(health: EnvHealth?, maintenanceRunning: Boolean) {
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupHealth()) {
         item {
             BasicComponent(
                 title = Strings.setupCheckEnv(),
-                summary = healthSummary(hub.environment.healthChecking, health),
-                onClick = hub.environment::checkHealth,
+                summary = healthSummary(environment.healthChecking, health),
+                onClick = environment::checkHealth,
             )
         }
         item {
@@ -392,7 +397,7 @@ private fun HealthGroup(hub: ConversationHub, health: EnvHealth?, maintenanceRun
                 title = Strings.setupRepair(),
                 summary = Strings.setupRepairSummary(),
                 enabled = !maintenanceRunning,
-                onClick = hub.environment::repairEnvironment,
+                onClick = environment::repairEnvironment,
             )
         }
     }
@@ -471,22 +476,22 @@ private fun sshSummary(ssh: SshStatus?): String =
 /** 「Claude Code」一组：版本、更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 private fun ClaudeGroup(
-    hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
+    val environment = LocalPlatform.current.environment
     val harness = Harnesses.CLAUDE
     CliEnvGroup(
         title = Harnesses.cliName(harness),
         version = health?.claude,
         missing = health != null && health.claude.isBlank(),
-        account = hub.environment.account(harness),
+        account = environment.account(harness),
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning,
-        onInstall = hub.environment::installClaude,
-        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateClaude()) },
+        onInstall = environment::installClaude,
+        onUpdate = { environment.updateCli(harness, Strings.coreMaintainUpdateClaude()) },
         onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )
@@ -514,12 +519,13 @@ internal fun MaintenanceGroup(maintenance: EnvController.Maintenance, onDismiss:
 /** 安装向导：列出每一步的状态，失败了可以原地重试（接着没做完的那一步）。 */
 @Composable
 internal fun EnvInstallScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenLogin: (String) -> Unit,
 ) {
-    val installer = hub.environment.installer
-    val own = hub.environment.ownStatus
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
+    val installer = environment.installer
+    val own = environment.ownStatus
     var userName by rememberSaveable { mutableStateOf("zeta") }
     var cli by rememberSaveable { mutableStateOf(InstallCli.Claude) }
     var editingName by remember { mutableStateOf(false) }
@@ -576,14 +582,13 @@ internal fun EnvInstallScreen(
         if (
             complete &&
                 !installer.running &&
-                hub.settings.env?.rootfs == LinuxEnv.OWN_ROOTFS &&
+                settings.env?.rootfs == LinuxEnv.OWN_ROOTFS &&
                 cli == InstallCli.Both
         ) {
-            item(key = "both-login") { InstallBothLoginGroup(hub = hub, onOpenLogin = onOpenLogin) }
+            item(key = "both-login") { InstallBothLoginGroup(onOpenLogin = onOpenLogin) }
         }
         item(key = "actions") {
             InstallActions(
-                hub = hub,
                 cli = cli,
                 complete = complete,
                 startEnabled = nameValid || existingUser != null,
@@ -664,13 +669,14 @@ internal fun pendingLoginHarnesses(
 
 /** 同时安装两种工具完成后，在底部按钮上方列出两者的账号状态与快捷登录入口。 */
 @Composable
-private fun InstallBothLoginGroup(hub: ConversationHub, onOpenLogin: (String) -> Unit) {
+private fun InstallBothLoginGroup(onOpenLogin: (String) -> Unit) {
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupAccount()) {
         for (harness in InstallCli.Both.harnesses()) {
             item(key = harness) {
                 ArrowPreference(
                     title = Strings.chatSignIn(Harnesses.shortTitle(harness)),
-                    summary = cliAccountSummary(hub.environment.account(harness)),
+                    summary = cliAccountSummary(environment.account(harness)),
                     onClick = { onOpenLogin(harness) },
                 )
             }
@@ -681,7 +687,6 @@ private fun InstallBothLoginGroup(hub: ConversationHub, onOpenLogin: (String) ->
 /** 安装页底部的按钮：安装中是取消；装完是切换环境或登录，再加完成；其余是开始或继续安装。 */
 @Composable
 private fun InstallActions(
-    hub: ConversationHub,
     cli: InstallCli,
     complete: Boolean,
     startEnabled: Boolean,
@@ -689,9 +694,11 @@ private fun InstallActions(
     onOpenLogin: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val installer = hub.environment.installer
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
+    val installer = environment.installer
     val nextHarness =
-        pendingLoginHarnesses(cli) { hub.environment.account(it)?.loggedIn == true }.firstOrNull()
+        pendingLoginHarnesses(cli) { environment.account(it)?.loggedIn == true }.firstOrNull()
     val modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
     when {
         installer.running ->
@@ -702,13 +709,13 @@ private fun InstallActions(
         complete -> {
             val next =
                 when {
-                    hub.settings.env?.rootfs != LinuxEnv.OWN_ROOTFS ->
+                    settings.env?.rootfs != LinuxEnv.OWN_ROOTFS ->
                         ButtonBarAction(
                             Strings.setupSwitchToEnv(),
-                            enabled = hub.environment.canSwitchEnvironment,
+                            enabled = environment.canSwitchEnvironment,
                             role = ButtonRole.Primary,
                         ) {
-                            hub.environment.redetect(LinuxEnv.OWN_ROOTFS)
+                            environment.redetect(LinuxEnv.OWN_ROOTFS)
                         }
                     nextHarness != null ->
                         ButtonBarAction(
@@ -732,7 +739,7 @@ private fun InstallActions(
         else ->
             ButtonBar(
                 ButtonBarAction(
-                    if (installer.error != null || hub.environment.ownStatus?.base == true)
+                    if (installer.error != null || environment.ownStatus?.base == true)
                         Strings.setupContinueInstall()
                     else Strings.setupStartInstall(),
                     enabled = startEnabled,
@@ -747,16 +754,17 @@ private fun InstallActions(
 /** 主机 [backend] 上登录账号：打开授权页，把页面给的授权码或回调网址贴回来。登录命令由那台的核心跑（[com.dzshzx.zeta.core.LoginFlow]）。 */
 @Composable
 internal fun LoginScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
     val context = LocalContext.current
+    val deviceSettings = LocalDeviceSettings.current
+    val accounts = LocalAccounts.current
     val desc = Harnesses.desc(harness)
-    val flow = hub.accounts(backend, harness).login
+    val flow = accounts.accounts(backend, harness).login
     val state = flow.state
-    val account = loginAccount(hub, backend, harness)
+    val account = loginAccount(backend, harness)
     var code by remember { mutableStateOf("") }
     val leave = {
         flow.cancel()
@@ -765,7 +773,7 @@ internal fun LoginScreen(
     // 远程设备的名字放在「当前状态」上：标题再加设备名就放不下了
     val statusTitle =
         if (backend == Backends.LOCAL) Strings.setupLoginStatus()
-        else Strings.setupLoginStatusOn(hub.backendName(backend))
+        else Strings.setupLoginStatusOn(deviceSettings.backendName(backend))
     MiuixPage(
         title = Strings.chatSignIn(desc.short),
         onBack = leave,
@@ -827,16 +835,16 @@ internal fun LoginScreen(
 /** 登录页顶部「当前状态」读的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun loginAccount(
-    hub: ConversationHub,
     backend: String,
     harness: String,
 ): AccountStatus? {
+    val accounts = LocalAccounts.current
     if (backend == Backends.LOCAL) {
-        hub.environment.account(harness)?.let {
+        LocalPlatform.current.environment.account(harness)?.let {
             return it
         }
     }
-    val service = hub.accounts(backend, harness)
+    val service = accounts.accounts(backend, harness)
     LaunchedEffect(backend, harness) { if (service.state == null) service.refresh() }
     return service.state?.let { listed ->
         listed.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }

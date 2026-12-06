@@ -3,11 +3,11 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
-import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.core.Settings
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonElement
@@ -37,28 +37,23 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class HubConversationBridgeBackgroundRaceTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var hub: ConversationHub
+    private lateinit var deviceSettings: DeviceSettingsStore
+    private lateinit var conversations: ConversationStore
     private lateinit var baseTransport: InMemoryHubTransport
-    private lateinit var bridge: HubBridge
+    private var activeBridge: HubBridge? = null
 
     @Before
     fun setUp() {
-        val key = SshKey.generate("zeta-bg-race")
-        hub =
-            ConversationHub(
-                context = app,
-                keyFactory = { key },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
-            )
+        deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { activeBridge })
+        conversations = ConversationStore(deviceSettings, bridgeProvider = { activeBridge })
         baseTransport = InMemoryHubTransport(initialSeq = 1L)
     }
 
     @After
     fun tearDown() {
-        if (::bridge.isInitialized) bridge.close()
+        activeBridge?.close()
+        activeBridge = null
         baseTransport.shutdown()
-        hub.shutdownHub()
     }
 
     @Test
@@ -108,25 +103,30 @@ class HubConversationBridgeBackgroundRaceTest {
                 }
             }
 
-        bridge = HubBridge(hub, clientProvider = { transport })
-        hub.attachConversationBridge(bridge)
+        val bridge =
+            HubBridge(
+                    deviceSettings = deviceSettings,
+                    conversations = conversations,
+                    clientProvider = { transport },
+                )
+                .also { activeBridge = it }
 
         val bgAnswer =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = "/workspace",
                 sessionId = "sid-1",
                 title = "待答后台",
                 backend = "r-conv0001",
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(bgAnswer)
+        conversations.park(bgAnswer)
 
-        bridge.answer(bgAnswer, "req-1", PermissionReply.Allow)
+        bridge.conversations.answer(bgAnswer, "req-1", PermissionReply.Allow)
         assertTrue("等待 bg.open_and_send onResult 超时", onResultDone.await(5, TimeUnit.SECONDS))
         assertEquals(convId, bridge.convIdOf(bgAnswer))
 
-        bridge.leaveBackground(bgAnswer)
+        bridge.conversations.leaveBackground(bgAnswer)
         assertTrue("等待 bg.leave 执行超时", leaveRpcDone.await(5, TimeUnit.SECONDS))
 
         allowOpenReturn.countDown()
@@ -181,8 +181,13 @@ class HubConversationBridgeBackgroundRaceTest {
 
         baseTransport.onCall("open") { buildJsonObject { put("conv_id", convId) } }
 
-        bridge = HubBridge(hub, clientProvider = { transport })
-        hub.attachConversationBridge(bridge)
+        val bridge =
+            HubBridge(
+                    deviceSettings = deviceSettings,
+                    conversations = conversations,
+                    clientProvider = { transport },
+                )
+                .also { activeBridge = it }
 
         // 先完成初始同步，使 knownServerConvIds 包含 convId
         bridge.bindClient(transport)
@@ -192,8 +197,8 @@ class HubConversationBridgeBackgroundRaceTest {
 
         // 复用当前空前台 Conversation 接管中枢已有的 convId，且暂缓全量快照返回
         suppressSnapshot = true
-        val reopened = hub.current
-        bridge.openSession(
+        val reopened = conversations.current
+        bridge.conversations.openSession(
             reopened,
             backend = "r-conv0001",
             sessionId = "sid-1",

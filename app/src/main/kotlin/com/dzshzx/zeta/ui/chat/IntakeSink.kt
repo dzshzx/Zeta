@@ -11,19 +11,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.ComposerDraft
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeParser
 import com.dzshzx.zeta.core.PickedFile
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.QueuedMessage
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.core.dropIntake
-import com.dzshzx.zeta.core.hub.ComposerHubBridge
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubComposerOps
 import com.dzshzx.zeta.core.intakeTarget
 import com.dzshzx.zeta.core.placeIntake
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -47,7 +50,9 @@ import top.yukonga.miuix.kmp.window.WindowDialog
  */
 @Stable
 class IntakeSink(
-    private val hub: ConversationHub,
+    private val deviceSettings: DeviceSettingsStore,
+    private val platform: PlatformCoordinator,
+    private val bridge: HubBridge?,
     private val scope: CoroutineScope,
     private val draft: ComposerDraft,
     private val maxImages: Int,
@@ -82,7 +87,7 @@ class IntakeSink(
                 addBytes(screenshotName(), Base64.getDecoder().decode(image.base64))
             }
         }
-        if (intake.uris.isNotEmpty()) addFiles(intake.uris.map(hub::sharedFile))
+        if (intake.uris.isNotEmpty()) addFiles(intake.uris.map(platform::sharedFile))
     }
 
     /**
@@ -136,13 +141,14 @@ class IntakeSink(
             report(FileLimits.tooLargeReason(name, size), tooLarge = true)
             return
         }
-        val bridge =
-            hub.composerBridge
+        val composer =
+            bridge?.composer
                 ?: run {
                     report(
                         Strings.composerNotCopied(
                             name,
-                            hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
+                            deviceSettings.unavailable(backend)
+                                ?: Strings.composerDeviceUnavailable(),
                         ),
                     )
                     return
@@ -159,25 +165,25 @@ class IntakeSink(
         if (type?.startsWith("image/") == true || AttachedPaths.isImage(name)) {
             launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
         }
-        launch { copyUpload(bridge, file, name, upload) }
+        launch { copyUpload(composer, file, name, upload) }
     }
 
     /** 把文件复制进 Linux，结果记在 [upload] 上；复制时才发现太大的，从输入栏拿掉并说明。 */
     private suspend fun copyUpload(
-        bridge: ComposerHubBridge,
+        composer: HubComposerOps,
         file: PickedFile,
         name: String,
         upload: FileUpload,
     ) {
         val copied =
             withContext(Dispatchers.IO) {
-                bridge.uploadFile(backend, name, FileLimits.MAX_BYTES, file::open)
+                composer.uploadFile(backend, name, FileLimits.MAX_BYTES, file::open)
             }
         when {
             copied.path != null -> {
                 upload.path = copied.path
                 // 复制的时候被移除了：主机上这份没人要了
-                if (upload.removed) discardUpload(bridge, upload)
+                if (upload.removed) discardUpload(composer, upload)
             }
             copied.tooLarge -> {
                 draft.uploads.remove(upload)
@@ -189,13 +195,14 @@ class IntakeSink(
 
     /** 内存里的一段内容（太长的文字、放不下的截屏）当文件复制进 Linux。 */
     private fun addBytes(name: String, bytes: ByteArray) {
-        val bridge =
-            hub.composerBridge
+        val composer =
+            bridge?.composer
                 ?: run {
                     report(
                         Strings.composerNotCopied(
                             name,
-                            hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
+                            deviceSettings.unavailable(backend)
+                                ?: Strings.composerDeviceUnavailable(),
                         ),
                     )
                     return
@@ -209,9 +216,9 @@ class IntakeSink(
             )
         draft.uploads.add(upload)
         scope.launch {
-            val path = withContext(Dispatchers.IO) { bridge.uploadBytes(backend, name, bytes) }
+            val path = withContext(Dispatchers.IO) { composer.uploadBytes(backend, name, bytes) }
             if (path != null) upload.path = path else upload.failed = true
-            if (upload.removed) discardUpload(bridge, upload)
+            if (upload.removed) discardUpload(composer, upload)
         }
     }
 
@@ -219,14 +226,14 @@ class IntakeSink(
     fun remove(upload: FileUpload) {
         draft.uploads.remove(upload)
         upload.removed = true
-        val bridge = hub.composerBridge ?: return
-        scope.launch { discardUpload(bridge, upload) }
+        val composer = bridge?.composer ?: return
+        scope.launch { discardUpload(composer, upload) }
     }
 
-    private suspend fun discardUpload(bridge: ComposerHubBridge, upload: FileUpload) {
+    private suspend fun discardUpload(composer: HubComposerOps, upload: FileUpload) {
         val path = upload.path ?: return
         if (!upload.fresh) return
-        withContext(Dispatchers.IO) { bridge.removeUpload(backend, path) }
+        withContext(Dispatchers.IO) { composer.removeUpload(backend, path) }
     }
 
     private fun screenshotName(): String =
@@ -264,13 +271,14 @@ fun IntakeProblemsDialog(sink: IntakeSink) {
  * 它在应用最外层、盖在所有页面上面，不在任何 Miuix 的 Scaffold 里，所以用窗口版的对话框（没有页面毛玻璃）。
  */
 @Composable
-fun IntakeChooser(hub: ConversationHub) {
-    val pending = hub.pendingIntake
+fun IntakeChooser() {
+    val conversations = LocalConversations.current
+    val pending = conversations.pendingIntake
     val message =
         rememberRetained(
             pending?.let {
                 val summary = it.summary
-                val title = hub.intakeTarget()?.title?.clipLine(60)?.ifBlank { null }
+                val title = conversations.intakeTarget()?.title?.clipLine(60)?.ifBlank { null }
                 val lead = if (summary.first().isDigit()) "digit" else "other"
                 if (title != null) Strings.composerIntakeAskTitled(lead, summary, title)
                 else Strings.composerIntakeAsk(lead, summary)
@@ -280,7 +288,7 @@ fun IntakeChooser(hub: ConversationHub) {
         show = pending != null,
         title = Strings.composerIntakeTitle(),
         summary = message,
-        onDismissRequest = hub::dropIntake,
+        onDismissRequest = conversations::dropIntake,
     ) {
         OnGlassPanel {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -288,13 +296,13 @@ fun IntakeChooser(hub: ConversationHub) {
                     ButtonBarAction(
                         Strings.composerContinueThis(),
                         role = ButtonRole.Primary,
-                        onClick = { hub.placeIntake(intoNew = false) },
+                        onClick = { conversations.placeIntake(intoNew = false) },
                     ),
                 )
                 ButtonBar(
                     ButtonBarAction(
                         Strings.composerNewConversation(),
-                        onClick = { hub.placeIntake(intoNew = true) },
+                        onClick = { conversations.placeIntake(intoNew = true) },
                     ),
                 )
             }

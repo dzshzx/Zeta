@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -55,14 +56,16 @@ abstract class AnswerRevealHarness(motionScale: Float) : ShotTest(motionScale) {
 
     /** 画一条流式回答，等开头排上版、逐字显现从“直接补齐”换成一帧一帧地放；再让最后一批字和结束一起到，等终态解析完。 */
     protected fun streamThenFinishWithTail() {
-        Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                // 和聊天页一样：不在流式、也没有条目占着的状态随时删掉
-                val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
-                LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
-                AnswerBlock(item, cache)
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    // 和聊天页一样：不在流式、也没有条目占着的状态随时删掉
+                    val streamingIds = setOfNotNull(item.id.takeIf { item.streaming })
+                    LaunchedEffect(streamingIds) { cache.discardWhenUnused(streamingIds) }
+                    AnswerBlock(item, cache)
+                }
             }
         }
         awaitParsed("先看一下", complete = false)

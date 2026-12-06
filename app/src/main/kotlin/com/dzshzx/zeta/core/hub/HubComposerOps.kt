@@ -35,11 +35,12 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** 合并进统一 [HubBridge] 的输入栏、草稿、常用指令与附件校验操作子模块：复用 [HubBridgeRuntime] 共享工作池上的轻量串行桶，不再独占独立线程。 */
-internal class HubComposerOps(
-    private val drafts: ComposerDrafts,
+class HubComposerOps
+internal constructor(
+    private val drafts: ComposerDrafts?,
     private val tempUploadDir: File,
     private val runtime: HubBridgeRuntime,
-) : ComposerHubBridge {
+) {
     private val draftsLane = runtime.newLane()
     private val draftsSynced = AtomicBoolean(false)
     private val syncQueued = AtomicBoolean(false)
@@ -49,21 +50,21 @@ internal class HubComposerOps(
 
     private var promptsState by mutableStateOf<List<SavedPrompt>>(emptyList())
 
-    override val observedPrompts: List<SavedPrompt>
+    val observedPrompts: List<SavedPrompt>
         get() = promptsState
 
-    fun onStarted() {
-        if (!runtime.closed.get() && !draftsSynced.get()) syncDrafts()
+    internal fun onStarted() {
+        if (!runtime.closed.get() && drafts != null && !draftsSynced.get()) syncDrafts()
     }
 
-    fun onDelta(delta: HubDelta) {
+    internal fun onDelta(delta: HubDelta) {
         if (runtime.closed.get()) return
         decodeDeltaWire(delta)?.let(::applyDeltaWire)
-        if (!draftsSynced.get()) syncDrafts()
+        if (drafts != null && !draftsSynced.get()) syncDrafts()
     }
 
-    override fun syncDrafts() {
-        if (!syncQueued.compareAndSet(false, true)) return
+    fun syncDrafts() {
+        if (drafts == null || !syncQueued.compareAndSet(false, true)) return
         submitDraftTask { client ->
             try {
                 val raw = client.call("drafts.list").jsonObject
@@ -79,12 +80,12 @@ internal class HubComposerOps(
         }
     }
 
-    override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) =
+    fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) =
         mutateDrafts("drafts.save", listOf(key)) {
             HubComposerDecoder.encodeSaveParams(key, record, images, persistedImageIds())
         }
 
-    override fun rekeyDraft(from: String, to: String) {
+    fun rekeyDraft(from: String, to: String) {
         if (from.isEmpty() || to.isEmpty() || from == to) return
         val params =
             HubWireJson.encodeObject(
@@ -94,7 +95,7 @@ internal class HubComposerOps(
         mutateDrafts("drafts.rekey", listOf(from, to)) { params }
     }
 
-    override fun forgetDrafts(keys: Collection<String>) {
+    fun forgetDrafts(keys: Collection<String>) {
         val clean = keys.filter { it.isNotEmpty() }.distinct()
         if (clean.isEmpty()) return
         val params =
@@ -107,19 +108,20 @@ internal class HubComposerOps(
 
     private fun mutateDrafts(method: String, keys: List<String>, buildParams: () -> JsonObject) {
         val failed: () -> Unit = {
-            runtime.main.post { if (!runtime.closed.get()) drafts.applyHubWriteFailed(keys) }
+            runtime.main.post { if (!runtime.closed.get()) drafts?.applyHubWriteFailed(keys) }
         }
         submitDraftTask(onFailed = failed) { client ->
             val raw = client.call(method, buildParams()).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
             updatePersistedImages(reply.records)
             runtime.main.post {
-                if (!runtime.closed.get()) drafts.applyHubReply(reply.records, reply.previews, keys)
+                if (!runtime.closed.get())
+                    drafts?.applyHubReply(reply.records, reply.previews, keys)
             }
         }
     }
 
-    override fun readDraftImage(id: String): ByteArray? {
+    fun readDraftImage(id: String): ByteArray? {
         if (id.isEmpty() || runtime.closed.get()) return null
         val client = runtime.obtainClient() ?: return null
         val params = buildJsonObject { put("id", id) }
@@ -135,13 +137,13 @@ internal class HubComposerOps(
             .getOrNull()
     }
 
-    override fun flushDrafts(timeoutMs: Long) {
+    fun flushDrafts(timeoutMs: Long = 10_000L) {
         runtime.flush(timeoutMs)
         val client = runtime.binding.running ?: return
         runCatching { client.call("composer.flush", timeoutMs = timeoutMs) }
     }
 
-    override fun loadPrompts(): List<SavedPrompt> {
+    fun loadPrompts(): List<SavedPrompt> {
         val client = runtime.obtainClient() ?: return promptsState
         val loaded = runCatching {
             HubComposerDecoder.decodePrompts(client.call("prompts").jsonObject)
@@ -154,10 +156,10 @@ internal class HubComposerOps(
         return loaded
     }
 
-    override fun addPrompt(
+    fun addPrompt(
         name: String,
         text: String,
-        dedupe: Boolean,
+        dedupe: Boolean = false,
     ): Result<List<SavedPrompt>> {
         val client =
             runtime.obtainClient() ?: return Result.failure(HubException("zeta-hub unavailable"))
@@ -174,7 +176,7 @@ internal class HubComposerOps(
         }
     }
 
-    override fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>> {
+    fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>> {
         val client =
             runtime.obtainClient() ?: return Result.failure(HubException("zeta-hub unavailable"))
         val params =
@@ -190,7 +192,7 @@ internal class HubComposerOps(
         }
     }
 
-    override fun removePrompt(id: String): List<SavedPrompt> {
+    fun removePrompt(id: String): List<SavedPrompt> {
         val client = runtime.obtainClient() ?: return promptsState
         val params = buildJsonObject { put("id", id) }
         return runCatching {
@@ -202,7 +204,7 @@ internal class HubComposerOps(
             .getOrElse { promptsState }
     }
 
-    override fun movePrompt(id: String, delta: Int): List<SavedPrompt> {
+    fun movePrompt(id: String, delta: Int): List<SavedPrompt> {
         val client = runtime.obtainClient() ?: return promptsState
         val params =
             HubWireJson.encodeObject(
@@ -218,7 +220,7 @@ internal class HubComposerOps(
             .getOrElse { promptsState }
     }
 
-    override fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>> {
+    fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>> {
         val client =
             runtime.obtainClient() ?: return Result.failure(HubException("zeta-hub unavailable"))
         val params = HubComposerDecoder.encodeReplacePromptsParams(list)
@@ -230,7 +232,7 @@ internal class HubComposerOps(
         }
     }
 
-    override fun uploadFile(
+    fun uploadFile(
         backend: String,
         name: String,
         limit: Long,
@@ -267,7 +269,7 @@ internal class HubComposerOps(
         }
     }
 
-    override fun uploadBytes(backend: String, name: String, bytes: ByteArray): String? {
+    fun uploadBytes(backend: String, name: String, bytes: ByteArray): String? {
         val client = runtime.obtainClient() ?: return null
         val params =
             HubWireJson.encodeObject(
@@ -291,7 +293,7 @@ internal class HubComposerOps(
             .getOrNull()
     }
 
-    override fun removeUpload(backend: String, path: String) {
+    fun removeUpload(backend: String, path: String) {
         if (path.isEmpty() || runtime.closed.get()) return
         val client = runtime.obtainClient() ?: return
         val params =
@@ -302,7 +304,7 @@ internal class HubComposerOps(
         runCatching { client.call("composer.remove_upload", params) }
     }
 
-    override fun checkPaths(backend: String, paths: List<String>): List<PathKind> {
+    fun checkPaths(backend: String, paths: List<String>): List<PathKind> {
         if (paths.isEmpty()) return emptyList()
         val client = runtime.obtainClient() ?: return List(paths.size) { PathKind.Unknown }
         val params =
@@ -332,7 +334,7 @@ internal class HubComposerOps(
             }
     }
 
-    override fun close() = runtime.close()
+    fun close() = runtime.close()
 
     private fun decodeDeltaWire(delta: HubDelta): StateDeltaWire? = runCatching {
         delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")
@@ -348,7 +350,7 @@ internal class HubComposerOps(
         if (sessions != null) {
             val previews = HubComposerDecoder.decodeSessionDraftPreviews(sessions)
             runtime.main.post {
-                if (!runtime.closed.get()) drafts.applyHubSessionPreviews(previews)
+                if (!runtime.closed.get()) drafts?.applyHubSessionPreviews(previews)
             }
         }
         val side = state?.side ?: wire.side.valueOrNull()
@@ -361,7 +363,7 @@ internal class HubComposerOps(
             if (!runtime.closed.get()) forgetPersistedImages(forgotten)
         }
         runtime.main.post {
-            if (!runtime.closed.get()) drafts.forgetLocally(forgotten)
+            if (!runtime.closed.get()) drafts?.forgetLocally(forgotten)
         }
     }
 

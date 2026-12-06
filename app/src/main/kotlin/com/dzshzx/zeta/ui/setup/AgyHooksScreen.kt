@@ -10,15 +10,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgyHookDraft
 import com.dzshzx.zeta.core.claude.AgyHookEntry
 import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -52,13 +51,12 @@ private fun hooksFooter(desc: HarnessDesc): String? =
 
 @Composable
 internal fun AgyHooksScreen(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     onBack: () -> Unit,
 ) {
-    val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
-    val cwd = hub.defaultCwd(backend)
+    val client = rememberAgyConfigClient(backend)
+    val cwd = LocalDeviceSettings.current.defaultCwd(backend)
     val state = rememberConfigState<AgyHooksView>()
     val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value

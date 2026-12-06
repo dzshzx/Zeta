@@ -8,7 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiskImageController
 import com.dzshzx.zeta.core.DiskImageOp
 import com.dzshzx.zeta.core.DiskImageStatus
@@ -16,6 +15,8 @@ import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -37,8 +38,8 @@ private enum class ImageAsk {
 
 /** 「磁盘镜像」：Zeta 自带的 Debian 存在镜像文件里时的大小、检查、释放空间；还是普通目录时转成镜像。 */
 @Composable
-internal fun DiskImageScreen(hub: ConversationHub, onBack: () -> Unit) {
-    val image = hub.environment.image
+internal fun DiskImageScreen(onBack: () -> Unit) {
+    val image = LocalPlatform.current.environment.image
     val status = image.status
     var asking by remember { mutableStateOf<ImageAsk?>(null) }
     var lastAsking by remember { mutableStateOf(ImageAsk.Check) }
@@ -83,11 +84,11 @@ internal fun DiskImageScreen(hub: ConversationHub, onBack: () -> Unit) {
             status == null -> item(key = "reading") { ReadingGroup() }
             status.image -> {
                 item(key = "image") { ImageGroup(status) }
-                item(key = "maintain") { MaintainGroup(hub, image, status, ask) }
+                item(key = "maintain") { MaintainGroup(image, status, ask) }
             }
             status.convertible ->
                 item(key = "convert") {
-                    ConvertGroup(hub, image, converting = status.op?.running == true, ask)
+                    ConvertGroup(image, converting = status.op?.running == true, ask)
                 }
             else -> item(key = "none") { NoImageGroup() }
         }
@@ -155,16 +156,16 @@ private fun ImageGroup(status: DiskImageStatus) {
 /** 「维护」一组：释放空间不用停 Debian；调整大小、检查要先停，有对话在进行时不让做。 */
 @Composable
 private fun MaintainGroup(
-    hub: ConversationHub,
     image: DiskImageController,
     status: DiskImageStatus,
     ask: (ImageAsk) -> Unit,
 ) {
+    val conversations = LocalConversations.current
     val canStop = image.canStopDebian
     PreferenceGroup(
         title = Strings.setupImageMaintain(),
         footer =
-            if (hub.conversationsWorking) Strings.setupImageChatRunning()
+            if (conversations.conversationsWorking) Strings.setupImageChatRunning()
             else Strings.setupImageMaintainFooter(),
     ) {
         item {
@@ -207,20 +208,20 @@ private fun MaintainGroup(
 /** 还是普通目录时：说明为什么要转，转成镜像。 */
 @Composable
 private fun ConvertGroup(
-    hub: ConversationHub,
     image: DiskImageController,
     converting: Boolean,
     ask: (ImageAsk) -> Unit,
 ) {
     // 转换进行中时下面的进度一组就是它，不再放一组同名的
     if (converting) return
+    val conversations = LocalConversations.current
     // 为什么要转、转的时候会怎样都放在组下说明；有对话在进行、转不了时，第二段换成原因
     PreferenceGroup(
         title = Strings.setupImageConvertGroup(),
         footer =
             Strings.setupImageConvertSummary() +
                 "\n\n" +
-                if (hub.conversationsWorking) Strings.setupImageConvertChatRunning()
+                if (conversations.conversationsWorking) Strings.setupImageConvertChatRunning()
                 else Strings.setupImageConvertFooter(),
     ) {
         item { ValueRow(Strings.setupStatus(), Strings.setupImageDirectory()) }

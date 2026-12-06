@@ -4,26 +4,27 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.AppearanceScreen
 import org.junit.Test
 
 class AppearanceShots : ShotTest() {
     @Test
     fun appearance() {
-        val hub = Fixtures.readyHub(app)
-        shoot("appearance") { AppearanceScreen(hub = hub, onBack = {}) }
+        val runtime = Fixtures.readyRuntime(app)
+        shoot("appearance") { ProvideAppModules(runtime) { AppearanceScreen(onBack = {}) } }
     }
 
     @Test
     fun scaleDialog() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "appearance-scale-dialog",
             prepare = {
                 onAllNodesWithText(Strings.settingsAppearanceScale()).onFirst().performClick()
             },
         ) {
-            AppearanceScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { AppearanceScreen(onBack = {}) }
         }
     }
 }

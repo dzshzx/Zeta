@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.shots
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -10,10 +9,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
@@ -21,6 +20,9 @@ import com.dzshzx.zeta.ui.setup.ClaudeSkillsScreen
 import com.dzshzx.zeta.ui.setup.ConfigDocumentEditor
 import com.dzshzx.zeta.ui.setup.LocalHostSetup
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
+import com.dzshzx.zeta.ui.setup.rememberConfigClient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import org.junit.Test
 
 /**
@@ -40,35 +42,39 @@ class SetupClaudeShots : ShotTest() {
 
     @Test
     fun memory() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("claude-memory", prepare = awaitLoadError) {
-            ClaudeMemoryScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ClaudeMemoryScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     @Test
     fun skills() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("claude-skills", prepare = awaitLoadError) {
-            ClaudeSkillsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ClaudeSkillsScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     @Test
     fun mcp() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("claude-mcp", prepare = awaitLoadError) {
-            ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) { ClaudeMcpScreen(backend = Backends.LOCAL, onBack = {}) }
         }
     }
 
     /** 主机用不了（设备页给了去设置的出路）时读不出来：出错行尾是「去设置」，不是重试；顶栏不放刷新和添加。 */
     @Test
     fun mcpNoEnv() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("claude-mcp-no-env", prepare = { awaitNodes(hasText(Strings.setupGoToSetup())) }) {
-            CompositionLocalProvider(LocalHostSetup provides {}) {
-                ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime, LocalHostSetup provides {}) {
+                ClaudeMcpScreen(backend = Backends.LOCAL, onBack = {})
             }
         }
     }
@@ -76,9 +82,9 @@ class SetupClaudeShots : ShotTest() {
     /** 右上角 + 弹出的添加服务器对话框。 */
     @Test
     fun mcpAdd() {
-        val hub = Fixtures.readyHub(app)
-        // 假核心让列表读成空的（不是出错），顶栏才有添加
-        FakeCore().install(hub)
+        // 内存传输让列表读成空的（不是出错），顶栏才有添加
+        val transport = InMemoryHubTransport().onCore("config.mcp.list") { JsonArray(emptyList()) }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         shoot(
             "claude-mcp-add",
             prepare = {
@@ -86,23 +92,26 @@ class SetupClaudeShots : ShotTest() {
                 tapNode(onNodeWithContentDescription(Strings.setupMcpAdd()))
             },
         ) {
-            ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) { ClaudeMcpScreen(backend = Backends.LOCAL, onBack = {}) }
         }
     }
 
     @Test
     fun agents() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("claude-agents", prepare = awaitLoadError) {
-            ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     /** 右上角 + 打开的新建 Subagent 编辑页。 */
     @Test
     fun agentEditor() {
-        val hub = Fixtures.readyHub(app)
-        FakeCore().install(hub)
+        val transport =
+            InMemoryHubTransport().onCore("config.agents.list") { JsonArray(emptyList()) }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         shoot(
             "claude-agent-editor",
             prepare = {
@@ -111,15 +120,18 @@ class SetupClaudeShots : ShotTest() {
                 onNodeWithText(Strings.setupAgentsEffort()).assertExists()
             },
         ) {
-            ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     /** 编辑页模型下面的「思考强度」一行展开：跟随会话加五档。 */
     @Test
     fun agentEditorEffort() {
-        val hub = Fixtures.readyHub(app)
-        FakeCore().install(hub)
+        val transport =
+            InMemoryHubTransport().onCore("config.agents.list") { JsonArray(emptyList()) }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         shoot(
             "claude-agent-editor-effort",
             prepare = {
@@ -130,18 +142,20 @@ class SetupClaudeShots : ShotTest() {
                 onNode(hasText(Strings.coreEffortXHigh()) and IsPlaced).assertExists()
             },
         ) {
-            ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     /** 记忆、Subagent 共用的文档编辑页：文件还不存在（读到空文件），切到编辑、改了内容，底下出现保存条。 */
     @Test
     fun documentEditor() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            if (call.method == "config.memory.readFile") NEW_FILE else core.defaultReply(call)
-        }
+        val transport =
+            InMemoryHubTransport().onCore("config.memory.readFile") {
+                Json.parseToJsonElement(NEW_FILE)
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         shoot(
             "claude-document",
             prepare = {
@@ -153,43 +167,47 @@ class SetupClaudeShots : ShotTest() {
                 onNode(hasSetTextAction()).performTextInput("回答用中文。\n改代码前先说明打算怎么改。")
             },
         ) {
-            SampleDocument(hub, onDelete = {})
+            SampleDocument(runtime, onDelete = {})
         }
     }
 
     /** 文档编辑页读不出文件时：出错行和重试，不给编辑（没有版本可比，保存会盖掉原文件）。 */
     @Test
     fun documentEditorLoadFailed() {
-        val hub = Fixtures.readyHub(app)
-        shoot("claude-document-load-failed", prepare = awaitLoadError) { SampleDocument(hub) }
+        val runtime = Fixtures.readyRuntime(app)
+        shoot("claude-document-load-failed", prepare = awaitLoadError) { SampleDocument(runtime) }
     }
 
     /** 读不出规则时：卡片里一行带重试的出错行，写着读取失败的原因；下面各组不显示。 */
     @Test
     fun permissions() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "claude-permissions",
             prepare = { awaitNodes(hasText(Strings.setupToolPermCantRead())) },
         ) {
-            ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) {
+                ToolPermissionsScreen(backend = Backends.LOCAL, onBack = {})
+            }
         }
     }
 
     /** 两张文档编辑页图共用的样例：用户指令 CLAUDE.md；给了 [onDelete] 时顶栏有删除。 */
     @Composable
-    private fun SampleDocument(hub: ConversationHub, onDelete: (() -> Unit)? = null) {
-        ConfigDocumentEditor(
-            client = ClaudeConfigCore.of(hub, hub.backend),
-            path = "/home/dzshzx/.claude/CLAUDE.md",
-            title = "用户指令",
-            fileLabel = "CLAUDE.md",
-            placeholder = "比如：回答用中文",
-            onBack = {},
-            onSaved = {},
-            deleteTitle = "删除这条记忆",
-            onDelete = onDelete,
-        )
+    private fun SampleDocument(runtime: ZetaRuntime, onDelete: (() -> Unit)? = null) {
+        ProvideAppModules(runtime) {
+            ConfigDocumentEditor(
+                client = rememberConfigClient(runtime.deviceSettings.backend),
+                path = "/home/dzshzx/.claude/CLAUDE.md",
+                title = "用户指令",
+                fileLabel = "CLAUDE.md",
+                placeholder = "比如：回答用中文",
+                onBack = {},
+                onSaved = {},
+                deleteTitle = "删除这条记忆",
+                onDelete = onDelete,
+            )
+        }
     }
 
     private companion object {

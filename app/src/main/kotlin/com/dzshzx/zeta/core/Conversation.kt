@@ -19,10 +19,10 @@ import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
-import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
+import com.dzshzx.zeta.core.hub.HubConversationOps
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import java.util.Base64
@@ -44,7 +44,7 @@ class QueuedMessage(
  * `mutableStateOf` 状态槽，确保后台计算不乱序、流式出字只重组消息列表。状态只在主线程上改。
  */
 class Conversation(
-    private val hub: ConversationHub,
+    private val store: ConversationStore,
     cwd: String,
     sessionId: String?,
     title: String,
@@ -62,7 +62,7 @@ class Conversation(
     val key: String = sessionId ?: "new-" + UUID.randomUUID()
 
     private val initialPhase =
-        if ((sessionId != null || fork != null) && hub.conversationBridge != null) {
+        if ((sessionId != null || fork != null) && store.convOps != null) {
             ConversationOpenPhase.OpeningSession
         } else {
             ConversationOpenPhase.Idle
@@ -134,8 +134,8 @@ class Conversation(
     internal val hubConvId: String?
         get() = hubBridge?.convIdOf(this)
 
-    private val hubBridge: ConversationHubBridge?
-        get() = hub.conversationBridge
+    private val hubBridge: HubConversationOps?
+        get() = store.convOps
 
     val items: List<ChatItem>
         get() {
@@ -247,7 +247,9 @@ class Conversation(
 
     /** 输入栏显示的权限模式：核心算好的（这个对话的，没有时是 Claude Code 设置里的默认）。核心还没推来（新对话还没打开）、 或它读不到默认值时，用这边读到的那台主机的默认。 */
     val shownPermissionMode: String?
-        get() = slots.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
+        get() =
+            slots.mode.shown.ifEmpty { null }
+                ?: store.deviceSettings.defaultPermissionMode(backend, harness)
 
     /**
      * 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢未推来模式但本端已有主机默认模式时，从
@@ -256,7 +258,9 @@ class Conversation(
     val permissionModeLabel: String
         get() {
             if (slots.mode.shown.isNotEmpty()) return slots.modeLabel
-            val fallback = hub.defaultPermissionMode(backend, harness) ?: return slots.modeLabel
+            val fallback =
+                store.deviceSettings.defaultPermissionMode(backend, harness)
+                    ?: return slots.modeLabel
             return slots.modes.firstOrNull { it.first == fallback }?.second.orEmpty()
         }
 
@@ -303,7 +307,7 @@ class Conversation(
     private fun offlineText(): String? {
         if (!offline) return null
         val reason = slots.problem
-        val host = hub.backendName(backend)
+        val host = store.deviceSettings.backendName(backend)
         return reason?.takeIf { it.isNotEmpty() }?.let { Strings.coreConvOfflineWhy(host, it) }
             ?: Strings.coreConvOffline(host)
     }
@@ -325,7 +329,7 @@ class Conversation(
         get() = !slots.released && slots.canRewind
 
     /** 这个会话的手机工具（各有各的后台屏幕）；真机上始终是 [PhoneTools]，测试可经 [PhoneRegistry] 注入假 [PhoneSession]。 */
-    val phoneSession: PhoneSession? = hub.phoneRegistry.phoneFor(openKey, backend)
+    val phoneSession: PhoneSession? = store.phoneRegistry.phoneFor(openKey, backend)
 
     /** 若 [phoneSession] 为 [PhoneTools] 则缓存其类型化引用，供悬浮胶囊与界面直接访问。 */
     internal val phoneTools: PhoneTools? = phoneSession as? PhoneTools
@@ -335,7 +339,9 @@ class Conversation(
         get() = checkNotNull(phoneTools) { "Conversation is not bound to PhoneTools" }
 
     /** 顶部状态胶囊看到的这个对话（真机对话非空；注入假 [PhoneSession] 的测试为 null）。 */
-    internal val overlay: ConversationFocus? = phoneTools?.let { ConversationFocus(hub, this, it) }
+    internal val overlay: ConversationFocus? = phoneTools?.let {
+        store.overlayFactory(store, this, it)
+    }
 
     /** 接着 Claude Code 进程。 */
     val isProcessAlive: Boolean
@@ -367,7 +373,7 @@ class Conversation(
      * 开出来的对话当成聊天窗格里的那个，已经被换走的空白对话再去开，会把换上来的对话顶掉。
      */
     internal fun ensureOpened() {
-        if (this !== hub.current) return
+        if (this !== store.current) return
         val cur = snapshot
         if (
             cur.everOpened ||
@@ -421,7 +427,7 @@ class Conversation(
         if (!effects.releaseAccepted) return
         hubBridge?.let { bridge ->
             when {
-                this !== hub.current -> bridge.leaveBackground(this, force = end)
+                this !== store.current -> bridge.leaveBackground(this, force = end)
                 end -> bridge.endCurrent()
                 else -> bridge.closeCurrent()
             }
@@ -609,7 +615,7 @@ class Conversation(
     }
 
     /** 管 MCP 用的中枢桥；对话已经不在中枢上时报「连不上主机」。 */
-    private val mcpBridge: ConversationHubBridge
+    private val mcpBridge: HubConversationOps
         get() = hubBridge ?: error(Strings.coreConvHostLost())
 
     fun mcpStatus(): List<McpServer> = mcpBridge.mcpStatus(this)
@@ -708,7 +714,7 @@ class Conversation(
                 images =
                     attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) },
             )
-        hub.runInBackground(BackgroundRunRequest(conversation = this, spec = spec))
+        store.runInBackground(BackgroundRunRequest(conversation = this, spec = spec))
     }
 
     // ---- 回应确认、提问、MCP 表单
@@ -935,17 +941,19 @@ class Conversation(
             swarmBoard = null
         }
         effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
-        effects.sessionChanged?.let { (from, to) -> hub.sessionChanged(this, from, to) }
-        effects.titleChanged?.let { (sid, title) -> hub.sessionList.titled(sid, title) }
-        if (effects.pendingChanged) hub.onPendingChanged(this)
+        effects.sessionChanged?.let { (from, to) -> store.sessionChanged(this, from, to) }
+        effects.titleChanged?.let { (sid, title) ->
+            store.sessionListProvider()?.titled(sid, title)
+        }
+        if (effects.pendingChanged) store.onPendingChanged(this)
         if (effects.detachPhone) phoneSession?.detach()
         if (effects.occupantChanged) handoff.occupantChanged()
-        if (effects.backgroundTasksDone) hub.onBackgroundTasksDone(this)
-        effects.turnEndingText?.let { hub.onTurnEnding(this, it) }
+        if (effects.backgroundTasksDone) store.onBackgroundTasksDone(this)
+        effects.turnEndingText?.let { store.onTurnEnding(this, it) }
         effects.turnFinished?.let { finished ->
             phoneSession?.onTurnEnded()
-            if (effects.activityChanged) hub.onActivityChanged()
-            hub.onTurnFinished(
+            if (effects.activityChanged) store.onActivityChanged()
+            store.onTurnFinished(
                 this,
                 stopped = finished.stopped,
                 text = finished.text,
@@ -953,8 +961,8 @@ class Conversation(
             )
             return
         }
-        if (effects.activityChanged) hub.onActivityChanged()
-        if (effects.stateChanged && !suppressStateBroadcast) hub.onConversationStateChanged(this)
+        if (effects.activityChanged) store.onActivityChanged()
+        if (effects.stateChanged && !suppressStateBroadcast) store.onConversationStateChanged(this)
     }
 
     /**

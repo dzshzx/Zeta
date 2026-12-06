@@ -28,7 +28,9 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalAutoLoadRemoteImages
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalOptionalPlatform
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -59,7 +61,8 @@ val LocalImageContext = staticCompositionLocalOf { ImageLoadContext() }
 /** 取一张图：null 表示还在取。回答里写的图片文件缺失时由中枢统一回退到对话或子代理里的 ReadFrom 工具图。 */
 @Composable
 fun rememberChatImage(ref: ImageRef): Loaded? {
-    val hub = LocalHub.current
+    val bridge = LocalHubBridge.current
+    val platform = LocalOptionalPlatform.current
     val backend = LocalBackend.current
     val imageContext = LocalImageContext.current
     return produceState(
@@ -73,7 +76,8 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
                 value =
                     Loaded(
                         ImageStore.load(
-                            hub = hub,
+                            bridge = bridge,
+                            platform = platform,
                             ref = ref,
                             backend = backend,
                             convId = convId,
@@ -89,8 +93,8 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
 @Composable
 fun waitsForTap(ref: ImageRef): Boolean {
     if (ref !is RemoteImage) return false
-    val hub = LocalHub.current
-    return !hub.autoLoadRemoteImages &&
+    val autoLoad = LocalAutoLoadRemoteImages.current
+    return !autoLoad &&
         !ImageStore.isAllowed(ref) &&
         ImageStore.cached(ref, LocalBackend.current) == null
 }

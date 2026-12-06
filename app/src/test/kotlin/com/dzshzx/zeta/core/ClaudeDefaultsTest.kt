@@ -4,8 +4,10 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.effortRows
 import com.dzshzx.zeta.ui.settings.effortSummary
@@ -16,6 +18,9 @@ import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -27,142 +32,206 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 新对话的默认值是各台主机上 Claude Code 自己的设置（[ConversationHub.claudeDefaults]）：新对话打开时不带模型、思考强度和权限模式；
- * 对话里选的（conv.model、conv.effort、conv.mode）只管那个对话，不改别的对话，也不改默认值。
+ * 新对话的默认值是各台主机上 Claude Code 自己的设置（[DeviceSettingsStore.claudeDefaults]）：新对话打开时不带模型、思考强度和权限模式；
+ * 对话里选的（composer.model、composer.effort、composer.mode）只管那个对话，不改别的对话，也不改默认值。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class ClaudeDefaultsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    private fun conversation(hub: ConversationHub) =
-        Conversation(hub, "/workspace/claude", sessionId = null, title = "")
+    private class ConvHarness(
+        val settings: Settings,
+        val deviceSettings: DeviceSettingsStore,
+        val conversations: ConversationStore,
+        val bridge: HubBridge,
+        val transport: InMemoryHubTransport,
+    ) : AutoCloseable {
+        override fun close() {
+            bridge.close()
+            transport.shutdown()
+        }
+    }
+
+    private fun convHarness(
+        transport: InMemoryHubTransport = InMemoryHubTransport().installDefaultConvHandlers(),
+    ): ConvHarness {
+        val settings = Settings.of(app).apply { env = Fixtures.env }
+        lateinit var conversations: ConversationStore
+        lateinit var bridge: HubBridge
+        val deviceSettings =
+            DeviceSettingsStore(
+                settings = settings,
+                isLocalDebianReady = { true },
+                localEnvDefaultCwdProvider = { settings.env?.defaultCwd },
+                bridgeProvider = { bridge },
+                onRenewBlank = { conversations.renewBlank() },
+            )
+        conversations =
+            ConversationStore(
+                deviceSettings = deviceSettings,
+                bridgeProvider = { bridge },
+            )
+        bridge =
+            HubBridge(deviceSettings = deviceSettings, conversations = conversations) { transport }
+        bridge.bindClient(transport)
+        return ConvHarness(settings, deviceSettings, conversations, bridge, transport)
+    }
+
+    private fun conversation(store: ConversationStore) =
+        Conversation(store, "/workspace/claude", sessionId = null, title = "")
 
     @Test
     fun newConversationLeavesDefaultsToClaudeCode() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.updateClaudeDefaults(
-            Backends.LOCAL,
-            ClaudeDefaults("opus", "auto", mapOf("claude-opus-5-5" to "xhigh"), null),
-        )
-        val chat = conversation(hub)
-        // 还没选过：输入栏显示 Claude Code 的默认权限模式
-        assertNull(chat.permissionMode)
-        assertEquals("auto", chat.shownPermissionMode)
-        chat.send("你好")
-        val open = core.next("conv.open")
-        assertNull(open.params["model"])
-        assertNull(open.params["effort"])
-        assertNull(open.params["mode"])
-        assertEquals("你好", core.next("conv.send").str("text"))
+        convHarness().use { h ->
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("opus", "auto", mapOf("claude-opus-5-5" to "xhigh"), null),
+            )
+            val chat = h.conversations.current
+            // 还没选过：输入栏显示 Claude Code 的默认权限模式
+            assertNull(chat.permissionMode)
+            assertEquals("auto", chat.shownPermissionMode)
+            chat.send("你好")
+            val open = h.transport.awaitCall("new")
+            assertNull(open.params["model"])
+            assertNull(open.params["effort"])
+            assertNull(open.params["mode"])
+            assertEquals("你好", h.transport.awaitCall("chat.send").params.str("text"))
+        }
     }
 
     @Test
     fun choicesStayInTheirConversation() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val defaults = ClaudeDefaults("opus", "auto", emptyMap(), null)
-        hub.updateClaudeDefaults(Backends.LOCAL, defaults)
-        val chat = conversation(hub)
-        chat.chooseModel("fable")
-        chat.chooseEffort("low")
-        chat.choosePermissionMode("plan")
-        val opened = core.next("conv.open").conv
-        val model = core.next("conv.model")
-        assertEquals(opened, model.conv)
-        assertEquals("fable", model.str("value"))
-        assertEquals("low", core.next("conv.effort").str("value"))
-        assertEquals("plan", core.next("conv.mode").str("value"))
-        // 选了以后显示核心算好的（mode.shown）
-        awaitCore { chat.shownPermissionMode == "plan" }
-        // 别的对话、默认值都不动
-        val other = conversation(hub)
-        assertNull(other.model)
-        assertNull(other.effort)
-        assertEquals("auto", other.shownPermissionMode)
-        assertEquals(defaults, hub.claudeDefaults(Backends.LOCAL))
-        assertEquals("auto", hub.defaultPermissionMode(Backends.LOCAL))
-        // 在终端里删掉了默认模式：回到逐项确认
-        hub.updateClaudeDefaults(Backends.LOCAL, defaults.copy(permissionMode = null))
-        assertEquals("default", other.shownPermissionMode)
+        convHarness().use { h ->
+            val defaults = ClaudeDefaults("opus", "auto", emptyMap(), null)
+            h.deviceSettings.updateClaudeDefaults(Backends.LOCAL, defaults)
+            val chat = h.conversations.current
+            chat.chooseModel("fable")
+            chat.chooseEffort("low")
+            chat.choosePermissionMode("plan")
+            h.transport.awaitCall("new")
+            val model = h.transport.awaitCall("composer.model")
+            val convId = checkNotNull(h.bridge.convIdOf(chat))
+            assertEquals(convId, model.params.str("conv_id"))
+            assertEquals("fable", model.params.str("value"))
+            assertEquals("low", h.transport.awaitCall("composer.effort").params.str("value"))
+            assertEquals("plan", h.transport.awaitCall("composer.mode").params.str("value"))
+            // 选了以后显示中枢推来的模式
+            h.transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("connected", true)
+                            putJsonObject("composer") { put("mode", "plan") }
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { chat.shownPermissionMode == "plan" }
+            // 别的对话、默认值都不动
+            val other = conversation(h.conversations)
+            assertNull(other.model)
+            assertNull(other.effort)
+            assertEquals("auto", other.shownPermissionMode)
+            assertEquals(defaults, h.deviceSettings.claudeDefaults(Backends.LOCAL))
+            assertEquals("auto", h.deviceSettings.defaultPermissionMode(Backends.LOCAL))
+            // 在终端里删掉了默认模式：回到逐项确认
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                defaults.copy(permissionMode = null),
+            )
+            assertEquals("default", other.shownPermissionMode)
+        }
     }
 
     /** 每台主机的默认值各是各的（存在各自的 settings.json）：远程主机上的对话显示那台的默认权限模式，不受手机的影响； 删掉这台主机时它的默认值一起丢掉。 */
     @Test
     fun defaultsArePerHost() {
-        val hub = Fixtures.readyHub(app)
-        val remote = Fixtures.workstation
-        hub.updateRemoteHosts(listOf(remote))
-        hub.updateClaudeDefaults(Backends.LOCAL, ClaudeDefaults("opus", "auto", emptyMap(), null))
-        hub.updateClaudeDefaults(remote.id, ClaudeDefaults("sonnet", "plan", emptyMap(), null))
-        val local = conversation(hub)
-        val there =
-            Conversation(
-                hub,
-                remote.defaultCwd,
-                sessionId = null,
-                title = "",
-                backend = remote.id,
+        convHarness().use { h ->
+            val remote = Fixtures.workstation
+            h.deviceSettings.updateRemoteHosts(listOf(remote))
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("opus", "auto", emptyMap(), null),
             )
-        assertEquals("auto", local.shownPermissionMode)
-        assertEquals("plan", there.shownPermissionMode)
-        assertEquals("sonnet", hub.claudeDefaults(remote.id)?.model)
-        hub.updateRemoteHosts(emptyList())
-        assertNull(hub.claudeDefaults(remote.id))
-        assertEquals("opus", hub.claudeDefaults(Backends.LOCAL)?.model)
+            h.deviceSettings.updateClaudeDefaults(
+                remote.id,
+                ClaudeDefaults("sonnet", "plan", emptyMap(), null),
+            )
+            val local = conversation(h.conversations)
+            val there =
+                Conversation(
+                    h.conversations,
+                    remote.defaultCwd,
+                    sessionId = null,
+                    title = "",
+                    backend = remote.id,
+                )
+            assertEquals("auto", local.shownPermissionMode)
+            assertEquals("plan", there.shownPermissionMode)
+            assertEquals("sonnet", h.deviceSettings.claudeDefaults(remote.id)?.model)
+            h.deviceSettings.updateRemoteHosts(emptyList())
+            assertNull(h.deviceSettings.claudeDefaults(remote.id))
+            assertEquals("opus", h.deviceSettings.claudeDefaults(Backends.LOCAL)?.model)
+        }
     }
 
     @Test
     fun relayModelsStayOnTheirDeviceAndIgnoreRemovedDeviceRequests() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val remote = Fixtures.workstation
-        val backend = remote.id
-        hub.updateRemoteHosts(listOf(remote))
-        hub.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
         val started = LinkedBlockingQueue<Thread>()
         val finishOld = CountDownLatch(1)
         val replyOld = AtomicBoolean(true)
-        core.respond = { call ->
-            if (call.method == "claudecfg.models") {
+        val transport =
+            InMemoryHubTransport().onCall("claudecfg.models") {
                 started.put(Thread.currentThread())
                 if (replyOld.get()) {
                     check(finishOld.await(5, TimeUnit.SECONDS))
-                    """{"source":"relay","models":[{"value":"old-model","label":"Old Model","id":"old-model"}]}"""
+                    Json.parseToJsonElement(
+                        """{"source":"relay","models":[{"value":"old-model","label":"Old Model","id":"old-model"}]}""",
+                    )
                 } else {
-                    """{"source":"relay","models":[{"value":"relay-v2","label":"Relay V2","id":"relay-v2"},{"value":"preset","label":"Preset","id":"preset"}]}"""
+                    Json.parseToJsonElement(
+                        """{"source":"relay","models":[{"value":"relay-v2","label":"Relay V2","id":"relay-v2"},{"value":"preset","label":"Preset","id":"preset"}]}""",
+                    )
                 }
-            } else {
-                core.defaultReply(call)
             }
-        }
-        hub.refreshModelChoices(backend)
-        val oldWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
-        try {
-            assertTrue(hub.modelChoices(backend).isUnknown)
-            assertEquals(Fixtures.modelChoices, hub.modelChoices(Backends.LOCAL))
-            hub.updateRemoteHosts(emptyList())
-            hub.updateRemoteHosts(listOf(remote))
-            replyOld.set(false)
-            hub.refreshModelChoices(backend)
-            val newWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
-            newWorker.join(5_000)
-            assertFalse(newWorker.isAlive)
+        testDeviceHarness(app, transport = transport).use { h ->
+            h.bridge.start()
+            h.flush()
+            val remote = Fixtures.workstation
+            val backend = remote.id
+            h.deviceSettings.updateRemoteHosts(listOf(remote))
+            h.deviceSettings.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
+            h.deviceSettings.refreshModelChoices(backend)
+            val oldWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
+            try {
+                assertTrue(h.deviceSettings.modelChoices(backend).isUnknown)
+                assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(Backends.LOCAL))
+                h.deviceSettings.updateRemoteHosts(emptyList())
+                h.deviceSettings.updateRemoteHosts(listOf(remote))
+                replyOld.set(false)
+                h.deviceSettings.refreshModelChoices(backend)
+                val newWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
+                newWorker.join(5_000)
+                assertFalse(newWorker.isAlive)
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(h.deviceSettings.modelChoices(backend).isRelay)
+            } finally {
+                finishOld.countDown()
+                oldWorker.join(5_000)
+            }
+            assertFalse(oldWorker.isAlive)
             shadowOf(Looper.getMainLooper()).idle()
-            assertTrue(hub.modelChoices(backend).isRelay)
-        } finally {
-            finishOld.countDown()
-            oldWorker.join(5_000)
+            assertEquals(
+                listOf("relay-v2", "preset"),
+                h.deviceSettings.modelChoices(backend).models.map { it.value },
+            )
+            assertEquals("Relay V2", h.deviceSettings.modelChoices(backend).models.first().label)
+            assertEquals(Fixtures.modelChoices, h.deviceSettings.modelChoices(Backends.LOCAL))
         }
-        assertFalse(oldWorker.isAlive)
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(
-            listOf("relay-v2", "preset"),
-            hub.modelChoices(backend).models.map { it.value },
-        )
-        assertEquals("Relay V2", hub.modelChoices(backend).models.first().label)
-        assertEquals(Fixtures.modelChoices, hub.modelChoices(Backends.LOCAL))
     }
 
     /** 设置首页一台主机右边的值：未设默认模型显示「内置默认」，非默认别名按中枢清单映射到完整 ID 查按模型思考强度。 */
@@ -328,65 +397,73 @@ class ClaudeDefaultsTest {
         assertEquals(emptyList<String>(), orch?.effortLevels)
         assertNull(plain?.effortLevels)
 
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val loaded = CountDownLatch(1)
-        core.respond = { call ->
-            if (call.method == "claudecfg.models") {
+        val transport =
+            InMemoryHubTransport().onCall("claudecfg.models") {
                 loaded.countDown()
-                """{"source":"harness","models":[""" +
-                    """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
-                    """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
-                    """]}"""
-            } else {
-                core.defaultReply(call)
+                Json.parseToJsonElement(
+                    """{"source":"harness","models":[""" +
+                        """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
+                        """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
+                        """]}""",
+                )
             }
+        testDeviceHarness(app, transport = transport).use { h ->
+            h.deviceSettings.refreshModelChoices(Backends.LOCAL, Harnesses.AGY)
+            assertTrue(loaded.await(5, TimeUnit.SECONDS))
+            awaitCore {
+                h.deviceSettings.modelChoices(Backends.LOCAL, Harnesses.AGY).models.size == 2
+            }
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
+                Harnesses.AGY,
+            )
+            assertEquals(
+                listOf("low", "medium", "high", "xhigh"),
+                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).map {
+                    it.first
+                },
+            )
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
+                Harnesses.AGY,
+            )
+            assertTrue(
+                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).isEmpty(),
+            )
+            h.deviceSettings.updateClaudeDefaults(
+                Backends.LOCAL,
+                ClaudeDefaults(null, "auto", emptyMap(), null),
+                Harnesses.AGY,
+            )
+            assertTrue(
+                perModelEffortChoices(h.deviceSettings, Backends.LOCAL, Harnesses.AGY).isEmpty(),
+            )
         }
-        hub.refreshModelChoices(Backends.LOCAL, Harnesses.AGY)
-        assertTrue(loaded.await(5, TimeUnit.SECONDS))
-        awaitCore { hub.modelChoices(Backends.LOCAL, Harnesses.AGY).models.size == 2 }
-        hub.updateClaudeDefaults(
-            Backends.LOCAL,
-            ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
-            Harnesses.AGY,
-        )
-        assertEquals(
-            listOf("low", "medium", "high", "xhigh"),
-            perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).map { it.first },
-        )
-        hub.updateClaudeDefaults(
-            Backends.LOCAL,
-            ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
-            Harnesses.AGY,
-        )
-        assertTrue(perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).isEmpty())
-        hub.updateClaudeDefaults(
-            Backends.LOCAL,
-            ClaudeDefaults(null, "auto", emptyMap(), null),
-            Harnesses.AGY,
-        )
-        assertTrue(perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).isEmpty())
     }
 
     /** 导入备份后各项按导入的值刷新内存状态与本机设置：空着的新对话换到导入的默认工作目录。 */
     @Test
     fun restoreRefreshesObservedSettings() {
-        val hub = Fixtures.readyHub(app)
-        val writes =
-            mapOf<String, Any?>(
-                "autoTitle" to false,
-                "autoCompact" to false,
-                "autoCompactPercent" to 70,
-                "cwd" to "/workspace/other",
-            )
-        assertTrue(hub.settings.restore(mapOf("cwd" to "/workspace/other")))
-        hub.applyImportedHubState(writes)
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
-        assertEquals("/workspace/other", hub.settings.env?.defaultCwd)
-        // 空着的新对话换到导入的默认工作目录
-        hub.renewBlank()
-        assertEquals("/workspace/other", hub.current.cwd)
+        convHarness().use { h ->
+            val writes =
+                mapOf<String, Any?>(
+                    "autoTitle" to false,
+                    "autoCompact" to false,
+                    "autoCompactPercent" to 70,
+                    "cwd" to "/workspace/other",
+                )
+            assertTrue(h.settings.restore(mapOf("cwd" to "/workspace/other")))
+            h.deviceSettings.applyImported(HubImportedSettings.fromWrites(writes))
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
+            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
+            assertEquals("/workspace/other", h.settings.env?.defaultCwd)
+            // 空着的新对话换到导入的默认工作目录
+            h.conversations.renewBlank()
+            assertEquals("/workspace/other", h.conversations.current.cwd)
+        }
     }
 }

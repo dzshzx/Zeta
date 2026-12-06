@@ -53,7 +53,7 @@ interface PhoneRegistry {
 internal class PhoneHost(
     private val app: Application,
     private val settings: Settings,
-    private val hub: ConversationHub,
+    private val conversationsProvider: () -> ConversationStore,
 ) : PhoneRegistry {
     /**
      * 每个会话的手机工具，按 sessionId（新对话还没有时按 key）登记。后台屏幕比 Claude Code 进程活得久：
@@ -99,11 +99,11 @@ internal class PhoneHost(
                             Backends.LOCAL,
                             beforeCreate = ::makeRoom,
                             isBusy = { busy() },
-                            onChanged = hub::onActivityChanged,
+                            onChanged = { conversationsProvider().onActivityChanged() },
                         ),
                     )
                     .also { bridgeFoci += it }
-        hub.onActivityChanged()
+        conversationsProvider().onActivityChanged()
         return focus.phone
     }
 
@@ -119,7 +119,7 @@ internal class PhoneHost(
      */
     private fun onBridgeClosed(key: String) {
         bridgeFoci.firstOrNull { it.key == key }?.phone?.slot?.onTurnEnded()
-        hub.onActivityChanged()
+        conversationsProvider().onActivityChanged()
     }
 
     override fun phoneFor(key: String, backend: String): PhoneTools =
@@ -132,17 +132,17 @@ internal class PhoneHost(
                     beforeCreate = ::makeRoom,
                     onScreenGone = { prune() },
                     isBusy = ::phoneBusy,
-                    onChanged = hub::onActivityChanged,
+                    onChanged = { conversationsProvider().onActivityChanged() },
                 )
             }
         }
 
     /**
-     * 用手机工具 [phone] 的对话正在进行（后台任务在跑也算）。按 hub 手上的对话查，不让手机工具拿着对话：
+     * 用手机工具 [phone] 的对话正在进行（后台任务在跑也算）。按对话仓库手上的对话查，不让手机工具拿着对话：
      * 对话收掉后有后台屏幕的手机工具还被登记着，拿着对话就连它的聊天内容、图片一起留住；收掉的对话也自然算不忙。 读的都是快照状态，任何线程上都能调用。
      */
     private fun phoneBusy(phone: PhoneTools): Boolean =
-        hub.liveConversations.any {
+        conversationsProvider().liveConversations.any {
             it.phoneSession === phone && (it.busy || it.backgroundTasks > 0)
         }
 
@@ -161,7 +161,7 @@ internal class PhoneHost(
 
     /** 丢掉没有后台屏幕、也没有对话在用的那些（和要删的会话 [ids] 的），免得登记越积越多。在主线程上调用。 */
     override fun prune(ids: Set<String>) {
-        val inUse = hub.liveConversations.mapTo(HashSet()) { it.phoneSession }
+        val inUse = conversationsProvider().liveConversations.mapTo(HashSet()) { it.phoneSession }
         val unused =
             synchronized(phones) {
                 ids.mapNotNull { phones.remove(it) } +
@@ -202,7 +202,7 @@ internal class PhoneHost(
                 others,
                 MAX_SCREENS,
                 busy = { it.slot.busy() },
-                watching = hub.current.phoneSession,
+                watching = conversationsProvider().current.phoneSession,
                 lastUse = { it.slot.lastUse },
             )
             .forEach { it.slot.releaseAsync() }

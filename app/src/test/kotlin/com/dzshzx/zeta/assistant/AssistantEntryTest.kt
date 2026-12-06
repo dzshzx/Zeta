@@ -15,14 +15,19 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.MainActivity
 import kotlinx.serialization.json.buildJsonObject
@@ -98,71 +103,89 @@ class AssistantEntryTest {
 
     @Test
     fun askStreamStopAndContinueInZeta() {
-        val hub = Fixtures.readyHub(app)
-        val fake = FakeCore().install(hub)
-        hub.settings.assistantModel = "haiku"
-        hub.settings.assistantEffort = "low"
-        val launch =
-            Intent(app, AssistantActivity::class.java)
-                .setAction(Intent.ACTION_ASSIST)
-                .putExtra(SearchManager.QUERY, "hello")
-        ActivityScenario.launch<AssistantActivity>(launch).use { scenario ->
-            compose.mainClock.autoAdvance = false
-            compose.onNodeWithText("hello").assertExists()
-            compose.onNode(hasContentDescription("发送")).performClick()
-            compose.mainClock.advanceTimeBy(500)
-
-            // 新开的对话，模型和思考强度随打开一起交给核心
-            val opened = fake.next("conv.open").conv
-            val preset = fake.next("conv.preset")
-            assertEquals(opened, preset.conv)
-            assertEquals("haiku", preset.str("model"))
-            assertEquals("low", preset.str("effort"))
-            assertEquals("hello", fake.next("conv.send").str("text")?.substringBefore('\n'))
-            val asked = asking(hub)
-            // 核心推来：这一轮在进行
-            asked.core { it.copy(busy = true) }
-
-            // 面板跟着条目流式出字、显示工具步骤
-            asked.coreItems(listOf(AnswerItem("a1", "assistant-thi", streaming = true)))
-            shows("assistant-thi")
-            val tool =
-                ToolStep(
-                    "t1",
-                    "Bash",
-                    buildJsonObject { put("command", "echo hi") },
-                    ToolStatus.Running,
-                    null,
-                    look = ToolLook(icon = "terminal", title = "echo hi"),
-                )
-            asked.coreItems(
-                listOf(
-                    WorkItem("w1", listOf(tool)),
-                    AnswerItem("a1", "assistant-thinking", streaming = true),
-                ),
+        Settings.of(app).apply {
+            env = Fixtures.env
+            assistantModel = "haiku"
+            assistantEffort = "low"
+        }
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
             )
-            shows("assistant-thinking")
-            shows("第 1 步")
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            val launch =
+                Intent(app, AssistantActivity::class.java)
+                    .setAction(Intent.ACTION_ASSIST)
+                    .putExtra(SearchManager.QUERY, "hello")
+            ActivityScenario.launch<AssistantActivity>(launch).use { _ ->
+                compose.mainClock.autoAdvance = false
+                compose.onNodeWithText("hello").assertExists()
+                compose.onNode(hasContentDescription("发送")).performClick()
+                compose.mainClock.advanceTimeBy(500)
 
-            // 回答中的停止键打断的是这个对话
-            compose.onNode(hasContentDescription("停止")).performClick()
-            assertEquals(opened, fake.next("conv.interrupt").conv)
+                // 新开的对话，模型和思考强度随打开一起交给中枢
+                val sent = transport.awaitCall("bg.open_and_send")
+                assertEquals("haiku", sent.params.str("model"))
+                assertEquals("low", sent.params.str("effort"))
+                assertEquals("hello", sent.params.str("text")?.substringBefore('\n'))
+                val asked = asking(runtime)
+                val convId = checkNotNull(runtime.bridge.convIdOf(asked))
+                // 核心推来：这一轮在进行
+                asked.core { it.copy(busy = true) }
 
-            // 「在 Zeta 中继续」：打开 Zeta，切到这个对话
-            compose.onNodeWithText("在 Zeta 中继续").performClick()
-            val next = shadowOf(app).nextStartedActivity
-            assertEquals(component(MainActivity::class.java), next.component)
-            assertEquals(asked.openKey, next.getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"))
+                // 面板跟着条目流式出字、显示工具步骤
+                asked.coreItems(listOf(AnswerItem("a1", "assistant-thi", streaming = true)))
+                shows("assistant-thi")
+                val tool =
+                    ToolStep(
+                        "t1",
+                        "Bash",
+                        buildJsonObject { put("command", "echo hi") },
+                        ToolStatus.Running,
+                        null,
+                        look = ToolLook(icon = "terminal", title = "echo hi"),
+                    )
+                asked.coreItems(
+                    listOf(
+                        WorkItem("w1", listOf(tool)),
+                        AnswerItem("a1", "assistant-thinking", streaming = true),
+                    ),
+                )
+                shows("assistant-thinking")
+                shows("第 1 步")
+
+                // 回答中的停止键打断的是这个对话
+                compose.onNode(hasContentDescription("停止")).performClick()
+                assertEquals(convId, transport.awaitCall("interrupt").params.str("conv_id"))
+
+                // 「在 Zeta 中继续」：打开 Zeta，切到这个对话
+                compose.onNodeWithText("在 Zeta 中继续").performClick()
+                val next = shadowOf(app).nextStartedActivity
+                assertEquals(component(MainActivity::class.java), next.component)
+                assertEquals(
+                    asked.openKey,
+                    next.getStringExtra("com.dzshzx.zeta.extra.CONVERSATION"),
+                )
+            }
+        } finally {
+            runtime.host.shutdown()
+            ZetaRuntime.setForTest(null)
         }
     }
 
     /** 数字助理开的那个对话：发出去以后放在后台跑（不是聊天页上的当前对话）。 */
-    private fun asking(hub: ConversationHub): Conversation {
+    private fun asking(runtime: ZetaRuntime): Conversation {
         val deadline = System.currentTimeMillis() + 5_000
         while (true) {
             settle()
-            hub.liveConversations
-                .firstOrNull { it !== hub.current }
+            runtime.conversations.liveConversations
+                .firstOrNull { it !== runtime.conversations.current }
                 ?.let {
                     return it
                 }

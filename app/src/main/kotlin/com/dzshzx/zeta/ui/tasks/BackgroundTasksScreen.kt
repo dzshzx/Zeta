@@ -25,7 +25,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
@@ -37,6 +37,8 @@ import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.core.singleLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -125,12 +127,12 @@ private class OpenedTask {
  */
 @Composable
 fun BackgroundTasksScreen(
-    hub: ConversationHub,
     scope: String,
     onBack: () -> Unit,
     onOpenConversation: (String) -> Unit,
 ) {
-    val live = hub.liveConversations
+    val conversations = LocalConversations.current
+    val live = conversations.liveConversations
     val all = scope == AllConversations
     val shown = if (all) live else live.filter { it.key == scope }
     val opened = remember { OpenedTask() }
@@ -148,21 +150,21 @@ fun BackgroundTasksScreen(
                 )
         },
     ) {
-        backgroundTaskPageItems(hub, shown, all, opened, onOpenConversation)
+        backgroundTaskPageItems(conversations, shown, all, opened, onOpenConversation)
     }
 
-    BackgroundTaskOverlays(hub, live, opened, onOpenConversation)
+    BackgroundTaskOverlays(live, opened, onOpenConversation)
 }
 
 private fun LazyListScope.backgroundTaskPageItems(
-    hub: ConversationHub,
+    conversations: ConversationStore,
     shown: List<Conversation>,
     all: Boolean,
     opened: OpenedTask,
     onOpenConversation: (String) -> Unit,
 ) {
     if (all) {
-        item(key = "conversations") { ParkedConversationsGroup(hub, onOpenConversation) }
+        item(key = "conversations") { ParkedConversationsGroup(onOpenConversation) }
     }
     val swarmConvs = shown.filter { it.swarm?.hasBoard == true }
     if (swarmConvs.isNotEmpty()) {
@@ -170,9 +172,9 @@ private fun LazyListScope.backgroundTaskPageItems(
             SwarmEntriesGroup(
                 conversations = swarmConvs,
                 all = all,
-                current = hub.current,
+                current = conversations.current,
                 onOpenSwarm = { c ->
-                    if (c !== hub.current) hub.openConversation(c.openKey)
+                    if (c !== conversations.current) conversations.openConversation(c.openKey)
                     opened.swarm = c.key
                 },
             )
@@ -186,7 +188,7 @@ private fun LazyListScope.backgroundTaskPageItems(
         item(key = "tasks:" + c.key) {
             ConversationTasksGroup(
                 c,
-                title = taskGroupTitle(c, all, current = c === hub.current),
+                title = taskGroupTitle(c, all, current = c === conversations.current),
                 footer = if (index == withTasks.lastIndex) Strings.tasksListFooter() else null,
             ) { task ->
                 opened.open(c.key, task)
@@ -197,7 +199,6 @@ private fun LazyListScope.backgroundTaskPageItems(
 
 @Composable
 private fun BackgroundTaskOverlays(
-    hub: ConversationHub,
     live: List<Conversation>,
     opened: OpenedTask,
     onOpenConversation: (String) -> Unit,
@@ -213,7 +214,6 @@ private fun BackgroundTaskOverlays(
 
     SlideInPage(opened.steps, onBack = { opened.steps = null }) { ref ->
         SubagentScreen(
-            hub,
             ref.conversation,
             ref.task,
             onBack = { opened.steps = null },
@@ -223,7 +223,6 @@ private fun BackgroundTaskOverlays(
 
     SlideInPage(opened.swarm, onBack = { opened.swarm = null }) { convKey ->
         SwarmBoardScreen(
-            hub = hub,
             conversationKey = convKey,
             onBack = { opened.swarm = null },
             onOpenConversation = onOpenConversation,
@@ -233,8 +232,10 @@ private fun BackgroundTaskOverlays(
 
 /** 后台对话：切到别的对话时还在跑的，和定时任务在后台起的；点一个切过去。 */
 @Composable
-private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (String) -> Unit) {
-    val others = hub.parkedConversations
+private fun ParkedConversationsGroup(onOpenConversation: (String) -> Unit) {
+    val conversations = LocalConversations.current
+    val platform = LocalPlatform.current
+    val others = conversations.parkedConversations
     PreferenceGroup(
         title = Strings.tasksParkedGroup(others.size),
         footer = Strings.tasksConversationsFooter(),
@@ -247,7 +248,7 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
                         c.busy,
                         c.pending != null,
                         c.backgroundTasks,
-                        hub.unattendedName(c),
+                        platform.unattendedName(c),
                     )
                 val summary = "${com.dzshzx.zeta.core.Harnesses.title(c.harness)} · $baseSummary"
                 ListRow(
@@ -624,21 +625,18 @@ private fun stripDetail(task: BackgroundTask): String {
 }
 
 /** 侧栏「后台运行」入口当前是否可见。 */
-internal fun hasBackgroundTasksEntry(hub: ConversationHub): Boolean {
-    if (hub.parkedConversations.isNotEmpty()) return true
-    val live = hub.liveConversations
+internal fun hasBackgroundTasksEntry(conversations: ConversationStore): Boolean {
+    if (conversations.parkedConversations.isNotEmpty()) return true
+    val live = conversations.liveConversations
     return live.any { c -> c.tasks.list.isNotEmpty() || c.swarm?.hasBoard == true }
 }
 
 /** 侧栏里的“后台运行”入口：有后台对话或后台任务时出现，点进去看全部对话的。 [count] 是在跑的后台对话和后台任务的个数，为 0 时显示有几个结束了的任务。 */
 @Composable
-fun BackgroundTasksEntry(
-    hub: ConversationHub,
-    onOpen: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val conversations = hub.parkedConversations.size
-    val live = hub.liveConversations
+fun BackgroundTasksEntry(onOpen: () -> Unit, modifier: Modifier = Modifier) {
+    val conversationsStore = LocalConversations.current
+    val conversations = conversationsStore.parkedConversations.size
+    val live = conversationsStore.liveConversations
     val runningTasks = live.sumOf { c -> c.tasks.list.count { it.running } + c.swarmWorkingCount }
     val finishedTasks = live.sumOf { c -> c.tasks.list.count { !it.running } }
     val swarmBoards = live.count { it.swarm?.hasBoard == true }

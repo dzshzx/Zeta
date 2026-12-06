@@ -1,7 +1,8 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.AccountsState
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.AccountsStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
@@ -29,14 +30,17 @@ import kotlinx.serialization.json.put
 private data class AccountsTargetKey(val backend: String, val harness: String)
 
 /** 合并进统一 [HubBridge] 的账号、中转与额度操作子模块：复用 [HubBridgeRuntime] 共享工作池上的三条轻量串行桶，不再独占常驻线程与重复监听。 */
-internal class HubAccountsOps(
-    private val hub: ConversationHub,
+class HubAccountsOps
+internal constructor(
+    private val accounts: AccountsStore?,
+    private val deviceSettings: DeviceSettingsStore?,
+    isForeground: () -> Boolean,
     private val runtime: HubBridgeRuntime,
-) : AccountsHubBridge {
+) {
     private val deltaLock = ReentrantLock()
     private val deltaCondition = deltaLock.newCondition()
     private val deltaEpoch = AtomicLong(0L)
-    private val foreground = AtomicBoolean(hub.foreground)
+    private val foreground = AtomicBoolean(isForeground())
     private val syncScheduled = AtomicBoolean(false)
     private val syncDirty = AtomicBoolean(false)
     private val watched = ConcurrentHashMap.newKeySet<AccountsTargetKey>()
@@ -65,11 +69,11 @@ internal class HubAccountsOps(
         return "devices" in delta.raw || delta.raw.flag("accounts_changed")
     }
 
-    override fun openSettings() {
+    fun openSettings() {
         submitRpc("settings.open")
     }
 
-    override fun refreshAccounts(
+    fun refreshAccounts(
         backend: String,
         harness: String,
         then: (AccountsState?) -> Unit,
@@ -96,12 +100,12 @@ internal class HubAccountsOps(
         if (!queued) runtime.main.post { then(null) }
     }
 
-    override fun dismissProblem(backend: String, harness: String) {
+    fun dismissProblem(backend: String, harness: String) {
         val target = track(backend, harness)
         submitRpc("accounts.dismiss", targetParams(target), target)
     }
 
-    override fun switchAccount(backend: String, harness: String, name: String) {
+    fun switchAccount(backend: String, harness: String, name: String) {
         val target = track(backend, harness)
         submitRpc(
             "accounts.switch",
@@ -113,7 +117,7 @@ internal class HubAccountsOps(
         )
     }
 
-    override fun switchRelay(backend: String, harness: String, name: String) {
+    fun switchRelay(backend: String, harness: String, name: String) {
         val target = track(backend, harness)
         submitRpc(
             "relay.switch",
@@ -125,7 +129,7 @@ internal class HubAccountsOps(
         )
     }
 
-    override fun removeAccount(backend: String, harness: String, name: String) {
+    fun removeAccount(backend: String, harness: String, name: String) {
         val target = track(backend, harness)
         submitRpc(
             "accounts.remove",
@@ -137,17 +141,17 @@ internal class HubAccountsOps(
         )
     }
 
-    override fun saveAccount(backend: String, harness: String) {
+    fun saveAccount(backend: String, harness: String) {
         val target = track(backend, harness)
         submitRpc("accounts.save", targetParams(target), target)
     }
 
-    override fun startLogin(backend: String, harness: String) {
+    fun startLogin(backend: String, harness: String) {
         val target = track(backend, harness)
         submitRpc("accounts.login", targetParams(target), target)
     }
 
-    override fun submitLoginCode(backend: String, harness: String, code: String) {
+    fun submitLoginCode(backend: String, harness: String, code: String) {
         val target = track(backend, harness)
         submitRpc(
             "accounts.code",
@@ -159,12 +163,12 @@ internal class HubAccountsOps(
         )
     }
 
-    override fun cancelLogin(backend: String, harness: String) {
+    fun cancelLogin(backend: String, harness: String) {
         val target = track(backend, harness)
         submitRpc("accounts.cancel", targetParams(target), target)
     }
 
-    override fun saveRelay(
+    fun saveRelay(
         backend: String,
         harness: String,
         draft: RelayDraft,
@@ -178,7 +182,7 @@ internal class HubAccountsOps(
         }
     }
 
-    override fun removeRelay(
+    fun removeRelay(
         backend: String,
         harness: String,
         name: String,
@@ -191,7 +195,7 @@ internal class HubAccountsOps(
         }
     }
 
-    override fun relayModels(
+    fun relayModels(
         backend: String,
         harness: String,
         draft: RelayDraft,
@@ -205,13 +209,13 @@ internal class HubAccountsOps(
         }
     }
 
-    override fun watchQuota(backend: String, harness: String) {
+    fun watchQuota(backend: String, harness: String) {
         val target = track(backend, harness)
         paused.remove(target)
         submitRpc("accounts.open", targetParams(target), target)
     }
 
-    override fun refreshQuota(backend: String, harness: String, force: Boolean) {
+    fun refreshQuota(backend: String, harness: String, force: Boolean) {
         val target = track(backend, harness)
         paused.remove(target)
         submitRpc(
@@ -224,20 +228,20 @@ internal class HubAccountsOps(
         )
     }
 
-    override fun rereadQuota() = scheduleSyncWatched()
+    fun rereadQuota() = scheduleSyncWatched()
 
-    override fun pauseQuota(backend: String, harness: String) {
+    fun pauseQuota(backend: String, harness: String) {
         paused += AccountsTargetKey(backend, Harnesses.normalize(harness))
     }
 
-    override fun resumeQuota(backend: String, harness: String) {
+    fun resumeQuota(backend: String, harness: String) {
         val target = AccountsTargetKey(backend, Harnesses.normalize(harness))
         if (paused.remove(target) && target in watched) {
             submitRpc("accounts.open", targetParams(target), target)
         }
     }
 
-    override fun setForeground(foreground: Boolean) {
+    fun setForeground(foreground: Boolean) {
         if (foreground) {
             if (this.foreground.compareAndSet(false, true) && activeTargets().isNotEmpty()) {
                 scheduleSyncWatched()
@@ -248,20 +252,20 @@ internal class HubAccountsOps(
         }
     }
 
-    override fun closeQuota(backend: String, harness: String) {
+    fun closeQuota(backend: String, harness: String) {
         val target = AccountsTargetKey(backend, Harnesses.normalize(harness))
         paused.remove(target)
         watched.remove(target)
     }
 
-    override fun close() = runtime.close()
+    fun close() = runtime.close()
 
-    override fun logout(backend: String, harness: String) {
+    fun logout(backend: String, harness: String) {
         val client = runtime.obtainClient() ?: throw HubException(Strings.coreNoLinuxEnv())
         client.call("accounts.logout", targetParams(track(backend, harness)), LOGOUT_TIMEOUT_MS)
     }
 
-    override fun logoutAsync(backend: String, harness: String, onDone: (String?) -> Unit) {
+    fun logoutAsync(backend: String, harness: String, onDone: (String?) -> Unit) {
         if (runtime.closed.get()) return
         runtime.executeTracked(rpcLane) {
             val err = runCatching {
@@ -536,9 +540,13 @@ internal class HubAccountsOps(
         .getOrNull()
 
     private fun applyPatch(target: AccountsTargetKey, patch: HubAccountsPatch) {
-        if (runtime.closed.get() || target.backend !in hub.backends) return
-        hub.accounts(target.backend, target.harness).applyHubPatch(patch)
-        hub.quota(target.backend, target.harness).applyHubPatch(patch)
+        val store = accounts ?: return
+        val knownBackends = deviceSettings?.backends
+        if (runtime.closed.get() || (knownBackends != null && target.backend !in knownBackends)) {
+            return
+        }
+        store.accounts(target.backend, target.harness).applyHubPatch(patch)
+        store.quota(target.backend, target.harness).applyHubPatch(patch)
     }
 
     private fun targetParams(target: AccountsTargetKey): JsonObject = buildJsonObject {

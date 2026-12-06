@@ -5,19 +5,22 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
-import com.dzshzx.zeta.core.conv.ConvMode
-import com.dzshzx.zeta.core.conv.backgroundTaskOf
-import com.dzshzx.zeta.core.conv.userPromptOf
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,49 +33,63 @@ import org.junit.Test
 class AgyBoostTest : ShotTest() {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
-    private fun show(hub: ConversationHub) = compose.setContent {
-        ZetaTheme(windowBackdrop = false) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+    private fun show(runtime: ZetaRuntime) = compose.setContent {
+        ProvideAppModules(runtime) {
+            ZetaTheme(windowBackdrop = false) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
-    /** 接上假核心、开好一个 Antigravity 对话，返回它在核心里的标识。 */
-    private fun agyChat(hub: ConversationHub, core: FakeCore): String {
-        val conversation = hub.current
+    /** 接上内存传输、开好一个 Antigravity 对话，返回它在中枢里的标识。 */
+    private fun agyChat(runtime: ZetaRuntime, transport: InMemoryHubTransport): String {
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"/boost fix calc"},""" +
-                """{"kind":"answer","id":"a1","text":"Executing Delegation Routine (DeepCoder).","streaming":true}]}""",
-        )
-        core.state(conv) { it.copy(harness = Harnesses.AGY, title = "Boost Calc Fix") }
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true, harness = Harnesses.AGY) {
+            put("title", "Boost Calc Fix")
+            put("items", fullItemsChange(INITIAL_ITEMS))
+        }
         awaitCore { conversation.harness == Harnesses.AGY && conversation.items.size == 2 }
         return conv
     }
 
+    private fun agyModesJson() = buildJsonArray {
+        for ((value, label) in permissionModesOf(Harnesses.AGY)) {
+            add(
+                buildJsonObject {
+                    put("value", value)
+                    put("name", label)
+                },
+            )
+        }
+    }
+
     @Test
     fun nestedSubagentPermissionNamesTheSubagent() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val conv = agyChat(hub, core)
-        val prompt =
-            userPromptOf(
-                json(
-                    """{"kind":"permission","request_id":"agy-perm-1","tool_name":"run_command",""" +
-                        """"tool_use_id":"$L0:call_cmd_1","input":{"CommandLine":"go test ./..."},""" +
-                        """"title":"Run unit tests","icon":"terminal","agent_label":"Layer 0 Coding Worker"}""",
-                ),
-            )!!
-        core.state(conv) { it.copy(busy = true, prompts = listOf(prompt)) }
-        awaitCore { hub.current.prompts.isNotEmpty() }
-        show(hub)
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = agyChat(runtime, transport)
+        val promptJson =
+            json(
+                """{"kind":"permission","request_id":"agy-perm-1","tool_name":"run_command",""" +
+                    """"tool_use_id":"$L0:call_cmd_1","input":{"CommandLine":"go test ./..."},""" +
+                    """"title":"Run unit tests","icon":"terminal","agent_label":"Layer 0 Coding Worker"}""",
+            )
+        transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
+            put("title", "Boost Calc Fix")
+            put("busy", true)
+            put("prompts", JsonArray(listOf(promptJson)))
+        }
+        awaitCore { runtime.conversations.current.prompts.isNotEmpty() }
+        show(runtime)
         // 确认框的说明一行一项：这次要做什么、来自哪个子代理
         compose
             .onNodeWithText(Strings.composerFromSubagent("Layer 0 Coding Worker"), substring = true)
@@ -81,50 +98,72 @@ class AgyBoostTest : ShotTest() {
 
     @Test
     fun taskStripShowsSubagentProgressAndClosesWhenDone() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val conv = agyChat(hub, core)
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = agyChat(runtime, transport)
         fun boost(state: String) =
-            backgroundTaskOf(
-                json(
-                    """{"id":"$COORD","type":"local_agent","kind":"agent","description":"Zeta Boost Adapter",""" +
-                        """"agent_type":"DeepCoder","tool_use_id":"call_boost_1","started_at":1795000000000,""" +
-                        """"state":"$state","progress":"Layer 0 Coding Worker · Run unit tests"}""",
-                ),
+            json(
+                """{"id":"$COORD","type":"local_agent","kind":"agent","description":"Zeta Boost Adapter",""" +
+                    """"agent_type":"DeepCoder","tool_use_id":"call_boost_1","started_at":1795000000000,""" +
+                    """"state":"$state","progress":"Layer 0 Coding Worker · Run unit tests"}""",
             )
-        core.state(conv) { it.copy(busy = true, tasks = listOf(boost("running"))) }
-        awaitCore { hub.current.tasks.list.any { it.running } }
-        show(hub)
+        transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
+            put("title", "Boost Calc Fix")
+            put("busy", true)
+            put("tasks", JsonArray(listOf(boost("running"))))
+        }
+        awaitCore { runtime.conversations.current.tasks.list.any { it.running } }
+        show(runtime)
         compose.onNodeWithText(Strings.tasksStripRunning(1)).assertExists()
         compose
             .onNodeWithText("Zeta Boost Adapter · Layer 0 Coding Worker · Run unit tests")
             .assertExists()
 
-        core.state(conv) { it.copy(busy = false, tasks = listOf(boost("completed"))) }
-        awaitCore { hub.current.tasks.list.none { it.running } }
+        transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
+            put("title", "Boost Calc Fix")
+            put("busy", false)
+            put("tasks", JsonArray(listOf(boost("completed"))))
+        }
+        awaitCore { runtime.conversations.current.tasks.list.none { it.running } }
         compose.waitForIdle()
         compose.onAllNodesWithText(Strings.tasksStripRunning(1)).assertCountEquals(0)
         compose.onAllNodesWithText("Layer 0 Coding Worker", substring = true).assertCountEquals(0)
     }
 
-    /** 权限模式菜单里点「逐项确认」：发给核心的是 default，核心推回来以后按钮上写着「权限模式：逐项确认」。 */
+    /** 权限模式菜单里点「逐项确认」：发给中枢的是 default，中枢推回来以后按钮上写着「权限模式：逐项确认」。 */
     @Test
     fun permissionMenuSwitchesToAskEach() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val conv = agyChat(hub, core)
-        core.state(conv) {
-            it.copy(mode = ConvMode(shown = "auto"), modes = permissionModesOf(Harnesses.AGY))
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conv = agyChat(runtime, transport)
+        val modes = agyModesJson()
+        fun pushMode(mode: String) {
+            transport.pushChat(conv, full = false, harness = Harnesses.AGY) {
+                put("title", "Boost Calc Fix")
+                put(
+                    "composer",
+                    buildJsonObject {
+                        put("mode", mode)
+                        put("modes", modes)
+                    },
+                )
+            }
         }
-        awaitCore { hub.current.view.state.mode.shown == "auto" }
-        show(hub)
+        transport.onCall("composer.mode") { params ->
+            pushMode(params.str("value").orEmpty())
+            InMemoryHubTransport.OK_REPLY
+        }
+        pushMode("auto")
+        awaitCore { runtime.conversations.current.view.state.mode.shown == "auto" }
+        show(runtime)
         compose
             .onNodeWithContentDescription(
                 Strings.composerPermissionMode(permissionModeLabel("auto")),
             )
             .performClick()
         compose.onNodeWithText(permissionModeLabel("default")).performClick()
-        assertEquals("default", core.next("conv.mode").str("value"))
+        assertEquals("default", transport.awaitCall("composer.mode").params.str("value"))
+        awaitCore { runtime.conversations.current.view.state.mode.shown == "default" }
         compose.waitForIdle()
         compose
             .onNodeWithContentDescription(
@@ -136,5 +175,8 @@ class AgyBoostTest : ShotTest() {
     private companion object {
         const val COORD = "4bf93756-f139-48fa-b936-80fe253561cf"
         const val L0 = "926eee31-9974-428c-8c78-6583a58525ef"
+        const val INITIAL_ITEMS =
+            """[{"kind":"user","id":"u1","text":"/boost fix calc"},""" +
+                """{"kind":"answer","id":"a1","text":"Executing Delegation Routine (DeepCoder).","streaming":true}]"""
     }
 }

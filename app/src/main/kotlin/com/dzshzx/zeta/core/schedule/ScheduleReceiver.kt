@@ -5,7 +5,7 @@ import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ZetaRuntime
 
 /**
  * 定时任务的闹钟到点（[ScheduleAlarms.ACTION_FIRE]），以及要重排闹钟的几种系统广播：
@@ -17,7 +17,8 @@ class ScheduleReceiver : BroadcastReceiver() {
         when (intent.action) {
             ScheduleAlarms.ACTION_FIRE -> {
                 val id = intent.getStringExtra(ScheduleAlarms.EXTRA_TASK) ?: return
-                ConversationHub.get(app)
+                ZetaRuntime.get(app)
+                    .platform
                     .scheduleRunner
                     .fire(
                         id,

@@ -23,37 +23,43 @@ import org.robolectric.annotation.Config
 class HubHostScreenOffTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val hosts = mutableListOf<HubHost>()
-    private val hubs = mutableListOf<ConversationHub>()
+    private val runtimes = mutableListOf<ZetaRuntime>()
 
     @After
     fun tearDown() {
         hosts.forEach { runCatching { it.shutdown() }.getOrNull() }
         hosts.clear()
-        hubs.forEach { runCatching { it.shutdownHub() }.getOrNull() }
-        hubs.clear()
+        runtimes.forEach { runCatching { it.host.shutdown() }.getOrNull() }
+        runtimes.clear()
     }
 
     @Test
     fun screenOffReleasesIdleBrowserEvenWhileRemoteOrLocalConversationsAreBusy() {
         val key = SshKey.generate("zeta-screen-off-test")
-        val hub =
-            ConversationHub(
-                    context = app,
+        val runtime =
+            testRuntime(
+                    app = app,
+                    attachHubBridge = false,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
                 )
-                .also(hubs::add)
+                .also(runtimes::add)
         var releaseCalls = 0
         val host =
             HubHost(
                     app = app,
-                    settings = hub.settings,
-                    hub = hub,
+                    settings = runtime.settings,
+                    deviceSettingsProvider = { runtime.deviceSettings },
+                    conversationsProvider = { runtime.conversations },
+                    sessionListProvider = { runtime.sessionList },
+                    draftsProvider = { runtime.drafts },
+                    accountsProvider = { runtime.accounts },
+                    platformProvider = { runtime.platform },
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
                     hubProgram = { File("/nonexistent/zeta-hub") },
-                    attachHubBridges = false,
+                    attachHubBridge = false,
+                    startAndroidServices = true,
                     releaseIdleBrowser = { releaseCalls++ },
                 )
                 .also(hosts::add)
@@ -62,15 +68,15 @@ class HubHostScreenOffTest {
         // 远程对话和本机对话都在忙时息屏，仍直接触发离屏浏览器空闲释放
         val remote =
             Conversation(
-                hub = hub,
+                store = runtime.conversations,
                 cwd = "/home/user/work",
                 sessionId = "s-remote",
                 title = "远程对话",
                 backend = "r-1",
             )
-        hub.park(remote)
+        runtime.conversations.park(remote)
         remote.core { it.copy(busy = true) }
-        hub.current.core { it.copy(busy = true) }
+        runtime.conversations.current.core { it.copy(busy = true) }
 
         app.sendBroadcast(Intent(Intent.ACTION_SCREEN_OFF))
         shadowOf(app.mainLooper).idle()

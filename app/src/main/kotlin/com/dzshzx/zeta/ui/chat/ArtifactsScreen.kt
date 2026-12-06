@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.ArtifactContent
@@ -71,7 +70,7 @@ import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
@@ -116,12 +115,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 点开用聊天里看图的那一页；文档和文字各是一张卡片，上面是正文开头的样子，点开是另一页；认不出的文件缩成末尾的一排小标签。
  */
 @Composable
-fun ArtifactsScreen(hub: ConversationHub, conversationKey: String, onBack: () -> Unit) {
-    val conversation = hub.liveConversations.firstOrNull { it.key == conversationKey }
-    CompositionLocalProvider(
-        LocalHub provides hub,
-        LocalBackend provides (conversation?.backend ?: Backends.LOCAL),
-    ) {
+fun ArtifactsScreen(conversationKey: String, onBack: () -> Unit) {
+    val conversations = LocalConversations.current
+    val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
+    CompositionLocalProvider(LocalBackend provides (conversation?.backend ?: Backends.LOCAL)) {
         ArtifactsPage(
             artifacts = conversation?.artifacts.orEmpty(),
             read = { name -> conversation?.readArtifact(name) },

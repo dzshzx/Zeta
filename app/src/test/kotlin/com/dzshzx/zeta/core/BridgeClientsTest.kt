@@ -2,6 +2,8 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -21,24 +23,43 @@ import org.robolectric.annotation.Config
 class BridgeClientsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
+    private fun newRuntime(): ZetaRuntime {
+        Settings.of(app).env = Fixtures.env
+        return testRuntime(
+                app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+            .also { it.platform.environment.setup = SetupState.Ready }
+    }
+
     @Test
     fun sameKeyGetsItsOwnPhoneToolsBackAcrossConnections() {
-        val hub = Fixtures.readyHub(app)
-        val first = hub.phoneHost.openBridged("bridge-test") { false }
-        // 一次调用结束、连接断开后再连
-        hub.phoneHost.onBridgeCall("bridge-test", started = true)
-        hub.phoneHost.onBridgeCall("bridge-test", started = false)
-        assertSame(first, hub.phoneHost.openBridged("bridge-test") { false })
-        val other = hub.phoneHost.openBridged("other") { false }
-        assertNotSame("换一个标识是另一份手机工具", first, other)
-        assertSame(other, hub.phoneHost.openBridged("other") { false })
-        assertEquals(listOf("bridge-test", "other"), hub.bridgeFoci.map { it.key })
+        val rt = newRuntime()
+        try {
+            val first = rt.platform.phoneHost.openBridged("bridge-test") { false }
+            // 一次调用结束、连接断开后再连
+            rt.platform.phoneHost.onBridgeCall("bridge-test", started = true)
+            rt.platform.phoneHost.onBridgeCall("bridge-test", started = false)
+            assertSame(first, rt.platform.phoneHost.openBridged("bridge-test") { false })
+            val other = rt.platform.phoneHost.openBridged("other") { false }
+            assertNotSame("换一个标识是另一份手机工具", first, other)
+            assertSame(other, rt.platform.phoneHost.openBridged("other") { false })
+            assertEquals(listOf("bridge-test", "other"), rt.platform.bridgeFoci.map { it.key })
+        } finally {
+            rt.host.shutdown()
+        }
     }
 
     @Test
     fun bridgedPhoneToolsAreNotTheConversationsOnes() {
-        val hub = Fixtures.readyHub(app)
-        val bridged = hub.phoneHost.openBridged("workstation") { false }
-        assertNotSame(hub.current.phone, bridged)
+        val rt = newRuntime()
+        try {
+            val bridged = rt.platform.phoneHost.openBridged("workstation") { false }
+            assertNotSame(rt.conversations.current.phone, bridged)
+        } finally {
+            rt.host.shutdown()
+        }
     }
 }

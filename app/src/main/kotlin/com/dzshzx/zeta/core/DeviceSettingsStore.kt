@@ -7,9 +7,8 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.AddedHost
-import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
-import com.dzshzx.zeta.core.hub.DeviceHubBridge
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubClaudeLocal
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubModelChoices
@@ -108,27 +107,34 @@ internal class SettingsWriteGenerations {
 class DeviceSettingsStore
 internal constructor(
     private val settings: Settings,
-    private val deviceNameProvider: () -> String,
-    private val isLocalDebianReady: () -> Boolean,
-    private val localHomeProvider: () -> String?,
-    private val localEnvDefaultCwdProvider: () -> String?,
-    private val deviceBridgeProvider: () -> DeviceHubBridge?,
-    private val configBridgeProvider: () -> ConfigHubBridge?,
-    private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore,
-    private val onHostWorkingQuery: (String) -> Boolean,
-    private val onReleaseHost: (String) -> Unit,
-    private val onDisconnectHost: (RemoteHost) -> Unit,
-    private val onReconnectHost: (String) -> Unit,
-    private val onCleanupRemovedHosts: (Set<String>) -> Unit,
-    private val onRenewBlank: () -> Unit,
-    private val onStartNew: () -> Unit,
-    private val onSelectCurrentBackendIfUnusable: (String) -> Unit,
-    private val onCurrentBackend: () -> String,
-    private val onRelistBackend: (String) -> Unit,
-    private val onListAllSessions: () -> Unit,
-    private val onApplyImportedSessionState: (sort: SessionSort?, pins: Set<String>?) -> Unit,
-    private val onDirectStartedQuery: () -> Boolean,
-    private val onDeleteImportedKeyFromStore: (String) -> Unit,
+    private val deviceNameProvider: () -> String = { "Android" },
+    private val isLocalDebianReady: () -> Boolean = { settings.env != null },
+    private val localHomeProvider: () -> String? = { settings.env?.home },
+    private val localEnvDefaultCwdProvider: () -> String? = { settings.env?.defaultCwd },
+    private val bridgeProvider: () -> HubBridge? = { null },
+    private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore =
+        { backend, harness ->
+            ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+                val active = bridgeProvider() ?: throw ServeError(Strings.coreNotConnected())
+                active.callCore(backend, method, params, timeoutMs)
+            }
+        },
+    private val onHostWorkingQuery: (String) -> Boolean = { false },
+    private val onReleaseHost: (String) -> Unit = {},
+    private val onDisconnectHost: (RemoteHost) -> Unit = {},
+    private val onReconnectHost: (String) -> Unit = {},
+    private val onCleanupRemovedHosts: (Set<String>) -> Unit = {},
+    private val onRenewBlank: () -> Unit = {},
+    private val onStartNew: () -> Unit = {},
+    private val onSelectCurrentBackendIfUnusable: (String) -> Unit = {},
+    private val onCurrentBackend: () -> String = { Backends.LOCAL },
+    private val onRelistBackend: (String) -> Unit = {},
+    private val onListAllSessions: () -> Unit = {},
+    private val onApplyImportedSessionState: (sort: SessionSort?, pins: Set<String>?) -> Unit =
+        { _, _ ->
+        },
+    private val onDirectStartedQuery: () -> Boolean = { false },
+    private val onDeleteImportedKeyFromStore: (String) -> Unit = {},
 ) {
     private val main = MainHandler()
 
@@ -239,31 +245,31 @@ internal constructor(
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubDarkTheme = dark
         settings.updateDarkThemeCache(dark)
-        configBridgeProvider()?.setPrefs(HubPrefsPatch(darkSet = true, dark = dark))
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(darkSet = true, dark = dark))
     }
 
     fun setAutoLoadRemoteImages(enabled: Boolean) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubAutoLoadRemoteImages = enabled
-        configBridgeProvider()?.setPrefs(HubPrefsPatch(autoLoadRemoteImages = enabled))
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(autoLoadRemoteImages = enabled))
     }
 
     fun setAutoUpdateCheck(enabled: Boolean) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubAutoUpdateCheck = enabled
-        configBridgeProvider()?.setPrefs(HubPrefsPatch(autoUpdateCheck = enabled))
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(autoUpdateCheck = enabled))
     }
 
     fun setUpdateCheckedAt(at: Long) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubUpdateCheckedAt = at
-        configBridgeProvider()?.setPrefs(HubPrefsPatch(updateCheckedAt = at))
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(updateCheckedAt = at))
     }
 
     fun setUpdateNotified(versionCode: Int) {
         writeGens.advance(SettingsWriteGenerations.PREFS)
         hubUpdateNotified = versionCode
-        configBridgeProvider()?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
+        bridgeProvider()?.config?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
     }
 
     /** 接收中枢 `prefs` 快照并单向刷新冷启动主题缓存；若 [expectedGen] 已过期则忽略。在主线程调用。 */
@@ -314,7 +320,8 @@ internal constructor(
                     },
                 autoTitle = autoTitle ?: current.autoTitle,
             )
-        configBridgeProvider()
+        bridgeProvider()
+            ?.config
             ?.setLocalClaude(
                 backend = backend,
                 autoCompact = autoCompact,
@@ -341,13 +348,13 @@ internal constructor(
     fun setDefaultHarness(backend: String, harness: String) {
         val normalized = Harnesses.normalize(harness)
         hubDefaultHarnesses[backend] = normalized
-        configBridgeProvider()?.setDefaultHarness(backend, normalized, ifUnset = false)
+        bridgeProvider()?.config?.setDefaultHarness(backend, normalized, ifUnset = false)
     }
 
     fun setDefaultHarnessIfUnset(backend: String, harness: String) {
         val normalized = Harnesses.normalize(harness)
         if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
-        configBridgeProvider()?.setDefaultHarness(backend, normalized, ifUnset = true)
+        bridgeProvider()?.config?.setDefaultHarness(backend, normalized, ifUnset = true)
     }
 
     /** 强类型备份导入写盘完成后同步内存状态并推进对应写代次（不重复发 RPC）。在主线程调用。 */
@@ -388,8 +395,8 @@ internal constructor(
         probe: RemoteHosts.Probe.Ok,
     ): Result<AddedHost> {
         val bridge =
-            deviceBridgeProvider()
-                ?: return Result.failure(IllegalStateException("device bridge not attached"))
+            bridgeProvider()?.sessions
+                ?: return Result.failure(IllegalStateException("hub bridge not attached"))
         val token = probe.token
         return if (!token.isNullOrEmpty()) {
             bridge.addProbed(token)
@@ -424,7 +431,7 @@ internal constructor(
         if (remoteHost(id) == null) return
         hubRemoteHosts = hubRemoteHosts.filterNot { it.id == id }
         cleanupRemovedDeviceCaches()
-        deviceBridgeProvider()?.removeDevice(id)
+        bridgeProvider()?.sessions?.removeDevice(id)
     }
 
     fun changeViaRemote(
@@ -435,8 +442,8 @@ internal constructor(
         key: String? = null,
     ): Result<Unit> {
         val bridge =
-            deviceBridgeProvider()
-                ?: return Result.failure(IllegalStateException("device bridge not attached"))
+            bridgeProvider()?.sessions
+                ?: return Result.failure(IllegalStateException("hub bridge not attached"))
         return bridge.setDeviceVia(id, via, target, hostKey, key)
     }
 
@@ -469,7 +476,7 @@ internal constructor(
         hubRemoteHosts = hubRemoteHosts.map {
             if (it.id == id) it.copy(hostKey = hostKey) else it
         }
-        deviceBridgeProvider()?.trustHostKey(id, hostKey)
+        bridgeProvider()?.sessions?.trustHostKey(id, hostKey)
     }
 
     fun setHostKey(id: String, key: String?) {
@@ -477,7 +484,7 @@ internal constructor(
         val host = remoteHost(id) ?: return
         if (host.via != RemoteHost.Via.Direct || host.key == clean) return
         hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
-        deviceBridgeProvider()?.setDeviceKey(id, clean)
+        bridgeProvider()?.sessions?.setDeviceKey(id, clean)
     }
 
     fun hostsUsingKey(keyId: String): List<RemoteHost> = remoteHosts.filter {
@@ -491,18 +498,19 @@ internal constructor(
                 if (it.key == keyId) it.copy(key = null) else it
             }
         }
-        deviceBridgeProvider()?.clearDeviceKey(keyId)
+        bridgeProvider()?.sessions?.clearDeviceKey(keyId)
     }
 
     fun checkRemoteHost(id: String): DeviceCheckResult =
-        deviceBridgeProvider()?.checkDevice(id) ?: DeviceCheckResult.Failed(unavailableReason(id))
+        bridgeProvider()?.sessions?.checkDevice(id)
+            ?: DeviceCheckResult.Failed(unavailableReason(id))
 
     fun openDirPicker(
         id: String,
         mode: RemoteDirPickerMode,
         current: String = "",
     ): Result<RemoteDirPickerSnapshot> =
-        deviceBridgeProvider()?.openDirPicker(id, mode, current)
+        bridgeProvider()?.sessions?.openDirPicker(id, mode, current)
             ?: Result.failure(IllegalStateException(unavailableReason(id)))
 
     fun goDirPicker(
@@ -512,19 +520,19 @@ internal constructor(
         name: String = "",
         input: String? = null,
     ): Result<RemoteDirPickerSnapshot> =
-        deviceBridgeProvider()?.goDirPicker(pickerId, action, path, name, input)
+        bridgeProvider()?.sessions?.goDirPicker(pickerId, action, path, name, input)
             ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
 
     fun confirmDirPicker(pickerId: String, input: String? = null): Result<RemoteDirPickerSnapshot> =
-        deviceBridgeProvider()?.confirmDirPicker(pickerId, input)
+        bridgeProvider()?.sessions?.confirmDirPicker(pickerId, input)
             ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
 
     fun closeDirPicker(pickerId: String) {
-        deviceBridgeProvider()?.closeDirPicker(pickerId)
+        bridgeProvider()?.sessions?.closeDirPicker(pickerId)
     }
 
     fun checkRemoteCwd(id: String, path: String): Result<RemoteCwdCheck> =
-        deviceBridgeProvider()?.checkDeviceCwd(id, path)
+        bridgeProvider()?.sessions?.checkDeviceCwd(id, path)
             ?: Result.failure(IllegalStateException(unavailableReason(id)))
 
     fun home(backend: String): String? =
@@ -551,7 +559,7 @@ internal constructor(
                 if (it.id == backend) it.copy(customName = clean) else it
             }
         }
-        deviceBridgeProvider()?.renameDevice(backend, clean.orEmpty())
+        bridgeProvider()?.sessions?.renameDevice(backend, clean.orEmpty())
     }
 
     fun defaultCwd(backend: String): String =
@@ -563,7 +571,7 @@ internal constructor(
 
     fun setDefaultCwd(backend: String, path: String) {
         applyDefaultCwdLocally(backend, path)
-        deviceBridgeProvider()?.setDeviceCwd(backend, path)
+        bridgeProvider()?.sessions?.setDeviceCwd(backend, path)
     }
 
     fun applyDefaultCwdLocally(backend: String, path: String) {
@@ -584,7 +592,7 @@ internal constructor(
             if (it.id == id) it.copy(connected = connected) else it
         }
         Harnesses.ALL.forEach { h -> resetModels(id, h) }
-        val bridge = deviceBridgeProvider()
+        val bridge = bridgeProvider()?.sessions
         if (bridge != null) {
             bridge.setConnected(
                 id,
@@ -622,7 +630,8 @@ internal constructor(
     internal fun followBackend(backend: String) {
         if (backend == rawBackend) return
         rawBackend = backend
-        if (allHosts) deviceBridgeProvider()?.selectBackend(backend) else onRelistBackend(backend)
+        if (allHosts) bridgeProvider()?.sessions?.selectBackend(backend)
+        else onRelistBackend(backend)
         refreshClaudeDefaults(backend)
     }
 
@@ -767,7 +776,7 @@ internal constructor(
     private fun readClaudeDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingDefaults != null) return
-        val activeBridge = configBridgeProvider() ?: return
+        val activeBridge = bridgeProvider()?.config ?: return
         if (!usable(backend)) return
         val localGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
         readOnce(
@@ -830,7 +839,7 @@ internal constructor(
     fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingChoices != null || !usable(backend)) return
-        val activeBridge = configBridgeProvider() ?: return
+        val activeBridge = bridgeProvider()?.config ?: return
         readOnce(
             backend,
             harness,

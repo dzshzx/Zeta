@@ -24,8 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.PermissionSnapshot
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagEntries
 import com.dzshzx.zeta.core.diag.DiagEntry
 import com.dzshzx.zeta.core.diag.DiagLevel
@@ -39,8 +41,13 @@ import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
 import com.dzshzx.zeta.core.diag.Redact
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
@@ -87,27 +94,30 @@ private sealed interface DiagPage {
  */
 @Composable
 internal fun DiagnosticsScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     // 截图测试换成假数据；平时本机版本走 Debian 探测，日志文件走核心 diag.*
-    probeLoader: suspend () -> LinuxProbe? = {
-        withContext(Dispatchers.IO) { DiagnosticsCore.probe(hub) }
-    },
-    filesLoader: suspend (String) -> Result<List<LogFile>> = { backend ->
-        withContext(Dispatchers.IO) { DiagnosticsCore.files(hub, backend) }
-    },
-    tailLoader: suspend (String, LogFile) -> String? = { backend, file ->
-        withContext(Dispatchers.IO) { DiagnosticsCore.tail(hub, backend, file) }
-    },
+    probeLoader: (suspend () -> LinuxProbe?)? = null,
+    filesLoader: (suspend (String) -> Result<List<LogFile>>)? = null,
+    tailLoader: (suspend (String, LogFile) -> String?)? = null,
     hubExitLog: HubExitLog = HubExitLog.shared,
 ) {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val environment = LocalPlatform.current.environment
+    val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
-    val backends = DiagnosticsCore.logBackends(hub)
+    val backends = DiagnosticsCore.logBackends(deviceSettings)
     var selectedBackend by rememberSaveable {
-        mutableStateOf(DiagnosticsCore.defaultLogBackend(hub))
+        mutableStateOf(DiagnosticsCore.defaultLogBackend(deviceSettings))
     }
-    if (selectedBackend !in backends) selectedBackend = DiagnosticsCore.defaultLogBackend(hub)
+    if (selectedBackend !in backends) {
+        selectedBackend = DiagnosticsCore.defaultLogBackend(deviceSettings)
+    }
+
+    val loadProbe = probeLoader ?: defaultProbeLoader(settings, environment)
+    val loadFiles = filesLoader ?: defaultFilesLoader(deviceSettings, bridge)
+    val loadTail = tailLoader ?: defaultTailLoader(bridge)
 
     var reloads by remember { mutableIntStateOf(0) }
     var probe by remember { mutableStateOf<LinuxProbe?>(null) }
@@ -115,14 +125,14 @@ internal fun DiagnosticsScreen(
     var filesState by remember { mutableStateOf<Result<List<LogFile>>?>(null) }
     var loadingFiles by remember { mutableStateOf(true) }
 
-    LaunchedEffect(reloads, hub.environment.setup) {
+    LaunchedEffect(reloads, environment.setup) {
         probing = true
-        probe = probeLoader()
+        probe = loadProbe()
         probing = false
     }
-    LaunchedEffect(reloads, selectedBackend, hub.environment.setup) {
+    LaunchedEffect(reloads, selectedBackend, environment.setup, bridge) {
         loadingFiles = true
-        filesState = filesLoader(selectedBackend)
+        filesState = loadFiles(selectedBackend)
         loadingFiles = false
     }
 
@@ -147,7 +157,10 @@ internal fun DiagnosticsScreen(
                 val result =
                     exportDiagnostics(
                         context.applicationContext,
-                        hub,
+                        settings,
+                        deviceSettings,
+                        environment,
+                        bridge,
                         uri,
                         targetBackend,
                         knownProbe,
@@ -177,12 +190,12 @@ internal fun DiagnosticsScreen(
     ) {
         item(key = "log") { RunLogGroup(entries) { page = DiagPage.Log } }
         item(key = "hub") { HubExitsGroup(hubExits) { page = DiagPage.HubExitDetail(it) } }
-        item(key = "environment") { EnvironmentGroup(hub, probe, probing) }
-        item(key = "permissions") { PermissionsGroup(snapshot, hub) }
+        item(key = "environment") { EnvironmentGroup(probe, probing) }
+        item(key = "permissions") { PermissionsGroup(snapshot) }
         item(key = "assistant") { AssistantDiagnosticsGroup(reloads) }
         if (backends.size > 1) {
             item(key = "log-device") {
-                LogDeviceGroup(hub, backends, selectedBackend) { selectedBackend = it }
+                LogDeviceGroup(backends, selectedBackend) { selectedBackend = it }
             }
         }
         // 对话进程写到标准错误的内容（运行中 + 最近结束）；经核心 diag.files 读取，直连远程主机也能看
@@ -227,7 +240,7 @@ internal fun DiagnosticsScreen(
             is DiagPage.File ->
                 LogTailPage(
                     shown.file,
-                    load = { tailLoader(shown.backend, it) },
+                    load = { loadTail(shown.backend, it) },
                     onBack = { page = null },
                 )
         }
@@ -236,18 +249,18 @@ internal fun DiagnosticsScreen(
 
 @Composable
 private fun LogDeviceGroup(
-    hub: ConversationHub,
     backends: List<String>,
     selected: String,
     onSelect: (String) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     PreferenceGroup {
         item {
             DropdownPreference(
                 title = Strings.diagLogDevice(),
-                items = backends.map { hub.backendName(it) },
+                items = backends.map { deviceSettings.backendName(it) },
                 selectedIndex = backends.indexOf(selected),
-                unknownValue = hub.backendName(selected),
+                unknownValue = deviceSettings.backendName(selected),
                 onSelectedIndexChange = { index -> backends.getOrNull(index)?.let(onSelect) },
             )
         }
@@ -314,10 +327,12 @@ private fun runLogSummary(count: Int, warnings: Int): String =
 
 /** 环境信息：短的值放右边，长的（路径、系统版本）放标题下面。 */
 @Composable
-private fun EnvironmentGroup(hub: ConversationHub, probe: LinuxProbe?, probing: Boolean) {
+private fun EnvironmentGroup(probe: LinuxProbe?, probing: Boolean) {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.diagEnvironment()) {
-        Diagnostics.environment(context, hub, probe, probing).forEach { entry ->
+        Diagnostics.environment(context, settings, environment, probe, probing).forEach { entry ->
             item {
                 if (entry.value.length <= 14) {
                     ValueRow(entry.label, entry.value)
@@ -331,9 +346,12 @@ private fun EnvironmentGroup(hub: ConversationHub, probe: LinuxProbe?, probing: 
 
 /** 权限状态，和权限健康页是同一份检查。 */
 @Composable
-private fun PermissionsGroup(snapshot: PermissionSnapshot?, hub: ConversationHub) {
+private fun PermissionsGroup(snapshot: PermissionSnapshot?) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.diagPermissions(), footer = Strings.diagPermissionsFooter()) {
-        PermissionHealth.items(snapshot, hub).forEach { entry ->
+        PermissionHealth.items(snapshot, settings, deviceSettings, environment).forEach { entry ->
             item(key = entry.id) {
                 ValueRow(entry.title, entry.value, color = permissionStatusColor(entry.status))
             }
@@ -580,9 +598,32 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
     }
 }
 
+private fun defaultProbeLoader(
+    settings: Settings,
+    environment: EnvController,
+): suspend () -> LinuxProbe? = {
+    withContext(Dispatchers.IO) { DiagnosticsCore.probe(settings, environment) }
+}
+
+private fun defaultFilesLoader(
+    deviceSettings: DeviceSettingsStore,
+    bridge: HubBridge?,
+): suspend (String) -> Result<List<LogFile>> = { backend ->
+    withContext(Dispatchers.IO) { DiagnosticsCore.files(deviceSettings, bridge, backend) }
+}
+
+private fun defaultTailLoader(
+    bridge: HubBridge?,
+): suspend (String, LogFile) -> String? = { backend, file ->
+    withContext(Dispatchers.IO) { DiagnosticsCore.tail(bridge, backend, file) }
+}
+
 private suspend fun exportDiagnostics(
     appContext: Context,
-    hub: ConversationHub,
+    settings: Settings,
+    deviceSettings: DeviceSettingsStore,
+    environment: EnvController,
+    bridge: HubBridge?,
     uri: Uri,
     backend: String,
     knownProbe: LinuxProbe?,
@@ -593,7 +634,10 @@ private suspend fun exportDiagnostics(
             Result.success(
                 Diagnostics.export(
                     appContext,
-                    hub,
+                    settings,
+                    deviceSettings,
+                    environment,
+                    bridge,
                     uri,
                     backend = backend,
                     knownProbe = knownProbe,

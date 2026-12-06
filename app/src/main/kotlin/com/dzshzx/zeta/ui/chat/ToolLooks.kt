@@ -11,7 +11,7 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.toolDetail
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.PhoneToolCatalog
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.fileTypeIcon
@@ -64,10 +64,11 @@ fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 fun rememberToolDetail(name: String, input: JsonObject?, load: Boolean = true): String? {
     val detail = remember(name, input, UiLanguage.current) { mutableStateOf<String?>(null) }
     if (load) {
-        val hub = LocalHub.current
-        LaunchedEffect(detail) {
+        val bridge = LocalHubBridge.current
+        LaunchedEffect(detail, bridge) {
+            if (bridge == null) return@LaunchedEffect
             while (detail.value == null) {
-                val text = hub.toolDetail(name, input)
+                val text = bridge.toolDetail(name, input)
                 if (text != null) detail.value = text else delay(DETAIL_RETRY_MS)
             }
         }

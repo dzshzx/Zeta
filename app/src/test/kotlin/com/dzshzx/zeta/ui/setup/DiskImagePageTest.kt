@@ -7,6 +7,7 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 
 /**
@@ -31,13 +32,15 @@ class DiskImagePageTest : ShotTest() {
 
     /** 页面每次打开都会重新查一遍（没有 root，查出来是空的），查完再把 [status] 摆上去。 */
     private fun open(status: DiskImageStatus) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) { DiskImageScreen(hub = hub, onBack = {}) }
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) { DiskImageScreen(onBack = {}) }
+            }
         }
         settle()
-        hub.environment.image.force("status", status)
+        runtime.platform.environment.image.force("status", status)
         settle()
     }
 

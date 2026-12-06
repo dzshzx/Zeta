@@ -1,33 +1,63 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.AccountsStore
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.SessionList
 import java.io.File
 
 /**
- * 统一中枢桥接实现：经唯一 [HubBridgeRuntime] 共享 [HubTransport] 生命周期、单一有序控制写队列与统一状态增量/事件分发，并向
- * [SessionHubBridge]、[DeviceHubBridge]、[ConversationHubBridge]、[AccountsHubBridge]、
- * [ConfigHubBridge]、[ComposerHubBridge] 委托暴露。
+ * 统一中枢桥接实现：经唯一 [HubBridgeRuntime] 共享 [HubTransport] 生命周期、单一有序控制写队列与统一状态增量/事件分发， 直接按域暴露
+ * [sessions]、[conversations]、[accounts]、[config]、[composer] 五组操作子模块。
+ *
+ * 各上层领域模块均可选，单测按需只挂载相关模块即可穿过真实 `@Serializable` 解码与状态投影路径，无需拉起无关依赖。
  */
-class HubBridge private constructor(private val parts: Parts) :
-    SessionHubBridge by parts.sessionOps,
-    DeviceHubBridge by parts.sessionOps,
-    ConversationHubBridge by parts.conversationOps,
-    AccountsHubBridge by parts.accountsOps,
-    ConfigHubBridge by parts.configOps,
-    ComposerHubBridge by parts.composerOps {
+class HubBridge private constructor(private val parts: Parts) {
+    val sessions: HubSessionOps
+        get() = parts.sessionOps
+
+    val conversations: HubConversationOps
+        get() = parts.conversationOps
+
+    val accounts: HubAccountsOps
+        get() = parts.accountsOps
+
+    val config: HubConfigOps
+        get() = parts.configOps
+
+    val composer: HubComposerOps
+        get() = parts.composerOps
 
     constructor(
-        hub: ConversationHub,
-        sessionList: SessionList = hub.sessionList,
-        drafts: ComposerDrafts = hub.drafts,
-        tempUploadDir: File = File(hub.context.cacheDir, "hub-uploads"),
+        deviceSettings: DeviceSettingsStore? = null,
+        conversations: ConversationStore? = null,
+        sessionList: SessionList? = null,
+        drafts: ComposerDrafts? = null,
+        accounts: AccountsStore? = null,
+        phoneToolsEnabled: () -> Boolean = { false },
+        phoneRegistry: PhoneRegistry? = null,
+        isForeground: () -> Boolean = { conversations?.foreground == true },
+        toast: (String, Boolean) -> Unit = { _, _ -> },
+        tempUploadDir: File = File(System.getProperty("java.io.tmpdir"), "hub-uploads"),
         clientProvider: () -> HubTransport,
-    ) : this(buildParts(hub, sessionList, drafts, tempUploadDir, clientProvider)) {
-        parts.owner = this
-    }
+    ) : this(
+        buildParts(
+            deviceSettings = deviceSettings,
+            conversations = conversations,
+            sessionList = sessionList,
+            drafts = drafts,
+            accounts = accounts,
+            phoneToolsEnabled = phoneToolsEnabled,
+            phoneRegistry = phoneRegistry,
+            isForeground = isForeground,
+            toast = toast,
+            tempUploadDir = tempUploadDir,
+            clientProvider = clientProvider,
+        ),
+    )
 
     /** 将唯一监听组挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
     fun bindClient(client: HubTransport) = parts.runtime.bindClient(client)
@@ -36,22 +66,23 @@ class HubBridge private constructor(private val parts: Parts) :
     fun start(): Boolean = parts.sessionOps.start()
 
     /** 等待控制队列与全部在途工作池任务完成（供测试确定性等待）。 */
-    override fun flush(timeoutMs: Long) = parts.runtime.flush(timeoutMs)
+    fun flush(timeoutMs: Long = 10_000L) = parts.runtime.flush(timeoutMs)
 
     /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */
     fun currentPhoneConfig(): PhoneConfigSpec = parts.conversationOps.currentPhoneConfig()
 
     /** 查询某个对话当前绑定的中枢 `conv_id`。 */
-    override fun convIdOf(conversation: Conversation): String? =
-        parts.conversationOps.convIdOf(conversation)
+    fun convIdOf(conversation: Conversation): String? = parts.conversationOps.convIdOf(conversation)
 
     /** 统一关闭桥接与内部执行器（幂等）。 */
-    override fun close() = parts.runtime.close()
+    fun close() = parts.runtime.close()
 
     private class Parts(
-        private val hub: ConversationHub,
-        private val sessionList: SessionList,
-        private val drafts: ComposerDrafts,
+        private val hasSession: Boolean,
+        private val hasConversations: Boolean,
+        private val hasAccounts: Boolean,
+        private val hasConfig: Boolean,
+        private val hasDrafts: Boolean,
         val runtime: HubBridgeRuntime,
         val sessionOps: HubSessionOps,
         val conversationOps: HubConversationOps,
@@ -59,57 +90,27 @@ class HubBridge private constructor(private val parts: Parts) :
         val configOps: HubConfigOps,
         val composerOps: HubComposerOps,
     ) {
-        @Volatile var owner: HubBridge? = null
-
-        private fun anyBridgeAttached(): Boolean {
-            val self = owner ?: return false
-            return hub.deviceBridge === self ||
-                sessionList.bridge === self ||
-                hub.conversationBridge === self ||
-                hub.accountsBridge === self ||
-                hub.configBridge === self ||
-                hub.composerBridge === self ||
-                drafts.bridge === self
-        }
-
-        private fun isSessionActive(): Boolean {
-            val self = owner ?: return false
-            return hub.deviceBridge === self || sessionList.bridge === self || !anyBridgeAttached()
-        }
-
-        private fun isConversationActive(): Boolean =
-            owner != null && hub.conversationBridge === owner
-
-        private fun isAccountsActive(): Boolean = owner != null && hub.accountsBridge === owner
-
-        private fun isConfigActive(): Boolean = owner != null && hub.configBridge === owner
-
-        private fun isComposerActive(): Boolean {
-            val self = owner ?: return false
-            return hub.composerBridge === self || drafts.bridge === self
-        }
-
         fun onStarted() {
-            val needsStateSync = isSessionActive() || isConversationActive()
+            val needsStateSync = hasSession || hasConversations
             if (needsStateSync && !runtime.initialSynced.get()) {
                 runtime.executeOnControl { runtime.ensureReadyClient("startup") }
             }
-            if (isConversationActive()) conversationOps.onStarted()
-            if (isConfigActive()) configOps.onStarted()
-            if (isComposerActive()) composerOps.onStarted()
+            if (hasConversations) conversationOps.onStarted()
+            if (hasConfig) configOps.onStarted()
+            if (hasDrafts) composerOps.onStarted()
         }
 
         fun onDelta(delta: HubDelta) {
-            if (isAccountsActive()) accountsOps.onDelta(delta)
-            val sessionPatch = if (isSessionActive()) sessionOps.decodeDelta(delta) else null
+            if (hasAccounts) accountsOps.onDelta(delta)
+            val sessionPatch = if (hasSession) sessionOps.decodeDelta(delta) else null
             val chatPatch =
-                if (isConversationActive()) conversationOps.decodeDeltaOrResync(delta) else null
-            if (isComposerActive()) composerOps.onDelta(delta)
+                if (hasConversations) conversationOps.decodeDeltaOrResync(delta) else null
+            composerOps.onDelta(delta)
             dispatchDecodedDelta(delta.seq, sessionPatch, chatPatch)
         }
 
         fun onEvent(event: HubEvent) {
-            if (isConversationActive()) conversationOps.onEvent(event)
+            if (hasConversations) conversationOps.onEvent(event)
         }
 
         fun onClosed() {
@@ -138,9 +139,15 @@ class HubBridge private constructor(private val parts: Parts) :
 
     companion object {
         private fun buildParts(
-            hub: ConversationHub,
-            sessionList: SessionList,
-            drafts: ComposerDrafts,
+            deviceSettings: DeviceSettingsStore?,
+            conversations: ConversationStore?,
+            sessionList: SessionList?,
+            drafts: ComposerDrafts?,
+            accounts: AccountsStore?,
+            phoneToolsEnabled: () -> Boolean,
+            phoneRegistry: PhoneRegistry?,
+            isForeground: () -> Boolean,
+            toast: (String, Boolean) -> Unit,
             tempUploadDir: File,
             clientProvider: () -> HubTransport,
         ): Parts {
@@ -153,17 +160,41 @@ class HubBridge private constructor(private val parts: Parts) :
                     onEventCallback = { event -> parts.onEvent(event) },
                     onCloseExtra = { parts.onClosed() },
                 )
-            val conversationOps = HubConversationOps(hub, runtime)
+            val conversationOps =
+                HubConversationOps(
+                    conversations = conversations,
+                    deviceSettings = deviceSettings,
+                    phoneToolsEnabled = phoneToolsEnabled,
+                    phoneRegistry = phoneRegistry,
+                    runtime = runtime,
+                )
             val sessionOps =
-                HubSessionOps(hub, sessionList, runtime) { conversationOps.isWatchingLive }
-            val accountsOps = HubAccountsOps(hub, runtime)
-            val configOps = HubConfigOps(hub, runtime)
-            val composerOps = HubComposerOps(drafts, tempUploadDir, runtime)
+                HubSessionOps(
+                    deviceSettings = deviceSettings,
+                    sessionList = sessionList,
+                    isForeground = isForeground,
+                    toast = toast,
+                    runtime = runtime,
+                ) {
+                    conversationOps.isWatchingLive
+                }
+            val accountsOps =
+                HubAccountsOps(
+                    accounts = accounts,
+                    deviceSettings = deviceSettings,
+                    isForeground = isForeground,
+                    runtime = runtime,
+                )
+            val configOps = HubConfigOps(deviceSettings = deviceSettings, runtime = runtime)
+            val composerOps =
+                HubComposerOps(drafts = drafts, tempUploadDir = tempUploadDir, runtime = runtime)
             parts =
                 Parts(
-                    hub = hub,
-                    sessionList = sessionList,
-                    drafts = drafts,
+                    hasSession = deviceSettings != null || sessionList != null,
+                    hasConversations = conversations != null,
+                    hasAccounts = accounts != null,
+                    hasConfig = deviceSettings != null,
+                    hasDrafts = drafts != null,
                     runtime = runtime,
                     sessionOps = sessionOps,
                     conversationOps = conversationOps,

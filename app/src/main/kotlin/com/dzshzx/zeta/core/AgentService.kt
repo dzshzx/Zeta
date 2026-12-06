@@ -217,7 +217,7 @@ class AgentService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
-            ConversationHub.get(application as Application).interruptAll()
+            ZetaRuntime.get(application as Application).conversations.interruptAll()
             if (published?.active != true) {
                 if (instance === this) instance = null
                 stopSelf(startId)

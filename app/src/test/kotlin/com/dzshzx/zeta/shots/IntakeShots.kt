@@ -11,17 +11,18 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ComposerDraft
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.IntakeProblemsDialog
 import com.dzshzx.zeta.ui.chat.IntakeSink
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
@@ -30,19 +31,21 @@ class IntakeShots : ShotTest() {
     /** 当前对话有内容时截了一张屏：问放进新对话还是接着这个。它盖在所有页面上，是单独的窗口，只截这个窗口。 */
     @Test
     fun chooser() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("看看这个报错", chat)
-        hub.pendingIntake = Intake(IntakeSource.Screenshot, images = listOf(screenshot()))
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("看看这个报错", chat)
+        runtime.conversations.pendingIntake =
+            Intake(IntakeSource.Screenshot, images = listOf(screenshot()))
         shoot("intake-chooser", target = isDialog()) {
-            Box {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
-                IntakeChooser(hub)
+            ProvideAppModules(runtime) {
+                Box {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                    IntakeChooser()
+                }
             }
         }
     }
@@ -50,56 +53,60 @@ class IntakeShots : ShotTest() {
     /** 定了放进来：分享来的文字进输入框，截屏成图片附件。 */
     @Test
     fun composer() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("看看这个报错", chat)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("看看这个报错", chat)
         // 输入栏的内容是这个对话的草稿，两种配色各从头组合一遍时还在：只送一次
-        hub.incoming =
+        runtime.conversations.incoming =
             Intake(
                 IntakeSource.Share,
                 text = "页面标题\nhttps://example.com/article",
                 images = listOf(screenshot()),
             )
         shoot("intake-composer") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 太大的文件没有复制：说明原因和该怎么办。 */
     @Test
     fun problems() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("看看这个报错", chat)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("看看这个报错", chat)
         // 页面上的对话框要在 Miuix 的 Scaffold 里才画得出来（真用时它在聊天页里面）
         shoot("intake-problems") {
-            Scaffold {
-                Box {
-                    ChatScreen(
-                        hub = hub,
-                        onOpenPane = {},
-                        onOpenSettings = {},
-                        onOpenInstall = {},
-                        onOpenLogin = {},
-                    )
-                    Problems(hub)
+            ProvideAppModules(runtime) {
+                Scaffold {
+                    Box {
+                        ChatScreen(
+                            onOpenPane = {},
+                            onOpenSettings = {},
+                            onOpenInstall = {},
+                            onOpenLogin = {},
+                        )
+                        Problems(runtime)
+                    }
                 }
             }
         }
     }
 
     @Composable
-    private fun Problems(hub: ConversationHub) {
+    private fun Problems(runtime: ZetaRuntime) {
         val scope = rememberCoroutineScope()
         val sink = remember {
             IntakeSink(
-                    hub,
-                    scope,
-                    ComposerDraft(),
+                    deviceSettings = runtime.deviceSettings,
+                    platform = runtime.platform,
+                    bridge = runtime.host.hubBridge,
+                    scope = scope,
+                    draft = ComposerDraft(),
                     maxImages = 4,
                     backend = Backends.LOCAL,
                 )

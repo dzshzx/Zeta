@@ -21,8 +21,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.TurnAlerts
 import com.dzshzx.zeta.core.TurnResult
+import com.dzshzx.zeta.core.ZetaRuntime
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.MainScope
@@ -45,22 +46,22 @@ private class ResultCardState {
 
 /**
  * 一轮结束后屏幕底部的结果卡片（[ResultCard]）的窗口：和顶部胶囊一样挂在 Zeta 的无障碍服务上（TYPE_ACCESSIBILITY_OVERLAY）， 服务连上时
- * [attach]，断开时 [detach]。弹哪一轮、什么时候收起由 TurnAlerts 定（`hub.alerts.resultCard`，见 ResultCardPolicy），
+ * [attach]，断开时 [detach]。弹哪一轮、什么时候收起由 TurnAlerts 定（`platform.alerts.resultCard`，见 ResultCardPolicy），
  * 这里只管窗口：贴着屏幕底边，宽同屏（宽屏时收窄居中），高随卡片（WRAP_CONTENT），窗口以外的触摸照常落到下面的应用上。 窗口可获焦点，才收得到系统返回（返回关掉卡片）；不接输入法。
  */
 object ResultCardHost {
     private val main = Handler(Looper.getMainLooper())
     private val state = ResultCardState()
     private var service: AccessibilityService? = null
-    private var hub: ConversationHub? = null
+    private var alerts: TurnAlerts? = null
     private var scope: CoroutineScope? = null
     private var window: OverlayWindow? = null
 
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
-        val hub = ConversationHub.get(service.application)
-        this.hub = hub
+        val alerts = ZetaRuntime.get(service.application).platform.alerts
+        this.alerts = alerts
         // snapshotFlow 收得到 resultCard 的变化靠 SnapshotNotifier（服务连上时挂好）
         scope =
             MainScope().apply {
@@ -69,15 +70,15 @@ object ResultCardHost {
                     ScreenLock.locked.collectLatest {
                         val locked = ScreenLock.hides(service)
                         snapshotFlow {
-                            hub.alerts.resultCard?.let { card ->
-                                card to hub.alerts.keepsResultCard(card, locked)
+                            alerts.resultCard?.let { card ->
+                                card to alerts.keepsResultCard(card, locked)
                             }
                         }
                             .collect { entry ->
                                 when {
                                     entry == null -> hide(immediate = locked)
-                                    // 收起：hub 那边清掉，下一次就是 null
-                                    !entry.second -> hub.alerts.dismissResultCard(entry.first)
+                                    // 收起：alerts 那边清掉，下一次就是 null
+                                    !entry.second -> alerts.dismissResultCard(entry.first)
                                     else -> show(entry.first)
                                 }
                             }
@@ -91,8 +92,8 @@ object ResultCardHost {
         scope = null
         removeWindow()
         // 服务断开时显示着的卡片作废，免得服务回来时又弹出一张旧的
-        hub?.let { hub -> hub.alerts.resultCard?.let(hub.alerts::dismissResultCard) }
-        hub = null
+        alerts?.let { current -> current.resultCard?.let(current::dismissResultCard) }
+        alerts = null
         state.card = null
         state.shown = false
         service = null
@@ -147,7 +148,7 @@ object ResultCardHost {
         if (!window.show()) {
             // 窗口没加上（测试屏没了之类）：当作没弹
             removeWindow()
-            state.card?.let { card -> hub?.alerts?.dismissResultCard(card) }
+            state.card?.let { card -> alerts?.dismissResultCard(card) }
             state.card = null
             state.shown = false
         }
@@ -233,7 +234,7 @@ object ResultCardHost {
                 text = card.text,
                 failed = card.failed,
                 visible = state.shown,
-                onDismiss = { hub?.alerts?.dismissResultCard(card) },
+                onDismiss = { alerts?.dismissResultCard(card) },
                 onOpen = card::openInZeta,
                 maxHeight = state.maxHeight,
                 bottomInset = state.bottomInset,

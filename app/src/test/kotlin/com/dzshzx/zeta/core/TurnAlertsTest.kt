@@ -2,11 +2,16 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import android.app.Notification
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.UnattendedRun
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -33,12 +38,38 @@ import org.robolectric.shadows.ShadowPowerManager
 class TurnAlertsTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val driver = NoticeTestDriver(app)
+    private var activeRuntime: ZetaRuntime? = null
     private val manager
         get() = driver.manager
 
     @Before fun setUp() = driver.setUp()
 
-    @After fun tearDown() = driver.tearDown()
+    @After
+    fun tearDown() {
+        activeRuntime?.host?.shutdown()
+        activeRuntime = null
+        ZetaRuntime.setForTest(null)
+        driver.tearDown()
+    }
+
+    private fun newRuntime(
+        transport: InMemoryHubTransport? = null,
+    ): Pair<ZetaRuntime, InMemoryHubTransport> {
+        Settings.of(app).env = Fixtures.env
+        val resolved = transport ?: InMemoryHubTransport().installDefaultConvHandlers()
+        val rt =
+            testRuntime(
+                app,
+                transport = resolved,
+                attachHubBridge = transport != null,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        rt.platform.environment.setup = SetupState.Ready
+        activeRuntime = rt
+        return rt to resolved
+    }
 
     private fun statusNotification(): Notification? = driver.statusNotification()
 
@@ -52,8 +83,8 @@ class TurnAlertsTest {
 
     private fun text(n: Notification?): String? = notificationText(n)
 
-    private fun conversation(hub: ConversationHub, title: String) =
-        Conversation(hub, "/workspace/claude", sessionId = null, title = title)
+    private fun conversation(store: ConversationStore, title: String) =
+        Conversation(store, "/workspace/claude", sessionId = null, title = title)
 
     /** Claude Code 要批准一次 Bash（核心推来的样子）。 */
     private fun bash(id: String) = bashPermissionRequest(id)
@@ -92,44 +123,44 @@ class TurnAlertsTest {
 
     @Test
     fun completionAlertOnlyWhenNotWatching() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = true
-        hub.alerts.turnFinished(hub.current, stopped = false)
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = true
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = false)
         assertEquals(emptyList<String>(), alerts())
         // Zeta 切到后台了
-        hub.foreground = false
-        hub.alerts.turnFinished(hub.current, stopped = true)
+        rt.conversations.foreground = false
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = true)
         assertEquals("用户叫停的不提醒", emptyList<String>(), alerts())
-        hub.alerts.turnFinished(hub.current, stopped = false)
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = false)
         assertEquals(listOf("已完成"), alerts())
         assertNull("已完成不上超级岛", completedNotification()!!.extras.getString(FocusParam.EXTRA))
         clear()
         // 前台显示的是别的对话
-        hub.foreground = true
+        rt.conversations.foreground = true
         val other =
             Conversation(
-                hub,
+                rt.conversations,
                 "/workspace/claude",
                 sessionId = null,
                 title = "别的",
             )
-        hub.alerts.turnFinished(other, stopped = false)
+        rt.platform.alerts.turnFinished(other, stopped = false)
         assertEquals(listOf("已完成"), alerts())
     }
 
     /** 后台任务还在跑时不另发完成通知（由前台服务唯一通知承接）；后台都做完、最后一轮答完时才发普通「已完成」通知。 */
     @Test
     fun backgroundTasksStillRunningDoesNotPostSecondNotice() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core { it.copy(tasks = List(3) { i -> running(i) }) }
-        hub.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.turnFinished(chat, stopped = false)
         assertNull("后台任务仍在跑，不另发完成通知", completedNotification())
         assertEquals("全应用最多 1 条通知", 1, allNotifications().size)
 
         chat.core { it.copy(tasks = emptyList()) }
-        hub.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.turnFinished(chat, stopped = false)
         assertEquals("已完成", text(completedNotification()))
         assertNotEquals("都做完了才响铃", "silent", completedNotification()!!.group)
         assertEquals("全应用最多 1 条通知", 1, allNotifications().size)
@@ -137,31 +168,31 @@ class TurnAlertsTest {
 
     @Test
     fun attentionAlertOnlyWhenNotWatching() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = true
-        hub.current.ask(bash("r1"))
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = true
+        rt.conversations.current.ask(bash("r1"))
         assertNull("正在看着该对话，不上岛", statusNotification()!!.extras.getString(FocusParam.EXTRA))
-        hub.current.withdraw("r1")
+        rt.conversations.current.withdraw("r1")
         assertEquals(emptyList<String>(), alerts())
-        hub.foreground = false
-        hub.current.ask(bash("r2"))
+        rt.conversations.foreground = false
+        rt.conversations.current.ask(bash("r2"))
         assertEquals(listOf("需要你确认：列出文件"), alerts())
     }
 
     /** 请求在用户看着时来、用户随后离开：照样提醒，第一次响铃；回来看过再离开只入静音组更新、不响铃。 */
     @Test
     fun leavingAWaitingConversationAlerts() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = true
-        hub.current.ask(bash("r1"))
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = true
+        rt.conversations.current.ask(bash("r1"))
         assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
-        hub.foreground = false
+        rt.conversations.foreground = false
         val first = statusNotification()!!
         assertEquals("需要你确认：列出文件", text(first))
         assertEquals("第一次响铃", Notifier.CHANNEL_ALERT, first.channelId)
-        hub.foreground = true
+        rt.conversations.foreground = true
         assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
-        hub.foreground = false
+        rt.conversations.foreground = false
         val again = statusNotification()!!
         assertEquals("再次离开静默更新", Notifier.SILENT_GROUP, again.group)
         assertEquals(listOf("允许", "拒绝"), again.actions.map { it.title.toString() })
@@ -170,13 +201,13 @@ class TurnAlertsTest {
     /** 多对话同时活跃时全应用仍最多 1 条通知：等确认优先于进行中；其中一个先结束而另一个仍在忙时，不另发完成通知。 */
     @Test
     fun singleSlotAcrossMultipleConversations() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val other = conversation(hub, "别的")
-        hub.park(other)
-        hub.current.core { it.copy(busy = true) }
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val other = conversation(rt.conversations, "别的")
+        rt.conversations.park(other)
+        rt.conversations.current.core { it.copy(busy = true) }
         other.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
         assertTrue(text(statusNotification())!!.contains("2 个对话进行中"))
 
@@ -185,8 +216,8 @@ class TurnAlertsTest {
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
 
         // current 先跑完但 other 还在等确认：不另发完成通知，保持唯一 1 条
-        hub.current.core { it.copy(busy = false) }
-        hub.alerts.turnFinished(hub.current, stopped = false)
+        rt.conversations.current.core { it.copy(busy = false) }
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = false)
         assertNull("还有对话在忙，不另发完成通知", completedNotification())
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
     }
@@ -194,14 +225,14 @@ class TurnAlertsTest {
     /** 已有完成通知后新对话启动，自动清掉旧完成通知，绝不并存 2 条。 */
     @Test
     fun newActiveTurnClearsPreviousCompletedNotice() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        hub.alerts.turnFinished(hub.current, stopped = false)
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = false)
         assertEquals("已完成", text(completedNotification()))
         assertEquals(1, allNotifications().size)
 
-        hub.current.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.conversations.current.core { it.copy(busy = true) }
+        rt.platform.alerts.sync()
         assertNull("新对话启动后清掉旧完成通知", completedNotification())
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
     }
@@ -212,10 +243,10 @@ class TurnAlertsTest {
         Notifier.completed(app, "stale-key", "旧进程对话", "已完成")
         assertEquals(1, shadowOf(manager).allNotifications.size)
 
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        hub.current.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        rt.conversations.current.core { it.copy(busy = true) }
+        rt.platform.alerts.sync()
         assertNull("跨进程遗留的完成通知应被清理", completedNotification())
         assertEquals("全应用最多 1 条", 1, allNotifications().size)
     }
@@ -223,49 +254,49 @@ class TurnAlertsTest {
     /** 等的请求没了（Claude Code 撤回、用户在别处回答），前沿焦点随即撤销。 */
     @Test
     fun alertGoesAwayWithTheRequest() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        hub.current.ask(bash("r1"))
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        rt.conversations.current.ask(bash("r1"))
         assertEquals("需要你确认：列出文件", text(statusNotification()))
-        hub.current.withdraw("r1")
+        rt.conversations.current.withdraw("r1")
         assertEquals(emptyList<String>(), alerts())
-        hub.current.ask(bash("r2"))
+        rt.conversations.current.ask(bash("r2"))
         assertEquals("需要你确认：列出文件", text(statusNotification()))
-        hub.current.withdraw("r2")
+        rt.conversations.current.withdraw("r2")
         assertEquals(emptyList<String>(), alerts())
     }
 
     /** 回到前台看着刚完成的对话时，完成通知撤掉；新对话拿到正式会话号后仍能对上并撤掉。 */
     @Test
     fun watchingClearsCompletedNoticeEvenAfterRekey() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         val oldKey = chat.openKey
-        hub.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.turnFinished(chat, stopped = false)
         assertEquals("已完成", text(completedNotification()))
 
         // 模拟新对话拿到正式会话号
         chat.core { it.copy(session = "s-rekeyed") }
         assertNotEquals(oldKey, chat.openKey)
-        hub.foreground = true
+        rt.conversations.foreground = true
         assertNull("拿到新会话号后回到前台仍能清掉完成通知", completedNotification())
     }
 
     /** 同一等待请求在后台期间，其他对话状态变化或本对话拿到正式会话号触发重刷时，不重复响铃、不重弹岛，且点击打开的新会话号对得上。 */
     @Test
     fun waitingDoesNotReRingOnUnrelatedStatusUpdate() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.ask(bash("no-rering-r1"))
         val first = statusNotification()!!
         assertEquals("首次响铃", Notifier.CHANNEL_ALERT, first.channelId)
         assertEquals(0, first.flags and Notification.FLAG_ONLY_ALERT_ONCE)
 
         // 另一对话启动又停止，且当前对话拿到正式会话号，均触发 StatusNotice 重刷
-        val other = conversation(hub, "别的")
-        hub.park(other)
+        val other = conversation(rt.conversations, "别的")
+        rt.conversations.park(other)
         other.core { it.copy(busy = true) }
         chat.core { it.copy(session = "s-waiting-rekey") }
         val refreshed = statusNotification()!!
@@ -282,15 +313,15 @@ class TurnAlertsTest {
     /** 前台服务刚 startForegroundService 还没进 onStartCommand 对话就结束时，补跑的 onStartCommand 不误删刚发出的完成通知。 */
     @Test
     fun finishBeforeServiceStartCommandKeepsCompletedNotice() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         // 触发 startForegroundService，但故意先不驱动 onStartCommand（模拟 starting == true）
         chat.core { it.copy(busy = true) }
         assertTrue(shadowOf(app).peekNextStartedService() != null)
         // 对话立刻结束并发出完成通知
         chat.core { it.copy(busy = false) }
-        hub.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.turnFinished(chat, stopped = false)
         assertEquals("已完成", text(shadowOf(manager).getNotification(Notifier.ID_ALERT)))
 
         // 随后系统回调 onStartCommand：进前台后立即停掉，但不得清掉刚发出的完成通知
@@ -307,12 +338,22 @@ class TurnAlertsTest {
      */
     @Test
     fun replyFromTheAlert() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.detail = { name, input -> input?.str("command")?.takeIf { name == "Bash" } }
-        hub.foreground = false
-        val conversation = hub.current
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().onCall("tool.detail") { params ->
+                val text =
+                    params
+                        .obj("input")
+                        ?.str("command")
+                        ?.takeIf { params.str("name") == "Bash" }
+                        .orEmpty()
+                buildJsonObject { put("text", text) }
+            }
+        val (rt, _) = newRuntime(transport)
+        rt.conversations.foreground = false
+        val conversation = rt.conversations.current
         conversation.ask(bash("r1"))
+        rt.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
         val notice = statusNotification()!!
         assertEquals(
             "列出文件\nls",
@@ -323,29 +364,31 @@ class TurnAlertsTest {
         assertEquals(listOf(true, false), actions.map { it.isAuthenticationRequired })
         conversation.withdraw("r1")
         conversation.ask(bash("r2"))
-        hub.alerts.reply(conversation.openKey, "r1", 0)
+        rt.platform.alerts.reply(conversation.openKey, "r1", 0)
         assertEquals("过时的按钮不动新的请求", "r2", conversation.pending?.requestId)
-        hub.alerts.reply(conversation.openKey, "r2", 1)
-        val answered = core.next("conv.answer")
-        assertEquals("r2", answered.str("request_id"))
+        rt.platform.alerts.reply(conversation.openKey, "r2", 1)
+        val answered = transport.awaitCall("answer")
+        assertEquals("r2", answered.params.str("request_id"))
         assertEquals("deny", answered.params.obj("reply")?.str("kind"))
-        awaitCore { conversation.pending == null }
+        conversation.withdraw("r2")
+        assertNull(conversation.pending)
         assertEquals(emptyList<String>(), alerts())
     }
 
     /** 只有一道单选题时，选项就是按钮；按下就按这个选项回答。 */
     @Test
     fun singleChoiceQuestionHasOptionButtons() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.foreground = false
-        val conversation = hub.current
+        val (rt, transport) = newRuntime(InMemoryHubTransport().installDefaultConvHandlers())
+        rt.conversations.foreground = false
+        val conversation = rt.conversations.current
         conversation.ask(question("q1"))
+        rt.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
         val alert = statusNotification()!!
         assertEquals("需要你回答：先改哪个？", alert.extras.getCharSequence(Notification.EXTRA_TEXT))
         assertEquals(listOf("界面", "文档"), alert.actions.map { it.title.toString() })
-        hub.alerts.reply(conversation.openKey, "q1", 1)
-        val answered = core.next("conv.answer")
+        rt.platform.alerts.reply(conversation.openKey, "q1", 1)
+        val answered = transport.awaitCall("answer")
         assertEquals(
             """{"kind":"answer","answers":{"先改哪个？":"文档"}}""",
             answered.params.obj("reply").toString(),
@@ -355,20 +398,20 @@ class TurnAlertsTest {
     /** 后台运行跑着的对话（挂着 [UnattendedRun]）：完成和确认由 ScheduleRunner 带任务名提醒，通用的这两条不发。 */
     @Test
     fun unattendedRunsAlertThemselves() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
         val run = UnattendedRun(onlyOnChange = false)
-        hub.current.unattended = run
-        assertSame("手机工具上同步挂着", run, hub.current.phone.unattended)
-        hub.alerts.turnFinished(hub.current, stopped = false)
+        rt.conversations.current.unattended = run
+        assertSame("手机工具上同步挂着", run, rt.conversations.current.phone.unattended)
+        rt.platform.alerts.turnFinished(rt.conversations.current, stopped = false)
         assertNull(completedNotification())
-        hub.current.ask(bash("r1"))
+        rt.conversations.current.ask(bash("r1"))
         assertNull("后台运行起的对话不上岛", statusNotification()!!.extras.getString(FocusParam.EXTRA))
-        hub.current.withdraw("r1")
+        rt.conversations.current.withdraw("r1")
         // 跑完摘掉标记，就是普通对话了
-        hub.current.unattended = null
-        assertNull(hub.current.phone.unattended)
-        hub.current.ask(bash("r2"))
+        rt.conversations.current.unattended = null
+        assertNull(rt.conversations.current.phone.unattended)
+        rt.conversations.current.ask(bash("r2"))
         assertEquals(listOf("需要你确认：列出文件"), alerts())
     }
 
@@ -390,19 +433,19 @@ class TurnAlertsTest {
 
     @Test
     fun nothingToShowWhenNobodyUsesThePhone() {
-        val hub = Fixtures.readyHub(app)
-        assertNull(hub.alerts.overlayFocus)
-        assertNull(hub.alerts.resultCard)
+        val (rt, _) = newRuntime()
+        assertNull(rt.platform.alerts.overlayFocus)
+        assertNull(rt.platform.alerts.resultCard)
     }
 
     /** 全应用唯一一条通知跟随一轮完整流转：进行中、等你确认、又进行中、全部结束换成普通完成通知；看着它时退回普通保活、叫停时撤掉。 */
     @Test
     fun oneNotificationFollowsTheTurn() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        val chat = hub.current
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
+        val chat = rt.conversations.current
         chat.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         val progress = statusNotification()!!
         assertEquals(chat.overlay!!.stepInfo.text, text(progress))
         assertEquals("进行中在对话进展渠道静默更新", Notifier.CHANNEL_ALERT, progress.channelId)
@@ -412,7 +455,7 @@ class TurnAlertsTest {
         assertEquals(1, allNotifications().size)
 
         chat.ask(bash("one-r1"))
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         val waiting = statusNotification()!!
         assertEquals("需要你确认：列出文件", text(waiting))
         assertEquals(listOf("允许", "拒绝"), waiting.actions.map { it.title.toString() })
@@ -421,31 +464,31 @@ class TurnAlertsTest {
         assertEquals(1, allNotifications().size)
 
         chat.withdraw("one-r1")
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         assertEquals("请求没了，接着显示进行中", chat.overlay!!.stepInfo.text, text(statusNotification()))
 
         chat.core { it.copy(busy = false) }
-        hub.alerts.turnFinished(chat, stopped = false)
-        hub.alerts.sync()
+        rt.platform.alerts.turnFinished(chat, stopped = false)
+        rt.platform.alerts.sync()
         assertEquals(listOf("已完成"), alerts())
         assertNull("已完成不上超级岛", completedNotification()!!.extras.getString(FocusParam.EXTRA))
 
         // 叫停：前台服务停掉且不发完成通知
         clear()
         chat.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         assertEquals(1, allNotifications().size)
         chat.core { it.copy(busy = false) }
-        hub.alerts.turnFinished(chat, stopped = true)
-        hub.alerts.sync()
+        rt.platform.alerts.turnFinished(chat, stopped = true)
+        rt.platform.alerts.sync()
         assertEquals(emptyList<String>(), alerts())
 
         // 看着这个对话时前台服务退回普通保活（不上岛）
         chat.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
         assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
-        hub.foreground = true
-        hub.alerts.sync()
+        rt.conversations.foreground = true
+        rt.platform.alerts.sync()
         assertNull(statusNotification()!!.extras.getString(FocusParam.EXTRA))
         assertEquals(1, allNotifications().size)
     }
@@ -454,19 +497,19 @@ class TurnAlertsTest {
     @Test
     fun remoteConversationKeepsForegroundNoticeWithoutWakeLock() {
         ShadowPowerManager.reset()
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
+        val (rt, _) = newRuntime()
+        rt.conversations.foreground = false
         val remote =
             Conversation(
-                hub,
+                rt.conversations,
                 "/home/user/project",
                 sessionId = null,
                 title = "远程对话",
                 backend = "r-1",
             )
-        hub.park(remote)
+        rt.conversations.park(remote)
         remote.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.platform.alerts.sync()
 
         assertNotNull("远程对话仍由前台服务通知承接进度", statusNotification())
         assertTrue(statusNotification()!!.extras.containsKey(FocusParam.EXTRA))
@@ -474,15 +517,15 @@ class TurnAlertsTest {
         assertTrue("远程对话不得持有唤醒锁", remoteLock == null || !remoteLock.isHeld)
 
         // 本机对话开始回答 -> 持有唤醒锁
-        hub.current.core { it.copy(busy = true) }
-        hub.alerts.sync()
+        rt.conversations.current.core { it.copy(busy = true) }
+        rt.platform.alerts.sync()
         assertNotNull(statusNotification())
         val localLock = ShadowPowerManager.getLatestWakeLock()
         assertTrue("本机对话回答中应持有唤醒锁", localLock != null && localLock.isHeld)
 
         // 本机对话结束、仅剩远程对话在回答 -> 释放唤醒锁，前台服务通知仍在
-        hub.current.core { it.copy(busy = false) }
-        hub.alerts.sync()
+        rt.conversations.current.core { it.copy(busy = false) }
+        rt.platform.alerts.sync()
         assertNotNull(statusNotification())
         assertFalse("仅剩远程对话时应释放唤醒锁", localLock!!.isHeld)
     }

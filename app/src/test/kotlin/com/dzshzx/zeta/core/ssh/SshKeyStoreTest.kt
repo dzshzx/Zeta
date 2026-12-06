@@ -1,11 +1,12 @@
 package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.BashShell
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -25,8 +26,13 @@ class SshKeyStoreTest {
     @Test
     fun deleteImportedKeyResetsAffectedHostsToAuto() {
         val app = RuntimeEnvironment.getApplication()
-        val hub = Fixtures.readyHub(app)
-        val store = hub.ssh.keyStore as MemorySshKeyStore
+        val store = MemorySshKeyStore()
+        val deviceSettings =
+            DeviceSettingsStore(
+                settings = Settings.of(app),
+                isLocalDebianReady = { true },
+                onDeleteImportedKeyFromStore = { store.delete(it) },
+            )
         val k1 = store.save("id_work", "PEM1", "ssh-ed25519 AAA1", "SHA256:fp1", "ssh-ed25519")
         val k2 = store.save("id_home", "PEM2", "ssh-ed25519 AAA2", "SHA256:fp2", "ssh-ed25519")
         val hostKey = RemoteHosts.encodeKey(SshKey.generate().blob)
@@ -52,14 +58,14 @@ class SshKeyStoreTest {
                 hostKey,
                 key = k2.id,
             )
-        hub.updateRemoteHosts(listOf(h1, h2))
+        deviceSettings.updateRemoteHosts(listOf(h1, h2))
 
-        assertEquals(listOf("工作机"), hub.hostsUsingKey(k1.id).map { it.name })
-        hub.deleteImportedKey(k1.id)
+        assertEquals(listOf("工作机"), deviceSettings.hostsUsingKey(k1.id).map { it.name })
+        deviceSettings.deleteImportedKey(k1.id)
 
         assertNull(store.find(k1.id))
-        assertNull(hub.remoteHost(h1.id)?.key)
-        assertEquals(k2.id, hub.remoteHost(h2.id)?.key)
+        assertNull(deviceSettings.remoteHost(h1.id)?.key)
+        assertEquals(k2.id, deviceSettings.remoteHost(h2.id)?.key)
     }
 
     @Test

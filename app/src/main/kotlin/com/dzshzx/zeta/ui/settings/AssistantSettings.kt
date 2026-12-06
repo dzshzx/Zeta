@@ -17,10 +17,12 @@ import com.dzshzx.zeta.assistant.PowerKeyStatus
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -73,13 +75,14 @@ internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
  */
 @Composable
 internal fun AssistantSettingsScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     owner: AssistantOwner? = null,
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
     val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
-    var harness by remember { mutableStateOf(hub.settings.assistantHarness) }
-    val effectiveHarness = harness ?: hub.defaultHarness(Backends.LOCAL)
+    var harness by remember { mutableStateOf(settings.assistantHarness) }
+    val effectiveHarness = harness ?: deviceSettings.defaultHarness(Backends.LOCAL)
     MiuixPage(title = Strings.settingsAssistantTitle(), onBack = onBack) {
         // HyperOS 的长按电源键默认直接拉起小爱，要靠 Zeta 自带的 LSPosed 模块交给
         // Zeta；模块装没装上、最近的记录在诊断页（AssistantDiagnosticsGroup）
@@ -92,7 +95,6 @@ internal fun AssistantSettingsScreen(
         }
         item(key = "conversation") {
             AssistantConversationGroup(
-                hub = hub,
                 harness = harness,
                 effectiveHarness = effectiveHarness,
                 onHarnessChange = { harness = it },
@@ -103,14 +105,15 @@ internal fun AssistantSettingsScreen(
 
 @Composable
 private fun AssistantConversationGroup(
-    hub: ConversationHub,
     harness: String?,
     effectiveHarness: String,
     onHarnessChange: (String?) -> Unit,
 ) {
-    var model by remember { mutableStateOf(hub.settings.assistantModel) }
-    var effort by remember { mutableStateOf(hub.settings.assistantEffort) }
-    val allowedEfforts = assistantAllowedEfforts(hub, effectiveHarness, model)
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    var model by remember { mutableStateOf(settings.assistantModel) }
+    var effort by remember { mutableStateOf(settings.assistantEffort) }
+    val allowedEfforts = assistantAllowedEfforts(deviceSettings, effectiveHarness, model)
     PreferenceGroup(
         title = Strings.settingsAssistantConversations(),
         footer =
@@ -123,22 +126,22 @@ private fun AssistantConversationGroup(
             HarnessPreference(harness, Strings.commonFollowDeviceDefault()) { value ->
                 if (value != harness) {
                     onHarnessChange(value)
-                    hub.settings.assistantHarness = value
+                    settings.assistantHarness = value
                     model = null
-                    hub.settings.assistantModel = null
+                    settings.assistantModel = null
                     effort = null
-                    hub.settings.assistantEffort = null
+                    settings.assistantEffort = null
                 }
             }
         }
         item {
-            ModelPreference(hub, Backends.LOCAL, model, effectiveHarness) { value ->
+            ModelPreference(Backends.LOCAL, model, effectiveHarness) { value ->
                 model = value
-                hub.settings.assistantModel = value
-                val nextAllowed = assistantAllowedEfforts(hub, effectiveHarness, value)
+                settings.assistantModel = value
+                val nextAllowed = assistantAllowedEfforts(deviceSettings, effectiveHarness, value)
                 if (nextAllowed != null && effort != null && effort !in nextAllowed) {
                     effort = null
-                    hub.settings.assistantEffort = null
+                    settings.assistantEffort = null
                 }
             }
         }
@@ -146,7 +149,7 @@ private fun AssistantConversationGroup(
             item {
                 EffortPreference(effort, effectiveHarness, allowedEfforts) { value ->
                     effort = value
-                    hub.settings.assistantEffort = value
+                    settings.assistantEffort = value
                 }
             }
         }
@@ -154,7 +157,7 @@ private fun AssistantConversationGroup(
 }
 
 private fun assistantAllowedEfforts(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
     effectiveHarness: String,
     model: String?,
 ): List<String>? {
@@ -162,11 +165,11 @@ private fun assistantAllowedEfforts(
     if (!Harnesses.desc(effectiveHarness).caps.effortPerModel) return null
     val active =
         model
-            ?: hub.claudeDefaults(Backends.LOCAL, effectiveHarness)?.model?.takeUnless {
+            ?: deviceSettings.claudeDefaults(Backends.LOCAL, effectiveHarness)?.model?.takeUnless {
                 it == Conversation.DEFAULT_MODEL
             }
             ?: return null
-    val choices = hub.modelChoices(Backends.LOCAL, effectiveHarness)
+    val choices = deviceSettings.modelChoices(Backends.LOCAL, effectiveHarness)
     val choice = choices.models.firstOrNull { it.value == active || it.id == active } ?: return null
     if (choice.orchestrator) return emptyList()
     return if (choices.isHarness) choice.effortLevels.orEmpty() else choice.effortLevels

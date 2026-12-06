@@ -6,7 +6,6 @@ import android.app.ApplicationExitInfo
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
-import com.dzshzx.zeta.ui.components.ProcessHub
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -33,14 +32,15 @@ class SwipedAwayRelaunchTest {
     private var service: ZetaAccessibilityService? = null
 
     @Before
-    fun noHubYet() {
-        ProcessHub.current = null
+    fun noRuntimeYet() {
+        ZetaRuntime.setForTest(null)
     }
 
     @After
     fun disconnect() {
         service?.onUnbind(null)
-        ProcessHub.current = null
+        ZetaRuntime.ifCreated()?.host?.shutdown()
+        ZetaRuntime.setForTest(null)
     }
 
     /** 系统记下的最近一次退出：原因 [reason]、说明 [description]，开机以后的。 */
@@ -68,20 +68,20 @@ class SwipedAwayRelaunchTest {
     }
 
     @Test
-    fun swipedFromRecentsDoesNotStartTheHub() {
+    fun swipedFromRecentsDoesNotStartTheRuntime() {
         lastExit(ApplicationExitInfo.REASON_OTHER, "SwipeUpClean")
         assertTrue(SwipedAway.lastExit(app))
         connect()
-        assertNull("划掉后被拉起：不为悬浮层起中枢", ProcessHub.current)
+        assertNull("划掉后被拉起：不为悬浮层起中枢", ZetaRuntime.ifCreated())
     }
 
     @Test
-    fun otherExitsStartTheHubAsBefore() {
+    fun otherExitsStartTheRuntimeAsBefore() {
         // 中枢子进程意外退出后 Zeta 跟着退出、被系统拉起：照常起
         lastExit(ApplicationExitInfo.REASON_SIGNALED, null)
         assertFalse(SwipedAway.lastExit(app))
         connect()
-        assertNotNull("别的原因退出：照常起中枢挂悬浮层", ProcessHub.current)
+        assertNotNull("别的原因退出：照常起中枢挂悬浮层", ZetaRuntime.ifCreated())
     }
 
     @Test

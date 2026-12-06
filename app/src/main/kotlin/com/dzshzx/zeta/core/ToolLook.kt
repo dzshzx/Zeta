@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlin.coroutines.resume
@@ -53,13 +54,12 @@ data class ToolLook(
  * 工具调用展开后的详情（整份参数、命令、Write 的整个文件……），经中枢的 `tool.detail` 按界面语言算，[onResult] 在主线程上拿到。 [name]、[input]
  * 是步骤的 `name`、`input` 或工具确认的 `tool_name`、`input`，原样交回。取不到（没接上中枢、出错）时是 null； 没接上中枢时当场答。
  */
-fun ConversationHub.toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
-    val bridge = conversationBridge ?: return onResult(null)
-    bridge.toolDetail(name, input, onResult)
+fun HubBridge.toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
+    conversations.toolDetail(name, input, onResult)
 }
 
 /** 同上，挂起等结果。 */
-suspend fun ConversationHub.toolDetail(name: String, input: JsonObject?): String? =
+suspend fun HubBridge.toolDetail(name: String, input: JsonObject?): String? =
     suspendCancellableCoroutine { cont ->
         toolDetail(name, input) { if (cont.isActive) cont.resume(it) }
     }

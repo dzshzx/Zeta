@@ -1,13 +1,8 @@
 package com.dzshzx.zeta.core.hub
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
-import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.ssh.SshKey
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -19,13 +14,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,9 +28,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubPhoneBridgeTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var hub: ConversationHub
-
     private val emptyRegistry =
         object : PhoneRegistry {
             override fun phoneFor(key: String, backend: String): PhoneSession? = null
@@ -49,24 +39,6 @@ class HubPhoneBridgeTest {
             override fun dropExcept(kept: Set<PhoneSession>) = Unit
         }
 
-    @Before
-    fun setUp() {
-        val key = SshKey.generate("zeta-phone-bridge-test")
-        hub =
-            ConversationHub(
-                context = app,
-                keyFactory = { key },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
-                phoneRegistryOverride = emptyRegistry,
-            )
-    }
-
-    @After
-    fun tearDown() {
-        runCatching { hub.shutdownHub() }
-    }
-
     @Test
     fun missingPhoneSessionRepliesWithJsonRpcError() {
         val latch = CountDownLatch(1)
@@ -74,7 +46,8 @@ class HubPhoneBridgeTest {
         val replyRef = AtomicReference<JsonElement>()
         val bridge =
             HubPhoneBridge(
-                hub = hub,
+                phoneToolsEnabled = { true },
+                phoneRegistry = emptyRegistry,
                 main = MainHandler(),
                 resolveConversation = { null },
                 sendMcpReply = { _, requestId, response ->

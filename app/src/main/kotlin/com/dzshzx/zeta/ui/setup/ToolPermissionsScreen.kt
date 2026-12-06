@@ -11,7 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.BulkChange
 import com.dzshzx.zeta.core.claude.BulkPair
@@ -29,6 +28,8 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -125,13 +126,13 @@ private fun ToolRow(
  */
 @Composable
 internal fun ToolPermissionsScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
-    cwd: String = hub.defaultCwd(backend),
+    cwd: String = LocalDeviceSettings.current.defaultCwd(backend),
     harness: String = Harnesses.DEFAULT,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val settings = LocalSettings.current
+    val client = rememberConfigClient(backend, harness)
     val phoneTools = remember { PhoneToolCatalog.labels }
     // 这一页另要核心算手机工具 phone 整体和它每个工具的状态
     val query =
@@ -239,7 +240,7 @@ internal fun ToolPermissionsScreen(
         }
         item(key = "phone") {
             PhoneToolsGroup(
-                phoneToolsOn = hub.settings.phoneTools,
+                phoneToolsOn = settings.phoneTools,
                 tools = phoneTools,
                 view = current,
                 editable = editable,

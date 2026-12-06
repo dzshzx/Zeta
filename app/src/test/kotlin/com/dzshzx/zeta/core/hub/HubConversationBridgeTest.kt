@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FocusCoordinator
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
@@ -20,21 +19,28 @@ import com.dzshzx.zeta.core.TurnEvents
 import com.dzshzx.zeta.core.Unattended
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.AllowAll
+import com.dzshzx.zeta.core.hub.wire.DeviceWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
@@ -52,15 +58,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 端到端验证 [HubConversationBridge] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务 + 假
- * Claude（`tools/fake-claude`）：
- * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished` 且都在
+ * 端到端验证 [HubConversationOps] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务 + 假
+ * Claude（`tools/fake-claude`），及经 [InMemoryHubTransport] 确定性验证协议与竞态边界：
+ * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished`
  * - 等确认请求的回答（`pendingChanged` + `reply`）与打断（`interrupt`）
- * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`），工具步骤带着手机工具名和参数 （界面据此取
- *   `PhoneToolCatalog` 的标题）
+ * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`），工具步骤带着手机工具名和参数
  * - 后台 `bg.open_and_send` 不切走界面当前对话
  * - 换本机 Debian 环境保留直连对话
  */
@@ -77,9 +83,9 @@ class HubConversationBridgeTest {
     private lateinit var key: SshKey
 
     private val clients = mutableListOf<ZetaHubClient>()
-    private val bridges = mutableListOf<HubBridge>()
+    private val transports = mutableListOf<InMemoryHubTransport>()
     private val servers = mutableListOf<TestSshServer>()
-    private val hubs = mutableListOf<ConversationHub>()
+    private val runtimes = mutableListOf<ZetaRuntime>()
 
     @Before
     fun setUp() {
@@ -90,10 +96,10 @@ class HubConversationBridgeTest {
 
     @After
     fun tearDown() {
-        bridges.forEach { runCatching { it.close() } }
-        bridges.clear()
-        hubs.forEach { runCatching { it.shutdownHub() } }
-        hubs.clear()
+        runtimes.forEach { runCatching { it.host.shutdown() } }
+        runtimes.clear()
+        transports.forEach { runCatching { it.shutdown() } }
+        transports.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -130,7 +136,6 @@ class HubConversationBridgeTest {
         override var unattended: Unattended? = null
         override val agentDisplayApp: String? = null
 
-        /** 设了时 tools/call 先数一下 [toolCalled]，再等它放行才答（造「手机工具往返途中」）。 */
         @Volatile var gate: CountDownLatch? = null
         val toolCalled = CountDownLatch(1)
 
@@ -199,16 +204,27 @@ class HubConversationBridgeTest {
     }
 
     private class TestEnv(
-        val hub: ConversationHub,
+        val runtime: ZetaRuntime,
         val client: ZetaHubClient,
-        val bridge: HubBridge,
         val host: RemoteHost,
         val alerts: RecordingAlerts,
         val phoneCalls: CopyOnWriteArrayList<String>,
         val home: File,
         val phone: FakePhoneSession,
-        val sessionBridge: HubBridge? = null,
-    )
+    ) {
+        val bridge: HubBridge
+            get() = runtime.bridge
+    }
+
+    private class InMemoryEnv(
+        val runtime: ZetaRuntime,
+        val transport: InMemoryHubTransport,
+        val host: RemoteHost,
+        val alerts: RecordingAlerts,
+    ) {
+        val bridge: HubBridge
+            get() = runtime.bridge
+    }
 
     private fun installFakeClaude(home: File, scenarioLines: List<String>) {
         val script = File(home, "fake-claude.sh")
@@ -262,21 +278,6 @@ class HubConversationBridgeTest {
         val alerts = RecordingAlerts()
         val phoneCalls = CopyOnWriteArrayList<String>()
         val fakePhone = FakePhoneSession(phoneCalls)
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                    turnEventsOverride = alerts,
-                    phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
-                    focusCoordinator = FocusCoordinator(),
-                )
-                .also(hubs::add)
-        hub.updateRemoteHosts(allHosts)
-        hub.selectBackend(host.id)
-        hub.settings.phoneTools = true
-
         val helperBin = TestHelper.binary
         val mcpJson = ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG)
         val client =
@@ -303,30 +304,86 @@ class HubConversationBridgeTest {
                 )
                 .also(clients::add)
 
-        val bridge = HubBridge(hub, hub.sessionList) { client }.also(bridges::add)
-        val sessionBridge =
-            if (wireDeviceBridge) {
-                hub.sessionList.attachHubBridge(bridge)
-                hub.attachDeviceBridge(bridge)
-                bridge.start()
-                awaitMain(20_000L) { hub.devicesSynced && hub.remoteHost(host.id) != null }
-                bridge
-            } else {
-                null
-            }
-        hub.attachConversationBridge(bridge)
-        hub.selectBackend(host.id)
-        return TestEnv(
-            hub,
-            client,
-            bridge,
-            host,
-            alerts,
-            phoneCalls,
-            home,
-            fakePhone,
-            sessionBridge,
+        val runtime =
+            ZetaRuntime(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridge = true,
+                    startAndroidServices = false,
+                    transportOverride = client,
+                    turnEventsOverride = alerts,
+                    phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
+                    focusCoordinator = FocusCoordinator(),
+                )
+                .also(runtimes::add)
+        runtime.settings.phoneTools = true
+        runtime.bridge.start()
+        awaitMain(20_000L) {
+            runtime.deviceSettings.devicesSynced &&
+                runtime.deviceSettings.remoteHost(host.id) != null
+        }
+        return TestEnv(runtime, client, host, alerts, phoneCalls, home, fakePhone)
+    }
+
+    private fun buildInMemoryEnv(
+        configure: (InMemoryHubTransport) -> Unit = {},
+    ): InMemoryEnv {
+        val home = File(tempDir, "mem-home-${System.nanoTime()}").apply { mkdirs() }
+        val host =
+            RemoteHost(
+                id = "r-conv0001",
+                customName = "内存主机",
+                target = "zeta-test@127.0.0.1:22",
+                home = home.path,
+                defaultCwd = home.path,
+                via = RemoteHost.Via.Direct,
+                connected = true,
+            )
+        val alerts = RecordingAlerts()
+        val fakePhone = FakePhoneSession(CopyOnWriteArrayList())
+        val transport =
+            InMemoryHubTransport(initialSeq = 1L)
+                .setSnapshot(
+                    StateWire(
+                        seq = 1L,
+                        devices =
+                            listOf(
+                                DeviceWire(
+                                    id = host.id,
+                                    name = host.customName.orEmpty(),
+                                    customName = host.customName.orEmpty(),
+                                    target = host.target,
+                                    home = host.home,
+                                    defaultCwd = host.defaultCwd,
+                                ),
+                            ),
+                        backend = host.id,
+                    ),
+                )
+                .also(transports::add)
+        configure(transport)
+        val runtime =
+            testRuntime(
+                    app = app,
+                    transport = transport,
+                    syncInitialSnapshot = false,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    turnEvents = alerts,
+                    phoneRegistry = FixedPhoneRegistry(fakePhone),
+                    focusCoordinator = FocusCoordinator(),
+                )
+                .also(runtimes::add)
+        runtime.deviceSettings.applyHubDevices(
+            HubDevicesPatch(
+                full = true,
+                remoteHosts = listOf(host),
+                backendUpdated = true,
+                backend = host.id,
+            ),
         )
+        return InMemoryEnv(runtime, transport, host, alerts)
     }
 
     @Test
@@ -339,12 +396,12 @@ class HubConversationBridgeTest {
                     """{"steps":[{"wait":"never-arrives","ms":60000}]}""",
                 ),
             )
-        val hub = env.hub
-        assertNotNull(hub.conversationBridge)
+        val conversations = env.runtime.conversations
+        assertNotNull(env.runtime.host.hubBridge)
 
         // 1. 开对话发一轮并收到回答，且 turnEnding 早于 turnFinished（ending 时 busy==true，finished 时 busy==false）
-        hub.startNew()
-        val conv = hub.current
+        conversations.startNew()
+        val conv = conversations.current
         conv.send("第一条消息")
         awaitMain(20_000L) {
             conv.items.any { it is AnswerItem && it.text.contains("你好世界") } &&
@@ -395,11 +452,11 @@ class HubConversationBridgeTest {
                     """{"title":"后台任务测试","steps":[{"text":"后台执行结果","chunk":6,"delay":10}]}""",
                 ),
             )
-        val hub = env.hub
+        val conversations = env.runtime.conversations
 
         // 1. 手机工具一次调用往返，工具步骤带着手机工具名和参数
-        hub.startNew()
-        val conv = hub.current
+        conversations.startNew()
+        val conv = conversations.current
         conv.send("帮我打开设置")
         awaitMain(20_000L) {
             conv.items.any { it is AnswerItem && it.text.contains("手机操作完成") } &&
@@ -421,21 +478,21 @@ class HubConversationBridgeTest {
         assertEquals("设置", look.phoneInput(toolStep.input).str("app"))
 
         // 2. 后台 bg.open_and_send 不切走当前对话
-        val currentBeforeBg = hub.current
+        val currentBeforeBg = conversations.current
         val bgConv =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "定时巡检",
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(bgConv)
+        conversations.park(bgConv)
         var bgDone = false
         var bgErr: String? = null
         var bgConvId: String? = null
-        env.bridge.openBackgroundAndSend(
+        env.bridge.conversations.openBackgroundAndSend(
             conversation = bgConv,
             spec =
                 HubBackgroundSendSpec(
@@ -455,7 +512,7 @@ class HubConversationBridgeTest {
         awaitMain(20_000L) { bgDone }
         assertEquals(null, bgErr)
         assertNotNull(bgConvId)
-        assertSame("bg.open_and_send 不得切走界面当前对话", currentBeforeBg, hub.current)
+        assertSame("bg.open_and_send 不得切走界面当前对话", currentBeforeBg, conversations.current)
         awaitMain(20_000L) {
             env.alerts.events.any { it.kind == "finished" && it.conversation === bgConv } &&
                 !bgConv.busy
@@ -471,9 +528,9 @@ class HubConversationBridgeTest {
                     """{"title":"后台接着答","steps":[{"text":"${"甲".repeat(60)}","chunk":2,"delay":40}]}""",
                 ),
             )
-        val hub = env.hub
-        hub.startNew()
-        val first = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val first = conversations.current
         // 等到第一个对话正在回答的增量已到客户端：桥把它排进了主线程，还没照到对话上
         val streaming = CountDownLatch(1)
         env.client.addDeltaListener { delta ->
@@ -487,8 +544,8 @@ class HubConversationBridgeTest {
         assertTrue("第一个对话应开始回答", streaming.await(20, TimeUnit.SECONDS))
 
         // 主线程还没处理排着的补丁就换上新对话：这些补丁是第一个对话的，不能照到新对话上
-        hub.startNew()
-        val second = hub.current
+        conversations.startNew()
+        val second = conversations.current
         assertNotEquals(first, second)
         awaitMain(20_000L) { env.alerts.events.any { it.kind == "finished" } }
         val finished = env.alerts.events.first { it.kind == "finished" }
@@ -501,19 +558,16 @@ class HubConversationBridgeTest {
         assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
     }
 
-    /**
-     * 换 Debian 环境时，桥只撤掉 [ConversationHub] 认定要靠 Debian 的主机上的对话登记。哪些主机算要靠 Debian 由
-     * `BackendSwitchTest` 测，中枢那边收哪些对话由中枢的 `TestRedetectingDebianKeepsDirectConversations` 测。
-     */
+    /** 换 Debian 环境时，桥只撤掉 [com.dzshzx.zeta.core.DeviceSettingsStore] 认定要靠 Debian 的主机上的对话登记。 */
     @Test
     fun droppingDebianEnvDetachesOnlyHostsTheHubPicks() {
         val env =
             buildTestEnv(
                 listOf("""{"title":"直连对话","steps":[{"text":"直连回复","chunk":4,"delay":10}]}"""),
             )
-        val hub = env.hub
-        hub.startNew()
-        val directConv = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val directConv = conversations.current
         directConv.send("测试直连")
         awaitMain(20_000L) {
             directConv.items.any { it is AnswerItem && it.text.contains("直连回复") } &&
@@ -523,14 +577,14 @@ class HubConversationBridgeTest {
         assertNotNull(convId)
 
         // 直连主机不要靠 Debian：换环境后它的对话登记和当前对话都留着
-        hub.dropConversations()
+        conversations.dropConversations()
         env.bridge.flush()
-        assertSame(directConv, hub.current)
+        assertSame(directConv, conversations.current)
         assertEquals(convId, env.bridge.convIdOf(directConv))
         assertTrue(directConv.view.connected)
 
         // 桥照调用方给的判断撤登记：把这台算作要靠 Debian，它的对话登记就撤掉
-        env.bridge.dropDebianConversations { it == env.host.id }
+        env.bridge.conversations.dropDebianConversations { it == env.host.id }
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(directConv))
     }
@@ -546,37 +600,37 @@ class HubConversationBridgeTest {
                     """{"steps":[{"text":"前台仍可用","chunk":4,"delay":10}]}""",
                 ),
             )
-        val hub = env.hub
-        hub.startNew()
-        val first = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val first = conversations.current
         first.send("先建会话")
         awaitMain(20_000L) { first.sessionId != null && !first.busy }
         val sid = first.sessionId!!
         val cwd = first.cwd
 
-        hub.startNew()
-        val fg = hub.current
+        conversations.startNew()
+        val fg = conversations.current
         val unopened =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = cwd,
                 sessionId = sid,
                 title = "未开后台",
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(unopened)
+        conversations.park(unopened)
         assertEquals(null, env.bridge.convIdOf(unopened))
 
         // 未在中枢开过：leaveBackground 不调 bg.open_and_send，也不影响前台与后台列表
-        env.bridge.leaveBackground(unopened)
+        env.bridge.conversations.leaveBackground(unopened)
         env.bridge.flush()
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
-        assertSame(fg, hub.current)
+        assertSame(fg, conversations.current)
 
         // 还没有 conv_id 时 sendBackground 先经 bg.open_and_send 打开并登记 conv_id
         var err1: String? = "pending"
-        env.bridge.sendBackground(unopened, "后台第一句", null, null, null) { err1 = it }
+        env.bridge.conversations.sendBackground(unopened, "后台第一句", null, null, null) { err1 = it }
         awaitMain(20_000L) {
             err1 != "pending" && !unopened.busy && env.bridge.convIdOf(unopened) != null
         }
@@ -589,7 +643,7 @@ class HubConversationBridgeTest {
         val finishedBeforeSecond =
             env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
         var err2: String? = "pending"
-        env.bridge.sendBackground(unopened, "后台第二句", null, null, null) { err2 = it }
+        env.bridge.conversations.sendBackground(unopened, "后台第二句", null, null, null) { err2 = it }
         awaitMain(20_000L) {
             err2 != "pending" &&
                 !unopened.busy &&
@@ -599,7 +653,7 @@ class HubConversationBridgeTest {
         assertEquals(null, err2)
         assertEquals(bgConvId, env.bridge.convIdOf(unopened))
 
-        env.bridge.leaveBackground(unopened)
+        env.bridge.conversations.leaveBackground(unopened)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(unopened))
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
@@ -616,9 +670,9 @@ class HubConversationBridgeTest {
                     """{"title":"待确认后台","steps":[{"tool":"Bash","input":{"command":"echo ok"},"result":"ok","ask":true},{"wait":"never-arrives","ms":60000}]}""",
                 ),
             )
-        val hub = env.hub
-        hub.startNew()
-        val permConv = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val permConv = conversations.current
         permConv.send("触发确认")
         awaitMain(20_000L) {
             permConv.pending is PermissionRequest &&
@@ -630,45 +684,45 @@ class HubConversationBridgeTest {
         val sid = permConv.sessionId!!
         val cwd = permConv.cwd
 
-        hub.startNew()
-        env.bridge.leaveBackground(permConv)
+        conversations.startNew()
+        env.bridge.conversations.leaveBackground(permConv)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(permConv))
         assertEquals(listOf(origConvId), backgroundConvIds(env.client))
 
         val bgAnswer =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = cwd,
                 sessionId = sid,
                 title = "待答后台",
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(bgAnswer)
+        conversations.park(bgAnswer)
         assertEquals(null, env.bridge.convIdOf(bgAnswer))
-        env.bridge.answer(bgAnswer, req.requestId, PermissionReply.Allow)
+        env.bridge.conversations.answer(bgAnswer, req.requestId, PermissionReply.Allow)
         awaitMain(20_000L) {
             env.bridge.convIdOf(bgAnswer) == origConvId && bgAnswer.pending == null && bgAnswer.busy
         }
 
-        env.bridge.leaveBackground(bgAnswer)
+        env.bridge.conversations.leaveBackground(bgAnswer)
         env.bridge.flush()
         assertEquals(null, env.bridge.convIdOf(bgAnswer))
         assertEquals(listOf(origConvId), backgroundConvIds(env.client))
 
         val bgStop =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = cwd,
                 sessionId = sid,
                 title = "待停后台",
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(bgStop)
+        conversations.park(bgStop)
         assertEquals(null, env.bridge.convIdOf(bgStop))
-        env.bridge.interrupt(bgStop)
+        env.bridge.conversations.interrupt(bgStop)
         awaitMain(20_000L) {
             env.bridge.convIdOf(bgStop) == origConvId &&
                 !bgStop.busy &&
@@ -685,27 +739,29 @@ class HubConversationBridgeTest {
                 listOf("""{"title":"重连会话","steps":[{"wait":"never-arrives","ms":60000}]}"""),
                 wireDeviceBridge = true,
             )
-        val hub = env.hub
-        hub.startNew()
-        val conv = hub.current
+        val conversations = env.runtime.conversations
+        val deviceSettings = env.runtime.deviceSettings
+        conversations.startNew()
+        val conv = conversations.current
         conv.send("一直跑")
         awaitMain(20_000L) {
             conv.busy && conv.sessionId != null && env.bridge.convIdOf(conv) != null
         }
         val sid = conv.sessionId!!
 
-        hub.setConnected(env.host.id, false)
+        deviceSettings.setConnected(env.host.id, false)
         env.bridge.flush()
-        env.sessionBridge!!.flush(10_000L)
         assertEquals(null, env.bridge.convIdOf(conv))
-        assertFalse(hub.hostWorking(env.host.id))
+        assertFalse(conversations.hostWorking(env.host.id))
         assertEquals(emptyList<String>(), backgroundConvIds(env.client))
 
-        hub.setConnected(env.host.id, true)
-        env.sessionBridge.flush(10_000L)
-        awaitMain(20_000L) { hub.current !== conv && hub.current.sessionId == sid }
+        deviceSettings.setConnected(env.host.id, true)
         env.bridge.flush()
-        val reopened = hub.current
+        awaitMain(20_000L) {
+            conversations.current !== conv && conversations.current.sessionId == sid
+        }
+        env.bridge.flush()
+        val reopened = conversations.current
         assertTrue(reopened !== conv)
         assertEquals(sid, reopened.sessionId)
         awaitMain(20_000L) {
@@ -719,16 +775,13 @@ class HubConversationBridgeTest {
         awaitMain(20_000L) { !reopened.busy }
     }
 
-    /**
-     * Antigravity 对话的本对话全部放行：开关经中枢发出去，开着与否、模式清单照中枢推来的输入栏状态。 模式清单和文案、设置里已是全部放行时锁定，由 hub/mobile 与
-     * helper/agybridge 的 Go 测试锁定；锁定字段的解码见 HubChatDecoderTest。
-     */
+    /** Antigravity 对话的本对话全部放行：开关经中枢发出去，开着与否、模式清单照中枢推来的输入栏状态。 */
     @Test
     fun agyAllowAllFollowsHubComposerState() {
         val env = buildTestEnv(emptyList())
-        val hub = env.hub
-        hub.startNew()
-        val conv = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val conv = conversations.current
         awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 6 }
         assertEquals(null, conv.allowAll)
 
@@ -750,18 +803,18 @@ class HubConversationBridgeTest {
                     """{"steps":[{"text":"重开后答复","chunk":4,"delay":10}]}""",
                 ),
             )
-        val hub = env.hub
-        hub.startNew()
-        val first = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val first = conversations.current
         first.send("先建会话")
         awaitMain(20_000L) { first.sessionId != null && !first.busy }
         val sid = first.sessionId!!
         val cwd = first.cwd
 
-        hub.startNew()
-        assertNotEquals(first, hub.current)
+        conversations.startNew()
+        assertNotEquals(first, conversations.current)
 
-        hub.open(
+        conversations.open(
             SessionSummary(
                 id = sid,
                 file = "",
@@ -772,7 +825,7 @@ class HubConversationBridgeTest {
                 backend = env.host.id,
             ),
         )
-        val reopened = hub.current
+        val reopened = conversations.current
         reopened.send("重开后立即发送")
         awaitMain(20_000L) {
             reopened.items.any { it is AnswerItem && it.text.contains("重开后答复") } && !reopened.busy
@@ -780,101 +833,53 @@ class HubConversationBridgeTest {
         assertEquals(sid, reopened.sessionId)
     }
 
-    private fun buildScriptedBridgeEnv(scriptText: String): TestEnv {
-        val home = File(tempDir, "script-home-${System.nanoTime()}").apply { mkdirs() }
-        val script =
-            File(tempDir, "scripted-bridge-hub-${System.nanoTime()}.sh").apply {
-                writeText(scriptText.trimIndent() + "\n")
-                setExecutable(true)
-            }
-        val host =
-            RemoteHost(
-                id = "r-conv0001",
-                customName = "脚本主机",
-                target = "zeta-test@127.0.0.1:22",
-                home = home.path,
-                defaultCwd = home.path,
-                via = RemoteHost.Via.Direct,
-                connected = true,
-            )
-        val alerts = RecordingAlerts()
-        val phoneCalls = CopyOnWriteArrayList<String>()
-        val fakePhone = FakePhoneSession(phoneCalls)
-        val hub =
-            ConversationHub(
-                    context = app,
-                    keyFactory = { key },
-                    keyStore = MemorySshKeyStore(),
-                    attachHubBridges = false,
-                    turnEventsOverride = alerts,
-                    phoneRegistryOverride = FixedPhoneRegistry(fakePhone),
-                    focusCoordinator = FocusCoordinator(),
-                )
-                .also(hubs::add)
-        hub.updateRemoteHosts(listOf(host))
-        hub.selectBackend(host.id)
-        val client =
-            ZetaHubClient(
-                    ownKey = { key },
-                    keyStore = MemorySshKeyStore(),
-                    initConfig = {
-                        HubInitConfig(
-                            dir = File(hubDir, "srun-${System.nanoTime()}").apply { mkdirs() }.path,
-                            device = "Pixel-Script",
-                            lang = "zh-Hans",
-                            assetsDir = assetsDir.path,
-                            timeZone = "UTC",
-                            trackRunning = true,
-                        )
-                    },
-                    program = { script },
-                )
-                .also(clients::add)
-        val bridge = HubBridge(hub = hub) { client }.also(bridges::add)
-        hub.selectBackend(host.id)
-        hub.attachConversationBridge(bridge)
-        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone)
-    }
-
     @Test
     fun coalescedHigherSeqDeltaProtectsStateFromOlderEventsWhileFiringAlerts() {
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"new"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c1"}}'
-                      echo '{"type":"changed","seq":2}' ;;
-                    *'"call":"emit_race"'*)
-                      echo '{"type":"changed","seq":5}'
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"state.delta"'*)
-                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
-                      if [ "${'$'}since" = "1" ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c1","conversations":[{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":false,"key":"k1","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}'
-                      else
-                        echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"r-conv0001","outcome":"done"}}'
-                        echo '{"type":"event","seq":4,"event":{"type":"pendingChanged","conv_id":"c1","backend":"r-conv0001","prompts":[{"request_id":"p-old","kind":"permission","tool_name":"OldTool"}]}}'
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":2,"cursor":"c5","conversations":[{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":true,"key":"k1","prompts":[{"request_id":"p-new","kind":"permission","tool_name":"NewTool"}]}]}}'
-                      fi ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        val hub = env.hub
-        hub.startNew()
-        val conv = hub.current
+        val env = buildInMemoryEnv { transport ->
+            transport.onCall("new") {
+                buildJsonObject {
+                    put("ok", true)
+                    put("conv_id", "c1")
+                }
+            }
+        }
+        env.runtime.conversations.startNew()
+        val conv = env.runtime.conversations.current
+        env.bridge.flush()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":false,"key":"k1","items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
+                    ),
+                ),
+            foregroundConvId = "c1",
+            deltaSeq = 2L,
+        )
         awaitMain(10_000L) { conv.view.state.key == "k1" && env.bridge.convIdOf(conv) == "c1" }
 
-        env.client.call("emit_race")
+        // 高序号 delta（seq=5）先落盘后，旧序号事件（seq=3 turnFinished、seq=4 pendingChanged）到达
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":true,"key":"k1","prompts":[{"request_id":"p-new","kind":"permission","tool_name":"NewTool"}]}""",
+                    ),
+                ),
+            deltaSeq = 5L,
+        )
+        env.transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"turnFinished","conv_id":"c1","backend":"r-conv0001","outcome":"done"}""",
+            ),
+            eventSeq = 3L,
+        )
+        env.transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"pendingChanged","conv_id":"c1","backend":"r-conv0001","prompts":[{"request_id":"p-old","kind":"permission","tool_name":"OldTool"}]}""",
+            ),
+            eventSeq = 4L,
+        )
         awaitMain(10_000L) {
             env.alerts.events.any { it.kind == "finished" && it.conversation === conv } &&
                 conv.pending != null
@@ -887,49 +892,69 @@ class HubConversationBridgeTest {
 
     @Test
     fun fastSwitchAToBRoutesDelayedDeltaAndEventsByConvId() {
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                while IFS= read -r line; do
-                  echo "${'$'}line" >> "${'$'}0.in"
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"new"'*)
-                      if [ ! -e "${'$'}0.openedA" ]; then
-                        touch "${'$'}0.openedA"
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"cA"}}'
-                        echo '{"type":"changed","seq":2}'
-                      else
-                        echo '{"type":"changed","seq":3}'
-                        echo '{"type":"event","seq":4,"event":{"type":"turnFinished","conv_id":"cA","backend":"r-conv0001","outcome":"done"}}'
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"cB"}}'
-                        echo '{"type":"changed","seq":5}'
-                      fi ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"state.delta"'*)
-                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
-                      case "${'$'}since" in
-                        1) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"cA","conversations":[{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}' ;;
-                        2) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"cursor":"c3","conversations":[{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":false,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-a","text":"来自A"}]}]}]}}' ;;
-                        *) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":3,"cursor":"c5","foreground_conv_id":"cB","conversations":[{"conv_id":"cB","backend":"r-conv0001","connected":true,"busy":false,"title":"对话B","key":"kB","items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-b","text":"来自B"}]}]}]}}' ;;
-                      esac ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        val hub = env.hub
-        hub.startNew()
-        val convA = hub.current
+        val newCalls = AtomicInteger(0)
+        lateinit var transportRef: InMemoryHubTransport
+        val env = buildInMemoryEnv { transport ->
+            transportRef = transport
+            transport.onCall("new") {
+                if (newCalls.incrementAndGet() == 1) {
+                    buildJsonObject {
+                        put("ok", true)
+                        put("conv_id", "cA")
+                    }
+                } else {
+                    transportRef.pushConversationsDelta(
+                        conversations =
+                            listOf(
+                                ZetaHubProtocol.parseObject(
+                                    """{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":false,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-a","text":"来自A"}]}]}""",
+                                ),
+                            ),
+                        deltaSeq = 3L,
+                    )
+                    transportRef.pushEvent(
+                        ZetaHubProtocol.parseObject(
+                            """{"type":"turnFinished","conv_id":"cA","backend":"r-conv0001","outcome":"done"}""",
+                        ),
+                        eventSeq = 4L,
+                    )
+                    buildJsonObject {
+                        put("ok", true)
+                        put("conv_id", "cB")
+                    }
+                }
+            }
+        }
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val convA = conversations.current
+        env.bridge.flush()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
+                    ),
+                ),
+            foregroundConvId = "cA",
+            deltaSeq = 2L,
+        )
         awaitMain(10_000L) { convA.busy && env.bridge.convIdOf(convA) == "cA" }
 
-        hub.startNew()
-        val convB = hub.current
+        conversations.startNew()
+        val convB = conversations.current
         assertNotEquals(convA, convB)
+        env.bridge.flush()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"cB","backend":"r-conv0001","connected":true,"busy":false,"title":"对话B","key":"kB","items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-b","text":"来自B"}]}]}""",
+                    ),
+                ),
+            foregroundConvId = "cB",
+            deltaSeq = 5L,
+        )
 
         awaitMain(10_000L) {
             convA.items.any { it is AnswerItem && it.text == "来自A" } &&
@@ -943,71 +968,69 @@ class HubConversationBridgeTest {
 
     @Test
     fun coldStartLazyOpenSetsActiveTargetAndReusesSingleConvId() {
-        val callsFile = File(tempDir, "cold-start-calls-${System.nanoTime()}.log")
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                new_count=0
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"new"'*)
-                      new_count=${'$'}((new_count + 1))
-                      echo "new:${'$'}new_count" >> "${callsFile.path}"
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c-cold-'${'$'}new_count'"}}'
-                      echo '{"type":"changed","seq":2}' ;;
-                    *'"call":"chat.prepare"'*)
-                      echo "chat.prepare" >> "${callsFile.path}"
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                    *'"call":"composer.model"'*)
-                      echo "composer.model" >> "${callsFile.path}"
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                    *'"call":"chat.send"'*)
-                      echo "chat.send" >> "${callsFile.path}"
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"state.delta"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c-cold-1","conversations":[{"conv_id":"c-cold-1","backend":"r-conv0001","connected":true,"busy":false,"key":"k-cold","items":[{"full":true,"at":0,"remove":0,"items":[]}]}]}}' ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        val conv = env.hub.current
+        val newCount = AtomicInteger(0)
+        val env = buildInMemoryEnv { transport ->
+            transport.onCall("new") {
+                buildJsonObject {
+                    put("ok", true)
+                    put("conv_id", "c-cold-${newCount.incrementAndGet()}")
+                }
+            }
+        }
+        val conv = env.runtime.conversations.current
         assertEquals(null, env.bridge.convIdOf(conv))
 
         conv.prepare()
         conv.chooseModel("opus")
         conv.send("hello")
         env.bridge.flush()
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-cold-1","backend":"r-conv0001","connected":true,"busy":false,"key":"k-cold","items":[{"full":true,"at":0,"remove":0,"items":[]}]}""",
+                    ),
+                ),
+            foregroundConvId = "c-cold-1",
+            deltaSeq = 2L,
+        )
         awaitMain(10_000L) { conv.view.state.key == "k-cold" }
 
         assertEquals("c-cold-1", env.bridge.convIdOf(conv))
+        assertEquals(1, newCount.get())
+        val tracked = setOf("new", "chat.prepare", "composer.model", "chat.send")
         assertEquals(
-            listOf("new:1", "chat.prepare", "composer.model", "chat.send"),
-            callsFile.readLines(),
+            listOf("new", "chat.prepare", "composer.model", "chat.send"),
+            env.transport.recordedCalls.map { it.method }.filter { it in tracked },
         )
     }
 
     private fun parkedConversation(env: TestEnv): Conversation =
         Conversation(
-                hub = env.hub,
+                store = env.runtime.conversations,
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "",
                 backend = env.host.id,
                 harness = Harnesses.CLAUDE,
             )
-            .also(env.hub::park)
+            .also(env.runtime.conversations::park)
+
+    private fun parkedConversation(env: InMemoryEnv): Conversation =
+        Conversation(
+                store = env.runtime.conversations,
+                cwd = env.host.defaultCwd,
+                sessionId = null,
+                title = "",
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+            .also(env.runtime.conversations::park)
 
     private fun startInBackground(env: TestEnv, conv: Conversation, text: String) {
         var done = false
         var err: String? = null
-        env.bridge.openBackgroundAndSend(
+        env.bridge.conversations.openBackgroundAndSend(
             conv,
             HubBackgroundSendSpec(backend = env.host.id, cwd = env.host.defaultCwd, text = text),
         ) { _, e ->
@@ -1021,7 +1044,7 @@ class HubConversationBridgeTest {
     private fun sendInBackground(env: TestEnv, conv: Conversation, text: String) {
         var done = false
         var err: String? = null
-        env.bridge.sendBackground(conv, text, null, null, null) {
+        env.bridge.conversations.sendBackground(conv, text, null, null, null) {
             err = it
             done = true
         }
@@ -1087,98 +1110,72 @@ class HubConversationBridgeTest {
 
     @Test
     fun unregisteredActiveConversationLazilyCreatesHandleAndRemovedConvIdsCleansUp() {
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"emit_open_running"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
-                      echo '{"type":"changed","seq":2}' ;;
-                    *'"call":"emit_removed"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
-                      echo '{"type":"changed","seq":3}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"state.delta"'*)
-                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
-                      if [ "${'$'}since" = "1" ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","conversations":[{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}]}}'
-                      else
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"cursor":"c3","removed_conv_ids":["c-auto"]}}'
-                      fi ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        env.bridge.bindClient(env.client)
-        env.client.start()
-        env.client.ensureInitialSnapshot()
-        env.client.call("emit_open_running")
-        awaitMain(10_000L) { env.hub.parkedConversations.any { it.sessionId == "s-auto" } }
+        val env = buildInMemoryEnv()
+        env.transport.ensureInitialSnapshot()
+        env.bridge.flush()
 
-        val lazyConv = env.hub.parkedConversations.single { it.sessionId == "s-auto" }
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-auto","backend":"r-conv0001","session":"s-auto","title":"后台接回","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-auto","text":"进行中"}]}]}""",
+                    ),
+                ),
+            deltaSeq = 2L,
+        )
+        awaitMain(10_000L) {
+            env.runtime.conversations.parkedConversations.any { it.sessionId == "s-auto" }
+        }
+
+        val lazyConv =
+            env.runtime.conversations.parkedConversations.single { it.sessionId == "s-auto" }
         assertEquals("c-auto", env.bridge.convIdOf(lazyConv))
         assertTrue(lazyConv.busy)
         assertEquals("进行中", (lazyConv.items.single() as AnswerItem).text)
 
-        env.client.call("emit_removed")
+        env.transport.pushConversationsDelta(
+            conversations = emptyList(),
+            removedConvIds = listOf("c-auto"),
+            deltaSeq = 3L,
+        )
         awaitMain(10_000L) {
             env.bridge.convIdOf(lazyConv) == null &&
                 !lazyConv.busy &&
-                lazyConv !in env.hub.parkedConversations
+                lazyConv !in env.runtime.conversations.parkedConversations
         }
     }
 
     @Test
     fun watchLiveDrivesAwayWatchingRpcWithRefCount() {
-        val awayLog = File(tempDir, "away-watch-${System.nanoTime()}.log")
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[]}}}' ;;
-                    *'"call":"away"'*)
-                      echo "${'$'}line" >> "${awayLog.path}"
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
+        val env = buildInMemoryEnv()
         val conv1 = parkedConversation(env)
         val conv2 = parkedConversation(env)
 
         conv1.watchLive(true)
         conv2.watchLive(true)
         env.bridge.flush()
-        assertTrue(env.bridge.isWatchingLive)
-        assertEquals(1, awayLog.readLines().size)
-        assertTrue(awayLog.readLines()[0].contains("\"watching\":true"))
+        assertTrue(env.bridge.conversations.isWatchingLive)
+        assertEquals(1, env.transport.calls("away").size)
+        assertEquals(
+            true,
+            (env.transport.calls("away")[0].params["watching"] as? JsonPrimitive)?.boolean,
+        )
 
         // 只剩一个观察者时不取消 watching
         conv1.watchLive(false)
         env.bridge.flush()
-        assertTrue(env.bridge.isWatchingLive)
-        assertEquals(1, awayLog.readLines().size)
+        assertTrue(env.bridge.conversations.isWatchingLive)
+        assertEquals(1, env.transport.calls("away").size)
 
         // 最后一个观察者退出时才发 watching=false
         conv2.watchLive(false)
         env.bridge.flush()
-        assertFalse(env.bridge.isWatchingLive)
-        assertEquals(2, awayLog.readLines().size)
-        assertTrue(awayLog.readLines()[1].contains("\"watching\":false"))
+        assertFalse(env.bridge.conversations.isWatchingLive)
+        assertEquals(2, env.transport.calls("away").size)
+        assertEquals(
+            false,
+            (env.transport.calls("away")[1].params["watching"] as? JsonPrimitive)?.boolean,
+        )
     }
 
     @Test
@@ -1191,15 +1188,15 @@ class HubConversationBridgeTest {
                     """{"steps":[{"text":"助手再答","chunk":4,"delay":10}]}""",
                 ),
             )
-        val hub = env.hub
-        hub.startNew()
-        val current = hub.current
+        val conversations = env.runtime.conversations
+        conversations.startNew()
+        val current = conversations.current
         current.send("等着")
         awaitMain(20_000L) { current.items.any { it is AnswerItem && it.text.contains("开始等") } }
 
         val other =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = env.host.defaultCwd,
                 sessionId = null,
                 title = "",
@@ -1215,18 +1212,18 @@ class HubConversationBridgeTest {
             effort = "high",
             hint = "assistant",
         )
-        hub.park(other)
+        conversations.park(other)
         awaitMain(20_000L) {
             other.items.any { it is AnswerItem && it.text.contains("助手回答") } && !other.busy
         }
-        assertSame(current, hub.current)
+        assertSame(current, conversations.current)
 
         // 接着问（Conversation.send）同样不换走聊天窗
         other.send("再问")
         awaitMain(20_000L) {
             other.items.any { it is AnswerItem && it.text.contains("助手再答") } && !other.busy
         }
-        assertSame(current, hub.current)
+        assertSame(current, conversations.current)
         // 实时内容是推来的整份条目：两轮的问题都在
         assertEquals(2, other.items.count { it is UserItem })
 
@@ -1240,99 +1237,95 @@ class HubConversationBridgeTest {
 
     @Test
     fun reusingAlreadyProjectedIdleConvIdTriggersResyncToFillHistoryAndFields() {
-        val fullCountFile = File(tempDir, "reuse-full-${System.nanoTime()}.log")
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                opened=0
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"open"'*)
-                      opened=1
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c-idle"}}'
-                      echo '{"type":"changed","seq":2}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo "full" >> "${fullCountFile.path}"
-                      if [ "${'$'}opened" = "0" ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}}'
-                      else
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":0,"full":true,"cursor":"c2","state":{"seq":2,"foreground_conv_id":"c-idle","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}}'
-                      fi ;;
-                    *'"call":"state.delta"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","foreground_conv_id":"c-idle","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"items":[]}]}}' ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        env.bridge.bindClient(env.client)
-        env.client.start()
-        env.client.ensureInitialSnapshot()
-        // 首份全量里的 c-idle 因空闲未被懒创建，但已在服务端游标中
-        awaitMain(10_000L) { fullCountFile.exists() && fullCountFile.readLines().size == 1 }
-        assertTrue(env.hub.parkedConversations.none { it.sessionId == "s-idle" })
+        val openedFlag = AtomicBoolean(false)
+        val env = buildInMemoryEnv { transport ->
+            transport.setSnapshotProvider {
+                val fg = if (openedFlag.get()) "c-idle" else ""
+                val seq = if (openedFlag.get()) 2L else 1L
+                ZetaHubProtocol.decodeDelta(
+                    ZetaHubProtocol.parseObject(
+                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"$fg","conversations":[{"conv_id":"c-idle","backend":"r-conv0001","session":"s-idle","title":"空闲后台","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"review","description":"审查"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-old","text":"历史回复"}]}]}]}}""",
+                    ),
+                )
+            }
+            transport.onCall("open") {
+                openedFlag.set(true)
+                buildJsonObject {
+                    put("ok", true)
+                    put("conv_id", "c-idle")
+                }
+            }
+        }
+        env.transport.ensureInitialSnapshot()
+        env.bridge.flush()
+        shadowOf(app.mainLooper).idle()
+        val snapshotsBefore = env.transport.snapshotRequests
+        assertTrue(snapshotsBefore >= 1)
+        assertTrue(env.runtime.conversations.parkedConversations.none { it.sessionId == "s-idle" })
 
-        val opened = env.hub.current
-        env.bridge.openSession(opened, "r-conv0001", "s-idle", null, "/w", "空闲后台", Harnesses.CLAUDE)
+        val opened = env.runtime.conversations.current
+        env.bridge.conversations.openSession(
+            opened,
+            "r-conv0001",
+            "s-idle",
+            null,
+            "/w",
+            "空闲后台",
+            Harnesses.CLAUDE,
+        )
         env.bridge.flush()
 
         awaitMain(10_000L) {
             opened.items.any { it is AnswerItem && it.text == "历史回复" } &&
                 opened.view.state.commands.any { it.name == "review" }
         }
-        assertTrue(fullCountFile.readLines().size >= 2)
+        assertTrue(env.transport.snapshotRequests > snapshotsBefore)
     }
 
     @Test
     fun incrementalLazyCreateWithoutFullHistoryTriggersResync() {
-        val fullCountFile = File(tempDir, "lazy-resync-${System.nanoTime()}.log")
-        val env =
-            buildScriptedBridgeEnv(
-                """
-                #!/bin/sh
-                echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                woke=0
-                while IFS= read -r line; do
-                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
-                  case "${'$'}line" in
-                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                    *'"call":"wake_bg"'*)
-                      woke=1
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
-                      echo '{"type":"changed","seq":2}' ;;
-                    *'"call":"state.delta"'*'"since":0'*)
-                      echo "full" >> "${fullCountFile.path}"
-                      if [ "${'$'}woke" = "0" ]; then
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":false,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}}'
-                      else
-                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":0,"full":true,"cursor":"c2","state":{"seq":2,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}}'
-                      fi ;;
-                    *'"call":"state.delta"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"cursor":"c2","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"items":[]}]}}' ;;
-                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                  esac
-                done
-                """,
-            )
-        env.bridge.bindClient(env.client)
-        env.client.start()
-        env.client.ensureInitialSnapshot()
-        awaitMain(10_000L) { fullCountFile.exists() && fullCountFile.readLines().size == 1 }
-        assertTrue(env.hub.parkedConversations.none { it.sessionId == "s-bg-idle" })
+        val wokeFlag = AtomicBoolean(false)
+        val env = buildInMemoryEnv { transport ->
+            transport.setSnapshotProvider {
+                val busy = wokeFlag.get()
+                val seq = if (busy) 2L else 1L
+                ZetaHubProtocol.decodeDelta(
+                    ZetaHubProtocol.parseObject(
+                        """{"seq":$seq,"base_seq":0,"full":true,"cursor":"c$seq","state":{"seq":$seq,"foreground_conv_id":"","conversations":[{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":$busy,"prompts":[],"tasks":[],"todos":[],"artifacts":[],"swarm":null,"composer":null,"commands":[{"name":"compact","description":"压缩"}],"raw_usage":null,"raw_queued":[],"items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"a-prev","text":"先前历史"}]}]}]}}""",
+                    ),
+                )
+            }
+        }
+        env.transport.ensureInitialSnapshot()
+        env.bridge.flush()
+        shadowOf(app.mainLooper).idle()
+        val snapshotsBefore = env.transport.snapshotRequests
+        assertTrue(snapshotsBefore >= 1)
+        assertTrue(
+            env.runtime.conversations.parkedConversations.none { it.sessionId == "s-bg-idle" },
+        )
 
         // 增量里 c-bg-idle 从空闲变忙（无 Full 条目且大字段省略）：懒创建后必须触发整份重同步补齐先前历史与命令
-        env.client.call("wake_bg")
+        wokeFlag.set(true)
+        env.transport.pushConversationsDelta(
+            conversations =
+                listOf(
+                    ZetaHubProtocol.parseObject(
+                        """{"conv_id":"c-bg-idle","backend":"r-conv0001","session":"s-bg-idle","title":"后台旧对话","cwd":"/w","harness":"claude","connected":true,"busy":true,"items":[]}""",
+                    ),
+                ),
+            deltaSeq = 2L,
+        )
         awaitMain(10_000L) {
-            val conv = env.hub.parkedConversations.firstOrNull { it.sessionId == "s-bg-idle" }
+            val conv =
+                env.runtime.conversations.parkedConversations.firstOrNull {
+                    it.sessionId == "s-bg-idle"
+                }
             conv != null &&
                 conv.busy &&
                 conv.items.any { it is AnswerItem && it.text == "先前历史" } &&
                 conv.view.state.commands.any { it.name == "compact" }
         }
-        assertTrue(fullCountFile.readLines().size >= 2)
+        assertTrue(env.transport.snapshotRequests > snapshotsBefore)
     }
 }

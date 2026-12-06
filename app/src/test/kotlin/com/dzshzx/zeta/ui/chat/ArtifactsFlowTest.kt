@@ -11,19 +11,23 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.conv.artifactInfoOf
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.ZetaApp
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.UUID
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,24 +43,28 @@ class ArtifactsFlowTest : ShotTest() {
     /** 图片缓存是全进程共用的：用自己的会话目录，不吃别的用例取过的图。 */
     private val brain = "/home/zeta/.gemini/antigravity-cli/brain/" + UUID.randomUUID()
 
-    private fun artifact(json: String) = artifactInfoOf(Json.parseToJsonElement(json).jsonObject)
-
-    private val artifacts =
-        listOf(
-            artifact(
-                """{"name":"mockup.png","path":"$brain/mockup.png","kind":"image","group":"image","size":72,""" +
-                    """"image":{"file":"$brain/.system_generated/logs/transcript.jsonl","ref":"agy-artifact:mockup.png"}}""",
-            ),
-            artifact(
-                """{"name":"implementation_plan.md","path":"$brain/implementation_plan.md","kind":"markdown",""" +
-                    """"group":"document","size":900,"preview":"# Walkthrough plan\n\nFirst paragraph of the plan."}""",
-            ),
-            artifact(
-                """{"name":"build.log","path":"$brain/build.log","kind":"text","group":"document",""" +
-                    """"size":700,"preview":"build log line 1"}""",
-            ),
-            artifact(
-                """{"name":"trace.bin","path":"$brain/trace.bin","kind":"binary","size":2048}""",
+    private val artifactsJson =
+        JsonArray(
+            listOf(
+                Json.parseToJsonElement(
+                        """{"name":"mockup.png","path":"$brain/mockup.png","kind":"image","group":"image","size":72,""" +
+                            """"image":{"file":"$brain/.system_generated/logs/transcript.jsonl","ref":"agy-artifact:mockup.png"}}""",
+                    )
+                    .jsonObject,
+                Json.parseToJsonElement(
+                        """{"name":"implementation_plan.md","path":"$brain/implementation_plan.md","kind":"markdown",""" +
+                            """"group":"document","size":900,"preview":"# Walkthrough plan\n\nFirst paragraph of the plan."}""",
+                    )
+                    .jsonObject,
+                Json.parseToJsonElement(
+                        """{"name":"build.log","path":"$brain/build.log","kind":"text","group":"document",""" +
+                            """"size":700,"preview":"build log line 1"}""",
+                    )
+                    .jsonObject,
+                Json.parseToJsonElement(
+                        """{"name":"trace.bin","path":"$brain/trace.bin","kind":"binary","size":2048}""",
+                    )
+                    .jsonObject,
             ),
         )
 
@@ -69,32 +77,45 @@ class ArtifactsFlowTest : ShotTest() {
 
     @Test
     fun menuEntryOpensArtifactsAndBackReturnsToChat() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            when (call.method) {
-                "chat.artifact_read" ->
-                    if (call.str("name") == "implementation_plan.md")
-                        """{"name":"implementation_plan.md","kind":"markdown",""" +
-                            """"size":${plan.length},"content":${Json.encodeToString(plan)}}"""
-                    else null
-                "sessions.image" -> """{"media_type":"image/png","data":"$PNG"}"""
-                else -> core.defaultReply(call)
-            }
-        }
-        val conversation = hub.current
+        val transport =
+            InMemoryHubTransport()
+                .installDefaultConvHandlers()
+                .onCall("chat.artifact_read") { params ->
+                    if (params.str("name") == "implementation_plan.md") {
+                        Json.parseToJsonElement(
+                            """{"name":"implementation_plan.md","kind":"markdown",""" +
+                                """"size":${plan.length},"content":${Json.encodeToString(plan)}}""",
+                        )
+                    } else {
+                        JsonNull
+                    }
+                }
+                .onCore("sessions.image") {
+                    Json.parseToJsonElement("""{"media_type":"image/png","data":"$PNG"}""")
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"make artifacts"},""" +
-                """{"kind":"answer","id":"a1","text":"Artifacts ready."}]}""",
-        )
-        core.state(conv) {
-            it.copy(harness = Harnesses.AGY, title = "Artifacts Walk", artifacts = artifacts)
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true, harness = Harnesses.AGY) {
+            put("title", "Artifacts Walk")
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u1","text":"make artifacts"},""" +
+                        """{"kind":"answer","id":"a1","text":"Artifacts ready."}]""",
+                ),
+            )
+            put("artifacts", artifactsJson)
         }
         awaitCore { conversation.artifacts.size == 4 && conversation.items.size == 2 }
-        compose.setContent { ZetaTheme(windowBackdrop = false) { ZetaApp(hub, 0) } }
+        compose.setContent {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) { ZetaApp(0) }
+            }
+        }
 
         compose.onNodeWithContentDescription(Strings.componentsMore()).performClick()
         compose.onNodeWithText(Strings.chatArtifactsCount(4)).performClick()
@@ -116,7 +137,10 @@ class ArtifactsFlowTest : ShotTest() {
             )
             .performScrollToNode(hasText("ZETA-END", substring = true))
         compose.onNodeWithText("ZETA-END", substring = true).assertExists()
-        assertEquals("implementation_plan.md", core.next("chat.artifact_read").str("name"))
+        assertEquals(
+            "implementation_plan.md",
+            transport.calls("chat.artifact_read").single().params.str("name"),
+        )
         back()
         awaitMain(10_000) { !shown("ZETA-END", 1, substring = true) }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))

@@ -7,43 +7,94 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ReportedComposerModelMenu
+import com.dzshzx.zeta.core.ReportedModelChoices
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
+import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
+import com.dzshzx.zeta.core.hub.wire.ComposerWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
-import com.dzshzx.zeta.shots.modelMenuHub
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.belowAnchorPopupSpec
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 聊天页顶栏的模型菜单：在「更多模型」里选旧版本。借截图测试的 Robolectric 环境，不出图；菜单的样子见 ModelMenuShots。 */
 class ChatModelMenuTest : ShotTest() {
+    private fun composerJson(menu: ComposerModelMenu) =
+        HubWireJson.encodeObject(
+            ComposerWire.serializer(),
+            ComposerWire(
+                model =
+                    ComposerModelMenuWire(
+                        available = menu.available,
+                        canOpen = menu.canOpen,
+                        harness = menu.harness,
+                        chosen = menu.chosen,
+                        chosenName = menu.chosenName,
+                        inUse = menu.inUse,
+                        inUseDefault = menu.inUseDefault,
+                        latest = menu.latest.map { ComposerChoiceWire(it.value, it.name) },
+                        older = menu.older.map { ComposerChoiceWire(it.value, it.name) },
+                    ),
+            ),
+        )
+
     /** 在「更多模型」里点一个旧版本：这个对话换成它，菜单收起。 */
     @Test
     fun choosingAnOlderModel() {
-        val hub = modelMenuHub(app)
-        val core = FakeCore().install(hub)
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+        val conversation = runtime.conversations.current
+        conversation.prepare()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.onCall("composer.model") { params ->
+            val value = params.str("value").orEmpty()
+            val name = ReportedModelChoices.models.firstOrNull { it.value == value }?.label ?: value
+            val updated =
+                ReportedComposerModelMenu.copy(chosen = value, chosenName = name, inUse = name)
+            transport.pushChat(conv, full = false) {
+                put("chosen_model", value)
+                put("composer", composerJson(updated))
+            }
+            InMemoryHubTransport.OK_REPLY
+        }
+        transport.pushChat(conv, full = true) {
+            put("composer", composerJson(ReportedComposerModelMenu))
+        }
+        awaitCore { conversation.view.state.composerModel.latest.isNotEmpty() }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.tap("Claude · Opus 5.5")
         compose.tap(Strings.settingsModelMore())
         compose.tap("Opus 4.7")
-        assertEquals("claude-opus-4-7", core.next("conv.model").str("value"))
-        awaitCore { hub.current.model == "claude-opus-4-7" }
+        assertEquals("claude-opus-4-7", transport.awaitCall("composer.model").params.str("value"))
+        awaitCore { runtime.conversations.current.model == "claude-opus-4-7" }
         compose.waitForIdle()
         assertTrue(
             "顶栏换成 Opus 4.7",
@@ -84,16 +135,23 @@ class ChatModelMenuTest : ShotTest() {
     /** 顶栏模型菜单展开在触发控件下方（不盖住顶栏），选项很多时限高在底栏上方、不伸到底栏下面。 */
     @Test
     fun modelMenuOpensBelowHeaderAndStaysAboveBottomBar() {
-        val hub = modelMenuHub(app)
-        val core = FakeCore().install(hub)
-        val conversation = hub.current
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"hi"},""" +
-                """{"kind":"answer","id":"a1","text":"hello"}]}""",
-        )
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true) {
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u1","text":"hi"},""" +
+                        """{"kind":"answer","id":"a1","text":"hello"}]""",
+                ),
+            )
+        }
         awaitCore { conversation.items.size == 2 }
         val manyModels = (1..24).map { idx -> ComposerModelChoice("m-$idx", "Model Choice $idx") }
         conversation.core {
@@ -112,14 +170,15 @@ class ChatModelMenuTest : ShotTest() {
             )
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()

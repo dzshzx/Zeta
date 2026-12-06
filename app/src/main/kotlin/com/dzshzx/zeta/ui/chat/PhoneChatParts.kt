@@ -20,13 +20,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.CameraPhotos
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UriFile
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -98,29 +100,37 @@ internal fun rememberAttachmentPickers(onPicked: (List<PickedFile>) -> Unit): At
 /** 手机本机的 Debian 用不了：在检查、没有 root、还没装。 */
 @Composable
 internal fun PhoneUnavailable(
-    hub: ConversationHub,
     padding: PaddingValues,
     onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    when (hub.environment.setup) {
+    val environment = LocalPlatform.current.environment
+    when (environment.setup) {
         SetupState.Checking ->
             PageMessage(
                 Modifier.padding(padding),
                 title = Strings.chatCheckingEnv(),
                 loading = true,
             )
-        SetupState.NoRoot -> NoRootMessage(hub, padding, onOpenRemoteHosts)
-        else -> NoEnvironmentMessage(hub, padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
+        SetupState.NoRoot -> NoRootMessage(environment, padding, onOpenRemoteHosts)
+        else ->
+            NoEnvironmentMessage(
+                environment,
+                padding,
+                onOpenInstall,
+                onOpenRemoteHosts,
+                onOpenSettings,
+            )
     }
 }
 
 /** 后台屏幕条：顶部胶囊正显示这个对话时，后台屏幕在胶囊里看和接管，这里不再重复一条。 */
 @Composable
-internal fun AgentDisplayRow(hub: ConversationHub, conversation: Conversation, modifier: Modifier) {
+internal fun AgentDisplayRow(conversation: Conversation, modifier: Modifier) {
+    val alerts = LocalPlatform.current.alerts
     var viewingScreen by remember { mutableStateOf(false) }
-    if (hub.alerts.overlayFocus !== conversation.overlay) {
+    if (alerts.overlayFocus !== conversation.overlay) {
         AgentDisplayStrip(
             phone = conversation.phone,
             onOpen = { viewingScreen = true },
@@ -133,12 +143,11 @@ internal fun AgentDisplayRow(hub: ConversationHub, conversation: Conversation, m
 /** 没有 root 时的说明：去 root 管理器授权后重新检查，或连远程设备。 */
 @Composable
 private fun NoRootMessage(
-    hub: ConversationHub,
+    environment: EnvController,
     padding: PaddingValues,
     onOpenRemoteHosts: () -> Unit,
 ) {
     UnavailableMessage(
-        hub = hub,
         padding = padding,
         title = Strings.chatNeedRoot(),
         message = Strings.chatNeedRootBody(),
@@ -147,7 +156,7 @@ private fun NoRootMessage(
             ButtonBarAction(
                 Strings.chatRecheckRoot(),
                 role = ButtonRole.Primary,
-                onClick = hub.environment::checkSetup,
+                onClick = environment::checkSetup,
             ),
     )
 }
@@ -155,21 +164,20 @@ private fun NoRootMessage(
 /** 还没有 Linux 环境时的说明：装一个、在设置里指向已有的，或连远程设备。 */
 @Composable
 private fun NoEnvironmentMessage(
-    hub: ConversationHub,
+    environment: EnvController,
     padding: PaddingValues,
     onOpenInstall: () -> Unit,
     onOpenRemoteHosts: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     UnavailableMessage(
-        hub = hub,
         padding = padding,
         title = Strings.chatNoLinuxEnv(),
         message = Strings.chatNoLinuxEnvBody(),
         onOpenRemoteHosts = onOpenRemoteHosts,
         primary =
             ButtonBarAction(
-                if (hub.environment.ownStatus?.base == true) Strings.chatContinueInstallDebian()
+                if (environment.ownStatus?.base == true) Strings.chatContinueInstallDebian()
                 else Strings.chatInstallDebian(),
                 role = ButtonRole.Primary,
                 onClick = onOpenInstall,
@@ -177,7 +185,7 @@ private fun NoEnvironmentMessage(
     ) {
         ButtonBar(
             ButtonBarAction(Strings.chatOpenSettings(), onClick = onOpenSettings),
-            ButtonBarAction(Strings.chatRecheckEnv(), onClick = hub.environment::checkSetup),
+            ButtonBarAction(Strings.chatRecheckEnv(), onClick = environment::checkSetup),
         )
     }
 }
@@ -188,7 +196,6 @@ private fun NoEnvironmentMessage(
  */
 @Composable
 private fun UnavailableMessage(
-    hub: ConversationHub,
     padding: PaddingValues,
     title: String,
     message: String,
@@ -196,13 +203,13 @@ private fun UnavailableMessage(
     primary: ButtonBarAction,
     more: (@Composable () -> Unit)? = null,
 ) {
-    val hasRemote = hub.remoteHosts.isNotEmpty()
+    val hasRemote = LocalDeviceSettings.current.remoteHosts.isNotEmpty()
     PageMessage(modifier = Modifier.padding(padding), title = title, message = message) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (hasRemote) HostSwitcher(hub)
+            if (hasRemote) HostSwitcher()
             ButtonBar(
                 if (hasRemote) null
                 else ButtonBarAction(Strings.chatConnectRemote(), onClick = onOpenRemoteHosts),

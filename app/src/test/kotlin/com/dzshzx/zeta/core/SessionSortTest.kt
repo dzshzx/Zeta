@@ -1,14 +1,18 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.hub.FakeSessionBridge
-import com.dzshzx.zeta.core.hub.SessionRef
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionRefWire
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** 侧栏的三种排法（[SessionSort]）：存的值，以及手动拖动时本地先挪位置、经中枢 `move` 改位置（新位置由中枢算）。 */
@@ -42,44 +46,79 @@ class SessionSortTest {
 
     @Test
     fun sessionListMoveReordersLocallyAndCallsBridge() {
-        val hub = Fixtures.readyHub(app)
-        val movedCalls = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
+        val transport = InMemoryHubTransport()
+        val settings = Settings.of(app)
+        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val sessionList = SessionList(deviceSettings = deviceSettings)
         val bridge =
-            object : FakeSessionBridge(hub.sessionList) {
-                override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
-                    movedCalls += Triple(session, target, below)
-                }
-            }
-        hub.sessionList.attachHubBridge(bridge)
-        // 中枢推来的已经排好；置顶的 p 不提前，夹在中间
-        val b = session("b")
-        val p = session("p")
-        val a = session("a")
-        val c = session("c")
-        hub.sessionList.listed(listOf(b, p, a, c))
-        hub.sessionList.setSort(SessionSort.Manual)
+            HubBridge(deviceSettings = deviceSettings, sessionList = sessionList) { transport }
+        bridge.bindClient(transport)
+        bridge.start()
+        bridge.flush()
+        shadowOf(Looper.getMainLooper()).idle()
+        sessionList.attachHubBridge(bridge)
+        try {
+            // 中枢推来的已经排好；置顶的 p 不提前，夹在中间
+            val b = session("b")
+            val p = session("p")
+            val a = session("a")
+            val c = session("c")
+            sessionList.listed(listOf(b, p, a, c))
+            sessionList.setSort(SessionSort.Manual)
 
-        hub.sessionList.move(listOf(b, a, c), fromIndex = 2, toIndex = 0)
-        assertEquals(listOf("c", "b", "p", "a"), hub.sessionList.sessions.map { it.id })
-        assertEquals(
-            Triple(SessionRef(Backends.LOCAL, "c"), SessionRef(Backends.LOCAL, "b"), false),
-            movedCalls.single(),
-        )
+            sessionList.move(listOf(b, a, c), fromIndex = 2, toIndex = 0)
+            bridge.flush()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("c", "b", "p", "a"), sessionList.sessions.map { it.id })
+            val firstMove =
+                HubWireJson.decode(
+                    SessionMoveParamsWire.serializer(),
+                    transport.calls("move").single().params,
+                    "move",
+                )
+            assertEquals(
+                SessionMoveParamsWire(
+                    Backends.LOCAL,
+                    "c",
+                    SessionRefWire(Backends.LOCAL, "b"),
+                    false,
+                ),
+                firstMove,
+            )
 
-        hub.sessionList.move(listOf(c, b, a), fromIndex = 0, toIndex = 2)
-        assertEquals(listOf("b", "p", "a", "c"), hub.sessionList.sessions.map { it.id })
-        assertEquals(
-            Triple(SessionRef(Backends.LOCAL, "c"), SessionRef(Backends.LOCAL, "a"), true),
-            movedCalls.last(),
-        )
+            sessionList.move(listOf(c, b, a), fromIndex = 0, toIndex = 2)
+            bridge.flush()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("b", "p", "a", "c"), sessionList.sessions.map { it.id })
+            val secondMove =
+                HubWireJson.decode(
+                    SessionMoveParamsWire.serializer(),
+                    transport.calls("move").last().params,
+                    "move",
+                )
+            assertEquals(
+                SessionMoveParamsWire(
+                    Backends.LOCAL,
+                    "c",
+                    SessionRefWire(Backends.LOCAL, "a"),
+                    true,
+                ),
+                secondMove,
+            )
+        } finally {
+            bridge.close()
+            transport.shutdown()
+        }
     }
 
     @Test
     fun setSortUpdatesProjectionWithoutWritingZetaXml() {
-        val hub = Fixtures.readyHub(app)
-        assertEquals(SessionSort.Replied, hub.sessionList.sort)
-        hub.sessionList.setSort(SessionSort.Created)
-        assertEquals(SessionSort.Created, hub.sessionList.sort)
-        assertEquals(null, hub.settings.snapshot()["sessionSort"])
+        val settings = Settings.of(app)
+        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val sessionList = SessionList(deviceSettings = deviceSettings)
+        assertEquals(SessionSort.Replied, sessionList.sort)
+        sessionList.setSort(SessionSort.Created)
+        assertEquals(SessionSort.Created, sessionList.sort)
+        assertEquals(null, settings.snapshot()["sessionSort"])
     }
 }

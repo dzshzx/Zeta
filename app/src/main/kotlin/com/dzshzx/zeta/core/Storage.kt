@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.os.Environment
 import android.os.StatFs
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.io.IOException
@@ -375,17 +376,17 @@ object Storage {
         .getOrDefault(0L to 0L)
 
     /** 应用认为正在进行的会话：当前对话，侧栏里在跑、等确认、有后台任务的，和别处的 Claude Code 开着的。在主线程上调用。 */
-    fun keepIds(hub: ConversationHub): List<String> =
+    fun keepIds(conversations: ConversationStore, sessionList: SessionList): List<String> =
         keepArguments(
-            listOfNotNull(hub.current.sessionId) +
-                hub.sessionList.sessions
-                    .filter { it.external || hub.isActive(it.id) }
+            listOfNotNull(conversations.current.sessionId) +
+                sessionList.sessions
+                    .filter { it.external || sessionList.isActive(it.id) }
                     .map { it.id },
         )
 
     /** 统计 Linux 一侧的各类（核心的 `storage.scan`）。没统计成是 null。耗时，别在主线程调用。 */
-    fun scan(hub: ConversationHub, keep: List<String>): StorageReport? = runCatching {
-        hub.callCore(
+    fun scan(bridge: HubBridge?, keep: List<String>): StorageReport? = runCatching {
+        bridge?.callCore(
             Backends.LOCAL,
             "storage.scan",
             buildJsonObject { put("keep", jsonStrings(keep)) },
@@ -397,11 +398,11 @@ object Storage {
 
     /** 一个项目里各会话的占用（核心的 `storage.sessions`）。耗时，别在主线程调用。 */
     fun sessions(
-        hub: ConversationHub,
+        bridge: HubBridge?,
         project: String,
         keep: List<String>,
     ): Pair<List<SessionUsage>, Long>? = runCatching {
-        hub.callCore(
+        bridge?.callCore(
             Backends.LOCAL,
             "storage.sessions",
             buildJsonObject {
@@ -415,9 +416,9 @@ object Storage {
         ?.let { (it as? JsonObject)?.let(::parseSessions) }
 
     /** 由核心清掉一类（`storage.clean`）。耗时，别在主线程调用。 */
-    fun clean(hub: ConversationHub, kind: StorageKind, keep: List<String>): CleanOutcome =
+    fun clean(bridge: HubBridge?, kind: StorageKind, keep: List<String>): CleanOutcome =
         runCatching {
-            hub.callCore(
+            bridge?.callCore(
                 Backends.LOCAL,
                 "storage.clean",
                 buildJsonObject {
@@ -439,9 +440,9 @@ object Storage {
      * 以 root 执行 apt-get clean，前后各量一次 /var/cache/apt。apt 自己拿锁，别的 apt、dpkg 在跑时它会拒绝。
      * 应用正在装软件或做维护时不执行。耗时，别在主线程调用。
      */
-    fun cleanApt(hub: ConversationHub): CleanOutcome {
-        val config = hub.settings.env ?: return CleanOutcome(0, 0, error = Strings.coreNoLinuxEnv())
-        if (hub.environment.installer.running || hub.environment.maintenance?.running == true)
+    fun cleanApt(settings: Settings, environment: EnvController): CleanOutcome {
+        val config = settings.env ?: return CleanOutcome(0, 0, error = Strings.coreNoLinuxEnv())
+        if (environment.installer.running || environment.maintenance?.running == true)
             return CleanOutcome(0, 0, busy = Strings.coreStorageBusyMaintenance())
         val script =
             "b=\$(du -sk /var/cache/apt | cut -f1); apt-get clean 2>&1 | tail -n 3; rc=\${PIPESTATUS[0]}; " +

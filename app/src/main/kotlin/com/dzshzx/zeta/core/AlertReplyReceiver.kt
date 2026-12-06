@@ -28,7 +28,8 @@ class AlertReplyReceiver : BroadcastReceiver() {
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "zeta:alert-reply")
                 .acquire(15_000L)
         }
-        ConversationHub.get(context.applicationContext as Application)
+        ZetaRuntime.get(context.applicationContext as Application)
+            .platform
             .alerts
             .reply(key, requestId, index)
     }

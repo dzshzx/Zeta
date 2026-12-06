@@ -7,15 +7,18 @@ import com.dzshzx.zeta.core.BackgroundRunHandle
 import com.dzshzx.zeta.core.BackgroundRunObserver
 import com.dzshzx.zeta.core.BackgroundRunRequest
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubUnattendedSpec
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.i18n.Strings
@@ -39,7 +42,14 @@ import kotlin.concurrent.thread
  */
 class ScheduleRunner(
     private val app: Application,
-    private val hub: ConversationHub,
+    private val deviceSettings: DeviceSettingsStore,
+    private val conversations: ConversationStore,
+    private val sessionList: SessionList,
+    private val whenLocalChecked: (backend: String, action: () -> Unit) -> Boolean = { _, _ ->
+        false
+    },
+    private val showedResultCard: (Conversation) -> Boolean = { false },
+    private val bridgeProvider: () -> HubBridge? = { null },
     private val main: MainHandler = MainHandler(),
     private val nowMs: () -> Long = System::currentTimeMillis,
     private val runTimeoutMs: Long = DEFAULT_RUN_TIMEOUT_MS,
@@ -129,8 +139,8 @@ class ScheduleRunner(
         val backend = spec.backend
         // 冷进程里还没查过 Linux 环境：查完再跑这一次，期间算在跑（同一个任务不会再起一次）
         if (
-            !hub.usable(backend) &&
-                hub.whenLocalChecked(backend) {
+            !deviceSettings.usable(backend) &&
+                whenLocalChecked(backend) {
                     starting.remove(key)
                     start(records, spec, manual)
                 }
@@ -138,13 +148,13 @@ class ScheduleRunner(
             starting.add(key)
             return null
         }
-        if (!hub.usable(backend))
+        if (!deviceSettings.usable(backend))
             return fail(
                 records,
                 spec,
                 manual,
                 now,
-                hub.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
+                deviceSettings.unavailable(backend) ?: Strings.scheduleDeviceUnavailable(),
             )
         return dispatchStart(records, spec, manual, now, key)
     }
@@ -157,7 +167,7 @@ class ScheduleRunner(
         key: String,
     ): String? {
         val backend = spec.backend
-        val defaultCwd = hub.defaultCwd(backend)
+        val defaultCwd = deviceSettings.defaultCwd(backend)
         keepAwake(key)
         val session = spec.sessionId
         if (spec.newSession || session == null) {
@@ -167,7 +177,7 @@ class ScheduleRunner(
                 manual,
                 now,
                 Conversation(
-                    hub,
+                    conversations,
                     spec.cwd ?: defaultCwd,
                     sessionId = null,
                     title = spec.name,
@@ -178,7 +188,7 @@ class ScheduleRunner(
             )
             return null
         }
-        val open = hub.findConversation(session)?.takeIf { !it.isReleased }
+        val open = conversations.findConversation(session)?.takeIf { !it.isReleased }
         if (open != null) {
             if (!idle(open)) {
                 releaseWakeLock(key)
@@ -190,7 +200,7 @@ class ScheduleRunner(
         // 接着原来的会话：先查出记录在哪、当时的工作目录（--resume 在原目录下才找得到），历史也一并载入
         starting.add(key)
         thread(name = "zeta-schedule", isDaemon = true) {
-            val found = hub.sessionList.find(listOf(session), backend)
+            val found = sessionList.find(listOf(session), backend)
             main.post {
                 starting.remove(key)
                 launchResumed(records, spec, manual, now, found)
@@ -227,8 +237,8 @@ class ScheduleRunner(
         val conversation =
             if (summary != null) {
                 Conversation(
-                    hub,
-                    summary.cwd.ifBlank { spec.cwd ?: hub.defaultCwd(spec.backend) },
+                    conversations,
+                    summary.cwd.ifBlank { spec.cwd ?: deviceSettings.defaultCwd(spec.backend) },
                     summary.id,
                     named.name,
                     backend = spec.backend,
@@ -237,8 +247,8 @@ class ScheduleRunner(
             } else {
                 // 原来的会话找不到了（被删了）：另开一个，以后接着新的这个
                 Conversation(
-                    hub,
-                    spec.cwd ?: hub.defaultCwd(spec.backend),
+                    conversations,
+                    spec.cwd ?: deviceSettings.defaultCwd(spec.backend),
                     sessionId = null,
                     title = named.name,
                     backend = spec.backend,
@@ -257,9 +267,9 @@ class ScheduleRunner(
         fresh: Boolean,
     ) {
         val key = key(records, spec.id)
-        if (hub.conversationBridge == null) {
+        if (bridgeProvider() == null) {
             releaseWakeLock(key)
-            fail(records, spec, manual, now, hub.unavailableReason(spec.backend))
+            fail(records, spec, manual, now, deviceSettings.unavailableReason(spec.backend))
             return
         }
         // 接着已经开着的进程：说明进不了系统提示词（起进程时才给），附在指令后面一起发
@@ -312,7 +322,7 @@ class ScheduleRunner(
                     ),
             )
         val handle =
-            hub.runInBackground(
+            conversations.runInBackground(
                 BackgroundRunRequest(
                     conversation = conversation,
                     spec = bgSpec,
@@ -448,7 +458,7 @@ class ScheduleRunner(
         if (pending.requestId == run.scope.notifiedRequest) return
         run.scope.notifiedRequest = pending.requestId
         val name = run.records.name(app, run.id) ?: conversation.title
-        if (!hub.isWatching(conversation)) {
+        if (!conversations.isWatching(conversation)) {
             notify(
                 run.key,
                 Strings.scheduleNeedsConfirmTitle(name),
@@ -509,20 +519,20 @@ class ScheduleRunner(
         )
         // 用户叫停的、没有变化的不提醒（上一次的结果通知留着：用户可能还没看到）；用户正看着这个对话也不必提醒；
         // 屏幕底部弹了结果卡片的不响铃
-        if (alert && !hub.isWatching(conversation)) {
+        if (alert && !conversations.isWatching(conversation)) {
             notify(
                 run.key,
                 if (outcome == RunOutcome.Done || outcome == RunOutcome.NoChange) name
                 else Strings.scheduleNotFinishedTitle(name),
                 summary.ifBlank { Strings.scheduleDoneText() },
                 session ?: conversation.key,
-                silent = hub.alerts.showedResultCard(conversation),
+                silent = showedResultCard(conversation),
             )
         }
         if (run.freshSession && session != null && current != null) {
             // 新开的会话按任务名起标题（侧栏里认得出是哪个任务、哪一次）
             val title = freshTitle(run, name)
-            hub.sessionList.lookup(session) { hub.sessionList.rename(it, title) }
+            sessionList.lookup(session) { sessionList.rename(it, title) }
         }
     }
 

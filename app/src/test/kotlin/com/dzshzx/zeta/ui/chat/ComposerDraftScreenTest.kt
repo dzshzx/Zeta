@@ -12,15 +12,15 @@ import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
-import com.dzshzx.zeta.core.hub.FakeComposerBridge
-import com.dzshzx.zeta.core.hub.FakeDraftStore
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,35 +30,38 @@ import org.junit.Test
  * 测试时钟一次拨很久时，输入框的改动要到这一段末尾的那一帧才被看到，停手的计时从那时才开始：一小段一小段地拨。
  */
 class ComposerDraftScreenTest : ShotTest() {
-    private val store = FakeDraftStore()
+    private val store = InMemoryDraftServer()
 
-    private fun readyHubWithDrafts(): ConversationHub =
-        Fixtures.readyHub(app).also {
-            it.attachComposerBridge(FakeComposerBridge(it.drafts, store))
-        }
+    private fun readyRuntimeWithDrafts(): ZetaRuntime {
+        val transport = InMemoryHubTransport().installDefaultConvHandlers().also(store::install)
+        return Fixtures.readyRuntime(app, transport = transport)
+    }
 
-    private fun ConversationHub.openSession(id: String, items: List<ChatItem> = emptyList()) {
-        val conversation = Conversation(this, Fixtures.env.defaultCwd, id, "会话 $id")
+    private fun ZetaRuntime.openSession(id: String, items: List<ChatItem> = emptyList()) {
+        val conversation = Conversation(conversations, Fixtures.env.defaultCwd, id, "会话 $id")
         // 核心说能编辑、重新生成（没连核心，直接摆上）
         if (items.isNotEmpty()) {
             conversation.coreItems(items)
             conversation.core { it.copy(canRewind = true) }
+        } else {
+            conversation.core { it }
         }
-        park(conversation)
-        openConversation(id)
+        conversations.park(conversation)
+        conversations.openConversation(id)
     }
 
     private fun storedText(key: String): String? = store.records[key]?.text
 
-    private fun show(hub: ConversationHub) = compose.setContent {
-        ZetaTheme(windowBackdrop = false) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+    private fun show(runtime: ZetaRuntime) = compose.setContent {
+        ProvideAppModules(runtime) {
+            ZetaTheme(windowBackdrop = false) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
@@ -71,46 +74,56 @@ class ComposerDraftScreenTest : ShotTest() {
     }
 
     /** 等 [key] 下存的文字变成 [expected]，测试时钟最多拨 3 秒。 */
-    private fun awaitStored(key: String, expected: String) {
+    private fun awaitStored(runtime: ZetaRuntime, key: String, expected: String) {
         repeat(60) {
+            runtime.bridge.flush()
+            compose.waitForIdle()
             if (storedText(key) == expected) return
             pause(50)
         }
+        runtime.bridge.flush()
+        compose.waitForIdle()
         assertEquals(expected, storedText(key))
     }
 
     @Test
     fun draftComesBackAfterSwitching() {
-        val hub = readyHubWithDrafts()
-        compose.runOnUiThread { hub.openSession("s-a") }
-        show(hub)
+        val runtime = readyRuntimeWithDrafts()
+        compose.runOnUiThread { runtime.openSession("s-a") }
+        show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("写到一半")
 
-        compose.runOnUiThread { hub.startNew() }
+        compose.runOnUiThread { runtime.conversations.startNew() }
+        compose.waitForIdle()
+        runtime.bridge.flush()
         compose.waitForIdle()
         compose.onAllNodesWithText("写到一半").assertCountEquals(0)
         assertEquals("离开时马上存盘", "写到一半", storedText("s-a"))
 
         // 对话对象已经收掉了，重新打开是新建的
-        compose.runOnUiThread { hub.openSession("s-a") }
+        compose.runOnUiThread { runtime.openSession("s-a") }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertTextEquals("写到一半")
     }
 
     @Test
     fun draftsDoNotLeakBetweenConversations() {
-        val hub = readyHubWithDrafts()
-        compose.runOnUiThread { hub.openSession("s-a") }
-        show(hub)
+        val runtime = readyRuntimeWithDrafts()
+        compose.runOnUiThread { runtime.openSession("s-a") }
+        show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("甲的草稿")
 
         // 直接换到另一个会话：输入栏是它自己的，不带着上一个对话的字
-        compose.runOnUiThread { hub.openSession("s-b") }
+        compose.runOnUiThread { runtime.openSession("s-b") }
+        compose.waitForIdle()
+        runtime.bridge.flush()
         compose.waitForIdle()
         compose.onAllNodesWithText("甲的草稿").assertCountEquals(0)
         compose.onNode(hasSetTextAction()).performTextInput("乙的草稿")
 
-        compose.runOnUiThread { hub.openSession("s-a") }
+        compose.runOnUiThread { runtime.openSession("s-a") }
+        compose.waitForIdle()
+        runtime.bridge.flush()
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertTextEquals("甲的草稿")
         assertEquals("甲的草稿", storedText("s-a"))
@@ -119,26 +132,26 @@ class ComposerDraftScreenTest : ShotTest() {
 
     @Test
     fun typingIsSavedAfterAPause() {
-        val hub = readyHubWithDrafts()
-        compose.runOnUiThread { hub.openSession("s-a") }
-        show(hub)
+        val runtime = readyRuntimeWithDrafts()
+        compose.runOnUiThread { runtime.openSession("s-a") }
+        show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("停手就存")
-        awaitStored("s-a", "停手就存")
+        awaitStored(runtime, "s-a", "停手就存")
     }
 
     @Test
     fun editingKeepsTheRealDraft() {
-        val hub = readyHubWithDrafts()
+        val runtime = readyRuntimeWithDrafts()
         val chat =
             listOf(
                 // 能不能编辑看核心标的 rewindable
                 UserItem("u1", "原来的问题", uuid = "uuid-1", rewindable = true),
                 AnswerItem("a1", "原来的回答", streaming = false),
             )
-        compose.runOnUiThread { hub.openSession("s-a", chat) }
-        show(hub)
+        compose.runOnUiThread { runtime.openSession("s-a", chat) }
+        show(runtime)
         compose.onNode(hasSetTextAction()).performTextInput("我的草稿")
-        awaitStored("s-a", "我的草稿")
+        awaitStored(runtime, "s-a", "我的草稿")
 
         compose.onNodeWithText("原来的问题").performTouchInput { longClick() }
         compose.waitForIdle()
@@ -146,13 +159,17 @@ class ComposerDraftScreenTest : ShotTest() {
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertTextEquals("原来的问题")
         pause(1_000)
+        runtime.bridge.flush()
+        compose.waitForIdle()
         assertEquals("编辑中不存", "我的草稿", storedText("s-a"))
 
         // 编辑到一半切走：放回编辑前的草稿
-        compose.runOnUiThread { hub.startNew() }
+        compose.runOnUiThread { runtime.conversations.startNew() }
+        compose.waitForIdle()
+        runtime.bridge.flush()
         compose.waitForIdle()
         assertEquals("我的草稿", storedText("s-a"))
-        compose.runOnUiThread { hub.openSession("s-a", chat) }
+        compose.runOnUiThread { runtime.openSession("s-a", chat) }
         compose.waitForIdle()
         compose.onNode(hasSetTextAction()).assertTextEquals("我的草稿")
         compose.onAllNodesWithText("编辑消息").assertCountEquals(0)

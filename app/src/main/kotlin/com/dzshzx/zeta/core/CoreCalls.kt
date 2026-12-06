@@ -2,10 +2,13 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.conv.HostCpu
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -21,27 +24,43 @@ class ServeError(message: String, val code: String? = null) : IOException(messag
 const val DEFAULT_CORE_TIMEOUT_MS = 7 * 60_000L
 
 /**
- * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]。能转哪些方法由中枢定（hub/mobile/routes.go 的
+ * 经唯一中枢传输接缝 [HubTransport] 的 `core` RPC 转发请求到主机 [backend]。能转哪些方法由中枢定（hub/mobile/routes.go 的
  * `forwarded`），不在里面的中枢答出错，照常以 [ServeError] 抛出。阻塞，别在主线程上调用。
  */
-fun ConversationHub.callCore(
+fun HubTransport.callCore(
     backend: String,
     method: String,
     params: JsonObject,
     timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
 ): JsonElement? {
-    val bridge = configBridge ?: throw ServeError(unavailableReason(backend))
-    return bridge.callCore(backend, method, params, timeoutMs)
+    val request = buildJsonObject {
+        put("backend", backend)
+        put("method", method)
+        if (params.isNotEmpty()) put("params", params)
+    }
+    val result = runCatching {
+        call("core", request, timeoutMs)
+    }
+        .getOrElse { err -> throw ServeError(err.message ?: err.javaClass.simpleName) }
+    return result.takeUnless { it is JsonNull }
 }
 
+/** 经统一中枢桥接 [HubBridge] 转发 `core` RPC 到主机 [backend]。阻塞，别在主线程上调用。 */
+fun HubBridge.callCore(
+    backend: String,
+    method: String,
+    params: JsonObject,
+    timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
+): JsonElement? = config.callCore(backend, method, params, timeoutMs)
+
 /** 主机 [backend] 设的「闲置超时」（分钟，0 是不自动结束）。阻塞，别在主线程上调用。 */
-fun ConversationHub.idleMinutes(backend: String): Int {
+fun HubBridge.idleMinutes(backend: String): Int {
     val reply = callCore(backend, "system.idle", JsonObject(emptyMap())) as? JsonObject
     return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
 }
 
 /** 改主机 [backend] 的「闲置超时」，返回写下的值。阻塞，别在主线程上调用。 */
-fun ConversationHub.setIdleMinutes(backend: String, minutes: Int): Int {
+fun HubBridge.setIdleMinutes(backend: String, minutes: Int): Int {
     val reply =
         callCore(backend, "system.set_idle", buildJsonObject { put("minutes", minutes) })
             as? JsonObject
@@ -49,30 +68,21 @@ fun ConversationHub.setIdleMinutes(backend: String, minutes: Int): Int {
 }
 
 /** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */
-fun ConversationHub.cliVersion(backend: String, harness: String): String? =
+fun HubBridge.cliVersion(backend: String, harness: String): String? =
     (callCore(backend, "system.$harness", JsonObject(emptyMap())) as? JsonObject)
         ?.str("version")
         ?.ifEmpty { null }
 
 /** 在主机 [backend] 上更新命令行工具 [harness]（`system.<工具名>_update`）。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.updateCli(backend: String, harness: String): ClaudeUpdate =
+fun HubBridge.updateCli(backend: String, harness: String): ClaudeUpdate =
     parseCliUpdate(callCore(backend, "system.${harness}_update", JsonObject(emptyMap())))
 
 /** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.<工具名>_install`）。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.installCli(backend: String, harness: String): ClaudeUpdate =
+fun HubBridge.installCli(backend: String, harness: String): ClaudeUpdate =
     parseCliUpdate(callCore(backend, "system.${harness}_install", JsonObject(emptyMap())))
 
-/**
- * 退出主机 [backend] 上工具 [harness] 在用的登录（中枢 `accounts.logout`：怎么退由核心按工具定，做完中枢重读账号与额度）。阻塞，
- * 别在主线程上调用；没退成时抛出，message 是原因。
- */
-fun ConversationHub.logoutAccount(backend: String, harness: String) {
-    val bridge = accountsBridge ?: throw ServeError(unavailableReason(backend))
-    bridge.logout(backend, harness)
-}
-
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */
-fun ConversationHub.hostCpu(backend: String): HostCpu? {
+fun HubBridge.hostCpu(backend: String): HostCpu? {
     val reply =
         runCatching { callCore(backend, "system.cpu", JsonObject(emptyMap()), 10_000L) }.getOrNull()
             as? JsonObject ?: return null

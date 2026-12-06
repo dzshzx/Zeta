@@ -14,12 +14,13 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.discardDocument
 import com.dzshzx.zeta.ui.app.writeText
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -36,10 +37,8 @@ class SessionExporter(
 
 /** 侧栏的导出和分享：导出打开系统的“存储到”界面存成 .md 文件，分享交给系统分享面板。多选导出选好了保存位置时调 [onSavedMany]。 */
 @Composable
-fun rememberSessionExporter(
-    hub: ConversationHub,
-    onSavedMany: () -> Unit = {},
-): SessionExporter {
+fun rememberSessionExporter(onSavedMany: () -> Unit = {}): SessionExporter {
+    val bridge = LocalHubBridge.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     // 选保存位置时界面可能被系统重建：要导出的会话号（一行一个）和是不是多选导出记在可保存的状态里
@@ -59,7 +58,7 @@ fun rememberSessionExporter(
             scope.launch {
                 val saved =
                     withContext(Dispatchers.IO) {
-                        saveExport(context, hub, savingBackend, sessions, uri)
+                        saveExport(context, bridge, savingBackend, sessions, uri)
                     }
                 context.showToast(
                     exportedMessage(saved, sessions.size),
@@ -78,7 +77,7 @@ fun rememberSessionExporter(
     }
     return SessionExporter(
         save = { session -> launch(listOf(session), batch = false) },
-        share = { session -> scope.launch { shareExport(context, hub, session) } },
+        share = { session -> scope.launch { shareExport(context, bridge, session) } },
         saveAll = { sessions -> launch(sessions, batch = true) },
     )
 }
@@ -108,12 +107,12 @@ fun exportName(sessions: List<SessionSummary>): String =
 /** 导出会话 [sessions] 写进 [uri]，返回导出成的会话数；一个都没成（或没写进文件）返回 0。 */
 private fun saveExport(
     context: Context,
-    hub: ConversationHub,
+    bridge: HubBridge?,
     backend: String,
     sessions: List<String>,
     uri: Uri,
 ): Int {
-    val exported = exportMarkdowns(hub, backend, sessions)
+    val exported = exportMarkdowns(bridge, backend, sessions)
     if (exported.isEmpty()) {
         // 一个都没导出来：系统已经建好的那个空文件也删掉，免得留下一个空的 .md
         context.discardDocument(uri)
@@ -123,8 +122,9 @@ private fun saveExport(
     return if (context.writeText(uri, text)) exported.size else 0
 }
 
-private suspend fun shareExport(context: Context, hub: ConversationHub, session: SessionSummary) {
-    val exported = withContext(Dispatchers.IO) { exportMarkdown(hub, session.backend, session.id) }
+private suspend fun shareExport(context: Context, bridge: HubBridge?, session: SessionSummary) {
+    val exported =
+        withContext(Dispatchers.IO) { exportMarkdown(bridge, session.backend, session.id) }
     when {
         exported == null -> context.showToast(Strings.sidebarExportFailed(), long = true)
         exported.markdown.length > MaxShareChars ->

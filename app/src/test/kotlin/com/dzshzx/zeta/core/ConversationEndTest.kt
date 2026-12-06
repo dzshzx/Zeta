@@ -1,9 +1,14 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -12,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -23,165 +29,214 @@ class ConversationEndTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val cwd = Fixtures.env.defaultCwd
 
+    private class Harness(
+        val runtime: ZetaRuntime,
+        val transport: InMemoryHubTransport,
+    ) : AutoCloseable {
+        val conversations: ConversationStore
+            get() = runtime.conversations
+
+        val sessionList: SessionList
+            get() = runtime.sessionList
+
+        fun flush() {
+            runtime.host.flushSync()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
+
+        override fun close() {
+            runtime.host.shutdown()
+        }
+    }
+
+    private fun harness(): Harness {
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        return Harness(runtime, transport)
+    }
+
     private fun summary(id: String) =
         SessionSummary(id, "/home/dzshzx/.claude/projects/-w/$id.jsonl", cwd, "会话 $id", "", 0)
 
-    private fun ConversationHub.opened(id: String): Conversation {
+    private fun Harness.opened(id: String, connect: Boolean = false): Conversation {
         val s = summary(id)
         sessionList.listed(sessionList.sessions + s)
-        open(s)
-        assertEquals(id, current.sessionId)
-        return current
+        conversations.open(s)
+        assertEquals(id, conversations.current.sessionId)
+        val chat = conversations.current
+        if (connect) {
+            flush()
+            val convId = checkNotNull(runtime.bridge.convIdOf(chat))
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("session", id)
+                            put("connected", true)
+                            put("process", true)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { chat.view.connected }
+        }
+        return chat
     }
 
     @Test
     fun archivingTheOpenSessionLeavesIt() {
-        val hub = Fixtures.readyHub(app)
-        val other = summary("s-other")
-        hub.sessionList.listed(listOf(other))
-        hub.opened("s-open")
+        harness().use { h ->
+            val other = summary("s-other")
+            h.sessionList.listed(listOf(other))
+            h.opened("s-open")
 
-        // 归档别的会话、取消归档：聊天页不动
-        hub.sessionList.archive(other, true)
-        assertEquals("s-open", hub.current.sessionId)
-        hub.sessionList.archive(summary("s-open"), false)
-        assertEquals("s-open", hub.current.sessionId)
+            // 归档别的会话、取消归档：聊天页不动
+            h.sessionList.archive(other, true)
+            assertEquals("s-open", h.conversations.current.sessionId)
+            h.sessionList.archive(summary("s-open"), false)
+            assertEquals("s-open", h.conversations.current.sessionId)
 
-        // 归档正开着的：换成空的新对话
-        hub.sessionList.archive(listOf(other, summary("s-open")), true)
-        assertNull(hub.current.sessionId)
-        assertTrue(hub.current.items.isEmpty())
-        assertTrue(hub.sessionList.sessions.single { it.id == "s-open" }.archived)
+            // 归档正开着的：换成空的新对话
+            h.sessionList.archive(listOf(other, summary("s-open")), true)
+            assertNull(h.conversations.current.sessionId)
+            assertTrue(h.conversations.current.items.isEmpty())
+            assertTrue(h.sessionList.sessions.single { it.id == "s-open" }.archived)
+        }
     }
 
     @Test
     fun archivingARunningSessionLetsItFinishInTheBackground() {
-        val hub = Fixtures.readyHub(app)
-        val running = hub.opened("s-running")
-        running.core { it.copy(busy = true) }
-        hub.sessionList.archive(summary("s-running"), true)
-        assertNull(hub.current.sessionId)
-        assertSame(running, hub.findConversation("s-running"))
+        harness().use { h ->
+            val running = h.opened("s-running")
+            running.core { it.copy(busy = true) }
+            h.sessionList.archive(summary("s-running"), true)
+            assertNull(h.conversations.current.sessionId)
+            assertSame(running, h.conversations.findConversation("s-running"))
+        }
     }
 
     @Test
     fun endingSwitchesToABlankConversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.opened("s-done")
-        hub.endCurrent()
-        assertNull(hub.current.sessionId)
-        assertNull(hub.findConversation("s-done"))
-        // 会话还在列表里，没有归档
-        assertFalse(hub.sessionList.sessions.single { it.id == "s-done" }.archived)
+        harness().use { h ->
+            h.opened("s-done")
+            h.conversations.endCurrent()
+            assertNull(h.conversations.current.sessionId)
+            assertNull(h.conversations.findConversation("s-done"))
+            // 会话还在列表里，没有归档
+            assertFalse(h.sessionList.sessions.single { it.id == "s-done" }.archived)
+        }
     }
 
     /** 和“新对话”的差别：进行中的对话不留在后台，一并停掉。 */
     @Test
     fun endingStopsARunningConversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.opened("s-left").core { it.copy(busy = true) }
-        hub.startNew()
-        assertTrue(hub.findConversation("s-left")?.busy == true)
+        harness().use { h ->
+            h.opened("s-left").core { it.copy(busy = true) }
+            h.conversations.startNew()
+            assertTrue(h.conversations.findConversation("s-left")?.busy == true)
 
-        val ending = hub.opened("s-ended")
-        ending.core { it.copy(busy = true) }
-        hub.endCurrent()
-        assertNull(hub.current.sessionId)
-        assertNull(hub.findConversation("s-ended"))
-        assertFalse(ending in hub.liveConversations)
-        // 别的在后台跑的不受影响
-        assertTrue(hub.findConversation("s-left")?.busy == true)
+            val ending = h.opened("s-ended")
+            ending.core { it.copy(busy = true) }
+            h.conversations.endCurrent()
+            assertNull(h.conversations.current.sessionId)
+            assertNull(h.conversations.findConversation("s-ended"))
+            assertFalse(ending in h.conversations.liveConversations)
+            // 别的在后台跑的不受影响
+            assertTrue(h.conversations.findConversation("s-left")?.busy == true)
+        }
     }
 
     @Test
     fun endingAReleasedConversationEndsItsSessionOnTheHost() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val chat = hub.opened("s-idle")
-        awaitCore { chat.view.connected }
-        chat.leave()
-        core.next("conv.close")
+        harness().use { h ->
+            val chat = h.opened("s-idle", connect = true)
+            chat.leave()
+            h.flush()
+            assertEquals(1, h.transport.calls("close").size)
 
-        hub.endCurrent()
-        assertNull(hub.current.sessionId)
+            h.conversations.endCurrent()
+            h.flush()
+            assertNull(h.conversations.current.sessionId)
+        }
     }
 
-    /** 侧栏里一起结束几个（[ConversationHub.endSessions]）：正看着的换成空的新对话，切到后台还在跑的停掉，未选的不受影响。 */
+    /** 侧栏里一起结束几个（[ConversationStore.endSessions]）：正看着的换成空的新对话，切到后台还在跑的停掉，未选的不受影响。 */
     @Test
     fun endingSessionsFromThePane() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val sent = CopyOnWriteArrayList<FakeCore.Call>()
-        core.respond = { call ->
-            sent += call
-            core.defaultReply(call)
-        }
-        val background = hub.opened("s-bg")
-        awaitCore { background.view.connected }
-        background.core { it.copy(busy = true) }
-        hub.startNew()
-        val kept = hub.opened("s-kept")
-        awaitCore { kept.view.connected }
-        kept.core { it.copy(busy = true) }
-        hub.startNew()
-        val shown = hub.opened("s-shown")
-        awaitCore { shown.view.connected }
-        sent.clear()
+        harness().use { h ->
+            val background = h.opened("s-bg", connect = true)
+            background.core { it.copy(busy = true) }
+            h.conversations.startNew()
+            val kept = h.opened("s-kept", connect = true)
+            kept.core { it.copy(busy = true) }
+            h.conversations.startNew()
+            h.opened("s-shown", connect = true)
+            h.flush()
+            h.transport.clearCalls()
 
-        hub.endSessions(
-            listOf(
-                summary("s-bg"),
-                summary("s-shown"),
-                summary("s-far"),
-                summary("s-gone").copy(live = false),
-            ),
-        )
-        assertNull(hub.current.sessionId)
-        assertNull(hub.findConversation("s-bg"))
-        assertNull(hub.findConversation("s-shown"))
-        assertSame(kept, hub.findConversation("s-kept"))
-        assertTrue(sent.any { it.method == "conv.end" })
+            h.conversations.endSessions(
+                listOf(
+                    summary("s-bg"),
+                    summary("s-shown"),
+                    summary("s-far"),
+                    summary("s-gone").copy(live = false),
+                ),
+            )
+            h.flush()
+            assertNull(h.conversations.current.sessionId)
+            assertNull(h.conversations.findConversation("s-bg"))
+            assertNull(h.conversations.findConversation("s-shown"))
+            assertSame(kept, h.conversations.findConversation("s-kept"))
+            assertTrue(h.transport.calls("chat.end").isNotEmpty())
+            assertTrue(h.transport.calls("end").isNotEmpty())
+        }
     }
 
     /** 结束进程后接着做的事（引用文件夹前换核心）：执行收尾回调；没打开过的对话也照做。 */
     @Test
     fun shutdownRunsTheNextStepAfterTheEnd() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val order = CopyOnWriteArrayList<String>()
-        core.respond = { call ->
-            order += call.method
-            core.defaultReply(call)
-        }
-        val chat = hub.opened("s-restart")
-        awaitCore { chat.view.connected }
-        chat.shutdown { order += "after" }
-        assertTrue(waitUntil { "after" in order })
-        assertTrue("conv.end" in order)
+        harness().use { h ->
+            val order = CopyOnWriteArrayList<String>()
+            h.transport.onCall("chat.end") {
+                order += "chat.end"
+                InMemoryHubTransport.OK_REPLY
+            }
+            val chat = h.opened("s-restart", connect = true)
+            chat.shutdown { order += "after" }
+            assertTrue(waitUntil { "after" in order })
+            assertTrue("chat.end" in order)
 
-        Conversation(hub, cwd, null, "").shutdown { order += "never opened" }
-        assertTrue(waitUntil { "never opened" in order })
+            Conversation(h.conversations, cwd, null, "").shutdown { order += "never opened" }
+            assertTrue(waitUntil { "never opened" in order })
+        }
     }
 
     /** 空白新对话经 ensureOpened 向中枢发起打开后，在首次投影到达前离开或结束仍会正常释放；从未打开过的空白对话不发多余 close。 */
     @Test
     fun releasingBlankConversationRespectsOpenedState() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val sent = CopyOnWriteArrayList<String>()
-        core.respond = { call ->
-            sent += call.method
-            // 故意不推状态投影，使 everOpened 保持 false
-            null
-        }
-        val untouched = hub.current
-        untouched.leave()
-        assertFalse("从未打开过的空白对话不应发 conv.close", "conv.close" in sent)
+        harness().use { h ->
+            val untouched = h.conversations.current
+            untouched.leave()
+            h.flush()
+            assertTrue("从未打开过的空白对话不应发 close", h.transport.calls("close").isEmpty())
 
-        hub.startNew()
-        assertTrue("startNew 会经 ensureOpened 打开空白对话", "conv.open" in sent)
-        sent.clear()
-        hub.current.leave()
-        assertTrue("已发起打开的空白对话离开时应发 conv.close", "conv.close" in sent)
+            h.conversations.startNew()
+            h.flush()
+            assertEquals("startNew 会经 ensureOpened 打开空白对话", 1, h.transport.calls("new").size)
+            h.transport.clearCalls()
+            h.conversations.current.leave()
+            h.flush()
+            assertEquals("已发起打开的空白对话离开时应发 close", 1, h.transport.calls("close").size)
+        }
     }
 }

@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
@@ -25,11 +24,14 @@ import com.dzshzx.zeta.core.QuestionOption
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -45,12 +47,12 @@ class PromptSheetTest : ShotTest() {
     /** 侧栏开着时等用户回应的请求先不弹（聊天页被推开，对话框在侧栏上没有底），收起侧栏就弹出来。 */
     @Test
     fun promptWaitsForThePaneToClose() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
             "列文件",
             listOf(UserItem("u1", "列一下文件"), AnswerItem("a1", "我来看看。", streaming = false)),
         )
-        hub.current.core {
+        runtime.conversations.current.core {
             it.copy(
                 prompts =
                     listOf(
@@ -65,15 +67,16 @@ class PromptSheetTest : ShotTest() {
         }
         val paneOpen = mutableStateOf(true)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                    paneOpen = paneOpen.value,
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                        paneOpen = paneOpen.value,
+                    )
+                }
             }
         }
         fun shown() =
@@ -230,9 +233,9 @@ class PromptSheetTest : ShotTest() {
     /** 待回应弹层收起到原输入框位置：不触发拒绝、隐藏输入栏、保留已填草稿，点底栏卡片原样还原，新请求到来自动展开。 */
     @Test
     fun promptMinimizePreservesDraftAndReplacesComposer() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.showChat(
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.showChat(
             "改构建命令",
             listOf(UserItem("u1", "看一下构建命令"), AnswerItem("a1", "需要你选一下。", streaming = false)),
         )
@@ -256,16 +259,17 @@ class PromptSheetTest : ShotTest() {
                         ),
                     ),
             )
-        hub.current.core { it.copy(prompts = listOf(q1)) }
+        runtime.conversations.current.core { it.copy(prompts = listOf(q1)) }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -275,8 +279,9 @@ class PromptSheetTest : ShotTest() {
         compose.onNode(hasSetTextAction()).performTextInput("顺便检查文档")
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
         compose.waitForIdle()
+        runtime.bridge.flush()
 
-        assertTrue("收起绝不能触发拒绝或提交", core.calls.none { it.method == "conv.answer" })
+        assertTrue("收起绝不能触发拒绝或提交", transport.calls("answer").isEmpty())
         assertTrue(
             "收起后待回应弹层隐藏",
             compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isEmpty(),
@@ -298,15 +303,15 @@ class PromptSheetTest : ShotTest() {
         compose.waitForIdle()
         compose.tap(Strings.composerOk())
         compose.waitForIdle()
-        val answerCall = core.calls.single { it.method == "conv.answer" }
-        assertEquals("q1", answerCall.str("request_id"))
+        val answerCall = transport.awaitCall("answer")
+        assertEquals("q1", answerCall.params.str("request_id"))
         val replyObj = answerCall.params["reply"]!!.jsonObject
         assertEquals("一起改", replyObj["answers"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
         assertEquals("顺便检查文档", replyObj["notes"]!!.jsonObject["要一起改吗？"]!!.jsonPrimitive.content)
 
         // 收起当前请求后若换成了新请求（requestId 变化），应自动重新展开
         val q2 = q1.copy(requestId = "q2")
-        hub.current.core { it.copy(prompts = listOf(q2)) }
+        runtime.conversations.current.core { it.copy(prompts = listOf(q2)) }
         compose.waitForIdle()
         compose.onNodeWithContentDescription(Strings.promptMinimize()).performClick()
         compose.waitForIdle()
@@ -316,7 +321,7 @@ class PromptSheetTest : ShotTest() {
         )
 
         val q3 = q1.copy(requestId = "q3")
-        hub.current.core { it.copy(prompts = listOf(q3)) }
+        runtime.conversations.current.core { it.copy(prompts = listOf(q3)) }
         compose.waitForIdle()
         assertTrue(
             "新请求 q3 到来应自动展开",

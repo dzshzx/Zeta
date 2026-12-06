@@ -4,7 +4,10 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.SessionImage
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.ThoughtItem
@@ -18,7 +21,6 @@ import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.convSubagentOf
-import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -36,6 +38,14 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class HubChatDecoderTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun newConversation(): Conversation =
+        Conversation(
+            ConversationStore(DeviceSettingsStore(Settings.of(app))),
+            "/workspace/claude",
+            null,
+            "",
+        )
 
     private fun delta(chat: String): HubDelta {
         val raw =
@@ -250,7 +260,7 @@ class HubChatDecoderTest {
 
     @Test
     fun mismatchedSpliceWaitsForFullItems() {
-        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val conv = newConversation()
         val full = chat("""{"full":true,"items":[${answer("a1", "一")},${answer("a2", "二")}]}""")
         assertTrue(conv.applyHubProjection(full))
         assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
@@ -454,7 +464,7 @@ class HubChatDecoderTest {
     /** 非全量 state.delta 省略未变化的大字段时，客户端保留上一份状态；显式发 [] 或 null 时清空。 */
     @Test
     fun omittedDeltaFieldsPreservePreviousAndExplicitEmptyClears() {
-        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val conv = newConversation()
         val snapObj =
             ZetaHubProtocol.parseObject(
                 """{"seq":1,"foreground_conv_id":"r1/w1","conversations":[{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
@@ -541,7 +551,7 @@ class HubChatDecoderTest {
     /** conv.items 的 append 增量支持回答、中间说明与工作组折叠思考步骤，不匹配时返回 fits=false 触发整份重发。 */
     @Test
     fun itemAppendAppliesAndDetectsMismatch() {
-        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val conv = newConversation()
         val init =
             chat(
                 """{"full":true,"items":[""" +
@@ -577,7 +587,7 @@ class HubChatDecoderTest {
      */
     @Test
     fun deltaPreservesRawQueuedWhenComposerUpdatesAndAllowsBgModelModeChanges() {
-        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val conv = newConversation()
         val init =
             HubChatDecoder.decodeDelta(
                     delta(
@@ -610,7 +620,7 @@ class HubChatDecoderTest {
         assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
 
         // 后台对话（composer 恒为 null 被省略）清空 chosen_model 并切换 conv_mode -> 新值生效
-        val bgConv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val bgConv = newConversation()
         val bgInit =
             HubChatDecoder.decodeDelta(
                     delta(

@@ -4,13 +4,16 @@ import android.content.Context
 import android.net.Uri
 import android.os.Build
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.EnvController
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.diag.DiagLine
 import com.dzshzx.zeta.core.diag.DiagnosticsCore
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 
@@ -19,11 +22,12 @@ internal object Diagnostics {
     /** 环境信息。[probe] 还没查完时是 null，[probing] 表示正在查。 */
     fun environment(
         context: Context,
-        hub: ConversationHub,
+        settings: Settings,
+        environment: EnvController,
         probe: LinuxProbe?,
         probing: Boolean,
     ): List<DiagLine> {
-        val env = hub.settings.env
+        val env = settings.env
         val pending = if (probing) Strings.commonReading() else Strings.commonUnknown()
         return listOf(
             DiagLine(
@@ -50,7 +54,7 @@ internal object Diagnostics {
             DiagLine(Strings.diagEnvSystemVersion(), Build.DISPLAY),
             DiagLine(
                 "Root",
-                when (hub.environment.setup) {
+                when (environment.setup) {
                     SetupState.Checking -> Strings.commonChecking()
                     SetupState.NoRoot -> Strings.diagEnvRootDenied()
                     else -> Strings.settingsPermGranted()
@@ -92,22 +96,32 @@ internal object Diagnostics {
 
     suspend fun export(
         context: Context,
-        hub: ConversationHub,
+        settings: Settings,
+        deviceSettings: DeviceSettingsStore,
+        environment: EnvController,
+        bridge: HubBridge?,
         uri: Uri,
-        backend: String = DiagnosticsCore.defaultLogBackend(hub),
+        backend: String = DiagnosticsCore.defaultLogBackend(deviceSettings),
         knownProbe: LinuxProbe? = null,
         knownFiles: List<LogFile>? = null,
     ): Int =
         DiagnosticsCore.export(
             context = context,
-            hub = hub,
+            settings = settings,
+            deviceSettings = deviceSettings,
+            environment = environment,
+            bridge = bridge,
             uri = uri,
             backend = backend,
             knownProbe = knownProbe,
             knownFiles = knownFiles,
-            envLines = { probe -> environment(context, hub, probe, probing = false) },
+            envLines = { probe ->
+                environment(context, settings, environment, probe, probing = false)
+            },
             permLines = { snapshot ->
-                PermissionHealth.items(snapshot, hub).map { DiagLine(it.title, it.value) }
+                PermissionHealth.items(snapshot, settings, deviceSettings, environment).map {
+                    DiagLine(it.title, it.value)
+                }
             },
         )
 }

@@ -5,10 +5,10 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.TestDir
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -26,7 +26,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Claude Code 进程在一轮中途意外退出，到对话那条通知写「已中断」的整条路：假 Claude（tools/fake-claude）发完消息就退出，真的 zeta-helper 记成
- * interrupted，真的 zeta-hub 转成 turnFinished，[HubConversationBridge] 交给真的 TurnAlerts 发提醒。 原先由设备脚本
+ * interrupted，真的 zeta-hub 转成 turnFinished，[HubConversationOps] 交给真的 TurnAlerts 发提醒。 原先由设备脚本
  * alerts.sh 的第三轮在模拟器上核对；Go 侧 helper/conv 的 TestProcessExitWhileBusy 只核对结局是 interrupted。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -70,10 +70,6 @@ class InterruptedAlertTest {
                 "backend" to HubJsonEntry.string(host.id),
             ),
         )
-        // 平台用真的（提醒是真的 TurnAlerts），只是不自己挂中枢：下面接上这次起的 zeta-hub
-        val hub = ConversationHub(app, { key }, MemorySshKeyStore(), attachHubBridges = false)
-        hub.updateRemoteHosts(listOf(host))
-        hub.selectBackend(host.id)
         val client =
             ZetaHubClient(
                     ownKey = { key },
@@ -92,13 +88,23 @@ class InterruptedAlertTest {
                     program = ::hubBinary,
                 )
                 .also { closers += it::shutdown }
-        val bridge = HubBridge(hub = hub) { client }.also { closers += it::close }
-        hub.attachConversationBridge(bridge)
-        hub.selectBackend(host.id)
-        hub.foreground = false
+        // 平台用真的（提醒是真的 TurnAlerts），接上这次起的真实 zeta-hub
+        val runtime =
+            ZetaRuntime(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridge = true,
+                    startAndroidServices = false,
+                    transportOverride = client,
+                )
+                .also { closers += it.host::shutdown }
+        runtime.deviceSettings.updateRemoteHosts(listOf(host))
+        runtime.deviceSettings.selectBackend(host.id)
+        runtime.conversations.foreground = false
 
-        hub.startNew()
-        val conversation = hub.current
+        runtime.conversations.startNew()
+        val conversation = runtime.conversations.current
         conversation.send("开始")
         val manager = app.getSystemService(NotificationManager::class.java)
         fun text() =

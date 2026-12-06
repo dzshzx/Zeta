@@ -21,7 +21,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect as ComposeRect
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationFocus
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayBridge
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.VirtualScreen
@@ -116,14 +116,13 @@ object OverlayHost {
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
-        val hub = ConversationHub.get(service.application)
+        val alerts = ZetaRuntime.get(service.application).platform.alerts
         // snapshotFlow 收得到变化靠 SnapshotNotifier（服务连上时挂好）
         scope =
             MainScope().apply {
                 // 锁屏、息屏时当作没有焦点：胶囊退场，解锁后再出来（见 ScreenLock）
                 launch {
-                    combine(snapshotFlow { hub.alerts.overlayFocus }, ScreenLock.locked) { focus, _
-                            ->
+                    combine(snapshotFlow { alerts.overlayFocus }, ScreenLock.locked) { focus, _ ->
                             focus.takeUnless {
                                 ScreenLock.hides(OverlayWindow.mainDisplay(service))
                             }
@@ -290,7 +289,7 @@ object OverlayHost {
     private fun Int.with(flag: Int, on: Boolean) = if (on) this or flag else this and flag.inv()
 
     /**
-     * 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。 不只给 Claude 的手势让路用：ConversationHub 看它是不是 null
+     * 胶囊窗口在屏上的范围（整个窗口：透明的部分也吞触摸）；没显示、在放大动画里时为 null。 不只给 Claude 的手势让路用：TurnAlerts 看它是不是 null
      * 决定胶囊显示着的那个对话发不发通知、上不上超级岛（胶囊显示着就不发）。
      */
     private fun publishBounds() {

@@ -13,11 +13,11 @@ import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.FixedMotion
 import com.dzshzx.zeta.shots.Fixtures
@@ -48,11 +48,11 @@ class AppPagesTest {
     private val app: Application
         get() = ApplicationProvider.getApplicationContext()
 
-    private lateinit var hub: ConversationHub
-    private lateinit var core: FakeCore
+    private lateinit var runtime: ZetaRuntime
+    private lateinit var transport: InMemoryHubTransport
 
-    /** MainActivity 起来前先装好环境就绪的 hub（它拿的是本进程登记的那个），连上假核心。 */
-    private val readyHub =
+    /** MainActivity 起来前先装好环境就绪的 runtime（它拿的是本进程登记的那个），连上内存传输。 */
+    private val readyRuntimeRule =
         object : ExternalResource() {
             override fun before() {
                 // Miuix 对话框和玻璃效果用的 View 动画直接跳到终点（同 ShotTest）
@@ -60,19 +60,29 @@ class AppPagesTest {
                     .java
                     .getMethod("setDurationScale", Float::class.javaPrimitiveType)
                     .invoke(null, 0f)
-                hub = Fixtures.readyHub(app)
-                core = FakeCore().install(hub)
-                hub.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
-                hub.updateClaudeDefaults(
+                transport =
+                    InMemoryHubTransport()
+                        .installDefaultConvHandlers()
+                        .failCall("claudecfg.models", "offline")
+                        .failCall("claudecfg.defaults", "offline")
+                runtime = Fixtures.readyRuntime(app, transport = transport)
+                runtime.deviceSettings.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
+                runtime.deviceSettings.updateClaudeDefaults(
                     Backends.LOCAL,
                     ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
                 )
+            }
+
+            override fun after() {
+                runCatching { runtime.host.shutdown() }
+                runCatching { transport.shutdown() }
+                ZetaRuntime.setForTest(null)
             }
         }
 
     private val compose = createAndroidComposeRule<MainActivity>(effectContext = FixedMotion(0f))
 
-    @get:Rule val rules: RuleChain = RuleChain.outerRule(readyHub).around(compose)
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(readyRuntimeRule).around(compose)
 
     @After
     fun clearLink() {
@@ -137,11 +147,8 @@ class AppPagesTest {
         on(greeting, Strings.settingsHostDefaults())
 
         compose.runOnIdle {
-            assertTrue("命令被当成消息发出去了", hub.current.items.isEmpty())
-            assertEquals(
-                emptyList<String>(),
-                core.calls.map { it.method }.filter { it == "conv.send" },
-            )
+            assertTrue("命令被当成消息发出去了", runtime.conversations.current.items.isEmpty())
+            assertEquals(emptyList<String>(), transport.calls("chat.send").map { it.method })
         }
     }
 
@@ -183,7 +190,7 @@ class AppPagesTest {
         link("Phone")
         back()
         on(settingsHome)
-        compose.onNodeWithText(hub.backendName(Backends.LOCAL)).performClick()
+        compose.onNodeWithText(runtime.deviceSettings.backendName(Backends.LOCAL)).performClick()
         on(hostPage)
         compose.onNodeWithText(Strings.settingsDefaultsEffort()).performClick()
         on(effortPage)

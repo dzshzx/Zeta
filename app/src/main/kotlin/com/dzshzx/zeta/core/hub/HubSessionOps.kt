@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSort
@@ -31,12 +31,15 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /** 合并进统一 [HubBridge] 的会话列表与设备操作子模块：共享 [HubBridgeRuntime] 的单一有序控制队列，不再单独持线程与监听绑定。 */
-internal class HubSessionOps(
-    private val hub: ConversationHub,
-    private val sessionList: SessionList,
+class HubSessionOps
+internal constructor(
+    private val deviceSettings: DeviceSettingsStore?,
+    private val sessionList: SessionList?,
+    private val isForeground: () -> Boolean,
+    private val toast: (String, Boolean) -> Unit,
     private val runtime: HubBridgeRuntime,
     private val isWatchingLive: () -> Boolean,
-) : SessionHubBridge, DeviceHubBridge {
+) {
 
     fun start(): Boolean {
         if (runtime.closed.get()) return false
@@ -44,21 +47,22 @@ internal class HubSessionOps(
     }
 
     /** 解码会话/设备补丁并在主线程投射；格式错误时原样抛出以便传输层触发全量重同步。 */
-    fun decodeDelta(delta: HubDelta): HubSessionPatch = HubSessionDecoder.decodeDelta(delta)
+    internal fun decodeDelta(delta: HubDelta): HubSessionPatch =
+        HubSessionDecoder.decodeDelta(delta)
 
-    fun applyOnMain(patch: HubSessionPatch) {
+    internal fun applyOnMain(patch: HubSessionPatch) {
         if (runtime.closed.get()) return
-        patch.devices?.let(hub::applyHubDevices)
-        sessionList.applyHubPatch(patch)
+        patch.devices?.let { deviceSettings?.applyHubDevices(it) }
+        sessionList?.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
-        if (failed != null && hub.foreground) {
-            hub.toast(failed, long = true)
+        if (failed != null && isForeground()) {
+            toast(failed, true)
         }
     }
 
-    override fun refresh() = submitRpc("refresh")
+    fun refresh() = submitRpc("refresh")
 
-    override fun setAway(away: Boolean) {
+    fun setAway(away: Boolean) {
         if (away && runtime.binding.running == null) return
         if (runtime.closed.get()) return
         runtime.executeOnControl {
@@ -78,22 +82,20 @@ internal class HubSessionOps(
         }
     }
 
-    override fun listOnly(backend: String) =
-        submitRpc("list", buildJsonObject { put("id", backend) })
+    fun listOnly(backend: String) = submitRpc("list", buildJsonObject { put("id", backend) })
 
-    override fun listAll() = submitRpc("list", buildJsonObject { put("id", "") })
+    fun listAll() = submitRpc("list", buildJsonObject { put("id", "") })
 
-    override fun setSort(sort: SessionSort) =
-        submitRpc("sort", buildJsonObject { put("sort", sort.key) })
+    fun setSort(sort: SessionSort) = submitRpc("sort", buildJsonObject { put("sort", sort.key) })
 
-    override fun setSortSync(sort: SessionSort): Boolean =
+    fun setSortSync(sort: SessionSort): Boolean =
         runtime.runSyncOnControl(false) { client ->
             runCatching { client.call("sort", buildJsonObject { put("sort", sort.key) }) }
                 .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 同步排序失败：${err.message}") }
                 .isSuccess
         }
 
-    override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
+    fun move(session: SessionRef, target: SessionRef, below: Boolean) {
         if (runtime.closed.get()) return
         val params =
             HubWireJson.encodeObject(
@@ -125,7 +127,7 @@ internal class HubSessionOps(
         }
     }
 
-    override fun togglePin(backend: String, id: String) =
+    fun togglePin(backend: String, id: String) =
         submitRpc(
             "pin",
             buildJsonObject {
@@ -135,7 +137,7 @@ internal class HubSessionOps(
             notifyOnError = true,
         )
 
-    override fun listPins(): Set<String>? =
+    fun listPins(): Set<String>? =
         runtime.runSyncOnControl(null) { client ->
             runCatching {
                 val reply =
@@ -152,7 +154,7 @@ internal class HubSessionOps(
                 .getOrNull()
         }
 
-    override fun importPins(pins: Collection<String>): Boolean {
+    fun importPins(pins: Collection<String>): Boolean {
         val params =
             HubWireJson.encodeObject(
                 PinsImportParamsWire.serializer(),
@@ -167,7 +169,7 @@ internal class HubSessionOps(
         }
     }
 
-    override fun rename(backend: String, id: String, title: String) =
+    fun rename(backend: String, id: String, title: String) =
         submitRpc(
             "rename",
             HubWireJson.encodeObject(
@@ -177,7 +179,7 @@ internal class HubSessionOps(
             notifyOnError = true,
         )
 
-    override fun archive(sessions: List<SessionRef>, archived: Boolean) {
+    fun archive(sessions: List<SessionRef>, archived: Boolean) {
         if (sessions.isEmpty()) return
         submitRpc(
             "archive",
@@ -189,7 +191,7 @@ internal class HubSessionOps(
         )
     }
 
-    override fun delete(sessions: List<SessionRef>) {
+    fun delete(sessions: List<SessionRef>) {
         if (sessions.isEmpty()) return
         submitRpc(
             "delete",
@@ -201,7 +203,7 @@ internal class HubSessionOps(
         )
     }
 
-    override fun end(sessions: List<SessionRef>) {
+    fun end(sessions: List<SessionRef>) {
         if (sessions.isEmpty()) return
         submitRpc(
             "end",
@@ -213,7 +215,7 @@ internal class HubSessionOps(
         )
     }
 
-    override fun search(query: String) {
+    fun search(query: String) {
         val needle = query.trim()
         if (needle.isEmpty()) {
             clearSearch()
@@ -222,22 +224,22 @@ internal class HubSessionOps(
         submitRpc("search", buildJsonObject { put("query", needle) })
     }
 
-    override fun clearSearch() = submitRpc("search.clear")
+    fun clearSearch() = submitRpc("search.clear")
 
-    override fun addProbed(token: String): Result<AddedHost> =
+    fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 
-    override fun addDirect(
+    fun addDirect(
         target: String,
         via: RemoteHost.Via,
         home: String,
         hostname: String?,
         hostKey: String?,
         key: String?,
-        claude: String,
-        agy: String,
-        codex: String,
-        system: String,
+        claude: String = "",
+        agy: String = "",
+        codex: String = "",
+        system: String = "",
     ): Result<AddedHost> =
         callAddHost(
             "device.add",
@@ -258,7 +260,7 @@ internal class HubSessionOps(
             ),
         )
 
-    override fun removeDevice(id: String) =
+    fun removeDevice(id: String) =
         submitRpc(
             "remove",
             buildJsonObject { put("id", id) },
@@ -266,7 +268,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun setConnected(id: String, connected: Boolean, onDone: (() -> Unit)?) =
+    fun setConnected(id: String, connected: Boolean, onDone: (() -> Unit)? = null) =
         submitRpc(
             "connect",
             buildJsonObject {
@@ -278,7 +280,7 @@ internal class HubSessionOps(
             onDone = onDone,
         )
 
-    override fun renameDevice(id: String, name: String) =
+    fun renameDevice(id: String, name: String) =
         submitRpc(
             "device.rename",
             buildJsonObject {
@@ -289,7 +291,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun setDeviceCwd(id: String, path: String) =
+    fun setDeviceCwd(id: String, path: String) =
         submitRpc(
             "device.setcwd",
             buildJsonObject {
@@ -300,7 +302,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun setDeviceCwdSync(id: String, path: String): Boolean {
+    fun setDeviceCwdSync(id: String, path: String): Boolean {
         val params = buildJsonObject {
             put("id", id)
             put("path", path)
@@ -314,10 +316,10 @@ internal class HubSessionOps(
         }
     }
 
-    override fun selectBackend(backend: String) =
+    fun selectBackend(backend: String) =
         submitRpc("backend", buildJsonObject { put("id", backend) })
 
-    override fun setDeviceVia(
+    fun setDeviceVia(
         id: String,
         via: RemoteHost.Via,
         target: String,
@@ -342,7 +344,7 @@ internal class HubSessionOps(
     }
         .map {}
 
-    override fun trustHostKey(id: String, hostKey: String) =
+    fun trustHostKey(id: String, hostKey: String) =
         submitRpc(
             "device.trust_hostkey",
             buildJsonObject {
@@ -353,7 +355,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun setDeviceKey(id: String, key: String?) =
+    fun setDeviceKey(id: String, key: String?) =
         submitRpc(
             "device.setkey",
             buildJsonObject {
@@ -364,7 +366,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun clearDeviceKey(keyId: String) =
+    fun clearDeviceKey(keyId: String) =
         submitRpc(
             "device.clear_key",
             buildJsonObject { put("key", keyId) },
@@ -372,7 +374,7 @@ internal class HubSessionOps(
             resyncOnError = true,
         )
 
-    override fun checkDevice(id: String): DeviceCheckResult {
+    fun checkDevice(id: String): DeviceCheckResult {
         val client =
             runtime.ensureReadyClient("sessions")
                 ?: return DeviceCheckResult.Failed(Strings.sshNoResponse())
@@ -391,10 +393,10 @@ internal class HubSessionOps(
         return HubDevicesDecoder.decodeDeviceCheck(reply)
     }
 
-    override fun openDirPicker(
+    fun openDirPicker(
         id: String,
         mode: RemoteDirPickerMode,
-        current: String,
+        current: String = "",
     ): Result<RemoteDirPickerSnapshot> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
@@ -411,12 +413,12 @@ internal class HubSessionOps(
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
     }
 
-    override fun goDirPicker(
+    fun goDirPicker(
         pickerId: String,
-        action: String,
-        path: String,
-        name: String,
-        input: String?,
+        action: String = "",
+        path: String = "",
+        name: String = "",
+        input: String? = null,
     ): Result<RemoteDirPickerSnapshot> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
@@ -439,9 +441,9 @@ internal class HubSessionOps(
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
     }
 
-    override fun confirmDirPicker(
+    fun confirmDirPicker(
         pickerId: String,
-        input: String?,
+        input: String? = null,
     ): Result<RemoteDirPickerSnapshot> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
@@ -458,7 +460,7 @@ internal class HubSessionOps(
         HubDevicesDecoder.decodeDirPickerSnapshot(reply)
     }
 
-    override fun closeDirPicker(pickerId: String) =
+    fun closeDirPicker(pickerId: String) =
         submitRpc(
             "dirpicker.close",
             HubWireJson.encodeObject(
@@ -467,7 +469,7 @@ internal class HubSessionOps(
             ),
         )
 
-    override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> = runCatching {
+    fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
         val reply =
@@ -483,7 +485,7 @@ internal class HubSessionOps(
         HubDevicesDecoder.decodeCwdCheck(reply)
     }
 
-    override fun configHosts(): Result<List<String>> = runCatching {
+    fun configHosts(): Result<List<String>> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
         val reply =
@@ -495,7 +497,7 @@ internal class HubSessionOps(
         reply.hosts.orEmpty()
     }
 
-    override fun ensureLocalHelper(): Result<String> = runCatching {
+    fun ensureLocalHelper(): Result<String> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
         val reply =
@@ -507,9 +509,9 @@ internal class HubSessionOps(
         reply.path ?: throw HubException("missing path in local.ensure_helper reply")
     }
 
-    override fun ensureSynced(): Boolean = start()
+    fun ensureSynced(): Boolean = start()
 
-    override fun close() = runtime.close()
+    fun close() = runtime.close()
 
     private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client =
@@ -560,7 +562,7 @@ internal class HubSessionOps(
         if (resyncOnError) client.requestSnapshot()
         if (!notifyOnError) return
         runtime.main.post {
-            if (!runtime.closed.get() && hub.foreground) hub.toast(detail, long = true)
+            if (!runtime.closed.get() && isForeground()) toast(detail, true)
         }
     }
 

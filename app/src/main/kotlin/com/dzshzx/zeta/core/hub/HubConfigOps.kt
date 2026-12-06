@@ -1,16 +1,16 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.SettingsWriteGenerations
+import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -21,41 +21,29 @@ import kotlinx.serialization.json.put
  * - 所有设置写操作走 [HubBridgeRuntime] 单一有序控制写队列，与会话/设备写及对话打开天然有序；
  * - 复用 [com.dzshzx.zeta.core.DeviceSettingsStore.writeGens] 单一写代次防旧，不再私藏多套写代次计数器。
  */
-internal class HubConfigOps(
-    private val hub: ConversationHub,
+class HubConfigOps
+internal constructor(
+    private val deviceSettings: DeviceSettingsStore?,
     private val runtime: HubBridgeRuntime,
-) : ConfigHubBridge {
+) {
+    private val fallbackWriteGens = SettingsWriteGenerations()
     private val writeGens: SettingsWriteGenerations
-        get() = hub.deviceSettings.writeGens
+        get() = deviceSettings?.writeGens ?: fallbackWriteGens
 
     private val queuedRefreshGen = AtomicLong(NO_REFRESH_QUEUED)
 
-    fun onStarted() {
-        if (!runtime.closed.get()) refreshPrefs()
+    internal fun onStarted() {
+        if (!runtime.closed.get() && deviceSettings != null) refreshPrefs()
     }
 
-    override fun callCore(
+    fun callCore(
         backend: String,
         method: String,
         params: JsonObject,
         timeoutMs: Long,
-    ): JsonElement? {
-        val client = readyClient()
-        val request = buildJsonObject {
-            put("backend", backend)
-            put("method", method)
-            if (params.isNotEmpty()) put("params", params)
-        }
-        val result = runCatching {
-            client.call("core", request, timeoutMs)
-        }
-            .getOrElse { err ->
-                throw ServeError(err.message ?: err.javaClass.simpleName)
-            }
-        return result.takeUnless { it is JsonNull }
-    }
+    ): JsonElement? = readyClient().callCore(backend, method, params, timeoutMs)
 
-    override fun fetchModels(backend: String, harness: String): HubModelChoices {
+    fun fetchModels(backend: String, harness: String): HubModelChoices {
         val normalized = Harnesses.normalize(harness)
         val client = readyClient()
         val params = buildJsonObject {
@@ -71,7 +59,7 @@ internal class HubConfigOps(
         return HubConfigDecoder.decodeModels(result)
     }
 
-    override fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
+    fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults {
         val normalized = Harnesses.normalize(harness)
         val client = readyClient()
         val params = buildJsonObject {
@@ -87,7 +75,7 @@ internal class HubConfigOps(
         return HubConfigDecoder.decodeDeviceDefaults(result)
     }
 
-    override fun refreshPrefs() {
+    fun refreshPrefs() {
         if (runtime.closed.get()) return
         val expectedGen = writeGens.current(SettingsWriteGenerations.PREFS)
         if (!tryQueuePrefsRefresh(expectedGen)) return
@@ -99,10 +87,10 @@ internal class HubConfigOps(
         }
     }
 
-    override fun readPrefs(): HubPrefs? =
+    fun readPrefs(): HubPrefs? =
         runtime.runObtainSyncOnControl(null) { client -> fetchPrefs(client, sync = true) }
 
-    override fun readAndSyncPrefs(): HubPrefs? {
+    fun readAndSyncPrefs(): HubPrefs? {
         if (runtime.closed.get()) return null
         val expectedGen = writeGens.current(SettingsWriteGenerations.PREFS)
         val prefs =
@@ -112,14 +100,14 @@ internal class HubConfigOps(
         return prefs
     }
 
-    override fun setPrefs(patch: HubPrefsPatch) {
+    fun setPrefs(patch: HubPrefsPatch) {
         if (runtime.closed.get() || patch.isEmpty) return
         writeGens.advance(SettingsWriteGenerations.PREFS)
         val params = HubConfigDecoder.encodePrefsPatch(patch)
         submitAsync { client -> writePrefs(client, params) }
     }
 
-    override fun setPrefsSync(patch: HubPrefsPatch): Boolean {
+    fun setPrefsSync(patch: HubPrefsPatch): Boolean {
         if (runtime.closed.get()) return false
         if (patch.isEmpty) return true
         writeGens.advance(SettingsWriteGenerations.PREFS)
@@ -129,7 +117,7 @@ internal class HubConfigOps(
         }
     }
 
-    override fun refreshLocalClaude(backend: String) {
+    fun refreshLocalClaude(backend: String) {
         if (runtime.closed.get()) return
         val expectedGen = writeGens.current(SettingsWriteGenerations.localClaude(backend))
         submitAsync { client ->
@@ -138,18 +126,18 @@ internal class HubConfigOps(
         }
     }
 
-    override fun readLocalClaude(backend: String): HubClaudeLocal? =
+    fun readLocalClaude(backend: String): HubClaudeLocal? =
         runtime.runObtainSyncOnControl(null) { client ->
             fetchLocalClaude(client, backend, sync = true)
         }
 
-    override fun setLocalClaude(
+    fun setLocalClaude(
         backend: String,
-        autoCompact: Boolean?,
-        compactPercent: Int?,
-        clearCompactPercent: Boolean,
-        autoTitle: Boolean?,
-        harness: String?,
+        autoCompact: Boolean? = null,
+        compactPercent: Int? = null,
+        clearCompactPercent: Boolean = false,
+        autoTitle: Boolean? = null,
+        harness: String? = null,
     ) {
         if (runtime.closed.get()) return
         val expectedGen = writeGens.advance(SettingsWriteGenerations.localClaude(backend))
@@ -168,13 +156,13 @@ internal class HubConfigOps(
         }
     }
 
-    override fun setLocalClaudeSync(
+    fun setLocalClaudeSync(
         backend: String,
-        autoCompact: Boolean?,
-        compactPercent: Int?,
-        clearCompactPercent: Boolean,
-        autoTitle: Boolean?,
-        harness: String?,
+        autoCompact: Boolean? = null,
+        compactPercent: Int? = null,
+        clearCompactPercent: Boolean = false,
+        autoTitle: Boolean? = null,
+        harness: String? = null,
     ): HubClaudeLocal? {
         if (runtime.closed.get()) return null
         writeGens.advance(SettingsWriteGenerations.localClaude(backend))
@@ -192,13 +180,13 @@ internal class HubConfigOps(
         }
     }
 
-    override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) {
+    fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false) {
         if (runtime.closed.get()) return
         val params = defaultHarnessParams(backend, harness, ifUnset)
         submitAsync { client -> writeDefaultHarness(client, backend, params) }
     }
 
-    override fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
+    fun setDefaultHarnessSync(backend: String, harness: String): Boolean {
         if (runtime.closed.get()) return false
         val params = defaultHarnessParams(backend, harness, ifUnset = false)
         return runtime.runObtainSyncOnControl(false) { client ->
@@ -206,7 +194,7 @@ internal class HubConfigOps(
         }
     }
 
-    override fun close() = runtime.close()
+    fun close() = runtime.close()
 
     private fun defaultHarnessParams(backend: String, harness: String, ifUnset: Boolean) =
         buildJsonObject {
@@ -310,7 +298,7 @@ internal class HubConfigOps(
     private fun postPrefsIfCurrent(expectedGen: Long, prefs: HubPrefs) {
         runtime.main.post {
             if (!runtime.closed.get()) {
-                hub.applyHubPrefs(prefs, expectedGen)
+                deviceSettings?.applyHubPrefs(prefs, expectedGen)
             }
         }
     }
@@ -322,7 +310,7 @@ internal class HubConfigOps(
     ) {
         runtime.main.post {
             if (!runtime.closed.get()) {
-                hub.applyHubClaudeLocal(backend, local, expectedGen)
+                deviceSettings?.applyHubClaudeLocal(backend, local, expectedGen)
             }
         }
     }

@@ -2,8 +2,11 @@ package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -41,13 +44,17 @@ import kotlinx.serialization.json.put
 /**
  * 统一 [HubBridge] 的对话桥接与投影分发子模块：
  * - 焦点控制（`open`/`new`/`close`）与环境同步直走 [HubBridgeRuntime] 单一有序控制队列；
- * - 以 [ConversationHub.current] 与中枢 `hubForegroundConvId` 为唯一前台真相源；
+ * - 以 [ConversationStore.current] 与中枢 `hubForegroundConvId` 为唯一前台真相源；
  * - 逐对话写操作走按 [Conversation] 分桶的 [HubBridgeRuntime.SerialLane]，紧急交互直通工作池。
  */
-internal class HubConversationOps(
-    private val hub: ConversationHub,
+class HubConversationOps
+internal constructor(
+    private val conversations: ConversationStore?,
+    private val deviceSettings: DeviceSettingsStore?,
+    phoneToolsEnabled: () -> Boolean,
+    phoneRegistry: PhoneRegistry?,
     private val runtime: HubBridgeRuntime,
-) : ConversationHubBridge {
+) {
     private val mapLock = Any()
     private val detailLane = runtime.newLane()
     private val resyncPending = AtomicBoolean(false)
@@ -77,7 +84,8 @@ internal class HubConversationOps(
 
     private val phoneBridge =
         HubPhoneBridge(
-            hub = hub,
+            phoneToolsEnabled = phoneToolsEnabled,
+            phoneRegistry = phoneRegistry,
             main = runtime.main,
             resolveConversation = ::resolveConversationForEvent,
             sendMcpReply = ::sendMcpReply,
@@ -86,13 +94,13 @@ internal class HubConversationOps(
 
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
 
-    override fun convIdOf(conversation: Conversation): String? =
+    fun convIdOf(conversation: Conversation): String? =
         synchronized(mapLock) { idByConv[conversation] }
 
-    override fun fetchFileImage(
-        convId: String?,
+    fun fetchFileImage(
+        convId: String? = null,
         path: String,
-        subagentId: String,
+        subagentId: String = "",
     ): JsonObject? {
         val client = runtime.ensureReadyClient("chat") ?: return null
         val params = buildJsonObject {
@@ -120,9 +128,9 @@ internal class HubConversationOps(
         futures.forEach { it.complete(Unit) }
     }
 
-    override fun flush(timeoutMs: Long) = runtime.flush(timeoutMs)
+    fun flush(timeoutMs: Long = 10_000L) = runtime.flush(timeoutMs)
 
-    override fun openSession(
+    fun openSession(
         conversation: Conversation,
         backend: String,
         sessionId: String,
@@ -138,12 +146,12 @@ internal class HubConversationOps(
         }
     }
 
-    override fun startNew(
+    fun startNew(
         conversation: Conversation,
         backend: String,
         cwd: String,
         harness: String,
-        onFailed: () -> Unit,
+        onFailed: () -> Unit = {},
     ) {
         val fail = { runtime.main.post(onFailed) }
         val ticket =
@@ -175,17 +183,17 @@ internal class HubConversationOps(
         }
     }
 
-    override fun fork(
+    fun fork(
         source: Conversation,
         child: Conversation,
         last: String,
-        onForked: () -> Unit,
-        onFailed: (String) -> Unit,
+        onForked: () -> Unit = {},
+        onFailed: (String) -> Unit = {},
     ) {
-        if (source !== hub.current) return
+        if (source !== conversations?.current) return
         val unavailable = { runtime.main.post { onFailed(Strings.coreConvHostLost()) } }
         submitConvWrite(source, awaitControl = true, onUnavailable = unavailable) { client ->
-            if (source !== hub.current) return@submitConvWrite
+            if (source !== conversations?.current) return@submitConvWrite
             val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
             runCatching {
                 client.call("fork", params) { result -> registerForkResult(result, source, child) }
@@ -198,7 +206,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun closeCurrent() {
+    fun closeCurrent() {
         val target = detachCurrentForeground()
         if (!target.wasForeground) {
             closeUnboundCurrent(end = false)
@@ -207,7 +215,7 @@ internal class HubConversationOps(
         submitControl { client -> client.call("close") }
     }
 
-    override fun endCurrent() {
+    fun endCurrent() {
         val target = detachCurrentForeground()
         if (!target.wasForeground) {
             closeUnboundCurrent(end = true)
@@ -220,7 +228,8 @@ internal class HubConversationOps(
     }
 
     private fun closeUnboundCurrent(end: Boolean) {
-        val convId = unregisterConv(hub.current)?.takeIf { it.isNotEmpty() } ?: return
+        val current = conversations?.current ?: return
+        val convId = unregisterConv(current)?.takeIf { it.isNotEmpty() } ?: return
         val params =
             if (end) {
                 buildJsonObject {
@@ -233,7 +242,7 @@ internal class HubConversationOps(
         submitControl { client -> client.call("bg.leave", params) }
     }
 
-    override fun send(
+    fun send(
         conversation: Conversation,
         text: String,
         images: List<ConvImage>,
@@ -255,7 +264,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun openBackgroundAndSend(
+    fun openBackgroundAndSend(
         conversation: Conversation,
         spec: HubBackgroundSendSpec,
         onDone: (convId: String?, error: String?) -> Unit,
@@ -275,13 +284,13 @@ internal class HubConversationOps(
         }
     }
 
-    override fun sendBackground(
+    fun sendBackground(
         conversation: Conversation,
         text: String,
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
-        allowAll: Boolean,
+        allowAll: Boolean = false,
         onDone: (String?) -> Unit,
     ) {
         submitConvWrite(
@@ -397,9 +406,9 @@ internal class HubConversationOps(
         return openBackgroundFor(client, conversation, spec)?.convId
     }
 
-    override fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
+    fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
-    override fun interrupt(conversation: Conversation) {
+    fun interrupt(conversation: Conversation) {
         submitUrgent { client ->
             awaitPendingOpen(conversation)
             val convId =
@@ -410,7 +419,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun leaveBackground(conversation: Conversation, force: Boolean) {
+    fun leaveBackground(conversation: Conversation, force: Boolean = false) {
         submitConvWrite(conversation) { client ->
             if (isForeground(conversation)) return@submitConvWrite
             val convId =
@@ -428,7 +437,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun steer(conversation: Conversation) {
+    fun steer(conversation: Conversation) {
         submitUrgent { client ->
             awaitPendingOpen(conversation)
             val convId = convIdOf(conversation)?.takeIf { it.isNotEmpty() }
@@ -437,7 +446,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) =
+    fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) =
         submitChatRpc(
             conversation,
             "composer.cancel",
@@ -447,10 +456,9 @@ internal class HubConversationOps(
             },
         )
 
-    override fun compact(conversation: Conversation) =
-        submitChatRpc(conversation, "composer.compact")
+    fun compact(conversation: Conversation) = submitChatRpc(conversation, "composer.compact")
 
-    override fun takeRecalled(conversation: Conversation): ConvMessage? {
+    fun takeRecalled(conversation: Conversation): ConvMessage? {
         val client = runtime.ensureReadyClient("chat") ?: return null
         val params = JsonObject(emptyMap()).onConv(optionalConvId(conversation))
         val obj = runCatching {
@@ -460,7 +468,7 @@ internal class HubConversationOps(
         return obj?.let(::convMessageOf)
     }
 
-    override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
+    fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
         val params = HubConvParams.answerParams(requestId, reply)
         submitUrgent { client ->
             awaitPendingOpen(conversation)
@@ -472,7 +480,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun elicit(
+    fun elicit(
         conversation: Conversation,
         requestId: String,
         action: String,
@@ -492,7 +500,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun rewrite(
+    fun rewrite(
         conversation: Conversation,
         target: String,
         text: String,
@@ -505,10 +513,10 @@ internal class HubConversationOps(
             HubConvParams.rewriteParams(target, text, images, files),
         )
 
-    override fun drop(conversation: Conversation, target: String) =
+    fun drop(conversation: Conversation, target: String) =
         submitChatRpc(conversation, "drop", buildJsonObject { put("target", target) })
 
-    override fun codeChanges(
+    fun codeChanges(
         conversation: Conversation,
         target: String,
         onResult: (CodeRewind.Changes?) -> Unit,
@@ -528,7 +536,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
+    fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
         submitOn(detailLane, onUnavailable = { runtime.main.post { onResult(null) } }) { client ->
             val text = runCatching {
                 val params = buildJsonObject {
@@ -542,7 +550,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =
+    fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =
         submitChatRpc(
             conversation,
             "restorecode",
@@ -552,7 +560,7 @@ internal class HubConversationOps(
             },
         )
 
-    override fun regenerate(conversation: Conversation, target: String, withCode: Boolean) =
+    fun regenerate(conversation: Conversation, target: String, withCode: Boolean) =
         submitChatRpc(
             conversation,
             "regenerate",
@@ -562,10 +570,10 @@ internal class HubConversationOps(
             },
         )
 
-    override fun setHarness(conversation: Conversation, value: String) =
+    fun setHarness(conversation: Conversation, value: String) =
         submitChatRpc(conversation, "composer.harness", buildJsonObject { put("value", value) })
 
-    override fun setLaunchOptions(
+    fun setLaunchOptions(
         conversation: Conversation,
         agent: String,
         dirs: List<String>,
@@ -591,26 +599,26 @@ internal class HubConversationOps(
         }
     }
 
-    override fun setModel(conversation: Conversation, value: String?) =
+    fun setModel(conversation: Conversation, value: String?) =
         submitChatRpc(conversation, "composer.model", HubConvParams.choiceParams(value))
 
-    override fun setEffort(conversation: Conversation, value: String?) =
+    fun setEffort(conversation: Conversation, value: String?) =
         submitChatRpc(conversation, "composer.effort", HubConvParams.choiceParams(value))
 
-    override fun setMode(conversation: Conversation, value: String?) =
+    fun setMode(conversation: Conversation, value: String?) =
         submitChatRpc(conversation, "composer.mode", HubConvParams.choiceParams(value))
 
-    override fun setAllowAll(conversation: Conversation, on: Boolean) =
+    fun setAllowAll(conversation: Conversation, on: Boolean) =
         submitChatRpc(
             conversation,
             "composer.set_allow_all",
             buildJsonObject { put("allow_all", on) },
         )
 
-    override fun stopTask(conversation: Conversation, taskId: String) =
+    fun stopTask(conversation: Conversation, taskId: String) =
         submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
 
-    override fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
+    fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
         if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
         submitConvWrite(conversation) { client ->
             val convId = optionalConvId(conversation)
@@ -627,7 +635,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
+    fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
         if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
         submitConvWrite(conversation) { client ->
             val convId = optionalConvId(conversation)
@@ -644,7 +652,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun watchSwarm(conversation: Conversation, watching: Boolean, member: String) {
+    fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") {
         if (watching) {
             watchedSwarm = conversation
             watchedSwarmMember = member
@@ -666,15 +674,15 @@ internal class HubConversationOps(
         }
     }
 
-    override fun fetchSwarm(conversation: Conversation, member: String) {
+    fun fetchSwarm(conversation: Conversation, member: String = "") {
         if (watchedSwarm === conversation) watchedSwarmMember = member
         submitConvWrite(conversation) { client -> fetchSwarmNow(client, conversation, member) }
     }
 
-    override val isWatchingLive: Boolean
+    val isWatchingLive: Boolean
         get() = synchronized(mapLock) { watchingCount > 0 }
 
-    override fun watchLive(conversation: Conversation, watching: Boolean) {
+    fun watchLive(conversation: Conversation, watching: Boolean) {
         val changed =
             synchronized(mapLock) {
                 val before = watchingCount > 0
@@ -695,18 +703,20 @@ internal class HubConversationOps(
             if (next == sentWatching || (!watching && sentWatching?.first != pid)) {
                 return@executeOnControl
             }
-            runCatching { client.setAway(away = !hub.foreground, watching = watching) }
+            runCatching {
+                client.setAway(away = conversations?.foreground != true, watching = watching)
+            }
                 .onSuccess { sentWatching = next }
         }
     }
 
-    override fun loadSwarmEarlier(
+    fun loadSwarmEarlier(
         conversation: Conversation,
-        beforeSeq: Int,
-        limit: Int,
-        locateSeq: Int,
-        member: String,
-        onResult: (SwarmEarlierReply?, Throwable?) -> Unit,
+        beforeSeq: Int = 0,
+        limit: Int = 0,
+        locateSeq: Int = 0,
+        member: String = "",
+        onResult: (SwarmEarlierReply?, Throwable?) -> Unit = { _, _ -> },
     ) {
         val params = buildJsonObject {
             if (beforeSeq > 0) put("before_seq", beforeSeq)
@@ -738,7 +748,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun loadEarlier(
+    fun loadEarlier(
         conversation: Conversation,
         rest: Boolean,
         onDone: (Throwable?) -> Unit,
@@ -760,7 +770,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun handOver(conversation: Conversation) {
+    fun handOver(conversation: Conversation) {
         submitConvWrite(conversation) { client ->
             check(isForeground(conversation)) { Strings.coreConvClosed() }
             ensureCurrentOpened(client, conversation)
@@ -768,7 +778,7 @@ internal class HubConversationOps(
         }
     }
 
-    override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? {
+    fun readArtifact(conversation: Conversation, name: String): ArtifactContent? {
         val client = runtime.ensureReadyClient("chat") ?: return null
         val params = buildJsonObject { put("name", name) }.onConv(optionalConvId(conversation))
         val obj = runCatching {
@@ -778,26 +788,26 @@ internal class HubConversationOps(
         return obj?.let(::artifactContentOf)
     }
 
-    override fun syncPhoneConfig() {
+    fun syncPhoneConfig() {
         val client = runtime.binding.running ?: return
         val params = phoneBridge.buildSetConfigParams()
         submitControl { runCatching { client.call("phone.set_config", params) } }
     }
 
-    override fun syncLocalEnv(env: LocalEnvSpec) {
+    fun syncLocalEnv(env: LocalEnvSpec) {
         val client = runtime.binding.running ?: return
         val params = HubConvParams.localEnvParams(env)
         submitControl { runCatching { client.call("local.set_env", params) } }
     }
 
-    override fun clearLocalEnv() {
+    fun clearLocalEnv() {
         val client = runtime.binding.running ?: return
         submitControl { runCatching { client.call("local.clear_env") } }
     }
 
-    override fun detachBackend(backend: String) = detachWhere { it.backend == backend }
+    fun detachBackend(backend: String) = detachWhere { it.backend == backend }
 
-    override fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) = detachWhere {
+    fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) = detachWhere {
         needsDebian(it.backend)
     }
 
@@ -827,13 +837,13 @@ internal class HubConversationOps(
         droppedFutures.forEach { it.complete(Unit) }
     }
 
-    override fun syncSharedFolders(folders: List<SharedFolderSpec>) {
+    fun syncSharedFolders(folders: List<SharedFolderSpec>) {
         val client = runtime.binding.running ?: return
         val params = HubConvParams.sharedFoldersParams(folders)
         submitControl { runCatching { client.call("local.set_shared_folders", params) } }
     }
 
-    override fun syncTimeZone(timeZone: String) {
+    fun syncTimeZone(timeZone: String) {
         val client = runtime.binding.running ?: return
         val params =
             HubWireJson.encodeObject(
@@ -843,12 +853,12 @@ internal class HubConversationOps(
         submitControl { runCatching { client.call("local.set_timezone", params) } }
     }
 
-    override fun close() = runtime.close()
+    fun close() = runtime.close()
 
-    override fun mcpStatus(conversation: Conversation): List<McpServer> =
+    fun mcpStatus(conversation: Conversation): List<McpServer> =
         mcpServersOf(callMcp(conversation, "chat.mcp_status", JsonObject(emptyMap())))
 
-    override fun mcpToggle(
+    fun mcpToggle(
         conversation: Conversation,
         name: String,
         enabled: Boolean,
@@ -864,20 +874,20 @@ internal class HubConversationOps(
             ),
         )
 
-    override fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> =
+    fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> =
         mcpServersOf(
             callMcp(conversation, "chat.mcp_reconnect", buildJsonObject { put("name", name) }),
         )
 
-    override fun mcpLogout(conversation: Conversation, name: String): List<McpServer> =
+    fun mcpLogout(conversation: Conversation, name: String): List<McpServer> =
         mcpServersOf(
             callMcp(conversation, "chat.mcp_logout", buildJsonObject { put("name", name) }),
         )
 
-    override fun mcpLogin(conversation: Conversation, name: String): McpLogin =
+    fun mcpLogin(conversation: Conversation, name: String): McpLogin =
         mcpLoginOf(callMcp(conversation, "chat.mcp_login", buildJsonObject { put("name", name) }))
 
-    override fun mcpLoginCallback(
+    fun mcpLoginCallback(
         conversation: Conversation,
         name: String,
         callbackUrl: String,
@@ -905,23 +915,23 @@ internal class HubConversationOps(
 
     // ---- 增量解码与统一归约投递 ----
 
-    fun decodeDeltaOrResync(delta: HubDelta): HubChatPatch? {
+    internal fun decodeDeltaOrResync(delta: HubDelta): HubChatPatch? {
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return null
         trackServerConvIds(patch)
         return patch
     }
 
-    fun hasChatChanges(patch: HubChatPatch): Boolean =
+    internal fun hasChatChanges(patch: HubChatPatch): Boolean =
         patch.full ||
             patch.conversations.isNotEmpty() ||
             patch.removedConvIds.isNotEmpty() ||
             patch.hasForegroundConvId
 
-    fun refreshExtrasWhenNoChatChanges() {
-        refreshWatchedExtras(hub.current)
+    internal fun refreshExtrasWhenNoChatChanges() {
+        conversations?.current?.let(::refreshWatchedExtras)
     }
 
-    fun applyOnMain(seq: Long, patch: HubChatPatch) {
+    internal fun applyOnMain(seq: Long, patch: HubChatPatch) {
         if (runtime.closed.get()) return
         if (patch.full) {
             resyncPending.set(false)
@@ -936,7 +946,7 @@ internal class HubConversationOps(
         if (patch.removedConvIds.isNotEmpty()) {
             handleRemovedConvIds(patch.removedConvIds)
         }
-        val current = hub.current
+        val current = conversations?.current
         var refreshedCurrent = false
         for (chat in patch.conversations) {
             val target = resolveOrCreateProjectionTarget(chat) ?: continue
@@ -946,7 +956,7 @@ internal class HubConversationOps(
                 refreshedCurrent = true
             }
         }
-        if (!refreshedCurrent) refreshWatchedExtras(current)
+        if (!refreshedCurrent && current != null) refreshWatchedExtras(current)
     }
 
     private fun trackServerConvIds(patch: HubChatPatch) {
@@ -999,24 +1009,28 @@ internal class HubConversationOps(
                 return ProjectionTarget(it, lazyCreated = false)
             }
         if (!shouldLazyCreate(chat)) return null
+        val store = conversations ?: return null
         val created =
             Conversation(
-                hub = hub,
-                cwd = chat.state.cwd.ifEmpty { hub.defaultCwd(chat.backend) },
+                store = store,
+                cwd = chat.state.cwd.ifEmpty { deviceSettings?.defaultCwd(chat.backend).orEmpty() },
                 sessionId = chat.state.session?.takeIf { it.isNotEmpty() },
                 title = chat.state.title,
                 backend = chat.backend,
-                harness = chat.state.harness.ifEmpty { hub.defaultHarness(chat.backend) },
+                harness =
+                    chat.state.harness.ifEmpty {
+                        deviceSettings?.defaultHarness(chat.backend) ?: Harnesses.DEFAULT
+                    },
             )
         registerConvId(convId, created)
-        hub.park(created)
+        store.park(created)
         return ProjectionTarget(created, lazyCreated = true)
     }
 
     private fun shouldLazyCreate(chat: HubChatState): Boolean {
         val fgId = synchronized(mapLock) { hubForegroundConvId }
         if (chat.backend.isEmpty() || chat.convId == fgId) return false
-        if (hub.remoteHost(chat.backend)?.connected == false) return false
+        if (deviceSettings?.remoteHost(chat.backend)?.connected == false) return false
         return chat.opening ||
             chat.state.busy ||
             chat.state.prompts.isNotEmpty() ||
@@ -1040,9 +1054,9 @@ internal class HubConversationOps(
     private fun handleRemovedConvIds(removedIds: List<String>) {
         for (convId in removedIds) {
             val conv = unregisterConvId(convId) ?: continue
-            if (conv !== hub.current) {
+            if (conv !== conversations?.current) {
                 conv.applyHubClosed()
-                hub.unpark(conv)
+                conversations?.unpark(conv)
             }
         }
     }
@@ -1094,7 +1108,7 @@ internal class HubConversationOps(
                 swarmRefreshPending.set(false)
                 if (runtime.closed.get()) return@executeTracked
                 val watched = watchedSwarm ?: return@executeTracked
-                if (watched !== hub.current) return@executeTracked
+                if (watched !== conversations?.current) return@executeTracked
                 fetchSwarmNow(client, watched, watchedSwarmMember)
             }
         if (!queued) swarmRefreshPending.set(false)
@@ -1156,17 +1170,18 @@ internal class HubConversationOps(
             return it
         }
         if (event.backend.isEmpty()) return null
+        val store = conversations ?: return null
         val created =
             Conversation(
-                hub = hub,
-                cwd = hub.defaultCwd(event.backend),
+                store = store,
+                cwd = deviceSettings?.defaultCwd(event.backend).orEmpty(),
                 sessionId = event.sessionId.ifEmpty { null },
                 title = event.title,
                 backend = event.backend,
-                harness = hub.defaultHarness(event.backend),
+                harness = deviceSettings?.defaultHarness(event.backend) ?: Harnesses.DEFAULT,
             )
         if (event.convId.isNotEmpty()) registerConvId(event.convId, created)
-        hub.park(created)
+        store.park(created)
         return created
     }
 
@@ -1223,7 +1238,7 @@ internal class HubConversationOps(
         var replaced: CompletableFuture<Unit>? = null
         val ticket =
             synchronized(mapLock) {
-                if (conversation !== hub.current) {
+                if (conversation !== conversations?.current) {
                     null
                 } else {
                     val future = CompletableFuture<Unit>()
@@ -1275,7 +1290,10 @@ internal class HubConversationOps(
     ): Boolean {
         val ready =
             synchronized(mapLock) {
-                if (conversation !== hub.current || pendingOpenIds[conversation] != ticket.token) {
+                if (
+                    conversation !== conversations?.current ||
+                        pendingOpenIds[conversation] != ticket.token
+                ) {
                     if (pendingOpenIds[conversation] == ticket.token) {
                         pendingOpenIds.remove(conversation)
                     }
@@ -1321,14 +1339,14 @@ internal class HubConversationOps(
                 }
                 val existedOnServer = convId in knownServerConvIds
                 val prev = bindConvLocked(convId, conversation)
-                if (foreground && conversation === hub.current) {
+                if (foreground && conversation === conversations?.current) {
                     hubForegroundConvId = convId
                 }
                 val needsResync = prev != null || existedOnServer
                 if (needsResync) awaitingFullSyncConvs.add(conversation)
                 prev to needsResync
             }
-        replaced?.let { runtime.main.post { hub.unpark(it) } }
+        replaced?.let { runtime.main.post { conversations?.unpark(it) } }
         if (needsResync) requestResync()
         return true
     }
@@ -1344,19 +1362,19 @@ internal class HubConversationOps(
             synchronized(mapLock) {
                 val existedOnServer = convId in knownServerConvIds
                 val prev = bindConvLocked(convId, child)
-                if (hub.current === source) {
+                if (conversations?.current === source) {
                     hubForegroundConvId = convId
                 }
                 val needsResync = prev != null || existedOnServer
                 if (needsResync) awaitingFullSyncConvs.add(child)
                 prev to needsResync
             }
-        replaced?.let { runtime.main.post { hub.unpark(it) } }
+        replaced?.let { runtime.main.post { conversations?.unpark(it) } }
         if (needsResync) requestResync()
     }
 
     private fun detachCurrentForeground(): DetachForegroundResult {
-        val current = hub.current
+        val current = conversations?.current ?: return DetachForegroundResult(false, null)
         var droppedFuture: CompletableFuture<Unit>? = null
         val result =
             synchronized(mapLock) {
@@ -1455,12 +1473,13 @@ internal class HubConversationOps(
         }
     }
 
-    private fun isForeground(conversation: Conversation): Boolean = conversation === hub.current
+    private fun isForeground(conversation: Conversation): Boolean =
+        conversation === conversations?.current
 
     private fun registerConvId(convId: String, conversation: Conversation) {
         if (convId.isEmpty()) return
         val replaced = synchronized(mapLock) { bindConvLocked(convId, conversation) }
-        replaced?.let { runtime.main.post { hub.unpark(it) } }
+        replaced?.let { runtime.main.post { conversations?.unpark(it) } }
     }
 
     private fun bindConvLocked(convId: String, conversation: Conversation): Conversation? {

@@ -4,14 +4,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.HubAccountsPatch
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 
 /**
- * 一台主机（[backend]）上登录着的账号的订阅额度，由 Go 共用中枢 `zeta-hub` 经 [com.dzshzx.zeta.core.hub.AccountsHubBridge]
+ * 一台主机（[backend]）上登录着的账号的订阅额度，由 Go 共用中枢 `zeta-hub` 经 [HubBridge.accounts]
  * 驱动并投射到界面状态，仅保存在内存中，以中枢实时推送为准。显示的字都是中枢写好的（[QuotaView]）。
  */
 class QuotaService(
-    private val hub: ConversationHub,
+    private val bridgeProvider: () -> HubBridge?,
     private val backend: String,
     val harness: String = Harnesses.DEFAULT,
 ) {
@@ -44,22 +45,22 @@ class QuotaService(
 
     /** 订阅那台的额度：界面用到额度时调用，在主线程上。 */
     fun watch() {
-        hub.accountsBridge?.watchQuota(backend, normalizedHarness)
+        bridgeProvider()?.accounts?.watchQuota(backend, normalizedHarness)
     }
 
     /** 界面退到后台：暂停订阅。在主线程上调用。 */
     fun pause() {
-        hub.accountsBridge?.pauseQuota(backend, normalizedHarness)
+        bridgeProvider()?.accounts?.pauseQuota(backend, normalizedHarness)
     }
 
     /** 回到前台：恢复订阅。在主线程上调用。 */
     fun resume() {
-        hub.accountsBridge?.resumeQuota(backend, normalizedHarness)
+        bridgeProvider()?.accounts?.resumeQuota(backend, normalizedHarness)
     }
 
     /** 这台主机删了：断开订阅。在主线程上调用。 */
     fun close() {
-        hub.accountsBridge?.closeQuota(backend, normalizedHarness)
+        bridgeProvider()?.accounts?.closeQuota(backend, normalizedHarness)
     }
 
     /** 将 `zeta-hub` 推来的额度状态补丁投射到主线程状态。 */
@@ -76,13 +77,13 @@ class QuotaService(
     /** 设置页、用量弹窗打开时（[force] 为 false：数够新就不问），或者点了刷新。在主线程上调用。 */
     fun refresh(force: Boolean = false) {
         if (relay != null) return
-        hub.accountsBridge?.refreshQuota(backend, normalizedHarness, force)
+        bridgeProvider()?.accounts?.refreshQuota(backend, normalizedHarness, force)
     }
 
     /** 不问 Claude Code，只向中枢重读一遍写好的额度：相对现在的话（几分钟后重置、几分钟前更新）跟上时间。在主线程上调用。 */
     fun reread() {
         if (relay != null) return
-        hub.accountsBridge?.rereadQuota()
+        bridgeProvider()?.accounts?.rereadQuota()
     }
 
     /** 换了账号：上一个账号的数不再算数。 */

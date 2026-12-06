@@ -10,10 +10,10 @@ import android.service.quicksettings.TileService
 import android.util.Log
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Attachments
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.fromBitmap
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.showToast
@@ -44,8 +44,8 @@ object ScreenCapture {
         val app = context.applicationContext as Application
         thread(name = "zeta-capture", isDaemon = true) {
             try {
-                val hub = ConversationHub.get(app)
-                val display = hub.settings.phoneDisplay
+                val runtime = ZetaRuntime.get(app)
+                val display = runtime.settings.phoneDisplay
                 val shot = capture(display)
                 val attachment = shot?.let(Attachments::fromBitmap)
                 Log.i(
@@ -58,7 +58,9 @@ object ScreenCapture {
                 }
                 // 先挂上，再打开界面：主线程上这一条排在界面启动之前
                 main.post {
-                    hub.offerIntake(Intake(IntakeSource.Screenshot, images = listOf(attachment)))
+                    runtime.conversations.offerIntake(
+                        Intake(IntakeSource.Screenshot, images = listOf(attachment)),
+                    )
                 }
                 open(display)
             } finally {

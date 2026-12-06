@@ -10,9 +10,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestratorDraft
 import com.dzshzx.zeta.core.claude.AgySandboxProxyDraft
@@ -22,6 +22,8 @@ import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.saveAgySettings
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -146,7 +148,9 @@ internal fun agySettingsDirty(baseline: AgySettings?, draft: AgySettingsDraft?):
 }
 
 @Composable
-internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
+internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
     val state = rememberConfigState<AgySettings>()
     val working = state.working
     val loaded = state.value
@@ -155,7 +159,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     var draft by
         rememberSaveable(backend, stateSaver = AgySettingsDraftSaver) { mutableStateOf(null) }
 
-    val orchestratorModels = hub.modelChoices(backend, Harnesses.AGY).orchestratorModels
+    val orchestratorModels = deviceSettings.modelChoices(backend, Harnesses.AGY).orchestratorModels
     val dirty = remember(baseline, draft) { agySettingsDirty(baseline, draft) }
 
     LaunchedEffect(loaded) {
@@ -166,10 +170,13 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     }
 
     fun load() {
-        if (hub.usable(backend)) hub.ensureModelChoices(backend, Harnesses.AGY)
-        state.load(Strings.setupAgySettingsLoadFailed()) { hub.readAgySettings(backend) }
+        if (deviceSettings.usable(backend))
+            deviceSettings.ensureModelChoices(backend, Harnesses.AGY)
+        state.load(Strings.setupAgySettingsLoadFailed()) {
+            (bridge ?: throw ServeError(Strings.coreNotConnected())).readAgySettings(backend)
+        }
     }
-    LaunchedEffect(backend) { load() }
+    LaunchedEffect(backend, bridge) { load() }
 
     fun save() {
         val base = baseline ?: return
@@ -183,7 +190,10 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
                 draft = AgySettingsDraft.from(saved)
             },
         ) {
-            hub.saveAgySettings(backend, saveDraft)
+            (bridge ?: throw ServeError(Strings.coreNotConnected())).saveAgySettings(
+                backend,
+                saveDraft,
+            )
         }
     }
 

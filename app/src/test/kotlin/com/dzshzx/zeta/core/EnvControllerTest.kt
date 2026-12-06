@@ -2,12 +2,17 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.HubException
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
+import kotlinx.serialization.json.Json
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -27,10 +32,33 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class EnvControllerTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val runtimes = mutableListOf<ZetaRuntime>()
+
+    @After
+    fun tearDown() {
+        runtimes.forEach { it.host.shutdown() }
+        runtimes.clear()
+    }
+
+    private fun newRuntime(
+        transport: InMemoryHubTransport = InMemoryHubTransport(),
+    ): ZetaRuntime {
+        Settings.of(app).env = Fixtures.env
+        return testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+            .also {
+                it.platform.environment.setup = SetupState.Ready
+                runtimes += it
+            }
+    }
 
     @Test
     fun checkSetupWithoutRoot() {
-        val environment = Fixtures.readyHub(app).environment
+        val environment = newRuntime().platform.environment
         environment.checkSetup()
         assertEquals(SetupState.Checking, environment.setup)
         awaitMain { environment.setup != SetupState.Checking }
@@ -40,9 +68,9 @@ class EnvControllerTest {
     /** 换环境：丢掉存下来的环境和查过的状态，原来的对话、会话列表都不要了，再重新检查。 */
     @Test
     fun redetectDropsTheOldEnvironment() {
-        val hub = Fixtures.readyHub(app)
-        val environment = hub.environment
-        val before = hub.current
+        val rt = newRuntime()
+        val environment = rt.platform.environment
+        val before = rt.conversations.current
         environment.ssh =
             SshStatus(
                 installed = true,
@@ -53,24 +81,24 @@ class EnvControllerTest {
                 keys = 0,
                 passwordLogin = false,
             )
-        hub.sessionList.sessions =
+        rt.sessionList.sessions =
             listOf(SessionSummary("s1", "/f", "/workspace/claude", "旧会话", "", 0))
         Harnesses.ALL.forEach {
             environment.setAccount(it, AccountStatus(true, "old@example.invalid", null))
         }
-        val oldAccounts = Harnesses.ALL.map { hub.accounts(Backends.LOCAL, it) }
+        val oldAccounts = Harnesses.ALL.map { rt.accounts.accounts(Backends.LOCAL, it) }
         environment.redetect("/data/local/other/rootfs")
         assertEquals("/data/local/other/rootfs", environment.rootfsHint)
-        assertNull(hub.settings.env)
+        assertNull(rt.settings.env)
         // 各工具查过的登录状态和旧环境的账号清单都不要了
         Harnesses.ALL.forEach { assertNull(environment.account(it)) }
         Harnesses.ALL.zip(oldAccounts).forEach { (h, old) ->
-            assertNotSame(old, hub.accounts(Backends.LOCAL, h))
+            assertNotSame(old, rt.accounts.accounts(Backends.LOCAL, h))
         }
         assertNull(environment.ssh)
-        assertEquals(emptyList<SessionSummary>(), hub.sessionList.sessions)
-        assertNotSame(before, hub.current)
-        assertEquals("/workspace", hub.current.cwd)
+        assertEquals(emptyList<SessionSummary>(), rt.sessionList.sessions)
+        assertNotSame(before, rt.conversations.current)
+        assertEquals("/workspace", rt.conversations.current.cwd)
         awaitMain { environment.setup != SetupState.Checking }
         assertEquals(SetupState.NoRoot, environment.setup)
     }
@@ -78,20 +106,20 @@ class EnvControllerTest {
     /** 改默认工作目录：更新本端投影，还没开始的新对话跟着换过去；已经开始的不动。 */
     @Test
     fun defaultCwdRenewsTheBlankConversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.environment.setDefaultCwd("/workspace/other")
-        assertEquals("/workspace/other", hub.defaultCwd(Backends.LOCAL))
-        assertEquals("/workspace/other", hub.current.cwd)
-        hub.current.coreItems(listOf(UserItem("u1", "你好")))
-        val started = hub.current
-        hub.environment.setDefaultCwd("/workspace/claude")
-        assertSame(started, hub.current)
+        val rt = newRuntime()
+        rt.platform.environment.setDefaultCwd("/workspace/other")
+        assertEquals("/workspace/other", rt.deviceSettings.defaultCwd(Backends.LOCAL))
+        assertEquals("/workspace/other", rt.conversations.current.cwd)
+        rt.conversations.current.coreItems(listOf(UserItem("u1", "你好")))
+        val started = rt.conversations.current
+        rt.platform.environment.setDefaultCwd("/workspace/claude")
+        assertSame(started, rt.conversations.current)
     }
 
     /** 维护卡片：做完的可以关掉，还在做的关不掉。 */
     @Test
     fun onlyFinishedMaintenanceIsDismissed() {
-        val environment = Fixtures.readyHub(app).environment
+        val environment = newRuntime().platform.environment
         environment.maintenance = EnvController.Maintenance("修复环境", running = true, detail = "")
         assertTrue(environment.working)
         environment.dismissMaintenance()
@@ -140,7 +168,7 @@ class EnvControllerTest {
 
     private data class CliUpdateRun(
         val card: EnvController.Maintenance,
-        val core: FakeCore,
+        val transport: InMemoryHubTransport,
         val modelsRefreshed: CountDownLatch,
     )
 
@@ -149,25 +177,23 @@ class EnvControllerTest {
         title: String,
         onUpdate: () -> String?,
     ): CliUpdateRun {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val modelsRefreshed = CountDownLatch(1)
         val updateMethod = "system.${harness}_update"
-        core.respond = { call ->
-            when (call.method) {
-                updateMethod -> onUpdate()
-                "claudecfg.models" -> {
-                    if (call.str("backend") == Backends.LOCAL && call.str("harness") == harness) {
+        val transport =
+            InMemoryHubTransport()
+                .onCore(updateMethod) { onUpdate()?.let(Json::parseToJsonElement) }
+                .onCall("claudecfg.models") { params ->
+                    if (
+                        params.str("backend") == Backends.LOCAL && params.str("harness") == harness
+                    ) {
                         modelsRefreshed.countDown()
                     }
-                    """{"source":"harness","models":[]}"""
+                    Json.parseToJsonElement("""{"source":"harness","models":[]}""")
                 }
-                else -> core.defaultReply(call)
-            }
-        }
-        hub.environment.updateCli(harness, title)
-        awaitMain { hub.environment.maintenance?.running == false }
-        return CliUpdateRun(hub.environment.maintenance!!, core, modelsRefreshed)
+        val rt = newRuntime(transport)
+        rt.platform.environment.updateCli(harness, title)
+        awaitMain { rt.platform.environment.maintenance?.running == false }
+        return CliUpdateRun(rt.platform.environment.maintenance!!, transport, modelsRefreshed)
     }
 
     /** 本机更新 Antigravity CLI：走核心 system.agy_update，成功后刷新模型清单并把新旧版本写进维护卡片。 */
@@ -180,7 +206,7 @@ class EnvControllerTest {
         assertTrue(run.card.ok)
         assertEquals("已从 1.5.21 更新到 1.5.22", run.card.detail)
         assertTrue(run.modelsRefreshed.await(5, TimeUnit.SECONDS))
-        assertTrue(run.core.calls.any { it.method == "system.agy_update" })
+        assertTrue(run.transport.coreCalls("system.agy_update").isNotEmpty())
     }
 
     /** 本机更新 Claude Code：走核心 system.claude_update，版本未变时提示已是最新版并刷新模型清单。 */
@@ -193,7 +219,7 @@ class EnvControllerTest {
         assertTrue(run.card.ok)
         assertEquals("已是最新", run.card.detail)
         assertTrue(run.modelsRefreshed.await(5, TimeUnit.SECONDS))
-        assertTrue(run.core.calls.any { it.method == "system.claude_update" })
+        assertTrue(run.transport.coreCalls("system.claude_update").isNotEmpty())
     }
 
     /** 核心更新失败或核心离线：维护卡片标记失败并显示原因，不刷新模型清单。 */
@@ -205,14 +231,14 @@ class EnvControllerTest {
             }
         assertFalse(failed.card.ok)
         assertEquals("network timeout", failed.card.detail)
-        assertFalse(failed.core.calls.any { it.method == "claudecfg.models" })
+        assertTrue(failed.transport.calls("claudecfg.models").isEmpty())
 
         val offline =
             runLocalCliUpdate(Harnesses.CLAUDE, Strings.coreMaintainUpdateClaude()) {
-                throw ServeError("本机离线")
+                throw HubException("本机离线")
             }
         assertFalse(offline.card.ok)
         assertEquals("本机离线", offline.card.detail)
-        assertFalse(offline.core.calls.any { it.method == "claudecfg.models" })
+        assertTrue(offline.transport.calls("claudecfg.models").isEmpty())
     }
 }

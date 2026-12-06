@@ -13,13 +13,13 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 一轮结束后屏幕底部的结果卡片：两张图（回答长到要滚动、出错），以及英文界面的样子。卡片怎么收起、hub 那边弹不弹见
+ * 一轮结束后屏幕底部的结果卡片：两张图（回答长到要滚动、出错），以及英文界面的样子。卡片怎么收起、平台侧弹不弹见
  * [com.dzshzx.zeta.ui.overlay.ResultCardTest]。窗口本身（叠在别的应用上、返回键、焦点）要上真机看。
  */
 class ResultCardShots : ShotTest() {
     @Test
     fun answer() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("result-card") { OnScreen("整理相册截图", LongAnswer, failed = false) }
     }
 
@@ -27,13 +27,13 @@ class ResultCardShots : ShotTest() {
     @Test
     fun answerEnglish() {
         UiLanguage.current = UiLanguage.ENGLISH
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("result-card-en") { OnScreen("Tidy up screenshots", LongAnswer, failed = false) }
     }
 
     @Test
     fun error() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         shoot("result-card-error") {
             OnScreen(
                 "打开计算器",

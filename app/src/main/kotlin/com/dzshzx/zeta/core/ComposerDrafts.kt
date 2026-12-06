@@ -5,7 +5,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.TextRange
-import com.dzshzx.zeta.core.hub.ComposerHubBridge
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubComposerOps
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -115,15 +116,15 @@ class ComposerDrafts {
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
     /** Go 共用中枢桥接；草稿持久化、图片读取与远端文件校验统一走 `zeta-hub`。 */
-    @Volatile private var hubBridge: ComposerHubBridge? = null
+    @Volatile private var hubBridge: HubBridge? = null
 
-    internal val bridge: ComposerHubBridge?
+    internal val bridge: HubBridge?
         get() = hubBridge
 
     /** 挂载 Go 共用中枢草稿桥接，并在主线程同步初始草稿簿。 */
-    fun attachHubBridge(bridge: ComposerHubBridge) {
+    fun attachHubBridge(bridge: HubBridge) {
         hubBridge = bridge
-        bridge.syncDrafts()
+        bridge.composer.syncDrafts()
     }
 
     /** 卸载 Go 共用中枢草稿桥接。 */
@@ -235,13 +236,13 @@ class ComposerDrafts {
                 unsaved[owner.key] = draft
                 unsyncedKeys += NEW
                 writtenKeys += NEW
-                hubBridge?.saveDraft(NEW, null, emptyMap())
+                hubBridge?.composer?.saveDraft(NEW, null, emptyMap())
                 return
             }
             live[id] = draft
             liveBackends[id] = owner.backend
             writtenKeys += NEW
-            hubBridge?.rekeyDraft(NEW, id)
+            hubBridge?.composer?.rekeyDraft(NEW, id)
             return store(id, draft, force = true)
         }
         val key = live.entries.firstOrNull { it.value === draft }?.key ?: return
@@ -266,7 +267,7 @@ class ComposerDrafts {
         live[to] = draft
         liveBackends[to] = conversation.backend
         writtenKeys += if (wasFresh) NEW else from
-        hubBridge?.rekeyDraft(if (wasFresh) NEW else from, to)
+        hubBridge?.composer?.rekeyDraft(if (wasFresh) NEW else from, to)
         store(to, draft, force = true)
     }
 
@@ -282,7 +283,7 @@ class ComposerDrafts {
     /** 显式清掉指定会话的草稿并通知中枢。 */
     fun forget(sessionIds: Collection<String>) {
         forgetLocally(sessionIds)
-        if (sessionIds.isNotEmpty()) hubBridge?.forgetDrafts(sessionIds)
+        if (sessionIds.isNotEmpty()) hubBridge?.composer?.forgetDrafts(sessionIds)
     }
 
     private fun drop(key: String): Boolean {
@@ -299,7 +300,7 @@ class ComposerDrafts {
             if (!drop(key) && !force && !retry) return
             unsyncedKeys += key
             writtenKeys += key
-            hubBridge?.saveDraft(key, null, emptyMap())
+            hubBridge?.composer?.saveDraft(key, null, emptyMap())
             return
         }
         if (!force && key !in unsyncedKeys && record.sameContent(records[key])) return
@@ -307,7 +308,7 @@ class ComposerDrafts {
         unsyncedKeys += key
         writtenKeys += key
         val images = draft.attachments.associate { it.id to it.base64 }
-        hubBridge?.saveDraft(key, record, images)
+        hubBridge?.composer?.saveDraft(key, record, images)
     }
 
     /** 存盘的草稿重新做成输入栏用的那份。文字和路径马上就有；图片经中枢读取、复制进 Linux 的文件经中枢核对还在不在，之后再补上或去掉。 */
@@ -341,7 +342,7 @@ class ComposerDrafts {
                 .also { it.path = file.entry }
         val copied = record.files.map { it.entry }.filterNot(AttachedPaths::isReference)
         if (record.images.isEmpty() && copied.isEmpty()) return
-        val bridge = hubBridge ?: return
+        val composer = hubBridge?.composer ?: return
         scope.launch {
             val (images, missing) =
                 coroutineScope {
@@ -349,12 +350,14 @@ class ComposerDrafts {
                         async(disk) {
                             record.images.mapNotNull { image ->
                                 val clean = imageName(image.id) ?: return@mapNotNull null
-                                val bytes = bridge.readDraftImage(clean)
+                                val bytes = composer.readDraftImage(clean)
                                 bytes?.let { Attachments.restore(image.id, image.mediaType, it) }
                             }
                         }
                     val missingDeferred =
-                        async(Dispatchers.IO) { findMissingUploadedFiles(bridge, backend, copied) }
+                        async(Dispatchers.IO) {
+                            findMissingUploadedFiles(composer, backend, copied)
+                        }
                     imagesDeferred.await() to missingDeferred.await()
                 }
             draft.attachments.addAll(
@@ -368,12 +371,12 @@ class ComposerDrafts {
     }
 
     private fun findMissingUploadedFiles(
-        bridge: ComposerHubBridge,
+        composer: HubComposerOps,
         backend: String,
         copied: List<String>,
     ): Set<String> {
         if (copied.isEmpty()) return emptySet()
-        val kinds = bridge.checkPaths(backend, copied.map(AttachedPaths::path))
+        val kinds = composer.checkPaths(backend, copied.map(AttachedPaths::path))
         // 查不成（进不了环境、连不上）时当作都还在
         return copied.zip(kinds).filter { it.second == PathKind.Missing }.map { it.first }.toSet()
     }

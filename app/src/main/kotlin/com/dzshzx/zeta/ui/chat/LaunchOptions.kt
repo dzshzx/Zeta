@@ -14,9 +14,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -45,12 +45,12 @@ internal fun Conversation.hasLaunchOptions(): Boolean =
 /** 新对话启动项弹窗：封装当前对话的读写，由聊天页顶栏「更多」菜单打开。 */
 @Composable
 internal fun ConversationLaunchDialog(
-    hub: ConversationHub,
     conversation: Conversation,
     open: Boolean,
     available: Boolean,
     onDismiss: () -> Unit,
 ) {
+    val accounts = LocalAccounts.current
     val desc = Harnesses.desc(conversation.harness)
     val sandboxable = desc.caps.sandbox
     val visible = open && available && conversation.canSwitchHarness
@@ -63,7 +63,8 @@ internal fun ConversationLaunchDialog(
         availableAgents =
             withContext(Dispatchers.IO) {
                 runCatching {
-                        hub.accounts(conversation.backend, conversation.harness)
+                        accounts
+                            .accounts(conversation.backend, conversation.harness)
                             .config
                             .agents()
                             .map { it.name.trim() }

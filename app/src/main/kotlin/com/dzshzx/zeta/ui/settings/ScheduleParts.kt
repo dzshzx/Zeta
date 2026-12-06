@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.schedule.RunOutcome
@@ -17,7 +16,11 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalPageLeaving
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -65,7 +68,6 @@ internal data class RunParams(
  */
 @Composable
 internal fun UnattendedRunGroup(
-    hub: ConversationHub,
     backend: String,
     params: RunParams,
     footer: String,
@@ -81,7 +83,7 @@ internal fun UnattendedRunGroup(
         },
     extraItems: PreferenceGroupScope.() -> Unit = {},
 ) {
-    val defaultCwd = hub.defaultCwd(backend)
+    val defaultCwd = LocalDeviceSettings.current.defaultCwd(backend)
     PreferenceGroup(
         title = Strings.settingsScheduleRunGroup(),
         footer = footer,
@@ -91,7 +93,7 @@ internal fun UnattendedRunGroup(
         }
         item(key = "cwd") { cwdRow(params.cwd, defaultCwd, onPickCwd) }
         item(key = "model") {
-            ModelPreference(hub, backend, params.model, params.harness) { model ->
+            ModelPreference(backend, params.model, params.harness) { model ->
                 onChange(params.copy(model = model))
             }
         }
@@ -143,16 +145,16 @@ internal fun runNowSummary(running: Boolean, onlyOnChange: Boolean, runMessage: 
 /** 缺一项权限时列表顶上的提示块，点了去授予：有 root 先试 root，不行再打开系统设置。处理期间摘要换成「正在授予」且不能再点。 拿没拿到由调用方重新读取后决定还显不显示。 */
 @Composable
 internal fun PermissionFixNotice(
-    hub: ConversationHub,
     id: PermissionId,
     title: String,
     reason: String,
     tone: StatusTone,
 ) {
     val context = LocalContext.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     var fixing by remember { mutableStateOf(false) }
-    val root = hub.environment.setup != SetupState.NoRoot
+    val root = platform.environment.setup != SetupState.NoRoot
     val summary =
         when {
             fixing -> Strings.commonGranting()
@@ -248,13 +250,13 @@ internal fun SkipsRow(skips: Int, lastSkip: Long?, reason: String, now: Instant,
 /** 「提醒」一组：只在有变化时提醒的开关；开着而手机工具关着时提醒它用不上。 */
 @Composable
 internal fun OnlyOnChangeGroup(
-    hub: ConversationHub,
     checked: Boolean,
     onChange: (Boolean) -> Unit,
 ) {
+    val settings = LocalSettings.current
     val summary =
         when {
-            checked && !hub.settings.phoneTools -> Strings.settingsScheduleOnlyOnChangeNoTools()
+            checked && !settings.phoneTools -> Strings.settingsScheduleOnlyOnChangeNoTools()
             checked -> Strings.settingsScheduleOnlyOnChangeOn()
             else -> Strings.settingsScheduleOnlyOnChangeOff()
         }
@@ -276,12 +278,12 @@ internal fun OnlyOnChangeGroup(
 /** 上一次运行：结果、时间（手动运行的加标记）；没有对话或结果是「没有变化」时再接上那次的说明。有对话时点了打开它。 */
 @Composable
 internal fun LastRunRow(
-    hub: ConversationHub,
     run: TaskRun,
     now: Instant,
     zone: ZoneId,
     onOpenConversation: () -> Unit,
 ) {
+    val conversations = LocalConversations.current
     val title = Strings.settingsScheduleLastRun(outcomeWord(run.outcome))
     val summary = lastRunSummary(run, now, zone)
     val session = run.sessionId
@@ -292,7 +294,7 @@ internal fun LastRunRow(
             title = title,
             summary = summary,
             onClick = {
-                hub.openConversation(session)
+                conversations.openConversation(session)
                 onOpenConversation()
             },
         )

@@ -17,44 +17,6 @@ import kotlinx.serialization.json.JsonObject
 /** 指向某台设备上一个会话的轻量引用（供 `hub/mobile` 的批量会话操作 RPC 使用）。 */
 data class SessionRef(val backend: String, val id: String)
 
-/** 会话列表与 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于生产环境接真进程、单测按需替换。 */
-interface SessionHubBridge {
-    fun refresh()
-
-    /** 界面在不在眼前（中枢 `away`）：不在眼前时中枢断开会话列表订阅、关掉闲着的对话连接，回来时重新订阅。 */
-    fun setAway(away: Boolean)
-
-    fun listOnly(backend: String)
-
-    fun listAll()
-
-    fun setSort(sort: SessionSort)
-
-    fun setSortSync(sort: SessionSort): Boolean
-
-    fun move(session: SessionRef, target: SessionRef, below: Boolean)
-
-    fun togglePin(backend: String, id: String)
-
-    fun listPins(): Set<String>?
-
-    fun importPins(pins: Collection<String>): Boolean
-
-    fun rename(backend: String, id: String, title: String)
-
-    fun archive(sessions: List<SessionRef>, archived: Boolean)
-
-    fun delete(sessions: List<SessionRef>)
-
-    fun end(sessions: List<SessionRef>)
-
-    fun search(query: String)
-
-    fun clearSearch()
-
-    fun close()
-}
-
 /** 从 `zeta-hub` 的 `state.delta` 解码出的会话列表投影补丁。 */
 internal data class HubSessionPatch(
     val full: Boolean,

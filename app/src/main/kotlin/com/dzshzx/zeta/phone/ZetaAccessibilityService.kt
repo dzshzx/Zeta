@@ -20,12 +20,11 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SwipedAway
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.overlay.EdgeGlowHost
 import com.dzshzx.zeta.ui.overlay.GestureIndicator
 import com.dzshzx.zeta.ui.overlay.OverlayDisplays
@@ -58,10 +57,10 @@ class ZetaAccessibilityService : AccessibilityService() {
         ScreenLock.attach(this)
         // 悬浮层要用 hub。用户刚把 Zeta 从最近任务划掉、系统为了这个服务把进程拉起来时不为它们去建 hub
         // （建了就会连远程主机、接着发通知），等 hub 因为别的事建出来再挂，见 SwipedAway
-        if (ProcessHub.current == null && SwipedAway.lastExit(this)) {
+        if (ZetaRuntime.ifCreated() == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
-            ConversationHub.whenHubCreated(attachWhenHubCreated)
+            ZetaRuntime.whenCreated(attachWhenRuntimeCreated)
         } else {
             attachOverlays()
         }
@@ -655,8 +654,10 @@ class ZetaAccessibilityService : AccessibilityService() {
         var instance: ZetaAccessibilityService? = null
             private set
 
-        /** hub 建出来后给那时连着的服务挂悬浮层。不拿着某一个服务实例：服务断开重连后登记的还是这同一个。 */
-        private val attachWhenHubCreated: () -> Unit = { instance?.attachOverlays() }
+        /** 运行时建出来后给那时连着的服务挂悬浮层。不拿着某一个服务实例：服务断开重连后登记的还是这同一个。 */
+        private val attachWhenRuntimeCreated: (ZetaRuntime) -> Unit = {
+            instance?.attachOverlays()
+        }
 
         /** 手势路径向外放宽多少再和胶囊比（照 Eta 胶囊触摸范围的余量，略放大）。 */
         private const val CLEARANCE_MARGIN_DP = 12f

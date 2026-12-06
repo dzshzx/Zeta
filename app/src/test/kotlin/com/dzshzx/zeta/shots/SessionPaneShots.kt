@@ -12,20 +12,28 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
+import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.SessionSummary
-import com.dzshzx.zeta.core.hub.FakeComposerBridge
-import com.dzshzx.zeta.core.hub.FakeDraftStore
-import com.dzshzx.zeta.core.hub.FakeSessionBridge
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.DraftsReplyWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.OptionalField
+import com.dzshzx.zeta.core.hub.wire.SessionWire
+import com.dzshzx.zeta.core.hub.wire.SideWire
+import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.pane.SessionPane
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Test
 
 /** 侧栏（会话列表）：分组列表（含草稿标记）、长按菜单、多选、删除确认、重命名、搜索。侧栏放在聊天页的推移容器里，展开着。 */
@@ -91,39 +99,102 @@ class SessionPaneShots : ShotTest() {
             ),
         )
 
-    /** s4、s6 有没发出的草稿（一份是文字，一份只有图片）；正看着的 s2 也有，但不标。 */
-    private fun hub(): ConversationHub {
-        val store =
-            FakeDraftStore(
+    private val draftRecords =
+        listOf(
+            DraftRecord(
+                "s4",
+                "先看 df -h 的输出，再决定删哪些日志",
+                0,
+                0,
+                emptyList(),
+                emptyList(),
+                at = 3,
+            ),
+            DraftRecord(
+                "s6",
+                "",
+                0,
+                0,
                 listOf(
-                    DraftRecord(
-                        "s4",
-                        "先看 df -h 的输出，再决定删哪些日志",
-                        0,
-                        0,
-                        emptyList(),
-                        emptyList(),
-                        at = 3,
+                    DraftImage("i1", "image/jpeg", 1),
+                    DraftImage("i2", "image/jpeg", 1),
+                ),
+                emptyList(),
+                at = 2,
+            ),
+            DraftRecord("s2", "正看着的对话不标", 0, 0, emptyList(), emptyList(), at = 1),
+        )
+
+    private val draftPreviews =
+        mapOf(
+            "s4" to "先看 df -h 的输出，再决定删哪些日志",
+            "s6" to "2 张图片",
+            "s2" to "正看着的对话不标",
+        )
+
+    private fun SessionSummary.toWire() =
+        SessionWire(
+            backend = backend,
+            id = id,
+            harness = harness,
+            title = title,
+            place = cwd,
+            updated = updated,
+            pinned = id == "s4",
+            external = external,
+            ended = !live,
+            archived = archived,
+            file = file,
+            cwd = cwd,
+            preview = preview,
+            today = today,
+            sessionLink = sessionLink,
+        )
+
+    /** s4、s6 有没发出的草稿（一份是文字，一份只有图片）；正看着的 s2 也有，但不标。 */
+    private fun runtime(sort: SessionSort = SessionSort.Replied): ZetaRuntime {
+        val wireSessions = sessions.map { it.toWire() }
+        val transport =
+            InMemoryHubTransport()
+                .setSnapshot(
+                    StateWire(
+                        seq = 1L,
+                        sessions = wireSessions,
+                        side = SideWire(sort = sort.key),
                     ),
-                    DraftRecord(
-                        "s6",
-                        "",
-                        0,
-                        0,
-                        listOf(
-                            DraftImage("i1", "image/jpeg", 1),
-                            DraftImage("i2", "image/jpeg", 1),
+                )
+                .onCall("drafts.list") {
+                    HubWireJson.encodeObject(
+                        DraftsReplyWire.serializer(),
+                        DraftsReplyWire(previews = draftPreviews),
+                    )
+                }
+        transport.onCall("search") { params ->
+            val q = (params["query"] as? JsonPrimitive)?.content.orEmpty().lowercase()
+            val matched =
+                sessions
+                    .filter {
+                        it.title.lowercase().contains(q) ||
+                            it.preview.lowercase().contains(q) ||
+                            it.cwd.lowercase().contains(q)
+                    }
+                    .map { it.toWire() }
+            transport.pushDelta(
+                StateDeltaWire(
+                    seq = transport.nextSeq(),
+                    sessions = OptionalField.Present(matched),
+                    side =
+                        OptionalField.Present(
+                            SideWire(sort = sort.key, searching = true, search = "done"),
                         ),
-                        emptyList(),
-                        at = 2,
-                    ),
-                    DraftRecord("s2", "正看着的对话不标", 0, 0, emptyList(), emptyList(), at = 1),
                 ),
             )
-        return Fixtures.readyHub(app).also {
-            it.attachComposerBridge(FakeComposerBridge(it.drafts, store))
-            it.sessionList.attachHubBridge(FakeSessionBridge(it.sessionList) { sessions })
+            InMemoryHubTransport.OK_REPLY
+        }
+        return Fixtures.readyRuntime(app, transport = transport).also {
+            it.drafts.applyHubDrafts(draftRecords, draftPreviews)
             it.sessionList.replacePinnedKeys(setOf("s4"))
+            if (sort != SessionSort.Replied) it.sessionList.setSort(sort)
         }
     }
 
@@ -138,7 +209,10 @@ class SessionPaneShots : ShotTest() {
         )
 
     @Composable
-    private fun Pane() = PaneShot(sessions, currentSessionId = "s2", statusOf = statuses::get)
+    private fun Pane(runtime: ZetaRuntime) =
+        ProvideAppModules(runtime) {
+            PaneShot(sessions, currentSessionId = "s2", statusOf = statuses::get)
+        }
 
     private fun AndroidComposeTestRule<*, *>.longPress(text: String) {
         onNodeWithText(text).performTouchInput { longClick() }
@@ -147,20 +221,20 @@ class SessionPaneShots : ShotTest() {
 
     @Test
     fun list() {
-        val hub = hub()
-        shoot("pane") { Pane() }
+        val runtime = runtime()
+        shoot("pane") { Pane(runtime) }
     }
 
     @Test
     fun menu() {
-        val hub = hub()
-        shoot("pane-menu", prepare = { longPress("整理下载目录") }) { Pane() }
+        val runtime = runtime()
+        shoot("pane-menu", prepare = { longPress("整理下载目录") }) { Pane(runtime) }
     }
 
     /** 长按菜单展开「更多」二级菜单：重命名、复制链接、导出、分享与分隔线下的删除。 */
     @Test
     fun menuMore() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-menu-more",
             prepare = {
@@ -168,38 +242,37 @@ class SessionPaneShots : ShotTest() {
                 tap(Strings.componentsMore())
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     /** 第一组标题右边的排序按钮点开：三种排法，当前的「最新回答」打勾。 */
     @Test
     fun sort() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-sort",
             prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarSort())) },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     /** 手动排序下的原地调序态：顶栏、底栏与行尾状态保持原样，分组标题右侧调序图标原地变为对勾。 */
     @Test
     fun reorder() {
-        val hub = hub()
-        hub.sessionList.setSort(com.dzshzx.zeta.core.SessionSort.Manual)
+        val runtime = runtime(SessionSort.Manual)
         shoot(
             "pane-reorder",
             prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarReorder())) },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     @Test
     fun select() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-select",
             prepare = {
@@ -208,14 +281,14 @@ class SessionPaneShots : ShotTest() {
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     /** 长按一个还在运行的对话点「结束」：先弹确认框（闲着的也问）。 */
     @Test
     fun end() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-end",
             prepare = {
@@ -223,14 +296,14 @@ class SessionPaneShots : ShotTest() {
                 tap(Strings.sidebarEnd())
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     /** 多选后点底部的「结束」：已经结束的不算，确认框说其中有还在进行的。 */
     @Test
     fun endMany() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-end-many",
             prepare = {
@@ -240,13 +313,13 @@ class SessionPaneShots : ShotTest() {
                 onNodeWithText(Strings.sidebarEnd()).performClick()
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     @Test
     fun delete() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-delete",
             prepare = {
@@ -255,13 +328,13 @@ class SessionPaneShots : ShotTest() {
                 tap(Strings.sidebarDelete())
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     @Test
     fun rename() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "pane-rename",
             prepare = {
@@ -270,15 +343,15 @@ class SessionPaneShots : ShotTest() {
                 onNodeWithText(Strings.sidebarRename()).performClick()
             },
         ) {
-            Pane()
+            Pane(runtime)
         }
     }
 
     @Test
     fun search() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("pane-search", prepare = { onNode(hasSetTextAction()).performTextInput("对话") }) {
-            Pane()
+            Pane(runtime)
         }
     }
 }

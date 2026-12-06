@@ -7,14 +7,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.cliActionNote
 import com.dzshzx.zeta.core.cliVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.installCli
 import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -28,19 +30,27 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
  * system.claude*、system.agy*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
  */
 @Composable
-internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String, ready: Boolean) {
+internal fun CliUpdateRow(
+    backend: String,
+    harness: String,
+    ready: Boolean,
+    unusableReason: String? = null,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
     val title = Harnesses.cliName(harness)
     val key = "$backend:$harness"
-    val loadVersion = { hub.cliVersion(backend, harness) }
-    val runInstall = { hub.installCli(backend, harness) }
-    val runUpdate = { hub.updateCli(backend, harness) }
-    val onChanged = { hub.refreshModelChoices(backend, harness) }
+    val activeBridge = { requireCliBridge(bridge) }
+    val loadVersion = { activeBridge().cliVersion(backend, harness) }
+    val runInstall = { activeBridge().installCli(backend, harness) }
+    val runUpdate = { activeBridge().updateCli(backend, harness) }
+    val onChanged = { deviceSettings.refreshModelChoices(backend, harness) }
     var version by remember(key) { mutableStateOf<String?>(null) }
     var loaded by remember(key) { mutableStateOf(false) }
     var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
     var note by remember(key) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(key, ready) {
+    LaunchedEffect(key, ready, bridge) {
         if (ready) {
             scope.runConfig(loadVersion) { result ->
                 result
@@ -52,10 +62,10 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
     }
     val notInstalled = loaded && version == null
     val usable = ready && loaded && busyAction == null
+    val reason = resolveCliUnusableReason(unusableReason, ready, deviceSettings, backend)
     BasicComponent(
         title = title,
-        summary =
-            cliRowSummary(unusableReason(hub, backend, ready), busyAction, note, notInstalled),
+        summary = cliRowSummary(reason, busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixSymbolIcons.Update, enabled = usable) },
         endActions = {
             cliVersionLabel(reading = ready && !loaded && note == null, loaded, version)?.let {
@@ -81,6 +91,16 @@ internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String
         },
     )
 }
+
+private fun requireCliBridge(bridge: com.dzshzx.zeta.core.hub.HubBridge?) =
+    bridge ?: throw ServeError(Strings.coreNotConnected())
+
+private fun resolveCliUnusableReason(
+    unusableReason: String?,
+    ready: Boolean,
+    deviceSettings: com.dzshzx.zeta.core.DeviceSettingsStore,
+    backend: String,
+): String? = unusableReason ?: if (ready) null else hostProblem(deviceSettings, backend)?.text
 
 private enum class CliAction {
     INSTALL,

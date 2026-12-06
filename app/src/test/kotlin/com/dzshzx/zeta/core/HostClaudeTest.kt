@@ -2,11 +2,13 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -25,8 +27,19 @@ class HostClaudeTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val remote = Fixtures.workstation.id
 
-    private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
+    private fun newRuntime(): ZetaRuntime {
+        Settings.of(app).env = Fixtures.env
+        return testRuntime(
+                app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+            .also {
+                it.platform.environment.setup = SetupState.Ready
+                it.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+            }
+    }
 
     private fun task(id: String, backend: String) =
         ScheduledTask(
@@ -50,44 +63,57 @@ class HostClaudeTest {
     /** 各台设备的本地 Claude 选项（自动压缩、压缩时机、自动标题）按设备独立维护，互不影响。 */
     @Test
     fun perHostClaudeLocalSettingsAreIsolated() {
-        val hub = hub()
-        hub.setLocalClaude(
-            Backends.LOCAL,
-            autoCompact = false,
-            compactPercent = 70,
-            autoTitle = false,
-        )
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
+        testDeviceHarness(app).use { h ->
+            h.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+            h.deviceSettings.setLocalClaude(
+                Backends.LOCAL,
+                autoCompact = false,
+                compactPercent = 70,
+                autoTitle = false,
+            )
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
+            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
 
-        hub.setLocalClaude(remote, autoCompact = true, clearCompactPercent = true, autoTitle = true)
-        assertTrue(hub.claudeLocal(remote).autoCompact)
-        assertNull(hub.claudeLocal(remote).compactPercent)
-        assertTrue(hub.claudeLocal(remote).autoTitle)
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
-        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
+            h.deviceSettings.setLocalClaude(
+                remote,
+                autoCompact = true,
+                clearCompactPercent = true,
+                autoTitle = true,
+            )
+            assertTrue(h.deviceSettings.claudeLocal(remote).autoCompact)
+            assertNull(h.deviceSettings.claudeLocal(remote).compactPercent)
+            assertTrue(h.deviceSettings.claudeLocal(remote).autoTitle)
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
+            assertEquals(70, h.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
+            assertFalse(h.deviceSettings.claudeLocal(Backends.LOCAL).autoTitle)
 
-        hub.setLocalClaude(Backends.LOCAL, autoCompact = true)
-        hub.setLocalClaude(remote, autoCompact = false)
-        assertTrue(hub.claudeLocal(Backends.LOCAL).autoCompact)
-        assertFalse(hub.claudeLocal(remote).autoCompact)
+            h.deviceSettings.setLocalClaude(Backends.LOCAL, autoCompact = true)
+            h.deviceSettings.setLocalClaude(remote, autoCompact = false)
+            assertTrue(h.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
+            assertFalse(h.deviceSettings.claudeLocal(remote).autoCompact)
+        }
     }
 
     @Test
     fun removingAHostDropsWhatBelongsToIt() {
-        val hub = hub()
-        hub.setLocalClaude(remote, autoTitle = false)
-        hub.setDefaultHarness(remote, Harnesses.AGY)
-        ScheduleStore.update(app) { listOf(task("phone", Backends.LOCAL), task("station", remote)) }
-        NotifyRuleStore.update(app) {
-            listOf(rule("phone", Backends.LOCAL), rule("station", remote))
+        val runtime = newRuntime()
+        try {
+            runtime.deviceSettings.setLocalClaude(remote, autoTitle = false)
+            runtime.deviceSettings.setDefaultHarness(remote, Harnesses.AGY)
+            ScheduleStore.update(app) {
+                listOf(task("phone", Backends.LOCAL), task("station", remote))
+            }
+            NotifyRuleStore.update(app) {
+                listOf(rule("phone", Backends.LOCAL), rule("station", remote))
+            }
+            runtime.deviceSettings.updateRemoteHosts(emptyList())
+            assertTrue(runtime.deviceSettings.claudeLocal(remote).autoTitle)
+            assertEquals(Harnesses.CLAUDE, runtime.deviceSettings.defaultHarness(remote))
+            assertEquals(listOf("phone"), ScheduleStore.load(app).map { it.id })
+            assertEquals(listOf("phone"), NotifyRuleStore.load(app).map { it.id })
+        } finally {
+            runtime.host.shutdown()
         }
-        hub.updateRemoteHosts(emptyList())
-        assertTrue(hub.claudeLocal(remote).autoTitle)
-        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(remote))
-        assertEquals(listOf("phone"), ScheduleStore.load(app).map { it.id })
-        assertEquals(listOf("phone"), NotifyRuleStore.load(app).map { it.id })
     }
 }

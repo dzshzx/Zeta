@@ -6,13 +6,15 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.hub.AddedHost
-import com.dzshzx.zeta.core.hub.FakeDeviceBridge
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.schedule.ScheduleRecords
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
@@ -22,7 +24,9 @@ import java.io.File
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -220,26 +224,28 @@ class AgySupportTest {
     @Test
     fun addedHostTakesDefaultHarnessFromHub() {
         // 新加设备的默认工具照中枢 add 答的记（中枢按探测结果定），不等状态推送
-        val hub = Fixtures.readyHub(app).also { it.attachDeviceBridge(FakeDeviceBridge()) }
-        val agy = RemoteHost("r-agy", null, "user@example.com", "/home/user", "/home/user")
-        hub.onRemoteHostAdded(AddedHost(agy, Harnesses.AGY))
-        assertEquals(Harnesses.AGY, hub.defaultHarness(agy.id))
+        testDeviceHarness(app).use { h ->
+            val agy = RemoteHost("r-agy", null, "user@example.com", "/home/user", "/home/user")
+            h.deviceSettings.onRemoteHostAdded(AddedHost(agy, Harnesses.AGY))
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(agy.id))
 
-        val both = RemoteHost("r-both", null, "both@example.com", "/home/user", "/home/user")
-        hub.onRemoteHostAdded(AddedHost(both, Harnesses.CLAUDE))
-        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(both.id))
+            val both = RemoteHost("r-both", null, "both@example.com", "/home/user", "/home/user")
+            h.deviceSettings.onRemoteHostAdded(AddedHost(both, Harnesses.CLAUDE))
+            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(both.id))
+        }
     }
 
     @Test
     fun settingsDefaultHarnessAndSessionSummaryHarness() {
-        val hub = Fixtures.readyHub(app)
-        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(Backends.LOCAL))
-        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
-        assertEquals(Harnesses.AGY, hub.defaultHarness(Backends.LOCAL))
-        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
-        assertEquals(Harnesses.AGY, hub.defaultHarness(Backends.LOCAL))
-        hub.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
-        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(Backends.LOCAL))
+        testDeviceHarness(app).use { h ->
+            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(Backends.LOCAL))
+            h.deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(Backends.LOCAL))
+            h.deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
+            assertEquals(Harnesses.AGY, h.deviceSettings.defaultHarness(Backends.LOCAL))
+            h.deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
+            assertEquals(Harnesses.CLAUDE, h.deviceSettings.defaultHarness(Backends.LOCAL))
+        }
 
         val agySession =
             sessionSummaryOf(
@@ -260,74 +266,133 @@ class AgySupportTest {
 
     @Test
     fun newConversationSwitchesHarnessAndPassesPhoneMcpOptions() {
-        val hub = Fixtures.readyHub(app)
-        hub.settings.phoneTools = true
-        hub.renewBlank()
-        val core = FakeCore().install(hub)
-        val conv = hub.current
-        assertEquals(Harnesses.CLAUDE, conv.harness)
-        assertTrue(conv.canSwitchHarness)
+        Settings.of(app).apply {
+            env = Fixtures.env
+            phoneTools = true
+        }
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            runtime.conversations.renewBlank()
+            val conv = runtime.conversations.current
+            assertEquals(Harnesses.CLAUDE, conv.harness)
+            assertTrue(conv.canSwitchHarness)
 
-        conv.setHarness(Harnesses.AGY)
-        assertEquals(Harnesses.CLAUDE, conv.harness)
-        val open = core.next("conv.open")
-        assertEquals(Harnesses.CLAUDE, open.str("harness"))
-        assertEquals(Harnesses.AGY, core.next("conv.harness").str("value"))
-        awaitCore { conv.harness == Harnesses.AGY && conv.view.state.key.isNotEmpty() }
+            conv.setHarness(Harnesses.AGY)
+            assertEquals(Harnesses.CLAUDE, conv.harness)
+            val opened = transport.awaitCall("new")
+            assertEquals(Harnesses.CLAUDE, opened.params.str("harness"))
+            assertEquals(Harnesses.AGY, transport.awaitCall("composer.harness").params.str("value"))
+            runtime.host.flushSync()
+            val convId = checkNotNull(runtime.bridge.convIdOf(conv))
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("harness", Harnesses.AGY)
+                            put("key", "k-agy")
+                            put("connected", true)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { conv.harness == Harnesses.AGY && conv.view.state.key.isNotEmpty() }
 
-        // 已经在核心打开的空白新对话再切回 Claude，发 conv.harness
-        conv.setHarness(Harnesses.CLAUDE)
-        assertEquals(Harnesses.AGY, conv.harness)
-        val switched = core.next("conv.harness")
-        assertEquals(Harnesses.CLAUDE, switched.str("value"))
-        awaitCore { conv.harness == Harnesses.CLAUDE }
+            // 已经在核心打开的空白新对话再切回 Claude，发 composer.harness
+            conv.setHarness(Harnesses.CLAUDE)
+            assertEquals(Harnesses.AGY, conv.harness)
+            val switched = transport.awaitCall("composer.harness")
+            assertEquals(Harnesses.CLAUDE, switched.params.str("value"))
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("harness", Harnesses.CLAUDE)
+                            put("key", "k-agy")
+                            put("connected", true)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { conv.harness == Harnesses.CLAUDE }
 
-        // 一旦有了消息条目，不能再切工具
-        conv.coreItems(listOf(UserItem("u1", "你好")))
-        assertFalse(conv.canSwitchHarness)
+            // 一旦有了消息条目，不能再切工具
+            conv.coreItems(listOf(UserItem("u1", "你好")))
+            assertFalse(conv.canSwitchHarness)
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 
     @Test
     fun setHarnessDelegatesToHubWithoutMutatingLocalStateBeforeProjection() {
-        val hub = Fixtures.readyHub(app)
-        hub.renewBlank()
-        val core = FakeCore().install(hub)
-        core.respond = { null }
-        val conv = hub.current
-        assertEquals(Harnesses.CLAUDE, conv.harness)
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            runtime.conversations.renewBlank()
+            val conv = runtime.conversations.current
+            assertEquals(Harnesses.CLAUDE, conv.harness)
 
-        // 未收到中枢投影前不本地改写 initialHarness，也不额外触发本地默认刷新
-        conv.setHarness(Harnesses.AGY)
-        joinThreadsNamed("zeta-defaults")
-        joinThreadsNamed("zeta-models")
-        shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(Harnesses.CLAUDE, conv.harness)
-        assertEquals(Harnesses.CLAUDE, core.next("conv.open").str("harness"))
-        assertEquals(Harnesses.AGY, core.next("conv.harness").str("value"))
-        assertTrue(
-            core.calls.none {
-                it.method == "config.defaults.read" || it.method == "claudecfg.models"
-            },
-        )
+            // 未收到中枢投影前不本地改写 initialHarness，也不额外触发本地默认刷新
+            conv.setHarness(Harnesses.AGY)
+            val opened = transport.awaitCall("new")
+            val switched = transport.awaitCall("composer.harness")
+            joinThreadsNamed("zeta-defaults")
+            joinThreadsNamed("zeta-models")
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(Harnesses.CLAUDE, conv.harness)
+            assertEquals(Harnesses.CLAUDE, opened.params.str("harness"))
+            assertEquals(Harnesses.AGY, switched.params.str("value"))
+            assertTrue(transport.coreCalls("config.defaults.read").isEmpty())
+            assertTrue(transport.calls("claudecfg.models").isEmpty())
 
-        // 中枢推送新工具后才生效，随后重建空白对话沿用该工具
-        conv.core { it.copy(harness = Harnesses.AGY) }
-        assertEquals(Harnesses.AGY, conv.harness)
-        conv.setHarness(Harnesses.AGY)
-        assertTrue(core.calls.none { it.method == "conv.harness" })
+            // 中枢推送新工具后才生效，随后重建空白对话沿用该工具
+            transport.clearCalls()
+            conv.core { it.copy(harness = Harnesses.AGY) }
+            assertEquals(Harnesses.AGY, conv.harness)
+            conv.setHarness(Harnesses.AGY)
+            runtime.host.flushSync()
+            assertTrue(transport.calls("composer.harness").isEmpty())
 
-        // 未知工具名归一化为 Claude 后走中枢切换，同样不本地改写
-        conv.setHarness("unknown")
-        assertEquals(Harnesses.AGY, conv.harness)
-        assertEquals(Harnesses.CLAUDE, core.next("conv.harness").str("value"))
+            // 未知工具名归一化为 Claude 后走中枢切换，同样不本地改写
+            conv.setHarness("unknown")
+            assertEquals(Harnesses.AGY, conv.harness)
+            assertEquals(
+                Harnesses.CLAUDE,
+                transport.awaitCall("composer.harness").params.str("value"),
+            )
 
-        hub.renewBlank()
-        assertEquals(Harnesses.AGY, hub.current.harness)
+            runtime.conversations.renewBlank()
+            assertEquals(Harnesses.AGY, runtime.conversations.current.harness)
 
-        // 有消息后不能再切工具，不发请求
-        hub.current.coreItems(listOf(UserItem("u1", "已开始")))
-        hub.current.setHarness(Harnesses.CLAUDE)
-        assertTrue(core.calls.none { it.method == "conv.harness" })
+            // 有消息后不能再切工具，不发请求
+            transport.clearCalls()
+            runtime.conversations.current.coreItems(listOf(UserItem("u1", "已开始")))
+            runtime.conversations.current.setHarness(Harnesses.CLAUDE)
+            runtime.host.flushSync()
+            assertTrue(transport.calls("composer.harness").isEmpty())
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 
     @Test
@@ -382,25 +447,32 @@ class AgySupportTest {
         )
 
         // system.agy、system.agy_update 与 system.agy_install
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            when (call.method) {
-                "system.agy" -> """{"version":"1.5.18"}"""
-                "system.agy_update" ->
-                    """{"ok":true,"before":"1.5.17","version":"1.5.18","output":"updated"}"""
-                "system.agy_install" ->
-                    """{"ok":true,"before":null,"version":"1.5.20","output":"installed"}"""
-                else -> core.defaultReply(call)
-            }
+        val transport =
+            InMemoryHubTransport()
+                .onCore("system.agy") { Json.parseToJsonElement("""{"version":"1.5.18"}""") }
+                .onCore("system.agy_update") {
+                    Json.parseToJsonElement(
+                        """{"ok":true,"before":"1.5.17","version":"1.5.18","output":"updated"}""",
+                    )
+                }
+                .onCore("system.agy_install") {
+                    Json.parseToJsonElement(
+                        """{"ok":true,"before":null,"version":"1.5.20","output":"installed"}""",
+                    )
+                }
+        val bridge = HubBridge { transport }
+        try {
+            assertEquals("1.5.18", bridge.cliVersion(Backends.LOCAL, Harnesses.AGY))
+            val updated = bridge.updateCli(Backends.LOCAL, Harnesses.AGY)
+            assertTrue(updated.ok)
+            assertEquals("1.5.18", updated.version)
+            val installed = bridge.installCli(Backends.LOCAL, Harnesses.AGY)
+            assertTrue(installed.ok)
+            assertEquals("1.5.20", installed.version)
+        } finally {
+            bridge.close()
+            transport.shutdown()
         }
-        assertEquals("1.5.18", hub.cliVersion(Backends.LOCAL, Harnesses.AGY))
-        val updated = hub.updateCli(Backends.LOCAL, Harnesses.AGY)
-        assertTrue(updated.ok)
-        assertEquals("1.5.18", updated.version)
-        val installed = hub.installCli(Backends.LOCAL, Harnesses.AGY)
-        assertTrue(installed.ok)
-        assertEquals("1.5.20", installed.version)
     }
 
     @Test
@@ -443,7 +515,7 @@ class AgySupportTest {
         val decodedRule = NotifyRules.decode(NotifyRules.encode(listOf(rule))).single()
         assertEquals(Harnesses.AGY, decodedRule.harness)
 
-        val settings = Fixtures.readyHub(app).settings
+        val settings = Settings.of(app)
         assertNull(settings.assistantHarness)
         settings.assistantHarness = Harnesses.AGY
         assertEquals(Harnesses.AGY, settings.assistantHarness)
