@@ -41,18 +41,18 @@ func (a *Page) launchButton(c *ui.Context, p *chatPane) {
 	b := ui.ButtonBase(c.Key("launch")).Cursor(ui.CursorPointer).Label(locales.ComposerLaunch())
 	widget.ToolPill(c, b, nil, label, ui.Color{})
 	b.OnClick(func() {
-		s := &p.launch
-		*s = launchState{open: true, dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
+		p.prepareModal()
+		init := launchState{dirsRaw: strings.Join(p.state.ExtraDirs, "\n"), sandbox: p.state.Sandbox}
 		if p.state.Agent != nil {
-			s.agent = *p.state.Agent
+			init.agent = *p.state.Agent
 		}
-		a.loadLaunchAgents(p)
+		target := p.dialog.openLaunch(init)
+		a.loadLaunchAgents(p, target)
 	})
-	a.launchDialog(c, p)
 }
 
 // loadLaunchAgents 拉取设备已有 Subagent 名称列表供 --agent 候选点选；不支持或拉取失败时静默留空，不影响手填。
-func (a *Page) loadLaunchAgents(p *chatPane) {
+func (a *Page) loadLaunchAgents(p *chatPane, target *launchState) {
 	h := a.harness(p)
 	if h.Files.Agents == "" || p.src == nil {
 		return
@@ -79,16 +79,20 @@ func (a *Page) loadLaunchAgents(p *chatPane) {
 			}
 		}
 		return func() {
-			if a.pane == p && p.launch.open {
-				p.launch.agents = names
+			if a.pane == p && p.dialog.launchState() == target {
+				target.agents = names
 			}
 		}
 	})
 }
 
 func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
-	s := &p.launch
-	if !s.open {
+	if !p.canSwitchHarness() {
+		p.dialog.close()
+		return
+	}
+	s := p.dialog.launchState()
+	if s == nil {
 		return
 	}
 	h := a.harness(p)
@@ -119,12 +123,18 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 			a.applyLaunch(p)
 		}
 	})
+	if !s.open {
+		p.dialog.close()
+	}
 }
 
 // applyLaunch 把弹框里的值交给核心：子代理、附加目录，工具有启动沙箱时再加终端沙箱。没成时原因显示在输入栏上方（act）。
 func (a *Page) applyLaunch(p *chatPane) {
+	s := p.dialog.launchState()
+	if s == nil {
+		return
+	}
 	hasSandbox := a.harness(p).Caps.Sandbox
-	s := &p.launch
 	agent := strings.TrimSpace(s.agent)
 	sandbox := s.sandbox
 	var dirs []string
@@ -133,7 +143,7 @@ func (a *Page) applyLaunch(p *chatPane) {
 			dirs = append(dirs, d)
 		}
 	}
-	s.open = false
+	p.dialog.close()
 	a.act(func(ctx context.Context, conv *chat.Conversation) error {
 		if err := conv.SetAgent(ctx, agent); err != nil {
 			return err

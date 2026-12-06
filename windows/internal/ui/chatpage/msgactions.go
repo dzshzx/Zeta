@@ -28,10 +28,9 @@ import (
 // 还原代码可以同时删除这一轮。重新生成由核心照原消息重发（resend）。分支由中枢做（hub.Fork），聊天窗格换到新对话。
 // 核心没做成时照它的提示显示在输入栏上方。
 
-// msgActions 是一个对话的消息操作状态，随聊天窗格换。
+// msgActions 是一个对话的消息操作状态，随聊天窗格换（确认框归 paneDialog 统一互斥管理）。
 type msgActions struct {
 	editing *edit // 正在编辑的那一轮
-	confirm *confirm
 }
 
 // edit 是正在编辑的那条用户消息、它之后还有几轮，和开始编辑前输入栏里的（取消编辑时放回去）。
@@ -148,7 +147,8 @@ func (a *Page) roundActions(c *ui.Context, p *chatPane, user items.Item, later i
 // ask 弹出确认框（later 是这一轮之后还有几轮），同时问核心还原代码会动到哪些文件。
 func (a *Page) ask(p *chatPane, kind confirmKind, user items.Item, later int) {
 	cf := &confirm{kind: kind, user: user, later: later, open: true, code: true}
-	p.acts.confirm = cf
+	p.prepareModal()
+	p.dialog.openConfirm(cf)
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		changes, err := conv.CodeChanges(ctx, user.ID)
 		return func() {
@@ -312,7 +312,7 @@ func (a *Page) editStrip(c *ui.Context, p *chatPane) {
 
 // messageDialogs 是等确认的那个对话框。
 func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
-	cf := p.acts.confirm
+	cf := p.dialog.confirmState()
 	if cf == nil {
 		return
 	}
@@ -359,7 +359,7 @@ func (a *Page) messageDialogs(c *ui.Context, p *chatPane) {
 		a.confirmed(cf)
 	}
 	if !cf.open {
-		p.acts.confirm = nil
+		p.dialog.close()
 	}
 }
 

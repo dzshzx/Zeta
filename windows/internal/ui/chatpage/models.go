@@ -1,10 +1,16 @@
 package chatpage
 
 import (
+	"context"
+	"slices"
+
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
 )
 
 // modelDisplayName 用中枢 chat.ModelName 解析模型显示名（先查对话与设备的模型清单，查不到回退可读名或原 ID）。
@@ -80,4 +86,162 @@ func (a *Page) feedDeviceModels(cfg *claudecfg.Page, s *hub.ModelSource, availab
 	default:
 		cfg.SetModelChoices(deviceModelChoices(s), claudecfg.ModelSourceHarness, feed.probe)
 	}
+}
+
+type modelMenuCacheKey struct {
+	source         *hub.ModelSource
+	sourceGen      uint64
+	ready          bool
+	accountWorking bool
+	tool           string
+	chosen         string
+	chosenSet      bool
+	reportedModel  string
+	process        bool
+}
+
+type modelMenuCache struct {
+	valid bool
+	key   modelMenuCacheKey
+	spec  chat.ModelMenuSpec
+}
+
+// modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态（输入未变时复用窗格缓存）。
+func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
+	id := p.src.Backend
+	tool := p.tool()
+	s := a.hub.ModelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
+	s.ObserveConversation(&p.harness, tool, p.state.Models)
+	key := "model/" + id
+	cacheKey := modelMenuCacheKey{
+		source:        s,
+		tool:          tool,
+		reportedModel: p.state.ReportedModel,
+		process:       p.state.Process,
+	}
+	if p.state.Model != nil {
+		cacheKey.chosen = *p.state.Model
+		cacheKey.chosenSet = true
+	}
+	if s != nil {
+		key = s.Key()
+		cacheKey.sourceGen = s.Gen()
+		cacheKey.ready = s.Ready()
+		cacheKey.accountWorking = s.AccountWorking()
+	}
+	var spec chat.ModelMenuSpec
+	if p.modelMenu.valid && p.modelMenu.key == cacheKey {
+		spec = p.modelMenu.spec
+	} else {
+		spec = s.BuildMenu(tool, p.state)
+		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
+	}
+	label := modelButtonLabel(spec)
+	widget.MenuButton(c.Key(key), func(t ui.Element) {
+		t.Disabled(!spec.CanOpen)
+		widget.ToolPill(c, t, nil, label, ui.Color{})
+	}, func(m *widget.Menu) {
+		if !spec.Available {
+			return
+		}
+		if spec.Harness && m.Choice(locales.ComposerDefault(), spec.Chosen == "") {
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, nil) })
+		}
+		if len(spec.Orchestrators) > 0 {
+			m.Sub("Orchestrator", menuChoiceHint(spec.Orchestrators, spec.Chosen), func(sm *widget.Menu) {
+				a.menuChoices(sm, spec.Orchestrators, spec.Chosen)
+			})
+		}
+		a.menuChoices(m, spec.Latest, spec.Chosen)
+		if len(spec.Older) > 0 {
+			m.Sub(locales.CommonMoreModels(), menuChoiceHint(spec.Older, spec.Chosen), func(sm *widget.Menu) {
+				a.menuChoices(sm, spec.Older, spec.Chosen)
+			})
+		}
+	})
+	return spec
+}
+
+func modelButtonLabel(spec chat.ModelMenuSpec) string {
+	switch {
+	case spec.ChosenName != "":
+		return spec.ChosenName
+	case spec.InUse != "" && spec.InUseIsDefault:
+		return locales.ComposerModelDefault(spec.InUse)
+	case spec.InUse != "":
+		return spec.InUse
+	default:
+		return locales.ComposerDefault()
+	}
+}
+
+func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
+	if chosen == "" {
+		return ""
+	}
+	for _, item := range items {
+		if item.Value == chosen {
+			return item.Name
+		}
+	}
+	return ""
+}
+
+// menuChoices 把 items 列成模型菜单里的选项，选了就换。
+func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen string) {
+	for _, o := range items {
+		if m.Choice(o.Name, o.Value == chosen) {
+			value := o.Value
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
+		}
+	}
+}
+
+// effortLevels 是思考强度的几档（Claude Code 的 effort）。
+var effortLevels = []struct {
+	value string
+	label func() string
+}{
+	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},
+	{"xhigh", locales.ClaudecfgEffortXHigh}, {"max", locales.ClaudecfgEffortMax}, {"ultra", locales.ClaudecfgEffortUltra},
+}
+
+func effortLabel(v string) string {
+	for _, l := range effortLevels {
+		if l.value == v {
+			return l.label()
+		}
+	}
+	return v
+}
+
+// effortMenu 是思考强度：「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
+func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
+	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
+	if !spec.Visible {
+		return
+	}
+	chosen := spec.Chosen
+	label := locales.ComposerEffortDefault()
+	switch {
+	case chosen != "":
+		label = locales.ComposerEffortChosen(effortLabel(chosen))
+	case spec.Applied != "":
+		label = locales.ComposerEffortApplied(effortLabel(spec.Applied))
+	}
+	icon := widget.Gauge(spec.ActiveIndex, len(effortLevels))
+	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, ui.Color{}) }, func(m *widget.Menu) {
+		if m.Choice(locales.ComposerDefault(), chosen == "") {
+			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
+		}
+		for _, l := range effortLevels {
+			if !slices.Contains(spec.Levels, l.value) {
+				continue
+			}
+			if m.Choice(l.label(), l.value == chosen) {
+				value := l.value
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, &value) })
+			}
+		}
+	})
 }

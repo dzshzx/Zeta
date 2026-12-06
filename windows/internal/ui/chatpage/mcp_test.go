@@ -146,8 +146,8 @@ func TestMCPSettleClearsOtherRowErrors(t *testing.T) {
 	f.clickRole(t, ui.RoleSwitch, "github")
 	f.see(t, "已关闭 · 用户级")
 	f.notSee(t, "重连没成：connection refused")
-	if len(f.app.pane.mcp.rowFailed) != 0 {
-		t.Fatalf("操作成功后 rowFailed 未清空：%v", f.app.pane.mcp.rowFailed)
+	if s := f.app.pane.dialog.mcpState(); s == nil || len(s.rowFailed) != 0 {
+		t.Fatalf("操作成功后 rowFailed 未清空：%v", s)
 	}
 }
 

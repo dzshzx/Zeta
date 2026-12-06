@@ -52,7 +52,7 @@ func TestRegenerateThroughCore(t *testing.T) {
 		return rounds(app) == "user:第一个问题 | answer:第一版回答" && app.pane.state.CanRewind && len(f.buttons("重新生成")) == 1
 	})
 	f.clickButton(t, "重新生成", 0)
-	f.until(t, "确认框问完改动", func() bool { cf := app.pane.acts.confirm; return cf != nil && cf.asked })
+	f.until(t, "确认框问完改动", func() bool { cf := app.pane.dialog.confirmState(); return cf != nil && cf.asked })
 	f.clickButton(t, "重新生成", 0) // 对话框里的：开着对话框时后面的都不算
 	f.until(t, "重新生成以后答完", func() bool {
 		return rounds(app) == "user:第一个问题 | answer:重新生成的回答" && !app.pane.state.Busy && !app.pane.state.Rewinding

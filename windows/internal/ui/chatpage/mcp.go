@@ -59,20 +59,25 @@ type mcpLogin struct {
 
 // openMCP 打开 MCP 面板并读一次状态。
 func (a *Page) openMCP(p *chatPane) {
-	p.mcp = mcpPanel{open: true, seq: p.mcp.seq + 1}
+	p.prepareModal()
+	p.dialog.openMCP()
 	a.refreshMCP(p)
 }
 
 // mcpRun 在后台对对话做一件 MCP 的事，最多等 chat.MCPTimeout（核心自己最多等 Claude Code 2 分钟）；done 交回主线程，
 // 那时面板已经关上或重新打开过就不跑。
 func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Conversation) func()) {
-	seq := p.mcp.seq
+	s := p.dialog.mcpState()
+	if s == nil {
+		return
+	}
+	seq := s.seq
 	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chat.MCPTimeout)
 		defer cancel()
 		done := work(ctx, conv)
 		return func() {
-			if p.mcp.open && p.mcp.seq == seq {
+			if p.dialog.mcpFor(seq) != nil {
 				done()
 			}
 		}
@@ -81,7 +86,10 @@ func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Con
 
 // refreshMCP 重新读状态，整份换上。
 func (a *Page) refreshMCP(p *chatPane) {
-	s := &p.mcp
+	s := p.dialog.mcpState()
+	if s == nil {
+		return
+	}
 	s.loading, s.failed = true, nil
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		st, err := conv.MCPStatus(ctx)
@@ -98,7 +106,10 @@ func (a *Page) refreshMCP(p *chatPane) {
 
 // mcpAct 对服务器 name 做一件回来整份状态的事（开关、重连、退出登录）：那一行显示进度，成了换上新状态，没成时原因写在那一行下面。
 func (a *Page) mcpAct(p *chatPane, name string, do func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error)) {
-	s := &p.mcp
+	s := p.dialog.mcpState()
+	if s == nil {
+		return
+	}
 	s.mark(name, true)
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		st, err := do(ctx, conv)
@@ -111,7 +122,10 @@ func (a *Page) mcpAct(p *chatPane, name string, do func(ctx context.Context, con
 
 // mcpLoginStart 是点了「登录」：核心给了登录页就打开浏览器、换成登录视图；不用登录时换上它给的状态。
 func (a *Page) mcpLoginStart(p *chatPane, name string) {
-	s := &p.mcp
+	s := p.dialog.mcpState()
+	if s == nil {
+		return
+	}
 	s.mark(name, true)
 	a.mcpRun(p, func(ctx context.Context, conv *chat.Conversation) func() {
 		l, err := conv.MCPLogin(ctx, name)
@@ -129,7 +143,10 @@ func (a *Page) mcpLoginStart(p *chatPane, name string) {
 
 // mcpSubmit 交回登录后浏览器最后的网址：成了回到列表、换上新状态；没成时原因写在输入框下面，留在登录视图。
 func (a *Page) mcpSubmit(p *chatPane) {
-	s := &p.mcp
+	s := p.dialog.mcpState()
+	if s == nil {
+		return
+	}
 	l := s.login
 	if l == nil || l.working || strings.TrimSpace(l.input) == "" {
 		return
@@ -179,35 +196,36 @@ func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 
 // mcpDialog 画开着的 MCP 面板：列表或登录视图。
 func (a *Page) mcpDialog(c *ui.Context, p *chatPane) {
-	s := &p.mcp
-	if !s.open {
+	s := p.dialog.mcpState()
+	if s == nil {
 		return
 	}
 	if s.browse != "" {
 		c.OpenURL(s.browse)
 		s.browse = ""
 	}
-	open := s.open
+	open := true
 	inLogin := s.login != nil
 	widget.WideDialog(c, &open, mcpPanelWidth, func() {
 		if inLogin {
-			a.mcpLoginView(c, p, s.login)
+			a.mcpLoginView(c, p, s, s.login)
 			return
 		}
-		a.mcpListView(c, p)
+		a.mcpListView(c, p, s)
 	})
 	if !open {
 		if inLogin {
 			s.login = nil
 		} else {
-			s.open = false
+			p.dialog.close()
 		}
+	} else if !s.open {
+		p.dialog.close()
 	}
 }
 
 // mcpListView 是面板的列表：标题和刷新、说明，读取中、出错或空着时的一句，服务器一行行，Zeta 挂的一组在最后。
-func (a *Page) mcpListView(c *ui.Context, p *chatPane) {
-	s := &p.mcp
+func (a *Page) mcpListView(c *ui.Context, p *chatPane, s *mcpPanel) {
 	k := widget.Of(c)
 	widget.DialogTitleWith(c, locales.McpTitle(), locales.McpSummary(a.hub.Name(p.src.Backend)), func() {
 		if s.loading && s.servers != nil {
@@ -232,8 +250,8 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane) {
 		own, zeta := splitMCP(s.servers)
 		ui.Scroll(c.Key("mcp-list")).FillWidth().MaxHeight(440).Shrink(1).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 8, 0, 8).Children(func() {
-				a.mcpGroup(c, p, own)
-				a.mcpGroup(c, p, zeta)
+				a.mcpGroup(c, p, s, own)
+				a.mcpGroup(c, p, s, zeta)
 			})
 		})
 	}
@@ -255,20 +273,19 @@ func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 }
 
 // mcpGroup 是一组服务器（一张卡片），空的不画。
-func (a *Page) mcpGroup(c *ui.Context, p *chatPane, list []coreapi.MCPServer) {
+func (a *Page) mcpGroup(c *ui.Context, p *chatPane, s *mcpPanel, list []coreapi.MCPServer) {
 	if len(list) == 0 {
 		return
 	}
 	widget.Group(c, "", "", func(l *widget.List) {
 		for _, srv := range list {
-			a.mcpRow(c.Key("mcp/"+srv.Name), l, p, srv)
+			a.mcpRow(c.Key("mcp/"+srv.Name), l, p, s, srv)
 		}
 	})
 }
 
 // mcpRow 是一台服务器一行：状态点、名字和核心给的小字（出错时用 InlineError），右边核心给的操作；那一行上次操作没成的原因在小字下面。
-func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MCPServer) {
-	s := &p.mcp
+func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
 	k := widget.Of(c)
 	l.Custom(func() {
 		row := ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center)
@@ -294,14 +311,14 @@ func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MC
 					widget.InlineError(c, clientlocales.ErrorText(err)).MaxLines(4).Ellipsis("…")
 				}
 			})
-			a.mcpAction(c, p, srv)
+			a.mcpAction(c, p, s, srv)
 		})
 	})
 }
 
 // mcpAction 是一行右边的操作：进行中或连接中转圈，不然照核心给的 action：开关（status 为 connected 时开着）、「登录」、「重连」，没有就不画。
-func (a *Page) mcpAction(c *ui.Context, p *chatPane, srv coreapi.MCPServer) {
-	if p.mcp.busy[srv.Name] || (srv.Action == "" && (srv.Status == "pending" || srv.Status == "connecting")) {
+func (a *Page) mcpAction(c *ui.Context, p *chatPane, s *mcpPanel, srv coreapi.MCPServer) {
+	if s.busy[srv.Name] || (srv.Action == "" && (srv.Status == "pending" || srv.Status == "connecting")) {
 		widget.Spinner(c).Size(widget.SpinnerSM, widget.SpinnerSM).Shrink(0)
 		return
 	}
@@ -342,8 +359,7 @@ func mcpTone(status string) widget.StatusTone {
 
 // mcpLoginView 是登录视图：标题、说明与快捷操作，要贴网址时一个输入框，交回没成的原因用 Notice 提示；
 // 底部 ButtonBar 成对放「取消」和主操作（「提交」或「刷新」）。
-func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
-	s := &p.mcp
+func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, s *mcpPanel, l *mcpLogin) {
 	k := widget.Of(c)
 	widget.DialogTitle(c, locales.McpLoginTitle(l.name), "")
 	ui.Column(c).FillWidth().Padding(0, widget.DialogPadding, 4, widget.DialogPadding).Gap(12).Children(func() {

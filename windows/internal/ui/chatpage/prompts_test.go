@@ -1,0 +1,198 @@
+package chatpage
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/hub/chat"
+)
+
+func TestPromptFormSyncSwitchesMutuallyExclusiveKinds(t *testing.T) {
+	var f promptForm
+
+	// 1. 工具确认卡（即使 RequestID 为空也应正确初始化 tool 子状态）。
+	toolPr := prompt.Prompt{ToolName: "Bash", SuggestionLines: []string{"允许 Bash"}}
+	f.sync(toolPr)
+	if f.kind != promptKindTool || f.tool == nil || f.plan != nil || f.question != nil || f.elicit != nil {
+		t.Fatalf("工具卡初始化状态不对：%+v", f)
+	}
+	f.tool.feedback = "  换只读命令  "
+	f.tool.remember = true
+	f.sending = true
+	// 同请求再次 sync 不重置已填内容。
+	f.sync(toolPr)
+	if !f.sending || !f.tool.remember || f.tool.feedback != "  换只读命令  " {
+		t.Fatalf("同请求 sync 误清空状态：%+v %+v", f, f.tool)
+	}
+	if r := f.tool.denyReply(); r.Kind != prompt.ReplyDeny || r.Feedback != "换只读命令" {
+		t.Fatalf("tool denyReply = %+v", r)
+	}
+	if r := f.tool.allowReply(true); r.Kind != prompt.ReplyAllowAlways {
+		t.Fatalf("tool allowReply(true) = %+v", r)
+	}
+	if r := f.tool.allowReply(false); r.Kind != prompt.ReplyAllow {
+		t.Fatalf("tool allowReply(false) = %+v", r)
+	}
+
+	// 2. 切到计划审批卡：清空 tool 状态并重置 sending。
+	planPr := prompt.Prompt{RequestID: "p1", IsPlan: true}
+	f.sync(planPr)
+	if f.kind != promptKindPlan || f.plan == nil || f.tool != nil || f.sending {
+		t.Fatalf("切到计划卡状态不对：%+v", f)
+	}
+	if f.plan.mode != "acceptEdits" || f.plan.canRevise() {
+		t.Fatalf("计划卡初始值不对：%+v", f.plan)
+	}
+	f.plan.mode = "default"
+	f.plan.feedback = " 补单测 "
+	if !f.plan.canRevise() {
+		t.Fatal("写完修改意见后应允许继续完善")
+	}
+	if r := f.plan.approveReply(); r.Kind != prompt.ReplyApprovePlan || r.Mode != "default" {
+		t.Fatalf("plan approveReply = %+v", r)
+	}
+	if r := f.plan.reviseReply(); r.Kind != prompt.ReplyDeny || r.Feedback != "补单测" {
+		t.Fatalf("plan reviseReply = %+v", r)
+	}
+
+	// 3. 切到问答卡：清空 plan 状态并按题数建答案槽。
+	qPr := prompt.Prompt{
+		RequestID: "q1",
+		Questions: []prompt.Question{
+			{Question: "Q1", Options: []prompt.Option{{Label: "A"}, {Label: "B"}}},
+			{Question: "Q2", MultiSelect: true, Options: []prompt.Option{{Label: "X"}, {Label: "Y"}}},
+		},
+	}
+	f.sync(qPr)
+	if f.kind != promptKindQuestion || f.question == nil || f.plan != nil || len(f.question.answers) != 2 {
+		t.Fatalf("切到问答卡状态不对：%+v", f)
+	}
+
+	// 4. 切到 MCP 表单卡：清空 question 状态并深拷贝默认值。
+	defaults := []string{"prod"}
+	ePr := prompt.Prompt{
+		RequestID: "e1",
+		Kind:      prompt.KindElicitation,
+		Fields: []prompt.Field{
+			{Key: "env", Kind: prompt.FieldSingle, Required: true, Default: defaults},
+			{Key: "port", Kind: "integer", Required: true},
+		},
+	}
+	f.sync(ePr)
+	if f.kind != promptKindElicit || f.elicit == nil || f.question != nil {
+		t.Fatalf("切到表单卡状态不对：%+v", f)
+	}
+	defaults[0] = "mutated"
+	if got := f.elicit.values["env"]; !slices.Equal(got, []string{"prod"}) {
+		t.Fatalf("表单默认值未深拷贝：%v", got)
+	}
+}
+
+func TestQuestionPromptStateTransitions(t *testing.T) {
+	qs := []prompt.Question{
+		{Question: "选引擎", Options: []prompt.Option{{Label: "标准库"}, {Label: "第三方"}}, TakesNotes: true},
+		{Question: "选测试", MultiSelect: true, Options: []prompt.Option{{Label: "单元"}, {Label: "集成"}}},
+		{Question: "选阶段", Options: []prompt.Option{{Label: "现在"}, {Label: "稍后"}}},
+	}
+	s := newQuestionPromptState(len(qs))
+
+	if s.isComplete(qs) || !s.showNext(qs) {
+		t.Fatalf("初始应未完成且显示下一题：complete=%v showNext=%v", s.isComplete(qs), s.showNext(qs))
+	}
+
+	// 单选在选项与「其他」之间互斥。
+	s.answers[0].selectOption(qs[0], "第三方")
+	if got := s.answers[0].text(qs[0]); got != "第三方" {
+		t.Fatalf("单选结果 = %q", got)
+	}
+	s.answers[0].toggleOther(qs[0])
+	s.answers[0].other = " 自研 "
+	if got := s.answers[0].text(qs[0]); got != "自研" || len(s.answers[0].chosen) != 0 {
+		t.Fatalf("切到其他后状态不对：text=%q chosen=%v", got, s.answers[0].chosen)
+	}
+	s.answers[0].selectOption(qs[0], "标准库")
+	s.answers[0].notes = " 轻量优先 "
+	if s.answers[0].otherOn || s.answers[0].text(qs[0]) != "标准库" {
+		t.Fatalf("切回单选项应关掉 otherOn：%+v", s.answers[0])
+	}
+
+	// 先答完第 2 题，从第 1 题 advance 应直接跳到第 3 题（未答）。
+	s.answers[1].selectOption(qs[1], "单元")
+	s.answers[1].selectOption(qs[1], "集成")
+	s.answers[1].selectOption(qs[1], "集成") // 再次点击取消勾选
+	s.answers[1].toggleOther(qs[1])
+	s.answers[1].other = "冒烟"
+	if got := s.answers[1].text(qs[1]); got != "单元, 冒烟" {
+		t.Fatalf("多选加其他结果 = %q", got)
+	}
+
+	s.advance(qs)
+	if s.active != 2 {
+		t.Fatalf("advance 应跳过已答的第 2 题到索引 2，实际 %d", s.active)
+	}
+	if s.showNext(qs) {
+		t.Fatal("在最后一题不应显示下一题")
+	}
+
+	s.answers[2].selectOption(qs[2], "现在")
+	if !s.isComplete(qs) || s.showNext(qs) {
+		t.Fatalf("全答完后应 complete=true 且 showNext=false")
+	}
+
+	answers, notes := s.replies(qs)
+	if answers["选引擎"] != "标准库" || answers["选测试"] != "单元, 冒烟" || answers["选阶段"] != "现在" || notes["选引擎"] != "轻量优先" {
+		t.Fatalf("replies 不符：answers=%v notes=%v", answers, notes)
+	}
+}
+
+func TestElicitPromptStateTransitions(t *testing.T) {
+	fields := []prompt.Field{
+		{Key: "port", Kind: "integer", Required: true},
+		{Key: "tls", Kind: prompt.FieldToggle, Required: true, Default: []string{"false"}},
+		{Key: "tags", Kind: prompt.FieldMulti, Required: true, Choices: []prompt.Choice{{Value: "a", Label: "A"}, {Value: "b", Label: "B"}}},
+	}
+	es := newElicitPromptState(fields)
+
+	if es.requiredFilled(fields) {
+		t.Fatal("port 与 tags 为空时不应视为已填满必填项")
+	}
+
+	// 文本输入与多选切换。
+	*es.textPtr("port") = "8080"
+	if es.requiredFilled(fields) {
+		t.Fatal("tags 为空时仍不应视为填满")
+	}
+	es.toggleChoice(fields[2], "a")
+	es.toggleChoice(fields[2], "b")
+	es.toggleChoice(fields[2], "a")
+	if !es.requiredFilled(fields) {
+		t.Fatal("所有必填项填好后应返回 true")
+	}
+
+	// 写入表单校验错误后，改对应字段应清除该字段报错。
+	if !es.applyError(chat.FormError{"port": "端口超范围", "tags": "无效标签"}) {
+		t.Fatal("FormError 应被吸收")
+	}
+	if es.applyError(errors.New("普通错误")) {
+		t.Fatal("普通错误不应被当作 FormError 吸收")
+	}
+	es.clearError("port")
+	if es.errors["port"] != "" || es.errors["tags"] == "" {
+		t.Fatalf("clearError 只应清除对应字段：%v", es.errors)
+	}
+	es.toggleChoice(fields[2], "a")
+	if es.errors["tags"] != "" {
+		t.Fatalf("修改多选项应清除 tags 报错：%v", es.errors)
+	}
+
+	// 拒绝提交时不携带值；确认提交时合并 texts 与 values 的深拷贝。
+	if got := es.submitValues(false); got != nil {
+		t.Fatalf("submitValues(false) = %v，期望 nil", got)
+	}
+	vals := es.submitValues(true)
+	if !slices.Equal(vals["port"], []string{"8080"}) || !slices.Equal(vals["tls"], []string{"false"}) || !slices.Equal(vals["tags"], []string{"b", "a"}) {
+		t.Fatalf("submitValues(true) = %v", vals)
+	}
+}
