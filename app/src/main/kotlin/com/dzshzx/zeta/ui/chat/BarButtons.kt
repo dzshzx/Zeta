@@ -29,7 +29,6 @@ import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.AnchoredTooltip
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.tintFill
-import com.dzshzx.zeta.ui.components.tonalFill
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -41,8 +40,8 @@ data class BarChipColors(
     val borderColor: Color = Color.Transparent,
 )
 
-/** 底栏按钮的大小：28dp 见方的圆。 */
-private val BarButtonSize = 28.dp
+/** 底栏按钮的大小：30dp 见方的圆。 */
+private val BarButtonSize = 30.dp
 
 /** 底栏按钮里图标的位置（16dp，超出的裁掉）：底栏上自己画的图形（上下文圆环、负载数字）按它算大小。 */
 val BarIconSize = 16.dp
@@ -121,19 +120,24 @@ fun BarMenuButton(
 @Composable
 fun barChipColors(tone: Color?): BarChipColors {
     val colors = MiuixTheme.colorScheme
+    val dark = colors.isDark
     return if (tone == null) {
-        BarChipColors(
-            containerColor = colors.tonalFill,
-            contentColor = colors.onSurfaceVariantSummary,
-        )
+        neutralBarChipColors(colors.onBackground, dark)
     } else {
         BarChipColors(
-            containerColor = colors.tintFill(tone, if (colors.isDark) 0.25f else 0.15f),
+            containerColor = colors.tintFill(tone, if (dark) 0.25f else 0.15f),
             contentColor = tone,
-            borderColor = tone.copy(alpha = if (colors.isDark) 0.35f else 0.22f),
+            borderColor = tone.copy(alpha = if (dark) 0.35f else 0.22f),
         )
     }
 }
+
+private fun neutralBarChipColors(onBackground: Color, dark: Boolean): BarChipColors =
+    BarChipColors(
+        containerColor = onBackground.copy(alpha = if (dark) 0.08f else 0.05f),
+        contentColor = onBackground.copy(alpha = if (dark) 0.85f else 0.78f),
+        borderColor = onBackground.copy(alpha = if (dark) 0.14f else 0.10f),
+    )
 
 /** 兼容本包测试对 [com.dzshzx.zeta.ui.components.miuix.SafeMarginPosition] 的引用。 */
 typealias SafeMarginPosition = com.dzshzx.zeta.ui.components.miuix.SafeMarginPosition

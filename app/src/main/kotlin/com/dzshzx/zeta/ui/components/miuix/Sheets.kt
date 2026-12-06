@@ -83,6 +83,8 @@ fun PageBottomSheet(
         cornerRadius = cornerRadius,
         outsideMargin = outsideMargin,
         insideMargin = insideMargin,
+        material = ClearGlass.panelMaterial(),
+        stroke = ClearGlass.stroke(),
         onDismissFinished = onDismissFinished,
     ) { padding ->
         OnGlassPanel {

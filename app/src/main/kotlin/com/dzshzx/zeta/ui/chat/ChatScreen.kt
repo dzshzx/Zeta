@@ -113,10 +113,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.GlassActionPillGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -132,7 +129,9 @@ import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.baseSurfaceColor
+import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
+import com.dzshzx.zeta.ui.components.miuix.rememberBottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.whileStarted
@@ -237,7 +236,6 @@ fun ChatScreen(
                         backdrop = pageBackdrop,
                         listState = listState.takeIf { usable },
                         onOpenPane = onOpenPane,
-                        showNewChatAction = usable && conversation.hasItems,
                         onNewChat = hub::startNew,
                         onEnd = {
                                 endSummary =
@@ -457,7 +455,6 @@ private fun ChatTopBar(
     backdrop: PageLayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
-    showNewChatAction: Boolean,
     onNewChat: () -> Unit,
     /** 结束当前对话；没有可结束的（空的新对话）时为 null。 */
     onEnd: (() -> Unit)?,
@@ -504,46 +501,10 @@ private fun ChatTopBar(
                     onArtifacts = onArtifacts,
                     onCopyLink = onCopyLink,
                 )
-            if (showNewChatAction) {
-                GlassActionPillGroup {
-                    Row(
-                        modifier = Modifier.height(TopBarPillHeight).padding(horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        FlatIconButton(
-                            icon = ZetaIcons.NewChat,
-                            contentDescription = Strings.chatNewChat(),
-                            size = IconButtonSize.Large,
-                            onClick = onNewChat,
-                        )
-                        OverflowPillButton(entries)
-                    }
-                }
-            } else {
-                TopBarMoreMenu(entries)
-            }
+            TopBarMoreMenu(entries)
         },
         titleContent = title,
     )
-}
-
-/** 顶栏右侧双按钮玻璃胶囊高度，与单按钮玻璃圆钮齐平。 */
-private val TopBarPillHeight = 44.dp
-
-/** 玻璃胶囊组内的“更多”平按钮与锚定菜单。 */
-@Composable
-private fun OverflowPillButton(entries: List<MenuEntry>) {
-    var expanded by remember { mutableStateOf(false) }
-    Box {
-        FlatIconButton(
-            icon = MiuixSymbolIcons.More,
-            contentDescription = Strings.componentsMore(),
-            size = IconButtonSize.Large,
-            holdDownState = expanded,
-            onClick = { expanded = true },
-        )
-        AnchoredMenu(show = expanded, entries = entries, onDismiss = { expanded = false })
-    }
 }
 
 /** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
@@ -755,48 +716,56 @@ private fun BoxScope.ConversationBottomOverlay(
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
-    val bottomBackdrop = if (pageBackdrop == null) Modifier.bottomEdgeFade() else Modifier
-    Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(bottomBackdrop)) {
-        val bottomModifier =
-            Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
-                    ),
-                )
-                .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
-        when {
-            find.active ->
-                ChatFindBar(
-                    find = find,
-                    earlierLeft = conversation.skippedHistory,
-                    earlierProblem = (conversation.earlierState as? EarlierState.Failed)?.message,
-                    modifier = bottomModifier,
-                    backEnabled = !paneOpen,
-                )
-            conversation.blockedByExternal ->
-                ExternalSessionNotice(conversation, modifier = bottomModifier)
-            else ->
-                ConversationInput(
-                    hub = hub,
-                    conversation = conversation,
-                    items = items,
-                    draft = draft,
-                    actions = actions,
-                    follow = follow,
-                    prompts = prompts,
-                    pathAttach = pathAttach,
-                    onPickImages = pickers.pickImages,
-                    onTakePhoto = pickers.takePhoto,
-                    onPickFiles = pickers.pickFiles,
-                    onRemoveFile = sink::remove,
-                    onOpenTasks = onOpenTasks,
-                    onOpenSwarm = onOpenSwarm,
-                    composerFocus = composerFocus,
-                    onOpenClaudeConfig = onOpenClaudeConfig,
-                    onRelogin = onRelogin,
-                    modifier = bottomModifier,
-                )
+    val bottomGlass = pageBackdrop?.let { rememberBottomBarGlass(it) }
+    val fallbackFade = if (bottomGlass == null) Modifier.bottomEdgeFade() else Modifier
+    Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().then(fallbackFade)) {
+        if (bottomGlass != null) {
+            // 渐进模糊必须铺在独立兄弟背景层，绝不能挂在包含子内容的父 Box 上，否则子面板采样 bottomGlass.buttons 会自采样死循环
+            Box(Modifier.matchParentSize().bottomBarGlass(bottomGlass))
+        }
+        PageBlurHost(bottomGlass?.buttons ?: pageBackdrop) {
+            val bottomModifier =
+                Modifier.onSizeChanged { backToBottom.bottomBarHeightPx = it.height }
+                    .windowInsetsPadding(
+                        WindowInsets.safeDrawing.only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal,
+                        ),
+                    )
+                    .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 8.dp)
+            when {
+                find.active ->
+                    ChatFindBar(
+                        find = find,
+                        earlierLeft = conversation.skippedHistory,
+                        earlierProblem =
+                            (conversation.earlierState as? EarlierState.Failed)?.message,
+                        modifier = bottomModifier,
+                        backEnabled = !paneOpen,
+                    )
+                conversation.blockedByExternal ->
+                    ExternalSessionNotice(conversation, modifier = bottomModifier)
+                else ->
+                    ConversationInput(
+                        hub = hub,
+                        conversation = conversation,
+                        items = items,
+                        draft = draft,
+                        actions = actions,
+                        follow = follow,
+                        prompts = prompts,
+                        pathAttach = pathAttach,
+                        onPickImages = pickers.pickImages,
+                        onTakePhoto = pickers.takePhoto,
+                        onPickFiles = pickers.pickFiles,
+                        onRemoveFile = sink::remove,
+                        onOpenTasks = onOpenTasks,
+                        onOpenSwarm = onOpenSwarm,
+                        composerFocus = composerFocus,
+                        onOpenClaudeConfig = onOpenClaudeConfig,
+                        onRelogin = onRelogin,
+                        modifier = bottomModifier,
+                    )
+            }
         }
     }
 }

@@ -200,6 +200,7 @@ private fun BoxScope.anchoredMenu(
                 onDismissRequest = onDismiss,
                 anchorBounds = spec.anchor,
                 backdrop = backdrop,
+                visuals = ClearGlass.popupVisuals(),
                 sizing = sizing.copy(maxHeight = with(density) { spec.maxHeightPx.toDp() }),
                 horizontalAlignment = alignment,
             ) {
@@ -216,6 +217,7 @@ private fun BoxScope.anchoredMenu(
                 anchor = glass,
                 backdrop = backdrop,
                 anchorContent = {},
+                visuals = ClearGlass.popupVisuals(),
                 sizing = sizing,
                 horizontalAlignment = alignment,
             ) {
@@ -290,6 +292,7 @@ internal fun GlassDropdownMenu(
             anchorBounds = remember(show) { valueBounds() },
             backdrop = backdrop,
             anchor = glass,
+            visuals = ClearGlass.popupVisuals(),
             sizing = MenuSizing,
         ) {
             StackedMask(stacked, content)
@@ -434,6 +437,7 @@ private fun MenuPopup(
                 anchorBounds = childBounds,
                 backdrop = layeredBackdrop,
                 materialAnchor = materialAnchor,
+                visuals = ClearGlass.popupVisuals(),
                 sizing = MenuSizing.copy(minWidth = maxOf(MenuSizing.minWidth, primaryWidth)),
                 onDismissFinished = { if (!childOpen) child = null },
             ) {
@@ -683,6 +687,7 @@ fun DropdownPill(
     leadIcon: ImageVector? = null,
     showIndication: Boolean = true,
     cornerRadius: Dp? = null,
+    glass: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = cornerRadius?.let(::SquircleShape) ?: CircleShape
@@ -694,18 +699,31 @@ fun DropdownPill(
                 indication = null,
                 onClick = onClick,
             )
+    val surfaceModifier =
+        when {
+            glass ->
+                Modifier.clearGlass(
+                    backdrop = LocalPageBackdrop.current,
+                    shape =
+                        if (cornerRadius == null) CapsuleGlassShape
+                        else top.yukonga.miuix.kmp.material.GlassShape(cornerRadius),
+                    fallback =
+                        if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
+                        else Modifier.squircleSurface(colors.tonalFill, cornerRadius),
+                    edgeShape = shape,
+                )
+            cornerRadius == null -> Modifier.background(colors.tonalFill, CircleShape)
+            // 半透明的底在超椭圆上用 squircleSurface 画
+            else -> Modifier.squircleSurface(colors.tonalFill, cornerRadius)
+        }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
             modifier
                 .heightIn(min = 38.dp)
                 .widthIn(max = PillMaxWidth)
+                .then(surfaceModifier)
                 .clip(shape)
-                .then(
-                    if (cornerRadius == null) Modifier.background(colors.tonalFill, CircleShape)
-                    // 半透明的底在超椭圆上用 squircleSurface 画
-                    else Modifier.squircleSurface(colors.tonalFill, cornerRadius),
-                )
                 .then(clickModifier)
                 .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {

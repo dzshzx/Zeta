@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -369,8 +370,8 @@ private val ButtonSize = 40.dp
 private val ButtonInset = (ButtonSize - IconSize) / 2
 
 /**
- * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示带胶囊按压反馈的取消按钮。
- * 在玻璃面板内（[LocalOnGlassPanel]）自动改用半透明中性底色，普通页面使用 `surfaceContainerHigh`，也可由 [color] 显式覆盖。
+ * 统一的胶囊搜索框（基于 Miuix `SearchBar` + `InputField`）：展开时右侧显示带胶囊按压反馈的取消按钮。 [glass] 为 true
+ * 且具备页面背景图时使用透明液态玻璃胶囊（[clearGlass]），否则使用半透明中性底色或 `surfaceContainerHigh`。
  */
 @Composable
 fun GlassSearchField(
@@ -384,13 +385,16 @@ fun GlassSearchField(
     onCancel: (() -> Unit)? = null,
     cancelText: String = Strings.commonCancel(),
     color: Color = Color.Unspecified,
+    glass: Boolean = false,
 ) {
-    val fieldColor =
+    val fallbackColor =
         when {
             color != Color.Unspecified -> color
             LocalOnGlassPanel.current -> MiuixTheme.colorScheme.tonalFill
             else -> MiuixTheme.colorScheme.surfaceContainerHigh
         }
+    val backdrop = if (glass) LocalPageBackdrop.current else null
+    val useGlass = glass && backdrop != null
     val handleCancel =
         onCancel
             ?: {
@@ -407,7 +411,18 @@ fun GlassSearchField(
                 expanded = expanded,
                 onExpandedChange = onExpandedChange,
                 label = label,
-                color = fieldColor,
+                color = if (useGlass) Color.Transparent else fallbackColor,
+                modifier =
+                    if (useGlass) {
+                        Modifier.clearGlass(
+                            backdrop = backdrop,
+                            shape = CapsuleGlassShape,
+                            fallback = Modifier.background(fallbackColor, CircleShape),
+                            edgeShape = CircleShape,
+                        )
+                    } else {
+                        Modifier
+                    },
             )
         },
         outsideEndAction = { SearchCancelButton(text = cancelText, onClick = handleCancel) },
