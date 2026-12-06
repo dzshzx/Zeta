@@ -68,6 +68,7 @@ internal class HubHost(
     private val keyStore: ImportedKeyStore,
     private val hubProgram: () -> File,
     private val attachHubBridges: Boolean,
+    private val releaseIdleBrowser: () -> Unit = AgentBrowser::releaseIfIdleNow,
 ) {
     /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
     val hubDir: File
@@ -377,10 +378,7 @@ internal class HubHost(
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action != Intent.ACTION_SCREEN_OFF) return
                     hub.phoneHost.sleepIdleScreens()
-                    val anyBusy =
-                        hub.liveConversations.any { it.active && !it.offline } ||
-                            hub.phoneHost.phoneCallRunning()
-                    if (!anyBusy) AgentBrowser.releaseIfIdleNow()
+                    releaseIdleBrowser()
                 }
             }
         app.registerReceiver(

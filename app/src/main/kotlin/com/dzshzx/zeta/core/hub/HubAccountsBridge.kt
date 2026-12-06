@@ -43,7 +43,13 @@ internal data class HubAccountsPatch(
     val relay: String?,
     /** 中枢写好的订阅额度（`quota`）；在用中转、中枢说不显示时为 null。 */
     val quota: QuotaView?,
-)
+    /** 中枢仍在重读账号列表（`accounts.open` / `accounts.refresh` 尚未应答）。 */
+    val reading: Boolean = false,
+) {
+    /** 该目标当前是否有异步账号、登录或额度刷新尚未收敛。 */
+    val inFlight: Boolean
+        get() = reading || working != null || loginUrl != null || quota?.refreshing == true
+}
 
 /** 账号、中转、登录与额度和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
 interface AccountsHubBridge {
@@ -114,6 +120,9 @@ interface AccountsHubBridge {
         onDone(runCatching { logout(backend, harness) }.exceptionOrNull()?.let { it.message ?: "" })
     }
 
+    /** 界面进入或离开前台：退后台时取消节流同步并暂停被动增量同步，回到前台对观察目标补同步。 */
+    fun setForeground(foreground: Boolean) {}
+
     fun close()
 }
 
@@ -134,10 +143,12 @@ class HubAccountsBridge(
     private val deltaCondition = deltaLock.newCondition()
     private val deltaEpoch = AtomicLong(0L)
     private val closed = AtomicBoolean(false)
+    private val foreground = AtomicBoolean(hub.foreground)
     private val syncScheduled = AtomicBoolean(false)
     private val syncDirty = AtomicBoolean(false)
     private val watched = ConcurrentHashMap.newKeySet<AccountTarget>()
     private val paused = ConcurrentHashMap.newKeySet<AccountTarget>()
+    private val inFlight = ConcurrentHashMap.newKeySet<AccountTarget>()
 
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-accounts").apply { isDaemon = true }
@@ -154,17 +165,26 @@ class HubAccountsBridge(
     private val throttledSyncScheduled = AtomicBoolean(false)
     private val throttledSyncTask = Runnable {
         throttledSyncScheduled.set(false)
-        if (!closed.get()) scheduleSyncWatched()
+        if (!closed.get() && foreground.get() && hasActiveInFlight()) {
+            scheduleSyncWatched()
+        }
     }
 
     private val deltaListener: (HubDelta) -> Unit = { delta ->
         if (!closed.get()) {
             notifyDeltaSignal()
-            when {
-                mayAffectAccounts(delta) -> scheduleSyncWatched()
-                activeTargets().isNotEmpty() && throttledSyncScheduled.compareAndSet(false, true) ->
-                    main.postDelayed(throttledSyncTask, THROTTLED_SYNC_MS)
+            if (foreground.get()) onForegroundDelta(delta)
+        }
+    }
+
+    private fun onForegroundDelta(delta: HubDelta) {
+        when {
+            mayAffectAccounts(delta) -> {
+                cancelThrottledSync()
+                scheduleSyncWatched()
             }
+            hasActiveInFlight() && throttledSyncScheduled.compareAndSet(false, true) ->
+                main.postDelayed(throttledSyncTask, THROTTLED_SYNC_MS)
         }
     }
 
@@ -173,6 +193,13 @@ class HubAccountsBridge(
         if (delta.full) return true
         val keys = delta.raw.keys
         return "devices" in keys || keys.all { it in EMPTY_DELTA_KEYS }
+    }
+
+    private fun hasActiveInFlight(): Boolean = inFlight.any { it !in paused }
+
+    private fun cancelThrottledSync() {
+        throttledSyncScheduled.set(false)
+        main.removeCallbacks(throttledSyncTask)
     }
 
     private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
@@ -361,14 +388,28 @@ class HubAccountsBridge(
         }
     }
 
+    override fun setForeground(foreground: Boolean) {
+        if (foreground) {
+            if (this.foreground.compareAndSet(false, true) && activeTargets().isNotEmpty()) {
+                scheduleSyncWatched()
+            }
+        } else {
+            this.foreground.set(false)
+            syncDirty.set(false)
+            cancelThrottledSync()
+        }
+    }
+
     override fun closeQuota(backend: String, harness: String) {
         val target = AccountTarget(backend, Harnesses.normalize(harness))
         paused.remove(target)
         watched.remove(target)
+        inFlight.remove(target)
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        cancelThrottledSync()
         notifyDeltaSignal()
         binding.unbind()
         rpcExecutor.shutdownNow()
@@ -572,8 +613,10 @@ class HubAccountsBridge(
         while (!closed.get()) {
             val epoch = deltaEpoch.get()
             val raw = readAccounts(client, target) ?: return last
-            last = decodeAccounts(raw) ?: return last
-            if (!raw.flag("reading") || !waitNextDelta(epoch, deadline)) return last
+            val patch = decodeAccounts(raw) ?: return last
+            recordPatchState(target, patch)
+            last = patch
+            if (!patch.reading || !waitNextDelta(epoch, deadline)) return last
         }
         return last
     }
@@ -596,7 +639,7 @@ class HubAccountsBridge(
     }
 
     private fun scheduleSyncWatched() {
-        if (closed.get() || watched.isEmpty()) return
+        if (closed.get() || !foreground.get() || activeTargets().isEmpty()) return
         syncDirty.set(true)
         if (!syncScheduled.compareAndSet(false, true)) return
         runCatching { rpcExecutor.execute(::drainSyncWatched) }
@@ -605,16 +648,19 @@ class HubAccountsBridge(
 
     private fun drainSyncWatched() {
         try {
-            while (!closed.get() && syncDirty.compareAndSet(true, false)) {
+            while (!closed.get() && foreground.get() && syncDirty.compareAndSet(true, false)) {
                 val client = binding.client ?: return
                 for (target in activeTargets()) {
+                    if (closed.get() || !foreground.get()) return
                     val patch = fetchPatch(client, target) ?: continue
                     main.post { applyPatch(target, patch) }
                 }
             }
         } finally {
             syncScheduled.set(false)
-            if (syncDirty.get() && !closed.get() && watched.isNotEmpty()) {
+            if (
+                syncDirty.get() && !closed.get() && foreground.get() && activeTargets().isNotEmpty()
+            ) {
                 scheduleSyncWatched()
             }
         }
@@ -623,7 +669,11 @@ class HubAccountsBridge(
     private fun activeTargets(): List<AccountTarget> = watched.filter { it !in paused }
 
     private fun fetchPatch(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? =
-        readAccounts(client, target)?.let(::decodeAccounts)
+        readAccounts(client, target)?.let(::decodeAccounts)?.also { recordPatchState(target, it) }
+
+    private fun recordPatchState(target: AccountTarget, patch: HubAccountsPatch) {
+        if (patch.inFlight) inFlight += target else inFlight.remove(target)
+    }
 
     /** 解账号页；格式不对时记一条诊断日志、这一份不用（不当成没有账号把界面清空），返回 null。 */
     private fun decodeAccounts(raw: JsonObject): HubAccountsPatch? = runCatching {
@@ -686,7 +736,7 @@ class HubAccountsBridge(
         /** 未收到新 delta 时的兜底重查间隔，避免 100ms 级别高频空转 RPC。 */
         private const val FALLBACK_POLL_MS = 2_000L
 
-        /** 聊天/会话等非空增量合并携带账号变更时的节流同步间隔。 */
+        /** 有账号或额度操作在途时，非空增量合并携带变更的节流同步间隔。 */
         private const val THROTTLED_SYNC_MS = 1_500L
         private val EMPTY_DELTA_KEYS = setOf("seq", "base_seq", "full")
     }
@@ -708,6 +758,7 @@ internal object HubAccountsDecoder {
             loginNotice = loginObj?.str("notice")?.ifBlank { null },
             relay = relay,
             quota = if (relay == null) Quota.fromHub(obj.optObject("quota")) else null,
+            reading = obj.flag("reading"),
         )
     }
 

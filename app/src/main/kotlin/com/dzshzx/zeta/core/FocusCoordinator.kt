@@ -7,11 +7,12 @@ import kotlinx.serialization.json.JsonObject
 internal data class ConversationStatus(
     val key: String,
     val title: String,
+    /** 对话所在主机（[Backends.LOCAL] 为本机 Debian，其余为远程主机）。 */
+    val backend: String = Backends.LOCAL,
     /** 保活意义上的活跃：在回答、等确认、或有后台任务（对应 [Conversation.active]）。 */
     val active: Boolean,
     val busy: Boolean,
     val offline: Boolean = false,
-    val backgroundTasks: Int = 0,
     /** 用户正看着或由后台运行托管的对话保持静默，不上超级岛、不发通用完成通知。 */
     val quiet: Boolean = false,
     val pending: UserPrompt? = null,
@@ -95,8 +96,9 @@ internal class FocusCoordinator {
         prunePendingState(snapshot.conversations)
         if (!isActive(snapshot)) return reconcileInactive(snapshot)
         val completed = clearCompletedOnActive()
-        val liveTickDelayMs = syncTurnStartsAndTick(snapshot)
+        val hasAnswering = syncTurnStarts(snapshot)
         val outcome = resolveFocus(snapshot)
+        val liveTickDelayMs = liveTickDelay(snapshot, hasAnswering, outcome.focus)
         val running = if (outcome.focus == null) runningLabels(snapshot) else emptyList()
         val base =
             StatusNotice(
@@ -193,15 +195,25 @@ internal class FocusCoordinator {
         if (fetchingDetailRequestId !in activePendingIds) fetchingDetailRequestId = null
     }
 
-    private fun syncTurnStartsAndTick(snapshot: FocusSnapshot): Long? {
+    private fun syncTurnStarts(snapshot: FocusSnapshot): Boolean {
         val answering = snapshot.conversations.filter { it.busy }
         val answeringKeys = answering.mapTo(HashSet()) { it.key }
         turnStarts.keys.retainAll(answeringKeys)
         answering.forEach { turnStarts.putIfAbsent(it.key, snapshot.wallNowMs) }
-        if (answering.isEmpty()) return null
-        val needsTick = snapshot.capsuleVisible || answering.any { it.pending == null }
-        if (!needsTick) return null
-        return if (snapshot.capsuleVisible) LIVE_TICK_MS else BACKGROUND_TICK_MS
+        return answering.isNotEmpty()
+    }
+
+    private fun liveTickDelay(
+        snapshot: FocusSnapshot,
+        hasAnswering: Boolean,
+        focus: AgentFocus?,
+    ): Long? {
+        if (!hasAnswering) return null
+        return when {
+            snapshot.capsuleVisible -> LIVE_TICK_MS
+            focus is AgentFocus.Progress -> BACKGROUND_TICK_MS
+            else -> null
+        }
     }
 
     private data class FocusOutcome(
@@ -330,7 +342,7 @@ internal class FocusCoordinator {
         snapshot.environmentWorking ||
             snapshot.phoneCallRunning ||
             snapshot.conversations.any {
-                !it.offline && ((it.busy && it.pending == null) || it.backgroundTasks > 0)
+                it.backend == Backends.LOCAL && !it.offline && it.busy && it.pending == null
             }
 
     private fun runningLabels(snapshot: FocusSnapshot): List<String> =
@@ -346,8 +358,8 @@ internal class FocusCoordinator {
         /** 悬浮胶囊显示时多久看一次当前步骤，以便退场时及时由通知接上。 */
         const val LIVE_TICK_MS = 1_000L
 
-        /** 退后台或息屏后由通知承接时的轮询间隔。 */
-        const val BACKGROUND_TICK_MS = 2_000L
+        /** 退后台或息屏后由通知承接进度时的轮询间隔（对齐 [LIVE_INTERVAL_MS]）。 */
+        const val BACKGROUND_TICK_MS = 5_000L
 
         /** 同一个对话的通知上只是步骤、进度变了时，两次更新至少隔这么久。 */
         const val LIVE_INTERVAL_MS = 5_000L

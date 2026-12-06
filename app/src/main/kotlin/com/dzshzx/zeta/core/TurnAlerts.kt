@@ -204,10 +204,10 @@ internal constructor(
                 ConversationStatus(
                     key = conv.openKey,
                     title = conv.title,
+                    backend = conv.backend,
                     active = conv.active,
                     busy = conv.busy,
                     offline = conv.offline,
-                    backgroundTasks = conv.backgroundTasks,
                     quiet = quiet(conv),
                     pending = conv.pending,
                     step = conv.overlay?.stepInfo ?: Step("", StepKind.THINKING),

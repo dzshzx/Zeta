@@ -971,6 +971,7 @@ internal constructor(
     fun attachAccountsBridge(bridge: AccountsHubBridge) {
         val previous = accountsBridge
         accountsBridge = bridge
+        bridge.setForeground(shown)
         if (previous != null && previous !== bridge) previous.close()
     }
 
@@ -1039,7 +1040,13 @@ internal constructor(
         set(value) {
             shown = value
             if (value) sessionList.resume() else sessionList.pause()
-            quotas.values.forEach { if (value) it.resume() else it.pause() }
+            if (value) {
+                accountsBridge?.setForeground(true)
+                quotas.values.forEach { it.resume() }
+            } else {
+                quotas.values.forEach { it.pause() }
+                accountsBridge?.setForeground(false)
+            }
             if (!value) retireWhenIdle(current)
             turnEvents.watchChanged()
         }
