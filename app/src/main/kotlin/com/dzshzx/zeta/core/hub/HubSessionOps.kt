@@ -380,16 +380,16 @@ internal constructor(
             runtime.ensureReadyClient("sessions")
                 ?: return DeviceCheckResult.Failed(Strings.sshNoResponse())
         return runCatching {
-                val reply =
-                    client
-                        .call(
-                            "device.check",
-                            buildJsonObject { put("id", id) },
-                            timeoutMs = ZetaHubClient.PROBE_TIMEOUT_MS,
-                        )
-                        .jsonObject
-                HubDevicesDecoder.decodeDeviceCheck(reply)
-            }
+            val reply =
+                client
+                    .call(
+                        "device.check",
+                        buildJsonObject { put("id", id) },
+                        timeoutMs = ZetaHubClient.PROBE_TIMEOUT_MS,
+                    )
+                    .jsonObject
+            HubDevicesDecoder.decodeDeviceCheck(reply)
+        }
             .getOrElse { DeviceCheckResult.Failed(it.message ?: Strings.coreNotConnected()) }
     }
 
