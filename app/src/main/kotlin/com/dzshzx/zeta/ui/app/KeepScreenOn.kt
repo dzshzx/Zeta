@@ -9,8 +9,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ZetaRuntime
 
 internal tailrec fun Context.findActivity(): Activity? =
     when (this) {
@@ -26,8 +26,8 @@ internal tailrec fun Context.findActivity(): Activity? =
  */
 @Composable
 internal fun KeepScreenOnWhileRunning(activity: Activity, settings: Settings) {
-    val hub = remember(activity) { ConversationHub.get(activity.application) }
-    val running by remember(hub) { derivedStateOf { hub.current.busy } }
+    val conversations = remember(activity) { ZetaRuntime.get(activity.application).conversations }
+    val running by remember(conversations) { derivedStateOf { conversations.current.busy } }
     val keep = settings.keepScreenOn && running
     DisposableEffect(activity, keep) {
         val window = activity.window

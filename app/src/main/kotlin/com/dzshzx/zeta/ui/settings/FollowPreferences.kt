@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubModelChoice
@@ -14,6 +13,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModeTitle
 import com.dzshzx.zeta.ui.chat.permissionModesOf
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -156,27 +156,30 @@ internal fun harnessBadge(harness: String): String? =
  */
 @Composable
 internal fun ModelPreference(
-    hub: ConversationHub,
     backend: String,
     model: String?,
     harness: String = Harnesses.DEFAULT,
+    pendingSummary: String? = null,
     onChange: (String?) -> Unit,
 ) {
-    val usable = hub.usable(backend)
-    LaunchedEffect(hub, backend, harness, usable) {
-        if (usable) hub.ensureModelChoices(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val usable = deviceSettings.usable(backend)
+    LaunchedEffect(deviceSettings, backend, harness, usable) {
+        if (usable) deviceSettings.ensureModelChoices(backend, harness)
     }
-    val choices = hub.modelChoices(backend, harness)
+    val choices = deviceSettings.modelChoices(backend, harness)
     ModelDropdownPreference(
         title = Strings.settingsFollowModel(),
         choices = choices,
         harness = harness,
         value = model,
         followLabel = harnessFollowLabel(harness),
-        summary = if (choices.isUnknown) modelListPending(hub, backend) else null,
+        summary =
+            if (choices.isUnknown) pendingSummary ?: modelListPending(deviceSettings, backend)
+            else null,
         enabled = !choices.isUnknown,
     ) { value ->
-        if (hub.modelChoiceSelectable(backend, value, harness)) onChange(value)
+        if (deviceSettings.modelChoiceSelectable(backend, value, harness)) onChange(value)
     }
 }
 

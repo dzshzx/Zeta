@@ -13,12 +13,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -34,14 +36,16 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 /** “权限健康”：Zeta 需要或能用到的权限和状态，每项点一下就去修；有 root 时可以一键授予。 */
 @Composable
 internal fun PermissionHealthScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
 ) {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val environment = LocalPlatform.current.environment
     val scope = rememberCoroutineScope()
     val snapshot = rememberPermissionSnapshot()
-    val items = PermissionHealth.items(snapshot, hub)
+    val items = PermissionHealth.items(snapshot, settings, deviceSettings, environment)
     var working by remember { mutableStateOf<Set<PermissionId>>(emptySet()) }
     var granting by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
@@ -49,7 +53,7 @@ internal fun PermissionHealthScreen(
     fun onItemClick(item: PermissionItem) {
         when (item.id) {
             // 重新检查时会再调一次 su，没授权过的话 root 管理器会在这时弹出询问
-            PermissionId.Root -> hub.environment.checkSetup()
+            PermissionId.Root -> environment.checkSetup()
             // 安装环境、登录账号都在 Linux 环境页里
             PermissionId.Linux -> onOpenLinux()
             else ->
@@ -77,7 +81,8 @@ internal fun PermissionHealthScreen(
                         PermissionRow(
                             entry = entry,
                             busy = busy,
-                            clickable = !busy && !granting && isActionable(entry, hub),
+                            clickable =
+                                !busy && !granting && isActionable(entry, environment.setup),
                             onClick = { onItemClick(entry) },
                         )
                     }
@@ -92,8 +97,7 @@ internal fun PermissionHealthScreen(
                 item {
                     BasicComponent(
                         title = Strings.settingsPermGrantAll(),
-                        summary =
-                            grantSummary(granting, result, hub.environment.setup, fixable.size),
+                        summary = grantSummary(granting, result, environment.setup, fixable.size),
                         enabled = fixable.isNotEmpty() && !granting && working.isEmpty(),
                         onClick = {
                             granting = true
@@ -216,12 +220,11 @@ internal suspend fun fixPermission(context: Context, id: PermissionId, tryRoot: 
 }
 
 /** 这一项点了有没有事可做。 */
-private fun isActionable(item: PermissionItem, hub: ConversationHub): Boolean =
+private fun isActionable(item: PermissionItem, setup: SetupState): Boolean =
     when (item.id) {
         PermissionId.Root -> item.status == PermissionStatus.Missing
         PermissionId.Linux ->
-            hub.environment.setup == SetupState.NoEnvironment ||
-                item.status == PermissionStatus.Attention
+            setup == SetupState.NoEnvironment || item.status == PermissionStatus.Attention
         else ->
             item.status != PermissionStatus.Ready &&
                 item.status != PermissionStatus.Checking &&

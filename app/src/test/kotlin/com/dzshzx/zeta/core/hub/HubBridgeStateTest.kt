@@ -5,10 +5,10 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubImportedSettings
 import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.wire.ChatWire
 import com.dzshzx.zeta.core.hub.wire.DeviceWire
 import com.dzshzx.zeta.core.hub.wire.ItemAppendWire
@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.hub.wire.StateDeltaWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.core.testRuntime
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -48,30 +49,27 @@ import org.robolectric.annotation.Config
 class HubBridgeStateTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var transport: InMemoryHubTransport
-    private lateinit var hub: ConversationHub
-    private lateinit var bridge: HubBridge
+    private lateinit var runtime: ZetaRuntime
+    private val bridge: HubBridge
+        get() = runtime.bridge
 
     @Before
     fun setUp() {
         val key = SshKey.generate("zeta-hub-bridge-state-test")
         transport = InMemoryHubTransport()
-        hub =
-            ConversationHub(
-                context = app,
+        runtime =
+            testRuntime(
+                app = app,
+                transport = transport,
                 keyFactory = { key },
                 keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
             )
-        bridge = HubBridge(hub = hub) { transport }
-        hub.attachHubBridge(bridge)
-        bridge.bindClient(transport)
     }
 
     @After
     fun tearDown() {
-        runCatching { bridge.close() }
+        runCatching { runtime.host.shutdown() }
         runCatching { transport.shutdown() }
-        runCatching { hub.shutdownHub() }
     }
 
     private fun idle() {
@@ -90,7 +88,7 @@ class HubBridgeStateTest {
         assertTrue(bridge.start())
         drain()
         transport.onCall("new") { buildJsonObject { put("conv_id", "c-1") } }
-        val conv = hub.current
+        val conv = runtime.conversations.current
         conv.ensureOpened()
         drain()
         assertEquals("c-1", bridge.convIdOf(conv))
@@ -249,7 +247,7 @@ class HubBridgeStateTest {
                 buildJsonObject { put("conv_id", "c-recovered") }
             }
         }
-        val conv = hub.current
+        val conv = runtime.conversations.current
         conv.ensureOpened()
         drain()
         assertNull("缺 conv_id 时不应绑定", bridge.convIdOf(conv))
@@ -336,9 +334,9 @@ class HubBridgeStateTest {
         assertTrue(bridge.start())
         transport.requestSnapshot()
         drain()
-        assertEquals(remoteId, hub.backend)
-        assertEquals(remoteId, hub.current.backend)
-        hub.updateModelChoices(
+        assertEquals(remoteId, runtime.deviceSettings.backend)
+        assertEquals(remoteId, runtime.conversations.current.backend)
+        runtime.deviceSettings.updateModelChoices(
             remoteId,
             HubModelChoices(HubModelChoices.SOURCE_HARNESS, listOf(HubModelChoice("opus", "Opus"))),
         )
@@ -356,10 +354,10 @@ class HubBridgeStateTest {
             ),
         )
         drain()
-        assertNull(hub.remoteHost(remoteId))
-        assertEquals(Backends.LOCAL, hub.backend)
-        assertEquals(Backends.LOCAL, hub.current.backend)
-        assertTrue(hub.modelChoices(remoteId).isUnknown)
+        assertNull(runtime.deviceSettings.remoteHost(remoteId))
+        assertEquals(Backends.LOCAL, runtime.deviceSettings.backend)
+        assertEquals(Backends.LOCAL, runtime.conversations.current.backend)
+        assertTrue(runtime.deviceSettings.modelChoices(remoteId).isUnknown)
     }
 
     @Test
@@ -380,12 +378,12 @@ class HubBridgeStateTest {
         }
 
         // 先发起异步刷新（捕获旧写代次）
-        bridge.refreshPrefs()
+        bridge.config.refreshPrefs()
         assertTrue(enteredPrefsRead.await(5, TimeUnit.SECONDS))
 
         // 在刷新返回前，用户修改深色模式并导入强类型备份设置
-        hub.setDarkTheme(true)
-        hub.applyImportedHubState(
+        runtime.deviceSettings.setDarkTheme(true)
+        runtime.deviceSettings.applyImported(
             HubImportedSettings(
                 autoLoadRemoteImages = true,
                 autoCompact = false,
@@ -399,12 +397,12 @@ class HubBridgeStateTest {
         drain()
 
         // 晚到的旧 prefs 快照（dark=false, autoLoadRemoteImages=false）不得覆写最新值
-        assertEquals(true, hub.darkTheme)
-        assertEquals(true, hub.autoLoadRemoteImages)
-        assertEquals(false, hub.claudeLocal(Backends.LOCAL).autoCompact)
-        assertEquals(75, hub.claudeLocal(Backends.LOCAL).compactPercent)
-        assertEquals("/workspace/imported", hub.defaultCwd(Backends.LOCAL))
-        assertEquals(SessionSort.Manual, hub.sessionList.sort)
+        assertEquals(true, runtime.deviceSettings.darkTheme)
+        assertEquals(true, runtime.deviceSettings.autoLoadRemoteImages)
+        assertEquals(false, runtime.deviceSettings.claudeLocal(Backends.LOCAL).autoCompact)
+        assertEquals(75, runtime.deviceSettings.claudeLocal(Backends.LOCAL).compactPercent)
+        assertEquals("/workspace/imported", runtime.deviceSettings.defaultCwd(Backends.LOCAL))
+        assertEquals(SessionSort.Manual, runtime.sessionList.sort)
     }
 
     @Test
@@ -423,11 +421,15 @@ class HubBridgeStateTest {
         transport.clearCalls()
 
         // 连续提交设置写、设备目录写、默认工具写与新对话焦点打开
-        hub.setDarkTheme(true)
-        hub.setLocalClaude(Backends.LOCAL, autoCompact = false, compactPercent = 65)
-        hub.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
-        hub.setDefaultCwd(Backends.LOCAL, "/workspace/ordered")
-        hub.startNew("/workspace/ordered")
+        runtime.deviceSettings.setDarkTheme(true)
+        runtime.deviceSettings.setLocalClaude(
+            Backends.LOCAL,
+            autoCompact = false,
+            compactPercent = 65,
+        )
+        runtime.deviceSettings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+        runtime.deviceSettings.setDefaultCwd(Backends.LOCAL, "/workspace/ordered")
+        runtime.conversations.startNew("/workspace/ordered")
         drain()
 
         val methods = transport.recordedCalls.map { it.method }

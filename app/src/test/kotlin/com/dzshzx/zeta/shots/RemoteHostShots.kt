@@ -6,12 +6,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubSessionPatch
@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SshKeysScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
@@ -48,9 +49,9 @@ class RemoteHostShots : ShotTest() {
     private fun AndroidComposeTestRule<*, *>.toBottom() =
         onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("host")
 
-    private fun hub(selected: String? = "r-00000001"): ConversationHub {
-        val hub = Fixtures.readyHub(app)
-        hub.applyHubDevices(
+    private fun runtime(selected: String? = "r-00000001"): ZetaRuntime {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.deviceSettings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
                 remoteHosts = hosts,
@@ -58,21 +59,23 @@ class RemoteHostShots : ShotTest() {
                 backend = selected,
             ),
         )
-        return hub
+        return runtime
     }
 
     /** 添加远程主机：两种加法和 Zeta 直连用的公钥。加好的主机列在设置首页。 */
     @Test
     fun settings() {
-        val hub = hub()
-        shoot("remote-hosts") { RemoteHostsScreen(hub = hub, onBack = {}, onOpenKeys = {}) }
+        val runtime = runtime()
+        shoot("remote-hosts") {
+            ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}, onOpenKeys = {}) }
+        }
     }
 
     /** 独立 SSH 密钥管理页：Zeta 自己的公钥、已导入的密钥和导入来源。 */
     @Test
     fun sshKeys() {
-        val hub = hub()
-        val store = hub.ssh.keyStore as MemorySshKeyStore
+        val runtime = runtime()
+        val store = runtime.host.ssh.keyStore as MemorySshKeyStore
         store.save(
             name = "work_ed25519",
             pem = "PEM",
@@ -80,15 +83,15 @@ class RemoteHostShots : ShotTest() {
             fingerprint = "SHA256:abcdefghijklmnop",
             algorithm = "ssh-ed25519",
         )
-        shoot("ssh-keys") { SshKeysScreen(hub = hub, onBack = {}) }
+        shoot("ssh-keys") { ProvideAppModules(runtime) { SshKeysScreen(onBack = {}) } }
     }
 
     /** 一台远程主机的页面：上面是那台上新对话的默认值和 Claude Code 的配置。 */
     @Test
     fun hostPage() {
-        val hub = hub()
-        hub.updateModelChoices("r-00000001", Fixtures.modelChoices)
-        hub.updateClaudeDefaults(
+        val runtime = runtime()
+        runtime.deviceSettings.updateModelChoices("r-00000001", Fixtures.modelChoices)
+        runtime.deviceSettings.updateClaudeDefaults(
             "r-00000001",
             ClaudeDefaults(
                 "sonnet",
@@ -99,82 +102,91 @@ class RemoteHostShots : ShotTest() {
             ),
         )
         shoot("remote-host") {
-            HostSettingsScreen(
-                hub = hub,
-                backend = "r-00000001",
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = "r-00000001",
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 远程主机页往下滑：连接（自定义设备名、地址、连接方式、默认工作目录）、检查连接、删掉。 */
     @Test
     fun hostConnection() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("remote-host-connection", prepare = { toBottom() }) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = "r-00000001",
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = "r-00000001",
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 「连接」关着的主机：开关关着、写着已断开，上面 Claude Code 配置一组灰着。 */
     @Test
     fun disconnectedHostPage() {
-        val hub = hub()
-        hub.updateRemoteHosts(hosts.map { it.copy(connected = it.id != "r-00000001") })
+        val runtime = runtime()
+        runtime.deviceSettings.updateRemoteHosts(
+            hosts.map { it.copy(connected = it.id != "r-00000001") },
+        )
         shoot("remote-host-disconnected", prepare = { toBottom() }) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = "r-00000001",
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = "r-00000001",
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 当前对话所在的主机「连接」关着：聊天页说已断开，给「连接」。 */
     @Test
     fun disconnectedChat() {
-        val hub = hub()
-        hub.updateRemoteHosts(hosts.map { it.copy(connected = it.id != "r-00000001") })
+        val runtime = runtime()
+        runtime.deviceSettings.updateRemoteHosts(
+            hosts.map { it.copy(connected = it.id != "r-00000001") },
+        )
         shoot("remote-disconnected-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 直连的主机：连接方式、主机指纹。 */
     @Test
     fun directHostPage() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("remote-host-direct", prepare = { toBottom() }) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = "r-00000002",
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = "r-00000002",
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 主机页点「连接方式」：两种连法，选另一种先按它连一次，连上了才改。 */
     @Test
     fun viaMenu() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "remote-host-via-menu",
             prepare = {
@@ -184,109 +196,112 @@ class RemoteHostShots : ShotTest() {
                 onNodeWithText(Strings.setupRemoteVia()).performClick()
             },
         ) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = "r-00000002",
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = "r-00000002",
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 点「Zeta 的公钥」：整行公钥，复制了加进那台主机的 authorized_keys。 */
     @Test
     fun publicKey() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "remote-public-key",
             prepare = {
                 onNodeWithText(Strings.setupRemotePublicKey()).scrollIntoView().performClick()
             },
         ) {
-            RemoteHostsScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}) }
         }
     }
 
     /** 输入地址：默认 Zeta 直连，手机有 Debian 时上面能换成经 Debian。 */
     @Test
     fun addressDialog() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "remote-address",
             prepare = { onNodeWithText(Strings.setupRemoteTypeAddress()).performClick() },
         ) {
-            RemoteHostsScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}) }
         }
     }
 
     /** 从 ~/.ssh/config 选：单元测试里进不了 Debian，显示读不到和原因。 */
     @Test
     fun sshConfigPage() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "remote-ssh-config",
             prepare = { onNodeWithText(Strings.setupRemoteFromConfig()).performClick() },
         ) {
-            RemoteHostsScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}) }
         }
     }
 
     /** 没有 Debian 环境：只能直连，没有「从 ~/.ssh/config 选」。 */
     @Test
     fun settingsWithoutDebian() {
-        val hub = Fixtures.bareHub(app)
-        shoot("remote-hosts-bare") { RemoteHostsScreen(hub = hub, onBack = {}) }
+        val runtime = Fixtures.bareRuntime(app)
+        shoot("remote-hosts-bare") { ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}) } }
     }
 
     /** 没有 Debian 环境时输入地址：只有直连，不给选。 */
     @Test
     fun addressDialogWithoutDebian() {
-        val hub = Fixtures.bareHub(app)
+        val runtime = Fixtures.bareRuntime(app)
         shoot(
             "remote-address-bare",
             prepare = { onNodeWithText(Strings.setupRemoteTypeAddress()).performClick() },
         ) {
-            RemoteHostsScreen(hub = hub, onBack = {})
+            ProvideAppModules(runtime) { RemoteHostsScreen(onBack = {}) }
         }
     }
 
     /** 没有 Debian 环境、还没加远程主机：聊天页给「连接远程主机」。 */
     @Test
     fun chatWithoutDebian() {
-        val hub = Fixtures.bareHub(app)
+        val runtime = Fixtures.bareRuntime(app)
         shoot("remote-bare-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 没有 root：加过远程主机的，聊天页给主机胶囊换过去。 */
     @Test
     fun chatWithoutRoot() {
-        val hub = Fixtures.bareHub(app, SetupState.NoRoot)
-        hub.updateRemoteHosts(hosts)
+        val runtime = Fixtures.bareRuntime(app, SetupState.NoRoot)
+        runtime.deviceSettings.updateRemoteHosts(hosts)
         shoot("remote-noroot-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 没有 Debian 环境，侧栏切到直连的主机：对话照常能开。 */
     @Test
     fun directChatWithoutDebian() {
-        val hub = Fixtures.bareHub(app)
-        hub.applyHubDevices(
+        val runtime = Fixtures.bareRuntime(app)
+        runtime.deviceSettings.applyHubDevices(
             HubDevicesPatch(
                 full = false,
                 remoteHosts = hosts,
@@ -295,13 +310,14 @@ class RemoteHostShots : ShotTest() {
             ),
         )
         shoot("remote-bare-direct-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
@@ -329,37 +345,37 @@ class RemoteHostShots : ShotTest() {
 
     @Test
     fun pane() {
-        val hub = hub()
-        shoot("remote-pane") { PaneShot(sessions) }
+        val runtime = runtime()
+        shoot("remote-pane") { ProvideAppModules(runtime) { PaneShot(sessions) } }
     }
 
     @Test
     fun paneMenu() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("remote-pane-menu", prepare = { onNodeWithText("工作站").performClick() }) {
-            PaneShot(sessions)
+            ProvideAppModules(runtime) { PaneShot(sessions) }
         }
     }
 
     /** 连不上时侧栏里说原因，不说「还没有对话」。 */
     @Test
     fun paneUnreachable() {
-        val hub = hub()
-        hub.sessionList.applyHubPatch(
+        val runtime = runtime()
+        runtime.sessionList.applyHubPatch(
             HubSessionPatch(
                 full = false,
                 problemUpdated = true,
                 problem = "无法读取对话列表：连不上 工作站：网络不通",
             ),
         )
-        shoot("remote-pane-unreachable") { PaneShot(emptyList()) }
+        shoot("remote-pane-unreachable") { ProvideAppModules(runtime) { PaneShot(emptyList()) } }
     }
 
     /** 设备胶囊选了「全部设备」：各台的对话列在一起，每行注明在哪台；胶囊上写「全部设备」。 */
     @Test
     fun paneAllHosts() {
-        val hub = hub()
-        hub.selectAllHosts()
+        val runtime = runtime()
+        runtime.deviceSettings.selectAllHosts()
         val local =
             SessionSummary(
                 "p1",
@@ -369,50 +385,52 @@ class RemoteHostShots : ShotTest() {
                 "",
                 ShotNow - 3_600_000L,
             )
-        shoot("remote-pane-all") { PaneShot(sessions + local) }
+        shoot("remote-pane-all") { ProvideAppModules(runtime) { PaneShot(sessions + local) } }
     }
 
     /** 列着全部设备时点开胶囊：第一项「全部设备」勾着。 */
     @Test
     fun paneAllHostsMenu() {
-        val hub = hub()
-        hub.selectAllHosts()
+        val runtime = runtime()
+        runtime.deviceSettings.selectAllHosts()
         shoot(
             "remote-pane-all-menu",
             prepare = { onNodeWithText(Strings.sidebarAllDevices()).performClick() },
         ) {
-            PaneShot(sessions)
+            ProvideAppModules(runtime) { PaneShot(sessions) }
         }
     }
 
     /** 远程主机上的新对话：空白页上是主机胶囊和那台上的工作目录。 */
     @Test
     fun newChat() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("remote-new-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 远程主机上的对话：标题下面写着主机。 */
     @Test
     fun conversation() {
-        val hub = hub()
-        hub.showChat("Zeta 多后端", listOf(UserItem("u1", "看一下 git status")))
+        val runtime = runtime()
+        runtime.showChat("Zeta 多后端", listOf(UserItem("u1", "看一下 git status")))
         shoot("remote-chat") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 }

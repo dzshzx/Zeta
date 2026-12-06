@@ -157,30 +157,32 @@ class ResultCardTest : ShotTest() {
         assertEquals(portrait, backToPortrait)
     }
 
-    /** hub 那边：卡片的内容跟着聊天记录；回到 Zeta、这个对话又开始一轮时卡片不再留。 */
+    /** 平台告警侧：卡片的内容跟着聊天记录；回到 Zeta、这个对话又开始一轮时卡片不再留。 */
     @Test
-    fun hubDropsTheCard() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
-        hub.showChat(
+    fun runtimeDropsTheCard() {
+        val runtime = Fixtures.readyRuntime(app)
+        val conversations = runtime.conversations
+        val alerts = runtime.platform.alerts
+        conversations.foreground = false
+        runtime.showChat(
             "打开计算器",
             listOf(UserItem("u1", "打开计算器"), AnswerItem("a1", "打开了。", streaming = false)),
         )
-        val card = TurnResult(hub.current, emptySet())
+        val card = TurnResult(conversations.current, emptySet())
         assertEquals("打开了。", card.text)
         assertFalse(card.failed)
-        assertTrue(hub.alerts.keepsResultCard(card, locked = false))
+        assertTrue(alerts.keepsResultCard(card, locked = false))
 
-        hub.foreground = true
-        assertFalse("回到 Zeta", hub.alerts.keepsResultCard(card, locked = false))
-        hub.foreground = false
+        conversations.foreground = true
+        assertFalse("回到 Zeta", alerts.keepsResultCard(card, locked = false))
+        conversations.foreground = false
 
-        hub.current.core { it.copy(busy = true) }
-        assertFalse("这个对话又开始一轮", hub.alerts.keepsResultCard(card, locked = false))
-        hub.current.core { it.copy(busy = false) }
+        conversations.current.core { it.copy(busy = true) }
+        assertFalse("这个对话又开始一轮", alerts.keepsResultCard(card, locked = false))
+        conversations.current.core { it.copy(busy = false) }
 
         // 出错提示比一轮结束晚一步进聊天列表：卡片跟着变成错误
-        hub.showChat(
+        runtime.showChat(
             "打开计算器",
             listOf(
                 UserItem("u1", "打开计算器"),
@@ -198,8 +200,10 @@ class ResultCardTest : ShotTest() {
      */
     @Test
     fun turnEndOffersCardAndSilencesTheAlert() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = false
+        val runtime = Fixtures.readyRuntime(app)
+        val conversations = runtime.conversations
+        val alerts = runtime.platform.alerts
+        conversations.foreground = false
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val manager = app.getSystemService(NotificationManager::class.java)
         val notifications = Shadows.shadowOf(manager)
@@ -209,23 +213,23 @@ class ResultCardTest : ShotTest() {
             }
         service.set(null, Robolectric.buildService(ZetaAccessibilityService::class.java).get())
         try {
-            val conversation = hub.current
+            val conversation = conversations.current
             conversation.phone.force("engagedThisTurn", true)
-            hub.onTurnEnding(conversation, "已完成")
+            conversations.onTurnEnding(conversation, "已完成")
             // 真实顺序里，onTurnFinished 之前手机工具的这一轮状态已经清掉了
             conversation.phone.force("engagedThisTurn", false)
-            hub.onTurnFinished(conversation)
-            val card = hub.alerts.resultCard
+            conversations.onTurnFinished(conversation)
+            val card = alerts.resultCard
             assertTrue("用过手机：弹卡片", card != null && card.conversation === conversation)
             val silent = notifications.allNotifications.single()
             assertEquals("silent", silent.group)
             assertEquals(Notification.GROUP_ALERT_SUMMARY, silent.groupAlertBehavior)
 
-            hub.alerts.dismissResultCard(card!!)
+            alerts.dismissResultCard(card!!)
             manager.cancelAll()
-            hub.onTurnEnding(conversation, "已完成")
-            hub.onTurnFinished(conversation)
-            assertEquals("没用手机：不弹", null, hub.alerts.resultCard)
+            conversations.onTurnEnding(conversation, "已完成")
+            conversations.onTurnFinished(conversation)
+            assertEquals("没用手机：不弹", null, alerts.resultCard)
             val loud = notifications.allNotifications.single()
             assertEquals(null, loud.group)
             assertEquals(Notification.GROUP_ALERT_ALL, loud.groupAlertBehavior)

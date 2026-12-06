@@ -33,6 +33,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.settings.AssistantDiagnosticsGroup
@@ -224,9 +225,9 @@ class AssistantShots : ShotTest() {
     @Test
     fun assistantPage() {
         val app = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val hub = Fixtures.readyHub(app)
-        hub.settings.assistantModel = "sonnet"
-        hub.settings.assistantEffort = "low"
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.settings.assistantModel = "sonnet"
+        runtime.settings.assistantEffort = "low"
         val owner =
             AssistantOwner(
                 self = true,
@@ -234,7 +235,9 @@ class AssistantShots : ShotTest() {
                 label = "Zeta",
                 recognizerPackage = "com.dzshzx.zeta",
             )
-        shoot("assistant-page") { AssistantSettingsScreen(hub = hub, onBack = {}, owner = owner) }
+        shoot("assistant-page") {
+            ProvideAppModules(runtime) { AssistantSettingsScreen(onBack = {}, owner = owner) }
+        }
     }
 
     @Test

@@ -9,9 +9,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortLabel
@@ -22,6 +23,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.chat.toolPermissionsOf
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -34,7 +36,7 @@ import com.dzshzx.zeta.ui.setup.runConfig
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 /*
- * 一台主机上新对话的默认值：读写那台 Claude Code 自己的设置（~/.claude/settings.json，[ConversationHub.claudeDefaults]），
+ * 一台主机上新对话的默认值：读写那台 Claude Code 自己的设置（~/.claude/settings.json，[DeviceSettingsStore.claudeDefaults]），
  * 和那边终端里 /model、/effort 存为默认是同一份，所以每台主机各是各的。对话里选的只管那个对话，不改这里。
  */
 
@@ -59,24 +61,29 @@ internal fun effortFooter(waiting: Boolean, harness: String): String {
     }
 }
 
-/** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新 hub，没写成弹一句原因。 */
+/** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新设备设置缓存，没写成弹一句原因。 */
 @Composable
 private fun rememberDefaultsWriter(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
 ): (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit {
-    val client = rememberConfigClient(hub, backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     return { change ->
-        val epoch = hub.modelEpoch(backend, harness)
+        val epoch = deviceSettings.modelEpoch(backend, harness)
         scope.runConfig({ client.change() }) { result ->
             result
                 .onSuccess {
-                    if (hub.isCurrentModelEpoch(backend, epoch, harness) && backend in hub.backends)
-                        hub.updateClaudeDefaults(backend, it, harness)
-                    else if (backend in hub.backends) hub.refreshClaudeDefaults(backend, harness)
+                    if (
+                        deviceSettings.isCurrentModelEpoch(backend, epoch, harness) &&
+                            backend in deviceSettings.backends
+                    ) {
+                        deviceSettings.updateClaudeDefaults(backend, it, harness)
+                    } else if (backend in deviceSettings.backends) {
+                        deviceSettings.refreshClaudeDefaults(backend, harness)
+                    }
                 }
                 .onFailure {
                     context.showToast(
@@ -91,13 +98,14 @@ private fun rememberDefaultsWriter(
 /** 「默认模型」由核心按来源写入；跟随是清除当前来源的覆盖。 */
 @Composable
 internal fun DefaultModelPreference(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
+    pendingSummary: String? = null,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
-    val choices = hub.modelChoices(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val choices = deviceSettings.modelChoices(backend, harness)
     val unavailable = choices.isUnknown
     ModelDropdownPreference(
         title = Strings.settingsDefaultsModel(),
@@ -105,10 +113,13 @@ internal fun DefaultModelPreference(
         harness = harness,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
         followLabel = defaultModelFollowLabel(choices, harness),
-        summary = if (unavailable) modelListPending(hub, backend) else null,
+        summary =
+            if (unavailable) pendingSummary ?: modelListPending(deviceSettings, backend) else null,
         enabled = !unavailable,
     ) { value ->
-        if (hub.modelChoiceSelectable(backend, value, harness)) write { setDefaultModel(value) }
+        if (deviceSettings.modelChoiceSelectable(backend, value, harness)) {
+            write { setDefaultModel(value) }
+        }
     }
 }
 
@@ -116,12 +127,12 @@ internal fun DefaultModelPreference(
  * 思考强度按模型分档的工具（[com.dzshzx.zeta.core.HarnessCaps.effortPerModel]）：当前默认模型支持的默认思考强度档位；不可调、走中转、未设或切换中时返回空列表（对应行隐藏）。
  */
 internal fun perModelEffortChoices(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
     backend: String,
     harness: String,
 ): List<Pair<String, String>> {
-    val defaults = hub.claudeDefaults(backend, harness) ?: return emptyList()
-    val choices = hub.modelChoices(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness) ?: return emptyList()
+    val choices = deviceSettings.modelChoices(backend, harness)
     if (!choices.isHarness) return emptyList()
     val modelId =
         defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
@@ -137,13 +148,13 @@ internal fun perModelEffortChoices(
 /** 思考强度按模型分档的工具的「默认思考强度」内联下拉：只列当前默认模型实际支持的档位（[perModelEffortChoices]）。 */
 @Composable
 internal fun PerModelEffortPreference(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     choices: List<Pair<String, String>>,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsEffort(),
         choices = choices,
@@ -164,12 +175,12 @@ internal val CompactWindows: List<Long> =
  */
 @Composable
 internal fun CompactWindowPreference(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsContextWindow(),
         choices = CompactWindows.map { it.toString() to formatTokens(it) },
@@ -187,18 +198,17 @@ internal fun CompactWindowPreference(
  */
 @Composable
 internal fun DefaultPermissionModePreference(
-    hub: ConversationHub,
     backend: String,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
     FollowDropdownPreference(
         title =
             if (Harnesses.desc(harness).caps.allowAll) Strings.settingsDefaultsAgyMode()
             else Strings.settingsDefaultsMode(),
         choices = permissionModesOf(harness),
-        value = hub.defaultPermissionMode(backend, harness),
+        value = deviceSettings.defaultPermissionMode(backend, harness),
         unknown = ::permissionModeLabel,
         followLabel = null,
     ) { value ->
@@ -212,12 +222,12 @@ internal fun DefaultPermissionModePreference(
  */
 @Composable
 internal fun DefaultToolPermissionPreference(
-    hub: ConversationHub,
     backend: String,
     harness: String,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAgyToolPerm(),
         choices = toolPermissionsOf(harness),
@@ -231,13 +241,13 @@ internal fun DefaultToolPermissionPreference(
 /** 「审批策略」：正交权限模型工具（Codex）的 ~/.codex/config.toml 顶层 approval_policy。 */
 @Composable
 internal fun DefaultApprovalPolicyPreference(
-    hub: ConversationHub,
     backend: String,
     harness: String,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsApprovalPolicy(),
         choices = desc.approvalPolicies.map { it.value to it.label },
@@ -251,13 +261,13 @@ internal fun DefaultApprovalPolicyPreference(
 /** 「沙箱模式」：正交权限模型工具（Codex）的 ~/.codex/config.toml 顶层 sandbox_mode。 */
 @Composable
 internal fun DefaultSandboxModePreference(
-    hub: ConversationHub,
     backend: String,
     harness: String,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsSandboxMode(),
         choices = desc.sandboxModes.map { it.value to it.label },
@@ -274,13 +284,13 @@ internal fun DefaultSandboxModePreference(
  */
 @Composable
 internal fun DefaultEffortEntry(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     onOpen: () -> Unit,
 ) {
-    val defaults = hub.claudeDefaults(backend, harness) ?: return
-    val choices = hub.modelChoices(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val defaults = deviceSettings.claudeDefaults(backend, harness) ?: return
+    val choices = deviceSettings.modelChoices(backend, harness)
     ValuePickerRow(
         Strings.settingsDefaultsEffort(),
         effortSummary(defaults, choices, harness),
@@ -295,25 +305,26 @@ internal fun DefaultEffortEntry(
  */
 @Composable
 internal fun DefaultEffortScreen(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     onBack: () -> Unit,
+    problem: HostState? = null,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
-    val choices = hub.modelChoices(backend, harness)
+    val deviceSettings = LocalDeviceSettings.current
+    val write = rememberDefaultsWriter(backend, harness)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
+    val choices = deviceSettings.modelChoices(backend, harness)
     val waiting = choices.isUnknown
     var showOlder by remember { mutableStateOf(false) }
-    val usable = hub.usable(backend)
-    LaunchedEffect(hub, backend, harness, usable) {
-        if (usable) hub.ensureModelChoices(backend, harness)
+    val usable = deviceSettings.usable(backend)
+    LaunchedEffect(deviceSettings, backend, harness, usable) {
+        if (usable) deviceSettings.ensureModelChoices(backend, harness)
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
             PreferenceGroup(footer = effortFooter(waiting, harness)) {
                 if (defaults == null) {
-                    item { DefaultsGroupPending(hub, backend, harness) }
+                    item { DefaultsGroupPending(backend, harness, problem) }
                 } else {
                     effortItems(
                         effortRows(choices, defaults),
@@ -463,12 +474,23 @@ internal fun hostDefaultsSummary(
  * 一行行灰着各写一遍「尚未读取」、右边又显示跟随之类的值，会让人以为读到了。
  */
 @Composable
-internal fun DefaultsGroupPending(hub: ConversationHub, backend: String, harness: String) {
-    val problem = hostProblem(hub, backend)
-    if (problem == null) LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
-    else EmptyRow(notReadFor(harness), problem.text)
+internal fun DefaultsGroupPending(
+    backend: String,
+    harness: String,
+    problem: HostState? = null,
+) {
+    val deviceSettings = LocalDeviceSettings.current
+    val shown = problem ?: hostProblem(deviceSettings, backend)
+    if (shown == null) LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
+    else EmptyRow(notReadFor(harness), shown.text)
 }
 
 /** 模型下拉还没拿到清单、只能灰着时副标题写的原因：设备能用就是正在读取，用不了是设备的状态（[hostProblem]）。 */
-internal fun modelListPending(hub: ConversationHub, backend: String): String =
-    hostProblem(hub, backend)?.text ?: Strings.settingsModelListReading()
+internal fun modelListPending(
+    deviceSettings: DeviceSettingsStore,
+    backend: String,
+    setup: SetupState? = null,
+    linuxUser: String? = null,
+): String =
+    hostProblem(deviceSettings, backend, setup, linuxUser)?.text
+        ?: Strings.settingsModelListReading()

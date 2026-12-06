@@ -214,7 +214,11 @@ class DiskImageService(assets: (String) -> String) {
  * 「磁盘镜像」页的状态与操作。状态可观察，在主线程上读写；调脚本在后台线程上做。 转换、检查、调整大小在 Android 一侧的后台进程里做（Zeta
  * 被杀也照样做完），这边在有维护进行时每两秒查一次状态。
  */
-class DiskImageController(private val hub: ConversationHub, assets: (String) -> String) {
+class DiskImageController(
+    private val conversationsWorking: () -> Boolean,
+    private val refreshSsh: () -> Unit,
+    assets: (String) -> String,
+) {
     private val service = DiskImageService(assets)
     private val main = MainHandler()
 
@@ -246,7 +250,7 @@ class DiskImageController(private val hub: ConversationHub, assets: (String) -> 
         status = s
         if (s?.busy == true) poll()
         // 做完一项要停 Debian 的维护：服务的状态跟着变了
-        else if (wasBusy) hub.environment.refreshSsh()
+        else if (wasBusy) refreshSsh()
     }
 
     /** 有维护在做时每两秒查一次，直到做完。 */
@@ -272,7 +276,7 @@ class DiskImageController(private val hub: ConversationHub, assets: (String) -> 
 
     /** 要停 Debian 的维护只在没有对话在进行时做：停 Debian 会结束正在回答的 Claude Code。 */
     val canStopDebian: Boolean
-        get() = idle && !hub.conversationsWorking
+        get() = idle && !conversationsWorking()
 
     fun trim() = act {
         service

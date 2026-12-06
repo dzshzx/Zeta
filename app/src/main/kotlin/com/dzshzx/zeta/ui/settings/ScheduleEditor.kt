@@ -15,7 +15,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LocalDateSerializer
 import com.dzshzx.zeta.core.LocalTimeSerializer
@@ -31,6 +30,8 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -87,7 +88,6 @@ private enum class EditorDialog {
  */
 @Composable
 internal fun TaskEditor(
-    hub: ConversationHub,
     backend: String,
     taskId: String?,
     defaultHarness: String,
@@ -95,6 +95,8 @@ internal fun TaskEditor(
     onOpenConversation: () -> Unit,
 ) {
     val app = LocalContext.current.applicationContext as Application
+    val deviceSettings = LocalDeviceSettings.current
+    val scheduleRunner = LocalPlatform.current.scheduleRunner
     val closing = remember { CloseOnce() }
     val original =
         heldWhileLeaving(taskId?.let { id -> ScheduleStore.observed.firstOrNull { it.id == id } })
@@ -130,7 +132,7 @@ internal fun TaskEditor(
             EditorDialogs(
                 dialog = dialog,
                 form = form,
-                defaultCwd = hub.defaultCwd(backend),
+                defaultCwd = deviceSettings.defaultCwd(backend),
                 original = original,
                 onClose = { dialog = null },
                 onDelete = {
@@ -150,15 +152,15 @@ internal fun TaskEditor(
             item(key = "problem") { ListNotice(text, StatusTone.Error) }
         }
         item(key = "run") {
-            RunGroup(hub, backend, form) { dialog = EditorDialog.Cwd }
+            RunGroup(backend, form) { dialog = EditorDialog.Cwd }
         }
         item(key = "alert") {
-            OnlyOnChangeGroup(hub, form.onlyOnChange) { form.onlyOnChange = it }
+            OnlyOnChangeGroup(form.onlyOnChange) { form.onlyOnChange = it }
         }
         if (original != null) {
             item(key = "record") {
-                RecordGroup(hub, original, now, zone, runMessage, onOpenConversation) {
-                    runMessage = hub.scheduleRunner.start(original, manual = true)
+                RecordGroup(original, now, zone, runMessage, onOpenConversation) {
+                    runMessage = scheduleRunner.start(original, manual = true)
                 }
             }
             item(key = "delete") {
@@ -300,13 +302,11 @@ private fun DayPills(form: TaskForm) {
 /** 运行方式：命令行工具、工作目录、模型、权限模式、每次开新对话。 */
 @Composable
 private fun RunGroup(
-    hub: ConversationHub,
     backend: String,
     form: TaskForm,
     onPickCwd: () -> Unit,
 ) {
     UnattendedRunGroup(
-        hub = hub,
         backend = backend,
         params = form.runParams(),
         footer = Strings.settingsScheduleRunFooter(),
@@ -329,7 +329,6 @@ private fun RunGroup(
 /** 运行记录：上一次运行、跳过次数，和「立即运行一次」（跑的是已保存的任务，不含没保存的修改）。 */
 @Composable
 private fun RecordGroup(
-    hub: ConversationHub,
     task: ScheduledTask,
     now: Instant,
     zone: ZoneId,
@@ -337,11 +336,11 @@ private fun RecordGroup(
     onOpenConversation: () -> Unit,
     onRunNow: () -> Unit,
 ) {
-    val running =
-        task.lastRun?.outcome == RunOutcome.Running || hub.scheduleRunner.isRunning(task.id)
+    val scheduleRunner = LocalPlatform.current.scheduleRunner
+    val running = task.lastRun?.outcome == RunOutcome.Running || scheduleRunner.isRunning(task.id)
     PreferenceGroup(title = Strings.commonRunHistory()) {
         task.lastRun?.let { run ->
-            item(key = "last") { LastRunRow(hub, run, now, zone, onOpenConversation) }
+            item(key = "last") { LastRunRow(run, now, zone, onOpenConversation) }
         }
         if (task.skips > 0) {
             item(key = "skips") {

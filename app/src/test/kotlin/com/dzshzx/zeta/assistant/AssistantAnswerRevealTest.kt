@@ -6,7 +6,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.UserItem
-import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.AnswerBlock
@@ -32,7 +31,6 @@ class AssistantAnswerRevealTest : ShotTest() {
 
     @Test
     fun finishedAnswerDropsItsStreamingState() {
-        Fixtures.readyHub(app)
         var answer by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))
         compose.mainClock.autoAdvance = false
         compose.setContent {

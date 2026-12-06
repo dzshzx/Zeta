@@ -3,11 +3,11 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.NoticeItem
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
@@ -24,42 +24,36 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** 中枢没起来（[HubConversationBridge] 取不到客户端）时，带回调的对话调用回一次失败，空白新对话下一次还会重试打开。 */
+/** 中枢没起来（[HubConversationOps] 取不到传输层）时，带回调的对话调用回一次失败，空白新对话下一次还会重试打开。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubConversationBridgeUnavailableTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val providerCalls = AtomicInteger()
-    private lateinit var hub: ConversationHub
+    private lateinit var conversations: ConversationStore
     private lateinit var bridge: HubBridge
 
     @Before
     fun setUp() {
-        val key = SshKey.generate("zeta-conv-unavailable-test")
-        hub =
-            ConversationHub(
-                context = app,
-                keyFactory = { key },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
-            )
+        val settings = Settings.of(app)
+        val deviceSettings = DeviceSettingsStore(settings = settings, bridgeProvider = { bridge })
+        conversations =
+            ConversationStore(deviceSettings = deviceSettings, bridgeProvider = { bridge })
         bridge =
-            HubBridge(hub = hub) {
+            HubBridge(deviceSettings = deviceSettings, conversations = conversations) {
                 providerCalls.incrementAndGet()
                 error("zeta-hub 没起来")
             }
-        hub.attachConversationBridge(bridge)
     }
 
     @After
     fun tearDown() {
         runCatching { bridge.close() }
-        runCatching { hub.shutdownHub() }
     }
 
     @Test
     fun sendWithoutHubFailsAndPutsMessageBack() {
-        val conv = hub.current
+        val conv = conversations.current
         conv.send("你好")
         awaitMain { !conv.busy }
         val notice = conv.items.filterIsInstance<NoticeItem>().single()
@@ -69,9 +63,11 @@ class HubConversationBridgeUnavailableTest {
 
     @Test
     fun backgroundSendsWithoutHubReportFailure() {
-        val conv = hub.current
+        val conv = conversations.current
         val sendErr = AtomicReference<String?>()
-        bridge.sendBackground(conv, "后台", null, null, null) { sendErr.set(it ?: "ok") }
+        bridge.conversations.sendBackground(conv, "后台", null, null, null) {
+            sendErr.set(it ?: "ok")
+        }
         val openErr = AtomicReference<String?>()
         val openId = AtomicReference<String?>("unset")
         val spec =
@@ -82,12 +78,14 @@ class HubConversationBridgeUnavailableTest {
                 harness = conv.harness,
                 text = "定时任务",
             )
-        bridge.openBackgroundAndSend(conv, spec) { id, err ->
+        bridge.conversations.openBackgroundAndSend(conv, spec) { id, err ->
             openId.set(id)
             openErr.set(err ?: "ok")
         }
         val earlier = AtomicReference<Throwable?>()
-        bridge.loadEarlier(conv, rest = false) { earlier.set(it ?: Throwable("ok")) }
+        bridge.conversations.loadEarlier(conv, rest = false) {
+            earlier.set(it ?: Throwable("ok"))
+        }
         awaitMain { sendErr.get() != null && openErr.get() != null && earlier.get() != null }
         assertEquals(Strings.coreConvHostLost(), sendErr.get())
         assertEquals(Strings.coreConvHostLost(), openErr.get())
@@ -97,17 +95,24 @@ class HubConversationBridgeUnavailableTest {
 
     @Test
     fun closedBridgeStillAnswersCallbacks() {
-        val conv = hub.current
+        val conv = conversations.current
         bridge.close()
         var failed: String? = null
-        bridge.send(conv, "x", emptyList(), emptyList(), onFailed = { failed = it }, onDone = {})
+        bridge.conversations.send(
+            conv,
+            "x",
+            emptyList(),
+            emptyList(),
+            onFailed = { failed = it },
+            onDone = {},
+        )
         awaitMain { failed != null }
         assertEquals(Strings.coreConvHostLost(), failed)
     }
 
     @Test
     fun blankConversationRetriesOpenAfterFailedNew() {
-        val conv = hub.current
+        val conv = conversations.current
         assertTrue(conv.sessionId == null)
         val before = providerCalls.get()
         conv.ensureOpened()

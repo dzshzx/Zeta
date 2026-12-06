@@ -241,17 +241,21 @@ object PermissionHealthCore {
     }
         .getOrNull()
 
-    fun input(hub: ConversationHub): PermissionEvalInput {
-        val harness = hub.defaultHarness(Backends.LOCAL)
-        val account = hub.environment.account(harness)
+    fun input(
+        settings: com.dzshzx.zeta.core.Settings,
+        deviceSettings: DeviceSettingsStore,
+        environment: EnvController,
+    ): PermissionEvalInput {
+        val harness = deviceSettings.defaultHarness(Backends.LOCAL)
+        val account = environment.account(harness)
         return PermissionEvalInput(
-            setup = hub.environment.setup,
-            phoneTools = hub.settings.phoneTools,
+            setup = environment.setup,
+            phoneTools = settings.phoneTools,
             hasEnabledSchedules = ScheduleStore.observed.any { it.enabled },
             hasEnabledNotifyRules = NotifyRuleStore.observed.any { it.enabled },
             defaultHarness = harness,
             accountLoggedIn = account?.loggedIn,
-            user = hub.settings.env?.user,
+            user = settings.env?.user,
             accountEmail = account?.email,
             accountRelay = account?.relay,
         )

@@ -4,15 +4,17 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PaneShot
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,31 +24,37 @@ class AgyChatTest : ShotTest() {
 
     @Test
     fun newChatHarnessSwitcherUpdatesConversationAndHeader() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        transport.onCall("composer.harness") { params ->
+            val convId = params.str("conv_id") ?: "c1"
+            transport.pushChat(convId, full = true, harness = params.str("value").orEmpty())
+            InMemoryHubTransport.OK_REPLY
+        }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.onNodeWithText("Claude · 默认").performClick()
         compose.onNodeWithText("Antigravity").performClick()
-        val switched = core.next("conv.harness")
-        assertEquals(Harnesses.AGY, switched.str("value"))
-        awaitCore { hub.current.harness == Harnesses.AGY }
+        val switched = transport.awaitCall("composer.harness")
+        assertEquals(Harnesses.AGY, switched.params.str("value"))
+        awaitCore { runtime.conversations.current.harness == Harnesses.AGY }
         compose.onNodeWithText("Antigravity · 默认").assertExists()
         compose.onNodeWithText("告诉 Antigravity 要做什么").assertExists()
     }
 
     @Test
     fun sessionPaneShowsAgyBadge() {
-        Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val sessions =
             listOf(
                 SessionSummary(
@@ -69,8 +77,10 @@ class AgyChatTest : ShotTest() {
                 ),
             )
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                PaneShot(sessions = sessions)
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    PaneShot(sessions = sessions)
+                }
             }
         }
         compose.onNodeWithText("Antigravity 会话").assertExists()
@@ -81,22 +91,23 @@ class AgyChatTest : ShotTest() {
 
     @Test
     fun hostSettingsShowsDefaultHarnessAndAntigravityItems() {
-        val hub = Fixtures.readyHub(app)
-        hub.updateClaudeDefaults(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.deviceSettings.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(null, null, emptyMap(), null),
             Harnesses.AGY,
         )
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                HostSettingsScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenLinux = {},
-                    onShowChat = {},
-                    initialHarness = Harnesses.AGY,
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    HostSettingsScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenLinux = {},
+                        onShowChat = {},
+                        initialHarness = Harnesses.AGY,
+                    )
+                }
             }
         }
         compose.onNodeWithText("新对话默认工具").assertExists()

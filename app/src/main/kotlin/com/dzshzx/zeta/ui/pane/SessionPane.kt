@@ -70,8 +70,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ComposerDrafts
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.PlatformCoordinator
+import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
@@ -81,7 +85,11 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSessionList
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -166,8 +174,11 @@ fun SessionPane(
     backHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
-    // 置顶、内容搜索、导出、“等你确认”都要用到应用级的单例，直接取，不再从外面一样样传进来
-    val hub = LocalHub.current
+    val deviceSettings = LocalDeviceSettings.current
+    val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
+    val drafts = LocalDrafts.current
+    val platform = LocalPlatform.current
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var deleting by remember { mutableStateOf<DeletePrompt?>(null) }
@@ -180,7 +191,7 @@ fun SessionPane(
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var reordering by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
-    val reorderState = rememberSessionReorderState(listState, hub.sessionList::move)
+    val reorderState = rememberSessionReorderState(listState, sessionList::move)
     val exitSelection: () -> Unit = {
         selecting = false
         selected = emptySet()
@@ -192,9 +203,9 @@ fun SessionPane(
     var batchDeleting by remember { mutableStateOf<List<SessionSummary>?>(null) }
     var batchSkipped by remember { mutableStateOf(0) }
 
-    val exporter = rememberSessionExporter(hub, onSavedMany = exitSelection)
+    val exporter = rememberSessionExporter(onSavedMany = exitSelection)
 
-    val pins = hub.sessionList.pinnedKeys
+    val pins = sessionList.pinnedKeys
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
     val dropFar: (Collection<SessionSummary>) -> Unit = { removed ->
@@ -202,7 +213,7 @@ fun SessionPane(
     }
     // 归档的会话收在底部的入口里，点进去单独看
     var showArchived by remember { mutableStateOf(false) }
-    LaunchedEffect(hub.backend, hub.allHosts) {
+    LaunchedEffect(deviceSettings.backend, deviceSettings.allHosts) {
         farRevealed = emptyList()
         showArchived = false
     }
@@ -211,7 +222,7 @@ fun SessionPane(
     var searchExpanded by remember { mutableStateOf(false) }
     val needle = query.trim()
     val searching = needle.isNotEmpty()
-    val paneSearch = rememberPaneSearch(hub, needle)
+    val paneSearch = rememberPaneSearch(sessionList, needle)
     val results = paneSearch.results
 
     val toggleReorder: () -> Unit = {
@@ -232,14 +243,20 @@ fun SessionPane(
             )
     }
     // 先后照中枢推来的；调整顺序时不带只在本地定位的 farRevealed，免得对不在中枢列表里的会话发 move
-    val sort = hub.sessionList.sort
+    val sort = sessionList.sort
     val all =
-        remember(sessions, farRevealed, reordering, hub.backend, hub.allHosts) {
+        remember(
+            sessions,
+            farRevealed,
+            reordering,
+            deviceSettings.backend,
+            deviceSettings.allHosts,
+        ) {
             withFarSessions(
                 sessions,
                 if (reordering) emptyList() else farRevealed,
-                hub.backend,
-                hub.allHosts,
+                deviceSettings.backend,
+                deviceSettings.allHosts,
             )
         }
 
@@ -257,7 +274,7 @@ fun SessionPane(
                 selecting = true
             },
             toggle = { session -> selected = selected.toggled(session.id) },
-            togglePin = hub.sessionList::togglePin,
+            togglePin = sessionList::togglePin,
             rename = { session ->
                 renameDraft = session.title.ifBlank { session.shownPreview.clipChars(40) }
                 renaming = session
@@ -268,15 +285,17 @@ fun SessionPane(
             export = exporter.save,
             share = exporter.share,
             archive = { session ->
-                askArchive(hub, listOf(session), !session.archived) { dropFar(listOf(session)) }
+                askArchive(conversations, sessionList, listOf(session), !session.archived) {
+                        dropFar(listOf(session))
+                    }
                     ?.let { confirming = it }
                     ?: run {
                         onArchive(session, !session.archived)
                         dropFar(listOf(session))
                     }
             },
-            end = { session -> confirming = askEnd(hub, listOf(session)) },
-            delete = { session -> deleting = deletePrompt(session, hub::isActive) },
+            end = { session -> confirming = askEnd(conversations, sessionList, listOf(session)) },
+            delete = { session -> deleting = deletePrompt(session, sessionList::isActive) },
         )
     val groups =
         remember(all, pins, showArchived, sort) {
@@ -297,16 +316,25 @@ fun SessionPane(
     var revealing by remember { mutableStateOf(false) }
     ResetScrollOnViewChange(
         listState = listState,
-        viewKey = listOf(searching, needle, showArchived, hub.backend, hub.allHosts, sort),
+        viewKey =
+            listOf(
+                searching,
+                needle,
+                showArchived,
+                deviceSettings.backend,
+                deviceSettings.allHosts,
+                sort,
+            ),
         skip = revealing,
     )
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(groups.listed)
-    val problemNow by rememberUpdatedState(hub.sessionList.problem)
+    val problemNow by rememberUpdatedState(sessionList.problem)
     RevealRequests(revealed) { id ->
         val target =
-            findRevealTarget(id, hub, allNow) { farRevealed = farRevealed + it }
-                ?: return@RevealRequests
+            findRevealTarget(id, deviceSettings, sessionList, platform, allNow) {
+                farRevealed = farRevealed + it
+            } ?: return@RevealRequests
         revealing = true
         query = ""
         searchExpanded = false
@@ -333,7 +361,9 @@ fun SessionPane(
             currentSessionId = currentSessionId,
             flash = flash,
             statusOf = statusOf,
-            hub = hub,
+            drafts = drafts,
+            sessionList = sessionList,
+            conversations = conversations,
             pins = pins,
             highlight = needle,
             selecting = selecting,
@@ -364,7 +394,8 @@ fun SessionPane(
         PaneListLayer(
             activeBackdrop = activeBackdrop,
             fadeColor = fadeColor,
-            hub = hub,
+            deviceSettings = deviceSettings,
+            sessionList = sessionList,
             listState = listState,
             reorderDragging = reorderState.draggingKey != null,
             listPadding = listPadding,
@@ -377,7 +408,7 @@ fun SessionPane(
             rows = rows,
             onExitReorder = exitReorder,
             onOpenBackgroundTasks = onOpenBackgroundTasks,
-            onSort = { applyPaneSort(hub, it, exitReorder) },
+            onSort = { applyPaneSort(sessionList, it, exitReorder) },
             onToggleReorder = toggleReorder,
         )
         val topScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
@@ -391,7 +422,6 @@ fun SessionPane(
             ) {
                 PaneHeaderBar(
                     selecting = selecting,
-                    hub = hub,
                     onExitReorder = exitReorder,
                     chosenCount = chosen.size,
                     allSelected = allSelected(selected, selectable),
@@ -413,7 +443,9 @@ fun SessionPane(
                 PaneFooter(
                     selecting = selecting,
                     chosen = chosen,
-                    hub = hub,
+                    conversations = conversations,
+                    sessionList = sessionList,
+                    platform = platform,
                     exporter = exporter,
                     query = query,
                     searchExpanded = effectiveSearchExpanded,
@@ -484,7 +516,7 @@ fun SessionPane(
     DeleteDialogs(
         deleting = deleting,
         onDelete = { prompt ->
-            confirmDelete(prompt, hub) { target ->
+            confirmDelete(prompt, sessionList, platform) { target ->
                 onDelete(target)
                 dropFar(listOf(target))
             }
@@ -497,8 +529,8 @@ fun SessionPane(
         onConfirm = {
             // 确认框开着时才开始进行的也不删：删除会结束它的对话进程
             batchDeleting?.let {
-                val targets = deletable(it, hub::isActive)
-                hub.sessionList.delete(targets)
+                val targets = deletable(it, sessionList::isActive)
+                sessionList.delete(targets)
                 dropFar(targets)
             }
             batchDeleting = null
@@ -589,9 +621,9 @@ private fun togglePaneReorder(
 }
 
 /** 切换排序方式：切离手动排序时同步退出调序态，避免首帧错用调序行容器。 */
-private fun applyPaneSort(hub: ConversationHub, sort: SessionSort, exitReorder: () -> Unit) {
+private fun applyPaneSort(sessionList: SessionList, sort: SessionSort, exitReorder: () -> Unit) {
     if (sort != SessionSort.Manual) exitReorder()
-    hub.sessionList.setSort(sort)
+    sessionList.setSort(sort)
 }
 
 /** 切换归档视图：进入归档时同步退出调序态。 */
@@ -634,14 +666,14 @@ private class PaneSearchView(
 
 /** 将侧栏搜索词转发给 `zeta-hub` 的 `search` / `search.clear`。 */
 @Composable
-private fun rememberPaneSearch(hub: ConversationHub, needle: String): PaneSearchView {
+private fun rememberPaneSearch(sessionList: SessionList, needle: String): PaneSearchView {
     LaunchedEffect(needle) {
-        if (needle.isEmpty()) hub.sessionList.clearSearch() else hub.sessionList.search(needle)
+        if (needle.isEmpty()) sessionList.clearSearch() else sessionList.search(needle)
     }
     return PaneSearchView(
-        results = hub.sessionList.searchResults,
-        hits = hub.sessionList.searchSnippets,
-        progress = hub.sessionList.searchProgress,
+        results = sessionList.searchResults,
+        hits = sessionList.searchSnippets,
+        progress = sessionList.searchProgress,
     )
 }
 
@@ -690,7 +722,9 @@ private class SessionGroups(
 /** 存储页要定位的会话：列表里有就用它，没有就到主机上单独取（取来的交给 [onFetched]）；找不到时提示一声，返回 null。 */
 private suspend fun findRevealTarget(
     id: String,
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
+    sessionList: SessionList,
+    platform: PlatformCoordinator,
     known: List<SessionSummary>,
     onFetched: (SessionSummary) -> Unit,
 ): SessionSummary? {
@@ -699,18 +733,18 @@ private suspend fun findRevealTarget(
         ?.let {
             return it
         }
-    val backend = hub.backend
-    val found = withContext(Dispatchers.IO) { hub.sessionList.find(listOf(id), backend) }
+    val backend = deviceSettings.backend
+    val found = withContext(Dispatchers.IO) { sessionList.find(listOf(id), backend) }
     if (found == null) {
         val who =
             if (backend == Backends.LOCAL) Strings.sidebarLookupLinux()
-            else Strings.sidebarLookupDevice(hub.backendName(backend))
-        hub.toast(Strings.sidebarLookupNoResponse(who), long = true)
+            else Strings.sidebarLookupDevice(deviceSettings.backendName(backend))
+        platform.toast(Strings.sidebarLookupNoResponse(who), long = true)
         return null
     }
     val target = found.firstOrNull()
     if (target == null) {
-        hub.toast(Strings.sidebarLookupEmpty())
+        platform.toast(Strings.sidebarLookupEmpty())
         return null
     }
     onFetched(target)
@@ -722,7 +756,9 @@ private class RowContext(
     val currentSessionId: String?,
     val flash: String?,
     val statusOf: (String) -> SessionStatus?,
-    val hub: ConversationHub,
+    val drafts: ComposerDrafts,
+    val sessionList: SessionList,
+    val conversations: ConversationStore,
     val pins: Set<String>,
     val highlight: String,
     val selecting: Boolean,
@@ -734,7 +770,7 @@ private class RowContext(
 
 /** 非当前对话的草稿预览（正看着的对话草稿就在输入框里，不标）。 */
 private fun rowDraft(rows: RowContext, session: SessionSummary): String? =
-    if (session.id != rows.currentSessionId) rows.hub.drafts.preview(session.id) else null
+    if (session.id != rows.currentSessionId) rows.drafts.preview(session.id) else null
 
 @Composable
 private fun SessionItem(
@@ -881,13 +917,13 @@ private fun LazyListScope.groupItems(
                 text = problem,
                 tone = StatusTone.Error,
                 summary = Strings.sidebarTapToRetry(),
-                onClick = rows.hub.sessionList::refresh,
+                onClick = rows.sessionList::refresh,
                 modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 12.dp),
             )
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") {
-            val hasBackgroundEntry = !rows.selecting && hasBackgroundTasksEntry(rows.hub)
+            val hasBackgroundEntry = !rows.selecting && hasBackgroundTasksEntry(rows.conversations)
             val emptyModifier =
                 if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
                 else Modifier.fillParentMaxSize()
@@ -977,7 +1013,8 @@ private fun PaneModeEffects(
 private fun PaneListLayer(
     activeBackdrop: com.dzshzx.zeta.ui.components.miuix.PageLayerBackdrop?,
     fadeColor: Color,
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
+    sessionList: SessionList,
     listState: LazyListState,
     reorderDragging: Boolean,
     listPadding: PaddingValues,
@@ -995,7 +1032,7 @@ private fun PaneListLayer(
 ) {
     Box(Modifier.fillMaxSize().pageBlurSource(activeBackdrop)) {
         RowGlassHost(enabled = activeBackdrop != null, base = fadeColor) {
-            CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
+            CompositionLocalProvider(LocalHostName provides rowHostName(deviceSettings)) {
                 LazyColumn(
                     modifier =
                         Modifier.fillMaxSize()
@@ -1009,7 +1046,6 @@ private fun PaneListLayer(
                     if (!selecting && !searching) {
                         item(key = "pane_background_tasks") {
                             BackgroundTasksEntry(
-                                hub,
                                 onOpen = {
                                     onExitReorder()
                                     onOpenBackgroundTasks()
@@ -1029,7 +1065,7 @@ private fun PaneListLayer(
                         hits = hits,
                         searchProgress = searchProgress,
                         groups = groups,
-                        problem = hub.sessionList.problem,
+                        problem = sessionList.problem,
                         rows = rows,
                         onSort = onSort,
                         onToggleReorder = onToggleReorder,
@@ -1044,7 +1080,6 @@ private fun PaneListLayer(
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
-    hub: ConversationHub,
     onExitReorder: () -> Unit,
     chosenCount: Int,
     allSelected: Boolean,
@@ -1062,24 +1097,20 @@ private fun PaneHeaderBar(
             onExit = onExitSelection,
         )
     } else {
-        PaneTopHeader(hub, onExitReorder, onNewChat)
+        PaneTopHeader(onExitReorder, onNewChat)
     }
 }
 
 /** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，单行与聊天页顶栏等高。 */
 @Composable
-private fun PaneTopHeader(
-    hub: ConversationHub,
-    onExitReorder: () -> Unit,
-    onNewChat: () -> Unit,
-) {
+private fun PaneTopHeader(onExitReorder: () -> Unit, onNewChat: () -> Unit) {
     Row(
         modifier =
             Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            HostSwitcher(hub = hub, forList = true, glass = true, onSelected = onExitReorder)
+            HostSwitcher(forList = true, glass = true, onSelected = onExitReorder)
         }
         Spacer(Modifier.width(8.dp))
         IconActionButton(
@@ -1125,7 +1156,9 @@ private fun SearchBackHandler(
 private fun PaneFooter(
     selecting: Boolean,
     chosen: List<SessionSummary>,
-    hub: ConversationHub,
+    conversations: ConversationStore,
+    sessionList: SessionList,
+    platform: PlatformCoordinator,
     exporter: SessionExporter,
     query: String,
     searchExpanded: Boolean,
@@ -1148,9 +1181,10 @@ private fun PaneFooter(
             archive = archive,
             onArchive = {
                 val changing = chosen.filter { it.archived != archive }
-                askArchive(hub, changing, archive) { onDropFar(changing) }?.let(onConfirm)
+                askArchive(conversations, sessionList, changing, archive) { onDropFar(changing) }
+                    ?.let(onConfirm)
                     ?: run {
-                        hub.sessionList.archive(changing, archive)
+                        sessionList.archive(changing, archive)
                         onDropFar(changing)
                         onExitSelection()
                     }
@@ -1159,9 +1193,9 @@ private fun PaneFooter(
             onEnd =
                 endable(chosen)
                     .takeIf { it.isNotEmpty() }
-                    ?.let { live -> { onConfirm(askEnd(hub, live)) } },
+                    ?.let { live -> { onConfirm(askEnd(conversations, sessionList, live)) } },
             onDelete = {
-                askBatchDelete(chosen, hub) { removable ->
+                askBatchDelete(chosen, sessionList, platform) { removable ->
                     onBatchDelete(chosen.size - removable.size, removable)
                 }
             },
@@ -1220,12 +1254,13 @@ private fun RevealRequests(revealed: Boolean, onReveal: suspend (String) -> Unit
 /** 多选里点“删除”：正在进行的不删，剩下的交给 [onConfirm] 去确认；一个都删不了时只提示。 */
 private fun askBatchDelete(
     chosen: List<SessionSummary>,
-    hub: ConversationHub,
+    sessionList: SessionList,
+    platform: PlatformCoordinator,
     onConfirm: (List<SessionSummary>) -> Unit,
 ) {
-    val removable = deletable(chosen, hub::isActive)
+    val removable = deletable(chosen, sessionList::isActive)
     if (removable.isEmpty()) {
-        hub.toast(Strings.sidebarAllRunning())
+        platform.toast(Strings.sidebarAllRunning())
     } else {
         onConfirm(removable)
     }
@@ -1234,12 +1269,13 @@ private fun askBatchDelete(
 /** 确认删除单个对话：确认框开着时它开始进行了就不删，提示一声。 */
 private fun confirmDelete(
     prompt: DeletePrompt?,
-    hub: ConversationHub,
+    sessionList: SessionList,
+    platform: PlatformCoordinator,
     onDelete: (SessionSummary) -> Unit,
 ) {
-    val target = confirmedDeletion(prompt, hub::isActive)
+    val target = confirmedDeletion(prompt, sessionList::isActive)
     if (target != null) onDelete(target)
-    else if (prompt != null) hub.toast(Strings.sidebarRunningNotDeleted())
+    else if (prompt != null) platform.toast(Strings.sidebarRunningNotDeleted())
 }
 
 /**
@@ -1277,20 +1313,25 @@ private fun DeleteDialogs(
     )
 }
 
-/** 侧栏里结束 [sessions]：先问（[endPrompt]），确认后结束（[ConversationHub.endSessions]）。 */
-private fun askEnd(hub: ConversationHub, sessions: List<SessionSummary>): ConfirmPrompt =
-    endPrompt(sessions, hub::isActive) { hub.endSessions(sessions) }
+/** 侧栏里结束 [sessions]：先问（[endPrompt]），确认后结束（[ConversationStore.endSessions]）。 */
+private fun askEnd(
+    conversations: ConversationStore,
+    sessionList: SessionList,
+    sessions: List<SessionSummary>,
+): ConfirmPrompt =
+    endPrompt(sessions, sessionList::isActive) { conversations.endSessions(sessions) }
 
 /** 侧栏里归档 [sessions]：其中有还在运行的先问（[archivePrompt]），确认后结束它们再归档；不用问时是 null。 */
 private fun askArchive(
-    hub: ConversationHub,
+    conversations: ConversationStore,
+    sessionList: SessionList,
     sessions: List<SessionSummary>,
     archive: Boolean,
     onDone: () -> Unit = {},
 ): ConfirmPrompt? =
-    archivePrompt(sessions, archive, hub::isActive) { running ->
-        hub.endSessions(running)
-        hub.sessionList.archive(sessions, true)
+    archivePrompt(sessions, archive, sessionList::isActive) { running ->
+        conversations.endSessions(running)
+        sessionList.archive(sessions, true)
         onDone()
     }
 
@@ -1728,8 +1769,8 @@ private fun SessionSubtitle(
 /** 列着全部设备时各行要注明的设备名（主机 → 名字）；只列一台时是 null，不注明。 */
 private val LocalHostName = compositionLocalOf<((String) -> String)?> { null }
 
-private fun rowHostName(hub: ConversationHub): ((String) -> String)? =
-    if (hub.allHosts) hub::backendName else null
+private fun rowHostName(deviceSettings: DeviceSettingsStore): ((String) -> String)? =
+    if (deviceSettings.allHosts) deviceSettings::backendName else null
 
 /** 工作目录的最后一级，列着全部设备时前面是所在设备的名字 [host]；别处在运行、（搜索时）已归档的注明。 */
 private fun sessionPlace(session: SessionSummary, highlight: String, host: String?): String =

@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.tasks.AllConversations
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
 import com.dzshzx.zeta.ui.tasks.SwarmBoardPage
@@ -325,8 +326,8 @@ class SwarmBoardShots : ShotTest() {
         shoot("swarm-remote-unsupported") { SwarmBoardPage(board = remote, onBack = {}) }
     }
 
-    private fun hubWithSwarm() =
-        Fixtures.readyHub(app).apply {
+    private fun runtimeWithSwarm() =
+        Fixtures.readyRuntime(app).apply {
             showChat(
                 "验证协同工作板",
                 listOf(
@@ -334,7 +335,7 @@ class SwarmBoardShots : ShotTest() {
                     AnswerItem("a1", "已经派出 alpha 与 beta，在协同工作板同步进展。", streaming = false),
                 ),
             )
-            current.core {
+            conversations.current.core {
                 it.copy(
                     swarm =
                         SwarmState(
@@ -372,28 +373,30 @@ class SwarmBoardShots : ShotTest() {
 
     @Test
     fun tasksEntry() {
-        val hub = hubWithSwarm()
+        val runtime = runtimeWithSwarm()
         shoot("swarm-tasks-entry") {
-            BackgroundTasksScreen(
-                hub = hub,
-                scope = AllConversations,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                BackgroundTasksScreen(
+                    scope = AllConversations,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     @Test
     fun chatStrip() {
-        val hub = hubWithSwarm()
+        val runtime = runtimeWithSwarm()
         shoot("swarm-chat-strip") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 }

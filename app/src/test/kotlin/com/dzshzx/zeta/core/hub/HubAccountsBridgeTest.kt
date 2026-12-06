@@ -4,12 +4,12 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AccountsState
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.TestDir
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgySandboxProxyDraft
@@ -44,8 +44,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 端到端验证 [HubAccountsBridge] 与 [HubConfigBridge] 对接真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` +
- * 真实 SSH 服务：
+ * 端到端验证 [HubAccountsOps] 与 [HubConfigOps] 对接真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH
+ * 服务：
  * - 账号列表、切换与「本机/本设备有对话在进行时不让换」约束
  * - 中转保存、切换（切到中转后订阅额度隐藏）与切回账号
  * - 订阅额度经 `zeta-hub` 的 `accounts.*` / `quota.*` RPC 读取与推送
@@ -65,9 +65,8 @@ class HubAccountsBridgeTest {
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
-    private val bridges = mutableListOf<HubBridge>()
+    private val runtimes = mutableListOf<ZetaRuntime>()
     private val servers = mutableListOf<TestSshServer>()
-    private val hubs = mutableListOf<ConversationHub>()
 
     @Before
     fun setUp() {
@@ -78,10 +77,8 @@ class HubAccountsBridgeTest {
 
     @After
     fun tearDown() {
-        bridges.forEach { runCatching { it.close() } }
-        bridges.clear()
-        hubs.forEach { runCatching { it.shutdownHub() } }
-        hubs.clear()
+        runtimes.forEach { runCatching { it.host.shutdown() } }
+        runtimes.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
         servers.forEach { runCatching { it.close() } }
@@ -100,15 +97,6 @@ class HubAccountsBridgeTest {
                 realHelperAssets(),
             )
             .also(clients::add)
-
-    private fun newOfflineHub(): ConversationHub =
-        ConversationHub(
-                context = app,
-                keyFactory = { key },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
-            )
-            .also(hubs::add)
 
     private fun seedAccountAndQuota(home: File, uuid: String, email: String) {
         val dollar = '$'
@@ -191,18 +179,28 @@ class HubAccountsBridgeTest {
             ),
         )
 
-        val hub = newOfflineHub()
-        hub.foreground = true
-        hub.updateRemoteHosts(listOf(host))
-        hub.selectBackend(host.id)
-
         val client = startRealHubClient(hubDir)
-        val bridge = HubBridge(hub = hub) { client }.also(bridges::add)
-        hub.attachAccountsBridge(bridge)
-        hub.attachConfigBridge(bridge)
+        val runtime =
+            ZetaRuntime(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridge = true,
+                    startAndroidServices = false,
+                    transportOverride = client,
+                )
+                .also(runtimes::add)
+        val bridge = runtime.bridge
+        val deviceSettings = runtime.deviceSettings
+        val conversations = runtime.conversations
+        conversations.foreground = true
+        bridge.start()
+        awaitMain(20_000L) {
+            deviceSettings.devicesSynced && deviceSettings.remoteHost(host.id) != null
+        }
 
-        val service = hub.accounts(host.id, Harnesses.CLAUDE)
-        val quota = hub.quota(host.id, Harnesses.CLAUDE)
+        val service = runtime.accounts.accounts(host.id, Harnesses.CLAUDE)
+        val quota = runtime.accounts.quota(host.id, Harnesses.CLAUDE)
         assertNotNull(service.bridge)
 
         // 1. 账号列表与订阅额度经 zeta-hub 读取：refresh 等中枢重读完才答，答的是重读到的（还没读过时不是 null）
@@ -244,11 +242,11 @@ class HubAccountsBridgeTest {
         val relay = service.state!!.relays.first { it.name == "r1" }
 
         // 3. 换号遵守「那台有对话在进行就不让换」约束
-        hub.current.core { it.copy(busy = true) }
+        conversations.current.core { it.copy(busy = true) }
         service.switchTo(relay)
         assertNotNull("当前设备有对话在进行时应拦截切换", service.problem)
         assertNull("被拦截后不应切到中转", service.state?.relay)
-        hub.current.core { it.copy(busy = false) }
+        conversations.current.core { it.copy(busy = false) }
         service.dismissProblem()
 
         // 4. 切换到中转并核对额度切为中转态，再切回原账号
@@ -266,36 +264,38 @@ class HubAccountsBridgeTest {
         }
 
         // 5. 模型清单（claudecfg.models）与新对话默认值（config.defaults.*）读写
-        hub.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
+        deviceSettings.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
         awaitMain(30_000) {
-            hub.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
-                !hub.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
-                hub.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
+            deviceSettings.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
+                !deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
+                deviceSettings.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
         }
-        val configClient = ClaudeConfigCore.of(hub, host.id, Harnesses.CLAUDE)
+        val configClient = ClaudeConfigCore.of(bridge, host.id, Harnesses.CLAUDE)
         val afterModel = configClient.setDefaultModel("opus")
         assertEquals("opus", afterModel.model)
         val afterMode = configClient.setDefaultPermissionMode("acceptEdits")
         assertEquals("acceptEdits", afterMode.permissionMode)
         val afterEffort = configClient.setDefaultEffort("claude-opus-4-6", "high")
         assertEquals("high", afterEffort.efforts["claude-opus-4-6"])
-        hub.updateClaudeDefaults(host.id, afterEffort, Harnesses.CLAUDE)
+        deviceSettings.updateClaudeDefaults(host.id, afterEffort, Harnesses.CLAUDE)
 
         // 6. 本地 Claude 设置（claudecfg.setlocal）与默认工具（device.setharness）写进 hubDir/zeta.json
-        bridge.setLocalClaude(
+        bridge.config.setLocalClaude(
             backend = host.id,
             autoCompact = false,
             compactPercent = 70,
+            clearCompactPercent = false,
             autoTitle = false,
         )
-        bridge.setLocalClaude(
+        bridge.config.setLocalClaude(
             backend = Backends.LOCAL,
             autoCompact = false,
             compactPercent = 60,
+            clearCompactPercent = false,
             autoTitle = false,
         )
-        bridge.setDefaultHarness(host.id, Harnesses.AGY)
-        bridge.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+        bridge.config.setDefaultHarness(host.id, Harnesses.AGY)
+        bridge.config.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
         bridge.flush()
 
         val stored = HubJsonStore.readEntries(HubJsonStore.fileIn(hubDir))
@@ -322,10 +322,10 @@ class HubAccountsBridgeTest {
         assertTrue(rule in rereadPerms.rules)
 
         // 8. Antigravity 高级设置经 `"core"` 透传（config.agy.settings.read / update）以完整结构化草稿读写
-        val agyInitial = hub.readAgySettings(host.id)
+        val agyInitial = bridge.readAgySettings(host.id)
         assertFalse(agyInitial.enableTerminalSandbox)
         val agyUpdated =
-            hub.saveAgySettings(
+            bridge.saveAgySettings(
                 host.id,
                 AgySettingsSaveDraft(
                     enableTerminalSandbox = true,
@@ -343,6 +343,6 @@ class HubAccountsBridgeTest {
         assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
         assertEquals("p1", agyUpdated.gcp.project)
         // 核心落盘与归一化见 helper/claudecfg 测试，草稿序列化见 AgySettingsPatchTest
-        assertEquals(agyUpdated, hub.readAgySettings(host.id))
+        assertEquals(agyUpdated, bridge.readAgySettings(host.id))
     }
 }

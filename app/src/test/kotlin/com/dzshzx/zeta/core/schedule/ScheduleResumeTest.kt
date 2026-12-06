@@ -4,8 +4,12 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -16,10 +20,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/**
- * 接着原对话的后台运行：先按会话号查原来的会话。查询没跑成（JVM 上的 su 总是失败，和手机上 Linux 环境没响应一样）
- * 不等于会话被删了：这次记为没有运行，任务仍然接着原来的会话，不另开新对话。
- */
+/** 接着原对话的后台运行：先按会话号查原来的会话。查询没跑成（无可用中枢桥或远端无响应） 不等于会话被删了：这次记为没有运行，任务仍然接着原来的会话，不另开新对话。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class ScheduleResumeTest {
@@ -36,10 +37,36 @@ class ScheduleResumeTest {
         }
     }
 
+    private fun readyRunner(): ScheduleRunner {
+        val settings = Settings.of(app)
+        settings.env =
+            LinuxEnvConfig(
+                rootfs = "/data/local/zeta/debian/rootfs",
+                user = "dzshzx",
+                uid = 5000,
+                gid = 5000,
+                home = "/home/dzshzx",
+                defaultCwd = "/workspace/claude",
+            )
+        val deviceSettings = DeviceSettingsStore(settings = settings, isLocalDebianReady = { true })
+        val sessionList = SessionList(deviceSettings)
+        val conversations =
+            ConversationStore(
+                deviceSettings = deviceSettings,
+                sessionListProvider = { sessionList },
+            )
+        return ScheduleRunner(
+            app = app,
+            deviceSettings = deviceSettings,
+            conversations = conversations,
+            sessionList = sessionList,
+        )
+    }
+
     /** 任务所在的设备已经不在清单里：不落到手机上跑，直接报原因。 */
     @Test
     fun unknownHostFailsInsteadOfRunningOnThePhone() {
-        val runner = Fixtures.readyHub(app).scheduleRunner
+        val runner = readyRunner()
         val records =
             MemoryRecords(RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = null))
         val spec =
@@ -61,7 +88,7 @@ class ScheduleResumeTest {
 
     @Test
     fun lookupFailureKeepsTheOriginalSession() {
-        val runner = Fixtures.readyHub(app).scheduleRunner
+        val runner = readyRunner()
         val records =
             MemoryRecords(
                 RunRecord(lastRun = null, skips = 0, lastSkip = null, sessionId = "s-old"),

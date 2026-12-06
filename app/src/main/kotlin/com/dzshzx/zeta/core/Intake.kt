@@ -168,7 +168,7 @@ private fun Conversation.candidate() =
     )
 
 /** 能接着放进去的那个对话（见 [IntakeRouting.pick]）；没有时为 null。在主线程上调用。 */
-fun ConversationHub.intakeTarget(): Conversation? {
+fun ConversationStore.intakeTarget(): Conversation? {
     val others = parkedConversations
     val picked =
         IntakeRouting.pick(current.candidate(), others.map { it.candidate() }) ?: return null
@@ -178,9 +178,9 @@ fun ConversationHub.intakeTarget(): Conversation? {
 
 /**
  * 外面送来了东西。当前是空白的新对话、后台也没有在进行的对话时，直接交给当前对话的输入栏；
- * 否则挂起来（[ConversationHub.pendingIntake]），等用户选放进新对话还是接着最近那个。在主线程上调用。
+ * 否则挂起来（[ConversationStore.pendingIntake]），等用户选放进新对话还是接着最近那个。在主线程上调用。
  */
-fun ConversationHub.offerIntake(intake: Intake) {
+fun ConversationStore.offerIntake(intake: Intake) {
     if (intake.isEmpty) return
     pendingIntake?.let {
         pendingIntake = it + intake
@@ -190,7 +190,7 @@ fun ConversationHub.offerIntake(intake: Intake) {
 }
 
 /** 用户选好了：[intoNew] 放进新对话，否则放进 [intakeTarget]（不是当前对话时先切过去）。在主线程上调用。 */
-fun ConversationHub.placeIntake(intoNew: Boolean) {
+fun ConversationStore.placeIntake(intoNew: Boolean) {
     val intake = pendingIntake ?: return
     pendingIntake = null
     if (intoNew) {
@@ -202,10 +202,10 @@ fun ConversationHub.placeIntake(intoNew: Boolean) {
 }
 
 /** 用户不要了（关掉了「放进哪个对话」）。 */
-fun ConversationHub.dropIntake() {
+fun ConversationStore.dropIntake() {
     pendingIntake = null
 }
 
-private fun ConversationHub.deliverIntake(intake: Intake) {
+private fun ConversationStore.deliverIntake(intake: Intake) {
     incoming = incoming?.plus(intake) ?: intake
 }

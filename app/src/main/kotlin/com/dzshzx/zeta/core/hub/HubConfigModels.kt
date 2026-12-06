@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.claude.parseDefaults
@@ -12,7 +11,6 @@ import com.dzshzx.zeta.core.hub.wire.ModelChoicesWire
 import com.dzshzx.zeta.core.hub.wire.OptionalField
 import com.dzshzx.zeta.core.hub.wire.PrefsPatchWire
 import com.dzshzx.zeta.core.hub.wire.PrefsWire
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** 从 `zeta-hub` 的 `prefs` 返回的中枢偏好项（含只读的当前排序，写排序走 `sort`）。 */
@@ -119,75 +117,6 @@ data class HubModelChoices(
 
         val UNKNOWN = HubModelChoices(source = SOURCE_UNKNOWN, models = emptyList())
     }
-}
-
-/** 配置页、用户偏好、模型清单与新对话默认值和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
-interface ConfigHubBridge {
-    /**
-     * 将核心方法 [method] 经 `zeta-hub` 的 `core` RPC 转发到设备 [backend]（能转哪些见 hub/mobile/routes.go 的
-     * `forwarded`）。
-     */
-    fun callCore(
-        backend: String,
-        method: String,
-        params: JsonObject,
-        timeoutMs: Long,
-    ): JsonElement?
-
-    /** 拉取设备 [backend] 指定 [harness] 的模型来源与清单（`claudecfg.models`）。 */
-    fun fetchModels(backend: String, harness: String): HubModelChoices
-
-    /** 合并拉取设备 [backend] 本地偏好与指定 [harness] 的远端默认值（`claudecfg.defaults`）。 */
-    fun fetchDeviceDefaults(backend: String, harness: String): HubDeviceDefaults
-
-    /** 异步拉取中枢偏好项（`prefs`）并投射到 [ConversationHub]。 */
-    fun refreshPrefs()
-
-    /** 同步读取中枢偏好项（`prefs`，供备份与自动检查更新在后台线程调用）。 */
-    fun readPrefs(): HubPrefs?
-
-    /** 同步读取中枢偏好项（`prefs`），若期间无新的写入则在主线程投射到 [ConversationHub]（供自动检查更新调用）。 */
-    fun readAndSyncPrefs(): HubPrefs?
-
-    /** 异步局部更新中枢偏好项（`prefs.set`）。 */
-    fun setPrefs(patch: HubPrefsPatch)
-
-    /** 同步局部更新中枢偏好项（`prefs.set`，供备份导入在后台线程调用）。 */
-    fun setPrefsSync(patch: HubPrefsPatch): Boolean
-
-    /** 异步读取设备 [backend] 的本地 Claude 设置（`claudecfg.local`）并投射到 [ConversationHub]。 */
-    fun refreshLocalClaude(backend: String)
-
-    /** 同步读取设备 [backend] 的本地 Claude 设置（`claudecfg.local`，供备份在后台线程调用）。 */
-    fun readLocalClaude(backend: String): HubClaudeLocal?
-
-    /** 异步写入设备 [backend] 的本地 Claude 设置（`claudecfg.setlocal`），带 [harness] 时由中枢同步远端设置。 */
-    fun setLocalClaude(
-        backend: String,
-        autoCompact: Boolean? = null,
-        compactPercent: Int? = null,
-        clearCompactPercent: Boolean = false,
-        autoTitle: Boolean? = null,
-        harness: String? = null,
-    )
-
-    /** 同步写入设备 [backend] 的本地 Claude 设置（`claudecfg.setlocal`，供备份导入在后台线程调用）。 */
-    fun setLocalClaudeSync(
-        backend: String,
-        autoCompact: Boolean? = null,
-        compactPercent: Int? = null,
-        clearCompactPercent: Boolean = false,
-        autoTitle: Boolean? = null,
-        harness: String? = null,
-    ): HubClaudeLocal?
-
-    /** 写入设备 [backend] 的新对话默认工具（`device.setharness`）；[ifUnset] 为真时仅在该设备尚未显式配置过时写入。 */
-    fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean = false)
-
-    /** 同步写入设备 [backend] 的新对话默认工具（`device.setharness`，供备份导入在后台线程调用）。 */
-    fun setDefaultHarnessSync(backend: String, harness: String): Boolean
-
-    fun close()
 }
 
 /** 解码 `prefs`、`claudecfg.local` 与 `claudecfg.models` 中的配置相关字段（经 `core/hub/wire` 实现）。 */

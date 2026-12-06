@@ -13,6 +13,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 
 /**
@@ -23,53 +24,56 @@ class EarlierHistoryShots : ShotTest() {
     /** 内容不满一屏、翻不动时：顶上是一句可以点的“读取更早的 N 条记录”。 */
     @Test
     fun row() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("长对话", chatTurns("h", 0 until 2))
-        hub.current.core { it.copy(earlier = 120) }
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("长对话", chatTurns("h", 0 until 2))
+        runtime.conversations.current.core { it.copy(earlier = 120) }
         shoot("chat-earlier") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     @Test
     fun loading() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("长对话", chatTurns("h", 0 until 2))
-        hub.current.core { it.copy(earlier = 120) }
-        hub.current.force("earlierState", EarlierState.Loading)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("长对话", chatTurns("h", 0 until 2))
+        runtime.conversations.current.core { it.copy(earlier = 120) }
+        runtime.conversations.current.force("earlierState", EarlierState.Loading)
         shoot("chat-earlier-loading") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 查找栏打开时把剩下的一次载完：下面那行说还剩几条在载。 */
     @Test
     fun findLoadingTheRest() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("长对话", chatTurns("h", 0 until 2))
-        hub.current.core { it.copy(earlier = 120) }
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("长对话", chatTurns("h", 0 until 2))
+        runtime.conversations.current.core { it.copy(earlier = 120) }
         // 标成正在载入：不真去读（单元测试里没有 Linux 环境）
-        hub.current.force("earlierState", EarlierState.Loading)
+        runtime.conversations.current.force("earlierState", EarlierState.Loading)
         shoot("chat-find-earlier", prepare = { openChatFind() }) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 }

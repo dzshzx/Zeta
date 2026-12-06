@@ -4,8 +4,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
@@ -15,6 +15,7 @@ import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.McpActions
 import com.dzshzx.zeta.ui.chat.McpPanelState
 import com.dzshzx.zeta.ui.chat.McpSheet
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
@@ -79,30 +80,30 @@ class McpShots : ShotTest() {
 
     @Test
     fun panel() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         val state = panelState()
-        shoot("mcp-panel") { Sheet(hub, state) }
+        shoot("mcp-panel") { Sheet(runtime, state) }
     }
 
     @Test
     fun login() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         val state = panelState(McpLogin("https://mcp.notion.example/authorize?client=zeta", true))
         runBlocking { state.startLogin("notion") }
-        shoot("mcp-login") { Sheet(hub, state) }
+        shoot("mcp-login") { Sheet(runtime, state) }
     }
 
     @Test
     fun loginWithoutCallback() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         val state = panelState(McpLogin("https://claude.ai/connectors/gmail", false))
         runBlocking { state.startLogin("claude.ai Gmail") }
-        shoot("mcp-login-no-callback") { Sheet(hub, state) }
+        shoot("mcp-login-no-callback") { Sheet(runtime, state) }
     }
 
     @Test
     fun claudeLaunchDialog() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "claude-launch-dialog",
             prepare = {
@@ -110,34 +111,35 @@ class McpShots : ShotTest() {
                 tap(Strings.composerLaunch())
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 面板盖在聊天页上（和聊天页里一样，放在最外层的 Scaffold 里）。 */
     @Composable
-    private fun Sheet(hub: ConversationHub, state: McpPanelState) {
+    private fun Sheet(runtime: ZetaRuntime, state: McpPanelState) {
         Scaffold {
             Box {
-                Chat(hub)
+                Chat(runtime)
                 McpSheet(show = true, state = state, onDismissRequest = {})
             }
         }
     }
 
     @Composable
-    private fun Chat(hub: ConversationHub) {
-        ChatScreen(
-            hub = hub,
-            onOpenPane = {},
-            onOpenSettings = {},
-            onOpenInstall = {},
-            onOpenLogin = {},
-        )
+    private fun Chat(runtime: ZetaRuntime) {
+        ProvideAppModules(runtime) {
+            ChatScreen(
+                onOpenPane = {},
+                onOpenSettings = {},
+                onOpenInstall = {},
+                onOpenLogin = {},
+            )
+        }
     }
 
-    private fun chatHub(): ConversationHub =
-        Fixtures.readyHub(app).also {
+    private fun chatRuntime(): ZetaRuntime =
+        Fixtures.readyRuntime(app).also {
             it.showChat(
                 "查构建",
                 listOf(

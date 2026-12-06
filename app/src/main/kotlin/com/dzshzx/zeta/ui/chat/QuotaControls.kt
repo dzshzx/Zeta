@@ -14,12 +14,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.AccountsStore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalAccounts
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LoadingSpinner
@@ -111,20 +112,22 @@ private fun QuotaLine(
  */
 @Composable
 fun QuotaDialogSection(
-    hub: ConversationHub,
     backend: String,
     visible: Boolean,
     harness: String = Harnesses.DEFAULT,
     onRelogin: (() -> Unit)? = null,
 ) {
-    val quota = hub.quota(backend, harness)
+    val accountsStore = LocalAccounts.current
+    val quota = accountsStore.quota(backend, harness)
     LaunchedEffect(visible, harness) { if (visible) quota.refresh() }
     if (visible) KeepQuotaCurrent(quota)
     // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note = quota.unavailableNote
     if (note != null) {
         SmallNote(note, Modifier.padding(bottom = 8.dp))
-        if (quota.loginEnded && onRelogin != null) ReloginLink(hub, backend, harness, onRelogin)
+        if (quota.loginEnded && onRelogin != null) {
+            ReloginLink(accountsStore, backend, harness, onRelogin)
+        }
         Spacer(Modifier.height(UsageSectionGap))
         return
     }
@@ -142,12 +145,12 @@ fun QuotaDialogSection(
 /** 登录失效那句下面的「重新登录」：查着时换成「正在检查…」，准备不成（有对话在忙）时报原因。 */
 @Composable
 private fun ReloginLink(
-    hub: ConversationHub,
+    accountsStore: AccountsStore,
     backend: String,
     harness: String,
     onRelogin: () -> Unit,
 ) {
-    val accounts = hub.accounts(backend, harness)
+    val accounts = accountsStore.accounts(backend, harness)
     // 关掉弹窗时，上一次没准备成的原因不再挂着（账号页也这样）
     DisposableEffect(accounts) { onDispose { accounts.dismissProblem() } }
     val working = accounts.working

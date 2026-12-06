@@ -1,9 +1,10 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -139,47 +140,53 @@ class AgySettingsPatchTest {
 
     @Test
     fun hubExtensionsForwardConfigAgySettingsOverCore() {
-        val app =
-            androidx.test.core.app.ApplicationProvider.getApplicationContext<
-                android.app.Application,
-            >()
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            when (call.method) {
-                "config.agy.settings.read" ->
-                    """{"enableTerminalSandbox":false,"trustedWorkspaces":["/w"]}"""
-                "config.agy.settings.update" ->
-                    """{"enableTerminalSandbox":true,"trustedWorkspaces":["/w"]}"""
-                else -> core.defaultReply(call)
-            }
-        }
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.agy.settings.read") {
+                    Json.parseToJsonElement(
+                        """{"enableTerminalSandbox":false,"trustedWorkspaces":["/w"]}""",
+                    )
+                }
+                .onCore("config.agy.settings.update") {
+                    Json.parseToJsonElement(
+                        """{"enableTerminalSandbox":true,"trustedWorkspaces":["/w"]}""",
+                    )
+                }
+        val bridge = HubBridge { transport }
+        try {
+            val initial = bridge.readAgySettings(Backends.LOCAL)
+            assertFalse(initial.enableTerminalSandbox)
+            assertEquals(listOf("/w"), initial.trustedWorkspaces)
 
-        val initial = hub.readAgySettings(Backends.LOCAL)
-        assertFalse(initial.enableTerminalSandbox)
-        assertEquals(listOf("/w"), initial.trustedWorkspaces)
+            val updated =
+                bridge.saveAgySettings(
+                    Backends.LOCAL,
+                    AgySettingsSaveDraft(
+                        enableTerminalSandbox = true,
+                        trustedWorkspaces = listOf("/w"),
+                    ),
+                )
+            assertTrue(updated.enableTerminalSandbox)
 
-        val updated =
-            hub.saveAgySettings(
-                Backends.LOCAL,
-                AgySettingsSaveDraft(
-                    enableTerminalSandbox = true,
-                    trustedWorkspaces = listOf("/w"),
-                ),
+            val coreEnvelope = transport.calls("core")
+            assertEquals(
+                listOf("config.agy.settings.read", "config.agy.settings.update"),
+                coreEnvelope.map { it.params.str("method") },
             )
-        assertTrue(updated.enableTerminalSandbox)
-
-        val calls = core.calls.toList()
-        assertEquals("config.agy.settings.read", calls[0].method)
-        assertEquals(Harnesses.AGY, calls[0].str("harness"))
-        assertEquals("config.agy.settings.update", calls[1].method)
-        assertEquals(Harnesses.AGY, calls[1].str("harness"))
-        val sentDraft = calls[1].params["draft"] as JsonObject
-        assertEquals(JsonPrimitive(true), sentDraft["enableTerminalSandbox"])
-        assertEquals(
-            listOf("/w"),
-            sentDraft["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
-        )
-        assertFalse("toolPermission" in sentDraft)
+            val readParams = transport.coreCalls("config.agy.settings.read").single()
+            assertEquals(Harnesses.AGY, readParams.str("harness"))
+            val updateParams = transport.coreCalls("config.agy.settings.update").single()
+            assertEquals(Harnesses.AGY, updateParams.str("harness"))
+            val sentDraft = updateParams["draft"] as JsonObject
+            assertEquals(JsonPrimitive(true), sentDraft["enableTerminalSandbox"])
+            assertEquals(
+                listOf("/w"),
+                sentDraft["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
+            )
+            assertFalse("toolPermission" in sentDraft)
+        } finally {
+            bridge.close()
+            transport.shutdown()
+        }
     }
 }

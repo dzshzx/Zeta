@@ -27,6 +27,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.WallClock
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.about.ZetaInfo
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -95,6 +96,8 @@ abstract class ShotTest(motionScale: Float = 0f) {
             }
 
             override fun after() {
+                ZetaRuntime.ifCreated()?.host?.shutdown()
+                ZetaRuntime.setForTest(null)
                 TimeZone.setDefault(defaultZone)
                 WallClock.source = System::currentTimeMillis
                 ZetaInfo.versionName = BuildConfig.VERSION_NAME

@@ -17,6 +17,7 @@ import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -85,8 +86,8 @@ class MarkdownWrapCopyTest : ShotTest() {
     @Test
     fun chatCodeBlockTogglesWrap() {
         val longCode = "val message = \"" + "alpha-beta-gamma-".repeat(8) + "end\""
-        val hub =
-            Fixtures.readyHub(app).apply {
+        val runtime =
+            Fixtures.readyRuntime(app).apply {
                 showChat(
                     "代码块折行",
                     listOf(AnswerItem("a1", "```kotlin\n$longCode\n```", streaming = false)),
@@ -94,14 +95,15 @@ class MarkdownWrapCopyTest : ShotTest() {
             }
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         settle(600)

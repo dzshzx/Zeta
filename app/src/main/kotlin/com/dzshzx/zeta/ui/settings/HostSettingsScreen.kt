@@ -18,12 +18,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -67,38 +71,52 @@ private enum class HostPage {
  */
 @Composable
 internal fun HostSettingsScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     onShowChat: () -> Unit,
-    initialHarness: String = hub.defaultHarness(backend),
+    initialHarness: String = LocalDeviceSettings.current.defaultHarness(backend),
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val bridge = LocalHubBridge.current
     var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
     var harness by
         rememberSaveable(backend) {
             mutableStateOf(Harnesses.normalize(initialHarness))
         }
     val close = { page = null }
-    val ready = hub.usable(backend)
+    val ready = deviceSettings.usable(backend)
+    val problem =
+        hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
+    val reason =
+        unusableReason(
+            deviceSettings,
+            backend,
+            ready,
+            platform.environment.setup,
+            settings.env?.user,
+        )
     // 默认值可能在那台的终端里改过（/model、/effort 存为默认）：每次打开或切换工具都重读
-    LaunchedEffect(backend, harness, ready) {
-        hub.configBridge?.refreshLocalClaude(backend)
-        if (ready) hub.refreshClaudeDefaults(backend, harness)
+    LaunchedEffect(backend, harness, ready, bridge) {
+        bridge?.config?.refreshLocalClaude(backend)
+        if (ready) deviceSettings.refreshClaudeDefaults(backend, harness)
     }
     val items: LazyListScope.() -> Unit = {
         hostCliItems(
-            hub = hub,
             backend = backend,
             harness = harness,
             ready = ready,
+            problem = problem,
+            unusableReason = reason,
             onSelectHarness = { harness = it },
             onOpen = { page = it },
         )
     }
     Box(Modifier.fillMaxSize()) {
-        if (backend == Backends.LOCAL) LocalHostScreen(hub, onBack, onOpenLinux, items)
-        else RemoteHostScreen(hub, backend, onBack, items)
+        if (backend == Backends.LOCAL) LocalHostScreen(onBack, onOpenLinux, items)
+        else RemoteHostScreen(backend, onBack, items)
         // 子页读不出来、原因是这台用不了时，出错行上的「去设置」：手机去 Linux 环境页，远程设备回到这台的设备页（连接在这一页上）
         val setup: (() -> Unit)? =
             if (ready) null
@@ -110,7 +128,7 @@ internal fun HostSettingsScreen(
             }
         SlideInPage(page, onBack = close) { shown ->
             CompositionLocalProvider(LocalHostSetup provides setup) {
-                HostSubPage(hub, backend, harness, shown, close, onShowChat)
+                HostSubPage(backend, harness, problem, shown, close, onShowChat)
             }
         }
     }
@@ -118,58 +136,58 @@ internal fun HostSettingsScreen(
 
 @Composable
 private fun HostSubPage(
-    hub: ConversationHub,
     backend: String,
     harness: String,
+    problem: HostState?,
     shown: HostPage,
     close: () -> Unit,
     onShowChat: () -> Unit,
 ) {
     when (shown) {
         HostPage.DefaultEffort ->
-            DefaultEffortScreen(hub = hub, backend = backend, harness = harness, onBack = close)
-        HostPage.Accounts ->
-            AccountsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
+            DefaultEffortScreen(
+                backend = backend,
+                harness = harness,
+                onBack = close,
+                problem = problem,
+            )
+        HostPage.Accounts -> AccountsScreen(backend = backend, onBack = close, harness = harness)
         HostPage.Schedules ->
-            ScheduleScreen(hub, backend, onBack = close, onShowChat, defaultHarness = harness)
+            ScheduleScreen(backend, onBack = close, onShowChat, defaultHarness = harness)
         HostPage.NotifyTriggers ->
-            NotifyTriggerScreen(hub, backend, onBack = close, onShowChat, defaultHarness = harness)
-        HostPage.Memory ->
-            ClaudeMemoryScreen(hub = hub, backend = backend, onBack = close, harness = harness)
-        HostPage.Skills ->
-            ClaudeSkillsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
-        HostPage.Mcp ->
-            ClaudeMcpScreen(hub = hub, backend = backend, onBack = close, harness = harness)
-        HostPage.Agents ->
-            ClaudeAgentsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
+            NotifyTriggerScreen(backend, onBack = close, onShowChat, defaultHarness = harness)
+        HostPage.Memory -> ClaudeMemoryScreen(backend = backend, onBack = close, harness = harness)
+        HostPage.Skills -> ClaudeSkillsScreen(backend = backend, onBack = close, harness = harness)
+        HostPage.Mcp -> ClaudeMcpScreen(backend = backend, onBack = close, harness = harness)
+        HostPage.Agents -> ClaudeAgentsScreen(backend = backend, onBack = close, harness = harness)
         HostPage.ToolPermissions ->
-            ToolPermissionsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
-        HostPage.AgySettings -> AgySettingsScreen(hub = hub, backend = backend, onBack = close)
-        HostPage.AgyPlugins -> AgyPluginsScreen(hub = hub, backend = backend, onBack = close)
-        HostPage.AgyHooks ->
-            AgyHooksScreen(hub = hub, backend = backend, harness = harness, onBack = close)
+            ToolPermissionsScreen(backend = backend, onBack = close, harness = harness)
+        HostPage.AgySettings -> AgySettingsScreen(backend = backend, onBack = close)
+        HostPage.AgyPlugins -> AgyPluginsScreen(backend = backend, onBack = close)
+        HostPage.AgyHooks -> AgyHooksScreen(backend = backend, harness = harness, onBack = close)
         HostPage.AgySidecars ->
-            AgySidecarsScreen(hub = hub, backend = backend, harness = harness, onBack = close)
+            AgySidecarsScreen(backend = backend, harness = harness, onBack = close)
     }
 }
 
 @Composable
 private fun DefaultHarnessPreference(
-    hub: ConversationHub,
     backend: String,
     onSelected: (String) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val conversations = LocalConversations.current
     FollowDropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
         summary = Strings.settingsHostDefaultHarnessSummary(),
         choices = Harnesses.ALL.map { it to Harnesses.shortTitle(it) },
-        value = hub.defaultHarness(backend),
+        value = deviceSettings.defaultHarness(backend),
         followLabel = null,
         onChange = { picked ->
             val next = picked ?: return@FollowDropdownPreference
-            hub.setDefaultHarness(backend, next)
+            deviceSettings.setDefaultHarness(backend, next)
             onSelected(next)
-            val conv = hub.current
+            val conv = conversations.current
             if (conv.backend == backend && conv.canSwitchHarness) conv.setHarness(next)
         },
     )
@@ -177,16 +195,17 @@ private fun DefaultHarnessPreference(
 
 /** 主机页上面几组：默认工具选择、工具切换栏、新对话默认、账号与运行、工具自身配置。各组按工具描述里的能力列项。 */
 private fun LazyListScope.hostCliItems(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     ready: Boolean,
+    problem: HostState?,
+    unusableReason: String?,
     onSelectHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
     item(key = "default-harness") {
         PreferenceGroup {
-            item { DefaultHarnessPreference(hub, backend, onSelectHarness) }
+            item { DefaultHarnessPreference(backend, onSelectHarness) }
         }
     }
     item(key = "harness-tabs") {
@@ -197,21 +216,25 @@ private fun LazyListScope.hostCliItems(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
-    item(key = "defaults-$harness") { hostDefaultsGroup(hub, backend, harness, onOpen) }
-    item(key = "runtime-$harness") { hostRuntimeGroup(hub, backend, harness, ready, onOpen) }
+    item(key = "defaults-$harness") { hostDefaultsGroup(backend, harness, problem, onOpen) }
+    item(key = "runtime-$harness") {
+        hostRuntimeGroup(backend, harness, ready, problem, unusableReason, onOpen)
+    }
     item(key = "config-$harness") { hostConfigGroup(harness, ready, onOpen) }
 }
 
 @Composable
 private fun hostDefaultsGroup(
-    hub: ConversationHub,
     backend: String,
     harness: String,
+    problem: HostState?,
     onOpen: (HostPage) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
     val perModelEfforts =
-        if (desc.caps.effortPerModel) perModelEffortChoices(hub, backend, harness) else emptyList()
+        if (desc.caps.effortPerModel) perModelEffortChoices(deviceSettings, backend, harness)
+        else emptyList()
     PreferenceGroup(
         title = Strings.settingsHostDefaults(),
         footer =
@@ -221,66 +244,73 @@ private fun hostDefaultsGroup(
                 if (desc.caps.contextWindow) "yes" else "no",
             ),
     ) {
-        if (hub.claudeDefaults(backend, harness) == null) {
-            item { DefaultsGroupPending(hub, backend, harness) }
+        if (deviceSettings.claudeDefaults(backend, harness) == null) {
+            item { DefaultsGroupPending(backend, harness, problem) }
             return@PreferenceGroup
         }
-        item { DefaultModelPreference(hub, backend, harness) }
+        item {
+            DefaultModelPreference(
+                backend = backend,
+                harness = harness,
+                pendingSummary = problem?.text ?: Strings.settingsModelListReading(),
+            )
+        }
         if (perModelEfforts.isNotEmpty()) {
-            item { PerModelEffortPreference(hub, backend, harness, perModelEfforts) }
+            item { PerModelEffortPreference(backend, harness, perModelEfforts) }
         }
         if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
             item {
                 DefaultEffortEntry(
-                    hub,
                     backend,
                     harness,
                     onOpen = { onOpen(HostPage.DefaultEffort) },
                 )
             }
         }
-        permissionDefaultItems(hub, backend, harness, desc)
+        permissionDefaultItems(backend, harness, desc)
         if (desc.caps.contextWindow) {
-            item { CompactWindowPreference(hub, backend, harness) }
+            item { CompactWindowPreference(backend, harness) }
         }
     }
 }
 
 private fun PreferenceGroupScope.permissionDefaultItems(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     desc: HarnessDesc,
 ) {
     if (desc.hasOrthogonalPermissions) {
-        item { DefaultApprovalPolicyPreference(hub, backend, harness) }
-        item { DefaultSandboxModePreference(hub, backend, harness) }
+        item { DefaultApprovalPolicyPreference(backend, harness) }
+        item { DefaultSandboxModePreference(backend, harness) }
     } else {
-        item { DefaultPermissionModePreference(hub, backend, harness) }
+        item { DefaultPermissionModePreference(backend, harness) }
     }
     if (desc.caps.toolPermission) {
-        item { DefaultToolPermissionPreference(hub, backend, harness) }
+        item { DefaultToolPermissionPreference(backend, harness) }
     }
 }
 
 @Composable
 private fun hostRuntimeGroup(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     ready: Boolean,
+    problem: HostState?,
+    unusableReason: String?,
     onOpen: (HostPage) -> Unit,
 ) {
     val caps = Harnesses.desc(harness).caps
     PreferenceGroup(title = Harnesses.shortTitle(harness)) {
-        item { AccountsEntry(hub, backend, harness) { onOpen(HostPage.Accounts) } }
+        item { AccountsEntry(backend, harness) { onOpen(HostPage.Accounts) } }
         if (caps.autoCompact) {
-            item { AutoCompactSwitch(hub, backend, harness) }
-            item { CompactTimingPreference(hub, backend, harness) }
+            item { AutoCompactSwitch(backend, harness) }
+            item { CompactTimingPreference(backend, harness) }
         }
-        if (backend != Backends.LOCAL) item { CliUpdateRow(hub, backend, harness, ready) }
-        if (caps.autoTitle) item { AutoTitleSwitch(hub, backend, harness) }
-        item { IdleEndPreference(hub, backend, ready) }
+        if (backend != Backends.LOCAL) {
+            item { CliUpdateRow(backend, harness, ready, unusableReason) }
+        }
+        if (caps.autoTitle) item { AutoTitleSwitch(backend, harness) }
+        item { IdleEndPreference(backend, ready, problem?.text) }
         item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
         item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }
     }
@@ -325,17 +355,19 @@ private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HostPage) 
 /** 设置 › 手机：工具配置，下面是这台手机的自定义设备名和 Linux 环境（手机里的 Debian）的入口。 */
 @Composable
 private fun LocalHostScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     claude: LazyListScope.() -> Unit,
 ) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
     var renaming by remember { mutableStateOf(false) }
     MiuixPage(
-        title = hub.backendName(Backends.LOCAL),
+        title = deviceSettings.backendName(Backends.LOCAL),
         onBack = onBack,
         dialogs = {
-            DeviceNameDialog(hub, Backends.LOCAL, show = renaming, onDismiss = { renaming = false })
+            DeviceNameDialog(Backends.LOCAL, show = renaming, onDismiss = { renaming = false })
         },
     ) {
         claude()
@@ -344,11 +376,15 @@ private fun LocalHostScreen(
                 title = Strings.settingsHostDevice(),
                 footer = Strings.settingsHostLinuxFooter(),
             ) {
-                item { DeviceNameRow(hub, Backends.LOCAL) { renaming = true } }
+                item { DeviceNameRow(Backends.LOCAL) { renaming = true } }
                 item {
                     ArrowPreference(
                         title = Strings.settingsTitleLinux(),
-                        endActions = { HostStateValue(linuxState(hub)) },
+                        endActions = {
+                            HostStateValue(
+                                linuxState(platform.environment.setup, settings.env?.user),
+                            )
+                        },
                         onClick = onOpenLinux,
                     )
                 }
@@ -370,12 +406,11 @@ internal fun RowScope.HostStateValue(state: HostState) {
 }
 
 /** 手机的 Debian 现在怎样：就绪了是 Linux 用户名，没就绪时是原因（检查中、无 root、未安装）。 */
-internal fun linuxState(hub: ConversationHub): HostState =
-    when (hub.environment.setup) {
+internal fun linuxState(setup: SetupState, linuxUser: String?): HostState =
+    when (setup) {
         SetupState.Checking -> HostState(Strings.commonChecking())
         SetupState.NoRoot -> HostState(Strings.settingsHostNoRoot(), bad = true)
         SetupState.NoEnvironment -> HostState(Strings.commonNotInstalled(), bad = true)
         SetupState.Ready ->
-            hub.settings.env?.let { HostState(it.user) }
-                ?: HostState(Strings.commonNotInstalled(), bad = true)
+            linuxUser?.let { HostState(it) } ?: HostState(Strings.commonNotInstalled(), bad = true)
     }

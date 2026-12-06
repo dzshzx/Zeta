@@ -38,16 +38,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.LinuxEntry
 import com.dzshzx.zeta.core.LinuxFiles
 import com.dzshzx.zeta.core.LinuxListing
 import com.dzshzx.zeta.core.LinuxPreview
 import com.dzshzx.zeta.core.LinuxTransfers
+import com.dzshzx.zeta.core.PlatformCoordinator
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TransferState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.ChatImage
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
@@ -93,11 +97,11 @@ internal enum class LinuxFilesPage {
 
 /** 文件浏览、共享文件夹：盖在 Linux 环境页上面（进出动画与其它页相同），自己处理返回键。 放在 Linux 环境页里而不是主界面的页面栈里，免得为两个子页去改主界面的导航。 */
 @Composable
-internal fun LinuxFilesPages(hub: ConversationHub, page: LinuxFilesPage?, onClose: () -> Unit) {
+internal fun LinuxFilesPages(page: LinuxFilesPage?, onClose: () -> Unit) {
     SlideInPage(page) { shown ->
         when (shown) {
-            LinuxFilesPage.Browser -> LinuxFilesScreen(hub, onBack = onClose)
-            LinuxFilesPage.Shared -> SharedFoldersScreen(hub, onBack = onClose)
+            LinuxFilesPage.Browser -> LinuxFilesScreen(onBack = onClose)
+            LinuxFilesPage.Shared -> SharedFoldersScreen(onBack = onClose)
         }
     }
 }
@@ -148,10 +152,13 @@ private fun linuxFilesTopBarStyle(previewing: Boolean): MiuixTopBarStyle =
 
 /** Linux 文件（只读）：从默认工作目录开始浏览，预览文本和图片；长按一项可以复制路径、导出到手机，右上角可以从手机导入。 */
 @Composable
-internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
+internal fun LinuxFilesScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    val env = hub.settings.env
-    val start = LinuxFiles.normalize(hub.defaultCwd(Backends.LOCAL))
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val env = settings.env
+    val start = LinuxFiles.normalize(deviceSettings.defaultCwd(Backends.LOCAL))
     var path by rememberSaveable { mutableStateOf(start) }
     var listing by remember { mutableStateOf<LinuxListing?>(null) }
     var reload by remember { mutableIntStateOf(0) }
@@ -167,13 +174,13 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
 
     val importLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-            importFiles(context, hub, uris, path)
+            importFiles(context, settings, uris, path)
         }
     val exportLauncher =
         rememberLauncherForActivityResult(CreateDocument()) { uri ->
             val source = pendingExport
             pendingExport = null
-            exportFile(context, hub, source, pendingSize.takeIf { it >= 0 }, uri)
+            exportFile(context, settings, source, pendingSize.takeIf { it >= 0 }, uri)
         }
     val export: (String, LinuxEntry) -> Unit = { target, entry ->
         pendingExport = target
@@ -189,11 +196,13 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
         listing = null
         listState.scrollToItem(0)
     }
-    LaunchedEffect(path, reload, LinuxTransfers.imports) { listing = loadListing(hub, path) }
+    LaunchedEffect(path, reload, LinuxTransfers.imports) {
+        listing = loadListing(settings, platform, path)
+    }
     LaunchedEffect(preview, previewReload) {
         content = null
         val target = preview ?: return@LaunchedEffect
-        content = loadPreview(hub, target)
+        content = loadPreview(settings, platform, target)
     }
 
     val shown = preview
@@ -269,38 +278,46 @@ private fun openEntry(
 }
 
 /** 从手机导入选中的文件到 [path]；没选或 Linux 环境没配好时什么都不做。 */
-private fun importFiles(context: Context, hub: ConversationHub, uris: List<Uri>, path: String) {
-    val config = hub.settings.env
+private fun importFiles(context: Context, settings: Settings, uris: List<Uri>, path: String) {
+    val config = settings.env
     if (uris.isNotEmpty() && config != null) LinuxTransfers.import(context, config, uris, path)
 }
 
 /** 把 [source] 导出到选好的 [uri]；取消了选择或 Linux 环境没配好时什么都不做。 */
 private fun exportFile(
     context: Context,
-    hub: ConversationHub,
+    settings: Settings,
     source: String?,
     size: Long?,
     uri: Uri?,
 ) {
-    val config = hub.settings.env
+    val config = settings.env
     if (uri != null && source != null && config != null)
         LinuxTransfers.export(context, config, source, size, uri)
 }
 
 /** 当前目录的列表；Linux 环境还没配好时是一条错误。 */
-private suspend fun loadListing(hub: ConversationHub, path: String): LinuxListing {
-    if (hub.settings.env == null) return LinuxListing.Failed(Strings.setupLinuxFilesUnavailable())
+private suspend fun loadListing(
+    settings: Settings,
+    platform: PlatformCoordinator,
+    path: String,
+): LinuxListing {
+    if (settings.env == null) return LinuxListing.Failed(Strings.setupLinuxFilesUnavailable())
     return withContext(Dispatchers.IO) {
-        LinuxFiles.list({ s, a -> hub.helper(s, a, backend = Backends.LOCAL) }, path)
+        LinuxFiles.list({ s, a -> platform.helper(s, a, backend = Backends.LOCAL) }, path)
     }
 }
 
 /** 预览的内容；图片由界面自己读返回 null，Linux 环境没配好时返回失败。 */
-private suspend fun loadPreview(hub: ConversationHub, target: Previewing): LinuxPreview? {
+private suspend fun loadPreview(
+    settings: Settings,
+    platform: PlatformCoordinator,
+    target: Previewing,
+): LinuxPreview? {
     if (LinuxFiles.isImage(target.entry.name)) return null
-    if (hub.settings.env == null) return LinuxPreview.Failed(Strings.setupLinuxFilesUnavailable())
+    if (settings.env == null) return LinuxPreview.Failed(Strings.setupLinuxFilesUnavailable())
     return withContext(Dispatchers.IO) {
-        LinuxFiles.read({ s, a -> hub.helper(s, a, backend = Backends.LOCAL) }, target.path)
+        LinuxFiles.read({ s, a -> platform.helper(s, a, backend = Backends.LOCAL) }, target.path)
     }
 }
 

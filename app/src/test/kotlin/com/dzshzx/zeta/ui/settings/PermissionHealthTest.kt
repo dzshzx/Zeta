@@ -3,12 +3,12 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AccountStatus
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.LocalTime
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,14 +52,21 @@ class PermissionHealthTest {
 
     private fun items(
         snapshot: PermissionSnapshot?,
-        hub: ConversationHub = Fixtures.readyHub(app),
-    ) = PermissionHealth.items(snapshot, hub).associateBy { it.id }
+        runtime: ZetaRuntime = Fixtures.readyRuntime(app),
+    ) =
+        PermissionHealth.items(
+                snapshot,
+                runtime.settings,
+                runtime.deviceSettings,
+                runtime.platform.environment,
+            )
+            .associateBy { it.id }
 
     private fun item(
         id: PermissionId,
         snapshot: PermissionSnapshot?,
-        hub: ConversationHub = Fixtures.readyHub(app),
-    ) = items(snapshot, hub).getValue(id)
+        runtime: ZetaRuntime = Fixtures.readyRuntime(app),
+    ) = items(snapshot, runtime).getValue(id)
 
     /** 页面上的顺序：先常用后少用。 */
     private val order =
@@ -84,9 +92,22 @@ class PermissionHealthTest {
         NotifyRuleStore.update(app) { emptyList() }
     }
 
+    @After
+    fun tearDown() {
+        ZetaRuntime.ifCreated()?.host?.shutdown()
+        ZetaRuntime.setForTest(null)
+    }
+
     @Test
     fun everythingGrantedIsReady() {
-        val items = PermissionHealth.items(allGood, Fixtures.readyHub(app))
+        val runtime = Fixtures.readyRuntime(app)
+        val items =
+            PermissionHealth.items(
+                allGood,
+                runtime.settings,
+                runtime.deviceSettings,
+                runtime.platform.environment,
+            )
         assertEquals(order, items.map { it.id })
         assertEquals(
             emptyList<PermissionItem>(),
@@ -98,7 +119,14 @@ class PermissionHealthTest {
     /** 还在检查：读不到快照、root 还没查完时每项都是“检查中”，不算问题；只在小米系统上有的几项先列着。 */
     @Test
     fun checkingShowsEveryItemAsChecking() {
-        val items = PermissionHealth.items(null, Fixtures.bareHub(app, SetupState.Checking))
+        val runtime = Fixtures.bareRuntime(app, SetupState.Checking)
+        val items =
+            PermissionHealth.items(
+                null,
+                runtime.settings,
+                runtime.deviceSettings,
+                runtime.platform.environment,
+            )
         assertEquals(
             order - PermissionId.AutoStart,
             items.map { it.id },
@@ -108,7 +136,7 @@ class PermissionHealthTest {
 
     @Test
     fun rootAndLinuxFollowTheSetupState() {
-        val noRoot = items(allGood, Fixtures.bareHub(app, SetupState.NoRoot))
+        val noRoot = items(allGood, Fixtures.bareRuntime(app, SetupState.NoRoot))
         assertEquals(PermissionStatus.Missing, noRoot.getValue(PermissionId.Root).status)
         assertEquals(
             "没有 root 时 Linux 环境谈不上",
@@ -116,12 +144,12 @@ class PermissionHealthTest {
             noRoot.getValue(PermissionId.Linux).status,
         )
 
-        val noEnv = items(allGood, Fixtures.bareHub(app, SetupState.NoEnvironment))
+        val noEnv = items(allGood, Fixtures.bareRuntime(app, SetupState.NoEnvironment))
         assertEquals(PermissionStatus.Ready, noEnv.getValue(PermissionId.Root).status)
         assertEquals(PermissionStatus.Missing, noEnv.getValue(PermissionId.Linux).status)
 
-        val signedOut = Fixtures.readyHub(app)
-        signedOut.environment.setAccount(
+        val signedOut = Fixtures.readyRuntime(app)
+        signedOut.platform.environment.setAccount(
             Harnesses.CLAUDE,
             AccountStatus(loggedIn = false, email = null, plan = null),
         )
@@ -145,12 +173,13 @@ class PermissionHealthTest {
         assertEquals(PermissionStatus.Idle, auto.status)
         assertTrue(auto.rootFixable)
 
-        val noRoot = item(PermissionId.Accessibility, off, Fixtures.bareHub(app, SetupState.NoRoot))
+        val noRoot =
+            item(PermissionId.Accessibility, off, Fixtures.bareRuntime(app, SetupState.NoRoot))
         assertEquals(PermissionStatus.Missing, noRoot.status)
         assertFalse(noRoot.rootFixable)
 
         // 手机操作的开关存在设置里，放在最后改
-        val phoneOff = Fixtures.readyHub(app).also { it.settings.phoneTools = false }
+        val phoneOff = Fixtures.readyRuntime(app).also { it.settings.phoneTools = false }
         assertEquals(
             PermissionStatus.Idle,
             item(PermissionId.Accessibility, listedOnly, phoneOff).status,
@@ -187,7 +216,7 @@ class PermissionHealthTest {
             item(
                 PermissionId.BackgroundStart,
                 allGood.copy(backgroundStart = false),
-                Fixtures.bareHub(app, SetupState.NoRoot),
+                Fixtures.bareRuntime(app, SetupState.NoRoot),
             )
         assertEquals(PermissionStatus.Missing, blocked.status)
         assertFalse(PermissionId.BackgroundStart in items(allGood.copy(backgroundStart = null)))

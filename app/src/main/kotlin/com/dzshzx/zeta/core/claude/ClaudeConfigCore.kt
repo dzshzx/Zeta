@@ -1,12 +1,13 @@
 package com.dzshzx.zeta.core.claude
 
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DEFAULT_CORE_TIMEOUT_MS
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.jsonStrings
 import com.dzshzx.zeta.core.long
@@ -37,14 +38,24 @@ class ClaudeConfigCore(
     private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
     companion object {
-        /** 主机 [backend] 上指定 [harness] 的配置。 */
+        /** 经唯一传输接缝 [HubTransport] 读写主机 [backend] 上指定 [harness] 的配置。 */
         fun of(
-            hub: ConversationHub,
+            transport: HubTransport,
             backend: String,
             harness: String = Harnesses.DEFAULT,
         ) =
             ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
-                hub.callCore(backend, method, params, timeoutMs)
+                transport.callCore(backend, method, params, timeoutMs)
+            }
+
+        /** 经统一中枢桥接 [HubBridge] 读写主机 [backend] 上指定 [harness] 的配置。 */
+        fun of(
+            bridge: HubBridge,
+            backend: String,
+            harness: String = Harnesses.DEFAULT,
+        ) =
+            ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
+                bridge.callCore(backend, method, params, timeoutMs)
             }
 
         /**

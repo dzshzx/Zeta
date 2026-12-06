@@ -6,7 +6,6 @@ import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.SavedPrompt
-import com.dzshzx.zeta.core.Uploads
 import com.dzshzx.zeta.core.hub.wire.DraftFileWire
 import com.dzshzx.zeta.core.hub.wire.DraftImageWire
 import com.dzshzx.zeta.core.hub.wire.DraftRecordWire
@@ -19,56 +18,10 @@ import com.dzshzx.zeta.core.hub.wire.PromptsReplyWire
 import com.dzshzx.zeta.core.hub.wire.SavedPromptWire
 import com.dzshzx.zeta.core.hub.wire.SessionWire
 import com.dzshzx.zeta.core.hub.wire.StateWire
-import java.io.InputStream
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-
-/** 输入栏、草稿、常用指令与附件/路径校验的 Go 共用中枢（`zeta-hub`）桥接抽象，便于生产接真进程、单测替换。 */
-interface ComposerHubBridge {
-    val observedPrompts: List<SavedPrompt>
-
-    fun syncDrafts()
-
-    fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>)
-
-    fun rekeyDraft(from: String, to: String)
-
-    fun forgetDrafts(keys: Collection<String>)
-
-    fun readDraftImage(id: String): ByteArray?
-
-    fun flushDrafts(timeoutMs: Long = 10_000L)
-
-    fun loadPrompts(): List<SavedPrompt>
-
-    fun addPrompt(name: String, text: String, dedupe: Boolean = false): Result<List<SavedPrompt>>
-
-    fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>>
-
-    fun removePrompt(id: String): List<SavedPrompt>
-
-    fun movePrompt(id: String, delta: Int): List<SavedPrompt>
-
-    /** 整份替换常用指令（`prompts.replace`）；取不到中枢或调用出错时是失败。 */
-    fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>>
-
-    fun uploadFile(
-        backend: String,
-        name: String,
-        limit: Long,
-        open: () -> InputStream?,
-    ): Uploads.Copied
-
-    fun uploadBytes(backend: String, name: String, bytes: ByteArray): String?
-
-    fun removeUpload(backend: String, path: String)
-
-    fun checkPaths(backend: String, paths: List<String>): List<PathKind>
-
-    fun close()
-}
 
 /** `drafts.list` / `drafts.save` / `drafts.rekey` / `drafts.forget` 的解码结果。 */
 internal data class HubDraftsReply(

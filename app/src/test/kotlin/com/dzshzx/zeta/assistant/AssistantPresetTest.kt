@@ -3,7 +3,12 @@ package com.dzshzx.zeta.assistant
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,44 +25,83 @@ class AssistantPresetTest {
 
     @Test
     fun presetAppliesToThisConversationOnly() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val conversation = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
-        conversation.startOutsideChat(
-            "hi",
-            emptyList(),
-            model = "sonnet",
-            effort = "low",
-            hint = "h",
-        )
-        val opened = core.next("conv.open").conv
-        val preset = core.next("conv.preset")
-        assertEquals(opened, preset.conv)
-        assertEquals("sonnet", preset.str("model"))
-        assertEquals("low", preset.str("effort"))
-        val other = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
-        assertNull(other.model)
-        assertNull(other.effort)
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            val conversation =
+                Conversation(
+                    runtime.conversations,
+                    "/workspace/claude",
+                    sessionId = null,
+                    title = "",
+                )
+            conversation.startOutsideChat(
+                "hi",
+                emptyList(),
+                model = "sonnet",
+                effort = "low",
+                hint = "h",
+            )
+            val sent = transport.awaitCall("bg.open_and_send")
+            assertEquals("sonnet", sent.params.str("model"))
+            assertEquals("low", sent.params.str("effort"))
+            val other =
+                Conversation(
+                    runtime.conversations,
+                    "/workspace/claude",
+                    sessionId = null,
+                    title = "",
+                )
+            assertNull(other.model)
+            assertNull(other.effort)
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 
     /** 没单独定：和新对话一样不指定，由 Claude Code 照它的设置定。 */
     @Test
     fun unsetFollowsClaudeCode() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        assertNull(hub.settings.assistantModel)
-        assertNull(hub.settings.assistantEffort)
-        val conversation = Conversation(hub, "/workspace/claude", sessionId = null, title = "")
-        conversation.startOutsideChat(
-            "hi",
-            emptyList(),
-            model = hub.settings.assistantModel,
-            effort = hub.settings.assistantEffort,
-            hint = "h",
-        )
-        core.next("conv.open")
-        val preset = core.next("conv.preset")
-        assertNull(preset.params["model"])
-        assertNull(preset.params["effort"])
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            assertNull(runtime.settings.assistantModel)
+            assertNull(runtime.settings.assistantEffort)
+            val conversation =
+                Conversation(
+                    runtime.conversations,
+                    "/workspace/claude",
+                    sessionId = null,
+                    title = "",
+                )
+            conversation.startOutsideChat(
+                "hi",
+                emptyList(),
+                model = runtime.settings.assistantModel,
+                effort = runtime.settings.assistantEffort,
+                hint = "h",
+            )
+            val sent = transport.awaitCall("bg.open_and_send")
+            assertNull(sent.params["model"])
+            assertNull(sent.params["effort"])
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 }

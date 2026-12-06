@@ -1,9 +1,9 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
+import com.dzshzx.zeta.core.PhoneRegistry
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -24,14 +24,15 @@ import kotlinx.serialization.json.putJsonObject
  * `conv_closed` / `phone_cleanup`），并将 `phone.set_config` 配置同步给中枢。
  */
 internal class HubPhoneBridge(
-    private val hub: ConversationHub,
+    private val phoneToolsEnabled: () -> Boolean,
+    private val phoneRegistry: PhoneRegistry?,
     private val main: MainHandler,
     private val resolveConversation: (HubEvent) -> Conversation?,
     private val sendMcpReply: (event: HubEvent, requestId: String, response: JsonElement) -> Unit,
     private val onConvClosed: (String) -> Unit = {},
 ) {
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机工具配置。 */
-    fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(hub.settings.phoneTools)
+    fun currentPhoneConfig(): PhoneConfigSpec = phoneConfigFor(phoneToolsEnabled())
 
     companion object {
         /** 按 [enabled] 构造手机工具配置：关闭时同时置 `phone = false` 并清空 `mcpConfig`。 */
@@ -139,9 +140,9 @@ internal class HubPhoneBridge(
             if (conv != null) {
                 conv.applyHubSession(event.sessionId.ifEmpty { to }, event.key, event.title)
             }
-            val phone = conv?.phoneSession ?: hub.phoneRegistry.phoneFor(from, event.backend)
+            val phone = conv?.phoneSession ?: phoneRegistry?.phoneFor(from, event.backend)
             if (phone != null) {
-                hub.phoneRegistry.rekey(phone, from, to)
+                phoneRegistry?.rekey(phone, from, to)
             }
         }
     }
@@ -152,7 +153,7 @@ internal class HubPhoneBridge(
             (conv?.phoneSession ?: resolvePhoneFallback(event))?.detach()
             conv?.applyHubClosed()
             if (event.convId.isNotEmpty()) onConvClosed(event.convId)
-            if (prune) hub.phoneRegistry.prune()
+            if (prune) phoneRegistry?.prune()
         }
     }
 
@@ -165,6 +166,6 @@ internal class HubPhoneBridge(
                 .ifEmpty { event.key }
                 .ifEmpty { event.convId }
                 .takeIf { it.isNotEmpty() } ?: return null
-        return hub.phoneRegistry.phoneFor(key, event.backend)
+        return phoneRegistry?.phoneFor(key, event.backend)
     }
 }

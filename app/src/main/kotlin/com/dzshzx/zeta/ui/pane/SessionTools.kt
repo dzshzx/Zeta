@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.pane
 
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.callCore
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.text.SimpleDateFormat
@@ -16,9 +16,9 @@ import kotlinx.serialization.json.put
 class ExportedMarkdown(val title: String, val markdown: String, val fileName: String)
 
 /** 让主机 [backend] 上的核心把会话 [session] 导出成 Markdown（`sessions.export`）。没成返回 null。耗时，别在主线程调用。 */
-fun exportMarkdown(hub: ConversationHub, backend: String, session: String): ExportedMarkdown? =
+fun exportMarkdown(bridge: HubBridge?, backend: String, session: String): ExportedMarkdown? =
     runCatching {
-        hub.callCore(
+        bridge?.callCore(
             backend,
             "sessions.export",
             buildJsonObject { put("session", session) },
@@ -30,10 +30,10 @@ fun exportMarkdown(hub: ConversationHub, backend: String, session: String): Expo
 
 /** 一次导出几个会话（每个调一次 `sessions.export`），按 [sessions] 的顺序返回导出成了的那些（导不出来的不在里面）。耗时，别在主线程调用。 */
 fun exportMarkdowns(
-    hub: ConversationHub,
+    bridge: HubBridge?,
     backend: String,
     sessions: List<String>,
-): List<ExportedMarkdown> = sessions.mapNotNull { exportMarkdown(hub, backend, it) }
+): List<ExportedMarkdown> = sessions.mapNotNull { exportMarkdown(bridge, backend, it) }
 
 /** 一个会话的导出最多等多久：几十 MB 的记录要读一会儿。 */
 private const val EXPORT_TIMEOUT_MS = 120_000L

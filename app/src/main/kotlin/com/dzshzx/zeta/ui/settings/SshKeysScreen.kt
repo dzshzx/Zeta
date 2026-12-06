@@ -18,14 +18,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.ssh.DebianSshKeys
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.KeyParseResult
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.copyText
@@ -69,20 +73,22 @@ internal class SshKeyImportController(
 ) {
     constructor(
         context: Context,
-        hub: ConversationHub,
+        platform: PlatformCoordinator,
+        ssh: SshBridge,
         scope: CoroutineScope,
     ) : this(
         scope = scope,
         readUri = { uri -> readKeyFromUri(context, uri) },
         readDebian = { fileName ->
             runCatching {
-                val local = hub.shell(Backends.LOCAL) ?: error(Strings.setupRemoteDebianNotReady())
+                val local =
+                    platform.shell(Backends.LOCAL) ?: error(Strings.setupRemoteDebianNotReady())
                 DebianSshKeys.read(local, fileName)
             }
         },
-        parseKey = { raw, pass -> hub.ssh.parseKey(raw, pass) },
+        parseKey = { raw, pass -> ssh.parseKey(raw, pass) },
         saveKey = { name, parsed ->
-            hub.ssh.keyStore.save(
+            ssh.keyStore.save(
                 name = DebianSshKeys.defaultName(name),
                 pem = parsed.pem,
                 publicKey = parsed.publicKey,
@@ -186,11 +192,14 @@ internal class SshKeyImportController(
 
 /** 独立 SSH 密钥管理页：查看/复制 Zeta 公钥、管理已导入密钥（查看公钥与删除）、从文件或本机 Debian 导入。 */
 @Composable
-internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
+internal fun SshKeysScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val ssh = LocalSsh.current
     val scope = rememberCoroutineScope()
-    val importer = remember(hub) { SshKeyImportController(context, hub, scope) }
-    val debianReady = hub.usable(Backends.LOCAL)
+    val importer = remember(platform, ssh) { SshKeyImportController(context, platform, ssh, scope) }
+    val debianReady = deviceSettings.usable(Backends.LOCAL)
 
     var ownKey by remember { mutableStateOf<Result<SshKey>?>(null) }
     var showingOwn by remember { mutableStateOf(false) }
@@ -198,9 +207,7 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
     var deleting by remember { mutableStateOf<ImportedKey?>(null) }
     var pickingDebian by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        ownKey = withContext(Dispatchers.IO) { runCatching { hub.ssh.key } }
-    }
+    LaunchedEffect(ssh) { ownKey = withContext(Dispatchers.IO) { runCatching { ssh.key } } }
 
     val filePicker =
         rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -216,7 +223,6 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
         onBack = onBack,
         dialogs = {
             SshKeysDialogs(
-                hub = hub,
                 ownKey = ownKey,
                 showingOwn = showingOwn,
                 inspected = inspected,
@@ -235,7 +241,7 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
     ) {
         item(key = "own") { OwnKeyGroup(ownKey, onShow = { showingOwn = true }) }
         item(key = "imported") {
-            ImportedKeysGroup(hub.ssh.keyStore.entries, hub.ssh.keyStore) { inspected = it }
+            ImportedKeysGroup(ssh.keyStore.entries, ssh.keyStore) { inspected = it }
         }
         item(key = "import") {
             ImportSourceGroup(
@@ -249,7 +255,6 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
 
     SlideInPage(pickingDebian, onBack = { pickingDebian = false }) {
         DebianSshKeysScreen(
-            hub = hub,
             onPick = { fileName ->
                 pickingDebian = false
                 importer.importFromDebian(fileName)
@@ -261,7 +266,6 @@ internal fun SshKeysScreen(hub: ConversationHub, onBack: () -> Unit) {
 
 @Composable
 private fun SshKeysDialogs(
-    hub: ConversationHub,
     ownKey: Result<SshKey>?,
     showingOwn: Boolean,
     inspected: ImportedKey?,
@@ -273,6 +277,8 @@ private fun SshKeysDialogs(
     onRequestDelete: (ImportedKey) -> Unit,
     onDismissDeleting: () -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val ssh = LocalSsh.current
     val lastInspected = rememberRetained(inspected)
     val lastDeleting = rememberRetained(deleting)
     val lastPending = rememberRetained(importer.pendingPassphrase)
@@ -289,7 +295,7 @@ private fun SshKeysDialogs(
     ImportedKeyDialog(
         show = inspected != null,
         item = lastInspected,
-        readable = lastInspected?.let { hub.ssh.keyStore.isReadable(it.id) } ?: true,
+        readable = lastInspected?.let { ssh.keyStore.isReadable(it.id) } ?: true,
         onCopy = {
             onDismissInspected()
             lastInspected?.publicKey?.let(onCopy)
@@ -300,10 +306,11 @@ private fun SshKeysDialogs(
     DeleteKeyDialog(
         show = deleting != null,
         item = lastDeleting,
-        usingHosts = lastDeleting?.let { hub.hostsUsingKey(it.id).map { h -> h.name } }.orEmpty(),
+        usingHosts =
+            lastDeleting?.let { deviceSettings.hostsUsingKey(it.id).map { h -> h.name } }.orEmpty(),
         onConfirm = {
             onDismissDeleting()
-            deleting?.let { hub.deleteImportedKey(it.id) }
+            deleting?.let { deviceSettings.deleteImportedKey(it.id) }
         },
         onDismiss = onDismissDeleting,
     )
@@ -558,11 +565,12 @@ internal fun PassphraseDialog(
 
 @Composable
 private fun DebianSshKeysScreen(
-    hub: ConversationHub,
     onPick: (String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val local = hub.shell(Backends.LOCAL)?.takeIf { hub.usable(Backends.LOCAL) }
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val local = platform.shell(Backends.LOCAL)?.takeIf { deviceSettings.usable(Backends.LOCAL) }
     var read by remember { mutableStateOf<Result<List<String>>?>(null) }
     LaunchedEffect(local != null) {
         read =
@@ -570,7 +578,8 @@ private fun DebianSshKeysScreen(
                 if (local == null) {
                     Result.failure(
                         IllegalStateException(
-                            hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady(),
+                            deviceSettings.unavailable(Backends.LOCAL)
+                                ?: Strings.setupRemoteDebianNotReady(),
                         ),
                     )
                 } else {

@@ -5,16 +5,20 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.util.UUID
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -26,25 +30,22 @@ class ChatCoreImagesTest : ShotTest() {
     /** 图片缓存是全进程共用的：每个用例用自己的键，不吃别的用例取过的图。 */
     private val tag = UUID.randomUUID().toString().take(8)
 
-    private fun show(hub: ConversationHub) = compose.setContent {
-        ZetaTheme(windowBackdrop = false) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+    private fun show(runtime: ZetaRuntime) = compose.setContent {
+        ProvideAppModules(runtime) {
+            ZetaTheme(windowBackdrop = false) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
-    /** 核心对 [method] 答一张 8×8 的 PNG，别的照默认答。 */
-    private fun FakeCore.servesImagesFor(method: String) {
-        respond = { call ->
-            if (call.method == method) """{"media_type":"image/png","data":"$PNG"}"""
-            else defaultReply(call)
-        }
-    }
+    /** 内存传输对内层核心方法 [method] 答一张 8×8 的 PNG。 */
+    private fun InMemoryHubTransport.servesImagesFor(method: String) =
+        onCore(method) { Json.parseToJsonElement("""{"media_type":"image/png","data":"$PNG"}""") }
 
     private fun awaitPicture() {
         awaitMain(20_000) {
@@ -62,22 +63,28 @@ class ChatCoreImagesTest : ShotTest() {
     /** 声明了 image_refs 的对话：用户发的图在条目里只有键，经核心的 conv.image 按对话在核心里的标识和图的键取回。 */
     @Test
     fun keyOnlyImageIsFetchedThroughConvImage() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.servesImagesFor("conv.image")
-        val conversation = hub.current
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().servesImagesFor("conv.image")
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
         val key = "a:$tag:0"
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"look","images":[{"kind":"inline","key":"$key"}]},""" +
-                """{"kind":"answer","id":"a1","text":"看到了。"}]}""",
-        )
+        transport.pushChat(conv, full = true) {
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u1","text":"look","images":[{"kind":"inline","key":"$key"}]},""" +
+                        """{"kind":"answer","id":"a1","text":"看到了。"}]""",
+                ),
+            )
+        }
         awaitCore { conversation.items.size == 2 }
-        show(hub)
+        show(runtime)
         awaitPicture()
-        val fetched = core.next("conv.image")
+        val fetched = transport.coreCalls("conv.image").single()
         assertEquals(conv, fetched.str("key"))
         assertEquals(key, fetched.str("image"))
     }
@@ -85,31 +92,37 @@ class ChatCoreImagesTest : ShotTest() {
     /** Antigravity 的 read_file 读了一张图：结果里只带会话记录里的位置，展开工作卡和这一步后经核心的 sessions.image 取回画出来。 */
     @Test
     fun agyToolImageIsFetchedThroughSessionsImage() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.servesImagesFor("sessions.image")
-        val conversation = hub.current
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().servesImagesFor("sessions.image")
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.state(conv) { it.copy(harness = Harnesses.AGY, title = "Artifacts Walk") }
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
         val transcript =
             "/home/zeta/.gemini/antigravity-cli/brain/$tag/.system_generated/logs/transcript.jsonl"
         val ref = "agy-media:step_2_media_0.png"
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"make artifacts"},""" +
-                """{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"call-shot","name":"read_file",""" +
-                """"status":"success","input":{"Path":"/w/shot.png"},""" +
-                """"result":"Showing binary file of type image/png","title":"读取 shot.png",""" +
-                """"images":[{"kind":"session","file":"$transcript","ref":"$ref","read_from":"/w/shot.png"}]}]},""" +
-                """{"kind":"answer","id":"a1","text":"Artifacts ready."}]}""",
-        )
+        transport.pushChat(conv, full = true, harness = Harnesses.AGY) {
+            put("title", "Artifacts Walk")
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"u1","text":"make artifacts"},""" +
+                        """{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"call-shot","name":"read_file",""" +
+                        """"status":"success","input":{"Path":"/w/shot.png"},""" +
+                        """"result":"Showing binary file of type image/png","title":"读取 shot.png",""" +
+                        """"images":[{"kind":"session","file":"$transcript","ref":"$ref","read_from":"/w/shot.png"}]}]},""" +
+                        """{"kind":"answer","id":"a1","text":"Artifacts ready."}]""",
+                ),
+            )
+        }
         awaitCore { conversation.items.size == 3 }
-        show(hub)
+        show(runtime)
         compose.onNodeWithText(Strings.chatStepsDone(1)).performClick()
         compose.onNodeWithText("读取 shot.png").performClick()
         awaitPicture()
-        val fetched = core.next("sessions.image")
+        val fetched = transport.coreCalls("sessions.image").single()
         assertEquals(transcript, fetched.str("file"))
         assertEquals(ref, fetched.str("ref"))
     }

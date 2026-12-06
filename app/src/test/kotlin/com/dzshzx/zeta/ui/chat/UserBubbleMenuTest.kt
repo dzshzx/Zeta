@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -14,7 +13,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -23,7 +22,7 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 class UserBubbleMenuTest : ShotTest() {
     @Test
     fun imageOnlyUserMessageOpensLongPressMenu() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         var deleted = false
         val item =
             UserItem(
@@ -33,8 +32,8 @@ class UserBubbleMenuTest : ShotTest() {
             )
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
                     Scaffold {
                         UserBubble(
                             item = item,
@@ -60,13 +59,13 @@ class UserBubbleMenuTest : ShotTest() {
 
     @Test
     fun fileOnlyUserMessageOpensLongPressMenu() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         var edited = false
         val item = UserItem(id = "u-file", text = "", files = listOf("/workspace/report.pdf"))
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
                     Scaffold {
                         UserBubble(
                             item = item,
@@ -92,12 +91,12 @@ class UserBubbleMenuTest : ShotTest() {
 
     @Test
     fun textUserMessageKeepsCopyAndSaveInMenu() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val item = UserItem(id = "u-text", text = "帮我查一下日志")
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
                     Scaffold {
                         UserBubble(item = item, onEdit = {}, onDelete = {}, onSave = {})
                     }

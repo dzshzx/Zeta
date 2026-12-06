@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.update.UpdateManifest
 import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.AboutGroup
 import com.dzshzx.zeta.ui.settings.UpdateScreen
@@ -31,11 +32,11 @@ class UpdateShots : ShotTest() {
         )
 
     private fun about(name: String, state: UpdateState) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         AppUpdates.get(app).preview(enabled = true, state = state)
         shoot(name) {
-            MiuixPage(title = "设置", onBack = {}) {
-                item { AboutGroup(hub = hub, onOpenSubPage = {}) }
+            ProvideAppModules(runtime) {
+                MiuixPage(title = "设置", onBack = {}) { item { AboutGroup(onOpenSubPage = {}) } }
             }
         }
     }

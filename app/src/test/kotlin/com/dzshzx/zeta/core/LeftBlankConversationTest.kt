@@ -1,14 +1,18 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
@@ -22,45 +26,49 @@ import org.robolectric.annotation.Config
 class LeftBlankConversationTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
 
-    /** 记下哪些对话发了 `new`。 */
-    private class Recorder : ConversationHubBridge by FakeCore() {
-        val started = mutableListOf<Conversation>()
-
-        override fun startNew(
-            conversation: Conversation,
-            backend: String,
-            cwd: String,
-            harness: String,
-            onFailed: () -> Unit,
-        ) {
-            started += conversation
-        }
-    }
-
     @Test
     fun aBlankConversationLeftBeforeItOpenedStaysClosed() {
-        val hub = Fixtures.readyHub(app)
-        val bridge = Recorder()
-        hub.attachConversationBridge(bridge)
-        val blank = hub.current
-        val session =
-            SessionSummary(
-                "s-1",
-                "/home/u/.claude/projects/-w/s-1.jsonl",
-                "/home/u/w",
-                "会话",
-                "",
-                0L,
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
             )
-        hub.open(session)
-        assertEquals("s-1", hub.current.sessionId)
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            val blank = runtime.conversations.current
+            val session =
+                SessionSummary(
+                    "s-1",
+                    "/home/u/.claude/projects/-w/s-1.jsonl",
+                    "/home/u/w",
+                    "会话",
+                    "",
+                    0L,
+                )
+            runtime.conversations.open(session)
+            runtime.host.flushSync()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals("s-1", runtime.conversations.current.sessionId)
 
-        // 聊天页为那个空白对话排好的「去打开」这时才执行
-        blank.ensureOpened()
-        assertEquals(emptyList<Conversation>(), bridge.started)
+            // 聊天页为那个空白对话排好的「去打开」这时才执行
+            transport.clearCalls()
+            blank.ensureOpened()
+            runtime.host.flushSync()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(transport.calls("new").isEmpty())
 
-        // 还是当前对话的空白对话照常去开
-        hub.startNew()
-        assertSame(hub.current, bridge.started.single())
+            // 还是当前对话的空白对话照常去开
+            runtime.conversations.startNew()
+            runtime.host.flushSync()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(1, transport.calls("new").size)
+            assertNotNull(runtime.bridge.convIdOf(runtime.conversations.current))
+        } finally {
+            runtime.host.shutdown()
+        }
     }
 }

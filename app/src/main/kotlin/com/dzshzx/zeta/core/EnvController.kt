@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.diag.DiagEvents
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
@@ -20,9 +21,17 @@ enum class SetupState {
 
 /**
  * Linux 环境这一摊：检查 root 和环境、识别 Linux 用户、安装、修复与可选工具、SSH 服务、Claude 账号的登录状态。
- * 状态都可观察，在主线程上读写；查询和命令在后台线程上跑，结果投递回主线程。 和对话有关的事交回 [hub]：环境就绪后读会话列表、接回进程，换环境前收掉对话。
+ * 状态都可观察，在主线程上读写；查询和命令在后台线程上跑，结果投递回主线程。
  */
-class EnvController constructor(private val hub: ConversationHub, assets: (String) -> String) {
+class EnvController(
+    private val settings: Settings,
+    private val deviceSettings: DeviceSettingsStore,
+    private val conversations: ConversationStore,
+    private val accountsStore: AccountsStore,
+    private val bridgeProvider: () -> HubBridge?,
+    private val onEnvironmentReady: () -> Unit,
+    assets: (String) -> String,
+) {
     /** 检查完了、就绪（可观察）。 */
     val ready: Boolean
         get() = setup == SetupState.Ready
@@ -39,9 +48,6 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     fun showRelay(harness: String, name: String, baseUrl: String) {
         setAccount(harness, AccountStatus.relay(name, baseUrl))
     }
-
-    private val settings
-        get() = hub.settings
 
     private val main = MainHandler()
 
@@ -89,11 +95,22 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     @Volatile private var resetLocalCwd: String? = null
 
     /** 安装 Debian 环境、登录 Claude 账号。 */
-    val installer = EnvInstaller(hub, assets)
+    val installer =
+        EnvInstaller(
+            onActivityChanged = conversations::onActivityChanged,
+            setDefaultHarnessIfUnset = deviceSettings::setDefaultHarnessIfUnset,
+            onInstalled = ::onEnvironmentInstalled,
+            assets = assets,
+        )
     private val sshService = SshService(installer, assets)
 
     /** Zeta 自带环境的磁盘镜像（设置 › Linux 环境 › 磁盘镜像）。 */
-    val image = DiskImageController(hub, assets)
+    val image =
+        DiskImageController(
+            conversationsWorking = { conversations.conversationsWorking },
+            refreshSsh = ::refreshSsh,
+            assets = assets,
+        )
 
     /** 当前环境里 SSH 服务的状态；还没查过是 null。 */
     var ssh by mutableStateOf<SshStatus?>(null)
@@ -190,34 +207,34 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         keptCwd = null
         resetLocalCwd?.let { cwd ->
             resetLocalCwd = null
-            hub.setDefaultCwd(Backends.LOCAL, cwd)
+            deviceSettings.setDefaultCwd(Backends.LOCAL, cwd)
         }
         Harnesses.defaultFor(own.harnesses)?.let {
-            hub.setDefaultHarnessIfUnset(Backends.LOCAL, it)
+            deviceSettings.setDefaultHarnessIfUnset(Backends.LOCAL, it)
         }
         // 顺带把磁盘上的镜像脚本换成这个版本的
         image.refresh()
         refreshAccount()
-        hub.onEnvironmentReady()
+        onEnvironmentReady()
     }
 
     /** 换一个 rootfs（或原地重来）：丢掉已保存的环境，重新检查 root 并识别用户，默认工作目录在那边还有就留着。有对话在进行时只记下路径。 */
     fun redetect(rootfs: String) {
         rootfsHint = rootfs
-        if (hub.conversationsWorking) return
-        if (settings.env != null) keptCwd = hub.defaultCwd(Backends.LOCAL)
+        if (conversations.conversationsWorking) return
+        if (settings.env != null) keptCwd = deviceSettings.defaultCwd(Backends.LOCAL)
         resetLocalCwd = null
         settings.env = null
         accounts.clear()
         health = null
         ssh = null
-        hub.dropConversations()
+        conversations.dropConversations()
         checkSetup()
     }
 
     /** 有对话正在进行（或还有后台任务在跑）时不能换环境。 */
     val canSwitchEnvironment: Boolean
-        get() = !hub.conversationsWorking && !installer.running
+        get() = !conversations.conversationsWorking && !installer.running
 
     /** 环境装好了：还没有可用环境就直接用它，已经在用别的环境则由用户自己决定要不要切过来。 */
     fun onEnvironmentInstalled() {
@@ -260,7 +277,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     /** 请中枢重读本机 [harness] 的账号状态，返回等它答的函数（最多等 15 秒）：先发请求、用时再等，好和别的读取同时进行。 */
     private fun requestAccountState(harness: String): () -> AccountsState? {
-        val bridge = hub.accountsBridge ?: return { null }
+        val bridge = bridgeProvider()?.accounts ?: return { null }
         val latch = java.util.concurrent.CountDownLatch(1)
         val loaded = java.util.concurrent.atomic.AtomicReference<AccountsState?>()
         bridge.refreshAccounts(Backends.LOCAL, harness) { state ->
@@ -300,7 +317,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         val config = settings.env ?: return
         if (healthChecking) return
         healthChecking = true
-        val effectiveConfig = config.copy(defaultCwd = hub.defaultCwd(Backends.LOCAL))
+        val effectiveConfig = config.copy(defaultCwd = deviceSettings.defaultCwd(Backends.LOCAL))
         thread(name = "zeta-health", isDaemon = true) {
             val result = installer.health(effectiveConfig)
             main.post {
@@ -338,7 +355,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     ) {
         if (settings.env == null || maintenance?.running == true) return
         maintenance = Maintenance(title, running = true, detail = "")
-        hub.onActivityChanged()
+        conversations.onActivityChanged()
         thread(name = "zeta-maintain", isDaemon = true) {
             val (ok, detail) =
                 work { line ->
@@ -346,7 +363,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
                 }
             main.post {
                 maintenance = Maintenance(title, running = false, detail = detail, ok = ok)
-                hub.onActivityChanged()
+                conversations.onActivityChanged()
                 after()
             }
         }
@@ -381,7 +398,14 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         runMaintenanceTask(
             title,
             work = {
-                runCatching { hub.updateCli(Backends.LOCAL, harness) }
+                runCatching {
+                        val active =
+                            bridgeProvider()
+                                ?: throw ServeError(
+                                    deviceSettings.unavailableReason(Backends.LOCAL),
+                                )
+                        active.updateCli(Backends.LOCAL, harness)
+                    }
                     .fold(
                         onSuccess = {
                             outcome = it
@@ -397,7 +421,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         ) {
             val updated = outcome
             if (updated != null && updated.ok && updated.version != null) {
-                hub.refreshModelChoices(Backends.LOCAL, harness)
+                deviceSettings.refreshModelChoices(Backends.LOCAL, harness)
             }
             checkHealth()
         }
@@ -502,7 +526,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             Strings.coreMaintainLogout(),
             work = {
                 val problem = runCatching {
-                    hub.logoutAccount(Backends.LOCAL, harness)
+                    accountsStore.logoutAccount(Backends.LOCAL, harness)
                 }
                     .exceptionOrNull()
                 (problem == null) to problem?.let { it.message ?: Strings.coreFailed() }.orEmpty()
@@ -518,7 +542,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     /** 改默认工作目录：还没开始的新对话跟着换过去。 */
     fun setDefaultCwd(cwd: String) {
         if (settings.env == null) return
-        hub.setDefaultCwd(Backends.LOCAL, cwd)
+        deviceSettings.setDefaultCwd(Backends.LOCAL, cwd)
     }
 
     internal companion object {

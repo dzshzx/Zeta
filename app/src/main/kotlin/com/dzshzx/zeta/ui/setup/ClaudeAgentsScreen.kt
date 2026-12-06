@@ -19,7 +19,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -80,12 +79,11 @@ private val AgentEditorTargetSaver = nullableJsonSaver<AgentEditorTarget>()
 
 @Composable
 internal fun ClaudeAgentsScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val client = rememberConfigClient(backend, harness)
     val state = rememberConfigState<List<Subagent>>()
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
@@ -210,7 +208,6 @@ internal fun ClaudeAgentsScreen(
     SlideInPage(editor, onBack = { editor = null }) { target ->
         key(target.openId) {
             AgentEditor(
-                hub = hub,
                 backend = backend,
                 harness = harness,
                 current = target.agent,
@@ -312,14 +309,13 @@ internal data class AgentFormState(
 /** 新建或编辑一个 Subagent：名称、什么时候用、模型、工具、系统提示词。 */
 @Composable
 private fun AgentEditor(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     current: Subagent?,
     onBack: () -> Unit,
     onSaved: () -> Unit,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
     val desc = Harnesses.desc(harness)
     val original = heldWhileLeaving(current)

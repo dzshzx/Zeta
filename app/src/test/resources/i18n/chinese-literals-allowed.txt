@@ -77,7 +77,8 @@ app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagScripts.kt | 原文件 | 诊�
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/Redact.kt | [已打码] | 诊断日志和诊断包里遮掉机密的记号
 app/src/main/kotlin/com/dzshzx/zeta/core/MainThread.kt | Zeta 的界面线程 | 内部出错：界面线程没有响应，进日志和工具结果
 app/src/main/kotlin/com/dzshzx/zeta/core/PlatformService.kt | 没有登记 | 写错代码时的断言
-app/src/main/kotlin/com/dzshzx/zeta/ui/components/LocalHub.kt | 本进程还没有登记 hub | 写错代码时的断言
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/AppLocals.kt | * | 写错代码时缺少模块注入的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/ZetaRuntime.kt | HubBridge 尚未装配 | 写错代码时的断言
 app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文字表 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/Harnesses.kt | 包里没有工具描述 | 构建出错时的断言

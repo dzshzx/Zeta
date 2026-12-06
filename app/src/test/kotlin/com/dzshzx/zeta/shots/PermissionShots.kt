@@ -7,6 +7,7 @@ import androidx.compose.ui.test.performScrollToIndex
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.PermissionHealthScreen
 import org.junit.Test
 
@@ -22,9 +23,9 @@ class PermissionShots : ShotTest() {
 
     @Test
     fun page() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("permissions", prepare = awaitStatus) {
-            PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            ProvideAppModules(runtime) { PermissionHealthScreen(onBack = {}, onOpenLinux = {}) }
         }
     }
 
@@ -32,15 +33,15 @@ class PermissionShots : ShotTest() {
     @Test
     fun pageEnglish() {
         UiLanguage.current = UiLanguage.ENGLISH
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot("permissions-en", prepare = awaitStatus) {
-            PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            ProvideAppModules(runtime) { PermissionHealthScreen(onBack = {}, onOpenLinux = {}) }
         }
     }
 
     @Test
     fun bottom() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         // 列表里是权限一组、一键授予一组、页尾留白；跳到页尾，不用滚动动画
         shoot(
             "permissions-bottom",
@@ -49,7 +50,7 @@ class PermissionShots : ShotTest() {
                 onNode(hasScrollToIndexAction()).performScrollToIndex(2)
             },
         ) {
-            PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            ProvideAppModules(runtime) { PermissionHealthScreen(onBack = {}, onOpenLinux = {}) }
         }
     }
 }

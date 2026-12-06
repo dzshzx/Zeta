@@ -10,17 +10,19 @@ import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.performClick
-import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.SessionSort
-import com.dzshzx.zeta.core.hub.ConfigHubBridge
-import com.dzshzx.zeta.core.hub.HubPrefs
-import com.dzshzx.zeta.core.hub.HubPrefsPatch
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import java.util.concurrent.CopyOnWriteArrayList
+import com.dzshzx.zeta.ui.components.ProvideAppModules
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,43 +32,37 @@ import org.junit.Test
  * Robolectric 环境，不出图。
  */
 class HubPrefsSwitchTest : ShotTest() {
-    /** 假的中枢偏好：要偏好时答 [stored]，写偏好时记下补丁。别的配置请求交给 [FakeCore]。 */
-    private class HubPrefsStub(
-        private val hub: com.dzshzx.zeta.core.ConversationHub,
-        var stored: Boolean,
-    ) : ConfigHubBridge by FakeCore() {
-        val patches = CopyOnWriteArrayList<HubPrefsPatch>()
-
-        override fun refreshPrefs() {
-            val prefs =
-                HubPrefs(
-                    dark = null,
-                    autoLoadRemoteImages = stored,
-                    autoUpdateCheck = true,
-                    updateCheckedAt = 0L,
-                    updateNotified = 0,
-                    sessionSort = SessionSort.Replied,
-                )
-            MainHandler().post { hub.applyHubPrefs(prefs) }
-        }
-
-        override fun setPrefs(patch: HubPrefsPatch) {
-            patches += patch
-            patch.autoLoadRemoteImages?.let { stored = it }
-        }
-    }
-
-    private fun showSettings(stored: Boolean): HubPrefsStub {
-        val hub = Fixtures.readyHub(app)
-        val stub = HubPrefsStub(hub, stored)
-        hub.attachConfigBridge(stub)
+    private fun showSettings(stored: Boolean): Pair<ZetaRuntime, InMemoryHubTransport> {
+        val flag = AtomicBoolean(stored)
+        val transport =
+            InMemoryHubTransport()
+                .onCall("prefs") {
+                    buildJsonObject {
+                        put("auto_load_remote_images", flag.get())
+                        put("auto_update_check", true)
+                        put("update_checked_at", 0L)
+                        put("update_notified", 0)
+                        put("session_sort", SessionSort.Replied.key)
+                    }
+                }
+                .onCall("prefs.set") { params ->
+                    params.bool("auto_load_remote_images")?.let(flag::set)
+                    InMemoryHubTransport.OK_REPLY
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                SettingsScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    SettingsScreen(onBack = {}, onOpenLinux = {})
+                }
             }
         }
+        compose.waitForIdle()
+        awaitMain { transport.calls("prefs").isNotEmpty() }
+        runtime.bridge.flush()
+        compose.waitForIdle()
         compose.scrollListTo(Strings.settingsHomeAutoLoadImages())
-        return stub
+        return runtime to transport
     }
 
     /** 那一行里的开关（整行可点，开没开记在行里的开关上）。 */
@@ -88,13 +84,18 @@ class HubPrefsSwitchTest : ShotTest() {
     @Test fun offInTheHubShowsOffAndTurnsOn() = flip(stored = false)
 
     private fun flip(stored: Boolean) {
-        val stub = showSettings(stored)
+        val (runtime, transport) = showSettings(stored)
         if (stored) switch.assertIsOn() else switch.assertIsOff()
 
         switch.performClick()
         // 开关上的开没开跟着滑块动画走，等滑块滑到头
         settle(1_000)
+        runtime.bridge.flush()
         if (stored) switch.assertIsOff() else switch.assertIsOn()
-        assertEquals(listOf(HubPrefsPatch(autoLoadRemoteImages = !stored)), stub.patches)
+        val patches = transport.calls("prefs.set").map { it.params }
+        assertEquals(
+            listOf(buildJsonObject { put("auto_load_remote_images", !stored) }),
+            patches,
+        )
     }
 }

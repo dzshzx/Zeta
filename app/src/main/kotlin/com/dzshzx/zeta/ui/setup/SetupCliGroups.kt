@@ -2,11 +2,11 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import com.dzshzx.zeta.core.AccountStatus
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EnvHealth
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InstallCli
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -117,21 +117,21 @@ private fun HubCliGroup(
     version: String?,
     onInstall: () -> Unit,
     updateTitle: String,
-    hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
+    val environment = LocalPlatform.current.environment
     CliEnvGroup(
         title = Harnesses.cliName(harness),
         version = version,
         missing = health != null && version.isNullOrBlank(),
-        account = hub.environment.account(harness),
+        account = environment.account(harness),
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning && health != null,
         onInstall = onInstall,
-        onUpdate = { hub.environment.updateCli(harness, updateTitle) },
+        onUpdate = { environment.updateCli(harness, updateTitle) },
         onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )
@@ -140,44 +140,44 @@ private fun HubCliGroup(
 /** Linux 环境页的「Antigravity CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun AgyGroup(
-    hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
-) =
+) {
+    val environment = LocalPlatform.current.environment
     HubCliGroup(
         harness = Harnesses.AGY,
         version = health?.agy,
-        onInstall = hub.environment::installAgy,
+        onInstall = environment::installAgy,
         updateTitle = Strings.coreMaintainUpdateAgy(),
-        hub = hub,
         health = health,
         maintenanceRunning = maintenanceRunning,
         onOpenLogin = onOpenLogin,
         onLogout = onLogout,
     )
+}
 
 /** Linux 环境页的「Codex CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun CodexGroup(
-    hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
     onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
-) =
+) {
+    val environment = LocalPlatform.current.environment
     HubCliGroup(
         harness = Harnesses.CODEX,
         version = health?.codex,
-        onInstall = hub.environment::installCodex,
+        onInstall = environment::installCodex,
         updateTitle = Strings.coreMaintainUpdateCodex(),
-        hub = hub,
         health = health,
         maintenanceRunning = maintenanceRunning,
         onOpenLogin = onOpenLogin,
         onLogout = onLogout,
     )
+}
 
 internal fun cliAccountSummary(account: AccountStatus?): String =
     when {

@@ -1,15 +1,22 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.ui.test.hasText
-import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
-import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
+import com.dzshzx.zeta.core.hub.HubException
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.ComposerChoiceWire
+import com.dzshzx.zeta.core.hub.wire.ComposerModelMenuWire
+import com.dzshzx.zeta.core.hub.wire.ComposerWire
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,22 +26,6 @@ import org.junit.Test
  * Sonnet。换上新对话这一步见 BlankChatHubLateScreenTest。借截图测试的 Robolectric 环境，不出图。
  */
 class BlankChatModelMenuTest : ShotTest() {
-    /** 中枢起来（[up]）之前开空白新对话都回「没开成」；起来以后开成，像中枢那样推来这个对话的模型菜单。 */
-    private class HubLateBridge : ConversationHubBridge by FakeCore() {
-        @Volatile var up = false
-
-        override fun startNew(
-            conversation: Conversation,
-            backend: String,
-            cwd: String,
-            harness: String,
-            onFailed: () -> Unit,
-        ) {
-            if (!up) onFailed()
-            else conversation.core { it.copy(composerModel = ReportedComposerModelMenu) }
-        }
-    }
-
     /** 点开顶栏的模型胶囊，看菜单里有没有 Sonnet，再收起菜单。 */
     private fun menuListsSonnet(): Boolean {
         compose.tapNode(compose.onNode(hasText("Claude · ", substring = true) and IsPlaced))
@@ -49,29 +40,78 @@ class BlankChatModelMenuTest : ShotTest() {
         return listed
     }
 
+    private fun reportedComposerJson() =
+        HubWireJson.encodeObject(
+            ComposerWire.serializer(),
+            ComposerWire(
+                model =
+                    ComposerModelMenuWire(
+                        available = ReportedComposerModelMenu.available,
+                        canOpen = ReportedComposerModelMenu.canOpen,
+                        harness = ReportedComposerModelMenu.harness,
+                        inUse = ReportedComposerModelMenu.inUse,
+                        inUseDefault = ReportedComposerModelMenu.inUseDefault,
+                        latest =
+                            ReportedComposerModelMenu.latest.map {
+                                ComposerChoiceWire(it.value, it.name)
+                            },
+                        older =
+                            ReportedComposerModelMenu.older.map {
+                                ComposerChoiceWire(it.value, it.name)
+                            },
+                    ),
+            ),
+        )
+
     @Test
     fun sonnetAppearsOnceTheHubIsUp() {
-        val hub = Fixtures.readyHub(app)
-        val bridge = HubLateBridge()
-        compose.runOnUiThread { hub.attachConversationBridge(bridge) }
+        val up = AtomicBoolean(false)
+        val transport =
+            InMemoryHubTransport()
+                .setSnapshotProvider {
+                    com.dzshzx.zeta.core.hub.ZetaHubProtocol.decodeDelta(
+                        buildJsonObject {
+                            put("seq", 1L)
+                            put("base_seq", 0L)
+                            put("full", up.get())
+                            if (up.get()) put("state", buildJsonObject { put("seq", 1L) })
+                        },
+                    )
+                }
+                .onCall("new") {
+                    if (!up.get()) throw HubException("hub not ready")
+                    buildJsonObject { put("conv_id", "c-model") }
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport, syncInitialSnapshot = false)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        compose.waitForIdle()
         assertFalse("中枢没起来：菜单里没有中枢下发的模型", menuListsSonnet())
 
-        bridge.up = true
+        up.set(true)
         compose.runOnUiThread {
-            hub.applyHubDevices(HubDevicesPatch(full = true, remoteHosts = emptyList()))
+            runtime.deviceSettings.applyHubDevices(
+                HubDevicesPatch(full = true, remoteHosts = emptyList()),
+            )
         }
+        compose.waitForIdle()
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        transport.pushChat("c-model", full = true) { put("composer", reportedComposerJson()) }
+        awaitCore { runtime.conversations.current.view.state.composerModel.latest.isNotEmpty() }
         compose.waitForIdle()
         assertTrue("中枢起来、新对话开成：菜单里有 Sonnet", menuListsSonnet())
     }

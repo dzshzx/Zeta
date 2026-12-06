@@ -15,10 +15,12 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
+import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -28,16 +30,17 @@ class FormEditorsSafetyTest : ShotTest() {
     @Test
     fun scheduleEditorKeepsInputAndConfirmsUnsavedExit() {
         ScheduleStore.update(app) { emptyList() }
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ScheduleScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ScheduleScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -83,16 +86,17 @@ class FormEditorsSafetyTest : ShotTest() {
     @Test
     fun notifyRuleEditorKeepsInputAndConfirmsUnsavedExit() {
         NotifyRuleStore.update(app) { emptyList() }
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                NotifyTriggerScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    NotifyTriggerScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -125,37 +129,44 @@ class FormEditorsSafetyTest : ShotTest() {
 
     @Test
     fun relayEditorKeepsInputAndConfirmsUnsavedExit() {
-        val hub = Fixtures.readyHub(app)
-        val service = AccountService(hub, Backends.LOCAL, Harnesses.DEFAULT)
-        var backed = false
-        val restoration = StateRestorationTester(compose)
-        restoration.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                RelayScreen(service = service, original = null, onBack = { backed = true })
+        testDeviceHarness(app).use { harness ->
+            val service =
+                AccountService(
+                    bridgeProvider = { harness.bridge },
+                    deviceSettings = harness.deviceSettings,
+                    backend = Backends.LOCAL,
+                    harness = Harnesses.DEFAULT,
+                )
+            var backed = false
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                ZetaTheme(windowBackdrop = false) {
+                    RelayScreen(service = service, original = null, onBack = { backed = true })
+                }
             }
+            compose.waitForIdle()
+
+            // 输入名称后转屏恢复，输入仍保留
+            compose.onAllNodes(hasSetTextAction())[0].performTextInput("my-relay")
+            compose.waitForIdle()
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitForIdle()
+            compose.onNodeWithText("my-relay").assertExists()
+
+            // 顶栏返回弹出确认框，取消不离开
+            compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
+            awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+            assertFalse(backed)
+            compose.onNodeWithText(Strings.commonCancel()).performClick()
+            compose.waitForIdle()
+            assertFalse(backed)
+
+            // 系统返回弹出确认框，确认放弃才触发离开
+            compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+            awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
+            compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
+            compose.waitForIdle()
+            assertTrue(backed)
         }
-        compose.waitForIdle()
-
-        // 输入名称后转屏恢复，输入仍保留
-        compose.onAllNodes(hasSetTextAction())[0].performTextInput("my-relay")
-        compose.waitForIdle()
-        restoration.emulateSavedInstanceStateRestore()
-        compose.waitForIdle()
-        compose.onNodeWithText("my-relay").assertExists()
-
-        // 顶栏返回弹出确认框，取消不离开
-        compose.onNodeWithContentDescription(Strings.commonBack()).performClick()
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-        assertFalse(backed)
-        compose.onNodeWithText(Strings.commonCancel()).performClick()
-        compose.waitForIdle()
-        assertFalse(backed)
-
-        // 系统返回弹出确认框，确认放弃才触发离开
-        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        awaitNodes(hasText(Strings.setupClaudeDiscardTitle()))
-        compose.onNodeWithText(Strings.setupClaudeDiscard()).performClick()
-        compose.waitForIdle()
-        assertTrue(backed)
     }
 }

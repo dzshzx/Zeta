@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.HubBridge
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -107,24 +108,26 @@ object AttachPathCore {
 
     /** 查对话所在主机上的路径 [linuxPath] 对对话进程是否可见。 */
     fun checkLinux(
-        hub: ConversationHub,
+        settings: Settings,
+        deviceSettings: DeviceSettingsStore,
+        bridge: HubBridge?,
         conversation: Conversation,
         linuxPath: String,
         wantFolder: Boolean?,
     ): PathResolution {
-        val bridge =
-            hub.composerBridge
+        val composer =
+            bridge?.composer
                 ?: return PathResolution.Problem(
                     PathProblemKind.DeviceUnavailable,
-                    detail = hub.unavailable(conversation.backend),
+                    detail = deviceSettings.unavailable(conversation.backend),
                 )
-        val config = hub.settings.env?.takeIf { conversation.backend == Backends.LOCAL }
+        val config = settings.env?.takeIf { conversation.backend == Backends.LOCAL }
         return checkLinux(
             linuxPath = linuxPath,
             wantFolder = wantFolder,
             isLocal = config != null,
             checkPath = { path ->
-                bridge.checkPaths(conversation.backend, listOf(path)).firstOrNull()
+                composer.checkPaths(conversation.backend, listOf(path)).firstOrNull()
                     ?: PathKind.Unknown
             },
             ensureMediaGroup = { config != null && SharedFolders.ensureMediaGroup(config) },
@@ -149,16 +152,20 @@ object AttachPathCore {
     }
 
     fun resolveFolder(
-        hub: ConversationHub,
+        settings: Settings,
+        deviceSettings: DeviceSettingsStore,
+        bridge: HubBridge?,
         conversation: Conversation,
         path: String,
     ): PathResolution {
-        val config = hub.settings.env ?: return PathResolution.Problem(PathProblemKind.NoLinuxEnv)
+        val config = settings.env ?: return PathResolution.Problem(PathProblemKind.NoLinuxEnv)
         return resolveFolder(
             path = path,
-            shares = hub.settings.sharedFolders,
+            shares = settings.sharedFolders,
             rootfs = config.rootfs,
-            checkLinux = { linux -> checkLinux(hub, conversation, linux, wantFolder = true) },
+            checkLinux = { linux ->
+                checkLinux(settings, deviceSettings, bridge, conversation, linux, wantFolder = true)
+            },
         )
     }
 
@@ -190,25 +197,29 @@ object AttachPathCore {
     }
 
     fun resolvePath(
-        hub: ConversationHub,
+        settings: Settings,
+        deviceSettings: DeviceSettingsStore,
+        bridge: HubBridge?,
         conversation: Conversation,
         input: String,
         home: String?,
     ): PathResolution {
-        if (hub.composerBridge == null) {
+        if (bridge == null) {
             return PathResolution.Problem(
                 PathProblemKind.DeviceUnavailable,
-                detail = hub.unavailable(conversation.backend),
+                detail = deviceSettings.unavailable(conversation.backend),
             )
         }
-        val config = hub.settings.env?.takeIf { conversation.backend == Backends.LOCAL }
+        val config = settings.env?.takeIf { conversation.backend == Backends.LOCAL }
         return resolvePath(
             input = input,
             home = home,
             isLocal = config != null,
-            shares = hub.settings.sharedFolders,
+            shares = settings.sharedFolders,
             rootfs = config?.rootfs,
-            checkLinux = { linux -> checkLinux(hub, conversation, linux, wantFolder = null) },
+            checkLinux = { linux ->
+                checkLinux(settings, deviceSettings, bridge, conversation, linux, wantFolder = null)
+            },
         )
     }
 
@@ -237,14 +248,14 @@ object AttachPathCore {
         }
     }
 
-    fun shareAndCheck(hub: ConversationHub, path: String, name: String): ShareCheckResult {
-        val config = hub.settings.env ?: return ShareCheckResult.NoLinuxEnv
+    fun shareAndCheck(settings: Settings, path: String, name: String): ShareCheckResult {
+        val config = settings.env ?: return ShareCheckResult.NoLinuxEnv
         return shareAndCheck(
             path = path,
             name = name,
-            shares = hub.settings.sharedFolders,
+            shares = settings.sharedFolders,
             rootfs = config.rootfs,
-            saveShares = { hub.settings.sharedFolders = it },
+            saveShares = { settings.sharedFolders = it },
             ensureMediaGroup = { SharedFolders.ensureMediaGroup(config) },
             checkShared = { target -> PathCheck.check(EnvShell(config), target, null) },
         )
@@ -252,7 +263,7 @@ object AttachPathCore {
 
     /** 结束对话进程（[end] 时）并让新挂载生效的核心接管。 */
     suspend fun renewCore(
-        hub: ConversationHub,
+        platform: PlatformCoordinator,
         conversation: Conversation,
         end: Boolean,
         fallbackError: String,
@@ -260,7 +271,7 @@ object AttachPathCore {
         val done = CompletableDeferred<HelperResult>()
         val takeover: () -> Unit = {
             done.complete(
-                runCatching { hub.helper("core-takeover", backend = conversation.backend) }
+                runCatching { platform.helper("core-takeover", backend = conversation.backend) }
                     .getOrElse { HelperResult.Failed(it.message ?: fallbackError) },
             )
         }

@@ -20,6 +20,7 @@ import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.ArtifactsPage
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
@@ -172,8 +173,8 @@ class ArtifactsShots : ShotTest() {
 
     @Test
     fun menuEntry() {
-        val hub =
-            Fixtures.readyHub(app).apply {
+        val runtime =
+            Fixtures.readyRuntime(app).apply {
                 showChat(
                     "产物页示意图",
                     listOf(
@@ -181,19 +182,22 @@ class ArtifactsShots : ShotTest() {
                         AnswerItem("a1", "两版都画好了，放在对话产物里。", streaming = false),
                     ),
                 )
-                current.core { it.copy(harness = Harnesses.AGY, artifacts = artifacts) }
+                conversations.current.core {
+                    it.copy(harness = Harnesses.AGY, artifacts = artifacts)
+                }
             }
         shoot(
             "artifacts-menu-entry",
             prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 

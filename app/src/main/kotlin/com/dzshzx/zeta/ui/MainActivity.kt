@@ -24,9 +24,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.RootExec
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.fromIntent
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.update.AppUpdates
@@ -38,7 +39,12 @@ import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
+import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalIndicatorsActive
+import com.dzshzx.zeta.ui.components.LocalSessionList
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.pane.SessionPane
 import com.dzshzx.zeta.ui.pane.SessionReveal
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -58,7 +64,8 @@ import com.dzshzx.zeta.ui.tasks.SwarmBoardScreen
 import java.lang.ref.WeakReference
 
 class MainActivity : ComponentActivity() {
-    private lateinit var hub: ConversationHub
+    private lateinit var runtime: ZetaRuntime
+    private lateinit var conversations: ConversationStore
 
     /** 从外面（胶囊、通知）要求切到某个对话的次数：每来一次，界面关掉盖在聊天页上的页面，露出那个对话。 */
     private var conversationRequests by mutableIntStateOf(0)
@@ -66,9 +73,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        hub = ConversationHub.get(application)
+        runtime = ZetaRuntime.get(application)
+        conversations = runtime.conversations
         live = WeakReference(this)
-        hub.onUiStarted()
+        runtime.host.onUiStarted()
         if (
             savedInstanceState == null &&
                 checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
@@ -84,11 +92,13 @@ class MainActivity : ComponentActivity() {
         }
         SettingsLink.accept(intent)
         setContent {
-            SystemBarsFollowTheme(hub.darkTheme)
+            val darkTheme = runtime.deviceSettings.darkTheme
+            SystemBarsFollowTheme(darkTheme)
             // 系统画启动窗口（冷启动、Android 12 起的启动画面）时按应用自己选的深浅色，不只看系统的；跟随系统时不覆盖
-            val chosen = hub.darkTheme
-            LaunchedEffect(chosen) { applyNightMode(chosen) }
-            ZetaTheme(darkTheme = hub.darkTheme) { ZetaApp(hub, conversationRequests) }
+            LaunchedEffect(darkTheme) { applyNightMode(darkTheme) }
+            ProvideAppModules(runtime) {
+                ZetaTheme(darkTheme = darkTheme) { ZetaApp(conversationRequests) }
+            }
         }
     }
 
@@ -129,21 +139,21 @@ class MainActivity : ComponentActivity() {
     private fun acceptConversation(intent: Intent?) {
         val key = intent?.getStringExtra(EXTRA_CONVERSATION) ?: return
         intent.removeExtra(EXTRA_CONVERSATION)
-        hub.openConversation(key)
+        conversations.openConversation(key)
         conversationRequests++
     }
 
     /** 带 [EXTRA_NEW_CHAT] 打开（只有测试版认，见 [wantsNewChat]）：开一个空的新对话、关掉盖在聊天页上的页面，同顶栏菜单里的「新对话」。 */
     private fun acceptNewChat(intent: Intent?) {
         if (!wantsNewChat(intent)) return
-        hub.startNew()
+        conversations.startNew()
         conversationRequests++
     }
 
     /** 别的应用分享过来（文字、图片、文件），或者用 Zeta 打开一个文件：先问放进哪个对话，再交给它的输入栏。 */
     private fun acceptShared(intent: Intent?) {
         val intake = Intake.fromIntent(intent) ?: return
-        hub.offerIntake(intake)
+        conversations.offerIntake(intake)
         // 界面重建时 intent 还是这个，不再收一次
         intent?.action = Intent.ACTION_MAIN
     }
@@ -243,14 +253,17 @@ class MainActivity : ComponentActivity() {
 
 /** [conversationRequests] 变了：外面要求切到某个对话（对话已经切好），关掉盖在聊天页上的页面和侧栏。 */
 @Composable
-internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
+internal fun ZetaApp(conversationRequests: Int) {
+    val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
+    val accounts = LocalAccounts.current
     var paneOpen by rememberSaveable { mutableStateOf(false) }
     val pages = rememberPageStack()
     /** 回到聊天页：收起侧栏和盖在上面的页面。[keepSetup] 时进行中的安装、登录不打断。 */
     fun showChat(keepSetup: Boolean = false) {
         if (!keepSetup) {
             pages.pages.filterIsInstance<AppPage.Login>().forEach {
-                hub.accounts(Backends.LOCAL, it.harness).login.cancel()
+                accounts.accounts(Backends.LOCAL, it.harness).login.cancel()
             }
         }
         pages.closeAll(keepSetup)
@@ -258,7 +271,7 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     }
     LaunchedEffect(conversationRequests) { if (conversationRequests > 0) showChat() }
     // 从外面送进来的东西要放进输入栏：侧栏和盖在聊天页上的设置页都收起来（安装、登录在进行时不打断）
-    val incoming = hub.incoming
+    val incoming = conversations.incoming
     LaunchedEffect(incoming) { if (incoming != null) showChat(keepSetup = true) }
     // 通知要打开设置里的某一页：先把设置页打开（放到最上面），那一页由设置页自己切过去
     LaunchedEffect(SettingsLink.pending, SettingsLink.pendingHost) {
@@ -271,27 +284,27 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
             backHandlerEnabled = !pages.any,
             onOpen = {
                 paneOpen = true
-                hub.sessionList.refresh()
+                sessionList.refresh()
             },
             onDismiss = { paneOpen = false },
             pane = { width, revealed, modifier ->
                 SessionPane(
                     width = width,
-                    sessions = hub.sessionList.sessions,
-                    currentSessionId = hub.current.sessionId,
+                    sessions = sessionList.sessions,
+                    currentSessionId = conversations.current.sessionId,
                     revealed = revealed,
-                    statusOf = hub::sessionStatus,
+                    statusOf = sessionList::sessionStatus,
                     onNewChat = {
-                        hub.startNew()
+                        conversations.startNew()
                         paneOpen = false
                     },
                     onOpen = {
-                        hub.open(it)
+                        conversations.open(it)
                         paneOpen = false
                     },
-                    onDelete = hub.sessionList::delete,
-                    onRename = hub.sessionList::rename,
-                    onArchive = hub.sessionList::archive,
+                    onDelete = sessionList::delete,
+                    onRename = sessionList::rename,
+                    onArchive = sessionList::archive,
                     onOpenSettings = { pages.open(AppPage.Settings) },
                     onOpenBackgroundTasks = {
                         pages.open(AppPage.Tasks(AllConversations))
@@ -303,10 +316,9 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
             },
         ) {
             ChatScreen(
-                hub = hub,
                 onOpenPane = {
                     paneOpen = true
-                    hub.sessionList.refresh()
+                    sessionList.refresh()
                 },
                 onOpenSettings = { pages.open(AppPage.Settings) },
                 onOpenInstall = { pages.open(AppPage.Install) },
@@ -331,7 +343,7 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键
     BackHandler(enabled = pages.any) {
         (pages.top as? AppPage.Login)?.let {
-            hub.accounts(Backends.LOCAL, it.harness).login.cancel()
+            accounts.accounts(Backends.LOCAL, it.harness).login.cancel()
         }
         pages.pop()
     }
@@ -339,7 +351,6 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
         when (page) {
             AppPage.Settings ->
                 SettingsScreen(
-                    hub = hub,
                     onBack = { pages.close(page) },
                     onOpenLinux = { pages.open(AppPage.Linux) },
                     // 存储页里点一个会话：关掉设置，打开侧栏并定位到它
@@ -347,88 +358,80 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                         SessionReveal.request = id
                         pages.close(page)
                         paneOpen = true
-                        hub.sessionList.refresh()
+                        sessionList.refresh()
                     },
                     onShowChat = { showChat() },
                 )
-            is AppPage.ClaudeConfig ->
-                ClaudeConfigPage(hub, pages, page, onShowChat = { showChat() })
+            is AppPage.ClaudeConfig -> ClaudeConfigPage(pages, page, onShowChat = { showChat() })
             AppPage.Linux ->
                 LinuxScreen(
-                    hub = hub,
                     onBack = { pages.close(page) },
                     onOpenInstall = { pages.open(AppPage.Install) },
                     onOpenLogin = { pages.open(AppPage.Login(it)) },
                     onOpenSsh = { pages.open(AppPage.Ssh) },
                     onOpenImage = { pages.open(AppPage.DiskImage) },
                 )
-            AppPage.Ssh -> SshScreen(hub = hub, onBack = { pages.close(page) })
-            AppPage.DiskImage -> DiskImageScreen(hub = hub, onBack = { pages.close(page) })
+            AppPage.Ssh -> SshScreen(onBack = { pages.close(page) })
+            AppPage.DiskImage -> DiskImageScreen(onBack = { pages.close(page) })
             AppPage.Install ->
                 EnvInstallScreen(
-                    hub = hub,
                     onBack = { pages.close(page) },
                     onOpenLogin = { pages.open(AppPage.Login(it)) },
                 )
             is AppPage.Login ->
                 LoginScreen(
-                    hub = hub,
                     backend = Backends.LOCAL,
                     onBack = { pages.close(page) },
                     harness = page.harness,
                 )
-            AppPage.RemoteHosts -> RemoteHostsScreen(hub = hub, onBack = { pages.close(page) })
+            AppPage.RemoteHosts -> RemoteHostsScreen(onBack = { pages.close(page) })
             is AppPage.Tasks ->
                 BackgroundTasksScreen(
-                    hub = hub,
                     scope = page.scope,
                     onBack = { pages.close(page) },
                     onOpenConversation = { key ->
-                        hub.openConversation(key)
+                        conversations.openConversation(key)
                         showChat()
                     },
                 )
             is AppPage.Subagent ->
                 SubagentScreen(
-                    hub = hub,
                     conversationKey = page.conversation,
                     toolUseId = page.toolUse,
                     onBack = { pages.close(page) },
                 )
             is AppPage.SwarmBoard ->
                 SwarmBoardScreen(
-                    hub = hub,
                     conversationKey = page.conversation,
                     onBack = { pages.close(page) },
                     onOpenConversation = { key ->
-                        hub.openConversation(key)
+                        conversations.openConversation(key)
                         showChat()
                     },
                 )
             is AppPage.Artifacts ->
                 ArtifactsScreen(
-                    hub = hub,
                     conversationKey = page.conversation,
                     onBack = { pages.close(page) },
                 )
         }
     }
-    IntakeChooser(hub)
+    IntakeChooser()
 }
 
 @Composable
 private fun ClaudeConfigPage(
-    hub: ConversationHub,
     pages: PageStack,
     page: AppPage.ClaudeConfig,
     onShowChat: () -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val close = { pages.close(page) }
     val cwd = page.permissionsCwd
     if (cwd != null) {
         // 从对话里打开的工具权限：那台用不了时出错行上的「去设置」打开那台的 Linux 环境页或设备页
         val setup: (() -> Unit)? =
-            if (hub.usable(page.backend)) null
+            if (deviceSettings.usable(page.backend)) null
             else {
                 {
                     pages.open(
@@ -439,7 +442,6 @@ private fun ClaudeConfigPage(
             }
         CompositionLocalProvider(LocalHostSetup provides setup) {
             ToolPermissionsScreen(
-                hub,
                 page.backend,
                 onBack = close,
                 cwd = cwd,
@@ -448,7 +450,6 @@ private fun ClaudeConfigPage(
         }
     } else {
         HostSettingsScreen(
-            hub = hub,
             backend = page.backend,
             onBack = close,
             onOpenLinux = { pages.open(AppPage.Linux) },

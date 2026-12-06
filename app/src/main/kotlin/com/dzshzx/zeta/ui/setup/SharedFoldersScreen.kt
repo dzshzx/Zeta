@@ -17,15 +17,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HelperRun
 import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.SharedAccess
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -123,14 +125,14 @@ private class FolderPicker(start: String, private val existing: List<SharedFolde
  * Claude Code 只看得到它启动时挂着的文件夹和组，换了才看得到这次的改动。
  */
 private fun checkFolders(
-    hub: ConversationHub,
+    platform: PlatformCoordinator,
     config: LinuxEnvConfig?,
     list: List<SharedFolder>,
     fixGroup: Boolean,
     changed: Boolean,
 ): Pair<Map<String, Boolean>, Map<String, SharedAccess>> {
     val sources = SharedFolders.sourcesPresent(list)
-    val helper: HelperRun = { s, a -> hub.helper(s, a, backend = Backends.LOCAL) }
+    val helper: HelperRun = { s, a -> platform.helper(s, a, backend = Backends.LOCAL) }
     var states = config?.let { SharedFolders.access(helper, list) }.orEmpty()
     val media = list.filter { SharedFolders.isMediaStorage(it.source) }
     if (
@@ -141,7 +143,7 @@ private fun checkFolders(
         if (SharedFolders.ensureMediaGroup(config))
             states = SharedFolders.access(helper, list).orEmpty()
     }
-    if (changed && config != null) hub.helper("core-takeover", backend = Backends.LOCAL)
+    if (changed && config != null) platform.helper("core-takeover", backend = Backends.LOCAL)
     return sources to states
 }
 
@@ -166,10 +168,12 @@ private fun folderState(
 
 /** 共享文件夹：把 Android 侧的目录挂到 Linux 环境的 /mnt/shared/<名字>。 */
 @Composable
-internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
+internal fun SharedFoldersScreen(onBack: () -> Unit) {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
-    var folders by remember { mutableStateOf(hub.settings.sharedFolders) }
+    var folders by remember { mutableStateOf(settings.sharedFolders) }
     var present by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var access by remember { mutableStateOf<Map<String, SharedAccess>>(emptyMap()) }
     var checking by remember { mutableStateOf(true) }
@@ -196,9 +200,11 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
         checking = true
         val mine = ++generation[0]
         scope.launch {
-            val config = hub.settings.env
+            val config = settings.env
             val (sources, states) =
-                withContext(Dispatchers.IO) { checkFolders(hub, config, list, fixGroup, changed) }
+                withContext(Dispatchers.IO) {
+                    checkFolders(platform, config, list, fixGroup, changed)
+                }
             if (mine != generation[0]) return@launch
             present = sources
             access = states
@@ -211,11 +217,11 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
     LaunchedEffect(picker, picker?.path) { picker?.loadEntries() }
 
     fun add(current: FolderPicker) {
-        if (!current.readyToAdd(folders, hub.settings.env?.rootfs)) return
+        if (!current.readyToAdd(folders, settings.env?.rootfs)) return
         val name = current.name.trim()
         val source = SharedFolders.normalize(current.path) ?: current.path
         val updated = folders + SharedFolder(name, source)
-        hub.settings.sharedFolders = updated
+        settings.sharedFolders = updated
         folders = updated
         picker = null
         refresh(updated, fixGroup = SharedFolders.isMediaStorage(source), changed = true)
@@ -224,11 +230,11 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
     fun remove(target: SharedFolder) {
         removing = null
         val updated = folders.filterNot { it.name == target.name }
-        hub.settings.sharedFolders = updated
+        settings.sharedFolders = updated
         folders = updated
         scope.launch {
             withContext(Dispatchers.IO) {
-                hub.settings.env?.rootfs?.let { SharedFolders.removeMountPoint(it, target.name) }
+                settings.env?.rootfs?.let { SharedFolders.removeMountPoint(it, target.name) }
             }
             refresh(updated, changed = true)
         }
@@ -293,7 +299,7 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                                     present,
                                     access,
                                     checking,
-                                    envReady = hub.settings.env != null,
+                                    envReady = settings.env != null,
                                 ),
                             entries =
                                 listOf(

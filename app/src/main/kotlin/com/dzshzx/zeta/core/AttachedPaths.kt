@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.i18n.Strings
 
 /**
@@ -163,22 +164,26 @@ enum class PathKind {
 /** 对话的工作目录进不去（没有这个目录、不是目录或没有权限）时给用户的话。 */
 object CwdProblem {
     /** 进不去时聊天页上的提示：说清 Claude Code 没启动、是哪台上的哪个目录、去哪改。 */
-    fun notice(hub: ConversationHub, backend: String, cwd: String): String =
+    fun notice(deviceSettings: DeviceSettingsStore, backend: String, cwd: String): String =
         if (backend == Backends.LOCAL) Strings.coreCwdNoticeLocal(cwd)
-        else Strings.coreCwdNoticeRemote(hub.backendName(backend), cwd)
+        else Strings.coreCwdNoticeRemote(deviceSettings.backendName(backend), cwd)
 
     /** 要把 [path] 设成主机 [backend] 上的工作目录：进不去时返回给用户的原因，进得去（或那台这会儿查不了）返回 null。耗时，别在主线程调用。 */
-    fun check(hub: ConversationHub, backend: String, path: String): String? {
-        val kind =
-            hub.composerBridge?.checkPaths(backend, listOf(path))?.firstOrNull() ?: return null
+    fun check(
+        deviceSettings: DeviceSettingsStore,
+        bridge: HubBridge?,
+        backend: String,
+        path: String,
+    ): String? {
+        val kind = bridge?.composer?.checkPaths(backend, listOf(path))?.firstOrNull() ?: return null
         return when (kind) {
             PathKind.Missing ->
                 if (backend == Backends.LOCAL) Strings.coreCwdMissingLocal(path)
-                else Strings.coreCwdMissingRemote(hub.backendName(backend), path)
+                else Strings.coreCwdMissingRemote(deviceSettings.backendName(backend), path)
             PathKind.File -> Strings.coreCwdIsFile(path)
             PathKind.Denied ->
                 if (backend == Backends.LOCAL) Strings.coreCwdDeniedLocal(path)
-                else Strings.coreCwdDeniedRemote(hub.backendName(backend), path)
+                else Strings.coreCwdDeniedRemote(deviceSettings.backendName(backend), path)
             else -> null
         }
     }

@@ -18,6 +18,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -34,23 +35,25 @@ class SlashSuggestionsScreenTest : ShotTest() {
         )
 
     private fun show(onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.runOnUiThread {
-            val conversation = Conversation(hub, Fixtures.env.defaultCwd, "s-a", "会话")
+            val conversation =
+                Conversation(runtime.conversations, Fixtures.env.defaultCwd, "s-a", "会话")
             conversation.core { it.copy(commands = commands) }
-            hub.park(conversation)
-            hub.openConversation("s-a")
+            runtime.conversations.park(conversation)
+            runtime.conversations.openConversation("s-a")
         }
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                    onOpenClaudeConfig = onOpenClaudeConfig,
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                        onOpenClaudeConfig = onOpenClaudeConfig,
+                    )
+                }
             }
         }
     }

@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ConfigFile
@@ -15,6 +14,7 @@ import com.dzshzx.zeta.core.claude.MemoryEntry
 import com.dzshzx.zeta.core.claude.MemoryOverview
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -64,15 +64,15 @@ private fun shortPath(path: String, home: String?): String =
  */
 @Composable
 internal fun ClaudeMemoryScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val desc = Harnesses.desc(harness)
-    val client = rememberConfigClient(hub, backend, harness)
-    val cwd = hub.defaultCwd(backend)
-    val home = hub.home(backend)
+    val client = rememberConfigClient(backend, harness)
+    val cwd = deviceSettings.defaultCwd(backend)
+    val home = deviceSettings.home(backend)
     val state = rememberConfigState<MemoryOverview>()
     var project by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<MemoryTarget?>(null) }

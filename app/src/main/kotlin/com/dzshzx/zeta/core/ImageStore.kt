@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import androidx.collection.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.dzshzx.zeta.core.hub.HubBridge
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
@@ -84,7 +85,8 @@ object ImageStore {
      * ReadFrom 工具图。
      */
     suspend fun load(
-        hub: ConversationHub,
+        bridge: HubBridge?,
+        platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
         convId: String = "",
@@ -100,7 +102,7 @@ object ImageStore {
                 // 先放进表再开始：取完时把自己从表里拿掉，不会赶在放进去之前
                 scope.async(start = CoroutineStart.LAZY) {
                     try {
-                        fetchAndKeep(hub, ref, backend, key, convId, subagentId)
+                        fetchAndKeep(bridge, platform, ref, backend, key, convId, subagentId)
                     } finally {
                         loading.remove(key)
                     }
@@ -112,7 +114,8 @@ object ImageStore {
 
     /** 取来、解码、放进缓存；取不到的记进 [failed]。阻塞。 */
     private fun fetchAndKeep(
-        hub: ConversationHub,
+        bridge: HubBridge?,
+        platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
         key: String,
@@ -120,7 +123,9 @@ object ImageStore {
         subagentId: String,
     ): ImageBitmap? {
         val loaded = runCatching {
-            fetchBytes(hub, ref, backend, convId, subagentId)?.let { it to decode(it) }
+            fetchBytes(bridge, platform, ref, backend, convId, subagentId)?.let {
+                it to decode(it)
+            }
         }
             .getOrNull()
         if (loaded == null) {
@@ -134,7 +139,8 @@ object ImageStore {
 
     /** 取一张图的原始字节：网络图下载，会话记录和文件里的从主机取（[fetch]），内嵌的直接解 base64。阻塞。 */
     private fun fetchBytes(
-        hub: ConversationHub,
+        bridge: HubBridge?,
+        platform: PlatformCoordinator?,
         ref: ImageRef,
         backend: String,
         convId: String,
@@ -146,7 +152,8 @@ object ImageStore {
                 is InlineImage -> ref.base64
                 is SessionImage,
                 is FileImage,
-                is CoreImage -> fetch(hub, backend, ref, convId, subagentId)?.str("data")
+                is CoreImage ->
+                    fetch(bridge, platform, backend, ref, convId, subagentId)?.str("data")
                 is RemoteImage -> null
             } ?: return null
         return Base64.getMimeDecoder().decode(data)
@@ -187,17 +194,18 @@ object ImageStore {
      * 统一读取并在文件缺失时回退到主对话或 [subagentId] 子代理的 ReadFrom 工具图；非本机后端直接走中枢 `image` RPC。
      */
     fun fetch(
-        hub: ConversationHub,
+        bridge: HubBridge?,
+        platform: PlatformCoordinator?,
         backend: String,
         ref: ImageRef,
         convId: String = "",
         subagentId: String = "",
     ): JsonObject? =
         when (ref) {
-            is SessionImage -> fromCore(hub, backend, "sessions.image", sessionImageParams(ref))
+            is SessionImage -> fromCore(bridge, backend, "sessions.image", sessionImageParams(ref))
             is CoreImage ->
                 fromCore(
-                    hub,
+                    bridge,
                     backend,
                     "conv.image",
                     buildJsonObject {
@@ -205,23 +213,25 @@ object ImageStore {
                         put("image", ref.image)
                     },
                 )
-            is FileImage -> fetchFileImage(hub, backend, ref.path, convId, subagentId)
+            is FileImage -> fetchFileImage(bridge, platform, backend, ref.path, convId, subagentId)
             else -> null
         }
 
     private fun fetchFileImage(
-        hub: ConversationHub,
+        bridge: HubBridge?,
+        platform: PlatformCoordinator?,
         backend: String,
         path: String,
         convId: String,
         subagentId: String,
     ): JsonObject? {
-        if (backend == Backends.LOCAL) {
-            fromHelper(hub, "file-image", listOf(path))?.let {
+        if (backend == Backends.LOCAL && platform != null) {
+            fromHelper(platform, "file-image", listOf(path))?.let {
                 return it
             }
         }
-        hub.conversationBridge
+        bridge
+            ?.conversations
             ?.fetchFileImage(
                 convId = convId.ifEmpty { null },
                 path = path,
@@ -231,7 +241,7 @@ object ImageStore {
                 return it
             }
         return if (backend == Backends.LOCAL) null
-        else fromCore(hub, backend, "images.file", buildJsonObject { put("path", path) })
+        else fromCore(bridge, backend, "images.file", buildJsonObject { put("path", path) })
     }
 
     /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时带 `max_edge`，原图不带（老核心照旧给原图）。 */
@@ -242,20 +252,21 @@ object ImageStore {
     }
 
     private fun fromCore(
-        hub: ConversationHub,
+        bridge: HubBridge?,
         backend: String,
         method: String,
         params: JsonObject,
     ): JsonObject? =
-        runCatching { hub.callCore(backend, method, params) }.getOrNull() as? JsonObject
+        runCatching { bridge?.callCore(backend, method, params) }.getOrNull() as? JsonObject
 
     private fun fromHelper(
-        hub: ConversationHub,
+        platform: PlatformCoordinator,
         subcommand: String,
         arguments: List<String>,
     ): JsonObject? {
         val output =
-            hub.helper(subcommand, arguments, timeoutMs = 60_000, backend = Backends.LOCAL)
+            platform
+                .helper(subcommand, arguments, timeoutMs = 60_000, backend = Backends.LOCAL)
                 .outputOrNull ?: return null
         val line = output.lineSequence().firstOrNull { it.startsWith("{") } ?: return null
         return json.parseToJsonElement(line) as? JsonObject

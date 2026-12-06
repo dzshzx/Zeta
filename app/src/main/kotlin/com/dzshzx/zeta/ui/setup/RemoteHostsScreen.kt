@@ -16,15 +16,21 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSsh
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -68,36 +74,32 @@ private class Probing(val target: String, val fromConfig: Boolean)
 /**
  * 添加远程主机：上面的 Claude Code 也能在 Zeta 里用（侧栏顶部切换）。两种连法（[RemoteHost.via]）：经手机 Debian 的 OpenSSH， 或 Zeta
  * 用自己的密钥直连。加法：从手机 Debian 的 ~/.ssh/config 里选（经 Debian），或输入地址（两种连法都行， 默认
- * [ConversationHub.defaultVia]）。加之前先连一次，查家目录、claude、系统和 CPU。加好的主机列在设置首页，
+ * [DeviceSettingsStore.defaultVia]）。加之前先连一次，查家目录、claude、系统和 CPU。加好的主机列在设置首页，
  * 点进去是它的主机页（[RemoteHostScreen]）。
  */
 @Composable
 fun RemoteHostsScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenKeys: (() -> Unit)? = null,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val ssh = LocalSsh.current
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-    val hosts = hub.remoteHosts
-    val debian = hub.usable(Backends.LOCAL)
+    val hosts = deviceSettings.remoteHosts
+    val debian = deviceSettings.usable(Backends.LOCAL)
     // Zeta 的密钥：第一次打开时从 Keystore 取（没有就生成），取不到时是原因
     var key by remember { mutableStateOf<Result<SshKey>?>(null) }
     var probing by remember { mutableStateOf<Probing?>(null) }
     var notice by remember { mutableStateOf<ProbeNotice?>(null) }
     val lastNotice = rememberRetained(notice)
     var typing by remember { mutableStateOf(false) }
-    var typedVia by remember { mutableStateOf(hub.defaultVia) }
+    var typedVia by remember { mutableStateOf(deviceSettings.defaultVia) }
     var showingKey by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
     var choosingAlias by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        key =
-            withContext(Dispatchers.IO) {
-                runCatching { hub.ssh.key }
-            }
-    }
+    LaunchedEffect(ssh) { key = withContext(Dispatchers.IO) { runCatching { ssh.key } } }
 
     suspend fun finishAdd(
         target: String,
@@ -105,10 +107,10 @@ fun RemoteHostsScreen(
         probe: RemoteHosts.Probe.Ok,
     ): ProbeNotice {
         val shownTarget = RemoteHosts.displayTarget(target)
-        val added = withContext(Dispatchers.IO) { hub.addRemoteHost(target, via, probe) }
+        val added = withContext(Dispatchers.IO) { deviceSettings.addRemoteHost(target, via, probe) }
         return added.fold(
             onSuccess = {
-                hub.onRemoteHostAdded(it)
+                deviceSettings.onRemoteHostAdded(it)
                 addedNotice(it.host, via, probe)
             },
             onFailure = { err ->
@@ -125,7 +127,7 @@ fun RemoteHostsScreen(
         probing = Probing(target, fromConfig)
         val shownTarget = RemoteHosts.displayTarget(target)
         scope.launch {
-            val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
+            val probe = withContext(Dispatchers.IO) { ssh.probe(target, via) }
             val resultNotice =
                 when (probe) {
                     is RemoteHosts.Probe.Failed ->
@@ -144,7 +146,6 @@ fun RemoteHostsScreen(
 
     val directFlow =
         rememberDebianDirectFlow(
-            hub = hub,
             scope = scope,
             allowDebianFallback = true,
             onReady = { ready ->
@@ -208,7 +209,7 @@ fun RemoteHostsScreen(
                 onChooseAlias = { choosingAlias = true },
                 onType = {
                     draft = ""
-                    typedVia = hub.defaultVia
+                    typedVia = deviceSettings.defaultVia
                     typing = true
                 },
             )
@@ -219,7 +220,6 @@ fun RemoteHostsScreen(
     }
     SlideInPage(choosingAlias, onBack = { choosingAlias = false }) {
         SshConfigHostsScreen(
-            hub = hub,
             known = hosts.mapTo(HashSet()) { it.target },
             onPick = { alias ->
                 choosingAlias = false
@@ -347,21 +347,24 @@ private fun connecting(adding: Probing?, fromConfig: Boolean): String? =
 
 /** 手机 Debian 的 ~/.ssh/config 里能选的主机：读之前是 null，读不到时是原因。 */
 @Composable
-private fun rememberConfigHosts(hub: ConversationHub, reload: Int): Result<List<String>>? {
-    val usable = hub.usable(Backends.LOCAL)
+private fun rememberConfigHosts(reload: Int): Result<List<String>>? {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    val usable = deviceSettings.usable(Backends.LOCAL)
     var hosts by remember { mutableStateOf<Result<List<String>>?>(null) }
-    LaunchedEffect(usable, reload) {
+    LaunchedEffect(usable, reload, bridge) {
         hosts = null
         hosts =
             withContext(Dispatchers.IO) {
                 if (!usable) {
                     Result.failure(
                         IllegalStateException(
-                            hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady(),
+                            deviceSettings.unavailable(Backends.LOCAL)
+                                ?: Strings.setupRemoteDebianNotReady(),
                         ),
                     )
                 } else {
-                    hub.deviceBridge?.configHosts()
+                    bridge?.sessions?.configHosts()
                         ?: Result.failure(IllegalStateException(Strings.sshNoResponse()))
                 }
             }
@@ -372,13 +375,12 @@ private fun rememberConfigHosts(hub: ConversationHub, reload: Int): Result<List<
 /** 从手机 Debian 的 ~/.ssh/config 里选一台（经 Debian 的 OpenSSH 连）：Host 行里的具体主机，[known] 里已经加过的不列。 */
 @Composable
 private fun SshConfigHostsScreen(
-    hub: ConversationHub,
     known: Set<String>,
     onPick: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     var reload by remember { mutableIntStateOf(0) }
-    val read = rememberConfigHosts(hub, reload)
+    val read = rememberConfigHosts(reload)
     MiuixPage(title = Strings.setupRemoteFromConfig(), onBack = onBack) {
         item(key = "aliases") {
             val choices = read?.getOrNull()?.filter { it !in known && it != "localhost" }
@@ -416,18 +418,20 @@ fun probeSummary(probe: RemoteHosts.Probe.Ok): String =
 /**
  * 设置 › 一台远程主机：上面是 [claude]（这台上新对话的默认值、Claude Code 自己的配置，见
  * [com.dzshzx.zeta.ui.settings.HostSettingsScreen]）， 下面是连接：「连接」开关（关掉时 Zeta
- * 不连它，[ConversationHub.setConnected]），自定义设备名、地址、 连接方式（能改：先按新的连法连一次，连上了才改）、默认工作目录，
+ * 不连它，[DeviceSettingsStore.setConnected]），自定义设备名、地址、 连接方式（能改：先按新的连法连一次，连上了才改）、默认工作目录，
  * 重新检查连接（直连的主机指纹变了可以改认新的），删掉。
  */
 @Composable
 fun RemoteHostScreen(
-    hub: ConversationHub,
     id: String,
     onBack: () -> Unit,
     claude: LazyListScope.() -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val conversations = LocalConversations.current
+    val ssh = LocalSsh.current
     val scope = rememberCoroutineScope()
-    val host = hub.remoteHost(id)
+    val host = deviceSettings.remoteHost(id)
     val shown = rememberRetained(host) ?: return
     var renaming by remember { mutableStateOf(false) }
     var cwdEditing by remember { mutableStateOf(false) }
@@ -448,7 +452,6 @@ fun RemoteHostScreen(
 
     val directFlow =
         rememberDebianDirectFlow(
-            hub = hub,
             scope = scope,
             allowDebianFallback = false,
             onReady = { ready ->
@@ -456,7 +459,8 @@ fun RemoteHostScreen(
                 scope.launch {
                     val resultNotice =
                         applyViaSwitch(
-                            hub = hub,
+                            deviceSettings = deviceSettings,
+                            conversations = conversations,
                             id = id,
                             via = RemoteHost.Via.Direct,
                             target = ready.resolvedTarget,
@@ -471,7 +475,9 @@ fun RemoteHostScreen(
 
     fun switchTo(via: RemoteHost.Via) =
         launchViaSwitch(
-            hub = hub,
+            deviceSettings = deviceSettings,
+            conversations = conversations,
+            ssh = ssh,
             scope = scope,
             id = id,
             shown = shown,
@@ -485,7 +491,7 @@ fun RemoteHostScreen(
         checking = true
         check = null
         scope.launch {
-            val result = withContext(Dispatchers.IO) { hub.checkRemoteHost(id) }
+            val result = withContext(Dispatchers.IO) { deviceSettings.checkRemoteHost(id) }
             checking = false
             check =
                 when (result) {
@@ -503,7 +509,7 @@ fun RemoteHostScreen(
         val fresh = changedKey
         changedKey = null
         if (fresh != null) {
-            hub.trustHostKey(id, fresh)
+            deviceSettings.trustHostKey(id, fresh)
             check = Strings.setupRemoteTrusted()
         }
     }
@@ -513,7 +519,6 @@ fun RemoteHostScreen(
         onBack = onBack,
         dialogs = {
             RemoteHostDialogs(
-                hub = hub,
                 id = id,
                 shown = shown,
                 renaming = renaming,
@@ -530,7 +535,7 @@ fun RemoteHostScreen(
                 onDismissDisconnect = { disconnecting = false },
                 onRemove = {
                     removing = false
-                    hub.removeRemoteHost(id)
+                    deviceSettings.removeRemoteHost(id)
                 },
                 onDismissRemove = { removing = false },
                 onDismissNotice = { notice = null },
@@ -541,11 +546,12 @@ fun RemoteHostScreen(
         val activeSwitching = switching ?: if (directFlow.busy) RemoteHost.Via.Direct else null
         item(key = "host") {
             ConnectionGroup(
-                hub = hub,
                 host = shown,
                 switching = activeSwitching,
                 checking = checking,
-                onConnect = { on -> connectOrAsk(hub, id, on) { disconnecting = true } },
+                onConnect = { on ->
+                    connectOrAsk(deviceSettings, conversations, id, on) { disconnecting = true }
+                },
                 onRename = { renaming = true },
                 onSwitch = ::switchTo,
                 onEditCwd = {
@@ -570,7 +576,6 @@ fun RemoteHostScreen(
     }
     SlideInPage(cwdEditing, onBack = { cwdEditing = false }) {
         RemoteDirPickerScreen(
-            hub = hub,
             backend = id,
             mode = RemoteDirPickerMode.DefaultCwd,
             initialPath = shown.defaultCwd,
@@ -583,13 +588,18 @@ fun RemoteHostScreen(
 }
 
 /** 「连接」开关拨了：打开、或那台上没有对话在进行时直接照做；有对话在进行时先 [ask] 确认再断开。 */
-private fun connectOrAsk(hub: ConversationHub, id: String, on: Boolean, ask: () -> Unit) {
-    if (!on && hub.hostWorking(id)) ask() else hub.setConnected(id, on)
+private fun connectOrAsk(
+    deviceSettings: DeviceSettingsStore,
+    conversations: ConversationStore,
+    id: String,
+    on: Boolean,
+    ask: () -> Unit,
+) {
+    if (!on && conversations.hostWorking(id)) ask() else deviceSettings.setConnected(id, on)
 }
 
 @Composable
 private fun RemoteHostDialogs(
-    hub: ConversationHub,
     id: String,
     shown: RemoteHost,
     renaming: Boolean,
@@ -608,7 +618,7 @@ private fun RemoteHostDialogs(
     onDismissRemove: () -> Unit,
     onDismissNotice: () -> Unit,
 ) {
-    DeviceNameDialog(hub, id, show = renaming, onDismiss = onDismissRename)
+    DeviceNameDialog(id, show = renaming, onDismiss = onDismissRename)
     ConfirmDialog(
         show = changedKey != null,
         title = Strings.setupRemoteFingerprintChanged(),
@@ -622,7 +632,7 @@ private fun RemoteHostDialogs(
         onConfirm = onTrustChangedKey,
         onDismissRequest = onDismissChangedKey,
     )
-    DisconnectDialog(hub, shown, show = disconnecting, onDismiss = onDismissDisconnect)
+    DisconnectDialog(shown, show = disconnecting, onDismiss = onDismissDisconnect)
     ConfirmDialog(
         show = removing,
         title = Strings.setupRemoteRemoveTitle(shown.name),
@@ -644,11 +654,11 @@ private fun RemoteHostDialogs(
 /** 断开有对话在进行的主机前的确认：它们在那边接着跑。 */
 @Composable
 private fun DisconnectDialog(
-    hub: ConversationHub,
     host: RemoteHost,
     show: Boolean,
     onDismiss: () -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     ConfirmDialog(
         show = show,
         title = Strings.setupRemoteDisconnectTitle(host.name),
@@ -656,7 +666,7 @@ private fun DisconnectDialog(
         confirmText = Strings.setupRemoteDisconnect(),
         onConfirm = {
             onDismiss()
-            hub.setConnected(host.id, false)
+            deviceSettings.setConnected(host.id, false)
         },
         onDismissRequest = onDismiss,
     )
@@ -664,7 +674,9 @@ private fun DisconnectDialog(
 
 /** 发起连接方式切换：经 Debian 转直连走统一 Debian 配置迁移流程，其余先按目标连法探测再改。 */
 private fun launchViaSwitch(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
+    conversations: ConversationStore,
+    ssh: SshBridge,
     scope: CoroutineScope,
     id: String,
     shown: RemoteHost,
@@ -674,7 +686,7 @@ private fun launchViaSwitch(
     onNotice: (ProbeNotice) -> Unit,
 ) {
     if (via == RemoteHost.Via.Direct && shown.via == RemoteHost.Via.Debian) {
-        val refused = switchToDirectFromDebianRefusal(hub, id)
+        val refused = switchToDirectFromDebianRefusal(deviceSettings, conversations, id)
         if (refused != null) {
             onNotice(ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), refused))
         } else {
@@ -683,17 +695,18 @@ private fun launchViaSwitch(
         return
     }
     val target = RemoteHosts.targetFor(shown.target, via)
-    val refused = switchRefusal(hub, id, shown.target, target, via)
+    val refused = switchRefusal(deviceSettings, conversations, id, shown.target, target, via)
     if (refused != null || target == null) {
         onNotice(ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), refused.orEmpty()))
         return
     }
     onSwitching(via)
     scope.launch {
-        val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
+        val probe = withContext(Dispatchers.IO) { ssh.probe(target, via) }
         val resultNotice =
             when (probe) {
-                is RemoteHosts.Probe.Ok -> applyViaSwitch(hub, id, via, target, probe)
+                is RemoteHosts.Probe.Ok ->
+                    applyViaSwitch(deviceSettings, conversations, id, via, target, probe)
                 is RemoteHosts.Probe.Failed ->
                     ProbeNotice(
                         Strings.setupRemoteSwitchFailed(via.label),
@@ -711,17 +724,22 @@ private fun launchViaSwitch(
 }
 
 /** 经 Debian 的主机切直连前检查：Debian 需就绪（读配置和私钥）且该主机没有进行中的对话。 */
-private fun switchToDirectFromDebianRefusal(hub: ConversationHub, id: String): String? =
+private fun switchToDirectFromDebianRefusal(
+    deviceSettings: DeviceSettingsStore,
+    conversations: ConversationStore,
+    id: String,
+): String? =
     when {
-        !hub.usable(Backends.LOCAL) ->
-            hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady()
-        hub.hostWorking(id) -> Strings.setupRemoteBusy()
+        !deviceSettings.usable(Backends.LOCAL) ->
+            deviceSettings.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady()
+        conversations.hostWorking(id) -> Strings.setupRemoteBusy()
         else -> null
     }
 
 /** 改连法前先看能不能改：别名不能直连，Debian 要就绪，有对话在进行时不改。能改时为 null。 */
 private fun switchRefusal(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
+    conversations: ConversationStore,
     id: String,
     current: String,
     target: String?,
@@ -729,26 +747,27 @@ private fun switchRefusal(
 ): String? =
     when {
         target == null -> Strings.setupRemoteAliasNoDirect(current)
-        via == RemoteHost.Via.Debian && !hub.usable(Backends.LOCAL) ->
-            hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady()
-        hub.hostWorking(id) -> Strings.setupRemoteBusy()
+        via == RemoteHost.Via.Debian && !deviceSettings.usable(Backends.LOCAL) ->
+            deviceSettings.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady()
+        conversations.hostWorking(id) -> Strings.setupRemoteBusy()
         else -> null
     }
 
 /** 探测成功后向中枢写回连法切换并更新本地状态，返回给用户看的结果。 */
 private suspend fun applyViaSwitch(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
+    conversations: ConversationStore,
     id: String,
     via: RemoteHost.Via,
     target: String,
     probe: RemoteHosts.Probe.Ok,
 ): ProbeNotice {
-    if (hub.hostWorking(id)) {
+    if (conversations.hostWorking(id)) {
         return ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), Strings.setupRemoteBusy())
     }
     val saved =
         withContext(Dispatchers.IO) {
-            hub.changeViaRemote(id, via, target, probe.hostKey, probe.matchedKey)
+            deviceSettings.changeViaRemote(id, via, target, probe.hostKey, probe.matchedKey)
         }
     if (saved.isFailure) {
         return ProbeNotice(
@@ -756,7 +775,7 @@ private suspend fun applyViaSwitch(
             saved.exceptionOrNull()?.message ?: Strings.setupRemoteBusy(),
         )
     }
-    hub.applyViaChanged(id, via, target, probe.hostKey, probe.matchedKey)
+    deviceSettings.applyViaChanged(id, via, target, probe.hostKey, probe.matchedKey)
     return ProbeNotice(
         Strings.setupRemoteSwitched(via.label),
         probeSummary(probe) +
@@ -849,7 +868,6 @@ private fun LoginKeyChoice(
 /** 主机页的「连接」一组：「连接」开关、自定义设备名、地址、连接方式、登录密钥、主机指纹、家目录、默认工作目录。 */
 @Composable
 private fun ConnectionGroup(
-    hub: ConversationHub,
     host: RemoteHost,
     switching: RemoteHost.Via?,
     checking: Boolean,
@@ -858,7 +876,9 @@ private fun ConnectionGroup(
     onSwitch: (RemoteHost.Via) -> Unit,
     onEditCwd: () -> Unit,
 ) {
-    val imported = hub.ssh.keyStore.entries
+    val deviceSettings = LocalDeviceSettings.current
+    val ssh = LocalSsh.current
+    val imported = ssh.keyStore.entries
     PreferenceGroup(title = Strings.setupRemoteConnectionGroup()) {
         item {
             SwitchPreference(
@@ -869,7 +889,7 @@ private fun ConnectionGroup(
                 onCheckedChange = onConnect,
             )
         }
-        item { DeviceNameRow(hub, host.id) { onRename() } }
+        item { DeviceNameRow(host.id) { onRename() } }
         item {
             ValueRow(Strings.setupRemoteAddress(), RemoteHosts.displayTarget(host.target))
         }
@@ -879,9 +899,9 @@ private fun ConnectionGroup(
                 LoginKeyChoice(
                     host = host,
                     imported = imported,
-                    store = hub.ssh.keyStore,
+                    store = ssh.keyStore,
                     enabled = switching == null && !checking,
-                    onSelect = { hub.setHostKey(host.id, it) },
+                    onSelect = { deviceSettings.setHostKey(host.id, it) },
                 )
             }
         }

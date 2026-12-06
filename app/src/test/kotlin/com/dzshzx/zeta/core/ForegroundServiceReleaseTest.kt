@@ -4,8 +4,12 @@ import android.app.Application
 import android.content.ComponentName
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Duration
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,30 +35,71 @@ class ForegroundServiceReleaseTest {
 
     @Test
     fun foregroundServiceStopsSoonAfterLeavingIdle() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.foreground = true
-        hub.current.prepare()
-        val conv = core.next("conv.open").conv
-        core.state(conv) { it.copy(process = true, busy = true, title = "release-probe") }
-        awaitCore { hub.current.busy }
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
+                registerProcess = true,
+            )
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            runtime.conversations.foreground = true
+            runtime.conversations.current.prepare()
+            transport.awaitCall("chat.prepare")
+            val convId = checkNotNull(runtime.bridge.convIdOf(runtime.conversations.current))
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("connected", true)
+                            put("process", true)
+                            put("busy", true)
+                            put("title", "release-probe")
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { runtime.conversations.current.busy }
 
-        // 有对话在回答：叫起前台服务，系统随后把它起来
-        val started = shadowOf(app).nextStartedService
-        assertEquals(service, started.component)
-        Robolectric.buildService(AgentService::class.java, started).create().startCommand(0, 1)
+            // 有对话在回答：叫起前台服务，系统随后把它起来
+            val started = shadowOf(app).nextStartedService
+            assertEquals(service, started.component)
+            Robolectric.buildService(AgentService::class.java, started).create().startCommand(0, 1)
 
-        // 答完、离开屏幕
-        core.state(conv) { it.copy(busy = false) }
-        awaitCore { !hub.current.busy }
-        hub.foreground = false
-        elapse(15_000)
-        assertEquals(
-            "离开屏幕 15 秒、没有对话在忙：前台服务停下",
-            service,
-            shadowOf(app).nextStoppedService?.component,
-        )
-        assertFalse("当前对话也放开了", hub.current.isProcessAlive)
-        assertNull("没再叫起", shadowOf(app).nextStartedService)
+            // 答完、离开屏幕
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("connected", true)
+                            put("process", true)
+                            put("busy", false)
+                            put("title", "release-probe")
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { !runtime.conversations.current.busy }
+            runtime.conversations.foreground = false
+            elapse(15_000)
+            assertEquals(
+                "离开屏幕 15 秒、没有对话在忙：前台服务停下",
+                service,
+                shadowOf(app).nextStoppedService?.component,
+            )
+            assertFalse("当前对话也放开了", runtime.conversations.current.isProcessAlive)
+            assertNull("没再叫起", shadowOf(app).nextStartedService)
+        } finally {
+            runtime.host.shutdown()
+            ZetaRuntime.setForTest(null)
+        }
     }
 }

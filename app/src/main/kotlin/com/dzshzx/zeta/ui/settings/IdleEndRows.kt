@@ -9,12 +9,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.idleMinutes
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.setIdleMinutes
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -35,23 +37,29 @@ internal fun idleLabel(minutes: Int): String =
  * （[hostProblem]）；设备用得了却读不出来（主机上的 Zeta 服务比这个旧、没应答）时换成出错行，写原因、行尾重试。
  */
 @Composable
-internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boolean) {
+internal fun IdleEndPreference(backend: String, ready: Boolean, problem: String? = null) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
     var minutes by remember(backend) { mutableStateOf<Int?>(null) }
     var failure by remember(backend) { mutableStateOf<String?>(null) }
     var reloads by remember(backend) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    LaunchedEffect(backend, ready, reloads) {
+    LaunchedEffect(backend, ready, reloads, bridge) {
         if (ready)
-            runConfig({ hub.idleMinutes(backend) }) { result ->
+            runConfig(
+                {
+                    (bridge ?: throw ServeError(Strings.coreNotConnected())).idleMinutes(backend)
+                },
+            ) { result ->
                 minutes = result.getOrNull()
                 failure = result.exceptionOrNull()?.problem()
             }
     }
     val current = minutes
-    val problem = hostProblem(hub, backend)?.text
+    val hostError = problem ?: hostProblem(deviceSettings, backend)?.text
     val error = failure
-    if (current == null && problem == null && error != null) {
+    if (current == null && hostError == null && error != null) {
         ErrorRow(
             Strings.settingsIdleLoadFailed(),
             summary = error,
@@ -66,7 +74,7 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
     val choices = IdleChoices + listOfNotNull(current?.takeIf { it !in IdleChoices })
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
-        summary = if (current != null) null else problem ?: Strings.commonReading(),
+        summary = if (current != null) null else hostError ?: Strings.commonReading(),
         startAction = {
             SettingsIcon(MiuixSymbolIcons.Timer, enabled = current != null)
         },
@@ -77,7 +85,14 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
         enabled = current != null,
         onSelectedIndexChange = { index ->
             val pick = choices[index]
-            scope.runConfig({ hub.setIdleMinutes(backend, pick) }) { result ->
+            scope.runConfig(
+                {
+                    (bridge ?: throw ServeError(Strings.coreNotConnected())).setIdleMinutes(
+                        backend,
+                        pick,
+                    )
+                },
+            ) { result ->
                 result
                     .onSuccess { minutes = it }
                     .onFailure {

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import android.app.Application
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import com.dzshzx.zeta.i18n.Strings
@@ -16,13 +17,17 @@ import kotlin.concurrent.thread
  */
 @Stable
 internal class ConversationFocus(
-    private val hub: ConversationHub,
+    private val context: Application,
+    private val settings: Settings,
+    private val conversations: ConversationStore,
+    private val alerts: TurnAlerts,
+    private val hasRoot: () -> Boolean,
     val conversation: Conversation,
     phone: PhoneTools,
 ) : PhoneFocus(phone) {
     /** 这一轮刚结束、胶囊还停留着时的那句（“已完成”）；其余时候为 null。 */
     private val finishing: String?
-        get() = hub.alerts.finishingText(this)
+        get() = alerts.finishingText(this)
 
     override val title: String
         get() = conversation.title
@@ -67,20 +72,19 @@ internal class ConversationFocus(
      */
     override fun openInZeta() {
         val key = conversation.openKey
-        val display = hub.settings.phoneDisplay
-        val context = hub.context
+        val display = settings.phoneDisplay
         val route =
             OpenRoute.choose(
-                hub.foreground,
+                conversations.foreground,
                 BackgroundStart.allowed(context),
-                root = hub.environment.setup != SetupState.NoRoot,
+                root = hasRoot(),
             )
         if (route != OpenRoute.Root) MainActivity.openConversation(context, key, display)
         if (route == OpenRoute.PendingIntent) return
         thread(name = "zeta-open", isDaemon = true) {
             if (route == OpenRoute.PendingIntentThenRoot) {
                 Thread.sleep(OPEN_FALLBACK_MS)
-                if (hub.foreground) return@thread
+                if (conversations.foreground) return@thread
             }
             MainActivity.openConversationAsRoot(context, key, display)
         }

@@ -13,7 +13,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
@@ -47,12 +46,11 @@ private class PickedZip(val name: String, val bytes: ByteArray)
  */
 @Composable
 internal fun ClaudeSkillsScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val state = rememberConfigState<SkillList>()

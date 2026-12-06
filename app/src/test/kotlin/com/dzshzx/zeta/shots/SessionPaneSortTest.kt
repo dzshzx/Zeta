@@ -2,6 +2,7 @@ package com.dzshzx.zeta.shots
 
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -14,19 +15,26 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
-import com.dzshzx.zeta.core.hub.FakeSessionBridge
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.hub.SessionRef
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.SessionMoveParamsWire
+import com.dzshzx.zeta.core.hub.wire.SessionWire
+import com.dzshzx.zeta.core.hub.wire.SideWire
+import com.dzshzx.zeta.core.hub.wire.StateWire
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.pane.ReorderHoldMillis
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.robolectric.Shadows.shadowOf
 
 /** 侧栏的分组（「今天 / 更早」照中枢标的 today，手动排序是「对话」一组，先后照推来的）、原地调序态以及精简后的长按菜单。不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
@@ -62,30 +70,67 @@ class SessionPaneSortTest : ShotTest() {
             }
         }
 
+    private fun SessionSummary.toWire() =
+        SessionWire(
+            backend = backend,
+            id = id,
+            harness = harness,
+            title = title,
+            place = cwd,
+            updated = updated,
+            file = file,
+            cwd = cwd,
+            preview = preview,
+            today = today,
+            sessionLink = sessionLink,
+        )
+
     private fun show(
         sort: SessionSort,
         onMove: ((SessionRef, SessionRef, Boolean) -> Unit)? = null,
-    ): ConversationHub {
-        val hub = Fixtures.readyHub(app)
-        if (onMove != null) {
-            val bridge =
-                object : FakeSessionBridge(hub.sessionList, { sessions }) {
-                    override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
-                        onMove(session, target, below)
+    ): ZetaRuntime {
+        val transport =
+            if (onMove != null) {
+                InMemoryHubTransport()
+                    .setSnapshot(
+                        StateWire(
+                            seq = 1L,
+                            sessions = sessions.map { it.toWire() },
+                            side = SideWire(sort = sort.key),
+                        ),
+                    )
+                    .onCall("move") { params ->
+                        val wire =
+                            HubWireJson.decode(SessionMoveParamsWire.serializer(), params, "move")
+                        onMove(
+                            SessionRef(wire.backend, wire.id),
+                            SessionRef(wire.target.backend, wire.target.id),
+                            wire.below,
+                        )
+                        InMemoryHubTransport.OK_REPLY
                     }
-                }
-            hub.sessionList.attachHubBridge(bridge)
-            hub.sessionList.listed(sessions)
+            } else {
+                null
+            }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        if (onMove != null) {
+            runtime.sessionList.listed(sessions)
         }
-        hub.sessionList.setSort(sort)
+        runtime.sessionList.setSort(sort)
+        if (onMove != null) {
+            runtime.host.flushSync()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                PaneShot(if (onMove != null) hub.sessionList.sessions else sessions)
+                ProvideAppModules(runtime) {
+                    PaneShot(if (onMove != null) runtime.sessionList.sessions else sessions)
+                }
             }
         }
         settle()
-        return hub
+        return runtime
     }
 
     private fun top(text: String): Dp =
@@ -112,11 +157,11 @@ class SessionPaneSortTest : ShotTest() {
 
     @Test
     fun sortButtonSwitchesTheOrderAndTogglesInlineReorderMode() {
-        val hub = show(SessionSort.Replied)
+        val runtime = show(SessionSort.Replied)
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
         compose.tap(Strings.sidebarSortManual())
         settle()
-        assertEquals(SessionSort.Manual, hub.sessionList.sort)
+        assertEquals(SessionSort.Manual, runtime.sessionList.sort)
         assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
 
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
@@ -143,9 +188,9 @@ class SessionPaneSortTest : ShotTest() {
 
     private fun dragThirdToFirst(
         holdMillis: Long,
-    ): Pair<ConversationHub, List<Triple<SessionRef, SessionRef, Boolean>>> {
+    ): Pair<ZetaRuntime, List<Triple<SessionRef, SessionRef, Boolean>>> {
         val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
-        val hub = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
+        val runtime = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
         settle()
 
@@ -160,15 +205,20 @@ class SessionPaneSortTest : ShotTest() {
             up()
         }
         settle()
-        return hub to moved
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
+        return runtime to moved
     }
 
     @Test
     fun holdingRowDirectlyDragsAndCommitsMoveWithoutHandle() {
         // 短按住满 ReorderHoldMillis 后直接拖动整行到第一条的位置
-        val (hub, moved) = dragThirdToFirst(ReorderHoldMillis + 50L)
+        val (runtime, moved) = dragThirdToFirst(ReorderHoldMillis + 50L)
 
-        assertEquals(listOf("三天前的", "昨天发起的", "今天发起的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(
+            listOf("三天前的", "昨天发起的", "今天发起的"),
+            runtime.sessionList.sessions.map { it.id },
+        )
         assertEquals(1, moved.size)
         assertEquals("三天前的", moved.single().first.id)
         assertEquals("昨天发起的", moved.single().second.id)
@@ -178,9 +228,12 @@ class SessionPaneSortTest : ShotTest() {
     @Test
     fun quickSwipeDoesNotStartDragInReorderMode() {
         // 不等待满 ReorderHoldMillis 直接快滑：应留给列表滚动，不触发拖动换位
-        val (hub, moved) = dragThirdToFirst(40L)
+        val (runtime, moved) = dragThirdToFirst(40L)
 
-        assertEquals(listOf("昨天发起的", "今天发起的", "三天前的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(
+            listOf("昨天发起的", "今天发起的", "三天前的"),
+            runtime.sessionList.sessions.map { it.id },
+        )
         assertEquals(0, moved.size)
     }
 
@@ -211,7 +264,7 @@ class SessionPaneSortTest : ShotTest() {
     @Test
     fun cancelGestureDoesNotCommitReorderMove() {
         val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
-        val hub = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
+        val runtime = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
         settle()
 
@@ -226,8 +279,13 @@ class SessionPaneSortTest : ShotTest() {
             cancel()
         }
         settle()
+        runtime.host.flushSync()
+        shadowOf(Looper.getMainLooper()).idle()
 
-        assertEquals(listOf("昨天发起的", "今天发起的", "三天前的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(
+            listOf("昨天发起的", "今天发起的", "三天前的"),
+            runtime.sessionList.sessions.map { it.id },
+        )
         assertEquals(0, moved.size)
     }
 
@@ -238,11 +296,13 @@ class SessionPaneSortTest : ShotTest() {
                 SessionSummary("a", "/p/a.jsonl", "/w", "活跃会话", "", 2, live = true),
                 SessionSummary("b", "/p/b.jsonl", "/w", "已结束会话", "", 1, live = false),
             )
-        val hub = Fixtures.readyHub(app)
-        hub.sessionList.setSort(SessionSort.Manual)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.sessionList.setSort(SessionSort.Manual)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(endedList) }
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ProvideAppModules(runtime) { PaneShot(endedList) }
+            }
         }
         settle()
 
@@ -301,16 +361,18 @@ class SessionPaneSortTest : ShotTest() {
 
     @Test
     fun sortButtonAttachesToFirstUnpinnedGroupAndFallsBackToPinned() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val pinnedOnly = listOf(session("置顶一", today = true))
         val withUnpinned = pinnedOnly + listOf(session("普通今天", today = true))
-        hub.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
-        hub.sessionList.setSort(SessionSort.Replied)
+        runtime.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
+        runtime.sessionList.setSort(SessionSort.Replied)
 
         // 有非置顶组时，排序按钮挂在非置顶首组（「今天」）而非「置顶」，且置顶组内不显示行尾图钉
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(withUnpinned) }
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ProvideAppModules(runtime) { PaneShot(withUnpinned) }
+            }
         }
         settle()
         val pinnedHeaderBounds =
@@ -331,14 +393,16 @@ class SessionPaneSortTest : ShotTest() {
 
     @Test
     fun sortButtonFallsBackToPinnedWhenNoUnpinnedSessionsExist() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val pinnedOnly = listOf(session("仅置顶", today = true))
-        hub.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
-        hub.sessionList.setSort(SessionSort.Replied)
+        runtime.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
+        runtime.sessionList.setSort(SessionSort.Replied)
 
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(pinnedOnly) }
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ProvideAppModules(runtime) { PaneShot(pinnedOnly) }
+            }
         }
         settle()
         compose.onNodeWithContentDescription(Strings.sidebarSort()).assertIsDisplayed()
@@ -347,17 +411,19 @@ class SessionPaneSortTest : ShotTest() {
 
     @Test
     fun statusMarkIsIconOnlyAndKeepsWaitingForCurrentSession() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val item = session("待审批会话", today = true)
-        hub.sessionList.setSort(SessionSort.Replied)
+        runtime.sessionList.setSort(SessionSort.Replied)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                PaneShot(
-                    sessions = listOf(item),
-                    currentSessionId = item.id,
-                    statusOf = { SessionStatus(SessionStatus.Activity.Waiting) },
-                )
+                ProvideAppModules(runtime) {
+                    PaneShot(
+                        sessions = listOf(item),
+                        currentSessionId = item.id,
+                        statusOf = { SessionStatus(SessionStatus.Activity.Waiting) },
+                    )
+                }
             }
         }
         settle()

@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.ui.setup
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration.Outcome
-import com.dzshzx.zeta.shots.Fixtures
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
@@ -28,7 +25,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class DebianDirectFlowTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
     private val scope = CoroutineScope(Job() + Dispatchers.Unconfined)
 
     /** 一次探测收到的：目标、确认过的主机公钥、口令。 */
@@ -60,7 +56,6 @@ class DebianDirectFlowTest {
     ): DebianDirectFlow {
         val queue = ArrayDeque(outcomes.toList())
         return DebianDirectFlow(
-            hub = Fixtures.readyHub(app),
             scope = scope,
             allowDebianFallback = fallback,
             onReady = { ready += it },

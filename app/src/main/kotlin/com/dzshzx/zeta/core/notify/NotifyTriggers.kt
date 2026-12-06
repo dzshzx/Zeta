@@ -11,8 +11,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.schedule.RunRecord
 import com.dzshzx.zeta.core.schedule.RunRecords
 import com.dzshzx.zeta.core.schedule.RunSpec
@@ -52,7 +52,7 @@ internal object NotifyTriggers {
     fun onPosted(
         app: Application,
         n: PostedNotification,
-        runner: ScheduleRunner = ConversationHub.get(app).scheduleRunner,
+        runner: ScheduleRunner = ZetaRuntime.get(app).platform.scheduleRunner,
     ) {
         if (!wanted(app, n.packageName)) return
         val rules = NotifyRuleStore.load(app)

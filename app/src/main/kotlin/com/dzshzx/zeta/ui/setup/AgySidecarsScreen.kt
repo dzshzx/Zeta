@@ -2,10 +2,7 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgySidecar
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -16,13 +13,12 @@ import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 /** Sidecars 页（工具 [harness] 描述里有这一页时才有）：启停发现的 Sidecar 服务，写的配置文件照工具描述说。 */
 @Composable
 internal fun AgySidecarsScreen(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     onBack: () -> Unit,
 ) {
     val file = Harnesses.desc(harness).sidecarsFile
-    val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
+    val client = rememberAgyConfigClient(backend)
     val state = rememberConfigState<List<AgySidecar>>()
 
     LaunchedEffect(backend) {

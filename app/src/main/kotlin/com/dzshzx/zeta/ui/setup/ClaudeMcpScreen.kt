@@ -13,7 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
@@ -25,6 +24,7 @@ import com.dzshzx.zeta.core.claude.McpTool
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -115,14 +115,13 @@ private fun McpStatus?.of(server: McpServer, failed: Boolean): McpState? =
  */
 @Composable
 internal fun ClaudeMcpScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     harness: String = Harnesses.DEFAULT,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
-    val cwd = hub.defaultCwd(backend)
+    val cwd = LocalDeviceSettings.current.defaultCwd(backend)
     val state = rememberConfigState<List<McpServer>>()
     var status by remember { mutableStateOf<McpStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
@@ -203,7 +202,6 @@ internal fun ClaudeMcpScreen(
 
     SlideInPage(detail, onBack = { detail = null }) { server ->
         McpServerDetail(
-            hub = hub,
             backend = backend,
             harness = harness,
             server = server,
@@ -448,7 +446,6 @@ private fun draftProblem(type: String, name: String, command: String): String? =
 /** 一个服务器的详情：配置（秘密都只显示“有没有”）、身份认证、工具清单、删除。 */
 @Composable
 private fun McpServerDetail(
-    hub: ConversationHub,
     backend: String,
     harness: String,
     server: McpServer,
@@ -457,9 +454,9 @@ private fun McpServerDetail(
     onChanged: () -> Unit,
     onRemoved: () -> Unit,
 ) {
-    val client = rememberConfigClient(hub, backend, harness)
+    val client = rememberConfigClient(backend, harness)
     val scope = rememberCoroutineScope()
-    val cwd = hub.defaultCwd(backend)
+    val cwd = LocalDeviceSettings.current.defaultCwd(backend)
     val tools = rememberMcpTools(client, server.scope, server.name, server.oauth, cwd)
     var showToken by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }

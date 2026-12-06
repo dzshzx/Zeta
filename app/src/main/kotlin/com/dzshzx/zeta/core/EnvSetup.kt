@@ -129,7 +129,12 @@ fun progressFraction(line: String): Float? {
  * 安装 Debian 环境：下载、解压在 Android 一侧做，装工具、建用户、装 Claude Code 进到 Debian 里做。
  * 每一步做之前先看是不是已经做过，所以中途失败或被打断后再点一次就是接着装。
  */
-class EnvInstaller(private val hub: ConversationHub, private val assets: (String) -> String) {
+class EnvInstaller(
+    private val onActivityChanged: () -> Unit,
+    private val setDefaultHarnessIfUnset: (backend: String, harness: String) -> Unit,
+    private val onInstalled: () -> Unit,
+    private val assets: (String) -> String,
+) {
     var running by mutableStateOf(false)
         private set
 
@@ -227,7 +232,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
         finished = false
         done = emptySet()
         step = null
-        hub.onActivityChanged()
+        onActivityChanged()
         thread(name = "zeta-install", isDaemon = true) {
             val failure = runCatching {
                 install(userName, cli)
@@ -241,13 +246,13 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
                     step = null
                     detail = ""
                     Harnesses.defaultFor(listOfNotNull(cli.harness))?.let {
-                        hub.setDefaultHarnessIfUnset(Backends.LOCAL, it)
+                        setDefaultHarnessIfUnset(Backends.LOCAL, it)
                     }
                 } else if (!cancelled) {
                     error = failure
                 }
-                hub.onActivityChanged()
-                if (failure == null) hub.environment.onEnvironmentInstalled()
+                onActivityChanged()
+                if (failure == null) onInstalled()
             }
         }
     }

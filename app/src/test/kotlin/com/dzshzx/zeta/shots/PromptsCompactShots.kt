@@ -10,38 +10,32 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.core
-import com.dzshzx.zeta.core.hub.FakeComposerBridge
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import com.dzshzx.zeta.core.hub.wire.PromptsReplaceParamsWire
+import com.dzshzx.zeta.core.hub.wire.PromptsReplyWire
+import com.dzshzx.zeta.core.hub.wire.SavedPromptWire
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.PromptsUi
 import com.dzshzx.zeta.ui.chat.SavedPromptsDialogs
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** 常用指令（列表、编辑）和自动压缩（设置页一组、用量弹窗里的压缩点）。 */
 class PromptsCompactShots : ShotTest() {
-    private fun hub(): ConversationHub {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
-            "看看磁盘",
-            listOf(
-                UserItem("u1", "看看 /workspace 还剩多少空间，哪些目录最大"),
-                AnswerItem(
-                    "a1",
-                    "还剩 **38 GB**（共 220 GB）。最大的三个目录：\n\n- `claude/ref` 61 GB\n- `claude/zeta` 9 GB\n- `tmp` 4 GB",
-                    streaming = false,
-                ),
-            ),
-        )
-        val samplePrompts =
+    private fun runtime(): ZetaRuntime {
+        var stored: List<SavedPrompt> =
             SavedPrompts.add(
                 SavedPrompts.add(
                     SavedPrompts.add(emptyList(), "p3", "", "看看 /workspace 还剩多少空间，哪些目录最大"),
@@ -53,9 +47,38 @@ class PromptsCompactShots : ShotTest() {
                 "",
                 "检查 Git 状态和最近的提交，告诉我有哪些没提交的改动",
             )
-        hub.attachComposerBridge(FakeComposerBridge(hub.drafts, initialPrompts = samplePrompts))
+        fun reply() =
+            HubWireJson.encodeObject(
+                PromptsReplyWire.serializer(),
+                PromptsReplyWire(stored.map { SavedPromptWire(it.id, it.name, it.text) }),
+            )
+        val transport =
+            InMemoryHubTransport()
+                .onCall("prompts") { reply() }
+                .onCall("prompts.replace") { params ->
+                    stored =
+                        HubWireJson.decode(PromptsReplaceParamsWire.serializer(), params, "prompts")
+                            .list
+                            .map { SavedPrompt(it.id, it.name, it.text) }
+                    reply()
+                }
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        runtime.prompts.load()
+        runtime.bridge.flush()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        runtime.showChat(
+            "看看磁盘",
+            listOf(
+                UserItem("u1", "看看 /workspace 还剩多少空间，哪些目录最大"),
+                AnswerItem(
+                    "a1",
+                    "还剩 **38 GB**（共 220 GB）。最大的三个目录：\n\n- `claude/ref` 61 GB\n- `claude/zeta` 9 GB\n- `tmp` 4 GB",
+                    streaming = false,
+                ),
+            ),
+        )
         // 40 万压缩窗口，Zeta 设了 70%：压缩点 26.6 万
-        hub.current.core {
+        runtime.conversations.current.core {
             it.copy(
                 // 中枢推来的模型显示名（composer.usage.model），用量弹窗里写它，不写原始 id
                 usageModelLabel = "Opus 5.5",
@@ -83,44 +106,47 @@ class PromptsCompactShots : ShotTest() {
                     ),
             )
         }
-        return hub
+        return runtime
     }
 
     /** 外面包一层 Miuix 的 Scaffold：常用指令和用量的对话框、菜单要在它里面才显示。 */
-    private fun chat(hub: ConversationHub) =
+    private fun chat(runtime: ZetaRuntime) =
         @Composable {
-            Scaffold {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+            ProvideAppModules(runtime) {
+                Scaffold {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         }
 
     /** “+”菜单和长按菜单不在这里点，对话框由测试直接打开。 */
-    private fun withPrompts(hub: ConversationHub, open: PromptsUi.() -> Unit) =
+    private fun withPrompts(runtime: ZetaRuntime, open: PromptsUi.() -> Unit) =
         @Composable {
-            val ui = remember {
-                PromptsUi(hub.prompts, hub::toast, TextFieldState()).apply(open)
-            }
-            Scaffold {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
-                SavedPromptsDialogs(ui)
+            ProvideAppModules(runtime) {
+                val ui = remember {
+                    PromptsUi(runtime.prompts, runtime.platform::toast, TextFieldState())
+                        .apply(open)
+                }
+                Scaffold {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                    SavedPromptsDialogs(ui)
+                }
             }
         }
 
     @Test
     fun promptList() {
-        shoot("prompts-list", content = withPrompts(hub()) { open() })
+        shoot("prompts-list", content = withPrompts(runtime()) { open() })
     }
 
     @Test
@@ -128,7 +154,7 @@ class PromptsCompactShots : ShotTest() {
         shoot(
             "prompts-editor",
             content =
-                withPrompts(hub()) {
+                withPrompts(runtime()) {
                     open()
                     startEdit(prompts[1])
                 },
@@ -145,47 +171,48 @@ class PromptsCompactShots : ShotTest() {
                     .onFirst()
                     .performClick()
             },
-            content = withPrompts(hub()) { open() },
+            content = withPrompts(runtime()) { open() },
         )
     }
 
     @Test
     fun promptDelete() {
-        shoot("prompts-delete", content = withPrompts(hub()) { askDelete(prompts[1]) })
+        shoot("prompts-delete", content = withPrompts(runtime()) { askDelete(prompts[1]) })
     }
 
     @Test
     fun promptListEmpty() {
-        val hub = hub()
-        hub.prompts.replace(emptyList())
-        shoot("prompts-empty", content = withPrompts(hub) { open() })
+        val runtime = runtime()
+        runtime.prompts.replace(emptyList())
+        shoot("prompts-empty", content = withPrompts(runtime) { open() })
     }
 
     @Test
     fun usageWithCompactPoint() {
-        val hub = hub()
+        val runtime = runtime()
         shoot(
             "usage-compact-point",
             prepare = {
                 onNode(hasContentDescription(Strings.composerContextUsage(), substring = true))
                     .performClick()
             },
-            content = chat(hub),
+            content = chat(runtime),
         )
     }
 
     @Test
     fun settingsGroup() {
-        val hub = Fixtures.readyHub(app)
-        hub.setLocalClaude(Backends.LOCAL, compactPercent = 70)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.deviceSettings.setLocalClaude(Backends.LOCAL, compactPercent = 70)
         shoot("settings-compact", prepare = { scrollListTo(Strings.settingsCompactTiming()) }) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 }

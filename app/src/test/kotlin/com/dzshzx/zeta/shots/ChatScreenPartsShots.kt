@@ -25,10 +25,8 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
@@ -44,17 +42,21 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.UserPrompt
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import java.io.InputStream
 import java.io.OutputStream
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
@@ -65,51 +67,53 @@ import org.junit.Test
 class ChatScreenPartsShots : ShotTest() {
     @Test
     fun overflowMenu() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         shoot(
             "chat-overflow-menu",
             prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     @Test
     fun modelMenu() {
-        val hub = chatHub()
-        hub.current.core { it.copy(composerModel = Fixtures.composerModelMenu) }
-        shoot("chat-model-menu", prepare = { onNodeWithText(TITLE).performClick() }) { Chat(hub) }
+        val runtime = chatRuntime()
+        runtime.conversations.current.core { it.copy(composerModel = Fixtures.composerModelMenu) }
+        shoot("chat-model-menu", prepare = { onNodeWithText(TITLE).performClick() }) {
+            Chat(runtime)
+        }
     }
 
     @Test
     fun attachMenu() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         shoot(
             "chat-attach-menu",
             prepare = { onNodeWithContentDescription(Strings.composerAttach()).performClick() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     @Test
     fun permissionModeMenu() {
-        val hub = chatHub()
-        hub.current.core { it.copy(modeLabel = "默认权限") }
+        val runtime = chatRuntime()
+        runtime.conversations.current.core { it.copy(modeLabel = "默认权限") }
         shoot(
             "chat-permission-menu",
             prepare = {
                 onNodeWithContentDescription(Strings.composerPermissionMode("默认权限")).performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 在对话中查找：查找栏顶替输入栏，命中处高亮。 */
     @Test
     fun find() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         shoot(
             "chat-find",
             prepare = {
@@ -120,15 +124,15 @@ class ChatScreenPartsShots : ShotTest() {
                 onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("gradle")
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 进行中：任务清单（展开）和两条排队消息（展开）叠在输入栏上方，发送键换成停止。 */
     @Test
     fun strips() {
-        val hub = chatHub()
-        val conversation = hub.current
+        val runtime = chatRuntime()
+        val conversation = runtime.conversations.current
         conversation.core {
             it.copy(
                 lastActivity = ShotNow,
@@ -161,7 +165,7 @@ class ChatScreenPartsShots : ShotTest() {
                     .performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
@@ -171,14 +175,18 @@ class ChatScreenPartsShots : ShotTest() {
      */
     @Test
     fun crowdedComposerBar() {
-        val hub = chatHub()
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            if (call.method == "system.cpu") """{"percent":50,"cores":8}"""
-            else core.defaultReply(call)
-        }
+        val transport =
+            InMemoryHubTransport().onCore("system.cpu") {
+                buildJsonObject {
+                    put("percent", 50)
+                    put("cores", 8)
+                }
+            }
+        val runtime =
+            Fixtures.readyRuntime(app, transport = transport).also { it.showChat(TITLE, chat) }
         val now = ShotNow
-        hub.quota(Backends.LOCAL)
+        runtime.accounts
+            .quota(Backends.LOCAL)
             .received(
                 QuotaView(
                     plan = "Max",
@@ -198,7 +206,7 @@ class ChatScreenPartsShots : ShotTest() {
                         QuotaWindow("每周 · 全部模型", 95, 0.95, QuotaSeverity.Critical, "周六 01:00 重置"),
                 ),
             )
-        val conversation = hub.current
+        val conversation = runtime.conversations.current
         conversation.core {
             it.copy(
                 lastActivity = now,
@@ -218,7 +226,7 @@ class ChatScreenPartsShots : ShotTest() {
                     ),
             )
         }
-        shoot("chat-composer-crowded") { Chat(hub) }
+        shoot("chat-composer-crowded") { Chat(runtime) }
 
         val screen = compose.onRoot().getBoundsInRoot()
         val stop = compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
@@ -238,8 +246,8 @@ class ChatScreenPartsShots : ShotTest() {
     /** 长对话向上翻离底部：输入栏右上方浮出与底栏圆钮同尺寸（36dp）的「回到底部」玻璃圆钮。 */
     @Test
     fun backToBottom() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("长对话", chatTurns("b", 0 until 8))
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("长对话", chatTurns("b", 0 until 8))
         shoot(
             "chat-back-to-bottom",
             prepare = {
@@ -251,7 +259,7 @@ class ChatScreenPartsShots : ShotTest() {
                 }
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
         val down =
             compose.onNodeWithContentDescription(Strings.chatScrollToBottom()).getBoundsInRoot()
@@ -264,18 +272,18 @@ class ChatScreenPartsShots : ShotTest() {
     /** 这个对话开着后台屏幕：输入栏上方的缩略图条。 */
     @Test
     fun agentDisplay() {
-        val hub = chatHub()
-        val phone = hub.current.phone
+        val runtime = chatRuntime()
+        val phone = runtime.conversations.current.phone
         phone.slot.agentDisplay = fakeScreen()
         phone.slot.agentDisplayApp = "设置"
-        shoot("chat-agent-display") { Chat(hub) }
+        shoot("chat-agent-display") { Chat(runtime) }
     }
 
     /** 点开后台屏幕条：全屏查看。 */
     @Test
     fun agentDisplayViewer() {
-        val hub = chatHub()
-        val phone = hub.current.phone
+        val runtime = chatRuntime()
+        val phone = runtime.conversations.current.phone
         phone.slot.agentDisplay = fakeScreen()
         phone.slot.agentDisplayApp = "设置"
         shoot(
@@ -283,15 +291,15 @@ class ChatScreenPartsShots : ShotTest() {
             target = isDialog(),
             prepare = { onNodeWithText(Strings.chatAgentDisplay()).performClick() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 批准一次工具调用：Claude Code 给了“以后不再问”的建议，还说明了为什么要问。 */
     @Test
     fun permission() {
-        val hub = chatHub().withToolDetail()
-        hub.current.showPrompts(
+        val runtime = chatRuntimeWithToolDetail()
+        runtime.conversations.current.showPrompts(
             listOf(
                 PermissionRequest(
                     "r1",
@@ -305,14 +313,14 @@ class ChatScreenPartsShots : ShotTest() {
                 ),
             ),
         )
-        shoot("chat-permission") { Chat(hub) }
+        shoot("chat-permission") { Chat(runtime) }
     }
 
     /** 说明很长（几十行）时说明跟着内容一起滚动，按钮栏仍在屏幕里、点得到。 */
     @Test
     fun permissionLongReason() {
-        val hub = chatHub().withToolDetail()
-        hub.current.showPrompts(
+        val runtime = chatRuntimeWithToolDetail()
+        runtime.conversations.current.showPrompts(
             listOf(
                 PermissionRequest(
                     "r1",
@@ -330,15 +338,15 @@ class ChatScreenPartsShots : ShotTest() {
             "chat-permission-long-reason",
             prepare = { onNodeWithText(Strings.composerAllow()).assertIsDisplayed() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 命令和说明都很长：命令块自己限高、双向滚动，整块内容交给对话框滚动，按钮栏仍在屏幕里。 */
     @Test
     fun permissionLongCommand() {
-        val hub = chatHub().withToolDetail()
-        hub.current.showPrompts(
+        val runtime = chatRuntimeWithToolDetail()
+        runtime.conversations.current.showPrompts(
             listOf(
                 PermissionRequest(
                     "r1",
@@ -362,15 +370,15 @@ class ChatScreenPartsShots : ShotTest() {
             "chat-permission-long-command",
             prepare = { onNodeWithText(Strings.composerAllow()).assertIsDisplayed() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 计划审批：计划正文，批准后用哪种模式，不批准时写要改什么。 */
     @Test
     fun plan() {
-        val hub = chatHub().withToolDetail()
-        hub.current.showPrompts(
+        val runtime = chatRuntimeWithToolDetail()
+        runtime.conversations.current.showPrompts(
             listOf(
                 PermissionRequest(
                     "p1",
@@ -383,22 +391,22 @@ class ChatScreenPartsShots : ShotTest() {
                 ),
             ),
         )
-        shoot("chat-plan") { Chat(hub) }
+        shoot("chat-plan") { Chat(runtime) }
     }
 
     /** Claude 提问：选了一个带预览的选项，可以写备注；最后一行是自己写。 */
     @Test
     fun question() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleQuestion()))
-        shoot("chat-question", prepare = { onNodeWithText("一起改").performClick() }) { Chat(hub) }
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleQuestion()))
+        shoot("chat-question", prepare = { onNodeWithText("一起改").performClick() }) { Chat(runtime) }
     }
 
     /** 提问卡片收起到底部输入框位置：聊天正文完整可滑动，底部只留待回应收起条。 */
     @Test
     fun questionMinimized() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleQuestion()))
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleQuestion()))
         shoot(
             "chat-question-minimized",
             prepare = {
@@ -407,7 +415,7 @@ class ChatScreenPartsShots : ShotTest() {
                 onNodeWithContentDescription(Strings.promptMinimize()).performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
@@ -437,46 +445,46 @@ class ChatScreenPartsShots : ShotTest() {
     /** Antigravity 多题长选项问答：刚打开（未选态）。 */
     @Test
     fun questionMultiUnanswered() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
-        shoot("chat-question-multi-unanswered") { Chat(hub) }
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        shoot("chat-question-multi-unanswered") { Chat(runtime) }
     }
 
     /** Antigravity 多题长选项问答：第 1 题选中推荐项后，步骤条打勾、「下一题」亮起。 */
     @Test
     fun questionMultiSelected() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleMultiLongQuestion()))
         shoot(
             "chat-question-multi-selected",
             prepare = {
                 onNodeWithText("下沉共享握手原语、不强揉迁移 DTO", substring = true).performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** Antigravity 多题长选项问答：点选卡片内「其他」展开自定义输入框。 */
     @Test
     fun questionMultiOtherExpanded() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleMultiLongQuestion()))
         shoot(
             "chat-question-multi-other",
             prepare = {
                 onNodeWithText(Strings.composerQuestionOther()).performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** Antigravity 多题长选项问答：切到第 2 题且全部答完，「确定」亮起可提交。 */
     @Test
     fun questionMultiReadyToSubmit() {
-        val hub = chatHub()
-        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(listOf(sampleMultiLongQuestion()))
         shoot(
             "chat-question-multi-ready",
             prepare = {
@@ -487,15 +495,15 @@ class ChatScreenPartsShots : ShotTest() {
                 onNodeWithText("聚焦 Go 核心收口、UI 独立交付", substring = true).performClick()
             },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** Claude Code 多题问答：带 header 短标签与可多选提示。 */
     @Test
     fun questionClaudeMulti() {
-        val hub = chatHub()
-        hub.current.showPrompts(
+        val runtime = chatRuntime()
+        runtime.conversations.current.showPrompts(
             listOf(
                 PermissionRequest(
                     "r-claude-multi",
@@ -531,7 +539,7 @@ class ChatScreenPartsShots : ShotTest() {
                 ),
             ),
         )
-        shoot("chat-question-claude-multi") { Chat(hub) }
+        shoot("chat-question-claude-multi") { Chat(runtime) }
     }
 
     private fun sampleMultiLongQuestion(): PermissionRequest =
@@ -590,7 +598,7 @@ class ChatScreenPartsShots : ShotTest() {
     /** MCP 服务器要填一张表：文字、数字、开关、单选。 */
     @Test
     fun elicitation() {
-        val hub = chatHub()
+        val runtime = chatRuntime()
         val request =
             ElicitationRequest(
                 "e1",
@@ -638,35 +646,35 @@ class ChatScreenPartsShots : ShotTest() {
                     ),
                 notice = "MCP 服务器 deploy 需要你填写信息",
             )
-        hub.current.showPrompts(listOf(request))
-        shoot("chat-elicitation") { Chat(hub) }
+        runtime.conversations.current.showPrompts(listOf(request))
+        shoot("chat-elicitation") { Chat(runtime) }
     }
 
     /** 新对话：建议和工作目录。 */
     @Test
     fun empty() {
-        val hub = Fixtures.readyHub(app)
-        shoot("chat-empty") { Chat(hub) }
+        val runtime = Fixtures.readyRuntime(app)
+        shoot("chat-empty") { Chat(runtime) }
     }
 
     /** 新对话里点工作目录：改目录的对话框。 */
     @Test
     fun cwdDialog() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "chat-cwd-dialog",
             prepare = { onNodeWithText(Fixtures.env.defaultCwd).performClick() },
         ) {
-            Chat(hub)
+            Chat(runtime)
         }
     }
 
     /** 还没有 Linux 环境。 */
     @Test
     fun noEnvironment() {
-        val hub = Fixtures.readyHub(app)
-        hub.environment.setup = SetupState.NoEnvironment
-        shoot("chat-no-environment") { Chat(hub) }
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.platform.environment.setup = SetupState.NoEnvironment
+        shoot("chat-no-environment") { Chat(runtime) }
     }
 
     /** 会话正在别处运行：输入栏换成说明卡，还没查到那边闲不闲。 */
@@ -729,9 +737,11 @@ class ChatScreenPartsShots : ShotTest() {
         )
 
     private fun external(name: String, occupant: Occupant?, handoff: HandoffCard) {
-        val hub = chatHub()
-        hub.current.core { it.copy(blocked = true, occupant = occupant, handoff = handoff) }
-        shoot(name) { Chat(hub) }
+        val runtime = chatRuntime()
+        runtime.conversations.current.core {
+            it.copy(blocked = true, occupant = occupant, handoff = handoff)
+        }
+        shoot(name) { Chat(runtime) }
     }
 
     /** 摆出核心推来的、等用户回应的请求。 */
@@ -740,22 +750,29 @@ class ChatScreenPartsShots : ShotTest() {
     }
 
     @androidx.compose.runtime.Composable
-    private fun Chat(hub: ConversationHub) {
-        ChatScreen(
-            hub = hub,
-            onOpenPane = {},
-            onOpenSettings = {},
-            onOpenInstall = {},
-            onOpenLogin = {},
-        )
+    private fun Chat(runtime: ZetaRuntime) {
+        ProvideAppModules(runtime) {
+            ChatScreen(
+                onOpenPane = {},
+                onOpenSettings = {},
+                onOpenInstall = {},
+                onOpenLogin = {},
+            )
+        }
     }
 
-    private fun chatHub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.showChat(TITLE, chat) }
+    private fun chatRuntime(): ZetaRuntime =
+        Fixtures.readyRuntime(app).also { it.showChat(TITLE, chat) }
 
-    /** 接上假的中枢，照核心的写法答 tool.detail：命令行的详情是命令，计划的是计划正文。 */
-    private fun ConversationHub.withToolDetail(): ConversationHub = also {
-        FakeCore().install(it).detail = { _, input -> input?.str("command") ?: input?.str("plan") }
+    /** 接上内存传输，照核心的写法答 tool.detail：命令行的详情是命令，计划的是计划正文。 */
+    private fun chatRuntimeWithToolDetail(): ZetaRuntime {
+        val transport =
+            InMemoryHubTransport().onCall("tool.detail") { params ->
+                val input = params["input"] as? JsonObject
+                val text = input?.str("command") ?: input?.str("plan")
+                buildJsonObject { if (text != null) put("text", text) }
+            }
+        return Fixtures.readyRuntime(app, transport = transport).also { it.showChat(TITLE, chat) }
     }
 
     /** 不经 root 的后台屏幕：只有画面接收端，没有真的虚拟屏，缩略图是黑的。 */

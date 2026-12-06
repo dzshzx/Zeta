@@ -17,10 +17,10 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -40,21 +40,21 @@ private val DIGIT_RAISE = (-0.45).dp
 
 /**
  * 主机 [backend]（手机本机的 Debian 或远程主机）整机的 CPU 使用率：[active]（对话里有了消息）且聊天页看得见（生命周期至少 STARTED）时 每
- * [HOST_CPU_POLL_MS] 问一次那台主机上的核心（[ConversationHub.hostCpu]），别的时候不问。还没问到、问不成、不问时为 null。 交出去的是
- * State：只在读它的按钮和说明里重组。
+ * [HOST_CPU_POLL_MS] 问一次那台主机上的核心（[hostCpu]），别的时候不问。还没问到、问不成、不问时为 null。 交出去的是 State：只在读它的按钮和说明里重组。
  */
 @Composable
-fun rememberHostCpu(hub: ConversationHub, backend: String, active: Boolean): State<HostCpu?> {
+fun rememberHostCpu(backend: String, active: Boolean): State<HostCpu?> {
+    val bridge = LocalHubBridge.current
     val cpu = remember(backend) { mutableStateOf<HostCpu?>(null) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    LaunchedEffect(backend, lifecycle, active) {
-        if (!active) {
+    LaunchedEffect(bridge, backend, lifecycle, active) {
+        if (!active || bridge == null) {
             cpu.value = null
             return@LaunchedEffect
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                cpu.value = withContext(Dispatchers.IO) { hub.hostCpu(backend) }
+                cpu.value = withContext(Dispatchers.IO) { bridge.hostCpu(backend) }
                 delay(HOST_CPU_POLL_MS)
             }
         }

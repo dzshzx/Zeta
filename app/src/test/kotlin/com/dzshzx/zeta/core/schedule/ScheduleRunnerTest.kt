@@ -9,21 +9,31 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.Notifier
-import com.dzshzx.zeta.core.PermissionRequest
-import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.ZetaRuntime
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol
+import com.dzshzx.zeta.core.testRuntime
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.tools.ScheduleTools
-import com.dzshzx.zeta.shots.Fixtures
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -39,13 +49,14 @@ import org.robolectric.annotation.Config
 
 /**
  * 定时任务的闹钟到点（[ScheduleRunner.fire]）和事件驱动生命周期：下一次从排定的时刻往后排、一次性的跑完就关、删掉的任务收掉闹钟；
- * 会话号一到就记下、等确认时提醒一次、轮次结束或闲下来即刻收尾（无轮询等待）。核心是 [FakeCore]。
+ * 会话号一到就记下、等确认时提醒一次、轮次结束或闲下来即刻收尾（无轮询等待）。经 [InMemoryHubTransport] 穿过真实中枢桥接。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class ScheduleRunnerTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val zone = ZoneId.systemDefault()
+    private val runtimes = mutableListOf<ZetaRuntime>()
 
     private val alarms
         get() = shadowOf(app.getSystemService(AlarmManager::class.java)).scheduledAlarms
@@ -54,14 +65,102 @@ class ScheduleRunnerTest {
     fun setUp() {
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
         ScheduleStore.update(app) { emptyList() }
+        app.getSystemService(NotificationManager::class.java).cancelAll()
     }
 
-    private fun setupHub(): Pair<ConversationHub, FakeCore> {
-        val hub = Fixtures.readyHub(app)
-        return hub to FakeCore().install(hub)
+    @After
+    fun tearDown() {
+        runtimes.forEach { runCatching { it.host.shutdown() } }
+        runtimes.clear()
+    }
+
+    private fun setupRuntime(): Pair<ZetaRuntime, InMemoryHubTransport> {
+        Settings.of(app).env =
+            LinuxEnvConfig(
+                rootfs = "/data/local/zeta/debian/rootfs",
+                user = "dzshzx",
+                uid = 5000,
+                gid = 5000,
+                home = "/home/dzshzx",
+                defaultCwd = "/workspace/claude",
+            )
+        val seq = AtomicInteger(0)
+        val convBySession = HashMap<String, String>()
+        val transport =
+            InMemoryHubTransport().apply {
+                onCall("bg.open_and_send") { params ->
+                    val session = (params["session_id"] as? JsonPrimitive)?.content.orEmpty()
+                    val convId =
+                        if (session.isNotEmpty()) {
+                            convBySession.getOrPut(session) { "c${seq.incrementAndGet()}" }
+                        } else {
+                            "c${seq.incrementAndGet()}"
+                        }
+                    val cwd = (params["cwd"] as? JsonPrimitive)?.content.orEmpty()
+                    val harness =
+                        (params["harness"] as? JsonPrimitive)?.content?.ifEmpty { null }
+                            ?: Harnesses.CLAUDE
+                    buildJsonObject {
+                        put("conv_id", convId)
+                        put("backend", Backends.LOCAL)
+                        put("session_id", session)
+                        put("key", "k-$convId")
+                        put("cwd", cwd)
+                        put("harness", harness)
+                        put("busy", true)
+                    }
+                }
+            }
+        val runtime = testRuntime(app, transport = transport).also(runtimes::add)
+        runtime.platform.environment.setup = SetupState.Ready
+        return runtime to transport
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()
+
+    private fun drain(runtime: ZetaRuntime) {
+        runtime.bridge.flush()
+        idle()
+    }
+
+    private fun awaitBgOpen(
+        runtime: ZetaRuntime,
+        transport: InMemoryHubTransport,
+    ): Pair<String, InMemoryHubTransport.RecordedCall> {
+        val call = transport.awaitCall("bg.open_and_send")
+        drain(runtime)
+        val convId =
+            runtime.conversations.liveConversations
+                .mapNotNull { runtime.bridge.convIdOf(it) }
+                .last()
+        return convId to call
+    }
+
+    private val convSessions = HashMap<String, String>()
+
+    private fun pushConvState(
+        transport: InMemoryHubTransport,
+        convId: String,
+        busy: Boolean = true,
+        session: String? = null,
+        title: String? = null,
+        prompts: JsonArray? = null,
+        items: JsonArray? = null,
+    ) {
+        val effectiveSession = session?.also { convSessions[convId] = it } ?: convSessions[convId]
+        val chat = buildJsonObject {
+            put("conv_id", convId)
+            put("backend", Backends.LOCAL)
+            put("connected", true)
+            put("busy", busy)
+            if (effectiveSession != null) put("session", effectiveSession)
+            if (title != null) put("title", title)
+            if (prompts != null) put("prompts", prompts)
+            if (items != null) put("items", items)
+        }
+        transport.pushConversationsDelta(listOf(chat))
+        idle()
+    }
 
     private fun task(id: String, rule: ScheduleRule, enabled: Boolean = true) =
         ScheduledTask(id, "任务 $id", "看一下", rule, enabled = enabled, backend = Backends.LOCAL)
@@ -69,8 +168,8 @@ class ScheduleRunnerTest {
 
     @Test
     fun earlyDeliveryArmsTheNextOccurrenceAfterThePlannedOne() {
-        val (hub, core) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val rule = ScheduleRule.Daily(LocalTime.of(9, 0))
         task("daily", rule)
         val planned = Schedules.nextTrigger(rule, Instant.now(), zone)!!.toEpochMilli()
@@ -82,17 +181,22 @@ class ScheduleRunnerTest {
         assertEquals(listOf(next), alarms.map { it.triggerAtTime })
         assertNotEquals(planned, next)
         assertNotNull("这一次照样跑了", ScheduleStore.find(app, "daily")!!.lastRun)
-        val conv = core.next("conv.open").conv
+        val (convId, _) = awaitBgOpen(runtime, transport)
         assertTrue(runner.isRunning("daily"))
-        core.push("""{"type":"conv.turn","conv":"$conv","phase":"finished","outcome":"done"}""")
+        transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"turnFinished","conv_id":"$convId","backend":"local","outcome":"done"}""",
+            ),
+            eventSeq = transport.nextSeq(),
+        )
         idle()
         assertFalse(runner.isRunning("daily"))
     }
 
     @Test
     fun aOneOffTaskIsTurnedOffWhenItFires() {
-        val (hub, core) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val at = LocalDateTime.now().plusHours(1).withNano(0)
         task("once", ScheduleRule.Once(at))
 
@@ -102,17 +206,22 @@ class ScheduleRunnerTest {
         assertFalse(fired.enabled)
         assertNotNull(fired.lastRun)
         assertEquals("不再排下一次", emptyList<Any>(), alarms)
-        val conv = core.next("conv.open").conv
+        val (convId, _) = awaitBgOpen(runtime, transport)
         assertTrue(runner.isRunning("once"))
-        core.push("""{"type":"conv.turn","conv":"$conv","phase":"finished","outcome":"done"}""")
+        transport.pushEvent(
+            ZetaHubProtocol.parseObject(
+                """{"type":"turnFinished","conv_id":"$convId","backend":"local","outcome":"done"}""",
+            ),
+            eventSeq = transport.nextSeq(),
+        )
         idle()
         assertFalse(runner.isRunning("once"))
     }
 
     @Test
     fun alarmsOfDeletedTasksAreCancelledAndDisabledTasksDoNotRun() {
-        val (hub, _) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, _) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val at = System.currentTimeMillis() + 60_000
         ScheduleAlarms.arm(app, "gone", at)
         assertEquals(1, alarms.size)
@@ -143,8 +252,8 @@ class ScheduleRunnerTest {
 
     @Test
     fun eachRoundRecordsTheSessionAsksOnceAndFinishesWhenIdle() {
-        val (hub, core) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val records = MemoryRecords()
         val spec =
             RunSpec(
@@ -160,41 +269,55 @@ class ScheduleRunnerTest {
                 hint = "",
             )
         assertNull(runner.start(records, spec, manual = false))
-        val conv = core.next("conv.open").conv
-        idle()
+        val (convId, _) = awaitBgOpen(runtime, transport)
         assertEquals(RunOutcome.Running, records.record.lastRun?.outcome)
 
         // 会话号到了：事件驱动立即记下，接着同一个对话的任务以后接着它
-        core.state(conv) { it.copy(session = "s-new") }
-        idle()
+        pushConvState(transport, convId, busy = true, session = "s-new")
         assertEquals("s-new", records.record.sessionId)
         assertEquals("s-new", records.record.lastRun?.sessionId)
         assertTrue(runner.isRunning(records, "t"))
 
         // 等确认：没人看着这个对话时立即提醒一次，同一个请求不再重复提醒
-        val request =
-            PermissionRequest(
-                requestId = "r1",
-                toolName = "Bash",
-                input = JsonObject(emptyMap()),
-                notice = "Claude 想用 Bash",
-                look = ToolLook(icon = "terminal", title = "列出文件"),
+        val promptArr = buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("kind", "permission")
+                    put("request_id", "r1")
+                    put("tool_name", "Bash")
+                    put("notice", "Claude 想用 Bash")
+                    putJsonObject("look") {
+                        put("icon", "terminal")
+                        put("title", "列出文件")
+                    }
+                },
             )
-        core.state(conv) { it.copy(prompts = listOf(request)) }
-        idle()
+        }
+        pushConvState(transport, convId, busy = true, session = "s-new", prompts = promptArr)
         val asked = confirmation()
         assertNotNull("等确认时应提醒", asked)
         // 测试版的通知标题前面另有版本名
         val title = asked!!.extras.getCharSequence(Notification.EXTRA_TITLE).toString()
         assertTrue(title, title.endsWith(Strings.scheduleNeedsConfirmTitle("巡检")))
         app.getSystemService(NotificationManager::class.java).cancelAll()
-        core.state(conv) { it.copy(prompts = listOf(request), title = "巡检中") }
-        idle()
+        pushConvState(
+            transport,
+            convId,
+            busy = true,
+            session = "s-new",
+            title = "巡检中",
+            prompts = promptArr,
+        )
         assertNull("同一个请求只提醒一次", confirmation())
 
         // 回应了、答完了：事件驱动立即收尾，不再算在跑
-        core.state(conv) { it.copy(prompts = emptyList(), busy = false) }
-        idle()
+        pushConvState(
+            transport,
+            convId,
+            busy = false,
+            session = "s-new",
+            prompts = buildJsonArray {},
+        )
         assertFalse(runner.isRunning(records, "t"))
         assertNotEquals(RunOutcome.Running, records.record.lastRun?.outcome)
         assertEquals("s-new", records.record.sessionId)
@@ -221,49 +344,68 @@ class ScheduleRunnerTest {
         )
 
     /** 核心那边这一轮开始、拿到会话号 [session]，事件驱动立即记下它。 */
-    private fun started(core: FakeCore, conv: String, session: String) {
-        idle()
-        core.state(conv) { it.copy(busy = true, session = session) }
-        idle()
+    private fun started(transport: InMemoryHubTransport, convId: String, session: String) {
+        pushConvState(transport, convId, busy = true, session = session)
     }
 
     /** 核心那边这一轮答完（对话里是指令和回答 [answer]），事件驱动立即收尾。 */
-    private fun answered(core: FakeCore, conv: String, answer: String) {
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"u1","text":"看一下"},{"kind":"answer","id":"a1","text":"$answer"}]}""",
-        )
-        core.state(conv) { it.copy(busy = false) }
-        idle()
+    private fun answered(transport: InMemoryHubTransport, convId: String, answer: String) {
+        val items = buildJsonArray {
+            add(
+                buildJsonObject {
+                    put("full", true)
+                    put("at", 0)
+                    put("remove", 0)
+                    put(
+                        "items",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("kind", "user")
+                                    put("id", "u1")
+                                    put("text", "看一下")
+                                },
+                            )
+                            add(
+                                buildJsonObject {
+                                    put("kind", "answer")
+                                    put("id", "a1")
+                                    put("text", answer)
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        }
+        pushConvState(transport, convId, busy = false, items = items)
     }
 
     /**
      * 每条消息按发的人的权限模式跑：定时任务的两次都带着任务定的模式和拦管理工具的规则，第二次接着第一次开的同一个对话；
-     * 中间用户在这个对话里自己发的一条两样都不带（核心按用户的模式跑、撤掉规则，见 helper 的
-     * TestEachMessageRunsInItsSendersModeThroughCore）。
+     * 中间用户在这个对话里自己发的一条两样都不带（核心按用户的模式跑、撤掉规则）。
      */
     @Test
     fun runsSendTheTasksModeAndRulesButTheUsersOwnMessageDoesNot() {
-        val (hub, core) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val records = MemoryRecords()
         assertNull(runner.start(records, spec("bypassPermissions"), manual = false))
-        val conv = core.next("conv.open").conv
-        val first = core.next("conv.send")
-        assertEquals("bypassPermissions", first.str("mode"))
+        val (convId, first) = awaitBgOpen(runtime, transport)
+        assertEquals("bypassPermissions", (first.params["mode"] as? JsonPrimitive)?.content)
         assertEquals(ScheduleTools.unattendedRules, first.params["rules"])
-        started(core, conv, "s1")
-        answered(core, conv, "第一次跑完")
+        started(transport, convId, "s1")
+        answered(transport, convId, "第一次跑完")
         assertFalse(runner.isRunning(records, "t"))
 
-        val chat = hub.findConversation("s1")!!
+        val chat = runtime.conversations.findConversation("s1")!!
         chat.send("我自己发的")
-        val mine = core.next("conv.send")
-        assertEquals(conv, mine.conv)
+        val mine = transport.awaitCall("chat.send")
+        drain(runtime)
+        assertEquals(convId, (mine.params["conv_id"] as? JsonPrimitive)?.content)
         assertNull("用户自己发的不带模式：${mine.params}", mine.params["mode"])
         assertNull("用户自己发的不带规则：${mine.params}", mine.params["rules"])
-        core.state(conv) { it.copy(busy = false) }
-        idle()
+        pushConvState(transport, convId, busy = false, session = "s1")
 
         assertNull(
             runner.start(
@@ -272,9 +414,10 @@ class ScheduleRunnerTest {
                 manual = false,
             ),
         )
-        val second = core.next("conv.send")
-        assertEquals("第二次接着同一个对话", conv, second.conv)
-        assertEquals("bypassPermissions", second.str("mode"))
+        val second = transport.awaitCall("bg.open_and_send")
+        drain(runtime)
+        assertEquals("第二次接着同一个对话", "s1", (second.params["session_id"] as? JsonPrimitive)?.content)
+        assertEquals("bypassPermissions", (second.params["mode"] as? JsonPrimitive)?.content)
         assertEquals(ScheduleTools.unattendedRules, second.params["rules"])
     }
 
@@ -284,30 +427,30 @@ class ScheduleRunnerTest {
      */
     @Test
     fun onlyOnChangeStaysQuietUntilTheReportHasNews() {
-        val (hub, core) = setupHub()
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = setupRuntime()
+        val runner = runtime.platform.scheduleRunner
         val records = MemoryRecords()
         val report = { session: String, json: String ->
-            val run = hub.findConversation(session)!!.unattended as UnattendedRun
+            val run = runtime.conversations.findConversation(session)!!.unattended as UnattendedRun
             ScheduleTools.report(Json.parseToJsonElement(json).jsonObject, run)
         }
 
         runner.start(records, spec(newSession = true, onlyOnChange = true), manual = false)
-        val first = core.next("conv.open").conv
-        started(core, first, "s1")
+        val (first, _) = awaitBgOpen(runtime, transport)
+        started(transport, first, "s1")
         report("s1", """{"outcome":"no_change","summary":"还是 2999，没有降价"}""")
-        answered(core, first, "没有变化：还是 2999。")
+        answered(transport, first, "没有变化：还是 2999。")
         val quiet = records.record.lastRun!!
         assertEquals(RunOutcome.NoChange, quiet.outcome)
         assertEquals("还是 2999，没有降价", quiet.summary)
         assertNull("没有变化不发通知", confirmation())
 
         runner.start(records, spec(newSession = true, onlyOnChange = true), manual = false)
-        val second = core.next("conv.open").conv
+        val (second, _) = awaitBgOpen(runtime, transport)
         assertNotEquals("每次开新对话", first, second)
-        started(core, second, "s2")
+        started(transport, second, "s2")
         report("s2", """{"outcome":"deliver","summary":"降到 2799 了，比上次便宜 200"}""")
-        answered(core, second, "降价了：2799。")
+        answered(transport, second, "降价了：2799。")
         val news = records.record.lastRun!!
         assertEquals(RunOutcome.Done, news.outcome)
         assertEquals("降到 2799 了，比上次便宜 200", news.summary)

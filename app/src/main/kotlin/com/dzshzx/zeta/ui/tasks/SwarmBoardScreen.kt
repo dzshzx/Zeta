@@ -19,13 +19,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.conv.SwarmMessage
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.mappedJsonSaver
@@ -45,12 +45,12 @@ import kotlinx.serialization.Serializable
  */
 @Composable
 fun SwarmBoardScreen(
-    hub: ConversationHub,
     conversationKey: String,
     onBack: () -> Unit,
     onOpenConversation: ((String) -> Unit)? = null,
 ) {
-    val conversation = hub.liveConversations.firstOrNull { it.key == conversationKey }
+    val conversations = LocalConversations.current
+    val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
         MiuixPage(title = Strings.tasksSwarmTitle(), onBack = onBack) {
             item(key = "gone") {
@@ -97,7 +97,6 @@ fun SwarmBoardScreen(
 
     SlideInPage(openedMember, onBack = { openedMember = null }) { convId ->
         SubagentScreen(
-            hub = hub,
             conversationKey = conversationKey,
             toolUseId = convId,
             onBack = { openedMember = null },

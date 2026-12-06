@@ -3,14 +3,19 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ConversationStore
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.TestDir
-import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
-import com.dzshzx.zeta.core.ssh.SshKey
-import java.io.File
-import kotlinx.serialization.json.JsonObject
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.Settings
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
@@ -18,92 +23,107 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLooper
 
-/** 验证 [HubBridge] 在发送前台打开请求和执行前台关闭前都会核对 [ConversationHub.current]，防止过期前台引用触发前台覆盖或误关后台对话。 */
+/** 验证 [HubBridge] 在发送前台打开请求和执行前台关闭前都会核对 [ConversationStore.current]，防止过期前台引用触发前台覆盖或误关后台对话。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubConversationBridgeForegroundGuardTest {
-    @get:Rule val tempDirRule = TestDir("zeta-hub-conv-guard")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val tempDir: File
-        get() = tempDirRule.file
 
-    private lateinit var rpcLog: File
-    private lateinit var hub: ConversationHub
-    private lateinit var client: ZetaHubClient
+    private lateinit var transport: InMemoryHubTransport
+    private lateinit var deviceSettings: DeviceSettingsStore
+    private lateinit var sessionList: SessionList
+    private lateinit var conversations: ConversationStore
     private lateinit var bridge: HubBridge
 
     @Before
     fun setUp() {
-        val hubDir = File(tempDir, "hub").apply { mkdirs() }
-        val assetsDir = fakeHubAssets(tempDir, "conv-guard")
-        rpcLog = File(tempDir, "rpc.jsonl")
-        val script = writeFakeHubScript(File(tempDir, "fake-hub.sh"), rpcLog)
-        val key = SshKey.generate("zeta-conv-guard")
-        hub =
-            ConversationHub(
-                context = app,
-                keyFactory = { key },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
+        val fgSeq = AtomicInteger(0)
+        val bgSeq = AtomicInteger(0)
+        transport =
+            InMemoryHubTransport().apply {
+                onCall("open") {
+                    buildJsonObject { put("conv_id", "c-fg-${fgSeq.incrementAndGet()}") }
+                }
+                onCall("new") {
+                    buildJsonObject { put("conv_id", "c-fg-${fgSeq.incrementAndGet()}") }
+                }
+                onCall("fork") {
+                    buildJsonObject { put("conv_id", "c-fg-${fgSeq.incrementAndGet()}") }
+                }
+                onCall("bg.open_and_send") {
+                    buildJsonObject {
+                        put("conv_id", "c-bg-${bgSeq.incrementAndGet()}")
+                        put("backend", "local")
+                        put("cwd", "/workspace")
+                        put("session", "")
+                        put("harness", Harnesses.CLAUDE)
+                    }
+                }
+            }
+        deviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { bridge })
+        sessionList = SessionList(deviceSettings)
+        conversations =
+            ConversationStore(
+                deviceSettings = deviceSettings,
+                bridgeProvider = { bridge },
+                sessionListProvider = { sessionList },
             )
-        client =
-            ZetaHubClient(
-                ownKey = { key },
-                keyStore = MemorySshKeyStore(),
-                initConfig = {
-                    HubInitConfig(
-                        dir = hubDir.path,
-                        device = "Pixel-Guard",
-                        lang = "zh-Hans",
-                        assetsDir = assetsDir.path,
-                        timeZone = "UTC",
-                        trackRunning = false,
-                    )
-                },
-                program = { script },
-            )
-        bridge = HubBridge(hub = hub) { client }
-        hub.attachConversationBridge(bridge)
+        bridge =
+            HubBridge(
+                deviceSettings = deviceSettings,
+                conversations = conversations,
+                sessionList = sessionList,
+            ) {
+                transport
+            }
+        sessionList.attachHubBridge(bridge)
     }
 
     @After
     fun tearDown() {
         runCatching { bridge.close() }
-        runCatching { client.shutdown() }
-        runCatching { hub.shutdownHub() }
+        runCatching { transport.shutdown() }
     }
 
     @Test
     fun nonCurrentOpenSessionStartNewAndForkDoNotSendForegroundRpc() {
         val other =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = "/workspace",
                 sessionId = "s-other",
                 title = "别的对话",
                 backend = "local",
                 harness = Harnesses.CLAUDE,
             )
-        assertNotSame(hub.current, other)
+        assertNotSame(conversations.current, other)
 
-        bridge.openSession(other, "local", "s-other", null, "/workspace", "别的对话", Harnesses.CLAUDE)
-        bridge.startNew(other, "local", "/workspace", Harnesses.CLAUDE)
+        bridge.conversations.openSession(
+            other,
+            "local",
+            "s-other",
+            null,
+            "/workspace",
+            "别的对话",
+            Harnesses.CLAUDE,
+        )
+        bridge.conversations.startNew(other, "local", "/workspace", Harnesses.CLAUDE)
         val child =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = "/workspace",
                 sessionId = null,
                 title = "",
                 backend = "local",
                 harness = Harnesses.CLAUDE,
             )
-        bridge.fork(other, child, "turn-1")
+        bridge.conversations.fork(other, child, "turn-1")
         bridge.flush()
 
         val calls = recordedCallNames()
@@ -113,24 +133,40 @@ class HubConversationBridgeForegroundGuardTest {
 
     @Test
     fun queuedOpenIsDroppedWhenCurrentChangesBeforeOpenChatRuns() {
-        val gate = java.util.concurrent.CountDownLatch(1)
-        val entered = java.util.concurrent.CountDownLatch(1)
-        val transport = InMemoryHubTransport()
-        transport.onCall("sort") {
+        val gate = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val gatedTransport = InMemoryHubTransport()
+        gatedTransport.onCall("sort") {
             entered.countDown()
-            gate.await(5, java.util.concurrent.TimeUnit.SECONDS)
+            gate.await(5, TimeUnit.SECONDS)
             InMemoryHubTransport.OK_REPLY
         }
-        val gatedBridge = HubBridge(hub = hub) { transport }
-        hub.attachConversationBridge(gatedBridge)
-        hub.sessionList.attachHubBridge(gatedBridge)
+        lateinit var gatedBridge: HubBridge
+        val gDeviceSettings =
+            DeviceSettingsStore(Settings.of(app), bridgeProvider = { gatedBridge })
+        val gSessions = SessionList(gDeviceSettings)
+        val gConvs =
+            ConversationStore(
+                deviceSettings = gDeviceSettings,
+                bridgeProvider = { gatedBridge },
+                sessionListProvider = { gSessions },
+            )
+        gatedBridge =
+            HubBridge(
+                deviceSettings = gDeviceSettings,
+                conversations = gConvs,
+                sessionList = gSessions,
+            ) {
+                gatedTransport
+            }
+        gSessions.attachHubBridge(gatedBridge)
         try {
-            val first = hub.current
+            val first = gConvs.current
             // 先占住同一条有序控制写队列，确保随后的 openSession 排队在后
-            gatedBridge.setSort(com.dzshzx.zeta.core.SessionSort.Manual)
-            assertTrue("前置控制写应已进入执行", entered.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            gatedBridge.sessions.setSort(SessionSort.Manual)
+            assertTrue("前置控制写应已进入执行", entered.await(5, TimeUnit.SECONDS))
 
-            gatedBridge.openSession(
+            gatedBridge.conversations.openSession(
                 first,
                 "local",
                 "s-first",
@@ -140,51 +176,60 @@ class HubConversationBridgeForegroundGuardTest {
                 Harnesses.CLAUDE,
             )
             // 在 openSession 尚未轮到执行前切走当前对话
-            hub.endCurrent()
-            assertNotSame(first, hub.current)
+            gConvs.endCurrent()
+            assertNotSame(first, gConvs.current)
 
             gate.countDown()
             gatedBridge.flush()
 
-            val calls = transport.recordedCalls.map { it.method }
+            val calls = gatedTransport.recordedCalls.map { it.method }
             assertTrue("当前对话切走后不应发出前台 open：$calls", "open" !in calls)
             assertNull(gatedBridge.convIdOf(first))
         } finally {
             gate.countDown()
             gatedBridge.close()
+            gatedTransport.shutdown()
         }
     }
 
     @Test
     fun staleActiveTargetUsesBackgroundForModelAndModeAndSkipsCloseCurrent() {
-        val first = hub.current
-        bridge.openSession(first, "local", "s-first", null, "/workspace", "旧对话", Harnesses.CLAUDE)
+        val first = conversations.current
+        bridge.conversations.openSession(
+            first,
+            "local",
+            "s-first",
+            null,
+            "/workspace",
+            "旧对话",
+            Harnesses.CLAUDE,
+        )
         bridge.flush()
         val firstConvId = bridge.convIdOf(first)
         assertEquals("c-fg-1", firstConvId)
 
         // 让 first 处于活跃状态，再经 openConversation 切到未打开的 second：
-        // first 留在后台、中枢前台仍记为 first，而 hub.current 已是 second。
+        // first 留在后台、中枢前台仍记为 first，而 conversations.current 已是 second。
         first.send("后台继续跑")
         bridge.flush()
         val second =
             Conversation(
-                hub = hub,
+                store = conversations,
                 cwd = "/workspace",
                 sessionId = null,
                 title = "新对话",
                 backend = "local",
                 harness = Harnesses.CLAUDE,
             )
-        hub.park(second)
-        hub.openConversation(second.key)
-        assertSame(second, hub.current)
+        conversations.park(second)
+        conversations.openConversation(second.key)
+        assertSame(second, conversations.current)
 
         val before = recordedCalls().size
-        bridge.setModel(first, "opus")
-        bridge.setMode(first, "plan")
-        bridge.closeCurrent()
-        bridge.endCurrent()
+        bridge.conversations.setModel(first, "opus")
+        bridge.conversations.setMode(first, "plan")
+        bridge.conversations.closeCurrent()
+        bridge.conversations.endCurrent()
         bridge.flush()
 
         val after = recordedCalls().drop(before)
@@ -211,23 +256,39 @@ class HubConversationBridgeForegroundGuardTest {
 
     @Test
     fun closeCurrentAndEndCurrentCloseActiveCurrentConversation() {
-        val conv = hub.current
-        bridge.openSession(conv, "local", "s-cur", null, "/workspace", "当前对话", Harnesses.CLAUDE)
+        val conv = conversations.current
+        bridge.conversations.openSession(
+            conv,
+            "local",
+            "s-cur",
+            null,
+            "/workspace",
+            "当前对话",
+            Harnesses.CLAUDE,
+        )
         bridge.flush()
         assertEquals("c-fg-1", bridge.convIdOf(conv))
 
         val beforeClose = recordedCalls().size
-        bridge.closeCurrent()
+        bridge.conversations.closeCurrent()
         bridge.flush()
         assertNull(bridge.convIdOf(conv))
         assertEquals(listOf("close"), recordedCalls().drop(beforeClose).map { it.call })
 
-        bridge.openSession(conv, "local", "s-cur", null, "/workspace", "当前对话", Harnesses.CLAUDE)
+        bridge.conversations.openSession(
+            conv,
+            "local",
+            "s-cur",
+            null,
+            "/workspace",
+            "当前对话",
+            Harnesses.CLAUDE,
+        )
         bridge.flush()
         assertEquals("c-fg-2", bridge.convIdOf(conv))
 
         val beforeEnd = recordedCalls().size
-        bridge.endCurrent()
+        bridge.conversations.endCurrent()
         bridge.flush()
         assertNull(bridge.convIdOf(conv))
         assertEquals(listOf("chat.end", "close"), recordedCalls().drop(beforeEnd).map { it.call })
@@ -235,209 +296,199 @@ class HubConversationBridgeForegroundGuardTest {
 
     @Test
     fun slowSendDoesNotBlockUrgentInterruptAnswerOrOtherConvSend() {
-        val sendGate = File(tempDir, "send-gate")
-        val slowEntered = File(tempDir, "slow-entered")
-        val otherSendDone = File(tempDir, "other-send-done")
-        val urgentDone = File(tempDir, "urgent-done")
-        val gatedLog = File(tempDir, "gated-rpc.jsonl")
-        val gatedScript =
-            File(tempDir, "gated-hub.sh").apply {
-                writeText(
-                    """
-                    #!/bin/sh
-                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
-                    fg=0
-                    bg=0
-                    while IFS= read -r line; do
-                      printf '%s\n' "${'$'}line" >> "${gatedLog.path}"
-                      id=$(printf '%s' "${'$'}line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-                      case "${'$'}line" in
-                        *'"method":"init"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                        *'"call":"state.delta"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","foreground_conv_id":"","conversations":[],"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""}}}}' ;;
-                        *'"call":"open"'*|*'"call":"new"'*)
-                          fg=$((fg + 1))
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fg-'${'$'}fg'"}}' ;;
-                        *'"call":"bg.open_and_send"'*)
-                          bg=$((bg + 1))
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-bg-'${'$'}bg'","backend":"local","cwd":"/workspace","session":"","harness":"claude"}}' ;;
-                        *'"call":"chat.send"'*'"text":"slow-a"'*)
-                          (
-                            : > "${slowEntered.path}"
-                            while [ ! -f "${sendGate.path}" ]; do sleep 0.02; done
-                            echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
-                          ) & ;;
-                        *'"call":"chat.send"'*'"text":"fast-b"'*)
-                          : > "${otherSendDone.path}"
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                        *'"call":"interrupt"'*)
-                          : > "${urgentDone.path}"
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                        *'"call":"fork"'*'"last":"fail-turn"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"error":"fork rejected"}' ;;
-                        *'"call":"fork"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fork-1"}}' ;;
-                        *)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-                      esac
-                    done
-                    """
-                        .trimIndent() + "\n",
-                )
-                setExecutable(true)
+        val sendGate = CountDownLatch(1)
+        val slowEntered = CountDownLatch(1)
+        val otherSendDone = CountDownLatch(1)
+        val urgentDone = CountDownLatch(1)
+        val fgSeq = AtomicInteger(0)
+        val bgSeq = AtomicInteger(0)
+
+        val gatedTransport =
+            InMemoryHubTransport().apply {
+                onCall("open") {
+                    buildJsonObject { put("conv_id", "c-fg-${fgSeq.incrementAndGet()}") }
+                }
+                onCall("bg.open_and_send") {
+                    buildJsonObject {
+                        put("conv_id", "c-bg-${bgSeq.incrementAndGet()}")
+                        put("backend", "local")
+                        put("cwd", "/workspace")
+                        put("session", "")
+                        put("harness", Harnesses.CLAUDE)
+                    }
+                }
+                onCall("chat.send") { params ->
+                    val text = (params["text"] as? JsonPrimitive)?.content
+                    when (text) {
+                        "slow-a" -> {
+                            slowEntered.countDown()
+                            sendGate.await(5, TimeUnit.SECONDS)
+                        }
+                        "fast-b" -> otherSendDone.countDown()
+                    }
+                    InMemoryHubTransport.OK_REPLY
+                }
+                onCall("interrupt") {
+                    urgentDone.countDown()
+                    InMemoryHubTransport.OK_REPLY
+                }
+                onCall("fork") { params ->
+                    val last = (params["last"] as? JsonPrimitive)?.content
+                    if (last == "fail-turn") throw HubException("fork rejected")
+                    buildJsonObject { put("conv_id", "c-fork-1") }
+                }
             }
 
-        val gHubDir = File(tempDir, "gated-hub-dir").apply { mkdirs() }
-        val gAssets = fakeHubAssets(tempDir, "conv-gated")
-        val gKey = SshKey.generate("zeta-conv-gated")
-        val gHub =
-            ConversationHub(
-                context = app,
-                keyFactory = { gKey },
-                keyStore = MemorySshKeyStore(),
-                attachHubBridges = false,
-            )
-        val gClient =
-            ZetaHubClient(
-                ownKey = { gKey },
-                keyStore = MemorySshKeyStore(),
-                initConfig = {
-                    HubInitConfig(
-                        dir = gHubDir.path,
-                        device = "Pixel-Gated",
-                        lang = "zh-Hans",
-                        assetsDir = gAssets.path,
-                        timeZone = "UTC",
-                        trackRunning = false,
-                    )
-                },
-                program = { gatedScript },
-            )
-        val gBridge = HubBridge(hub = gHub) { gClient }
-        gHub.attachConversationBridge(gBridge)
+        lateinit var gBridge: HubBridge
+        val gDeviceSettings = DeviceSettingsStore(Settings.of(app), bridgeProvider = { gBridge })
+        val gConvs = ConversationStore(gDeviceSettings, bridgeProvider = { gBridge })
+        gBridge =
+            HubBridge(deviceSettings = gDeviceSettings, conversations = gConvs) { gatedTransport }
         try {
-            val convA = gHub.current
-            gBridge.openSession(convA, "local", "s-a", null, "/workspace", "A", Harnesses.CLAUDE)
+            val convA = gConvs.current
+            gBridge.conversations.openSession(
+                convA,
+                "local",
+                "s-a",
+                null,
+                "/workspace",
+                "A",
+                Harnesses.CLAUDE,
+            )
             val convB =
                 Conversation(
-                    hub = gHub,
+                    store = gConvs,
                     cwd = "/workspace",
                     sessionId = "s-b",
                     title = "B",
                     backend = "local",
                     harness = Harnesses.CLAUDE,
                 )
-            gHub.park(convB)
-            gBridge.openBackgroundAndSend(
+            gConvs.park(convB)
+            gBridge.conversations.openBackgroundAndSend(
                 convB,
                 HubBackgroundSendSpec(backend = "local", sessionId = "s-b"),
             ) { _, _ ->
             }
             gBridge.flush()
 
-            // 启动 A 会话慢 chat.send（阻塞在 sendGate）
-            val slowDone = java.util.concurrent.CountDownLatch(1)
-            gBridge.send(convA, "slow-a", emptyList(), emptyList(), { slowDone.countDown() }) {
+            val slowDone = CountDownLatch(1)
+            gBridge.conversations.send(
+                convA,
+                "slow-a",
+                emptyList(),
+                emptyList(),
+                {
+                    slowDone.countDown()
+                },
+            ) {
                 slowDone.countDown()
             }
-            val deadline = System.currentTimeMillis() + 5_000L
-            while (!slowEntered.isFile && System.currentTimeMillis() < deadline) {
-                Thread.sleep(10)
+            assertTrue("慢 send 应已到达中枢", slowEntered.await(5, TimeUnit.SECONDS))
+
+            val fastBDone = CountDownLatch(1)
+            gBridge.conversations.sendBackground(convB, "fast-b", null, null, null) {
+                fastBDone.countDown()
             }
-            assertTrue("慢 send 应已到达中枢", slowEntered.isFile)
+            gBridge.conversations.interrupt(convA)
+            gBridge.conversations.answer(convA, "req-1", PermissionReply.Allow)
 
-            // 慢 send 阻塞期间：B 会话发消息、A 会话紧急 interrupt 与 answer 均应立即完成
-            val fastBDone = java.util.concurrent.CountDownLatch(1)
-            gBridge.sendBackground(convB, "fast-b", null, null, null) { fastBDone.countDown() }
-            gBridge.interrupt(convA)
-            gBridge.answer(convA, "req-1", com.dzshzx.zeta.core.PermissionReply.Allow)
+            awaitLatchWithIdle(fastBDone, "跨会话写通道被 A 的慢 send 阻塞")
+            assertTrue("紧急 interrupt 被 A 的慢 send 阻塞", urgentDone.await(3, TimeUnit.SECONDS))
+            assertTrue("B 会话 chat.send 应已送达", otherSendDone.await(3, TimeUnit.SECONDS))
 
-            val concurrentDeadline = System.currentTimeMillis() + 3_000L
-            while (
-                (fastBDone.count > 0 || !urgentDone.isFile) &&
-                    System.currentTimeMillis() < concurrentDeadline
-            ) {
-                org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                Thread.sleep(10)
-            }
-            assertTrue("跨会话写通道被 A 的慢 send 阻塞", fastBDone.count == 0L)
-            assertTrue("紧急 interrupt 被 A 的慢 send 阻塞", urgentDone.isFile)
-            assertTrue("B 会话 chat.send 应已送达", otherSendDone.isFile)
+            sendGate.countDown()
+            awaitLatchWithIdle(slowDone, "放行后慢 send 应完成")
 
-            // 放行慢 send 并验证 fork 失败不切 current、成功才切
-            sendGate.writeText("go")
-            val releaseDeadline = System.currentTimeMillis() + 3_000L
-            while (slowDone.count > 0 && System.currentTimeMillis() < releaseDeadline) {
-                org.robolectric.shadows.ShadowLooper.idleMainLooper()
-                Thread.sleep(10)
-            }
-            assertTrue("放行后慢 send 应完成", slowDone.count == 0L)
-
-            val failChild =
-                Conversation(
-                    hub = gHub,
-                    cwd = "/workspace",
-                    sessionId = null,
-                    title = "",
-                    backend = "local",
-                    harness = Harnesses.CLAUDE,
-                )
-            var forkErr: String? = null
-            var forkedCount = 0
-            gBridge.fork(
-                source = convA,
-                child = failChild,
-                last = "fail-turn",
-                onForked = { forkedCount++ },
-                onFailed = { forkErr = it },
-            )
-            gBridge.flush()
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
-            assertEquals(0, forkedCount)
-            assertTrue("fork 失败应回传错误：$forkErr", forkErr?.contains("fork rejected") == true)
-            assertNull("fork 失败不应登记 child", gBridge.convIdOf(failChild))
-            assertSame("fork 失败不应切走 current", convA, gHub.current)
-
-            val okChild =
-                Conversation(
-                    hub = gHub,
-                    cwd = "/workspace",
-                    sessionId = null,
-                    title = "",
-                    backend = "local",
-                    harness = Harnesses.CLAUDE,
-                )
-            gBridge.fork(
-                source = convA,
-                child = okChild,
-                last = "ok-turn",
-                onForked = { forkedCount++ },
-                onFailed = { forkErr = "unexpected: $it" },
-            )
-            gBridge.flush()
-            org.robolectric.shadows.ShadowLooper.idleMainLooper()
-            assertEquals(1, forkedCount)
-            assertEquals("c-fork-1", gBridge.convIdOf(okChild))
+            verifyForkFailureAndSuccess(gConvs, gBridge, convA)
         } finally {
+            sendGate.countDown()
             runCatching { gBridge.close() }
-            runCatching { gClient.shutdown() }
-            runCatching { gHub.shutdownHub() }
+            runCatching { gatedTransport.shutdown() }
         }
+    }
+
+    private fun verifyForkFailureAndSuccess(
+        store: ConversationStore,
+        targetBridge: HubBridge,
+        convA: Conversation,
+    ) {
+        val failChild =
+            Conversation(
+                store = store,
+                cwd = "/workspace",
+                sessionId = null,
+                title = "",
+                backend = "local",
+                harness = Harnesses.CLAUDE,
+            )
+        var forkErr: String? = null
+        var forkedCount = 0
+        targetBridge.conversations.fork(
+            source = convA,
+            child = failChild,
+            last = "fail-turn",
+            onForked = { forkedCount++ },
+            onFailed = { forkErr = it },
+        )
+        targetBridge.flush()
+        ShadowLooper.idleMainLooper()
+        assertEquals(0, forkedCount)
+        assertTrue("fork 失败应回传错误：$forkErr", forkErr?.contains("fork rejected") == true)
+        assertNull("fork 失败不应登记 child", targetBridge.convIdOf(failChild))
+        assertSame("fork 失败不应切走 current", convA, store.current)
+
+        val okChild =
+            Conversation(
+                store = store,
+                cwd = "/workspace",
+                sessionId = null,
+                title = "",
+                backend = "local",
+                harness = Harnesses.CLAUDE,
+            )
+        targetBridge.conversations.fork(
+            source = convA,
+            child = okChild,
+            last = "ok-turn",
+            onForked = { forkedCount++ },
+            onFailed = { forkErr = "unexpected: $it" },
+        )
+        targetBridge.flush()
+        ShadowLooper.idleMainLooper()
+        assertEquals(1, forkedCount)
+        assertEquals("c-fork-1", targetBridge.convIdOf(okChild))
+    }
+
+    private fun awaitLatchWithIdle(latch: CountDownLatch, message: String) {
+        val deadline = System.currentTimeMillis() + 3_000L
+        while (latch.count > 0 && System.currentTimeMillis() < deadline) {
+            ShadowLooper.idleMainLooper()
+            Thread.sleep(10)
+        }
+        assertTrue(message, latch.count == 0L)
     }
 
     @Test
     fun foregroundOpsIncludeExplicitConvIdAndEndCurrentOrdersBeforeOpen() {
-        val convA = hub.current
-        bridge.openSession(convA, "local", "s-a", null, "/workspace", "A", Harnesses.CLAUDE)
+        val convA = conversations.current
+        bridge.conversations.openSession(
+            convA,
+            "local",
+            "s-a",
+            null,
+            "/workspace",
+            "A",
+            Harnesses.CLAUDE,
+        )
         bridge.flush()
         val convAId = bridge.convIdOf(convA)
         assertEquals("c-fg-1", convAId)
 
-        bridge.send(convA, "hello", emptyList(), emptyList(), {}) {}
-        bridge.interrupt(convA)
-        bridge.answer(convA, "req-1", com.dzshzx.zeta.core.PermissionReply.Allow)
-        bridge.steer(convA)
+        bridge.conversations.send(convA, "hello", emptyList(), emptyList(), {}) {}
+        bridge.conversations.interrupt(convA)
+        bridge.conversations.answer(convA, "req-1", PermissionReply.Allow)
+        bridge.conversations.steer(convA)
         bridge.flush()
 
         val calls = recordedCalls()
@@ -447,8 +498,16 @@ class HubConversationBridgeForegroundGuardTest {
         }
 
         // endCurrent 与随后的 openSession 必须同走控制通道单线有序，不得并发乱序误杀新对话。
-        bridge.endCurrent()
-        bridge.openSession(hub.current, "local", "s-b", null, "/workspace", "B", Harnesses.CLAUDE)
+        bridge.conversations.endCurrent()
+        bridge.conversations.openSession(
+            conversations.current,
+            "local",
+            "s-b",
+            null,
+            "/workspace",
+            "B",
+            Harnesses.CLAUDE,
+        )
         bridge.flush()
 
         val afterEnd = recordedCalls().dropWhile { it.call != "chat.end" }
@@ -461,53 +520,13 @@ class HubConversationBridgeForegroundGuardTest {
 
     private data class RecordedCall(val call: String, val convId: String?)
 
-    private fun recordedCalls(): List<RecordedCall> {
-        if (!rpcLog.isFile) return emptyList()
-        return rpcLog.readLines().mapNotNull { line ->
-            if (line.isBlank()) return@mapNotNull null
-            val obj = ZetaHubProtocol.parseObject(line)
-            val method = (obj["method"] as? JsonPrimitive)?.content
-            if (method != "call") return@mapNotNull null
-            val call = (obj["call"] as? JsonPrimitive)?.content ?: return@mapNotNull null
-            val params = obj["params"] as? JsonObject
-            val convId = (params?.get("conv_id") as? JsonPrimitive)?.content
-            RecordedCall(call = call, convId = convId)
+    private fun recordedCalls(): List<RecordedCall> =
+        transport.recordedCalls.map { rec ->
+            val convId = (rec.params["conv_id"] as? JsonPrimitive)?.content
+            RecordedCall(call = rec.method, convId = convId)
         }
-    }
 
     private fun recordedCallNames(): List<String> = recordedCalls().map { it.call }
-
-    private fun writeFakeHubScript(script: File, logFile: File): File {
-        script.writeText(
-            """
-            #!/bin/sh
-            echo '{"type":"hello","protocol":1,"pid":'$$'}'
-            fg=0
-            bg=0
-            while IFS= read -r line; do
-              printf '%s\n' "${'$'}line" >> "${logFile.path}"
-              id=$(printf '%s' "${'$'}line" | sed -n 's/.*"id":\([0-9][0-9]*\).*/\1/p')
-              case "${'$'}line" in
-                *'"method":"init"'*)
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                *'"call":"state.delta"'*)
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"base_seq":0,"full":true,"cursor":"c1","state":{"seq":1,"devices":[],"listed":"","backend":"local","sessions":[],"problem":"","foreground_conv_id":"","conversations":[],"side":{"sort":"replied","searching":false,"search":"","background":[],"alerts":[],"failed":""}}}}' ;;
-                *'"call":"open"'*|*'"call":"new"'*|*'"call":"fork"'*)
-                  fg=$((fg + 1))
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-fg-'${'$'}fg'"}}' ;;
-                *'"call":"bg.open_and_send"'*)
-                  bg=$((bg + 1))
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"conv_id":"c-bg-'${'$'}bg'","backend":"local","cwd":"/workspace","session":"","harness":"claude"}}' ;;
-                *)
-                  echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
-              esac
-            done
-            """
-                .trimIndent() + "\n",
-        )
-        script.setExecutable(true)
-        return script
-    }
 
     private companion object {
         val FOREGROUND_OPEN_CALLS = setOf("open", "new", "fork")

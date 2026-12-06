@@ -3,7 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
+import android.provider.Settings as AndroidSettings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,7 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionCheck
 import com.dzshzx.zeta.core.PermissionDetail
@@ -23,6 +24,7 @@ import com.dzshzx.zeta.core.PermissionHealthCore
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.PermissionSnapshot
 import com.dzshzx.zeta.core.PermissionStatus
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,34 +46,43 @@ internal data class PermissionItem(
 
 /** 权限检查与修复的界面适配层：核心检查与 `RootExec` 修复在 [PermissionHealthCore]，这里负责文案映射与系统设置页跳转。 */
 internal object PermissionHealth {
-    fun items(snapshot: PermissionSnapshot?, hub: ConversationHub): List<PermissionItem> =
-        PermissionHealthCore.evaluate(snapshot, PermissionHealthCore.input(hub)).map(::toItem)
+    fun items(
+        snapshot: PermissionSnapshot?,
+        settings: Settings,
+        deviceSettings: DeviceSettingsStore,
+        environment: EnvController,
+    ): List<PermissionItem> =
+        PermissionHealthCore.evaluate(
+                snapshot,
+                PermissionHealthCore.input(settings, deviceSettings, environment),
+            )
+            .map(::toItem)
 
     /** 修不了时去的系统设置页。 */
     fun settingsIntent(context: Context, id: PermissionId): Intent? {
         val pkg = context.packageName
         val details =
             Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                AndroidSettings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 Uri.fromParts("package", pkg, null),
             )
         return when (id) {
-            PermissionId.Accessibility -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+            PermissionId.Accessibility -> Intent(AndroidSettings.ACTION_ACCESSIBILITY_SETTINGS)
             PermissionId.Battery -> details
             PermissionId.BackgroundStart ->
                 Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", pkg)
             PermissionId.Notifications ->
-                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, pkg)
+                Intent(AndroidSettings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(AndroidSettings.EXTRA_APP_PACKAGE, pkg)
             PermissionId.NotificationHistory -> Intent("android.settings.NOTIFICATION_HISTORY")
             PermissionId.ExactAlarm ->
                 Intent(
-                    Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                    AndroidSettings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                     Uri.fromParts("package", pkg, null),
                 )
             PermissionId.AutoStart -> details
             PermissionId.NotificationListener ->
-                Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                Intent(AndroidSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             PermissionId.Microphone -> details
             PermissionId.Health ->
                 Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS")

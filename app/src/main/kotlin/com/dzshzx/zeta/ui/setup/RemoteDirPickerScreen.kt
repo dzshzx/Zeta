@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.hub.RemoteDirConfirmOutcome
 import com.dzshzx.zeta.core.hub.RemoteDirEntry
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
@@ -46,6 +46,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
 import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
@@ -254,7 +255,6 @@ private data class PickerGoRequest(
  */
 @Composable
 internal fun RemoteDirPickerScreen(
-    hub: ConversationHub,
     backend: String,
     mode: RemoteDirPickerMode,
     initialPath: String,
@@ -263,19 +263,20 @@ internal fun RemoteDirPickerScreen(
     openKey: Int = 0,
     active: Boolean = true,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
-    val deviceName = hub.backendName(backend)
+    val deviceName = deviceSettings.backendName(backend)
     val state = remember(backend, mode, openKey) { DirPickerAdapter(mode, initialPath) }
     val listState = rememberLazyListState()
     var askSave by remember(state) { mutableStateOf<AskSavePrompt?>(null) }
 
-    val closeSession: () -> Unit = { state.dismiss()?.let(hub::closeDirPicker) }
+    val closeSession: () -> Unit = { state.dismiss()?.let(deviceSettings::closeDirPicker) }
     val go: (PickerGoRequest) -> Unit = { req ->
         val id = state.beginGo()
         if (id != null) {
             focusManager.clearFocus()
-            launchDirGo(scope, hub, state, listState, id, req)
+            launchDirGo(scope, deviceSettings, state, listState, id, req)
         }
     }
     val reload: () -> Unit = {
@@ -288,7 +289,7 @@ internal fun RemoteDirPickerScreen(
             focusManager.clearFocus()
             launchDirConfirm(
                 scope = scope,
-                hub = hub,
+                deviceSettings = deviceSettings,
                 backend = backend,
                 state = state,
                 pickerId = pair.first,
@@ -315,17 +316,20 @@ internal fun RemoteDirPickerScreen(
     DisposableEffect(state) { onDispose { closeSession() } }
 
     LaunchedEffect(state) {
-        val opened = withContext(Dispatchers.IO) { hub.openDirPicker(backend, mode, initialPath) }
+        val opened =
+            withContext(Dispatchers.IO) { deviceSettings.openDirPicker(backend, mode, initialPath) }
         val snap = opened.getOrElse {
             state.applyTransportFailure(it)
             return@LaunchedEffect
         }
         if (!state.applySnapshot(snap)) {
-            hub.closeDirPicker(snap.pickerId)
+            deviceSettings.closeDirPicker(snap.pickerId)
             return@LaunchedEffect
         }
         val listed =
-            withContext(Dispatchers.IO) { hub.goDirPicker(snap.pickerId, action = "reload") }
+            withContext(Dispatchers.IO) {
+                deviceSettings.goDirPicker(snap.pickerId, action = "reload")
+            }
         listed.fold(state::applySnapshot, state::applyTransportFailure)
     }
 
@@ -360,7 +364,6 @@ internal fun RemoteDirPickerScreen(
                 onRetry = reload,
             )
             UncheckedCwdDialog(
-                hub = hub,
                 backend = backend,
                 deviceName = deviceName,
                 askSave = askSave,
@@ -377,7 +380,7 @@ internal fun RemoteDirPickerScreen(
 
 private fun launchDirGo(
     scope: CoroutineScope,
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
     state: DirPickerAdapter,
     listState: LazyListState,
     pickerId: String,
@@ -387,7 +390,7 @@ private fun launchDirGo(
         listState.scrollToItem(0)
         val result =
             withContext(Dispatchers.IO) {
-                hub.goDirPicker(
+                deviceSettings.goDirPicker(
                     pickerId = pickerId,
                     action = req.action,
                     path = req.path,
@@ -401,7 +404,7 @@ private fun launchDirGo(
 
 private fun launchDirConfirm(
     scope: CoroutineScope,
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
     backend: String,
     state: DirPickerAdapter,
     pickerId: String,
@@ -410,7 +413,8 @@ private fun launchDirConfirm(
     onAskSave: (AskSavePrompt) -> Unit,
 ) {
     scope.launch {
-        val result = withContext(Dispatchers.IO) { hub.confirmDirPicker(pickerId, rawInput) }
+        val result =
+            withContext(Dispatchers.IO) { deviceSettings.confirmDirPicker(pickerId, rawInput) }
         val snap = result.getOrElse { err ->
             val fallback = state.confirmTransportError(err) ?: return@launch
             if (state.mode == RemoteDirPickerMode.DefaultCwd) {
@@ -424,7 +428,7 @@ private fun launchDirConfirm(
         when (snap.confirmOutcome) {
             RemoteDirConfirmOutcome.Accept -> {
                 if (state.mode == RemoteDirPickerMode.DefaultCwd) {
-                    hub.applyDefaultCwdLocally(backend, snap.confirmPath)
+                    deviceSettings.applyDefaultCwdLocally(backend, snap.confirmPath)
                 }
                 onSelected(snap.confirmPath)
             }
@@ -495,13 +499,13 @@ private fun PickerScaffoldBody(
 
 @Composable
 private fun UncheckedCwdDialog(
-    hub: ConversationHub,
     backend: String,
     deviceName: String,
     askSave: AskSavePrompt?,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
     val last = rememberRetained(askSave)
     ConfirmDialog(
         show = askSave != null,
@@ -510,7 +514,7 @@ private fun UncheckedCwdDialog(
         confirmText = Strings.setupClaudeSaveAnyway(),
         onConfirm = {
             askSave?.let { pending ->
-                hub.setDefaultCwd(backend, pending.path)
+                deviceSettings.setDefaultCwd(backend, pending.path)
                 onSaved(pending.path)
             }
         },

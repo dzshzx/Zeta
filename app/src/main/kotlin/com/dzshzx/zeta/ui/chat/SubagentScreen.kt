@@ -19,7 +19,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskState
@@ -30,6 +29,8 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -61,13 +62,14 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
  */
 @Composable
 fun SubagentScreen(
-    hub: ConversationHub,
     conversationKey: String,
     toolUseId: String,
     onBack: () -> Unit,
     onOpenConversation: ((String) -> Unit)? = null,
 ) {
-    val conversation = hub.liveConversations.firstOrNull { it.key == conversationKey }
+    val conversations = LocalConversations.current
+    val deviceSettings = LocalDeviceSettings.current
+    val conversation = conversations.liveConversations.firstOrNull { it.key == conversationKey }
     if (conversation == null) {
         MiuixPage(title = Strings.chatSubagent(), onBack = onBack) {
             item(key = "gone") {
@@ -89,9 +91,9 @@ fun SubagentScreen(
         }
     // 模型按设备的模型清单说显示名（和设置页一样），清单还没读到时先显示原始 ID
     LaunchedEffect(conversation.backend, conversation.harness) {
-        hub.ensureModelChoices(conversation.backend, conversation.harness)
+        deviceSettings.ensureModelChoices(conversation.backend, conversation.harness)
     }
-    val models = hub.modelChoices(conversation.backend, conversation.harness)
+    val models = deviceSettings.modelChoices(conversation.backend, conversation.harness)
     CompositionLocalProvider(
         LocalBackend provides conversation.backend,
         LocalImageContext provides
@@ -123,7 +125,7 @@ fun SubagentScreen(
     }
     // 它自己又派的子代理：记录在同一个会话的目录里，照样看
     SlideInPage(nested, onBack = { nested = null }) {
-        SubagentScreen(hub, conversationKey, it, onBack = { nested = null }, onOpenConversation)
+        SubagentScreen(conversationKey, it, onBack = { nested = null }, onOpenConversation)
     }
 }
 

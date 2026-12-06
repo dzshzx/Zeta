@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -30,44 +31,46 @@ class ChatShots : ShotTest() {
     /** 一轮完整的对话：用户消息、展开的工具步骤（含改文件的红绿对比）、回答。 */
     @Test
     fun conversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改 README 的构建命令", oneTurn)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改 README 的构建命令", oneTurn)
         shoot("chat", prepare = { onNodeWithText(Strings.chatStepsDone(4)).performClick() }) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 顶栏的“更多”菜单：新对话、结束对话、在对话中查找、设置。 */
     @Test
     fun moreMenu() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改 README 的构建命令", oneTurn)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改 README 的构建命令", oneTurn)
         shoot(
             "chat-more-menu",
             prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 结束还在进行的对话：确认框说会停掉在做的事。 */
     @Test
     fun endRunningConversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改 README 的构建命令", oneTurn)
-        hub.current.core { it.copy(busy = true) }
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改 README 的构建命令", oneTurn)
+        runtime.conversations.current.core { it.copy(busy = true) }
         shoot(
             "chat-end-confirm",
             prepare = {
@@ -75,21 +78,22 @@ class ChatShots : ShotTest() {
                 tap(Strings.chatEndChat())
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 结束闲着的对话也先确认（同侧栏），说明只说停掉背后的进程。 */
     @Test
     fun endIdleConversation() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改 README 的构建命令", oneTurn)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改 README 的构建命令", oneTurn)
         shoot(
             "chat-end-confirm-idle",
             prepare = {
@@ -98,21 +102,22 @@ class ChatShots : ShotTest() {
                 onNodeWithText(Strings.chatEndSummaryIdle()).assertExists()
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 正在朗读这段回答：回答下方的朗读键换成主题色的停止键。 */
     @Test
     fun readingAloud() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改 README 的构建命令", oneTurn)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改 README 的构建命令", oneTurn)
         @Suppress("UNCHECKED_CAST")
         val state =
             ReadAloud::class
@@ -123,13 +128,14 @@ class ChatShots : ShotTest() {
         state.value = ReadAloud.State(id = "a1")
         try {
             shoot("chat-reading-aloud") {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
+                ProvideAppModules(runtime) {
+                    ChatScreen(
+                        onOpenPane = {},
+                        onOpenSettings = {},
+                        onOpenInstall = {},
+                        onOpenLogin = {},
+                    )
+                }
             }
         } finally {
             state.value = ReadAloud.State()
@@ -139,59 +145,62 @@ class ChatShots : ShotTest() {
     /** 另一个会话发来的消息（会话互通）：靠右的细边框卡片，标题是「来自对话 名字」；短的直接全露，长的收着露前几行、标题行带展开箭头。 */
     @Test
     fun peerMessages() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("会话互通", peerTurns)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("会话互通", peerTurns)
         shoot("chat-peer") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 点长会话消息的标题行：展开全文，箭头朝下。 */
     @Test
     fun peerMessageOpened() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("会话互通", peerTurns)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("会话互通", peerTurns)
         shoot(
             "chat-peer-open",
             prepare = { onNodeWithText(Strings.chatFromSession("dotfiles-3c")).performClick() },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 用户消息里写了 Markdown：气泡照输入框的样子着色（标记符号调淡，加粗、行内代码、列表记号各有样式），显示的还是原文。 */
     @Test
     fun userMarkdown() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改构建命令", markdownTurns)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改构建命令", markdownTurns)
         shoot("chat-user-markdown") {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 查找命中带 Markdown 的用户消息：命中处的底色叠在着色上面，两样都看得见。 */
     @Test
     fun userMarkdownFind() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("改构建命令", markdownTurns)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("改构建命令", markdownTurns)
         shoot(
             "chat-user-markdown-find",
             prepare = {
@@ -202,13 +211,14 @@ class ChatShots : ShotTest() {
                 onNode(hasSetTextAction()).performTextInput("gradle")
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 

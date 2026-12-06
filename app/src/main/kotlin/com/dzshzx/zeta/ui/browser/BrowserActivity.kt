@@ -63,7 +63,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
@@ -110,10 +110,10 @@ class BrowserActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val hub = ConversationHub.get(application)
+        val deviceSettings = ZetaRuntime.get(application).deviceSettings
         setContent {
-            SystemBarsFollowTheme(hub.darkTheme)
-            ZetaTheme(darkTheme = hub.darkTheme) { BrowserScreen(onExit = ::finish) }
+            SystemBarsFollowTheme(deviceSettings.darkTheme)
+            ZetaTheme(darkTheme = deviceSettings.darkTheme) { BrowserScreen(onExit = ::finish) }
         }
     }
 

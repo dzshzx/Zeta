@@ -90,9 +90,10 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ComposerDraft
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.CwdProblem
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.EarlierState
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.HandoffCard
 import com.dzshzx.zeta.core.Harnesses
@@ -107,7 +108,12 @@ import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.LocalAccounts
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalDrafts
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -178,7 +184,6 @@ fun endConfirmSummary(external: Boolean, handoff: HandoffCard?, busy: Boolean): 
  */
 @Composable
 fun ChatScreen(
-    hub: ConversationHub,
     /** 打开侧栏（历史对话）；侧栏一直开着时是 null，顶栏不放这个钮。 */
     onOpenPane: (() -> Unit)?,
     onOpenSettings: () -> Unit,
@@ -198,13 +203,16 @@ fun ChatScreen(
     paneOpen: Boolean = false,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)? = null,
 ) {
-    val conversation = hub.current
+    val conversations = LocalConversations.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val conversation = conversations.current
     val colors = MiuixTheme.colorScheme
     val find = remember(conversation) { ChatFindState() }
     val listState = remember(conversation) { LazyListState() }
     // 对话能不能显示：要靠 Debian 的主机等它就绪，直连的远程主机不用
-    val usable = hub.usable(conversation.backend)
-    SyncChatEntry(hub = hub, conversation = conversation, usable = usable)
+    val usable = deviceSettings.usable(conversation.backend)
+    SyncChatEntry(deviceSettings = deviceSettings, conversation = conversation, usable = usable)
     val pageBackdrop = rememberPageBackdrop()
     // MCP 服务器面板：只在 Claude Code 对话里有，换对话时连状态一起换
     var viewingMcp by remember(conversation) { mutableStateOf(false) }
@@ -241,7 +249,7 @@ fun ChatScreen(
                         backdrop = pageBackdrop,
                         listState = listState.takeIf { usable },
                         onOpenPane = onOpenPane,
-                        onNewChat = hub::startNew,
+                        onNewChat = conversations::startNew,
                         onEnd = {
                                 endSummary =
                                     endConfirmSummary(
@@ -251,7 +259,7 @@ fun ChatScreen(
                                     )
                             }
                                 .takeIf {
-                                    canEnd(hub, conversation)
+                                    canEnd(platform.environment, conversation)
                                 },
                         onOpenSettings = onOpenSettings,
                         onFind = find::open.takeIf { usable && conversation.hasItems },
@@ -263,14 +271,13 @@ fun ChatScreen(
                         onArtifacts = { onOpenArtifacts(conversation.key) },
                         onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
                     ) {
-                        ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
+                        ChatTopBarTitle(conversation = conversation, usable = usable)
                     }
                 },
             ) { padding ->
                 PageBlurHost(pageBackdrop) {
                     Box(Modifier.fillMaxSize()) {
                         ChatMainContent(
-                            hub = hub,
                             conversation = conversation,
                             usable = usable,
                             padding = padding,
@@ -303,7 +310,6 @@ fun ChatScreen(
                             pageBackdrop = pageBackdrop,
                         )
                         ChatScreenSheets(
-                            hub = hub,
                             conversation = conversation,
                             paneOpen = paneOpen,
                             promptMinimize = promptMinimize,
@@ -322,13 +328,12 @@ fun ChatScreen(
                 }
             }
             ChatRemoteDirPickerOverlay(
-                hub = hub,
                 conversation = conversation,
                 visible = pickingRemoteCwd,
                 openKey = remoteCwdOpenKey,
                 onDismiss = { pickingRemoteCwd = false },
             )
-            ChatReloginOverlay(hub, conversation, relogging, onDismiss = { relogging = false })
+            ChatReloginOverlay(conversation, relogging, onDismiss = { relogging = false })
         }
     }
 }
@@ -336,7 +341,6 @@ fun ChatScreen(
 /** 聊天页主区域：可用时渲染对话正文与底栏，否则渲染录进页面背景的断连或环境不可用提示。 */
 @Composable
 private fun ChatMainContent(
-    hub: ConversationHub,
     conversation: Conversation,
     usable: Boolean,
     padding: PaddingValues,
@@ -366,21 +370,19 @@ private fun ChatMainContent(
                 LocalBackend provides conversation.backend,
                 LocalImageContext provides
                     remember(conversation) { ImageLoadContext(conversation) },
-                LocalHub provides hub,
             ) {
                 ConversationBody(
-                    hub,
-                    conversation,
-                    padding,
-                    listState,
-                    onOpenLogin,
-                    find,
-                    paneOpen,
-                    overlayOpen,
-                    onOpenTasks,
-                    onOpenSwarm,
-                    onOpenSubagent,
-                    onOpenClaudeConfig,
+                    conversation = conversation,
+                    padding = padding,
+                    listState = listState,
+                    onOpenLogin = onOpenLogin,
+                    find = find,
+                    paneOpen = paneOpen,
+                    overlayOpen = overlayOpen,
+                    onOpenTasks = onOpenTasks,
+                    onOpenSwarm = onOpenSwarm,
+                    onOpenSubagent = onOpenSubagent,
+                    onOpenClaudeConfig = onOpenClaudeConfig,
                     onRelogin = onRelogin,
                     onPickRemoteCwd = onPickRemoteCwd,
                     promptMinimize = promptMinimize,
@@ -391,11 +393,12 @@ private fun ChatMainContent(
         }
         return
     }
+    val deviceSettings = LocalDeviceSettings.current
     Box(Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(baseSurfaceColor())) {
-        if (hub.remoteHost(conversation.backend)?.connected == false) {
-            DisconnectedMessage(hub, conversation.backend, padding)
+        if (deviceSettings.remoteHost(conversation.backend)?.connected == false) {
+            DisconnectedMessage(conversation.backend, padding)
         } else {
-            PhoneUnavailable(hub, padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
+            PhoneUnavailable(padding, onOpenInstall, onOpenRemoteHosts, onOpenSettings)
         }
     }
 }
@@ -403,18 +406,17 @@ private fun ChatMainContent(
 /** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
 @Composable
 private fun ChatReloginOverlay(
-    hub: ConversationHub,
     conversation: Conversation,
     visible: Boolean,
     onDismiss: () -> Unit,
 ) {
+    val accounts = LocalAccounts.current
     val leave = {
-        hub.accounts(conversation.backend, conversation.harness).login.cancel()
+        accounts.accounts(conversation.backend, conversation.harness).login.cancel()
         onDismiss()
     }
     SlideInPage(visible, onBack = leave) {
         LoginScreen(
-            hub = hub,
             backend = conversation.backend,
             harness = conversation.harness,
             onBack = onDismiss,
@@ -424,15 +426,14 @@ private fun ChatReloginOverlay(
 
 @Composable
 private fun ChatRemoteDirPickerOverlay(
-    hub: ConversationHub,
     conversation: Conversation,
     visible: Boolean,
     openKey: Int,
     onDismiss: () -> Unit,
 ) {
+    val conversations = LocalConversations.current
     SlideInPage(visible, onBack = onDismiss) {
         RemoteDirPickerScreen(
-            hub = hub,
             backend = conversation.backend,
             mode = RemoteDirPickerMode.NewChat,
             initialPath = conversation.cwd,
@@ -440,7 +441,7 @@ private fun ChatRemoteDirPickerOverlay(
             active = visible,
             onSelected = { picked ->
                 onDismiss()
-                hub.startNew(picked)
+                conversations.startNew(picked)
             },
             onBack = onDismiss,
         )
@@ -448,8 +449,8 @@ private fun ChatRemoteDirPickerOverlay(
 }
 
 /** 有可结束的对话：环境就绪，且不是空的新对话。 */
-private fun canEnd(hub: ConversationHub, conversation: Conversation): Boolean =
-    hub.environment.ready && (conversation.sessionId != null || conversation.hasItems)
+private fun canEnd(environment: EnvController, conversation: Conversation): Boolean =
+    environment.ready && (conversation.sessionId != null || conversation.hasItems)
 
 /** 新对话发第一条消息前可改启动项。 */
 private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =
@@ -457,11 +458,11 @@ private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean 
 
 /** 顶栏中间内容：空新对话放最高层的主机切换胶囊，有内容或不可用时显示标题/模型。 */
 @Composable
-private fun ChatTopBarTitle(hub: ConversationHub, conversation: Conversation, usable: Boolean) {
+private fun ChatTopBarTitle(conversation: Conversation, usable: Boolean) {
     if (usable && !conversation.hasItems && !conversation.loadingHistory) {
-        HostSwitcher(hub)
+        HostSwitcher()
     } else {
-        ChatHeader(hub = hub, conversation = conversation)
+        ChatHeader(conversation = conversation)
     }
 }
 
@@ -526,17 +527,18 @@ private fun ChatTopBar(
     )
 }
 
-/** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
+/** 当前对话所在的远程主机「连接」关着（[DeviceSettingsStore.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
 @Composable
-private fun DisconnectedMessage(hub: ConversationHub, backend: String, padding: PaddingValues) {
+private fun DisconnectedMessage(backend: String, padding: PaddingValues) {
+    val deviceSettings = LocalDeviceSettings.current
     PageMessage(
         modifier = Modifier.padding(padding),
-        title = Strings.chatDisconnectedTitle(hub.backendName(backend)),
+        title = Strings.chatDisconnectedTitle(deviceSettings.backendName(backend)),
         message = Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
     ) {
         ButtonBar(
             ButtonBarAction(Strings.chatConnect(), role = ButtonRole.Primary) {
-                hub.setConnected(backend, true)
+                deviceSettings.setConnected(backend, true)
             },
         )
     }
@@ -544,7 +546,6 @@ private fun DisconnectedMessage(hub: ConversationHub, backend: String, padding: 
 
 @Composable
 private fun ConversationBody(
-    hub: ConversationHub,
     conversation: Conversation,
     padding: PaddingValues,
     listState: LazyListState,
@@ -562,6 +563,11 @@ private fun ConversationBody(
     backToBottom: BackToBottomOverlayState,
     pageBackdrop: PageLayerBackdrop?,
 ) {
+    val conversations = LocalConversations.current
+    val deviceSettings = LocalDeviceSettings.current
+    val drafts = LocalDrafts.current
+    val platform = LocalPlatform.current
+    val bridge = LocalHubBridge.current
     // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
     val items = whileStarted { conversation.items }
     // 下面记住的这个对话的状态（草稿、消息操作、Markdown 缓存、引用路径等）不另以 conversation 做键：
@@ -569,8 +575,8 @@ private fun ConversationBody(
     // 每一组步骤拿到的是同一个函数，列表里的步骤组不因上层重组而跟着重组
     val latestOpenSubagent by rememberUpdatedState(onOpenSubagent)
     val openSubagent = remember { { id: String -> latestOpenSubagent(conversation.key, id) } }
-    // 输入栏的内容（文字、图片、附带的路径）是这个对话的草稿，由 hub 按对话保管：切走再回来、Zeta 重开后都还在
-    val draft = remember { hub.drafts.of(conversation) }
+    // 输入栏的内容（文字、图片、附带的路径）是这个对话的草稿，由 ComposerDrafts 按对话保管：切走再回来、Zeta 重开后都还在
+    val draft = remember { drafts.of(conversation) }
     val input = draft.input
     val uploads = draft.uploads
     val markdownCache = remember { StreamingMarkdownStateCache() }
@@ -580,16 +586,26 @@ private fun ConversationBody(
     // 选的、分享来的文件复制进对话所在的主机，让 Claude 用工具去读；图片另带一张缩小的随消息给模型先看。截屏只当图片附件。
     // 读图片、复制文件在草稿那边跑，切到别的对话也会做完，落进这份草稿
     val sink = remember {
-        IntakeSink(hub, hub.drafts.scope, draft, MaxAttachments, conversation.backend)
+        IntakeSink(
+            deviceSettings = deviceSettings,
+            platform = platform,
+            bridge = bridge,
+            scope = drafts.scope,
+            draft = draft,
+            maxImages = MaxAttachments,
+            backend = conversation.backend,
+        )
     }
     // 编辑、重新生成、删除一轮、分支
-    val actions = remember { MessageActions(hub, conversation, draft, scope) }
+    val actions = remember {
+        MessageActions(conversations, bridge, platform, conversation, draft, scope)
+    }
     val pickers = rememberAttachmentPickers(sink::addFiles)
     // 从外面送进来、定了放进这个对话的东西（分享、用 Zeta 打开、截屏）
-    val incoming = hub.incoming
+    val incoming = conversations.incoming
     LaunchedEffect(incoming) {
         if (incoming == null) return@LaunchedEffect
-        hub.incoming = null
+        conversations.incoming = null
         sink.accept(incoming)
     }
     // 撤回的排队消息（点了它，或按了停止）：放回输入框，接在已有草稿前面
@@ -597,7 +613,7 @@ private fun ConversationBody(
         conversation.takeRecalled()?.let(sink::putBack)
     }
     DiscardFinishedMarkdownStates(markdownCache, items)
-    SaveDraft(hub.drafts, draft, actions)
+    SaveDraft(drafts, draft, actions)
     val prompts = rememberPromptsUi(input)
     // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组
     val turnList = remember(items) { userTurns(items) }
@@ -706,21 +722,19 @@ private fun ConversationBody(
                     bottomPx = bottomBarHeightPx,
                 )
             EmptyState(
-                hub = hub,
                 conversation = conversation,
                 cwd = conversation.cwd,
                 // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                 needsLogin =
                     conversation.backend == Backends.LOCAL &&
-                        hub.environment.loggedOut(conversation.harness),
+                        platform.environment.loggedOut(conversation.harness),
                 onLogin = onOpenLogin,
-                onChangeCwd = { hub.startNew(it) },
+                onChangeCwd = { conversations.startNew(it) },
                 onPickRemoteCwd = onPickRemoteCwd,
                 contentPadding = emptyPadding,
             )
         }
         ConversationBottomOverlay(
-            hub = hub,
             conversation = conversation,
             items = items,
             draft = draft,
@@ -745,13 +759,12 @@ private fun ConversationBody(
     MessageActionDialogs(actions)
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
-    AttachPathDialogs(pathAttach, hub, conversation, onAttach = uploads::addPath)
+    AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
 }
 
 /** 叠在 pageBlurSource 外面的底部容器：查找栏、外部会话卡、待回应收起条或输入区；毛玻璃关闭时垫底部渐隐兜底。 */
 @Composable
 private fun BoxScope.ConversationBottomOverlay(
-    hub: ConversationHub,
     conversation: Conversation,
     items: List<ChatItem>,
     draft: ComposerDraft,
@@ -826,7 +839,6 @@ private fun BoxScope.ConversationBottomOverlay(
                     )
                 else ->
                     ConversationInput(
-                        hub = hub,
                         conversation = conversation,
                         items = items,
                         draft = draft,
@@ -968,7 +980,6 @@ private class DynamicBottomPadding(
 /** 聊天页顶层弹层（审批、结束确认、MCP 面板、启动项）：挂在 PageBlurHost 内以复用页面背景。 */
 @Composable
 private fun ChatScreenSheets(
-    hub: ConversationHub,
     conversation: Conversation,
     paneOpen: Boolean,
     promptMinimize: PromptMinimizeState,
@@ -981,6 +992,7 @@ private fun ChatScreenSheets(
     usable: Boolean,
     onDismissLaunch: () -> Unit,
 ) {
+    val conversations = LocalConversations.current
     PromptSheet(
         prompt = conversation.pending.takeUnless { paneOpen },
         onReply = conversation::reply,
@@ -998,13 +1010,12 @@ private fun ChatScreenSheets(
         destructive = true,
         onConfirm = {
             onClearEndSummary()
-            if (hub.current === conversation) hub.endCurrent()
+            if (conversations.current === conversation) conversations.endCurrent()
         },
         onDismissRequest = onClearEndSummary,
     )
     McpSheet(show = viewingMcp, state = mcp, onDismissRequest = onDismissMcp)
     ConversationLaunchDialog(
-        hub = hub,
         conversation = conversation,
         open = editingLaunch,
         available = usable,
@@ -1211,7 +1222,6 @@ private fun ChatRow(item: ChatItem, rows: ChatRows) {
 /** 输入区：后台屏幕、后台任务、待办、编辑和排队几条横条，下面是输入栏，加上用量对话框。 */
 @Composable
 private fun ConversationInput(
-    hub: ConversationHub,
     conversation: Conversation,
     items: List<ChatItem>,
     draft: ComposerDraft,
@@ -1230,6 +1240,8 @@ private fun ConversationInput(
     onRelogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val drafts = LocalDrafts.current
     val input = draft.input
     val attachments = draft.attachments
     val uploads = draft.uploads
@@ -1238,8 +1250,8 @@ private fun ConversationInput(
         var viewingCpu by remember { mutableStateOf(false) }
         // 负载标识只在对话里有了消息以后显示、去问：还没发过消息的新对话不为它连主机
         val hasMessages = items.isNotEmpty()
-        val hostCpu = rememberHostCpu(hub, conversation.backend, active = hasMessages)
-        AgentDisplayRow(hub, conversation, Modifier.padding(bottom = 6.dp))
+        val hostCpu = rememberHostCpu(conversation.backend, active = hasMessages)
+        AgentDisplayRow(conversation, Modifier.padding(bottom = 6.dp))
         BackgroundTaskStrip(
             conversation,
             onOpen = { onOpenTasks(conversation.key) },
@@ -1287,7 +1299,7 @@ private fun ConversationInput(
             onRemoveFile = onRemoveFile,
             onSlashTyped = conversation::prepare,
             onSend = { text ->
-                sendDraft(text, hub, conversation, draft, actions, follow, openConfig)
+                sendDraft(text, drafts, conversation, draft, actions, follow, openConfig)
             },
             onStop = conversation::interrupt,
             harness = conversation.harness,
@@ -1319,7 +1331,7 @@ private fun ConversationInput(
         )
         HostCpuDialog(
             visible = viewingCpu,
-            host = hub.backendName(conversation.backend),
+            host = deviceSettings.backendName(conversation.backend),
             cpu = { hostCpu.value },
             onDismissRequest = { viewingCpu = false },
         )
@@ -1334,8 +1346,7 @@ private fun ConversationInput(
             modelLabel = { conversation.usageModelLabel },
             quota = {
                 QuotaDialogSection(
-                    hub,
-                    conversation.backend,
+                    backend = conversation.backend,
                     visible = viewingUsage,
                     harness = conversation.harness,
                     onRelogin = {
@@ -1351,7 +1362,7 @@ private fun ConversationInput(
 /** 发出输入栏里的内容（正在编辑旧消息时是改写那一轮）；还不能改写时内容留在输入框里。发出去了就清空附件，马上存草稿。 */
 private fun sendDraft(
     text: String,
-    hub: ConversationHub,
+    drafts: ComposerDrafts,
     conversation: Conversation,
     draft: ComposerDraft,
     actions: MessageActions,
@@ -1360,7 +1371,7 @@ private fun sendDraft(
 ) {
     if (openConfig != null) {
         ClaudeConfigCommand.from(text, conversation.harness)?.let {
-            hub.drafts.save(draft)
+            drafts.save(draft)
             openConfig(conversation, it)
             return
         }
@@ -1378,7 +1389,7 @@ private fun sendDraft(
     draft.attachments.clear()
     draft.uploads.clear()
     // 发出去了：存着的那份马上清掉，不等停手存盘
-    hub.drafts.save(draft, cleared = true)
+    drafts.save(draft, cleared = true)
 }
 
 private const val MaxAttachments = 4
@@ -1436,28 +1447,31 @@ fun MutableList<FileUpload>.addPath(path: String) {
  */
 @Composable
 private fun SyncChatEntry(
-    hub: ConversationHub,
+    deviceSettings: DeviceSettingsStore,
     conversation: Conversation,
     usable: Boolean,
 ) {
     // 空白新对话没开成时由这里再开：进聊天页、设备可用状态变了、换了对话时。中枢晚起来时不另等它，
-    // 它的第一份设备快照会换上新的空白对话（ConversationHub.renewBlank），这里跟着换了对话再开一次
-    LaunchedEffect(hub, conversation, usable) { if (usable) conversation.ensureOpened() }
-    LaunchedEffect(hub, conversation.backend, conversation.harness, usable) {
-        if (usable) hub.refreshClaudeDefaults(conversation.backend, conversation.harness)
+    // 它的第一份设备快照会换上新的空白对话（ConversationStore.renewBlank），这里跟着换了对话再开一次
+    LaunchedEffect(conversation, usable) { if (usable) conversation.ensureOpened() }
+    LaunchedEffect(deviceSettings, conversation.backend, conversation.harness, usable) {
+        if (usable) deviceSettings.refreshClaudeDefaults(conversation.backend, conversation.harness)
     }
 }
 
 @Composable
-private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
+private fun ChatHeader(conversation: Conversation) {
     if (conversation.title.isBlank()) {
         AgentModelPill(conversation = conversation, belowAnchor = true)
         return
     }
+    val deviceSettings = LocalDeviceSettings.current
     val colors = MiuixTheme.colorScheme
     val harness = conversation.harness
     val host =
-        hub.backendName(conversation.backend).takeIf { conversation.backend != Backends.LOCAL }
+        deviceSettings.backendName(conversation.backend).takeIf {
+            conversation.backend != Backends.LOCAL
+        }
     val modelName = conversation.shownModelName
     AgentModelMenuBox(conversation = conversation, belowAnchor = true) { openMenu ->
         Column(
@@ -1680,7 +1694,6 @@ private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Lis
 
 @Composable
 private fun EmptyState(
-    hub: ConversationHub,
     conversation: Conversation,
     cwd: String,
     needsLogin: Boolean,
@@ -1770,7 +1783,7 @@ private fun EmptyState(
         }
     }
     CwdEditDialog(
-        hub = hub,
+        backend = conversation.backend,
         show = editingCwd,
         cwd = cwd,
         draft = cwdDraft,
@@ -1785,7 +1798,7 @@ private fun EmptyState(
 
 @Composable
 private fun CwdEditDialog(
-    hub: ConversationHub,
+    backend: String,
     show: Boolean,
     cwd: String,
     draft: String,
@@ -1793,6 +1806,9 @@ private fun CwdEditDialog(
     onDismiss: () -> Unit,
     onChangeCwd: (String) -> Unit,
 ) {
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    val platform = LocalPlatform.current
     val scope = rememberCoroutineScope()
     TextInputDialog(
         show = show,
@@ -1805,13 +1821,15 @@ private fun CwdEditDialog(
         confirmEnabled = draft.trim().startsWith("/"),
         onConfirm = {
             val path = draft.trim()
-            val backend = hub.current.backend
             // 先看那台上进不进得去：进不去就留着对话框让用户改，不然发出消息才知道起不来
             scope.launch {
-                val problem = withContext(Dispatchers.IO) { CwdProblem.check(hub, backend, path) }
+                val problem =
+                    withContext(Dispatchers.IO) {
+                        CwdProblem.check(deviceSettings, bridge, backend, path)
+                    }
                 if (problem == null) {
                     if (path != cwd) onChangeCwd(path) else onDismiss()
-                } else hub.toast(problem, long = true)
+                } else platform.toast(problem, long = true)
             }
         },
         onDismissRequest = onDismiss,

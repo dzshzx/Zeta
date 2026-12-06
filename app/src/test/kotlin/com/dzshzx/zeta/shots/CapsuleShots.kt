@@ -38,7 +38,7 @@ class CapsuleShots : ShotTest() {
      */
     @Test
     fun statusCapsule() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val collapsed =
             CapsuleState().apply {
                 focus =
@@ -80,7 +80,7 @@ class CapsuleShots : ShotTest() {
     }
 
     private fun agentDisplayStage(name: String) {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val screen = fakeScreen()
         val collapsed =
             CapsuleState().apply {
@@ -114,7 +114,7 @@ class CapsuleShots : ShotTest() {
      */
     @Test
     fun bridgeClient() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val screen = fakeScreen()
         fun bridge() =
             FakeOverlayFocus(
@@ -146,7 +146,7 @@ class CapsuleShots : ShotTest() {
     /** 展开后点了“补充”：输入框和取消 / 发送。 */
     @Test
     fun supplementInput() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val input =
             CapsuleState().apply {
                 focus =

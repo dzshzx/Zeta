@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.HubExit
@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.DiagnosticsScreen
 import com.dzshzx.zeta.ui.settings.PhoneScreen
 import org.junit.Test
@@ -115,15 +116,16 @@ class DiagnosticsShots : ShotTest() {
         }
 
     @Composable
-    private fun Screen(hub: ConversationHub) {
-        DiagnosticsScreen(
-            hub = hub,
-            onBack = {},
-            probeLoader = { probe },
-            filesLoader = { Result.success(files) },
-            tailLoader = { _, _ -> tail },
-            hubExitLog = hubExits,
-        )
+    private fun Screen(runtime: ZetaRuntime) {
+        ProvideAppModules(runtime) {
+            DiagnosticsScreen(
+                onBack = {},
+                probeLoader = { probe },
+                filesLoader = { Result.success(files) },
+                tailLoader = { _, _ -> tail },
+                hubExitLog = hubExits,
+            )
+        }
     }
 
     @Test
@@ -139,26 +141,26 @@ class DiagnosticsShots : ShotTest() {
     }
 
     private fun diagnostics(name: String) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seedLog()
-        shoot(name) { Screen(hub) }
+        shoot(name) { Screen(runtime) }
     }
 
     @Test
     fun runLog() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seedLog()
         shoot(
             "diagnostics-log",
             prepare = { onNodeWithText(Strings.diagViewRunLog()).performClick() },
         ) {
-            Screen(hub)
+            Screen(runtime)
         }
     }
 
     @Test
     fun stderrTail() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         // 那一行在屏幕下面，列表是懒加载的：先把那一组（第 6 项）直接跳进屏幕（不动画、顶栏不折叠），再触发点击
         shoot(
             "diagnostics-tail",
@@ -169,13 +171,13 @@ class DiagnosticsShots : ShotTest() {
                 onNodeWithText("整理下载目录").performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
-            Screen(hub)
+            Screen(runtime)
         }
     }
 
     @Test
     fun hubExit() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "diagnostics-hub-exit",
             prepare = {
@@ -186,13 +188,13 @@ class DiagnosticsShots : ShotTest() {
                     .performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
-            Screen(hub)
+            Screen(runtime)
         }
     }
 
     @Test
     fun phoneScreen() {
-        val hub = Fixtures.readyHub(app)
-        shoot("phone") { PhoneScreen(hub = hub, onBack = {}) }
+        val runtime = Fixtures.readyRuntime(app)
+        shoot("phone") { ProvideAppModules(runtime) { PhoneScreen(onBack = {}) } }
     }
 }

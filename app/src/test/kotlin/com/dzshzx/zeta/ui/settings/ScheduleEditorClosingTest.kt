@@ -20,6 +20,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -28,6 +29,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PhoneQualifiers
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import java.time.LocalDate
 import java.time.LocalTime
@@ -53,6 +55,11 @@ class ScheduleEditorClosingTest {
                     .addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
                 UiLanguage.current = UiLanguage.SOURCE
             }
+
+            override fun after() {
+                ZetaRuntime.ifCreated()?.host?.shutdown()
+                ZetaRuntime.setForTest(null)
+            }
         }
     private val compose = createAndroidComposeRule<ComponentActivity>()
 
@@ -62,15 +69,16 @@ class ScheduleEditorClosingTest {
         get() = ApplicationProvider.getApplicationContext()
 
     private fun showScreen() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ScheduleScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    onBack = {},
-                    onOpenConversation = {},
-                )
+            ProvideAppModules(runtime) {
+                ZetaTheme(windowBackdrop = false) {
+                    ScheduleScreen(
+                        backend = Backends.LOCAL,
+                        onBack = {},
+                        onOpenConversation = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()

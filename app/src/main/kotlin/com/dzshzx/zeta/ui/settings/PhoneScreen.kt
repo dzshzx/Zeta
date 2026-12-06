@@ -7,10 +7,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.ValueRow
@@ -22,7 +22,8 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /** “手机操作”：要不要把手机工具交给 Claude，以及它依赖的无障碍服务的状态。 */
 @Composable
-internal fun PhoneScreen(hub: ConversationHub, onBack: () -> Unit) {
+internal fun PhoneScreen(onBack: () -> Unit) {
+    val settings = LocalSettings.current
     val context = LocalContext.current
     var connected by remember { mutableStateOf(AccessibilityGuard.connected) }
     var working by remember { mutableStateOf(false) }
@@ -46,16 +47,16 @@ internal fun PhoneScreen(hub: ConversationHub, onBack: () -> Unit) {
             ) {
                 item {
                     SwitchPreference(
-                        checked = hub.settings.phoneTools,
-                        onCheckedChange = { hub.settings.phoneTools = it },
+                        checked = settings.phoneTools,
+                        onCheckedChange = { settings.phoneTools = it },
                         title = Strings.settingsPhoneTools(),
                         summary = Strings.settingsPhoneToolsSummary(),
                     )
                 }
                 item {
                     SwitchPreference(
-                        checked = hub.settings.agentDisplay,
-                        onCheckedChange = { hub.settings.agentDisplay = it },
+                        checked = settings.agentDisplay,
+                        onCheckedChange = { settings.agentDisplay = it },
                         title = Strings.settingsPhoneAgentDisplay(),
                         summary = Strings.settingsPhoneAgentDisplaySummary(),
                     )

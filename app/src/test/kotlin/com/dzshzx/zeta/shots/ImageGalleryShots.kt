@@ -98,14 +98,14 @@ class ImageGalleryShots : ShotTest() {
 
     @Test
     fun expanded() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val item = galleryAnswerItem()
         shoot("chat-image-gallery", prepare = { awaitImages() }) { Answer(item) }
     }
 
     @Test
     fun collapsed() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val item = galleryAnswerItem()
         shoot(
             "chat-image-gallery-collapsed",
@@ -120,7 +120,7 @@ class ImageGalleryShots : ShotTest() {
 
     @Test
     fun secondPage() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val item = galleryAnswerItem()
         shoot(
             "chat-image-gallery-second",
@@ -133,7 +133,7 @@ class ImageGalleryShots : ShotTest() {
     /** 翻到第二张再点开：全屏看图带着顶栏（返回、2 / 3）、底部的圆点页码和保存到相册、分享两个按钮。 */
     @Test
     fun viewer() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val item = galleryAnswerItem()
         shoot("chat-image-viewer", prepare = { openSecondInViewer() }) { Answer(item) }
     }
@@ -141,7 +141,7 @@ class ImageGalleryShots : ShotTest() {
     /** 全屏看图时点一下图：顶栏、页码和保存、分享一起收起，只剩图。 */
     @Test
     fun viewerImmersive() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val item = galleryAnswerItem()
         shoot(
             "chat-image-viewer-immersive",

@@ -10,17 +10,18 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ClaudeAccount
 import com.dzshzx.zeta.core.ClaudeRelay
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LoginState
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.AccountsScreen
 import com.dzshzx.zeta.ui.settings.RelayScreen
 import com.dzshzx.zeta.ui.setup.LoginScreen
@@ -28,8 +29,9 @@ import org.junit.Test
 
 class AccountsShots : ShotTest() {
     /** 一个快到上限的账号：每周 86%（服务器说要注意），按模型分的每周 78%，5 小时窗口刚用了一点。 */
-    private fun ConversationHub.fakeQuota(backend: String = Backends.LOCAL) {
-        quota(backend)
+    private fun ZetaRuntime.fakeQuota(backend: String = Backends.LOCAL) {
+        accounts
+            .quota(backend)
             .received(
                 QuotaView(
                     plan = "Max",
@@ -92,28 +94,28 @@ class AccountsShots : ShotTest() {
         )
 
     /** 当前账号登录已失效时中枢推来的额度：没有窗口，只有中枢写好的一句。 */
-    private fun ConversationHub.loginEndedQuota(backend: String = Backends.LOCAL) {
-        quota(backend).received(QuotaView(loginEnded = true, footnote = "登录已失效"))
+    private fun ZetaRuntime.loginEndedQuota(backend: String = Backends.LOCAL) {
+        accounts.quota(backend).received(QuotaView(loginEnded = true, footnote = "登录已失效"))
     }
 
     /** 账号页：打开页面时会去 Linux 环境里读账号，JVM 上读不到，换成摆好的 [state]；[setQuota] 摆额度，[then] 是摆好以后要做的操作。 */
     private fun shootAccounts(
         name: String,
         state: AccountsState,
-        setQuota: ConversationHub.() -> Unit = { fakeQuota() },
+        setQuota: ZetaRuntime.() -> Unit = { fakeQuota() },
         then: AndroidComposeTestRule<*, *>.() -> Unit = {},
     ) {
-        val hub = Fixtures.readyHub(app)
-        hub.setQuota()
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.setQuota()
         shoot(
             name,
             prepare = {
-                hub.accounts(Backends.LOCAL).force("state", state)
-                hub.accounts(Backends.LOCAL).force("problem", null)
+                runtime.accounts.accounts(Backends.LOCAL).force("state", state)
+                runtime.accounts.accounts(Backends.LOCAL).force("problem", null)
                 then()
             },
         ) {
-            AccountsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) { AccountsScreen(backend = Backends.LOCAL, onBack = {}) }
         }
     }
 
@@ -164,64 +166,77 @@ class AccountsShots : ShotTest() {
     /** 账号页带中转一组；在用中转 gw 时额度一组只说没有订阅额度。 */
     @Test
     fun accountsWithRelays() {
-        val hub = Fixtures.readyHub(app)
-        hub.fakeQuota()
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.fakeQuota()
         val state = accountsState().copy(current = null, relays = relays(current = true))
         shoot(
             "accounts-relays",
             prepare = {
-                hub.accounts(Backends.LOCAL).force("state", state)
-                hub.accounts(Backends.LOCAL).force("problem", null)
-                hub.quota(Backends.LOCAL).noteRelay("gw")
+                runtime.accounts.accounts(Backends.LOCAL).force("state", state)
+                runtime.accounts.accounts(Backends.LOCAL).force("problem", null)
+                runtime.accounts.quota(Backends.LOCAL).noteRelay("gw")
             },
         ) {
-            AccountsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            ProvideAppModules(runtime) { AccountsScreen(backend = Backends.LOCAL, onBack = {}) }
         }
     }
 
     /** 中转编辑页：修改 own（密钥框禁用并说明）。 */
     @Test
     fun relayEditor() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val state = accountsState().copy(relays = relays(current = false))
-        shoot("relay-edit", prepare = { hub.accounts(Backends.LOCAL).force("state", state) }) {
-            RelayScreen(
-                service = hub.accounts(Backends.LOCAL),
-                original = state.relays[1],
-                onBack = {},
-            )
+        shoot(
+            "relay-edit",
+            prepare = { runtime.accounts.accounts(Backends.LOCAL).force("state", state) },
+        ) {
+            ProvideAppModules(runtime) {
+                RelayScreen(
+                    service = runtime.accounts.accounts(Backends.LOCAL),
+                    original = state.relays[1],
+                    onBack = {},
+                )
+            }
         }
     }
 
     /** 中转编辑页：修改在用的 gw，滚到底：删除那一行变灰，下面写为什么删不了。 */
     @Test
     fun relayEditorInUse() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val state = accountsState().copy(relays = relays(current = true))
         shoot(
             "relay-edit-in-use",
             prepare = {
-                hub.accounts(Backends.LOCAL).force("state", state)
+                runtime.accounts.accounts(Backends.LOCAL).force("state", state)
                 scrollListTo(Strings.relayDelete())
             },
         ) {
-            RelayScreen(
-                service = hub.accounts(Backends.LOCAL),
-                original = state.relays[0],
-                onBack = {},
-            )
+            ProvideAppModules(runtime) {
+                RelayScreen(
+                    service = runtime.accounts.accounts(Backends.LOCAL),
+                    original = state.relays[0],
+                    onBack = {},
+                )
+            }
         }
     }
 
     /** 添加中转：空白的草稿。 */
     @Test
     fun relayAdd() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         shoot(
             "relay-add",
-            prepare = { hub.accounts(Backends.LOCAL).force("state", accountsState()) },
+            prepare = { runtime.accounts.accounts(Backends.LOCAL).force("state", accountsState()) },
         ) {
-            RelayScreen(service = hub.accounts(Backends.LOCAL), original = null, onBack = {})
+            ProvideAppModules(runtime) {
+                RelayScreen(
+                    service = runtime.accounts.accounts(Backends.LOCAL),
+                    original = null,
+                    onBack = {},
+                )
+            }
         }
     }
 
@@ -249,10 +264,10 @@ class AccountsShots : ShotTest() {
     fun chatUsageDialogLoginEnded() =
         shootUsageDialog("chat-quota-login-ended") { loginEndedQuota() }
 
-    private fun shootUsageDialog(name: String, setQuota: ConversationHub.() -> Unit) {
-        val hub = Fixtures.readyHub(app)
-        hub.setQuota()
-        hub.showChat(
+    private fun shootUsageDialog(name: String, setQuota: ZetaRuntime.() -> Unit) {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.setQuota()
+        runtime.showChat(
             "额度",
             listOf(UserItem("u1", "还剩多少额度？"), AnswerItem("a1", "点输入栏右边的圆环看。", streaming = false)),
         )
@@ -264,47 +279,49 @@ class AccountsShots : ShotTest() {
                     .performClick()
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 远程设备的账号页：标题带设备名，那台上的账号和额度；和手机本机一样能添加账号（登录经那台的核心）。 */
     @Test
     fun remoteHostAccounts() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val remote = Fixtures.workstation.id
-        hub.updateRemoteHosts(listOf(Fixtures.workstation))
-        hub.fakeQuota(remote)
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.fakeQuota(remote)
         shoot(
             "accounts-remote",
             prepare = {
-                hub.accounts(remote).force("state", accountsState())
-                hub.accounts(remote).force("problem", null)
+                runtime.accounts.accounts(remote).force("state", accountsState())
+                runtime.accounts.accounts(remote).force("problem", null)
             },
         ) {
-            AccountsScreen(hub = hub, backend = remote, onBack = {})
+            ProvideAppModules(runtime) { AccountsScreen(backend = remote, onBack = {}) }
         }
     }
 
     /** 在远程设备上添加账号：核心已把在用的号存档并退出、起了登录命令，这边打开授权网址、贴回授权码。 */
     @Test
     fun remoteHostLogin() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         val remote = Fixtures.workstation.id
-        hub.updateRemoteHosts(listOf(Fixtures.workstation))
+        runtime.deviceSettings.updateRemoteHosts(listOf(Fixtures.workstation))
         val loggedOut = accountsState().let { it.copy(current = null, all = it.all) }
         shoot(
             "login-remote",
             prepare = {
-                hub.accounts(remote).force("state", loggedOut)
-                hub.accounts(remote).force("problem", null)
-                hub.accounts(remote)
+                runtime.accounts.accounts(remote).force("state", loggedOut)
+                runtime.accounts.accounts(remote).force("problem", null)
+                runtime.accounts
+                    .accounts(remote)
                     .login
                     .force(
                         "state",
@@ -312,7 +329,7 @@ class AccountsShots : ShotTest() {
                     )
             },
         ) {
-            LoginScreen(hub = hub, backend = remote, onBack = {})
+            ProvideAppModules(runtime) { LoginScreen(backend = remote, onBack = {}) }
         }
     }
 }

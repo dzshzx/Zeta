@@ -36,7 +36,7 @@ class StatusCapsuleTest : ShotTest() {
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题（外部入口操作手机时两样都没有，见 CapsuleShots.bridgeClient）。 */
     @Test
     fun conversationHasSupplementAndTitle() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val expanded =
             CapsuleState().apply {
                 focus = FakeOverlayFocus(OverlayPhase.RUNNING, step = "在后台操作相册", thought = "")
@@ -70,7 +70,7 @@ class StatusCapsuleTest : ShotTest() {
     /** 胶囊在窗口里左右留白一样：收起时窄的（一行字）、到上限的（长尾句）、展开的都居中。收起时宽度跟着内容走、不超过上限，点按区域（含上下透明边距）不矮于 48dp。 */
     @Test
     fun capsuleCentersInWindowAndFollowsContent() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         fun capsule(phase: OverlayPhase, step: String, thought: String, open: Boolean) =
             CapsuleState().apply {
                 focus = FakeOverlayFocus(phase, step = step, thought = thought)
@@ -131,7 +131,7 @@ class StatusCapsuleTest : ShotTest() {
     /** 补充输入 80ms 退场空窗内连点「发送」，只发一次补充指令。 */
     @Test
     fun doubleTapSendInSupplementInputOnlySendsOnce() {
-        Fixtures.readyHub(app)
+        Fixtures.readyRuntime(app)
         val sent = mutableListOf<String>()
         val focus =
             object :

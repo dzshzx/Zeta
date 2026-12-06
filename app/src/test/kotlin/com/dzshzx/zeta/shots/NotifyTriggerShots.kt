@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.settings.NotifyTriggerScreen
 import java.time.LocalTime
 import java.time.ZoneId
@@ -59,29 +60,31 @@ class NotifyTriggerShots : ShotTest() {
 
     @Test
     fun list() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot("notify-triggers") {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     @Test
     fun editor() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot("notify-trigger-editor", prepare = { onNodeWithText("取件码记进待办").performClick() }) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
@@ -99,7 +102,7 @@ class NotifyTriggerShots : ShotTest() {
     }
 
     private fun editorMiddle(name: String) {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             name,
@@ -114,19 +117,20 @@ class NotifyTriggerShots : ShotTest() {
                 }
             },
         ) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 编辑页下半：预览、防止失控、运行方式（完全放行时的风险提示）。 */
     @Test
     fun editorRisk() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             "notify-trigger-editor-risk",
@@ -136,19 +140,20 @@ class NotifyTriggerShots : ShotTest() {
                 repeat(2) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 编辑页最下面：只在有变化时提醒开着，上次运行没有变化（摘要是 Claude 的说明）。 */
     @Test
     fun editorOnlyOnChange() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         NotifyRuleStore.updateRule(app, "r1") {
             it.copy(
@@ -169,34 +174,36 @@ class NotifyTriggerShots : ShotTest() {
                 repeat(4) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 选应用的页面（JVM 上没有可列的应用，只有“手动输入包名”）。 */
     @Test
     fun appPicker() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot("notify-trigger-apps", prepare = { openPicker() }) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 
     /** 选应用时在顶栏下的搜索框里输入：标题让位，换成搜索结果。 */
     @Test
     fun appPickerSearch() {
-        val hub = Fixtures.readyHub(app)
+        val runtime = Fixtures.readyRuntime(app)
         seed()
         shoot(
             "notify-trigger-apps-search",
@@ -208,12 +215,13 @@ class NotifyTriggerShots : ShotTest() {
                 onNode(hasSetTextAction() and isFocused()).performTextInput("com.example")
             },
         ) {
-            NotifyTriggerScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenConversation = {},
-            )
+            ProvideAppModules(runtime) {
+                NotifyTriggerScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
         }
     }
 

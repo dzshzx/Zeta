@@ -9,10 +9,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.MainActivity
@@ -113,7 +113,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     private var job: Job? = null
     private var fgCheckJob: Job? = null
 
-    private fun hub(): ConversationHub? = (app as? Application)?.let(ConversationHub::get)
+    private fun runtime(): ZetaRuntime? = (app as? Application)?.let(ZetaRuntime::get)
 
     /** 这次启动以来删过 update/ 下剩下的文件没有（[onForeground]）。 */
     private var cleaned = false
@@ -139,7 +139,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     /** 设置里点「检查更新」。 */
     fun check() {
         if (!enabled || state == UpdateState.Checking || state is UpdateState.Available) return
-        hub()?.setUpdateCheckedAt(System.currentTimeMillis())
+        runtime()?.deviceSettings?.setUpdateCheckedAt(System.currentTimeMillis())
         scope.launch { checkNow(notify = false) }
     }
 
@@ -165,23 +165,24 @@ internal class AppUpdates private constructor(private val app: Context) {
         checkedToday(checkedAt, Instant.now(), ZoneId.systemDefault())
 
     private suspend fun autoCheckIfDue() {
-        val hub = hub()
+        val rt = runtime()
+        val ds = rt?.deviceSettings
         val skipRpc =
-            hub != null &&
-                hub.prefsSynced &&
-                (!hub.autoUpdateCheck || checkedToday(hub.updateCheckedAt))
+            ds != null &&
+                ds.prefsSynced &&
+                (!ds.autoUpdateCheck || checkedToday(ds.updateCheckedAt))
         val fresh =
             if (skipRpc) null
-            else withContext(Dispatchers.IO) { hub?.configBridge?.readAndSyncPrefs() }
+            else withContext(Dispatchers.IO) { rt?.host?.hubBridge?.config?.readAndSyncPrefs() }
         val synced =
-            hub?.takeIf { it.prefsSynced }
+            ds?.takeIf { it.prefsSynced }
                 ?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
         val prefs = autoCheckPrefs(fresh, synced) ?: return
         if (!prefs.enabled || state == UpdateState.Checking || state is UpdateState.Available) {
             return
         }
         if (checkedToday(prefs.checkedAt)) return
-        hub?.setUpdateCheckedAt(System.currentTimeMillis())
+        ds?.setUpdateCheckedAt(System.currentTimeMillis())
         checkNow(notify = true, notified = prefs.notified)
     }
 
@@ -317,7 +318,8 @@ internal class AppUpdates private constructor(private val app: Context) {
 
     /** 有手机工具调用正在执行。 */
     private fun busy(): Boolean =
-        (app as? Application)?.let { ConversationHub.get(it).phoneHost.phoneCallRunning() } ?: false
+        (app as? Application)?.let { ZetaRuntime.get(it).platform.phoneHost.phoneCallRunning() }
+            ?: false
 
     /** 删掉 update/ 下的旧文件：装好以后剩下的、下到一半的。 */
     private fun cleanDownloads() {
@@ -326,10 +328,10 @@ internal class AppUpdates private constructor(private val app: Context) {
 
     /** 同一个新版本只发一次通知，点开到「版本更新」页。 */
     private fun notifyOnce(manifest: UpdateManifest, notified: Int) {
-        val hub = hub()
-        val alreadyNotified = if (notified > 0) notified else hub?.updateNotified ?: 0
+        val ds = runtime()?.deviceSettings
+        val alreadyNotified = if (notified > 0) notified else ds?.updateNotified ?: 0
         if (alreadyNotified == manifest.versionCode) return
-        hub?.setUpdateNotified(manifest.versionCode)
+        ds?.setUpdateNotified(manifest.versionCode)
         val open =
             Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

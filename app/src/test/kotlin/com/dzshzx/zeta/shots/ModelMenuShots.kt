@@ -2,10 +2,10 @@ package com.dzshzx.zeta.shots
 
 import android.app.Application
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -21,28 +22,29 @@ import org.junit.Test
 
 /** 模型菜单只直接列各系列最新的，旧版本在「更多模型」二级菜单里；清单由中枢按最新/旧版分好层下发。 */
 class ModelMenuShots : ShotTest() {
-    private fun hub(): ConversationHub = modelMenuHub(app)
+    private fun runtime(): ZetaRuntime = modelMenuRuntime(app)
 
     /** 顶栏的模型菜单：默认和四个系列最新的，最后是「更多模型」。 */
     @Test
     fun chatMenu() {
-        val hub = hub()
+        val runtime = runtime()
         shoot("model-menu", prepare = { tap("Claude · Opus 5.5") }) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 点开「更多模型」：旧版本按系列、从新到旧；这个对话选的是 Opus 4.8，「更多模型」下面写着它。 */
     @Test
     fun chatMenuOlder() {
-        val hub = hub()
-        hub.current.core {
+        val runtime = runtime()
+        runtime.conversations.current.core {
             it.copy(
                 model = "claude-opus-4-8",
                 composerModel =
@@ -59,21 +61,22 @@ class ModelMenuShots : ShotTest() {
                 tap(Strings.settingsModelMore())
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
     /** 设置 › 手机里的默认模型：同样两层。 */
     @Test
     fun settingsDefaultModel() {
-        val hub = hub()
-        hub.updateClaudeDefaults(
+        val runtime = runtime()
+        runtime.deviceSettings.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(
                 model = null,
@@ -89,21 +92,22 @@ class ModelMenuShots : ShotTest() {
                 tap(Strings.settingsModelMore())
             },
         ) {
-            HostSettingsScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                onBack = {},
-                onOpenLinux = {},
-                onShowChat = {},
-            )
+            ProvideAppModules(runtime) {
+                HostSettingsScreen(
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenLinux = {},
+                    onShowChat = {},
+                )
+            }
         }
     }
 
     /** 默认思考强度：各系列最新的和设过的旧版本（Opus 4.6）直接列出，其余旧版本收在「更多模型」一行后面。 */
     @Test
     fun defaultEffortFolded() {
-        val hub = hub()
-        hub.updateClaudeDefaults(
+        val runtime = runtime()
+        runtime.deviceSettings.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(
                 model = null,
@@ -113,20 +117,21 @@ class ModelMenuShots : ShotTest() {
             ),
         )
         shoot("model-default-effort") {
-            DefaultEffortScreen(
-                hub = hub,
-                backend = Backends.LOCAL,
-                harness = Harnesses.CLAUDE,
-                onBack = {},
-            )
+            ProvideAppModules(runtime) {
+                DefaultEffortScreen(
+                    backend = Backends.LOCAL,
+                    harness = Harnesses.CLAUDE,
+                    onBack = {},
+                )
+            }
         }
     }
 
     /** Antigravity Orchestrator：胶囊显示友好名，菜单里多个预设收进 Orchestrator 二级菜单。 */
     @Test
     fun agyOrchestratorMenu() {
-        val hub = Fixtures.readyHub(app)
-        hub.current.core {
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.conversations.current.core {
             it.copy(
                 harness = Harnesses.AGY,
                 model = "gemini-pro-orchestrator-neon",
@@ -160,13 +165,14 @@ class ModelMenuShots : ShotTest() {
                 tap(Strings.settingsModelOrchestrator())
             },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 
@@ -210,10 +216,10 @@ class ModelMenuShots : ShotTest() {
     }
 }
 
-/** 环境就绪的 hub：本机的模型清单和当前对话的模型菜单照中枢下发的样子摆好。 */
-internal fun modelMenuHub(app: Application): ConversationHub {
-    val hub = Fixtures.readyHub(app)
-    hub.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
-    hub.current.core { it.copy(composerModel = ReportedComposerModelMenu) }
-    return hub
+/** 环境就绪的 runtime：本机的模型清单和当前对话的模型菜单照中枢下发的样子摆好。 */
+internal fun modelMenuRuntime(app: Application): ZetaRuntime {
+    val runtime = Fixtures.readyRuntime(app)
+    runtime.deviceSettings.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+    runtime.conversations.current.core { it.copy(composerModel = ReportedComposerModelMenu) }
+    return runtime
 }

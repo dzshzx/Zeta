@@ -8,11 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.MAX_INTERFACE_SCALE
 import com.dzshzx.zeta.core.MIN_INTERFACE_SCALE
 import com.dzshzx.zeta.core.normalizeInterfaceScale
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -22,8 +23,9 @@ import top.yukonga.miuix.kmp.preference.SliderPreference
 
 /** 外观与主题：深浅色、界面缩放。照 Eta 的外观页，去掉了 Zeta 用不到的样式切换和返回手势。 */
 @Composable
-internal fun AppearanceScreen(hub: ConversationHub, onBack: () -> Unit) {
-    val settings = hub.settings
+internal fun AppearanceScreen(onBack: () -> Unit) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
     val interfaceScale = normalizeInterfaceScale(settings.interfaceScale)
     // 拖动时只改草稿，松手才写入：每一档都重排整个界面太晃
     var scaleDraft by remember(interfaceScale) { mutableFloatStateOf(interfaceScale * 100f) }
@@ -72,9 +74,11 @@ internal fun AppearanceScreen(hub: ConversationHub, onBack: () -> Unit) {
                                 Strings.commonThemeLight(),
                                 Strings.commonThemeDark(),
                             ),
-                        selectedIndex = themeModes.indexOf(hub.darkTheme),
+                        selectedIndex = themeModes.indexOf(deviceSettings.darkTheme),
                         onSelectedIndexChange = { index ->
-                            if (index in themeModes.indices) hub.setDarkTheme(themeModes[index])
+                            if (index in themeModes.indices) {
+                                deviceSettings.setDarkTheme(themeModes[index])
+                            }
                         },
                     )
                 }

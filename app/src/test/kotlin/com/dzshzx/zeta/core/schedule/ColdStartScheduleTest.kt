@@ -4,14 +4,17 @@ import android.Manifest
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.testRuntime
 import java.time.Instant
 import java.time.LocalTime
 import java.time.ZoneId
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -32,6 +35,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [37])
 class ColdStartScheduleTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
+    private val runtimes = mutableListOf<ZetaRuntime>()
 
     @Before
     fun setUp() {
@@ -39,13 +43,28 @@ class ColdStartScheduleTest {
         ScheduleStore.update(app) { emptyList() }
     }
 
-    /** 冷进程里的 hub：存着环境设置，但这个进程还没查过；查环境那一步换成直接给 [result]。 */
-    private fun coldHub(result: SetupState): Pair<ConversationHub, FakeCore> {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        hub.environment.setup = SetupState.Checking
-        hub.environment.detect = { result }
-        return hub to core
+    @After
+    fun tearDown() {
+        runtimes.forEach { runCatching { it.host.shutdown() } }
+        runtimes.clear()
+    }
+
+    /** 冷进程里的运行期：存着环境设置，但这个进程还没查过；查环境那一步换成直接给 [result]。 */
+    private fun coldRuntime(result: SetupState): Pair<ZetaRuntime, InMemoryHubTransport> {
+        Settings.of(app).env =
+            LinuxEnvConfig(
+                rootfs = "/data/local/zeta/debian/rootfs",
+                user = "dzshzx",
+                uid = 5000,
+                gid = 5000,
+                home = "/home/dzshzx",
+                defaultCwd = "/workspace/claude",
+            )
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime = testRuntime(app, transport = transport).also(runtimes::add)
+        runtime.platform.environment.setup = SetupState.Checking
+        runtime.platform.environment.detect = { result }
+        return runtime to transport
     }
 
     private fun fire(runner: ScheduleRunner, id: String) {
@@ -61,20 +80,20 @@ class ColdStartScheduleTest {
 
     @Test
     fun alarmBeforeTheEnvironmentIsCheckedStillRuns() {
-        val (hub, core) = coldHub(SetupState.Ready)
-        val runner = hub.scheduleRunner
+        val (runtime, transport) = coldRuntime(SetupState.Ready)
+        val runner = runtime.platform.scheduleRunner
         fire(runner, "cold")
         assertNull("还没查完环境：不先记失败", lastRun("cold"))
         assertTrue("等着查环境期间算在跑，同一个任务不再起一次", runner.isRunning("cold"))
 
-        awaitMain(10_000) { core.calls.any { it.method == "conv.send" } }
+        awaitMain(10_000) { transport.calls("bg.open_and_send").isNotEmpty() }
         assertEquals(RunOutcome.Running, lastRun("cold")!!.outcome)
     }
 
     @Test
     fun alarmWhenTheCheckFindsNoRootFailsWithTheReason() {
-        val (hub, _) = coldHub(SetupState.NoRoot)
-        val runner = hub.scheduleRunner
+        val (runtime, _) = coldRuntime(SetupState.NoRoot)
+        val runner = runtime.platform.scheduleRunner
         fire(runner, "noroot")
         awaitMain(10_000) { lastRun("noroot") != null }
         assertEquals(RunOutcome.Failed, lastRun("noroot")!!.outcome)

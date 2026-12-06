@@ -1,12 +1,12 @@
 package com.dzshzx.zeta.shots
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import com.dzshzx.zeta.core.AnswerItem
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import org.junit.Test
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
@@ -16,10 +16,9 @@ import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
  */
 class MarkdownShots : ShotTest() {
     @Composable
-    private fun Chat(hub: ConversationHub) {
-        CompositionLocalProvider(LocalSquircleEnabled provides false) {
+    private fun Chat(runtime: ZetaRuntime) {
+        ProvideAppModules(runtime, LocalSquircleEnabled provides false) {
             ChatScreen(
-                hub = hub,
                 onOpenPane = {},
                 onOpenSettings = {},
                 onOpenInstall = {},
@@ -30,36 +29,36 @@ class MarkdownShots : ShotTest() {
 
     @Test
     fun blocks() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
             "Markdown 样张",
             listOf(UserItem("u1", "把构建步骤写成清单"), AnswerItem("a1", blocks, streaming = false)),
         )
-        shoot("markdown-blocks") { Chat(hub) }
+        shoot("markdown-blocks") { Chat(runtime) }
     }
 
     @Test
     fun tables() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
             "Markdown 样张",
             listOf(UserItem("u1", "对比一下两种做法"), AnswerItem("a1", tables, streaming = false)),
         )
-        shoot("markdown-tables") { Chat(hub) }
+        shoot("markdown-tables") { Chat(runtime) }
     }
 
     /** 行内代码的底块：折行时每行一块、上下两行都有代码时不粘连，列表、表格、引用、提示块、标题里同一个样子。 */
     @Test
     fun inlineCode() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat(
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat(
             "Markdown 样张",
             listOf(
                 UserItem("u1", "构建命令在哪改？`tools/gradle` 还是 `./gradlew`"),
                 AnswerItem("a1", inlineCode, streaming = false),
             ),
         )
-        shoot("markdown-inline-code") { Chat(hub) }
+        shoot("markdown-inline-code") { Chat(runtime) }
     }
 
     private val inlineCode =

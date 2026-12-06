@@ -3,12 +3,15 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.HubChatDecoder
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.chat.endConfirmSummary
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -148,64 +151,130 @@ class SessionHandoffTest {
 
     @Test
     fun cardFollowsTheCore() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        val handoff = AtomicReference("""{"handed":false,"status":"stuck"}""")
-        val idleCard =
-            HandoffCard(
-                title = "对话正在别处运行",
-                summary = "当前空闲。",
-                button = "接管对话",
-                enabled = true,
+        Settings.of(app).env = Fixtures.env
+        val transport = InMemoryHubTransport().installDefaultConvHandlers()
+        val runtime =
+            testRuntime(
+                app,
+                transport = transport,
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
             )
-        val busyCard =
-            HandoffCard(
-                title = "对话正在别处运行",
-                summary = "正在回答，本轮结束后可以接管。",
-                button = "等待对方空闲",
-                enabled = false,
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            val idleCard =
+                HandoffCard(
+                    title = "对话正在别处运行",
+                    summary = "当前空闲。",
+                    button = "接管对话",
+                    enabled = true,
+                )
+            val idleCardJson =
+                json("""{"title":"对话正在别处运行","summary":"当前空闲。","button":"接管对话","enabled":true}""")
+                    .jsonObject
+            val busyCardJson =
+                json(
+                        """{"title":"对话正在别处运行","summary":"正在回答，本轮结束后可以接管。",""" +
+                            """"button":"等待对方空闲","enabled":false}""",
+                    )
+                    .jsonObject
+            runtime.conversations.open(SessionSummary("s-held", "", "/workspace/claude", "", "", 0))
+            val chat = runtime.conversations.current
+            runtime.host.flushSync()
+            val convId = checkNotNull(runtime.bridge.convIdOf(chat))
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("session", "s-held")
+                            put("connected", true)
+                            put("blocked", true)
+                            put(
+                                "occupant",
+                                json("""{"status":"idle","hands_over":true}""").jsonObject,
+                            )
+                            put("handoff", idleCardJson)
+                        },
+                    ),
+                foregroundConvId = convId,
             )
-        core.respond = { call ->
-            when (call.method) {
-                "conv.open" -> {
-                    core.defaultReply(call)
-                    core.state(call.conv) { it.copy(blocked = true) }
-                    core.state(call.conv) {
-                        it.copy(occupant = Occupant(Occupant.IDLE), handoff = idleCard)
-                    }
-                    null
-                }
-                "conv.handoff" -> handoff.get()
-                else -> core.defaultReply(call)
-            }
+            awaitCore { chat.blockedByExternal && chat.handoffCard != null }
+            assertEquals(Occupant(Occupant.IDLE), chat.occupant)
+            assertEquals(idleCard, chat.handoffCard)
+
+            // 接管没成（那边没退）：说明原因，输入栏照旧不放开
+            chat.handoff.handOver()
+            transport.awaitCall("handover")
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("session", "s-held")
+                            put("connected", true)
+                            put("blocked", true)
+                            put("handing", false)
+                            put("handoff_problem", "对方没有退出，请先在终端关闭后再试")
+                            put(
+                                "occupant",
+                                json("""{"status":"idle","hands_over":true}""").jsonObject,
+                            )
+                            put("handoff", idleCardJson)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitMain { !chat.handoff.handing }
+            assertTrue(chat.handoff.problem.orEmpty().contains("没有退出"))
+            assertTrue(chat.blockedByExternal)
+
+            // 核心查到那边换了样子：卡片照新的说，上次没接成的原因不再作数
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("session", "s-held")
+                            put("connected", true)
+                            put("blocked", true)
+                            put(
+                                "occupant",
+                                json("""{"status":"busy","hands_over":false}""").jsonObject,
+                            )
+                            put("handoff", busyCardJson)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { chat.occupant?.status == "busy" }
+            assertNull(chat.handoff.problem)
+            assertFalse(chat.handoffCard!!.enabled)
+
+            // 那边自己退出了：核心解开 blocked、清掉 occupant 与 handoff，客户端不发 handover
+            transport.clearCalls()
+            transport.pushConversationsDelta(
+                conversations =
+                    listOf(
+                        buildJsonObject {
+                            put("conv_id", convId)
+                            put("backend", Backends.LOCAL)
+                            put("session", "s-held")
+                            put("connected", true)
+                            put("blocked", false)
+                        },
+                    ),
+                foregroundConvId = convId,
+            )
+            awaitCore { !chat.blockedByExternal }
+            assertNull(chat.occupant)
+            assertNull(chat.handoffCard)
+            assertTrue(transport.calls("handover").isEmpty())
+        } finally {
+            runtime.host.shutdown()
         }
-        hub.open(SessionSummary("s-held", "", "/workspace/claude", "", "", 0))
-        val chat = hub.current
-        awaitCore { chat.blockedByExternal && chat.handoffCard != null }
-        assertEquals(Occupant(Occupant.IDLE), chat.occupant)
-        assertEquals(idleCard, chat.handoffCard)
-        val name = core.next("conv.open").conv
-
-        // 接管没成（那边没退）：说明原因，输入栏照旧不放开
-        chat.handoff.handOver()
-        core.next("conv.handoff")
-        awaitMain { !chat.handoff.handing }
-        assertTrue(chat.handoff.problem.orEmpty().contains("没有退出"))
-        assertTrue(chat.blockedByExternal)
-
-        // 核心查到那边换了样子：卡片照新的说，上次没接成的原因不再作数
-        core.state(name) {
-            it.copy(occupant = Occupant("busy", handsOver = false), handoff = busyCard)
-        }
-        awaitCore { chat.occupant?.status == "busy" }
-        assertNull(chat.handoff.problem)
-        assertFalse(chat.handoffCard!!.enabled)
-
-        // 那边自己退出了：核心解开 blocked、清掉 occupant 与 handoff，客户端不发 conv.handoff
-        core.state(name) { it.copy(blocked = false, occupant = null, handoff = null) }
-        awaitCore { !chat.blockedByExternal }
-        assertNull(chat.occupant)
-        assertNull(chat.handoffCard)
-        assertFalse(core.calls.any { it.method == "conv.handoff" || it.method == "conv.occupant" })
     }
 }

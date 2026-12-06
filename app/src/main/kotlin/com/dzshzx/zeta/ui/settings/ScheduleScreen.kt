@@ -10,7 +10,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionId
 import com.dzshzx.zeta.core.WallClock
@@ -64,7 +63,6 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
 /** 主机 [backend] 上的定时任务：列表、开关；「+」新建，点一个进去编辑。闹钟都在手机上排，到点在这台主机上起对话。 */
 @Composable
 internal fun ScheduleScreen(
-    hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
@@ -96,7 +94,6 @@ internal fun ScheduleScreen(
         if (!exact) {
             item(key = "exact") {
                 PermissionFixNotice(
-                    hub,
                     PermissionId.ExactAlarm,
                     Strings.settingsScheduleExactAlarmMissing(),
                     Strings.settingsScheduleExactAlarmReason(),
@@ -110,7 +107,6 @@ internal fun ScheduleScreen(
     SlideInPage(editing, onBack = { editing = null }) { target ->
         key(target.openId) {
             TaskEditor(
-                hub = hub,
                 backend = backend,
                 taskId = target.id,
                 defaultHarness = defaultHarness,

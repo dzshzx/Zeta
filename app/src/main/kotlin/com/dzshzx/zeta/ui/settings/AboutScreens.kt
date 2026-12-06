@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.Component
 import com.dzshzx.zeta.core.about.Licenses
 import com.dzshzx.zeta.core.about.ThirdParty
@@ -44,11 +43,11 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 组下一行非官方声明（按界面语言出字）。
  */
 @Composable
-internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -> Unit) {
+internal fun AboutGroup(onOpenSubPage: (SettingsSubPage) -> Unit) {
     val updates = AppUpdates.get(LocalContext.current)
     PreferenceGroup(title = Strings.aboutTitle(), footer = Strings.aboutUnofficial()) {
         item { VersionRow(updates, onOpenUpdate = { onOpenSubPage(SettingsSubPage.Update) }) }
-        if (updates.enabled) item { AutoUpdateSwitch(hub) }
+        if (updates.enabled) item { AutoUpdateSwitch() }
         item {
             val context = LocalContext.current
             ArrowPreference(

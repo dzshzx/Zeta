@@ -10,7 +10,7 @@ import android.view.WindowManager
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshotFlow
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import kotlinx.coroutines.CoroutineScope
@@ -22,7 +22,7 @@ import kotlinx.coroutines.launch
 /**
  * Claude 在主屏上操作时沿屏幕边缘流动的光带（照 Eta）：全屏、触摸穿透，挂在 Zeta 的无障碍服务上。 服务连上时 [attach]，断开时 [detach]。都在主线程上调用。
  *
- * 只在 `hub.alerts.overlayFocus` 最近一次操作在主屏、阶段是运行、暂停或接管时挂上窗口；其余时候窗口整个移除， 不占合成层，动画也随组合一起停掉。
+ * 只在 `platform.alerts.overlayFocus` 最近一次操作在主屏、阶段是运行、暂停或接管时挂上窗口；其余时候窗口整个移除， 不占合成层，动画也随组合一起停掉。
  */
 object EdgeGlowHost {
     private val main = Handler(Looper.getMainLooper())
@@ -51,12 +51,12 @@ object EdgeGlowHost {
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
-        val hub = ConversationHub.get(service.application)
+        val alerts = ZetaRuntime.get(service.application).platform.alerts
         // snapshotFlow 收得到 overlayFocus 的变化靠 SnapshotNotifier（服务连上时挂好）
         scope =
             MainScope().also { scope ->
                 scope.launch {
-                    val target = snapshotFlow { glowPhase(hub.alerts.overlayFocus) }
+                    val target = snapshotFlow { glowPhase(alerts.overlayFocus) }
                     // 锁屏、息屏时也收起（见 ScreenLock）
                     combine(target, ScreenLock.locked) { phase, _ ->
                             phase.takeUnless {

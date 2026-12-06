@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.ProvideAppModules
 import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -20,19 +21,20 @@ import org.junit.Test
 class PhoneToolShots : ShotTest() {
     @Test
     fun steps() {
-        val hub = Fixtures.readyHub(app)
-        hub.showChat("在后台开计算器", turn)
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.showChat("在后台开计算器", turn)
         shoot(
             "chat-phone-tools",
             prepare = { onNodeWithText(Strings.chatStepsDone(steps.size)).performClick() },
         ) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+            ProvideAppModules(runtime) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 

@@ -11,13 +11,12 @@ import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EarlierState
-import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.force
@@ -26,6 +25,8 @@ import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.shots.chatTurns
 import com.dzshzx.zeta.shots.openChatFind
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.ProvideAppModules
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,24 +39,26 @@ class EarlierHistoryTest : ShotTest() {
     /** 打开查找栏就去载更早的记录；读不成时停下，查找栏里说明没查到的部分。 */
     @Test
     fun openingFindLoadsTheRest() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        // 核心读不成：可以重试的失败
-        core.respond = { call ->
-            if (call.method == "conv.earlier") throw ServeError("读不到会话记录", "io")
-            core.defaultReply(call)
-        }
-        val conversation = hub.current
+        val transport =
+            InMemoryHubTransport().installDefaultConvHandlers().failCall("earlier", "读不到会话记录")
+        val runtime = Fixtures.readyRuntime(app, transport = transport)
+        val conversation = runtime.conversations.current
         conversation.prepare()
-        val conv = core.next("conv.open").conv
-        core.state(conv) { it.copy(title = "长对话") }
-        core.push(
-            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
-                """{"kind":"user","id":"h-u0","text":"第 0 轮的提问"},{"kind":"answer","id":"h-a0","text":"第 0 轮的回答。"}]}""",
-        )
-        core.state(conv) { it.copy(earlier = 120) }
+        transport.awaitCall("new")
+        runtime.bridge.flush()
+        val conv = runtime.bridge.convIdOf(conversation)!!
+        transport.pushChat(conv, full = true) {
+            put("title", "长对话")
+            put("earlier", 120)
+            put(
+                "items",
+                fullItemsChange(
+                    """[{"kind":"user","id":"h-u0","text":"第 0 轮的提问"},{"kind":"answer","id":"h-a0","text":"第 0 轮的回答。"}]""",
+                ),
+            )
+        }
         awaitCore { conversation.earlier == 120 }
-        compose.setContent { Chat(hub) }
+        compose.setContent { Chat(runtime) }
         settle()
         assertEquals(EarlierState.Idle, conversation.earlierState)
         compose.openChatFind()
@@ -74,14 +77,14 @@ class EarlierHistoryTest : ShotTest() {
      */
     @Test
     fun readingPositionStaysWhenAPageLands() {
-        val hub = Fixtures.readyHub(app)
-        val conversation = hub.current
-        hub.showChat("长对话", chatTurns("h", 1000 until 1020))
+        val runtime = Fixtures.readyRuntime(app)
+        val conversation = runtime.conversations.current
+        runtime.showChat("长对话", chatTurns("h", 1000 until 1020))
         conversation.core { it.copy(earlier = 4000) }
         // 标成正在载入：往上翻时不自己去读（没连核心），页由下面直接交给它
         conversation.force("earlierState", EarlierState.Loading)
         compose.mainClock.autoAdvance = false
-        compose.setContent { Chat(hub) }
+        compose.setContent { Chat(runtime) }
         settle()
         val list = compose.onNode(hasScrollToIndexAction())
         // 用手指往上翻到顶（这样才会停掉贴底跟随）
@@ -119,15 +122,16 @@ class EarlierHistoryTest : ShotTest() {
     }
 
     @Composable
-    private fun Chat(hub: ConversationHub) {
-        ZetaTheme(darkTheme = false, windowBackdrop = false) {
-            ChatScreen(
-                hub = hub,
-                onOpenPane = {},
-                onOpenSettings = {},
-                onOpenInstall = {},
-                onOpenLogin = {},
-            )
+    private fun Chat(runtime: ZetaRuntime) {
+        ProvideAppModules(runtime) {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                ChatScreen(
+                    onOpenPane = {},
+                    onOpenSettings = {},
+                    onOpenInstall = {},
+                    onOpenLogin = {},
+                )
+            }
         }
     }
 

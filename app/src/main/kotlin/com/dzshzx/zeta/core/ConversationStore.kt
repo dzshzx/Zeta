@@ -4,9 +4,37 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.HubBridge
+import com.dzshzx.zeta.core.hub.HubConversationOps
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.PhoneTools
 import java.util.IdentityHashMap
+
+/** 空实现 [PhoneRegistry]，供不挂载 Android 手机工具宿主的纯逻辑与设置单测复用。 */
+internal object NoOpPhoneRegistry : PhoneRegistry {
+    override fun phoneFor(key: String, backend: String): PhoneSession? = null
+
+    override fun rekey(phone: PhoneSession, from: String, to: String) = Unit
+
+    override fun prune(ids: Set<String>) = Unit
+
+    override fun dropExcept(kept: Set<PhoneSession>) = Unit
+}
+
+/** 空实现 [TurnEvents]，供纯逻辑与协议单测复用。 */
+internal object NoOpTurnEvents : TurnEvents {
+    override fun watchChanged() = Unit
+
+    override fun activityChanged() = Unit
+
+    override fun pendingChanged(conversation: Conversation) = Unit
+
+    override fun turnEnding(conversation: Conversation, text: String) = Unit
+
+    override fun turnFinished(conversation: Conversation, stopped: Boolean, text: String) = Unit
+
+    override fun sessionChanged(from: String, to: String) = Unit
+}
 
 /**
  * 独立对话管理深度模块：维护唯一前台对话 [current]、后台停放列表 [parked]、界面前后台状态 [foreground]、
@@ -14,14 +42,30 @@ import java.util.IdentityHashMap
  */
 class ConversationStore
 internal constructor(
-    private val hub: ConversationHub,
-    private val deviceSettings: DeviceSettingsStore,
-    private val platform: PlatformCoordinator,
-    private val bridgeProvider: () -> ConversationHubBridge?,
-    private val sessionListProvider: () -> SessionList,
-    private val onForegroundChanged: (Boolean) -> Unit,
-    private val onDropDebianExtra: () -> Unit,
+    internal val deviceSettings: DeviceSettingsStore,
+    private val bridgeProvider: () -> HubBridge? = { null },
+    internal val sessionListProvider: () -> SessionList? = { null },
+    private val draftsProvider: () -> ComposerDrafts? = { null },
+    private val phoneRegistryProvider: () -> PhoneRegistry = { NoOpPhoneRegistry },
+    private val turnEventsProvider: () -> TurnEvents = { NoOpTurnEvents },
+    private val isEnvironmentWorking: () -> Boolean = { false },
+    internal val overlayFactory:
+        (ConversationStore, Conversation, PhoneTools) -> ConversationFocus? =
+        { _, _, _ ->
+            null
+        },
+    private val onForegroundChanged: (Boolean) -> Unit = {},
+    private val onDropDebianExtra: () -> Unit = {},
 ) {
+    internal val convOps: HubConversationOps?
+        get() = bridgeProvider()?.conversations
+
+    internal val phoneRegistry: PhoneRegistry
+        get() = phoneRegistryProvider()
+
+    private val turnEvents: TurnEvents
+        get() = turnEventsProvider()
+
     private val main = MainHandler()
 
     /** 从外面送进来（分享、打开、截屏）、还等用户选放进哪个对话的东西。 */
@@ -37,7 +81,7 @@ internal constructor(
         get() = currentState
         private set(value) {
             currentState = value
-            platform.turnEvents.watchChanged()
+            turnEvents.watchChanged()
         }
 
     private var shown by mutableStateOf(false)
@@ -49,7 +93,7 @@ internal constructor(
             shown = value
             onForegroundChanged(value)
             if (!value) retireWhenIdle(current)
-            platform.turnEvents.watchChanged()
+            turnEvents.watchChanged()
         }
 
     /** 切走的对话（parked）：不在前台显示、仍保持追踪的对话，按切走先后排列。 */
@@ -85,7 +129,7 @@ internal constructor(
         cwd: String = deviceSettings.defaultCwd(backend),
     ): Conversation =
         Conversation(
-            hub = hub,
+            store = this,
             cwd = cwd,
             sessionId = null,
             title = "",
@@ -113,7 +157,7 @@ internal constructor(
         replaceCurrent(blank(), end = true)
         val sessionId = leaving.sessionId
         if (leaving.blockedByExternal && sessionId != null) {
-            sessionListProvider().endElsewhere(sessionId, leaving.backend)
+            sessionListProvider()?.endElsewhere(sessionId, leaving.backend)
         }
     }
 
@@ -126,11 +170,11 @@ internal constructor(
         dropped.forEach { it.detachLocally() }
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
-        platform.phoneRegistry.dropExcept(
+        phoneRegistry.dropExcept(
             liveConversations.mapNotNullTo(HashSet()) { it.phoneSession },
         )
-        bridgeProvider()?.dropDebianConversations(deviceSettings::needsDebian)
-        if (deviceSettings.needsDebian(deviceSettings.backend)) sessionListProvider().clear()
+        convOps?.dropDebianConversations(deviceSettings::needsDebian)
+        if (deviceSettings.needsDebian(deviceSettings.backend)) sessionListProvider()?.clear()
         onDropDebianExtra()
     }
 
@@ -138,9 +182,9 @@ internal constructor(
     internal fun releaseHost(id: String) {
         val there = liveConversations.filter { it.backend == id }
         there.forEach { it.detachLocally() }
-        bridgeProvider()?.detachBackend(id)
+        convOps?.detachBackend(id)
         parked.removeAll(there.toSet())
-        platform.phoneRegistry.prune()
+        phoneRegistry.prune()
     }
 
     /** 远程主机恢复连接时，若当前对话就在那台且已有会话号，则重建并重新打开。在主线程调用。 */
@@ -151,7 +195,7 @@ internal constructor(
         if (shown.backend == id) {
             val next =
                 Conversation(
-                    hub = hub,
+                    store = this,
                     cwd = shown.cwd,
                     sessionId = session,
                     title = shown.title,
@@ -159,16 +203,15 @@ internal constructor(
                     harness = shown.harness,
                 )
             replaceCurrent(next)
-            bridgeProvider()
-                ?.openSession(
-                    conversation = next,
-                    backend = id,
-                    sessionId = session,
-                    file = null,
-                    cwd = next.cwd,
-                    title = next.title,
-                    harness = next.harness,
-                )
+            convOps?.openSession(
+                conversation = next,
+                backend = id,
+                sessionId = session,
+                file = null,
+                cwd = next.cwd,
+                title = next.title,
+                harness = next.harness,
+            )
         }
     }
 
@@ -179,7 +222,7 @@ internal constructor(
         for (conversation in gone) parked.remove(conversation)
         gone.forEach { it.shutdown() }
         if (current.backend !in ids) current = blank()
-        platform.phoneRegistry.prune()
+        phoneRegistry.prune()
     }
 
     /** 换账号前关掉指定主机（及可选工具）上闲着的对话进程；有对话进行中时返回 false。 */
@@ -190,7 +233,7 @@ internal constructor(
         val there = parked.filter(matches)
         there.forEach { it.shutdown() }
         parked.removeAll(there)
-        platform.phoneRegistry.prune()
+        phoneRegistry.prune()
         return true
     }
 
@@ -198,7 +241,7 @@ internal constructor(
     fun canChangeLogin(backend: String, harness: String? = null): Boolean {
         val matches = onHost(backend, harness)
         return liveConversations.none { it.active && matches(it) } &&
-            (backend != Backends.LOCAL || !platform.isEnvironmentWorking)
+            (backend != Backends.LOCAL || !isEnvironmentWorking())
     }
 
     private fun onHost(backend: String, harness: String?): (Conversation) -> Boolean {
@@ -213,21 +256,20 @@ internal constructor(
         val next = parkedFor(summary.id) ?: conversationOf(summary)
         replaceCurrent(next)
         deviceSettings.followBackend(current.backend)
-        bridgeProvider()
-            ?.openSession(
-                conversation = next,
-                backend = summary.backend,
-                sessionId = summary.id,
-                file = summary.file.ifBlank { null },
-                cwd = next.cwd,
-                title = next.title,
-                harness = summary.harness,
-            )
+        convOps?.openSession(
+            conversation = next,
+            backend = summary.backend,
+            sessionId = summary.id,
+            file = summary.file.ifBlank { null },
+            cwd = next.cwd,
+            title = next.title,
+            harness = summary.harness,
+        )
     }
 
     private fun conversationOf(summary: SessionSummary) =
         Conversation(
-            hub = hub,
+            store = this,
             cwd = summary.cwd.ifBlank { deviceSettings.defaultCwd(summary.backend) },
             sessionId = summary.id,
             title = summary.title.ifBlank { summary.shownPreview.clipChars(40) },
@@ -240,7 +282,7 @@ internal constructor(
         if (source.sessionId == null || !source.canRewind) return
         val child =
             Conversation(
-                hub = hub,
+                store = this,
                 cwd = source.cwd,
                 sessionId = null,
                 title = "",
@@ -248,7 +290,7 @@ internal constructor(
                 fork = Conversation.Fork(source, turnItemId),
                 harness = source.harness,
             )
-        val bridge = bridgeProvider()
+        val bridge = convOps
         if (bridge == null) {
             replaceCurrent(child)
             return
@@ -269,20 +311,19 @@ internal constructor(
             replaceCurrent(running)
             deviceSettings.followBackend(running.backend)
             running.sessionId?.let { sid ->
-                bridgeProvider()
-                    ?.openSession(
-                        conversation = running,
-                        backend = running.backend,
-                        sessionId = sid,
-                        file = null,
-                        cwd = running.cwd,
-                        title = running.title,
-                        harness = running.harness,
-                    )
+                convOps?.openSession(
+                    conversation = running,
+                    backend = running.backend,
+                    sessionId = sid,
+                    file = null,
+                    cwd = running.cwd,
+                    title = running.title,
+                    harness = running.harness,
+                )
             }
             return
         }
-        val sessions = sessionListProvider()
+        val sessions = sessionListProvider() ?: return
         val listed = sessions.sessions.filter { it.id == key }.maxByOrNull { it.updated }
         when {
             listed != null -> open(listed)
@@ -317,7 +358,7 @@ internal constructor(
         observer: BackgroundRunObserver? = null,
     ): BackgroundRunHandle? {
         val conversation = request.conversation
-        val bridge = bridgeProvider()
+        val bridge = convOps
         if (bridge == null) {
             val reason = deviceSettings.unavailableReason(request.spec.backend)
             if (request.recordErrorNotice) conversation.recordBackgroundSendError(reason)
@@ -354,7 +395,7 @@ internal constructor(
         if (request.unattended != null && conversation.unattended === request.unattended) {
             conversation.unattended = null
         }
-        platform.phoneRegistry.prune()
+        phoneRegistry.prune()
     }
 
     private fun addBackgroundObserver(
@@ -396,14 +437,14 @@ internal constructor(
                 else -> batchForHub += session
             }
         }
-        if (batchForHub.isNotEmpty()) sessionListProvider().end(batchForHub)
-        platform.phoneRegistry.prune()
+        if (batchForHub.isNotEmpty()) sessionListProvider()?.end(batchForHub)
+        phoneRegistry.prune()
     }
 
     fun closeSessions(ids: Set<String>) {
         if (current.sessionId in ids) replaceCurrent(blank(), end = true)
         parked.filter { it.openKey in ids }.forEach(::closeParked)
-        platform.phoneRegistry.prune(ids)
+        phoneRegistry.prune(ids)
     }
 
     private fun closeParked(conversation: Conversation) {
@@ -421,20 +462,20 @@ internal constructor(
         }
         parked.remove(next)
         current = next
-        platform.phoneRegistry.prune()
+        phoneRegistry.prune()
     }
 
     // ---- 对话事件汇聚与转发 ----
 
     fun sessionChanged(conversation: Conversation, from: String, to: String) {
-        conversation.phoneSession?.let { platform.phoneRegistry.rekey(it, from, to) }
-        hub.drafts.rekey(conversation, from, to)
-        platform.turnEvents.sessionChanged(from, to)
+        conversation.phoneSession?.let { phoneRegistry.rekey(it, from, to) }
+        draftsProvider()?.rekey(conversation, from, to)
+        turnEvents.sessionChanged(from, to)
         notifyBackgroundObservers(conversation) { it.onSessionChanged(from, to) }
     }
 
     fun onTurnEnding(conversation: Conversation, text: String) =
-        platform.turnEvents.turnEnding(conversation, text)
+        turnEvents.turnEnding(conversation, text)
 
     fun onTurnFinished(
         conversation: Conversation,
@@ -443,10 +484,10 @@ internal constructor(
         answer: String = "",
     ) {
         retireWhenIdle(conversation)
-        platform.turnEvents.turnFinished(conversation, stopped, text)
+        turnEvents.turnFinished(conversation, stopped, text)
         notifyBackgroundObservers(conversation) { it.onTurnFinished(stopped, text, answer) }
         if (conversation.backend !in deviceSettings.listedBackends) return
-        if (conversation.sessionId == null) sessionListProvider().refresh()
+        if (conversation.sessionId == null) sessionListProvider()?.refresh()
     }
 
     fun onBackgroundTasksDone(conversation: Conversation) = retireWhenIdle(conversation)
@@ -457,15 +498,15 @@ internal constructor(
                 if (!isWatching(conversation) && !conversation.active) {
                     if (conversation !== current) parked.remove(conversation)
                     conversation.leave()
-                    platform.phoneRegistry.prune()
+                    phoneRegistry.prune()
                 }
             },
-            ConversationHub.RETIRE_DELAY_MS,
+            RETIRE_DELAY_MS,
         )
     }
 
     fun onPendingChanged(conversation: Conversation) {
-        platform.turnEvents.pendingChanged(conversation)
+        turnEvents.pendingChanged(conversation)
         notifyBackgroundObservers(conversation) { it.onPendingChanged() }
     }
 
@@ -473,9 +514,14 @@ internal constructor(
         notifyBackgroundObservers(conversation) { it.onStateChanged() }
     }
 
-    fun onActivityChanged() = platform.turnEvents.activityChanged()
+    fun onActivityChanged() = turnEvents.activityChanged()
 
     fun interruptAll() {
         liveConversations.filter { it.busy }.forEach { it.interrupt() }
+    }
+
+    companion object {
+        /** 没人看着又闲着的对话等多久再放开（延迟释放）。 */
+        const val RETIRE_DELAY_MS = 5_000L
     }
 }

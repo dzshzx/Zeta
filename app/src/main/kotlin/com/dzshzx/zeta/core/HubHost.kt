@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubPhoneBridge
+import com.dzshzx.zeta.core.hub.HubTransport
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
@@ -35,7 +36,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.browser.AgentBrowser
-import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
 import java.util.TimeZone
@@ -48,30 +48,45 @@ fun interface ToastSink {
     operator fun invoke(text: String) = invoke(text, false)
 }
 
-/** 手机端统一 Toast 入口：常规状态与成功提示短时，错误或需细读的说明设 [long] 为 true。 */
+/** 手机端统一 Toast 入口：常规状态与成功提示默认短时，错误或需细读的说明设 [long] 为 true。 */
 fun Context.showToast(text: String, long: Boolean = false) {
     Toast.makeText(this, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 }
 
 /**
- * Android 端运行期宿主：管理 `zeta-hub` 子进程及其统一中枢桥接 [HubBridge]、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及进程级
- * [ConversationHub] 单例登记。
+ * Android 端运行期宿主：管理 `zeta-hub` 子进程及其统一中枢桥接 [HubBridge]、SSH 代理、设备名、界面前后台与息屏/网络监听， 以及冷启动与 Debian
+ * 就绪时的进程级联动入口。
  */
-internal class HubHost(
+class HubHost
+internal constructor(
     private val app: Application,
     private val settings: Settings,
-    private val hub: ConversationHub,
+    private val deviceSettingsProvider: () -> DeviceSettingsStore,
+    private val conversationsProvider: () -> ConversationStore,
+    private val sessionListProvider: () -> SessionList,
+    private val draftsProvider: () -> ComposerDrafts,
+    private val accountsProvider: () -> AccountsStore,
+    private val platformProvider: () -> PlatformCoordinator,
     private val keyFactory: () -> SshKey,
     private val keyStore: ImportedKeyStore,
     private val hubProgram: () -> File,
-    private val attachHubBridges: Boolean,
+    private val attachHubBridge: Boolean,
+    private val startAndroidServices: Boolean = true,
+    private val transportOverride: HubTransport? = null,
     private val releaseIdleBrowser: () -> Unit = AgentBrowser::releaseIfIdleNow,
 ) {
     /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
     val hubDir: File
         get() = File(app.filesDir, HUB_DIR_NAME)
 
-    @Volatile private var hubBridge: HubBridge? = null
+    @Volatile
+    var hubBridge: HubBridge? = null
+        private set
+
+    /** 已经在界面起来时读过 Zeta 直连的主机（[onUiStarted]）。 */
+    internal var directStarted: Boolean = false
+        private set
+
     private var screenOffReceiver: BroadcastReceiver? = null
     private var started = false
 
@@ -179,7 +194,7 @@ internal class HubHost(
         get() = zetaHubLazy.value
 
     /** 初始化诊断日志与运行期设置观察（早于第一次起 `zeta-hub`）。 */
-    fun initDiagnostics() {
+    internal fun initDiagnostics() {
         settings.observeRuntimeConfig(::syncConversationRuntimeConfig)
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
@@ -191,15 +206,43 @@ internal class HubHost(
         }
     }
 
-    /** [ConversationHub] 各字段就绪后启动统一中枢桥、前后台/息屏/网络监听与后台入口。 */
-    fun start() {
+    /** 各模块就绪后启动统一中枢桥、前后台/息屏/网络监听与后台入口。 */
+    internal fun start() {
         started = true
-        activateHubBridges()
-        registerScreenOffReceiver()
-        registerLifecycleCallbacks()
-        hub.platform.startServices()
-        AccessibilityGuard.start(app)
-        watchNetwork()
+        activateHubBridge()
+        if (startAndroidServices) {
+            registerScreenOffReceiver()
+            registerLifecycleCallbacks()
+            platformProvider().startServices()
+            AccessibilityGuard.start(app)
+            watchNetwork()
+        }
+    }
+
+    /** 主界面或数字助理首次起来：触发环境检查、拉取会话与偏好，并在非 Debian 设备上刷新空对话与默认值。 */
+    fun onUiStarted() {
+        platformProvider().ensureEnvironmentChecked()
+        if (directStarted) return
+        directStarted = true
+        sessionListProvider().refresh()
+        hubBridge?.config?.refreshPrefs()
+        val ds = deviceSettingsProvider()
+        if (ds.needsDebian(ds.backend)) return
+        conversationsProvider().renewBlank()
+        ds.refreshClaudeDefaults(ds.backend)
+    }
+
+    /** 本机 Debian 环境检查就绪后联动：向中枢补报环境与时区，并刷新依赖 Debian 的会话、空对话与待打开会话。 */
+    fun onEnvironmentReady() {
+        onLocalEnvironmentReady()
+        val ds = deviceSettingsProvider()
+        val convs = conversationsProvider()
+        if (ds.needsDebian(ds.backend)) {
+            convs.renewBlank()
+            sessionListProvider().refresh()
+            ds.refreshClaudeDefaults(ds.backend)
+        }
+        convs.consumePendingOpenOnReady()
     }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */
@@ -220,63 +263,97 @@ internal class HubHost(
             runCatching { app.unregisterReceiver(it) }
             screenOffReceiver = null
         }
-        detachAllBridges(started)
+        detachHubBridge()
         if (zetaHubLazy.isInitialized()) {
             zetaHubLazy.value.shutdown()
         }
+        transportOverride?.shutdown()
     }
 
     /** 本机 Debian 环境检查就绪后向已运行的 `zeta-hub` 补报 `local.set_env` 与时区。 */
-    fun onLocalEnvironmentReady() {
+    internal fun onLocalEnvironmentReady() {
         val bridge = hubBridge ?: return
         val env = settings.env ?: return
-        bridge.syncLocalEnv(buildLocalEnvSpec(env))
-        bridge.syncTimeZone(TimeZone.getDefault().id)
+        bridge.conversations.syncLocalEnv(buildLocalEnvSpec(env))
+        bridge.conversations.syncTimeZone(TimeZone.getDefault().id)
     }
 
     /** 远程主机清单变了：已经删掉的主机（不在 [ids] 里）名下的定时任务和通知触发规则一起删。 */
-    fun hostsRemoved(ids: Set<String>) {
+    internal fun hostsRemoved(ids: Set<String>) {
         ScheduleStore.update(app) { list -> list.filter { it.backend in ids } }
         NotifyRuleStore.update(app) { list -> list.filter { it.backend in ids } }
+    }
+
+    /** 替换或显式挂载统一中枢桥（测试专用）。 */
+    internal fun attachBridgeForTest(bridge: HubBridge) {
+        detachHubBridge()
+        hubBridge = bridge
+        val ds = deviceSettingsProvider()
+        ds.devicesSynced = false
+        ds.prefsSynced = false
+        sessionListProvider().attachHubBridge(bridge)
+        draftsProvider().attachHubBridge(bridge)
+        bridge.accounts.setForeground(conversationsProvider().foreground)
     }
 
     private fun sharedFolderSpecs() =
         SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
 
-    private fun activateHubBridges() {
-        if (!attachHubBridges) return
+    private fun activateHubBridge() {
+        if (!attachHubBridge) return
+        val platform = platformProvider()
+        val conversations = conversationsProvider()
+        val sessionList = sessionListProvider()
+        val drafts = draftsProvider()
         val bridge =
             HubBridge(
-                hub = hub,
-                sessionList = hub.sessionList,
-                drafts = hub.drafts,
+                deviceSettings = deviceSettingsProvider(),
+                conversations = conversations,
+                sessionList = sessionList,
+                drafts = drafts,
+                accounts = accountsProvider(),
+                phoneToolsEnabled = { settings.phoneTools },
+                phoneRegistry = platform.phoneRegistry,
+                isForeground = { conversations.foreground },
+                toast = platform::toast,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),
             ) {
-                zetaHub
+                transportOverride ?: zetaHub
             }
         hubBridge = bridge
-        if (zetaHubLazy.isInitialized()) {
-            bridge.bindClient(zetaHubLazy.value)
+        val existingClient = transportOverride ?: zetaHubLazy.takeIf { it.isInitialized() }?.value
+        if (existingClient != null) {
+            bridge.bindClient(existingClient)
         }
-        hub.attachHubBridge(bridge)
+        sessionList.attachHubBridge(bridge)
+        drafts.attachHubBridge(bridge)
+        bridge.accounts.setForeground(conversations.foreground)
+    }
+
+    private fun detachHubBridge() {
+        val previous = hubBridge ?: return
+        hubBridge = null
+        if (started) {
+            sessionListProvider().detachHubBridge()
+            draftsProvider().detachHubBridge()
+            val ds = deviceSettingsProvider()
+            ds.devicesSynced = false
+            ds.prefsSynced = false
+        }
+        previous.close()
     }
 
     private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
         val bridge = hubBridge ?: return
-        if ("phoneTools" in changedKeys) bridge.syncPhoneConfig()
+        if ("phoneTools" in changedKeys) bridge.conversations.syncPhoneConfig()
         if ("sharedFolders" in changedKeys) {
-            bridge.syncSharedFolders(sharedFolderSpecs())
+            bridge.conversations.syncSharedFolders(sharedFolderSpecs())
         }
         if ("localEnv" in changedKeys) {
             val env = settings.env
-            if (env == null) bridge.clearLocalEnv() else bridge.syncLocalEnv(buildLocalEnvSpec(env))
+            if (env == null) bridge.conversations.clearLocalEnv()
+            else bridge.conversations.syncLocalEnv(buildLocalEnvSpec(env))
         }
-    }
-
-    private fun detachAllBridges(attached: Boolean) {
-        hubBridge
-            ?.also { hubBridge = null }
-            ?.let { if (attached) hub.detachHubBridge() else it.close() }
     }
 
     private fun buildLocalEnvSpec(env: LinuxEnvConfig): LocalEnvSpec =
@@ -305,7 +382,7 @@ internal class HubHost(
             sharedFolders = sharedFolderSpecs(),
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
-            away = !hub.foreground,
+            away = !conversationsProvider().foreground,
             phoneConfig = phoneSpec,
         )
     }
@@ -316,7 +393,7 @@ internal class HubHost(
             object : BroadcastReceiver() {
                 override fun onReceive(context: Context, intent: Intent) {
                     if (intent.action != Intent.ACTION_SCREEN_OFF) return
-                    hub.phoneHost.sleepIdleScreens()
+                    platformProvider().phoneHost.sleepIdleScreens()
                     releaseIdleBrowser()
                 }
             }
@@ -333,17 +410,17 @@ internal class HubHost(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
                     startedActivities.add(activity)
-                    hub.foreground = true
+                    conversationsProvider().foreground = true
                 }
 
                 override fun onActivityStopped(activity: Activity) {
                     startedActivities.remove(activity)
-                    hub.foreground = startedActivities.isNotEmpty()
+                    conversationsProvider().foreground = startedActivities.isNotEmpty()
                 }
 
                 override fun onActivityDestroyed(activity: Activity) {
                     startedActivities.remove(activity)
-                    hub.foreground = startedActivities.isNotEmpty()
+                    conversationsProvider().foreground = startedActivities.isNotEmpty()
                 }
 
                 override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) =
@@ -423,31 +500,5 @@ internal class HubHost(
         /** 加密落盘的导入密钥库（`files/ssh_keys/`）。 */
         fun importedKeys(app: Application): ImportedKeyStore =
             AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME))
-
-        /** 本进程的那个 hub，登记在 [ProcessHub]（界面的 LocalHub 也从那里取）。 */
-        fun hub(app: Application): ConversationHub =
-            ProcessHub.current
-                ?: synchronized(this) {
-                    ProcessHub.current
-                        ?: ConversationHub(app).also {
-                            ProcessHub.current = it
-                            val actions = awaitingHub.toList()
-                            awaitingHub.clear()
-                            if (actions.isNotEmpty()) MainLoop.post { actions.forEach { it() } }
-                        }
-                }
-
-        private val awaitingHub = LinkedHashSet<() -> Unit>()
-
-        /** 本进程的 hub 已经有了就马上做 [action]，还没有就等它建出来后在主线程上做；自己不去建它。在主线程上调用。 */
-        fun whenHubCreated(action: () -> Unit) {
-            synchronized(this) {
-                if (ProcessHub.current == null) {
-                    awaitingHub.add(action)
-                    return
-                }
-            }
-            action()
-        }
     }
 }

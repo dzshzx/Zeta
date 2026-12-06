@@ -6,9 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.SshStatus
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.DangerRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -20,14 +22,16 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /** “SSH 服务”：Debian 里的 sshd，用来从终端应用或别的设备连进这个环境。 */
 @Composable
-internal fun SshScreen(hub: ConversationHub, onBack: () -> Unit) {
-    val env = hub.settings.env
-    val status = hub.environment.ssh
-    val maintenance = hub.environment.maintenance
-    val busy = hub.environment.sshWorking || maintenance?.running == true
+internal fun SshScreen(onBack: () -> Unit) {
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
+    val env = settings.env
+    val status = environment.ssh
+    val maintenance = environment.maintenance
+    val busy = environment.sshWorking || maintenance?.running == true
     var adding by remember { mutableStateOf(false) }
     var keyDraft by remember { mutableStateOf("") }
-    LaunchedEffect(env?.rootfs) { hub.environment.refreshSsh() }
+    LaunchedEffect(env?.rootfs) { environment.refreshSsh() }
 
     MiuixPage(
         title = Strings.setupSshTitle(),
@@ -43,7 +47,7 @@ internal fun SshScreen(hub: ConversationHub, onBack: () -> Unit) {
                 confirmText = Strings.setupAdd(),
                 confirmEnabled = Regex("(ssh-|ecdsa-|sk-)\\S+\\s+\\S+.*").matches(keyDraft.trim()),
                 onConfirm = {
-                    hub.environment.addSshKey(keyDraft)
+                    environment.addSshKey(keyDraft)
                     adding = false
                 },
                 onDismissRequest = { adding = false },
@@ -51,7 +55,7 @@ internal fun SshScreen(hub: ConversationHub, onBack: () -> Unit) {
         },
     ) {
         // sshd 跑在 Debian 环境里，和 Zeta 开没开着无关
-        item(key = "service") { SshServiceGroup(hub, status, busy) }
+        item(key = "service") { SshServiceGroup(status, busy) }
         if (status?.installed == true) {
             item(key = "login") {
                 SshLoginGroup(
@@ -67,7 +71,7 @@ internal fun SshScreen(hub: ConversationHub, onBack: () -> Unit) {
         }
         if (maintenance != null) {
             item(key = "maintenance") {
-                MaintenanceGroup(maintenance, onDismiss = hub.environment::dismissMaintenance)
+                MaintenanceGroup(maintenance, onDismiss = environment::dismissMaintenance)
             }
         }
     }
@@ -75,7 +79,8 @@ internal fun SshScreen(hub: ConversationHub, onBack: () -> Unit) {
 
 /** 「服务」一组：状态；没装时是安装，装了是监听地址、启停和开机自启。 */
 @Composable
-private fun SshServiceGroup(hub: ConversationHub, status: SshStatus?, busy: Boolean) {
+private fun SshServiceGroup(status: SshStatus?, busy: Boolean) {
+    val environment = LocalPlatform.current.environment
     PreferenceGroup(title = Strings.setupSshService(), footer = Strings.setupSshServiceFooter()) {
         item {
             ValueRow(
@@ -95,18 +100,18 @@ private fun SshServiceGroup(hub: ConversationHub, status: SshStatus?, busy: Bool
                     // 安装 openssh-server
                     summary = Strings.setupSshInstallSummary(),
                     enabled = !busy,
-                    onClick = hub.environment::setupSsh,
+                    onClick = environment::setupSsh,
                 )
             }
         } else if (status != null) {
-            installedRows(hub, status, busy)
+            installedRows(environment, status, busy)
         }
     }
 }
 
 /** 装好以后的几行：监听地址、启停、开机自启。 */
 private fun PreferenceGroupScope.installedRows(
-    hub: ConversationHub,
+    environment: EnvController,
     status: SshStatus,
     busy: Boolean,
 ) {
@@ -119,19 +124,19 @@ private fun PreferenceGroupScope.installedRows(
     item {
         // 停止会断开正连着的 SSH 登录：和别处的「停止」一样画成危险行
         if (status.running) {
-            DangerRow(Strings.setupSshStop(), enabled = !busy, onClick = hub.environment::stopSsh)
+            DangerRow(Strings.setupSshStop(), enabled = !busy, onClick = environment::stopSsh)
         } else {
             BasicComponent(
                 title = Strings.setupSshStart(),
                 enabled = !busy,
-                onClick = hub.environment::startSsh,
+                onClick = environment::startSsh,
             )
         }
     }
     item {
         SwitchPreference(
             checked = status.autostart,
-            onCheckedChange = hub.environment::setSshAutostart,
+            onCheckedChange = environment::setSshAutostart,
             title = Strings.setupSshAutostart(),
             enabled = !busy,
         )

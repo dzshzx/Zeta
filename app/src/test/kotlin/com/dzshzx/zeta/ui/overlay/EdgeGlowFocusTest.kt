@@ -4,10 +4,12 @@ import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.BridgeFocus
+import com.dzshzx.zeta.core.ZetaRuntime
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Duration
 import kotlinx.serialization.json.JsonObject
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -28,16 +30,22 @@ class EdgeGlowFocusTest {
 
     private fun idle(ms: Long = 0) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
+    @After
+    fun tearDown() {
+        ZetaRuntime.ifCreated()?.host?.shutdown()
+        ZetaRuntime.setForTest(null)
+    }
+
     @Test
     fun glowsOnlyWhileActingOnTheMainScreen() {
-        val hub = Fixtures.readyHub(app)
-        hub.phoneHost.openBridged("workstation") { false }
-        val client = hub.bridgeFoci.single { it.key == "workstation" }
+        val runtime = Fixtures.readyRuntime(app)
+        runtime.platform.phoneHost.openBridged("workstation") { false }
+        val client = runtime.platform.bridgeFoci.single { it.key == "workstation" }
         val phone = client.phone
-        fun glow() = EdgeGlowHost.glowPhase(hub.alerts.overlayFocus)
+        fun glow() = EdgeGlowHost.glowPhase(runtime.platform.alerts.overlayFocus)
 
         assertNull("没有胶囊：不亮", glow())
-        hub.phoneHost.onBridgeCall("workstation", started = true)
+        runtime.platform.phoneHost.onBridgeCall("workstation", started = true)
         assertNull("还没动手：不亮", glow())
 
         phone.reportCall(null, "tap", JsonObject(emptyMap()))
@@ -60,7 +68,7 @@ class EdgeGlowFocusTest {
         assertEquals("暂停着：照亮", OverlayPhase.PAUSED, glow())
         client.resume()
 
-        hub.phoneHost.onBridgeCall("workstation", started = false)
+        runtime.platform.phoneHost.onBridgeCall("workstation", started = false)
         idle(BridgeFocus.LINGER_MS + 1_000)
         assertNull("胶囊收起：灭", glow())
     }

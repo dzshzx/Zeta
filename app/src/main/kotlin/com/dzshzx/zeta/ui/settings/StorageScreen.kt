@@ -15,20 +15,27 @@ import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CleanOutcome
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.EnvController
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.ProjectUsage
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.SessionUsage
+import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.Storage
 import com.dzshzx.zeta.core.StorageGroup
 import com.dzshzx.zeta.core.StorageKind
 import com.dzshzx.zeta.core.StorageReport
 import com.dzshzx.zeta.core.StorageUsage
+import com.dzshzx.zeta.core.hub.HubBridge
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.LocalConversations
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSessionList
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
@@ -107,13 +114,17 @@ internal data class StorageView(
  */
 @Composable
 internal fun StorageScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onRevealSession: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val settings = LocalSettings.current
+    val environment = LocalPlatform.current.environment
+    val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
+    val bridge = LocalHubBridge.current
     val scope = rememberCoroutineScope()
-    val ready = hub.environment.setup == SetupState.Ready && hub.settings.env != null
+    val ready = environment.setup == SetupState.Ready && settings.env != null
     var view by remember {
         mutableStateOf(
             StorageView(
@@ -127,7 +138,7 @@ internal fun StorageScreen(
     var project by remember { mutableStateOf<ProjectUsage?>(null) }
     var reloads by remember { mutableStateOf(0) }
 
-    LaunchedEffect(reloads) {
+    LaunchedEffect(reloads, bridge) {
         view =
             view.copy(
                 ready = ready,
@@ -136,24 +147,26 @@ internal fun StorageScreen(
                 phone = Storage.phoneSpace(),
                 imageMemory = ImageStore.memoryBytes(),
             )
-        val keep = Storage.keepIds(hub)
+        val keep = Storage.keepIds(conversations, sessionList)
         view = view.copy(appCache = scanAppCache(context))
         if (ready) {
-            val result = withContext(Dispatchers.IO) { Storage.scan(hub, keep) }
+            val result = withContext(Dispatchers.IO) { Storage.scan(bridge, keep) }
             view = view.copy(report = result ?: view.report, scanFailed = result == null)
         }
         view = view.copy(scanning = false)
     }
     // Debian 整个的大小要把 rootfs 走一遍（几秒到几十秒），单独算，不挡别的
-    LaunchedEffect(ready) { view = view.copy(rootfs = rootfsSize(hub, ready), rootfsDone = true) }
+    LaunchedEffect(ready) {
+        view = view.copy(rootfs = rootfsSize(settings, ready), rootfsDone = true)
+    }
 
     fun clean(kind: StorageKind) {
         view = view.copy(cleaning = kind)
-        val keep = Storage.keepIds(hub)
+        val keep = Storage.keepIds(conversations, sessionList)
         // 有对话在进行时 Claude 可能正用着内置浏览器，网页缓存先不清
-        val quiet = hub.environment.canSwitchEnvironment
+        val quiet = environment.canSwitchEnvironment
         scope.launch {
-            val outcome = cleanStorage(context, hub, kind, keep, quiet)
+            val outcome = cleanStorage(context, settings, environment, bridge, kind, keep, quiet)
             view = view.copy(cleaning = null)
             reportClean(context, kind, outcome)?.let { notice = it }
             // Android 一侧的两类只重算这两行；Linux 一侧的清完整个重扫
@@ -179,7 +192,6 @@ internal fun StorageScreen(
 
     SlideInPage(project, onBack = { project = null }) { item ->
         ProjectSessionsScreen(
-            hub = hub,
             project = item,
             onBack = { project = null },
             onRevealSession = onRevealSession,
@@ -188,8 +200,8 @@ internal fun StorageScreen(
 }
 
 /** Debian 整个 rootfs 占多少；环境没就绪时不算（null）。 */
-private suspend fun rootfsSize(hub: ConversationHub, ready: Boolean): Long? {
-    val config = hub.settings.env
+private suspend fun rootfsSize(settings: Settings, ready: Boolean): Long? {
+    val config = settings.env
     if (!ready || config == null) return null
     return withContext(Dispatchers.IO) { Storage.rootfsBytes(config) }
 }
@@ -197,7 +209,9 @@ private suspend fun rootfsSize(hub: ConversationHub, ready: Boolean): Long? {
 /** 清掉一类：Android 一侧的应用缓存（[quiet] 时连网页缓存）和内存里的图片由应用自己清，apt 缓存以 root 清，别的交给 zeta-helper。 */
 private suspend fun cleanStorage(
     context: Context,
-    hub: ConversationHub,
+    settings: Settings,
+    environment: EnvController,
+    bridge: HubBridge?,
     kind: StorageKind,
     keep: List<String>,
     quiet: Boolean,
@@ -212,8 +226,8 @@ private suspend fun cleanStorage(
             ImageStore.clearMemory()
             CleanOutcome(bytes, 1)
         }
-        StorageKind.Apt -> withContext(Dispatchers.IO) { Storage.cleanApt(hub) }
-        else -> withContext(Dispatchers.IO) { Storage.clean(hub, kind, keep) }
+        StorageKind.Apt -> withContext(Dispatchers.IO) { Storage.cleanApt(settings, environment) }
+        else -> withContext(Dispatchers.IO) { Storage.clean(bridge, kind, keep) }
     }
 
 /** 清理的结果：清成了提示一声（返回 null），没清成返回要弹的说明。 */
@@ -463,21 +477,23 @@ private suspend fun clearWebViewCache(context: Context): Long {
 /** 一个项目里的会话：取数据，交给 [ProjectSessionsPage] 显示。 */
 @Composable
 private fun ProjectSessionsScreen(
-    hub: ConversationHub,
     project: ProjectUsage,
     onBack: () -> Unit,
     onRevealSession: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val conversations = LocalConversations.current
+    val sessionList = LocalSessionList.current
+    val bridge = LocalHubBridge.current
     var sessions by remember(project.dir) { mutableStateOf<List<SessionUsage>?>(null) }
     var rest by remember(project.dir) { mutableStateOf(0L) }
     var failed by remember(project.dir) { mutableStateOf(false) }
     var reloads by remember(project.dir) { mutableIntStateOf(0) }
     var summaries by
-        remember(project.dir) { mutableStateOf(hub.sessionList.sessions.associateBy { it.id }) }
-    LaunchedEffect(project.dir, reloads) {
-        val keep = Storage.keepIds(hub)
-        val result = withContext(Dispatchers.IO) { Storage.sessions(hub, project.dir, keep) }
+        remember(project.dir) { mutableStateOf(sessionList.sessions.associateBy { it.id }) }
+    LaunchedEffect(project.dir, reloads, bridge) {
+        val keep = Storage.keepIds(conversations, sessionList)
+        val result = withContext(Dispatchers.IO) { Storage.sessions(bridge, project.dir, keep) }
         if (result == null) {
             failed = true
             return@LaunchedEffect
@@ -488,8 +504,7 @@ private fun ProjectSessionsScreen(
         val missing = result.first.map { it.id }.filter { it !in summaries }.take(100)
         if (missing.isNotEmpty()) {
             val found =
-                withContext(Dispatchers.IO) { hub.sessionList.find(missing, Backends.LOCAL) }
-                    .orEmpty()
+                withContext(Dispatchers.IO) { sessionList.find(missing, Backends.LOCAL) }.orEmpty()
             summaries = summaries + found.associateBy { it.id }
         }
     }

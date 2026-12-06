@@ -16,13 +16,17 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.DeviceSettingsStore
 import com.dzshzx.zeta.core.PermissionStatus
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.SlideInPageStack
 import com.dzshzx.zeta.ui.browser.BrowserActivity
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalPlatform
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -39,7 +43,6 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 @Composable
 internal fun SettingsScreen(
-    hub: ConversationHub,
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     onRevealSession: (String) -> Unit = {},
@@ -61,14 +64,12 @@ internal fun SettingsScreen(
     var host by rememberSaveable { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
         SettingsHome(
-            hub,
             onOpenHost = { host = it },
             onBack = onBack,
             onOpenSubPage = pushSubPage,
         )
         SlideInPage(host, onBack = { host = null }) { id ->
             HostSettingsScreen(
-                hub = hub,
                 backend = id,
                 onBack = { host = null },
                 onOpenLinux = onOpenLinux,
@@ -82,32 +83,29 @@ internal fun SettingsScreen(
         SlideInPageStack(pages = subPages, onBack = popSubPage) { page ->
             val closePage: () -> Unit = { if (subPages.lastOrNull() == page) popSubPage() }
             when (page) {
-                SettingsSubPage.Appearance -> AppearanceScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.Appearance -> AppearanceScreen(onBack = closePage)
                 SettingsSubPage.PermissionHealth ->
                     PermissionHealthScreen(
-                        hub = hub,
                         onBack = closePage,
                         onOpenLinux = onOpenLinux,
                     )
-                SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.Phone -> PhoneScreen(onBack = closePage)
                 SettingsSubPage.RemoteHosts ->
                     RemoteHostsScreen(
-                        hub = hub,
                         onBack = closePage,
                         onOpenKeys = { pushSubPage(SettingsSubPage.SshKeys) },
                     )
-                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = closePage)
-                SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.SshKeys -> SshKeysScreen(onBack = closePage)
+                SettingsSubPage.Diagnostics -> DiagnosticsScreen(onBack = closePage)
                 SettingsSubPage.License -> LicenseScreen(onBack = closePage)
                 SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = closePage)
                 SettingsSubPage.Credits -> CreditsScreen(onBack = closePage)
                 SettingsSubPage.Update -> UpdateScreen(onBack = closePage)
-                SettingsSubPage.Assistant -> AssistantSettingsScreen(hub = hub, onBack = closePage)
-                SettingsSubPage.Backup -> SettingsBackupScreen(hub = hub, onBack = closePage)
+                SettingsSubPage.Assistant -> AssistantSettingsScreen(onBack = closePage)
+                SettingsSubPage.Backup -> SettingsBackupScreen(onBack = closePage)
                 // 定位到侧栏里的会话：设置页整个关掉，侧栏由 MainActivity 打开
                 SettingsSubPage.Storage ->
                     StorageScreen(
-                        hub = hub,
                         onBack = closePage,
                         onRevealSession = {
                             clearSubPages()
@@ -159,15 +157,17 @@ internal fun popSettingsSubPage(stack: List<SettingsSubPage>): List<SettingsSubP
  */
 @Composable
 private fun SettingsHome(
-    hub: ConversationHub,
     onOpenHost: (String) -> Unit,
     onBack: () -> Unit,
     onOpenSubPage: (SettingsSubPage) -> Unit,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(hub) {
-        hub.accountsBridge?.openSettings()
-        hub.configBridge?.refreshPrefs()
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val bridge = LocalHubBridge.current
+    LaunchedEffect(bridge) {
+        bridge?.accounts?.openSettings()
+        bridge?.config?.refreshPrefs()
     }
     MiuixPage(
         title = Strings.settingsHomeTitle(),
@@ -175,8 +175,8 @@ private fun SettingsHome(
     ) {
         item(key = "hosts") {
             PreferenceGroup(title = Strings.settingsHomeDevices()) {
-                hub.backends.forEach { backend ->
-                    item { HostEntry(hub, backend) { onOpenHost(backend) } }
+                deviceSettings.backends.forEach { backend ->
+                    item { HostEntry(backend) { onOpenHost(backend) } }
                 }
                 item {
                     ArrowPreference(
@@ -202,7 +202,7 @@ private fun SettingsHome(
                         startAction = { SettingsIcon(ZetaIcons.Tap) },
                         endActions = {
                             PreferenceValue(
-                                if (hub.settings.phoneTools) Strings.commonOn()
+                                if (settings.phoneTools) Strings.commonOn()
                                 else Strings.settingsHomeOff(),
                             )
                         },
@@ -218,7 +218,7 @@ private fun SettingsHome(
                     )
                 }
                 item {
-                    PermissionHealthEntry(hub) { onOpenSubPage(SettingsSubPage.PermissionHealth) }
+                    PermissionHealthEntry { onOpenSubPage(SettingsSubPage.PermissionHealth) }
                 }
             }
         }
@@ -231,7 +231,7 @@ private fun SettingsHome(
                         startAction = { SettingsIcon(MiuixSymbolIcons.Theme) },
                         endActions = {
                             PreferenceValue(
-                                when (hub.darkTheme) {
+                                when (deviceSettings.darkTheme) {
                                     null -> Strings.commonFollowSystem()
                                     false -> Strings.commonThemeLight()
                                     true -> Strings.commonThemeDark()
@@ -246,8 +246,8 @@ private fun SettingsHome(
                     SwitchPreference(
                         title = Strings.settingsHomeKeepScreenOn(),
                         startAction = { SettingsIcon(ZetaIcons.Sun) },
-                        checked = hub.settings.keepScreenOn,
-                        onCheckedChange = { hub.settings.keepScreenOn = it },
+                        checked = settings.keepScreenOn,
+                        onCheckedChange = { settings.keepScreenOn = it },
                     )
                 }
                 item {
@@ -255,8 +255,8 @@ private fun SettingsHome(
                     SwitchPreference(
                         title = Strings.settingsHomeAutoLoadImages(),
                         startAction = { SettingsIcon(MiuixSymbolIcons.Image) },
-                        checked = hub.autoLoadRemoteImages,
-                        onCheckedChange = { hub.setAutoLoadRemoteImages(it) },
+                        checked = deviceSettings.autoLoadRemoteImages,
+                        onCheckedChange = { deviceSettings.setAutoLoadRemoteImages(it) },
                     )
                 }
                 item {
@@ -264,8 +264,8 @@ private fun SettingsHome(
                     SwitchPreference(
                         title = Strings.settingsHomeAutoRead(),
                         startAction = { SettingsIcon(MiuixSymbolIcons.VolumeUp) },
-                        checked = hub.settings.autoReadAnswers,
-                        onCheckedChange = { hub.settings.autoReadAnswers = it },
+                        checked = settings.autoReadAnswers,
+                        onCheckedChange = { settings.autoReadAnswers = it },
                     )
                 }
                 item { StorageEntry { onOpenSubPage(SettingsSubPage.Storage) } }
@@ -278,7 +278,7 @@ private fun SettingsHome(
                 }
             }
         }
-        item(key = "about") { AboutGroup(hub, onOpenSubPage) }
+        item(key = "about") { AboutGroup(onOpenSubPage) }
     }
 }
 
@@ -288,19 +288,23 @@ private fun SettingsHome(
  * 未就绪」，「连接」关着的远程主机写「已断开」。
  */
 @Composable
-private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit) {
-    val host = hub.remoteHost(backend)
-    val usable = hub.usable(backend)
-    val harness = hub.defaultHarness(backend)
-    val defaults = hub.claudeDefaults(backend, harness)
+private fun HostEntry(backend: String, onOpen: () -> Unit) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val host = deviceSettings.remoteHost(backend)
+    val usable = deviceSettings.usable(backend)
+    val harness = deviceSettings.defaultHarness(backend)
+    val defaults = deviceSettings.claudeDefaults(backend, harness)
     LaunchedEffect(backend, harness, usable) {
-        if (usable && hub.claudeDefaults(backend, harness) == null) {
-            hub.refreshClaudeDefaults(backend, harness)
+        if (usable && deviceSettings.claudeDefaults(backend, harness) == null) {
+            deviceSettings.refreshClaudeDefaults(backend, harness)
         }
     }
-    val problem = hostProblem(hub, backend)
+    val problem =
+        hostProblem(deviceSettings, backend, platform.environment.setup, settings.env?.user)
     ArrowPreference(
-        title = hub.backendName(backend),
+        title = deviceSettings.backendName(backend),
         summary =
             host?.let { RemoteHosts.displayTarget(it.target) + " · " + it.via.label }
                 ?: RemoteHosts.LOCAL_SUMMARY,
@@ -310,7 +314,11 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
                 problem != null -> HostStateValue(problem)
                 defaults != null ->
                     PreferenceValue(
-                        hostDefaultsSummary(defaults, hub.modelChoices(backend, harness), harness),
+                        hostDefaultsSummary(
+                            defaults,
+                            deviceSettings.modelChoices(backend, harness),
+                            harness,
+                        ),
                     )
             }
         },
@@ -320,8 +328,17 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
 
 /** 「权限健康」：有几项要处理，有 root 时进去可以一键授予。 */
 @Composable
-private fun PermissionHealthEntry(hub: ConversationHub, onOpen: () -> Unit) {
-    val items = PermissionHealth.items(rememberPermissionSnapshot(), hub)
+private fun PermissionHealthEntry(onOpen: () -> Unit) {
+    val settings = LocalSettings.current
+    val deviceSettings = LocalDeviceSettings.current
+    val platform = LocalPlatform.current
+    val items =
+        PermissionHealth.items(
+            rememberPermissionSnapshot(),
+            settings,
+            deviceSettings,
+            platform.environment,
+        )
     PermissionHealthRow(items, onOpen)
 }
 
@@ -367,15 +384,22 @@ internal fun PermissionHealthRow(items: List<PermissionItem>, onOpen: () -> Unit
  * 设备 [backend] 用不了时的状态和要不要红字（能用时为 null）：手机是 Debian 的状态（[linuxState]），「连接」关着的远程主机是「已断开」，经 Debian
  * 连的远程主机在 Debian 没就绪时是「Debian 未就绪」。
  */
-internal fun hostProblem(hub: ConversationHub, backend: String): HostState? {
-    val host = hub.remoteHost(backend)
+internal fun hostProblem(
+    deviceSettings: DeviceSettingsStore,
+    backend: String,
+    setup: SetupState? = null,
+    linuxUser: String? = null,
+): HostState? {
+    val host = deviceSettings.remoteHost(backend)
     return when {
-        hub.usable(backend) -> null
-        backend == Backends.LOCAL -> linuxState(hub)
+        deviceSettings.usable(backend) -> null
+        backend == Backends.LOCAL ->
+            if (setup != null) linuxState(setup, linuxUser)
+            else HostState(Strings.commonNotInstalled(), bad = true)
         // 刚删掉的远程主机（页面退场动画期间还在画）：不是这台手机，不拿本机的 Linux 状态冒充
         host == null -> HostState(Strings.settingsHomeDisconnected())
         !host.connected -> HostState(Strings.settingsHomeDisconnected())
-        hub.environment.setup == SetupState.Checking -> HostState(Strings.commonChecking())
+        setup == SetupState.Checking -> HostState(Strings.commonChecking())
         else -> HostState(Strings.settingsHomeDebianNotReady(), bad = true)
     }
 }

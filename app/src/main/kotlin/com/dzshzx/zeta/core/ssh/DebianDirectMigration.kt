@@ -2,9 +2,9 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxShell
+import com.dzshzx.zeta.core.PlatformCoordinator
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.i18n.Strings
 import java.util.TimeZone
@@ -49,17 +49,19 @@ object DebianDirectMigration {
 
     /** 执行一次从 Debian SSH 配置建立直连的探测；阻塞，别在主线程上调用。 */
     fun probe(
-        hub: ConversationHub,
+        platform: PlatformCoordinator,
+        ssh: SshBridge,
         targetOrAlias: String,
         acceptHostKey: String? = null,
         passphrases: Map<String, String> = emptyMap(),
         linuxName: String = AppVariant.current.linuxName,
     ): Outcome {
         val local =
-            hub.shell(Backends.LOCAL) ?: return Outcome.Failed(Strings.coreHubPhoneLinuxNotReady())
+            platform.shell(Backends.LOCAL)
+                ?: return Outcome.Failed(Strings.coreHubPhoneLinuxNotReady())
         return probeWithShell(
             local = local,
-            links = hub.ssh,
+            links = ssh,
             targetOrAlias = targetOrAlias,
             acceptHostKey = acceptHostKey,
             passphrases = passphrases,

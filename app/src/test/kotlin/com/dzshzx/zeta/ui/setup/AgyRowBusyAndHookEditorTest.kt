@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -8,16 +9,20 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyHookDraft
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSettings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -27,8 +32,6 @@ import org.junit.Test
 class AgyRowBusyAndHookEditorTest : ShotTest() {
     @Test
     fun sidecarRowBusyDoesNotLockOtherRows() {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
         val started = CountDownLatch(1)
         val release = CountDownLatch(1)
         val listJson =
@@ -41,46 +44,50 @@ class AgyRowBusyAndHookEditorTest : ShotTest() {
                 {"id":"sc-a","displayName":"Sidecar A","description":"First","enabled":true},
                 {"id":"sc-b","displayName":"Sidecar B","description":"Second","enabled":true}
             ]"""
-        core.respond = { call ->
-            when (call.method) {
-                "config.sidecars.list" -> listJson
-                "config.sidecars.setEnabled" -> {
+        val transport =
+            InMemoryHubTransport()
+                .onCore("config.sidecars.list") { Json.parseToJsonElement(listJson) }
+                .onCore("config.sidecars.setEnabled") {
                     started.countDown()
                     assertTrue(release.await(5, TimeUnit.SECONDS))
-                    updatedJson
+                    Json.parseToJsonElement(updatedJson)
                 }
-                else -> core.defaultReply(call)
+
+        testDeviceHarness(app, transport = transport).use { harness ->
+            compose.setContent {
+                CompositionLocalProvider(
+                    LocalSettings provides harness.settings,
+                    LocalDeviceSettings provides harness.deviceSettings,
+                    LocalHubBridge provides harness.bridge,
+                ) {
+                    ZetaTheme(windowBackdrop = false) {
+                        AgySidecarsScreen(
+                            backend = Backends.LOCAL,
+                            harness = Harnesses.AGY,
+                            onBack = {},
+                        )
+                    }
+                }
             }
-        }
+            awaitNodes(hasText("Sidecar A"))
+            compose.onNodeWithText("Sidecar A").assertIsEnabled()
+            compose.onNodeWithText("Sidecar B").assertIsEnabled()
 
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                AgySidecarsScreen(
-                    hub = hub,
-                    backend = Backends.LOCAL,
-                    harness = Harnesses.AGY,
-                    onBack = {},
-                )
+            compose.onNodeWithText("Sidecar A").performClick()
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            compose.waitForIdle()
+
+            // 仅正在操作的 Sidecar A 进入加载不可点，Sidecar B 仍可交互
+            compose.onNodeWithText("Sidecar A").assertHasNoClickAction()
+            compose.onNodeWithText("Sidecar B").assertHasClickAction().assertIsEnabled()
+
+            release.countDown()
+            awaitUi {
+                runCatching {
+                    compose.onNodeWithText("Sidecar A").assertHasClickAction().assertIsEnabled()
+                }
+                    .isSuccess
             }
-        }
-        awaitNodes(hasText("Sidecar A"))
-        compose.onNodeWithText("Sidecar A").assertIsEnabled()
-        compose.onNodeWithText("Sidecar B").assertIsEnabled()
-
-        compose.onNodeWithText("Sidecar A").performClick()
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        compose.waitForIdle()
-
-        // 仅正在操作的 Sidecar A 进入加载不可点，Sidecar B 仍可交互
-        compose.onNodeWithText("Sidecar A").assertHasNoClickAction()
-        compose.onNodeWithText("Sidecar B").assertHasClickAction().assertIsEnabled()
-
-        release.countDown()
-        awaitUi {
-            runCatching {
-                compose.onNodeWithText("Sidecar A").assertHasClickAction().assertIsEnabled()
-            }
-                .isSuccess
         }
     }
 

@@ -6,8 +6,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgyPlugin
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -24,8 +22,8 @@ import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 
 @Composable
-internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
-    val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
+internal fun AgyPluginsScreen(backend: String, onBack: () -> Unit) {
+    val client = rememberAgyConfigClient(backend)
     val state = rememberConfigState<List<AgyPlugin>>()
     val list = state.value
     val installing = state.isBusy(InstallPluginKey)

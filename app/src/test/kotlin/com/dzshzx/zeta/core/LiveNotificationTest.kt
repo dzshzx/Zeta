@@ -6,9 +6,10 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.showChat
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -241,62 +242,80 @@ class LiveNotificationTest {
 
     @Test
     fun stepKinds() {
-        val hub = Fixtures.readyHub(app)
-        val conversation = hub.current
-        val focus = conversation.overlay!!
-
-        hub.showChat("t", listOf(AnswerItem("a", "你好", streaming = true)))
-        assertEquals(Step("正在回答", StepKind.ANSWERING), focus.stepInfo)
-        assertEquals("正在回答", focus.step)
-
-        val bash =
-            ToolStep(
-                "t1",
-                "Bash",
-                buildJsonObject { put("command", "ls -la") },
-                ToolStatus.Running,
-                null,
-                look = ToolLook(icon = "terminal", title = "ls -la"),
+        Settings.of(app).env = Fixtures.env
+        val runtime =
+            testRuntime(
+                app,
+                transport = InMemoryHubTransport(),
+                keyFactory = { Fixtures.sshKey },
+                keyStore = MemorySshKeyStore(),
             )
-        hub.showChat("t", listOf(WorkItem("w", listOf(bash))))
-        assertEquals(Step("ls -la", StepKind.TOOL), focus.stepInfo)
+        runtime.platform.environment.setup = SetupState.Ready
+        try {
+            val conversation = runtime.conversations.current
+            val focus = conversation.overlay!!
+            fun showChat(title: String, items: List<ChatItem>) {
+                conversation.core { it.copy(title = title) }
+                conversation.coreItems(items)
+            }
 
-        val tap =
-            ToolStep(
-                "t2",
-                "mcp__${PhoneTools.SERVER}__tap",
-                buildJsonObject { put("id", 3) },
-                ToolStatus.Running,
-                null,
-                look = ToolLook(icon = "tap", title = "手机 · tap", phoneTool = "tap"),
-            )
-        hub.showChat("t", listOf(WorkItem("w", listOf(tap))))
-        assertEquals(StepKind.PHONE, focus.stepInfo.kind)
+            showChat("t", listOf(AnswerItem("a", "你好", streaming = true)))
+            assertEquals(Step("正在回答", StepKind.ANSWERING), focus.stepInfo)
+            assertEquals("正在回答", focus.step)
 
-        hub.showChat("t", listOf(WorkItem("w", listOf(bash.copy(status = ToolStatus.Success)))))
-        assertEquals(Step("正在思考", StepKind.THINKING), focus.stepInfo)
+            val bash =
+                ToolStep(
+                    "t1",
+                    "Bash",
+                    buildJsonObject { put("command", "ls -la") },
+                    ToolStatus.Running,
+                    null,
+                    look = ToolLook(icon = "terminal", title = "ls -la"),
+                )
+            showChat("t", listOf(WorkItem("w", listOf(bash))))
+            assertEquals(Step("ls -la", StepKind.TOOL), focus.stepInfo)
 
-        conversation.core { it.copy(status = "正在压缩上下文") }
-        assertEquals(Step("正在压缩上下文", StepKind.STATUS), focus.stepInfo)
+            val tap =
+                ToolStep(
+                    "t2",
+                    "mcp__${PhoneTools.SERVER}__tap",
+                    buildJsonObject { put("id", 3) },
+                    ToolStatus.Running,
+                    null,
+                    look = ToolLook(icon = "tap", title = "手机 · tap", phoneTool = "tap"),
+                )
+            showChat("t", listOf(WorkItem("w", listOf(tap))))
+            assertEquals(StepKind.PHONE, focus.stepInfo.kind)
 
-        conversation.core {
-            it.copy(prompts = listOf(PermissionRequest("step-r1", "Bash", JsonObject(emptyMap()))))
-        }
-        assertEquals(Step("需要你确认", StepKind.CONFIRMING), focus.stepInfo)
-        // 提问要用户回答：核心标好的（asks_input）
-        conversation.core {
-            it.copy(
-                prompts =
-                    listOf(
-                        PermissionRequest(
-                            "step-r2",
-                            "AskUserQuestion",
-                            JsonObject(emptyMap()),
-                            asksInput = true,
+            showChat("t", listOf(WorkItem("w", listOf(bash.copy(status = ToolStatus.Success)))))
+            assertEquals(Step("正在思考", StepKind.THINKING), focus.stepInfo)
+
+            conversation.core { it.copy(status = "正在压缩上下文") }
+            assertEquals(Step("正在压缩上下文", StepKind.STATUS), focus.stepInfo)
+
+            conversation.core {
+                it.copy(
+                    prompts = listOf(PermissionRequest("step-r1", "Bash", JsonObject(emptyMap()))),
+                )
+            }
+            assertEquals(Step("需要你确认", StepKind.CONFIRMING), focus.stepInfo)
+            // 提问要用户回答：核心标好的（asks_input）
+            conversation.core {
+                it.copy(
+                    prompts =
+                        listOf(
+                            PermissionRequest(
+                                "step-r2",
+                                "AskUserQuestion",
+                                JsonObject(emptyMap()),
+                                asksInput = true,
+                            ),
                         ),
-                    ),
-            )
+                )
+            }
+            assertEquals(Step("需要你回答", StepKind.ASKING), focus.stepInfo)
+        } finally {
+            runtime.host.shutdown()
         }
-        assertEquals(Step("需要你回答", StepKind.ASKING), focus.stepInfo)
     }
 }

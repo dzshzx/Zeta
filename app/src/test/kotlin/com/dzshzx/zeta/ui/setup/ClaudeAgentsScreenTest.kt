@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
@@ -14,35 +15,49 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.TestDeviceHarness
+import com.dzshzx.zeta.core.hub.InMemoryHubTransport
+import com.dzshzx.zeta.core.testDeviceHarness
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.LocalDeviceSettings
+import com.dzshzx.zeta.ui.components.LocalHubBridge
+import com.dzshzx.zeta.ui.components.LocalSettings
+import kotlinx.serialization.json.Json
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 验证 Subagent 编辑页的快关快开重置、校验报错、未保存离开确认与转屏状态恢复。 */
 class ClaudeAgentsScreenTest : ShotTest() {
-    private fun setUpEmptyAgents(): com.dzshzx.zeta.core.ConversationHub {
-        val hub = Fixtures.readyHub(app)
-        val core = FakeCore().install(hub)
-        core.respond = { call ->
-            when (call.method) {
-                "config.agents.list" -> "[]"
-                else -> core.defaultReply(call)
-            }
-        }
-        return hub
+    private var harness: TestDeviceHarness? = null
+
+    @After
+    fun closeHarness() {
+        harness?.close()
+        harness = null
+    }
+
+    private fun setUpEmptyAgents(): TestDeviceHarness {
+        val transport =
+            InMemoryHubTransport().onCore("config.agents.list") { Json.parseToJsonElement("[]") }
+        return testDeviceHarness(app, transport = transport).also { harness = it }
     }
 
     @Test
     fun quickReopenNewAgentEditorResetsFormState() {
-        val hub = setUpEmptyAgents()
+        val current = setUpEmptyAgents()
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                }
             }
         }
         awaitNodes(hasText(Strings.setupAgentsNone()))
@@ -72,10 +87,16 @@ class ClaudeAgentsScreenTest : ShotTest() {
 
     @Test
     fun dirtyEditorAsksBeforeLeavingAndShowsValidationNotice() {
-        val hub = setUpEmptyAgents()
+        val current = setUpEmptyAgents()
         compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                }
             }
         }
         awaitNodes(hasText(Strings.setupAgentsNone()))
@@ -107,11 +128,17 @@ class ClaudeAgentsScreenTest : ShotTest() {
 
     @Test
     fun editorKeepsTypedFieldsAcrossStateRestoration() {
-        val hub = setUpEmptyAgents()
+        val current = setUpEmptyAgents()
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            CompositionLocalProvider(
+                LocalSettings provides current.settings,
+                LocalDeviceSettings provides current.deviceSettings,
+                LocalHubBridge provides current.bridge,
+            ) {
+                ZetaTheme(windowBackdrop = false) {
+                    ClaudeAgentsScreen(backend = Backends.LOCAL, onBack = {})
+                }
             }
         }
         awaitNodes(hasText(Strings.setupAgentsNone()))
