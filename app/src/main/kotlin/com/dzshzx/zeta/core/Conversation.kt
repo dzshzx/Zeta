@@ -468,7 +468,7 @@ class Conversation(
     }
 
     /** 在列表末尾说一句（请求没成、核心收不到的事）。 */
-    private fun notice(text: String) {
+    internal fun notice(text: String) {
         localNotices = localNotices + NoticeItem("local-" + UUID.randomUUID(), text, error = true)
     }
 
@@ -962,13 +962,12 @@ class Conversation(
         opening = chat.opening
         released = false
         if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
-        if (mergedState.busy || chat.failed != null || (chat.connected && !chat.opening)) {
+        if (mergedState.busy || (chat.connected && !chat.opening)) {
             sending = false
         }
         busySettledEpoch.incrementAndGet()
         promptsEpoch.incrementAndGet()
         handoff.applyHubState(chat.handing, chat.handoffProblem)
-        chat.failed?.let(::notice)
         val merged = chat.mergeItems(view.items, stale = hubItemsStale)
         hubItemsStale = !merged.fits
         val beforeView = view

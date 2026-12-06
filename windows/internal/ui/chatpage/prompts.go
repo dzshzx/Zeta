@@ -93,7 +93,7 @@ func (a *Page) answer(p *chatPane, pr prompt.Prompt, reply prompt.Reply) {
 	p.form.sending = true
 	p.failed = nil
 	id := pr.RequestID
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, id, reply)
 	}, func(err error) {
 		p.form.sending = false
@@ -548,7 +548,7 @@ func (a *Page) elicit(p *chatPane, pr prompt.Prompt, action prompt.ElicitAction,
 			values[k] = []string{*text}
 		}
 	}
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Elicit(ctx, id, action, values)
 	}, func(err error) {
 		p.form.sending = false

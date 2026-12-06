@@ -80,12 +80,20 @@ internal object HubConvParams {
 
     fun sendParams(
         text: String,
-        images: List<ConvImage>,
-        files: List<String>,
+        images: List<ConvImage> = emptyList(),
+        files: List<String> = emptyList(),
+        mode: String? = null,
+        rules: JsonObject? = null,
+        unattended: HubUnattendedSpec? = null,
+        allowAll: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("text", text)
         putImages(images)
         if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
+        if (!mode.isNullOrEmpty()) put("mode", mode)
+        if (allowAll) put("allow_all", true)
+        rules?.let { put("rules", it) }
+        unattended?.let { putUnattended(it) }
     }
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.putImages(images: List<ConvImage>) {
@@ -127,33 +135,10 @@ internal object HubConvParams {
         if (value.isNotEmpty()) put(key, value)
     }
 
-    fun bgSendParams(
-        convId: String,
-        text: String,
-        mode: String?,
-        rules: JsonObject?,
-        unattended: HubUnattendedSpec?,
-        allowAll: Boolean = false,
-    ): JsonObject = buildJsonObject {
-        put("conv_id", convId)
-        put("text", text)
-        if (!mode.isNullOrEmpty()) put("mode", mode)
-        if (allowAll) put("allow_all", true)
-        rules?.let { put("rules", it) }
-        unattended?.let { putUnattended(it) }
-    }
-
     fun answerParams(requestId: String, reply: PermissionReply): JsonObject = buildJsonObject {
         put("request_id", requestId)
         put("reply", replyJson(reply))
     }
-
-    fun bgReplyParams(convId: String, requestId: String, reply: PermissionReply): JsonObject =
-        buildJsonObject {
-            put("conv_id", convId)
-            put("request_id", requestId)
-            put("reply", replyJson(reply))
-        }
 
     fun elicitParams(
         requestId: String,

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -70,7 +71,7 @@ func TestAwayKeepsChatConnWhileBackgroundConvOpen(t *testing.T) {
 	if link.Closed() {
 		t.Fatal("后台还开着对话，对话连接被关了")
 	}
-	h.BackgroundLeave(bgID, nil)
+	h.Leave(bgID, false, nil)
 	if !link.Closed() {
 		t.Fatal("后台对话关掉以后对话连接还留着")
 	}
@@ -127,7 +128,7 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 		})
 	}
 	ah := newAsyncHub(t, d)
-	var id string
+	var id, convID string
 	ah.do(func() {
 		x, err := ah.hub.AddHost("box", "", d.Found("box"))
 		if err != nil {
@@ -136,7 +137,7 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 		id = x.ID
 		ah.hub.Start()
 		ah.hub.SetAway(true)
-		ah.hub.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: "sid-cancel"}, func(_ string, err error) {
+		convID = ah.hub.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: "sid-cancel"}, func(_ string, err error) {
 			openDone <- err
 		})
 	})
@@ -144,20 +145,18 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 
 	var link *hubtest.ChatLink
 	ah.do(func() {
-		if len(ah.hub.opening) != 1 {
-			t.Fatalf("预期有一条在途打开，实际 %d", len(ah.hub.opening))
+		if ch := ah.hub.Conv(convID); ch == nil || !ch.Opening {
+			t.Fatalf("预期在途打开，实际 %+v", ch)
 		}
-		convID := ah.hub.opening[0].convID
 		link = d.Chat(id)
-		ah.hub.BackgroundLeave(convID, nil)
+		ah.hub.Leave(convID, false, nil)
 	})
 	close(release)
 	<-openDone
-	// 再同步一次主线程，确保 finishAbandonedOpening 已完全结束
-	ah.do(func() {})
-	if link == nil || !link.Closed() {
-		t.Fatal("取消在途后台打开并收尾后，空闲对话连接还留着")
-	}
+	// 等后台 open 返回并在主线程完成收尾后，空闲对话连接立即关闭
+	ah.waitFor(t, 3*time.Second, "取消在途后台打开并收尾后关闭空闲对话连接", func() bool {
+		return link != nil && link.Closed()
+	})
 }
 
 // 不在眼前时若有在途核心 RPC（如 system.agy_update），对话连接留着；调用结束后空闲下来再关。

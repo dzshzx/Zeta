@@ -88,8 +88,10 @@ func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 		change(&extra)
 		h.search.extra[key] = extra
 	}
-	if c := h.chat; c != nil && sameSession(c.Session, s) {
-		change(&c.Session)
+	for _, e := range h.convs.entries {
+		if sameSession(e.session, s) {
+			change(&e.session)
+		}
 	}
 	h.changed()
 }
@@ -167,8 +169,8 @@ func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(er
 		return
 	}
 	for _, s := range list {
-		if archived && h.chat != nil && h.showing(s.Backend, s.ID) {
-			h.leaveChat()
+		if archived && h.showing(s.Backend, s.ID) {
+			h.defocusCurrent()
 		}
 		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
 	}
@@ -231,7 +233,7 @@ func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Sessi
 			stale[s.Backend] = true
 		default:
 			deleted = append(deleted, s)
-			if h.chat != nil && h.showing(s.Backend, s.ID) {
+			if h.showing(s.Backend, s.ID) {
 				h.CloseChat()
 			}
 		}

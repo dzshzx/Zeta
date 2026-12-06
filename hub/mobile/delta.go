@@ -196,7 +196,7 @@ type stateBaseline struct {
 }
 
 func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
-	ch := c.hub.Chat()
+	ch := c.hub.Conv(c.hub.ForegroundID())
 	if ch == nil {
 		return false, nil
 	}
@@ -298,7 +298,7 @@ func hasTransientSide(s Side) bool {
 }
 
 func hasTransientChat(ch *Chat) bool {
-	return len(ch.Items) > 0 || ch.Failed != "" || len(ch.Finished) > 0
+	return len(ch.Items) > 0 || len(ch.Finished) > 0
 }
 
 func (c *Core) makeBaseline(st State) *stateBaseline {
@@ -345,9 +345,8 @@ func stableChat(ch Chat) Chat {
 	return ch
 }
 
-// withoutOneShots 是 ch 去掉一次性事件（Failed、Finished）以后的样子：这一轮没带它的对话照这个留着。
+// withoutOneShots 是 ch 去掉一次性事件（Finished）以后的样子：这一轮没带它的对话照这个留着。
 func withoutOneShots(ch Chat) Chat {
-	ch.Failed = ""
 	ch.Finished = []string{}
 	return ch
 }
@@ -358,7 +357,6 @@ func chatCore(ch Chat) Chat {
 	ch.delta = false
 	ch.omit = 0
 	ch.Items = nil
-	ch.Failed = ""
 	ch.Finished = nil
 	ch.LastActivity = 0
 	ch.Commands = nil
@@ -456,13 +454,8 @@ func diffChat(prev, cur Chat) (delta Chat, changed bool) {
 	return delta, true
 }
 
-func mustJSON(v any) []byte {
-	raw, _ := json.Marshal(v)
-	return raw
-}
-
 // ApplyDelta 把一次增量 StateDelta 应用到上一份客户端状态 prev 上，得到最新状态（用于跨端对齐验证与参考实现）。
-// 瞬态一次性事件（Alerts、Side.Failed、Chat.Failed、Chat.Finished）在未携带新块时自动清空，
+// 瞬态一次性事件（Alerts、Side.Failed、Chat.Finished）在未携带新块时自动清空，
 // Chat.Items 会按 ItemsChange（Full 覆盖 / Splice 增量 / Append 流式追加）合并到已有条目列表上，
 // Chat 中被省略的大字段沿用 prev 中对应字段的值。
 func ApplyDelta(prev State, d StateDelta) State {

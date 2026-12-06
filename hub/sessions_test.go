@@ -96,7 +96,7 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 func TestOperationsOnTheOpenChat(t *testing.T) {
 	f := newChatFixture(t)
 	list := f.listed()
-	f.hub.OpenSession(list[0])
+	convID := f.hub.OpenSession(list[0])
 	f.link().Took()
 	fail := func(err error) { t.Error(err) }
 
@@ -105,13 +105,13 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], "sessions.rename") {
 		t.Errorf("改名发出 %q", got)
 	}
-	if f.hub.Chat().Session.Title != "新名字" {
-		t.Errorf("聊天窗格的标题 %q", f.hub.Chat().Session.Title)
+	if f.hub.Conv(convID).Session.Title != "新名字" {
+		t.Errorf("聊天窗格的标题 %q", f.hub.Conv(convID).Session.Title)
 	}
 
 	// 删开着的：核心删成了，聊天窗格关掉它（放开），进程由核心结束
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, nil, fail)
-	if f.hub.Chat() != nil {
+	if f.hub.ForegroundID() != "" {
 		t.Error("删了还开着")
 	}
 	if got := f.link().Methods(); !reflect.DeepEqual(got, []string{"conv.close"}) {
@@ -124,7 +124,7 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 	// 归档开着的：聊天窗格关掉它
 	f.hub.OpenSession(find(f.hub, "s3"))
 	f.hub.SetArchived([]hostlink.Session{find(f.hub, "s3")}, true, fail)
-	if f.hub.Chat() != nil {
+	if f.hub.ForegroundID() != "" {
 		t.Error("归档了还开着")
 	}
 }
@@ -145,7 +145,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	if got := f.devices.SessionCalls(); len(got) != 2 {
 		t.Errorf("发出 %q", got)
 	}
-	if f.hub.Chat() == nil || f.devices.Opened(f.id) != opened {
+	if f.hub.ForegroundID() == "" || f.devices.Opened(f.id) != opened {
 		t.Errorf("开着的关了，或重订了列表（订阅 %d 次）", f.devices.Opened(f.id)-opened)
 	}
 	if got := ids(f.hub.Sessions()); !reflect.DeepEqual(got, []string{"s1", "s2"}) || find(f.hub, "s1").Title != "修登录页" {
@@ -155,8 +155,8 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
 	why = nil
 	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, nil, func(err error) { why = err })
-	if why != nil || f.hub.Chat() != nil {
-		t.Errorf("已经没有的：%v，开着 %v", why, f.hub.Chat() != nil)
+	if why != nil || f.hub.ForegroundID() != "" {
+		t.Errorf("已经没有的：%v，开着 %v", why, f.hub.ForegroundID() != "")
 	}
 }
 
@@ -341,34 +341,33 @@ func TestImagesComeFromTheCore(t *testing.T) {
 
 func TestHandOver(t *testing.T) {
 	f := newChatFixture(t)
-	f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
+	convID := f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
 	f.devices.Handoffs = map[string]string{"s1": `{"handed":false,"status":"busy"}`}
-	ho := &f.hub.Chat().Handoff
-	f.hub.HandOver()
-	if ho.Problem != nil || ho.Handing {
+	f.hub.HandOver(convID)
+	if ho := f.hub.Conv(convID).Handoff; ho.Problem != nil || ho.Handing {
 		t.Errorf("正忙：%+v", ho)
 	}
 	f.devices.Handoffs["s1"] = `{"handed":false,"status":"stuck"}`
-	f.hub.HandOver()
-	if !strings.Contains(locales.ErrorText(ho.Problem), "尚未退出") {
+	f.hub.HandOver(convID)
+	if ho := f.hub.Conv(convID).Handoff; !strings.Contains(locales.ErrorText(ho.Problem), "尚未退出") {
 		t.Errorf("没退：%q", locales.ErrorText(ho.Problem))
 	}
 	f.devices.Handoffs = nil
-	f.hub.HandOver()
+	f.hub.HandOver(convID)
 	want := []string{f.id + ` sessions.handoff {"session":"s1"}`, f.id + ` sessions.handoff {"session":"s1"}`, f.id + ` sessions.handoff {"session":"s1"}`}
-	if got := f.devices.SessionCalls(); !reflect.DeepEqual(got, want) || ho.Problem != nil {
+	if got, ho := f.devices.SessionCalls(), f.hub.Conv(convID).Handoff; !reflect.DeepEqual(got, want) || ho.Problem != nil {
 		t.Errorf("发出 %q，%+v", got, ho)
 	}
 	// 核心没答成：说接管失败和原因，不再显示正在接管；再接时清掉原因
 	down := errors.New("连不上")
 	f.devices.SessionsErr = map[string]error{"sessions.handoff": down}
-	f.hub.HandOver()
-	if ho.Handing || !errors.Is(ho.Problem, down) || ho.Problem.Error() != locales.HandoffFailed("连不上") {
+	f.hub.HandOver(convID)
+	if ho := f.hub.Conv(convID).Handoff; ho.Handing || !errors.Is(ho.Problem, down) || ho.Problem.Error() != locales.HandoffFailed("连不上") {
 		t.Errorf("没答成：%+v", ho)
 	}
 	f.devices.SessionsErr = nil
-	f.hub.HandOver()
-	if ho.Problem != nil || ho.Handing {
+	f.hub.HandOver(convID)
+	if ho := f.hub.Conv(convID).Handoff; ho.Problem != nil || ho.Handing {
 		t.Errorf("再接成了：%+v", ho)
 	}
 }
@@ -571,8 +570,8 @@ func TestOpenUnknownHarnessDoesNotForceClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.OpenSession(hostlink.Session{Backend: x.ID, ID: "unlisted-unknown"})
-	if got := h.Chat().Session.Harness; got != "" {
+	convID := h.OpenSession(hostlink.Session{Backend: x.ID, ID: "unlisted-unknown"})
+	if got := h.Conv(convID).Session.Harness; got != "" {
 		t.Fatalf("unknown existing session coerced to %q", got)
 	}
 	if len(openedHarness) != 1 || openedHarness[0] != "" || hasHarnessKey[0] {

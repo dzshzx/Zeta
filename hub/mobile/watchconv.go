@@ -42,7 +42,7 @@ func (c *Core) backgroundState(locale string) []Chat {
 		return nil
 	}
 	var inChat *chat.Conversation
-	if ch := c.hub.Chat(); ch != nil {
+	if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {
 		inChat = ch.Conv
 	}
 	if c.bgShown == nil {
@@ -50,11 +50,12 @@ func (c *Core) backgroundState(locale string) []Chat {
 	}
 	var out []Chat
 	for _, id := range c.bgWatch {
-		conv, backend, found := c.hub.FindConv(id)
-		if !found || conv == inChat {
+		ch := c.hub.Conv(id)
+		if ch == nil || ch.Conv == nil || ch.Conv == inChat {
 			delete(c.bgShown, id)
 			continue
 		}
+		conv, backend := ch.Conv, ch.Backend
 		var u chat.Update
 		if c.bgShown[id] != conv {
 			c.bgShown[id] = conv

@@ -27,7 +27,7 @@ func TestDisconnectingADeviceStopsConnectingUntilReconnected(t *testing.T) {
 	if !first.Closed() || slices.Contains(d.Watching(), id) || slices.Contains(d.Retained(), id) {
 		t.Fatalf("断开后连接还在：对话连接关了 %v，订阅 %v，SSH 留着 %v", first.Closed(), d.Watching(), d.Retained())
 	}
-	if c := h.Chat(); c == nil || c.Conv != nil || c.Opening || c.Session.ID != session || c.Backend != id {
+	if c := h.Conv(h.ForegroundID()); c == nil || c.Conv != nil || c.Opening || c.Session.ID != session || c.Backend != id {
 		t.Fatalf("断开后的聊天窗格：%+v", c)
 	}
 	if !h.Off(id) || h.Problem() != "" || h.Remote(id) != nil {
@@ -40,7 +40,7 @@ func TestDisconnectingADeviceStopsConnectingUntilReconnected(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "已断开") || d.Chats() != chats || slices.Contains(d.Watching(), id) {
 		t.Fatalf("断开后又去连了：%v，对话连接 %d → %d，订阅 %v", err, chats, d.Chats(), d.Watching())
 	}
-	if c := h.Chat(); c.Opening || c.Conv != nil {
+	if c := h.Conv(h.ForegroundID()); c.Opening || c.Conv != nil {
 		t.Fatalf("断开的设备上打开会话：%+v", c)
 	}
 
@@ -52,7 +52,7 @@ func TestDisconnectingADeviceStopsConnectingUntilReconnected(t *testing.T) {
 	if d.Chats() != chats+1 || len(calls) == 0 || calls[0].Method != "conv.open" || calls[0].Str("session") != session {
 		t.Fatalf("连上后没重新打开：%d 条连接，%+v", d.Chats(), calls)
 	}
-	if c := h.Chat(); c.Conv == nil || h.Off(id) || h.Problem() != "" || !slices.Contains(d.Watching(), id) {
+	if c := h.Conv(h.ForegroundID()); c.Conv == nil || h.Off(id) || h.Problem() != "" || !slices.Contains(d.Watching(), id) {
 		t.Fatalf("连上后：%+v，问题 %q，订阅 %v", c, h.Problem(), d.Watching())
 	}
 }
@@ -86,10 +86,10 @@ func TestSetConnectedOffReleasesChatAndBackground(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
 	h.Start()
-	h.NewChatOn(remote.ID)
+	fgID := h.NewChatOn(remote.ID)
 	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "sid-bg"})
-	if h.Chat() == nil || h.Chat().Conv == nil || len(h.BackgroundSessions()) != 1 {
-		t.Fatalf("setup failed: chat=%+v bg=%d", h.Chat(), len(h.BackgroundSessions()))
+	if fg := h.Conv(fgID); fg == nil || fg.Conv == nil || h.Conv(bgID) == nil || len(h.Convs()) != 2 {
+		t.Fatalf("setup failed: fg=%+v convs=%d", h.Conv(fgID), len(h.Convs()))
 	}
 	var closedIDs []string
 	h.OnConvEvent(func(ev ConvEvent) {
@@ -104,11 +104,11 @@ func TestSetConnectedOffReleasesChatAndBackground(t *testing.T) {
 		t.Fatalf("SetConnected false: %v", err)
 	}
 
-	if ch := h.Chat(); ch == nil || ch.Conv != nil || ch.Opening || ch.Backend != remote.ID {
+	if ch := h.Conv(h.ForegroundID()); ch == nil || ch.Conv != nil || ch.Opening || ch.Backend != remote.ID {
 		t.Fatalf("chat after SetConnected false: %+v", ch)
 	}
-	if len(h.BackgroundSessions()) != 0 {
-		t.Fatalf("background sessions still active: %d", len(h.BackgroundSessions()))
+	if h.Conv(bgID) != nil || len(h.Convs()) != 1 {
+		t.Fatalf("background sessions still active: %+v", h.Convs())
 	}
 	if slices.Contains(d.Watching(), remote.ID) {
 		t.Fatalf("still watching %s after Off=true", remote.ID)

@@ -15,10 +15,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
-// Chat 是聊天窗格里的对话：侧栏点开的会话，或新对话。界面只读它的字段；条目、状态从 Conv 的 Take 取。
+// Chat 是 convTable 中一条活跃对话的只读视图（前台或后台共用）。界面只读它的字段；条目、状态从 Conv 的 Take 取。
 type Chat struct {
+	// ConvID 是中枢为这条对话分配的稳定编号（设备/序号），重连或切前后台时保持不变。
+	ConvID string
 	// Backend 是对话在哪台设备上。
 	Backend string
 	// Session 是点开的会话（新对话时只有 Cwd 和 Backend）。
@@ -33,15 +36,18 @@ type Chat struct {
 	CwdProblem error
 	// Handoff 是会话正在别处运行时「接管」的状态（handoff.go）。
 	Handoff Handoff
-	// convID、key 记录对话尚未拿到 Conv 或断开占位时的编号与核心 key，供重开时沿用编号并按 key 接回。
-	convID string
-	key    string
+	// Unattended 是后台无界面运行（定时任务、通知触发）的元数据；普通对话为 nil。
+	Unattended *Unattended
+	// KeepAlive 为真表示离焦后继续保留在后台追踪，直到远端关闭或显式 Leave。
+	KeepAlive bool
+	// Foreground 为真表示聊天窗格当前正看着这条对话。
+	Foreground bool
 }
 
 // Fresh：新对话（不是接着已有的会话打开的）。
 func (c *Chat) Fresh() bool { return c.Session.ID == "" }
 
-// Harness 是这个对话当前用的 CLI 工具（"claude" 或 "agy"）。
+// Harness 是这个对话当前用的 CLI 工具（"claude"、"agy" 或 "codex"）。
 func (c *Chat) Harness() string {
 	if c == nil {
 		return harnessdef.Default.Name()
@@ -95,34 +101,43 @@ func (c *chatConn) Call(ctx context.Context, method string, params map[string]an
 	return result, err
 }
 
-// Chat 是聊天窗格里的对话；没有时是 nil。
-func (h *Hub) Chat() *Chat { return h.chat }
+// ForegroundID 返回聊天窗格当前看着的对话稳定编号；没有前台对话时返回空串。主线程上调用。
+func (h *Hub) ForegroundID() string { return h.convs.foregroundID }
 
-// ChatConvID 返回当前聊天窗格对话的稳定编号；尚未拿到 Conv（如正在打开、分支或离线占位）时返回预分配的 convID，没有对话时返回空串。主线程上调用。
-func (h *Hub) ChatConvID() string {
-	c := h.chat
-	if c == nil {
-		return ""
+// Conv 按稳定 convID 查询活跃对话的只读快照；convID 为空或不在注册表中时返回 nil。主线程上调用。
+func (h *Hub) Conv(convID string) *Chat {
+	e := h.convs.get(convID)
+	if e == nil {
+		return nil
 	}
-	if c.Conv != nil {
-		return h.ConvID(c.Backend, c.Conv)
-	}
-	return c.convID
+	return e.snapshot(e.id == h.convs.foregroundID)
 }
 
-// ChatLinkProblem 是对话所在设备的连接现在的问题（断了、正在重连），连着时是空。
-func (h *Hub) ChatLinkProblem() string {
-	if h.chat == nil {
+// Convs 返回注册表中全部活跃对话的只读快照（按 ConvID 排序）。主线程上调用。
+func (h *Hub) Convs() []*Chat {
+	entries := h.convs.list()
+	out := make([]*Chat, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, e.snapshot(e.id == h.convs.foregroundID))
+	}
+	return out
+}
+
+// ConvLinkProblem 返回 convID 所在设备的连接问题（断了、正在重连）；连着或找不到对话时返回空串。主线程上调用。
+func (h *Hub) ConvLinkProblem(convID string) string {
+	e := h.convs.get(convID)
+	if e == nil {
 		return ""
 	}
-	if c := h.conns[h.chat.Backend]; c != nil {
+	if c := h.conns[e.backend]; c != nil {
 		return c.problem
 	}
 	return ""
 }
 
-// OpenSession 在聊天窗格里打开会话 s，离开原来的（还在进行的移到后台，闲着的关掉）。已经开着它时什么也不做。
-func (h *Hub) OpenSession(s hostlink.Session) {
+// OpenSession 在聊天窗格里打开会话 s，离开原来的（带 keepAlive 或开启追踪且还在进行时留在后台，其余释放），返回稳定 convID。
+// 已经开着它时直接聚焦并复用同一对象与编号。主线程上调用。
+func (h *Hub) OpenSession(s hostlink.Session) string {
 	if s.Harness == "" && s.ID != "" {
 		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
@@ -130,23 +145,23 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 		s.Harness = sessionproto.NormalizeHarness(s.Harness)
 	}
 	h.seen(s)
-	h.openConv(openRequest{
+	return h.openConv(openRequest{
 		foreground: true,
 		backend:    s.Backend,
 		session:    s,
 	})
 }
 
-// NewChat 在 Backend 那台设备上开一个新对话（只列一台时是侧栏列着的那台，列着全部设备时是上次选的那台，见 NewChatOn），
-// 工作目录是它的默认工作目录；先在设备上看进不进得去。
-func (h *Hub) NewChat() { h.NewChatIn("") }
+// NewChat 在 Backend 那台设备上开一个新对话，返回稳定 convID；没有可用设备时返回空串。主线程上调用。
+func (h *Hub) NewChat() string { return h.NewChatIn("") }
 
-// NewChatOn 在设备 id 上开一个新对话，工作目录是那台的默认工作目录；以后的新对话也开在这台（Backend 记成它，同手机版
-// 空白页上的设备胶囊）。侧栏列着全部设备时列表不变；只列一台时侧栏跟着换成这台。没有这台设备时什么也不做。
-func (h *Hub) NewChatOn(id string) {
+// NewChatOn 在设备 id 上开一个新对话，工作目录是那台的默认工作目录；以后的新对话也开在这台，返回稳定 convID。
+// 没有这台设备时什么也不做并返回空串。主线程上调用。
+func (h *Hub) NewChatOn(id string) string {
 	if h.UseBackend(id) {
-		h.NewChatIn("")
+		return h.NewChatIn("")
 	}
+	return ""
 }
 
 // UseBackend 是 NewChatOn 换设备的那一步：以后的新对话开在设备 id 上，不开对话。没有这台设备时返回 false。
@@ -163,18 +178,18 @@ func (h *Hub) UseBackend(id string) bool {
 	return true
 }
 
-// NewChatIn 同 NewChat，工作目录是 cwd（空是设备的默认工作目录）：新对话还没发消息时在顶栏换目录用。
-func (h *Hub) NewChatIn(cwd string) {
+// NewChatIn 同 NewChat，工作目录是 cwd（空是设备的默认工作目录），返回稳定 convID。主线程上调用。
+func (h *Hub) NewChatIn(cwd string) string {
 	x, ok := h.Host(h.Backend())
 	if !ok {
-		return
+		return ""
 	}
 	harness := h.DefaultHarness(x.ID)
-	if cwd != "" && h.chat != nil && h.chat.Backend == x.ID && h.chat.Fresh() {
-		harness = h.chat.Harness()
+	if fg := h.convs.foreground(); cwd != "" && fg != nil && fg.backend == x.ID && fg.session.ID == "" {
+		harness = fg.harness()
 	}
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
-	h.openConv(openRequest{
+	return h.openConv(openRequest{
 		foreground: true,
 		backend:    x.ID,
 		session:    hostlink.Session{Cwd: cwd, Backend: x.ID, Harness: harness},
@@ -182,16 +197,16 @@ func (h *Hub) NewChatIn(cwd string) {
 	})
 }
 
-// ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），比如切回一个
-// 发出第一条就切走、还不知道会话号的对话；核心里已经没有它时照新对话打开。cwd、harness 是它的工作目录与引擎，空时用设备的默认。
-func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
+// ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），返回稳定 convID；
+// 核心里已经没有它时照新对话打开。设备不存在时返回空串。主线程上调用。
+func (h *Hub) ReopenChat(backend, key, cwd, harness string) string {
 	x, ok := h.Host(backend)
 	if !ok {
-		return
+		return ""
 	}
 	harness = sessionproto.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
-	h.openConv(openRequest{
+	return h.openConv(openRequest{
 		foreground: true,
 		backend:    backend,
 		session:    hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness},
@@ -199,43 +214,220 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 	})
 }
 
-// findBackgroundByKey 查找设备 backend 上核心 key 是 key 的后台对话。
-func (h *Hub) findBackgroundByKey(backend, key string) *BackgroundSession {
-	if key == "" {
-		return nil
+// Focus 将注册表中已存在的对话 convID 切到聊天窗格前台，并按离焦策略处理原前台对话（带 keepAlive 或开启追踪且忙时留在后台，其余释放）。
+// convID 不存在时返回 false。主线程上调用。
+func (h *Hub) Focus(convID string) bool {
+	e := h.convs.get(convID)
+	if e == nil {
+		return false
 	}
-	for _, bg := range h.bg {
-		if bg.Backend == backend && bg.Conv != nil && bg.Conv.Key() == key {
-			return bg
+	if h.convs.foregroundID == convID {
+		return true
+	}
+	h.defocusCurrent()
+	h.convs.setForeground(convID)
+	return true
+}
+
+// CloseChat 强制关掉聊天窗格里当前的对话（conv.close）。主线程上调用。
+func (h *Hub) CloseChat() {
+	if id := h.convs.foregroundID; id != "" {
+		h.Leave(id, true, nil)
+	}
+}
+
+// Leave 放开编号为 convID 的活跃对话：清除其 keepAlive 标记；若在前台则同时清空 foregroundID。
+// force 为真时立即关闭；force 为假且开启 trackRunning 且对话仍在进行时留在后台并标记 closeWhenIdle，等变闲后自动回收。
+// convID 为空或不存在时为空操作并回调 done(nil)。主线程上调用。
+func (h *Hub) Leave(convID string, force bool, done func(error)) {
+	if done == nil {
+		done = func(error) {}
+	}
+	if convID == "" {
+		done(nil)
+		return
+	}
+	e := h.convs.get(convID)
+	if e == nil {
+		done(nil)
+		return
+	}
+	e.keepAlive = false
+	if h.convs.foregroundID == convID {
+		h.convs.setForeground("")
+	}
+	if !force && h.trackRunning && e.conv != nil && isConvActive(e.conv) {
+		e.closeWhenIdle = true
+		done(nil)
+		return
+	}
+	h.closeEntry(e, "closed", done)
+}
+
+// MarkKeepAlive 在 convTable 中将 convID 置为显式保活（keepAlive = true，清除 closeWhenIdle）
+// 并按需更新 unattended 元数据，用于后台续发消息等需防止离焦/变闲自动回收的场景。主线程上调用。
+func (h *Hub) MarkKeepAlive(convID string, u *Unattended) bool {
+	e := h.convs.get(convID)
+	if e == nil {
+		return false
+	}
+	e.keepAlive = true
+	e.closeWhenIdle = false
+	e.setUnattended(u)
+	return true
+}
+
+// WaitReady 等待编号为 convID 的活跃对话就绪：
+// 已就绪时检查 ctx 后立即回调；正在打开时挂进等待队列，并与 ctx 超时/取消在主循环内严格原子互斥；
+// convID 为空、未打开或已失败时立即报错。主线程上调用。
+func (h *Hub) WaitReady(ctx context.Context, convID string, done func(conv *chat.Conversation, err error)) {
+	if done == nil {
+		return
+	}
+	e := h.convs.get(convID)
+	if e == nil {
+		done(nil, chatNotOpenErr())
+		return
+	}
+	switch e.status {
+	case convReady:
+		if e.conv == nil {
+			done(nil, chatNotOpenErr())
+			return
+		}
+		if ctx != nil && ctx.Err() != nil {
+			done(nil, ctx.Err())
+			return
+		}
+		done(e.conv, nil)
+	case convOpening:
+		h.registerReadyWaiter(e, ctx, done)
+	default:
+		if e.problem != nil {
+			done(nil, e.problem)
+			return
+		}
+		done(nil, chatNotOpenErr())
+	}
+}
+
+// RunOnConv 在共享 ctx 预算内等待编号为 convID 的对话就绪并执行 op，完成后在主线程把结果交给 done。
+// ctx 无 deadline 时默认补上 chat.OpenTimeout（30s）覆盖 WaitReady + 执行全过程；超时/取消与启动执行在主循环内原子互斥。主线程上调用。
+func (h *Hub) RunOnConv(ctx context.Context, convID string, op func(context.Context, *chat.Conversation) error, done func(error)) {
+	var cancel context.CancelFunc
+	if ctx == nil {
+		ctx, cancel = context.WithTimeout(context.Background(), chat.OpenTimeout)
+	} else if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+		ctx, cancel = context.WithTimeout(ctx, chat.OpenTimeout)
+	}
+	finish := func(err error) {
+		if cancel != nil {
+			cancel()
+		}
+		if done != nil {
+			done(err)
 		}
 	}
-	return nil
+	h.WaitReady(ctx, convID, func(conv *chat.Conversation, err error) {
+		if err != nil {
+			finish(err)
+			return
+		}
+		if ctx.Err() != nil {
+			finish(ctx.Err())
+			return
+		}
+		h.run(func() {
+			rerr := op(ctx, conv)
+			h.post(func() { finish(rerr) })
+		})
+	})
 }
 
-// CloseChat 关掉聊天窗格里的对话（conv.close：别的客户端没拿着、又闲着时核心会断开进程）。
-func (h *Hub) CloseChat() {
-	h.closeChatWithReason("closed")
-}
-
-func (h *Hub) closeChatWithReason(reason string) {
-	if h.chat == nil {
+// RunOnConvThen 在后台对编号为 convID（空则解析为 ForegroundID）的对话执行 do，
+// 返回的 apply（非 nil 时）交回主线程执行；若回到主线程时 convID 对应的对话已离开或换对象则跳过，防止异步回调串页。主线程上调用。
+func (h *Hub) RunOnConvThen(convID string, do func(ctx context.Context, conv *chat.Conversation) func()) {
+	resolvedID := h.convs.resolveID(convID)
+	if resolvedID == "" {
 		return
 	}
-	ch := h.chat
-	h.chat = nil
-	log.Printf("chat: close conv=%s backend=%s session=%s opening=%v reason=%s", ch.convID, ch.Backend, ch.Session.ID, ch.Opening, reason)
-	h.detachChatOpening(ch)
-	h.detachChatForking(ch, reason)
-	h.endConv(ch.Backend, ch.Conv, reason)
+	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+	h.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
+		if err != nil || ctx.Err() != nil {
+			cancel()
+			return
+		}
+		h.run(func() {
+			defer cancel()
+			apply := do(ctx, conv)
+			if apply == nil {
+				return
+			}
+			h.post(func() {
+				if e := h.convs.get(resolvedID); e != nil && e.conv == conv {
+					apply()
+				}
+			})
+		})
+	})
 }
 
-// endConv 以 reason 发出对话 conv 的关闭事件并在后台关掉它；conv 为 nil 时什么也不做。
-func (h *Hub) endConv(backend string, conv *chat.Conversation, reason string) {
+// defocusCurrent 将当前前台对话移出聊天窗格：
+//   - 带 keepAlive：保持在 convTable 后台追踪（即使已闲置或仍在打开中也不释放）；
+//   - 普通对话且开启 trackRunning 且仍在进行：停放在 convTable 后台，保留原对象与编号；
+//   - 其余情况（闲置、失败占位、普通在途打开）：立即关闭并从 convTable 移除。
+func (h *Hub) defocusCurrent() {
+	e := h.convs.foreground()
+	if e == nil {
+		return
+	}
+	h.convs.setForeground("")
+	if e.keepAlive {
+		return
+	}
+	if h.trackRunning && e.conv != nil && isConvActive(e.conv) {
+		e.syncBackgroundState(e.conv.State())
+		return
+	}
+	h.closeEntry(e, "closed", nil)
+}
+
+// closeEntry 从 convTable 摘除条目 e，作废其在途打开并唤醒等待者，若已持有 Conv 则发关闭事件并后台 conv.close。
+func (h *Hub) closeEntry(e *convEntry, reason string, done func(error)) {
+	if e == nil {
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	h.convs.remove(e.id)
+	log.Printf("chat: close conv=%s backend=%s session=%s status=%d reason=%s", e.id, e.backend, e.session.ID, e.status, reason)
+	if e.opening != nil {
+		e.opening.abandoned = true
+		e.opening = nil
+	}
+	werr := locales.Err(locales.MobileChatNotOpen)
+	notifyReadyWaiters(e, nil, werr)
+	notifyOpenWaiters(e, nil, "", werr)
+
+	conv := e.conv
+	e.conv = nil
 	if conv == nil {
+		h.closeIdleConnsIfAway()
+		if done != nil {
+			done(nil)
+		}
 		return
 	}
-	h.handleConvClosed(backend, conv, conv.State().Key, conv.Session(), reason)
-	h.closeConv(conv, nil)
+	h.handleConvClosed(e.backend, conv, conv.State().Key, conv.Session(), reason)
+	h.closeConv(conv, done)
+}
+
+// closeBackendConvs 扫单表关闭设备 id 上的全部活跃对话（删设备、换 Debian 环境时调用）。
+func (h *Hub) closeBackendConvs(id, reason string) {
+	for _, e := range h.convs.forBackend(id) {
+		h.closeEntry(e, reason, nil)
+	}
 }
 
 // closeTimeout 是关掉一个对话最多等多久。
@@ -514,36 +706,4 @@ func (h *Hub) PathChecker(backend string) func(path string) (hostlink.PathKind, 
 	x, _ := h.Host(backend)
 	devices := h.devices
 	return func(path string) (hostlink.PathKind, error) { return devices.CheckPath(x, path) }
-}
-
-// RunChat 在后台对聊天窗格里的对话做一件事（发消息、停止、回应确认……），出错时把原因交回主线程的 failed。
-// 对话已经换走时什么也不做。
-func (h *Hub) RunChat(do func(ctx context.Context, conv *chat.Conversation) error, failed func(err error)) {
-	h.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
-		if err := do(ctx, conv); err != nil && failed != nil {
-			return func() { failed(err) }
-		}
-		return nil
-	})
-}
-
-// RunChatThen 在后台对聊天窗格里的对话做一件事，do 返回的函数（可以是 nil）交回主线程跑；那时对话已经换走了就不跑，
-// 结果不会落到别的对话上。对话已经换走时什么也不做。
-func (h *Hub) RunChatThen(do func(ctx context.Context, conv *chat.Conversation) func()) {
-	c := h.chat
-	if c == nil || c.Conv == nil {
-		return
-	}
-	conv := c.Conv
-	h.background(chat.OpenTimeout, func(ctx context.Context) func() {
-		apply := do(ctx, conv)
-		if apply == nil {
-			return nil
-		}
-		return func() {
-			if h.chat == c && c.Conv == conv {
-				apply()
-			}
-		}
-	})
 }

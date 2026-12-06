@@ -45,10 +45,20 @@ func (h *Hub) SetBackgroundWatching(watching bool) {
 	}
 }
 
-// syncConvAway 把有效后台状态同步到所有开着的活跃对话。主线程上调用。
+// syncConvAway 扫单表把有效后台状态同步到所有活跃对话（含正在打开中的对话）。主线程上调用。
 func (h *Hub) syncConvAway() {
-	for _, c := range h.activeConvs() {
-		h.syncOneConvAway(c)
+	away := h.effectiveAway()
+	for _, e := range h.convs.entries {
+		conv := e.activeOrPendingConv()
+		if conv == nil {
+			continue
+		}
+		if e.conv == nil {
+			// 尚在打开中：记下期望态，finishOpening 会统一 FlushOptions
+			conv.SetDesiredAway(away)
+			continue
+		}
+		h.syncOneConvAway(conv)
 	}
 }
 
@@ -82,7 +92,7 @@ func (h *Hub) closeIdleConnsIfAway() {
 	}
 }
 
-// connInUse：设备 id 的对话连接 c 上有在途核心 RPC、开着的对话，或有对话正在它上面打开、分支，或聊天窗格正开着这台的对话。
+// connInUse 扫单表判断设备 id 的对话连接 c 是否仍在被核心 RPC、活跃/打开中对话或在途分支使用。
 func (h *Hub) connInUse(id string, c *chatConn) bool {
 	if c.remoteInFlight.Load() > 0 {
 		return true
@@ -90,16 +100,14 @@ func (h *Hub) connInUse(id string, c *chatConn) bool {
 	if len(c.client.Conversations()) > 0 {
 		return true
 	}
-	if ch := h.chat; ch != nil && ch.Backend == id && (ch.Conv != nil || ch.Opening) {
+	if h.convs.hasForking(id) {
 		return true
 	}
-	for _, op := range h.opening {
-		if op.conn == c && !op.abandoned {
-			return true
+	for _, e := range h.convs.entries {
+		if e.backend != id {
+			continue
 		}
-	}
-	for _, fk := range h.forking {
-		if !fk.abandoned && fk.chat != nil && fk.chat.Backend == id {
+		if e.conv != nil || (e.status == convOpening && (e.opening == nil || e.opening.conn == c)) {
 			return true
 		}
 	}

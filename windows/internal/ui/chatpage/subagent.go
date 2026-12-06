@@ -43,7 +43,7 @@ func (a *Page) openSubagent(p *chatPane, toolUseID string) {
 	// 内容最宽同设置页，步骤连成一张卡片
 	v.list.Width, v.list.Framed = widget.PageWidth, true
 	p.pages.stack = append(p.pages.stack, subpage{agent: v})
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, chat.SubagentTarget(toolUseID), true)
 	}, func(err error) { v.failed = err.Error() })
 }

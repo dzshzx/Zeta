@@ -213,10 +213,10 @@ extension AppModel {
         try? callCore("composer.complete", ["text": text, "caret": caret, "name": name], as: Completed.self)
     }
 
-    /// 发输入框里的字和传好了的附件；答发出去了没有（没东西可发、还有在传的时不发）。
-    func sendComposer(_ text: String) -> Sent {
+    /// 异步发输入框里的字和传好了的附件；答发出去了没有（没东西可发、还有在传的时不发），失败时记入 alert。
+    func sendComposer(_ text: String) async -> Sent {
         do {
-            return try callCore("composer.send", ["text": text], as: Sent.self)
+            return try await request("composer.send", ["text": text], as: Sent.self)
         } catch {
             alert = error.localizedDescription
             return Sent(sent: false, open: nil)

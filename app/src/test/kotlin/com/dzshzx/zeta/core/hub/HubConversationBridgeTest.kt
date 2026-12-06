@@ -595,7 +595,7 @@ class HubConversationBridgeTest {
             (bgList.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
         )
 
-        // 已有 conv_id 时继续走 bg.send，沿用同一个 conv_id
+        // 已有 conv_id 时继续走统一的 chat.send，沿用同一个 conv_id
         val finishedBeforeSecond =
             env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
         var err2: String? = "pending"

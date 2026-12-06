@@ -182,5 +182,5 @@ func (a *Page) prepareForSlash(p *chatPane, text string, caret int) {
 	if !start {
 		return
 	}
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
 }

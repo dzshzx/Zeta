@@ -108,7 +108,6 @@ class HubStateFixturesTest {
         assertTrue(chat.connected)
         assertFalse(chat.opening)
         assertNull(chat.problem)
-        assertNull(chat.failed)
         assertEquals(emptyList<Any>(), chat.itemChanges)
         val state = chat.state
         assertEquals("s1", state.session)

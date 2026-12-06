@@ -30,7 +30,7 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 	h.Start()
 
 	f.click(t, "新对话")
-	f.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening && c.Conv != nil })
+	f.until(t, "打开新对话", func() bool { c := h.Conv(h.ForegroundID()); return c != nil && !c.Opening && c.Conv != nil })
 	f.click(t, "消息")
 	f.tt.Type("在后台报时")
 	f.click(t, "发送")
@@ -45,7 +45,7 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 	f.until(t, "读到输出", func() bool { return f.shows("tick\ntick") })
 	f.see(t, "运行中", "while :; do echo tick; sleep 1; done", "输出 · 10 B")
 	// 输出变了：看着时核心每秒问一次，变了推来，页面跟着变
-	h.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	h.RunOnConv(context.Background(), h.ForegroundID(), func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Send(ctx, coreapi.Outgoing{Text: "再报一次"})
 	}, nil)
 	f.until(t, "推来新的输出", func() bool { return f.shows("tick\ntick\ntick") })
@@ -62,7 +62,7 @@ func TestBackgroundTaskThroughServe(t *testing.T) {
 
 	// 结束假 Claude，不留进程
 	done := make(chan error, 1)
-	h.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	h.RunOnConv(context.Background(), h.ForegroundID(), func(ctx context.Context, conv *chat.Conversation) error {
 		done <- conv.End(ctx)
 		return nil
 	}, nil)

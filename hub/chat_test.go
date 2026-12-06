@@ -62,13 +62,13 @@ func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 // replay 推一段录好的消息，再像界面那样取走变化。
 func (f *chatFixture) replay(name string) {
 	f.t.Helper()
-	pushAll(f.link(), hubtest.Recorded(name, f.hub.Chat().Conv.Name()))
+	pushAll(f.link(), hubtest.Recorded(name, f.hub.Conv(f.hub.ForegroundID()).Conv.Name()))
 	f.take()
 }
 
 func (f *chatFixture) take() {
 	f.t.Helper()
-	u := f.hub.Chat().Conv.Take()
+	u := f.hub.Conv(f.hub.ForegroundID()).Conv.Take()
 	f.state = u.State
 	for _, ch := range u.Items {
 		if ch.Full {
@@ -95,7 +95,7 @@ func (f *chatFixture) texts() string {
 func (f *chatFixture) run(do func(conv *chat.Conversation) error) {
 	f.t.Helper()
 	var failed error
-	f.hub.RunChat(func(_ context.Context, conv *chat.Conversation) error { return do(conv) }, func(err error) { failed = err })
+	f.hub.RunOnConv(context.Background(), f.hub.ForegroundID(), func(_ context.Context, conv *chat.Conversation) error { return do(conv) }, func(err error) { failed = err })
 	if failed != nil {
 		f.t.Fatal(failed)
 	}
@@ -105,7 +105,7 @@ func TestOpeningASessionAndSwitching(t *testing.T) {
 	f := newChatFixture(t)
 	s := hostlink.Session{ID: "s1", File: "/home/zeta/.claude/projects/-w/s1.jsonl", Cwd: "/w", Title: "修 bug", Backend: f.id}
 	f.hub.OpenSession(s)
-	c := f.hub.Chat()
+	c := f.hub.Conv(f.hub.ForegroundID())
 	if c == nil || c.Opening || c.Conv == nil || c.Problem != nil {
 		t.Fatalf("打开：%+v", c)
 	}
@@ -132,7 +132,7 @@ func TestOpeningASessionAndSwitching(t *testing.T) {
 		t.Errorf("起了 %d 条对话连接", f.devices.Chats())
 	}
 	f.hub.CloseChat()
-	if f.hub.Chat() != nil || !slices.Equal(f.link().Methods(), []string{"conv.close"}) {
+	if f.hub.Conv(f.hub.ForegroundID()) != nil || !slices.Equal(f.link().Methods(), []string{"conv.close"}) {
 		t.Error("关掉对话")
 	}
 }
@@ -141,7 +141,7 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	f := newChatFixture(t)
 	x, _ := f.hub.Host(f.id)
 	f.hub.NewChat()
-	c := f.hub.Chat()
+	c := f.hub.Conv(f.hub.ForegroundID())
 	if c == nil || !c.Fresh() || c.Conv == nil || c.CwdProblem != nil || !slices.Equal(f.devices.Checked(), []string{x.Home}) {
 		t.Fatalf("新对话：%+v，查过 %v", c, f.devices.Checked())
 	}
@@ -155,7 +155,7 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	}
 	f.devices.DirProblems = map[string]error{"/srv/gone": host.DirProblem("zeta_dir missing\n", "box", "/srv/gone")}
 	f.hub.NewChat()
-	c = f.hub.Chat()
+	c = f.hub.Conv(f.hub.ForegroundID())
 	if locales.ErrorText(c.CwdProblem) != locales.In("zh-Hans").HostDirMissing("box", "/srv/gone") || c.Session.Cwd != "/srv/gone" {
 		t.Fatalf("进不去：%+v", c)
 	}
@@ -182,13 +182,13 @@ func TestNewChatOnAnotherDevice(t *testing.T) {
 	h.Start()
 	h.ListAll()
 	h.NewChat()
-	if c := h.Chat(); c == nil || c.Backend != f.id {
+	if c := h.Conv(h.ForegroundID()); c == nil || c.Backend != f.id {
 		t.Fatalf("新对话开在 %+v", c)
 	}
 	f.link().Took()
 
 	h.NewChatOn(lab.ID)
-	c := h.Chat()
+	c := h.Conv(h.ForegroundID())
 	if c == nil || !c.Fresh() || c.Backend != lab.ID || c.Session.Cwd != "/srv/lab" || c.Conv == nil {
 		t.Fatalf("换到 lab 的新对话：%+v", c)
 	}
@@ -202,21 +202,21 @@ func TestNewChatOnAnotherDevice(t *testing.T) {
 		t.Errorf("侧栏列 %v（全部 %v），记下的设备 %q", h.Listed(), h.AllHosts(), h.Settings().Backend())
 	}
 	h.NewChat()
-	if c := h.Chat(); c.Backend != lab.ID {
+	if c := h.Conv(h.ForegroundID()); c.Backend != lab.ID {
 		t.Errorf("之后的新对话开在 %q", c.Backend)
 	}
 
-	opened := h.Chat()
+	openedID := h.ForegroundID()
 	h.NewChatOn("gone")
-	if h.Chat() != opened {
+	if h.ForegroundID() != openedID {
 		t.Error("没有的设备也换了")
 	}
 
 	h.ListOnly(f.id)
 	h.NewChatOn(lab.ID)
 	if h.AllHosts() || !slices.Equal(h.Listed(), []string{lab.ID}) || !slices.Equal(d.Watching(), []string{lab.ID}) ||
-		h.Chat().Backend != lab.ID {
-		t.Errorf("只列一台时：列 %v，订阅 %v，新对话在 %q", h.Listed(), d.Watching(), h.Chat().Backend)
+		h.Conv(h.ForegroundID()).Backend != lab.ID {
+		t.Errorf("只列一台时：列 %v，订阅 %v，新对话在 %q", h.Listed(), d.Watching(), h.Conv(h.ForegroundID()).Backend)
 	}
 }
 
@@ -292,11 +292,11 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 	session := f.state.Session
 	f.link().Took()
 	f.link().Drop("连接断了：EOF")
-	if got := f.hub.ChatLinkProblem(); got != "连接断了：EOF" {
+	if got := f.hub.ConvLinkProblem(f.hub.ForegroundID()); got != "连接断了：EOF" {
 		t.Fatalf("连接的问题 %q", got)
 	}
 	var failed error
-	f.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	f.hub.RunOnConv(context.Background(), f.hub.ForegroundID(), func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Send(ctx, coreapi.Outgoing{Text: "在吗"})
 	},
 		func(err error) { failed = err })
@@ -315,8 +315,8 @@ func TestReconnectReopensTheConversation(t *testing.T) {
 		t.Fatalf("重连后：%+v", calls)
 	}
 	f.take()
-	if f.hub.ChatLinkProblem() != "" || !f.hub.Chat().Conv.Take().Connected || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
-		t.Fatalf("重新打开后：%q %s", f.hub.ChatLinkProblem(), f.texts())
+	if f.hub.ConvLinkProblem(f.hub.ForegroundID()) != "" || !f.hub.Conv(f.hub.ForegroundID()).Conv.Take().Connected || !strings.HasPrefix(f.texts(), "user:你好，介绍一下自己") {
+		t.Fatalf("重新打开后：%q %s", f.hub.ConvLinkProblem(f.hub.ForegroundID()), f.texts())
 	}
 }
 
@@ -331,7 +331,7 @@ func TestOpenFailsWhenTheDeviceIsUnreachable(t *testing.T) {
 	h, _ := newHub(t, d)
 	x, _ := h.AddHost("box", "", d.Found("box"))
 	h.OpenSession(hostlink.Session{ID: "s1", Backend: x.ID})
-	if c := h.Chat(); c.Opening || c.Conv != nil || c.Problem == nil || c.Problem.Error() != "无法打开该对话：连不上 box：connection refused" {
+	if c := h.Conv(h.ForegroundID()); c.Opening || c.Conv != nil || c.Problem == nil || c.Problem.Error() != "无法打开该对话：连不上 box：connection refused" {
 		t.Fatalf("打不开：%+v", c)
 	}
 	first := d.Chat(x.ID)
@@ -350,21 +350,21 @@ func TestRemovingTheDeviceClosesItsChat(t *testing.T) {
 	if err := f.hub.RemoveHost(f.id); err != nil {
 		t.Fatal(err)
 	}
-	if f.hub.Chat() != nil || !f.link().Closed() {
+	if f.hub.Conv(f.hub.ForegroundID()) != nil || !f.link().Closed() {
 		t.Fatal("删了设备，对话和连接还在")
 	}
 }
 
-// RunChatThen 交回主线程的那一步只在对话没换走时跑。
-func TestRunChatThenSkipsWhenTheChatChanged(t *testing.T) {
+// RunOnConvThen 交回主线程的那一步只在目标 convID 对话仍存在且未换对象时跑。
+func TestRunOnConvThenSkipsWhenTheChatChanged(t *testing.T) {
 	f := newChatFixture(t)
-	f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
+	s1ID := f.hub.OpenSession(hostlink.Session{ID: "s1", File: "/f1", Cwd: "/w", Backend: f.id})
 	ran := 0
-	f.hub.RunChatThen(func(context.Context, *chat.Conversation) func() { return func() { ran++ } })
+	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() { return func() { ran++ } })
 	if ran != 1 {
 		t.Fatalf("对话没换：跑了 %d 次", ran)
 	}
-	f.hub.RunChatThen(func(context.Context, *chat.Conversation) func() {
+	f.hub.RunOnConvThen(s1ID, func(context.Context, *chat.Conversation) func() {
 		f.hub.OpenSession(hostlink.Session{ID: "s2", File: "/f2", Cwd: "/w", Backend: f.id}) // 做的时候换走了
 		return func() { ran++ }
 	})

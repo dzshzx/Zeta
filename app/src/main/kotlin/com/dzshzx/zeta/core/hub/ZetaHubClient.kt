@@ -1109,7 +1109,7 @@ class ZetaHubClient(
         const val DEFAULT_INIT_TIMEOUT_MS = 15_000L
 
         /** 默认 `call` RPC 超时时间（毫秒）。 */
-        const val DEFAULT_CALL_TIMEOUT_MS = 30_000L
+        const val DEFAULT_CALL_TIMEOUT_MS = 45_000L
 
         /** 默认控制命令（`drop_all`/`drop_key`/`parse_key`）超时时间（毫秒）。 */
         const val DEFAULT_CONTROL_TIMEOUT_MS = 15_000L

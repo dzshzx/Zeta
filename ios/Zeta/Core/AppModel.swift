@@ -33,6 +33,8 @@ final class AppModel {
     private var refreshing = false
     /// 核心尚未就绪时挂起的打开目标，核心启动后立即执行。
     private var pendingRoute: Route?
+    /// 按对话编号分桶的串行异步任务链：避免慢对话阻塞主线程或别的对话，同时保持同一对话写操作有序。
+    @ObservationIgnored private var convQueues: [String: Task<Void, Never>] = [:]
 
     /// 起核心。读设置、钥匙串和建设备都在后台线程上做，不卡主线程；起好以后回到主线程取公钥和第一份状态。
     func start() {
@@ -123,9 +125,6 @@ final class AppModel {
             if !next.side.failed.isEmpty {
                 alert = next.side.failed
             }
-            if let failed = next.chat?.failed, !failed.isEmpty {
-                alert = failed
-            }
         } catch {
             alert = error.localizedDescription
         }
@@ -176,15 +175,50 @@ final class AppModel {
         }
     }
 
-    /// 调核心的一个方法，没成时弹出原因。状态变了由核心通知，不用另外刷新。
+    /// 调核心的一个方法，没成时弹出原因。紧急对话交互直通后台执行，非紧急对话操作按对话分桶异步串行，避免阻塞主线程。
     func perform(_ method: String, _ params: [String: any Sendable] = [:]) {
         guard let core else { return }
+        if Self.urgentChatMethods.contains(method) {
+            Task {
+                await runDetached(core: core, method: method, params: params)
+            }
+            return
+        }
+        if Self.queuedChatMethods.contains(method) {
+            let key = (params["conv_id"] as? String) ?? state.chat?.convID ?? ""
+            let previous = convQueues[key]
+            convQueues[key] = Task {
+                await previous?.value
+                await runDetached(core: core, method: method, params: params)
+            }
+            return
+        }
         do {
             _ = try core.call(method, params)
         } catch {
             alert = error.localizedDescription
         }
     }
+
+    private func runDetached(core: Core, method: String, params: [String: any Sendable]) async {
+        do {
+            _ = try await Task.detached { try core.call(method, params) }.value
+        } catch {
+            alert = error.localizedDescription
+        }
+    }
+
+    private static let urgentChatMethods: Set<String> = [
+        "interrupt", "answer", "composer.steer", "chat.end"
+    ]
+
+    private static let queuedChatMethods: Set<String> = [
+        "chat.send", "chat.prepare", "composer.model", "composer.effort", "composer.mode",
+        "composer.harness", "composer.set_allow_all", "composer.set_agent",
+        "composer.set_extra_dirs", "composer.set_sandbox", "composer.cancel", "composer.compact",
+        "composer.take_recalled", "rewrite", "regenerate", "drop", "restorecode", "fork",
+        "earlier", "stoptask", "watch", "handover", "elicit", "codechanges"
+    ]
 
     /// 在主线程上调核心的方法 method（很快返回的）并解出结果；没成时抛出原因。
     func callCore<T: Decodable>(_ method: String, _ params: [String: any Sendable] = [:], as type: T.Type) throws -> T {

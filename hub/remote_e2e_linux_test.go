@@ -100,10 +100,10 @@ func TestConversationViaDebianOpenSSH(t *testing.T) {
 // openAndTurn 开新对话，发 text，等这一轮答完、最后一条回答是 answer。
 func (e *e2e) openAndTurn(t *testing.T, text, answer string) {
 	t.Helper()
-	e.hub.NewChat()
+	convID := e.hub.NewChat()
 	t.Cleanup(e.hub.CloseChat) // 先于服务器关掉，免得收尾时对话还在一遍遍重连
-	e.until(t, "打开新对话", func() bool { c := e.hub.Chat(); return c != nil && !c.Opening })
-	if c := e.hub.Chat(); c.Conv == nil || c.Problem != nil || c.CwdProblem != nil {
+	e.until(t, "打开新对话", func() bool { c := e.hub.Conv(convID); return c != nil && !c.Opening })
+	if c := e.hub.Conv(convID); c.Conv == nil || c.Problem != nil || c.CwdProblem != nil {
 		t.Fatalf("打开：%+v", c)
 	}
 	e.turn(t, text, answer)
@@ -121,7 +121,7 @@ func (e *e2e) turn(t *testing.T, text, answer string) {
 
 // reopened：连着、没有连接问题，并且收到过 n 次整份的条目（打开一次，每次重连后重新打开再一次）。
 func (e *e2e) reopened(n int) bool {
-	return e.connected && e.hub.ChatLinkProblem() == "" && e.fulls == n
+	return e.connected && e.hub.ConvLinkProblem(e.hub.ForegroundID()) == "" && e.fulls == n
 }
 
 // hostedPid 是那台设备上唯一一个托管目录里 meta.json 记的进程号。

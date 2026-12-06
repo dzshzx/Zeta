@@ -257,7 +257,7 @@ func (a *Page) sendWith(text string, clear func()) bool {
 	p.att.Clear()
 	p.list.ScrollToEnd()
 	p.failed = nil
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Send(ctx, coreapi.Outgoing{Text: m.Text, Images: m.Images, Files: m.Files})
 	}, func(err error) {
 		p.failed = clientlocales.Wrap(err, locales.CommonSendFailed)

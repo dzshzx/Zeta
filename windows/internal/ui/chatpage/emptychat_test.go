@@ -49,7 +49,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	f.see(t, "有什么可以帮你？")
 	f.click(t, hostPill("box"))
 	f.clickMenuItem(t, "lab")
-	if c := f.hub.Chat(); c == nil || c.Backend != lab.ID || c.Session.Cwd != "/home/lab" || !c.Fresh() {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c == nil || c.Backend != lab.ID || c.Session.Cwd != "/home/lab" || !c.Fresh() {
 		t.Fatalf("换到 lab 的新对话：%+v", c)
 	}
 	if open := f.devices.Chat(lab.ID).Took(); len(open) != 2 || open[0].Method != "conv.open" || open[0].Str("cwd") != "/home/lab" || open[1].Method != "config.models.read" {
@@ -65,7 +65,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 
 	// 侧栏的新对话（Ctrl+N 同样）也开在 lab
 	f.click(t, "新对话")
-	if c := f.hub.Chat(); c.Backend != lab.ID {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c.Backend != lab.ID {
 		t.Errorf("Ctrl+N 开在 %q", c.Backend)
 	}
 
@@ -77,7 +77,7 @@ func TestEmptyChatPicksTheDevice(t *testing.T) {
 	f.see(t, "「lab」已断开")
 	f.click(t, hostPill("lab"))
 	f.clickMenuItem(t, "box")
-	if c := f.hub.Chat(); c.Backend != f.id || c.Conv == nil {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c.Backend != f.id || c.Conv == nil {
 		t.Fatalf("换回 box：%+v", c)
 	}
 

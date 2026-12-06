@@ -134,7 +134,7 @@ func TestMultiSelect(t *testing.T) {
 	// Ctrl+点击加选，不打开
 	f.ctrlClick(t, "看看日志")
 	f.ctrlClick(t, "部署脚本")
-	if f.hub.Chat() != nil {
+	if f.hub.Conv(f.hub.ForegroundID()) != nil {
 		t.Error("Ctrl+点击打开了对话")
 	}
 	if n := len(f.app.chosen()); n != 2 {

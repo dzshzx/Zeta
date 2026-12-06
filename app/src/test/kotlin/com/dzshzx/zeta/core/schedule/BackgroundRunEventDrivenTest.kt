@@ -306,7 +306,6 @@ class BackgroundRunEventDrivenTest {
                 problem = "network lost",
                 handing = false,
                 handoffProblem = null,
-                failed = null,
                 state = ConvState(session = "s-bg", busy = true),
                 itemChanges = emptyList(),
             ),
@@ -323,7 +322,6 @@ class BackgroundRunEventDrivenTest {
                 problem = null,
                 handing = false,
                 handoffProblem = null,
-                failed = null,
                 state = ConvState(session = "s-bg", busy = false),
                 itemChanges =
                     listOf(
@@ -496,7 +494,6 @@ class BackgroundRunEventDrivenTest {
                 problem = "timeout",
                 handing = false,
                 handoffProblem = null,
-                failed = null,
                 state = ConvState(session = "s-bg", busy = true),
                 itemChanges = emptyList(),
             ),

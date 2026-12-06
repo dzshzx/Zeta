@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -94,7 +95,7 @@ func (m *composer) setText(text string) {
 // sync 让输入栏跟上聊天页里的对话：换了对话就收起上一个的草稿、换上这一个的。核心 goroutine 上调。
 // 草稿归界面管时（Config.UIDrafts）不跟，只记下正打开的对话的草稿键：会话行不标它的草稿（rowDraft）。
 func (m *composer) sync() *hub.Chat {
-	ch := m.core.hub.Chat()
+	ch := m.core.hub.Conv(m.core.hub.ForegroundID())
 	var conv *chat.Conversation
 	if ch != nil {
 		conv = ch.Conv
@@ -156,51 +157,228 @@ func (m *composer) putBack(msg coreapi.Message) {
 	m.att.PutBack(msg, nil)
 }
 
-// takeRecalled 同桌面版：核心说有一条撤回放回输入框的，取走放进中枢的输入栏（同一条只取一次）。只由 composer.take_recalled
-// 调：输入框的字归中枢管的端（iOS）看到 recalled 时请求；Android 的输入框自己管字，经 chat.take_recalled 取，
-// 所以取状态时不能顺手取走。
-func (m *composer) takeRecalled(s chat.State) {
-	r := s.Recalled
-	if r == nil || m.taking || r.UUID == m.took {
+// putBackToDraft 在异步发送/取撤回完成时用户已切走对话的情况下，将旧对话内容安全合并回原草稿键，绝不污染当前输入框。
+func (m *composer) putBackToDraft(key string, msg coreapi.Message) {
+	if m.core.uiDrafts || key == "" {
 		return
 	}
-	m.taking, m.took = true, r.UUID
-	c := m.core
-	c.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
-		msg, err := conv.TakeRecalled(ctx)
-		return func() {
+	b := m.drafts()
+	rec, _ := b.Record(key)
+	rec.Key = key
+	if msg.Text != "" {
+		rec.Text = comp.MergePutBackText(msg.Text, rec.Text)
+	}
+	for _, f := range msg.Files {
+		if !slices.ContainsFunc(rec.Files, func(x drafts.File) bool { return x.Entry == f }) {
+			rec.Files = append(rec.Files, drafts.File{Entry: f})
+		}
+	}
+	var extra map[string][]byte
+	if len(msg.Images) > 0 {
+		var tmp comp.Attachments
+		tmp.PutBack(coreapi.Message{Images: msg.Images}, nil)
+		extra = map[string][]byte{}
+		for _, im := range tmp.Images {
+			h := im.ContentHash()
+			rec.Images = append(rec.Images, drafts.Image{
+				ID:    h,
+				Type:  im.Image.MediaType,
+				Bytes: int64(len(im.Image.Data)),
+			})
+			extra[h] = im.Image.Data
+		}
+	}
+	rec.At = time.Now().UnixMilli()
+	b.SaveRecord(rec, extra)
+}
+
+// takeRecalledBlocking 经统一按 conv_id 等待就绪的通道取走撤回的消息并放回输入栏；
+// 回调中显式校验 m.conv == conv，切走对话后绝不把旧对话撤回内容写入新对话输入框，错误直接回传调用方。
+func (c *Core) takeRecalledBlocking(convID string) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+	defer cancel()
+
+	for {
+		res, err := c.runConvBlocking(convID, chat.OpenTimeout, false, nil, func(_ context.Context, conv *chat.Conversation) (any, error) {
+			return conv, nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		origConv := res.(*chat.Conversation)
+		origDraftKey, shouldRun, err := c.beginTakeRecalled(origConv)
+		if err != nil {
+			return nil, err
+		}
+		if !shouldRun {
+			return ok, nil
+		}
+
+		msg, terr := origConv.TakeRecalled(ctx)
+		hasMore, err := c.finishTakeRecalled(origConv, origDraftKey, msg)
+		if err != nil {
+			return nil, err
+		}
+		if terr != nil {
+			return nil, terr
+		}
+		if !hasMore {
+			return ok, nil
+		}
+	}
+}
+
+func (c *Core) beginTakeRecalled(origConv *chat.Conversation) (draftKeyOut string, shouldRun bool, err error) {
+	if !c.doOK(func() {
+		m := c.comp()
+		ch := m.sync()
+		r := origConv.State().Recalled
+		if r == nil || m.taking || r.UUID == m.took {
+			return
+		}
+		m.taking, m.took = true, r.UUID
+		shouldRun = true
+		if ch != nil && ch.Conv == origConv {
+			draftKeyOut = draftKey(ch, origConv.State())
+		}
+	}) {
+		return "", false, errClosed
+	}
+	return draftKeyOut, shouldRun, nil
+}
+
+func (c *Core) finishTakeRecalled(origConv *chat.Conversation, origDraftKey string, msg *coreapi.Message) (hasMore bool, err error) {
+	if !c.doOK(func() {
+		m := c.comp()
+		if m.conv == origConv {
 			m.taking = false
 			if msg != nil {
 				m.putBack(*msg)
 			}
-			if err != nil {
-				c.problem = locales.ErrorText(err)
+			if r := origConv.State().Recalled; r != nil && r.UUID != m.took {
+				hasMore = true
 			}
-			// 取的这会儿又撤回了一条：界面那次请求碰上正在取、没取成，它不会为同一条再请求，这里接着取
-			m.takeRecalled(conv.State())
+		} else if msg != nil {
+			m.putBackToDraft(origDraftKey, *msg)
 		}
-	})
+	}) {
+		return false, errClosed
+	}
+	return hasMore, nil
 }
 
-// send 发出输入框里的 text 和传好了的附件；没东西可发、还有在传的时不发。没发出去时字和附件放回输入栏，原因进 chat.failed。
-func (m *composer) send(text string) bool {
-	ch := m.core.hub.Chat()
+type composerSendPrep struct {
+	conv     *chat.Conversation
+	draftKey string
+	msg      coreapi.Message
+	sent     *Sent
+}
+
+// sendComposerBlocking 按 conv_id（空解析为 foregroundID）等待对话就绪后发送输入栏内容；
+// 发起即递增 rev 清空输入栏，发送失败时显式校验 m.conv == origConv：仍在原对话则 putBack 并返错，
+// 已切走则合并写回原对话草稿键，绝不污染新对话输入框。
+func (c *Core) sendComposerBlocking(convID, text string) (any, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+	defer cancel()
+
+	p, err := c.waitComposerSendPrep(ctx, convID, text)
+	if err != nil {
+		return nil, err
+	}
+	if p.sent != nil {
+		return *p.sent, nil
+	}
+
+	err = p.conv.Send(ctx, coreapi.Outgoing{Text: p.msg.Text, Images: p.msg.Images, Files: p.msg.Files})
+	if err != nil {
+		c.revertComposerSend(p.conv, p.draftKey, p.msg)
+		return nil, err
+	}
+	return Sent{Sent: true}, nil
+}
+
+func (c *Core) waitComposerSendPrep(ctx context.Context, convID, text string) (composerSendPrep, error) {
+	type result struct {
+		p   composerSendPrep
+		err error
+	}
+	resCh := make(chan result, 1)
+	sendPrep := func(p composerSendPrep, err error) {
+		select {
+		case resCh <- result{p: p, err: err}:
+		default:
+		}
+	}
+
+	started := false
+	panicked := c.wait(func() {
+		started = true
+		m := c.comp()
+		m.sync()
+		resolvedID := convID
+		if resolvedID == "" {
+			resolvedID = c.hub.ForegroundID()
+		}
+		c.hub.WaitReady(ctx, resolvedID, func(conv *chat.Conversation, err error) {
+			p, perr := c.prepareComposerSend(ctx, m, resolvedID, text, conv, err)
+			sendPrep(p, perr)
+		})
+	}, false)
+	if panicked != nil {
+		return composerSendPrep{}, errors.New("internal panic")
+	}
+	if !started {
+		return composerSendPrep{}, errClosed
+	}
+
+	select {
+	case r := <-resCh:
+		return r.p, r.err
+	case <-c.loopDone:
+		select {
+		case r := <-resCh:
+			return r.p, r.err
+		default:
+			return composerSendPrep{}, errClosed
+		}
+	}
+}
+
+func (c *Core) prepareComposerSend(ctx context.Context, m *composer, resolvedID, text string, conv *chat.Conversation, err error) (composerSendPrep, error) {
+	if err != nil {
+		return composerSendPrep{}, err
+	}
+	if ctx.Err() != nil {
+		return composerSendPrep{}, ctx.Err()
+	}
+	ch := m.sync()
+	if ch == nil || ch.Conv != conv {
+		ch = c.hub.Conv(resolvedID)
+	}
+	if cmd := comp.ResolveSettingsCommand(text, false); cmd != "" && ch != nil && ch.Conv != nil {
+		m.setText("") // 附件留着
+		return composerSendPrep{sent: &Sent{Sent: true, Open: cmd}}, nil
+	}
 	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == nil
 	msg := coreapi.Message{Text: text, Images: m.att.Pictures(), Files: m.att.Entries()}
 	if !comp.CanSend(ready, m.att.Uploading(), text, len(msg.Images), len(msg.Files)) {
-		return false
+		return composerSendPrep{sent: &Sent{Sent: false}}, nil
 	}
+	key := draftKey(ch, conv.State())
 	m.att.Clear()
-	m.text = ""
-	c := m.core
-	c.problem = ""
-	c.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Send(ctx, coreapi.Outgoing{Text: msg.Text, Images: msg.Images, Files: msg.Files})
-	}, func(err error) {
-		c.problem = locales.ErrorText(err)
-		m.putBack(msg)
+	m.setText("")
+	return composerSendPrep{conv: conv, draftKey: key, msg: msg}, nil
+}
+
+func (c *Core) revertComposerSend(conv *chat.Conversation, key string, msg coreapi.Message) {
+	c.doOK(func() {
+		m := c.comp()
+		if m.conv == conv {
+			m.putBack(msg)
+		} else {
+			m.putBackToDraft(key, msg)
+		}
 	})
-	return true
 }
 
 // ---- 草稿（复用 hub/composer.DraftBook）----
@@ -239,7 +417,7 @@ func (m *composer) leave() {
 	m.conv, m.typing = nil, false
 	m.att = comp.Attachments{}
 	m.harnessBackend, m.harnessTool, m.harness = "", "", nil
-	// 取到一半就离开的对话，取的结果中枢不再交回来（RunChatThen）：标记不清的话换到哪个对话都当成还在取
+	// 切走对话后清空输入栏的取回标记：在途取回完成若发现归属已变会写入原对话草稿本，不污染新对话
 	m.taking, m.took = false, ""
 	m.setText("")
 }
@@ -301,7 +479,7 @@ func (m *composer) typed(text string, caret int) SlashView {
 	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, locales.ErrorText(ch.CwdProblem), s)
 	m.typing = typing
 	if shouldPrepare {
-		m.core.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
+		m.core.hub.RunOnConv(context.Background(), ch.ConvID, func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
 	}
 	if typing {
 		out.Commands = append(out.Commands, cmds...)
@@ -367,8 +545,11 @@ func (c *Core) convModelLists(conv *chat.Conversation) [][]chat.ModelOption {
 		return nil
 	}
 	var backend string
-	if ch := c.hub.Chat(); ch != nil && ch.Conv == conv {
-		backend = ch.Backend
+	for _, ch := range c.hub.Convs() {
+		if ch.Conv == conv {
+			backend = ch.Backend
+			break
+		}
 	}
 	return c.modelLists(backend, conv.State())
 }
@@ -700,14 +881,11 @@ func init() {
 		text, caret := comp.CompleteUTF16(p.Text, p.Caret, p.Name)
 		return Completed{Text: text, Caret: caret}, nil
 	})
-	onLoop("composer.send", func(c *Core, p textParams) (any, error) {
-		m := c.comp()
-		ch := m.sync()
-		if cmd := comp.ResolveSettingsCommand(p.Text, false); cmd != "" && ch != nil && ch.Conv != nil {
-			m.text = "" // 附件留着
-			return Sent{Sent: true, Open: cmd}, nil
-		}
-		return Sent{Sent: m.send(p.Text)}, nil
+	blocking("composer.send", func(c *Core, p struct {
+		ConvID string `json:"conv_id,omitempty"`
+		Text   string `json:"text"`
+	}) (any, error) {
+		return c.sendComposerBlocking(p.ConvID, p.Text)
 	})
 	onLoop("composer.attach", func(c *Core, p attachParams) (any, error) {
 		m := c.comp()
@@ -738,7 +916,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("composer.quota", func(c *Core, p forceParams) (any, error) {
-		if ch := c.hub.Chat(); ch != nil {
+		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil {
 			if r := c.hub.Remote(ch.Backend); r != nil {
 				r.QuotaFor(ch.Harness()).Refresh(p.Force)
 				c.accountsSeq++
@@ -784,14 +962,10 @@ func init() {
 	inChat("composer.steer", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Steer(ctx) }, nil
 	})
-	onLoop("composer.take_recalled", func(c *Core, _ none) (any, error) {
-		m := c.comp()
-		ch := m.sync()
-		if ch == nil || ch.Conv == nil {
-			return nil, locales.Err(locales.MobileChatNotOpen)
-		}
-		m.takeRecalled(ch.Conv.State())
-		return ok, nil
+	blocking("composer.take_recalled", func(c *Core, p struct {
+		ConvID string `json:"conv_id,omitempty"`
+	}) (any, error) {
+		return c.takeRecalledBlocking(p.ConvID)
 	})
 	inChat("composer.cancel", func(p cancelParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, p.UUID, p.Recall) }, nil

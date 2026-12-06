@@ -8,7 +8,7 @@ import (
 
 // opened 是聊天窗格里开着的会话号（新对话没有会话号时是空）。
 func (f *chatFixture) opened() string {
-	if c := f.hub.Chat(); c != nil {
+	if c := f.hub.Conv(f.hub.ForegroundID()); c != nil {
 		return c.Session.ID
 	}
 	return ""

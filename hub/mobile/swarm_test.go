@@ -30,7 +30,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	}
 	id := addDevice(t, c, d)
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && ch.Conv != nil })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
 
 	// 建立增量基准，验证后续 swarm 推送走同一条序号且不破坏 state.delta 对齐。
 	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
@@ -47,7 +47,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	until(t, c, changed, func() bool { return took(l, coreapi.MethodConvSwarm) })
 
 	convName := ""
-	c.Do(func() { convName = c.hub.Chat().Conv.Name() })
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 	seqBeforePush := c.Seq()
 	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-1","title":"协同发布","backend":"local",` +
 		`"head":12,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":10,"total":12,"lastPostTime":"11:00:00",` +
@@ -61,7 +61,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		`{"seq":11,"agent":"coordinator","text":"@all 开始","all":true},` +
 		`{"seq":12,"agent":"w1","text":"@#hub 进度","channelMentions":["hub"],"viaChannel":["coordinator"]}]}`)
 
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.SwarmBoard().Loaded })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Loaded })
 	if c.Seq() <= seqBeforePush {
 		t.Fatalf("conv.swarm 推送应递增统一序号：before=%d after=%d", seqBeforePush, c.Seq())
 	}
@@ -108,7 +108,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 
 	// 多机远端不支持说明（中英文）。
 	l.Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-remote","backend":"remote-box","remoteUnsupported":true,"members":[]}`)
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.SwarmBoard().RemoteUnsupported })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().RemoteUnsupported })
 	enRemote := call[SwarmPage](t, c, "swarm", nil)
 	if !enRemote.RemoteUnsupported || !strings.Contains(enRemote.RemoteNotice, "remote-box") || enRemote.Messages == nil {
 		t.Fatalf("英文多机不支持提示不对：%+v", enRemote)
@@ -121,11 +121,11 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 
 	// 退订。
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": false})
-	until(t, c, changed, func() bool { return !c.hub.Chat().Conv.SwarmBoard().Watched })
+	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Watched })
 
 	// conv.state.swarm 缺 members 时 state 下发仍保证 members 为 []（兼容 iOS 非空数组解码）。
 	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"远端","remoteUnsupported":true,"backend":"cloud"}}`)
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.State().Swarm != nil })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
 	rawState := c.Call("state", nil)
 	if !strings.Contains(string(rawState), `"members":[]`) {
 		t.Fatalf("Chat.Swarm.Members 应序列化为空数组以兼容旧端：%s", rawState)
@@ -164,7 +164,7 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 
 	id := addDevice(t, c, d)
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
-	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && ch.Conv != nil })
+	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
 
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": true})
 	until(t, c, changed, func() bool {
@@ -174,10 +174,10 @@ func TestSwarmEarlierPaginationLocateAndStale(t *testing.T) {
 	})
 
 	convName := ""
-	c.Do(func() { convName = c.hub.Chat().Conv.Name() })
+	c.Do(func() { convName = c.hub.Conv(c.hub.ForegroundID()).Conv.Name() })
 	d.Chat(id).Push(`{"type":"conv.swarm","conv":"` + convName + `","full":true,"id":"sw-2","head":20,"boardEpoch":1,"omitted":18,"total":20,"members":[],` +
 		`"messages":[{"seq":19,"agent":"coordinator","text":"p19"},{"seq":20,"agent":"w1","text":"see #6"}]}`)
-	until(t, c, changed, func() bool { return c.hub.Chat().Conv.SwarmBoard().Loaded })
+	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Loaded })
 
 	// 1. locate_seq 命中已加载帖（#20）：不发 conv.swarm_earlier。
 	loc := call[SwarmEarlierReply](t, c, "swarm.earlier", map[string]any{"locate_seq": 20})

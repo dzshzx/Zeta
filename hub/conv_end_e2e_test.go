@@ -14,8 +14,8 @@ func TestEndWhileAnswering(t *testing.T) {
 	e := newE2E(t, `{"steps":[{"text":"开始了。"},{"pause":60000}]}
 `)
 	h := e.hub
-	h.NewChat()
-	e.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening })
+	convID := h.NewChat()
+	e.until(t, "打开新对话", func() bool { c := h.Conv(convID); return c != nil && !c.Opening })
 	e.send(t, "停在半路")
 	e.until(t, "开始回答", func() bool { return e.state.Busy && e.last() == "answer:开始了。" })
 	pid := hostedPID(t, e.server.Home)

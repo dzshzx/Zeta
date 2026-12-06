@@ -67,7 +67,7 @@ func (a *Page) openMCP(p *chatPane) {
 // 那时面板已经关上或重新打开过就不跑。
 func (a *Page) mcpRun(p *chatPane, work func(ctx context.Context, conv *chat.Conversation) func()) {
 	seq := p.mcp.seq
-	a.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+	a.hub.RunOnConvThen(p.convID, func(ctx context.Context, conv *chat.Conversation) func() {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), chat.MCPTimeout)
 		defer cancel()
 		done := work(ctx, conv)

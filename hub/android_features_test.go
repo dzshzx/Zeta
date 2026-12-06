@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -96,8 +97,8 @@ func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 		t.Fatal("all backends should be usable after SetLocal")
 	}
 
-	h.NewChatOn(directHost.ID)
-	directCurrent := h.Chat()
+	directID := h.NewChatOn(directHost.ID)
+	directCurrent := h.Conv(directID)
 	if directCurrent == nil || directCurrent.Conv == nil {
 		t.Fatal("direct current chat failed to open")
 	}
@@ -114,16 +115,16 @@ func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 	cfg2.Rootfs = "/data/local/zeta/debian2/rootfs"
 	h.SetLocal(cfg2)
 
-	if h.Chat() != directCurrent || h.Chat().Conv != directCurrent.Conv {
+	if h.ForegroundID() != directID || h.Conv(directID).Conv != directCurrent.Conv {
 		t.Fatal("direct current conversation must survive Debian environment change")
 	}
-	if _, ok := h.BackgroundSession(bgDirectID); !ok {
+	if h.Conv(bgDirectID) == nil {
 		t.Fatal("direct background conversation must survive Debian environment change")
 	}
-	if _, ok := h.BackgroundSession(bgLocalID); ok {
+	if h.Conv(bgLocalID) != nil {
 		t.Fatal("local background conversation should be closed")
 	}
-	if _, ok := h.BackgroundSession(bgDebID); ok {
+	if h.Conv(bgDebID) != nil {
 		t.Fatal("ViaDebian background conversation should be closed")
 	}
 	if d.Chat(directHost.ID).Closed() {
@@ -136,10 +137,10 @@ func TestRedetectingDebianKeepsDirectConversations(t *testing.T) {
 	// 当前对话切到 ViaDebian 后清空 Debian：收掉它，但直连后台照样留着
 	h.NewChatOn(debHost.ID)
 	h.SetLocal(hostlink.DebianConfig{})
-	if h.Chat() != nil {
-		t.Fatalf("ViaDebian current chat should be closed on clearLocal, got %+v", h.Chat())
+	if h.Conv(h.ForegroundID()) != nil {
+		t.Fatalf("ViaDebian current chat should be closed on clearLocal, got %+v", h.Conv(h.ForegroundID()))
 	}
-	if _, ok := h.BackgroundSession(bgDirectID); !ok {
+	if h.Conv(bgDirectID) == nil {
 		t.Fatal("direct background conversation must survive clearLocal")
 	}
 	if !h.Usable(directHost.ID) || h.Usable(debHost.ID) || h.Usable(settings.Local) {
@@ -259,18 +260,18 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
 	h.Start()
 
-	h.NewChatOn(remote.ID)
-	currentChat := h.Chat()
+	currentID := h.NewChatOn(remote.ID)
+	currentChat := h.Conv(currentID)
 	if currentChat == nil || currentChat.Conv == nil {
 		t.Fatal("current chat not opened")
 	}
 
 	var got []observedEvent
 	h.OnConvEvent(func(ev ConvEvent) {
-		conv, _, _ := h.FindConv(ev.ConvID)
+		ch := h.Conv(ev.ConvID)
 		var busy bool
-		if conv != nil {
-			busy = conv.Busy()
+		if ch != nil && ch.Conv != nil {
+			busy = ch.Conv.Busy()
 		}
 		got = append(got, observedEvent{ev: ev, convBusy: busy})
 	})
@@ -286,11 +287,11 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 		Phone:      &phoneTrue,
 		MCPConfig:  json.RawMessage(`{"mcpServers":{"phone":{"type":"sdk"}}}`),
 	})
-	if h.Chat() != currentChat {
-		t.Fatal("OpenBackground must not replace Hub.Chat()")
+	if h.ForegroundID() != currentID {
+		t.Fatal("OpenBackground must not replace foreground conversation")
 	}
-	bg, ok := h.BackgroundSession(bgConvID)
-	if !ok || bg.Conv == nil {
+	bg := h.Conv(bgConvID)
+	if bg == nil || bg.Conv == nil {
 		t.Fatalf("background session %q missing", bgConvID)
 	}
 
@@ -310,9 +311,11 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 			t.Errorf("MCPReply: %v", err)
 		}
 	})
-	h.BackgroundReplyPrompt(bgConvID, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) {
+	h.RunOnConv(context.Background(), bgConvID, func(ctx context.Context, conv *chat.Conversation) error {
+		return conv.Answer(ctx, "p1", prompt.Reply{Kind: prompt.ReplyAllow})
+	}, func(err error) {
 		if err != nil {
-			t.Errorf("BackgroundReplyPrompt: %v", err)
+			t.Errorf("Answer: %v", err)
 		}
 	})
 
@@ -322,9 +325,9 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 
 	assertTurnEventSequence(t, got, bgConvID)
 
-	h.BackgroundLeave(bgConvID, func(err error) {
+	h.Leave(bgConvID, false, func(err error) {
 		if err != nil {
-			t.Errorf("BackgroundLeave: %v", err)
+			t.Errorf("Leave: %v", err)
 		}
 	})
 	assertClosedAndCleanup(t, got, bgConvID, "sid-real-1")
@@ -340,11 +343,11 @@ func TestTrackRunningOpensBackgroundFromActivity(t *testing.T) {
 	d.PushActivity(remote.ID, map[string]hostlink.Activity{
 		"s-running": {State: "answering"},
 	})
-	list := h.BackgroundSessions()
-	if len(list) != 1 || list[0].Session.ID != "s-running" {
-		t.Fatalf("BackgroundSessions = %+v", list)
+	list := h.Convs()
+	if len(list) != 1 || list[0].Session.ID != "s-running" || list[0].Foreground {
+		t.Fatalf("Convs = %+v", list)
 	}
-	if h.Chat() != nil {
+	if h.ForegroundID() != "" {
 		t.Fatal("openRunning must not open foreground chat")
 	}
 

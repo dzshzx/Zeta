@@ -15,8 +15,8 @@ import (
 // 几 MB 的图在另一条连接上取：它没传完时，对话的推送照样送到。
 func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	f := newChatFixture(t)
-	f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
-	conv := f.hub.Chat().Conv.Name()
+	convID := f.hub.OpenSession(hostlink.Session{Backend: f.id, ID: "s1"})
+	conv := f.hub.Conv(convID).Conv.Name()
 	f.take()
 	f.devices.ImageData = []byte("png!")
 	started, release := make(chan struct{}), make(chan struct{})

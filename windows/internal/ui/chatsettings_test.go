@@ -43,7 +43,7 @@ func TestChatOpensDeviceSettings(t *testing.T) {
 				f.checkDeviceHomeOnBack(t)
 			}
 			f.click(t, locales.SettingsBackToApp())
-			if _, src := f.app.chat.State(); src == nil || src != f.hub.Chat() || src.Session.ID != "s1" {
+			if _, src := f.app.chat.State(); src == nil || src.ConvID != f.hub.ForegroundID() || src.Session.ID != "s1" {
 				t.Fatal("回到应用时应还开着原来的对话")
 			}
 		})

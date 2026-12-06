@@ -127,7 +127,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			out, done = modelChoices{Source: "relay", Models: s.BuildChoices()}, true
 			return
 		}
-		if ch := c.hub.Chat(); ch != nil && ch.Backend == backend && ch.Conv != nil {
+		if ch := c.hub.Conv(c.hub.ForegroundID()); ch != nil && ch.Backend == backend && ch.Conv != nil {
 			st := ch.Conv.State()
 			s.ObserveConversation(nil, st.Harness, st.Models)
 		}

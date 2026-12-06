@@ -67,7 +67,7 @@ func newSwarmView(sc *async.Scope) *swarmView {
 func (a *Page) openSwarm(p *chatPane) {
 	v := newSwarmView(a.scope.Child())
 	p.pages.stack = append(p.pages.stack, subpage{swarm: v})
-	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error {
+	a.runOnPane(p, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Watch(ctx, chat.SwarmTarget(), true)
 	}, func(err error) { v.watchFailed = err.Error() })
 }

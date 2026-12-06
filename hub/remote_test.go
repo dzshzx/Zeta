@@ -125,11 +125,11 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 
 	f, until = queuedFixture(t)
 	r = f.hub.Remote(f.id)
-	f.hub.NewChat()
-	until("打开对话", func() bool { return f.hub.Chat().Conv != nil })
+	convID := f.hub.NewChat()
+	until("打开对话", func() bool { return f.hub.Conv(convID).Conv != nil })
 	f.take()
 	f.replay("turn") // 答完一轮，进程开着
-	if !f.hub.Chat().Conv.State().Process {
+	if !f.hub.Conv(convID).Conv.State().Process {
 		t.Fatal("录的这一段里进程应该开着")
 	}
 	quota(f.link())
@@ -142,8 +142,8 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	// 借的进程没等到应答就结束了
 	f, until = queuedFixture(t)
 	r = f.hub.Remote(f.id)
-	f.hub.NewChat()
-	until("打开对话", func() bool { return f.hub.Chat().Conv != nil })
+	convID = f.hub.NewChat()
+	until("打开对话", func() bool { return f.hub.Conv(convID).Conv != nil })
 	f.take()
 	f.replay("turn")
 	f.link().Took()
@@ -215,8 +215,8 @@ var _ accounts.UsageSource = usageSource{}
 func TestQuotaSkipsRelay(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
-	f.hub.NewChat()
-	until("打开对话", func() bool { return f.hub.Chat().Conv != nil })
+	convID := f.hub.NewChat()
+	until("打开对话", func() bool { return f.hub.Conv(convID).Conv != nil })
 	f.take()
 	f.replay("turn")
 	f.link().Took()

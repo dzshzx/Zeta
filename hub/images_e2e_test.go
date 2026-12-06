@@ -16,8 +16,8 @@ func TestInlineImagesByKeyThroughCore(t *testing.T) {
 	e := newE2E(t, `{"steps":[{"text":"看到了"}]}
 `)
 	h := e.hub
-	h.NewChat()
-	e.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening })
+	convID := h.NewChat()
+	e.until(t, "打开新对话", func() bool { c := h.Conv(convID); return c != nil && !c.Opening })
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 3, 2))); err != nil {
 		t.Fatal(err)
@@ -36,7 +36,7 @@ func TestInlineImagesByKeyThroughCore(t *testing.T) {
 	if im.Kind != items.Inline || im.Key == "" || im.Data != "" {
 		t.Fatalf("推来的图：%+v（条目 %v）", im, e.texts())
 	}
-	c := h.Chat()
+	c := h.Conv(convID)
 	load := h.InlineImageLoader(c.Backend, c.Conv)
 	got, err := load(im.Key)
 	if err != nil || !bytes.Equal(got, shot) {
