@@ -139,6 +139,36 @@ class MiuixPageCollapseTest : ShotTest() {
         )
     }
 
+    @Test
+    fun emptyBottomBarCollapsesToZeroHeightWithoutObstructingBody() {
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPageScaffold(
+                    title = TITLE,
+                    onBack = {},
+                    bottomBar = {},
+                ) { scope ->
+                    Column(
+                        Modifier.fillMaxSize().padding(scope.contentPadding).testTag("page_body"),
+                    ) {
+                        Text("正文内容")
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val rootBounds = compose.onRoot().fetchSemanticsNode().boundsInRoot
+        val bodyBounds =
+            compose.onNodeWithTag("page_body").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        assertEquals(
+            "空底栏不应占用底部高度",
+            rootBounds.bottom,
+            bodyBounds.bottom,
+            1f,
+        )
+    }
+
     private companion object {
         const val TITLE = "Two-member numbered board notes"
     }

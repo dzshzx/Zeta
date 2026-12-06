@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -11,11 +12,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -24,9 +27,14 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.ui.components.isDark
+import kotlinx.coroutines.awaitCancellation
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupVisuals
@@ -300,9 +308,29 @@ fun Modifier.clearGlassCapsule(
 
 /** 玻璃胶囊共用的按压缩放与禁用穿透拦截修饰符。 */
 @Composable
-internal fun Modifier.glassClickable(enabled: Boolean, onClick: () -> Unit): Modifier {
-    if (!enabled) return pointerInput(Unit) { detectTapGestures {} }
+internal fun Modifier.glassClickable(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    holdDownState: Boolean = false,
+): Modifier {
+    if (!enabled) {
+        return pointerInput(Unit) { detectTapGestures {} }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                disabled()
+            }
+    }
     val interaction = remember { MutableInteractionSource() }
+    LaunchedEffect(holdDownState, interaction) {
+        if (!holdDownState) return@LaunchedEffect
+        val press = PressInteraction.Press(Offset.Zero)
+        interaction.emit(press)
+        try {
+            awaitCancellation()
+        } finally {
+            interaction.tryEmit(PressInteraction.Release(press))
+        }
+    }
     return glassPress(interaction)
         .clickable(
             interactionSource = interaction,
@@ -319,11 +347,25 @@ fun ClearGlassButton(
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    holdDownState: Boolean = false,
     size: Dp = GlassTopAppBarDefaults.ButtonSize,
     content: @Composable () -> Unit,
 ) {
+    val pressedOverlay =
+        if (holdDownState && enabled) GlassTopAppBarDefaults.buttonPressedOverlay()
+        else Color.Transparent
     Box(
-        modifier.size(size).glassClickable(enabled, onClick).clearGlassCapsule(backdrop),
+        modifier
+            .size(size)
+            .glassClickable(enabled, onClick, holdDownState = holdDownState)
+            .clearGlassCapsule(backdrop)
+            .then(
+                if (pressedOverlay != Color.Transparent) {
+                    Modifier.background(pressedOverlay, CircleShape)
+                } else {
+                    Modifier
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         content()
@@ -362,6 +404,8 @@ fun ClearGlassActionPill(
             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
             color = textColor,
             maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
