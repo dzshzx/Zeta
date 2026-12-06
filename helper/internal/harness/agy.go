@@ -120,7 +120,7 @@ func agyCachedModelsJSON(home string) json.RawMessage {
 func (agyHarness) DebugLogs(e *Env) (string, string) { return e.Agy + "/log", ".log" }
 
 var agyCLI = sysops.CLITool{
-	Script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" "$@"`,
+	Script:          harnessdef.ShellPath + `exec ` + harnessdef.AgyBin + ` "$@"`,
 	Argv0:           "zeta-agy",
 	CLIName:         "Antigravity CLI",
 	Command:         "agy",
@@ -411,7 +411,7 @@ func (r agyRecord) ReadTimeline() (*Timeline, error) {
 		MetaModel:  tl.Model,
 		MetaEffort: tl.Effort,
 		Usages: func(*Env) SubagentUsages {
-			return SubagentUsages{NewAgySubagents(tl.HistoryUsage(r.agyDir, r.path))}
+			return SubagentUsages{NewModelSubagents("agy-children", tl.HistoryUsage(r.agyDir, r.path))}
 		},
 	}, nil
 }
@@ -450,7 +450,7 @@ func (r agyRecord) MetaStamp(dbRows map[string]map[string]string) string {
 }
 
 func (r agyRecord) SubagentUsages(*Env) SubagentUsages {
-	return SubagentUsages{NewAgySubagents(agystore.HistoryUsage(r.agyDir, r.path))}
+	return SubagentUsages{NewModelSubagents("agy-children", agystore.HistoryUsage(r.agyDir, r.path))}
 }
 
 func (r agyRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudestore.SubagentRead, error) {

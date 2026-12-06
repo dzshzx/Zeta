@@ -8,7 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -259,7 +259,7 @@ func (s *subagentObserver) watch(client int, toolUseID string, watch bool) error
 // resolveSwarmSubagent 在 toolUseID 不属于普通子代理且为合法会话号时，严格校验它位于本对话当前 swarm 名册中；
 // 不在名册中时拒绝越权读取。
 func (s *subagentObserver) resolveSwarmSubagent(toolUseID string) (bool, swarmMemberView, error) {
-	if s.isNormalSubagent(toolUseID) || !harnessdef.IsSessionID(toolUseID) {
+	if s.isNormalSubagent(toolUseID) || !fsutil.IsSessionID(toolUseID) {
 		return false, swarmMemberView{}, nil
 	}
 	if s.host.lookupSwarm == nil {

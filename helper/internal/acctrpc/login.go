@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -77,7 +78,7 @@ func ClaudeLoginHooksWithOptions(home string, h *accounts.Host, opts ClaudeLogin
 
 func claudeAuth(ctx context.Context, home string, args ...string) *exec.Cmd {
 	home = cmp.Or(home, "/")
-	argv := append([]string{"-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth "$@"`, "zeta-claude-auth"}, args...)
+	argv := append([]string{"-lc", harnessdef.ShellPath + `exec ` + harnessdef.ClaudeBin + ` auth "$@"`, "zeta-claude-auth"}, args...)
 	cmd := exec.CommandContext(ctx, "bash", argv...)
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home)

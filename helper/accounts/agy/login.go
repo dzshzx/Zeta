@@ -11,6 +11,7 @@ import (
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -40,7 +41,7 @@ func defaultLoginCommand(home string) *exec.Cmd {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; BROWSER=true exec "${ZETA_AGY_BIN:-agy}" acp --login`)
+	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`BROWSER=true exec `+harnessdef.AgyBin+` acp --login`)
 	cmd.Dir = home
 	env := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/bridgekit"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // 关键控制 RPC 的默认超时与子进程优雅强杀时限，防止 codex app-server 挂死永久阻塞配置队列或退出流程；测试里可改短。
@@ -68,7 +69,7 @@ func startAppServer(codexBin, home, cwd, mcpSockPath, helperBin string, stderr i
 		codexBin = "codex"
 	}
 	return bridgekit.StartClient(bridgekit.StartConfig{
-		Bin:    codexBin,
+		Bin:    harnessdef.LookCLI(codexBin, home),
 		Args:   buildAppServerArgs(mcpSockPath, helperBin),
 		Cwd:    cwd,
 		Home:   home,

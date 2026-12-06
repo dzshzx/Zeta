@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -40,7 +41,7 @@ func defaultLoginCommand(home string) *exec.Cmd {
 		home = "/"
 	}
 	// 无浏览器/远程主机使用 --device-auth 设备码授权流，避免卡在 localhost 回调服务器。
-	cmd := exec.Command("bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; BROWSER=true exec "${ZETA_CODEX_BIN:-codex}" login --device-auth`)
+	cmd := exec.Command("bash", "-lc", harnessdef.ShellPath+`BROWSER=true exec `+harnessdef.CodexBin+` login --device-auth`)
 	cmd.Dir = home
 	env := make([]string, 0, len(os.Environ())+3)
 	for _, kv := range os.Environ() {
@@ -60,7 +61,7 @@ func defaultAPIKeyLoginCommand(ctx context.Context, home string) *exec.Cmd {
 	if home == "" {
 		home = "/"
 	}
-	cmd := exec.CommandContext(ctx, "bash", "-lc", `export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" login --with-api-key`)
+	cmd := exec.CommandContext(ctx, "bash", "-lc", harnessdef.ShellPath+`exec `+harnessdef.CodexBin+` login --with-api-key`)
 	cmd.Dir = home
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

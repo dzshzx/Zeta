@@ -18,7 +18,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/claudestore"
-	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
@@ -388,10 +387,6 @@ type SubagentTally interface {
 	Baseline() *conv.HistoryUsageBaseline
 }
 
-func NewSubagentUsages(e *Env, path string) SubagentUsages {
-	return OpenRecord(path).SubagentUsages(e)
-}
-
 func EmptySubagentUsages() SubagentUsages {
 	return SubagentUsages{claudeSubagentTally{nil}}
 }
@@ -462,19 +457,10 @@ type ModelSubagents struct {
 	childModels map[string][3]int64
 }
 
-func NewAgySubagents(u agystore.SessionHistoryUsage) ModelSubagents {
+// NewModelSubagents 把 agy 或 Codex 的历史子会话用量包装成统计接口，unmatchedID 是对不上调用的子会话用量事件所挂的标识。
+func NewModelSubagents(unmatchedID string, u conv.SessionHistoryUsage) ModelSubagents {
 	return ModelSubagents{
-		unmatchedID: "agy-children",
-		byCall:      u.ByCall,
-		unmatched:   u.Unmatched,
-		mainTotal:   u.MainTotal,
-		childModels: u.ChildModels,
-	}
-}
-
-func NewCodexSubagents(u codexstore.SessionHistoryUsage) ModelSubagents {
-	return ModelSubagents{
-		unmatchedID: "codex-children",
+		unmatchedID: unmatchedID,
 		byCall:      u.ByCall,
 		unmatched:   u.Unmatched,
 		mainTotal:   u.MainTotal,

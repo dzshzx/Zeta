@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -389,7 +390,7 @@ func (m *Manager) buildSpawnCmd(bin string, daemonArgs []string, extraEnv map[st
 		cmd.Env = mergeSpawnEnv(os.Environ(), m.home(), m.name(), harness, key, extraEnv)
 		return cmd
 	}
-	args := []string{"-lc", `PATH="$PATH:$HOME/.local/bin"; exec env "$@"`, "zeta-start"}
+	args := []string{"-lc", harnessdef.ShellPath + `exec env "$@"`, "zeta-start"}
 	for _, k := range slices.Sorted(maps.Keys(extraEnv)) {
 		if envName.MatchString(k) {
 			args = append(args, k+"="+extraEnv[k])

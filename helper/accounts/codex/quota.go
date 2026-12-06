@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -243,7 +244,7 @@ func queryCodexAppServer(ctx context.Context, home string) (AppServerSnapshot, e
 		home = "/"
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
-		`export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" app-server --listen stdio://`)
+		harnessdef.ShellPath+`exec `+harnessdef.CodexBin+` app-server --listen stdio://`)
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

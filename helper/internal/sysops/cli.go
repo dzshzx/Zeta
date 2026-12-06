@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
@@ -23,8 +24,7 @@ const (
 	cliOutputLines    = 8
 
 	cliInstallScript = `set -o pipefail
-PATH="$PATH:$HOME/.local/bin"
-if command -v curl >/dev/null 2>&1; then
+` + harnessdef.ShellPath + `if command -v curl >/dev/null 2>&1; then
   curl -fsSL --connect-timeout 20 --retry 2 "$1" -o "$2" || exit $?
 elif command -v wget >/dev/null 2>&1; then
   wget --no-verbose --tries=3 --timeout=20 -O "$2" "$1" || exit $?
