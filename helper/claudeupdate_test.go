@@ -8,6 +8,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
 
 // installFakeClaude 在 e 的家目录 ~/.local/bin 放一个假的 claude：--version 报 version 文件里的版本，
@@ -15,11 +18,11 @@ import (
 func installFakeClaude(t *testing.T, e *env, version, next string) {
 	t.Helper()
 	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(e.home, ".local/bin")
+	bin := filepath.Join(e.Home, ".local/bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.home, "version"), []byte(version), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(e.Home, "version"), []byte(version), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	script := `#!/bin/bash
@@ -60,7 +63,7 @@ func TestSystemClaude(t *testing.T) {
 	}
 	// 更新退出 0 但把可执行文件删掉了，不能误报 ok=true。
 	broken := "#!/bin/bash\ncase $1 in\n--version) echo \"2.1.331 (Claude Code)\" ;;\nupdate) rm -f \"$0\" ;;\nesac\n"
-	if err := os.WriteFile(filepath.Join(e.home, ".local/bin/claude"), []byte(broken), 0o755); err != nil {
+	if err := os.WriteFile(filepath.Join(e.Home, ".local/bin/claude"), []byte(broken), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if r := result(c, "system.claude_update", ""); r["ok"] != false || r["before"] != "2.1.331" || r["version"] != nil {
@@ -132,30 +135,31 @@ echo "Installed codex 0.173.0"
 	}))
 	t.Cleanup(srv.Close)
 
-	origAgyURL, origClaudeURL, origCodexURL := agyCLI.installURL, claudeCLI.installURL, codexCLI.installURL
+	agyCLI, claudeCLI, codexCLI := harness.For("agy").CLI(), harness.For("claude").CLI(), harness.For("codex").CLI()
+	origAgyURL, origClaudeURL, origCodexURL := agyCLI.InstallURL, claudeCLI.InstallURL, codexCLI.InstallURL
 	t.Cleanup(func() {
-		agyCLI.installURL, claudeCLI.installURL, codexCLI.installURL = origAgyURL, origClaudeURL, origCodexURL
+		agyCLI.InstallURL, claudeCLI.InstallURL, codexCLI.InstallURL = origAgyURL, origClaudeURL, origCodexURL
 	})
 
 	// 安装脚本退出失败时，ok 为 false 且带回错误输出。
-	agyCLI.installURL = srv.URL + "/agy-fail.sh"
+	agyCLI.InstallURL = srv.URL + "/agy-fail.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil || !strings.Contains(asString(r["output"]), "network unreachable") {
 		t.Fatalf("agy 安装失败应返回 ok=false 及原因：%v", r)
 	}
 
 	// 脚本退出 0 但没装出可用二进制时，不能误报成功，且按连接语言返回提示。
-	agyCLI.installURL = srv.URL + "/agy-nobin.sh"
+	agyCLI.InstallURL = srv.URL + "/agy-nobin.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
 		t.Fatalf("agy 装完不可运行不应报成功：%v", r)
 	}
-	if enRep, err := agyCLI.install(e, "en"); err != nil {
+	if enRep, err := agyCLI.Install(e.Tilde(), "en"); err != nil {
 		t.Fatal(err)
 	} else if m := enRep.(obj); m["ok"] != false || !strings.Contains(asString(m["output"]), "executable could not be found") {
 		t.Fatalf("英文连接应返回英文提示：%v", m)
 	}
 
 	// 正常安装后 system.agy 可读出新版本。
-	agyCLI.installURL = srv.URL + "/agy-ok.sh"
+	agyCLI.InstallURL = srv.URL + "/agy-ok.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "1.5.20" {
 		t.Fatalf("system.agy_install = %v", r)
 	}
@@ -164,7 +168,7 @@ echo "Installed codex 0.173.0"
 	}
 
 	// Claude Code 同样支持远程安装。
-	claudeCLI.installURL = srv.URL + "/claude-ok.sh"
+	claudeCLI.InstallURL = srv.URL + "/claude-ok.sh"
 	if r := result(c, "system.claude_install", ""); r["ok"] != true || r["before"] != nil || r["version"] != "2.1.333" {
 		t.Fatalf("system.claude_install = %v", r)
 	}
@@ -173,7 +177,7 @@ echo "Installed codex 0.173.0"
 	}
 
 	// Codex 走官方独立版安装脚本（非交互模式）和 codex update 自更新。
-	codexCLI.installURL = srv.URL + "/codex-ok.sh"
+	codexCLI.InstallURL = srv.URL + "/codex-ok.sh"
 	if r := result(c, "system.cli_install", `"harness":"codex"`); r["ok"] != true || r["before"] != nil || r["version"] != "0.173.0" {
 		t.Fatalf("system.cli_install(codex) = %v", r)
 	}
@@ -202,15 +206,16 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	origURL, origTimeout := agyCLI.installURL, claudeUpdateTimeout
+	agyCLI := harness.For("agy").CLI()
+	origURL, origTimeout := agyCLI.InstallURL, sysops.CLIUpdateTimeout
 	t.Cleanup(func() {
-		agyCLI.installURL, claudeUpdateTimeout = origURL, origTimeout
+		agyCLI.InstallURL, sysops.CLIUpdateTimeout = origURL, origTimeout
 	})
 
-	agyCLI.installURL = srv.URL + "/hang.sh"
-	claudeUpdateTimeout = 200 * time.Millisecond
+	agyCLI.InstallURL = srv.URL + "/hang.sh"
+	sysops.CLIUpdateTimeout = 200 * time.Millisecond
 	start := time.Now()
-	if _, err := agyCLI.install(e, "zh-Hans"); err == nil {
+	if _, err := agyCLI.Install(e.Tilde(), "zh-Hans"); err == nil {
 		t.Fatal("卡住的安装脚本应触发超时错误")
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {
@@ -218,9 +223,9 @@ func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
 	}
 
 	// 锁必须已释放，紧接着的调用不会报忙。
-	agyCLI.installURL = srv.URL + "/fast-fail.sh"
-	claudeUpdateTimeout = 5 * time.Second
-	rep, err := agyCLI.install(e, "zh-Hans")
+	agyCLI.InstallURL = srv.URL + "/fast-fail.sh"
+	sysops.CLIUpdateTimeout = 5 * time.Second
+	rep, err := agyCLI.Install(e.Tilde(), "zh-Hans")
 	if err != nil {
 		t.Fatalf("超时后互斥锁未释放：%v", err)
 	}
@@ -245,11 +250,11 @@ func TestSystemClaudeStatusMetadata(t *testing.T) {
 	}
 
 	// 写入 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json 后可正常读取
-	claudeDir := filepath.Join(e.home, ".claude")
+	claudeDir := filepath.Join(e.Home, ".claude")
 	if err := os.MkdirAll(claudeDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(e.home, ".claude.json"), []byte(`{"installMethod":"native"}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(e.Home, ".claude.json"), []byte(`{"installMethod":"native"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(claudeDir, "settings.json"), []byte(`{"autoUpdatesChannel":"latest"}`), 0o644); err != nil {

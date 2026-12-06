@@ -6,14 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 const testSession = "55555555-5555-5555-5555-555555555555"
 
 func subagentLog(t *testing.T, e *env, agent, toolUse string, lines ...string) string {
 	t.Helper()
-	dir := e.root + "/-p/" + testSession + "/subagents"
+	dir := e.Root + "/-p/" + testSession + "/subagents"
 	path := dir + "/agent-" + agent + ".jsonl"
 	writeLines(t, path, lines...)
 	writeFile(t, dir+"/agent-"+agent+".meta.json", fmt.Sprintf(`{"toolUseId":%q,"agentType":"x","finished":true,"extra":1}`, toolUse))
@@ -27,7 +29,7 @@ func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]conv.Su
 	var results []conv.SubagentResult
 	offset, line := int64(0), int64(0)
 	for i := 0; i < 100; i++ {
-		res, err := readSubagent(e, conv.SubagentRequest{Offset: offset, Line: line, ToolUse: toolUse, Sessions: []string{testSession}}, chunk)
+		res, err := sessions.ReadSubagent(e, conv.SubagentRequest{Offset: offset, Line: line, ToolUse: toolUse, Sessions: []string{testSession}}, chunk)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -95,25 +97,25 @@ func TestSubagentSkipsAnOverlongLineAndWaitsForAnUnfinishedOne(t *testing.T) {
 	_, _ = f.WriteString(`{"type":"user","message":{"content":"` + strings.Repeat("w", 300))
 	f.Close()
 	read, err := readSubagentChunkAt(t, path, fi.Size(), 3, 100)
-	if err != nil || read.offset != fi.Size() || read.line != 3 || !read.full || len(read.data) != 0 {
+	if err != nil || read.Offset != fi.Size() || read.Line != 3 || !read.Full || len(read.Data) != 0 {
 		t.Errorf("unfinished long line: %+v %v", read, err)
 	}
 }
 
-func readSubagentChunkAt(t *testing.T, path string, offset, line int64, chunk int) (subagentRead, error) {
+func readSubagentChunkAt(t *testing.T, path string, offset, line int64, chunk int) (claudestore.SubagentRead, error) {
 	t.Helper()
 	f, err := os.Open(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	return readSubagentChunk(f, offset, line, chunk)
+	return claudestore.ReadSubagentChunk(f, offset, line, chunk)
 }
 
 func TestSubagentFindsTheLogAndResetsWhenTheFileShrinks(t *testing.T) {
 	e := testEnv(t)
 	subagentLog(t, e, "a3", "toolu_3", `{"type":"user","message":{"content":"x"}}`)
-	writeLines(t, e.root+"/-p/"+testSession+"/subagents/agent-nometa.jsonl", `{"type":"user","message":{"content":"y"}}`)
+	writeLines(t, e.Root+"/-p/"+testSession+"/subagents/agent-nometa.jsonl", `{"type":"user","message":{"content":"y"}}`)
 	cases := []struct {
 		req  conv.SubagentRequest
 		want string

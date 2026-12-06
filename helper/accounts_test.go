@@ -22,6 +22,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
 // accountsHome 摆好一个临时 HOME，登录 uuid-a。
@@ -43,7 +45,7 @@ func fakeLogin(t *testing.T, home, uuid, email string) {
 // callAccounts 调一个方法，结果按 JSON 读出来（同客户端收到的样子）。
 func callAccounts(t *testing.T, e *env, method, params string) (obj, error) {
 	t.Helper()
-	result, err := handleAccounts(context.Background(), e, method, "", json.RawMessage(params))
+	result, err := acctrpc.Handle(context.Background(), harness.AccountsResolver(e), method, "", json.RawMessage(params))
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +79,7 @@ func currentName(m obj) any {
 
 func TestServeAccounts(t *testing.T) {
 	e := accountsHome(t)
-	home := e.home
+	home := e.Home
 	list := mustAccounts(t, e, "accounts.list", `{"id":1,"method":"accounts.list"}`)
 	if currentName(list) != "claude" || len(list["accounts"].([]any)) != 1 || len(list["procs"].([]any)) != 0 {
 		t.Fatalf("list：%v", list)
@@ -112,7 +114,7 @@ func TestServeAccountsConcurrent(t *testing.T) {
 	e := accountsHome(t)
 	methods := []string{"accounts.list", "quota.get"}
 	answer := func(method string) (string, error) {
-		result, err := handleAccounts(context.Background(), e, method, "", nil)
+		result, err := acctrpc.Handle(context.Background(), harness.AccountsResolver(e), method, "", nil)
 		if err != nil {
 			return "", err
 		}
@@ -167,7 +169,7 @@ const serveUsage = `{"subscription_type":"max","rate_limits_available":true,"rat
 
 func TestServeQuota(t *testing.T) {
 	e := accountsHome(t)
-	home := e.home
+	home := e.Home
 	if got := mustAccounts(t, e, "quota.get", ``); got["snapshot"] != nil {
 		t.Fatalf("还没有数：%v", got)
 	}
@@ -228,13 +230,13 @@ func TestQuotaSink(t *testing.T) {
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	e := newEnvAt(home, "zeta")
 	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
-	q := newQuotaSink(harnessFor("claude").quota(e), nil)
-	q.now = func() time.Time { return now }
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(e), nil)
+	q.Now = func() time.Time { return now }
 
 	if !q.ClaimQuery() || q.ClaimQuery() {
 		t.Fatal("头一次该问、紧接着不该再问")
 	}
-	now = now.Add(autoQuotaEvery - time.Second)
+	now = now.Add(acctrpc.AutoQuotaEvery - time.Second)
 	if q.ClaimQuery() {
 		t.Fatal("没过五分钟又问了")
 	}
@@ -267,8 +269,8 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 	if err := os.Chtimes(credentials, loggedIn, loggedIn); err != nil {
 		t.Fatal(err)
 	}
-	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), nil)
-	q.now = func() time.Time { return loggedIn.Add(time.Hour) }
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(newEnvAt(home, "zeta")), nil)
+	q.Now = func() time.Time { return loggedIn.Add(time.Hour) }
 
 	if !q.ClaimQuery() || q.ClaimQuery() {
 		t.Fatal("头一次该问、紧接着不该再问")
@@ -289,7 +291,7 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
-	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), nil)
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(newEnvAt(home, "zeta")), nil)
 	if !q.ClaimQuery() || q.ClaimQuery() {
 		t.Fatal("头一次该问、紧接着不该再问")
 	}
@@ -371,7 +373,7 @@ func TestAccountsPanicBecomesErrorReply(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv(core.DirEnv, dir+"/core")
-	p, err := core.Locate(e.home, e.name)
+	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -380,13 +382,16 @@ func TestAccountsPanicBecomesErrorReply(t *testing.T) {
 		t.Fatal(err)
 	}
 	var m core.Mux
-	h := accountsHandler{e: e, quota: newQuotaWatch(e),
-		handle: func(ctx context.Context, e *env, method, lang string, params json.RawMessage) (any, error) {
+	h := acctrpc.Handler{
+		Resolver: harness.AccountsResolver(e),
+		Quota:    acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() }),
+		HandleFn: func(ctx context.Context, method, lang string, params json.RawMessage) (any, error) {
 			if method == "accounts.list" {
 				panic("故意的")
 			}
-			return handleAccounts(ctx, e, method, lang, params)
-		}}
+			return acctrpc.Handle(ctx, harness.AccountsResolver(e), method, lang, params)
+		},
+	}
 	m.HandleAsync("accounts.", h)
 	m.HandleAsync("quota.", h)
 	ctx, stop := context.WithCancel(context.Background())

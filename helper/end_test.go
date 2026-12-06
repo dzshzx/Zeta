@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // fakeClaude 起一个命令行里带 claude 的进程（一个叫 claude 的脚本），ignoreTerm 为真时忽略 SIGTERM。
@@ -24,11 +26,11 @@ func register(t *testing.T, e *env, pid int, session, start string, extra ...str
 	t.Helper()
 	if start == "" {
 		var ok bool
-		if start, ok = procStart(pid); !ok {
+		if start, ok = fsutil.ProcStart(pid); !ok {
 			t.Fatalf("pid %d is not running", pid)
 		}
 	}
-	writeFile(t, filepath.Join(e.sessions, strconv.Itoa(pid)+".json"),
+	writeFile(t, filepath.Join(e.Sessions, strconv.Itoa(pid)+".json"),
 		`{"pid":`+strconv.Itoa(pid)+`,"sessionId":"`+session+`","procStart":"`+start+`","kind":"interactive"`+strings.Join(extra, "")+`}`)
 }
 
@@ -43,7 +45,7 @@ func exited(done <-chan struct{}) bool {
 
 func TestEndWithNothingToEndReportsZero(t *testing.T) {
 	e := testEnv(t)
-	if ended := endElsewhere(e, "dddddddd-1111-4222-8333-444444444444"); ended != 0 {
+	if ended := e.EndElsewhere("dddddddd-1111-4222-8333-444444444444"); ended != 0 {
 		t.Fatalf("ended %d, want 0", ended)
 	}
 }

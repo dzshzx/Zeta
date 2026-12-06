@@ -12,6 +12,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/klauspost/compress/zstd"
 )
@@ -37,21 +39,21 @@ func seedClaudeContract(t *testing.T, e *env) harnessContractFixture {
 	t.Helper()
 	pid := "11111111-1111-4111-8111-111111111111"
 	cid := "subc1"
-	parentPath := filepath.Join(e.root, "-demo", pid+".jsonl")
+	parentPath := filepath.Join(e.Root, "-demo", pid+".jsonl")
 	writeLines(t, parentPath,
 		`{"type":"user","cwd":"/repo/claude","uuid":"u1","message":{"content":"Audit claude contract marker-c"}}`,
 		`{"type":"assistant","uuid":"a1","effort":"high","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"call-c-1","name":"Agent","input":{"description":"check"}}]}}`,
 		`{"type":"user","uuid":"u2","message":{"content":[{"type":"tool_result","tool_use_id":"call-c-1","content":"child ok"}]},"toolUseResult":{"agentId":"`+cid+`"}}`,
 		`{"type":"assistant","uuid":"a2","effort":"high","message":{"id":"m2","model":"claude-opus-5-5","content":[{"type":"text","text":"Claude audit complete"}]}}`,
 	)
-	subDir := filepath.Join(e.root, "-demo", pid, "subagents")
+	subDir := filepath.Join(e.Root, "-demo", pid, "subagents")
 	writeLines(t, filepath.Join(subDir, "agent-"+cid+".jsonl"),
 		`{"type":"user","message":{"content":"Inspect claude child"}}`,
 		`{"type":"assistant","effort":"medium","message":{"id":"cm1","model":"claude-haiku-5-5","content":[{"type":"text","text":"Claude child done"}],"usage":{"input_tokens":400,"output_tokens":40,"cache_read_input_tokens":50}}}`,
 	)
 	writeFile(t, filepath.Join(subDir, "agent-"+cid+".meta.json"), `{"toolUseId":"call-c-1","agentType":"Explore","description":"check","finished":true}`)
 
-	debugLog := filepath.Join(e.claude, "debug", "aaaaaaaa-1111-4111-8111-111111111111.txt")
+	debugLog := filepath.Join(e.Claude, "debug", "aaaaaaaa-1111-4111-8111-111111111111.txt")
 	writeFile(t, debugLog, "old debug log\n")
 	age(t, debugLog, 2*time.Hour)
 
@@ -76,22 +78,22 @@ func seedAgyContract(t *testing.T, e *env) harnessContractFixture {
 	t.Helper()
 	pid := "22222222-2222-4222-8222-222222222222"
 	cid := "22222222-2222-4222-8222-333333333333"
-	writeLines(t, agystore.TranscriptPath(e.agy, cid),
+	writeLines(t, agystore.TranscriptPath(e.Agy, cid),
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-05T10:00:01Z","content":"<USER_REQUEST>\nInspect agy child\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-05T10:00:02Z","model":"gemini-4-flash","content":"Agy child done","input_tokens":500,"output_tokens":50}`,
 	)
-	agystore.WriteZetaMeta(e.agy, cid, agystore.ZetaMeta{Parent: pid})
+	agystore.WriteZetaMeta(e.Agy, cid, agystore.ZetaMeta{Parent: pid})
 
-	parentPath := agystore.TranscriptPath(e.agy, pid)
+	parentPath := agystore.TranscriptPath(e.Agy, pid)
 	writeLines(t, parentPath,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-05T10:00:00Z","content":"<USER_REQUEST>\nAudit agy contract marker-a\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-05T10:00:01Z","model":"gemini-4-pro","tool_calls":[{"id":"call-a-1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Reviewer\""}}]}`,
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-05T10:00:03Z","tool_call_id":"call-a-1","output":"conversationId: `+cid+`"}`,
 		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-05T10:00:04Z","model":"gemini-4-pro","content":"Agy audit complete"}`,
 	)
-	agystore.WriteZetaMeta(e.agy, pid, agystore.ZetaMeta{Cwd: "/repo/agy", Title: "Agy Initial"})
+	agystore.WriteZetaMeta(e.Agy, pid, agystore.ZetaMeta{Cwd: "/repo/agy", Title: "Agy Initial"})
 
-	logPath := filepath.Join(e.agy, "log", "old-agy.log")
+	logPath := filepath.Join(e.Agy, "log", "old-agy.log")
 	writeFile(t, logPath, "old agy log\n")
 	age(t, logPath, 2*time.Hour)
 
@@ -104,7 +106,7 @@ func seedAgyContract(t *testing.T, e *env) harnessContractFixture {
 		childModel:    "gemini-4-flash",
 		childReply:    "Agy child done",
 		searchNeedle:  "marker-a",
-		projectDir:    agyStorageProjectDir,
+		projectDir:    harness.AgyStorageProjectDir,
 		cleanKind:     "agy-logs",
 		cleanTarget:   logPath,
 		hookInput:     obj{"conversationId": pid},
@@ -115,7 +117,7 @@ func seedAgyContract(t *testing.T, e *env) harnessContractFixture {
 
 func seedCodexContract(t *testing.T, e *env) harnessContractFixture {
 	t.Helper()
-	codexDir := codexstore.Dir(e.home)
+	codexDir := codexstore.Dir(e.Home)
 	pid := "019b1234-5678-7abc-def0-444444444444"
 	cid := "019b1234-5678-7abc-def0-555555555555"
 
@@ -152,7 +154,7 @@ func seedCodexContract(t *testing.T, e *env) harnessContractFixture {
 		childModel:    "gpt-5.3-codex",
 		childReply:    "Codex child done",
 		searchNeedle:  "marker-x",
-		projectDir:    codexStorageProjectDir,
+		projectDir:    harness.CodexStorageProjectDir,
 		cleanKind:     "codex-logs",
 		cleanTarget:   logPath,
 		hookInput:     obj{"thread_id": pid, "source": "resume"},
@@ -183,29 +185,29 @@ func TestHarnessRecordUnifiedContract(t *testing.T) {
 
 func assertContractRecordOps(t *testing.T, e *env, fx harnessContractFixture) {
 	t.Helper()
-	rec := openRecord(fx.parentPath)
-	h := rec.harness()
+	rec := harness.OpenRecord(fx.parentPath)
+	h := rec.Harness()
 	if h.Name() != fx.harness {
 		t.Fatalf("record harness = %q, want %q", h.Name(), fx.harness)
 	}
-	if !h.holdsRecord(e, fx.parentPath) || rec.sessionID() != fx.parentID {
-		t.Fatalf("holdsRecord/sessionID failed for %s", fx.parentPath)
+	if !h.HoldsRecord(e, fx.parentPath) || rec.SessionID() != fx.parentID {
+		t.Fatalf("HoldsRecord/SessionID failed for %s", fx.parentPath)
 	}
 	renamed := fx.harness + " Contract Title"
-	if err := rec.rename(renamed); err != nil {
+	if err := rec.Rename(renamed); err != nil {
 		t.Fatalf("rename: %v", err)
 	}
-	sum, ok, err := rec.summarize(nil)
-	if err != nil || !ok || sum.title != renamed || sum.harness != fx.harness {
+	sum, ok, err := rec.Summarize(nil)
+	if err != nil || !ok || sum.Title != renamed || sum.Harness != fx.harness {
 		t.Fatalf("summarize = %+v, ok=%v, err=%v", sum, ok, err)
 	}
-	role, snip, found := rec.search(searcher{ctx: context.Background(), needle: fx.searchNeedle, lang: "en"})
+	role, snip, found := rec.Search(harness.SearchQuery{Ctx: context.Background(), Needle: fx.searchNeedle, Lang: "en"})
 	if !found || role != "user" || !strings.Contains(strings.ToLower(snip), fx.searchNeedle) {
 		t.Fatalf("search = (%q, %q, %v)", role, snip, found)
 	}
-	md, title, err := exportSession(fx.parentPath, "en")
+	md, title, err := sessions.ExportSession(fx.parentPath, "en")
 	if err != nil || title != renamed || !strings.Contains(md, "audit complete") {
-		t.Fatalf("exportSession = (%q, %q, %v)", title, md, err)
+		t.Fatalf("ExportSession = (%q, %q, %v)", title, md, err)
 	}
 }
 
@@ -231,11 +233,11 @@ func assertContractHistoryUsage(t *testing.T, e *env, fx harnessContractFixture)
 func assertContractSubagentReplay(t *testing.T, e *env, fx harnessContractFixture) {
 	t.Helper()
 	for _, hint := range []string{"", fx.childID} {
-		subRes, err := readSubagent(e, conv.SubagentRequest{
+		subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{
 			ToolUse:  fx.subCallID,
 			AgentID:  hint,
 			Sessions: []string{fx.parentID},
-		}, subagentChunk)
+		}, sessions.SubagentChunk)
 		if err != nil || subRes.Missing {
 			t.Fatalf("readSubagent(hint=%q): err=%v res=%+v", hint, err, subRes)
 		}
@@ -290,14 +292,14 @@ func assertContractStorage(t *testing.T, e *env, fx harnessContractFixture) {
 
 func assertContractSessionStart(t *testing.T, fx harnessContractFixture) {
 	t.Helper()
-	target, ok := sessionStartTarget(fx.hookInput)
-	if !ok || target.harness != fx.harness || target.id != fx.parentID || target.resumeCmd != fx.wantResumeCmd {
-		t.Fatalf("sessionStartTarget = (%+v, %v)", target, ok)
+	target, ok := harness.SessionStartTarget(fx.hookInput)
+	if !ok || target.Harness != fx.harness || target.ID != fx.parentID || target.ResumeCmd != fx.wantResumeCmd {
+		t.Fatalf("SessionStartTarget = (%+v, %v)", target, ok)
 	}
-	busyPayload := target.busyReply("busy test")
+	busyPayload := target.BusyReply("busy test")
 	_, hasInject := busyPayload["injectSteps"]
 	if hasInject != fx.busyHasInject {
-		t.Fatalf("busyReply shape mismatch: %v", busyPayload)
+		t.Fatalf("BusyReply shape mismatch: %v", busyPayload)
 	}
 }
 
@@ -331,7 +333,7 @@ func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
 	e := testEnv(t)
 	parentID := "019d7000-0000-7000-8000-000000000001"
 	childID := "019d7000-0000-7000-8000-000000000002"
-	dayDir := filepath.Join(codexstore.Dir(e.home), "sessions", "2026", "12", "06")
+	dayDir := filepath.Join(codexstore.Dir(e.Home), "sessions", "2026", "12", "06")
 	parentPath := filepath.Join(dayDir, "rollout-2026-12-06T10-00-00-"+parentID+".jsonl")
 	childPath := filepath.Join(dayDir, "rollout-2026-12-06T10-00-05-"+childID+".jsonl.zst")
 
@@ -364,12 +366,12 @@ func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
 	}
 	writeZst(v1)
 
-	r1, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}}, subagentChunk)
+	r1, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}}, sessions.SubagentChunk)
 	if err != nil || r1.Missing || r1.Reset || r1.Offset <= 0 || len(r1.Events) != 2 || !r1.Events[0].Prompt {
 		t.Fatalf("initial zst read = (%+v, %v)", r1, err)
 	}
 	// 文件未变化时再次读取不重头、不重置。
-	rSame, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, subagentChunk)
+	rSame, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, sessions.SubagentChunk)
 	if err != nil || rSame.Reset || len(rSame.Events) != 0 || rSame.Offset != r1.Offset {
 		t.Fatalf("unchanged zst read = (%+v, %v)", rSame, err)
 	}
@@ -379,7 +381,7 @@ func TestCodexSubagentZstGrowthSetsReset(t *testing.T) {
 	)
 	writeZst(v2)
 
-	r2, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, subagentChunk)
+	r2, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "call_zst", AgentID: childID, Sessions: []string{parentID}, Offset: r1.Offset, Line: r1.Line}, sessions.SubagentChunk)
 	if err != nil || r2.Missing || !r2.Reset || r2.Offset <= r1.Offset || len(r2.Events) != 3 || !r2.Events[0].Prompt {
 		t.Fatalf("grown zst read = (%+v, %v)", r2, err)
 	}

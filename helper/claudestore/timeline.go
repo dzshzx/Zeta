@@ -1,0 +1,612 @@
+package claudestore
+
+import (
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/transcript"
+)
+
+const maxPatchLines = 2000 // 改文件结果里的对比超过这么多行就不带，界面改用参数里的新旧内容自己比
+
+var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "cache_creation", "speed"}
+
+// ModelSwitch 是终端里的一次 /model：换成了 Name（Claude Code 打出来的显示名）。
+type ModelSwitch struct {
+	At   int
+	Name string
+}
+
+// Timeline 是 Claude Code 会话记录按主线（剪切后）读出的强类型事件及元数据。
+type Timeline struct {
+	Events   []conv.HistoryEvent
+	Owners   []string
+	Switches []ModelSwitch
+	HookSeen []string
+}
+
+func (t *Timeline) add(e conv.HistoryEvent, owner string) {
+	t.Events = append(t.Events, e)
+	t.Owners = append(t.Owners, owner)
+}
+
+func (t *Timeline) cut(cut, leaf string, hasLeaf bool) {
+	keep := CutAt(t.Owners, cut, leaf, hasLeaf)
+	t.Events, t.Owners = t.Events[:keep], t.Owners[:keep]
+	for len(t.Switches) > 0 && t.Switches[len(t.Switches)-1].At > keep {
+		t.Switches = t.Switches[:len(t.Switches)-1]
+	}
+}
+
+type pendingHook struct {
+	row   string
+	event conv.HistoryEvent
+}
+
+type historyReader struct {
+	Timeline
+	compacted  bool
+	hooks      []pendingHook
+	path       string
+	prompt     string
+	command    string
+	forked     map[string]string
+	seenAgents map[string]bool
+}
+
+// ReadTimeline 把 Claude Code 的会话记录 path 读成要显示的强类型时间线事件。
+func ReadTimeline(path string) (*Timeline, error) {
+	f, err := fsutil.OpenFile(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r := &historyReader{path: path}
+	lr := fsutil.NewLineReader(f)
+	for number := 0; ; number++ {
+		line, ok := lr.Next()
+		if !ok {
+			break
+		}
+		if !fsutil.HasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"rewound":true`, `"compact_boundary"`, `"hook_additional_context"`, `"turn_duration"`) {
+			continue
+		}
+		if cut, leaf, hasLeaf, ok := RewindCut(line); ok {
+			r.cut(cut, leaf, hasLeaf)
+			continue
+		}
+		if o, ok := fsutil.ParseObject(line); ok {
+			r.record(o, number)
+		}
+	}
+	if lr.Err != nil {
+		return nil, lr.Err
+	}
+	r.flushHooks()
+	r.appendOrphanSubagents()
+	return &r.Timeline, nil
+}
+
+func (r *historyReader) record(o fsutil.Obj, number int) {
+	kind := o["type"]
+	row := fsutil.AsString(o["uuid"])
+	if kind == "system" {
+		r.system(o, row)
+		return
+	}
+	if kind == "attachment" {
+		attachment := fsutil.AsObj(o["attachment"])
+		if attachment["type"] == "hook_additional_context" && !fsutil.Truthy(o["isSidechain"]) {
+			r.hookContext(attachment, row)
+			return
+		}
+		if attachment["type"] != "queued_command" || fsutil.Truthy(o["isSidechain"]) {
+			return
+		}
+		if name, body, ok := PeerMessage(attachment); ok {
+			r.add(conv.HistoryEvent{
+				Type: "user",
+				Peer: name,
+				Message: &transcript.Message{
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: body}}},
+				},
+			}, row)
+			return
+		}
+		r.user(o, attachment["prompt"], number, row)
+		return
+	}
+	if (kind != "user" && kind != "assistant") || fsutil.Truthy(o["isSidechain"]) || fsutil.Truthy(o["isMeta"]) {
+		return
+	}
+	message := fsutil.AsObj(o["message"])
+	content := message["content"]
+	if kind == "user" {
+		r.user(o, content, number, row)
+		return
+	}
+	blocks := assistantBlocks(content)
+	usage := pickUsage(message["usage"])
+	if len(blocks) == 0 && usage == nil {
+		return
+	}
+	msgID := fsutil.AsString(message["id"])
+	model := fsutil.AsString(message["model"])
+	ev := conv.HistoryEvent{
+		Type:   "assistant",
+		Effort: fsutil.AsString(o["effort"]),
+		Message: &transcript.Message{
+			ID:      msgID,
+			Model:   model,
+			Content: transcript.Content{Blocks: blocks},
+		},
+	}
+	if hasToolUseBlock(blocks) {
+		ev.Timestamp = timestampMillis(o)
+	}
+	if model != "" || usage != nil {
+		ev.Raw = fsutil.MarshalRaw(fsutil.Obj{
+			"type": "assistant",
+			"message": fsutil.Obj{
+				"id":    message["id"],
+				"model": message["model"],
+				"usage": usage,
+			},
+		})
+	}
+	r.add(ev, row)
+}
+
+func (r *historyReader) hookContext(attachment fsutil.Obj, row string) {
+	if attachment["hookEvent"] != "SessionStart" {
+		return
+	}
+	var parts []string
+	for _, p := range fsutil.AsList(attachment["content"]) {
+		if s, ok := p.(string); ok {
+			parts = append(parts, s)
+			r.HookSeen = append(r.HookSeen, conv.HookContextKey(s))
+		}
+	}
+	text := strings.TrimSpace(strings.Join(parts, "\n"))
+	if text == "" {
+		return
+	}
+	r.hooks = append(r.hooks, pendingHook{
+		row: row,
+		event: conv.HistoryEvent{
+			Type:      "system",
+			Subtype:   "hook_context",
+			HookEvent: "SessionStart",
+			Text:      fsutil.ClipText(text),
+		},
+	})
+}
+
+func (r *historyReader) flushHooks() {
+	for _, h := range r.hooks {
+		r.add(h.event, h.row)
+	}
+	r.hooks = nil
+}
+
+func (r *historyReader) system(o fsutil.Obj, row string) {
+	switch o["subtype"] {
+	case "compact_boundary":
+		meta := fsutil.AsObj(o["compactMetadata"])
+		r.add(conv.HistoryEvent{
+			Type:    "system",
+			Subtype: "compact_boundary",
+			Raw: fsutil.MarshalRaw(fsutil.Obj{
+				"type":    "system",
+				"subtype": "compact_boundary",
+				"compact_metadata": fsutil.Obj{
+					"trigger":     meta["trigger"],
+					"pre_tokens":  meta["preTokens"],
+					"post_tokens": meta["postTokens"],
+				},
+			}),
+		}, row)
+		r.compacted = true
+		r.HookSeen = nil
+	case "local_command":
+		r.forkedCommand(row)
+		if text := CommandOutput(fsutil.AsString(o["content"])); text != "" {
+			r.add(conv.HistoryEvent{
+				Type: "assistant",
+				Message: &transcript.Message{
+					ID:      fsutil.AsString(o["uuid"]),
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: fsutil.ClipText(text)}}},
+				},
+			}, row)
+		}
+	case "turn_duration":
+		if ms := fsutil.ToInt64(o["durationMs"]); ms > 0 {
+			r.add(conv.HistoryEvent{
+				Type:    "system",
+				Subtype: "turn_duration",
+				Raw: fsutil.MarshalRaw(fsutil.Obj{
+					"type":        "system",
+					"subtype":     "turn_duration",
+					"duration_ms": ms,
+				}),
+			}, row)
+		}
+	}
+}
+
+func (r *historyReader) forkedCommand(row string) {
+	if r.command == "" || r.prompt == "" {
+		return
+	}
+	agent := r.forkedAgents()[r.prompt]
+	if agent == "" {
+		return
+	}
+	delete(r.forked, r.prompt)
+	r.markSeenAgent(agent)
+	callMsg := transcript.ForkedCommandCall(agent, r.command)
+	resMsg, resOpts := transcript.ForkedCommandResult(agent, false)
+	r.add(conv.HistoryEvent{Type: "assistant", Message: &callMsg}, row)
+	r.add(conv.HistoryEvent{Type: "user", Message: &resMsg, ToolUseResult: resOpts.Result}, row)
+}
+
+func (r *historyReader) markSeenAgent(agent string) {
+	if agent == "" {
+		return
+	}
+	if r.seenAgents == nil {
+		r.seenAgents = map[string]bool{}
+	}
+	r.seenAgents[agent] = true
+}
+
+func (r *historyReader) appendOrphanSubagents() {
+	if r.path == "" {
+		return
+	}
+	session := fsutil.RealPath(strings.TrimSuffix(r.path, ".jsonl"))
+	dir := fsutil.JoinPath(session, "subagents")
+	if !fsutil.IsDirFollow(dir) || !strings.HasPrefix(fsutil.RealPath(dir), session+"/") {
+		return
+	}
+	_ = EachSubagent(dir, func(agent, _ string, meta fsutil.Obj) bool {
+		if meta["toolUseId"] != nil || r.seenAgents[agent] {
+			return true
+		}
+		agentType := fsutil.AsString(meta["agentType"])
+		if agentType != "workflow-subagent" && !fsutil.Truthy(meta["parentAgentId"]) {
+			return true
+		}
+		id := "zeta-subagent-" + agent
+		input := fsutil.Obj{}
+		if desc := fsutil.AsString(meta["description"]); desc != "" {
+			input["description"] = desc
+		}
+		if agentType != "" {
+			input["subagent_type"] = agentType
+		}
+		r.add(conv.HistoryEvent{
+			Type: "assistant",
+			Message: &transcript.Message{
+				ID: id,
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{
+						Type:  "tool_use",
+						ID:    id,
+						Name:  "Agent",
+						Input: fsutil.MarshalRaw(input),
+					}},
+				},
+			},
+		}, "")
+		r.add(conv.HistoryEvent{
+			Type: "user",
+			Message: &transcript.Message{
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{
+						Type:      "tool_result",
+						ToolUseID: id,
+					}},
+				},
+			},
+			ToolUseResult: &transcript.ToolUseResult{AgentID: agent},
+		}, "")
+		return true
+	})
+}
+
+func (r *historyReader) forkedAgents() map[string]string {
+	if r.forked != nil {
+		return r.forked
+	}
+	r.forked = map[string]string{}
+	session := fsutil.RealPath(strings.TrimSuffix(r.path, ".jsonl"))
+	dir := fsutil.JoinPath(session, "subagents")
+	if !fsutil.IsDirFollow(dir) || !strings.HasPrefix(fsutil.RealPath(dir), session+"/") {
+		return r.forked
+	}
+	_ = EachSubagent(dir, func(agent, path string, meta fsutil.Obj) bool {
+		if meta["toolUseId"] == nil {
+			if prompt := firstPromptID(path); prompt != "" {
+				r.forked[prompt] = agent
+			}
+		}
+		return true
+	})
+	return r.forked
+}
+
+func firstPromptID(path string) string {
+	f, err := fsutil.OpenFile(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	lr := fsutil.NewLineReader(f)
+	for range 8 {
+		line, ok := lr.Next()
+		if !ok {
+			break
+		}
+		if o, ok := fsutil.ParseObject(line); ok {
+			if p := fsutil.AsString(o["promptId"]); p != "" {
+				return p
+			}
+		}
+	}
+	return ""
+}
+
+func (r *historyReader) user(o fsutil.Obj, content any, number int, row string) {
+	if HasToolResult(content) {
+		ev := toolResultEvent(o, fsutil.AsList(content), number)
+		if ev.ToolUseResult != nil && ev.ToolUseResult.AgentID != "" {
+			r.markSeenAgent(ev.ToolUseResult.AgentID)
+		}
+		r.add(ev, row)
+		return
+	}
+	if fsutil.Truthy(o["isCompactSummary"]) {
+		return
+	}
+	if m := ModelSet.FindStringSubmatch(CommandOutput(RawUserText(content))); m != nil {
+		r.Switches = append(r.Switches, ModelSwitch{At: len(r.Events), Name: m[1]})
+		return
+	}
+	if shell := ShellText(content); shell != "" {
+		r.add(conv.HistoryEvent{
+			Type:      "user",
+			Timestamp: timestampMillis(o),
+			Message: &transcript.Message{
+				Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: fsutil.ClipText(shell)}}},
+			},
+		}, row)
+		return
+	}
+	text := UserText(content)
+	if r.compacted && text != "" && strings.SplitN(text, " ", 2)[0] == "/compact" {
+		r.compacted = false
+		return
+	}
+	if text != "" {
+		r.compacted = false
+		if o["type"] == "user" {
+			r.prompt = fsutil.AsString(o["promptId"])
+			r.command, _ = transcript.ForkedCommandName(text)
+		}
+	}
+	blocks := imageRefs(content, number)
+	blocks = append(blocks, documentRefs(content)...)
+	if text != "" {
+		blocks = append(blocks, transcript.Block{Type: "text", Text: text})
+	}
+	if len(blocks) == 0 {
+		return
+	}
+	ev := conv.HistoryEvent{
+		Type: "user",
+		Message: &transcript.Message{
+			Content: transcript.Content{Blocks: blocks},
+		},
+	}
+	if o["type"] == "user" && row != "" {
+		ev.UUID = row
+	}
+	r.add(ev, row)
+	r.flushHooks()
+}
+
+func assistantBlocks(content any) []transcript.Block {
+	var blocks []transcript.Block
+	for _, raw := range fsutil.AsList(content) {
+		m, ok := raw.(fsutil.Obj)
+		if !ok {
+			continue
+		}
+		if b, ok := parseAssistantBlock(m); ok {
+			blocks = append(blocks, b)
+		}
+	}
+	return blocks
+}
+
+func parseAssistantBlock(m fsutil.Obj) (transcript.Block, bool) {
+	kind := fsutil.AsString(m["type"])
+	switch {
+	case kind == "redacted_thinking":
+		return transcript.Block{Type: "redacted_thinking"}, true
+	case kind == "text":
+		return transcript.Block{Type: "text", Text: fsutil.ClipText(fsutil.AsString(m["text"]))}, true
+	case kind == "thinking":
+		return transcript.Block{Type: "thinking", Thinking: fsutil.ClipText(fsutil.AsString(m["thinking"])), Fold: fsutil.Truthy(m["fold"])}, true
+	case kind == "tool_use" || kind == "server_tool_use":
+		clippedIn := fsutil.Clip(m["input"])
+		return transcript.Block{
+			Type:    kind,
+			ID:      fsutil.AsString(m["id"]),
+			Name:    fsutil.AsString(m["name"]),
+			Input:   fsutil.MarshalRaw(clippedIn),
+			Clipped: !reflect.DeepEqual(clippedIn, m["input"]),
+		}, true
+	case fsutil.Truthy(m["tool_use_id"]) && strings.HasSuffix(kind, "_tool_result"):
+		c := fsutil.Clip(m).(fsutil.Obj)
+		delete(c, "signature")
+		var b transcript.Block
+		if raw := fsutil.MarshalRaw(c); len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b.Type != "" {
+			return b, true
+		}
+		return transcript.Block{}, false
+	default:
+		return transcript.Block{}, false
+	}
+}
+
+func pickUsage(v any) fsutil.Obj {
+	usage, ok := v.(fsutil.Obj)
+	if !ok {
+		return nil
+	}
+	out := fsutil.Obj{}
+	for _, k := range usageKeys {
+		if x, ok := usage[k]; ok {
+			out[k] = x
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func imageRefs(content any, number int) []transcript.Block {
+	var blocks []transcript.Block
+	for index, b := range fsutil.AsList(content) {
+		if m, ok := b.(fsutil.Obj); ok && m["type"] == "image" {
+			blocks = append(blocks, transcript.Block{Type: "image", Ref: fmt.Sprintf("%d.%d", number, index)})
+		}
+	}
+	return blocks
+}
+
+func toolResultEvent(o fsutil.Obj, content []any, number int) conv.HistoryEvent {
+	var blocks []transcript.Block
+	for index, b := range content {
+		m, ok := b.(fsutil.Obj)
+		if !ok || m["type"] != "tool_result" {
+			continue
+		}
+		blocks = append(blocks, transcript.Block{
+			Type:      "tool_result",
+			ToolUseID: fsutil.AsString(m["tool_use_id"]),
+			IsError:   fsutil.Truthy(m["is_error"]),
+			Content:   resultContent(m["content"], fmt.Sprintf("%d.%d", number, index)),
+		})
+	}
+	return conv.HistoryEvent{
+		Type:          "user",
+		Timestamp:     timestampMillis(o),
+		Message:       &transcript.Message{Content: transcript.Content{Blocks: blocks}},
+		ToolUseResult: editToolUseResult(o["toolUseResult"]),
+	}
+}
+
+func documentRefs(content any) []transcript.Block {
+	var blocks []transcript.Block
+	for _, b := range fsutil.AsList(content) {
+		if m, ok := b.(fsutil.Obj); ok && m["type"] == "document" {
+			blocks = append(blocks, transcript.Block{Type: "text", Text: documentLabel(m)})
+		}
+	}
+	return blocks
+}
+
+func documentLabel(m fsutil.Obj) string {
+	if title := strings.TrimSpace(fsutil.AsString(m["title"])); title != "" {
+		return "[Document: " + title + "]"
+	}
+	if src, ok := m["source"].(fsutil.Obj); ok {
+		if mt := strings.TrimSpace(fsutil.AsString(src["media_type"])); mt != "" {
+			return "[Document: " + mt + "]"
+		}
+	}
+	return "[Document]"
+}
+
+func hasToolUseBlock(blocks []transcript.Block) bool {
+	for _, b := range blocks {
+		if b.Type == "tool_use" || b.Type == "server_tool_use" {
+			return true
+		}
+	}
+	return false
+}
+
+func timestampMillis(src fsutil.Obj) int64 {
+	if ts, ok := fsutil.EpochMillis(src["timestamp"]); ok && ts > 0 {
+		return ts
+	}
+	return 0
+}
+
+func resultContent(content any, position string) transcript.Content {
+	list, ok := content.([]any)
+	if !ok {
+		if s, ok := content.(string); ok {
+			return transcript.Content{Text: fsutil.ClipText(s)}
+		}
+		return transcript.Content{}
+	}
+	var blocks []transcript.Block
+	for index, b := range list {
+		m, ok := b.(fsutil.Obj)
+		if !ok {
+			continue
+		}
+		switch m["type"] {
+		case "image":
+			blocks = append(blocks, transcript.Block{Type: "image", Ref: fmt.Sprintf("%s.%d", position, index)})
+		case "text":
+			blocks = append(blocks, transcript.Block{Type: "text", Text: fsutil.ClipText(fsutil.AsString(m["text"]))})
+		case "tool_reference":
+			if name := fsutil.AsString(m["tool_name"]); name != "" {
+				blocks = append(blocks, transcript.Block{Type: "tool_reference", ToolName: name})
+			}
+		case "document":
+			blocks = append(blocks, transcript.Block{Type: "text", Text: documentLabel(m)})
+		}
+	}
+	return transcript.Content{Blocks: blocks}
+}
+
+func editToolUseResult(result any) *transcript.ToolUseResult {
+	m, ok := result.(fsutil.Obj)
+	if !ok {
+		return nil
+	}
+	if patch, ok := m["structuredPatch"].([]any); ok {
+		lines := 0
+		for _, h := range patch {
+			if hunk, ok := h.(fsutil.Obj); ok {
+				lines += fsutil.SizeOf(hunk["lines"])
+			}
+		}
+		if lines <= maxPatchLines {
+			out := &transcript.ToolUseResult{Type: fsutil.AsString(m["type"])}
+			for _, h := range fsutil.AsList(fsutil.Clip(patch)) {
+				if raw := fsutil.MarshalRaw(h); len(raw) > 0 {
+					out.StructuredPatch = append(out.StructuredPatch, raw)
+				}
+			}
+			return out
+		}
+	}
+	if agent := fsutil.AsString(m["agentId"]); agent != "" {
+		return &transcript.ToolUseResult{AgentID: agent}
+	}
+	return nil
+}

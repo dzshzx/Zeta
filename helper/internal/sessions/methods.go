@@ -1,0 +1,390 @@
+package sessions
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/desk"
+	"github.com/dzshzx/Zeta/helper/internal/files"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+// SessionOps 做 sessions.search 以外的会话操作（sessions.rename/archive/pin/order/delete/end/export/handoff/lookup/image）。
+type SessionOps struct {
+	Env   *harness.Env
+	Convs *conv.Manager
+	Lists *SessionsHandler
+}
+
+type sessionParams struct {
+	Session   string   `json:"session"`
+	Title     string   `json:"title"`
+	Archived  bool     `json:"archived"`
+	Pinned    bool     `json:"pinned"`
+	Rank      *float64 `json:"rank"`
+	Sessions  []string `json:"sessions"`
+	File      string   `json:"file"`
+	Ref       string   `json:"ref"`
+	MaxEdge   int      `json:"max_edge"`
+	UTCOffset *int     `json:"utc_offset"`
+
+	lang string
+}
+
+type sessionMethod struct {
+	run     func(SessionOps, sessionParams) (any, error)
+	session bool
+	push    bool
+}
+
+var sessionMethods = map[string]sessionMethod{
+	"sessions.rename":  {run: SessionOps.rename, session: true, push: true},
+	"sessions.archive": {run: SessionOps.archive, session: true, push: true},
+	"sessions.pin":     {run: SessionOps.pin, session: true, push: true},
+	"sessions.order":   {run: SessionOps.order, session: true, push: true},
+	"sessions.delete":  {run: SessionOps.deleteSession, session: true, push: true},
+	"sessions.end":     {run: SessionOps.end, session: true, push: true},
+	"sessions.export":  {run: SessionOps.export},
+	"sessions.handoff": {run: SessionOps.handoff, session: true},
+	"sessions.lookup":  {run: SessionOps.lookup},
+	"sessions.image":   {run: SessionOps.image},
+}
+
+var (
+	ErrNoSession  = fsutil.NewCodedError(sessionproto.CodeNoSession, locales.Err("errNoSession"))
+	ErrActive     = fsutil.NewCodedError(sessionproto.CodeActive, locales.Err("errSessionActive"))
+	ErrBadSession = errors.New("bad session id")
+)
+
+func (h SessionOps) Request(c *core.Client, r core.Request) (any, error) {
+	m, ok := sessionMethods[r.Method]
+	if !ok {
+		return nil, errors.New("unknown method: " + r.Method)
+	}
+	var p sessionParams
+	if err := json.Unmarshal(r.Raw, &p); err != nil {
+		return nil, errors.New("bad params: " + err.Error())
+	}
+	if m.session && !fsutil.IsSessionID(p.Session) {
+		return nil, ErrBadSession
+	}
+	p.lang = c.Lang()
+	result, err := m.run(h, p)
+	if err == nil && m.push {
+		h.Lists.Push(p.Session)
+	}
+	return result, err
+}
+
+func (SessionOps) Gone(*core.Client) {}
+func (SessionOps) Idle() bool        { return true }
+
+// SessionSearches 做 sessions.search：边找边推 sessions.match，找完答汇总（SearchDone）。
+type SessionSearches struct {
+	e     *harness.Env
+	cache *SummaryCache
+
+	mu      sync.Mutex
+	running map[*core.Client]*runningSearch
+}
+
+type runningSearch struct{ cancel context.CancelFunc }
+
+func NewSessionSearches(e *harness.Env) *SessionSearches {
+	return &SessionSearches{e: e, cache: NewSummaryCache(), running: map[*core.Client]*runningSearch{}}
+}
+
+func (s *SessionSearches) Request(c *core.Client, r core.Request) (any, error) {
+	var p struct {
+		Query  string          `json:"query"`
+		Search json.RawMessage `json:"search"`
+	}
+	if err := json.Unmarshal(r.Raw, &p); err != nil {
+		return nil, errors.New("bad params: " + err.Error())
+	}
+	name := searchName(p.Search, r.ID)
+	ctx, run := s.start(c)
+	go func() {
+		done, err := SearchSessions(ctx, s.e, s.cache, p.Query, c.Lang(), func(m SearchMatch) {
+			msg := fsutil.Obj{"type": "sessions.match", "search": name, "id": m.ID, "role": m.Role, "snippet": m.Snippet}
+			if m.Item != nil {
+				msg["item"] = m.Item
+			}
+			_ = c.Send(msg)
+		})
+		s.finish(c, run)
+		if err != nil {
+			c.Reply(r.ID, nil, err)
+			return
+		}
+		c.Reply(r.ID, done, nil)
+	}()
+	return core.Later, nil
+}
+
+func searchName(named, id json.RawMessage) json.RawMessage {
+	if len(named) == 0 || string(named) == "null" {
+		return id
+	}
+	return named
+}
+
+func (s *SessionSearches) start(c *core.Client) (context.Context, *runningSearch) {
+	ctx, cancel := context.WithCancel(context.Background())
+	run := &runningSearch{cancel}
+	s.mu.Lock()
+	previous := s.running[c]
+	s.running[c] = run
+	s.mu.Unlock()
+	if previous != nil {
+		previous.cancel()
+	}
+	return ctx, run
+}
+
+func (s *SessionSearches) finish(c *core.Client, run *runningSearch) {
+	s.mu.Lock()
+	if s.running[c] == run {
+		delete(s.running, c)
+	}
+	s.mu.Unlock()
+	run.cancel()
+}
+
+func (s *SessionSearches) Gone(c *core.Client) {
+	s.mu.Lock()
+	run := s.running[c]
+	delete(s.running, c)
+	s.mu.Unlock()
+	if run != nil {
+		run.cancel()
+	}
+}
+
+func (*SessionSearches) Idle() bool { return true }
+
+// EndElsewhereHandler 做 sessions.end_elsewhere {session}。
+type EndElsewhereHandler struct{ Env *harness.Env }
+
+func (h EndElsewhereHandler) Request(_ *core.Client, r core.Request) (any, error) {
+	var p struct {
+		Session string `json:"session"`
+	}
+	if err := json.Unmarshal(r.Raw, &p); err != nil {
+		return nil, errors.New("bad params: " + err.Error())
+	}
+	if !fsutil.IsSessionID(p.Session) {
+		return nil, ErrBadSession
+	}
+	return harness.EndedResult{Ended: h.Env.EndElsewhere(p.Session)}, nil
+}
+
+func (EndElsewhereHandler) Gone(*core.Client) {}
+func (EndElsewhereHandler) Idle() bool        { return true }
+
+func (h SessionOps) record(session string) (string, error) {
+	if path := h.Env.SessionFile(session); path != "" {
+		return path, nil
+	}
+	return "", ErrNoSession
+}
+
+func (h SessionOps) rename(q sessionParams) (any, error) {
+	path, err := h.record(q.Session)
+	if err != nil {
+		return nil, err
+	}
+	if title, open, err := h.Convs.RenameSession(q.Session, q.Title); open {
+		if err != nil {
+			return nil, err
+		}
+		return fsutil.Obj{"title": title}, nil
+	}
+	title, err := harness.RenameSession(path, q.Title)
+	if err != nil {
+		return nil, err
+	}
+	return fsutil.Obj{"title": title}, nil
+}
+
+func (h SessionOps) archive(q sessionParams) (any, error) {
+	if err := ArchiveSessions(h.Env, []string{q.Session}, q.Archived); err != nil {
+		return nil, err
+	}
+	if q.Archived {
+		desk.Close([]string{q.Session})
+	}
+	return fsutil.Obj{"archived": q.Archived}, nil
+}
+
+func (h SessionOps) pin(q sessionParams) (any, error) {
+	if err := PinSessions(h.Env, []string{q.Session}, q.Pinned); err != nil {
+		return nil, err
+	}
+	return fsutil.Obj{"pinned": q.Pinned}, nil
+}
+
+func (h SessionOps) order(q sessionParams) (any, error) {
+	if q.Rank == nil || math.IsInf(*q.Rank, 0) || math.IsNaN(*q.Rank) {
+		return nil, errors.New("bad params: rank must be a finite number")
+	}
+	if len(h.Env.SessionFilesNamed(q.Session)) == 0 {
+		return nil, ErrNoSession
+	}
+	if err := OrderSession(h.Env, q.Session, *q.Rank); err != nil {
+		return nil, err
+	}
+	return fsutil.Obj{"rank": *q.Rank}, nil
+}
+
+func (h SessionOps) deleteSession(q sessionParams) (any, error) {
+	if h.activeSession(q.Session) {
+		return nil, ErrActive
+	}
+	h.endOwn(q.Session)
+	deleted := []harness.DeletedRecord{}
+	for _, path := range h.Env.SessionFilesNamed(q.Session) {
+		if !h.Env.InsideRoot(path) {
+			continue
+		}
+		d, err := harness.DeleteRecord(h.Env, path)
+		if err != nil {
+			return nil, err
+		}
+		deleted = append(deleted, d)
+	}
+	if len(deleted) == 0 {
+		if d, ok, err := harness.SessionHarness(h.Env, q.Session).DeleteUnrecorded(h.Env, q.Session); err != nil {
+			return nil, err
+		} else if ok {
+			deleted = append(deleted, d)
+		}
+	}
+	return fsutil.Obj{"deleted": deleted, "closed": desk.Close([]string{q.Session})}, nil
+}
+
+func (h SessionOps) end(q sessionParams) (any, error) {
+	return harness.EndedResult{Ended: h.endOwn(q.Session)}, nil
+}
+
+func (h SessionOps) endOwn(session string) int {
+	if h.Convs.EndSession(session) {
+		h.Env.WaitOwnHostGone(session, harness.ReleaseGrace+6*time.Second)
+		return 1
+	}
+	return h.Env.OccupancyManager().EndOwnHosted(session)
+}
+
+func (h SessionOps) activeSession(session string) bool {
+	if state := h.Convs.SessionActivity(session).State; state != "" && state != "idle" {
+		return true
+	}
+	return h.Env.OccupancyManager().Active(session)
+}
+
+func (h SessionOps) export(q sessionParams) (any, error) {
+	at := time.Now()
+	if q.UTCOffset != nil {
+		at = sessionproto.AtOffset(at, *q.UTCOffset)
+	}
+	if len(q.Sessions) > 0 {
+		if !fsutil.AllOf(q.Sessions, fsutil.IsSessionID) {
+			return nil, ErrBadSession
+		}
+		return h.exportMany(q.Sessions, at, q.lang)
+	}
+	if !fsutil.IsSessionID(q.Session) {
+		return nil, ErrBadSession
+	}
+	ex, err := h.exportOne(q.Session, q.lang)
+	if err != nil {
+		return nil, err
+	}
+	return fsutil.Obj{"title": ex.Title, "markdown": ex.Markdown, "file_name": sessionproto.ExportFileName(ex.Title, at, q.lang)}, nil
+}
+
+func (h SessionOps) exportOne(session, lang string) (sessionproto.ExportPart, error) {
+	path, err := h.record(session)
+	if err != nil {
+		return sessionproto.ExportPart{}, err
+	}
+	markdown, title, err := ExportSession(path, lang)
+	if err != nil {
+		if fsutil.IsNotExist(err) {
+			return sessionproto.ExportPart{}, ErrNoSession
+		}
+		return sessionproto.ExportPart{}, err
+	}
+	return sessionproto.ExportPart{Session: session, Title: title, Markdown: markdown}, nil
+}
+
+func (h SessionOps) exportMany(sessions []string, at time.Time, lang string) (any, error) {
+	var parts []sessionproto.ExportPart
+	done, failed := []string{}, []string{}
+	var problem error
+	seen := map[string]bool{}
+	for _, id := range sessions {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ex, err := h.exportOne(id, lang)
+		if err != nil {
+			failed = append(failed, id)
+			if problem == nil && !errors.Is(err, ErrNoSession) {
+				problem = err
+			}
+			continue
+		}
+		parts = append(parts, ex)
+		done = append(done, id)
+	}
+	if len(parts) == 0 {
+		if problem != nil {
+			return nil, problem
+		}
+		return nil, ErrNoSession
+	}
+	title, markdown := sessionproto.CombineExports(parts, lang)
+	return fsutil.Obj{
+		"title": title, "markdown": markdown, "file_name": sessionproto.ExportFileName(title, at, lang),
+		"exported": done, "failed": failed, "parts": parts,
+	}, nil
+}
+
+func (h SessionOps) lookup(q sessionParams) (any, error) {
+	if !fsutil.AllOf(q.Sessions, fsutil.IsSessionID) {
+		return nil, ErrBadSession
+	}
+	return LookupSessions(h.Env, q.Sessions), nil
+}
+
+func (h SessionOps) image(q sessionParams) (any, error) {
+	if q.File == "" {
+		return nil, errors.New("bad params: no file")
+	}
+	if !fsutil.Lexists(q.File) {
+		return nil, ErrNoSession
+	}
+	if !h.Env.InsideRoot(q.File) {
+		return nil, errors.New("not a session record")
+	}
+	img, err := harness.SessionImage(q.File, q.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return files.Thumbnail(img, q.MaxEdge), nil
+}
+
+func (h SessionOps) handoff(q sessionParams) (any, error) {
+	return h.Convs.HandOffSession(q.Session)
+}

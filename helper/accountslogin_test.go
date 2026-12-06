@@ -11,6 +11,8 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
 // fakeLoginClaude 在 e 的家目录 ~/.local/bin 放一个假的 claude，auth login 照实测的样子说话（见 accountslogin.go 开头）：
@@ -19,7 +21,7 @@ import (
 func fakeLoginClaude(t *testing.T, e *env) {
 	t.Helper()
 	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(e.home, ".local/bin")
+	bin := filepath.Join(e.Home, ".local/bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -62,9 +64,9 @@ func loginCode(t *testing.T, err error) string {
 func TestAccountsLogin(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)
-	t.Cleanup(e.claudeLogin.Cancel)
+	t.Cleanup(e.ClaudeLogin.Cancel)
 
-	if !(accountsHandler{}).Idle() {
+	if !(acctrpc.Handler{}).Idle() {
 		t.Fatal("零值 accountsHandler 应视为空闲")
 	}
 
@@ -72,7 +74,7 @@ func TestAccountsLogin(t *testing.T) {
 	if start["url"] != "https://claude.ai/oauth/authorize?code=true&state=fake" || start["name"] != "claude-b" {
 		t.Fatalf("开始登录：%v", start)
 	}
-	if !e.claudeLogin.Active() || (accountsHandler{e: e}).Idle() {
+	if !e.ClaudeLogin.Active() || (acctrpc.Handler{Resolver: harness.AccountsResolver(e)}).Idle() {
 		t.Fatal("等授权码时核心不算闲着")
 	}
 	// 在用的号已经存档并退出登录
@@ -82,7 +84,7 @@ func TestAccountsLogin(t *testing.T) {
 
 	// 没有 #：核心直接退回，不交给登录命令
 	_, err := callAccounts(t, e, "accounts.login_code", `{"code":"abc"}`)
-	if loginCode(t, err) != codeLoginIncomplete {
+	if loginCode(t, err) != acctrpc.CodeLoginIncomplete {
 		t.Fatalf("没有 # 的码：%v", err)
 	}
 	// 交成功
@@ -90,14 +92,14 @@ func TestAccountsLogin(t *testing.T) {
 	if got["name"] != "claude-b" {
 		t.Fatalf("登录成功：%v", got)
 	}
-	if e.claudeLogin.Active() || !(accountsHandler{e: e}).Idle() {
+	if e.ClaudeLogin.Active() || !(acctrpc.Handler{Resolver: harness.AccountsResolver(e)}).Idle() {
 		t.Fatal("登录完了还挂着")
 	}
 	list := mustAccounts(t, e, "accounts.list", ``)
 	if currentName(list) != "claude-b" || len(list["accounts"].([]any)) != 2 {
 		t.Fatalf("登录后的账号：%v", list)
 	}
-	if _, err := callAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); loginCode(t, err) != codeNoLogin {
+	if _, err := callAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); loginCode(t, err) != acctrpc.CodeNoLogin {
 		t.Fatalf("登录结束后再交码：%v", err)
 	}
 }
@@ -105,24 +107,24 @@ func TestAccountsLogin(t *testing.T) {
 func TestAccountsLoginRejected(t *testing.T) {
 	e := accountsHome(t)
 	fakeLoginClaude(t, e)
-	t.Cleanup(e.claudeLogin.Cancel)
+	t.Cleanup(e.ClaudeLogin.Cancel)
 
 	mustAccounts(t, e, "accounts.login_start", ``)
 	_, err := callAccounts(t, e, "accounts.login_code", `{"code":"bad#code"}`)
-	if code := loginCode(t, err); err == nil || code == codeLoginIncomplete || code == codeNoLogin || !strings.Contains(err.Error(), "未被接受") {
+	if code := loginCode(t, err); err == nil || code == acctrpc.CodeLoginIncomplete || code == acctrpc.CodeNoLogin || !strings.Contains(err.Error(), "未被接受") {
 		t.Fatalf("码不对：%v", err)
 	}
-	if e.claudeLogin.Active() {
+	if e.ClaudeLogin.Active() {
 		t.Fatal("登录命令退出后还挂着")
 	}
 
 	// 取消：登录命令结束，再交码时说登录已经结束
 	mustAccounts(t, e, "accounts.login_start", ``)
 	mustAccounts(t, e, "accounts.login_cancel", ``)
-	if e.claudeLogin.Active() {
+	if e.ClaudeLogin.Active() {
 		t.Fatal("取消后还挂着")
 	}
-	if _, err := callAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); loginCode(t, err) != codeNoLogin {
+	if _, err := callAccounts(t, e, "accounts.login_code", `{"code":"good#code"}`); loginCode(t, err) != acctrpc.CodeNoLogin {
 		t.Fatalf("取消后交码：%v", err)
 	}
 }
@@ -131,7 +133,7 @@ func TestAccountsLoginRejected(t *testing.T) {
 func TestAccountsLogout(t *testing.T) {
 	e := accountsHome(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(e.home, ".local/bin")
+	bin := filepath.Join(e.Home, ".local/bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -141,7 +143,7 @@ func TestAccountsLogout(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	creds := filepath.Join(e.home, ".claude", ".credentials.json")
+	creds := filepath.Join(e.Home, ".claude", ".credentials.json")
 	fake(`[ "$1 $2" = "auth logout" ] || { echo "参数不对：$*" >&2; exit 2; }
 rm -f "$HOME/.claude/.credentials.json"
 echo "Successfully logged out from your Anthropic account."
@@ -160,19 +162,19 @@ echo "Successfully logged out from your Anthropic account."
 func TestClaudeLoginArgsAndOptions(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
-		opts    claudeLoginOptions
+		opts    acctrpc.ClaudeLoginOptions
 		want    []string
 		wantErr bool
 	}{
-		{"默认走 claudeai", claudeLoginOptions{}, []string{"login", "--claudeai"}, false},
-		{"显式 claudeai", claudeLoginOptions{Method: "claudeai"}, []string{"login", "--claudeai"}, false},
-		{"console 登录", claudeLoginOptions{Method: "console"}, []string{"login", "--console"}, false},
-		{"sso 登录", claudeLoginOptions{Method: "SSO"}, []string{"login", "--sso"}, false},
-		{"附带邮箱", claudeLoginOptions{Method: "sso", Email: "user@example.com"}, []string{"login", "--sso", "--email", "user@example.com"}, false},
-		{"仅指定邮箱仍走默认 claudeai", claudeLoginOptions{Email: "user@example.com"}, []string{"login", "--claudeai", "--email", "user@example.com"}, false},
-		{"不支持的方式", claudeLoginOptions{Method: "unknown"}, nil, true},
+		{"默认走 claudeai", acctrpc.ClaudeLoginOptions{}, []string{"login", "--claudeai"}, false},
+		{"显式 claudeai", acctrpc.ClaudeLoginOptions{Method: "claudeai"}, []string{"login", "--claudeai"}, false},
+		{"console 登录", acctrpc.ClaudeLoginOptions{Method: "console"}, []string{"login", "--console"}, false},
+		{"sso 登录", acctrpc.ClaudeLoginOptions{Method: "SSO"}, []string{"login", "--sso"}, false},
+		{"附带邮箱", acctrpc.ClaudeLoginOptions{Method: "sso", Email: "user@example.com"}, []string{"login", "--sso", "--email", "user@example.com"}, false},
+		{"仅指定邮箱仍走默认 claudeai", acctrpc.ClaudeLoginOptions{Email: "user@example.com"}, []string{"login", "--claudeai", "--email", "user@example.com"}, false},
+		{"不支持的方式", acctrpc.ClaudeLoginOptions{Method: "unknown"}, nil, true},
 	} {
-		got, err := claudeLoginArgs(tc.opts)
+		got, err := acctrpc.ClaudeLoginArgs(tc.opts)
 		if (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, wantErr = %v", tc.name, err, tc.wantErr)
 			continue
@@ -185,11 +187,11 @@ func TestClaudeLoginArgsAndOptions(t *testing.T) {
 	// 验证透传给假 claude 的真实参数，且非法方式在 Prepare 阶段即拦截、不动在用登录
 	e := accountsHome(t)
 	t.Setenv("PATH", "/usr/bin:/bin")
-	bin := filepath.Join(e.home, ".local/bin")
+	bin := filepath.Join(e.Home, ".local/bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	argsLog := filepath.Join(e.home, "login.args")
+	argsLog := filepath.Join(e.Home, "login.args")
 	script := `#!/bin/bash
 printf '%s\n' "$@" > "$HOME/login.args"
 echo "https://console.anthropic.com/oauth/authorize?state=fake"
@@ -201,15 +203,15 @@ exit 0
 		t.Fatal(err)
 	}
 
-	host := &accounts.Host{Home: e.tilde(), Gate: e.accountGate}
-	badHooks := claudeLoginHooksWithOptions(e, host, claudeLoginOptions{Method: "invalid"})
+	host := &accounts.Host{Home: e.Tilde(), Gate: e.AccountGate}
+	badHooks := acctrpc.ClaudeLoginHooksWithOptions(e.Home, host, acctrpc.ClaudeLoginOptions{Method: "invalid"})
 	if _, err := badHooks.Prepare(context.Background()); err == nil {
 		t.Fatal("不支持的登录方式应在 Prepare 报错")
 	}
 
-	t.Cleanup(e.claudeLogin.Cancel)
-	hooks := claudeLoginHooksWithOptions(e, host, claudeLoginOptions{Method: "console", Email: "dev@example.com"})
-	res, err := e.claudeLogin.Start(context.Background(), hooks, clilogin.Timeouts{})
+	t.Cleanup(e.ClaudeLogin.Cancel)
+	hooks := acctrpc.ClaudeLoginHooksWithOptions(e.Home, host, acctrpc.ClaudeLoginOptions{Method: "console", Email: "dev@example.com"})
+	res, err := e.ClaudeLogin.Start(context.Background(), hooks, clilogin.Timeouts{})
 	if err != nil {
 		t.Fatalf("启动 console 登录失败：%v", err)
 	}

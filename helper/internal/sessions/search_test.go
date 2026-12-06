@@ -1,0 +1,161 @@
+package sessions
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+)
+
+func writeLinesForTest(t *testing.T, path string, lines ...string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	e.TmpDir = t.TempDir()
+	cache := NewSummaryCache()
+	now := time.Now()
+	for i := range harness.ListLimit {
+		id := fmt.Sprintf("77777777-0000-0000-0000-%012d", i+1)
+		p := e.Root + "/-p/" + id + ".jsonl"
+		writeLinesForTest(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+
+	// 短记录：尾部就有回答，SummaryCache.get 一次即标记 hasReply=true。
+	shortID := "77777777-0000-0000-0001-000000000001"
+	shortPath := e.Root + "/-p/" + shortID + ".jsonl"
+	writeLinesForTest(t, shortPath,
+		`{"type":"user","timestamp":"2026-11-02T10:00:00Z","message":{"content":"short older session"}}`,
+		`{"type":"assistant","timestamp":"2026-11-02T10:00:08Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
+		`{"type":"custom-title","customTitle":"Short Replied Title"}`,
+	)
+	_ = os.Chtimes(shortPath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+
+	// 长记录：回答落在头尾 64KB 之外，未命中时不补齐，命中后由 ensureReply 补齐并置 hasReply=true。
+	longID := "77777777-0000-0000-0001-000000000002"
+	longPath := e.Root + "/-p/" + longID + ".jsonl"
+	writeLinesForTest(t, longPath,
+		`{"type":"user","timestamp":"2026-11-02T09:00:00Z","message":{"content":"long older session"}}`,
+		`{"type":"assistant","timestamp":"2026-11-02T09:00:07Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
+		strings.Repeat(`{"type":"progress","data":"pad"}`+"\n", 2500)+`{"type":"custom-title","customTitle":"Long Replied Title"}`,
+	)
+	_ = os.Chtimes(longPath, now.Add(-201*time.Hour), now.Add(-201*time.Hour))
+
+	runSearch := func(q string) []SearchMatch {
+		t.Helper()
+		var out []SearchMatch
+		if _, err := SearchSessions(context.Background(), e, cache, q, "", func(m SearchMatch) { out = append(out, m) }); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+
+	m1 := runSearch("short replied")
+	if len(m1) != 1 {
+		t.Fatalf("short search = %v", m1)
+	}
+	wantShortReplied := time.Date(2026, 11, 2, 10, 0, 8, 0, time.UTC).UnixMilli()
+	if got, _ := m1[0].Item["replied"].(int64); got != wantShortReplied {
+		t.Fatalf("short replied = %d, want %d", got, wantShortReplied)
+	}
+	cache.mu.RLock()
+	shortEntry := cache.entries[shortPath]
+	longEntryBefore := cache.entries[longPath]
+	cache.mu.RUnlock()
+	if !shortEntry.hasReply || shortEntry.s.Replied != wantShortReplied {
+		t.Fatalf("short cache entry = %+v, want hasReply=true replied=%d", shortEntry, wantShortReplied)
+	}
+	if longEntryBefore.hasReply {
+		t.Fatalf("unmatched long cache entry should not have hasReply yet: %+v", longEntryBefore)
+	}
+
+	m2 := runSearch("long replied")
+	if len(m2) != 1 {
+		t.Fatalf("long search = %v", m2)
+	}
+	wantLongReplied := time.Date(2026, 11, 2, 9, 0, 7, 0, time.UTC).UnixMilli()
+	if got, _ := m2[0].Item["replied"].(int64); got != wantLongReplied {
+		t.Fatalf("long replied = %d, want %d", got, wantLongReplied)
+	}
+	cache.mu.RLock()
+	longEntryAfter := cache.entries[longPath]
+	cache.mu.RUnlock()
+	if !longEntryAfter.hasReply || longEntryAfter.s.Replied != wantLongReplied {
+		t.Fatalf("long cache entry after hit = %+v, want hasReply=true replied=%d", longEntryAfter, wantLongReplied)
+	}
+}
+
+// 旧 agy 会话的概要缓存只在它自己在共用摘要库里那一行变了时失效：别的会话在跑、库跟着变时照用缓存，
+// 它自己的标题在库里改了时照样读到新的。
+func TestAgySummaryCacheFollowsItsOwnSummaryRow(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Skip("CI 环境未安装 sqlite3，跳过 SQLite 集成测试")
+		}
+		t.Fatalf("本机缺少 sqlite3：%v", err)
+	}
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	e.TmpDir = t.TempDir()
+	const idA, idB = "99999999-0000-4000-8000-00000000000a", "99999999-0000-4000-8000-00000000000b"
+	pathA := agystore.TranscriptPath(e.Agy, idA)
+	mt := time.Now().Add(-300 * time.Hour)
+	writeA := func(word string) {
+		writeLinesForTest(t, pathA, `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nhello `+word+`\n</USER_REQUEST>"}`)
+		if err := os.Chtimes(pathA, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeA("alpha")
+	db := filepath.Join(e.Agy, "conversation_summaries.db")
+	sql := func(stmt string) {
+		t.Helper()
+		if out, err := exec.Command(sqliteBin, db, stmt).CombinedOutput(); err != nil {
+			t.Fatalf("sqlite3：%v %s", err, out)
+		}
+	}
+	sql(`CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL, workspace_uris text NOT NULL, status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "", not_fully_idle numeric NOT NULL DEFAULT false, killed numeric NOT NULL DEFAULT false, last_user_input_time datetime NOT NULL);
+INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES
+  ('` + idA + `','First Title','',1,'2026-11-01 08:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','',0,'2026-11-01 08:00:00+00:00'),
+  ('` + idB + `','Busy','',1,'2026-11-01 09:00:00+00:00','[]','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-01 09:00:00+00:00');`)
+
+	c := NewSummaryCache()
+	get := func() harness.Summary {
+		t.Helper()
+		s, ok := c.get(SortedSessionFiles([]string{pathA})[0], map[string]map[string]string{})
+		if !ok {
+			t.Fatal("概要读不出")
+		}
+		return s
+	}
+	if s := get(); s.Title != "First Title" || !strings.Contains(s.Preview, "alpha") {
+		t.Fatalf("第一次：title %q preview %q", s.Title, s.Preview)
+	}
+	writeA("omega")
+	sql(`UPDATE conversation_summaries SET step_count = 2, last_modified_time = '2026-11-01 09:30:00+00:00' WHERE conversation_id = '` + idB + `';`)
+	if s := get(); !strings.Contains(s.Preview, "alpha") {
+		t.Fatalf("别的会话那一行变了，不该重新概要：preview %q", s.Preview)
+	}
+	sql(`UPDATE conversation_summaries SET title = 'Second Title' WHERE conversation_id = '` + idA + `';`)
+	if s := get(); s.Title != "Second Title" {
+		t.Fatalf("自己那一行变了应读到新标题：title %q", s.Title)
+	}
+}

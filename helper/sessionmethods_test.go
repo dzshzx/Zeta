@@ -11,6 +11,9 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // 核心的 sessions.* 方法：经真的 serve 和核心走，临时 HOME 里有真的会话记录。
@@ -71,8 +74,8 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 		t.Fatalf("查：%v", got)
 	}
 	item := asObj(got[0])
-	listed := lookupSessions(e, []string{sessionA})[0]
-	if compactJSON(item) != compactJSON(roundTrip(t, listed)) || item["archived"] != true || item["title"] != "天气 预报" {
+	listed := sessions.LookupSessions(e, []string{sessionA})[0]
+	if fsutil.CompactJSON(item) != fsutil.CompactJSON(roundTrip(t, listed)) || item["archived"] != true || item["title"] != "天气 预报" {
 		t.Fatalf("查到的 %v，列表里的 %v", item, listed)
 	}
 	c.ok("sessions.archive", `"session":"`+sessionA+`","archived":false`)
@@ -96,12 +99,12 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	}
 
 	// 删除：记录和同名目录都没了，窗口关掉，列表推来 remove
-	writeFile(t, e.root+"/-w/"+sessionA+"/subagents/agent-1.jsonl", "{}\n")
+	writeFile(t, e.Root+"/-w/"+sessionA+"/subagents/agent-1.jsonl", "{}\n")
 	deleted := asObj(c.ok("sessions.delete", `"session":"`+sessionA+`"`))
 	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != a || asObj(d[0])["dir"] != true || num(t, deleted["closed"]) != 1 {
 		t.Fatalf("删除：%v", deleted)
 	}
-	if lexists(a) || lexists(e.root+"/-w/"+sessionA) {
+	if lexists(a) || lexists(e.Root+"/-w/"+sessionA) {
 		t.Fatal("记录或同名目录还在")
 	}
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), sessionA) })
@@ -124,7 +127,7 @@ func roundTrip(t *testing.T, v any) obj {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, ok := parseObject(data)
+	m, ok := fsutil.ParseObject(data)
 	if !ok {
 		t.Fatalf("not an object: %s", data)
 	}
@@ -155,7 +158,7 @@ func TestSessionsMethodsRejectBadParams(t *testing.T) {
 
 func TestSessionsImageReadsTheRecord(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-w/" + sessionA + ".jsonl"
+	path := e.Root + "/-w/" + sessionA + ".jsonl"
 	writeLines(t, path,
 		`{"type":"user","cwd":"/w","message":{"content":[{"type":"text","text":"看图"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"aGk="}}]}}`)
 	outside := t.TempDir() + "/x.jsonl"
@@ -171,7 +174,7 @@ func TestSessionsImageReadsTheRecord(t *testing.T) {
 	if r := c.call("sessions.image", `"file":`+quote(outside)+`,"ref":"0.0"`); r["ok"] != false || r["code"] != nil {
 		t.Fatalf("记录目录外的文件：%v", r)
 	}
-	if r := c.call("sessions.image", `"file":`+quote(e.root+"/-w/gone.jsonl")+`,"ref":"0.1"`); r["code"] != "no_session" {
+	if r := c.call("sessions.image", `"file":`+quote(e.Root+"/-w/gone.jsonl")+`,"ref":"0.1"`); r["code"] != "no_session" {
 		t.Fatalf("记录不在：%v", r)
 	}
 }
@@ -182,13 +185,13 @@ func TestSessionsHandoff(t *testing.T) {
 	pid, done := tui(t, false)
 	registerStatus(t, e, pid, handoffID, "idle", "")
 	c := startSessions(t, e)
-	if occ := e.occupancy(handoffID); occ.Status == nil || *occ.Status != "idle" || !occ.HandsOver {
+	if occ := e.Occupancy(handoffID); occ.Status == nil || *occ.Status != "idle" || !occ.HandsOver {
 		t.Fatalf("占用：%+v", occ)
 	}
 	if handed := asObj(c.ok("sessions.handoff", `"session":"`+handoffID+`"`)); handed["handed"] != true || !exited(done) {
 		t.Fatalf("接管：%v", handed)
 	}
-	if occ := e.occupancy(handoffID); occ.Status != nil {
+	if occ := e.Occupancy(handoffID); occ.Status != nil {
 		t.Fatalf("接过来以后还有人占着：%+v", occ)
 	}
 }
@@ -246,10 +249,10 @@ func receive(t *testing.T, ch <-chan struct{}, what string) {
 // 读不完的记录（endlessRecord）里搜索只会因为被取消停下：时限改长，个数限成 1 个，让命中的那次搜索不去读它。
 func TestSessionsSearchCancels(t *testing.T) {
 	e := testEnv(t)
-	e.searchTime, e.searchLimit = time.Minute, 1
+	e.SearchTime, e.SearchLimit = time.Minute, 1
 	// 往管道里写会更新它的修改时刻：命中的那份摆到将来，排在它前面
 	age(t, writeSession(t, e, sessionB, "说说天气"), -time.Hour)
-	opened, closed := endlessRecord(t, e.root+"/-w/"+sessionA+".jsonl")
+	opened, closed := endlessRecord(t, e.Root+"/-w/"+sessionA+".jsonl")
 	c := startSessions(t, e)
 
 	c.send(`{"id":"old","method":"sessions.search","query":"找不到的词"}`)
@@ -274,11 +277,11 @@ func TestSessionsSearchCancels(t *testing.T) {
 // 会话在核心里开着时，改名经那个对话（标题跟着变）；删除先结束它的进程，记录照删。
 func TestSessionsMethodsReachOpenConversation(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.home))
+	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	state := c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })
 	session := asString(state["session"])
@@ -306,7 +309,7 @@ func TestSessionsWritesPushAtOnce(t *testing.T) {
 	writeSession(t, e, sessionA, "一")
 	writeSession(t, e, sessionB, "二")
 	// 防抖长得等不到：推来的只能是写操作马上推的
-	inProcessCore(t, e, watchOptions{debounce: time.Hour, poll: time.Hour})
+	inProcessCore(t, e, sessions.WatchOptions{Debounce: time.Hour, Poll: time.Hour})
 	a, b := startServe(t, e, testIdle), startServe(t, e, testIdle)
 	views := map[*serveClient]map[string]obj{a: {}, b: {}}
 	// follow 让 c 一条条收推送、记进它的列表，直到 want
@@ -353,7 +356,7 @@ func TestSessionsWritesPushAtOnce(t *testing.T) {
 	c.ok("sessions.watch", "")
 	applyPush(fresh, c.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true }))
 	for _, v := range []map[string]obj{views[a], views[b]} {
-		if compactJSON(v) != compactJSON(fresh) {
+		if fsutil.CompactJSON(v) != fsutil.CompactJSON(fresh) {
 			t.Fatalf("客户端的列表 %v，核心的 %v", v, fresh)
 		}
 	}
@@ -376,47 +379,14 @@ func applyPush(view map[string]obj, m obj) {
 	}
 }
 
-// force 过的项不管和上次发的同不同都发，不在列表里的发 remove；只发一次。
-func TestSessionWatchForcedItems(t *testing.T) {
-	e := testEnv(t)
-	writeSession(t, e, sessionA, "一")
-	var sent []obj
-	w := &sessionWatch{e: e, send: func(v any) error {
-		sent = append(sent, v.(obj))
-		return nil
-	}}
-	gone := "cccccccc-0000-0000-0000-000000000003"
-	for _, step := range []func(){
-		func() { _ = w.publish(true) },
-		func() { _ = w.publish(false) }, // 没变：不发
-		func() {
-			w.force([]string{sessionA, gone})
-			_ = w.publish(false)
-		},
-		func() { _ = w.publish(false) }, // 发过了：不再发
-	} {
-		step()
-	}
-	if len(sent) != 2 {
-		t.Fatalf("发了 %d 次：%v", len(sent), sent)
-	}
-	got := sent[1]
-	// 没经 JSON，是 publish 里的原样
-	upsert, _ := got["upsert"].([]obj)
-	remove, _ := got["remove"].([]string)
-	if len(upsert) != 1 || upsert[0]["id"] != sessionA || !slices.Equal(remove, []string{gone}) {
-		t.Fatalf("force 后发的：%v", got)
-	}
-}
-
 // sessions.end：核心里开着的会话经那个对话结束进程（同 conv.end），对话推 process 为假；没进程了再结束答 0。
 func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.home))
+	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	state := c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })
 	session := asString(state["session"])
@@ -436,8 +406,8 @@ func TestSessionsEndEndsTheOpenConversation(t *testing.T) {
 func TestSessionsDeleteEndsAnOwnHostedProcess(t *testing.T) {
 	e := testEnv(t)
 	// 搭法同下面 TestSessionsEndEndsAnOwnHostedProcess
-	dir, pid, done := hosted(t, e, e.name, handoffID, turnDone...)
-	writeFile(t, joinPath(dir, "pid"), fmt.Sprint(pid))
+	dir, pid, done := hosted(t, e, e.Name, handoffID, turnDone...)
+	writeFile(t, fsutil.JoinPath(dir, "pid"), fmt.Sprint(pid))
 	record := writeSession(t, e, handoffID, "删掉")
 	c := startSessions(t, e)
 	c.ok("sessions.delete", `"session":"`+handoffID+`"`)
@@ -455,8 +425,8 @@ func TestSessionsEndEndsAnOwnHostedProcess(t *testing.T) {
 	// 先搭好托管进程、再起核心：核心起来时扫一遍托管目录（adoptHosts），pid 不是还在跑的 claude 的目录当作结束了删掉，
 	// 和这里的搭建赛跑。pid 改记假 Claude 自己，核心看到的就是一个闲着的托管进程：不删，也不接回（闲着的留给看门狗），
 	// sessions.end 走的就是核心没开着它的那条路
-	dir, pid, done := hosted(t, e, e.name, handoffID, turnDone...)
-	writeFile(t, joinPath(dir, "pid"), fmt.Sprint(pid))
+	dir, pid, done := hosted(t, e, e.Name, handoffID, turnDone...)
+	writeFile(t, fsutil.JoinPath(dir, "pid"), fmt.Sprint(pid))
 	_, _, otherDone := hosted(t, e, "zeta-dev", handoffID, turnDone...)
 	c := startSessions(t, e)
 	if got := asObj(c.ok("sessions.end", `"session":"`+handoffID+`"`)); num(t, got["ended"]) != 1 || !exited(done) {
@@ -470,7 +440,7 @@ func TestSessionsEndEndsAnOwnHostedProcess(t *testing.T) {
 func TestSessionsSearchBeyondLimitEmitsItemAndRefreshesOnRename(t *testing.T) {
 	e := testEnv(t)
 	now := time.Now()
-	for i := range listLimit {
+	for i := range harness.ListLimit {
 		id := fmt.Sprintf("77777777-0000-0000-0000-%012d", i+1)
 		p := writeSession(t, e, id, fmt.Sprintf("top body %d", i))
 		mt := now.Add(-time.Duration(i+1) * time.Minute)
@@ -482,11 +452,11 @@ func TestSessionsSearchBeyondLimitEmitsItemAndRefreshesOnRename(t *testing.T) {
 	_ = os.Chtimes(olderPath, mtOld, mtOld)
 
 	olderAgyID := "88888888-0000-0000-0001-000000000002"
-	olderAgyPath := agystore.TranscriptPath(e.agy, olderAgyID)
+	olderAgyPath := agystore.TranscriptPath(e.Agy, olderAgyID)
 	writeLines(t, olderAgyPath,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nolder agy prompt\n</USER_REQUEST>"}`,
 	)
-	agystore.WriteZetaMeta(e.agy, olderAgyID, agystore.ZetaMeta{Cwd: "/w/agy", Title: "Initial Older Agy"})
+	agystore.WriteZetaMeta(e.Agy, olderAgyID, agystore.ZetaMeta{Cwd: "/w/agy", Title: "Initial Older Agy"})
 	_ = os.Chtimes(olderAgyPath, now.Add(-130*time.Hour), now.Add(-130*time.Hour))
 
 	c := startSessions(t, e)
@@ -500,8 +470,8 @@ func TestSessionsSearchBeyondLimitEmitsItemAndRefreshesOnRename(t *testing.T) {
 	if len(matches) != 1 || matches[0]["id"] != olderID || matches[0]["item"] == nil {
 		t.Fatalf("matches = %v", matches)
 	}
-	listed := lookupSessions(e, []string{olderID})[0]
-	if compactJSON(matches[0]["item"]) != compactJSON(roundTrip(t, listed)) {
+	listed := sessions.LookupSessions(e, []string{olderID})[0]
+	if fsutil.CompactJSON(matches[0]["item"]) != fsutil.CompactJSON(roundTrip(t, listed)) {
 		t.Fatalf("match item = %v, want %v", matches[0]["item"], listed)
 	}
 

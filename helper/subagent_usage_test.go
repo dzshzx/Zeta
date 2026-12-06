@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -31,7 +32,7 @@ func agentAnswer(id, model, effort string, in, out, read, write int, toolUses ..
 // 合成的回答不算；没有记录的调用不跟。
 func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/" + testSession + ".jsonl"
+	file := e.Root + "/-p/" + testSession + ".jsonl"
 	writeLines(t, file,
 		userLine("u1", "go"),
 		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","content":[`+
@@ -74,7 +75,7 @@ func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 // 子代理查看页读到的回答带着实际用的模型和思考强度；合成的回答不带；meta 里指定的思考强度照样带出。
 func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 	e := testEnv(t)
-	dir := e.root + "/-p/" + testSession + "/subagents"
+	dir := e.Root + "/-p/" + testSession + "/subagents"
 	writeLines(t, dir+"/agent-cc.jsonl",
 		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 1, 1, 1),
 		`{"type":"assistant","effort":"high","message":{"id":"s2","model":"<synthetic>","content":[{"type":"text","text":"x"}]}}`)
@@ -96,7 +97,7 @@ func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 
 func TestSubagentUsagePreservesCacheCreationSpeedAndUnmatched(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/" + testSession + ".jsonl"
+	file := e.Root + "/-p/" + testSession + ".jsonl"
 	writeLines(t, file,
 		userLine("u1", "run workflow"),
 		`{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"toolu_a","name":"Agent","input":{}}]},"uuid":"a1"}`,
@@ -108,7 +109,7 @@ func TestSubagentUsagePreservesCacheCreationSpeedAndUnmatched(t *testing.T) {
 		`{"type":"assistant","message":{"id":"s2","model":"claude-sonnet-5-5","content":[{"type":"text","text":"y"}],`+
 			`"usage":{"input_tokens":5,"output_tokens":6,"cache_read_input_tokens":7,"cache_creation_input_tokens":8,"cache_creation":{"ephemeral_1h_input_tokens":8},"speed":"fast"}}}`)
 	// 无 toolUseId 的 workflow-subagent：应通过 unmatchedEvent 纳入历史用量，且在历史中补出入口
-	dir := e.root + "/-p/" + testSession + "/subagents"
+	dir := e.Root + "/-p/" + testSession + "/subagents"
 	writeLines(t, dir+"/agent-wf1.jsonl",
 		`{"type":"user","message":{"content":"workflow step"}}`,
 		`{"type":"assistant","message":{"id":"w1","model":"claude-haiku-5-5","content":[{"type":"text","text":"ok"}],`+
@@ -147,7 +148,7 @@ func TestSubagentUsagePreservesCacheCreationSpeedAndUnmatched(t *testing.T) {
 		t.Errorf("workflow-subagent entry not added to history")
 	}
 	// 能通过 agentId 读到 workflow-subagent 的记录
-	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: "zeta-subagent-wf1", AgentID: "wf1", Sessions: []string{testSession}}, subagentChunk)
+	subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "zeta-subagent-wf1", AgentID: "wf1", Sessions: []string{testSession}}, sessions.SubagentChunk)
 	if err != nil || subRes.Missing || subRes.Meta.AgentID != "wf1" {
 		t.Fatalf("read workflow subagent: %v %+v", err, subRes)
 	}

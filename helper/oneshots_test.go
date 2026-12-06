@@ -11,6 +11,11 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/files"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
 
 // 核心上做完就答的方法（oneshots.go、endelsewhere.go）：经 serve 发到核心。
@@ -44,15 +49,15 @@ func TestStorageMethodsOverServe(t *testing.T) {
 	e, c := startOneShots(t)
 	outside := t.TempDir()
 	writeFile(t, outside+"/x.jsonl", "{}\n")
-	if err := os.MkdirAll(e.root, 0o755); err != nil {
+	if err := os.MkdirAll(e.Root, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(outside, e.root+"/escape"); err != nil {
+	if err := os.Symlink(outside, e.Root+"/escape"); err != nil {
 		t.Fatal(err)
 	}
 	writeSession(t, e, sessionA, "你好")
-	writeFile(t, e.claude+"/settings.json", `{"cleanupPeriodDays": 7}`)
-	debug := e.claude + "/debug/dddddddd-dddd-dddd-dddd-dddddddddddd.txt"
+	writeFile(t, e.Claude+"/settings.json", `{"cleanupPeriodDays": 7}`)
+	debug := e.Claude + "/debug/dddddddd-dddd-dddd-dddd-dddddddddddd.txt"
 	writeFile(t, debug, strings.Repeat("d", 5000))
 	age(t, debug, 2*time.Hour)
 	keep := `"keep":["` + sessionA + `"]`
@@ -62,8 +67,8 @@ func TestStorageMethodsOverServe(t *testing.T) {
 	for _, k := range asList(report["kinds"]) {
 		keys = append(keys, asString(asObj(k)["key"]))
 	}
-	plans := allStoragePlans()
-	if len(keys) != len(plans) || keys[0] != plans[0].key || num(t, report["cleanupPeriodDays"]) != 7 {
+	plans := storage.AllPlans(harness.StorageProviders())
+	if len(keys) != len(plans) || keys[0] != plans[0].Key || num(t, report["cleanupPeriodDays"]) != 7 {
 		t.Fatalf("scan %v", report)
 	}
 	projects := asList(report["projects"])
@@ -166,8 +171,8 @@ func TestFilesLsDirsOnly(t *testing.T) {
 	if err := os.Symlink(dir+"/gone", dir+"/broken"); err != nil {
 		t.Fatal(err)
 	}
-	// 放超过 maxList 个普通文件，确保 dirs_only 是先过滤再截断、文件夹一个不丢
-	for i := range maxList + 50 {
+	// 放超过 files.MaxList 个普通文件，确保 dirs_only 是先过滤再截断、文件夹一个不丢
+	for i := range files.MaxList + 50 {
 		writeFile(t, filepath.Join(dir, fmt.Sprintf("f-%04d.txt", i)), "")
 	}
 
@@ -185,38 +190,38 @@ func TestFilesLsDirsOnly(t *testing.T) {
 		t.Fatalf("指向目录的符号链接不对：%v", link)
 	}
 
-	// 不带 dirs_only 仍返回全部项并截断到 maxList
+	// 不带 dirs_only 仍返回全部项并截断到 files.MaxList
 	full := result(c, "files.ls", `"path":`+quoted(dir))
-	if num(t, full["total"]) != maxList+56 || full["truncated"] != true || len(asList(full["entries"])) != maxList {
+	if num(t, full["total"]) != files.MaxList+56 || full["truncated"] != true || len(asList(full["entries"])) != files.MaxList {
 		t.Fatalf("默认 files.ls 不对：total=%v truncated=%v len=%d", full["total"], full["truncated"], len(asList(full["entries"])))
 	}
 
 	// 子命令 ls 不受 dirs_only 影响，仍包含普通文件
 	var buf bytes.Buffer
-	o := newEmitter(&buf)
-	cmdLs(o, dir)
-	_ = o.w.Flush()
+	o := fsutil.NewEmitter(&buf)
+	files.CmdLs(o, dir)
+	o.Flush()
 	if !strings.Contains(buf.String(), `"name":"f-0000.txt"`) {
-		t.Fatalf("cmdLs 应保留普通文件")
+		t.Fatalf("CmdLs 应保留普通文件")
 	}
 }
 
 func TestFilesLsDirsOnlyTruncatesOverMaxList(t *testing.T) {
 	dir := t.TempDir()
-	for i := range maxList + 5 {
+	for i := range files.MaxList + 5 {
 		if err := os.Mkdir(filepath.Join(dir, fmt.Sprintf("d-%04d", i)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	l, err := listPath(dir, true)
+	l, err := files.ListPath(dir, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if l.Total != maxList+5 || !l.Truncated || len(l.Entries) != maxList {
+	if l.Total != files.MaxList+5 || !l.Truncated || len(l.Entries) != files.MaxList {
 		t.Fatalf("dirs_only 超过上限时结果不对：total=%d truncated=%v len=%d", l.Total, l.Truncated, len(l.Entries))
 	}
-	if l.Entries[0].Name != "d-0000" || l.Entries[maxList-1].Name != fmt.Sprintf("d-%04d", maxList-1) {
-		t.Fatalf("dirs_only 排序不对：first=%s last=%s", l.Entries[0].Name, l.Entries[maxList-1].Name)
+	if l.Entries[0].Name != "d-0000" || l.Entries[files.MaxList-1].Name != fmt.Sprintf("d-%04d", files.MaxList-1) {
+		t.Fatalf("dirs_only 排序不对：first=%s last=%s", l.Entries[0].Name, l.Entries[files.MaxList-1].Name)
 	}
 }
 

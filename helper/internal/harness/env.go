@@ -1,0 +1,380 @@
+package harness
+
+import (
+	"cmp"
+	"encoding/json"
+	"os"
+	"os/user"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/clilogin"
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/occupancy"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	DefaultSearchTime  = 10 * time.Second
+	DefaultSearchLimit = 80
+	ReleaseGrace       = 10 * time.Second
+	EndGrace           = 10 * time.Second
+	HostMark           = occupancy.HostMark
+)
+
+var handoffGrace atomic.Int64
+
+func init() {
+	handoffGrace.Store(int64(15 * time.Second))
+}
+
+// SetHandoffGrace 设置 SIGINT 后等待终端进程退出的超时时间（供测试缩短等待）。
+func SetHandoffGrace(d time.Duration) { handoffGrace.Store(int64(d)) }
+
+// HandoffGrace 返回当前 SIGINT 交接等待时间。
+func HandoffGrace() time.Duration { return time.Duration(handoffGrace.Load()) }
+
+// EndedResult 是 sessions.end 与 sessions.end_elsewhere 的结果：结束了几个进程。
+type EndedResult struct {
+	Ended int `json:"ended"`
+}
+
+// Env 是各命令和核心服务要用的主机路径与运行时依赖。
+type Env struct {
+	Home     string // 家目录，去掉末尾的斜杠（可能是空串，表示根目录）
+	Name     string // Zeta 自己的目录名（zeta 或 zeta-dev）
+	Claude   string // ~/.claude
+	Agy      string // ~/.gemini/antigravity-cli
+	Root     string // ~/.claude/projects
+	Sessions string // ~/.claude/sessions
+	Hosts    string // ~/.cache/<name>/hosts
+	Uploads  string // ~/.cache/<name>/files
+	Archive  string // ~/.config/<name>/archived
+	Pinned   string // ~/.config/<name>/pinned
+	Order    string // ~/.config/<name>/order
+	Idle     string // ~/.config/<name>/idle-minutes
+	AptRoot  string // /var/cache/apt
+	TmpDir   string // /tmp
+
+	SearchTime  time.Duration
+	SearchLimit int
+
+	AccountGate *accounts.Gate
+	ClaudeLogin *clilogin.Flow
+	AgyLogin    *agy.LoginFlow
+	CodexLogin  *codex.LoginFlow
+}
+
+func NewEnv() *Env {
+	name := os.Getenv("ZETA_NAME")
+	if name == "" {
+		name = "zeta"
+	}
+	return NewEnvAt(userHome(), name)
+}
+
+func NewEnvAt(home, name string) *Env {
+	home = strings.TrimRight(home, "/")
+	claudeDir := claudestore.Dir(home)
+	return &Env{
+		Home:     home,
+		Name:     name,
+		Claude:   claudeDir,
+		Agy:      agystore.Dir(home),
+		Root:     claudestore.ProjectsDir(claudeDir),
+		Sessions: claudestore.SessionsDir(claudeDir),
+		Hosts:    home + "/.cache/" + name + "/hosts",
+		Uploads:  home + "/.cache/" + name + "/files",
+		Archive:  home + "/.config/" + name + "/archived",
+		Pinned:   home + "/.config/" + name + "/pinned",
+		Order:    home + "/.config/" + name + "/order",
+		Idle:     home + "/.config/" + name + "/idle-minutes",
+		AptRoot:  "/var/cache/apt",
+		TmpDir:   "/tmp",
+
+		SearchTime:  DefaultSearchTime,
+		SearchLimit: DefaultSearchLimit,
+		AccountGate: accounts.NewGate(),
+		ClaudeLogin: &clilogin.Flow{},
+		AgyLogin:    &agy.LoginFlow{},
+		CodexLogin:  &codex.LoginFlow{},
+	}
+}
+
+func userHome() string {
+	if home, ok := os.LookupEnv("HOME"); ok {
+		return home
+	}
+	if u, err := user.Current(); err == nil {
+		return u.HomeDir
+	}
+	return "~"
+}
+
+// Tilde 是“~”展开后的家目录，家目录是根目录时为 "/"。
+func (e *Env) Tilde() string {
+	if e.Home == "" {
+		return "/"
+	}
+	return e.Home
+}
+
+// ExpandUser 展开路径开头的 ~ 和 ~用户名；用户不存在时原样返回。
+func (e *Env) ExpandUser(p string) string {
+	if !strings.HasPrefix(p, "~") {
+		return p
+	}
+	i := strings.IndexByte(p[1:], '/') + 1
+	if i == 0 {
+		i = len(p)
+	}
+	home := e.Home
+	if i > 1 {
+		u, err := user.Lookup(p[1:i])
+		if err != nil {
+			return p
+		}
+		home = strings.TrimRight(u.HomeDir, "/")
+	}
+	if home+p[i:] == "" {
+		return "/"
+	}
+	return home + p[i:]
+}
+
+// DiagCache 是 Zeta 自己的缓存目录 ~/.cache/<name>。
+func (e *Env) DiagCache() string { return filepath.Dir(e.Hosts) }
+
+// DebugLogSources 返回所有已注册工具在主机上的调试日志目录配置。
+func (e *Env) DebugLogSources() []sysops.DebugLogSource {
+	out := make([]sysops.DebugLogSource, 0, len(harnessdef.All))
+	for _, d := range harnessdef.All {
+		dir, suffix := Of(d).DebugLogs(e)
+		out = append(out, sysops.DebugLogSource{Harness: d.Name(), Dir: dir, Suffix: suffix})
+	}
+	return out
+}
+
+// StorageHostPaths 返回存储扫描/清理所需的主机路径与查询回调。
+func (e *Env) StorageHostPaths() storage.HostPaths {
+	return storage.HostPaths{
+		Home:              e.Home,
+		Tilde:             e.Tilde(),
+		Name:              e.Name,
+		Claude:            e.Claude,
+		Agy:               e.Agy,
+		Root:              e.Root,
+		Hosts:             e.Hosts,
+		Uploads:           e.Uploads,
+		AptRoot:           e.AptRoot,
+		TmpDir:            e.TmpDir,
+		SessionIDs:        e.SessionIDs,
+		SessionFilesNamed: e.SessionFilesNamed,
+		OccupancyHolders: func() []occupancy.Holder {
+			return e.OccupancyManager().Holders(occupancy.ScanOptions{WithHost: true})
+		},
+		CleanupPeriodDays: func() *json.Number {
+			return claudestore.CleanupPeriodDays(e.Claude)
+		},
+	}
+}
+
+func (e *Env) OccupancyManager() *occupancy.Manager {
+	return occupancy.New(occupancy.Config{
+		Home:              e.Home,
+		Package:           e.Name,
+		ClaudeSessionsDir: e.Sessions,
+		AgyDir:            e.Agy,
+		Host:              &occupancy.HostSocketBackend{Home: e.Home},
+		HandoffGrace:      HandoffGrace(),
+		ReleaseGrace:      ReleaseGrace,
+		EndGrace:          EndGrace,
+	})
+}
+
+func (e *Env) HostManager() *host.Manager {
+	return &host.Manager{
+		Home: e.Home,
+		Name: e.Name,
+		HeldElsewhere: func(_, session string) bool {
+			return e.Occupancy(session).Status != nil
+		},
+	}
+}
+
+func (e *Env) Occupancy(id string) sessionproto.Occupancy {
+	return e.OccupancyManager().Query(id)
+}
+
+func (e *Env) HandOff(id string) sessionproto.Handoff {
+	return e.OccupancyManager().HandOff(id)
+}
+
+func (e *Env) ReleaseSession(id string, wait time.Duration) (released int, busy bool) {
+	return e.OccupancyManager().ReleaseHosted(id, wait)
+}
+
+func (e *Env) EndElsewhere(id string) int {
+	return e.OccupancyManager().EndElsewhere(id)
+}
+
+func (e *Env) WaitOwnHostGone(id string, wait time.Duration) {
+	m := e.OccupancyManager()
+	deadline := time.Now().Add(wait)
+	for (slices.ContainsFunc(m.HostedHolders(id), func(h occupancy.Holder) bool { return h.OwnHost }) || len(e.OwnHostKeys(id)) > 0) && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (e *Env) OwnHostKeys(session string) []string {
+	if session == "" {
+		return nil
+	}
+	var keys []string
+	for _, snap := range e.HostManager().List() {
+		if snap.Meta.Session == session {
+			keys = append(keys, snap.Key)
+		}
+	}
+	return keys
+}
+
+func (e *Env) StopOwnHosts(session string) int {
+	keys := e.OwnHostKeys(session)
+	mgr := e.HostManager()
+	for _, key := range keys {
+		go func(k string) { _ = mgr.Stop(k, false) }(key)
+	}
+	return len(keys)
+}
+
+func (e *Env) EndIdleHosted() {
+	var stopping []<-chan struct{}
+	for _, h := range e.HostedProcesses() {
+		if !h.Active() {
+			stopping = append(stopping, host.Stop(h.Key))
+		}
+	}
+	for _, done := range stopping {
+		<-done
+	}
+}
+
+func (e *Env) HostedProcesses() []conv.Hosted {
+	e.PruneUploads()
+	snaps := e.HostManager().List()
+	hosted := make([]conv.Hosted, 0, len(snaps))
+	for _, snap := range snaps {
+		hosted = append(hosted, e.HostItem(snap))
+	}
+	return hosted
+}
+
+func (e *Env) HostItem(snap host.Snapshot) conv.Hosted {
+	session := snap.Meta.Session
+	var files []string
+	if session != "" {
+		files = e.SessionFilesNamed(session)
+	}
+	title := ""
+	if len(files) > 0 {
+		title = SessionTitle(files[0])
+	}
+	if title == "" {
+		title = snap.Meta.Title
+	}
+	if title == "" && len(files) > 0 {
+		if s, ok, err := Summarize(files[0]); err == nil && ok {
+			title = fsutil.RunePrefix(s.Preview, 40)
+		}
+	}
+	var file string
+	if len(files) > 0 {
+		file = files[0]
+	}
+	return conv.Hosted{
+		Key:        snap.Key,
+		Cwd:        cmp.Or(snap.Meta.Cwd, e.Tilde()),
+		Title:      title,
+		Harness:    sessionproto.NormalizeHarness(snap.Meta.Harness),
+		Session:    session,
+		File:       file,
+		Lines:      snap.Lines,
+		Busy:       snap.Busy,
+		Pending:    snap.Pending,
+		Mode:       snap.Mode,
+		UserMode:   snap.Meta.UserMode,
+		AllowAll:   snap.Meta.AllowAll,
+		Tasks:      snap.Tasks,
+		TaskEvents: snap.TaskEvents,
+	}
+}
+
+func (e *Env) PruneUploads() {
+	limit := float64(time.Now().UnixNano())/1e9 - 7*86400
+	for _, name := range fsutil.GlobNames(e.Uploads, false, nil) {
+		dir := fsutil.JoinPath(e.Uploads, name)
+		if fi, err := os.Stat(dir); err == nil && fsutil.MtimeOf(fi) < limit {
+			fsutil.RemoveTree(dir)
+		}
+	}
+}
+
+// SessionFiles 是全部会话记录：各工具的按 harnessdef.All 的先后接起来。
+func (e *Env) SessionFiles() []string {
+	var files []string
+	for _, d := range harnessdef.All {
+		files = append(files, Of(d).Records(e)...)
+	}
+	return files
+}
+
+// SessionFilesNamed 是会话号 id 的会话记录（存在就算，包括断链）。
+func (e *Env) SessionFilesNamed(id string) []string {
+	var files []string
+	for _, d := range harnessdef.All {
+		files = append(files, Of(d).RecordsNamed(e, id)...)
+	}
+	return files
+}
+
+// SessionIDs 是全部会话记录的 id。
+func (e *Env) SessionIDs() map[string]bool {
+	ids := map[string]bool{}
+	for _, p := range e.SessionFiles() {
+		ids[SessionIDOfPath(p)] = true
+	}
+	return ids
+}
+
+// InsideRoot 判断 p 的真实路径是否是这台主机上某种工具存会话记录的地方里的一份记录。
+func (e *Env) InsideRoot(p string) bool {
+	real := fsutil.RealPath(p)
+	return slices.ContainsFunc(All, func(h Harness) bool { return h.HoldsRecord(e, real) })
+}
+
+// SessionFile 返回会话号 session 最新的会话记录路径；没有时为空。
+func (e *Env) SessionFile(session string) string {
+	if !fsutil.IsSessionID(session) {
+		return ""
+	}
+	files := e.SessionFilesNamed(session)
+	fsutil.SortNewestFirst(files)
+	if len(files) == 0 {
+		return ""
+	}
+	return files[0]
+}

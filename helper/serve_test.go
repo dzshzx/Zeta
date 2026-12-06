@@ -18,6 +18,9 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // serve：连上先打招呼，请求一一回复；会话列表先整份、再只推变了的；客户端走了就退出。
@@ -25,7 +28,7 @@ import (
 // testIdle 是测试里 serve 等客户端的时长；fastWatch 是测试里会话列表订阅的节奏。
 const testIdle = time.Minute
 
-var fastWatch = watchOptions{debounce: 20 * time.Millisecond, poll: time.Hour}
+var fastWatch = sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: time.Hour}
 
 // serveClient 是测试里的客户端：往 serve 的输入写请求，从输出一行行读。call 等应答时途中推来的消息先攒着，next 先从攒着的里找。
 type serveClient struct {
@@ -209,7 +212,7 @@ const (
 
 func writeSession(t *testing.T, e *env, id, text string) string {
 	t.Helper()
-	path := e.root + "/-w/" + id + ".jsonl"
+	path := e.Root + "/-w/" + id + ".jsonl"
 	writeLines(t, path, `{"type":"user","cwd":"/w","message":{"content":"`+text+`"}}`)
 	return path
 }
@@ -265,7 +268,7 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 	}
 
 	// 改名（追加一行 custom-title）：推那一项，带新标题
-	if _, err := renameSession(a, "新名字"); err != nil {
+	if _, err := harness.RenameSession(a, "新名字"); err != nil {
 		t.Fatal(err)
 	}
 	got = c.next("zeta_sessions")
@@ -274,7 +277,7 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 	}
 
 	// 归档：标记在 Zeta 自己的目录里，第一次归档时那个目录才建出来
-	if err := archiveSessions(e, []string{sessionB}, true); err != nil {
+	if err := sessions.ArchiveSessions(e, []string{sessionB}, true); err != nil {
 		t.Fatal(err)
 	}
 	got = c.next("zeta_sessions")
@@ -283,7 +286,7 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 	}
 
 	// 删除：推 remove
-	if _, err := deleteRecord(e, a); err != nil {
+	if _, err := harness.DeleteRecord(e, a); err != nil {
 		t.Fatal(err)
 	}
 	got = c.next("zeta_sessions")
@@ -320,7 +323,7 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 		t.Fatalf("first %v", got)
 	}
 	// 新项目目录里的会话也看得到
-	path := e.root + "/-other/" + sessionB + ".jsonl"
+	path := e.Root + "/-other/" + sessionB + ".jsonl"
 	writeLines(t, path, `{"type":"user","cwd":"/o","message":{"content":"别处"}}`)
 	got = c.next("zeta_sessions")
 	if !slices.Equal(ids(got["upsert"]), []string{sessionB}) {
@@ -332,7 +335,7 @@ func TestServeWatchWaitsForTheProjectsDirectory(t *testing.T) {
 func TestServeWatchCoalescesBursts(t *testing.T) {
 	e := testEnv(t)
 	a := writeSession(t, e, sessionA, "第一句")
-	inProcessCore(t, e, watchOptions{debounce: 500 * time.Millisecond, poll: time.Hour})
+	inProcessCore(t, e, sessions.WatchOptions{Debounce: 500 * time.Millisecond, Poll: time.Hour})
 	c := startServe(t, e, testIdle)
 	c.send(`{"id":1,"method":"sessions.watch"}`)
 	c.next("zeta_sessions")
@@ -371,9 +374,9 @@ func TestMain(m *testing.M) {
 func coreEnv(t *testing.T) (*env, core.Paths) {
 	t.Helper()
 	e := testEnv(t)
-	t.Cleanup(func() { cleanupDirProcesses(t, e.home) })
-	t.Setenv("HOME", e.home)
-	t.Setenv("ZETA_NAME", e.name)
+	t.Cleanup(func() { cleanupDirProcesses(t, e.Home) })
+	t.Setenv("HOME", e.Home)
+	t.Setenv("ZETA_NAME", e.Name)
 	dir, err := os.MkdirTemp("", "zs")
 	if err != nil {
 		t.Fatal(err)
@@ -381,7 +384,7 @@ func coreEnv(t *testing.T) (*env, core.Paths) {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv(core.DirEnv, dir+"/core")
 	t.Setenv(testMainEnv, "1")
-	p, err := core.Locate(e.home, e.name)
+	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -394,17 +397,17 @@ func coreEnv(t *testing.T) (*env, core.Paths) {
 }
 
 // inProcessCore 在测试进程里跑一个核心（会话列表的节奏是 watch），serve 连上的就是它，不另起子进程。测试结束时停掉。
-func inProcessCore(t *testing.T, e *env, watch watchOptions) {
+func inProcessCore(t *testing.T, e *env, watch sessions.WatchOptions) {
 	t.Helper()
-	t.Setenv("HOME", e.home)
-	t.Setenv("ZETA_NAME", e.name)
+	t.Setenv("HOME", e.Home)
+	t.Setenv("ZETA_NAME", e.Name)
 	dir, err := os.MkdirTemp("", "zs")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	t.Setenv(core.DirEnv, dir+"/core")
-	p, err := core.Locate(e.home, e.name)
+	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -544,7 +547,7 @@ func TestCoreSubcommandIsSingleAndExitsOnSigterm(t *testing.T) {
 }
 
 var serveTestSelfStart = func() int64 {
-	if s, _, ok := procStat(os.Getpid()); ok {
+	if s, _, ok := fsutil.ProcStat(os.Getpid()); ok {
 		v, _ := strconv.ParseInt(s, 10, 64)
 		return v
 	}
@@ -604,8 +607,8 @@ func collectDirRoots(dirs []string) []string {
 
 func procsUsingDir(inside func(string) bool) []int {
 	var left []int
-	for _, pid := range procIDs() {
-		start, state, ok := procStat(pid)
+	for _, pid := range fsutil.ProcIDs() {
+		start, state, ok := fsutil.ProcStat(pid)
 		if !ok || state == 'Z' {
 			continue
 		}

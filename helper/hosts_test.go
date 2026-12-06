@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
 
 // 等着回应的请求：主对话和后台子代理的确认可以同时挂着，按到达顺序全列出来；有了结果、被撤回或这一轮结束（子代理的除外）就去掉。
@@ -75,18 +77,18 @@ func TestTrackerListsEveryUnansweredPrompt(t *testing.T) {
 // 存储页只清无效托管目录，不清 start 用的锁 hosts/.lock。
 func TestStorageLeavesTheStartLockAlone(t *testing.T) {
 	e := testEnv(t)
-	lock := filepath.Join(e.hosts, ".lock")
+	lock := filepath.Join(e.Hosts, ".lock")
 	writeFile(t, lock, "")
 	age(t, lock, 48*time.Hour)
-	ended := filepath.Join(e.hosts, "k-old")
+	ended := filepath.Join(e.Hosts, "k-old")
 	writeLines(t, filepath.Join(ended, "out.jsonl"), `{"type":"system","subtype":"init","session_id":"s"}`)
 	for _, p := range []string{ended, filepath.Join(ended, "out.jsonl")} {
 		age(t, p, 48*time.Hour)
 	}
-	p := planZetaHosts(newStorageCtx(e, nil))
+	p := storage.PlanZetaHosts(newStorageCtx(e, nil))
 	var names []string
-	for _, item := range p.items {
-		names = append(names, item.name)
+	for _, item := range p.Items {
+		names = append(names, item.Name)
 	}
 	if strings.Join(names, ",") != "k-old" {
 		t.Fatalf("planned %v", names)
@@ -106,7 +108,7 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 			AllowAll: true,
 		},
 	}
-	item := e.hostItem(snap)
+	item := e.HostItem(snap)
 	if item.UserMode != "plan" || item.Mode != "acceptEdits" || !item.AllowAll || item.Harness != "agy" {
 		t.Fatalf("hostItem 映射异常：%+v", item)
 	}
@@ -115,23 +117,23 @@ func TestHostItemMapsSnapshotFields(t *testing.T) {
 // settings.json 的默认权限模式：没变时用记着的，改了（大小或修改时刻变了）重读，删了为空。
 func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	c := &defaultModeCache{path: path}
-	if got := c.get(); got != "" {
+	c := &harness.DefaultModeCache{Path: path}
+	if got := c.Get(); got != "" {
 		t.Fatalf("没有设置文件：%q", got)
 	}
 	writeFile(t, path, `{"permissions":{"defaultMode":"plan"}}`)
-	if got := c.get(); got != "plan" {
+	if got := c.Get(); got != "plan" {
 		t.Fatalf("读到：%q", got)
 	}
 	writeFile(t, path, `{"permissions":{"defaultMode":"acceptEdits"}}`)
 	age(t, path, time.Minute)
-	if got := c.get(); got != "acceptEdits" {
+	if got := c.Get(); got != "acceptEdits" {
 		t.Fatalf("改了以后：%q", got)
 	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.get(); got != "" {
+	if got := c.Get(); got != "" {
 		t.Fatalf("删了以后：%q", got)
 	}
 }
@@ -139,9 +141,9 @@ func TestDefaultModeCacheRereadsWhenSettingsChange(t *testing.T) {
 // Start 正在建目录且持着 hosts/.lock 时，hostedProcesses 不把它当残留删掉；锁放开以后照常删。
 func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	e := testEnv(t)
-	dir := filepath.Join(e.hosts, "k-starting")
+	dir := filepath.Join(e.Hosts, "k-starting")
 	writeFile(t, filepath.Join(dir, "out.jsonl"), "")
-	lock, err := os.OpenFile(filepath.Join(e.hosts, ".lock"), os.O_CREATE|os.O_WRONLY, 0o666)
+	lock, err := os.OpenFile(filepath.Join(e.Hosts, ".lock"), os.O_CREATE|os.O_WRONLY, 0o666)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,14 +151,14 @@ func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	hostedProcesses(e)
+	e.HostedProcesses()
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("start 还持着锁时目录被删了：%v", err)
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	hostedProcesses(e)
+	e.HostedProcesses()
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("锁放开以后无 host.sock 的目录还在：%v", err)
 	}

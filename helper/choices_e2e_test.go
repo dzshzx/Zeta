@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // hostedArgs 是对话 view 背后托管的那个 Claude Code（这里是假 Claude）进程的命令行参数：按 conv.state 的 host_key
@@ -17,11 +18,11 @@ func hostedArgs(t *testing.T, e *env, view *convView) []string {
 	if key == "" {
 		t.Fatalf("状态里没有 host_key：%v", view.state)
 	}
-	meta, err := host.ReadMeta(filepath.Join(e.hosts, key))
+	meta, err := host.ReadMeta(filepath.Join(e.Hosts, key))
 	if err != nil || meta.PID <= 0 {
 		t.Fatalf("托管目录 %s 里没有有效进程号: %+v err=%v", key, meta, err)
 	}
-	argv, ok := procArgv(meta.PID)
+	argv, ok := fsutil.ProcArgv(meta.PID)
 	if !ok {
 		t.Fatalf("读不到托管进程 %d 的命令行", meta.PID)
 	}
@@ -43,12 +44,12 @@ func wantModel(t *testing.T, args []string, model string) {
 // 所以它总在客户端接着发的 conv.send 之前生效，第一条消息起的进程带着选的模型。
 func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	c.send(`{"id":2,"method":"conv.model","conv":"a","value":"sonnet"}`)
 	c.send(`{"id":3,"method":"conv.send","conv":"a","text":"你好"}`)
@@ -60,14 +61,14 @@ func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 // 按 key 重开答 conversation_gone，再按打开时的参数带上 choices 新开，第一条消息起的进程带着选的模型。
 func TestModelChoiceSurvivesHandover(t *testing.T) {
 	e0, p := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"好"}]}`)
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	before := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	before.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	a.send(`{"id":2,"method":"conv.model","conv":"a","value":"sonnet"}`)
 	before.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
@@ -77,14 +78,14 @@ func TestModelChoiceSurvivesHandover(t *testing.T) {
 	useBuild(t, "9")
 	b := startServe(t, e, testIdle)
 	view := &convView{}
-	if r := b.call("conv.open", `"conv":"a","key":`+quote(key)+`,"cwd":`+quote(e.home)); r["code"] != "conversation_gone" {
+	if r := b.call("conv.open", `"conv":"a","key":`+quote(key)+`,"cwd":`+quote(e.Home)); r["code"] != "conversation_gone" {
 		t.Fatalf("按旧 key 重开：%v", r)
 	}
 	a.exited()
 	if pid := corePid(p); pid == old || pid == 0 {
 		t.Fatalf("核心没换：旧 %d，现在 %d", old, pid)
 	}
-	b.send(`{"id":2,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `,"choices":{"model":"sonnet"}}`)
+	b.send(`{"id":2,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `,"choices":{"model":"sonnet"}}`)
 	view.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
 	if view.state["model"] != "sonnet" {
 		t.Fatalf("新开的对话的模型：%v", view.state["model"])

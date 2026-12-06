@@ -43,7 +43,7 @@ func decodedSize(t *testing.T, data string) (w, h int, format string) {
 // sessions.image 带 max_edge 时给按比例缩小的图：不透明的编成 JPEG，有透明的编成 PNG；不用缩的、没带 max_edge 的给原图。
 func TestSessionsImageMaxEdge(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-w/" + sessionA + ".jsonl"
+	path := e.Root + "/-w/" + sessionA + ".jsonl"
 	opaque := base64.StdEncoding.EncodeToString(noisyPNG(t, 400, 200, 255))
 	clear := base64.StdEncoding.EncodeToString(noisyPNG(t, 120, 300, 128))
 	writeLines(t, path,
@@ -66,27 +66,5 @@ func TestSessionsImageMaxEdge(t *testing.T) {
 	img = get("0.1", `,"max_edge":60`)
 	if w, h, format := decodedSize(t, img["data"].(string)); img["media_type"] != "image/png" || format != "png" || w != 24 || h != 60 {
 		t.Fatalf("有透明的图缩成 %d×%d %s（%v），应为 24×60 的 PNG", w, h, format, img["media_type"])
-	}
-}
-
-// 标准库解不了的、缩完反而更大的给 nil：调用方原样用原图。
-func TestShrinkImageKeepsOriginal(t *testing.T) {
-	webp := append([]byte("RIFF\x00\x00\x00\x00WEBPVP8 "), make([]byte, 64)...)
-	if out, _ := shrinkImage(webp, 10); out != nil {
-		t.Fatal("WebP 不该缩")
-	}
-	// 两色调色板的细条纹 PNG 压得很小，编成 JPEG 反而更大
-	stripes := image.NewPaletted(image.Rect(0, 0, 1000, 1000), color.Palette{color.Black, color.White})
-	for y := range 1000 {
-		for x := 0; x < 1000; x += 2 {
-			stripes.SetColorIndex(x, y, 1)
-		}
-	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, stripes); err != nil {
-		t.Fatal(err)
-	}
-	if out, _ := shrinkImage(buf.Bytes(), 990); out != nil {
-		t.Fatalf("缩完 %d 字节，不比原图 %d 字节小，应给原图", len(out), buf.Len())
 	}
 }

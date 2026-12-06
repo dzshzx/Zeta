@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -40,7 +41,7 @@ func historyTexts(t *testing.T, e *env, req conv.HistoryRequest) ([]string, conv
 
 func TestHistoryAppliesRewindCuts(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/11111111-1111-1111-1111-111111111111.jsonl"
+	file := e.Root + "/-p/11111111-1111-1111-1111-111111111111.jsonl"
 	cases := []struct {
 		name  string
 		lines []string
@@ -88,12 +89,12 @@ func longSession(t *testing.T, file string, turns int) int {
 
 func TestHistoryPagesBackToTheStart(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
+	file := e.Root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
 	total := longSession(t, file, 900)
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	var pages [][]conv.HistoryEvent
 	pages = append(pages, res.Events)
-	if len(res.Events) > maxEvents+maxEvents/2 || res.Skipped == 0 {
+	if len(res.Events) > sessions.MaxEvents+sessions.MaxEvents/2 || res.Skipped == 0 {
 		t.Fatalf("first page has %d events, skipped %d", len(res.Events), res.Skipped)
 	}
 	for res.Skipped > 0 {
@@ -136,7 +137,7 @@ func hasToolResultBlock(m *transcript.Message) bool {
 
 func TestHistoryRejectsStalePositions(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
+	file := e.Root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	writeLines(t, file, userLine("u1", "a"), answerLine("a1", "A"), userLine("u2", "b"))
 	for _, req := range []conv.HistoryRequest{
 		{File: file, Paging: true, End: 2, Anchor: "u1"},
@@ -168,15 +169,15 @@ func TestPageStartPrefersNearestTurnThenSafeCut(t *testing.T) {
 		events = append(events, call(fmt.Sprint(i)), result(fmt.Sprint(i)))
 	}
 	events[30] = user // 第 30 条是一轮的开头
-	b := pageStarts(events)
-	if got := pageStart(b, 80, 50); got != 30 {
+	b := sessions.PageStarts(events)
+	if got := sessions.PageStart(b, 80, 50); got != 30 {
 		t.Errorf("nearest turn start: %d", got)
 	}
 	events[30] = call("30") // 没有一轮的开头：取最近的不拆开调用和结果的地方
-	if got := pageStart(pageStarts(events), 80, 50); got != 30 {
+	if got := sessions.PageStart(sessions.PageStarts(events), 80, 50); got != 30 {
 		t.Errorf("nearest safe cut: %d", got)
 	}
-	if got := pageStart(b, 60, 50); got != 0 {
+	if got := sessions.PageStart(b, 60, 50); got != 0 {
 		t.Errorf("less than half a page left: %d", got)
 	}
 	// 一个调用的结果隔得很远：中间都不能切，只好从目标位置切
@@ -185,14 +186,14 @@ func TestPageStartPrefersNearestTurnThenSafeCut(t *testing.T) {
 		far = append(far, conv.HistoryEvent{Type: "assistant", Message: &transcript.Message{}})
 	}
 	far = append(far, result("far"))
-	if got := pageStart(pageStarts(far), 91, 40); got != 51 {
+	if got := sessions.PageStart(sessions.PageStarts(far), 91, 40); got != 51 {
 		t.Errorf("no good cut: %d", got)
 	}
 }
 
 func TestHistoryHeaderModelAndCompactDedup(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
+	file := e.Root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
 	writeLines(t, file,
 		userLine("u1", "a"),
 		`{"type":"assistant","message":{"id":"m","model":"claude-real","content":[{"type":"text","text":"x","signature":"s"}],"usage":{"input_tokens":1e6,"other":1}},"uuid":"a1","effort":"high"}`,
@@ -220,7 +221,7 @@ func TestHistoryHeaderModelAndCompactDedup(t *testing.T) {
 // ! 命令的两行原样交给 Zeta（它画成命令步骤），不当成用户说的话
 func TestHistoryKeepsShellLinesRaw(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/55555555-5555-4555-8555-555555555555.jsonl"
+	file := e.Root + "/-p/55555555-5555-4555-8555-555555555555.jsonl"
 	writeLines(t, file,
 		`{"type":"user","message":{"role":"user","content":"<bash-input>pwd</bash-input>"},"uuid":"b1"}`,
 		`{"type":"user","message":{"role":"user","content":"<bash-stdout>/w</bash-stdout><bash-stderr></bash-stderr>"},"uuid":"b2"}`,
@@ -238,7 +239,7 @@ func TestHistoryKeepsShellLinesRaw(t *testing.T) {
 
 func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
+	file := e.Root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
 	slashModel := func(uuid, name, rest string) string {
 		return fmt.Sprintf(`{"type":"user","message":{"content":"<local-command-stdout>Set model to `+"`%s`"+`%s</local-command-stdout>"},"uuid":%q}`, name, rest, uuid)
 	}
@@ -279,7 +280,7 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 // 终端里 hook 的附加上下文显示在第一条用户消息之后，记录里它写在那条消息前面
 func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
+	file := e.Root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
 	writeLines(t, file,
 		`{"type":"attachment","attachment":{"type":"hook_success","hookEvent":"SessionStart","stdout":"{}"},"uuid":"h0"}`,
 		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第一段","第二段"]},"uuid":"h1"}`,
@@ -338,7 +339,7 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	e := testEnv(t)
 	session := "44444444-4444-4444-4444-444444444444"
-	file := e.root + "/-p/" + session + ".jsonl"
+	file := e.Root + "/-p/" + session + ".jsonl"
 	user := func(uuid, prompt, text string) string {
 		return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"uuid":%q,"promptId":%q}`, text, uuid, prompt)
 	}
@@ -357,7 +358,7 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 		`{"type":"user","message":{"role":"user","content":"/context"},"uuid":"u2"}`,
 		output("o2", "context usage"),
 	)
-	dir := e.root + "/-p/" + session + "/subagents/"
+	dir := e.Root + "/-p/" + session + "/subagents/"
 	writeLines(t, dir+"agent-ae97b81ce0b0e991b.jsonl",
 		`{"type":"user","isSidechain":true,"agentId":"ae97b81ce0b0e991b","promptId":"p1","message":{"role":"user","content":"review"}}`)
 	writeFile(t, dir+"agent-ae97b81ce0b0e991b.meta.json", `{"agentType":"general-purpose","requestShape":"foreground"}`)
@@ -406,7 +407,7 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 	}
 	// 查看页照补出来那一步的 id 和子代理 id 读记录：读得到这份记录
 	agent := "ae97b81ce0b0e991b"
-	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: transcript.ForkedCommandID(agent), AgentID: agent, Sessions: []string{session}}, subagentChunk)
+	subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: transcript.ForkedCommandID(agent), AgentID: agent, Sessions: []string{session}}, sessions.SubagentChunk)
 	if err != nil || subRes.Missing || subRes.Meta.AgentID != "ae97b81ce0b0e991b" {
 		t.Fatalf("读补出来那一步的子代理：%v %+v", err, subRes)
 	}
@@ -416,7 +417,7 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 // 历史事件把它带上，聊天里那一步才点得进子代理查看页。就在主对话里跑的技能没有 agentId，不带。
 func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
+	file := e.Root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	skill := func(message, id string) string {
 		return fmt.Sprintf(`{"type":"assistant","message":{"id":%q,"model":"claude-x","content":[{"type":"tool_use","id":%q,"name":"Skill","input":{"skill":"code-review"}}]},"uuid":%q}`, message, id, message)
 	}
@@ -448,7 +449,7 @@ func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
 
 func TestHistoryServerToolsUsageFieldsToolReferenceAndTurnDuration(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
+	file := e.Root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
 	writeLines(t, file,
 		`{"type":"user","uuid":"u1","message":{"content":[{"type":"document","title":"spec.pdf","source":{"media_type":"application/pdf"}},{"type":"text","text":"check"}]}}`,
 		`{"type":"assistant","uuid":"a1","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":20,"cache_read_input_tokens":30,"cache_creation_input_tokens":40,"cache_creation":{"ephemeral_5m_input_tokens":40},"speed":"fast"},"content":[`+
