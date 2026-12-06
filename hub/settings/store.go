@@ -169,6 +169,30 @@ func (s *Store) SetStrings(key string, v []string) error {
 	return s.put(key, typeSet, v)
 }
 
+// UpdateStrings 在锁内读出字符串集合项 key（没有或类型不对时给 fn 传 nil），用 fn 的结果换掉它并写盘。
+// 读改写整个过程拿着锁，几个 goroutine 同时改同一项里的不同条目时不会互相盖掉。
+func (s *Store) UpdateStrings(key string, fn func([]string) []string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var cur []string
+	if e, ok := s.items[key]; ok && e.T == typeSet {
+		_ = json.Unmarshal(e.V, &cur)
+	}
+	next := fn(cur)
+	if next == nil {
+		next = []string{}
+	}
+	data, err := marshal(next)
+	if err != nil {
+		return err
+	}
+	if old, ok := s.items[key]; ok && old.T == typeSet && bytes.Equal(old.V, data) {
+		return nil
+	}
+	s.items[key] = entry{T: typeSet, V: data}
+	return s.save()
+}
+
 // Delete 删掉一项；本来就没有时什么也不写。
 func (s *Store) Delete(key string) error {
 	s.mu.Lock()

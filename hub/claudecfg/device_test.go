@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -169,5 +171,45 @@ func TestOrchestratorModelsAndEffortResolution(t *testing.T) {
 	}
 	if got := claudecfg.ResolveOrchestratorEffort(orch, "gemini-lite", "high"); got != "" {
 		t.Fatalf("no effort support should return empty: %q", got)
+	}
+}
+
+// 几台设备的几项同时在不同 goroutine 上改：都存在同一个集合里，读改写不加锁时后写的一方会盖掉前一方。
+func TestDeviceSettingsConcurrentWritesKeepEveryItem(t *testing.T) {
+	p, err := settings.Open(filepath.Join(t.TempDir(), "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const devices = 16
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range devices {
+		d := claudecfg.DeviceSettings(p, fmt.Sprintf("h%d", i))
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			if err := d.SetAutoCompact(false); err != nil {
+				t.Error(err)
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			if err := d.SetAutoTitle(false); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	for i := range devices {
+		d := claudecfg.DeviceSettings(p, fmt.Sprintf("h%d", i))
+		if !d.HasAutoCompact() || d.AutoCompact() {
+			t.Errorf("h%d 的自动压缩丢了", i)
+		}
+		if d.AutoTitle() {
+			t.Errorf("h%d 的自动标题丢了", i)
+		}
 	}
 }
