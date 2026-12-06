@@ -8,20 +8,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
-import com.dzshzx.zeta.ui.components.miuix.GlassSearchField
+import com.dzshzx.zeta.ui.components.miuix.GlassSearchInputField
 import com.dzshzx.zeta.ui.pane.SessionPane
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
@@ -29,7 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 侧栏搜索态按返回键的顺序与边界：展开且无上层页面时先清搜索再关侧栏；侧栏收起或上层有页时不偷吃返回键。 */
-class SessionPaneSearchBackTest : ShotTest() {
+class SessionPaneSearchBackTest : ShotTest(motionScale = 1f) {
     private val sessions =
         listOf(
             SessionSummary(
@@ -137,29 +137,29 @@ class SessionPaneSearchBackTest : ShotTest() {
         assertEquals(2, outerBack)
     }
 
-    @Test
-    fun expandingSearchHidesTrailingActionsAndWidensField() {
+    private val sessionsWithArchived =
+        sessions +
+            SessionSummary(
+                id = "s2",
+                file = "/home/u/.claude/projects/-w/s2.jsonl",
+                cwd = "/w",
+                title = "已归档会话",
+                preview = "",
+                updated = 1_699_000_000_000L,
+                backend = "local",
+                today = false,
+                archived = true,
+            )
+
+    private fun setSessionPaneContent(items: List<SessionSummary>) {
         val hub = Fixtures.readyHub(app)
-        val withArchived =
-            sessions +
-                SessionSummary(
-                    id = "s2",
-                    file = "/home/u/.claude/projects/-w/s2.jsonl",
-                    cwd = "/w",
-                    title = "已归档会话",
-                    preview = "",
-                    updated = 1_699_000_000_000L,
-                    backend = "local",
-                    today = false,
-                    archived = true,
-                )
         compose.mainClock.autoAdvance = true
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) {
                 CompositionLocalProvider(LocalHub provides hub) {
                     SessionPane(
                         width = 320.dp,
-                        sessions = withArchived,
+                        sessions = items,
                         currentSessionId = null,
                         revealed = true,
                         backHandlerEnabled = true,
@@ -175,6 +175,11 @@ class SessionPaneSearchBackTest : ShotTest() {
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test
+    fun expandingSearchHidesTrailingActionsAndWidensField() {
+        setSessionPaneContent(sessionsWithArchived)
 
         val settingsDesc = Strings.sidebarSettings()
         val cancelDesc = Strings.commonCancel()
@@ -204,42 +209,7 @@ class SessionPaneSearchBackTest : ShotTest() {
 
     @Test
     fun collapsingSearchTransitionsSmoothlyWithoutOverShrinkOrHeightJump() {
-        val hub = Fixtures.readyHub(app)
-        val withArchived =
-            sessions +
-                SessionSummary(
-                    id = "s2",
-                    file = "/home/u/.claude/projects/-w/s2.jsonl",
-                    cwd = "/w",
-                    title = "已归档会话",
-                    preview = "",
-                    updated = 1_699_000_000_000L,
-                    backend = "local",
-                    today = false,
-                    archived = true,
-                )
-        compose.mainClock.autoAdvance = true
-        compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) {
-                CompositionLocalProvider(LocalHub provides hub) {
-                    SessionPane(
-                        width = 320.dp,
-                        sessions = withArchived,
-                        currentSessionId = null,
-                        revealed = true,
-                        backHandlerEnabled = true,
-                        statusOf = { null },
-                        onNewChat = {},
-                        onOpen = {},
-                        onDelete = {},
-                        onRename = { _, _ -> },
-                        onArchive = { _, _ -> },
-                        onOpenSettings = {},
-                    )
-                }
-            }
-        }
-        compose.waitForIdle()
+        setSessionPaneContent(sessionsWithArchived)
 
         val collapsedBounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
         compose.onNode(hasSetTextAction()).performTextInput("排查")
@@ -259,6 +229,7 @@ class SessionPaneSearchBackTest : ShotTest() {
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription(Strings.commonCancel()).performClick()
         var prevWidth = expandedBounds.width
+        var sawIntermediateWidth = false
         repeat(20) { step ->
             compose.mainClock.advanceTimeBy(16L)
             val bounds = compose.onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
@@ -274,8 +245,15 @@ class SessionPaneSearchBackTest : ShotTest() {
                 "第 $step 帧搜索框高度跳变：${bounds.height} vs 基准 ${collapsedBounds.height}",
                 abs(bounds.height - collapsedBounds.height) <= 1f,
             )
+            if (
+                bounds.width > collapsedBounds.width + 1f &&
+                    bounds.width < expandedBounds.width - 1f
+            ) {
+                sawIntermediateWidth = true
+            }
             prevWidth = bounds.width
         }
+        assertTrue("收起动画应实际经过中间宽度帧而非直接跳到终态", sawIntermediateWidth)
 
         compose.mainClock.autoAdvance = true
         compose.waitForIdle()
@@ -285,6 +263,7 @@ class SessionPaneSearchBackTest : ShotTest() {
 
     @Test
     fun searchPlaceholderStaysSingleLineWithLongLabelAndLargeFont() {
+        val labels = listOf("Search", "Search conversations", "搜索", "搜索对话记录与历史内容")
         compose.mainClock.autoAdvance = true
         compose.setContent {
             val baseDensity = LocalDensity.current
@@ -293,46 +272,16 @@ class SessionPaneSearchBackTest : ShotTest() {
             ) {
                 ZetaTheme(darkTheme = false, windowBackdrop = false) {
                     Column(Modifier.width(150.dp)) {
-                        GlassSearchField(
-                            query = "",
-                            onQueryChange = {},
-                            expanded = false,
-                            onExpandedChange = {},
-                            label = "Search",
-                            glass = false,
-                            insideMargin = DpSize.Zero,
-                            showOutsideCancel = false,
-                        )
-                        GlassSearchField(
-                            query = "",
-                            onQueryChange = {},
-                            expanded = false,
-                            onExpandedChange = {},
-                            label = "Search conversations",
-                            glass = false,
-                            insideMargin = DpSize.Zero,
-                            showOutsideCancel = false,
-                        )
-                        GlassSearchField(
-                            query = "",
-                            onQueryChange = {},
-                            expanded = false,
-                            onExpandedChange = {},
-                            label = "搜索",
-                            glass = false,
-                            insideMargin = DpSize.Zero,
-                            showOutsideCancel = false,
-                        )
-                        GlassSearchField(
-                            query = "",
-                            onQueryChange = {},
-                            expanded = false,
-                            onExpandedChange = {},
-                            label = "搜索对话记录与历史内容",
-                            glass = false,
-                            insideMargin = DpSize.Zero,
-                            showOutsideCancel = false,
-                        )
+                        labels.forEach { label ->
+                            GlassSearchInputField(
+                                query = "",
+                                onQueryChange = {},
+                                expanded = false,
+                                onExpandedChange = {},
+                                label = label,
+                                glass = false,
+                            )
+                        }
                     }
                 }
             }
@@ -353,5 +302,13 @@ class SessionPaneSearchBackTest : ShotTest() {
             "长中文占位文字高度(${longZh.height})应与单行基准(${shortZh.height})一致，不能折行撑高",
             abs(longZh.height - shortZh.height) <= 1f,
         )
+
+        // 无障碍提示同步在输入框节点上，独立的占位文字节点对读屏隐藏
+        val placeholderNode = compose.onNodeWithText("Search conversations").fetchSemanticsNode()
+        assertTrue(
+            "独立占位节点应对读屏隐藏",
+            SemanticsProperties.HideFromAccessibility in placeholderNode.config,
+        )
+        compose.onNodeWithContentDescription("Search conversations").assertExists()
     }
 }

@@ -342,6 +342,19 @@ val BottomBarBandHeight: Dp = TopAppBarDefaults.CollapsedHeight + TopBarBlurOver
 /** 玻璃操作胶囊组的标准高度，与顶栏玻璃圆钮等高。 */
 val GlassPillGroupHeight: Dp = GlassTopAppBarDefaults.ButtonSize
 
+/** 玻璃操作胶囊内相邻图标按钮的间距。 */
+val GlassPillActionGap: Dp = 4.dp
+
+/** 玻璃操作胶囊两端到 Large 图标按钮外框的留白（使单钮胶囊呈正圆）。 */
+val GlassPillEndInset: Dp = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
+
+/** 透明液态玻璃操作胶囊外壳修饰符：统一高度、玻璃表面与禁用穿透触摸拦截。 */
+@Composable
+fun Modifier.glassActionPillSurface(backdrop: Backdrop? = currentGlassBackdrop()): Modifier =
+    this.height(GlassPillGroupHeight).clearGlassCapsule(backdrop).pointerInput(Unit) {
+        detectTapGestures {}
+    }
+
 /**
  * 透明液态玻璃操作胶囊容器：把一组操作按钮装进与 [ClearGlassButton] 同材质、同高光边、同高度的透明玻璃胶囊里。 默认经 [currentGlassBackdrop]
  * 优先取边栏合成背景 [LocalEdgeBarBackdrop]，脱离边栏时回退 [LocalPageBackdrop]。
@@ -353,16 +366,13 @@ fun GlassActionPillGroup(
     outSidePadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable RowScope.() -> Unit,
 ) {
-    val endInset = (GlassPillGroupHeight - IconButtonSize.Large.box) / 2
     Row(
         modifier =
             modifier
                 .padding(outSidePadding)
-                .height(GlassPillGroupHeight)
-                .clearGlassCapsule(backdrop)
-                .pointerInput(Unit) { detectTapGestures {} }
-                .padding(horizontal = endInset),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .glassActionPillSurface(backdrop)
+                .padding(horizontal = GlassPillEndInset),
+        horizontalArrangement = Arrangement.spacedBy(GlassPillActionGap),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
     )
