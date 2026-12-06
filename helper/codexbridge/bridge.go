@@ -70,7 +70,7 @@ type bridge struct {
 	totalUsage    *tokenBreakdown
 	deniedTools   []string
 
-	ids         bridgekit.IDSource // 消息编号与合成的计划步骤编号（见 bridgekit.IDSource）
+	ids         bridgekit.IDSource // 本桥接进程发给核心的全部编号（见 bridgekit.IDSource）
 	prompts     bridgekit.PromptRegistry[pendingPrompt]
 	activeTasks map[string]*bgTask
 
@@ -134,7 +134,7 @@ func (b *bridge) start() error {
 
 	var mcpSock string
 	if b.opts.PhoneMCP && b.opts.HelperBin != "" {
-		relay, err := bridgekit.StartMCPRelay("codex-mcp-", b.EmitFromExternal)
+		relay, err := bridgekit.StartMCPRelay("codex-mcp-", &b.ids, b.EmitFromExternal)
 		if err != nil {
 			b.shutdown()
 			return fmt.Errorf("start mcp relay: %w", err)

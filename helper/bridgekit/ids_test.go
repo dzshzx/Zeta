@@ -47,11 +47,3 @@ func TestIDSourceConcurrentUnique(t *testing.T) {
 		seen[tail] = true
 	}
 }
-
-// 两个注册表（两个桥接进程）的第一个请求号不同：客户端按请求号记作答草稿与提醒状态。
-func TestPromptRegistryIDsDistinctAcrossRegistries(t *testing.T) {
-	var r1, r2 PromptRegistry[struct{}]
-	if a, b := r1.NextID("agy-elicit-"), r2.NextID("agy-elicit-"); a == b {
-		t.Fatalf("both registries issued %q", a)
-	}
-}

@@ -85,14 +85,15 @@ type MCPRelay struct {
 	ln               net.Listener
 	emit             func(any)
 
-	ids     IDSource
+	ids     *IDSource
 	mu      sync.Mutex
 	waiting map[string]chan json.RawMessage
 	denied  map[string]bool
 }
 
-// StartMCPRelay 创建临时 Unix 套接字并启动监听循环。reqPrefix 用于生成 control_request 的 request_id 前缀。
-func StartMCPRelay(reqPrefix string, emit func(any)) (*MCPRelay, error) {
+// StartMCPRelay 创建临时 Unix 套接字并启动监听循环。control_request 的 request_id 由 ids 以 reqPrefix 开头生成，
+// ids 是桥接实例共用的那一份。
+func StartMCPRelay(reqPrefix string, ids *IDSource, emit func(any)) (*MCPRelay, error) {
 	if reqPrefix == "" {
 		reqPrefix = "mcp-"
 	}
@@ -110,6 +111,7 @@ func StartMCPRelay(reqPrefix string, emit func(any)) (*MCPRelay, error) {
 	r := &MCPRelay{
 		sockPath:         sock,
 		reqPrefix:        reqPrefix,
+		ids:              ids,
 		handshakeTimeout: defaultMCPHandshakeTimeout,
 		ln:               ln,
 		emit:             emit,

@@ -86,7 +86,7 @@ func (b *bridge) handleServerRequest(rpcID json.RawMessage, method string, param
 }
 
 func (b *bridge) registerPermissionPrompt(rpcID json.RawMessage, kind, toolName, itemID, reason string, input map[string]any, suggestAllow bool, perms json.RawMessage) {
-	reqID := b.prompts.NextID("codex-perm-")
+	reqID := b.ids.Next("codex-perm-")
 	reqBody := map[string]any{
 		"subtype":     "can_use_tool",
 		"tool_name":   toolName,
@@ -162,7 +162,7 @@ func (b *bridge) onRequestUserInput(rpcID json.RawMessage, rawParams json.RawMes
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	reqID := b.prompts.NextID("codex-ask-")
+	reqID := b.ids.Next("codex-ask-")
 	qs := make([]map[string]any, 0, len(p.Questions))
 	for _, q := range p.Questions {
 		opts := make([]map[string]any, 0, len(q.Options))
@@ -196,7 +196,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.rpc.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	reqID := b.prompts.NextID("codex-elicit-")
+	reqID := b.ids.Next("codex-elicit-")
 	reqBody := map[string]any{
 		"subtype":         "elicitation",
 		"mcp_server_name": cmp.Or(strings.TrimSpace(p.ServerName), "Codex"),

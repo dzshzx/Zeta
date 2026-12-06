@@ -63,7 +63,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	allowAll := b.allowAll || b.allowAllLocked
 	inCache := lazyPermInput{raw: input}
 	denied := matchesParsedPermRules(toolName, &inCache, b.deniedTools)
-	reqID := b.prompts.NextID("agy-perm-")
+	reqID := b.ids.Next("agy-perm-")
 
 	if denied {
 		if rejID := pickPermOption(p.Options, "reject_once", "reject_always"); rejID != "" {
@@ -126,7 +126,7 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.acp.ReplyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	reqID := b.prompts.NextID("agy-elicit-")
+	reqID := b.ids.Next("agy-elicit-")
 
 	if askInput, mapped := parseAgyQuestionElicitation(p); mapped != nil {
 		reqBody := map[string]any{

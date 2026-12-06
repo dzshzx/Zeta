@@ -95,9 +95,10 @@ func TestPromptRegistrySnapshotTakeAndWhere(t *testing.T) {
 		t.Fatalf("empty snapshot must be non-nil empty slice, got %#v", snap)
 	}
 
-	id1 := reg.NextID("p-")
-	id2 := reg.NextID("p-")
-	id3 := reg.NextID("p-")
+	var ids IDSource
+	id1 := ids.Next("p-")
+	id2 := ids.Next("p-")
+	id3 := ids.Next("p-")
 	reg.Register(id1, map[string]any{"subtype": "can_use_tool", "tool_name": "a"}, item{}, emitRaw)
 	reg.Register(id2, map[string]any{"subtype": "can_use_tool", "tool_name": "b"}, item{agentID: "sub-1"}, emitRaw)
 	reg.Register(id3, map[string]any{"subtype": "can_use_tool", "tool_name": "c"}, item{}, emitRaw)

@@ -17,7 +17,7 @@ func TestMCPSockDiscoverAndRelay(t *testing.T) {
 	var got []map[string]any
 	var mu sync.Mutex
 	var err error
-	relay, err = StartMCPRelay("test-mcp-", func(v any) {
+	relay, err = StartMCPRelay("test-mcp-", new(IDSource), func(v any) {
 		b, _ := json.Marshal(v)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
@@ -84,7 +84,7 @@ func TestMCPRelayDeniedToolsFilteringAndBlocking(t *testing.T) {
 	var emitted []string
 	var mu sync.Mutex
 	var err error
-	relay, err = StartMCPRelay("deny-mcp-", func(v any) {
+	relay, err = StartMCPRelay("deny-mcp-", new(IDSource), func(v any) {
 		b, _ := json.Marshal(v)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
@@ -158,7 +158,7 @@ func TestMCPRelayHandshakeTimeout(t *testing.T) {
 	var relay *MCPRelay
 	var err error
 	callReqID := make(chan string, 1)
-	relay, err = StartMCPRelay("to-mcp-", func(v any) {
+	relay, err = StartMCPRelay("to-mcp-", new(IDSource), func(v any) {
 		b, _ := json.Marshal(v)
 		var m map[string]any
 		_ = json.Unmarshal(b, &m)
