@@ -623,6 +623,13 @@ private fun stripDetail(task: BackgroundTask): String {
     return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
 }
 
+/** 侧栏「后台运行」入口当前是否可见。 */
+internal fun hasBackgroundTasksEntry(hub: ConversationHub): Boolean {
+    if (hub.parkedConversations.isNotEmpty()) return true
+    val live = hub.liveConversations
+    return live.any { c -> c.tasks.list.isNotEmpty() || c.swarm?.hasBoard == true }
+}
+
 /** 侧栏里的“后台运行”入口：有后台对话或后台任务时出现，点进去看全部对话的。 [count] 是在跑的后台对话和后台任务的个数，为 0 时显示有几个结束了的任务。 */
 @Composable
 fun BackgroundTasksEntry(

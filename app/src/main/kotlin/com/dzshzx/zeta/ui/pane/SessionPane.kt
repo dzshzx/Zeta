@@ -49,6 +49,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -96,6 +97,7 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
@@ -105,11 +107,13 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.statusColor
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
+import com.dzshzx.zeta.ui.tasks.hasBackgroundTasksEntry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -202,6 +206,14 @@ fun SessionPane(
         farRevealed = removeFarSessions(farRevealed, removed)
     }
     LaunchedEffect(hub.backend, hub.allHosts) { farRevealed = emptyList() }
+    // 搜索统一交由 zeta-hub 的 search / search.clear 检索
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by remember { mutableStateOf(false) }
+    val needle = query.trim()
+    val searching = needle.isNotEmpty()
+    val paneSearch = rememberPaneSearch(hub, needle)
+    val results = paneSearch.results
+
     val toggleReorder: () -> Unit = {
         reordering =
             togglePaneReorder(
@@ -210,6 +222,12 @@ fun SessionPane(
                 onEnter = {
                     focusManager.clearFocus()
                     farRevealed = emptyList()
+                    query
+                        .takeIf { it.isBlank() }
+                        ?.let {
+                            query = ""
+                            searchExpanded = false
+                        }
                 },
             )
     }
@@ -224,14 +242,6 @@ fun SessionPane(
                 hub.allHosts,
             )
         }
-
-    // 搜索统一交由 zeta-hub 的 search / search.clear 检索
-    var query by rememberSaveable { mutableStateOf("") }
-    var searchExpanded by remember { mutableStateOf(false) }
-    val needle = query.trim()
-    val searching = needle.isNotEmpty()
-    val paneSearch = rememberPaneSearch(hub, needle)
-    val results = paneSearch.results
 
     val actions =
         RowActions(
@@ -274,13 +284,16 @@ fun SessionPane(
         remember(all, pins, showArchived, sort) {
             SessionGroups(all, pins, showArchived, sort)
         }
-    if (groups.archived.isEmpty()) showArchived = false
+    ResetArchivedWhenEmpty(
+        showArchived = showArchived,
+        archivedEmpty = groups.archived.isEmpty(),
+        allEmpty = all.isEmpty(),
+        hostKey = Pair(hub.backend, hub.allHosts),
+        onReset = { showArchived = false },
+    )
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
-    val chosen =
-        remember(all, results, searching, selected) {
-            chosenSessions(all, results, searching, selected)
-        }
+    val chosen = remember(selectable, selected) { chosenSessions(selectable, selected) }
 
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     KeepAtTop(listState, if (searching) results else groups, enabled = !reordering)
@@ -453,6 +466,7 @@ fun SessionPane(
     )
     PaneModeEffects(
         revealed = revealed,
+        backHandlerEnabled = backHandlerEnabled,
         selecting = selecting,
         reordering = reordering,
         canKeepReorder = groups.canReorder && !searching && !selecting,
@@ -532,6 +546,24 @@ private fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean =
         if (!enabled || before == null || before === content) return@SideEffect
         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
             listState.requestScrollToItem(0)
+    }
+}
+
+/** 归档列表变空时退出归档视图；切设备瞬时列表为空期间保持不踢出，待该设备已加载过非空列表或确认无归档后再复位。 */
+@Composable
+private fun ResetArchivedWhenEmpty(
+    showArchived: Boolean,
+    archivedEmpty: Boolean,
+    allEmpty: Boolean,
+    hostKey: Any,
+    onReset: () -> Unit,
+) {
+    var seenNonEmpty by remember(hostKey) { mutableStateOf(false) }
+    LaunchedEffect(showArchived, archivedEmpty, allEmpty, hostKey) {
+        if (!allEmpty) seenNonEmpty = true
+        if (showArchived && archivedEmpty && (!allEmpty || seenNonEmpty)) {
+            onReset()
+        }
     }
 }
 
@@ -630,13 +662,14 @@ private fun LazyListScope.paneItems(
     hits: Map<String, String>,
     searchProgress: SessionSearchProgress,
     groups: SessionGroups,
+    hasBackgroundEntry: Boolean,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
     onToggleReorder: () -> Unit,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, problem, rows, onSort, onToggleReorder)
+    else groupItems(groups, hasBackgroundEntry, problem, rows, onSort, onToggleReorder)
 }
 
 /** 侧栏眼前这份列表的分组：按时间排序时分「置顶 / 今天 / 更早」，手动排序时分「置顶 / 对话」，看归档时只有「已归档」一组。 [archived] 是全部归档的会话，底部的入口看它。 */
@@ -773,10 +806,10 @@ private fun LazyListScope.sessionGroup(
                 canDrag = canDrag,
                 selected = selected,
                 modifier = itemModifier,
-            ) { isDragging, ringColor ->
+            ) { _, ringColor ->
                 SessionRowContent(
                     session = session,
-                    selected = selected || isDragging,
+                    selected = selected,
                     status = rows.statusOf(session.id),
                     draft = rowDraft(rows, session),
                     showPin = showPinMark && session.pinKey in rows.pins,
@@ -838,6 +871,7 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
 /** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；非置顶首组的标题右边是排序控件，仅置顶非空时兜底挂在置顶组。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
+    hasBackgroundEntry: Boolean,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
@@ -865,7 +899,10 @@ private fun LazyListScope.groupItems(
         }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") {
-            PageMessage(message = Strings.sidebarEmpty(), modifier = Modifier.fillParentMaxSize())
+            val emptyModifier =
+                if (hasBackgroundEntry) Modifier.fillMaxWidth().padding(top = 80.dp, bottom = 24.dp)
+                else Modifier.fillParentMaxSize()
+            PageMessage(message = Strings.sidebarEmpty(), modifier = emptyModifier)
         }
     }
     val pinned = groups.pinned
@@ -913,6 +950,7 @@ private fun LazyListScope.groupItems(
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,
+    backHandlerEnabled: Boolean,
     selecting: Boolean,
     reordering: Boolean,
     canKeepReorder: Boolean,
@@ -941,8 +979,8 @@ private fun PaneModeEffects(
         reorderState.syncGroupMembers("pinned", pinned)
         reorderState.syncGroupMembers("chats", chats)
     }
-    BackHandler(enabled = selecting && revealed, onBack = onExitSelection)
-    BackHandler(enabled = reordering && revealed, onBack = onExitReorder)
+    BackHandler(enabled = selecting && revealed && backHandlerEnabled, onBack = onExitSelection)
+    BackHandler(enabled = reordering && revealed && backHandlerEnabled, onBack = onExitReorder)
 }
 
 /** 侧栏底层列表区域：先挂 pageBlurSource 再铺 paneBaseColor，确保深色底板一并录入侧栏玻璃背景。 */
@@ -978,6 +1016,7 @@ private fun PaneListLayer(
                 userScrollEnabled = !reorderDragging,
                 contentPadding = listPadding,
             ) {
+                val hasBackgroundEntry = !selecting && !searching && hasBackgroundTasksEntry(hub)
                 if (!selecting && !searching) {
                     item(key = "pane_background_tasks") {
                         BackgroundTasksEntry(
@@ -1001,6 +1040,7 @@ private fun PaneListLayer(
                     hits = hits,
                     searchProgress = searchProgress,
                     groups = groups,
+                    hasBackgroundEntry = hasBackgroundEntry,
                     problem = hub.sessionList.problem,
                     rows = rows,
                     onSort = onSort,
@@ -1431,12 +1471,14 @@ private fun SessionRow(
 
 /** 选中会话行的主色淡底。 */
 @Composable
-private fun selectedRowBackground(): Color {
+internal fun selectedRowBackground(): Color {
     val colors = MiuixTheme.colorScheme
     return colors.primary.copy(alpha = if (colors.isDark) 0.18f else 0.10f)
 }
 
-/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式。 */
+private val RowSurfaceShape = SquircleShape(CardDefaults.CornerRadius)
+
+/** 会话行共用的外壳：统一圆角卡片表面、最小高度与内边距；常态行与调序行共用同一套几何样式，[elevation] 大于 0 时绘制与超椭圆一致的投影。 */
 @Composable
 internal fun SessionRowSurface(
     background: Color,
@@ -1444,10 +1486,23 @@ internal fun SessionRowSurface(
     elevation: Dp = 0.dp,
     content: @Composable RowScope.() -> Unit,
 ) {
+    val dark = MiuixTheme.colorScheme.isDark
+    val shadowed =
+        if (elevation > 0.dp) {
+            Modifier.shadow(
+                elevation = elevation,
+                shape = RowSurfaceShape,
+                ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
+                spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
+            )
+        } else {
+            Modifier
+        }
     Row(
         modifier =
             Modifier.fillMaxWidth()
                 .heightIn(min = 44.dp)
+                .then(shadowed)
                 .cardSurface(background)
                 .then(modifier)
                 .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
