@@ -17,11 +17,49 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat/items"
 )
 
-// Conversation 是 Client 上打开的一个对话。界面用 Take 取走推送带来的变化；别的方法把用户的操作发给核心，
+// nextConvGen 为每个新建的 *Conversation 分配全局单调递增的实例代次，供游标识别重连/重建换对象。
+var nextConvGen atomic.Uint64
+
+const (
+	// maxItemLogEntries 是有界条目变更日志最多保留的条数；消费者游标落后超出窗口时自动回退 Full: true。
+	maxItemLogEntries = 512
+	// maxTurnLogEntries 是有界轮次事件日志最多保留的条数。
+	maxTurnLogEntries = 64
+)
+
+type itemLogEntry struct {
+	seq    uint64
+	change ItemsChange
+}
+
+type turnLogEntry struct {
+	seq  uint64
+	turn Turn
+}
+
+// Revs 是对话各状态块与退后台唤醒源头的单调版本号快照，由真实写点（applyState、applyItems、applyTurn、连接通断）推进。
+type Revs struct {
+	Core        uint64
+	Commands    uint64
+	Usage       uint64
+	Tasks       uint64
+	Todos       uint64
+	Artifacts   uint64
+	Swarm       uint64
+	Prompts     uint64
+	Queued      uint64
+	Composer    uint64
+	StateUrgent uint64
+	ItemsStruct uint64
+	Connected   uint64
+}
+
+// Conversation 是 Client 上打开的一个对话。界面按游标用 ReadSince 无副作用地读取推送带来的变化；别的方法把用户的操作发给核心，
 // 结果照样经推送回来（发出的消息、改了的模式都从 conv.state、conv.items 里看到）。
 type Conversation struct {
 	client *Client
 	name   string
+	gen    uint64
 	// api 是发请求用的句柄，自动带上 name。
 	api  coreapi.Conv
 	spec Spec
@@ -42,8 +80,14 @@ type Conversation struct {
 	turnRunning bool
 	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
 	forked bool
-	// pending 是上次 Take 以后的变化。
-	pending Update
+	// 非破坏性有界条目与轮次变更日志（受 mu 保护）：ReadSince 按游标切片，绝不消费修改。
+	itemSeq     uint64
+	itemLogBase uint64
+	itemLog     []itemLogEntry
+	turnSeq     uint64
+	turnLogBase uint64
+	turnLog     []turnLogEntry
+	revs        Revs
 	// watched 是看着的东西（watch.go）和它们最近推来的样子（*Subagent、*tasks.Output、*SwarmBoard），还没推来时为 nil。
 	watched map[Target]any
 	// wake 在每次推送带来变化时关上、换一个新的，Wait 等它。
@@ -61,15 +105,24 @@ func (c *Conversation) ClaimCloseNotify() bool {
 	return c.closeNotified.CompareAndSwap(false, true)
 }
 
-// Update 是上次 Take 以后的变化，界面在主线程上照着改自己的样子。
+// Update 是 ReadSince 在同一把锁内原子读出的状态、版本号与游标增量。
 type Update struct {
 	// State 是此刻的状态（整份，每次推送都是新解的，界面拿着不会被后来的推送改掉；只读）。
 	State State
 	// Connected：连接在、核心那边这个对话开着。断线重连期间为假，界面照旧显示，但操作会失败。
 	Connected bool
-	// Items 是这期间条目的变化，按到达的先后，界面依次套上；有整份的那次时它是第一项，之前的都已丢掉。
+	// Busy 报告该对话此刻是否仍处于回答轮次中（同 Busy()）。
+	Busy bool
+	// CanSwitchHarness 报告该对话此刻是否尚未开始、仍可切换工具。
+	CanSwitchHarness bool
+	// Revs 是此刻各状态块与退后台唤醒源头的单调版本号。
+	Revs Revs
+	// ItemSeq 与 TurnSeq 是本次读取锚定到的最新条目/轮次游标，调用方下次原样传回 ReadSince。
+	ItemSeq uint64
+	TurnSeq uint64
+	// Items 是自 itemCursor 以来的条目变化（连续 Append 已在读侧合并）；超窗或 forceFull 时为单条 Full: true 完整副本。
 	Items []ItemsChange
-	// Turns 是这期间到的 conv.turn，按到达的先后。
+	// Turns 是自 turnCursor 以来到达的 conv.turn，按到达顺序（forceFull 时为空）。
 	Turns []Turn
 }
 
@@ -120,9 +173,12 @@ func newConversation(client *Client, name string, spec Spec) *Conversation {
 	}
 	h := sessionproto.NormalizeHarness(spec.Harness)
 	spec.BeforeOpen = nil
-	return &Conversation{client: client, name: name, api: client.api.Conv(name), spec: spec,
+	return &Conversation{client: client, name: name, gen: nextConvGen.Add(1), api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
 }
+
+// Gen 返回本 *Conversation 实例的全局单调代次。
+func (c *Conversation) Gen() uint64 { return c.gen }
 
 // CanSwitchHarness 报告这个对话是否尚未开始，仍可切换 CLI 工具。
 func (c *Conversation) CanSwitchHarness() bool {
@@ -134,25 +190,110 @@ func (c *Conversation) CanSwitchHarness() bool {
 // Name 是这个对话在这条连接上的名字（conv）。
 func (c *Conversation) Name() string { return c.name }
 
-// Take 取走上次取走以后的变化。Items、Turns 只有新到的；State、Connected 总是此刻的。
-func (c *Conversation) Take() Update {
+// AwayRevs 返回用于退后台唤醒判定的三个正交版本号（可在任意 goroutine 调用）。
+func (c *Conversation) AwayRevs() (stateUrgent, itemsStruct, connected uint64) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	u := c.pending
-	c.pending = Update{}
-	u.State, u.Connected = c.state, c.connected
+	return c.revs.StateUrgent, c.revs.ItemsStruct, c.revs.Connected
+}
+
+// ReadSince 在同一把 conv.mu 锁内原子读取当前状态、各块版本号，并按 (itemCursor, turnCursor) 提取条目与轮次增量。
+// 读取完全无副作用且幂等：不消费也不修改任何内部游标。
+// 当 forceFull 为真、itemCursor 落后于有界日志保留下限或大于当前 itemSeq 时，Items 自动回退为单条 Full: true 完整快照。
+func (c *Conversation) ReadSince(itemCursor, turnCursor uint64, forceFull bool) Update {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := Update{
+		State:            c.state,
+		Connected:        c.connected,
+		Busy:             c.state.Busy || c.turnRunning,
+		CanSwitchHarness: c.state.CanSwitchHarness(),
+		Revs:             c.revs,
+		ItemSeq:          c.itemSeq,
+		TurnSeq:          c.turnSeq,
+	}
+	u.Items = c.readItemsLocked(itemCursor, forceFull)
+	if !forceFull {
+		u.Turns = c.readTurnsLocked(turnCursor)
+	}
 	return u
 }
 
-// TakeAll 同 Take，只是 Items 换成此刻的整份条目：在同一把锁里取，整份和之后的 Take 之间不漏也不重。界面开始看这个对话时用。
-func (c *Conversation) TakeAll() Update {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	u := c.pending
-	c.pending = Update{}
-	u.State, u.Connected = c.state, c.connected
-	u.Items = []ItemsChange{{Full: true, Items: slices.Clone(c.items)}}
-	return u
+func (c *Conversation) readItemsLocked(itemCursor uint64, forceFull bool) []ItemsChange {
+	if forceFull || itemCursor < c.itemLogBase || itemCursor > c.itemSeq {
+		cp := slices.Clone(c.items)
+		if cp == nil {
+			cp = []items.Item{}
+		}
+		return []ItemsChange{{Full: true, Items: cp}}
+	}
+	if itemCursor == c.itemSeq {
+		return nil
+	}
+	if itemCursor == 0 && len(c.itemLog) > 1 {
+		cp := slices.Clone(c.items)
+		if cp == nil {
+			cp = []items.Item{}
+		}
+		return []ItemsChange{{Full: true, Items: cp}}
+	}
+	var out []ItemsChange
+	for _, e := range c.itemLog {
+		if e.seq <= itemCursor {
+			continue
+		}
+		ch := e.change
+		if ch.Append != nil && len(out) > 0 {
+			last := &out[len(out)-1]
+			if !last.Full && last.Append != nil && last.At == ch.At &&
+				last.Append.ID == ch.Append.ID && last.Append.StepID == ch.Append.StepID {
+				merged := *last.Append
+				merged.Text += ch.Append.Text
+				last.Append = &merged
+				continue
+			}
+		}
+		out = append(out, ch)
+	}
+	return out
+}
+
+func (c *Conversation) readTurnsLocked(turnCursor uint64) []Turn {
+	if turnCursor >= c.turnSeq {
+		return nil
+	}
+	var out []Turn
+	for _, e := range c.turnLog {
+		if e.seq > turnCursor {
+			out = append(out, e.turn)
+		}
+	}
+	return out
+}
+
+func (c *Conversation) appendTurnLocked(t Turn) {
+	c.turnSeq++
+	c.turnLog = append(c.turnLog, turnLogEntry{seq: c.turnSeq, turn: t})
+	if len(c.turnLog) > maxTurnLogEntries {
+		drop := len(c.turnLog) - maxTurnLogEntries
+		c.turnLogBase = c.turnLog[drop-1].seq
+		c.turnLog = slices.Clone(c.turnLog[drop:])
+	}
+}
+
+func (c *Conversation) appendItemLogLocked(msg ItemsChange) {
+	c.itemSeq++
+	if msg.Full {
+		c.itemLog = []itemLogEntry{{seq: c.itemSeq, change: msg}}
+		c.itemLogBase = c.itemSeq - 1
+		return
+	}
+	c.itemLog = append(c.itemLog, itemLogEntry{seq: c.itemSeq, change: msg})
+	if len(c.itemLog) > maxItemLogEntries {
+		drop := len(c.itemLog) - maxItemLogEntries
+		c.itemLogBase = c.itemLog[drop-1].seq
+		c.itemLog = slices.Clone(c.itemLog[drop:])
+	}
 }
 
 // Items 是此刻的整份条目（副本）。界面和推送对不上时用它整份重来。
@@ -253,9 +394,15 @@ func (c *Conversation) open(ctx context.Context) error {
 func (c *Conversation) markOpened(drops int, optSeq uint64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	prevConn := c.connected
 	c.opened = true
 	c.stale = c.drops != drops
 	c.connected = !c.stale
+	if c.connected != prevConn {
+		c.revs.Connected++
+		c.revs.Core++
+		c.revs.Composer++
+	}
 	if c.connected {
 		c.needCloseBeforeReopen = false
 		if c.sentOptSeq < optSeq {
@@ -275,12 +422,24 @@ func (c *Conversation) hasPendingOptions() bool {
 func (c *Conversation) disconnected() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	prevConn := c.connected
+	prevBusy := c.state.Busy || c.turnRunning
 	c.connected = false
 	c.turnRunning = false
 	c.sentOptSeq = 0
 	c.drops++
 	c.stale = c.stale || c.opened
 	c.needCloseBeforeReopen = false
+	if prevConn {
+		c.revs.Connected++
+		c.revs.Core++
+		c.revs.Composer++
+	}
+	if prevBusy && !c.state.Busy {
+		c.revs.Core++
+		c.revs.StateUrgent++
+		c.revs.Composer++
+	}
 }
 
 // needsReopen：打开成它的那条连接断了，还没在新连接上重新打开。
@@ -322,15 +481,22 @@ func (c *Conversation) applyTurn(line []byte) bool {
 	switch t.Phase {
 	case TurnStarted:
 		c.mu.Lock()
+		prevBusy := c.state.Busy || c.turnRunning
 		c.turnRunning = true
-		c.pending.Turns = append(c.pending.Turns, t)
+		c.appendTurnLocked(t)
+		if !prevBusy {
+			c.revs.Core++
+			c.revs.StateUrgent++
+			c.revs.Composer++
+		}
 		c.mu.Unlock()
 		return true
 	case TurnFinished:
 		c.mu.Lock()
 		c.turnRunning = true
 		answer := lastAnswerText(c.items)
-		c.pending.Turns = append(c.pending.Turns, t)
+		c.appendTurnLocked(t)
+		c.revs.StateUrgent++
 		c.mu.Unlock()
 		var once sync.Once
 		clearBusy := func() {
@@ -338,6 +504,9 @@ func (c *Conversation) applyTurn(line []byte) bool {
 				c.mu.Lock()
 				c.turnRunning = false
 				c.state.Busy = false
+				c.revs.Core++
+				c.revs.StateUrgent++
+				c.revs.Composer++
 				c.mu.Unlock()
 				c.changed()
 				c.client.notify()
@@ -351,7 +520,7 @@ func (c *Conversation) applyTurn(line []byte) bool {
 		return true
 	default:
 		c.mu.Lock()
-		c.pending.Turns = append(c.pending.Turns, t)
+		c.appendTurnLocked(t)
 		c.mu.Unlock()
 		return true
 	}
@@ -366,7 +535,7 @@ func (c *Conversation) applyState(line []byte) bool {
 	}
 	c.mu.Lock()
 	prev := c.state
-	state, err := applyState(c.state, line, msg.Full)
+	state, present, err := applyState(c.state, line, msg.Full)
 	if err != nil {
 		c.mu.Unlock()
 		log.Printf("chat: %s 的 conv.state 解不开：%v", c.name, err)
@@ -376,11 +545,88 @@ func (c *Conversation) applyState(line []byte) bool {
 	if msg.Full {
 		c.turnRunning = state.Busy
 	}
+	bumpStateRevs(&c.revs, prev, state, present, msg.Full)
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnState; fn != nil {
 		fn(c, prev, state)
 	}
 	return true
+}
+
+func swarmWorkingCount(s State) int {
+	if s.Swarm == nil {
+		return 0
+	}
+	return s.Swarm.WorkingCount
+}
+
+func bumpStateRevs(r *Revs, prev, next State, present map[string]json.RawMessage, full bool) {
+	if full {
+		r.Core++
+		r.Commands++
+		r.Usage++
+		r.Tasks++
+		r.Todos++
+		r.Artifacts++
+		r.Swarm++
+		r.Prompts++
+		r.Queued++
+		r.Composer++
+		r.StateUrgent++
+		return
+	}
+	var coreDirty, composerDirty, promptsTouched bool
+	for key := range present {
+		switch key {
+		case "type", "conv", "full", "last_activity":
+			continue
+		case "commands":
+			r.Commands++
+		case "usage":
+			r.Usage++
+			composerDirty = true
+		case "tasks":
+			r.Tasks++
+		case "todos":
+			r.Todos++
+		case "artifacts":
+			r.Artifacts++
+		case "swarm":
+			r.Swarm++
+		case "prompts":
+			r.Prompts++
+			promptsTouched = true
+		case "queued":
+			r.Queued++
+			composerDirty = true
+		case "models", "effort", "agent", "extra_dirs", "sandbox", "allow_all", "steering":
+			composerDirty = true
+		case "process", "model", "reported_model", "mode", "harness", "session", "busy", "loading_history", "earlier":
+			coreDirty = true
+			composerDirty = true
+		default:
+			if _, known := stateFields[key]; known {
+				coreDirty = true
+			}
+		}
+	}
+	if coreDirty {
+		r.Core++
+	}
+	if composerDirty {
+		r.Composer++
+	}
+	urgent := prev.Busy != next.Busy ||
+		prev.Blocked != next.Blocked ||
+		prev.Rewinding != next.Rewinding ||
+		prev.Status != next.Status ||
+		prev.StatusCode != next.StatusCode ||
+		prev.RunningTasks() != next.RunningTasks() ||
+		swarmWorkingCount(prev) != swarmWorkingCount(next) ||
+		(promptsTouched && (len(prev.Prompts) > 0 || len(next.Prompts) > 0))
+	if urgent {
+		r.StateUrgent++
+	}
 }
 
 func (c *Conversation) applyItems(line []byte) bool {
@@ -391,10 +637,16 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	prevHasItems := c.state.hasItems
 	if msg.Full {
 		c.items = msg.Items
 		c.state.hasItems = len(c.items) > 0
-		c.pending.Items = []ItemsChange{msg}
+		c.appendItemLogLocked(msg)
+		c.revs.ItemsStruct++
+		if c.state.hasItems != prevHasItems {
+			c.revs.Core++
+			c.revs.Composer++
+		}
 		return true
 	}
 	if msg.Append != nil {
@@ -406,17 +658,11 @@ func (c *Conversation) applyItems(line []byte) bool {
 		}
 		c.items = next
 		c.state.hasItems = len(c.items) > 0
-		if n := len(c.pending.Items); n > 0 {
-			last := &c.pending.Items[n-1]
-			if !last.Full && last.Append != nil && last.At == msg.At &&
-				last.Append.ID == msg.Append.ID && last.Append.StepID == msg.Append.StepID {
-				merged := *last.Append
-				merged.Text += msg.Append.Text
-				last.Append = &merged
-				return true
-			}
+		c.appendItemLogLocked(msg)
+		if c.state.hasItems != prevHasItems {
+			c.revs.Core++
+			c.revs.Composer++
 		}
-		c.pending.Items = append(c.pending.Items, msg)
 		return true
 	}
 	next, err := items.Splice(c.items, msg.At, msg.Remove, msg.Items)
@@ -428,7 +674,12 @@ func (c *Conversation) applyItems(line []byte) bool {
 	}
 	c.items = next
 	c.state.hasItems = len(c.items) > 0
-	c.pending.Items = append(c.pending.Items, msg)
+	c.appendItemLogLocked(msg)
+	c.revs.ItemsStruct++
+	if c.state.hasItems != prevHasItems {
+		c.revs.Core++
+		c.revs.Composer++
+	}
 	return true
 }
 
@@ -473,42 +724,6 @@ func (c *Conversation) Connected() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.connected
-}
-
-// StepSig 是对话末尾条目与工作组末尾步骤的轻量只读签名（不含流式正文 Text，零分配），
-// 供退后台推送节流在忽略纯流式吐字的同时，及时感知工具步骤与条目切换。
-type StepSig struct {
-	ItemCount  int
-	LastKind   items.Kind
-	LastID     string
-	StepCount  int
-	StepID     string
-	StepKind   items.StepKind
-	StepName   string
-	StepStatus items.ToolStatus
-	StepRun    bool
-}
-
-// StepSignature 返回对话当前末尾条目与步骤的轻量签名（可在任意 goroutine 调用）。
-func (c *Conversation) StepSignature() StepSig {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n := len(c.items)
-	if n == 0 {
-		return StepSig{}
-	}
-	last := c.items[n-1]
-	sig := StepSig{ItemCount: n, LastKind: last.Kind, LastID: last.ID}
-	if last.Kind == items.Work && len(last.Steps) > 0 {
-		st := last.Steps[len(last.Steps)-1]
-		sig.StepCount = len(last.Steps)
-		sig.StepID = st.ID
-		sig.StepKind = st.Kind
-		sig.StepName = st.Name
-		sig.StepStatus = st.Status
-		sig.StepRun = st.Running()
-	}
-	return sig
 }
 
 // changed 叫醒在 Wait 的：推送带来了变化。

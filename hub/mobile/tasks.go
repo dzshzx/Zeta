@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// 聊天页里对话的后台任务、子代理和任务清单（同桌面版 taskpages.go、subagent.go、todostrip.go）：任务和清单跟着 state 交，
+// 聊天页里对话的后台任务、子代理和任务清单（同桌面版 taskpages.go、subagent.go、todostrip.go）：任务和清单跟着 state.delta 交，
 // 任务的输出、子代理的记录要先 watch 看着，核心推来后用 taskoutput、subagent 取（界面每次状态变了取一次），不看了再 watch 关掉。
 
 // Todo 是任务清单的一项，字已按界面语言出好；Status 是 pending、in_progress、completed。
@@ -19,26 +19,6 @@ type Todo struct {
 	Content    string `json:"content"`
 	ActiveForm string `json:"active_form"`
 	Status     string `json:"status"`
-}
-
-// chatExtras 补上聊天页的任务、清单和这期间答完的各轮（chatState 里调）。
-func (c *Core) chatExtras(out *Chat, u chat.Update, locale string) {
-	s := u.State
-	out.Process = s.Process
-	out.Tasks = s.Tasks
-	if out.Tasks == nil {
-		out.Tasks = []tasks.Task{}
-	}
-	out.Todos = []Todo{}
-	for _, t := range s.Todos {
-		out.Todos = append(out.Todos, Todo{Key: t.Key, Content: t.ContentIn(locale), ActiveForm: t.ActiveFormIn(locale), Status: t.Status})
-	}
-	out.Finished = []string{}
-	for _, t := range u.Turns {
-		if t.Phase == chat.TurnFinished {
-			out.Finished = append(out.Finished, t.Said(locale))
-		}
-	}
 }
 
 type (

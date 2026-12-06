@@ -3,17 +3,60 @@ import Foundation
 // 核心交来的 JSON（hub/mobile 的 State、chat/items、helper/prompt）。不用 convertFromSnakeCase：
 // 它连工具参数这类字典里的键也改写，带下划线的字段各自写 CodingKeys。
 
-/// 方法 state 的结果。
-struct CoreState: Decodable, Sendable {
+/// 全量状态快照（state.delta 在 full 为真时的 state 字段，以及应用增量后的本地状态）。
+struct CoreState: Sendable {
+    var seq: UInt64 = 0
     var devices: [Device] = []
+    var localName = ""
     var listed = ""
     var backend = ""
     var sessions: [SessionRow] = []
     var problem = ""
-    var chat: ChatState?
+    var foregroundConvID = ""
+    var conversations: [ChatState] = []
     var side = Side()
 
     static let empty = CoreState()
+
+    /// 当前聊天窗格看着的前台对话；没有前台对话或不在活跃对话表里时为 nil。
+    func foregroundChat() -> ChatState? {
+        guard !foregroundConvID.isEmpty else { return nil }
+        return conversations.first { $0.convID == foregroundConvID }
+    }
+
+    /// 按对话编号查找活跃对话；找不到时为 nil。
+    func conversation(id: String) -> ChatState? {
+        guard !id.isEmpty else { return nil }
+        return conversations.first { $0.convID == id }
+    }
+}
+
+extension CoreState: Decodable {
+    enum CodingKeys: String, CodingKey {
+        case seq, devices, listed, backend, sessions, problem, conversations, side
+        case localName = "local_name"
+        case foregroundConvID = "foreground_conv_id"
+    }
+
+    init(from decoder: any Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        seq = try box.decodeOr(.seq, default: 0)
+        devices = try box.decodeOr(.devices, default: [])
+        localName = try box.decodeOr(.localName, default: "")
+        listed = try box.decodeOr(.listed, default: "")
+        backend = try box.decodeOr(.backend, default: "")
+        sessions = try box.decodeOr(.sessions, default: [])
+        problem = try box.decodeOr(.problem, default: "")
+        foregroundConvID = try box.decodeOr(.foregroundConvID, default: "")
+        conversations = try box.decodeOr(.conversations, default: [])
+        side = try box.decodeOr(.side, default: Side())
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func decodeOr<T: Decodable>(_ key: Key, default value: T) throws -> T {
+        try decodeIfPresent(T.self, forKey: key) ?? value
+    }
 }
 
 struct Device: Decodable, Sendable, Identifiable, Hashable {
@@ -23,8 +66,17 @@ struct Device: Decodable, Sendable, Identifiable, Hashable {
     let home: String
     let off: Bool
     let fingerprint: String
+    /// 这台设备是否依赖手机本机 Debian 环境；旧中枢没有时为 false。
+    private let rawNeedsDebian: Bool?
     /// 这台的工具描述（叫法已按界面语言说好）；旧中枢没有时为 nil
     let harnesses: [HarnessInfo]?
+
+    var needsDebian: Bool { rawNeedsDebian ?? false }
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, target, home, off, fingerprint, harnesses
+        case rawNeedsDebian = "needs_debian"
+    }
 }
 
 struct SessionRow: Decodable, Sendable, Hashable {
@@ -75,16 +127,16 @@ struct ChatState: Decodable, Sendable {
     let status: String
     let model: String
     let earlier: Int
-    let prompts: [Prompt]
-    let items: [ItemsChange]
-    let composer: ComposerState?
+    private var rawPrompts: [Prompt]?
+    private var rawItems: [ItemsChange]?
+    var composer: ComposerState?
 
-    let tasks: [TaskInfo]
-    let todos: [Todo]
-    let artifacts: [ArtifactInfo]?
-    let swarm: SwarmState?
+    private var rawTasks: [TaskInfo]?
+    private var rawTodos: [Todo]?
+    var artifacts: [ArtifactInfo]?
+    var swarm: SwarmState?
     let process: Bool
-    let finished: [String]
+    private var rawFinished: [String]?
     private let rawHarness: String?
     let canSwitchHarness: Bool?
     // 聊天页的操作要的（ChatModels.swift）；旧核心没有时为 nil
@@ -100,13 +152,50 @@ struct ChatState: Decodable, Sendable {
     /// 撤回放回输入框、还没取走的那条；换了一条时输入栏调 composer.take_recalled 取进来。
     let recalled: RecalledMessage?
 
+    var prompts: [Prompt] {
+        get { rawPrompts ?? [] }
+        set { rawPrompts = newValue }
+    }
+    var items: [ItemsChange] {
+        get { rawItems ?? [] }
+        set { rawItems = newValue }
+    }
+    var tasks: [TaskInfo] {
+        get { rawTasks ?? [] }
+        set { rawTasks = newValue }
+    }
+    var todos: [Todo] {
+        get { rawTodos ?? [] }
+        set { rawTodos = newValue }
+    }
+    var finished: [String] {
+        get { rawFinished ?? [] }
+        set { rawFinished = newValue }
+    }
     var harness: String { Harness.named(rawHarness) }
+
+    /// 合并后的当前条目列表（对规范化后的单条 full 变更直接返回）。
+    var resolvedItems: [Item] {
+        ItemsChange.apply(items, to: []) ?? items.last(where: \.full)?.items ?? []
+    }
+
+    /// 清除一次性瞬态字段（本轮已回复提醒），避免后续增量重复通知。
+    func withoutOneShots() -> ChatState {
+        var copy = self
+        copy.finished = []
+        return copy
+    }
 
     enum CodingKeys: String, CodingKey {
         case convID = "conv_id"
         case backend, session, title, device, cwd, off, opening, problem, connected, busy, blocked
-        case status, model, earlier, prompts, items, composer
-        case tasks, todos, artifacts, swarm, process, finished
+        case status, model, earlier, composer
+        case rawPrompts = "prompts"
+        case rawItems = "items"
+        case rawTasks = "tasks"
+        case rawTodos = "todos"
+        case rawFinished = "finished"
+        case artifacts, swarm, process
         case rawHarness = "harness"
         case canSwitchHarness = "can_switch_harness"
         case linkProblem = "link_problem"

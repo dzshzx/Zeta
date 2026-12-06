@@ -107,12 +107,12 @@ var stateFields = func() map[string]int {
 	return m
 }()
 
-// applyState 把一条 conv.state 推送 line 合到 s 上，返回新的一份：full 时从零值解，否则先把增量里出现的字段清成零值
-// （切片、指针、结构体都换成新解出来的，不往旧的里面写：旧的那份界面可能还拿着），再只解这一行。
-func applyState(s State, line []byte, full bool) (State, error) {
+// applyState 把一条 conv.state 推送 line 合到 s 上，返回新的一份与本行出现的 JSON 键集：full 时从零值解，
+// 否则先把增量里出现的字段清成零值（切片、指针、结构体都换成新解出来的，不往旧的里面写：旧的那份界面可能还拿着），再只解这一行。
+func applyState(s State, line []byte, full bool) (State, map[string]json.RawMessage, error) {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(line, &present); err != nil {
-		return State{}, err
+		return State{}, nil, err
 	}
 	prevHarness, prevItems := s.Harness, s.hasItems
 	if full {
@@ -132,7 +132,7 @@ func applyState(s State, line []byte, full bool) (State, error) {
 	} else {
 		s.Harness = sessionproto.NormalizeHarness(prevHarness)
 	}
-	return s, err
+	return s, present, err
 }
 
 // StatusIn 是等待指示旁的那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。

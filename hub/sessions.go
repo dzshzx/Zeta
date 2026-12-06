@@ -91,6 +91,7 @@ func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	for _, e := range h.convs.entries {
 		if sameSession(e.session, s) {
 			change(&e.session)
+			e.touchMeta()
 		}
 	}
 	h.changed()

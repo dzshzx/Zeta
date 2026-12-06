@@ -110,22 +110,31 @@ class ZetaHubClientTest {
         assertTrue(client.isRunning)
         assertTrue(client.stateSeq > 0L)
 
-        val state = client.call("state").jsonObject
-        val snap = client.call("state.snapshot").jsonObject
-        val snapSeq = checkNotNull(snap.long("seq"))
+        val fullDelta = client.call("state.delta", buildJsonObject { put("since", 0L) }).jsonObject
+        assertTrue(fullDelta.flag("full"))
+        val snapSeq = checkNotNull(fullDelta.long("seq"))
         assertTrue(snapSeq > 0L)
-        assertEquals(state["devices"], snap["devices"])
+        val cursor = fullDelta.str("cursor").orEmpty()
+        assertTrue("全量 state.delta 应返回非空 cursor", cursor.isNotEmpty())
+        assertNotNull(fullDelta["state"])
 
-        // since 对齐当前快照序号时，state.delta 返回增量（full == false）
+        // since 与 cursor 对齐当前快照时，state.delta 返回增量（full == false）
         val incremental =
-            client.call("state.delta", buildJsonObject { put("since", snapSeq) }).jsonObject
+            client
+                .call(
+                    "state.delta",
+                    buildJsonObject {
+                        put("since", snapSeq)
+                        put("cursor", cursor)
+                    },
+                )
+                .jsonObject
         assertFalse(incremental.flag("full"))
         assertEquals(snapSeq, incremental.long("seq"))
 
-        // since == 0 时，state.delta 自动回退全量（full == true 且带 state）
-        val fullDelta = client.call("state.delta", buildJsonObject { put("since", 0L) }).jsonObject
-        assertTrue(fullDelta.flag("full"))
-        assertNotNull(fullDelta["state"])
+        // away 支持携带 watching 标志且兼容单参默认
+        client.setAway(away = true, watching = true)
+        client.setAway(away = false)
 
         val parsed =
             client.parseSshConfig(
@@ -151,7 +160,7 @@ class ZetaHubClientTest {
 
         // 关闭后再发起请求立即失败且不重启
         try {
-            client.call("state")
+            client.call("state.delta", buildJsonObject { put("since", 0L) })
             fail("expected HubException after shutdown")
         } catch (_: HubException) {
             // expected
@@ -220,11 +229,11 @@ class ZetaHubClientTest {
                     *'"call":"push"'*)
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
                       echo '{"type":"changed","seq":5}' ;;
+                    *'"call":"state.delta"'*'"since":0'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":0,"full":true,"cursor":"c-5","state":{"seq":5,"foreground_conv_id":"","conversations":[]}}}' ;;
                     *'"call":"state.delta"'*)
                       echo x >> "${'$'}0.deltas"
                       echo '{"type":"reply","id":'${'$'}id',"result":"broken"}' ;;
-                    *'"call":"state.snapshot"'*)
-                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"chat":null}}' ;;
                   esac
                 done
                 """
@@ -431,6 +440,7 @@ class ZetaHubClientTest {
 
     @Test
     fun requestSnapshotSerializesWithPushesAndRespectsNewerChanged() {
+        val deltaParamsLog = File(tempDir, "delta-params.log")
         val script =
             File(tempDir, "snapshot-serialize-hub.sh").apply {
                 writeText(
@@ -441,15 +451,17 @@ class ZetaHubClientTest {
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
                         *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                        *'"call":"state.snapshot"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"chat":null}}' ;;
                         *'"call":"emit_more"'*)
                           echo '{"type":"event","seq":5,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
                           echo '{"type":"changed","seq":4}'
                           echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"state.delta"'*'"since":0'*)
+                          echo "${'$'}line" >> "${deltaParamsLog.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":0,"full":true,"cursor":"cur-3","state":{"seq":3,"foreground_conv_id":"","conversations":[]}}}' ;;
                         *'"call":"state.delta"'*)
+                          echo "${'$'}line" >> "${deltaParamsLog.path}"
                           since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
-                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":4,"base_seq":'${'$'}since'}}' ;;
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":4,"base_seq":'${'$'}since',"cursor":"cur-4"}}' ;;
                       esac
                     done
                     """
@@ -477,6 +489,10 @@ class ZetaHubClientTest {
         assertTrue(waitUntil(10) { timeline.size == 3 })
         assertEquals(listOf("delta:true:3", "delta:false:4", "event:5"), timeline.toList())
         assertEquals(4L, client.stateSeq)
+        val calls = deltaParamsLog.readLines()
+        assertEquals(2, calls.size)
+        assertTrue("全量拉取不应携带 cursor", !calls[0].contains("cursor"))
+        assertTrue("增量拉取应回传上次 cursor", calls[1].contains("\"cursor\":\"cur-3\""))
     }
 
     @Test
@@ -555,8 +571,6 @@ class ZetaHubClientTest {
                           else
                             echo '{"type":"reply","id":'${'$'}id',"error":"delta error"}'
                           fi ;;
-                        *'"call":"state.snapshot"'*)
-                          echo '{"type":"reply","id":'${'$'}id',"error":"snapshot error"}' ;;
                       esac
                     done
                     """
@@ -669,7 +683,10 @@ class ZetaHubClientTest {
         assertEquals(pid, exit.pid)
         assertEquals(ZetaHubClient.MAX_START_FAILURES, failures)
         assertTrue("到上限后不应结束应用进程", appExits.isEmpty())
-        val err = runCatching { client.call("state") }.exceptionOrNull()
+        val err = runCatching {
+            client.call("state.delta", buildJsonObject { put("since", 0L) })
+        }
+            .exceptionOrNull()
         assertTrue(err is HubException)
         assertEquals(
             Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) }),
@@ -864,13 +881,13 @@ class ZetaHubClientTest {
                       id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
                       case "${'$'}line" in
                         *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
-                        *'"call":"state.snapshot"'*)
+                        *'"call":"state.delta"'*'"since":0'*)
                           snaps=$((snaps + 1))
                           echo "${'$'}snaps" >> "${countFile.path}"
                           if [ "${'$'}snaps" -eq 1 ]; then
                             echo '{"type":"reply","id":'${'$'}id',"error":"initial-snap-temp-err"}'
                           else
-                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"chat":null}}'
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":0,"full":true,"cursor":"c-2","state":{"seq":2,"foreground_conv_id":"","conversations":[]}}}'
                           fi ;;
                         *'"call":"ping"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
                       esac

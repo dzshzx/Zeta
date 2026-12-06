@@ -101,7 +101,7 @@ func openComposerWith(t *testing.T, dir string, uiDrafts bool) *composerChat {
 	}
 	p := call[Probed](t, x.c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, x.c, "add", map[string]string{"token": p.Token})
-	id := call[State](t, x.c, "state", nil).Devices[0].ID
+	id := fullState(t, x.c).Devices[0].ID
 	call[OpenReply](t, x.c, "new", map[string]string{"backend": id})
 	until(t, x.c, x.changed, func() bool { ch := x.c.hub.Conv(x.c.hub.ForegroundID()); return ch != nil && ch.Conv != nil })
 	x.link = d.Chat(id)
@@ -137,11 +137,11 @@ func (x *composerChat) waitCall(t *testing.T, method string) hubtest.Call {
 
 func composerOf(t *testing.T, c *Core) *Composer {
 	t.Helper()
-	st := call[State](t, c, "state", nil)
-	if st.Chat == nil || st.Chat.Composer == nil {
-		t.Fatalf("没有输入栏：%+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || !fg.Composer.Set || fg.Composer.Value == nil {
+		t.Fatalf("没有输入栏：%+v", fg)
 	}
-	return st.Chat.Composer
+	return fg.Composer.Value
 }
 
 // 新对话的草稿存盘，换一个核心（重开 App）再开新对话时放回来，rev 变了。
@@ -169,7 +169,7 @@ func TestComposerRemoveDeletesUploaded(t *testing.T) {
 		t.Fatal(err)
 	}
 	call[map[string]bool](t, x.c, "composer.attach", map[string]any{"files": []map[string]string{{"path": file}}})
-	until(t, x.c, x.changed, func() bool { return !x.c.comp().att.Uploading() })
+	until(t, x.c, x.changed, func() bool { return !x.c.iosComp().att.Uploading() })
 	got := composerOf(t, x.c)
 	if len(got.Attachments) != 1 {
 		t.Fatalf("附件 %+v", got.Attachments)
@@ -193,7 +193,7 @@ func TestComposerAttachAndSend(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.attach", map[string]any{"files": []map[string]string{
 		{"path": file}, {"path": filepath.Join(dir, "missing.txt")}}})
-	until(t, x.c, x.changed, func() bool { return !x.c.comp().att.Uploading() })
+	until(t, x.c, x.changed, func() bool { return !x.c.iosComp().att.Uploading() })
 	got := composerOf(t, x.c)
 	if len(got.Attachments) != 1 || got.Attachments[0].Name != "a.txt" || got.Attachments[0].Uploading || len(got.Problems) != 1 {
 		t.Fatalf("附件 %+v，问题 %v", got.Attachments, got.Problems)
@@ -409,8 +409,8 @@ func TestRecallTakenByChatTakeRecalled(t *testing.T) {
 	x.recalled = msg
 	x.mu.Unlock()
 	x.push(t, `"queued":[],"recalled":`+msg)
-	if st := call[State](t, x.c, "state", nil); st.Chat == nil || st.Chat.Recalled == nil {
-		t.Fatalf("状态里没有撤回的那条：%+v", st.Chat)
+	if fg := fullState(t, x.c).ForegroundChat(); fg == nil || fg.Recalled == nil {
+		t.Fatalf("状态里没有撤回的那条：%+v", fg)
 	}
 	got := call[*coreapi.Message](t, x.c, "chat.take_recalled", nil)
 	if got == nil || got.Text != "再看看" || !slices.Equal(got.Files, []string{"/h/a.txt"}) {
@@ -504,10 +504,9 @@ func TestRowDraft(t *testing.T) {
 	x := openComposer(t, t.TempDir())
 	var w1, w2 func()
 	x.c.Do(func() {
-		b := x.c.comp().drafts()
+		b := x.c.drafts()
 		w1 = b.SaveRecord(drafts.Draft{Key: "s1", Text: "改一下标题"}, nil)
 		w2 = b.SaveRecord(drafts.Draft{Key: "s2", Text: "正在写的"}, nil)
-		b.SetActiveKey("s2")
 	})
 	if w1 != nil {
 		w1()
@@ -515,16 +514,28 @@ func TestRowDraft(t *testing.T) {
 	if w2 != nil {
 		w2()
 	}
-	var got1, got2, got3 bool
-	var preview string
+	var got1, got2, got3 string
 	x.c.Do(func() {
-		m := x.c.comp()
-		preview, got1 = m.rowDraft("s1")
-		_, got2 = m.rowDraft("s2")
-		_, got3 = m.rowDraft("s3")
+		got1 = x.c.rowDraft("s1", "s2")
+		got2 = x.c.rowDraft("s2", "s2")
+		got3 = x.c.rowDraft("s3", "s2")
 	})
-	if !got1 || !strings.Contains(preview, "改一下标题") || got2 || got3 {
-		t.Fatalf("s1 %v %q，s2 %v，s3 %v", got1, preview, got2, got3)
+	if !strings.Contains(got1, "改一下标题") || got2 != "" || got3 != "" {
+		t.Fatalf("s1 %q，s2 %q，s3 %q", got1, got2, got3)
+	}
+}
+
+// UIDrafts=true 时，状态读路径不懒打开 zeta_drafts.json，也绝不挂载 iosComposer。
+func TestUIDraftsStateReadDoesNotLazyOpenDraftBook(t *testing.T) {
+	x := openAndroidComposer(t, t.TempDir())
+	_ = fullState(t, x.c)
+	var bookNil, iosNil bool
+	x.c.Do(func() {
+		bookNil = x.c.draftBook == nil
+		iosNil = x.c.ios == nil
+	})
+	if !bookNil || !iosNil {
+		t.Fatalf("UIDrafts=true 状态读后不应懒开草稿簿或挂载 iosComposer: bookNil=%v iosNil=%v", bookNil, iosNil)
 	}
 }
 
@@ -540,7 +551,7 @@ func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			x := openComposerWith(t, t.TempDir(), tc.uiDrafts)
-			id := call[State](t, x.c, "state", nil).Devices[0].ID
+			id := fullState(t, x.c).Devices[0].ID
 			x.d.Push(id, hostlink.SessionsUpdate{
 				Full: true,
 				Upsert: []hostlink.Session{
@@ -567,7 +578,7 @@ func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 				ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 				return ch != nil && ch.Session.ID == "s1" && ch.Conv != nil
 			})
-			st1 := call[State](t, x.c, "state", nil)
+			st1 := fullState(t, x.c)
 			if got1, got2 := rowDraft(st1, "s1"), rowDraft(st1, "s2"); got1 != "" || got2 != "草稿二" {
 				t.Fatalf("打开 s1 后首份快照草稿标记不对：s1=%q s2=%q", got1, got2)
 			}
@@ -577,12 +588,13 @@ func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
 				ch := x.c.hub.Conv(x.c.hub.ForegroundID())
 				return ch != nil && ch.Session.ID == "s2" && ch.Conv != nil
 			})
-			st2 := call[State](t, x.c, "state", nil)
+			st2 := fullState(t, x.c)
 			if got1, got2 := rowDraft(st2, "s1"), rowDraft(st2, "s2"); got1 != "草稿一" || got2 != "" {
 				t.Fatalf("切到 s2 后首份快照草稿标记不对：s1=%q s2=%q", got1, got2)
 			}
-			if !tc.uiDrafts && (st2.Chat == nil || st2.Chat.Composer == nil || st2.Chat.Composer.Text != "草稿二") {
-				t.Fatalf("切到 s2 后输入栏未恢复草稿：%+v", st2.Chat)
+			fg2 := st2.ForegroundChat()
+			if !tc.uiDrafts && (fg2 == nil || fg2.Composer.Value == nil || fg2.Composer.Value.Text != "草稿二") {
+				t.Fatalf("切到 s2 后输入栏未恢复草稿：%+v", fg2)
 			}
 		})
 	}
@@ -732,11 +744,11 @@ func TestClearedDraftStaysClearedAfterState(t *testing.T) {
 	if got := call[DraftsReply](t, y.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Text != "写了一半" {
 		t.Fatalf("重开后的草稿：%+v", got.Drafts)
 	}
-	call[State](t, y.c, "state.snapshot", nil)
+	_ = fullState(t, y.c)
 	if got := call[DraftsReply](t, y.c, "drafts.save", map[string]any{"key": drafts.NewKey, "text": "", "at": 200}); len(got.Drafts) != 0 {
 		t.Fatalf("清空后还有草稿：%+v", got.Drafts)
 	}
-	call[State](t, y.c, "state.snapshot", nil)
+	_ = fullState(t, y.c)
 	call[map[string]bool](t, y.c, "composer.flush", nil)
 	if got := call[DraftsReply](t, y.c, "drafts.list", nil); len(got.Drafts) != 0 {
 		t.Fatalf("取过状态后草稿又回来了：%+v", got.Drafts)
@@ -747,22 +759,22 @@ func TestClearedDraftStaysClearedAfterState(t *testing.T) {
 // 界面经 drafts.rekey 整条挪到会话号下，图片不丢。
 func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
 	x := openAndroidComposer(t, t.TempDir())
-	call[State](t, x.c, "state.snapshot", nil)
+	_ = fullState(t, x.c)
 	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
 		"images": []map[string]any{{"id": "img-1", "type": "image/png", "bytes": 3, "data": base64.StdEncoding.EncodeToString([]byte("abc"))}},
 	})
 	x.push(t, `"session":"s1"`)
 	until(t, x.c, x.changed, func() bool {
-		x.c.comp().sync()
-		return x.c.comp().drafts().ActiveKey() == "s1"
+		ch := x.c.hub.Conv(x.c.hub.ForegroundID())
+		return ch != nil && ch.Conv != nil && ch.Conv.State().Session == "s1"
 	})
-	call[State](t, x.c, "state.snapshot", nil)
+	_ = fullState(t, x.c)
 	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Key != drafts.NewKey || len(got.Drafts[0].Images) != 1 {
 		t.Fatalf("拿到会话号后、界面改记之前的草稿：%+v", got.Drafts)
 	}
 	call[DraftsReply](t, x.c, "drafts.rekey", map[string]string{"from": drafts.NewKey, "to": "s1"})
-	call[State](t, x.c, "state.snapshot", nil)
+	_ = fullState(t, x.c)
 	call[map[string]bool](t, x.c, "composer.flush", nil)
 	got := call[DraftsReply](t, x.c, "drafts.list", nil)
 	if len(got.Drafts) != 1 || got.Drafts[0].Key != "s1" || got.Drafts[0].Text != "带图的草稿" || len(got.Drafts[0].Images) != 1 || got.Drafts[0].Images[0].ID != "img-1" {
@@ -786,8 +798,7 @@ func TestComposerDraftMovesToSession(t *testing.T) {
 	}
 	y.push(t, `"session":"s1"`)
 	until(t, y.c, y.changed, func() bool {
-		y.c.comp().sync()
-		_, ok := y.c.comp().drafts().Record("s1")
+		_, ok := y.c.drafts().Record("s1")
 		return ok
 	})
 	call[map[string]bool](t, y.c, "composer.flush", nil)
@@ -854,7 +865,7 @@ func testComposerSendFailSameConv(t *testing.T) {
 func openTwoComposerSessions(t *testing.T, s1, s2 string) (*composerChat, string) {
 	t.Helper()
 	x := openComposer(t, t.TempDir())
-	id := call[State](t, x.c, "state", nil).Devices[0].ID
+	id := fullState(t, x.c).Devices[0].ID
 	x.d.Push(id, hostlink.SessionsUpdate{
 		Full: true,
 		Upsert: []hostlink.Session{
@@ -880,7 +891,7 @@ func draftTextOf(x *composerChat, key string) (string, bool) {
 	var text string
 	var ok bool
 	x.c.Do(func() {
-		rec, found := x.c.comp().drafts().Record(key)
+		rec, found := x.c.drafts().Record(key)
 		text, ok = rec.Text, found
 	})
 	return text, ok
@@ -1082,7 +1093,7 @@ func TestTakeRecalledDuringWaitReadySwitchDoesNotLockNewConv(t *testing.T) {
 		t.Fatalf("expected 0 conv.take_recalled after switch, got %d", gotTake)
 	}
 	var taking bool
-	x.c.Do(func() { taking = x.c.comp().taking })
+	x.c.Do(func() { taking = x.c.iosComp().taking })
 	if taking {
 		t.Fatal("new conv composer.taking must remain false after switched take_recalled")
 	}

@@ -567,6 +567,7 @@ func (c *Core) setPrefs(p prefsParams) error {
 		if err := s.SetAutoLoadRemoteImages(*p.AutoLoadRemoteImages); err != nil {
 			return err
 		}
+		c.autoImagesRev++
 	}
 	if p.AutoUpdateCheck != nil {
 		s.SetAutoUpdateCheck(*p.AutoUpdateCheck)

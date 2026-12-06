@@ -39,7 +39,9 @@ class HubChatDecoderTest {
 
     private fun delta(chat: String): HubDelta {
         val raw =
-            ZetaHubProtocol.parseObject("""{"seq":5,"base_seq":4,"full":false,"chat":$chat}""")
+            ZetaHubProtocol.parseObject(
+                """{"seq":5,"base_seq":4,"full":false,"foreground_conv_id":"r1/w1","conversations":[$chat]}""",
+            )
         return ZetaHubProtocol.decodeDelta(raw)
     }
 
@@ -51,13 +53,15 @@ class HubChatDecoderTest {
                     """{"conv_id":"r1/w1","backend":"r1","key":"c1","items":[${changes.joinToString(",")}]}""",
                 ),
             )
-            .chat!!
+            .conversations
+            .single()
 
     @Test
     fun optionalFieldsMissingDecodeToDefaults() {
         val patch = HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","backend":"r1"}"""))
-        val chat = patch.chat!!
-        assertTrue(patch.hasChat)
+        val chat = patch.conversations.single()
+        assertTrue(patch.hasForegroundConvId)
+        assertEquals("r1/w1", patch.foregroundConvId)
         assertEquals("r1/w1", chat.convId)
         assertTrue(chat.itemChanges.isEmpty())
         assertNull(chat.state.model)
@@ -71,7 +75,8 @@ class HubChatDecoderTest {
         val link = "Claude Code session s1\\ncwd: /w"
         val chat =
             HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","session_link":"$link"}"""))
-                .chat!!
+                .conversations
+                .single()
         assertEquals("Claude Code session s1\ncwd: /w", chat.state.sessionLink)
     }
 
@@ -86,7 +91,8 @@ class HubChatDecoderTest {
                             """"allow_all":{"on":true,"locked":true}}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertEquals(listOf("default" to "逐项确认", "plan" to "计划模式"), agy.modes)
         assertEquals(AllowAll(on = true, locked = true), agy.allowAll)
@@ -99,7 +105,8 @@ class HubChatDecoderTest {
                         """{"conv_id":"r1/w1","composer":{"mode":"","mode_label":"默认模式","modes":[]}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertEquals("", agyUnset.mode.shown)
         assertEquals("默认模式", agyUnset.modeLabel)
@@ -108,7 +115,8 @@ class HubChatDecoderTest {
             HubChatDecoder.decodeDelta(
                     delta("""{"conv_id":"r1/w1","composer":{"mode":"default","modes":[]}}"""),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertNull(claude.allowAll)
         assertTrue(claude.modes.isEmpty())
@@ -137,7 +145,8 @@ class HubChatDecoderTest {
                             """"usage":{"model":"Opus 5.5"}}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertEquals(
             ComposerModelMenu(
@@ -166,7 +175,8 @@ class HubChatDecoderTest {
                             """"harness":true,"latest":[{"value":"opus","name":"Opus 5.5"}]}}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertFalse(closed.composerModel.canOpen)
         val missing =
@@ -175,7 +185,8 @@ class HubChatDecoderTest {
                         """{"conv_id":"r1/w1","composer":{"model":{"available":true,"harness":true}}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertFalse(missing.composerModel.canOpen)
 
@@ -184,7 +195,8 @@ class HubChatDecoderTest {
             HubChatDecoder.decodeDelta(
                     delta("""{"conv_id":"r1/w1","composer":{"effort_levels":[]}}"""),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
         assertEquals(emptyList<String>(), locked.effortLevels)
         assertNull(locked.usageModelLabel)
@@ -204,6 +216,13 @@ class HubChatDecoderTest {
     @Test
     fun malformedChatOrItemsAreErrorsNotEmpty() {
         assertThrows(HubFormatException::class.java) {
+            val raw =
+                ZetaHubProtocol.parseObject(
+                    """{"seq":5,"base_seq":4,"full":false,"conversations":"坏了"}""",
+                )
+            HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw))
+        }
+        assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(delta(""""坏了""""))
         }
         assertThrows(HubFormatException::class.java) {
@@ -219,6 +238,13 @@ class HubChatDecoderTest {
         }
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","items":[7]}"""))
+        }
+        assertThrows(HubFormatException::class.java) {
+            val raw =
+                ZetaHubProtocol.parseObject(
+                    """{"seq":5,"base_seq":4,"full":false,"removed_conv_ids":[{}]}""",
+                )
+            HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw))
         }
     }
 
@@ -261,7 +287,8 @@ class HubChatDecoderTest {
                             """"members":[{"name":"alpha","model":"Gemini 4","role":"worker","status":"working","conversationId":"c-a"}]}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
                 .swarm!!
         assertEquals("Sample Swarm", full.title)
@@ -280,7 +307,8 @@ class HubChatDecoderTest {
                         """{"conv_id":"r1/w1","swarm":{"title":"Legacy","members":[{"name":"w1","status":"working"}]}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
                 .state
                 .swarm!!
         assertEquals(0, legacy.workingCount)
@@ -405,7 +433,7 @@ class HubChatDecoderTest {
         val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
         val snapObj =
             ZetaHubProtocol.parseObject(
-                """{"seq":1,"chat":{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
+                """{"seq":1,"foreground_conv_id":"r1/w1","conversations":[{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
                     """"chosen_model":"opus",""" +
                     """"commands":[{"name":"review","description":"审查改动","argumentHint":"[文件]"}],""" +
                     """"composer":{"mode":"plan","mode_label":"计划","modes":[{"value":"plan","name":"计划"}],""" +
@@ -420,9 +448,11 @@ class HubChatDecoderTest {
                     """"swarm":{"title":"Swarm","workingCount":1,"members":[{"name":"a","status":"working"}]},""" +
                     """"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}],""" +
                     """"raw_queued":[{"uuid":"q1","text":"排队"}],""" +
-                    """"items":[{"full":true,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}]}}""",
+                    """"items":[{"full":true,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}]}]}""",
             )
-        assertTrue(conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).chat!!))
+        assertTrue(
+            conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).foregroundChat()!!),
+        )
 
         // 仅带标量字段与 items.append 的增量：省略全部 9 个大字段，原有字段必须完整保留
         val slimDelta =
@@ -432,7 +462,8 @@ class HubChatDecoderTest {
                             """"items":[{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}]}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(conv.applyHubProjection(slimDelta))
         val kept = conv.view.state
         assertEquals(listOf(SlashCommand("review", "审查改动", "[文件]")), kept.commands)
@@ -467,7 +498,8 @@ class HubChatDecoderTest {
                             """"swarm":null,"raw_usage":null,"composer":null,"items":[]}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(conv.applyHubProjection(clearDelta))
         val cleared = conv.view.state
         assertTrue(cleared.commands.isEmpty())
@@ -531,7 +563,8 @@ class HubChatDecoderTest {
                             """"composer":{"mode":"plan","mode_label":"规划","queued":[{"uuid":"q1","preview":"第一行"}]}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(conv.applyHubProjection(init))
         assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
         assertEquals(listOf("/a/b.kt"), conv.view.state.queued.single().files)
@@ -545,7 +578,8 @@ class HubChatDecoderTest {
                             """"composer":{"mode":"plan","mode_label":"规划","effort":"high","queued":[{"uuid":"q1","preview":"第一行"}]}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(ChatOmittedField.RawQueued in composerOnlyDelta.omittedFields)
         assertTrue(conv.applyHubProjection(composerOnlyDelta))
         assertEquals("第一行\n第二行", conv.view.state.queued.single().text)
@@ -560,7 +594,8 @@ class HubChatDecoderTest {
                             """"chosen_model":"opus","conv_mode":{"user":"plan","process":"default"}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(bgConv.applyHubProjection(bgInit))
         assertEquals("opus", bgConv.view.state.model)
         assertEquals("plan", bgConv.view.state.mode.shown)
@@ -572,7 +607,8 @@ class HubChatDecoderTest {
                             """"conv_mode":{"user":"default","process":"default"}}""",
                     ),
                 )
-                .chat!!
+                .conversations
+                .single()
         assertTrue(bgConv.applyHubProjection(bgUpdated))
         assertNull(bgConv.view.state.model)
         assertEquals("default", bgConv.view.state.mode.shown)

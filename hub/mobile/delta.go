@@ -1,463 +1,371 @@
 package mobile
 
 import (
+	"cmp"
+	"encoding/base64"
 	"encoding/json"
-	"reflect"
 	"slices"
+	"time"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/tasks"
-	"github.com/dzshzx/Zeta/helper/usage"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/egoist/mygo/i18n"
 )
 
 type deltaParams struct {
-	Since uint64 `json:"since"`
-}
-
-// chatOmit 记录非全量 state.delta 中因未变化而省略编码的大字段位掩码。
-// 省略的字段在 JSON 中不出现；字段被清空时对应位为 0，JSON 中显式写出 [] 或 null 通知客户端清空。
-type chatOmit uint16
-
-const (
-	omitCommands chatOmit = 1 << iota
-	omitComposer
-	omitRawUsage
-	omitTasks
-	omitTodos
-	omitArtifacts
-	omitSwarm
-	omitPrompts
-	omitRawQueued
-
-	allChatOmit = omitCommands | omitComposer | omitRawUsage | omitTasks | omitTodos |
-		omitArtifacts | omitSwarm | omitPrompts | omitRawQueued
-)
-
-var chatOmitKeys = [...]struct {
-	key string
-	bit chatOmit
-}{
-	{"commands", omitCommands},
-	{"composer", omitComposer},
-	{"raw_usage", omitRawUsage},
-	{"tasks", omitTasks},
-	{"todos", omitTodos},
-	{"artifacts", omitArtifacts},
-	{"swarm", omitSwarm},
-	{"prompts", omitPrompts},
-	{"raw_queued", omitRawQueued},
-}
-
-// explicitPtr 用于在非全量 deltaChat 编码中区分「字段省略（外层指针为 nil）」与「字段显式置空（V 为 nil，编成 null）」。
-type explicitPtr[T any] struct{ V *T }
-
-func (p explicitPtr[T]) MarshalJSON() ([]byte, error) {
-	if p.V == nil {
-		return []byte("null"), nil
-	}
-	return json.Marshal(p.V)
-}
-
-func nonNilSlice[T any](s []T) []T {
-	if s == nil {
-		return []T{}
-	}
-	return s
-}
-
-func deltaSlice[T any](omit, bit chatOmit, s []T) *[]T {
-	if omit&bit != 0 {
-		return nil
-	}
-	v := nonNilSlice(s)
-	return &v
-}
-
-func deltaPtr[T any](omit, bit chatOmit, p *T) *explicitPtr[T] {
-	if omit&bit != 0 {
-		return nil
-	}
-	return &explicitPtr[T]{V: p}
-}
-
-// MarshalJSON 在全量快照（!ch.delta）时原样编码；
-// 在非全量 state.delta 中（ch.delta == true）通过外层字段遮蔽省略未变化的大字段，
-// 并对未省略但已清空的字段显式写出 [] 或 null（即使 omit == 0 也不会被 omitempty 吞掉）。
-func (ch Chat) MarshalJSON() ([]byte, error) {
-	type plain Chat
-	if !ch.delta {
-		return json.Marshal(plain(ch))
-	}
-	type deltaChat struct {
-		plain
-		Commands  *[]chat.Command           `json:"commands,omitempty"`
-		Composer  *explicitPtr[Composer]    `json:"composer,omitempty"`
-		RawUsage  *explicitPtr[usage.Usage] `json:"raw_usage,omitempty"`
-		Tasks     *[]tasks.Task             `json:"tasks,omitempty"`
-		Todos     *[]Todo                   `json:"todos,omitempty"`
-		Artifacts *[]coreapi.ArtifactInfo   `json:"artifacts,omitempty"`
-		Swarm     *explicitPtr[ChatSwarm]   `json:"swarm,omitempty"`
-		Prompts   *[]prompt.Prompt          `json:"prompts,omitempty"`
-		RawQueued *[]coreapi.Message        `json:"raw_queued,omitempty"`
-	}
-	return json.Marshal(deltaChat{
-		plain:     plain(ch),
-		Commands:  deltaSlice(ch.omit, omitCommands, ch.Commands),
-		Composer:  deltaPtr(ch.omit, omitComposer, ch.Composer),
-		RawUsage:  deltaPtr(ch.omit, omitRawUsage, ch.RawUsage),
-		Tasks:     deltaSlice(ch.omit, omitTasks, ch.Tasks),
-		Todos:     deltaSlice(ch.omit, omitTodos, ch.Todos),
-		Artifacts: deltaSlice(ch.omit, omitArtifacts, ch.Artifacts),
-		Swarm:     deltaPtr(ch.omit, omitSwarm, ch.Swarm),
-		Prompts:   deltaSlice(ch.omit, omitPrompts, ch.Prompts),
-		RawQueued: deltaSlice(ch.omit, omitRawQueued, ch.RawQueued),
-	})
-}
-
-func chatOmitFromKeys(present map[string]json.RawMessage) chatOmit {
-	var m chatOmit
-	for _, entry := range chatOmitKeys {
-		if _, ok := present[entry.key]; !ok {
-			m |= entry.bit
-		}
-	}
-	return m
+	Since  uint64 `json:"since"`
+	Cursor string `json:"cursor,omitempty"`
 }
 
 // StateDelta 是方法 state.delta 的结果：
-//   - Full 为真时携带完整 State（客户端首次拉取、序号断层、换对话或 resync 后回退全量对齐）；
-//   - Full 为假时只携带本期间发生变化的顶层块，未变化的指针字段经 omitempty 省略；
-//     Chat 与 Background 中未变化的大字段也会省略，客户端沿用上一份值。
+//   - Full 为真时携带完整 State（首次拉取 since=0、游标无效/断层、语言切换或日志超窗时自动回退全量对齐）；
+//   - Full 为假时只携带本期间发生变化的顶层块与对话增量，Conversations 中未变化的 9 个大字段经 OptionalField + omitzero 省略；
+//   - RemovedConvIDs 列出自上次游标以来从活跃对话表移除的对话编号；
+//   - Cursor 是本次读取在 conv.mu 内原子锚定的只读游标，客户端下一次原样传回即可杜绝重复 Append 并保持无状态幂等。
 type StateDelta struct {
-	Seq       uint64     `json:"seq"`
-	BaseSeq   uint64     `json:"base_seq"`
-	Full      bool       `json:"full"`
-	State     *State     `json:"state,omitempty"`
-	Devices   *[]Device  `json:"devices,omitempty"`
-	LocalName *string    `json:"local_name,omitempty"`
-	Listed    *string    `json:"listed,omitempty"`
-	Backend   *string    `json:"backend,omitempty"`
-	Sessions  *[]Session `json:"sessions,omitempty"`
-	Problem   *string    `json:"problem,omitempty"`
-	Chat      *Chat      `json:"chat,omitempty"`
-	Side      *Side      `json:"side,omitempty"`
-	// Background 只带订阅着的后台对话里这期间有变化的那几个（条目是各自的增量），没带的照旧。
-	Background []Chat `json:"background,omitempty"`
+	Seq              uint64     `json:"seq"`
+	BaseSeq          uint64     `json:"base_seq"`
+	Full             bool       `json:"full"`
+	Cursor           string     `json:"cursor,omitempty"`
+	State            *State     `json:"state,omitempty"`
+	Devices          *[]Device  `json:"devices,omitempty"`
+	LocalName        *string    `json:"local_name,omitempty"`
+	Listed           *string    `json:"listed,omitempty"`
+	Backend          *string    `json:"backend,omitempty"`
+	Sessions         *[]Session `json:"sessions,omitempty"`
+	Problem          *string    `json:"problem,omitempty"`
+	ForegroundConvID *string    `json:"foreground_conv_id,omitempty"`
+	Conversations    []Chat     `json:"conversations,omitempty"`
+	RemovedConvIDs   []string   `json:"removed_conv_ids,omitempty"`
+	Side             *Side      `json:"side,omitempty"`
 	// AccountsChanged 为真表示自上次交付后账号、中转或订阅额度有过变化，客户端按需同步 accounts 视图。
 	AccountsChanged bool `json:"accounts_changed,omitempty"`
 }
 
-// UnmarshalJSON 解码 StateDelta，并在 Full 为假时根据 JSON 键存在性还原 Chat 与 Background 的省略位掩码，
-// 供 ApplyDelta 保留客户端上一份未变化的大字段。
-func (d *StateDelta) UnmarshalJSON(data []byte) error {
-	type plain StateDelta
-	if err := json.Unmarshal(data, (*plain)(d)); err != nil {
-		return err
-	}
-	if d.Full || (d.Chat == nil && len(d.Background) == 0) {
-		return nil
-	}
-	var raw struct {
-		Chat       map[string]json.RawMessage   `json:"chat"`
-		Background []map[string]json.RawMessage `json:"background"`
-	}
-	if err := json.Unmarshal(data, &raw); err != nil {
-		return err
-	}
-	if d.Chat != nil && raw.Chat != nil {
-		d.Chat.omit = chatOmitFromKeys(raw.Chat)
-	}
-	for i := range d.Background {
-		if i < len(raw.Background) && raw.Background[i] != nil {
-			d.Background[i].omit = chatOmitFromKeys(raw.Background[i])
-		}
-	}
-	return nil
+type convCursor struct {
+	Gen      uint64 `json:"g,omitempty"`
+	Meta     uint64 `json:"m,omitempty"`
+	ConnProb uint64 `json:"p,omitempty"`
+	ItemSeq  uint64 `json:"i,omitempty"`
+	TurnSeq  uint64 `json:"t,omitempty"`
+	Core     uint64 `json:"c,omitempty"`
+	Conn     uint64 `json:"n,omitempty"`
+	Cmd      uint64 `json:"cm,omitempty"`
+	Usage    uint64 `json:"u,omitempty"`
+	Tasks    uint64 `json:"tk,omitempty"`
+	Todos    uint64 `json:"td,omitempty"`
+	Art      uint64 `json:"ar,omitempty"`
+	Swarm    uint64 `json:"sw,omitempty"`
+	Prompts  uint64 `json:"pr,omitempty"`
+	Queued   uint64 `json:"q,omitempty"`
+	Comp     uint64 `json:"cp,omitempty"`
 }
 
-// stateBaseline 记录上次交付给客户端的稳态快照（瞬态一次性事件已归零），用于零序列化地按块计算最小增量。
-type stateBaseline struct {
-	seq         uint64
-	accountsSeq uint64
-	conv        *chat.Conversation
-	hasChat     bool
-	devices     []Device
-	localName   string
-	listed      string
-	backend     string
-	sessions    []Session
-	problem     string
-	side        Side
-	chat        *Chat
-	bg          map[string]Chat // 订阅着的后台对话按编号的稳态快照
+type deltaCursor struct {
+	Seq       uint64                `json:"s"`
+	Locale    string                `json:"l"`
+	Today     int64                 `json:"d"`
+	FGID      string                `json:"f,omitempty"`
+	Hub       hub.StateRevs         `json:"h"`
+	AutoImg   uint64                `json:"ai,omitempty"`
+	Tomb      uint64                `json:"tb,omitempty"`
+	Side      uint64                `json:"sd,omitempty"`
+	Acct      uint64                `json:"ac,omitempty"`
+	DraftsRow uint64                `json:"dr,omitempty"`
+	IOSDraft  uint64                `json:"id,omitempty"`
+	Convs     map[string]convCursor `json:"cv,omitempty"`
 }
 
-func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
-	ch := c.hub.Conv(c.hub.ForegroundID())
-	if ch == nil {
-		return false, nil
+func encodeCursor(cur deltaCursor) string {
+	b, err := json.Marshal(cur)
+	if err != nil {
+		return ""
 	}
-	return true, ch.Conv
+	return base64.RawURLEncoding.EncodeToString(b)
 }
 
-// stateSnapshot 构建全量 State（先重置 c.shown 确保聊天条目整份下发）并刷新增量基准。
-func (c *Core) stateSnapshot() State {
-	c.forgetShown()
-	st := c.state()
-	c.resynced = false
-	c.baseline = c.makeBaseline(st)
-	return st
+func decodeCursor(raw string) (deltaCursor, bool) {
+	if raw == "" {
+		return deltaCursor{}, false
+	}
+	b, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return deltaCursor{}, false
+	}
+	var cur deltaCursor
+	if err := json.Unmarshal(b, &cur); err != nil {
+		return deltaCursor{}, false
+	}
+	return cur, true
 }
 
-// stateDelta 计算自序号 since 以来的增量状态；条件不满足时回退 Full: true + 全量 State。
-func (c *Core) stateDelta(since uint64) StateDelta {
-	hasChat, conv := c.currentConv()
-	if c.needsFullDelta(since, hasChat, conv) {
-		st := c.stateSnapshot()
-		return StateDelta{Seq: st.Seq, BaseSeq: since, Full: true, State: &st}
+func startOfDay(now time.Time) int64 {
+	y, m, d := now.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
+}
+
+// stateDelta 是完全无副作用、可重复幂等调用的纯游标状态投影：
+// 绝不修改 Core、Hub 或 Conversation 的任何状态与游标。
+func (c *Core) stateDelta(since uint64, rawCursor string) StateDelta {
+	h := c.hub
+	seq := c.seq.Load()
+	locale := i18n.Locale()
+	today := startOfDay(c.Now())
+	fgID := h.ForegroundID()
+	hubRevs := h.StateRevs()
+	tombHead := h.TombstoneHead()
+	sideHead := c.sidebar.headSeq()
+	acctSeq := c.accountsSeqValue()
+	autoImg := c.autoImagesRev
+	draftsRow := c.draftsRowRev
+	iosDraft := c.iosDraftRev()
+
+	nextCur := deltaCursor{
+		Seq:       seq,
+		Locale:    locale,
+		Today:     today,
+		FGID:      fgID,
+		Hub:       hubRevs,
+		AutoImg:   autoImg,
+		Tomb:      tombHead,
+		Side:      sideHead,
+		Acct:      acctSeq,
+		DraftsRow: draftsRow,
+		IOSDraft:  iosDraft,
 	}
 
-	cur := c.state()
-	prev := c.baseline
-	next := c.makeBaseline(cur)
-	c.baseline = next
+	prevCur, cursorOK := decodeCursor(rawCursor)
+	var removed []string
+	canIncremental := since > 0 && since <= seq && cursorOK && prevCur.Seq == since && prevCur.Locale == locale && c.sidebar.canRead(prevCur.Side)
+	if canIncremental {
+		var tombOK bool
+		removed, _, tombOK = h.RemovedConvsSince(prevCur.Tomb)
+		if !tombOK {
+			canIncremental = false
+		}
+	}
 
-	d := StateDelta{Seq: cur.Seq, BaseSeq: since}
-	if !slices.Equal(next.devices, prev.devices) {
-		devices := cur.Devices
-		d.Devices = &devices
+	convs := h.Convs()
+	if len(convs) > 0 {
+		nextCur.Convs = make(map[string]convCursor, len(convs))
 	}
-	if next.localName != prev.localName {
-		localName := cur.LocalName
-		d.LocalName = &localName
-	}
-	if next.listed != prev.listed {
-		listed := cur.Listed
-		d.Listed = &listed
-	}
-	if next.backend != prev.backend {
-		backend := cur.Backend
-		d.Backend = &backend
-	}
-	if !slices.Equal(next.sessions, prev.sessions) {
-		sessions := cur.Sessions
-		d.Sessions = &sessions
-	}
-	if next.problem != prev.problem {
-		problem := cur.Problem
-		d.Problem = &problem
-	}
-	if !sideEqual(next.side, prev.side) || hasTransientSide(cur.Side) {
-		side := cur.Side
-		d.Side = &side
-	}
-	if cur.Chat != nil {
-		if prev.chat == nil {
-			ch := *cur.Chat
-			ch.delta = true
-			d.Chat = &ch
-		} else if deltaChat, changed := diffChat(*prev.chat, *cur.Chat); changed {
-			d.Chat = &deltaChat
+
+	if !canIncremental {
+		st := c.buildFullState(seq, fgID, convs, locale, nextCur.Convs)
+		return StateDelta{
+			Seq:     seq,
+			BaseSeq: since,
+			Full:    true,
+			Cursor:  encodeCursor(nextCur),
+			State:   &st,
 		}
 	}
-	for _, bg := range cur.Background {
-		prevBg, hadPrev := prev.bg[bg.ConvID]
-		if !hadPrev {
-			bg.delta = true
-			d.Background = append(d.Background, bg)
-			continue
-		}
-		if deltaBg, changed := diffChat(prevBg, bg); changed {
-			d.Background = append(d.Background, deltaBg)
+
+	d := StateDelta{
+		Seq:     seq,
+		BaseSeq: since,
+	}
+	c.fillTopLevelDelta(&d, prevCur, nextCur, removed, locale)
+
+	env := deltaEnvFlags{
+		devices:  hubRevs.Devices != prevCur.Hub.Devices,
+		models:   hubRevs.Models != prevCur.Hub.Models,
+		accounts: acctSeq != prevCur.Acct,
+		autoImg:  autoImg != prevCur.AutoImg,
+		iosDraft: iosDraft != prevCur.IOSDraft,
+	}
+	for _, ch := range convs {
+		if patch, changed := c.diffConversation(ch, fgID, prevCur, nextCur.Convs, env, locale); changed {
+			d.Conversations = append(d.Conversations, patch)
 		}
 	}
-	if next.accountsSeq != prev.accountsSeq {
-		d.AccountsChanged = true
-	}
+
+	d.Cursor = encodeCursor(nextCur)
 	return d
 }
 
-func (c *Core) needsFullDelta(since uint64, hasChat bool, conv *chat.Conversation) bool {
-	if since == 0 || c.baseline == nil || c.resynced {
-		return true
-	}
-	if since != c.baseline.seq {
-		return true
-	}
-	if hasChat != c.baseline.hasChat || conv != c.baseline.conv {
-		return true
-	}
-	return false
+type deltaEnvFlags struct {
+	devices  bool
+	models   bool
+	accounts bool
+	autoImg  bool
+	iosDraft bool
 }
 
-func hasTransientSide(s Side) bool {
-	return len(s.Alerts) > 0 || s.Failed != "" || len(s.DraftsForgotten) > 0
-}
-
-func hasTransientChat(ch *Chat) bool {
-	return len(ch.Items) > 0 || len(ch.Finished) > 0
-}
-
-func (c *Core) makeBaseline(st State) *stateBaseline {
-	hasChat, conv := c.currentConv()
-	b := &stateBaseline{
-		seq:         st.Seq,
-		accountsSeq: c.accountsSeqValue(),
-		conv:        conv,
-		hasChat:     hasChat,
-		devices:     st.Devices,
-		localName:   st.LocalName,
-		listed:      st.Listed,
-		backend:     st.Backend,
-		sessions:    st.Sessions,
-		problem:     st.Problem,
-		side:        resetOneShotSide(st.Side),
+func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed []string, locale string) {
+	h := c.hub
+	if next.Hub.Devices != prev.Hub.Devices {
+		devices := c.buildDevices()
+		d.Devices = &devices
 	}
-	if st.Chat != nil {
-		ch := stableChat(*st.Chat)
-		b.chat = &ch
+	if next.Hub.LocalName != prev.Hub.LocalName {
+		localName := h.Settings().LocalName()
+		d.LocalName = &localName
 	}
-	if len(st.Background) > 0 {
-		b.bg = make(map[string]Chat, len(st.Background))
-		for _, bg := range st.Background {
-			b.bg[bg.ConvID] = stableChat(bg)
+	if next.Hub.Listed != prev.Hub.Listed {
+		listed := ""
+		if !h.AllHosts() {
+			listed = h.Backend()
 		}
+		d.Listed = &listed
 	}
-	return b
+	if next.Hub.Backend != prev.Hub.Backend {
+		backend := h.Backend()
+		d.Backend = &backend
+	}
+	if next.Hub.Sessions != prev.Hub.Sessions || next.Today != prev.Today || next.DraftsRow != prev.DraftsRow {
+		sessions := c.buildSessions(locale)
+		d.Sessions = &sessions
+	}
+	if next.Hub.Problem != prev.Hub.Problem {
+		problem := h.Problem()
+		d.Problem = &problem
+	}
+	if next.Hub.Foreground != prev.Hub.Foreground || next.FGID != prev.FGID {
+		fg := next.FGID
+		d.ForegroundConvID = &fg
+	}
+	if next.Hub.Side != prev.Hub.Side || c.sidebar.hasSince(prev.Side) {
+		side := c.sideSince(prev.Side, false)
+		d.Side = &side
+	}
+	if len(removed) > 0 {
+		d.RemovedConvIDs = removed
+	}
+	if next.Acct != prev.Acct {
+		d.AccountsChanged = true
+	}
 }
 
-func sideEqual(a, b Side) bool {
-	return a.Sort == b.Sort &&
-		a.Searching == b.Searching &&
-		a.Search == b.Search &&
-		slices.Equal(a.Background, b.Background)
-}
+func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, nextConvs map[string]convCursor, env deltaEnvFlags, locale string) (Chat, bool) {
+	prevCC, existed := prevCur.Convs[ch.ConvID]
+	isFG := ch.ConvID == fgID
+	wasFG := existed && ch.ConvID == prevCur.FGID
+	connProb := c.hub.ConvProblemRev(ch.Backend)
 
-func stableChat(ch Chat) Chat {
-	ch = withoutOneShots(ch)
-	ch.Items = nil
-	ch.LastActivity = 0
-	ch.delta = false
-	ch.omit = 0
-	return ch
-}
-
-// withoutOneShots 是 ch 去掉一次性事件（Finished）以后的样子：这一轮没带它的对话照这个留着。
-func withoutOneShots(ch Chat) Chat {
-	ch.Finished = []string{}
-	return ch
-}
-
-// chatCore 返回剥离一次性事件、条目增量、LastActivity 与 9 个可省略大字段后的副本，
-// 供零序列化地对比标量/小字段；Chat 新增字段自动落在此比较范围内，不会漏判。
-func chatCore(ch Chat) Chat {
-	ch.delta = false
-	ch.omit = 0
-	ch.Items = nil
-	ch.Finished = nil
-	ch.LastActivity = 0
-	ch.Commands = nil
-	ch.Composer = nil
-	ch.RawUsage = nil
-	ch.Tasks = nil
-	ch.Todos = nil
-	ch.Artifacts = nil
-	ch.Swarm = nil
-	ch.Prompts = nil
-	ch.RawQueued = nil
-	return ch
-}
-
-// sameSliceHeader 用 O(1) 判断两份只读切片是否同为空或指向完全相同的底层数组区间。
-func sameSliceHeader[T any](a, b []T) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	return len(a) == 0 || &a[0] == &b[0]
-}
-
-func sameComparableSlice[T comparable](a, b []T) bool {
-	return sameSliceHeader(a, b) || slices.Equal(a, b)
-}
-
-func sameDeepSlice[T any](a, b []T) bool {
-	return sameSliceHeader(a, b) || reflect.DeepEqual(a, b)
-}
-
-func sameDeepPtr[T any](a, b *T) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return reflect.DeepEqual(a, b)
-}
-
-func sameUsage(a, b *usage.Usage) bool {
-	if a == b {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	if sameSliceHeader(a.Turns, b.Turns) {
-		ac, bc := *a, *b
-		ac.Turns, bc.Turns = nil, nil
-		return reflect.DeepEqual(ac, bc)
-	}
-	return reflect.DeepEqual(a, b)
-}
-
-// diffChat 零序列化地对比上次稳态快照 prev 与本次 cur：
-// 剥离 LastActivity（避免每秒无意义整块重发），并将未变化的大字段标记到 omit 掩码中省略编码。
-func diffChat(prev, cur Chat) (delta Chat, changed bool) {
-	var omit chatOmit
-	if sameComparableSlice(prev.Commands, cur.Commands) {
-		omit |= omitCommands
-	}
-	if sameDeepPtr(prev.Composer, cur.Composer) {
-		omit |= omitComposer
-	}
-	if sameUsage(prev.RawUsage, cur.RawUsage) {
-		omit |= omitRawUsage
-	}
-	if sameDeepSlice(prev.Tasks, cur.Tasks) {
-		omit |= omitTasks
-	}
-	if sameComparableSlice(prev.Todos, cur.Todos) {
-		omit |= omitTodos
-	}
-	if sameDeepSlice(prev.Artifacts, cur.Artifacts) {
-		omit |= omitArtifacts
-	}
-	if sameDeepPtr(prev.Swarm, cur.Swarm) {
-		omit |= omitSwarm
-	}
-	if sameDeepSlice(prev.Prompts, cur.Prompts) {
-		omit |= omitPrompts
-	}
-	if sameDeepSlice(prev.RawQueued, cur.RawQueued) {
-		omit |= omitRawQueued
+	var curGen uint64
+	if ch.Conv != nil {
+		curGen = ch.Conv.Gen()
 	}
 
-	coreChanged := !reflect.DeepEqual(chatCore(prev), chatCore(cur))
-	if !coreChanged && omit == allChatOmit && !hasTransientChat(&cur) {
+	// 新对话或底层 *chat.Conversation 实例更换（Opening->Ready / 重连重建）：整份交付该对话
+	if !existed || prevCC.Gen != curGen {
+		if ch.Conv == nil {
+			nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
+			return c.buildChat(ch, isFG, nil, allChatFields, true, locale), true
+		}
+		u := ch.Conv.ReadSince(0, 0, true)
+		nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
+		return c.buildChat(ch, isFG, &u, allChatFields, true, locale), true
+	}
+
+	if ch.Conv == nil {
+		nextConvs[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
+		if ch.MetaRev != prevCC.Meta || connProb != prevCC.ConnProb || env.devices || env.autoImg {
+			return c.buildChat(ch, isFG, nil, chatFieldMask{}, false, locale), true
+		}
 		return Chat{}, false
 	}
-	delta = cur
-	delta.delta = true
-	delta.omit = omit
-	return delta, true
+
+	u := ch.Conv.ReadSince(prevCC.ItemSeq, prevCC.TurnSeq, false)
+	nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
+
+	mask := convFieldMask(ch, prevCC, u, isFG, wasFG, env)
+	coreChanged := u.Revs.Core != prevCC.Core ||
+		u.Revs.Connected != prevCC.Conn ||
+		ch.MetaRev != prevCC.Meta ||
+		connProb != prevCC.ConnProb ||
+		env.devices ||
+		env.autoImg
+	if coreChanged || mask.any() || len(u.Items) > 0 || len(u.Turns) > 0 {
+		return c.buildChat(ch, isFG, &u, mask, false, locale), true
+	}
+	return Chat{}, false
+}
+
+func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG bool, env deltaEnvFlags) chatFieldMask {
+	composerDirty := u.Revs.Composer != prevCC.Comp ||
+		u.Revs.Usage != prevCC.Usage ||
+		u.Revs.Queued != prevCC.Queued ||
+		u.Revs.Connected != prevCC.Conn ||
+		ch.MetaRev != prevCC.Meta ||
+		env.models ||
+		env.accounts ||
+		env.iosDraft
+	return chatFieldMask{
+		commands:  u.Revs.Commands != prevCC.Cmd,
+		rawUsage:  u.Revs.Usage != prevCC.Usage,
+		tasks:     u.Revs.Tasks != prevCC.Tasks,
+		todos:     u.Revs.Todos != prevCC.Todos,
+		artifacts: u.Revs.Artifacts != prevCC.Art,
+		swarm:     u.Revs.Swarm != prevCC.Swarm || (u.State.Swarm != nil && len(u.State.Swarm.Members) > 0 && env.models),
+		prompts:   u.Revs.Prompts != prevCC.Prompts,
+		rawQueued: u.Revs.Queued != prevCC.Queued,
+		composer:  (isFG != wasFG) || (isFG && composerDirty),
+	}
+}
+
+func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor {
+	return convCursor{
+		Gen:      gen,
+		Meta:     meta,
+		ConnProb: connProb,
+		ItemSeq:  u.ItemSeq,
+		TurnSeq:  u.TurnSeq,
+		Core:     u.Revs.Core,
+		Conn:     u.Revs.Connected,
+		Cmd:      u.Revs.Commands,
+		Usage:    u.Revs.Usage,
+		Tasks:    u.Revs.Tasks,
+		Todos:    u.Revs.Todos,
+		Art:      u.Revs.Artifacts,
+		Swarm:    u.Revs.Swarm,
+		Prompts:  u.Revs.Prompts,
+		Queued:   u.Revs.Queued,
+		Comp:     u.Revs.Composer,
+	}
+}
+
+func (c *Core) buildFullState(seq uint64, fgID string, convs []*hub.Chat, locale string, cursors map[string]convCursor) State {
+	h := c.hub
+	st := State{
+		Seq:              seq,
+		LocalName:        h.Settings().LocalName(),
+		Backend:          h.Backend(),
+		Problem:          h.Problem(),
+		Devices:          c.buildDevices(),
+		Sessions:         c.buildSessions(locale),
+		ForegroundConvID: fgID,
+		Conversations:    make([]Chat, 0, len(convs)),
+		Side:             c.sideSince(0, true),
+	}
+	if !h.AllHosts() {
+		st.Listed = h.Backend()
+	}
+	for _, ch := range convs {
+		isFG := ch.ConvID == fgID
+		connProb := h.ConvProblemRev(ch.Backend)
+		if ch.Conv == nil {
+			if cursors != nil {
+				cursors[ch.ConvID] = convCursor{Meta: ch.MetaRev, ConnProb: connProb}
+			}
+			st.Conversations = append(st.Conversations, c.buildChat(ch, isFG, nil, allChatFields, true, locale))
+			continue
+		}
+		u := ch.Conv.ReadSince(0, 0, true)
+		if cursors != nil {
+			cursors[ch.ConvID] = convCursorFromUpdate(ch.Conv.Gen(), ch.MetaRev, connProb, u)
+		}
+		st.Conversations = append(st.Conversations, c.buildChat(ch, isFG, &u, allChatFields, true, locale))
+	}
+	return st
 }
 
 // ApplyDelta 把一次增量 StateDelta 应用到上一份客户端状态 prev 上，得到最新状态（用于跨端对齐验证与参考实现）。
-// 瞬态一次性事件（Alerts、Side.Failed、Chat.Finished）在未携带新块时自动清空，
-// Chat.Items 会按 ItemsChange（Full 覆盖 / Splice 增量 / Append 流式追加）合并到已有条目列表上，
-// Chat 中被省略的大字段沿用 prev 中对应字段的值。
+// 瞬态一次性事件（Alerts、Side.Failed、Side.DraftsForgotten、Chat.Finished）在未携带新块时自动清空，
+// Chat.Items 按 ItemsChange（Full 覆盖 / Splice 增量 / Append 流式追加）合并到已有条目列表上，
+// Chat 中被省略的 OptionalField 沿用 prev 中对应字段的值，RemovedConvIDs 中的对话从集合中移除。
 func ApplyDelta(prev State, d StateDelta) State {
 	if d.Full && d.State != nil {
 		return *d.State
@@ -482,19 +390,15 @@ func ApplyDelta(prev State, d StateDelta) State {
 	if d.Problem != nil {
 		next.Problem = *d.Problem
 	}
+	if d.ForegroundConvID != nil {
+		next.ForegroundConvID = *d.ForegroundConvID
+	}
 	if d.Side != nil {
 		next.Side = *d.Side
 	} else {
 		next.Side = resetOneShotSide(next.Side)
 	}
-	if d.Chat != nil {
-		merged := applyChatDelta(prev.Chat, *d.Chat)
-		next.Chat = &merged
-	} else if next.Chat != nil {
-		kept := withoutOneShots(*next.Chat)
-		next.Chat = &kept
-	}
-	next.Background = mergeBackground(prev.Background, d.Background)
+	next.Conversations = mergeConversations(prev.Conversations, d.Conversations, d.RemovedConvIDs)
 	return next
 }
 
@@ -505,68 +409,51 @@ func resetOneShotSide(s Side) Side {
 	return s
 }
 
+func withoutOneShots(ch Chat) Chat {
+	ch.Finished = []string{}
+	return ch
+}
+
+func applyOptional[T any](dst *OptionalField[T], prev OptionalField[T]) {
+	if !dst.Set {
+		*dst = prev
+	}
+}
+
 func applyChatDelta(prev *Chat, delta Chat) Chat {
 	merged := delta
-	omit := delta.omit
-	merged.delta = false
-	merged.omit = 0
 	if prev != nil {
-		if omit&omitCommands != 0 {
-			merged.Commands = prev.Commands
-		}
-		if omit&omitComposer != 0 {
-			merged.Composer = prev.Composer
-		}
-		if omit&omitRawUsage != 0 {
-			merged.RawUsage = prev.RawUsage
-		}
-		if omit&omitTasks != 0 {
-			merged.Tasks = prev.Tasks
-		}
-		if omit&omitTodos != 0 {
-			merged.Todos = prev.Todos
-		}
-		if omit&omitArtifacts != 0 {
-			merged.Artifacts = prev.Artifacts
-		}
-		if omit&omitSwarm != 0 {
-			merged.Swarm = prev.Swarm
-		}
-		if omit&omitPrompts != 0 {
-			merged.Prompts = prev.Prompts
-		}
-		if omit&omitRawQueued != 0 {
-			merged.RawQueued = prev.RawQueued
-		}
+		applyOptional(&merged.Commands, prev.Commands)
+		applyOptional(&merged.Composer, prev.Composer)
+		applyOptional(&merged.RawUsage, prev.RawUsage)
+		applyOptional(&merged.Tasks, prev.Tasks)
+		applyOptional(&merged.Todos, prev.Todos)
+		applyOptional(&merged.Artifacts, prev.Artifacts)
+		applyOptional(&merged.Swarm, prev.Swarm)
+		applyOptional(&merged.Prompts, prev.Prompts)
+		applyOptional(&merged.RawQueued, prev.RawQueued)
 		merged.Items = mergeChatItems(prev.Items, delta.Items)
-	}
-	// 与 state.snapshot（omitempty）经 JSON 反序列化后的零值对齐
-	if omit&omitCommands == 0 && len(merged.Commands) == 0 {
-		merged.Commands = nil
-	}
-	if omit&omitRawQueued == 0 && len(merged.RawQueued) == 0 {
-		merged.RawQueued = nil
 	}
 	return merged
 }
 
-// mergeBackground 把增量里的后台对话按编号套到上一份上：带了的条目照 mergeChatItems 合并，没带的清掉瞬态一次性事件。
-func mergeBackground(prev, delta []Chat) []Chat {
-	if len(prev) == 0 && len(delta) == 0 {
-		return nil
-	}
+func mergeConversations(prev, delta []Chat, removed []string) []Chat {
 	out := make([]Chat, 0, len(prev)+len(delta))
 	for _, p := range prev {
-		out = append(out, withoutOneShots(p))
-	}
-	for _, bg := range delta {
-		i := slices.IndexFunc(out, func(x Chat) bool { return x.ConvID == bg.ConvID })
-		if i < 0 {
-			out = append(out, applyChatDelta(nil, bg))
+		if slices.Contains(removed, p.ConvID) {
 			continue
 		}
-		out[i] = applyChatDelta(&out[i], bg)
+		out = append(out, withoutOneShots(p))
 	}
+	for _, patch := range delta {
+		i := slices.IndexFunc(out, func(x Chat) bool { return x.ConvID == patch.ConvID })
+		if i < 0 {
+			out = append(out, applyChatDelta(nil, patch))
+			continue
+		}
+		out[i] = applyChatDelta(&out[i], patch)
+	}
+	slices.SortFunc(out, func(a, b Chat) int { return cmp.Compare(a.ConvID, b.ConvID) })
 	return out
 }
 

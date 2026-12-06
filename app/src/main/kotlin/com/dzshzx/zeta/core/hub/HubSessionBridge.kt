@@ -75,7 +75,7 @@ interface SessionHubBridge {
     fun close()
 }
 
-/** 从 `zeta-hub` 的 `state.snapshot` 或 `state.delta` 解码出的会话列表投影补丁。 */
+/** 从 `zeta-hub` 的 `state.delta` 解码出的会话列表投影补丁。 */
 internal data class HubSessionPatch(
     val full: Boolean,
     val devices: HubDevicesPatch? = null,
@@ -148,10 +148,30 @@ class HubSessionBridge(
 
     override fun refresh() = submitRpc("refresh", trackWrite = false)
 
-    /** 退到后台只告诉在跑的中枢，不为这个拉起它（没起的中枢起来时 `init` 带着当时在不在眼前）；回到前台照 [refresh] 那样，没起时拉起来。 */
+    /**
+     * 退到后台只告诉在跑的中枢，不为这个拉起它（没起的中枢起来时 `init` 带着当时在不在眼前）；回到前台照 [refresh] 那样，没起时拉起来。
+     * 同时携带当前是否有后台观察者（悬浮胶囊/数字助理面板）正在观看流式输出（`watching`）。
+     */
     override fun setAway(away: Boolean) {
         if (away && binding.running == null) return
-        submitRpc("away", buildJsonObject { put("away", away) }, trackWrite = false)
+        if (closed.get()) return
+        runCatching {
+            rpcExecutor.execute {
+                if (closed.get()) return@execute
+                val client = ensureReadyClient() ?: return@execute
+                val watching = hub.conversationBridge?.isWatchingLive == true
+                runCatching { client.setAway(away = away, watching = watching) }
+                    .onFailure { err ->
+                        handleRpcFailure(
+                            client,
+                            "away",
+                            err,
+                            notifyOnError = false,
+                            resyncOnError = false,
+                        )
+                    }
+            }
+        }
     }
 
     override fun listOnly(backend: String) =

@@ -439,7 +439,7 @@ func TestKeyLoadReconnectsDevicesThatFailed(t *testing.T) {
 	id := addDevice(t, c, d)
 	d.Fail(id, "导入的私钥无效")
 	c.Do(func() {})
-	if got := call[State](t, c, "state", nil).Problem; got == "" {
+	if got := fullState(t, c).Problem; got == "" {
 		t.Fatal("设备没连上却没有原因")
 	}
 	opened := d.Opened(id)

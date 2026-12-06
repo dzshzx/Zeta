@@ -31,10 +31,14 @@ func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) 
 	}
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && ch.Conv != nil && !ch.Opening })
-	for !call[State](t, c, "state", nil).Chat.Connected {
+	for {
+		fg := fullState(t, c).ForegroundChat()
+		if fg != nil && fg.Connected {
+			break
+		}
 		<-changed
 	}
 	return c, d, d.Chat(id), changed
@@ -58,9 +62,9 @@ func tookCall(t *testing.T, c *Core, changed chan struct{}, l *hubtest.ChatLink,
 // 改写、重新生成、删除一轮、还原代码各交给核心对应的请求。
 func TestRoundActions(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
-	st := call[State](t, c, "state", nil)
-	if !st.Chat.CanRewind {
-		t.Fatalf("打开后 can_rewind 为假：%+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || !fg.CanRewind {
+		t.Fatalf("打开后 can_rewind 为假：%+v", fg)
 	}
 	call[map[string]bool](t, c, "rewrite", map[string]any{"target": "u1", "text": "改过的"})
 	if x := tookCall(t, c, changed, l, "conv.rewrite"); x.Str("target") != "u1" || x.Str("text") != "改过的" {
@@ -146,9 +150,9 @@ func TestHandover(t *testing.T) {
 	c, d, l, changed := openChat(t, nil)
 	l.Push(`{"type":"conv.state","conv":"w1","session":"s1","blocked":true,"occupant":{"status":"idle","hands_over":true,"app":"terminal"}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Blocked })
-	st := call[State](t, c, "state", nil)
-	if !st.Chat.Blocked || st.Chat.Occupant == nil || !st.Chat.Occupant.HandsOver || st.Chat.Occupant.App != "terminal" {
-		t.Fatalf("占着时 %+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || !fg.Blocked || fg.Occupant == nil || !fg.Occupant.HandsOver || fg.Occupant.App != "terminal" {
+		t.Fatalf("占着时 %+v", fg)
 	}
 	call[map[string]bool](t, c, "handover", nil)
 	until(t, c, changed, func() bool {

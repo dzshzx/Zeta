@@ -84,7 +84,7 @@ type (
 
 func init() {
 	reading("drafts.list", func(c *Core, _ none) (any, error) {
-		return c.comp().draftsReply(), nil
+		return c.draftsReply(), nil
 	})
 	blocking("drafts.save", func(c *Core, p draftSaveParams) (any, error) {
 		return c.saveDraftBlocking(p)
@@ -97,7 +97,7 @@ func init() {
 	})
 	blocking("drafts.image", func(c *Core, p draftImageReadParams) (any, error) {
 		var store *settings.Drafts
-		if !c.doOK(func() { store = c.comp().drafts().Store() }) {
+		if !c.doOK(func() { store = c.drafts().Store() }) {
 			return nil, errClosed
 		}
 		data, err := store.Image(p.ID)
@@ -125,8 +125,8 @@ func init() {
 	})
 }
 
-func (m *composer) draftsReply() DraftsReply {
-	kept, previews := m.drafts().List()
+func (c *Core) draftsReply() DraftsReply {
+	kept, previews := c.drafts().List()
 	return DraftsReply{Drafts: kept, Previews: previews}
 }
 
@@ -138,21 +138,21 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 	if err != nil {
 		return DraftsReply{}, err
 	}
-	return c.draftOp(func(m *composer) func() {
-		return m.drafts().SaveRecord(record, extra)
+	return c.draftOp(func() func() {
+		return c.drafts().SaveRecord(record, extra)
 	})
 }
 
-// draftOp 在核心 goroutine 上对输入栏的草稿簿做 change，等它定下的存盘（返回的 wait，可以是 nil）写完，答改完以后的草稿。
-func (c *Core) draftOp(change func(m *composer) (wait func())) (DraftsReply, error) {
+// draftOp 在核心 goroutine 上对草稿簿做 change，等它定下的存盘（返回的 wait，可以是 nil）写完，答改完以后的草稿。
+func (c *Core) draftOp(change func() (wait func())) (DraftsReply, error) {
 	var (
 		wait  func()
 		reply DraftsReply
 	)
 	if !c.doOK(func() {
-		m := c.comp()
-		wait = change(m)
-		reply = m.draftsReply()
+		wait = change()
+		c.draftsRowRev++
+		reply = c.draftsReply()
 	}) {
 		return DraftsReply{}, errClosed
 	}
@@ -206,13 +206,13 @@ func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, 
 }
 
 func (c *Core) rekeyDraftBlocking(p draftRekeyParams) (DraftsReply, error) {
-	return c.draftOp(func(m *composer) func() {
-		return m.drafts().Rekey(p.From, p.To)
+	return c.draftOp(func() func() {
+		return c.drafts().Rekey(p.From, p.To)
 	})
 }
 
 func (c *Core) forgetDraftsBlocking(keys []string) (DraftsReply, error) {
-	return c.draftOp(func(m *composer) func() { return m.drafts().Forget(keys) })
+	return c.draftOp(func() func() { return c.drafts().Forget(keys) })
 }
 
 func (c *Core) uploadComposerFile(p composerUploadParams) (ComposerUploadReply, error) {

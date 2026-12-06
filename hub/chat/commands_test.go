@@ -62,7 +62,7 @@ func TestSlashComplete(t *testing.T) {
 func TestSuggestOrdersPrefixFirst(t *testing.T) {
 	_, client, conv, _ := opened(t)
 	client.Handle(line(`{"type":"conv.state","conv":"w1","commands":[{"name":"review"},{"name":"compact","description":"压缩"},{"name":"Code"}]}`))
-	list := conv.Take().State.Commands
+	list := conv.State().Commands
 	if len(list) != 3 || list[1].Description != "压缩" {
 		t.Fatalf("解出 %+v", list)
 	}

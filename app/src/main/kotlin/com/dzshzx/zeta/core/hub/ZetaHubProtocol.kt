@@ -69,7 +69,11 @@ data class HubDelta(
     val seq: Long,
     val baseSeq: Long,
     val full: Boolean,
-    val state: JsonObject?,
+    val cursor: String? = null,
+    val state: JsonObject? = null,
+    val foregroundConvId: String? = null,
+    val conversations: JsonArray? = null,
+    val removedConvIds: List<String> = emptyList(),
     val raw: JsonObject,
 )
 
@@ -331,14 +335,22 @@ internal object ZetaHubProtocol {
         )
     }
 
-    fun decodeDelta(obj: JsonObject): HubDelta =
-        HubDelta(
-            seq = obj.long("seq") ?: 0L,
+    fun decodeDelta(obj: JsonObject): HubDelta {
+        val full = obj.flag("full")
+        val state = obj.optObject("state")
+        val source = if (full && state != null) state else obj
+        return HubDelta(
+            seq = obj.long("seq") ?: state?.long("seq") ?: 0L,
             baseSeq = obj.long("base_seq") ?: 0L,
-            full = obj.flag("full"),
-            state = obj["state"]?.takeIf { it !is JsonNull }?.jsonObject,
+            full = full,
+            cursor = obj.str("cursor")?.takeIf { it.isNotEmpty() },
+            state = state,
+            foregroundConvId = source.str("foreground_conv_id"),
+            conversations = source.optArray("conversations"),
+            removedConvIds = obj.stringList("removed_conv_ids"),
             raw = obj,
         )
+    }
 
     fun decodeEvent(obj: JsonObject, seq: Long = 0L): HubEvent =
         HubEvent(

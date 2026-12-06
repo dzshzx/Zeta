@@ -14,11 +14,11 @@ import (
 )
 
 // 统一对话方法（chat.send / interrupt / answer / conv.mcp_reply）带 conv_id 时落到对应后台对话上，
-// 聊天窗格不动；已删除的 bg.send / bg.stop / bg.reply_prompt 返回 unknown method。
+// 聊天窗格不动；已删除的 bg.send / bg.stop / bg.reply_prompt / bg.list / bg.watch 返回 unknown method。
 func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
-	st := call[State](t, c, "state", nil)
-	fgID, id := st.Chat.ConvID, st.Devices[0].ID
+	st := fullState(t, c)
+	fgID, id := st.ForegroundConvID, st.Devices[0].ID
 	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{"backend": id, "session_id": "sid-bg", "text": "hello bg"})
 	if bg.ConvID == "" || bg.ConvID == fgID {
 		t.Fatalf("unexpected bg conv_id=%q fg=%q", bg.ConvID, fgID)
@@ -29,7 +29,7 @@ func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	})
 	l.Took()
 
-	for _, removed := range []string{"bg.send", "bg.stop", "bg.reply_prompt"} {
+	for _, removed := range []string{"bg.send", "bg.stop", "bg.reply_prompt", "bg.list", "bg.watch"} {
 		if got := failure(c, removed, `{"conv_id":"`+bg.ConvID+`"}`); !strings.Contains(got, "unknown method") {
 			t.Fatalf("%s should be removed, got %q", removed, got)
 		}
@@ -56,17 +56,18 @@ func TestBackgroundRPCsGoToTheirConvID(t *testing.T) {
 	if x := tookCall(t, c, changed, l, "conv.close"); x.Conv() != bgName {
 		t.Fatalf("bg.leave closed %q, want %q", x.Conv(), bgName)
 	}
-	if list := call[[]BackgroundInfo](t, c, "bg.list", nil); len(list) != 0 {
-		t.Fatalf("bg.list after leave = %+v", list)
+	stAfter := fullState(t, c)
+	if stAfter.ConvByID(bg.ConvID) != nil {
+		t.Fatalf("bg conv still present after leave: %+v", stAfter.Conversations)
 	}
-	if cur := call[State](t, c, "state", nil).Chat; cur == nil || cur.ConvID != fgID {
+	if cur := stAfter.ForegroundChat(); cur == nil || cur.ConvID != fgID {
 		t.Fatalf("foreground chat disturbed: %+v", cur)
 	}
 }
 
 func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 	l.Took()
 
 	// 1. bg.open_and_send 透传 allow_all
@@ -112,8 +113,8 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 // 聊天页方法带 conv_id 时只对那个编号的对话做：聊天窗格不换，请求落在后台对话上；编号对不上时报未打开。
 func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
-	st := call[State](t, c, "state", nil)
-	fgID, id := st.Chat.ConvID, st.Devices[0].ID
+	st := fullState(t, c)
+	fgID, id := st.ForegroundConvID, st.Devices[0].ID
 	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{"backend": id, "session_id": "sid-other"})
 	l.Took()
 	var fgName, bgName string
@@ -135,7 +136,7 @@ func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 	if send.Conv() != bgName || !strings.Contains(send.JSON(), `"images"`) {
 		t.Fatalf("chat.send with conv_id = %s, want on %q with images", send.JSON(), bgName)
 	}
-	if cur := call[State](t, c, "state", nil).Chat; cur == nil || cur.ConvID != fgID {
+	if cur := fullState(t, c).ForegroundChat(); cur == nil || cur.ConvID != fgID {
 		t.Fatalf("foreground chat disturbed: %+v", cur)
 	}
 
@@ -155,8 +156,8 @@ func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
 // 即使对话离开前台且空闲也不会被回收，直到显式 bg.leave。
 func TestChatSendUnattendedMarksKeepAlive(t *testing.T) {
 	c, _, _, changed := openChat(t, nil)
-	st := call[State](t, c, "state", nil)
-	fgID, id := st.Chat.ConvID, st.Devices[0].ID
+	st := fullState(t, c)
+	fgID, id := st.ForegroundConvID, st.Devices[0].ID
 
 	call[OKReply](t, c, "chat.send", map[string]any{
 		"conv_id": fgID,
@@ -189,14 +190,13 @@ func TestChatSendUnattendedMarksKeepAlive(t *testing.T) {
 	if !keepAlive || runID != "run-42" {
 		t.Fatalf("expected keepAlive=true runID=run-42, got keepAlive=%v runID=%q", keepAlive, runID)
 	}
-	list := call[[]BackgroundInfo](t, c, "bg.list", nil)
-	if len(list) != 1 || list[0].ConvID != fgID {
-		t.Fatalf("bg.list = %+v, want [%s]", list, fgID)
+	if stNow := fullState(t, c); stNow.ConvByID(fgID) == nil {
+		t.Fatalf("conversations missing kept-alive %q: %+v", fgID, stNow.Conversations)
 	}
 
 	call[OKReply](t, c, "bg.leave", map[string]string{"conv_id": fgID})
-	if list := call[[]BackgroundInfo](t, c, "bg.list", nil); len(list) != 0 {
-		t.Fatalf("bg.list after leave = %+v, want empty", list)
+	if stNow := fullState(t, c); stNow.ConvByID(fgID) != nil {
+		t.Fatalf("conversations still has %q after bg.leave: %+v", fgID, stNow.Conversations)
 	}
 }
 
@@ -212,7 +212,7 @@ func TestChatSendFailureReturnsRPCErrorDirectly(t *testing.T) {
 	if !strings.Contains(got, "reconnecting rejected") {
 		t.Fatalf("chat.send error = %q, want reconnecting rejected", got)
 	}
-	rawState := string(c.Call("state", nil))
+	rawState := string(c.Call("state.delta", []byte(`{"since":0}`)))
 	if strings.Contains(rawState, `"failed"`) && strings.Contains(rawState, "reconnecting rejected") {
 		t.Fatalf("chat.send failure leaked into state JSON: %s", rawState)
 	}
@@ -257,8 +257,8 @@ func TestConcurrentChatCallsDoNotBlockCrossConvOrUrgentOps(t *testing.T) {
 		}
 		return nil, nil
 	})
-	st := call[State](t, c, "state", nil)
-	fgID, id := st.Chat.ConvID, st.Devices[0].ID
+	st := fullState(t, c)
+	fgID, id := st.ForegroundConvID, st.Devices[0].ID
 	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{"backend": id, "session_id": "sid-b"})
 	c.Do(func() {
 		mu.Lock()
@@ -308,7 +308,7 @@ func TestConcurrentChatCallsDoNotBlockCrossConvOrUrgentOps(t *testing.T) {
 // bg.open_and_send 带的图随第一条一起发出，模型与思考强度先经 conv.preset 定好。
 func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 	l.Took()
 	call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{
 		"backend": id,

@@ -63,7 +63,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// 每份新的 state 交进来（AppModel.refresh 里调）。
     func observe(_ state: CoreState) {
         let active = UIApplication.shared.applicationState == .active
-        let open = state.chat.map { Self.noteID($0.backend, $0.session) }
+        let foreground = state.foregroundChat()
+        let open = foreground.map { Self.noteID($0.backend, $0.session) }
         observeRows(state)
         for alert in state.side.alerts {
             let id = Self.noteID(alert.backend, alert.id)
@@ -83,9 +84,11 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                 if !active || open != id { post(event, waiting: false) } else { withdraw(id) }
             }
         }
-        if let chat = state.chat { observeChat(chat, active: active) }
-        if let chat = state.chat, chat.busy || !chat.prompts.isEmpty {
-            return
+        if let chat = foreground {
+            observeChat(chat, active: active)
+            if chat.busy || !chat.prompts.isEmpty {
+                return
+            }
         }
         endBackground()
     }
@@ -211,7 +214,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     /// 连接已经断了（退到后台太久）回应发不出去：补一条通知请用户打开 App 再回应。请求已经不在了（在别处回应过）什么也不做。
     private func reply(allow: Bool, request: String, backend: String, id: String) {
         let model = AppModel.shared
-        guard let chat = model.state.chat, chat.backend == backend, chat.session == id else {
+        guard let chat = model.state.foregroundChat(), chat.backend == backend, chat.session == id else {
             opening = .session(backend: backend, id: id)
             return
         }

@@ -8,7 +8,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// BackgroundInfo 是 bg.open_and_send 与 bg.list 返回的后台活跃对话快照。
+// BackgroundInfo 是 bg.open_and_send 返回的后台活跃对话快照。
 type BackgroundInfo struct {
 	ConvID     string          `json:"conv_id"`
 	Backend    string          `json:"backend"`
@@ -46,18 +46,6 @@ func init() {
 		var info BackgroundInfo
 		c.Do(func() { info = c.backgroundInfo(r.convID) })
 		return info, nil
-	})
-
-	reading("bg.list", func(c *Core, _ none) (any, error) {
-		convs := c.hub.Convs()
-		out := make([]BackgroundInfo, 0, len(convs))
-		for _, ch := range convs {
-			if ch.Foreground || ch.Conv == nil {
-				continue
-			}
-			out = append(out, c.bgInfoFrom(ch))
-		}
-		return out, nil
 	})
 
 	blocking("bg.leave", func(c *Core, p bgLeaveParams) (any, error) {

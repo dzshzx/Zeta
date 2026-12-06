@@ -33,8 +33,8 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	until(t, c, changed, func() bool { ch := c.hub.Conv(c.hub.ForegroundID()); return ch != nil && !ch.Opening && ch.Conv != nil })
 
 	// 建立增量基准，验证后续 swarm 推送走同一条序号且不破坏 state.delta 对齐。
-	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
-	baseSeq := cur.Seq
+	dc := newDeltaClient(t, c)
+	baseSeq := dc.state.Seq
 
 	// 未订阅前调用 swarm 返回 watched=false。
 	if page := call[SwarmPage](t, c, "swarm", nil); page.Watched || page.Loaded || page.Members == nil || page.Messages == nil {
@@ -66,8 +66,8 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 		t.Fatalf("conv.swarm 推送应递增统一序号：before=%d after=%d", seqBeforePush, c.Seq())
 	}
 
-	// state.delta 仍按旧 baseSeq 正常增量对齐，不误回退全量。
-	delta := call[StateDelta](t, c, "state.delta", map[string]any{"since": baseSeq})
+	// state.delta 仍按旧 baseSeq + cursor 正常增量对齐，不误回退全量。
+	delta := dc.pull(t, c)
 	if delta.Full {
 		t.Fatalf("swarm 推送不应破坏 state.delta 增量基准：%+v", delta)
 	}
@@ -123,10 +123,10 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	call[OKReply](t, c, "watch", map[string]any{"kind": "swarm", "on": false})
 	until(t, c, changed, func() bool { return !c.hub.Conv(c.hub.ForegroundID()).Conv.SwarmBoard().Watched })
 
-	// conv.state.swarm 缺 members 时 state 下发仍保证 members 为 []（兼容 iOS 非空数组解码）。
+	// conv.state.swarm 缺 members 时 state.delta 下发仍保证 members 为 []（兼容 iOS 非空数组解码）。
 	l.Push(`{"type":"conv.state","conv":"` + convName + `","swarm":{"title":"远端","remoteUnsupported":true,"backend":"cloud"}}`)
 	until(t, c, changed, func() bool { return c.hub.Conv(c.hub.ForegroundID()).Conv.State().Swarm != nil })
-	rawState := c.Call("state", nil)
+	rawState := c.Call("state.delta", []byte(`{"since":0}`))
 	if !strings.Contains(string(rawState), `"members":[]`) {
 		t.Fatalf("Chat.Swarm.Members 应序列化为空数组以兼容旧端：%s", rawState)
 	}

@@ -31,7 +31,7 @@ struct SwarmBoardView: View {
     }
 
     private var activeBoard: SwarmPage {
-        board ?? SwarmPage.fallback(from: model.state.chat?.swarm)
+        board ?? SwarmPage.fallback(from: model.state.foregroundChat()?.swarm)
     }
 
     private var displayedMessages: [SwarmMessage] {

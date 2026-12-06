@@ -24,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/runlog"
@@ -38,7 +39,7 @@ type Config struct {
 	KeyStore host.KeyStore
 	// Device 是这台手机的名字，对话连接连上时报给核心（core.client），别的客户端看到会话被占着时说在哪台设备上。空是不报。
 	Device string
-	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state")。
+	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state.delta")。
 	Changed func()
 	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/conv.mcp 等）时调；iOS 传 nil 不受影响。
 	Event func(Event)
@@ -93,24 +94,20 @@ type Core struct {
 	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
 
 	// 下面只在核心的 goroutine 上读写。
-	resynced bool               // 调用 resync 后下次 state.delta 强制回退全量
-	baseline *stateBaseline     // 上次交付给客户端的基准快照（用于计算增量 state.delta）
-	shown    *chat.Conversation // 上次 state 交给界面的对话：换了对话时条目整份重发
-	sidebar  sidebar            // 侧栏的提醒和没成的操作（sessions.go）
-	composer *composer          // 输入栏（composer.go），comp 建
-	relay    *relayDraft        // 账号页上正在添加或编辑的中转（accounts.go）
+	sidebar       sidebar                  // 侧栏的提醒和没成的操作（sessions.go）
+	draftBook     *comp.DraftBook          // 草稿簿（Android drafts.* 与 iOS iosComposer 共用；UIDrafts=true 时不在状态读中懒打开）
+	ios           *iosComposer             // 仅 !uiDrafts 时挂载的 iOS 输入栏草稿与附件状态机（ios_composer.go）
+	modelTokens   map[string]*modelToken   // 各对话的模型来源观测标记（composer.go）
+	relay         *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
+	said          map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
+	autoImagesRev uint64                   // prefs.set 修改 auto_load_remote_images 时递增
+	draftsRowRev  uint64                   // 草稿预览变化时递增
 
-	said map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go，也只在核心的 goroutine 上读写）
-
-	// 订阅着的后台对话（watchconv.go，也只在核心的 goroutine 上读写）：编号排好序；各自上次交了条目的是哪个对话，换了或还没交过时整份重发。
-	bgWatch []string
-	bgShown map[string]*chat.Conversation
-
-	// 退后台推送节流：hub.Away() 且无 bgWatch 时，非关键流式推送（conv.items 正文追加、last_activity、live_usage）
-	// 不唤醒界面；关键状态变化、工具步骤变化、关键事件、客户端主动请求或切回前台时立即推送。
-	awayUrgent    atomic.Bool
-	awaySnap      awaySummary
-	awaySnapValid bool
+	// 退后台省电唤醒闸门：hub.Away() && !hub.BackgroundWatching() 时，仅当任一活跃对话的
+	// (StateUrgent, ItemsStruct, Connected) 或 Hub/Side/Accounts 级变更递增时放行唤醒，纯流式追加不唤醒界面。
+	awayUrgent      atomic.Bool
+	awayDigest      uint64
+	awayDigestValid bool
 	// accountsSeq 记录 mobile 侧同步触发的账号/中转/额度操作序号，与 hub.AccountsSeq() 合并驱动 state.delta 的 accounts_changed。
 	accountsSeq uint64
 }
@@ -121,31 +118,6 @@ type job struct {
 	run    func()
 	quiet  bool
 	urgent bool
-}
-
-// awaySummary 是退后台节流时用于判断关键状态与当前步骤是否变化的轻量快照。
-type awaySummary struct {
-	hasChat        bool
-	conv           *chat.Conversation
-	backend        string
-	opening        bool
-	handing        bool
-	handoffProblem bool
-	connected      bool
-	busy           bool
-	blocked        bool
-	rewinding      bool
-	status         string
-	statusCode     string
-	step           chat.StepSig
-	hasProblem     bool
-	prompts        int
-	runningTasks   int
-	swarmWorking   int
-	sideAlerts     int
-	sideFailed     bool
-	accountsSeq    uint64
-	bgDigest       uint64
 }
 
 type probed struct {
@@ -226,11 +198,34 @@ func New(s *settings.Settings, p hub.Ports, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{conn: p.Conn, changed: changed, probes: map[string]probed{}, said: map[string]saidHarnesses{}, wake: make(chan struct{}, 1),
-		loopDone: make(chan struct{})}
+	c := &Core{
+		conn:        p.Conn,
+		changed:     changed,
+		probes:      map[string]probed{},
+		said:        map[string]saidHarnesses{},
+		modelTokens: map[string]*modelToken{},
+		wake:        make(chan struct{}, 1),
+		loopDone:    make(chan struct{}),
+	}
 	c.seq.Store(1)
 	run := func(f func()) { sshlink.Go("mobile.run", f) }
 	c.hub = hub.New(s, p, run, c.post)
+	c.hub.OnForegroundChange(func() {
+		if c.uiDrafts && c.draftBook != nil {
+			if _, previews := c.draftBook.List(); len(previews) > 0 {
+				c.draftsRowRev++
+			}
+		}
+		c.syncIOSComposer()
+	})
+	c.hub.OnHostRemoved(func(id string) {
+		delete(c.said, id)
+		for k := range c.modelTokens {
+			if strings.HasPrefix(k, id+"/") {
+				delete(c.modelTokens, k)
+			}
+		}
+	})
 	go c.loop()
 	return c
 }
@@ -305,8 +300,8 @@ func (c *Core) Close() {
 			closer.Close()
 		}
 		// 核心循环停了，不会再交新的存盘：等已经交出去的草稿写完，进程收掉时最后一次改动不丢、图片不写到一半
-		if c.composer != nil && c.composer.book != nil {
-			c.composer.book.Wait()
+		if c.draftBook != nil {
+			c.draftBook.Wait()
 		}
 	})
 }
@@ -363,120 +358,29 @@ func (c *Core) loop() {
 	}
 }
 
-func (c *Core) awaySummary() awaySummary {
-	s := awaySummary{
-		sideAlerts:  len(c.sidebar.alerts),
-		sideFailed:  c.sidebar.failed != "",
-		accountsSeq: c.accountsSeqValue(),
-		bgDigest:    c.backgroundAwayDigest(),
-	}
-	fgID := c.hub.ForegroundID()
-	ch := c.hub.Conv(fgID)
-	if ch == nil {
-		return s
-	}
-	s.hasChat = true
-	s.conv = ch.Conv
-	s.backend = ch.Backend
-	s.opening = ch.Opening
-	s.handing = ch.Handoff.Handing
-	s.handoffProblem = ch.Handoff.Problem != nil
-	s.hasProblem = ch.Problem != nil || ch.CwdProblem != nil || c.hub.ConvLinkProblem(fgID) != ""
-	if ch.Conv != nil {
-		st := ch.Conv.State()
-		s.connected = ch.Conv.Connected()
-		s.busy = ch.Conv.Busy()
-		s.blocked = st.Blocked
-		s.rewinding = st.Rewinding
-		s.status = st.Status
-		s.statusCode = st.StatusCode
-		s.step = ch.Conv.StepSignature()
-		s.prompts = len(st.Prompts)
-		s.runningTasks = st.RunningTasks()
-		if st.Swarm != nil {
-			s.swarmWorking = st.Swarm.WorkingCount
-		}
-	}
-	return s
-}
-
-func (c *Core) backgroundAwayDigest() uint64 {
-	const (
-		fnvOffset uint64 = 14695981039346656037
-		fnvPrime  uint64 = 1099511628211
-	)
-	mixU64 := func(h, v uint64) uint64 { return (h ^ v) * fnvPrime }
-	mixStr := func(h uint64, s string) uint64 {
-		for i := 0; i < len(s); i++ {
-			h = (h ^ uint64(s[i])) * fnvPrime
-		}
-		return (h ^ 0xff) * fnvPrime
-	}
-	mixBool := func(h uint64, b bool) uint64 {
-		if b {
-			return mixU64(h, 1)
-		}
-		return mixU64(h, 0)
-	}
-	h := fnvOffset
-	for _, bg := range c.hub.Convs() {
-		if bg.Foreground {
-			continue
-		}
-		h = mixStr(h, bg.ConvID)
-		h = mixBool(h, bg.Conv != nil)
-		if bg.Conv == nil {
-			continue
-		}
-		st := bg.Conv.State()
-		step := bg.Conv.StepSignature()
-		h = mixBool(h, bg.Conv.Connected())
-		h = mixBool(h, bg.Conv.Busy())
-		h = mixBool(h, st.Blocked)
-		h = mixStr(h, st.Status)
-		h = mixStr(h, st.StatusCode)
-		h = mixU64(h, uint64(len(st.Prompts)))
-		h = mixU64(h, uint64(st.RunningTasks()))
-		if st.Swarm != nil {
-			h = mixU64(h, uint64(st.Swarm.WorkingCount))
-		}
-		h = mixU64(h, uint64(step.ItemCount))
-		h = mixStr(h, string(step.LastKind))
-		h = mixStr(h, step.LastID)
-		h = mixU64(h, uint64(step.StepCount))
-		h = mixStr(h, step.StepID)
-		h = mixStr(h, string(step.StepKind))
-		h = mixStr(h, step.StepName)
-		h = mixStr(h, string(step.StepStatus))
-		h = mixBool(h, step.StepRun)
-	}
-	return h
-}
-
 func (c *Core) accountsSeqValue() uint64 {
 	return c.hub.AccountsSeq() + c.accountsSeq
 }
 
-func (c *Core) refreshAwaySnap() {
-	if c.hub.Away() && len(c.bgWatch) == 0 {
-		c.awaySnap = c.awaySummary()
-		c.awaySnapValid = true
-	} else {
-		c.awaySnapValid = false
-	}
+func (c *Core) awayWakeDigest() uint64 {
+	const fnvPrime uint64 = 1099511628211
+	h := c.hub.AwayUrgentHash()
+	h = (h ^ c.sidebar.urgentRev) * fnvPrime
+	h = (h ^ c.accountsSeqValue()) * fnvPrime
+	return h
 }
 
 func (c *Core) maybeNotifyChanged(urgent bool) {
-	if !c.hub.Away() || len(c.bgWatch) > 0 {
-		c.awaySnapValid = false
+	if !c.hub.Away() || c.hub.BackgroundWatching() {
+		c.awayDigestValid = false
 		c.awayUrgent.Store(false)
 		sshlink.RunSafe("mobile.changed", c.changed)
 		return
 	}
-	snap := c.awaySummary()
-	if !c.awaySnapValid || urgent || c.awayUrgent.Swap(false) || snap != c.awaySnap {
-		c.awaySnap = snap
-		c.awaySnapValid = true
+	digest := c.awayWakeDigest()
+	if !c.awayDigestValid || urgent || c.awayUrgent.Swap(false) || digest != c.awayDigest {
+		c.awayDigest = digest
+		c.awayDigestValid = true
 		sshlink.RunSafe("mobile.changed", c.changed)
 		return
 	}
@@ -625,7 +529,8 @@ type (
 		On bool   `json:"on"`
 	}
 	awayParams struct {
-		Away bool `json:"away"`
+		Away     bool  `json:"away"`
+		Watching *bool `json:"watching,omitempty"`
 	}
 	openParams struct {
 		Backend string `json:"backend"`
@@ -648,30 +553,8 @@ type (
 
 func init() {
 	blocking("probe", func(c *Core, p probeParams) (any, error) { return c.probe(p) })
-	// state 和 state.delta 取走的是同一份条目变化（Conv.Take）：state 交出去的不在增量基准里，作废基准，下一次 state.delta
-	// 回退全量；上一次是 state.delta 或 state.snapshot 取的（基准还在）时，这次 state 整份交条目，不漏掉那边取走的。
-	// 只用 state 的界面（iOS）基准一直是空的，照常只交变化，也不必每次算基准
-	reading("state", func(c *Core, _ none) (any, error) {
-		if c.baseline != nil {
-			c.forgetShown()
-		}
-		c.baseline = nil
-		return c.state(), nil
-	})
-	reading("state.snapshot", func(c *Core, _ none) (any, error) {
-		st := c.stateSnapshot()
-		c.refreshAwaySnap()
-		return st, nil
-	})
 	reading("state.delta", func(c *Core, p deltaParams) (any, error) {
-		d := c.stateDelta(p.Since)
-		c.refreshAwaySnap()
-		return d, nil
-	})
-	onLoop("resync", func(c *Core, _ none) (any, error) {
-		c.forgetShown() // 下一次 state 整份交条目
-		c.resynced = true
-		return ok, nil
+		return c.stateDelta(p.Since, p.Cursor), nil
 	})
 	onLoop("add", func(c *Core, p tokenParams) (any, error) { return c.add(p.Token) })
 	onLoop("remove", func(c *Core, p idParams) (any, error) {
@@ -699,6 +582,9 @@ func init() {
 		return ok, nil
 	})
 	onLoop("away", func(c *Core, p awayParams) (any, error) {
+		if p.Watching != nil {
+			c.hub.SetBackgroundWatching(*p.Watching)
+		}
 		c.hub.SetAway(p.Away)
 		return ok, nil
 	})
@@ -748,13 +634,7 @@ func (c *Core) openConv(p openParams) (OpenReply, error) {
 			Harness: p.Harness,
 		}
 	}
-	prevFG := c.hub.ForegroundID()
 	convID := c.hub.OpenSession(s)
-	if convID != "" && convID == prevFG {
-		// 客户端显式重新 open 已在前台的同一对话（例如断线重连后重建本地视图对象），强制下一次 delta 整份对齐
-		c.forgetShown()
-		c.resynced = true
-	}
 	return OpenReply{OK: true, ConvID: convID}, nil
 }
 
@@ -763,12 +643,7 @@ func (c *Core) newConv(p openParams) (OpenReply, error) {
 		if _, known := c.hub.Host(p.Backend); !known {
 			return OpenReply{OK: true}, nil
 		}
-		prevFG := c.hub.ForegroundID()
 		convID := c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
-		if convID != "" && convID == prevFG {
-			c.forgetShown()
-			c.resynced = true
-		}
 		return OpenReply{OK: true, ConvID: convID}, nil
 	}
 	if p.Backend != "" && !c.hub.UseBackend(p.Backend) {

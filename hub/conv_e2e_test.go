@@ -138,7 +138,10 @@ type e2e struct {
 	// another 起同一台设备的另一个客户端（自己的设置、自己的 SSH 连接），推来的同样排进 posts
 	another func(t *testing.T) *Hub
 
-	// 下面只在测试的 goroutine 上动：像界面那样 Take 下来、套上增量拼出来的样子
+	// 下面只在测试的 goroutine 上动：像界面那样按游标 ReadSince 读下来、套上增量拼出来的样子
+	conv      *chat.Conversation
+	itemSeq   uint64
+	turnSeq   uint64
 	state     chat.State
 	connected bool
 	shown     []items.Item
@@ -252,12 +255,25 @@ func (e *e2e) take(t *testing.T) {
 	if c == nil || c.Conv == nil {
 		return
 	}
-	u := c.Conv.Take()
+	if e.conv != c.Conv {
+		e.conv = c.Conv
+		e.itemSeq, e.turnSeq = 0, 0
+	}
+	u := c.Conv.ReadSince(e.itemSeq, e.turnSeq, false)
+	e.itemSeq, e.turnSeq = u.ItemSeq, u.TurnSeq
 	e.state, e.connected = u.State, u.Connected
 	for _, ch := range u.Items {
 		if ch.Full {
 			e.shown = ch.Items
 			e.fulls++
+			continue
+		}
+		if ch.Append != nil {
+			next, err := items.ApplyAppend(e.shown, ch.At, *ch.Append)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.shown = next
 			continue
 		}
 		next, err := items.Splice(e.shown, ch.At, ch.Remove, ch.Items)
@@ -378,6 +394,7 @@ func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string
 		return v
 	}
 
+	var itemSeq uint64
 	out := make(map[string]string, len(stages))
 	for _, stage := range stages {
 		for _, line := range linesByStage[stage] {
@@ -386,10 +403,19 @@ func replayStageSnapshots(t *testing.T, stages []string, linesByStage map[string
 			}
 			cl.Handle([]byte(line))
 		}
-		u := conv.Take()
+		u := conv.ReadSince(itemSeq, 0, false)
+		itemSeq = u.ItemSeq
 		for _, ch := range u.Items {
 			if ch.Full {
 				shown = ch.Items
+				continue
+			}
+			if ch.Append != nil {
+				next, err := items.ApplyAppend(shown, ch.At, *ch.Append)
+				if err != nil {
+					t.Fatalf("stage %s append: %v", stage, err)
+				}
+				shown = next
 				continue
 			}
 			next, err := items.Splice(shown, ch.At, ch.Remove, ch.Items)
@@ -447,6 +473,7 @@ func normalizeStageSnapshot(stage string, st chat.State, list []items.Item) reco
 	if stage == "queued" || stage == "steered" || stage == "stopped" || stage == "reopened" {
 		st.Usage.ContextTokens = nil
 		st.Usage.Fraction = nil
+		st.Usage.CostPartial = false
 		st.Usage.Total = usage.Tokens{}
 		for i := range st.Usage.Turns {
 			st.Usage.Turns[i].Tokens = usage.Tokens{}

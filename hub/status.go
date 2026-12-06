@@ -73,6 +73,8 @@ func (h *Hub) Status(s hostlink.Session, local Local) Status {
 func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity) {
 	before := h.activity[id]
 	h.activity[id] = sessions
+	h.revs.Sessions++
+	h.revs.Side++
 	for session, now := range sessions {
 		was, ok := before[session]
 		if !ok || h.showing(id, session) {
@@ -100,7 +102,13 @@ func (h *Hub) showing(backend, session string) bool {
 }
 
 // seen：点开了会话 s，有新回答的标记去掉。
-func (h *Hub) seen(s hostlink.Session) { delete(h.unread, Key(s)) }
+func (h *Hub) seen(s hostlink.Session) {
+	key := Key(s)
+	if h.unread[key] {
+		delete(h.unread, key)
+		h.revs.Sessions++
+	}
+}
 
 // BackgroundChat 是后台任务面板「后台对话」里的一个：会话（列表里还没有它时只有会话号和设备）和它所在设备的核心报的样子。
 type BackgroundChat struct {

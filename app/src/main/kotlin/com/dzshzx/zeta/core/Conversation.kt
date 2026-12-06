@@ -987,7 +987,7 @@ class Conversation(
     private var hubItemsStale = false
 
     /**
-     * 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。
+     * 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send`）投射到本对话（主线程）。
      * 若在发出请求之后本对话已收到更新的状态事件（轮次结束、关闭、释放、投影或确认变化），晚到的旧快照不会把忙闲、连接或确认状态覆写回去。
      */
     internal fun applyHubBackgroundInfo(
@@ -1079,9 +1079,6 @@ class Conversation(
         preserveNewerState: Boolean = false,
     ) {
         busySettledEpoch.incrementAndGet()
-        if (!preserveNewerState && this !== hub.current && answer.isNotEmpty()) {
-            updateView(view.copy(items = withFinalAnswer(view.items, answer)))
-        }
         turnRunning = false
         if (!preserveNewerState) {
             sending = false
@@ -1139,27 +1136,6 @@ class Conversation(
 
         /** conv.earlier 答出错、重试也没用（会话记录在别处改过）时的 code。 */
         private const val HISTORY_CHANGED = "history_changed"
-    }
-}
-
-/** 一轮答完时由 turnFinished 补上的回答（[withFinalAnswer]）的编号前缀。 */
-private const val SYNTHETIC_ANSWER = "hub-answer-"
-
-/**
- * 中枢没推条目的对话一轮答完时把最终回答 [answer] 接到 [items] 末尾。最后一条是推来的、还在出字的那段（[AnswerItem.streaming]，
- * 离开聊天窗格时这一轮还没答完）时：这一轮答完了它不会再出字，[answer] 接着它往下写的就把它换成完整的，不是的收住它、[answer] 另接在后面。 最后一条是已经出完字的回答、文字和
- * [answer] 一样时不动（推来的就是这一段，或事件重复）；别的情况都是新的一轮，接在后面。 认「还在出字」而不比对文字开头：上一轮出完字的回答不会因为这一轮的回答恰好以它开头就被换掉。
- */
-internal fun withFinalAnswer(items: List<ChatItem>, answer: String): List<ChatItem> {
-    val last = items.lastOrNull() as? AnswerItem
-    val added = AnswerItem(SYNTHETIC_ANSWER + UUID.randomUUID(), answer, streaming = false)
-    return when {
-        last == null -> items + added
-        last.streaming && answer.startsWith(last.text) ->
-            items.dropLast(1) + last.copy(text = answer, streaming = false)
-        last.streaming -> items.dropLast(1) + last.copy(streaming = false) + added
-        last.text == answer -> items
-        else -> items + added
     }
 }
 

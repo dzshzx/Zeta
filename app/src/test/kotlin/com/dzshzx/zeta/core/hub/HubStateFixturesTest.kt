@@ -94,6 +94,7 @@ class HubStateFixturesTest {
         )
         assertFalse(patch.hasLocalDevice)
         assertEquals(mapOf("dev-1" to Harnesses.CLAUDE), patch.defaultHarnesses)
+        assertEquals(mapOf("dev-1" to false), patch.needsDebianByBackend)
         assertEquals("dev-1", patch.backend)
         assertEquals("dev-1", patch.listed)
     }
@@ -102,8 +103,11 @@ class HubStateFixturesTest {
     fun fullStateChat() {
         val patch = HubChatDecoder.decodeSnapshot(fixture("state_full.json"))
         assertTrue(patch.full)
-        assertEquals(emptyList<HubChatState>(), patch.background)
-        val chat = assertNotNullChat(patch)
+        assertTrue(patch.hasForegroundConvId)
+        assertEquals("c-1", patch.foregroundConvId)
+        assertEquals(1, patch.conversations.size)
+        val chat = assertNotNullForegroundChat(patch)
+        assertEquals("c-1", chat.convId)
         assertEquals("dev-1", chat.backend)
         assertTrue(chat.connected)
         assertFalse(chat.opening)
@@ -145,7 +149,10 @@ class HubStateFixturesTest {
         assertFalse(sessions.problemUpdated)
         assertFalse(sessions.sideUpdated)
         assertNull(HubDevicesDecoder.decodeDelta(delta))
-        assertFalse(HubChatDecoder.decodeDelta(delta).hasChat)
+        val chat = HubChatDecoder.decodeDelta(delta)
+        assertFalse(chat.hasForegroundConvId)
+        assertTrue(chat.conversations.isEmpty())
+        assertTrue(chat.removedConvIds.isEmpty())
     }
 
     @Test
@@ -164,7 +171,10 @@ class HubStateFixturesTest {
         assertEquals("活动清成空串时没有状态", emptyMap<String, Any>(), patch.sessionActivities)
         assertFalse(patch.sideUpdated)
         assertNull(HubDevicesDecoder.decodeDelta(delta))
-        assertFalse(HubChatDecoder.decodeDelta(delta).hasChat)
+        val chat = HubChatDecoder.decodeDelta(delta)
+        assertFalse(chat.hasForegroundConvId)
+        assertTrue(chat.conversations.isEmpty())
+        assertTrue(chat.removedConvIds.isEmpty())
     }
 
     @Test
@@ -182,8 +192,10 @@ class HubStateFixturesTest {
         assertNull("backend 是空串时没有选中的设备", devices.backend)
         val chat = HubChatDecoder.decodeDelta(delta)
         assertTrue(chat.full)
-        assertTrue("整份里 chat 为 null 是没有聊天页", chat.hasChat)
-        assertNull(chat.chat)
+        assertTrue("整份里 foreground_conv_id 为空串是没有前台聊天页", chat.hasForegroundConvId)
+        assertEquals("", chat.foregroundConvId)
+        assertNull(chat.foregroundChat())
+        assertTrue(chat.conversations.isEmpty())
     }
 
     @Test
@@ -216,12 +228,19 @@ class HubStateFixturesTest {
         assertEquals("手机 Debian", patch.localCustomName)
         assertEquals("/workspace", patch.localDefaultCwd)
         assertEquals("via", RemoteHost.Via.Debian, patch.remoteHosts!!.single().via)
+        assertEquals(
+            "needs_debian",
+            mapOf("local" to true, "dev-2" to true),
+            patch.needsDebianByBackend,
+        )
     }
 
     @Test
     fun androidChatFields() {
         val patch = HubChatDecoder.decodeSnapshot(fixture("state_android.json"))
-        val chat = assertNotNullChat(patch)
+        assertEquals("foreground_conv_id", "c-7", patch.foregroundConvId)
+        assertEquals(2, patch.conversations.size)
+        val chat = assertNotNullForegroundChat(patch)
         assertEquals("conv_id", "c-7", chat.convId)
         val state = chat.state
         assertEquals("key", "k-7", state.key)
@@ -258,8 +277,8 @@ class HubStateFixturesTest {
             listOf(ComposerModelChoice("gemini-3-pro", "Gemini 3 Pro")),
             state.composerModel.orchestrators,
         )
-        val background = patch.background.single()
-        assertEquals("background[].conv_id", "c-8", background.convId)
+        val background = checkNotNull(patch.conversation("c-8"))
+        assertEquals("conversations[].conv_id", "c-8", background.convId)
         assertTrue("model_from_session", background.state.modelFromSession)
         assertFalse(state.modelFromSession)
     }
@@ -268,20 +287,23 @@ class HubStateFixturesTest {
     fun androidDeltaFields() {
         val delta = delta("state_delta_android.json")
         assertEquals(8L, delta.seq)
+        assertEquals("eyJzIjo4fQ", delta.cursor)
+        assertEquals(listOf("c-9"), delta.removedConvIds)
         val devices = HubDevicesDecoder.decodeDelta(delta)!!
         assertTrue("增量里的 local_name", devices.localNameUpdated)
         assertEquals("新手机名", devices.localName)
         assertNull("没带 devices 时设备清单不变", devices.remoteHosts)
         val chat = HubChatDecoder.decodeDelta(delta)
-        assertFalse("没带 chat 时聊天页不变", chat.hasChat)
-        val background = chat.background.single()
-        assertEquals("增量里的 background[].conv_id", "c-8", background.convId)
+        assertFalse("没带 foreground_conv_id 时前台编号不变", chat.hasForegroundConvId)
+        val background = chat.conversations.single()
+        assertEquals("增量里的 conversations[].conv_id", "c-8", background.convId)
         assertFalse(background.state.busy)
+        assertEquals(listOf("c-9"), chat.removedConvIds)
     }
 
-    private fun assertNotNullChat(patch: HubChatPatch): HubChatState {
-        assertTrue(patch.hasChat)
-        return patch.chat ?: throw AssertionError("样例的 chat 没解出来")
+    private fun assertNotNullForegroundChat(patch: HubChatPatch): HubChatState {
+        assertTrue(patch.hasForegroundConvId)
+        return patch.foregroundChat() ?: throw AssertionError("样例的前台对话没解出来")
     }
 
     private companion object {

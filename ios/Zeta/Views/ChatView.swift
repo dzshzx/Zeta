@@ -8,7 +8,7 @@ struct ChatView: View {
     @State private var confirmingEnd = false
 
     var body: some View {
-        if let chat = model.state.chat {
+        if let chat = model.state.foregroundChat() {
             content(chat)
                 .navigationTitle(chat.title)
                 .navigationSubtitle(subtitle(chat))

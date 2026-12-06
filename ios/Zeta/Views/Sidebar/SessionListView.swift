@@ -68,7 +68,8 @@ struct SessionListView: View {
     /// 后台任务面板的入口：后台对话和当前对话在跑的任务合起来的个数。
     @ViewBuilder
     private var tasksEntry: some View {
-        let running = model.state.side.background.count + (model.state.chat?.tasks.filter(\.running).count ?? 0)
+        let chatTasks = model.state.foregroundChat()?.tasks.filter(\.running).count ?? 0
+        let running = model.state.side.background.count + chatTasks
         if !model.state.devices.isEmpty && !editing {
             Button { tasksShown = true } label: {
                 LabeledContent {

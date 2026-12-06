@@ -22,7 +22,7 @@ func addDevice(t *testing.T, c *Core, d *hubtest.Devices, list ...hostlink.Sessi
 	}
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
-	id := call[State](t, c, "state", nil).Devices[0].ID
+	id := fullState(t, c).Devices[0].ID
 	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: list})
 	c.Do(func() {})
 	return id
@@ -36,7 +36,7 @@ func TestSessionOps(t *testing.T) {
 	one := map[string]string{"backend": id, "id": "s1"}
 	both := map[string]any{"sessions": []map[string]string{one, {"backend": id, "id": "s2"}}}
 	call[map[string]bool](t, c, "sort", map[string]string{"sort": "manual"})
-	st := call[State](t, c, "state", nil)
+	st := fullState(t, c)
 	if st.Side.Sort != "manual" {
 		t.Fatalf("排序 %q", st.Side.Sort)
 	}
@@ -45,16 +45,16 @@ func TestSessionOps(t *testing.T) {
 	}
 	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
 	call[map[string]bool](t, c, "move", move)
-	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" {
+	if after := fullState(t, c); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" {
 		t.Fatalf("move 后推来的列表没照新位置排：%+v", after.Sessions)
 	}
 	// 挪回 s1 下面：推来的列表照新位置排好，之后 state.delta 没有变化时不重推 Sessions
 	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target": one, "below": true})
-	snap := call[State](t, c, "state.snapshot", nil)
-	if len(snap.Sessions) != 2 || snap.Sessions[1].ID != "s2" {
-		t.Fatalf("挪到下面后推来的列表顺序不对：%+v", snap.Sessions)
+	dc := newDeltaClient(t, c)
+	if len(dc.state.Sessions) != 2 || dc.state.Sessions[1].ID != "s2" {
+		t.Fatalf("挪到下面后推来的列表顺序不对：%+v", dc.state.Sessions)
 	}
-	if delta := call[StateDelta](t, c, "state.delta", map[string]any{"since": snap.Seq}); delta.Sessions != nil {
+	if delta := dc.pull(t, c); delta.Sessions != nil {
 		t.Fatalf("Sessions 无变化不应在 state.delta 中重推：%+v", delta.Sessions)
 	}
 	call[map[string]bool](t, c, "pin", one)
@@ -90,7 +90,7 @@ func TestSessionsOrderAndToday(t *testing.T) {
 	} {
 		call[map[string]bool](t, c, "sort", map[string]string{"sort": tc.sort})
 		var order, today []string
-		for _, s := range call[State](t, c, "state", nil).Sessions {
+		for _, s := range fullState(t, c).Sessions {
 			order = append(order, s.ID)
 			if s.Today {
 				today = append(today, s.ID)
@@ -102,10 +102,11 @@ func TestSessionsOrderAndToday(t *testing.T) {
 	}
 }
 
-// 结束：Zeta 的经 sessions.end，别处运行的经 sessions.end_elsewhere；没成的原因放进 side.failed，交出去一次就清掉。
+// 结束：Zeta 的经 sessions.end，别处运行的经 sessions.end_elsewhere；没成的原因放进 side.failed，按游标只交一次且同游标重读幂等。
 func TestEndAndFailure(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", External: true, Updated: 1})
+	dc := newDeltaClient(t, c)
 	seen := ""
 	call[map[string]bool](t, c, "end", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}})
 	until(t, c, changed, func() bool {
@@ -113,15 +114,20 @@ func TestEndAndFailure(t *testing.T) {
 		got := seen
 		return strings.Contains(got, "sessions.end ") && strings.Contains(got, "sessions.end_elsewhere")
 	})
+	dc.pull(t, c)
 	d.FailMethod("sessions.pin", hubtest.Refuse("不让置顶", ""))
 	call[map[string]bool](t, c, "pin", map[string]string{"backend": id, "id": "s1"})
-	var failed string
-	until(t, c, changed, func() bool { failed = c.sidebar.failed; return failed != "" })
-	if st := call[State](t, c, "state", nil); !strings.Contains(st.Side.Failed, "不让置顶") {
-		t.Fatalf("side.failed %q", st.Side.Failed)
+	until(t, c, changed, func() bool { return c.sidebar.headSeq() > 0 && len(c.sidebar.failed) > 0 })
+	// 同一游标重复读取幂等，不破坏内部状态
+	savedSeq, savedCursor := dc.state.Seq, dc.cursor
+	dup1 := call[StateDelta](t, c, "state.delta", map[string]any{"since": savedSeq, "cursor": savedCursor})
+	dup2 := call[StateDelta](t, c, "state.delta", map[string]any{"since": savedSeq, "cursor": savedCursor})
+	if dup1.Side == nil || !strings.Contains(dup1.Side.Failed, "不让置顶") || dup2.Side == nil || dup2.Side.Failed != dup1.Side.Failed {
+		t.Fatalf("side.failed 幂等读不对：dup1=%+v dup2=%+v", dup1.Side, dup2.Side)
 	}
-	if st := call[State](t, c, "state", nil); st.Side.Failed != "" {
-		t.Fatalf("交出去以后还在：%q", st.Side.Failed)
+	dc.pull(t, c)
+	if next := dc.pull(t, c); next.Side != nil && next.Side.Failed != "" {
+		t.Fatalf("推进游标后 side.failed 还在：%q", next.Side.Failed)
 	}
 }
 
@@ -146,32 +152,34 @@ func TestSearch(t *testing.T) {
 	})
 	call[map[string]bool](t, c, "search", map[string]string{"query": "苹果"})
 	var st State
-	until(t, c, changed, func() bool { st = c.state(); return st.Side.Search == "done" })
+	until(t, c, changed, func() bool { st = *c.stateDelta(0, "").State; return st.Side.Search == "done" })
 	if !st.Side.Searching || len(st.Sessions) != 2 || st.Sessions[1].Snippet != "里面有苹果" {
 		t.Fatalf("搜索结果 %+v %+v", st.Side, st.Sessions)
 	}
 	call[map[string]bool](t, c, "search", map[string]string{"query": ""})
-	if st = call[State](t, c, "state", nil); st.Side.Searching || len(st.Sessions) != 2 || st.Sessions[1].Snippet != "" {
+	if st = fullState(t, c); st.Side.Searching || len(st.Sessions) != 2 || st.Sessions[1].Snippet != "" {
 		t.Fatalf("清空后 %+v %+v", st.Side, st.Sessions)
 	}
 	call[map[string]bool](t, c, "search", map[string]string{"query": "苹果"})
-	until(t, c, changed, func() bool { return c.state().Side.Searching })
+	until(t, c, changed, func() bool { return c.stateDelta(0, "").State.Side.Searching })
 	call[map[string]bool](t, c, "search.clear", nil)
-	if st = call[State](t, c, "state", nil); st.Side.Searching || len(st.Sessions) != 2 {
+	if st = fullState(t, c); st.Side.Searching || len(st.Sessions) != 2 {
 		t.Fatalf("search.clear 后 %+v %+v", st.Side, st.Sessions)
 	}
 }
 
-// 核心报的忙闲：行尾标在跑、等你，后台对话列出来；调过 alerts 后开始等你、答完一轮都交成提醒，交出去一次就清掉。
+// 核心报的忙闲：行尾标在跑、等你，后台对话列出来；调过 alerts 后开始等你、答完一轮按游标交付提醒，推进游标后不再重复。
 func TestActivityAndAlerts(t *testing.T) {
 	c, d := newCore(t)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Title: "一", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
 	call[map[string]bool](t, c, "alerts", nil)
 	d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "idle"}, "s2": {State: "idle"}})
 	c.Do(func() {})
+	dc := newDeltaClient(t, c)
 	d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "waiting"}, "s2": {State: "answering", Tasks: 2}})
 	c.Do(func() {})
-	st := call[State](t, c, "state", nil)
+	dc.pull(t, c)
+	st := dc.state
 	if st.Sessions[0].Activity != "waiting" || st.Sessions[1].Activity != "answering" || st.Sessions[1].Tasks != 2 {
 		t.Fatalf("行尾 %+v", st.Sessions)
 	}
@@ -183,11 +191,13 @@ func TestActivityAndAlerts(t *testing.T) {
 	}
 	d.PushActivity(id, map[string]hostlink.Activity{"s1": {State: "idle", TurnEnd: 5}, "s2": {State: "answering", Tasks: 2}})
 	c.Do(func() {})
-	if st = call[State](t, c, "state", nil); len(st.Side.Alerts) != 1 || st.Side.Alerts[0].Kind != "finished" {
-		t.Fatalf("答完一轮的提醒 %+v", st.Side.Alerts)
+	dc.pull(t, c)
+	if len(dc.state.Side.Alerts) != 1 || dc.state.Side.Alerts[0].Kind != "finished" {
+		t.Fatalf("答完一轮的提醒 %+v", dc.state.Side.Alerts)
 	}
-	if st = call[State](t, c, "state", nil); len(st.Side.Alerts) != 0 {
-		t.Fatalf("交出去以后还在 %+v", st.Side.Alerts)
+	dc.pull(t, c)
+	if len(dc.state.Side.Alerts) != 0 {
+		t.Fatalf("推进游标后还在 %+v", dc.state.Side.Alerts)
 	}
 }
 
@@ -219,11 +229,10 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 		t.Fatalf("核心还没答，草稿已经是 %v", got)
 	}
 	close(answer)
-	var failed string
-	until(t, c, changed, func() bool { failed = c.sidebar.failed; return failed != "" })
+	until(t, c, changed, func() bool { return len(c.sidebar.failed) > 0 })
 	// 报原因排在草稿存盘之后：这时盘上已经只剩 s1 的
 	var store *settings.Drafts
-	c.Do(func() { store = c.comp().drafts().Store() })
+	c.Do(func() { store = c.drafts().Store() })
 	if got := keys(store.Load()); !slices.Equal(got, []string{"s1"}) {
 		t.Errorf("盘上的草稿 %v", got)
 	}
@@ -232,15 +241,14 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 	}
 }
 
-// 删会话通过 state.delta 回推 side.drafts_forgotten：仅包含真正删掉的会话号，且交出去一次就清掉。
+// 删会话通过 state.delta 回推 side.drafts_forgotten：仅包含真正删掉的会话号，且按游标只交一次。
 func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
 	for _, key := range []string{"s1", "s2"} {
 		call[DraftsReply](t, c, "drafts.save", map[string]any{"key": key, "text": "草稿 " + key})
 	}
-	snap := call[State](t, c, "state.snapshot", nil)
-	since := snap.Seq
+	dc := newDeltaClient(t, c)
 
 	answer := make(chan struct{})
 	d.Handle("sessions.delete", func(_ *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
@@ -254,8 +262,7 @@ func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
 		"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}},
 	})
 	// 首轮增量已从列表移除，但核心尚未应答，不该提前推 drafts_forgotten
-	first := call[StateDelta](t, c, "state.delta", map[string]any{"since": since})
-	since = first.Seq
+	first := dc.pull(t, c)
 	if first.Side != nil && len(first.Side.DraftsForgotten) > 0 {
 		t.Fatalf("核心尚未应答就不应推 drafts_forgotten：%v", first.Side.DraftsForgotten)
 	}
@@ -263,11 +270,14 @@ func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
 	close(answer)
 	var forgotten []string
 	until(t, c, changed, func() bool {
-		if c.Seq() == since {
+		if c.Seq() == dc.state.Seq {
 			return false
 		}
-		delta := c.stateDelta(since)
-		since = delta.Seq
+		delta := c.stateDelta(dc.state.Seq, dc.cursor)
+		dc.state = ApplyDelta(dc.state, delta)
+		if delta.Cursor != "" {
+			dc.cursor = delta.Cursor
+		}
 		if delta.Side != nil && len(delta.Side.DraftsForgotten) > 0 {
 			forgotten = append(forgotten, delta.Side.DraftsForgotten...)
 		}
@@ -276,9 +286,9 @@ func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
 	if !slices.Equal(forgotten, []string{"s2"}) {
 		t.Fatalf("drafts_forgotten = %v, want [s2]", forgotten)
 	}
-	next := call[StateDelta](t, c, "state.delta", map[string]any{"since": since})
+	next := dc.pull(t, c)
 	if next.Side != nil && len(next.Side.DraftsForgotten) > 0 {
-		t.Fatalf("drafts_forgotten 交出去后应清空：%v", next.Side.DraftsForgotten)
+		t.Fatalf("drafts_forgotten 推进游标后不应重复：%v", next.Side.DraftsForgotten)
 	}
 }
 
@@ -297,7 +307,7 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 	call[map[string]bool](t, c, "search", map[string]string{"query": "old agy"})
 	var st State
 	until(t, c, changed, func() bool {
-		st = c.state()
+		st = *c.stateDelta(0, "").State
 		return st.Side.Search == "done" && len(st.Sessions) == 1
 	})
 	if st.Sessions[0].ID != "old-agy" || st.Sessions[0].Harness != "agy" {
@@ -306,9 +316,9 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 
 	// 只传 {backend, id} 打开不在 Sessions() 里的旧会话，c.session 仍能查出 Harness="agy"
 	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "old-agy"})
-	st = call[State](t, c, "state", nil)
-	if st.Chat == nil || st.Chat.Session != "old-agy" || st.Chat.Harness != "agy" {
-		t.Fatalf("opened chat = %+v", st.Chat)
+	fg := fullState(t, c).ForegroundChat()
+	if fg == nil || fg.Session != "old-agy" || fg.Harness != "agy" {
+		t.Fatalf("opened chat = %+v", fg)
 	}
 
 	ref := map[string]string{"backend": id, "id": "old-agy"}
@@ -320,13 +330,13 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 	if !strings.Contains(exp.Content, "对话 old-agy") {
 		t.Fatalf("export = %+v", exp)
 	}
-	st = call[State](t, c, "state", nil)
+	st = fullState(t, c)
 	if len(st.Sessions) != 1 || st.Sessions[0].Title != "Renamed Old Agy" || !st.Sessions[0].Pinned || !st.Sessions[0].Archived {
 		t.Fatalf("patched mobile search hit = %+v", st.Sessions)
 	}
 
 	call[map[string]bool](t, c, "delete", refs)
-	st = call[State](t, c, "state", nil)
+	st = fullState(t, c)
 	if len(st.Sessions) != 0 {
 		t.Fatalf("deleted hit still visible = %+v", st.Sessions)
 	}

@@ -253,9 +253,12 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 	// allHosts 模式下调 backend 只切默认设备不退出全设备视图。
 	call[OKReply](t, c, "list", map[string]string{"id": ""})
 	call[OKReply](t, c, "backend", map[string]string{"id": second.ID})
-	st := call[State](t, c, "state", nil)
+	st := fullState(t, c)
 	if st.Backend != second.ID || st.Listed != "" {
 		t.Fatalf("list all + backend 后 state = backend:%q listed:%q", st.Backend, st.Listed)
+	}
+	if len(st.Devices) != 2 || st.Devices[0].NeedsDebian || !st.Devices[1].NeedsDebian {
+		t.Fatalf("needs_debian mismatch: %+v", st.Devices)
 	}
 
 	// device.setharness 支持 if_unset：未设过时写入，已设过时跳过。
@@ -297,23 +300,22 @@ func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
 
 func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 	c, _ := newCore(t)
-	snap := call[State](t, c, "state.snapshot", nil)
-	if snap.LocalName != "" {
-		t.Fatalf("initial LocalName = %q", snap.LocalName)
+	dc := newDeltaClient(t, c)
+	if dc.state.LocalName != "" {
+		t.Fatalf("initial LocalName = %q", dc.state.LocalName)
 	}
 
 	// 即使未配本机 Debian，也能给 local 改名并通过 state.delta 增量下发。
 	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
-	d1 := call[StateDelta](t, c, "state.delta", map[string]uint64{"since": snap.Seq})
+	d1 := dc.pull(t, c)
 	if d1.Full || d1.LocalName == nil || *d1.LocalName != "我的手机" {
 		t.Fatalf("delta after local rename = %+v", d1)
 	}
-	snap = ApplyDelta(snap, d1)
-	if snap.LocalName != "我的手机" {
-		t.Fatalf("applied LocalName = %q", snap.LocalName)
+	if dc.state.LocalName != "我的手机" {
+		t.Fatalf("applied LocalName = %q", dc.state.LocalName)
 	}
 
-	// 启用本机 Debian 后，local 自动套用已落盘的 customName 和 defaultCwd。
+	// 启用本机 Debian 后，local 自动套用已落盘的 customName 和 defaultCwd，且 needs_debian=true。
 	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
 	call[LocalStatus](t, c, "local.set_env", map[string]any{
 		"rootfs":       hostlink.DebianOwnRootfs,
@@ -324,19 +326,20 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 		"default_cwd":  "/home/zeta",
 		"display_name": "Pixel 9",
 	})
-	st := call[State](t, c, "state.snapshot", nil)
+	dc.pull(t, c)
+	st := dc.state
 	if len(st.Devices) != 1 || st.Devices[0].ID != settings.Local || st.Devices[0].Name != "我的手机" ||
-		st.Devices[0].CustomName != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/work" {
+		st.Devices[0].CustomName != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/work" || !st.Devices[0].NeedsDebian {
 		t.Fatalf("local device after set_env = %+v", st.Devices)
 	}
 
 	// 清空本机自定义名后回退真实设备名 Pixel 9，且增量下发空串。
 	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": ""})
-	d2 := call[StateDelta](t, c, "state.delta", map[string]uint64{"since": st.Seq})
+	d2 := dc.pull(t, c)
 	if d2.Full || d2.LocalName == nil || *d2.LocalName != "" {
 		t.Fatalf("delta after clear local rename = %+v", d2)
 	}
-	st = ApplyDelta(st, d2)
+	st = dc.state
 	if st.LocalName != "" || st.Devices[0].Name != "Pixel 9" || st.Devices[0].CustomName != "" {
 		t.Fatalf("state after clearing local name = %+v", st)
 	}
@@ -358,7 +361,7 @@ func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
 	}
 	env["default_cwd"] = "/home/zeta/b"
 	call[LocalStatus](t, c, "local.set_env", env)
-	st := call[State](t, c, "state.snapshot", nil)
+	st := fullState(t, c)
 	if len(st.Devices) != 1 || st.Devices[0].Name != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/b" {
 		t.Fatalf("换了 Linux 环境的默认目录后 = %+v", st.Devices)
 	}
@@ -388,7 +391,7 @@ func TestLocalSetCwdSameAsDefaultIsPersisted(t *testing.T) {
 	// Linux 环境默认目录变化后，用户主动保存的目录保持不变
 	env["default_cwd"] = "/home/zeta/b"
 	call[LocalStatus](t, c, "local.set_env", env)
-	st := call[State](t, c, "state.snapshot", nil)
+	st := fullState(t, c)
 	if len(st.Devices) != 1 || st.Devices[0].DefaultCwd != "/home/zeta/a" {
 		t.Fatalf("user-saved local cwd overwritten by env default: %+v", st.Devices)
 	}
@@ -675,10 +678,10 @@ func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s did not schedule background CloseMasters", name)
 		}
-		// 后台回收阻塞期间，依赖核心主循环的 state.snapshot 必须立即返回
+		// 后台回收阻塞期间，依赖核心主循环的 state.delta 必须立即返回
 		snapDone := make(chan State, 1)
 		go func() {
-			snapDone <- call[State](t, c, "state.snapshot", nil)
+			snapDone <- fullState(t, c)
 		}()
 		select {
 		case <-snapDone:

@@ -281,7 +281,7 @@ func openAsyncChat(t *testing.T) (*asyncHub, *serveLikeLink, string) {
 		var ok bool
 		ah.do(func() {
 			c := ah.hub.Conv(ah.hub.ForegroundID())
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
+			ok = c != nil && c.Conv != nil && c.Conv.Connected()
 		})
 		return ok
 	})
@@ -332,7 +332,7 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 		ah.do(func() {
 			id := ah.hub.ForegroundID()
 			c := ah.hub.Conv(id)
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ConvLinkProblem(id) == ""
+			ok = c != nil && c.Conv != nil && c.Conv.Connected() && ah.hub.ConvLinkProblem(id) == ""
 		})
 		return ok
 	})
@@ -347,7 +347,7 @@ func TestReconnectConcurrentReopenRaceDoesNotLeaveDisconnected(t *testing.T) {
 		ah.do(func() {
 			id := ah.hub.ForegroundID()
 			c := ah.hub.Conv(id)
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected && ah.hub.ConvLinkProblem(id) == ""
+			ok = c != nil && c.Conv != nil && c.Conv.Connected() && ah.hub.ConvLinkProblem(id) == ""
 		})
 		return ok
 	})
@@ -376,7 +376,7 @@ func TestReconnectRetriesAfterTransientOpenFailure(t *testing.T) {
 		var ok bool
 		ah.do(func() {
 			c := ah.hub.Conv(ah.hub.ForegroundID())
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
+			ok = c != nil && c.Conv != nil && c.Conv.Connected()
 		})
 		return ok
 	})
@@ -413,7 +413,7 @@ func TestReconnectRecoversFromDuplicateNameAfterTimeout(t *testing.T) {
 		var ok bool
 		ah.do(func() {
 			c := ah.hub.Conv(ah.hub.ForegroundID())
-			ok = c != nil && c.Conv != nil && c.Conv.Take().Connected
+			ok = c != nil && c.Conv != nil && c.Conv.Connected()
 		})
 		return ok
 	})

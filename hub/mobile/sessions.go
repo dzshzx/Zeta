@@ -49,22 +49,112 @@ type Alert struct {
 	Kind    string `json:"kind"`
 }
 
-// sidebar 是 Core 上侧栏的状态，只在核心 goroutine 上读写。
+const maxSideLogEntries = 128
+
+type (
+	sideAlertEntry struct {
+		seq   uint64
+		alert Alert
+	}
+	sideFailedEntry struct {
+		seq uint64
+		msg string
+	}
+	sideForgottenEntry struct {
+		seq uint64
+		ids []string
+	}
+)
+
+// sidebar 是 Core 上侧栏瞬态事件的有界单调序号缓冲（只在核心 goroutine 上读写）。
+// 读取接口按游标切片，绝不消费或修改缓冲区。
 type sidebar struct {
-	alerts          []Alert
-	failed          string
-	forgottenDrafts []string
+	seq       uint64
+	minSeq    uint64
+	urgentRev uint64
+	alerts    []sideAlertEntry
+	failed    []sideFailedEntry
+	forgotten []sideForgottenEntry
 }
 
-func (c *Core) side() Side {
-	h := c.hub
-	out := Side{Sort: string(h.Sort()), Searching: h.Searching(), Search: h.SearchProgress().String(),
-		Background: []BackgroundChat{}, Alerts: c.sidebar.alerts, Failed: c.sidebar.failed,
-		DraftsForgotten: c.sidebar.forgottenDrafts}
-	if out.Alerts == nil {
-		out.Alerts = []Alert{}
+func (s *sidebar) headSeq() uint64 { return s.seq }
+
+func (s *sidebar) canRead(since uint64) bool {
+	return since >= s.minSeq && since <= s.seq
+}
+
+func (s *sidebar) hasSince(since uint64) bool {
+	return since < s.seq
+}
+
+func (s *sidebar) recordAlert(a Alert) {
+	s.seq++
+	s.urgentRev++
+	s.alerts = append(s.alerts, sideAlertEntry{seq: s.seq, alert: a})
+	if len(s.alerts) > maxSideLogEntries {
+		drop := len(s.alerts) - maxSideLogEntries
+		if base := s.alerts[drop-1].seq; base > s.minSeq {
+			s.minSeq = base
+		}
+		s.alerts = slices.Clone(s.alerts[drop:])
 	}
-	c.sidebar.alerts, c.sidebar.failed, c.sidebar.forgottenDrafts = nil, "", nil
+}
+
+func (s *sidebar) recordFailed(msg string) {
+	s.seq++
+	s.urgentRev++
+	s.failed = append(s.failed, sideFailedEntry{seq: s.seq, msg: msg})
+	if len(s.failed) > maxSideLogEntries {
+		drop := len(s.failed) - maxSideLogEntries
+		if base := s.failed[drop-1].seq; base > s.minSeq {
+			s.minSeq = base
+		}
+		s.failed = slices.Clone(s.failed[drop:])
+	}
+}
+
+func (s *sidebar) recordForgotten(ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	s.seq++
+	s.forgotten = append(s.forgotten, sideForgottenEntry{seq: s.seq, ids: slices.Clone(ids)})
+	if len(s.forgotten) > maxSideLogEntries {
+		drop := len(s.forgotten) - maxSideLogEntries
+		if base := s.forgotten[drop-1].seq; base > s.minSeq {
+			s.minSeq = base
+		}
+		s.forgotten = slices.Clone(s.forgotten[drop:])
+	}
+}
+
+func (c *Core) sideSince(since uint64, full bool) Side {
+	h := c.hub
+	out := Side{
+		Sort:       string(h.Sort()),
+		Searching:  h.Searching(),
+		Search:     h.SearchProgress().String(),
+		Background: []BackgroundChat{},
+		Alerts:     []Alert{},
+	}
+	if !full {
+		for _, e := range c.sidebar.alerts {
+			if e.seq > since {
+				out.Alerts = append(out.Alerts, e.alert)
+			}
+		}
+		for i := len(c.sidebar.failed) - 1; i >= 0; i-- {
+			if c.sidebar.failed[i].seq > since {
+				out.Failed = c.sidebar.failed[i].msg
+				break
+			}
+		}
+		for _, e := range c.sidebar.forgotten {
+			if e.seq > since {
+				out.DraftsForgotten = append(out.DraftsForgotten, e.ids...)
+			}
+		}
+	}
 	for _, b := range h.BackgroundChats() {
 		s := b.Session
 		out.Background = append(out.Background, BackgroundChat{Backend: s.Backend, ID: s.ID, Title: hub.SessionLabel(s, i18n.Locale()),
@@ -76,10 +166,11 @@ func (c *Core) side() Side {
 // failed 是交给中枢的没成时的回调：原因放进 side.failed；what 是说明做的什么（可以为空），原因接在后面。
 func (c *Core) failed(what string) func(error) {
 	return func(err error) {
-		c.sidebar.failed = locales.ErrorText(err)
+		msg := locales.ErrorText(err)
 		if what != "" {
-			c.sidebar.failed = what + "\n" + c.sidebar.failed
+			msg = what + "\n" + msg
 		}
+		c.sidebar.recordFailed(msg)
 	}
 }
 
@@ -121,7 +212,7 @@ const exportTimeout = 90 * time.Second
 func init() {
 	onLoop("alerts", func(c *Core, _ none) (any, error) {
 		c.hub.OnAlert(func(a hub.Alert) {
-			c.sidebar.alerts = append(c.sidebar.alerts, Alert{Backend: a.Session.Backend, ID: a.Session.ID,
+			c.sidebar.recordAlert(Alert{Backend: a.Session.Backend, ID: a.Session.ID,
 				Title: hub.SessionLabel(a.Session, i18n.Locale()), Kind: a.Kind.String()})
 		})
 		return ok, nil
@@ -220,9 +311,13 @@ func (c *Core) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
 		}
 	}
 	if len(ids) > 0 {
-		c.sidebar.forgottenDrafts = append(c.sidebar.forgottenDrafts, ids...)
+		c.sidebar.recordForgotten(ids)
+		c.draftsRowRev++
 	}
-	return c.comp().drafts().Forget(ids)
+	if c.draftBook == nil && c.uiDrafts {
+		return nil
+	}
+	return c.drafts().Forget(ids)
 }
 
 // find 找列着的会话（搜索结果、归档的也算）。

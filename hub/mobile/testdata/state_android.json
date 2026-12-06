@@ -11,6 +11,7 @@
       "off": false,
       "fingerprint": "",
       "default_harness": "claude",
+      "needs_debian": true,
       "harnesses": null
     },
     {
@@ -23,6 +24,7 @@
       "fingerprint": "SHA256:def",
       "via": "debian",
       "default_harness": "agy",
+      "needs_debian": true,
       "harnesses": null
     }
   ],
@@ -54,229 +56,210 @@
     }
   ],
   "problem": "",
-  "chat": {
-    "conv_id": "c-7",
-    "backend": "dev-2",
-    "session": "s2",
-    "harness": "agy",
-    "can_switch_harness": false,
-    "title": "整理笔记",
-    "device": "pc",
-    "cwd": "/home/me/notes",
-    "opening": false,
-    "problem": "",
-    "link_problem": "",
-    "connected": true,
-    "busy": false,
-    "blocked": false,
-    "status": "",
-    "model": "gemini-3-pro",
-    "earlier": 0,
-    "prompts": [],
-    "items": [],
-    "tasks": [],
-    "todos": [],
-    "artifacts": [],
-    "swarm": null,
-    "process": true,
-    "finished": [],
-    "composer": {
-      "text": "",
-      "rev": 2,
-      "ready": true,
-      "uploading": false,
-      "attachments": [],
-      "problems": [],
-      "too_large": false,
+  "foreground_conv_id": "c-7",
+  "conversations": [
+    {
+      "conv_id": "c-7",
+      "backend": "dev-2",
+      "session": "s2",
+      "harness": "agy",
+      "can_switch_harness": false,
+      "title": "整理笔记",
+      "device": "pc",
+      "cwd": "/home/me/notes",
+      "opening": false,
+      "problem": "",
+      "link_problem": "",
+      "connected": true,
+      "busy": false,
+      "blocked": false,
+      "status": "",
+      "model": "gemini-3-pro",
+      "earlier": 0,
+      "prompts": [],
+      "items": [],
+      "tasks": [],
+      "todos": [],
+      "artifacts": [],
+      "swarm": null,
       "process": true,
-      "model": {
-        "available": true,
-        "can_open": true,
-        "harness": true,
-        "chosen": "",
-        "chosen_name": "",
-        "in_use": "Gemini 3 Pro",
-        "in_use_default": true,
-        "orchestrators": [
-          {
-            "value": "gemini-3-pro",
-            "name": "Gemini 3 Pro"
-          }
-        ],
-        "latest": [
-          {
-            "value": "gemini-3-flash",
-            "name": "Gemini 3 Flash"
-          }
-        ],
-        "older": []
-      },
-      "effort": "",
-      "applied_effort": "",
-      "effort_levels": [],
-      "mode": "plan",
-      "mode_label": "计划",
-      "modes": [
-        {
-          "value": "plan",
-          "name": "计划"
+      "finished": [],
+      "composer": {
+        "text": "",
+        "rev": 2,
+        "ready": true,
+        "uploading": false,
+        "attachments": [],
+        "problems": [],
+        "too_large": false,
+        "process": true,
+        "model": {
+          "available": true,
+          "can_open": true,
+          "harness": true,
+          "chosen": "",
+          "chosen_name": "",
+          "in_use": "Gemini 3 Pro",
+          "in_use_default": true,
+          "orchestrators": [
+            {
+              "value": "gemini-3-pro",
+              "name": "Gemini 3 Pro"
+            }
+          ],
+          "latest": [
+            {
+              "value": "gemini-3-flash",
+              "name": "Gemini 3 Flash"
+            }
+          ],
+          "older": []
         },
+        "effort": "",
+        "applied_effort": "",
+        "effort_levels": [],
+        "mode": "plan",
+        "mode_label": "计划",
+        "modes": [
+          {
+            "value": "plan",
+            "name": "计划"
+          },
+          {
+            "value": "default",
+            "name": "默认"
+          }
+        ],
+        "agent": "reviewer",
+        "extra_dirs": [
+          "/home/me/lib"
+        ],
+        "sandbox": true,
+        "can_edit_launch": true,
+        "queued": [
+          {
+            "uuid": "q2",
+            "preview": "再跑一遍",
+            "images": 1,
+            "extra": 0
+          }
+        ],
+        "steering": false,
+        "usage": {
+          "fraction": null,
+          "level": "",
+          "context": "",
+          "context_known": false,
+          "context_estimated": false,
+          "auto_compact_off": false,
+          "compact_at": "",
+          "compact_percent": null,
+          "compactions": 0,
+          "model": "",
+          "applied_effort": "",
+          "show_totals": false,
+          "show_cache_read": false,
+          "show_cache_write": false,
+          "cache_hit_rate": "",
+          "input": "0",
+          "cache_read": "0",
+          "cache_write": "0",
+          "output": "0",
+          "cost": "—",
+          "cost_partial": false,
+          "earlier": false,
+          "turn_count": 0,
+          "turns": []
+        },
+        "quota": null,
+        "allow_all": {
+          "on": true,
+          "locked": true
+        }
+      },
+      "can_rewind": false,
+      "rewinding": false,
+      "earlier_loading": false,
+      "occupant": null,
+      "handing": false,
+      "handoff_problem": "",
+      "auto_images": false,
+      "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记",
+      "key": "k-7",
+      "loading_history": true,
+      "chosen_model": "gemini-3-pro",
+      "conv_mode": {
+        "user": "plan",
+        "process": "default"
+      },
+      "commands": [
         {
-          "value": "default",
-          "name": "默认"
+          "name": "review",
+          "description": "审查改动",
+          "argumentHint": "[文件]"
         }
       ],
-      "agent": "reviewer",
-      "extra_dirs": [
-        "/home/me/lib"
-      ],
-      "sandbox": true,
-      "can_edit_launch": true,
-      "queued": [
+      "raw_usage": {
+        "context_tokens": 50000,
+        "context_estimated": true,
+        "context_window": 200000,
+        "model": "gemini-3-pro",
+        "turns": [
+          {
+            "tokens": {
+              "input": 10,
+              "output": 20,
+              "cache_read": 30,
+              "cache_write": 40,
+              "total": 100
+            },
+            "cost_usd": 0.5,
+            "duration_ms": 1200,
+            "cost_estimated": true
+          }
+        ],
+        "compactions": 1,
+        "applied_effort": "medium",
+        "auto_compact": true,
+        "compact_at": 160000,
+        "total": {
+          "input": 10,
+          "output": 20,
+          "cache_read": 30,
+          "cache_write": 40,
+          "total": 100
+        },
+        "total_cost": 0.5,
+        "cost_partial": true,
+        "cost_estimated": true,
+        "fraction": 0.25,
+        "compact_fraction": 0.8,
+        "level": "warning"
+      },
+      "last_activity": 1700000003000,
+      "raw_queued": [
         {
           "uuid": "q2",
-          "preview": "再跑一遍",
-          "images": 1,
-          "extra": 0
+          "text": "再跑一遍",
+          "images": [
+            {
+              "media_type": "image/png",
+              "data": "cG5n",
+              "original": "/home/me/a.png"
+            }
+          ],
+          "files": [
+            "/home/me/a.png"
+          ]
         }
       ],
-      "steering": false,
-      "usage": {
-        "fraction": null,
-        "level": "",
-        "context": "",
-        "context_known": false,
-        "context_estimated": false,
-        "auto_compact_off": false,
-        "compact_at": "",
-        "compact_percent": null,
-        "compactions": 0,
-        "model": "",
-        "applied_effort": "",
-        "show_totals": false,
-        "show_cache_read": false,
-        "show_cache_write": false,
-        "cache_hit_rate": "",
-        "input": "0",
-        "cache_read": "0",
-        "cache_write": "0",
-        "output": "0",
-        "cost": "—",
-        "cost_partial": false,
-        "earlier": false,
-        "turn_count": 0,
-        "turns": []
-      },
-      "quota": null,
-      "allow_all": {
-        "on": true,
-        "locked": true
+      "recalled": {
+        "uuid": "r1",
+        "text": "撤回的那条",
+        "images": [],
+        "files": []
       }
     },
-    "can_rewind": false,
-    "rewinding": false,
-    "earlier_loading": false,
-    "occupant": null,
-    "handing": false,
-    "handoff_problem": "",
-    "auto_images": false,
-    "session_link": "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记",
-    "key": "k-7",
-    "loading_history": true,
-    "chosen_model": "gemini-3-pro",
-    "conv_mode": {
-      "user": "plan",
-      "process": "default"
-    },
-    "commands": [
-      {
-        "name": "review",
-        "description": "审查改动",
-        "argumentHint": "[文件]"
-      }
-    ],
-    "raw_usage": {
-      "context_tokens": 50000,
-      "context_estimated": true,
-      "context_window": 200000,
-      "model": "gemini-3-pro",
-      "turns": [
-        {
-          "tokens": {
-            "input": 10,
-            "output": 20,
-            "cache_read": 30,
-            "cache_write": 40,
-            "total": 100
-          },
-          "cost_usd": 0.5,
-          "duration_ms": 1200,
-          "cost_estimated": true
-        }
-      ],
-      "compactions": 1,
-      "applied_effort": "medium",
-      "auto_compact": true,
-      "compact_at": 160000,
-      "total": {
-        "input": 10,
-        "output": 20,
-        "cache_read": 30,
-        "cache_write": 40,
-        "total": 100
-      },
-      "total_cost": 0.5,
-      "cost_partial": true,
-      "cost_estimated": true,
-      "fraction": 0.25,
-      "compact_fraction": 0.8,
-      "level": "warning"
-    },
-    "last_activity": 1700000003000,
-    "raw_queued": [
-      {
-        "uuid": "q2",
-        "text": "再跑一遍",
-        "images": [
-          {
-            "media_type": "image/png",
-            "data": "cG5n",
-            "original": "/home/me/a.png"
-          }
-        ],
-        "files": [
-          "/home/me/a.png"
-        ]
-      }
-    ],
-    "recalled": {
-      "uuid": "r1",
-      "text": "撤回的那条",
-      "images": [],
-      "files": []
-    }
-  },
-  "side": {
-    "sort": "created",
-    "searching": false,
-    "search": "",
-    "background": [
-      {
-        "backend": "dev-2",
-        "id": "s3",
-        "title": "后台跑测试",
-        "activity": "background",
-        "tasks": 2,
-        "harness": "agy"
-      }
-    ],
-    "alerts": [],
-    "failed": "",
-    "drafts_forgotten": [
-      "s-old"
-    ]
-  },
-  "background": [
     {
       "conv_id": "c-8",
       "backend": "dev-2",
@@ -311,7 +294,30 @@
       "handing": false,
       "handoff_problem": "",
       "auto_images": false,
-      "model_from_session": true
+      "model_from_session": true,
+      "commands": [],
+      "raw_usage": null,
+      "raw_queued": []
     }
-  ]
+  ],
+  "side": {
+    "sort": "created",
+    "searching": false,
+    "search": "",
+    "background": [
+      {
+        "backend": "dev-2",
+        "id": "s3",
+        "title": "后台跑测试",
+        "activity": "background",
+        "tasks": 2,
+        "harness": "agy"
+      }
+    ],
+    "alerts": [],
+    "failed": "",
+    "drafts_forgotten": [
+      "s-old"
+    ]
+  }
 }

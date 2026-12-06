@@ -36,7 +36,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - `ZetaCall(method, params, n)`：参数和结果都是 JSON；出错时结果是 `{"error": "原因"}`。
 - `ZetaFree(p)`：释放上面两个返回的字符串。
 
-方法登记在 `hub/mobile/routes.go` 的方法表里，各领域在自己的文件里登记、自己解参数。中枢的方法都在核心自己的一个 goroutine 上跑（同桌面版的界面线程），`ZetaCall` 排进去等它跑完，所以很快返回；要等网络的（`probe`、`core`、`key` 这几个）在调用方的线程上等，Swift 经 `AppModel.request` 在后台线程上调。每批跑完通知一次界面，只有 `state` 这样的读取不算变化，不然界面取一次又被叫来取一次。方法：
+方法登记在 `hub/mobile/routes.go` 的方法表里，各领域在自己的文件里登记、自己解参数。中枢的方法都在核心自己的一个 goroutine 上跑（同桌面版的界面线程），`ZetaCall` 排进去等它跑完，所以很快返回；要等网络的（`probe`、`core`、`key` 这几个）在调用方的线程上等，Swift 经 `AppModel.request` 在后台线程上调。每批跑完通知一次界面，只有 `state.delta` 这样的读取不算变化，不然界面取一次又被叫来取一次。方法：
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
@@ -44,14 +44,13 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `key.load` | `keys`（`[{id, name, pem, created_at}]`） | 启动时批量加载钥匙串里保存的导入私钥，保留编号、名称与创建时间；答同 `key` |
 | `key.import` | `name`、`key`、`passphrase` | 解析导入私钥，按指纹新增或更新（沿用原编号与创建时间），答 `{id, name, public, fingerprint, algorithm, created_at, pem}` 供存进钥匙串；认不出、没填密码时出错 |
 | `key.delete` | `id` | 移除指定导入密钥、断开正在使用它的直连连接，并将使用该密钥的设备改回自动；答同 `key` |
-| `state` | | 界面要画的全部（`mobile.State`）：设备（每台带工具描述 `harnesses`）、会话列表（照所选的排序排好，置顶的不提前；每项带 `harness`: `"claude"` \| `"agy"`，按时间排序时归「今天」那组的带 `today`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`、「更多」菜单里「复制会话链接」放进剪贴板的 `session_link`（还没有会话号时省略，菜单不显示这一项）；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`，`can_edit_launch` 两种工具的新对话都有，同 `can_switch_harness`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
-| `resync` | | 下一次 `state` 整份交聊天页的条目（界面套变化对不上时） |
+| `state.delta` | `since`、可选 `cursor` | 界面状态的统一只读游标拉取（`mobile.StateDelta`，无副作用且幂等）：首次或重同步传 `since: 0` 返回 `full: true` 携带整份 `state`（`mobile.State`，含 `devices`（带 `needs_debian` 与工具描述 `harnesses`）、`sessions`、`foreground_conv_id`、`conversations` 统一活跃对话数组与 `side`）及不透明 `cursor`；后续原样传回上次 `seq` 与 `cursor` 仅返回变化块（含 `foreground_conv_id`、`conversations` 增量补丁与 `removed_conv_ids` 墓碑，未变化的 9 个大字段省略，清空时显式写出 `[]`/`null`），游标断层或超窗自动回退 `full: true` |
 | `probe` | `target`、可选 `key` | 连一次查到的：`{token, summary, hostname, fingerprint, matched_key?}`；阻塞，最多约 45 秒 |
 | `add` | `token` | 添加探测过的设备 |
 | `remove`、`connect` | `id`（`connect` 另有 `on`） | 删设备；设备页的「连接」开关 |
 | `list` | `id` | 会话列表列哪台，空是全部设备 |
 | `refresh` | | 重新订阅列着的设备 |
-| `away` | `away` | 界面在不在眼前（`hub.SetAway`）：为真时断开会话列表订阅（列表留着上次的），没有对话在用的对话连接关掉；为假时重新订阅。Android 退到后台、回到前台时调，`init` 的 `away` 是起来时的值；iOS 不调 |
+| `away` | `away`、可选 `watching` | 界面在不在眼前（`hub.SetAway`）与是否有外部观看者（`hub.SetBackgroundWatching`）：`away` 为真时断开会话列表订阅（列表留着上次的），没有对话在用的对话连接关掉；无 `watching` 时纯流式文本追加不唤醒界面，关键变化或 `watching: true` 时立即放行。Android 退到后台、回到前台及 `watchLive` 变化时调，`init` 的 `away` 是起来时的值；iOS 不调 |
 | `open`、`new`、`close` | `backend`、`id`；`backend` | 点开会话、新对话、关掉聊天页 |
 | `interrupt`、`earlier` | | 对聊天页的对话停止、载入更早的（发消息经输入栏的 `composer.send`） |
 | `answer` | `request_id`、`reply` | 回应确认或提问，`reply` 是 `helper/prompt` 的 Reply |

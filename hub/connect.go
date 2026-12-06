@@ -27,6 +27,8 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	hosts := slices.Clone(h.hosts)
 	hosts[i].Off = !on
 	err := h.setHosts(hosts)
+	h.revs.Devices++
+	h.revs.Side++
 	fg := h.convs.foreground()
 	here := fg != nil && fg.backend == id
 	if !on {
@@ -79,6 +81,8 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 		e.problem = nil
 		e.cwdProblem = nil
 		e.handoff = Handoff{}
+		e.touchUrgent(h.convs)
+		h.notifyForegroundChange()
 	}
 }
 

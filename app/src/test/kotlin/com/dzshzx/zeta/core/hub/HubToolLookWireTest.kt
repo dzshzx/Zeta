@@ -37,11 +37,11 @@ class HubToolLookWireTest {
     private fun chat(stepJson: String, promptJson: String): HubChatState {
         val raw =
             ZetaHubProtocol.parseObject(
-                """{"seq":5,"base_seq":4,"full":false,"chat":{"conv_id":"r1/w1","backend":"r1",""" +
+                """{"seq":5,"base_seq":4,"full":false,"conversations":[{"conv_id":"r1/w1","backend":"r1",""" +
                     """"key":"c1","prompts":[{$promptJson}],""" +
-                    """"items":[{"full":true,"items":[{"kind":"work","id":"w1","steps":[{$stepJson}]}]}]}}""",
+                    """"items":[{"full":true,"items":[{"kind":"work","id":"w1","steps":[{$stepJson}]}]}]}]}""",
             )
-        return HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw)).chat!!
+        return HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw)).conversations.single()
     }
 
     private fun stepOf(state: HubChatState) =

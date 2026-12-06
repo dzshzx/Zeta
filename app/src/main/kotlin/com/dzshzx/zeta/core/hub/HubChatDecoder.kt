@@ -44,14 +44,25 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 
-/** 从 `zeta-hub` 的 `state.snapshot` 或 `state.delta` 解码出的对话投影补丁。 */
+/** 从 `zeta-hub` 的 `state.delta` 解码出的统一活跃对话投影补丁（前台与后台共用 `conversations` 通道）。 */
 internal data class HubChatPatch(
     val full: Boolean,
-    val hasChat: Boolean,
-    val chat: HubChatState? = null,
-    /** 订阅着的后台对话（`background`，`bg.watch`）：整份快照里是全部，增量里只有这期间变了的。 */
-    val background: List<HubChatState> = emptyList(),
-)
+    val hasForegroundConvId: Boolean = false,
+    val foregroundConvId: String? = null,
+    val conversations: List<HubChatState> = emptyList(),
+    val removedConvIds: List<String> = emptyList(),
+) {
+    /** 当前补丁中的前台对话（仅当 [foregroundConvId] 非空且存在于 [conversations] 中时非空）。 */
+    fun foregroundChat(): HubChatState? {
+        val fgId = foregroundConvId?.takeIf { it.isNotEmpty() } ?: return null
+        return conversations.firstOrNull { it.convId == fgId }
+    }
+
+    /** 按 [convId] 查找本补丁中的对话投影。 */
+    fun conversation(convId: String): HubChatState? = conversations.firstOrNull {
+        it.convId == convId
+    }
+}
 
 /** 非全量 `state.delta` 中未变化而省略的对话大字段；缺席时客户端沿用上一份 [ConvState] 的值，显式带 `[]`/`null` 时清空。 */
 internal enum class ChatOmittedField {
@@ -149,7 +160,7 @@ internal data class HubChatState(
 /** [HubChatState.mergeItems] 的结果：套到现在的条目 [items]；[fits] 为假是增量和中枢那份对不上了，在等整份。 */
 internal data class MergedItems(val items: List<ChatItem>, val fits: Boolean)
 
-/** 从 `bg.open_and_send` / `bg.list` 解码出的后台活跃对话快照。 */
+/** 从 `bg.open_and_send` 解码出的后台活跃对话快照。 */
 internal data class HubBackgroundInfo(
     val convId: String,
     val backend: String,
@@ -164,31 +175,39 @@ internal data class HubBackgroundInfo(
 
 /** 将 `hub/mobile` 的 `Chat`、`BackgroundInfo` 与 `Event` 负载解码为 Kotlin 对话层数据结构。 */
 internal object HubChatDecoder {
-    fun decodeSnapshot(snapshot: JsonObject): HubChatPatch {
-        val chatObj = snapshot.optObject("chat")
-        return HubChatPatch(
+    fun decodeSnapshot(snapshot: JsonObject): HubChatPatch =
+        HubChatPatch(
             full = true,
-            hasChat = true,
-            chat = chatObj?.let { decodeChat(it, isDelta = false) },
-            background = decodeBackground(snapshot, isDelta = false),
+            hasForegroundConvId = true,
+            foregroundConvId = snapshot.str("foreground_conv_id").orEmpty(),
+            conversations = decodeConversations(snapshot, isDelta = false),
         )
-    }
 
     fun decodeDelta(delta: HubDelta): HubChatPatch {
         if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
         val raw = delta.raw
+        val hasFg = "foreground_conv_id" in raw
+        val fgId = if (hasFg) raw.str("foreground_conv_id").orEmpty() else null
         return HubChatPatch(
             full = false,
-            hasChat = "chat" in raw,
-            chat = raw.optObject("chat")?.let { decodeChat(it, isDelta = true) },
-            background = decodeBackground(raw, isDelta = true),
+            hasForegroundConvId = hasFg,
+            foregroundConvId = fgId,
+            conversations = decodeConversations(raw, isDelta = true),
+            removedConvIds = decodeRemovedConvIds(raw),
         )
     }
 
-    private fun decodeBackground(obj: JsonObject, isDelta: Boolean): List<HubChatState> =
-        obj.optArray("background").orEmpty().filterIsInstance<JsonObject>().map {
-            decodeChat(it, isDelta = isDelta)
-        }
+    private fun decodeConversations(obj: JsonObject, isDelta: Boolean): List<HubChatState> =
+        obj.objectList("conversations").map { decodeChat(it, isDelta = isDelta) }
+
+    private fun decodeRemovedConvIds(obj: JsonObject): List<String> =
+        obj.optArray("removed_conv_ids")
+            .orEmpty()
+            .map {
+                (it as? JsonPrimitive)?.contentOrNull
+                    ?: throw HubFormatException("removed_conv_ids", "a list of strings")
+            }
+            .filter { it.isNotEmpty() }
 
     fun decodeChat(obj: JsonObject, isDelta: Boolean = false): HubChatState {
         val coreKey = obj.str("key").orEmpty()
