@@ -39,8 +39,8 @@ type Devices interface {
 	ConfigHosts() ([]string, error)
 	// Keys 是这台电脑 ~/.ssh 里能选的私钥。阻塞。
 	Keys() []string
-	// PrepareRetain 同步只留下 ids 这几台的直连连接并收集待关闭的经 Debian 目标，返回可在主循环外执行的关闭主连接函数。
-	PrepareRetain(ids []string, dropDebianTargets ...string) func()
+	// Retain 只留下 ids 这几台的直连连接，并由底层异步关闭不再保留的经 Debian OpenSSH 主连接。
+	Retain(ids []string, dropDebianTargets ...string)
 	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
 	DropAll(targets ...string)
 	// SetLocal 直接设置（nil 表示停用）本机 Debian 执行环境。
@@ -68,6 +68,32 @@ type Devices interface {
 	EnsureLocalHelper() (string, error)
 }
 
+// localDevice 拆开保存手机本机设备的「用户设置目录」与「当前生效目录」：
+// userCwd 为用户主动存盘的目录（空时按 cfg.DefaultCwd → cfg.Home → "/workspace" 推导）；
+// effectiveCwd 为当前生效的默认工作目录。
+type localDevice struct {
+	cfg          hostlink.DebianConfig
+	customName   string
+	userCwd      string
+	effectiveCwd string
+}
+
+func (l *localDevice) resolveCwd() string {
+	return cmp.Or(l.userCwd, l.cfg.DefaultCwd, l.cfg.Home, "/workspace")
+}
+
+func (l *localDevice) host() sshlink.Host {
+	return sshlink.Host{
+		ID:         settings.Local,
+		CustomName: l.customName,
+		Hostname:   cmp.Or(l.cfg.DisplayName, settings.Local),
+		Target:     settings.Local,
+		Home:       l.cfg.Home,
+		DefaultCwd: l.effectiveCwd,
+		Via:        sshlink.ViaDebian,
+	}
+}
+
 // Hub 见包的说明。
 type Hub struct {
 	settings *settings.Settings
@@ -75,9 +101,8 @@ type Hub struct {
 	run      func(func())
 	post     func(func())
 
-	local    *sshlink.Host         // 可选的手机本机 Debian 设备（默认 nil，不改变桌面/iOS 行为）
-	localCfg hostlink.DebianConfig // 上次生效的本机 Debian 配置，用于判断连接参数是否变化
-	started  bool                  // Start 调用后为真
+	local    *localDevice // 可选的手机本机 Debian 设备（默认 nil，不改变桌面/iOS 行为）
+	started  bool         // Start 调用后为真
 	hosts    []sshlink.Host
 	pins     localPins                               // 本机设置里还没迁到核心的置顶（pins.go）
 	watches  map[string]io.Closer                    // 订阅着的设备
@@ -173,29 +198,20 @@ func (h *Hub) SetTimeZone(tz string) {
 	h.devices.SetTimeZone(tz)
 }
 
-// PrepareDropAll 在主线程上收集当前经本机 Debian 的主机目标快照，返回可在后台安全执行的断开函数，避免阻塞主循环。
-func (h *Hub) PrepareDropAll() func() {
+// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
+func (h *Hub) DropAll() {
 	var targets []string
 	for _, x := range h.hosts {
 		if x.Via == sshlink.ViaDebian && x.Target != "" {
 			targets = append(targets, x.Target)
 		}
 	}
-	devices := h.devices
-	return func() {
-		devices.DropAll(targets...)
-	}
-}
-
-// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
-func (h *Hub) DropAll() {
-	h.PrepareDropAll()()
+	h.devices.DropAll(targets...)
 }
 
 func (h *Hub) clearLocal() {
 	had := h.local != nil
 	h.local = nil
-	h.localCfg = hostlink.DebianConfig{}
 	h.devices.SetLocal(nil)
 	h.DropDebianConversations()
 	if had && h.started {
@@ -204,24 +220,25 @@ func (h *Hub) clearLocal() {
 }
 
 func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
-	had := h.local != nil
-	changedConn := had && localConnChanged(h.localCfg, cfg)
-	h.localCfg = cfg
-	h.local = &sshlink.Host{
-		ID:         settings.Local,
-		CustomName: h.settings.LocalName(),
-		Hostname:   cmp.Or(cfg.DisplayName, settings.Local),
-		Target:     settings.Local,
-		Home:       cfg.Home,
-		DefaultCwd: cmp.Or(h.settings.LocalCwd(), cfg.DefaultCwd, cfg.Home, "/workspace"),
-		Via:        sshlink.ViaDebian,
+	changedConn := h.local != nil && localConnChanged(h.local.cfg, cfg)
+	dev := &localDevice{
+		cfg:        cfg,
+		customName: h.settings.LocalName(),
+		userCwd:    h.settings.LocalCwd(),
 	}
+	dev.effectiveCwd = dev.resolveCwd()
+	h.local = dev
 	if changedConn {
 		h.DropDebianConversations()
 	}
 	if h.started {
 		h.Refresh()
 	}
+}
+
+// LocalCwd 返回用户主动设置的本机默认工作目录；未设置时返回空串（表示跟随 Linux 环境默认值）。
+func (h *Hub) LocalCwd() string {
+	return h.settings.LocalCwd()
 }
 
 func localConnChanged(a, b hostlink.DebianConfig) bool {
@@ -246,7 +263,7 @@ func (h *Hub) Hosts() []sshlink.Host {
 		return h.hosts
 	}
 	all := make([]sshlink.Host, 0, len(h.hosts)+1)
-	all = append(all, *h.local)
+	all = append(all, h.local.host())
 	all = append(all, h.hosts...)
 	return all
 }
@@ -254,7 +271,7 @@ func (h *Hub) Hosts() []sshlink.Host {
 // Host 是编号 id 的设备。
 func (h *Hub) Host(id string) (sshlink.Host, bool) {
 	if id == settings.Local && h.local != nil {
-		return *h.local, true
+		return h.local.host(), true
 	}
 	i := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 	if i < 0 {
@@ -621,41 +638,59 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	return x, saveErr
 }
 
-// PrepareUpdateHost 在主线程上存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）并在连法变化时重连，
-// 返回可在主循环外执行的清理函数以关闭不再保留的经 Debian OpenSSH 主连接。
-func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
-	if x.ID == settings.Local {
-		name := strings.TrimSpace(x.CustomName)
-		cwd := strings.TrimSpace(x.DefaultCwd)
-		// 调用方多半是拿 Host(Local) 的整份副本改一项再交来：目录和现在用的一样时它是推算出来的默认值，不当成用户定的存下去，
-		// 不然只改个名字，以后 Linux 环境换了默认目录也跟不上
-		setCwd := cwd != "" && (h.local == nil || cwd != h.local.DefaultCwd)
+// RenameHost 更新设备 id 的自定义名称（本机设备仅修改本机名称，不影响用户设置目录）。主线程上调用。
+func (h *Hub) RenameHost(id, name string) error {
+	clean := strings.TrimSpace(name)
+	if id == settings.Local {
 		if h.local != nil {
-			h.local.CustomName = name
-			if setCwd {
-				h.local.DefaultCwd = cwd
-			}
+			h.local.customName = clean
 		}
-		if err := h.settings.SetLocalName(name); err != nil {
-			return func() {}, err
+		return h.settings.SetLocalName(clean)
+	}
+	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
+	if i < 0 {
+		return nil
+	}
+	hosts := slices.Clone(h.hosts)
+	hosts[i].CustomName = clean
+	return h.setHosts(hosts)
+}
+
+// SetHostCwd 更新设备 id 的默认工作目录。对本机设备总是将用户设置的目录落盘保存（即使与当前推导的默认值相同），
+// 传空串时清除用户设置并回退到 Linux 环境默认值。主线程上调用。
+func (h *Hub) SetHostCwd(id, cwd string) error {
+	clean := strings.TrimSpace(cwd)
+	if id == settings.Local {
+		if h.local != nil {
+			h.local.userCwd = clean
+			h.local.effectiveCwd = h.local.resolveCwd()
 		}
-		if setCwd {
-			if err := h.settings.SetLocalCwd(cwd); err != nil {
-				return func() {}, err
-			}
-		}
-		return func() {}, nil
+		return h.settings.SetLocalCwd(clean)
+	}
+	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
+	if i < 0 {
+		return nil
+	}
+	hosts := slices.Clone(h.hosts)
+	hosts[i].DefaultCwd = clean
+	return h.setHosts(hosts)
+}
+
+// UpdateHost 存改过的远程设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
+// 本机设备的改名与改目录请使用 RenameHost / SetHostCwd。主线程上调用。
+func (h *Hub) UpdateHost(x sshlink.Host) error {
+	if x.ID == settings.Local {
+		return nil
 	}
 	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == x.ID })
 	if i < 0 {
-		return func() {}, nil
+		return nil
 	}
 	old := h.hosts[i]
 	hosts := slices.Clone(h.hosts)
 	hosts[i] = x
 	// 没存上时内存里已经换成新的（见 setHosts）：连接照新的重连，不然清单写着新连法、连着的还是旧的
 	saveErr := h.setHosts(hosts)
-	closeMasters := func() {}
 	if hostConnChanged(old, x) {
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
@@ -668,24 +703,13 @@ func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 			if old.Via == sshlink.ViaDebian && old.Target != "" && (x.Via != sshlink.ViaDebian || old.Target != x.Target) {
 				dropDebian = append(dropDebian, old.Target)
 			}
-			if fn := h.devices.PrepareRetain(other, h.unretainedDebianTargets(other, dropDebian)...); fn != nil {
-				closeMasters = fn
-			}
+			h.devices.Retain(other, h.unretainedDebianTargets(other, dropDebian)...)
 		}
 		h.Refresh()
 		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
 		h.reopenBackend(x.ID)
 	}
-	return closeMasters, saveErr
-}
-
-// UpdateHost 存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
-func (h *Hub) UpdateHost(x sshlink.Host) error {
-	closeMasters, err := h.PrepareUpdateHost(x)
-	if closeMasters != nil {
-		closeMasters()
-	}
-	return err
+	return saveErr
 }
 
 // SetHostMatchedKey 在直连设备原先未指定私钥（自动模式）且刚通过认证试出 keyID 时记下该私钥并落盘，
@@ -707,12 +731,11 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 	return h.setHosts(hosts)
 }
 
-// PrepareRemoveHost 在主线程上删掉设备 id 并同步清理状态，
-// 返回可在主循环外执行的清理函数以关闭不再保留的经 Debian OpenSSH 主连接。
-func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
+// RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。主线程上调用。
+func (h *Hub) RemoveHost(id string) error {
 	idx := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 	if idx < 0 {
-		return func() {}, nil
+		return nil
 	}
 	removed := h.hosts[idx]
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
@@ -726,20 +749,8 @@ func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
 		dropDebian = append(dropDebian, removed.Target)
 	}
-	closeMasters := h.dropLinksAsync(id, dropDebian...)
-	if closeMasters == nil {
-		closeMasters = func() {}
-	}
-	return closeMasters, saveErr
-}
-
-// RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。
-func (h *Hub) RemoveHost(id string) error {
-	closeMasters, err := h.PrepareRemoveHost(id)
-	if closeMasters != nil {
-		closeMasters()
-	}
-	return err
+	h.dropLinks(id, dropDebian...)
+	return saveErr
 }
 
 // setHosts 换掉设备清单并存盘；存不上时内存里照样换（这次运行里能用），把原因交回去。

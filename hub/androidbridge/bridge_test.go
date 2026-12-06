@@ -744,15 +744,23 @@ type blockingDropDevices struct {
 	entered chan struct{}
 	release chan struct{}
 	once    sync.Once
+	wg      sync.WaitGroup
 }
 
 func (d *blockingDropDevices) DropAll(targets ...string) {
-	d.once.Do(func() {
-		close(d.entered)
-		<-d.release
-	})
 	d.Devices.DropAll(targets...)
+	d.once.Do(func() {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			close(d.entered)
+			<-d.release
+		}()
+	})
 }
+
+func (d *blockingDropDevices) WaitCleanup() { d.wg.Wait() }
+func (d *blockingDropDevices) Close()       { d.wg.Wait() }
 
 // 根因 B 回归测试：handleDropAll 在 CloseMasters/DropAll 阻塞期间不得卡住 mobile.Core 主循环，
 // state.snapshot 等依赖主循环的请求必须立即返回。

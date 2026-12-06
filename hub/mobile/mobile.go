@@ -9,7 +9,6 @@ package mobile
 import (
 	"cmp"
 	"context"
-	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,28 +28,22 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/hub/settings"
-	"golang.org/x/crypto/ssh"
 )
 
 // Config 是起核心要的几样。
 type Config struct {
 	// Dir 是设置目录（应用的 Application Support 下），设置文件的格式同桌面版。
 	Dir string
-	// Seed 是 Zeta 登录用的 Ed25519 私钥的 32 字节种子，界面存在钥匙串里，每次起核心时交进来。
-	// 当通过 Devices 注入自定义设备层（如 Android 子进程经管道回调 Keystore）时可留空。
-	Seed []byte
+	// KeyStore 是直连 SSH 认证与导入密钥管理的统一密钥库端口：iOS 传入 MemoryKeyStore，Android 传入管道回调适配器。
+	KeyStore host.KeyStore
 	// Device 是这台手机的名字，对话连接连上时报给核心（core.client），别的客户端看到会话被占着时说在哪台设备上。空是不报。
 	Device string
 	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state")。
 	Changed func()
 	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/conv.mcp 等）时调；iOS 传 nil 不受影响。
 	Event func(Event)
-	// Devices 可选的自定义设备层（Android 子进程注入带管道 SSH 认证与本机 Debian 的 Devices）；nil 时按 iOS 默认用 Seed 构建。
+	// Devices 可选的自定义设备层（Android 子进程注入带管道 SSH 认证与本机 Debian 的 Devices）；nil 时按 iOS 默认用 KeyStore 构建。
 	Devices hub.Devices
-	// HasKey 可选的导入密钥存在性校验（Android 经管道向宿主密钥库确认；为 nil 时在 iOS 走 appAuth）。
-	HasKey func(keyID string) bool
-	// DropKey 可选的导入密钥释放钩子（Android 清除子进程缓存并断开该密钥直连；为 nil 时在 iOS 走 links.DropKey）。
-	DropKey func(keyID string)
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
 	TrackRunning bool
 	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
@@ -68,12 +61,13 @@ type Config struct {
 
 // Core 见包的说明。
 type Core struct {
-	hub     *hub.Hub
-	changed func()
-	auth    *appAuth       // Start 起的才有；测试里 New 建的没有，不调 key、key.load、key.import、key.delete
-	links   *sshlink.Links // Start 起的才有，供 key.delete 断开正在用该密钥的直连
-	hasKey  func(string) bool
-	dropKey func(string)
+	hub      *hub.Hub
+	dev      hub.Devices
+	changed  func()
+	keys     host.KeyStore
+	memKeys  *MemoryKeyStore // 传入 MemoryKeyStore（iOS）时可用，提供 key / key.load / key.import / key.delete
+	resolver sshlink.Resolver
+	links    *sshlink.Links // Start 按默认方式构建时持有，供 dropDirectKey 断开正在用该密钥的直连
 	// uiDrafts 见 Config.UIDrafts。
 	uiDrafts bool
 	dir      string                        // 设置目录，诊断包带上它下面 diag/ 里的文件
@@ -179,20 +173,16 @@ func Start(c Config) (core *Core, err error) {
 		log.Printf("zeta: %v", err)
 	}
 	var dev hub.Devices
-	var auth *appAuth
+	var resolver sshlink.Resolver
 	var links *sshlink.Links
 	if c.Devices != nil {
 		dev = c.Devices
 	} else {
-		if len(c.Seed) != ed25519.SeedSize {
-			return nil, fmt.Errorf("key seed must be %d bytes, got %d", ed25519.SeedSize, len(c.Seed))
+		if c.KeyStore == nil {
+			return nil, errors.New("key store is required")
 		}
-		signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(c.Seed))
-		if err != nil {
-			return nil, err
-		}
-		auth = newAppAuth(signer)
-		set, err := host.NewDevices(auth)
+		resolver = &host.KeyStoreResolver{Store: c.KeyStore}
+		set, err := host.NewDevices(resolver)
 		if err != nil {
 			return nil, err
 		}
@@ -201,10 +191,10 @@ func Start(c Config) (core *Core, err error) {
 		dev = devices{set}
 	}
 	core = New(prefs, dev, c.Changed)
-	core.auth = auth
+	core.keys = c.KeyStore
+	core.memKeys, _ = c.KeyStore.(*MemoryKeyStore)
+	core.resolver = resolver
 	core.links = links
-	core.hasKey = c.HasKey
-	core.dropKey = c.DropKey
 	core.uiDrafts = c.UIDrafts
 	if links != nil {
 		links.SetOnKeyMatched(func(hostID, keyID string) {
@@ -243,7 +233,7 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{changed: changed, probes: map[string]probed{}, said: map[string]saidHarnesses{}, wake: make(chan struct{}, 1),
+	c := &Core{dev: d, changed: changed, probes: map[string]probed{}, said: map[string]saidHarnesses{}, wake: make(chan struct{}, 1),
 		loopDone: make(chan struct{})}
 	c.seq.Store(1)
 	run := func(f func()) { sshlink.Go("mobile.run", f) }
@@ -297,31 +287,29 @@ func (c *Core) Now() time.Time {
 	return time.Now()
 }
 
-// DropAll 在核心 goroutine 上只采集需要断开的经 Debian 主机目标快照，实际的断开与关主连接在调用方 goroutine 上执行，不阻塞核心主循环。
+// DropAll 在核心 goroutine 上触发断开直连并把经 Debian 主连接清理排入底层回收器，再在循环外等待清理完成。
 func (c *Core) DropAll() {
-	var drop func()
-	c.Do(func() { drop = c.hub.PrepareDropAll() })
-	if drop != nil {
-		drop()
+	c.Do(c.hub.DropAll)
+	if w, ok := c.dev.(interface{ WaitCleanup() }); ok {
+		w.WaitCleanup()
 	}
 }
 
-// Close 优雅关闭核心：关闭当前对话并停止核心循环，幂等安全。
+// Close 优雅关闭核心：关闭当前对话、断开连接、停止核心循环并等待底层回收器与草稿写盘收尾，幂等安全。
 func (c *Core) Close() {
 	c.stopOnce.Do(func() {
-		var drop func()
 		c.Do(func() {
 			c.hub.CloseChat()
-			drop = c.hub.PrepareDropAll()
+			c.hub.DropAll()
 		})
-		if drop != nil {
-			drop()
-		}
 		c.queueMu.Lock()
 		c.closed = true
 		close(c.wake)
 		c.queueMu.Unlock()
 		<-c.loopDone
+		if closer, ok := c.dev.(interface{ Close() }); ok {
+			closer.Close()
+		}
 		// 核心循环停了，不会再交新的存盘：等已经交出去的草稿写完，进程收掉时最后一次改动不丢、图片不写到一半
 		if c.composer != nil && c.composer.book != nil {
 			c.composer.book.Wait()
@@ -692,27 +680,11 @@ func init() {
 		return ok, nil
 	})
 	onLoop("add", func(c *Core, p tokenParams) (any, error) { return c.add(p.Token) })
-	blocking("remove", func(c *Core, p idParams) (any, error) {
-		var (
-			closeMasters func()
-			err          error
-		)
-		c.Do(func() { closeMasters, err = c.hub.PrepareRemoveHost(p.ID) })
-		if closeMasters != nil {
-			closeMasters()
-		}
-		return ok, err
+	onLoop("remove", func(c *Core, p idParams) (any, error) {
+		return ok, c.hub.RemoveHost(p.ID)
 	})
-	blocking("connect", func(c *Core, p idParams) (any, error) {
-		var (
-			closeMasters func()
-			err          error
-		)
-		c.Do(func() { closeMasters, err = c.hub.PrepareSetConnected(p.ID, p.On) })
-		if closeMasters != nil {
-			closeMasters()
-		}
-		return ok, err
+	onLoop("connect", func(c *Core, p idParams) (any, error) {
+		return ok, c.hub.SetConnected(p.ID, p.On)
 	})
 	onLoop("list", func(c *Core, p idParams) (any, error) {
 		if p.ID == "" {
@@ -820,20 +792,51 @@ func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 	return c.hub.Session(backend, id)
 }
 
-// Probed 是探测的结果：凭据 token 交给 add 加上这台，别的给人看。
+// Probed 是探测（probe、probe.via）与连接检查（device.check）共用的单一结果结构：
+// 探测时带 Token 供 add 使用，检查已有设备时带更新后的 Device，指纹变化时 HostKeyChanged 为真并带回新公钥与指纹。
 type Probed struct {
-	Token          string `json:"token"`
-	Summary        string `json:"summary"`
-	Hostname       string `json:"hostname"`
-	Fingerprint    string `json:"fingerprint"`
-	Home           string `json:"home,omitempty"`
-	Claude         string `json:"claude,omitempty"`
-	Agy            string `json:"agy,omitempty"`
-	Codex          string `json:"codex,omitempty"`
-	System         string `json:"system,omitempty"`
-	HostKey        string `json:"host_key,omitempty"`
-	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
-	MatchedKey     string `json:"matched_key,omitempty"`
+	Token          string  `json:"token"`
+	Summary        string  `json:"summary"`
+	Hostname       string  `json:"hostname"`
+	Fingerprint    string  `json:"fingerprint"`
+	Home           string  `json:"home,omitempty"`
+	Claude         string  `json:"claude,omitempty"`
+	Agy            string  `json:"agy,omitempty"`
+	Codex          string  `json:"codex,omitempty"`
+	System         string  `json:"system,omitempty"`
+	HostKey        string  `json:"host_key,omitempty"`
+	HostKeyChanged bool    `json:"host_key_changed,omitempty"`
+	MatchedKey     string  `json:"matched_key,omitempty"`
+	Device         *Device `json:"device,omitempty"`
+}
+
+func probedFromFound(f host.Found, token, matched string, dev *Device) Probed {
+	return Probed{
+		Token:       token,
+		Summary:     f.Summary(),
+		Hostname:    f.Hostname,
+		Fingerprint: sshlink.Fingerprint(f.HostKey),
+		Home:        f.Home,
+		Claude:      f.Claude,
+		Agy:         f.Agy,
+		Codex:       f.Codex,
+		System:      f.System,
+		HostKey:     f.HostKey,
+		MatchedKey:  matched,
+		Device:      dev,
+	}
+}
+
+func probeError(err error) (Probed, error) {
+	var changed *sshlink.HostKeyChangedError
+	if errors.As(err, &changed) {
+		return Probed{
+			HostKey:        changed.Seen,
+			Fingerprint:    sshlink.Fingerprint(changed.Seen),
+			HostKeyChanged: true,
+		}, nil
+	}
+	return Probed{}, err
 }
 
 func (c *Core) probe(p probeParams) (Probed, error) {
@@ -841,20 +844,14 @@ func (c *Core) probe(p probeParams) (Probed, error) {
 	key := strings.TrimSpace(p.Key)
 	f, err := c.hub.Probe(target, "", key)
 	if err != nil {
-		return Probed{}, err
+		return probeError(err)
 	}
 	matched := cmp.Or(key, f.MatchedKey)
 	token := sshlink.NewID()
 	c.mu.Lock()
 	c.probes[token] = probed{target: target, key: matched, found: f}
 	c.mu.Unlock()
-	return Probed{
-		Token:       token,
-		Summary:     f.Summary(),
-		Hostname:    f.Hostname,
-		Fingerprint: sshlink.Fingerprint(f.HostKey),
-		MatchedKey:  matched,
-	}, nil
+	return probedFromFound(f, token, matched, nil), nil
 }
 
 // AddReply 是 add 与 device.add 的结果：保留 ok:true 兼容 iOS，并带上新设备的编号和完整设备投影。

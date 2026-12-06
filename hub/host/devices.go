@@ -1,6 +1,7 @@
 package host
 
 import (
+	"context"
 	"io"
 	"log"
 	"slices"
@@ -15,6 +16,17 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
+type cleanupTarget struct {
+	target string
+	gen    uint64
+}
+
+type cleanupJob struct {
+	local     *hostlink.DebianEnv
+	targets   []cleanupTarget
+	kickAfter bool
+}
+
 // Devices 是中枢碰设备的几样事的真实现：探测、会话列表的订阅、这台电脑的 SSH 配置，以及可选的手机本机 Debian 环境。
 type Devices struct {
 	Links  *sshlink.Links
@@ -25,11 +37,19 @@ type Devices struct {
 	// Local 是手机本机 Debian 环境（可选）；为 nil 时仅支持直连 SSH（桌面版和 iOS 版保持为 nil）。
 	Local *hostlink.DebianEnv
 
-	mu            sync.Mutex
-	tz            string
-	shared        []hostlink.SharedFolder
-	debianTargets map[string]string
-	probedDebian  map[string]struct{}
+	mu             sync.Mutex
+	tz             string
+	shared         []hostlink.SharedFolder
+	debianTargets  map[string]string
+	probedDebian   map[string]struct{}
+	targetGen      map[string]uint64
+	closingTarget  map[string]chan struct{}
+	cleanupQueue   []cleanupJob
+	cleanupRunning bool
+	cleanupClosed  bool
+	cleanupWorker  bool
+	cleanupCond    *sync.Cond
+	closeMastersFn func(local *hostlink.DebianEnv, targets []string)
 }
 
 // NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Config、Device 由调用方填。
@@ -174,10 +194,21 @@ func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
 			name := h.Name()
 			return hostlink.Shell{}, locales.Err(func() string { return locales.HubHostNeedsDebian(name) })
 		}
+		d.beginDebianUse(h.Target)
 		d.trackDebianTarget(h.ID, h.Target)
 		return hostlink.NewDebianSSHShell(local, h, LinuxName, d.timeZone()), nil
 	}
 	return hostlink.NewDirectShell(d.Links, h, LinuxName, d.timeZone()), nil
+}
+
+// FetchHostKey 执行两步 TOFU 第一步：仅握手取远端主机公钥与 SHA-256 指纹，不进入私钥认证。阻塞。
+func (d *Devices) FetchHostKey(ctx context.Context, target string) (sshlink.HostKeyInfo, error) {
+	return FetchHostKey(ctx, d.Links, target)
+}
+
+// ProbeVerified 执行两步 TOFU 第二步：仅在远端主机公钥严格匹配 expected 时完成认证和远端探测。阻塞。
+func (d *Devices) ProbeVerified(ctx context.Context, target, expected, key string) (Found, error) {
+	return ProbeVerifiedWithTZ(ctx, d.Links, target, expected, key, d.timeZone())
 }
 
 // Probe 见 host.ProbeWithTZ。
@@ -193,6 +224,7 @@ func (d *Devices) ProbeVia(target, via, expected, key string) (Found, error) {
 			return Found{}, err
 		}
 		if sshlink.ValidOpenSSH(target) {
+			d.beginDebianUse(target)
 			d.trackProbedDebianTarget(target)
 		}
 		return ProbeDebian(local, target, d.timeZone())
@@ -276,9 +308,9 @@ func (d *Devices) Keys() []string {
 	return d.Config.Keys()
 }
 
-// PrepareRetain 同步只留下 ids 这几台的直连 SSH 连接并更新经 Debian 目标状态，
-// 返回可在主循环外执行的清理函数以关闭不再保留的主机及 dropDebianTargets 的 OpenSSH ControlMaster。
-func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
+// Retain 只留下 ids 这几台的直连 SSH 连接，并把不再保留的主机及 dropDebianTargets 的 OpenSSH ControlMaster
+// 交由内部串行后台回收器异步关闭（不阻塞调用方，并按 target 代次防止误杀新建主连接）。
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	if d.Links != nil {
 		d.Links.Retain(ids)
 	}
@@ -311,10 +343,8 @@ func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func(
 		delete(d.probedDebian, target)
 	}
 	local := d.Local
+	d.enqueueCleanupLocked(local, dropped, false)
 	d.mu.Unlock()
-	return func() {
-		closeDebianMasters(local, dropped)
-	}
 }
 
 // closeDebianMasters 经本机 Debian local 关闭 targets 的 OpenSSH ControlMaster（尽力而为）；local 为 nil 或没有目标时不做事。
@@ -324,10 +354,9 @@ func closeDebianMasters(local *hostlink.DebianEnv, targets []string) {
 	}
 }
 
-// DropAll 统一断开所有直连 SSH（sshlink.Links.DropAll）、清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字，
-// 并在清理完成后唤醒处于退避等待中的 Serve 连接。
+// DropAll 统一断开所有直连 SSH（sshlink.Links.DropAll），将经本机 Debian 建立的 OpenSSH ControlMaster 清理
+// 与随后的 Serve 唤醒排进内部串行后台回收器（不阻塞调用方；同步等待见 WaitCleanup）。
 func (d *Devices) DropAll(targets ...string) {
-	start := time.Now()
 	if d.Links != nil {
 		d.Links.DropAll()
 	}
@@ -342,11 +371,146 @@ func (d *Devices) DropAll(targets ...string) {
 	}
 	clear(d.probedDebian)
 	local := d.Local
+	queued := d.enqueueCleanupLocked(local, all, true)
 	d.mu.Unlock()
-	log.Printf("host: drop_all start debian_targets=%d", len(all))
-	closeDebianMasters(local, all)
-	hostlink.KickAll()
-	log.Printf("host: drop_all done elapsed=%v", time.Since(start).Round(time.Millisecond))
+	if !queued {
+		hostlink.KickAll()
+	}
+}
+
+// WaitCleanup 阻塞等待当前已排队的经 Debian OpenSSH ControlMaster 回收任务全部完成（供停机与测试同步使用）。
+func (d *Devices) WaitCleanup() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ensureCondLocked()
+	for len(d.cleanupQueue) > 0 || d.cleanupRunning {
+		d.cleanupCond.Wait()
+	}
+}
+
+// Close 停止内部后台主连接回收器并等待已排队的回收任务全部执行完毕，幂等安全。
+func (d *Devices) Close() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ensureCondLocked()
+	d.cleanupClosed = true
+	d.cleanupCond.Broadcast()
+	for d.cleanupWorker {
+		d.cleanupCond.Wait()
+	}
+}
+
+func (d *Devices) ensureCondLocked() {
+	if d.cleanupCond == nil {
+		d.cleanupCond = sync.NewCond(&d.mu)
+	}
+}
+
+// beginDebianUse 推进 target 的连接代次（作废队列中尚未开始的旧回收），并等待同 target 正在执行的 CloseMasters 完成。
+func (d *Devices) beginDebianUse(target string) {
+	if target == "" {
+		return
+	}
+	d.mu.Lock()
+	for {
+		if d.targetGen == nil {
+			d.targetGen = map[string]uint64{}
+		}
+		d.targetGen[target]++
+		ch := d.closingTarget[target]
+		if ch == nil {
+			d.mu.Unlock()
+			return
+		}
+		d.mu.Unlock()
+		<-ch
+		d.mu.Lock()
+	}
+}
+
+func (d *Devices) enqueueCleanupLocked(local *hostlink.DebianEnv, targets []string, kickAfter bool) bool {
+	if local == nil || d.cleanupClosed {
+		return false
+	}
+	seen := make(map[string]bool, len(targets))
+	cts := make([]cleanupTarget, 0, len(targets))
+	for _, target := range targets {
+		if target == "" || seen[target] {
+			continue
+		}
+		seen[target] = true
+		cts = append(cts, cleanupTarget{target: target, gen: d.targetGen[target]})
+	}
+	if len(cts) == 0 {
+		return false
+	}
+	d.ensureCondLocked()
+	d.cleanupQueue = append(d.cleanupQueue, cleanupJob{local: local, targets: cts, kickAfter: kickAfter})
+	if !d.cleanupWorker {
+		d.cleanupWorker = true
+		go d.runCleanupWorker()
+	}
+	d.cleanupCond.Broadcast()
+	return true
+}
+
+func (d *Devices) runCleanupWorker() {
+	d.mu.Lock()
+	for {
+		for len(d.cleanupQueue) == 0 && !d.cleanupClosed {
+			d.cleanupCond.Wait()
+		}
+		if len(d.cleanupQueue) == 0 && d.cleanupClosed {
+			d.cleanupWorker = false
+			d.cleanupCond.Broadcast()
+			d.mu.Unlock()
+			return
+		}
+		job := d.cleanupQueue[0]
+		d.cleanupQueue = d.cleanupQueue[1:]
+		active, doneChans := d.claimCleanupTargetsLocked(job.targets)
+		d.cleanupRunning = true
+		closeFn := d.closeMastersFn
+		if closeFn == nil {
+			closeFn = closeDebianMasters
+		}
+		d.mu.Unlock()
+
+		if len(active) > 0 {
+			sshlink.RunSafe("host.closeDebianMasters", func() {
+				closeFn(job.local, active)
+			})
+		}
+		if job.kickAfter {
+			hostlink.KickAll()
+		}
+
+		d.mu.Lock()
+		for i, target := range active {
+			delete(d.closingTarget, target)
+			close(doneChans[i])
+		}
+		d.cleanupRunning = false
+		d.cleanupCond.Broadcast()
+	}
+}
+
+func (d *Devices) claimCleanupTargetsLocked(targets []cleanupTarget) ([]string, []chan struct{}) {
+	if d.closingTarget == nil {
+		d.closingTarget = map[string]chan struct{}{}
+	}
+	var active []string
+	var doneChans []chan struct{}
+	for _, ct := range targets {
+		if d.targetGen[ct.target] != ct.gen {
+			continue
+		}
+		active = append(active, ct.target)
+		ch := make(chan struct{})
+		d.closingTarget[ct.target] = ch
+		doneChans = append(doneChans, ch)
+	}
+	return active, doneChans
 }
 
 // EnsureLocalHelper 确认手机本机 Debian 里装好了 zeta-helper（没装就装上，留几份、链接怎么换见 hostlink.Program.Ensure），

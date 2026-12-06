@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
-	"errors"
 	"path"
 	"slices"
 	"strings"
@@ -175,22 +174,6 @@ type CwdCheck struct {
 	Off       bool   `json:"off"`
 }
 
-// DeviceCheck 是 device.check 的结果：连上时给出探测摘要、最新主机信息与设备投影，指纹变了时给出新公钥与指纹。
-type DeviceCheck struct {
-	Summary        string  `json:"summary,omitempty"`
-	Hostname       string  `json:"hostname,omitempty"`
-	Home           string  `json:"home,omitempty"`
-	Claude         string  `json:"claude,omitempty"`
-	Agy            string  `json:"agy,omitempty"`
-	Codex          string  `json:"codex,omitempty"`
-	System         string  `json:"system,omitempty"`
-	HostKey        string  `json:"host_key,omitempty"`
-	Fingerprint    string  `json:"fingerprint,omitempty"`
-	MatchedKey     string  `json:"matched_key,omitempty"`
-	HostKeyChanged bool    `json:"host_key_changed,omitempty"`
-	Device         *Device `json:"device,omitempty"`
-}
-
 // Prefs 是由中枢统一保存的用户偏好（外加只读的当前排序，写排序走 sort）。
 type Prefs struct {
 	Dark                 *bool  `json:"dark"`
@@ -236,18 +219,13 @@ func init() {
 		return ok, nil
 	})
 	onLoop("device.rename", func(c *Core, p deviceRenameParams) (any, error) {
-		x, found := c.hub.Host(p.ID)
-		if !found {
-			if p.ID != settings.Local {
-				return nil, locales.Err(locales.MobileDeviceGone)
-			}
-			x = sshlink.Host{ID: settings.Local}
+		if _, found := c.hub.Host(p.ID); !found && p.ID != settings.Local {
+			return nil, locales.Err(locales.MobileDeviceGone)
 		}
 		if problem := sshlink.NameProblem(p.Name, c.hub.OtherNames(p.ID)); problem != "" {
 			return nil, locales.Err(func() string { return problem })
 		}
-		x.CustomName = strings.TrimSpace(p.Name)
-		return ok, c.hub.UpdateHost(x)
+		return ok, c.hub.RenameHost(p.ID, p.Name)
 	})
 	blocking("device.add", func(c *Core, p deviceAddParams) (any, error) { return c.addDevice(p) })
 	blocking("device.setkey", func(c *Core, p deviceKeyParams) (any, error) { return c.setDeviceKey(p) })
@@ -258,18 +236,14 @@ func init() {
 	blocking("device.checkcwd", func(c *Core, p cwdParams) (any, error) { return c.checkCwd(p) })
 	onLoop("device.setcwd", func(c *Core, p cwdParams) (any, error) {
 		x, found := c.hub.Host(p.ID)
-		if !found {
-			if p.ID != settings.Local {
-				return nil, locales.Err(locales.MobileDeviceGone)
-			}
-			x = sshlink.Host{ID: settings.Local, CustomName: c.hub.Settings().LocalName()}
+		if !found && p.ID != settings.Local {
+			return nil, locales.Err(locales.MobileDeviceGone)
 		}
 		cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
 		if !valid {
 			return nil, locales.Err(locales.MobileCwdNotAbsolute)
 		}
-		x.DefaultCwd = cwd
-		return ok, c.hub.UpdateHost(x)
+		return ok, c.hub.SetHostCwd(p.ID, cwd)
 	})
 	reading("prefs", func(c *Core, _ none) (any, error) {
 		return c.prefs(), nil
@@ -289,45 +263,37 @@ func (c *Core) hasDirectKey(key string) bool {
 	if key == "" || key == sshlink.KeyZeta {
 		return true
 	}
-	if c.hasKey != nil {
-		return c.hasKey(key)
+	if c.keys == nil {
+		return false
 	}
-	return c.auth != nil && c.auth.has(key)
+	ids, err := c.keys.ImportedIDs()
+	return err == nil && slices.Contains(ids, key)
 }
 
 func (c *Core) dropDirectKey(key string) {
 	if key == "" || key == sshlink.KeyZeta {
 		return
 	}
-	if c.dropKey != nil {
-		c.dropKey(key)
-	} else if c.links != nil {
+	if c.keys != nil {
+		c.keys.DropKey(key)
+	}
+	if c.links != nil {
 		c.links.DropKey(key)
 	}
 }
 
 func (c *Core) clearHostsKey(key string) error {
-	var (
-		closes    []func()
-		updateErr error
-	)
+	var updateErr error
 	c.Do(func() {
 		for _, x := range slices.Clone(c.hub.Hosts()) {
 			if x.Via == sshlink.ViaDirect && x.Key == key {
 				x.Key = ""
-				closeMasters, err := c.hub.PrepareUpdateHost(x)
-				if closeMasters != nil {
-					closes = append(closes, closeMasters)
-				}
-				if err != nil && updateErr == nil {
+				if err := c.hub.UpdateHost(x); err != nil && updateErr == nil {
 					updateErr = err
 				}
 			}
 		}
 	})
-	for _, fn := range closes {
-		fn()
-	}
 	return updateErr
 }
 
@@ -411,10 +377,7 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 	if cur.Via != sshlink.ViaDirect || cur.Key == key {
 		return ok, nil
 	}
-	var (
-		closeMasters func()
-		saveErr      error
-	)
+	var saveErr error
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
 		if !still || p.ID == settings.Local {
@@ -425,11 +388,8 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 			return
 		}
 		x.Key = key
-		closeMasters, saveErr = c.hub.PrepareUpdateHost(x)
+		saveErr = c.hub.UpdateHost(x)
 	})
-	if closeMasters != nil {
-		closeMasters()
-	}
 	if saveErr != nil {
 		return nil, saveErr
 	}
@@ -453,10 +413,7 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var (
-		closeMasters func()
-		saveErr      error
-	)
+	var saveErr error
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
 		if !still || p.ID == settings.Local {
@@ -471,11 +428,8 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 		x.Target = target
 		x.HostKey = hostKey
 		x.Key = key
-		closeMasters, saveErr = c.hub.PrepareUpdateHost(x)
+		saveErr = c.hub.UpdateHost(x)
 	})
-	if closeMasters != nil {
-		closeMasters()
-	}
 	if saveErr != nil {
 		return nil, saveErr
 	}
@@ -510,7 +464,7 @@ func (c *Core) clearDeviceKey(p deviceClearKeyParams) (any, error) {
 	return ok, nil
 }
 
-func (c *Core) checkDevice(id string) (DeviceCheck, error) {
+func (c *Core) checkDevice(id string) (Probed, error) {
 	var (
 		x     sshlink.Host
 		found bool
@@ -519,11 +473,11 @@ func (c *Core) checkDevice(id string) (DeviceCheck, error) {
 		x, found = c.hub.Host(id)
 	})
 	if !found || id == settings.Local {
-		return DeviceCheck{}, locales.Err(locales.MobileDeviceGone)
+		return Probed{}, locales.Err(locales.MobileDeviceGone)
 	}
 	f, err := c.hub.ProbeVia(x.Target, x.Via, x.HostKey, x.Key)
 	if err != nil {
-		return checkProbeError(err)
+		return probeError(err)
 	}
 	var (
 		dev     Device
@@ -534,33 +488,9 @@ func (c *Core) checkDevice(id string) (DeviceCheck, error) {
 		dev, matched, saveErr = c.applyCheckRefresh(id, f)
 	})
 	if saveErr != nil {
-		return DeviceCheck{}, saveErr
+		return Probed{}, saveErr
 	}
-	return DeviceCheck{
-		Summary:     f.Summary(),
-		Hostname:    f.Hostname,
-		Home:        f.Home,
-		Claude:      f.Claude,
-		Agy:         f.Agy,
-		Codex:       f.Codex,
-		System:      f.System,
-		HostKey:     f.HostKey,
-		Fingerprint: sshlink.Fingerprint(f.HostKey),
-		MatchedKey:  matched,
-		Device:      &dev,
-	}, nil
-}
-
-func checkProbeError(err error) (DeviceCheck, error) {
-	var changed *sshlink.HostKeyChangedError
-	if errors.As(err, &changed) {
-		return DeviceCheck{
-			HostKey:        changed.Seen,
-			Fingerprint:    sshlink.Fingerprint(changed.Seen),
-			HostKeyChanged: true,
-		}, nil
-	}
-	return DeviceCheck{}, err
+	return probedFromFound(f, "", matched, &dev), nil
 }
 
 func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error) {
@@ -681,16 +611,21 @@ func (c *Core) refreshDeviceHarness(id, h string) {
 }
 
 // probeDir 查设备 p.ID 并规整目录 p.Path，在非短路情形下经 DirCheck 核对进不进得去。
-// skipIfDefault 为真且规整后的目录未改（等于设备当前 DefaultCwd）时直接通过且 needsSave 为 false。
+// skipIfDefault 为真且规整后的目录等于已保存的用户目录（远程为 DefaultCwd，本机为用户显式保存的 LocalCwd）时直接通过且 needsSave 为 false。
 func (c *Core) probeDir(p cwdParams, skipIfDefault bool) (out CwdCheck, needsSave bool, err error) {
 	var (
-		x     sshlink.Host
-		found bool
-		check func(string) dirpicker.CheckResult
+		x        sshlink.Host
+		found    bool
+		savedCwd string
+		check    func(string) dirpicker.CheckResult
 	)
 	c.Do(func() {
 		x, found = c.hub.Host(p.ID)
 		if found {
+			savedCwd = x.DefaultCwd
+			if p.ID == settings.Local {
+				savedCwd = c.hub.LocalCwd()
+			}
 			check = c.hub.DirCheck(p.ID)
 		}
 	})
@@ -702,7 +637,7 @@ func (c *Core) probeDir(p cwdParams, skipIfDefault bool) (out CwdCheck, needsSav
 		return CwdCheck{}, false, locales.Err(locales.MobileCwdNotAbsolute)
 	}
 	out = CwdCheck{Path: cwd}
-	if skipIfDefault && cwd == x.DefaultCwd {
+	if skipIfDefault && cwd == savedCwd {
 		return out, false, nil
 	}
 	if x.Off {
@@ -725,9 +660,8 @@ func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
 	}
 	var saveErr error
 	c.Do(func() {
-		if cur, ok := c.hub.Host(p.ID); ok {
-			cur.DefaultCwd = out.Path
-			saveErr = c.hub.UpdateHost(cur)
+		if _, ok := c.hub.Host(p.ID); ok {
+			saveErr = c.hub.SetHostCwd(p.ID, out.Path)
 		}
 	})
 	return out, saveErr

@@ -216,16 +216,15 @@ func (d *Devices) EnsureLocalHelper() (string, error) {
 // Keys 见 hub.Devices。
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
-// PrepareRetain 见 hub.Devices。
-func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
+// Retain 见 hub.Devices。
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	d.mu.Lock()
 	d.retained = slices.Clone(ids)
 	d.retainedDropped = append(d.retainedDropped, slices.Clone(dropDebianTargets))
 	d.mu.Unlock()
-	return func() {}
 }
 
-// Retained 是上次 PrepareRetain 留下的。
+// Retained 是上次 Retain 留下的。
 func (d *Devices) Retained() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
