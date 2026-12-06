@@ -72,6 +72,10 @@ func assertEmptyDeltaJSON(t *testing.T, c *Core, dc *deltaClient) {
 	if d.Seq != dc.state.Seq || d.BaseSeq != dc.state.Seq {
 		t.Fatalf("empty delta seq mismatch: %+v (want %d)", d, dc.state.Seq)
 	}
+	// 没有变化时各对话只比版本号、游标原样沿用
+	if d.Cursor != dc.cursor {
+		t.Fatalf("empty delta should keep cursor:\n got  %s\n want %s", d.Cursor, dc.cursor)
+	}
 }
 
 func TestStateDeltaEmptyAndSingleBlockUpdates(t *testing.T) {

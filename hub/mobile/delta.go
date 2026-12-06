@@ -193,6 +193,10 @@ type deltaEnvFlags struct {
 	iosDraft bool
 }
 
+func (e deltaEnvFlags) any() bool {
+	return e.devices || e.models || e.accounts || e.autoImg || e.iosDraft
+}
+
 func (c *Core) fillTopLevelDelta(d *StateDelta, prev, next deltaCursor, removed []string, locale string) {
 	h := c.hub
 	if next.Hub.Devices != prev.Hub.Devices {
@@ -268,6 +272,16 @@ func (c *Core) diffConversation(ch *hub.Chat, fgID string, prevCur deltaCursor, 
 		return Chat{}, false
 	}
 
+	// 先只比版本号：对话、元数据、连接问题、环境与前后台都没变时 ReadSince 读不出条目与轮次、也不会出补丁，
+	// 游标原样沿用，省掉锁内复制整份状态
+	if !env.any() && isFG == wasFG && ch.MetaRev == prevCC.Meta && connProb == prevCC.ConnProb {
+		revs, itemSeq, turnSeq := ch.Conv.Versions()
+		if cc := convCursorFromRevs(curGen, ch.MetaRev, connProb, revs, itemSeq, turnSeq); cc == prevCC {
+			nextConvs[ch.ConvID] = cc
+			return Chat{}, false
+		}
+	}
+
 	u := ch.Conv.ReadSince(prevCC.ItemSeq, prevCC.TurnSeq, false)
 	nextConvs[ch.ConvID] = convCursorFromUpdate(curGen, ch.MetaRev, connProb, u)
 
@@ -307,23 +321,27 @@ func convFieldMask(ch *hub.Chat, prevCC convCursor, u chat.Update, isFG, wasFG b
 }
 
 func convCursorFromUpdate(gen, meta, connProb uint64, u chat.Update) convCursor {
+	return convCursorFromRevs(gen, meta, connProb, u.Revs, u.ItemSeq, u.TurnSeq)
+}
+
+func convCursorFromRevs(gen, meta, connProb uint64, r chat.Revs, itemSeq, turnSeq uint64) convCursor {
 	return convCursor{
 		Gen:      gen,
 		Meta:     meta,
 		ConnProb: connProb,
-		ItemSeq:  u.ItemSeq,
-		TurnSeq:  u.TurnSeq,
-		Core:     u.Revs.Core,
-		Conn:     u.Revs.Connected,
-		Cmd:      u.Revs.Commands,
-		Usage:    u.Revs.Usage,
-		Tasks:    u.Revs.Tasks,
-		Todos:    u.Revs.Todos,
-		Art:      u.Revs.Artifacts,
-		Swarm:    u.Revs.Swarm,
-		Prompts:  u.Revs.Prompts,
-		Queued:   u.Revs.Queued,
-		Comp:     u.Revs.Composer,
+		ItemSeq:  itemSeq,
+		TurnSeq:  turnSeq,
+		Core:     r.Core,
+		Conn:     r.Connected,
+		Cmd:      r.Commands,
+		Usage:    r.Usage,
+		Tasks:    r.Tasks,
+		Todos:    r.Todos,
+		Art:      r.Artifacts,
+		Swarm:    r.Swarm,
+		Prompts:  r.Prompts,
+		Queued:   r.Queued,
+		Comp:     r.Composer,
 	}
 }
 

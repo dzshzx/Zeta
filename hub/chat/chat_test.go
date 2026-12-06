@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"sync"
@@ -726,5 +727,47 @@ func TestDisconnectResetsCloseBeforeReopenFlag(t *testing.T) {
 	calls := link.took()
 	if len(calls) != 1 || calls[0].method != "conv.open" {
 		t.Fatalf("新连接首次重连不应发 conv.close：%v", calls)
+	}
+}
+
+// 读侧按条目分段合并连续 Append：换条目时另起一段，合并不改日志里的原件；Versions 与 ReadSince 锚定的版本号一致。
+func TestReadSinceMergesAppendRunsPerItemWithoutTouchingLog(t *testing.T) {
+	_, client, conv, _ := opened(t)
+	client.Handle(line(`{"type":"conv.items","conv":"w1","at":0,"remove":2,"items":[{"kind":"answer","id":"a","streaming":true},{"kind":"answer","id":"b","streaming":true}]}`))
+	u0 := conv.ReadSince(0, 0, true)
+	for _, p := range []struct {
+		at       int
+		id, text string
+	}{{1, "b", "1"}, {1, "b", "2"}, {0, "a", "x"}, {1, "b", "3"}, {1, "b", "4"}, {1, "b", "5"}} {
+		client.Handle(line(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":%d,"remove":0,"items":[],"append":{"id":%q,"text":%q}}`, p.at, p.id, p.text)))
+	}
+	got := func() string {
+		u := conv.ReadSince(u0.ItemSeq, u0.TurnSeq, false)
+		var parts []string
+		for _, ch := range u.Items {
+			if ch.Append == nil {
+				t.Fatalf("应只有 Append：%+v", ch)
+			}
+			parts = append(parts, ch.Append.ID+":"+ch.Append.Text)
+		}
+		return strings.Join(parts, ",")
+	}
+	if g := got(); g != "b:12,a:x,b:345" {
+		t.Fatalf("分段合并结果 %s", g)
+	}
+	if g := got(); g != "b:12,a:x,b:345" {
+		t.Fatalf("重读结果变了（合并改到了日志）：%s", g)
+	}
+	// 从中间游标读：只合并游标之后的段
+	if u := conv.ReadSince(u0.ItemSeq+4, u0.TurnSeq, false); len(u.Items) != 1 || u.Items[0].Append.Text != "45" {
+		t.Fatalf("中间游标：%+v", u.Items)
+	}
+	revs, itemSeq, turnSeq := conv.Versions()
+	u := conv.ReadSince(0, 0, true)
+	if revs != u.Revs || itemSeq != u.ItemSeq || turnSeq != u.TurnSeq {
+		t.Fatalf("Versions=(%+v,%d,%d) 与 ReadSince=(%+v,%d,%d) 不一致", revs, itemSeq, turnSeq, u.Revs, u.ItemSeq, u.TurnSeq)
+	}
+	if text := u.Items[0].Items[1].Text; text != "12345" {
+		t.Fatalf("条目 b 的文字 %q", text)
 	}
 }
