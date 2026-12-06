@@ -1,7 +1,6 @@
 package claudestore
 
 import (
-	"encoding/json"
 	"fmt"
 	"reflect"
 	"strings"
@@ -454,16 +453,47 @@ func parseAssistantBlock(m fsutil.Obj) (transcript.Block, bool) {
 			Clipped: !reflect.DeepEqual(clippedIn, m["input"]),
 		}, true
 	case fsutil.Truthy(m["tool_use_id"]) && strings.HasSuffix(kind, "_tool_result"):
-		c := fsutil.Clip(m).(fsutil.Obj)
-		delete(c, "signature")
-		var b transcript.Block
-		if raw := fsutil.MarshalRaw(c); len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b.Type != "" {
-			return b, true
-		}
-		return transcript.Block{}, false
+		return looseBlock(fsutil.Clip(m).(fsutil.Obj)), true
 	default:
 		return transcript.Block{}, false
 	}
+}
+
+// looseBlock 逐字段取值：某个字段类型不对只空掉它，不丢整块（服务端工具结果的字段随版本变）。
+func looseBlock(m fsutil.Obj) transcript.Block {
+	b := transcript.Block{
+		Type:      fsutil.AsString(m["type"]),
+		Text:      fsutil.AsString(m["text"]),
+		Thinking:  fsutil.AsString(m["thinking"]),
+		ID:        fsutil.AsString(m["id"]),
+		Name:      fsutil.AsString(m["name"]),
+		ToolUseID: fsutil.AsString(m["tool_use_id"]),
+		ToolName:  fsutil.AsString(m["tool_name"]),
+		Title:     fsutil.AsString(m["title"]),
+		URL:       fsutil.AsString(m["url"]),
+		ErrorCode: fsutil.AsString(m["error_code"]),
+		IsError:   fsutil.Truthy(m["is_error"]),
+	}
+	if in, ok := m["input"]; ok && in != nil {
+		b.Input = fsutil.MarshalRaw(in)
+	}
+	switch c := m["content"].(type) {
+	case string:
+		b.Content.Text = c
+	case []any:
+		for _, item := range c {
+			if im, ok := item.(fsutil.Obj); ok {
+				if ib := looseBlock(im); ib.Type != "" {
+					b.Content.Blocks = append(b.Content.Blocks, ib)
+				}
+			}
+		}
+	case fsutil.Obj:
+		if ib := looseBlock(c); ib.Type != "" {
+			b.Content.Blocks = []transcript.Block{ib}
+		}
+	}
+	return b
 }
 
 func pickUsage(v any) fsutil.Obj {
@@ -554,11 +584,15 @@ func timestampMillis(src fsutil.Obj) int64 {
 }
 
 func resultContent(content any, position string) transcript.Content {
-	list, ok := content.([]any)
-	if !ok {
-		if s, ok := content.(string); ok {
-			return transcript.Content{Text: fsutil.ClipText(s)}
-		}
+	var list []any
+	switch c := content.(type) {
+	case string:
+		return transcript.Content{Text: fsutil.ClipText(c)}
+	case []any:
+		list = c
+	case fsutil.Obj:
+		list = []any{c} // 单个块当作只有一项的列表，图片位置的序号是 0（见 nth）
+	default:
 		return transcript.Content{}
 	}
 	var blocks []transcript.Block

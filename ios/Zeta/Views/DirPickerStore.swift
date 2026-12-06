@@ -35,14 +35,14 @@ final class DirPickerStore {
     var currentPath = ""
     var inputText = "" {
         didSet {
-            guard inputText != oldValue, !applyingServerInput else { return }
+            guard inputText != oldValue, !applyingSnapshot else { return }
             editedSinceAction = true
             syncToHub()
         }
     }
     var showHidden = false {
         didSet {
-            if showHidden != oldValue { syncToHub() }
+            if showHidden != oldValue, !applyingSnapshot { syncToHub() }
         }
     }
     var unchecked: CwdCheck?
@@ -67,7 +67,9 @@ final class DirPickerStore {
     private var transportFailed = false
     /// 上次前往或确认之后用户又改过输入框：这时回包里的路径栏文本是旧的，不能盖掉用户正在输的内容。
     private var editedSinceAction = false
-    private var applyingServerInput = false
+    private var applyingSnapshot = false
+    /// 中枢会话还没开好时用户改过输入框或开关：这些改动没发出去，开好后要补发，补发前也不能被快照盖掉。
+    private var pendingSync = false
     private var dismissed = false
 
     init(mode: DirPickerMode, deviceID: String, deviceName: String, initialPath: String) {
@@ -105,6 +107,9 @@ final class DirPickerStore {
             guard apply(opened) else {
                 model.perform("dirpicker.close", ["picker_id": opened.pickerID])
                 return
+            }
+            if pendingSync {
+                syncToHub()
             }
             await go(["action": "reload"], model: model)
         } catch {
@@ -156,7 +161,10 @@ final class DirPickerStore {
         let params: [String: any Sendable] = ["picker_id": id, "input": inputText]
         do {
             let reply = try await model.request("dirpicker.confirm", params, as: DirPickerSnapshot.self)
-            guard apply(reply) else { return nil }
+            guard apply(reply) else {
+                checking = false
+                return nil
+            }
             switch reply.confirmOutcome {
             case "accept":
                 let resolved = reply.confirmPath.nonEmpty ?? currentPath
@@ -214,7 +222,12 @@ final class DirPickerStore {
 
     /// 把输入框文本与「显示隐藏文件夹」开关交给中枢；dirpicker.set 只改本地状态、不等网络，直接在主线程上调。
     private func syncToHub() {
-        guard !dismissed, let id = pickerID, let model else { return }
+        guard !dismissed else { return }
+        guard let id = pickerID, let model else {
+            pendingSync = true
+            return
+        }
+        pendingSync = false
         let params: [String: any Sendable] = ["picker_id": id, "input": inputText, "show_hidden": showHidden]
         guard let reply = try? model.callCore("dirpicker.set", params, as: DirPickerSnapshot.self) else { return }
         _ = apply(reply, fromSync: true)
@@ -243,10 +256,13 @@ final class DirPickerStore {
         serverCanConfirm = snap.canConfirm
         dirty = snap.dirty
         dimList = snap.dimList
+        applyingSnapshot = true
+        defer { applyingSnapshot = false }
+        if !pendingSync {
+            showHidden = snap.showHidden
+        }
         if !fromSync, !editedSinceAction, !snap.dirty, !snap.input.isEmpty, snap.input != inputText {
-            applyingServerInput = true
             inputText = snap.input
-            applyingServerInput = false
         }
         return true
     }

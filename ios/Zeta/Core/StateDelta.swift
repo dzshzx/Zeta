@@ -211,9 +211,9 @@ extension CoreState {
         }
         var allOK = true
         for patch in patches {
-            let idx = patch.chat.convID.flatMap { convID in
-                convID.isEmpty ? nil : merged.firstIndex { $0.convID == convID }
-            }
+            // 没有对话编号的补丁对不上任何对话，与 Android 一样丢弃，不当成新对话
+            guard let convID = patch.chat.convID, !convID.isEmpty else { continue }
+            let idx = merged.firstIndex { $0.convID == convID }
             let result = patch.merge(onto: idx.map { merged[$0] })
             if let idx {
                 merged[idx] = result.chat
