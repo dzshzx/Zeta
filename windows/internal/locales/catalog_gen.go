@@ -10665,6 +10665,62 @@ func (msgs Messages) PromptQuestionSubmit() string {
 	return Catalog.Format(msgs.locale, "promptQuestionSubmit", nil)
 }
 
+// PromptQuestionNext says "下一题"
+// in the language the app shows.
+//
+// 多题提问卡的按钮：跳到下一题。
+func PromptQuestionNext() string { return In(i18n.Locale()).PromptQuestionNext() }
+
+// PromptQuestionNext says "下一题"
+// in the language of msgs.
+//
+// 多题提问卡的按钮：跳到下一题。
+func (msgs Messages) PromptQuestionNext() string {
+	return Catalog.Format(msgs.locale, "promptQuestionNext", nil)
+}
+
+// PromptQuestionStep says "第 {index} 题"
+// in the language the app shows.
+//
+// 多题提问卡顶部的题号切换标签。
+func PromptQuestionStep(index int) string { return In(i18n.Locale()).PromptQuestionStep(index) }
+
+// PromptQuestionStep says "第 {index} 题"
+// in the language of msgs.
+//
+// 多题提问卡顶部的题号切换标签。
+func (msgs Messages) PromptQuestionStep(index int) string {
+	return Catalog.Format(msgs.locale, "promptQuestionStep", map[string]any{"index": index})
+}
+
+// PromptQuestionRecommended says "推荐"
+// in the language the app shows.
+//
+// 提问卡推荐选项的小标签。
+func PromptQuestionRecommended() string { return In(i18n.Locale()).PromptQuestionRecommended() }
+
+// PromptQuestionRecommended says "推荐"
+// in the language of msgs.
+//
+// 提问卡推荐选项的小标签。
+func (msgs Messages) PromptQuestionRecommended() string {
+	return Catalog.Format(msgs.locale, "promptQuestionRecommended", nil)
+}
+
+// PromptQuestionMultiHint says "可多选"
+// in the language the app shows.
+//
+// 多选题题干旁的轻量提示。
+func PromptQuestionMultiHint() string { return In(i18n.Locale()).PromptQuestionMultiHint() }
+
+// PromptQuestionMultiHint says "可多选"
+// in the language of msgs.
+//
+// 多选题题干旁的轻量提示。
+func (msgs Messages) PromptQuestionMultiHint() string {
+	return Catalog.Format(msgs.locale, "promptQuestionMultiHint", nil)
+}
+
 // PromptOther says "其他"
 // in the language the app shows.
 //

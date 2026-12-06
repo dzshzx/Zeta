@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -12,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.ElicitField
+import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PermissionReply
@@ -318,5 +322,153 @@ class PromptSheetTest : ShotTest() {
             "新请求 q3 到来应自动展开",
             compose.onAllNodesWithText(Strings.composerOk()).fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    /** 多题问答按步骤聚焦：优先展示 header 标签，未答完当前题时「下一题」置灰，noClarify 时隐藏讨论链接，全部答完后提交完整答案。 */
+    @Test
+    fun multiQuestionStepsAndNoClarify() {
+        val request =
+            PermissionRequest(
+                requestId = "q-multi",
+                toolName = "ask_question",
+                input = buildJsonObject {},
+                questions =
+                    listOf(
+                        Question(
+                            question = "选哪个构建方案？",
+                            header = "构建",
+                            options =
+                                listOf(
+                                    QuestionOption(
+                                        label = "(Recommended) 方案一：保留独立结构",
+                                        description = "",
+                                        title = "方案一",
+                                        detail = "保留独立结构",
+                                        recommended = true,
+                                    ),
+                                    QuestionOption(label = "方案二", description = ""),
+                                ),
+                            multiSelect = false,
+                        ),
+                        Question(
+                            question = "需要同步哪些端？",
+                            header = "",
+                            options =
+                                listOf(
+                                    QuestionOption("Android", ""),
+                                    QuestionOption("Windows", ""),
+                                ),
+                            multiSelect = true,
+                        ),
+                    ),
+                noClarify = true,
+            )
+        val replies = mutableListOf<PermissionReply>()
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold {
+                    PromptSheet(
+                        prompt = request,
+                        onReply = { _, reply -> replies += reply },
+                        onElicit = { _, _, _, _ -> },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        // noClarify=true 时隐藏讨论链接
+        assertTrue(
+            compose
+                .onAllNodesWithText(
+                    Strings.composerQuestionClarify(Harnesses.shortTitle(Harnesses.DEFAULT)),
+                )
+                .fetchSemanticsNodes()
+                .isEmpty(),
+        )
+        // 有 header 显示 header，无 header 兜底「第 2 题」
+        assertTrue(compose.onAllNodesWithText("构建").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            compose
+                .onAllNodesWithText(Strings.composerQuestionStep(2))
+                .fetchSemanticsNodes()
+                .isNotEmpty(),
+        )
+        compose.onNodeWithText(Strings.composerQuestionNext()).assertIsNotEnabled()
+
+        compose.onNodeWithText("方案一", substring = true).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.composerQuestionNext()).assertIsEnabled().performClick()
+        compose.waitForIdle()
+
+        compose.onNodeWithText(Strings.composerOk()).assertIsNotEnabled()
+        compose.tap("Android")
+        compose.tap("Windows")
+        compose.onNodeWithText(Strings.composerOk()).assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(
+                PermissionReply.Answer(
+                    answers =
+                        mapOf(
+                            "选哪个构建方案？" to "(Recommended) 方案一：保留独立结构",
+                            "需要同步哪些端？" to "Android, Windows",
+                        ),
+                    notes = emptyMap(),
+                ),
+                replies.single(),
+            )
+        }
+    }
+
+    /** MCP 表单必填项未填满时禁用「提交」，填完后启用并回传对应值。 */
+    @Test
+    fun elicitationDisablesSubmitUntilRequiredFilled() {
+        val request =
+            ElicitationRequest(
+                requestId = "e-req",
+                server = "deploy",
+                message = "确认参数",
+                fields =
+                    listOf(
+                        ElicitField(
+                            "name",
+                            "服务名",
+                            "",
+                            required = true,
+                            kind = ElicitField.Kind.Text,
+                        ),
+                        ElicitField(
+                            "region",
+                            "地区",
+                            "",
+                            required = true,
+                            kind = ElicitField.Kind.Single,
+                            choices = listOf(ElicitField.Choice("cn", "中国")),
+                        ),
+                    ),
+            )
+        var submitted: Map<String, List<String>>? = null
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Scaffold {
+                    PromptSheet(
+                        prompt = request,
+                        onReply = { _, _ -> },
+                        onElicit = { _, action, values, _ ->
+                            if (action == "accept") submitted = values
+                        },
+                    )
+                }
+            }
+        }
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatSubmit()).assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("api")
+        compose.waitForIdle()
+        compose.onNodeWithText(Strings.chatSubmit()).assertIsNotEnabled()
+        compose.tap("中国")
+        compose.onNodeWithText(Strings.chatSubmit()).assertIsEnabled().performClick()
+        compose.runOnIdle {
+            assertEquals(mapOf("name" to listOf("api"), "region" to listOf("cn")), submitted)
+        }
     }
 }

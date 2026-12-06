@@ -34,7 +34,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SettingsIcon(图标)`：设置首页行首的图标，放进行的 `startAction`。
 - `DropdownPreference`（`DropdownPreference.kt`）：设置页唯一的下拉选择行，行和弹层照 Miuix 的玻璃下拉行画（菜单从值上长出来）。选一个时传选项和选中序号，存着的值认不出来时照原样显示（`unknownValue`，默认「未知」），不冒充第一项；右边的值和菜单项不一一对应（显示「可读写」、点开是操作）或要分组、二级菜单时传 `entries` 加 `value`。
 - `FieldGroup`、`SwitchWithDividerPreference`、`SwitchLoadingPreference`（`InputRows.kt`）：编辑页里的一个输入项（小标题、直接放在页面上的输入框、下面的说明，照 Eta 的角色编辑页；输入框自带底色，不套卡片）；点行进编辑页、右边开关单独管的行（开关前一条竖线）；开关在等异步结果时换成转圈的行。
-- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。`title` 是框上方的字段名，`label` 是框里的占位字（举例、写格式），两者不写成一样的字。字段名和对话框里一组选项的小标题（`DialogSectionTitle`）共用同一个样子 `FieldLabel`（footnote1、`onBackgroundVariant`）。同一容器里的字段名、选项组标题、开关标题共用一条左缘：编辑页上字段名缩进到框里的字，和分组小标题、组下说明一条线；对话框里（`DialogTextField`）字段名对齐框的外缘，和选项组小标题、`DialogOptionRow` 的标题一条线。框的底在页面上是 `secondaryContainer`，在玻璃面板（对话框、玻璃底部面板）上是和玻璃按钮同一档的半透明底，放进面板里的 `GlassCard` 也分得出。
+- `TextField`（`TextFields.kt`）：参数照 Miuix 的 `TextField`，加了 `showClearButton`，光标由 Zeta 管（见「补上游缺口」）；应用代码里的输入框都用它。`title` 是框上方的字段名，`label` 是框里的占位字（举例、写格式），两者不写成一样的字。表单内各字段名（输入框、单选/多选字段）共用 `FieldLabel`（footnote1、`onBackgroundVariant`）。同一容器里的字段名、选项组标题、开关标题共用一条左缘：编辑页上字段名缩进到框里的字，和分组小标题、组下说明一条线；对话框里（`DialogTextField`）字段名对齐框的外缘，和选项组小标题、`DialogOptionRow` 的标题一条线。框的底在页面上是 `secondaryContainer`，在玻璃面板（对话框、玻璃底部面板）上是和玻璃按钮同一档的半透明底，放进面板里的 `GlassCard` 也分得出。
 - `textBlock`（`TextBlock.kt`）：设置风格的页面里一张卡片放一段能选中的文字（命令、输出、日志、文件预览、许可证全文），卡片上方是分类标题。`mono` 用等宽小字；`chunked` 按换行切段放进列表，用于可能很长的文字；`collapsible` 默认只露几行，末尾一行「展开」。
 - `PickerRow`、`PickerList`（`PickerRow.kt`）：弹层、对话框和输入框上方的列表里「点一项选它」的一行（常用指令、斜杠命令、目录浏览）：可选的行首图标、标题、说明、行尾，字号和颜色同 Miuix 标准行。行里的内容对齐所在内容区的左右缘，按下的高亮往两边各伸出 8dp，所以容器两边要留出比 8dp 大的内边距。要滚动时放进 `PickerList`，高亮才不被列表的裁剪切掉。
 - `FolderBrowserContent`（`FolderPicker.kt`）：目录浏览对话框的内容：路径输入框、系统选择器链接、子文件夹列表（每行是 `PickerRow`），下面接各对话框自己的说明。
@@ -50,7 +50,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `SegmentedTabs`（`SegmentedTabs.kt`）：两三个选项切换的分段标签，补的缺口见「补上游缺口」。
 - `MenuItem`、`MenuEntry`、`AnchoredMenu`、`TopBarMoreMenu`、`RowMoreMenu`、`IconMenuButton`（`Menus.kt`）、`LongPressMenu`：菜单的一项和一组；挂在胶囊、按钮、标题上的玻璃菜单（照 Eta：Miuix 的 `GlassTransformPopup` 和 `GlassPopupItem`，从锚上长出来、盖住锚，图标在文字前，警示项文字和图标都是红色，二级菜单是 `GlassSecondaryPopup`，打开时一级菜单只盖一层蒙层、不缩小，两层左右对齐）；顶栏（各页都用 `TopBarMoreMenu`）和列表行里的「更多」；别的图标点开的菜单（侧栏的排序）；长按内容弹出的菜单（不吃掉普通点按，没有 Miuix `Scaffold` 的浮窗里用 `LocalLongPressMenuEnabled` 关掉）。
 - `PageDialog`、`ConfirmDialog`、`NoticeDialog`、`TextInputDialog`、`DialogTextField`、`DialogSummaryText`（`Dialogs.kt`）：玻璃对话框（模糊页面背景；居中的标题折行时各行排得一样长，不让末行只剩一两个字；说明按普通段落断行，排出来一两行居中、超过两行左对齐，长说明照样传 `summary`，不挪进 `customContent` 自己排；排在别的内容后面的另一段说明用 `DialogSummaryText`，同一条规矩），对话框里带标题的输入框（`title` 在框上方，框里的占位字只在给了 `hint` 时有，不拿标题顶替）。对话框内容左右的留白是 `DialogContentPadding`。
-- `DialogOptionRow`（`DialogRows.kt`）：对话框与半屏弹层里的单选、复选、开关行（`kind`），单选常驻圆形单选框、多选常驻圆角方形复选框、选中带柔和主题色底，行间可配 `showDivider` 细分割线，放在 `PageDialog`、`ConfirmDialog` 或 `PageBottomSheet` 的 `GlassSectionCard` 里。`DialogSectionTitle(title, summary, error, badge, badgeSecondary)`：一组选项或字段的深色半粗体题干小标题，右侧可附「单选 / 多选」小标签，下面可接说明或报错。
+- `DialogOptionRow`（`DialogRows.kt`）：对话框与半屏弹层里的单选、复选、开关行（`kind`），单选常驻圆形单选框、多选常驻圆角方形复选框、圆圈首行顶部对齐、选中带柔和主题色底，支持 `badge` 克制小签（如「推荐」）、行内代码底块与 `showDivider` 细分割线，放在 `PageDialog`、`ConfirmDialog` 或 `PageBottomSheet` 的 `GlassSectionCard` 里。`DialogSectionTitle(title, annotatedTitle, summary, error, badge)`：问答或确认弹层里一组选项的全宽深色半粗体题干标题（字号高于下方选项），需要补充规则（如「可多选」）时在下方附中性 `TextTag`，下面可接说明或报错。
 
 ### 状态与提示
 

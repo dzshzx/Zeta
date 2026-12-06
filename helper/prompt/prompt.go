@@ -61,6 +61,8 @@ type Prompt struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	// IsPlan：这是计划审批（ExitPlanMode）。
 	IsPlan bool `json:"is_plan,omitempty"`
+	// NoClarify：底层协议不支持「暂不回答，先和工具讨论」（如 ACP elicitation 转换来的问答），界面不显示该入口。
+	NoClarify bool `json:"no_clarify,omitempty"`
 	// Look 是要批准的这次工具调用的样子（图标类别、标题、手机工具），同工具步骤的（helper/transcript 的 Look）：
 	// 标题是源语言，另带种类码（TitleIn）。展开后的详情不在这里，客户端要看时另取（docs/core.md）。
 	transcript.Look
@@ -95,10 +97,14 @@ type Question struct {
 }
 
 // Option 是问题的一个选项。Preview 为 nil 是没有预览，和空字符串的预览不同。
+// Title、Detail、Recommended 为核心从原始 Label/Description 拆出的展示分层；未拆分时为空，界面直接用 Label/Description。
 type Option struct {
 	Label       string  `json:"label"`
 	Description string  `json:"description"`
 	Preview     *string `json:"preview,omitempty"`
+	Title       string  `json:"title,omitempty"`
+	Detail      string  `json:"detail,omitempty"`
+	Recommended bool    `json:"recommended,omitempty"`
 }
 
 // FieldKind 是表单里一项的种类，决定用什么输入框、交回去的值是什么类型。
@@ -170,6 +176,7 @@ func permission(r *requestBody) *Prompt {
 		AgentLabel: strings.TrimSpace(r.AgentLabel),
 		ToolUseID:  r.ToolUseID,
 		IsPlan:     isExitPlanTool(r.ToolName),
+		NoClarify:  r.NoClarify,
 		AsksInput:  isAskQuestionTool(r.ToolName),
 	}
 	if isObject(r.Input) {
@@ -199,7 +206,15 @@ func parseQuestions(input json.RawMessage) []Question {
 	for _, w := range in.Questions {
 		q := Question{Question: w.Question, Header: w.Header, MultiSelect: w.MultiSelect || w.IsMultiSelect, Options: []Option{}}
 		for _, o := range w.Options {
-			q.Options = append(q.Options, Option(o))
+			title, detail, recommended := parseOptionPresentation(o.Label, o.Description)
+			q.Options = append(q.Options, Option{
+				Label:       o.Label,
+				Description: o.Description,
+				Preview:     o.Preview,
+				Title:       title,
+				Detail:      detail,
+				Recommended: recommended,
+			})
 			if o.Preview != nil {
 				q.TakesNotes = !q.MultiSelect
 			}

@@ -26,8 +26,9 @@ type promptForm struct {
 	// remember：勾了「以后不再询问」，允许时按 Claude Code 给的建议记下来。
 	remember bool
 	// planMode 是批准计划以后的权限模式。
-	planMode string
-	answers  []questionAnswer
+	planMode       string
+	answers        []questionAnswer
+	activeQuestion int
 	// values、errors 是 MCP 表单各项填的（键 → 输入框里的字，多选是选中的各值）和核心说不对的原因。
 	values map[string][]string
 	// texts 是表单里输入框的字（键 → 字），输入框直接改它；交出去时并进 values。
@@ -229,46 +230,108 @@ func (a *Page) planCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 	})
 }
 
-// questionCard 是 AskUserQuestion（QuestionSheet）：每题选一个或几个，也可以自己写；带预览的单选题显示选中那项的预览、
-// 能写备注；也可以先不答，和 Claude 聊聊这些问题。
+// questionCard 是 AskUserQuestion（QuestionSheet）：多题时单题聚焦配顶部步骤切换，每题选一个或几个，也可以自己写；
+// 带预览的单选题显示选中那项的预览、能写备注；支持讨论时可先不答直接回到对话聊。
 func (a *Page) questionCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 	f := &p.form
 	k := widget.Of(c)
-	title := locales.PromptQuestionTitle()
-	if len(pr.Questions) == 1 {
-		title = pr.Questions[0].Question
+	qs := pr.Questions
+	if f.activeQuestion < 0 || f.activeQuestion >= len(qs) {
+		f.activeQuestion = 0
 	}
 	complete := true
-	for i, q := range pr.Questions {
+	for i, q := range qs {
 		if f.answers[i].text(q) == "" {
 			complete = false
 		}
 	}
-	answers, notes := questionReplies(pr.Questions, f.answers)
-	widget.Panel(c, title, "", 520, func() {
-		for i, q := range pr.Questions {
-			qa := &f.answers[i]
-			ui.Column(c.Key("question/" + strconv.Itoa(i))).FillWidth().Children(func() {
-				if len(pr.Questions) > 1 {
-					ui.Text(c, q.Question).FontSize(widget.SizeBodyM).TextColor(k.Secondary).Padding(12, widget.DialogPadding, 4, widget.DialogPadding)
-				}
-				questionOptions(c, q, qa)
-			})
+	activeIdx := f.activeQuestion
+	activeQ := qs[activeIdx]
+	activeAnswered := f.answers[activeIdx].text(activeQ) != ""
+	showNext := len(qs) > 1 && !complete && activeIdx < len(qs)-1
+	answers, notes := questionReplies(qs, f.answers)
+
+	widget.Panel(c, locales.PromptQuestionTitle(), "", 540, func() {
+		if len(qs) > 1 {
+			questionStepBar(c, qs, f)
 		}
-		clarify := ui.Text(c, locales.PromptQuestionClarify()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).
-			Padding(12, widget.DialogPadding).Cursor(ui.CursorPointer).Role(ui.RoleButton)
-		if !f.sending {
-			clarify.OnClick(func() {
-				a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
+		ui.Column(c.Key("question/" + strconv.Itoa(activeIdx))).FillWidth().Children(func() {
+			ui.Column(c).FillWidth().Gap(4).Padding(10, widget.DialogPadding, 6, widget.DialogPadding).Children(func() {
+				ui.Text(c, activeQ.Question).FontSize(widget.SizeBodyL).TextColor(k.Text)
+				if activeQ.MultiSelect {
+					ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
+						ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+					})
+				}
 			})
+			questionOptions(c, activeQ, &f.answers[activeIdx])
+		})
+		if !pr.NoClarify {
+			clarify := ui.Text(c, locales.PromptQuestionClarify()).FontSize(widget.SizeBodyS).TextColor(k.PrimaryText).
+				Padding(12, widget.DialogPadding).Cursor(ui.CursorPointer).Role(ui.RoleButton)
+			if !f.sending {
+				clarify.OnClick(func() {
+					a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyClarify, Answers: answers, Notes: notes})
+				})
+			}
 		}
 	}, func() {
 		cardButton(c, locales.PromptQuestionSkip(), false, f.sending, func() {
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyDeny})
 		})
+		if showNext {
+			cardButton(c, locales.PromptQuestionNext(), true, f.sending || !activeAnswered, func() {
+				next := activeIdx + 1
+				for i := activeIdx + 1; i < len(qs); i++ {
+					if f.answers[i].text(qs[i]) == "" {
+						next = i
+						break
+					}
+				}
+				f.activeQuestion = next
+			})
+			return
+		}
 		cardButton(c, locales.PromptQuestionSubmit(), true, f.sending || !complete, func() {
 			a.answer(p, pr, prompt.Reply{Kind: prompt.ReplyAnswer, Answers: answers, Notes: notes})
 		})
+	})
+}
+
+// questionStepBar 画多题问答顶部的紧凑步骤切换栏：优先显示题目的 header，没有时显示「第 N 题」。
+func questionStepBar(c *ui.Context, qs []prompt.Question, f *promptForm) {
+	k := widget.Of(c)
+	ui.Row(c).FillWidth().Padding(4, widget.DialogPadding, 4, widget.DialogPadding).Gap(8).AlignItems(ui.Center).Children(func() {
+		ui.Row(c).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
+			for i, q := range qs {
+				idx := i
+				label := strings.TrimSpace(q.Header)
+				if label == "" {
+					label = locales.PromptQuestionStep(idx + 1)
+				}
+				selected := idx == f.activeQuestion
+				done := f.answers[idx].text(q) != ""
+				btn := ui.ButtonBase(c.Key("step/"+strconv.Itoa(idx))).Label(label).
+					Padding(4, 10).Radius(14).Gap(4).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+				if selected {
+					btn.Background(k.Card).Border(1, k.Edge)
+				} else {
+					btn.Background(k.Chip)
+				}
+				btn.OnClick(func() { f.activeQuestion = idx })
+				btn.Children(func() {
+					if done {
+						ui.Icon(c, widget.IconOK).Size(12, 12).TextColor(k.PrimaryText)
+					}
+					textColor := k.Secondary
+					if selected || done {
+						textColor = k.Text
+					}
+					ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(textColor)
+				})
+			}
+		})
+		ui.Text(c, strconv.Itoa(f.activeQuestion+1)+" / "+strconv.Itoa(len(qs))).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Shrink(0)
 	})
 }
 
@@ -280,7 +343,11 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer) {
 	}
 	for i, o := range q.Options {
 		on := slices.Contains(qa.chosen, o.Label) && (q.MultiSelect || !qa.otherOn)
-		widget.Choice(c.Key("option/"+strconv.Itoa(i)), o.Label, o.Description, mark, on).OnClick(func() {
+		badge := ""
+		if o.Recommended {
+			badge = locales.PromptQuestionRecommended()
+		}
+		widget.ChoiceWithBadge(c.Key("option/"+strconv.Itoa(i)), o.DisplayTitle(), o.DisplayDetail(), badge, mark, on).OnClick(func() {
 			switch {
 			case !q.MultiSelect:
 				qa.chosen, qa.otherOn = []string{o.Label}, false
@@ -291,7 +358,11 @@ func questionOptions(c *ui.Context, q prompt.Question, qa *questionAnswer) {
 			}
 		})
 	}
-	widget.Choice(c.Key("other"), locales.PromptOther(), "", mark, qa.otherOn).OnClick(func() {
+	otherHint := ""
+	if !qa.otherOn {
+		otherHint = locales.PromptOtherInput()
+	}
+	widget.Choice(c.Key("other"), locales.PromptOther(), otherHint, mark, qa.otherOn).OnClick(func() {
 		qa.otherOn = !q.MultiSelect || !qa.otherOn
 		if !q.MultiSelect {
 			qa.chosen = nil
@@ -358,10 +429,35 @@ func (a *Page) elicitCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 			})
 			return
 		}
-		cardButton(c, locales.PromptSubmit(), true, f.sending, func() {
+		cardButton(c, locales.PromptSubmit(), true, f.sending || !elicitRequiredFilled(pr.Fields, f), func() {
 			a.elicit(p, pr, prompt.ElicitAccept, f.values)
 		})
 	})
+}
+
+func elicitRequiredFilled(fields []prompt.Field, f *promptForm) bool {
+	for _, field := range fields {
+		if !field.Required || field.Kind == prompt.FieldToggle {
+			continue
+		}
+		if t := f.texts[field.Key]; t != nil {
+			if strings.TrimSpace(*t) == "" {
+				return false
+			}
+			continue
+		}
+		filled := false
+		for _, v := range f.values[field.Key] {
+			if strings.TrimSpace(v) != "" {
+				filled = true
+				break
+			}
+		}
+		if !filled {
+			return false
+		}
+	}
+	return true
 }
 
 // elicitField 是表单的一项：开关是开关行，单选、多选是选项行，别的是输入框；核心说不对时原因写在下面。
@@ -385,7 +481,14 @@ func elicitField(c *ui.Context, field prompt.Field, f *promptForm) {
 		widget.Choice(c.Key("toggle"), title, field.Description, widget.MarkSwitch, on).
 			OnClick(func() { set([]string{strconv.FormatBool(!on)}) })
 	case prompt.FieldSingle, prompt.FieldMulti:
-		ui.Text(c, title).FontSize(widget.SizeBodyM).TextColor(k.Secondary).Padding(12, widget.DialogPadding, 4, widget.DialogPadding)
+		ui.Row(c).Padding(10, widget.DialogPadding, 4, widget.DialogPadding).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, title).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
+			if field.Kind == prompt.FieldMulti {
+				ui.Box(c).Padding(1, 6).Radius(4).Background(k.Hover).Children(func() {
+					ui.Text(c, locales.PromptQuestionMultiHint()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+				})
+			}
+		})
 		mark := widget.MarkRadio
 		if field.Kind == prompt.FieldMulti {
 			mark = widget.MarkCheck

@@ -4234,6 +4234,27 @@
   "@promptQuestionSubmit": {
     "description": "提问卡的按钮：交回选好的回答。"
   },
+  "promptQuestionNext": "下一题",
+  "@promptQuestionNext": {
+    "description": "多题提问卡的按钮：跳到下一题。"
+  },
+  "promptQuestionStep": "第 {index} 题",
+  "@promptQuestionStep": {
+    "description": "多题提问卡顶部的题号切换标签。",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      }
+    }
+  },
+  "promptQuestionRecommended": "推荐",
+  "@promptQuestionRecommended": {
+    "description": "提问卡推荐选项的小标签。"
+  },
+  "promptQuestionMultiHint": "可多选",
+  "@promptQuestionMultiHint": {
+    "description": "多选题题干旁的轻量提示。"
+  },
   "promptOther": "其他",
   "@promptOther": {
     "description": "提问卡每题最后一项：自己写回答。"

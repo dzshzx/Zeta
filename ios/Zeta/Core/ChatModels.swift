@@ -244,6 +244,7 @@ struct Prompt: Decodable, Sendable, Identifiable {
     let reason: String?
     let agentLabel: String?
     let isPlan: Bool?
+    let noClarify: Bool?
     let server: String?
     let message: String?
     let url: String?
@@ -265,6 +266,7 @@ struct Prompt: Decodable, Sendable, Identifiable {
         case suggestionLines = "suggestion_lines"
         case agentLabel = "agent_label"
         case isPlan = "is_plan"
+        case noClarify = "no_clarify"
     }
 }
 
@@ -279,6 +281,12 @@ struct Question: Decodable, Sendable, Hashable {
         let label: String
         let description: String
         let preview: String?
+        let title: String?
+        let detail: String?
+        let recommended: Bool?
+
+        var displayTitle: String { title.nonEmpty ?? label }
+        var displayDetail: String { detail.nonEmpty ?? description }
     }
 
     enum CodingKeys: String, CodingKey {

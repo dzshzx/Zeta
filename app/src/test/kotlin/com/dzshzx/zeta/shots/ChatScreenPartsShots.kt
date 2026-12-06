@@ -395,6 +395,159 @@ class ChatScreenPartsShots : ShotTest() {
             ),
         )
 
+    /** Antigravity 多题长选项问答：刚打开（未选态）。 */
+    @Test
+    fun questionMultiUnanswered() {
+        val hub = chatHub()
+        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        shoot("chat-question-multi-unanswered") { Chat(hub) }
+    }
+
+    /** Antigravity 多题长选项问答：第 1 题选中推荐项后，步骤条打勾、「下一题」亮起。 */
+    @Test
+    fun questionMultiSelected() {
+        val hub = chatHub()
+        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        shoot(
+            "chat-question-multi-selected",
+            prepare = {
+                onNodeWithText("下沉共享握手原语、不强揉迁移 DTO", substring = true).performClick()
+            },
+        ) {
+            Chat(hub)
+        }
+    }
+
+    /** Antigravity 多题长选项问答：点选卡片内「其他」展开自定义输入框。 */
+    @Test
+    fun questionMultiOtherExpanded() {
+        val hub = chatHub()
+        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        shoot(
+            "chat-question-multi-other",
+            prepare = {
+                onNodeWithText(Strings.composerQuestionOther()).performClick()
+            },
+        ) {
+            Chat(hub)
+        }
+    }
+
+    /** Antigravity 多题长选项问答：切到第 2 题且全部答完，「确定」亮起可提交。 */
+    @Test
+    fun questionMultiReadyToSubmit() {
+        val hub = chatHub()
+        hub.current.showPrompts(listOf(sampleMultiLongQuestion()))
+        shoot(
+            "chat-question-multi-ready",
+            prepare = {
+                onNodeWithText("下沉共享握手原语、不强揉迁移 DTO", substring = true).performClick()
+                settle()
+                onNodeWithText(Strings.composerQuestionNext()).performClick()
+                settle()
+                onNodeWithText("聚焦 Go 核心收口、UI 独立交付", substring = true).performClick()
+            },
+        ) {
+            Chat(hub)
+        }
+    }
+
+    /** Claude Code 多题问答：带 header 短标签与可多选提示。 */
+    @Test
+    fun questionClaudeMulti() {
+        val hub = chatHub()
+        hub.current.showPrompts(
+            listOf(
+                PermissionRequest(
+                    "r-claude-multi",
+                    "AskUserQuestion",
+                    buildJsonObject {},
+                    listOf(
+                        Question(
+                            question = "需要同步修改哪些客户端的构建说明？",
+                            header = "影响范围",
+                            options =
+                                listOf(
+                                    QuestionOption(
+                                        "Android 端",
+                                        "更新 README.md 与 CLAUDE.md",
+                                        recommended = true,
+                                    ),
+                                    QuestionOption("Windows 桌面端", "同步构建与发版步骤"),
+                                    QuestionOption("iOS 端", "仅更新源码注释与 SwiftLint 配置"),
+                                ),
+                            multiSelect = true,
+                        ),
+                        Question(
+                            question = "校验脚本失败时如何处理？",
+                            header = "失败策略",
+                            options =
+                                listOf(
+                                    QuestionOption("直接阻断合入", "默认行为，防止带病进主干", recommended = true),
+                                    QuestionOption("仅输出告警", "允许继续推进但记录在日志中"),
+                                ),
+                            multiSelect = false,
+                        ),
+                    ),
+                ),
+            ),
+        )
+        shoot("chat-question-claude-multi") { Chat(hub) }
+    }
+
+    private fun sampleMultiLongQuestion(): PermissionRequest =
+        PermissionRequest(
+            "r-multi",
+            "ask_question",
+            buildJsonObject {},
+            listOf(
+                Question(
+                    question = "探测路径收口边界：Debian 多候选外部私钥迁移（direct.go）要不要与三端常规探测强行合并为同一个结果结构？",
+                    header = "",
+                    options =
+                        listOf(
+                            QuestionOption(
+                                label =
+                                    "(Recommended) 下沉共享握手原语、不强揉迁移 DTO：在 client/sshlink 下沉通用的「仅握手取指纹」与「带预期 HostKey 认证探测」原语，在 hub/mobile 合并重复的 Probed 与 DeviceCheck；Debian 外部私钥迁移（ProbeWithCandidates）复用底层握手与信任校验，但保留其独立的迁移/口令返回结构，与 TODO L74 保持一致",
+                                description = "",
+                                title = "下沉共享握手原语、不强揉迁移 DTO",
+                                detail =
+                                    "在 client/sshlink 下沉通用的「仅握手取指纹」与「带预期 HostKey 认证探测」原语，在 hub/mobile 合并重复的 Probed 与 DeviceCheck；Debian 外部私钥迁移（ProbeWithCandidates）复用底层握手与信任校验，但保留其独立的迁移/口令返回结构，与 TODO L74 保持一致",
+                                recommended = true,
+                            ),
+                            QuestionOption(
+                                label =
+                                    "彻底合并 ProbeWithKey 与 ProbeWithCandidates 为单一探测入口，三端常规探测与 Debian 私钥迁移共用同一套参数与返回结构",
+                                description = "",
+                            ),
+                        ),
+                    multiSelect = false,
+                ),
+                Question(
+                    question = "与 TODO L74（两步 TOFU 弹窗）和 L66（本机目录保存）的范围切分：L74 的三端 UI 弹窗要不要打包进 #7？",
+                    header = "",
+                    options =
+                        listOf(
+                            QuestionOption(
+                                label =
+                                    "(Recommended) 聚焦 Go 核心收口、UI 独立交付：#7 聚焦 Go 核心收口并顺手销掉 L66，下沉 L74 所需的两步 TOFU 底层原语；三端指纹确认弹窗留在下一步独立交付",
+                                description = "",
+                                title = "聚焦 Go 核心收口、UI 独立交付",
+                                detail =
+                                    "#7 聚焦 Go 核心收口并顺手销掉 L66，下沉 L74 所需的两步 TOFU 底层原语；三端指纹确认弹窗留在下一步独立交付",
+                                recommended = true,
+                            ),
+                            QuestionOption(
+                                label = "把 TODO L74 的三端指纹确认弹窗 UI 全部打包进 #7 一次做完",
+                                description = "",
+                            ),
+                        ),
+                    multiSelect = false,
+                ),
+            ),
+            noClarify = true,
+        )
+
     /** MCP 服务器要填一张表：文字、数字、开关、单选。 */
     @Test
     fun elicitation() {

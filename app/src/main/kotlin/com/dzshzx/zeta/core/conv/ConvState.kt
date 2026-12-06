@@ -415,6 +415,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 agentLabelCode = o.str("agent_label_code").orEmpty(),
                 toolUseId = o.textOrNull("tool_use_id"),
                 isPlan = o.bool("is_plan") == true,
+                noClarify = o.bool("no_clarify") == true,
                 look = ToolLook.of(o),
                 notice = o.str("notice").orEmpty(),
                 noticeCode = o.str("notice_code").orEmpty(),
@@ -446,9 +447,12 @@ private fun questionOf(o: JsonObject): Question =
             o.arr("options").orEmpty().filterIsInstance<JsonObject>().map {
                 // preview 为 null 是没有预览，和空字符串的预览不同
                 QuestionOption(
-                    it.str("label").orEmpty(),
-                    it.str("description").orEmpty(),
-                    it.str("preview"),
+                    label = it.str("label").orEmpty(),
+                    description = it.str("description").orEmpty(),
+                    preview = it.str("preview"),
+                    title = it.str("title").orEmpty(),
+                    detail = it.str("detail").orEmpty(),
+                    recommended = it.bool("recommended") == true,
                 )
             },
         multiSelect = o.bool("multi_select") == true,

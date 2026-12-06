@@ -185,8 +185,8 @@ private fun TitledField(
 }
 
 /**
- * 字段名：输入框上方的标题（[TextField] 的 title）和对话框里一组选项上方的小标题（[DialogSectionTitle]）共用这一个样子。和 Miuix 分组小标题
- * 一样用偏淡的 onBackgroundVariant，和下面正文色的选项、框里的字分得开；同一张表单里填字的和选一个的项名字长得一样。
+ * 字段名：输入框上方的标题（[TextField] 的 title）和表单弹层里的字段标题共用这一个样子。和 Miuix 分组小标题 一样用偏淡的
+ * onBackgroundVariant，和下面正文色的选项、框里的字分得开；同一张表单里填字的和选一个的项名字长得一样。
  */
 @Composable
 internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {

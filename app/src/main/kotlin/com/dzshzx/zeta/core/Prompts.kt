@@ -31,7 +31,21 @@ sealed interface UserPrompt {
 }
 
 @Immutable
-data class QuestionOption(val label: String, val description: String, val preview: String? = null)
+data class QuestionOption(
+    val label: String,
+    val description: String,
+    val preview: String? = null,
+    /** 核心拆出的展示短标题、副说明与推荐标识；空时直接回退 [label]/[description]。 */
+    val title: String = "",
+    val detail: String = "",
+    val recommended: Boolean = false,
+) {
+    val displayTitle: String
+        get() = title.ifBlank { label }
+
+    val displayDetail: String
+        get() = detail.ifBlank { description }
+}
 
 @Immutable
 data class Question(
@@ -64,6 +78,8 @@ data class PermissionRequest(
     val toolUseId: String? = null,
     /** 这是计划审批（ExitPlanMode）。 */
     val isPlan: Boolean = false,
+    /** 底层协议不支持「先和工具讨论」（如 ACP 表单转换来的问答），界面不展示讨论入口。 */
+    val noClarify: Boolean = false,
     /** 核心算好的这次工具调用的样子：图标、标题、手机工具名。 */
     val look: ToolLook = ToolLook(),
     override val notice: String = "",
