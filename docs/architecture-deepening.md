@@ -27,7 +27,7 @@
 | 6 | **已定稿** | 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像 | `Strong`（`in-process`） | `hub/chat/conv.go`、`hub/mobile/`、`app/.../core/`、`ios/Zeta/` | `state()` 夹带破坏性消费与草稿切换副作用，大字段增量和退后台节流手工镜像 7 遍 | 直接消化排队「前后台统一推送通道」「下发 `needsDebian`」 |
 | 7 | **已定稿** | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层，另背负 1,100 行低频 Debian 多候选私钥试探旁路 | 直接消化排队「本机目录拆开保存」，前置「两步 TOFU」并在 L74 落地时退掉 Debian 多候选试探 |
 | 8 | **已定稿** | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 直接消化排队「单处当前对话状态」、先核实「`blankOpening`」与延后「`core/hub/` 迁 `@Serializable`」 |
-| 9 | 待探讨 | 深化 `hub/claudecfg` 并堵住 `"core"` 原始透传接缝，统一三端配置逻辑 | `Strong`（`ports & adapters`） | `hub/claudecfg/`、`hub/mobile/routes.go`、三端配置页面与 store | 无类型 `"core"` 透传导致 AgySettings diff、MCP 校验、权限单飞与 CLI 文案在三端重复超 1.4 万行且 iOS 已漂移 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
+| 9 | **已定稿** | 按重心三层归位配置语义、本地状态与 `"core"` 透传契约（深化 `helper/claudecfg` 与 `hub/claudecfg`） | `Strong`（`ports & adapters`） | `helper/claudecfg/`、`hub/claudecfg/`、`hub/mobile/`、三端配置页 | MCP 校验、权限单飞与摘要、CLI 文案与 AgySettings 补丁在三端重复漂移，超时表三处硬编码；但把 6 个简单增删改查硬包进中枢会造出 7 层浅壳 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
 | 10 | **已定稿** | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片）下沉进 `hub/chat` 与远端核心 | `Strong`（`in-process`） | `hub/chat/`、`helper/transcript/` 及三端聊天/任务视图 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）三端重复抄写；对话内查找与 MCP 面板查实后明确不下沉 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
 | 11 | **已定稿** | 经 `hub/mobile` 暴露已有的 `hub/dirpicker.State`，消除 Android 与 iOS 重复目录选择器状态机 | `Strong`（`ports & adapters`） | `hub/dirpicker/`、`hub/mobile/dirs.go`、`RemoteDirPickerState.kt`、`DirPickerStore.swift` | `hub/dirpicker` 已建成且 Windows 复用，但移动端接缝只给了底层 RPC，导致双端重写 570 行状态机并已漂移 | 前置排队「`--add-dir` 与定时/通知改用远程目录选择器」 |
 | 12 | 待探讨 | 为 Android `PhoneTools` 屏幕自动化引入 `ScreenRuntime` 接缝，解耦全局单例并打通接口级测试 | `Strong`（`ports & adapters`） | `app/.../phone/PhoneTools*.kt`、`AgentDisplaySlot.kt` | 8 个文件直调无障碍/root/浏览器单例，单测只能测外抽纯函数碎片，真实盲点重读与切屏编排无法在 JVM 上经接口测试 | 协同先核实「虚拟屏偶发超时」与延后「拆出 Gradle 子模块」 |
@@ -355,3 +355,42 @@
 #### 4. 二阶效应与 `TODO.md` 衔接
 - **与图片排队组一次对齐**：本项的远端图片拆解与版本标注直接为 `TODO.md` 排队区「聊天里按路径引用的图片被覆写后，仍显示旧图」提供带版本缓存键来源，并可被「正常渲染产物文档中嵌入的图片」复用同一套 Markdown 图片解析器，避免在 `hub/chat` 写一遍后再搬回 `helper` 返工。
 - **测试替换**：接管文案、Swarm 分组/告警/副摘要/词法切分、回答图片拆解与文件版本全部在 Go 侧以纯内存 / 临时目录单测一次验证，替代三端分散重复的正则与文案单测。
+
+---
+
+### #9 按重心三层归位配置语义、本地状态与 `"core"` 透传契约
+
+#### 1. 范围与不改边界
+- **本次覆盖**：
+  1. `helper/claudecfg/`（沉入远端配置域语义：MCP 原始参数解析校验与遮蔽终态、权限写串行化与单调 `rev` 及批量摘要文案、CLI 安装更新结果文案、AgySettings 完整草稿提交）；
+  2. `hub/claudecfg/` 与 `hub/mobile/`（收口跨设备本地偏好与远端 `defaults` 合并、`ModelSource` 驱动的 Orchestrator 模型/思考强度联动、统一慢请求超时表）；
+  3. 三端配置页（Android、Windows、iOS 同步删掉重复解析/校验/diff/超时表；iOS 保持试验态只写代码过 SwiftLint，不作为重构范围阻碍）；
+  4. `hub/mobile/contract_test.go` 与 `helper/coreapi/methods_test.go`（补齐 `"core"` 透传的黄金契约样本护栏）。
+- **本次明确不动**：
+  - 不为记忆、Skills、Subagents、Plugins、Hooks、Sidecars 这 6 组无本地状态的简单增删改查以及图片/诊断/存储类只读调用硬造 `hub/claudecfg` + `hub/mobile` 的 1:1 转发壳；
+  - 不把弹窗开关、表单草稿、或 iOS「即改即存」vs Windows/Android「点保存」的原生交互差异收进 Go 做有状态表单会话。
+
+#### 2. 现状根因与不改代价
+- 真正重复且已漂移的配置逻辑混在三层之间：
+  - 本属远端配置语义的规则（MCP `splitArgs` / `KEY=VALUE` / 名称正则与 `ShadowedBy` 状态合成、工具权限 `writeGen` 防乱序与 `BulkChange` 摘要文案、CLI 安装更新说明、AgySettings 百行稀疏补丁 diff）被迫在三端各写一遍；
+  - 本属中枢跨设备状态的规则（设备本地 `autoCompact` 与远端 `defaults` 同步、Orchestrator 思考强度回退、慢请求超时表 `SLOW_TIMEOUT_MS` / `slow: true`）散落在中枢、Android、iOS 三处；
+  - `"core"` 通道既无契约测试锁住载荷形状，又迫使移动端自己维护超时标记，导致远端改字段时 Windows 编译报错而移动端运行时静默出错。
+- 若按朴素思路彻底封死 `"core"` 并将全部 34 个 `config.*` 包装进 `hub/claudecfg` + `hub/mobile`，反而会把未来新增配置字段的修改路径从 4 层拉长到 7 层，制造上千行纯 1:1 透传浅壳并伤害三端原生交互习惯。
+
+#### 3. 定稿架构形状
+1. **远端配置语义直接沉进 `helper/claudecfg`（不经 `hub` 绕一圈）**：
+   - **MCP 表单与终态**：新增/编辑接口直接接受原始命令参数串与环境变量文本，由 `helper/claudecfg` 统一解析、校验并经 `helper/locales` 返回本地化字段报错，同时直接输出包含同名遮蔽的展示终态；
+   - **权限写串行、单调 `rev` 与批量摘要**：`helper/claudecfg` 对权限读写加写锁串行化并返回单调递增版本号 `rev`，且直接经 `helper/locales` 生成 `BulkChange` 确认摘要文案；客户端收到旧 `rev` 直接丢弃并仅保留操作中行禁用/排队防网络乱序，删除三端各自维护的 `writeGen` 取消机与摘要拼接；
+   - **CLI 安装/更新文案**：结果说明直接由 `helper/locales` 输出，三端删除重复常量与拼接；
+   - **AgySettings 草稿提交**：支持直接提交结构化完整草稿（密码沿用「留空不变 / 显式清空」语义），由 `helper/claudecfg` 结合 `ModelCatalog` 校验与落盘，删除 Windows 与 Android 百行手写稀疏补丁 diff。
+2. **中枢 `hub/claudecfg` 只做真正的跨设备与模型目录状态**：
+   - 收口设备本地偏好（`autoCompact`、`compactPercent`、`autoTitle`）与远端 `defaults` 的合并读写，为 `TODO.md`「读取配置失败后重试」提供唯一收口点；
+   - 基于 `ModelSource` 统一下发 Orchestrator 可选模型与对应思考强度档位（同步衔接 `TODO.md` 延后项「默认思考强度页文案不写死 `/effort`」）；
+   - 由 `hub/mobile` 统一管理所有远端方法超时，删除 Android `SLOW_TIMEOUT_MS` 与 iOS `slow: true` 重复定义。
+3. **`"core"` 收窄为带契约护栏的无状态透传通道**：
+   - 明确定位为无状态主机只读与简单 CRUD 透明路由（记忆、Skills、Subagents、Plugins、Hooks、Sidecars、图片、诊断、存储、导出）；
+   - 用 `helper/coreapi` 与 `hub/mobile` 的黄金契约测试锁住允许方法清单与 JSON 字段形状，消除移动端静默破坏风险。
+
+#### 4. 二阶效应与衔接
+- **与 `#14`、`#8` 协同**：在 `#14` 第 1 步拆清 `helper/claudecfg` 31 字段 `harnessSpec` 之后推进本项的远端语义下沉；Android 侧删除重复超时表、MCP 解析、权限单飞与 AgySettings diff 后，`HubConfigBridge.kt` 同步减重，与 `#8` 互为助力。
+- **已知体验权衡**：将 MCP 复杂语法校验迁至远端后，高延迟 SSH 下提交格式错误需一次网络往返才弹出提示（名称/命令判空仍留在本地即时响应），换取三端 100% 一致的解析规则与 4 层而非 7 层的长期维护路径。
