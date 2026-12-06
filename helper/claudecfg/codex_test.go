@@ -402,14 +402,27 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
 	write(t, filepath.Join(home, ".codex", "models_cache.json"), `{
   "models": [
     {
-      "slug": "gpt-5.4",
-      "display_name": "GPT-5.4",
+      "slug": "gpt-6.2-sol",
+      "display_name": "GPT-6.2-Sol",
+      "visibility": "list",
       "supported_reasoning_levels": [{"effort": "low"}, {"effort": "medium"}, {"effort": "high"}, {"effort": "xhigh"}]
+    },
+    {
+      "slug": "gpt-reserve",
+      "display_name": "GPT-Reserve",
+      "visibility": "hide",
+      "supported_reasoning_levels": ["medium", "high"]
     },
     {
       "slug": "gpt-5.3-codex",
       "display_name": "GPT-5.3 Codex",
       "supported_reasoning_levels": ["medium", "high"]
+    },
+    {
+      "slug": "codex-auto-review",
+      "display_name": "Codex Auto Review",
+      "visibility": "hide",
+      "supported_reasoning_levels": ["high"]
     }
   ]
 }`)
@@ -418,7 +431,7 @@ func TestCodexModelsCacheCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ModelCatalog: %v", err)
 	}
-	if len(cat.Models) != 2 || cat.Models[0].ID != "gpt-5.4" || len(cat.Models[0].SupportedEffortLevels) != 4 {
+	if len(cat.Models) != 2 || cat.Models[0].ID != "gpt-6.2-sol" || len(cat.Models[0].SupportedEffortLevels) != 4 || cat.Models[1].ID != "gpt-5.3-codex" {
 		t.Fatalf("ModelCatalog=%+v", cat)
 	}
 }

@@ -97,6 +97,7 @@ type codexCachedModel struct {
 	ID                       string            `json:"id"`
 	DisplayName              string            `json:"display_name"`
 	Name                     string            `json:"name"`
+	Visibility               string            `json:"visibility"`
 	SupportedReasoningLevels []json.RawMessage `json:"supported_reasoning_levels"`
 }
 
@@ -117,6 +118,9 @@ func readCodexModelsCache(path string) []RelayModel {
 	out := make([]RelayModel, 0, len(entries))
 	seen := map[string]bool{}
 	for _, m := range entries {
+		if strings.EqualFold(strings.TrimSpace(m.Visibility), "hide") {
+			continue
+		}
 		id := cmp.Or(strings.TrimSpace(m.Slug), strings.TrimSpace(m.ID))
 		if id == "" || seen[id] {
 			continue
