@@ -49,11 +49,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -73,7 +70,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -104,9 +100,7 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
@@ -390,13 +384,12 @@ fun SessionPane(
                 blurEnabled = revealed,
                 scrolled = topScrolled,
                 surface = fadeColor,
-                selecting = selecting,
-                hub = hub,
-                onExitReorder = exitReorder,
                 onHeightChanged = { headerHeightPx = it },
             ) {
                 PaneHeaderBar(
                     selecting = selecting,
+                    hub = hub,
+                    onExitReorder = exitReorder,
                     chosenCount = chosen.size,
                     allSelected = allSelected(selected, selectable),
                     canSelectAll = selectable.isNotEmpty(),
@@ -1025,6 +1018,8 @@ private fun PaneListLayer(
 @Composable
 private fun PaneHeaderBar(
     selecting: Boolean,
+    hub: ConversationHub,
+    onExitReorder: () -> Unit,
     chosenCount: Int,
     allSelected: Boolean,
     canSelectAll: Boolean,
@@ -1041,7 +1036,32 @@ private fun PaneHeaderBar(
             onExit = onExitSelection,
         )
     } else {
-        PaneBrandHeader(onNewChat)
+        PaneTopHeader(hub, onExitReorder, onNewChat)
+    }
+}
+
+/** 侧栏顶上：左侧设备切换胶囊，右侧新对话键，单行与聊天页顶栏等高。 */
+@Composable
+private fun PaneTopHeader(
+    hub: ConversationHub,
+    onExitReorder: () -> Unit,
+    onNewChat: () -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            HostSwitcher(hub = hub, forList = true, glass = true, onSelected = onExitReorder)
+        }
+        Spacer(Modifier.width(8.dp))
+        IconActionButton(
+            icon = ZetaIcons.NewChat,
+            contentDescription = Strings.sidebarNewConversation(),
+            glass = true,
+            onClick = onNewChat,
+        )
     }
 }
 
@@ -1133,55 +1153,6 @@ private fun PaneFooter(
             archivedCount = archivedCount,
             onShowArchived = onShowArchived,
             onOpenSettings = onOpenSettings,
-        )
-    }
-}
-
-/** 侧栏顶上：品牌标、应用名和新对话键。 */
-@Composable
-private fun PaneBrandHeader(onNewChat: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = PaneHorizontalPadding),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val accent = colors.primary
-        // 品牌标：与启动图标同一个 ζ 字形，主题色往黑（深色下往白）稍稍渐变，和启动图标一致，所以这里用了黑白两个定值
-        val badge =
-            remember(accent, dark) {
-                Brush.linearGradient(
-                    listOf(
-                        accent,
-                        lerp(accent, if (dark) Color.White else Color.Black, 0.12f),
-                    ),
-                )
-            }
-        val badgeShape = remember { SquircleShape(ZetaCorner.S) }
-        Box(
-            Modifier.size(28.dp).clip(badgeShape).background(badge, badgeShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = ZetaIcons.Brand,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = colors.onPrimary,
-            )
-        }
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = AppPackage.appName,
-            style = MiuixTheme.textStyles.title3.copy(fontWeight = FontWeight.SemiBold),
-            color = colors.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        IconActionButton(
-            icon = ZetaIcons.NewChat,
-            contentDescription = Strings.sidebarNewConversation(),
-            glass = true,
-            onClick = onNewChat,
         )
     }
 }

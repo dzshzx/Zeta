@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.Paint as AndroidPaint
+import android.graphics.Path as AndroidPath
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
@@ -20,11 +23,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -154,7 +156,10 @@ internal class PaneDrawerState(initiallyOpen: Boolean) {
     }
 }
 
-/** 摆放两个槽位：侧栏固定为「侧栏宽 × 容器高」，聊天页固定铺满容器。位移只在摆放阶段读，拖动和动画时两个槽位只重新摆放，不重新测量、不重组。 按物理方向摆放，RTL 下也是侧栏在左。 */
+/**
+ * 摆放两个槽位：侧栏固定为「侧栏宽 × 容器高」，聊天页固定铺满容器，两者由同一位移平推；聊天页先摆在下层，侧栏后摆在上层，以便侧栏右缘圆角与阴影压在聊天页上。
+ * 位移只在摆放阶段读，拖动和动画时两个槽位只重新摆放，不重新测量、不重组。按物理方向摆放，RTL 下也是侧栏在左。
+ */
 @Composable
 internal fun PaneDrawerLayout(
     drawer: PaneDrawerState,
@@ -175,53 +180,95 @@ internal fun PaneDrawerLayout(
         val contents = contentMeasurables.map { it.measure(contentConstraints) }
         layout(width, height) {
             val d = paneOffset(drawer.anchored.offset, paneWidthPx.toFloat()).roundToInt()
-            panes.forEach { it.place(d - paneWidthPx, 0) }
             contents.forEach { it.place(d, 0) }
+            panes.forEach { it.place(d - paneWidthPx, 0) }
         }
     }
 }
 
-/** 遮罩最深时黑色的透明度。 */
-private const val ScrimMaxAlpha = 0.16f
+/** 抽屉完全展开时侧栏右缘向内收的圆角半径。 */
+private val PaneSheetMaxCorner = 26.dp
 
-/** 聊天页左缘那道影子的宽度。 */
-private val PaneShadowWidth = 20.dp
+/** 侧栏右缘向外投射阴影的模糊半径与横向偏移。 */
+private val PaneShadowBlur = 14.dp
+private val PaneShadowOffsetX = 3.dp
 
-/** 抽屉完全推开时聊天页左侧圆角半径。 */
-private val PaneStageMaxCorner = 26.dp
+/** 聊天页与底层容器共用的最深压暗透明度，确保侧栏上下圆角外侧与右侧聊天页颜色一致。 */
+private fun paneScrimMaxAlpha(dark: Boolean): Float = if (dark) 0.32f else 0.18f
 
-/** 抽屉打开过程中给聊天页左侧加柔和圆角裁切（随打开进度从 0 插值到 [PaneStageMaxCorner]），合上时保持直角不裁切。进度只在图形层更新时读，不触发重组。 */
-internal fun Modifier.paneStageClip(progress: () -> Float): Modifier = graphicsLayer {
-    val p = progress()
-    if (p > 0f) {
-        val radius = PaneStageMaxCorner.toPx() * p
-        clip = true
-        shape =
-            RoundedCornerShape(topStart = radius, topEnd = 0f, bottomEnd = 0f, bottomStart = radius)
-    } else {
-        clip = false
-        shape = RectangleShape
+/** 侧栏在上层时：沿侧栏右缘（含上下向内收圆角）向下方的压暗聊天页投出柔和阴影，并在图形层把侧栏裁成右侧圆角；合上时保持直角不裁切。进度只在绘制与图形层阶段读，不触发重组。 */
+internal fun Modifier.paneTopSheet(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
+    val blurPx = PaneShadowBlur.toPx().coerceAtLeast(1f)
+    val offsetXPx = PaneShadowOffsetX.toPx()
+    val paint =
+        AndroidPaint(AndroidPaint.ANTI_ALIAS_FLAG).apply {
+            style = AndroidPaint.Style.FILL
+            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+        }
+    val maxShadowAlpha = if (dark) 0.42f else 0.16f
+    val path = AndroidPath()
+    onDrawBehind {
+        val p = progress()
+        if (p > 0f) {
+            val r = PaneSheetMaxCorner.toPx() * p
+            paint.color =
+                android.graphics.Color.argb((255 * maxShadowAlpha * p).roundToInt(), 0, 0, 0)
+            path.rewind()
+            val radii = floatArrayOf(0f, 0f, r, r, r, r, 0f, 0f)
+            path.addRoundRect(
+                0f,
+                0f,
+                size.width + offsetXPx,
+                size.height,
+                radii,
+                AndroidPath.Direction.CW,
+            )
+            drawContext.canvas.nativeCanvas.drawPath(path, paint)
+        }
     }
 }
+    .graphicsLayer {
+        val p = progress()
+        if (p > 0f) {
+            val radius = PaneSheetMaxCorner.toPx() * p
+            shape =
+                RoundedCornerShape(
+                    topStart = 0f,
+                    topEnd = radius,
+                    bottomEnd = radius,
+                    bottomStart = 0f,
+                )
+            clip = true
+        } else {
+            clip = false
+            shape = RectangleShape
+        }
+    }
 
-/** 画在聊天页上面的两层，都随打开进度 p 变：铺满的黑色遮罩（透明度 0.16 × p），和从左缘往右淡出的影子（整体透明度乘 p），看起来像侧栏投在聊天页上的影子。 进度只在绘制时读。 */
-internal fun Modifier.paneScrim(progress: () -> Float): Modifier = drawWithCache {
-    val shadowWidth = PaneShadowWidth.toPx()
-    val shadow =
-        Brush.horizontalGradient(
-            0f to Color.Black.copy(alpha = 0.12f),
-            0.3f to Color.Black.copy(alpha = 0.054f),
-            0.6f to Color.Black.copy(alpha = 0.018f),
-            1f to Color.Transparent,
-            startX = 0f,
-            endX = shadowWidth,
-        )
+/** 抽屉打开过程中画在底层聊天页上的纯黑压暗遮罩（随打开进度线性渐变）。进度只在绘制时读。 */
+internal fun Modifier.paneDimScrim(progress: () -> Float, dark: Boolean): Modifier = drawWithCache {
+    val maxAlpha = paneScrimMaxAlpha(dark)
     onDrawWithContent {
         drawContent()
         val p = progress()
         if (p > 0f) {
-            drawRect(Color.Black, alpha = ScrimMaxAlpha * p)
-            drawRect(shadow, size = Size(shadowWidth, size.height), alpha = p)
+            drawRect(Color.Black, alpha = maxAlpha * p)
+        }
+    }
+}
+
+/** 抽屉容器底板：展开时铺上与聊天页压暗后同色的背景，让侧栏右上/右下圆角外侧与右侧平推聊天页无缝衔接；收起时不画。 */
+internal fun Modifier.paneDimBackdrop(
+    stageBase: Color,
+    progress: () -> Float,
+    dark: Boolean,
+): Modifier = drawWithCache {
+    val maxAlpha = paneScrimMaxAlpha(dark)
+    onDrawBehind {
+        val p = progress()
+        if (p > 0f) {
+            drawRect(stageBase)
+            drawRect(Color.Black, alpha = maxAlpha * p)
         }
     }
 }
