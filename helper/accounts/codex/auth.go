@@ -1,9 +1,7 @@
-package codexacct
+package codex
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -93,18 +91,4 @@ func isNonEmptyJSONValue(raw json.RawMessage) bool {
 		return false
 	}
 	return true
-}
-
-// fileFingerprint 返回文件内容去除首尾空白后的 SHA-256 十六进制指纹，绝不泄露原文。
-func fileFingerprint(path string) (string, bool) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", false
-	}
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 {
-		return "", false
-	}
-	sum := sha256.Sum256(trimmed)
-	return hex.EncodeToString(sum[:]), true
 }

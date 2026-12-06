@@ -1,0 +1,367 @@
+// Package agy 管理一台主机上的 Antigravity CLI（agy）账号、Google OAuth 登录、Gemini API Key 中转与订阅额度。
+// 通用文件槽位状态机、文件锁、中转 CRUD 与双槽额度缓存由 helper/accounts/slotstore 实现，本包仅保留 agy 专属差异。
+package agy
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/atomicfile"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const (
+	// StateRelDir 是 agy 账号与中转状态目录（相对家目录）。
+	StateRelDir = ".local/state/zeta-agy-accounts"
+	// DefaultGeminiBaseURL 是 Gemini API 默认的上游地址。
+	DefaultGeminiBaseURL = "https://generativelanguage.googleapis.com"
+	builtin              = "agy"
+)
+
+var store = slotstore.New(slotstore.Spec{
+	StateRelDir:     StateRelDir,
+	LockFile:        "state.lock",
+	SlotsDir:        "tokens",
+	SlotExt:         ".token",
+	Builtin:         builtin,
+	QuotaPrefix:     builtin,
+	Subscription:    "antigravity",
+	DefaultPlan:     "Antigravity",
+	DefaultDisplay:  "Google OAuth",
+	RelayNameErr:    locales.Err("errAgyRelayName"),
+	AccountInUseErr: locales.Err("errAgyAccountInUse"),
+	LoginMissingErr: locales.Err("errLoginFailed"),
+	BlockedElsewhere: func(others, othersBusy int) locales.Msg {
+		return locales.M("errAgyBlockedElsewhere", "others", others, "othersBusy", othersBusy)
+	},
+	BlockedBoth: func(apps []locales.Msg, count, busy, others, othersBusy int) locales.Msg {
+		return locales.M("errAgyBlockedBoth", "apps", apps, "count", count, "busy", busy, "others", others, "othersBusy", othersBusy)
+	},
+	DefaultRelayBaseURL: DefaultGeminiBaseURL,
+	RelayKeyEnv:         "GEMINI_API_KEY",
+	RelayBaseURLEnv:     "GOOGLE_GEMINI_BASE_URL",
+	FetchModels:         fetchGeminiModels,
+	ActiveCredPath:      oauthTokenPath,
+	CheckRelaySettings:  checkAgySettings,
+	EnableRelaySettings: enableRelaySettings,
+	ClearRelaySettings:  clearRelaySettings,
+	OnAuthChanged:       agystore.InvalidateModelCatalog,
+	ScanProcs:           scanAgyProcs,
+})
+
+// AgyDir 返回家目录 home 下的 Antigravity CLI 数据目录。
+func AgyDir(home string) string { return agystore.Dir(home) }
+
+func oauthTokenPath(home string) string {
+	return filepath.Join(AgyDir(home), "antigravity-oauth-token")
+}
+
+func agySettingsPath(home string) string {
+	return agystore.SettingsPath(AgyDir(home))
+}
+
+// Host 是一台主机上的 Antigravity 账号与中转管理器。
+type Host struct {
+	*slotstore.Host
+	Login *LoginFlow
+}
+
+// NewHost 创建一台主机上的 Antigravity 账号管理器。
+func NewHost(home, lang, pkg string, gate *accounts.Gate, login *LoginFlow, endIdle func()) *Host {
+	if login == nil {
+		login = &LoginFlow{}
+	}
+	return &Host{
+		Host: &slotstore.Host{
+			Store:   store,
+			Home:    home,
+			Lang:    lang,
+			Package: pkg,
+			Gate:    gate,
+			EndIdle: endIdle,
+		},
+		Login: login,
+	}
+}
+
+func (h *Host) loginFlow() *LoginFlow {
+	if h.Login == nil {
+		h.Login = &LoginFlow{}
+	}
+	return h.Login
+}
+
+// LoginStart 启动 Antigravity 登录流程。
+func (h *Host) LoginStart(ctx context.Context) (any, error) { return h.loginFlow().Start(ctx, h) }
+
+// LoginSubmit 向进行中的 Antigravity 登录流程提交授权码或回调地址。
+func (h *Host) LoginSubmit(ctx context.Context, code string) (any, error) {
+	return h.loginFlow().Submit(ctx, h, code)
+}
+
+// LoginCancel 取消进行中的 Antigravity 登录流程。
+func (h *Host) LoginCancel() { h.loginFlow().Cancel() }
+
+// LoginActive 判断是否有正在等待输入的 Antigravity 登录流程。
+func (h *Host) LoginActive() bool { return h.loginFlow().Active() }
+
+// NewQuotaStore 创建一台主机上的 Antigravity 额度存储。
+func NewQuotaStore(home string) slotstore.QuotaStore {
+	return slotstore.QuotaStore{Store: store, Home: home}
+}
+
+// RelayProvider 返回 Antigravity 的中转能力提供方（供核心统一装配 claudecfg.RelayOps）。
+func RelayProvider() accounts.RelayProvider { return store }
+
+// FreeName 挑第一个不在 taken 里的账号名：agy、agy-b……agy-z、agy-27……。
+func FreeName(taken map[string]bool) string { return store.FreeName(taken) }
+
+// CurrentRelay 返回当前启用的 agy 中转名；处于 Google OAuth 账号或未登录时返回空串。
+func CurrentRelay(home string) string { return store.CurrentRelay(home) }
+
+// ActiveRelayEnv 返回当前启用的 agy 中转需注入子进程的环境变量。
+func ActiveRelayEnv(home string) map[string]string { return store.ActiveRelayEnv(home) }
+
+// RelayDefaultModel 读取当前生效 agy 中转的默认模型。
+func RelayDefaultModel(home string) string {
+	m, _ := store.RelayDefaultModel(context.Background(), home)
+	return m
+}
+
+// SetRelayDefaultModel 修改当前生效 agy 中转的默认模型；未启用中转时返回 false。
+func SetRelayDefaultModel(home, model string) (bool, error) {
+	return store.SetRelayDefaultModel(context.Background(), home, model)
+}
+
+// ReadModelCatalog 读取生效 agy 中转的模型目录；未启用中转时 Relay 为空。
+func ReadModelCatalog(ctx context.Context, home string) (accounts.ModelCatalog, error) {
+	return store.ReadModelCatalog(ctx, home)
+}
+
+// SaveCurrentPlan 将 ACP session/new 报出的真实套餐名按令牌指纹持久化到 state.json。
+func SaveCurrentPlan(home, plan string) { store.SaveCurrentMeta(home, "", plan) }
+
+// ---------- Gemini 模型拉取 ----------
+
+func fetchGeminiModels(ctx context.Context, baseURL, key string) ([]accounts.RelayModel, error) {
+	body, err := accounts.FetchModelsJSON(ctx, geminiModelsEndpoint(baseURL), map[string]string{
+		"x-goog-api-key": key,
+	})
+	if err != nil {
+		return nil, err
+	}
+	models, err := parseGeminiOrOpenAIModels(body)
+	if err != nil {
+		return nil, err
+	}
+	return accounts.FilterReflectedModels(models, key), nil
+}
+
+func geminiModelsEndpoint(baseURL string) string {
+	trimmed := strings.TrimRight(baseURL, "/")
+	trimmed = strings.TrimSuffix(trimmed, "/v1beta")
+	return trimmed + "/v1beta/models?pageSize=1000"
+}
+
+func parseGeminiOrOpenAIModels(body []byte) ([]accounts.RelayModel, error) {
+	var payload struct {
+		Models []struct {
+			Name        string `json:"name"`
+			DisplayName string `json:"displayName"`
+		} `json:"models"`
+		Data []struct {
+			ID          string `json:"id"`
+			DisplayName string `json:"display_name"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(body, &payload) != nil || (payload.Models == nil && payload.Data == nil) {
+		return nil, locales.Err("errModelsNotJSON")
+	}
+	out := []accounts.RelayModel{}
+	seen := map[string]bool{}
+	add := func(id, display string) {
+		if id == "" || seen[id] {
+			return
+		}
+		seen[id] = true
+		out = append(out, accounts.RelayModel{ID: id, DisplayName: cmp.Or(strings.TrimSpace(display), id)})
+	}
+	for _, m := range payload.Models {
+		add(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(m.Name), "models/")), m.DisplayName)
+	}
+	for _, m := range payload.Data {
+		add(strings.TrimSpace(m.ID), m.DisplayName)
+	}
+	return out, nil
+}
+
+// ---------- settings.json 中转配置钩子 ----------
+
+// errAgySettingsInvalid：agy 的 settings.json 不是 JSON 对象，中转的设置写不进去。
+var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
+
+func checkAgySettings(home string) error {
+	_, _, err := loadAgySettingsMap(agySettingsPath(home))
+	return err
+}
+
+func enableRelaySettings(home, model string, recordPrev bool) (prevModel string, setModel bool, err error) {
+	err = updateAgySettings(home, func(obj map[string]json.RawMessage, _ bool) bool {
+		obj["modelProvider"], _ = json.Marshal("gemini")
+		if m := strings.TrimSpace(model); m != "" {
+			if recordPrev {
+				if raw, ok := obj["model"]; ok {
+					_ = json.Unmarshal(raw, &prevModel)
+				}
+			}
+			obj["model"], _ = json.Marshal(m)
+			setModel = true
+		}
+		return true
+	})
+	return prevModel, setModel, err
+}
+
+func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel string) error {
+	if !clearProvider && !clearModel {
+		return nil
+	}
+	err := updateAgySettings(home, func(obj map[string]json.RawMessage, existed bool) bool {
+		if clearProvider {
+			var cur string
+			if rawProv, ok := obj["modelProvider"]; ok && json.Unmarshal(rawProv, &cur) == nil && cur == "gemini" {
+				delete(obj, "modelProvider")
+			}
+		}
+		if clearModel {
+			if prevModel != "" {
+				obj["model"], _ = json.Marshal(prevModel)
+			} else {
+				delete(obj, "model")
+			}
+		}
+		return len(obj) > 0 || existed
+	})
+	if errors.Is(err, errAgySettingsInvalid) {
+		return nil
+	}
+	return err
+}
+
+func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
+	path := agySettingsPath(home)
+	obj, existed, err := loadAgySettingsMap(path)
+	if err != nil {
+		return err
+	}
+	if !mutate(obj, existed) {
+		return nil
+	}
+	encoded, err := json.MarshalIndent(obj, "", "  ")
+	if err != nil {
+		return err
+	}
+	return atomicfile.Write(path, append(encoded, '\n'), 0o644)
+}
+
+func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {
+	data, err := os.ReadFile(path)
+	obj := map[string]json.RawMessage{}
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return obj, false, nil
+		}
+		return nil, true, err
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return obj, true, nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if dec.Decode(&obj) != nil || obj == nil {
+		return nil, true, errAgySettingsInvalid
+	}
+	return obj, true, nil
+}
+
+// ---------- 活跃 agy 进程扫描 ----------
+
+func scanAgyProcs(home string) []accounts.Proc {
+	seen := map[int]bool{}
+	var out []accounts.Proc
+	agyDir := AgyDir(home)
+	for _, holder := range agystore.ActiveHolders(agyDir, "") {
+		if seen[holder.PID] {
+			continue
+		}
+		seen[holder.PID] = true
+		status := "idle"
+		if agystore.SessionRunStatus(agyDir, holder.Session) == sessionproto.StatusBusy {
+			status = "busy"
+		}
+		out = append(out, accounts.Proc{
+			PID:    holder.PID,
+			Owner:  accounts.OwnerFromMark(holder.HostMark),
+			Status: status,
+			Kind:   holder.Entrypoint,
+		})
+	}
+	for _, p := range scanAgyBridgeProcs(home) {
+		if !seen[p.PID] {
+			seen[p.PID] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func scanAgyBridgeProcs(home string) []accounts.Proc {
+	cleanHome := filepath.Clean(home)
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return nil
+	}
+	self := os.Getpid()
+	var out []accounts.Proc
+	for _, e := range entries {
+		pid, err := strconv.Atoi(e.Name())
+		if err != nil || pid <= 1 || pid == self {
+			continue
+		}
+		if p, ok := inspectAgyProc(pid, cleanHome); ok {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
+	if _, state, ok := accounts.ReadProcStat(pid); !ok || state == 'Z' {
+		return accounts.Proc{}, false
+	}
+	argv := accounts.ReadCmdline(pid)
+	if len(argv) == 0 || !agystore.IsAgySessionCmdline(argv) {
+		return accounts.Proc{}, false
+	}
+	pHome := accounts.ReadProcEnv(pid, "HOME")
+	if pHome == "" || filepath.Clean(pHome) != cleanHome {
+		return accounts.Proc{}, false
+	}
+	return accounts.Proc{
+		PID:    pid,
+		Owner:  accounts.OwnerFromMark(accounts.ReadProcEnv(pid, "ZETA_HOST")),
+		Status: "idle",
+		Kind:   "agy",
+	}, true
+}

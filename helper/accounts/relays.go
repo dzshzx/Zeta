@@ -73,6 +73,30 @@ var (
 // relayKeyHelper 认 `cat <路径>` 这种 apiKeyHelper：路径只许常见的文件名字符，可以 ~/ 开头。
 var relayKeyHelper = regexp.MustCompile(`^\s*cat\s+(~/[A-Za-z0-9._/-]+|/[A-Za-z0-9._/-]+)\s*$`)
 
+// RelayProvider 是单个引擎在中转状态与模型目录上的读写能力（供核心统一装配 claudecfg.RelayOps）。
+type RelayProvider interface {
+	CurrentRelay(home string) string
+	ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error)
+	RelayDefaultModel(ctx context.Context, home string) (string, error)
+	SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error)
+}
+
+// ClaudeRelayProvider 返回 Claude Code 引擎的 RelayProvider 实现。
+func ClaudeRelayProvider() RelayProvider { return claudeRelayProvider{} }
+
+type claudeRelayProvider struct{}
+
+func (claudeRelayProvider) CurrentRelay(home string) string { return CurrentRelay(home) }
+func (claudeRelayProvider) ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error) {
+	return ReadModelCatalog(ctx, home)
+}
+func (claudeRelayProvider) RelayDefaultModel(ctx context.Context, home string) (string, error) {
+	return RelayDefaultModel(ctx, home)
+}
+func (claudeRelayProvider) SetRelayDefaultModel(ctx context.Context, home, model string) (bool, error) {
+	return SetRelayDefaultModel(ctx, home, model)
+}
+
 // CurrentRelay 是切换记录指着的中转（非账号目标）名；指着账号时为空，这时才有订阅额度。只读两个小文件，快。
 func CurrentRelay(home string) string {
 	name := account.Current(home)

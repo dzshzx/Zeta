@@ -4634,6 +4634,44 @@ func (msgs Messages) ErrAgyBlockedBoth(apps string, count int, busy int, others 
 	return Catalog.Format(msgs.locale, "errAgyBlockedBoth", map[string]any{"apps": apps, "count": count, "busy": busy, "others": others, "othersBusy": othersBusy})
 }
 
+// ErrCodexBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Codex}}（如终端中的 codex）{othersBusy, plural, =0 {} o…"
+// in the language the app shows.
+//
+// 换号被挡住时的说明：Zeta 之外开着 Codex。others
+// 是几个，othersBusy 是其中几个在进行。
+func ErrCodexBlockedElsewhere(others int, othersBusy int) string {
+	return In(i18n.Locale()).ErrCodexBlockedElsewhere(others, othersBusy)
+}
+
+// ErrCodexBlockedElsewhere says "其他位置还运行着 {others, plural, other {# 个 Codex}}（如终端中的 codex）{othersBusy, plural, =0 {} o…"
+// in the language of msgs.
+//
+// 换号被挡住时的说明：Zeta 之外开着 Codex。others
+// 是几个，othersBusy 是其中几个在进行。
+func (msgs Messages) ErrCodexBlockedElsewhere(others int, othersBusy int) string {
+	return Catalog.Format(msgs.locale, "errCodexBlockedElsewhere", map[string]any{"others": others, "othersBusy": othersBusy})
+}
+
+// ErrCodexBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
+// in the language the app shows.
+//
+// 换号被挡住时的说明：别的 Zeta 包和别处的 Codex
+// 都开着，参数同 errSwitchBlockedZeta 和
+// errCodexBlockedElsewhere。
+func ErrCodexBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
+	return In(i18n.Locale()).ErrCodexBlockedBoth(apps, count, busy, others, othersBusy)
+}
+
+// ErrCodexBlockedBoth says "另一个 Zeta（{apps}）打开了 {count, plural, other {# 个对话}}{busy, plural, =0 {} other {，其中 # …"
+// in the language of msgs.
+//
+// 换号被挡住时的说明：别的 Zeta 包和别处的 Codex
+// 都开着，参数同 errSwitchBlockedZeta 和
+// errCodexBlockedElsewhere。
+func (msgs Messages) ErrCodexBlockedBoth(apps string, count int, busy int, others int, othersBusy int) string {
+	return Catalog.Format(msgs.locale, "errCodexBlockedBoth", map[string]any{"apps": apps, "count": count, "busy": busy, "others": others, "othersBusy": othersBusy})
+}
+
 // ErrAgyLoginCodeEmpty says "请粘贴授权码或回调网址"
 // in the language the app shows.
 //
@@ -4934,6 +4972,20 @@ func ErrAgyRelayName() string { return In(i18n.Locale()).ErrAgyRelayName() }
 // 出错应答：添加 Antigravity 中转时名称不合规。
 func (msgs Messages) ErrAgyRelayName() string {
 	return Catalog.Format(msgs.locale, "errAgyRelayName", nil)
+}
+
+// ErrCodexRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
+// in the language the app shows.
+//
+// 出错应答：添加 Codex 中转时名称不合规。
+func ErrCodexRelayName() string { return In(i18n.Locale()).ErrCodexRelayName() }
+
+// ErrCodexRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
+// in the language of msgs.
+//
+// 出错应答：添加 Codex 中转时名称不合规。
+func (msgs Messages) ErrCodexRelayName() string {
+	return Catalog.Format(msgs.locale, "errCodexRelayName", nil)
 }
 
 // CfgHookNameEmpty says "钩子名称不能为空"

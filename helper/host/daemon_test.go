@@ -558,7 +558,7 @@ func TestDaemonInProcessBridge(t *testing.T) {
 	if !ok || !strings.Contains(string(initLine.Data), `"agy-sess-1"`) {
 		t.Fatalf("未收到桥接 init: %#v", initLine)
 	}
-	// 桥接跑在 host-run 进程里，按进程认托管目录（occupancy.HostDirOf、agyacct 的进程归属）读的是它启动时的环境，
+	// 桥接跑在 host-run 进程里，按进程认托管目录（occupancy.HostDirOf、accounts/agy 的进程归属）读的是它启动时的环境，
 	// 所以 ZETA_HOST 必须在起 host-run 时就带上，进程里再 Setenv 在 /proc/<pid>/environ 里看不到。
 	meta, err := ReadMeta(HostDir(home, testName, "agy1"))
 	if err != nil {

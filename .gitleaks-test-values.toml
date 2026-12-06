@@ -54,9 +54,9 @@ kind = "MCP 服务器测试里的假 Token（claudecfg/mcp_test.go）"
 value = "tok-secret-1234567890"
 
 [[values]]
-kind = "Codex 认证状态测试里的假 API Key（codexacct/codexacct_test.go）"
+kind = "Codex 认证状态测试里的假 API Key（accounts/codex/codex_test.go）"
 value = "sk-dummy-key-sentinel-123456"
 
 [[values]]
-kind = "Codex 中转测试里的假 API Key（codexacct/codexacct_test.go）"
+kind = "Codex 中转测试里的假 API Key（accounts/codex/codex_test.go）"
 value = "sk-relay-dummy-999888777"

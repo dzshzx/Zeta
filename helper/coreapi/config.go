@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 这一组是 docs/core.md「Claude Code 配置」的 config.* 方法：读写那台主机上 Claude Code 自己的配置（~/.claude、~/.claude.json），
@@ -14,11 +15,7 @@ import (
 // ---------- 新对话默认 ----------
 
 // ModelCatalog 是生效中转和它的默认模型、模型列表。没有生效中转时三个字段都为空。
-type ModelCatalog struct {
-	Relay  string       `json:"relay"`
-	Model  string       `json:"model"`
-	Models []RelayModel `json:"models"`
-}
+type ModelCatalog = sessionproto.ModelCatalog
 
 // ModelCatalog 读生效中转的模型目录（config.models.read）。拉取失败时仍返回中转和默认模型。
 func (cl *Client) ModelCatalog(ctx context.Context) (ModelCatalog, error) {

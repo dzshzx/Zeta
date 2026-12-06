@@ -16,11 +16,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/clilogin"
-	"github.com/dzshzx/Zeta/helper/codexacct"
 	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -198,54 +198,75 @@ func (claudeHarness) accounts(e *env, lang string) accountHost {
 		EndIdle: func() { endIdleHosted(e) }}, e}
 }
 
-func (h claudeHarness) quota(e *env) quotaBackend {
-	home := e.tilde()
-	store := accounts.QuotaStore{Home: home}
+type stampedQuotaStore interface {
+	quotaStore
+	LoginStamp() string
+}
+
+func newQuotaBackend(
+	harnessName string,
+	store stampedQuotaStore,
+	currentRelay func() string,
+	loginEnded func() bool,
+	query func(context.Context) (json.RawMessage, error),
+) quotaBackend {
 	return quotaBackend{
-		harness:      h.Name(),
+		harness:      harnessName,
 		store:        store,
-		currentRelay: func() string { return accounts.CurrentRelay(home) },
-		loginEnded:   func() bool { return claudeLoginEnded(home) },
+		currentRelay: currentRelay,
+		loginEnded:   loginEnded,
 		loginStamp:   store.LoginStamp,
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
 			if store.LoginStamp() == "" {
-				return nil, nil // 没登录：没有可问的
+				return nil, nil
 			}
-			return accounts.QueryUsage(ctx, home, e.name)
+			return query(ctx)
 		},
 	}
+}
+
+func relayOpsFor(p accounts.RelayProvider, home string) claudecfg.RelayOps {
+	return claudecfg.RelayOps{
+		Active:          func() bool { return p.CurrentRelay(home) != "" },
+		ReadCatalog:     func(ctx context.Context) (claudecfg.ModelCatalog, error) { return p.ReadModelCatalog(ctx, home) },
+		DefaultModel:    func(ctx context.Context) (string, error) { return p.RelayDefaultModel(ctx, home) },
+		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return p.SetRelayDefaultModel(ctx, home, v) },
+	}
+}
+
+func launchWithRelayEnv(args []string, env, relayEnv map[string]string) ([]string, map[string]string) {
+	env = maps.Clone(env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		env["ZETA_HELPER_BIN"] = exe
+	}
+	for k, v := range relayEnv {
+		if env[k] == "" {
+			env[k] = v
+		}
+	}
+	return args, env
+}
+
+func (h claudeHarness) quota(e *env) quotaBackend {
+	home := e.tilde()
+	return newQuotaBackend(
+		h.Name(),
+		accounts.QuotaStore{Home: home},
+		func() string { return accounts.CurrentRelay(home) },
+		func() bool { return claudeLoginEnded(home) },
+		func(ctx context.Context) (json.RawMessage, error) { return accounts.QueryUsage(ctx, home, e.name) },
+	)
 }
 
 func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
 	return launchArgs(e.tilde(), args), env
 }
 
-func toConfigCatalog(cat accounts.ModelCatalog) claudecfg.ModelCatalog {
-	models := make([]claudecfg.RelayModel, len(cat.Models))
-	for i, m := range cat.Models {
-		models[i] = claudecfg.RelayModel{
-			ID:                    m.ID,
-			DisplayName:           m.DisplayName,
-			SupportsEffort:        m.SupportsEffort,
-			SupportedEffortLevels: m.SupportedEffortLevels,
-		}
-	}
-	return claudecfg.ModelCatalog{Relay: cat.Relay, Model: cat.Model, Models: models}
-}
-
 func (claudeHarness) relayOps(home string) claudecfg.RelayOps {
-	return claudecfg.RelayOps{
-		Active: func() bool { return accounts.CurrentRelay(home) != "" },
-		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
-			cat, err := accounts.ReadModelCatalog(ctx, home)
-			if err != nil {
-				return claudecfg.ModelCatalog{}, err
-			}
-			return toConfigCatalog(cat), nil
-		},
-		DefaultModel:    func(ctx context.Context) (string, error) { return accounts.RelayDefaultModel(ctx, home) },
-		SetDefaultModel: func(ctx context.Context, v string) (bool, error) { return accounts.SetRelayDefaultModel(ctx, home, v) },
-	}
+	return relayOpsFor(accounts.ClaudeRelayProvider(), home)
 }
 
 func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
@@ -349,77 +370,31 @@ func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
 
 func (claudeHarness) resumeCommand(id string) string { return "claude --resume " + id }
 
-// agyHarness 是 Antigravity CLI（agy）：配置和会话都在 ~/.gemini/antigravity-cli（helper/agystore），账号由 helper/agyacct 管，
+// agyHarness 是 Antigravity CLI（agy）：配置和会话都在 ~/.gemini/antigravity-cli（helper/agystore），账号由 helper/accounts/agy 管，
 // 对话由 host-run 在自己进程里跑 agy 桥接（helper/agybridge）。
 type agyHarness struct{ harnessdef.Harness }
 
-type agyAccounts struct {
-	*agyacct.Host
-	login *agyacct.LoginFlow
-}
-
-func (a agyAccounts) LoginStart(ctx context.Context) (any, error) {
-	return a.login.Start(ctx, a.Host)
-}
-func (a agyAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
-	return a.login.Submit(ctx, a.Host, code)
-}
-func (a agyAccounts) LoginCancel()      { a.login.Cancel() }
-func (a agyAccounts) LoginActive() bool { return a.login.Active() }
-
 func (agyHarness) accounts(e *env, lang string) accountHost {
-	return agyAccounts{
-		Host:  &agyacct.Host{Home: e.tilde(), Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }},
-		login: e.agyLogin,
-	}
+	return agy.NewHost(e.tilde(), lang, e.name, e.accountGate, e.agyLogin, func() { endIdleHosted(e) })
 }
 
 func (h agyHarness) quota(e *env) quotaBackend {
 	home := e.tilde()
-	store := agyacct.QuotaStore{Home: home}
-	return quotaBackend{
-		harness:      h.Name(),
-		store:        store,
-		currentRelay: func() string { return agyacct.CurrentRelay(home) },
-		loginStamp:   store.LoginStamp,
-		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
-			if store.LoginStamp() == "" {
-				return nil, nil // 未登录：没有可问的，与 Claude 一致
-			}
-			return agyacct.QueryUsageJSON(ctx, home)
-		},
-	}
+	return newQuotaBackend(
+		h.Name(),
+		agy.NewQuotaStore(home),
+		func() string { return agy.CurrentRelay(home) },
+		nil,
+		func(ctx context.Context) (json.RawMessage, error) { return agy.QueryUsageJSON(ctx, home) },
+	)
 }
 
 func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
-	env = maps.Clone(env)
-	if env == nil {
-		env = map[string]string{}
-	}
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		env["ZETA_HELPER_BIN"] = exe
-	}
-	for k, v := range agyacct.ActiveRelayEnv(e.tilde()) {
-		if env[k] == "" {
-			env[k] = v
-		}
-	}
-	return args, env
+	return launchWithRelayEnv(args, env, agy.ActiveRelayEnv(e.tilde()))
 }
 
 func (agyHarness) relayOps(home string) claudecfg.RelayOps {
-	return claudecfg.RelayOps{
-		Active: func() bool { return agyacct.CurrentRelay(home) != "" },
-		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
-			cat, err := agyacct.ReadModelCatalog(ctx, home)
-			if err != nil {
-				return claudecfg.ModelCatalog{}, err
-			}
-			return toConfigCatalog(cat), nil
-		},
-		DefaultModel:    func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
-		SetDefaultModel: func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
-	}
+	return relayOpsFor(agy.RelayProvider(), home)
 }
 
 func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
@@ -638,62 +613,33 @@ func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, 
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
 
-// codexHarness 是 Codex CLI（codex）的核心实现：会话存储由 helper/codexstore 管，账号与额度由 helper/codexacct 管，
+// codexHarness 是 Codex CLI（codex）的核心实现：会话存储由 helper/codexstore 管，账号与额度由 helper/accounts/codex 管，
 // 对话由 host-run 在自己进程里跑 codex 桥接（helper/codexbridge）。
 type codexHarness struct{ harnessdef.Harness }
 
 var errCodexNotImplemented = errors.New("codex backend not yet implemented")
 
-func (codexHarness) accounts(e *env, _ string) accountHost {
-	return codexacct.NewAccountHost(e.tilde(), e.codexLogin, func() { endIdleHosted(e) })
+func (codexHarness) accounts(e *env, lang string) accountHost {
+	return codex.NewHost(e.tilde(), lang, e.name, e.accountGate, e.codexLogin, func() { endIdleHosted(e) })
 }
 
 func (h codexHarness) quota(e *env) quotaBackend {
 	home := e.tilde()
-	store := codexacct.NewQuotaStore(home)
-	return quotaBackend{
-		harness:      h.Name(),
-		store:        store,
-		currentRelay: func() string { return codexacct.CurrentRelay(home) },
-		loginStamp:   store.LoginStamp,
-		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
-			if store.LoginStamp() == "" {
-				return nil, nil
-			}
-			return codexacct.QueryUsageJSON(ctx, home)
-		},
-	}
+	return newQuotaBackend(
+		h.Name(),
+		codex.NewQuotaStore(home),
+		func() string { return codex.CurrentRelay(home) },
+		nil,
+		func(ctx context.Context) (json.RawMessage, error) { return codex.QueryUsageJSON(ctx, home) },
+	)
 }
 
 func (codexHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
-	env = maps.Clone(env)
-	if env == nil {
-		env = map[string]string{}
-	}
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		env["ZETA_HELPER_BIN"] = exe
-	}
-	for k, v := range codexacct.ActiveRelayEnv(e.tilde()) {
-		if env[k] == "" {
-			env[k] = v
-		}
-	}
-	return args, env
+	return launchWithRelayEnv(args, env, codex.ActiveRelayEnv(e.tilde()))
 }
 
 func (codexHarness) relayOps(home string) claudecfg.RelayOps {
-	return claudecfg.RelayOps{
-		Active: func() bool { return codexacct.CurrentRelay(home) != "" },
-		ReadCatalog: func(ctx context.Context) (claudecfg.ModelCatalog, error) {
-			cat, err := codexacct.ReadModelCatalog(ctx, home)
-			if err != nil {
-				return claudecfg.ModelCatalog{}, err
-			}
-			return toConfigCatalog(cat), nil
-		},
-		DefaultModel:    func(context.Context) (string, error) { return codexacct.RelayDefaultModel(home), nil },
-		SetDefaultModel: func(_ context.Context, v string) (bool, error) { return codexacct.SetRelayDefaultModel(home, v) },
-	}
+	return relayOpsFor(codex.RelayProvider(), home)
 }
 
 func (h codexHarness) conversation(e *env, quotaChanged func()) *conv.Harness {

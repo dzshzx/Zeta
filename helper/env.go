@@ -10,10 +10,10 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/clilogin"
-	"github.com/dzshzx/Zeta/helper/codexacct"
 )
 
 // env 是各命令要用的路径。Claude Code 的会话两个包共用；Zeta 自己的目录按包分开
@@ -42,8 +42,8 @@ type env struct {
 	// accountGate 是这个核心改登录状态的闸门（accounts.Gate）：核心退出、换核心前关上，等手上的换号做完。
 	accountGate *accounts.Gate
 	claudeLogin *clilogin.Flow
-	agyLogin    *agyacct.LoginFlow
-	codexLogin  *codexacct.LoginFlow
+	agyLogin    *agy.LoginFlow
+	codexLogin  *codex.LoginFlow
 }
 
 func newEnv() *env {
@@ -56,12 +56,12 @@ func newEnv() *env {
 
 func newEnvAt(home, name string) *env {
 	home = strings.TrimRight(home, "/")
-	agy := agystore.Dir(home)
+	agyDir := agystore.Dir(home)
 	return &env{
 		home:     home,
 		name:     name,
 		claude:   home + "/.claude",
-		agy:      agy,
+		agy:      agyDir,
 		root:     home + "/.claude/projects",
 		sessions: home + "/.claude/sessions",
 		hosts:    home + "/.cache/" + name + "/hosts",
@@ -78,8 +78,8 @@ func newEnvAt(home, name string) *env {
 		summaries:   newSummaryCache(),
 		accountGate: accounts.NewGate(),
 		claudeLogin: &clilogin.Flow{},
-		agyLogin:    &agyacct.LoginFlow{},
-		codexLogin:  &codexacct.LoginFlow{},
+		agyLogin:    &agy.LoginFlow{},
+		codexLogin:  &codex.LoginFlow{},
 	}
 }
 

@@ -63,10 +63,11 @@ rules=(
   'tools/tag-apk|upgrade'
   'tools/nightly-acceptance|'
   'tools/*|all'
-  # Antigravity：成套验收不走 agy，只看核心照常起来、对话照常走
+  # Antigravity / Codex：成套验收不走 agy / codex，只看核心照常起来、对话照常走
   'helper/agybridge/*|local-chat'
   'helper/agystore/*|local-chat'
-  'helper/agyacct/*|local-chat'
+  'helper/accounts/agy/*|local-chat'
+  'helper/accounts/codex/*|local-chat'
   # 远程连接与装 zeta-helper（设备清单存在设备上，升级测试也看它）
   "$P/core/RemoteHosts.kt|$remote upgrade"
   "$P/core/LinuxShell.kt|$remote"

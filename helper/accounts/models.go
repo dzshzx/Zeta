@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 拉中转的模型列表（accounts.relay_models）：GET <地址>/v1/models，Anthropic 的（data[].id、display_name）和 OpenAI 的
@@ -21,20 +22,11 @@ import (
 // Go 跨主机重定向时不会替它去掉）；出错说原因（鉴权失败、没有这个接口、超时、不是 JSON），不带密钥。
 
 // RelayModel 是中转或模型目录报的一个模型。
-type RelayModel struct {
-	ID                    string   `json:"id"`
-	DisplayName           string   `json:"displayName"`
-	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
-	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
-}
+type RelayModel = sessionproto.RelayModel
 
 // ModelCatalog 是生效中转的名称、默认模型和上游模型列表。没有生效中转时三个字段都为空；中转没设默认模型时 Model 为空，
 // 由调用方填上继承的用户级默认值。
-type ModelCatalog struct {
-	Relay  string       `json:"relay"`
-	Model  string       `json:"model"`
-	Models []RelayModel `json:"models"`
-}
+type ModelCatalog = sessionproto.ModelCatalog
 
 // ReadModelCatalog 只自动访问生效的已保存中转。拉取失败仍回传已知的默认模型，但不回传网络错误。
 func ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error) {

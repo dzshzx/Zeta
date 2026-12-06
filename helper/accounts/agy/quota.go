@@ -1,4 +1,4 @@
-package agyacct
+package agy
 
 import (
 	"bytes"
@@ -6,212 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"math"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/atomicfile"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const (
-	quotaRelDir       = ".cache/zeta-quota"
-	usageQueryTimeout = 25 * time.Second
-)
-
-// agyQuotaMu 串行化同进程对 agy 额度缓存的读-改-写与槽位迁移。
-var agyQuotaMu sync.Mutex
-
-// QuotaStore 读写一台主机上 Antigravity 账号最近一次的额度（~/.cache/zeta-quota/agy.json）。
-type QuotaStore struct {
-	Home string
-}
-
-type cachedQuota struct {
-	Account string `json:"account,omitempty"`
-	accounts.Snapshot
-}
-
-func (s QuotaStore) activePath() string {
-	return filepath.Join(s.Home, quotaRelDir, "agy.json")
-}
-
-func (s QuotaStore) slotPath(fp string) string {
-	return filepath.Join(s.Home, quotaRelDir, "agy-"+planKey(fp)+".json")
-}
-
-// LoginStamp 返回当前在用 OAuth 登录的稳定标识；在中转或未登录时为空。
-func (s QuotaStore) LoginStamp() string {
-	fp, _, ok := s.activeOAuth()
-	if !ok {
-		return ""
-	}
-	return planKey(fp)
-}
-
-// activeOAuth 一次读取 state.json 与 OAuth 令牌指纹；在中转或未登录时 ok 为假。
-func (s QuotaStore) activeOAuth() (fp, plan string, ok bool) {
-	ds := loadDiskState(s.Home)
-	if activeRelayFromState(s.Home, ds) != "" {
-		return "", "", false
-	}
-	fp, ok = fileFingerprint(oauthTokenPath(s.Home))
-	if !ok {
-		return "", "", false
-	}
-	return fp, ds.Plans[planKey(fp)], true
-}
-
-func (s QuotaStore) getForFP(fp, fallbackPlan string) (*accounts.Snapshot, error) {
-	key := planKey(fp)
-	if snap, err := loadCachedQuota(s.activePath(), key, fallbackPlan); snap != nil || err != nil {
-		return snap, err
-	}
-	return loadCachedQuota(s.slotPath(fp), key, fallbackPlan)
-}
-
-// Get 读取当前在用 Google OAuth 账号最近一次缓存的额度；在用中转、未登录或尚无读数时返回 nil。
-func (s QuotaStore) Get() (*accounts.Snapshot, error) {
-	fp, plan, ok := s.activeOAuth()
-	if !ok {
-		return nil, nil
-	}
-	return s.getForFP(fp, plan)
-}
-
-func loadCachedQuota(path, wantAccount, fallbackPlan string) (*accounts.Snapshot, error) {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var c cachedQuota
-	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
-		return nil, nil
-	}
-	if c.Account != "" && wantAccount != "" && c.Account != wantAccount {
-		return nil, nil
-	}
-	snap := normalizeSnapshot(c.Snapshot, fallbackPlan)
-	return &snap, nil
-}
-
-func normalizeSnapshot(s accounts.Snapshot, fallbackPlan string) accounts.Snapshot {
-	s.Subscription = cmp.Or(s.Subscription, "antigravity")
-	s.Plan = cmp.Or(fallbackPlan, s.Plan, "Antigravity")
-	return s
-}
-
-// Usage 解析并保存一次额度应答（兼容 accounts.ParseUsage 输入格式）。
-func (s QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	parsed, err := accounts.ParseUsage(raw, now)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	agyQuotaMu.Lock()
-	defer agyQuotaMu.Unlock()
-	fp, plan, ok := s.activeOAuth()
-	parsed = normalizeSnapshot(parsed, plan)
-	if !ok {
-		return parsed.At(now), true, nil
-	}
-	prev, err := s.getForFP(fp, plan)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	merged, fresh := accounts.MergeUsage(prev, parsed, now)
-	if !fresh {
-		return merged, false, nil
-	}
-	if err := s.save(fp, merged); err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	return merged, true, nil
-}
-
-// Event 将一条 rate_limit_event 并入当前 agy 账号额度。
-func (s QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
-	agyQuotaMu.Lock()
-	defer agyQuotaMu.Unlock()
-	fp, plan, ok := s.activeOAuth()
-	if !ok {
-		return accounts.Snapshot{}, false, nil
-	}
-	prev, err := s.getForFP(fp, plan)
-	if err != nil {
-		return accounts.Snapshot{}, false, err
-	}
-	snap, changed, err := accounts.ApplyEvent(prev, info, now)
-	if err != nil {
-		return snap, changed, err
-	}
-	snap = normalizeSnapshot(snap, plan)
-	if !changed {
-		return snap, false, nil
-	}
-	return snap, true, s.save(fp, snap)
-}
-
-func (s QuotaStore) save(fp string, snap accounts.Snapshot) error {
-	data, err := json.Marshal(cachedQuota{Account: planKey(fp), Snapshot: snap})
-	if err != nil {
-		return err
-	}
-	if err := atomicfile.Write(s.slotPath(fp), data, 0o600); err != nil {
-		return err
-	}
-	return atomicfile.Write(s.activePath(), data, 0o600)
-}
-
-// migrateQuotaSlot 在 OAuth 令牌刷新后把旧指纹的额度槽位迁移到新指纹，保留既有额度缓存。
-func migrateQuotaSlot(home, oldFP, newFP string) {
-	oldKey, newKey := planKey(oldFP), planKey(newFP)
-	if oldKey == "" || newKey == "" || oldKey == newKey {
-		return
-	}
-	agyQuotaMu.Lock()
-	defer agyQuotaMu.Unlock()
-	s := QuotaStore{Home: home}
-	oldPath := s.slotPath(oldFP)
-	data, err := os.ReadFile(oldPath)
-	if err != nil {
-		return
-	}
-	var c cachedQuota
-	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
-		return
-	}
-	c.Account = newKey
-	if updated, err := json.Marshal(c); err == nil {
-		if atomicfile.Write(s.slotPath(newFP), updated, 0o600) == nil {
-			_ = accounts.Removed(oldPath)
-		}
-	}
-}
-
-func syncQuotaCache(home string) {
-	agyQuotaMu.Lock()
-	defer agyQuotaMu.Unlock()
-	s := QuotaStore{Home: home}
-	if fp, _, ok := s.activeOAuth(); ok {
-		if data, err := os.ReadFile(s.slotPath(fp)); err == nil {
-			_ = atomicfile.Write(s.activePath(), data, 0o600)
-			return
-		}
-	}
-	_ = accounts.Removed(s.activePath())
-}
-
-// ---------- agy usage 真实额度查询 ----------
+const usageQueryTimeout = 25 * time.Second
 
 // UsageCommandFunc 执行 `agy usage --json` 并返回标准输出；单测可替换。
 var UsageCommandFunc = defaultUsageCommand

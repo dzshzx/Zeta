@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/accounts/agy"
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
+	"github.com/dzshzx/Zeta/helper/accounts/slotstore"
 )
 
 // 家目录为根目录（"/"）时，newEnvAt 拼出的所有路径（包括 agy 数据目录）都必须是绝对路径，
@@ -29,18 +31,24 @@ func TestNewEnvAtRootHome(t *testing.T) {
 		}
 	}
 
-	// 各工具的账号和额度后端拿到的家目录应为 "/"，不能把空串传进 filepath.Join 拼成相对路径。
-	if a := harnessFor("claude").accounts(e, "").(claudeAccounts); a.Home != "/" {
-		t.Errorf("claude accounts.Host.Home = %q，want /", a.Home)
+	// 各工具的账号和额度后端拿到的家目录应为 "/"，且三家都接入核心 accountGate。
+	if a := harnessFor("claude").accounts(e, "").(claudeAccounts); a.Home != "/" || a.Gate != e.accountGate {
+		t.Errorf("claude accounts.Host = {Home:%q Gate:%p}，want / and e.accountGate", a.Home, a.Gate)
 	}
 	if s := harnessFor("claude").quota(e).store.(accounts.QuotaStore); s.Home != "/" {
 		t.Errorf("claude accounts.QuotaStore.Home = %q，want /", s.Home)
 	}
-	if a := harnessFor("agy").accounts(e, "").(agyAccounts); a.Home != "/" {
-		t.Errorf("agy agyacct.Host.Home = %q，want /", a.Home)
+	if a := harnessFor("agy").accounts(e, "").(*agy.Host); a.Home != "/" || a.Gate != e.accountGate {
+		t.Errorf("agy Host = {Home:%q Gate:%p}，want / and e.accountGate", a.Home, a.Gate)
 	}
-	if s := harnessFor("agy").quota(e).store.(agyacct.QuotaStore); s.Home != "/" {
-		t.Errorf("agy agyacct.QuotaStore.Home = %q，want /", s.Home)
+	if s := harnessFor("agy").quota(e).store.(slotstore.QuotaStore); s.Home != "/" {
+		t.Errorf("agy QuotaStore.Home = %q，want /", s.Home)
+	}
+	if a := harnessFor("codex").accounts(e, "").(*codex.Host); a.Home != "/" || a.Gate != e.accountGate {
+		t.Errorf("codex Host = {Home:%q Gate:%p}，want / and e.accountGate", a.Home, a.Gate)
+	}
+	if s := harnessFor("codex").quota(e).store.(slotstore.QuotaStore); s.Home != "/" {
+		t.Errorf("codex QuotaStore.Home = %q，want /", s.Home)
 	}
 
 	// 普通家目录（带或不带末尾斜杠）保持一致。
