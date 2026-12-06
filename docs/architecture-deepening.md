@@ -25,7 +25,7 @@
 | 4 | 待探讨 | 收窄 `helper/conv` 外部接缝并切断对 `agystore` 与 `hostlink` 的泄漏 | `Strong`（`in-process`） | `helper/conv/deps.go`、`conv.go`、`swarm.go`、`subagent*.go`、`helper/hostlink.go` | `conv.Deps` 膨胀到 26 个扁平回调，`conv` 反向导入 `agystore`，`hostlink.go` 为无价值 1:1 转发并多起 goroutine | 对应延后「解除核心双工具隐性二元假设」 |
 | 5 | **已定稿** | 收拢 `hub` 五套分裂活跃对话状态表，统一前后台寻址、并发与错误回传 | `Strong`（`in-process`） | `hub/`、`hub/mobile/`、`windows/internal/ui/chatpage/`、`app/.../core/hub/`、`ios/Zeta/Core/` | `chat`/`bg`/`opening`/`forking`/`convs` 五表分裂导致遍历漏项，`inChat` 在异步吞错与同步阻塞间语义撕裂 | 直接消化排队「断线重连发消息丢失与失败回传」，并前置 `#6` / `#8` |
 | 6 | **已定稿** | 重构 `hub/mobile` 状态投影与增量编码，消除破坏性读接口与 7 处手工字段镜像 | `Strong`（`in-process`） | `hub/chat/conv.go`、`hub/mobile/`、`app/.../core/`、`ios/Zeta/` | `state()` 夹带破坏性消费与草稿切换副作用，大字段增量和退后台节流手工镜像 7 遍 | 直接消化排队「前后台统一推送通道」「下发 `needsDebian`」 |
-| 7 | 待探讨 | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层 | 前置排队「两步 TOFU」与「本机目录拆开保存」 |
+| 7 | **已定稿** | 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏 | `Strong`（`ports & adapters`） | `client/sshlink/`、`hub/host/`、`hub/mobile/keys.go`、`hub/androidbridge/auth.go`、`hub/hub.go` | iOS 与 Android 各写一套 `appAuth`、探测分三条路径、4 对 `Prepare*` 清理闭包横穿三层，另背负 1,100 行低频 Debian 多候选私钥试探旁路 | 直接消化排队「本机目录拆开保存」，前置「两步 TOFU」并在 L74 落地时退掉 Debian 多候选试探 |
 | 8 | **已定稿** | 将 Android 6 个宽 `Hub*Bridge`、三处对话镜像与手写 JSON 编解码收口到单一 `HubTransport` 接缝 | `Strong`（`ports & adapters`） | `app/.../core/HubHost.kt`、`ConversationHub.kt`、`Conversation.kt`、`core/hub/` | Kotlin 侧叠加 ~130 个透传方法、7 条执行器、4 个 `AtomicLong` epoch 与 2,500 行手写 JSON，迫使单测维护 `FakeCore` | 直接消化排队「单处当前对话状态」、先核实「`blankOpening`」与延后「`core/hub/` 迁 `@Serializable`」 |
 | 9 | 待探讨 | 深化 `hub/claudecfg` 并堵住 `"core"` 原始透传接缝，统一三端配置逻辑 | `Strong`（`ports & adapters`） | `hub/claudecfg/`、`hub/mobile/routes.go`、三端配置页面与 store | 无类型 `"core"` 透传导致 AgySettings diff、MCP 校验、权限单飞与 CLI 文案在三端重复超 1.4 万行且 iOS 已漂移 | 协同延后「默认思考强度文案」与先核实「配置读取重试」 |
 | 10 | 待探讨 | 将跨端聊天展示与交互领域逻辑（Swarm、接管文案、回答图片、会话内 MCP）下沉进 `hub/chat` | `Strong`（`in-process`） | `hub/chat/` 及三端聊天/任务视图逻辑 | Swarm 告警归并与分词、别处运行接管文案、回答图片正则与回退（iOS 已漏）、会话内 MCP 面板三端重复抄写 | 协同排队「图片覆写旧图 / 产物内嵌图 / MCP 图」与报错人话 |
@@ -286,3 +286,38 @@
 #### 4. 测试与 `TODO.md` 衔接
 - **测试替换**：直接复用现有 `hub/dirpicker` 与 `hub/mobile/dirs_test.go` 套件覆盖三端全部状态流转，删除针对旧 `RemoteDirPickerState` 的重复单测。
 - **衔接**：为排队区「启动项 `--add-dir` 与 Android 定时任务、通知触发器的工作目录改用远程主机目录选择器」提供唯一真相源。
+
+---
+
+### #7 收口直连密钥认证、主机探测与主连接清理，拆除 `mobile`/`androidbridge` 重复与 `Prepare*` 闭包泄漏
+
+#### 1. 范围与不改边界
+- **本次覆盖**：`client/sshlink/`（下沉两步 TOFU 底层原语）、`hub/host/`（`devices.go`、`probe.go` 内部串行主连接回收器与本机目录字段拆分）、`hub/hub.go` 与 `hub/hostname.go`（删 4 对 `Prepare*` 闭包）、`hub/mobile/`（`keys.go`、`devices.go`、`mobile.go` 合并 `Probed`/`DeviceCheck` 并拆掉 `mobile.Config` 4 个旁路字段）、`hub/androidbridge/`（`auth.go`、`bridge.go` 收归统一 `KeyStore` 接缝并删重复 `DropAll`）、Windows `ui/device.go` 适配本机目录拆分。
+- **本次明确不动**：
+  - 不打包 `TODO.md` 中两步 TOFU 的三端指纹确认弹窗 UI（留在下一步独立交付，避免架构重构夹带大面积三端 UI 交互变更）；
+  - 不在三端通用指纹确认弹窗就位前抢先删掉 Android 现行 Debian 多候选私钥试探代码（避免该入口暂时失去指纹确认，详见第 3 节退场时序）。
+
+#### 2. 现状根因与不改代价
+- **双份平行 `appAuth` 与重复 `DropAll`**：`hub/mobile/keys.go:199-252`（iOS）与 `hub/androidbridge/auth.go:194-273`（Android）各实现了一套几乎相同的 `sshlink.Resolver`；为此 `mobile.Config` 暴露了 4 个互斥逃生口字段（`Seed`/`Devices`/`HasKey`/`DropKey`），且 `androidbridge/bridge.go:428-434` 重复调用了 `host/devices.go:331-348` 已执行的 `Links.DropAll()` 与 `hostlink.KickAll()`。
+- **4 对横穿三层的 `Prepare*` 清理闭包**：`hub/host/devices.go:281-318` 的 `PrepareRetain` 只为把 `closeDebianMasters` 移出主循环，结果在 `hub.Devices` 与 `Hub` 衍生了 4 对 `Prepare*` 闭包方法，调用方必须手工接闭包再调，且 `mobile/devices.go:250, 272, 498` 仍在循环内漏调 `UpdateHost`。同时 `PrepareUpdateHost` 接收整份设备配置，迫使本机目录靠「与生效值相同就不保存」猜测（`TODO.md` 本机目录保存缺陷）。
+- **探测 DTO 重复与高维护成本的 Android 专属旁路**：`mobile.go:728`（`Probed`）与 `devices.go:179`（`DeviceCheck`）重复定义了 10 个相同字段与 `HostKeyChangedError` 拆包；同时，为了「从手机 Debian `~/.ssh/config` 选别名时自动在内存里逐把试未导入私钥并落盘」，仓里横跨 Go 与 Android 四层背负了约 1,100 行低频专属代码（`client/sshlink/direct.go` 388 行、`androidbridge/sshops.go` `handleProbeCandidates`、`DebianDirectMigration.kt` 274 行、`DebianDirectFlow.kt` 262 行及对应桥接编解码），而 Android「SSH 密钥」页本身已内置完整的「从 Debian 导入私钥」与口令输入流程。
+- 不先收口 `#7` 直接做两步 TOFU 与本机目录保存，只能在两套 `appAuth`、两套探测和 `PrepareUpdateHost` 闭包上继续打补丁，且会拖住下游 `#13` 下沉 `hub.Devices` 宽接口。
+
+#### 3. 定稿架构形状
+1. **统一 `KeyStore` 接缝与单一 `Resolver`**：
+   - 在共享直连认证模块中定义极窄 `KeyStore` 接缝（仅提供读取本机密钥、按 ID 读已导入签名器、列举已导入签名器与失效通知），iOS 内存密钥库与 Android 回调密钥库各自作为薄适配器接入；
+   - 删除 `hub/mobile/keys.go` 与 `hub/androidbridge/auth.go` 中重复的 `appAuth` 逻辑，删除 `mobile.Config` 上 4 个旁路字段，并删除 `androidbridge/bridge.go:428-434` 重复的 `Links.DropAll()`/`hostlink.KickAll()`。
+2. **内部串行主连接回收器 + 销掉 `Prepare*` 与 `TODO.md` 本机目录缺陷**：
+   - 将 `closeDebianMasters` 收进 `host.Devices` 内部的串行后台回收器（对外只暴露停机/测试等待同步钩子），从 `hub.Devices` 与 `Hub` 彻底删除 4 对 `Prepare*` 闭包方法，调用方恢复普通同步写方法；
+   - 同步把本机设备的「用户设置目录」与「当前生效目录」拆开保存（或为本机改名、改目录提供独立写入口），直接销掉 `TODO.md` 中本机目录与默认值相同时无法保存的缺陷。
+3. **合并重复探测结构 + 下沉两步 TOFU 底层原语**：
+   - 合并 `mobile.go` 的 `Probed` 与 `devices.go` 的 `DeviceCheck` 为单一探测结果结构与统一 `HostKeyChangedError` 拆包；
+   - 在 `client/sshlink` 与 `hub/host/probe.go` 下沉三端通用的两步 TOFU 底层原语：「仅握手取主机公钥与 SHA-256 指纹」与「带预期 `HostKey` 完成认证和远端探测」，供下一步三端指纹确认弹窗直接接入。
+4. **明确退场 Android Debian 多候选外部私钥试探旁路（与 L74 三端弹窗同步收尾）**：
+   - 保留 `client/sshlink/config.go` 中与 Windows 共用的 `ParseResolvedConfig` 与 `CollectConfigAliases`（继续供 Android 经 `ssh -G` 读 `~/.ssh/config` 别名、解析目标地址及拦截 `ProxyJump`/`ProxyCommand`）；
+   - 当下一步 L74 三端通用两步 TOFU 指纹确认弹窗上线时，**同步整套删除** `client/sshlink/direct.go`（`ProbeWithCandidates`）、`hub/androidbridge/sshops.go` 的 `handleProbeCandidates`、Android `DebianDirectMigration.kt`、`DebianDirectFlow.kt` 及对应 `ZetaHubClient`/`ZetaHubProtocol` 编解码（约 1,100 行）；
+   - 退场后，Android 从 `~/.ssh/config` 选主机或把经 Debian 主机切直连时，经 `ssh -G` 解出目标地址后直接走全端统一的常规直连探测与通用指纹确认弹窗（使用 Zeta 自身密钥与已导入密钥）；若对应私钥尚未导入，引导至已有的「SSH 密钥 → 从 Debian 导入」显式导入一次即可（或改走经 Debian）。
+
+#### 4. 二阶效应与测试策略
+- **时序与安全不退化**：延迟至 L74 通用指纹弹窗合入时一并删掉 `DebianDirectFlow`，保证 Android 从 `~/.ssh/config` 建直连不会出现「无指纹确认」的空窗期；之后全端只剩一条统一的直连探测与指纹确认路径。
+- **测试清理与防泄漏**：`host.Devices` 内部回收器提供 `WaitCleanup` / `Close` 等待点，确保测试退出与设备切换不残留异步 `closeDebianMasters` 子进程；统一认证解析与两步 TOFU 握手原语直接在 Go 侧用内存 SSH 测试桩一次覆盖 Android 与 iOS 行为；下游 `#8` 与 `#13` 在 `probe_candidates` 退场后可进一步减重 Android `SshBridge` 与 `hub.Devices`。
