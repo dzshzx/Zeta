@@ -4,6 +4,7 @@ import com.dzshzx.zeta.core.MainHandler
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -74,6 +75,14 @@ internal class HubBridgeRuntime(
 
     fun obtainClient(): HubTransport? = binding.obtain()
 
+    /** 同 [obtainClient]，但取不到时把原异常抛给调用方，好让界面显示真实原因（如连不上主机）。 */
+    fun obtainClientOrThrow(): HubTransport {
+        if (closed.get()) throw HubException("zeta-hub bridge is closed")
+        val client = clientProvider()
+        binding.bind(client)
+        return client
+    }
+
     fun newLane(): SerialLane = SerialLane(workerPool)
 
     /** 向单一有序控制队列提交任务；队列关闭或拒收时调用 [onRejected]。 */
@@ -105,15 +114,37 @@ internal class HubBridgeRuntime(
             block(client)
         }
 
-    /** 在控制队列上同步执行（不强拉全量快照，供偏好/本地 Claude 同步读使用）。 */
-    fun <T> runObtainSyncOnControl(fallback: T, block: (HubTransport) -> T): T =
-        submitSyncOnControl(fallback) {
+    /**
+     * 在控制队列上同步执行（不强拉全量快照，供配置同步写使用）。[onFinish] 在任务真正执行完或排不进队时调用一次， 调用方等待超时返回 [fallback]
+     * 后任务仍可能稍后执行，靠它得知写入何时落地。
+     */
+    fun <T> runObtainSyncOnControl(
+        fallback: T,
+        onFinish: (() -> Unit)? = null,
+        block: (HubTransport) -> T,
+    ): T =
+        submitSyncOnControl(fallback, onFinish) {
             val client = obtainClient() ?: return@submitSyncOnControl fallback
             block(client)
         }
 
-    private fun <T> submitSyncOnControl(fallback: T, block: () -> T): T {
-        if (closed.get()) return fallback
+    private fun <T> submitSyncOnControl(
+        fallback: T,
+        onFinish: (() -> Unit)? = null,
+        block: () -> T,
+    ): T {
+        if (closed.get()) {
+            onFinish?.invoke()
+            return fallback
+        }
+        // 已在控制线程上（控制任务里又发起同步调用）时直接执行，排队等自己会死锁
+        if (Thread.currentThread() === controlThread) {
+            return try {
+                block()
+            } finally {
+                onFinish?.invoke()
+            }
+        }
         controlPending.incrementAndGet()
         val future = runCatching {
             controlExecutor.submit<T> {
@@ -122,14 +153,16 @@ internal class HubBridgeRuntime(
                     block()
                 } finally {
                     controlPending.decrementAndGet()
+                    onFinish?.invoke()
                 }
             }
         }
             .getOrElse {
                 controlPending.decrementAndGet()
+                onFinish?.invoke()
                 return fallback
             }
-        return runCatching { future.get() }
+        return runCatching { future.get(SYNC_CONTROL_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
             .getOrElse {
                 if (it is InterruptedException) Thread.currentThread().interrupt()
                 fallback
@@ -195,7 +228,8 @@ internal class HubBridgeRuntime(
         binding.unbind()
         onCloseExtra()
         inFlightLock.withLock { inFlightIdle.signalAll() }
-        controlExecutor.shutdownNow()
+        // 还没轮到的同步任务要取消，否则在 future.get 上等的调用方要等到超时
+        controlExecutor.shutdownNow().forEach { (it as? Future<*>)?.cancel(false) }
         workerPool.shutdownNow()
     }
 
@@ -207,6 +241,11 @@ internal class HubBridgeRuntime(
                 inFlightIdle.signalAll()
             }
         }
+    }
+
+    private companion object {
+        // 同步控制调用里的 RPC 自带 45 秒超时，再给排队留一些余量
+        const val SYNC_CONTROL_TIMEOUT_MS = 60_000L
     }
 
     /** 基于共享线程池的轻量串行执行桶：保证桶内任务 FIFO，互不阻塞其他桶且不占独立常驻线程。 */
