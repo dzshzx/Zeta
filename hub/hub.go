@@ -527,9 +527,11 @@ func (h *Hub) Refresh() {
 		}
 	}
 	h.sessions = slices.DeleteFunc(h.sessions, func(s hostlink.Session) bool { return !slices.Contains(listed, s.Backend) })
+	rowsChanged := len(h.sessions) != prevSessions
 	for k, s := range h.search.extra {
 		if !slices.Contains(listed, s.Backend) {
 			delete(h.search.extra, k)
+			rowsChanged = true
 		}
 	}
 	for id := range h.problems {
@@ -539,10 +541,10 @@ func (h *Hub) Refresh() {
 	}
 	for id := range h.activity {
 		if !slices.Contains(listed, id) {
-			delete(h.activity, id)
+			h.dropActivity(id)
 		}
 	}
-	if len(h.sessions) != prevSessions {
+	if rowsChanged {
 		h.changed()
 	} else {
 		h.view.fresh = false
@@ -620,9 +622,18 @@ func (h *Hub) watch(id string) {
 func (h *Hub) unwatch(id string) {
 	if w, ok := h.watches[id]; ok {
 		delete(h.watches, id)
-		delete(h.activity, id) // 断开了就不留过时的忙闲
+		h.dropActivity(id) // 断开了就不留过时的忙闲
 		_ = w.Close()
 	}
+}
+
+// dropActivity 丢掉设备 id 的忙闲。会话行尾的忙闲和「后台对话」都按它算，所以丢掉了东西时会话列表与侧栏都要重发。
+func (h *Hub) dropActivity(id string) {
+	if len(h.activity[id]) > 0 {
+		h.changed()
+		h.revs.Side++
+	}
+	delete(h.activity, id)
 }
 
 // received：设备 id 推来了列表。整份时换掉它的那些；否则 Upsert 是新出现或变了的、Remove 是不再列出的，别的都留着。

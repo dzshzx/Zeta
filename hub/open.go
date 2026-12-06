@@ -477,13 +477,27 @@ func (h *Hub) retryPendingActivity(backend string) {
 }
 
 // abandonConnOpenings 在连接 c 关闭时作废其上的在途打开尝试，防止新连接上的重开误命中旧连接的在途请求。
+// 被作废的条目由调用方接着处理（换连法后 reopenBackend 重开，断开设备前已先关掉）；没人接手的
+// （例如同一条没连上过的连接上另一个对话打开失败、连接被丢掉）在本轮之后照常重开，不停在「打开中」。
 func (h *Hub) abandonConnOpenings(c *chatConn) {
+	var stranded []*convEntry
 	for _, e := range h.convs.entries {
 		if e.opening != nil && e.opening.conn == c {
 			e.opening.abandoned = true
 			e.opening = nil
+			stranded = append(stranded, e)
 		}
 	}
+	if len(stranded) == 0 {
+		return
+	}
+	h.post(func() {
+		for _, e := range stranded {
+			if h.convs.get(e.id) == e && e.status == convOpening && e.opening == nil {
+				h.reopenEntry(e)
+			}
+		}
+	})
 }
 
 // reopenBackend 扫单表在设备 id 更换连接后，统一重开该设备的全部活跃对话（前台与后台共用同一条路径），稳定 convID 保持不变。

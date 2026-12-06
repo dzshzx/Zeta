@@ -1098,3 +1098,52 @@ func TestTakeRecalledDuringWaitReadySwitchDoesNotLockNewConv(t *testing.T) {
 		t.Fatal("new conv composer.taking must remain false after switched take_recalled")
 	}
 }
+
+// 同一张图两次放回同一条草稿：草稿里只记一条，不出现两条同 ID 的图。
+func TestPutBackToDraftDedupsImages(t *testing.T) {
+	c, _ := newCore(t)
+	img := coreapi.Image{MediaType: "image/png", Data: []byte("同一张图")}
+	msg := coreapi.Message{Text: "看图", Images: []coreapi.Image{img}, Files: []string{"/w/a.txt"}}
+	var rec drafts.Draft
+	c.Do(func() {
+		m := &iosComposer{core: c}
+		m.putBackToDraft("k1", msg)
+		m.putBackToDraft("k1", msg)
+		rec, _ = c.drafts().Record("k1")
+	})
+	if len(rec.Images) != 1 || len(rec.Files) != 1 {
+		t.Fatalf("放回两次后的草稿：图 %+v，文件 %+v", rec.Images, rec.Files)
+	}
+}
+
+// 关掉的对话的模型来源标记不留在核心里：再开一个对话、算它的输入栏时，旧对话的那条已经删了。
+func TestModelTokensDropClosedConversations(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	var first string
+	x.c.Do(func() { first = x.c.hub.ForegroundID() })
+	composerOf(t, x.c)
+	has := func(id string) bool {
+		var ok bool
+		x.c.Do(func() { _, ok = x.c.modelTokens[id] })
+		return ok
+	}
+	if !has(first) {
+		t.Fatalf("算过输入栏却没有 %s 的模型来源标记", first)
+	}
+	call[map[string]any](t, x.c, "close", nil)
+	id := fullState(t, x.c).Devices[0].ID
+	call[OpenReply](t, x.c, "new", map[string]string{"backend": id})
+	var second string
+	until(t, x.c, x.changed, func() bool {
+		ch := x.c.hub.Conv(x.c.hub.ForegroundID())
+		if ch == nil || ch.Conv == nil {
+			return false
+		}
+		second = ch.ConvID
+		return true
+	})
+	composerOf(t, x.c)
+	if second == first || has(first) || !has(second) {
+		t.Fatalf("关掉 %s、开了 %s 以后的模型来源标记：%v", first, second, x.c.modelTokens)
+	}
+}
