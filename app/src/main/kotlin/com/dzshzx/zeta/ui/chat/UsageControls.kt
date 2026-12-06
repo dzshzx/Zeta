@@ -50,12 +50,13 @@ import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 思考强度按钮，对应 Eta 输入栏里的“思考 / 深度思考”。Claude Code 的思考由 effort 控制（自适应思考，强度越高想得越多），
  * 所以这里列的是它的档位。按钮上只有一个刻度表（[ZetaIcons.gauge]，格数就是档位数），亮几格是第几档；没指定时画 Claude Code
- * 实际生效的档位，用中性的灰，指定了用主题色。档位名在读屏说明、长按提示和点开的单选菜单里。
+ * 实际生效的档位，统一单色绘制。档位名在读屏说明、长按提示和点开的单选菜单里。
  */
 @Composable
 fun EffortChip(
@@ -100,7 +101,6 @@ fun EffortChip(
         description = Strings.composerEffortDescription(effortLabel(effort) ?: defaultText),
         entries = entries,
         enabled = enabled,
-        colors = barChipColors(if (effort == null) null else MiuixTheme.colorScheme.primary),
     ) {
         Icon(imageVector = EffortGauges[level], contentDescription = null)
     }
@@ -111,7 +111,7 @@ val EffortGauges: List<ImageVector> by lazy {
     (0..EffortLevels.size).map { ZetaIcons.gauge(it, EffortLevels.size) }
 }
 
-/** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。圆环和用量弹窗里的条共用。 */
+/** 上下文用了多少的颜色，三档固定：够用是成功色，快满是警告色，马上要压缩或发不出去了是出错色。供用量弹窗里的进度条使用。 */
 @Composable
 private fun levelColor(level: ContextLevel): Color =
     statusColor(
@@ -122,44 +122,37 @@ private fun levelColor(level: ContextLevel): Color =
         },
     )
 
-/**
- * 思考强度后面的用量按钮：上下文圆环，颜色按用了多少分三档（[levelColor]），快满时底色跟着变；百分比在读屏说明和用量弹窗里。点开是用量弹窗（订阅额度、上下文、累计）。
- * 上下文用量还不知道时是空环，照样点得开。
- */
+/** 思考强度后面的用量按钮：单色上下文圆环，百分比在读屏说明和用量弹窗里。点开是用量弹窗（订阅额度、上下文、累计）。 上下文用量还不知道时是空环，照样点得开。 */
 @Composable
 fun UsageButton(usage: ChatUsage, onClick: () -> Unit) {
-    val level = usage.level
-    val color = levelColor(level)
     val percent = usage.fraction?.let { (it * 100).toInt() }
-    val loud = level != ContextLevel.Normal && percent != null
     BarButton(
         description =
             percent?.let { Strings.composerContextUsagePercent(it) }
                 ?: usage.contextTokens?.let { Strings.composerContextUsageTokens(formatTokens(it)) }
                 ?: Strings.composerContextUsage(),
         onClick = onClick,
-        colors = barChipColors(if (loud) color else null),
     ) {
-        ContextRing(usage.fraction, color)
+        ContextRing(usage.fraction)
     }
 }
 
 /**
  * 上下文圆环：Miuix 的定量圆环，画在底栏图标位（[BarIconSize]）正中，外径按 [ZetaIcons.ROUND_OUTER] 折算，和思考强度的刻度表一样大、一样和按钮同心；
- * 线宽 [RING_STROKE]，比图标的线（1.7/24，约 1.1dp）略粗，颜色才看得清。[fraction] 不知道时只画轨道。 轨道用半透明的字色，不用 Miuix 默认的
- * secondaryContainer：圆环压在有底色的按钮上，实色轨道在灰底上发白、在深色下看不见， 半透明字色在哪种底色上都比底色深一档。
+ * 前景取底栏统一单色（[LocalContentColor]），轨道用半透明字色；[fraction] 不知道时只画轨道。
  */
 @Composable
-private fun ContextRing(fraction: Float?, color: Color) {
+private fun ContextRing(fraction: Float?) {
     val colors = MiuixTheme.colorScheme
+    val ink = LocalContentColor.current
     Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
         CircularProgressIndicator(
             progress = fraction ?: 0f,
             colors =
                 ProgressIndicatorDefaults.progressIndicatorColors(
-                    foregroundColor = if (fraction == null) Color.Transparent else color,
+                    foregroundColor = if (fraction == null) Color.Transparent else ink,
                     backgroundColor =
-                        colors.onBackground.copy(alpha = if (colors.isDark) 0.14f else 0.09f),
+                        colors.onBackground.copy(alpha = if (colors.isDark) 0.16f else 0.12f),
                 ),
             strokeWidth = RING_STROKE,
             size = BarIconSize * ZetaIcons.ROUND_OUTER / 24f,
@@ -377,4 +370,4 @@ private fun TurnRow(number: Int, turn: TurnUsage) {
 }
 
 /** 上下文圆环的线宽（见 [ContextRing]）。 */
-private val RING_STROKE = 1.4.dp
+private val RING_STROKE = 1.5.dp
