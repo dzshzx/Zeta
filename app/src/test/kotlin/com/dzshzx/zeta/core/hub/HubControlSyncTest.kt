@@ -135,6 +135,26 @@ class HubControlSyncTest {
     }
 
     @Test
+    fun closeReleasesReaderWaitingOnQueuedConfigWrite() {
+        holdControlQueue()
+        // 排队一笔配置写，它会被占住控制队列的排序写挡在后面
+        bridge.config.setPrefs(HubPrefsPatch(autoUpdateCheck = false))
+        val returned = AtomicBoolean(false)
+        val result = AtomicReference<Any?>(Unit)
+        val reader = thread {
+            result.set(bridge.config.readPrefs())
+            returned.set(true)
+        }
+        awaitBlocked(reader)
+        bridge.close()
+        reader.join(5_000L)
+
+        assertFalse("关闭后等待配置写的读取调用应立即返回而不是等满超时", reader.isAlive)
+        assertTrue(returned.get())
+        assertEquals(null, result.get())
+    }
+
+    @Test
     fun clientFailureReasonReachesCaller() {
         providerError.set(HubException("连不上主机：认证失败"))
 

@@ -297,7 +297,7 @@ func (h *Host) PrepareLogin(ctx context.Context) (string, error) {
 	if err != nil || st.Current == nil {
 		return "", err
 	}
-	taken := withNames(st.taken)
+	taken := st.taken
 	if st.Current.Name == "" {
 		name := FreeName(withNames(taken, builtin))
 		if err := h.change(ctx, add(name)); err != nil {
@@ -335,7 +335,10 @@ func (h *Host) change(ctx context.Context, op func(*claudeswitch.Switcher) error
 	}
 	var mine []procID
 	for _, p := range h.procs() {
-		if start, ok := procStart(p.PID); ok && p.Owner == h.Package {
+		if p.Owner != h.Package {
+			continue
+		}
+		if start, ok := procStart(p.PID); ok {
 			mine = append(mine, procID{p.PID, start})
 		}
 	}
@@ -347,11 +350,13 @@ func (h *Host) change(ctx context.Context, op func(*claudeswitch.Switcher) error
 		wait = 8 * time.Second
 	}
 	deadline := time.Now().Add(wait)
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
 	for worthWaiting(h.procs(), mine, h.Package) && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
-		case <-time.After(50 * time.Millisecond):
+		case <-ticker.C:
 		}
 	}
 	return h.err(op(h.switcher()))
@@ -527,7 +532,8 @@ func (h *Host) procs() []Proc {
 			continue
 		}
 		start, ok := procStart(pid)
-		if !ok || (plain(reg.ProcStart) != "" && plain(reg.ProcStart) != start) {
+		ps := plain(reg.ProcStart)
+		if !ok || (ps != "" && ps != start) {
 			continue
 		}
 		out = append(out, Proc{PID: pid, Owner: owner(pid), Status: reg.Status, Kind: reg.Kind})

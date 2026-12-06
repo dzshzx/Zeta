@@ -173,8 +173,10 @@ internal class HubBridgeRuntime(
      * 等待在调用时刻之前已进入控制队列的设置/设备/焦点控制写操作完成；控制队列为空或在控制线程自身调用时零锁直返。 供工作池上的 `fork` / `bg.open_and_send` /
      * `ensureCurrentOpened` 消费，单向无环。
      */
+    fun isControlThread(): Boolean = Thread.currentThread() === controlThread
+
     fun awaitControlSettled(timeoutMs: Long = 10_000L) {
-        if (closed.get() || controlPending.get() <= 0 || Thread.currentThread() === controlThread) {
+        if (closed.get() || controlPending.get() <= 0 || isControlThread()) {
             return
         }
         runCatching { controlExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }

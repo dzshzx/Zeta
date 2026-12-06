@@ -393,25 +393,27 @@ internal constructor(
             .getOrElse { DeviceCheckResult.Failed(it.message ?: Strings.coreNotConnected()) }
     }
 
+    private fun callDirPicker(
+        method: String,
+        params: JsonObject,
+    ): Result<RemoteDirPickerSnapshot> = runCatching {
+        val client =
+            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
+        HubDevicesDecoder.decodeDirPickerSnapshot(client.call(method, params).jsonObject)
+    }
+
     fun openDirPicker(
         id: String,
         mode: RemoteDirPickerMode,
         current: String = "",
-    ): Result<RemoteDirPickerSnapshot> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            client
-                .call(
-                    "dirpicker.open",
-                    HubWireJson.encodeObject(
-                        DirPickerOpenParamsWire.serializer(),
-                        DirPickerOpenParamsWire(id = id, mode = mode.key, current = current),
-                    ),
-                )
-                .jsonObject
-        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
-    }
+    ): Result<RemoteDirPickerSnapshot> =
+        callDirPicker(
+            "dirpicker.open",
+            HubWireJson.encodeObject(
+                DirPickerOpenParamsWire.serializer(),
+                DirPickerOpenParamsWire(id = id, mode = mode.key, current = current),
+            ),
+        )
 
     fun goDirPicker(
         pickerId: String,
@@ -419,70 +421,49 @@ internal constructor(
         path: String = "",
         name: String = "",
         input: String? = null,
-    ): Result<RemoteDirPickerSnapshot> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            client
-                .call(
-                    "dirpicker.go",
-                    HubWireJson.encodeObject(
-                        DirPickerGoParamsWire.serializer(),
-                        DirPickerGoParamsWire(
-                            pickerId = pickerId,
-                            action = action,
-                            path = path,
-                            name = name,
-                            input = input,
-                        ),
-                    ),
-                )
-                .jsonObject
-        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
-    }
+    ): Result<RemoteDirPickerSnapshot> =
+        callDirPicker(
+            "dirpicker.go",
+            HubWireJson.encodeObject(
+                DirPickerGoParamsWire.serializer(),
+                DirPickerGoParamsWire(
+                    pickerId = pickerId,
+                    action = action,
+                    path = path,
+                    name = name,
+                    input = input,
+                ),
+            ),
+        )
 
     fun setDirPicker(
         pickerId: String,
         input: String? = null,
         showHidden: Boolean? = null,
-    ): Result<RemoteDirPickerSnapshot> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            client
-                .call(
-                    "dirpicker.set",
-                    HubWireJson.encodeObject(
-                        DirPickerSetParamsWire.serializer(),
-                        DirPickerSetParamsWire(
-                            pickerId = pickerId,
-                            input = input,
-                            showHidden = showHidden,
-                        ),
-                    ),
-                )
-                .jsonObject
-        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
-    }
+    ): Result<RemoteDirPickerSnapshot> =
+        callDirPicker(
+            "dirpicker.set",
+            HubWireJson.encodeObject(
+                DirPickerSetParamsWire.serializer(),
+                DirPickerSetParamsWire(
+                    pickerId = pickerId,
+                    input = input,
+                    showHidden = showHidden,
+                ),
+            ),
+        )
 
     fun confirmDirPicker(
         pickerId: String,
         input: String? = null,
-    ): Result<RemoteDirPickerSnapshot> = runCatching {
-        val client =
-            runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())
-        val reply =
-            client
-                .call(
-                    "dirpicker.confirm",
-                    HubWireJson.encodeObject(
-                        DirPickerConfirmParamsWire.serializer(),
-                        DirPickerConfirmParamsWire(pickerId = pickerId, input = input),
-                    ),
-                )
-                .jsonObject
-        HubDevicesDecoder.decodeDirPickerSnapshot(reply)
-    }
+    ): Result<RemoteDirPickerSnapshot> =
+        callDirPicker(
+            "dirpicker.confirm",
+            HubWireJson.encodeObject(
+                DirPickerConfirmParamsWire.serializer(),
+                DirPickerConfirmParamsWire(pickerId = pickerId, input = input),
+            ),
+        )
 
     fun closeDirPicker(pickerId: String) =
         submitRpc(

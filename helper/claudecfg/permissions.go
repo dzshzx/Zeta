@@ -219,7 +219,7 @@ func (rs Rules) Tool(tool string) ToolState {
 	for _, r := range rs {
 		p := parseRule(r.Text)
 		switch {
-		case matchesWhole(r.Behavior, r.Text, names):
+		case wholeTool(r.Behavior, p) && slices.Contains(names, p.tool):
 			whole = append(whole, r.Behavior)
 		case !p.malformed && !wholeTool(r.Behavior, p) && slices.Contains(names, p.tool):
 			st.Specific = append(st.Specific, r)
@@ -560,6 +560,9 @@ func (s *Store) ReadPermissionsView(q PermissionsQuery) (PermissionsView, error)
 func (s *Store) editPermissionsChecked(expectedVersion string, edit func(*object) error) (*object, Rules, error) {
 	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {
+		if _, err := permissionsOf(o); err != nil {
+			return err
+		}
 		if expectedVersion != "" && permissionsVersion(o) != expectedVersion {
 			return locales.Err("cfgPermissionsConflict")
 		}
@@ -639,8 +642,22 @@ func (s *Store) SetGroupPermissionView(q PermissionsQuery, g PermissionGroup, en
 	})
 }
 
+func (s *Store) requireClaudePermissions() (*permissionSpec, error) {
+	p, err := s.requirePermissions()
+	if err != nil {
+		return nil, err
+	}
+	if p.fillExtras == nil {
+		return nil, s.unsupportedConfigErr()
+	}
+	return p, nil
+}
+
 // SetAutoModeView 在互斥锁与可选持久化版本校验下更新 autoMode 并返回最新视图。
 func (s *Store) SetAutoModeView(q PermissionsQuery, cfg *AutoModeConfig) (PermissionsView, error) {
+	if _, err := s.requireClaudePermissions(); err != nil {
+		return PermissionsView{}, err
+	}
 	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
 		return s.applyAutoMode(o, cfg)
 	})
@@ -648,6 +665,9 @@ func (s *Store) SetAutoModeView(q PermissionsQuery, cfg *AutoModeConfig) (Permis
 
 // SetAdditionalDirectoriesView 在互斥锁与可选持久化版本校验下更新 additionalDirectories 并返回最新视图。
 func (s *Store) SetAdditionalDirectoriesView(q PermissionsQuery, dirs []string) (PermissionsView, error) {
+	if _, err := s.requireClaudePermissions(); err != nil {
+		return PermissionsView{}, err
+	}
 	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
 		return applyAdditionalDirectories(o, dirs)
 	})
@@ -655,9 +675,12 @@ func (s *Store) SetAdditionalDirectoriesView(q PermissionsQuery, dirs []string) 
 
 // SetDisableBypassPermissionsModeView 在互斥锁与可选持久化版本校验下更新 disableBypassPermissionsMode 并返回最新视图。
 func (s *Store) SetDisableBypassPermissionsModeView(q PermissionsQuery, val string) (PermissionsView, error) {
-	val = strings.TrimSpace(val)
-	if val != "" && val != "disable" {
-		return PermissionsView{}, locales.Err("cfgUnknownBehavior", "behavior", val)
+	if _, err := s.requireClaudePermissions(); err != nil {
+		return PermissionsView{}, err
+	}
+	val, err := validateDisableBypassPermissionsMode(val)
+	if err != nil {
+		return PermissionsView{}, err
 	}
 	return s.mutatePermissionsView(q, func(_ *permissionSpec, o *object) error {
 		return applyDisableBypassPermissionsMode(o, val)
@@ -775,7 +798,7 @@ func setStringListKey(o *object, key string, items []string) {
 
 // AutoMode 读取 settings.json 顶层 autoMode 配置；未设置时返回 nil。
 func (s *Store) AutoMode() (*AutoModeConfig, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return nil, err
 	}
 	settings, err := s.readSettings()
@@ -791,13 +814,19 @@ func (s *Store) AutoMode() (*AutoModeConfig, error) {
 
 func (s *Store) applyAutoMode(o *object, cfg *AutoModeConfig) error {
 	if cfg == nil {
-		if existing := o.obj("autoMode"); existing != nil {
-			for _, k := range []string{"allow", "environment", "hard_deny", "soft_deny"} {
-				existing.del(k)
-			}
-			if existing.len() == 0 {
-				o.del("autoMode")
-			}
+		v, ok := o.get("autoMode")
+		if !ok {
+			return nil
+		}
+		existing, isObj := v.(*object)
+		if !isObj {
+			return invalidSettingsErr(s.settingsDisplayPath())
+		}
+		for _, k := range []string{"allow", "environment", "hard_deny", "soft_deny"} {
+			existing.del(k)
+		}
+		if existing.len() == 0 {
+			o.del("autoMode")
 		}
 		return nil
 	}
@@ -817,7 +846,7 @@ func (s *Store) applyAutoMode(o *object, cfg *AutoModeConfig) error {
 
 // SetAutoMode 写入或清空 settings.json 顶层 autoMode（保留 autoMode 中未知键和 settings 中其他键）。
 func (s *Store) SetAutoMode(cfg *AutoModeConfig) (*AutoModeConfig, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return nil, err
 	}
 	defer s.lockPermissions()()
@@ -847,7 +876,7 @@ func additionalDirectoriesOf(s *object) ([]string, error) {
 
 // AdditionalDirectories 读取 permissions.additionalDirectories。
 func (s *Store) AdditionalDirectories() ([]string, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return nil, err
 	}
 	settings, err := s.readSettings()
@@ -858,15 +887,14 @@ func (s *Store) AdditionalDirectories() ([]string, error) {
 	return dirs, s.wrapPermissionsErr(err)
 }
 
-func applyAdditionalDirectories(o *object, dirs []string) error {
-	cleaned := cleanStringList(dirs)
+func setPermissionsKey(o *object, key string, val any) error {
 	p, err := permissionsOf(o)
 	if err != nil {
 		return err
 	}
-	if len(cleaned) == 0 {
+	if val == nil {
 		if p != nil {
-			p.del("additionalDirectories")
+			p.del(key)
 		}
 		return nil
 	}
@@ -874,13 +902,21 @@ func applyAdditionalDirectories(o *object, dirs []string) error {
 		p = newObject()
 		o.set("permissions", p)
 	}
-	p.set("additionalDirectories", toAnySlice(cleaned))
+	p.set(key, val)
 	return nil
+}
+
+func applyAdditionalDirectories(o *object, dirs []string) error {
+	cleaned := cleanStringList(dirs)
+	if len(cleaned) == 0 {
+		return setPermissionsKey(o, "additionalDirectories", nil)
+	}
+	return setPermissionsKey(o, "additionalDirectories", toAnySlice(cleaned))
 }
 
 // SetAdditionalDirectories 设置 permissions.additionalDirectories；为空时移除该键。
 func (s *Store) SetAdditionalDirectories(dirs []string) ([]string, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return nil, err
 	}
 	defer s.lockPermissions()()
@@ -904,7 +940,7 @@ func disableBypassPermissionsModeOf(s *object) (string, error) {
 
 // DisableBypassPermissionsMode 读取 permissions.disableBypassPermissionsMode（通常为 "disable" 或空）。
 func (s *Store) DisableBypassPermissionsMode() (string, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return "", err
 	}
 	settings, err := s.readSettings()
@@ -915,33 +951,29 @@ func (s *Store) DisableBypassPermissionsMode() (string, error) {
 	return v, s.wrapPermissionsErr(err)
 }
 
+func validateDisableBypassPermissionsMode(val string) (string, error) {
+	val = strings.TrimSpace(val)
+	if val != "" && val != "disable" {
+		return "", locales.Err("cfgUnknownBehavior", "behavior", val)
+	}
+	return val, nil
+}
+
 func applyDisableBypassPermissionsMode(o *object, val string) error {
-	p, err := permissionsOf(o)
-	if err != nil {
-		return err
-	}
 	if val == "" {
-		if p != nil {
-			p.del("disableBypassPermissionsMode")
-		}
-		return nil
+		return setPermissionsKey(o, "disableBypassPermissionsMode", nil)
 	}
-	if p == nil {
-		p = newObject()
-		o.set("permissions", p)
-	}
-	p.set("disableBypassPermissionsMode", val)
-	return nil
+	return setPermissionsKey(o, "disableBypassPermissionsMode", val)
 }
 
 // SetDisableBypassPermissionsMode 设置 permissions.disableBypassPermissionsMode（仅允许 "" 或 "disable"）。
 func (s *Store) SetDisableBypassPermissionsMode(val string) (string, error) {
-	if _, err := s.requirePermissions(); err != nil {
+	if _, err := s.requireClaudePermissions(); err != nil {
 		return "", err
 	}
-	val = strings.TrimSpace(val)
-	if val != "" && val != "disable" {
-		return "", locales.Err("cfgUnknownBehavior", "behavior", val)
+	val, err := validateDisableBypassPermissionsMode(val)
+	if err != nil {
+		return "", err
 	}
 	defer s.lockPermissions()()
 	settings, err := s.updateSettings(func(o *object) error {

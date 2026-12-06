@@ -9,7 +9,9 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.wire.ClaudeLocalSetParamsWire
 import com.dzshzx.zeta.core.hub.wire.HubWireJson
+import java.util.Collections
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -231,11 +233,31 @@ internal constructor(
     private val writesSettled =
         AtomicReference<CompletableFuture<*>>(CompletableFuture.completedFuture(Unit))
 
+    private val pendingWrites =
+        Collections.newSetFromMap(ConcurrentHashMap<CompletableFuture<Unit>, Boolean>())
+
+    internal fun onClosed() {
+        writesSettled.set(CompletableFuture.completedFuture(Unit))
+        for (pending in pendingWrites) {
+            pending.complete(Unit)
+        }
+        pendingWrites.clear()
+    }
+
     private fun beginWrite(): CompletableFuture<Unit> {
         val mine = CompletableFuture<Unit>()
+        if (runtime.closed.get()) {
+            mine.complete(Unit)
+            return mine
+        }
+        pendingWrites.add(mine)
+        mine.whenComplete { _, _ -> pendingWrites.remove(mine) }
         // 前面的写都已落地时直接换成这一笔，免得已完成的标记链越接越长
         writesSettled.updateAndGet { prev ->
             if (prev.isDone) mine else CompletableFuture.allOf(prev, mine)
+        }
+        if (runtime.closed.get()) {
+            mine.complete(Unit)
         }
         return mine
     }
@@ -253,14 +275,17 @@ internal constructor(
     /** 在调用方线程上读：先等已提交的配置写落地（读到的是写之后的值），再取客户端读取。 */
     private fun <T> readAfterWrites(fallback: T, block: (HubTransport) -> T): T {
         if (runtime.closed.get()) return fallback
-        val settled = runCatching {
-            writesSettled.get().get(READ_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        }
-        if (settled.isFailure) {
-            if (settled.exceptionOrNull() is InterruptedException) {
-                Thread.currentThread().interrupt()
+        if (!runtime.isControlThread()) {
+            val settled = runCatching {
+                writesSettled.get().get(READ_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             }
-            return fallback
+            if (settled.isFailure) {
+                if (settled.exceptionOrNull() is InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+                return fallback
+            }
+            if (runtime.closed.get()) return fallback
         }
         val client = runtime.obtainClient() ?: return fallback
         return block(client)

@@ -240,7 +240,15 @@ internal constructor(
                     source === conversations?.current && pendingOpenIds[child] == ticket.token
                 }
             if (!ready) return OpenOutcome.Stale
-            val params = buildJsonObject { put("last", last) }.onConv(chatTarget(client, source))
+            val sourceConvId =
+                if (isForeground(source)) {
+                    ensureCurrentOpened(client, source)
+                    optionalConvId(source)
+                } else {
+                    return OpenOutcome.Stale
+                }
+            if (!isForeground(source)) return OpenOutcome.Stale
+            val params = buildJsonObject { put("last", last) }.onConv(sourceConvId)
             var outcome = OpenOutcome.Unbound
             client.call("fork", params) { result ->
                 outcome =
@@ -282,19 +290,20 @@ internal constructor(
         }
     }
 
+    private fun bgLeaveParams(convId: String, force: Boolean): JsonObject =
+        if (force) {
+            buildJsonObject {
+                put("conv_id", convId)
+                put("force", true)
+            }
+        } else {
+            HubConvParams.refParams(convId)
+        }
+
     private fun closeUnboundCurrent(end: Boolean) {
         val current = conversations?.current ?: return
         val convId = unregisterConv(current)?.takeIf { it.isNotEmpty() } ?: return
-        val params =
-            if (end) {
-                buildJsonObject {
-                    put("conv_id", convId)
-                    put("force", true)
-                }
-            } else {
-                HubConvParams.refParams(convId)
-            }
-        submitControl { client -> client.call("bg.leave", params) }
+        submitControl { client -> client.call("bg.leave", bgLeaveParams(convId, end)) }
     }
 
     fun send(
@@ -377,13 +386,25 @@ internal constructor(
         )
     }
 
-    private fun ensureBackgroundConvId(client: HubTransport, conversation: Conversation): String? {
-        convIdOf(conversation)
-            ?.takeIf { it.isNotEmpty() }
-            ?.let {
-                return it
-            }
-        val spec = bgSpecFor(conversation) ?: return null
+    private fun ensureBackgroundConvId(
+        client: HubTransport,
+        conversation: Conversation,
+        allowBlank: Boolean = false,
+    ): String? {
+        optionalConvId(conversation)?.let {
+            return it
+        }
+        val spec =
+            bgSpecFor(conversation)
+                ?: if (allowBlank) {
+                    HubBackgroundSendSpec(
+                        backend = conversation.backend,
+                        cwd = conversation.cwd,
+                        harness = conversation.harness,
+                    )
+                } else {
+                    return null
+                }
         runtime.awaitControlSettled()
         return openBackgroundFor(client, conversation, spec)?.convId
     }
@@ -423,16 +444,7 @@ internal constructor(
             if (isForeground(conversation)) return@submitConvWrite
             val convId =
                 unregisterConv(conversation)?.takeIf { it.isNotEmpty() } ?: return@submitConvWrite
-            val params =
-                if (force) {
-                    buildJsonObject {
-                        put("conv_id", convId)
-                        put("force", true)
-                    }
-                } else {
-                    HubConvParams.refParams(convId)
-                }
-            client.call("bg.leave", params)
+            client.call("bg.leave", bgLeaveParams(convId, force))
         }
     }
 
@@ -1220,7 +1232,6 @@ internal constructor(
 
     private fun ensureConversationForEvent(event: HubEvent): Conversation? {
         resolveConversationForEvent(event)?.let {
-            if (event.convId.isNotEmpty()) registerConvId(event.convId, it)
             return it
         }
         if (event.backend.isEmpty()) return null
@@ -1355,17 +1366,8 @@ internal constructor(
     ): OpenOutcome {
         val ready =
             synchronized(mapLock) {
-                if (
-                    conversation !== conversations?.current ||
-                        pendingOpenIds[conversation] != ticket.token
-                ) {
-                    if (pendingOpenIds[conversation] == ticket.token) {
-                        pendingOpenIds.remove(conversation)
-                    }
-                    false
-                } else {
-                    true
-                }
+                conversation === conversations?.current &&
+                    pendingOpenIds[conversation] == ticket.token
             }
         if (!ready) {
             finishOpenTicket(conversation, ticket)
@@ -1449,22 +1451,9 @@ internal constructor(
         check(awaitPendingOpen(conversation)) { Strings.coreConvCantOpen() }
         if (isForeground(conversation)) {
             ensureCurrentOpened(client, conversation)
-            return convIdOf(conversation)?.takeIf { it.isNotEmpty() }
+            return optionalConvId(conversation)
         }
-        convIdOf(conversation)
-            ?.takeIf { it.isNotEmpty() }
-            ?.let {
-                return it
-            }
-        val spec =
-            bgSpecFor(conversation)
-                ?: HubBackgroundSendSpec(
-                    backend = conversation.backend,
-                    cwd = conversation.cwd,
-                    harness = conversation.harness,
-                )
-        runtime.awaitControlSettled()
-        return openBackgroundFor(client, conversation, spec)?.convId
+        return ensureBackgroundConvId(client, conversation, allowBlank = true)
             ?: error(Strings.coreConvCantOpen())
     }
 
@@ -1493,35 +1482,28 @@ internal constructor(
             issueOpenTicket(conversation, requireForeground = false, replace = false)
                 ?: error(Strings.coreConvCantOpen())
         val sid = conversation.sessionId
-        if (!sid.isNullOrEmpty()) {
-            openChat(
-                client,
-                conversation,
-                "open",
-                HubConvParams.openParams(
-                    backend = conversation.backend,
-                    sessionId = sid,
-                    file = null,
-                    cwd = conversation.cwd,
-                    title = conversation.title,
-                    harness = conversation.harness,
-                ),
-                ticket,
-            )
-        } else {
-            openChat(
-                client,
-                conversation,
-                "new",
-                HubConvParams.newParams(
-                    backend = conversation.backend,
-                    cwd = conversation.cwd,
-                    harness = conversation.harness,
-                    key = conversation.view.state.key,
-                ),
-                ticket,
-            )
-        }
+        val (method, params) =
+            if (!sid.isNullOrEmpty()) {
+                "open" to
+                    HubConvParams.openParams(
+                        backend = conversation.backend,
+                        sessionId = sid,
+                        file = null,
+                        cwd = conversation.cwd,
+                        title = conversation.title,
+                        harness = conversation.harness,
+                    )
+            } else {
+                "new" to
+                    HubConvParams.newParams(
+                        backend = conversation.backend,
+                        cwd = conversation.cwd,
+                        harness = conversation.harness,
+                        key = conversation.view.state.key,
+                    )
+            }
+        val outcome = openChat(client, conversation, method, params, ticket)
+        check(outcome != OpenOutcome.Stale) { Strings.coreConvCantOpen() }
     }
 
     private fun isForeground(conversation: Conversation): Boolean =

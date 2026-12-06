@@ -39,7 +39,7 @@ func ReadModelCatalog(ctx context.Context, home string) (ModelCatalog, error) {
 	var auth modelAuth
 	out.Relay = name
 	out.Model, baseURL, auth = catalogTarget(home, name)
-	if auth == (modelAuth{}) || validBaseURL(baseURL) != nil {
+	if auth == (modelAuth{}) || ValidBaseURL(baseURL) != nil {
 		return out, nil
 	}
 	models, _ := fetchAuthenticatedModels(ctx, baseURL, auth)
@@ -120,7 +120,7 @@ var modelsClient = &http.Client{
 // RelayModels 拉中转的模型列表。
 func (h *Host) RelayModels(ctx context.Context, q ModelsQuery) ([]RelayModel, error) {
 	q.BaseURL, q.Key = strings.TrimSpace(q.BaseURL), strings.TrimSpace(q.Key)
-	if err := validBaseURL(q.BaseURL); err != nil {
+	if err := ValidBaseURL(q.BaseURL); err != nil {
 		return nil, err
 	}
 	if q.Key == "" {

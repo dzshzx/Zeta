@@ -436,3 +436,71 @@ func TestScanAgyProcsFiltersAndBlocks(t *testing.T) {
 		t.Fatalf("List procs=%+v blocker=%q err=%v", st.Procs, st.Blocker, err)
 	}
 }
+
+func TestActiveRelayModelSyncAndRestore(t *testing.T) {
+	home, h := loggedInAgy(t)
+	ctx := context.Background()
+	// 初始 OAuth 模型写入 settings.json，权限 0600 验证不会降权
+	settingsPath := agySettingsPath(home)
+	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settingsPath, []byte(`{"model":"oauth-orig-model"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 新建未设模型的中转并切过去，此时不应覆盖原模型
+	saveRelays(t, h, accounts.RelayInput{Name: "r1"})
+	if err := h.Switch(ctx, "r1"); err != nil {
+		t.Fatal(err)
+	}
+	readModel := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(settingsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		v, _ := m["model"].(string)
+		return v
+	}
+	if got := readModel(); got != "oauth-orig-model" {
+		t.Fatalf("切到无模型中转后 model = %q, want oauth-orig-model", got)
+	}
+
+	// 在用期间设置默认模型，应写入中转模型并记录原模型，且保留 0600 权限
+	if active, err := h.Store.SetRelayDefaultModel(ctx, home, "gemini-2.5-pro"); err != nil || !active {
+		t.Fatalf("SetRelayDefaultModel: active=%v err=%v", active, err)
+	}
+	if got := readModel(); got != "gemini-2.5-pro" {
+		t.Fatalf("设置中转模型后 model = %q, want gemini-2.5-pro", got)
+	}
+	if info, err := os.Stat(settingsPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("settings.json 权限应保持 0600，得到 %v (err=%v)", info.Mode().Perm(), err)
+	}
+
+	// 清空默认模型应立即恢复原 OAuth 模型
+	if active, err := h.Store.SetRelayDefaultModel(ctx, home, ""); err != nil || !active {
+		t.Fatalf("清空 SetRelayDefaultModel: active=%v err=%v", active, err)
+	}
+	if got := readModel(); got != "oauth-orig-model" {
+		t.Fatalf("清空中转模型后 model = %q, want oauth-orig-model", got)
+	}
+
+	// 再次通过 SaveRelay 设置默认模型，随后切回账号也应恢复原 OAuth 模型
+	if err := h.SaveRelay(ctx, accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := readModel(); got != "gemini-2.5-flash" {
+		t.Fatalf("SaveRelay 写入模型后 model = %q, want gemini-2.5-flash", got)
+	}
+	if err := h.Switch(ctx, "agy"); err != nil {
+		t.Fatal(err)
+	}
+	if got := readModel(); got != "oauth-orig-model" {
+		t.Fatalf("切回账号后 model = %q, want oauth-orig-model", got)
+	}
+}
