@@ -118,19 +118,23 @@ abstract class ShotTest(motionScale: Float = 0f) {
 
     /**
      * 浅色、深色各出一张：`<name>-light.png`、`<name>-dark.png`。两种配色各从头组合一遍（和冷启动时一样）， [prepare]
-     * 在每种配色下都做一遍（点开对话框、展开折叠的步骤）；[target] 只截这个节点，默认整屏（含对话框）。 时钟只在 [settle] 里往前走，同样的代码每次画出同样的图。
+     * 在每种配色下都做一遍（点开对话框、展开折叠的步骤）；[target] 只截这个节点，默认整屏（含对话框）。默认开启 [windowBackdrop]（真实液态玻璃与毛玻璃渲染）；时钟只在
+     * [settle] 里往前走，同样的代码每次画出同样的图。
      */
     fun shoot(
         name: String,
         target: SemanticsMatcher? = null,
         settleMs: Long = 500,
+        windowBackdrop: Boolean = true,
         prepare: AndroidComposeTestRule<*, *>.() -> Unit = {},
         content: @Composable () -> Unit,
     ) {
         var dark by mutableStateOf(false)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            key(dark) { ZetaTheme(darkTheme = dark, windowBackdrop = false, content = content) }
+            key(dark) {
+                ZetaTheme(darkTheme = dark, windowBackdrop = windowBackdrop, content = content)
+            }
         }
         for (mode in listOf(false, true)) {
             dark = mode
