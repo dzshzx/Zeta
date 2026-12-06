@@ -3,13 +3,13 @@
 //
 // 用法 zeta-helper <命令> [参数]，输出一行一个 JSON：
 //
-//	session-start        Claude Code 的 SessionStart hook：终端里接着一个会话时让 Zeta 那边放手（见 handoff.go）
-//	desk <id> <工作目录>   电脑那边 tmux 窗口里跑的提示与接续循环（见 desk.go）
+//	session-start        终端 CLI 的 SessionStart hook：终端里接着一个会话时让 Zeta 那边放手
+//	desk <id> <工作目录>   电脑那边 tmux 窗口里跑的提示与接续循环
 //	file-image <路径>     读取 Linux 环境里的一个图片文件
 //	ls <目录>             文件浏览：列出一个目录（第一行概要，之后一行一项）
 //	read <文件> <字节数>   文件浏览：读一个文本文件的开头，最多这么多字节
 //	mounts <名字…>        共享文件夹：/mnt/shared 下各项有没有挂上、当前用户能不能读写
-//	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root，见 phonemcp.go
+//	phone-mcp <包名> [<标识>] 把标准输入输出接到这个包的 Zeta 手机工具（MCP），要 root
 //	host-run [参数] -- [CLI 参数] 独立托管守护进程，负责管理单个 CLI 或进程内桥接的生命周期与 host.sock，见 helper/host
 //	mcp-sock <套接字>     agy / codex 的 MCP 服务器：把标准输入输出转到桥接进程听的这个套接字
 //	serve                常驻连接：一行一个 JSON 的请求和推送，除 ping 外都转给核心，见 serve.go
@@ -28,11 +28,9 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"math"
 	"os"
 	"os/signal"
 	"regexp"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -43,6 +41,11 @@ import (
 	"github.com/dzshzx/Zeta/helper/codexbridge"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/files"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/phonemcp"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -51,16 +54,14 @@ const usageText = "usage: session-start | desk <id> <cwd> | file-image <path>" +
 	" | phone-mcp <package> [<client key>] | host-run [flags] -- [args] | mcp-sock <sock> | serve | core | core-takeover"
 
 var (
-	sessionIDPattern = regexp.MustCompile(`^[0-9a-fA-F-]{8,64}$`)
 	mountNamePattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,48}$`)
 	errUsage         = errors.New(usageText)
 )
 
 func main() {
 	agybridge.ClientVersion = buildInfo().Version
-	// phone-mcp、host-run、mcp-sock 一直转发或常驻，输出不走 run 的缓冲
 	if len(os.Args) > 1 && os.Args[1] == "phone-mcp" {
-		os.Exit(runPhoneMCP(realPhoneBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+		os.Exit(phonemcp.Run(phonemcp.RealBridge, os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
 	if len(os.Args) > 1 && os.Args[1] == "host-run" {
 		os.Exit(runHostDaemon(os.Args[2:]))
@@ -71,13 +72,12 @@ func main() {
 		}
 		os.Exit(bridgekit.RunMCPSock(os.Args[2], os.Stdin, os.Stdout))
 	}
-	// serve 一直跑到客户端走了，输出边推边写
 	if len(os.Args) == 2 && os.Args[1] == "serve" {
-		_ = cmdServe(newEnv(), serveIdle, os.Stdin, os.Stdout)
+		_ = cmdServe(harness.NewEnv(), serveIdle, os.Stdin, os.Stdout)
 		os.Exit(0)
 	}
 	if len(os.Args) == 2 && os.Args[1] == "core" {
-		e := newEnv()
+		e := harness.NewEnv()
 		os.Exit(runCore(e, coreHandler, coreIdle))
 	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -120,14 +120,11 @@ func runHostDaemon(args []string) int {
 	return host.RunDaemon(cfg)
 }
 
-// coreIdle：核心没有连接、处理器也闲着这么久就退出。
 const coreIdle = 60 * time.Second
 
-// runCore 跑核心进程，直到闲满 idle 或收到 SIGTERM，返回退出码。标准错误是拉起它的 serve 给的日志文件。
-// newHandler 在拿到锁、开始听以后才调：已有核心在跑时这个进程什么也不碰就退出。
-func runCore(e *env, newHandler func(*env) core.Handler, idle time.Duration) int {
+func runCore(e *harness.Env, newHandler func(*harness.Env) core.Handler, idle time.Duration) int {
 	log.SetPrefix(fmt.Sprintf("core[%d] ", os.Getpid()))
-	p, err := core.Locate(e.home, e.name)
+	p, err := core.Locate(e.Home, e.Name)
 	if err != nil {
 		log.Print(err)
 		return 1
@@ -152,12 +149,11 @@ func runCore(e *env, newHandler func(*env) core.Handler, idle time.Duration) int
 	return 0
 }
 
-// run 跑一个命令，返回退出码。输出先进缓冲，退出前写出。
 func run(args []string, stdout, stderr io.Writer) int {
-	e := newEnv()
-	o := newEmitter(stdout)
+	e := harness.NewEnv()
+	o := fsutil.NewEmitter(stdout)
 	err := runCommand(e, o, args)
-	o.flush()
+	o.Flush()
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 1
@@ -165,12 +161,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// noArgCommands 是不带参数的子命令，先于 dispatch 查（hosts_hosttest.go 在测试构建里往这里加）。
-var noArgCommands = map[string]func(*env, *emitter) error{
+var noArgCommands = map[string]func(*harness.Env, *fsutil.Emitter) error{
 	"core-takeover": cmdCoreTakeover,
 }
 
-func runCommand(e *env, o *emitter, args []string) error {
+func runCommand(e *harness.Env, o *fsutil.Emitter, args []string) error {
 	if len(args) == 1 {
 		if cmd, ok := noArgCommands[args[0]]; ok {
 			return cmd(e, o)
@@ -179,7 +174,7 @@ func runCommand(e *env, o *emitter, args []string) error {
 	return dispatch(e, o, args)
 }
 
-func dispatch(e *env, o *emitter, args []string) error {
+func dispatch(e *harness.Env, o *fsutil.Emitter, args []string) error {
 	if len(args) == 0 {
 		return errUsage
 	}
@@ -187,24 +182,24 @@ func dispatch(e *env, o *emitter, args []string) error {
 	switch args[0] {
 	case "session-start":
 		if len(rest) == 0 {
-			return cmdSessionStart(e, o, os.Stdin)
+			return sessions.CmdSessionStart(e, o, os.Stdin)
 		}
 	case "desk":
-		if len(rest) == 2 && isSessionID(rest[0]) {
-			return cmdDesk(e, os.Stdout, rest[0], rest[1])
+		if len(rest) == 2 && fsutil.IsSessionID(rest[0]) {
+			return sessions.CmdDesk(e, os.Stdout, rest[0], rest[1])
 		}
 	case "file-image":
 		if len(rest) == 1 {
-			return cmdFileImage(e, o, rest[0])
+			return files.CmdFileImage(e.ExpandUser, o, rest[0])
 		}
 	case "ls":
 		if len(rest) == 1 && len(rest[0]) > 0 && rest[0][0] == '/' {
-			cmdLs(o, rest[0])
+			files.CmdLs(o, rest[0])
 			return nil
 		}
 	case "read":
-		if len(rest) == 2 && len(rest[0]) > 0 && rest[0][0] == '/' && isDigits(rest[1]) {
-			cmdRead(o, rest[0], parseCount(rest[1]))
+		if len(rest) == 2 && len(rest[0]) > 0 && rest[0][0] == '/' && fsutil.IsDigits(rest[1]) {
+			files.CmdRead(o, rest[0], fsutil.ParseCount(rest[1]))
 			return nil
 		}
 	case "mounts":
@@ -214,41 +209,8 @@ func dispatch(e *env, o *emitter, args []string) error {
 				names = append(names, n)
 			}
 		}
-		cmdMounts(o, names)
+		files.CmdMounts(o, names)
 		return nil
 	}
 	return errUsage
-}
-
-func isSessionID(s string) bool { return sessionIDPattern.MatchString(s) }
-
-func allOf(items []string, ok func(string) bool) bool {
-	for _, s := range items {
-		if !ok(s) {
-			return false
-		}
-	}
-	return true
-}
-
-// isDigits：非空、全是 ASCII 数字。
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-// parseCount 把一串数字转成整数；大到装不下时取 int64 的上限（这样的位置、字节数都只会被当成“超出范围”）。
-func parseCount(s string) int64 {
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return math.MaxInt64
-	}
-	return n
 }

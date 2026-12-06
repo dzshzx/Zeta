@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // 每条消息按发的人的权限模式跑，走一遍真链路（serve、核心、host-run、假 Claude）：同一个对话里依次是后台运行
@@ -14,20 +16,20 @@ import (
 // 假 Claude 每轮开头 init 报的权限模式依次就是这四样，控制请求没有出错，settings.json 的默认没被改。
 func TestEachMessageRunsInItsSendersModeThroughCore(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"后台跑第一次"}]}
 {"steps":[{"text":"你自己发的"}]}
 {"steps":[{"text":"后台跑第二次"}]}
 {"steps":[{"text":"又是你自己发的"}]}`)
 	// Claude Code 的默认：和这里用到的另外两样都不同，分得出是不是照它跑的
-	settings := filepath.Join(e.claude, "settings.json")
+	settings := filepath.Join(e.Claude, "settings.json")
 	const defaults = `{"permissions":{"defaultMode":"plan"}}`
 	writeFile(t, settings, defaults)
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	turn := func(id, request string) {
 		t.Helper()
@@ -48,14 +50,14 @@ func TestEachMessageRunsInItsSendersModeThroughCore(t *testing.T) {
 	}
 
 	key, _ := view.state["host_key"].(string)
-	modes, errors := initModes(t, filepath.Join(e.hosts, key, "out.jsonl"))
+	modes, errors := initModes(t, filepath.Join(e.Hosts, key, "out.jsonl"))
 	if want := []string{"bypassPermissions", "plan", "bypassPermissions", "acceptEdits"}; !slices.Equal(modes, want) {
 		t.Fatalf("每轮开头的权限模式 %v，该是 %v", modes, want)
 	}
 	if len(errors) != 0 {
 		t.Fatalf("控制请求出错：%v", errors)
 	}
-	if got := readText(settings); got != defaults {
+	if got := fsutil.ReadText(settings); got != defaults {
 		t.Fatalf("settings.json 被改成了 %s", got)
 	}
 }

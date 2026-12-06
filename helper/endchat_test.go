@@ -16,14 +16,14 @@ import (
 // 这里用交班造出这个样子：旧核心里答完一轮，新核心接班（闲着的不接回），在新核心里打开同一个会话再结束。
 func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`)
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	view := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	a.send(`{"id":2,"method":"conv.send","conv":"a","text":"第一轮"}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
@@ -38,7 +38,7 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	useBuild(t, "9")
 	b := startServe(t, e, testIdle)
 	reopened := &convView{}
-	b.send(`{"id":1,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.home) + `}`)
+	b.send(`{"id":1,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
 	if reopened.state["process"] != false || !hostedFor(e, session) {
 		t.Fatalf("前提不对：核心里的对话应当没接着进程（process %v），托管进程应当还在（%v）", reopened.state["process"], hostedFor(e, session))
@@ -55,5 +55,5 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 
 // hostedFor：本包有活着的托管进程在跑会话 session（hostedProcesses 列出的）。
 func hostedFor(e *env, session string) bool {
-	return slices.ContainsFunc(hostedProcesses(e), func(h conv.Hosted) bool { return h.Session == session })
+	return slices.ContainsFunc(e.HostedProcesses(), func(h conv.Hosted) bool { return h.Session == session })
 }

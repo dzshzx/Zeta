@@ -12,10 +12,43 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 测试用的小工具：在临时家目录里写文件、跑命令、解析输出。
+// 测试用的小工具与常用类型别名：在临时家目录里写文件、跑命令、解析输出。
+
+type (
+	obj = fsutil.Obj
+	env = harness.Env
+)
+
+var (
+	asObj    = fsutil.AsObj
+	asString = fsutil.AsString
+	asList   = fsutil.AsList
+	newEnvAt = harness.NewEnvAt
+	lexists  = fsutil.Lexists
+)
+
+func newStorageCtx(e *env, keep []string) *storage.Ctx {
+	return storage.NewCtx(e.StorageHostPaths(), keep)
+}
+
+func scanStorage(e *env, keep []string) storage.Report {
+	return storage.Scan(e.StorageHostPaths(), harness.StorageProviders(), keep)
+}
+
+func storageSessions(e *env, project string, keep []string) (storage.ProjectUsage, error) {
+	return storage.Sessions(e.StorageHostPaths(), harness.StorageProviders(), project, keep)
+}
+
+func cleanStorage(e *env, key string, keep []string) storage.Cleaned {
+	return storage.Clean(e.StorageHostPaths(), harness.StorageProviders(), key, keep)
+}
 
 func writeFile(t *testing.T, path, content string) {
 	t.Helper()
@@ -43,8 +76,8 @@ func age(t *testing.T, path string, ago time.Duration) {
 
 func testEnv(t *testing.T) *env {
 	t.Helper()
-	e := newEnvAt(t.TempDir(), "zeta")
-	e.tmpDir = t.TempDir()
+	e := harness.NewEnvAt(t.TempDir(), "zeta")
+	e.TmpDir = t.TempDir()
 	return e
 }
 
@@ -52,9 +85,9 @@ func testEnv(t *testing.T) *env {
 func call(t *testing.T, e *env, args ...string) ([]obj, error) {
 	t.Helper()
 	var buf bytes.Buffer
-	o := newEmitter(&buf)
+	o := fsutil.NewEmitter(&buf)
 	err := runCommand(e, o, args)
-	o.flush()
+	o.Flush()
 	return outputLines(t, buf.Bytes()), err
 }
 
@@ -67,20 +100,20 @@ func mustCall(t *testing.T, e *env, args ...string) []obj {
 	return out
 }
 
-// mustHistory 读一段历史（readHistory），失败时中止测试。
+// mustHistory 读一段历史（sessions.ReadHistory），失败时中止测试。
 func mustHistory(t *testing.T, e *env, req conv.HistoryRequest) conv.HistoryResult {
 	t.Helper()
-	res, err := readHistory(e, req)
+	res, err := sessions.ReadHistory(e, req)
 	if err != nil {
 		t.Fatalf("history %+v: %v", req, err)
 	}
 	return res
 }
 
-// mustSubagent 读一段子代理记录（readSubagent），失败时中止测试。
+// mustSubagent 读一段子代理记录（sessions.ReadSubagent），失败时中止测试。
 func mustSubagent(t *testing.T, e *env, req conv.SubagentRequest) conv.SubagentResult {
 	t.Helper()
-	res, err := readSubagent(e, req, subagentChunk)
+	res, err := sessions.ReadSubagent(e, req, sessions.SubagentChunk)
 	if err != nil {
 		t.Fatalf("subagent %+v: %v", req, err)
 	}
@@ -146,7 +179,7 @@ func num(t *testing.T, v any) int64 {
 }
 
 // stub 起一个命令行里带 claude 的脚本 body（第一个参数是 dir），另加环境变量 env，返回 pid 和它退出后关闭的通道。
-// 测试本身跑在 Zeta 托管的 Claude Code 里时会继承它的记号（hostMark），这里去掉，只留 env 里给的。
+// 测试本身跑在 Zeta 托管的 Claude Code 里时会继承它的记号（harness.HostMark），这里去掉，只留 env 里给的。
 func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "claude")
@@ -157,7 +190,7 @@ func stub(t *testing.T, body, dir string, env ...string) (int, <-chan struct{}) 
 	cmd := exec.Command(script, dir)
 	// 跑测试的环境自己的 ZETA_HOST、SSH_CONNECTION 不传给假进程：要的由 env 给
 	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, hostMark+"=") && !strings.HasPrefix(kv, "SSH_CONNECTION=") {
+		if !strings.HasPrefix(kv, harness.HostMark+"=") && !strings.HasPrefix(kv, "SSH_CONNECTION=") {
 			cmd.Env = append(cmd.Env, kv)
 		}
 	}
@@ -227,10 +260,17 @@ func stillUp(done <-chan struct{}) bool {
 	}
 }
 
-// searched 跑一次 searchSessions（核心的 sessions.search 用的那份），命中按 JSON 转成 obj。
-func searched(t *testing.T, e *env, query string) ([]obj, searchDone, error) {
+// searched 跑一次 sessions.SearchSessions（核心的 sessions.search 用的那份），命中按 JSON 转成 obj。
+func searched(t *testing.T, e *env, query string) ([]obj, sessions.SearchDone, error) {
+	t.Helper()
+	return searchedWithCache(t, e, sessions.NewSummaryCache(), query)
+}
+
+func searchedWithCache(t *testing.T, e *env, cache *sessions.SummaryCache, query string) ([]obj, sessions.SearchDone, error) {
 	t.Helper()
 	var found []obj
-	done, err := searchSessions(context.Background(), e, query, "", func(m searchMatch) { found = append(found, jsonObj(t, m)) })
+	done, err := sessions.SearchSessions(context.Background(), e, cache, query, "", func(m sessions.SearchMatch) {
+		found = append(found, jsonObj(t, m))
+	})
 	return found, done, err
 }

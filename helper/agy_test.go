@@ -11,7 +11,14 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/configrpc"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
 )
 
 const (
@@ -22,33 +29,33 @@ const (
 
 func seedAgySession(t *testing.T, e *env) string {
 	t.Helper()
-	childPath := agystore.TranscriptPath(e.agy, agyChildID)
+	childPath := agystore.TranscriptPath(e.Agy, agyChildID)
 	writeLines(t, childPath,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:01Z","content":"<USER_REQUEST>\n检查子模块\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:03Z","model":"gemini-4-flash","content":"子模块正常","input_tokens":800,"output_tokens":30}`,
 	)
-	agystore.WriteZetaMeta(e.agy, agyChildID, agystore.ZetaMeta{Parent: agyParentID})
+	agystore.WriteZetaMeta(e.Agy, agyChildID, agystore.ZetaMeta{Parent: agyParentID})
 
-	parentPath := agystore.TranscriptPath(e.agy, agyParentID)
+	parentPath := agystore.TranscriptPath(e.Agy, agyParentID)
 	writeLines(t, parentPath,
 		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:00Z","content":"<USER_REQUEST>\n排查登录模块关键词独特标记\n</USER_REQUEST>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-4-pro","thinking":"派子代理查","input_tokens":2000,"output_tokens":90,"tool_calls":[{"id":"call-sub-1","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"Researcher\""}}]}`,
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-28T07:00:04Z","output":"conversationId: 33333333-cccc-4444-dddd-444444444444\n子模块正常"}`,
 		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:05Z","model":"gemini-4-pro","content":"登录模块已修复完毕。","input_tokens":2400,"output_tokens":50}`,
 	)
-	agystore.WriteZetaMeta(e.agy, agyParentID, agystore.ZetaMeta{Cwd: "/workspace/demo", Title: "登录修复"})
+	agystore.WriteZetaMeta(e.Agy, agyParentID, agystore.ZetaMeta{Cwd: "/workspace/demo", Title: "登录修复"})
 	return parentPath
 }
 
 func TestAgySessionListAndHistory(t *testing.T) {
 	e := testEnv(t)
 	parentPath := seedAgySession(t, e)
-	writeLines(t, e.root+"/-demo/"+claudeID+".jsonl",
+	writeLines(t, e.Root+"/-demo/"+claudeID+".jsonl",
 		`{"type":"user","cwd":"/workspace/demo","message":{"content":"Claude 问题"}}`,
 		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Claude 回答"}]}}`,
 	)
 
-	listOut := (&sessionWatch{e: e}).snapshot()
+	listOut := sessions.Snapshot(e)
 	if len(listOut) != 2 {
 		t.Fatalf("list 应含父 agy 会话与 claude 会话（不含子代理）：%v", listOut)
 	}
@@ -75,23 +82,23 @@ func TestAgySearchExportSubagentRenameDelete(t *testing.T) {
 		t.Fatalf("agy search 不对：%v %+v %v", hits, done, err)
 	}
 
-	markdown, _, err := exportSession(parentPath, "")
+	markdown, _, err := sessions.ExportSession(parentPath, "")
 	if err != nil || !strings.Contains(markdown, "登录模块已修复完毕") {
 		t.Fatalf("agy export 不对：%v %s", err, markdown)
 	}
 
-	subRes, err := readSubagent(e, conv.SubagentRequest{ToolUse: "call-sub-1", Sessions: []string{agyParentID}}, subagentChunk)
+	subRes, err := sessions.ReadSubagent(e, conv.SubagentRequest{ToolUse: "call-sub-1", Sessions: []string{agyParentID}}, sessions.SubagentChunk)
 	if err != nil || subRes.Missing || subRes.Meta.AgentID != agyChildID || !strings.Contains(fmt.Sprint(subRes.Events), "子模块正常") {
 		t.Fatalf("agy readSubagent 不对：err=%v res=%+v", err, subRes)
 	}
 
-	gotTitle, err := renameSession(parentPath, "新标题")
-	if err != nil || gotTitle != "新标题" || agystore.ReadAnnotation(e.agy, agyParentID).Title != "新标题" {
+	gotTitle, err := harness.RenameSession(parentPath, "新标题")
+	if err != nil || gotTitle != "新标题" || agystore.ReadAnnotation(e.Agy, agyParentID).Title != "新标题" {
 		t.Fatalf("agy renameSession 不对：title=%q err=%v", gotTitle, err)
 	}
 
-	delRec, err := deleteRecord(e, parentPath)
-	if err != nil || !delRec.Dir || sessionFile(e, agyParentID) != "" {
+	delRec, err := harness.DeleteRecord(e, parentPath)
+	if err != nil || !delRec.Dir || e.SessionFile(agyParentID) != "" {
 		t.Fatalf("agy deleteRecord 不对：rec=%+v err=%v", delRec, err)
 	}
 }
@@ -99,7 +106,7 @@ func TestAgySearchExportSubagentRenameDelete(t *testing.T) {
 func TestAgyAccountsAndQuotaWatch(t *testing.T) {
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")
-	writeFile(t, filepath.Join(e.agy, "antigravity-oauth-token"), "fake-agy-oauth-token-alpha")
+	writeFile(t, filepath.Join(e.Agy, "antigravity-oauth-token"), "fake-agy-oauth-token-alpha")
 
 	list := mustAccounts(t, e, "accounts.list", `{"harness":"agy"}`)
 	cur, _ := list["current"].(map[string]any)
@@ -157,11 +164,12 @@ func TestAgySystemVersionAndUpdate(t *testing.T) {
 	t.Setenv("ZETA_AGY_BIN", fakeBin)
 
 	e := testEnv(t)
-	v, err := systemCLIMethod(e, oneShotParams{Harness: "agy"})
+	h := sessions.OneShotHandler{Env: e}
+	v, err := h.Request(nil, core.Request{Method: "system.cli", Raw: json.RawMessage(`{"harness":"agy"}`)})
 	if err != nil || v.(obj)["version"] != "1.5.18" {
 		t.Fatalf("system.cli(agy) = %v, err=%v", v, err)
 	}
-	u, err := systemCLIUpdateMethod(e, oneShotParams{Harness: "agy"})
+	u, err := h.Request(nil, core.Request{Method: "system.cli_update", Raw: json.RawMessage(`{"harness":"agy"}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +181,7 @@ func TestAgySystemVersionAndUpdate(t *testing.T) {
 
 func TestAgyDiagAndStorageLogs(t *testing.T) {
 	e := testEnv(t)
-	logDir := filepath.Join(e.agy, "log")
+	logDir := filepath.Join(e.Agy, "log")
 	writeFile(t, logDir+"/old.log", "old log")
 	age(t, logDir+"/old.log", 72*time.Hour)
 	writeFile(t, logDir+"/fresh.log", "fresh log")
@@ -183,12 +191,12 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 	brainPath := seedAgySession(t, e)
 	age(t, brainPath, 72*time.Hour)
 
-	v, err := diagFilesMethod(e, oneShotParams{})
-	if err != nil || len(v.(diagFilesReply).Files) != 2 {
+	v, err := diagFilesCall(e)
+	if err != nil || len(v.Files) != 2 {
 		t.Fatalf("diag.files 应只列 2 个普通 agy 日志（跳过 cli.log 链接）：%v %v", v, err)
 	}
-	if !diagReadable(e, logDir+"/old.log") || diagReadable(e, filepath.Join(e.agy, "antigravity-oauth-token")) {
-		t.Fatal("diagReadable 边界检查不对")
+	if !sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), logDir+"/old.log") || sysops.DiagReadable(e.Hosts, e.DiagCache(), e.DebugLogSources(), filepath.Join(e.Agy, "antigravity-oauth-token")) {
+		t.Fatal("DiagReadable 边界检查不对")
 	}
 
 	keys := cleanedKeys(t, e, "agy-logs")
@@ -202,17 +210,17 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 }
 
 func TestAgySessionStartHookTarget(t *testing.T) {
-	got, ok := sessionStartTarget(obj{"conversationId": agyParentID})
-	if !ok || got.id != agyParentID || got.resumeCmd != "agy --conversation" || got.harness != "agy" {
+	got, ok := harness.SessionStartTarget(obj{"conversationId": agyParentID})
+	if !ok || got.ID != agyParentID || got.ResumeCmd != "agy --conversation" || got.Harness != "agy" {
 		t.Fatalf("conversationId 解析不对：%v %+v", ok, got)
 	}
-	got2, ok2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
-	if !ok2 || got2.id != claudeID || got2.resumeCmd != "claude --resume" || got2.harness != "claude" {
+	got2, ok2 := harness.SessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
+	if !ok2 || got2.ID != claudeID || got2.ResumeCmd != "claude --resume" || got2.Harness != "claude" {
 		t.Fatalf("session_id 解析不对：%v %+v", ok2, got2)
 	}
 	codexID := "019b1234-5678-7abc-def0-999999999999"
-	got3, ok3 := sessionStartTarget(obj{"thread_id": codexID, "source": "resume"})
-	if !ok3 || got3.id != codexID || got3.resumeCmd != "codex resume" || got3.harness != "codex" {
+	got3, ok3 := harness.SessionStartTarget(obj{"thread_id": codexID, "source": "resume"})
+	if !ok3 || got3.ID != codexID || got3.ResumeCmd != "codex resume" || got3.Harness != "codex" {
 		t.Fatalf("thread_id 解析不对：%v %+v", ok3, got3)
 	}
 }
@@ -220,11 +228,11 @@ func TestAgySessionStartHookTarget(t *testing.T) {
 func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")
-	writeFile(t, filepath.Join(e.agy, "antigravity-oauth-token"), "fake-agy-oauth-token-beta")
+	writeFile(t, filepath.Join(e.Agy, "antigravity-oauth-token"), "fake-agy-oauth-token-beta")
 
 	probed := 0
-	origProbe := probeAgyModels
-	probeAgyModels = func(_ context.Context, probeHome string) (agystore.ModelCatalog, error) {
+	origProbe := configrpc.ProbeAgyModels
+	configrpc.ProbeAgyModels = func(_ context.Context, probeHome string) (agystore.ModelCatalog, error) {
 		probed++
 		cat := agystore.BuildModelCatalog(
 			[]agystore.BaseModelInput{
@@ -242,13 +250,15 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 		_ = agystore.SaveModelCatalog(probeHome, cat)
 		return cat, nil
 	}
-	t.Cleanup(func() { probeAgyModels = origProbe })
+	t.Cleanup(func() { configrpc.ProbeAgyModels = origProbe })
 
-	store := newConfigStore(home)
+	store := configrpc.NewStore(home, func(h harnessdef.Harness, home string) claudecfg.RelayOps {
+		return harness.Of(h).RelayOps(home)
+	})
 	ctx := context.Background()
 
 	// 首次 config.models.read 触发探测并写入磁盘缓存。
-	res, err := handleConfigAt(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`))
+	res, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`))
 	if err != nil {
 		t.Fatalf("config.models.read: %v", err)
 	}
@@ -261,7 +271,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 
 	// 第二次走缓存，不再探测。
-	if _, err := handleConfigAt(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`)); err != nil {
+	if _, err := configrpc.Handle(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if probed != 1 {
@@ -269,10 +279,10 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	}
 
 	// 设置默认模型与思考强度，settings.json 只写原生展示名。
-	if _, err := handleConfigAt(ctx, store, "config.defaults.setModel", json.RawMessage(`{"harness":"agy","value":"gemini-4-neon"}`)); err != nil {
+	if _, err := configrpc.Handle(ctx, store, "config.defaults.setModel", json.RawMessage(`{"harness":"agy","value":"gemini-4-neon"}`)); err != nil {
 		t.Fatal(err)
 	}
-	defRes, err := handleConfigAt(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"xhigh"}`))
+	defRes, err := configrpc.Handle(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"xhigh"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +301,7 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 	if _, ok := agystore.LoadModelCatalog(home, 0); ok {
 		t.Fatal("切换中转后应清除模型目录缓存")
 	}
-	if _, err := handleConfigAt(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"high"}`)); err == nil {
+	if _, err := configrpc.Handle(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"high"}`)); err == nil {
 		t.Fatal("中转模式下应拒绝 config.defaults.setEffort")
 	}
 }

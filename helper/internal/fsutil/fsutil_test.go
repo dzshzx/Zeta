@@ -1,0 +1,168 @@
+package fsutil
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestFixUTF8ReplacesMaximalSubparts(t *testing.T) {
+	cases := map[string]string{
+		"ok 中文":                 "ok 中文",
+		"a\xe4\xb8b":            "a\ufffdb",
+		"\xff\xfe":              "\ufffd\ufffd",
+		"\xed\xa0\x80":          "\ufffd\ufffd\ufffd",
+		"\xf0\x9f\x98":          "\ufffd",
+		"\xf0\x9f\x98\x80":      "😀",
+		"\xc0\xaf":              "\ufffd\ufffd",
+		"x\xf4\x90\x80\x80y":    "x\ufffd\ufffd\ufffd\ufffdy",
+		"\xe0\x9f\x80 \xc3\x28": "\ufffd\ufffd\ufffd \ufffd(",
+	}
+	for in, want := range cases {
+		if got := string(FixUTF8([]byte(in))); got != want {
+			t.Errorf("FixUTF8(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if got := FirstInvalidUTF8([]byte("中文\xe4\xb8")); got != 6 {
+		t.Errorf("FirstInvalidUTF8 = %d", got)
+	}
+}
+
+func TestRuneHelpersCountCharacters(t *testing.T) {
+	s := strings.Repeat("长", MaxText+5)
+	clipped := ClipText(s)
+	if !strings.HasSuffix(clipped, TruncMark) || RuneLen(strings.TrimSuffix(clipped, TruncMark)) != MaxText {
+		t.Errorf("ClipText kept %d characters", RuneLen(strings.TrimSuffix(clipped, TruncMark)))
+	}
+	if ClipText(strings.Repeat("长", MaxText)) != strings.Repeat("长", MaxText) {
+		t.Error("ClipText cut a text of exactly MaxText characters")
+	}
+	if got := RunePrefix("中文abc", 3); got != "中文a" {
+		t.Errorf("RunePrefix = %q", got)
+	}
+	if got := DropRunes("会话😀.jsonl", 6); got != "会话😀" {
+		t.Errorf("DropRunes = %q", got)
+	}
+	if got := DropRunes("abc", 6); got != "" {
+		t.Errorf("DropRunes short = %q", got)
+	}
+	if got := OneLine("  a \n b\t c  ", 3); got != "a b…" {
+		t.Errorf("OneLine = %q", got)
+	}
+}
+
+func TestAttachedNames(t *testing.T) {
+	cases := map[string]string{
+		"[Attached file: /home/u/a.txt]":         "a.txt",
+		`[Attached folder: @"/srv/data/"]`:       "data",
+		`[Attached file: @"/"]`:                  "/",
+		`[Attached file: @"a"b"]`:                `a"b`,
+		"[Attached folder: plain/dir///]":        "dir",
+		"not [Attached file: x]":                 "",
+		"[Attached file: x] trailing":            "",
+		"[Attached thing: x]":                    "",
+		`[Attached file: @"/a b/c d.txt"]`:       "c d.txt",
+		"[Attached file: /tmp/x.txt]\nnext line": "",
+	}
+	for line, want := range cases {
+		got, ok := AttachedName(line)
+		if ok != (want != "") || got != want {
+			t.Errorf("AttachedName(%q) = %q, %v", line, got, ok)
+		}
+	}
+}
+
+func TestParseJSONKeepsNumbersAndRejectsTrailingData(t *testing.T) {
+	v, ok := ParseObject([]byte(`{"a":1e6,"b":12345678901234567890,"c":1.50,"d":-0}` + "\r\n"))
+	if !ok {
+		t.Fatal("not parsed")
+	}
+	var buf bytes.Buffer
+	o := NewEmitter(&buf)
+	o.Out(v)
+	o.Flush()
+	for _, want := range []string{`"a":1e6`, `"b":12345678901234567890`, `"c":1.50`, `"d":-0`} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("output %s lost %s", buf.String(), want)
+		}
+	}
+	for _, bad := range []string{`{"a":1} x`, `{"a":1}{}`, `[1]`, ``, `{"a":NaN}`, "\ufeff{}"} {
+		if _, ok := ParseObject([]byte(bad)); ok {
+			t.Errorf("ParseObject(%q) accepted", bad)
+		}
+	}
+	if m, ok := ParseObject([]byte(`{"t":"a` + "\xff" + `b"}`)); !ok || m["t"] != "a\ufffdb" {
+		t.Errorf("invalid UTF-8 inside a string: %#v", m)
+	}
+	if m, ok := ParseObject([]byte(`{"s":"\ud800x"}`)); !ok || m["s"] != "\ufffdx" {
+		t.Errorf("lone surrogate escape: %#v", m)
+	}
+	m, ok := ParseObject([]byte(`{"a":{"x":1},"a":{"y":2},"b":1,"b":"s"}`))
+	if a := AsObj(m["a"]); !ok || len(a) != 1 || a["y"] == nil || m["b"] != "s" {
+		t.Errorf("duplicate keys: %#v", m)
+	}
+}
+
+func TestTruthyFollowsJSONEmptiness(t *testing.T) {
+	falsy := []any{nil, false, "", json.Number("0"), json.Number("-0.0"), json.Number("0e5"), []any{}, Obj{}}
+	truthyList := []any{true, "x", json.Number("1e-3"), json.Number("1e400"), []any{nil}, Obj{"a": nil}}
+	for _, v := range falsy {
+		if Truthy(v) {
+			t.Errorf("Truthy(%#v)", v)
+		}
+	}
+	for _, v := range truthyList {
+		if !Truthy(v) {
+			t.Errorf("!Truthy(%#v)", v)
+		}
+	}
+	if !SameValue(json.Number("1.0"), json.Number("1")) || SameValue("1", json.Number("1")) || !SameValue(nil, nil) {
+		t.Error("SameValue")
+	}
+}
+
+func TestSpacedJSONKeepsKeyOrder(t *testing.T) {
+	got, ok := SpacedJSON([]byte(`{"b":1,"a":{"z":[1,2.5,"x\"y\\z\u0001"],"y":null},"c":true,"d":"中文\t","e":[],"f":{}}`))
+	want := `{"b": 1, "a": {"z": [1, 2.5, "x\"y\\z\u0001"], "y": null}, "c": true, "d": "中文\t", "e": [], "f": {}}`
+	if !ok || got != want {
+		t.Errorf("SpacedJSON = %s", got)
+	}
+	if q := string(AppendQuoted(nil, "a\"\\\n\r\t\b\f\x1f\u2028é")); q != `"a\"\\\n\r\t\b\f\u001f`+"\u2028é\"" {
+		t.Errorf("AppendQuoted = %s", q)
+	}
+}
+
+func TestRealPathResolvesLikeTheOldHelper(t *testing.T) {
+	dir := t.TempDir()
+	real := RealPath(dir)
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(filepath.Join(dir, "a/b"), 0o755))
+	must(os.Symlink("a/b", filepath.Join(dir, "rel")))
+	must(os.Symlink(filepath.Join(dir, "a"), filepath.Join(dir, "abs")))
+	must(os.Symlink("loop2", filepath.Join(dir, "loop1")))
+	must(os.Symlink("loop1", filepath.Join(dir, "loop2")))
+	cases := map[string]string{
+		dir + "/rel/c":           real + "/a/b/c",
+		dir + "/abs/b/../x":      real + "/a/x",
+		dir + "/rel/../../a":     real + "/a",
+		dir + "/missing/../a/./": real + "/a",
+		dir + "/loop1/x":         real + "/loop1/x",
+		dir + "//a///b":          real + "/a/b",
+		"/../..":                 "/",
+	}
+	for in, want := range cases {
+		if got := RealPath(in); got != want {
+			t.Errorf("RealPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if NormPath("//a/./b/../c/") != "//a/c" || NormPath("///a") != "/a" || NormPath("/a/..") != "/" {
+		t.Error("NormPath")
+	}
+}

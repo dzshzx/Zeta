@@ -1,0 +1,133 @@
+package fsutil
+
+import (
+	"bytes"
+	"encoding/binary"
+	"os"
+	"strconv"
+	"strings"
+)
+
+// 进程信息，都从 /proc 读。
+
+// ProcStart 是进程的启动时刻（/proc/<pid>/stat 第 22 项，开机后的时钟滴答数，原样的文字），用来识别 pid 被别的进程复用。
+func ProcStart(pid int) (string, bool) {
+	start, _, ok := ProcStat(pid)
+	return start, ok
+}
+
+// ProcStat 读一次 /proc/<pid>/stat，给出启动时刻（同 ProcStart）和状态（第 3 项，比如 R、S、Z）。
+func ProcStat(pid int) (start string, state byte, ok bool) {
+	fields := procStatFields(pid)
+	if len(fields) < 20 {
+		return "", 0, false
+	}
+	return fields[19], fields[0][0], true
+}
+
+func procStatFields(pid int) []string {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
+	if err != nil {
+		return nil
+	}
+	i := bytes.LastIndexByte(data, ')')
+	if i < 0 {
+		return nil
+	}
+	return strings.Fields(DecodeString(data[i+1:]))
+}
+
+// ProcArgv 是进程的命令行各段（按 NUL 分开，末尾那段通常是空的）。
+func ProcArgv(pid int) ([][]byte, bool) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+	if err != nil {
+		return nil, false
+	}
+	return bytes.Split(data, []byte{0}), true
+}
+
+// ProcStarted 是进程启动的时刻（秒，Unix 时间）；进程不在了时 ok 为假。
+// 启动时刻读到了、但换算不出来时给 0：当它很早以前就在了，按时间判断的东西一律不删。
+func ProcStarted(pid int) (float64, bool) {
+	ticks, ok := ProcStart(pid)
+	if !ok {
+		return 0, false
+	}
+	boot, ok := bootTime()
+	n, err := strconv.ParseInt(ticks, 10, 64)
+	if !ok || err != nil {
+		return 0, true
+	}
+	return float64(boot) + float64(n)/float64(clockTicks()), true
+}
+
+func bootTime() (int64, bool) {
+	data, err := os.ReadFile("/proc/stat")
+	if err != nil {
+		return 0, false
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if rest, ok := strings.CutPrefix(line, "btime "); ok {
+			fields := strings.Fields(rest)
+			if len(fields) == 0 {
+				return 0, false
+			}
+			n, err := strconv.ParseInt(fields[0], 10, 64)
+			return n, err == nil
+		}
+	}
+	return 0, false
+}
+
+// clockTicks 是每秒的时钟滴答数（sysconf(_SC_CLK_TCK)，内核经辅助向量 AT_CLKTCK 给出）；读不到时取 Linux 的惯用值 100。
+func clockTicks() int64 {
+	const atClkTck = 17
+	data, err := os.ReadFile("/proc/self/auxv")
+	if err != nil || strconv.IntSize != 64 {
+		return 100
+	}
+	for i := 0; i+16 <= len(data); i += 16 {
+		if binary.NativeEndian.Uint64(data[i:]) == atClkTck {
+			if v := binary.NativeEndian.Uint64(data[i+8:]); v > 0 {
+				return int64(v)
+			}
+		}
+	}
+	return 100
+}
+
+// ProcHome 是进程的 HOME 环境变量（真实路径）；读不了（别的用户的进程）、没有时 ok 为假。
+func ProcHome(pid int) (string, bool) {
+	home, ok := ProcEnv(pid, "HOME")
+	if !ok {
+		return "", false
+	}
+	return RealPath(home), true
+}
+
+// ProcEnv 是进程启动时的环境变量 name（/proc/<pid>/environ，进程起来后自己改的看不到）；读不了（别的用户的进程）、没有时 ok 为假。
+func ProcEnv(pid int, name string) (string, bool) {
+	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	if err != nil {
+		return "", false
+	}
+	for _, item := range bytes.Split(data, []byte{0}) {
+		if v, ok := bytes.CutPrefix(item, []byte(name+"=")); ok {
+			return DecodeString(v), true
+		}
+	}
+	return "", false
+}
+
+// ProcIDs 是 /proc 下的进程号。
+func ProcIDs() []int {
+	var pids []int
+	for _, name := range Children("/proc") {
+		if IsDigits(name) {
+			if pid, err := strconv.Atoi(name); err == nil {
+				pids = append(pids, pid)
+			}
+		}
+	}
+	return pids
+}

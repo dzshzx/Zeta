@@ -13,61 +13,63 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 按名字、会话记录、会话号认出是哪种工具：认不出别的就是默认工具 Claude Code。
 func TestHarnessPicking(t *testing.T) {
 	for _, d := range harnessdef.All {
-		if got := harnessOf(d); got.Name() != d.Name() {
+		if got := harness.Of(d); got.Name() != d.Name() {
 			t.Errorf("%s 没有自己的实现（拿到的是 %s 的）", d.Name(), got.Name())
 		}
 	}
 	for in, want := range map[string]string{"": "claude", "claude": "claude", "agy": "agy", " AGY ": "agy", "other": "claude"} {
-		if got := harnessFor(in).Name(); got != want {
-			t.Errorf("harnessFor(%q) = %s，应为 %s", in, got, want)
+		if got := harness.For(in).Name(); got != want {
+			t.Errorf("harness.For(%q) = %s，应为 %s", in, got, want)
 		}
 	}
 
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")
 	agyID := "44444444-4444-4444-4444-444444444444"
-	agyRecord := filepath.Join(e.agy, "brain", agyID, ".system_generated", "logs", "transcript.jsonl")
-	claudeRecord := filepath.Join(e.root, "-w", "55555555-5555-5555-5555-555555555555.jsonl")
-	if got := recordHarness(agyRecord).Name(); got != sessionproto.HarnessAgy {
+	agyRecord := filepath.Join(e.Agy, "brain", agyID, ".system_generated", "logs", "transcript.jsonl")
+	claudeRecord := filepath.Join(e.Root, "-w", "55555555-5555-5555-5555-555555555555.jsonl")
+	if got := harness.RecordHarness(agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("agy 的记录认成了 %s", got)
 	}
-	if got := recordHarness(claudeRecord).Name(); got != sessionproto.HarnessClaude {
+	if got := harness.RecordHarness(claudeRecord).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("Claude Code 的记录认成了 %s", got)
 	}
 
-	if got := sessionHarness(e, agyID).Name(); got != sessionproto.HarnessClaude {
+	if got := harness.SessionHarness(e, agyID).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("还没有 agy 数据的会话号认成了 %s", got)
 	}
-	convFile := filepath.Join(e.agy, "conversations", agyID+".pb")
+	convFile := filepath.Join(e.Agy, "conversations", agyID+".pb")
 	if err := os.MkdirAll(filepath.Dir(convFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(convFile, []byte("pb"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := sessionHarness(e, agyID).Name(); got != sessionproto.HarnessAgy {
+	if got := harness.SessionHarness(e, agyID).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("有 agy 数据的会话号认成了 %s", got)
 	}
-	if got := deskHarness(e, agyID, claudeRecord).Name(); got != sessionproto.HarnessClaude {
+	if got := harness.DeskHarness(e, agyID, claudeRecord).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("有记录时应按记录认，认成了 %s", got)
 	}
-	if got := deskHarness(e, "", agyRecord).Name(); got != sessionproto.HarnessAgy {
+	if got := harness.DeskHarness(e, "", agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("只给 agy 的记录时认成了 %s", got)
 	}
 	// 打开对话：记录路径认不出是哪个工具（不规范）时再按会话号认；认得出时照记录
-	if got := openHarness(e, agyID, "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessAgy {
+	if got := harness.OpenHarness(e, agyID, "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("记录路径不规范的 agy 会话打开时认成了 %s", got)
 	}
-	if got := openHarness(e, "", "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessClaude {
+	if got := harness.OpenHarness(e, "", "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("没有会话号、记录认不出时认成了 %s", got)
 	}
-	if got := openHarness(e, agyID, agyRecord).Name(); got != sessionproto.HarnessAgy {
+	if got := harness.OpenHarness(e, agyID, agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("agy 的记录打开时认成了 %s", got)
 	}
 }
@@ -78,27 +80,27 @@ func TestMarkEachSplitsByHarness(t *testing.T) {
 	e := newEnvAt(home, "zeta")
 	agyID := "66666666-6666-6666-6666-666666666666"
 	claudeID := "77777777-7777-7777-7777-777777777777"
-	convFile := filepath.Join(e.agy, "conversations", agyID+".pb")
+	convFile := filepath.Join(e.Agy, "conversations", agyID+".pb")
 	if err := os.MkdirAll(filepath.Dir(convFile), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(convFile, []byte("pb"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	record := filepath.Join(e.root, "-w", claudeID+".jsonl")
+	record := filepath.Join(e.Root, "-w", claudeID+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(record), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(record, []byte(`{"type":"user","message":{"role":"user","content":"hi"}}`+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := pinSessions(e, []string{agyID, claudeID}, true); err != nil {
+	if err := sessions.PinSessions(e, []string{agyID, claudeID}, true); err != nil {
 		t.Fatal(err)
 	}
-	if done, err := (agyHarness{}).mark(e, agyID, markPinned, true); err != nil || !done {
+	if done, err := harness.For(sessionproto.HarnessAgy).Mark(e, agyID, harness.MarkPinned, true); err != nil || !done {
 		t.Fatalf("agy 的会话应记在批注里：%v %v", done, err)
 	}
-	local := readMarkLines(e.pinned)
+	local := sessions.ReadMarkLines(e.Pinned)
 	if _, ok := local[claudeID]; !ok {
 		t.Errorf("Claude Code 的会话没记进标记文件：%v", local)
 	}
@@ -111,7 +113,7 @@ func TestMarkEachSplitsByHarness(t *testing.T) {
 func TestRecordMethodsFollowTheRecord(t *testing.T) {
 	e := testEnv(t)
 	agyRecord := seedAgySession(t, e)
-	claudeRecord := filepath.Join(e.root, "-demo", claudeID+".jsonl")
+	claudeRecord := filepath.Join(e.Root, "-demo", claudeID+".jsonl")
 	writeLines(t, claudeRecord,
 		`{"type":"user","cwd":"/workspace/demo","message":{"content":"Claude 问题"}}`,
 		`{"type":"custom-title","customTitle":"Claude 标题"}`,
@@ -127,59 +129,59 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 		{agystore.TranscriptPath(filepath.Join(t.TempDir(), "antigravity-cli"), agyParentID), false},
 		{filepath.Join(t.TempDir(), claudeID+".jsonl"), false},
 	} {
-		if got := e.insideRoot(c.path); got != c.want {
+		if got := e.InsideRoot(c.path); got != c.want {
 			t.Errorf("insideRoot(%s) = %v，应为 %v", c.path, got, c.want)
 		}
 	}
 
-	if got := sessionIDOfPath(agyRecord); got != agyParentID {
+	if got := harness.SessionIDOfPath(agyRecord); got != agyParentID {
 		t.Errorf("agy 记录的会话号是 %q", got)
 	}
-	if got := sessionIDOfPath(claudeRecord); got != claudeID {
+	if got := harness.SessionIDOfPath(claudeRecord); got != claudeID {
 		t.Errorf("Claude Code 记录的会话号是 %q", got)
 	}
 
-	if got := sessionTitle(agyRecord); got != "登录修复" {
+	if got := harness.SessionTitle(agyRecord); got != "登录修复" {
 		t.Errorf("agy 记录的标题是 %q", got)
 	}
-	if got := sessionTitle(claudeRecord); got != "Claude 标题" {
+	if got := harness.SessionTitle(claudeRecord); got != "Claude 标题" {
 		t.Errorf("Claude Code 记录的标题是 %q", got)
 	}
 
 	// 元数据标记：Claude Code 的记录没有记录之外的东西；agy 改了批注（改名）标记就变
-	if got := recordMetaStamp(claudeRecord, map[string]map[string]string{}); got != "" {
+	if got := harness.RecordMetaStamp(claudeRecord, map[string]map[string]string{}); got != "" {
 		t.Errorf("Claude Code 记录的元数据标记应为空：%q", got)
 	}
-	before := recordMetaStamp(agyRecord, map[string]map[string]string{})
-	if _, err := renameSession(agyRecord, "新标题"); err != nil {
+	before := harness.RecordMetaStamp(agyRecord, map[string]map[string]string{})
+	if _, err := harness.RenameSession(agyRecord, "新标题"); err != nil {
 		t.Fatal(err)
 	}
-	if after := recordMetaStamp(agyRecord, map[string]map[string]string{}); after == "" || after == before {
+	if after := harness.RecordMetaStamp(agyRecord, map[string]map[string]string{}); after == "" || after == before {
 		t.Errorf("agy 改名后元数据标记应变：%q → %q", before, after)
 	}
 
 	// 子代理用量：agy 按子会话的 token 数算
-	ev := newSubagentUsages(e, agyRecord).event("call-sub-1")
+	ev := harness.NewSubagentUsages(e, agyRecord).Event("call-sub-1")
 	if ev == nil || !strings.Contains(fmt.Sprint(ev.Models), "gemini-4-flash") {
 		t.Errorf("agy 子代理用量不对：%+v", ev)
 	}
-	if ev := newSubagentUsages(e, claudeRecord).event("call-sub-1"); ev != nil {
+	if ev := harness.NewSubagentUsages(e, claudeRecord).Event("call-sub-1"); ev != nil {
 		t.Errorf("Claude Code 记录没有子代理，不该有用量：%v", ev)
 	}
 
 	// 取图：agy 的位置从 agy 的存储里取
 	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
-	agystore.SaveUserImages(e.agy, agyParentID, 0, []agystore.ImageInput{{MediaType: "image/png",
+	agystore.SaveUserImages(e.Agy, agyParentID, 0, []agystore.ImageInput{{MediaType: "image/png",
 		Data: base64.StdEncoding.EncodeToString([]byte(png))}})
-	saved := agystore.ReadUserImages(e.agy, agyParentID)
+	saved := agystore.ReadUserImages(e.Agy, agyParentID)
 	if len(saved) != 1 {
 		t.Fatalf("存图没存上：%v", saved)
 	}
-	img, err := sessionImage(agyRecord, "agy:"+saved[0].File)
+	img, err := harness.SessionImage(agyRecord, "agy:"+saved[0].File)
 	if err != nil || img.MediaType != "image/png" || img.Data != base64.StdEncoding.EncodeToString([]byte(png)) {
 		t.Errorf("agy 取图不对：%v %v", img.MediaType, err)
 	}
-	if _, err := sessionImage(claudeRecord, "agy:"+saved[0].File); err == nil {
+	if _, err := harness.SessionImage(claudeRecord, "agy:"+saved[0].File); err == nil {
 		t.Error("Claude Code 的记录不该认 agy 的图片位置")
 	}
 }
@@ -189,17 +191,17 @@ func TestRecordMethodsFollowTheRecord(t *testing.T) {
 func TestDeleteSessionWithoutRecord(t *testing.T) {
 	e := testEnv(t)
 	fakeTmux(t, true, func([]string) (string, error) { return "", nil })
-	convFile := filepath.Join(e.agy, "conversations", agyParentID+".pb")
+	convFile := filepath.Join(e.Agy, "conversations", agyParentID+".pb")
 	writeFile(t, convFile, "pb")
 	c := startSessions(t, e)
 	deleted := asObj(c.ok("sessions.delete", `"session":"`+agyParentID+`"`))
-	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != agystore.TranscriptPath(e.agy, agyParentID) {
+	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != agystore.TranscriptPath(e.Agy, agyParentID) {
 		t.Fatalf("删除：%v", deleted)
 	}
 	if lexists(convFile) {
 		t.Error("agy 的会话数据还在")
 	}
-	if _, ok, err := harnessFor(sessionproto.HarnessClaude).deleteUnrecorded(e, claudeID); ok || err != nil {
+	if _, ok, err := harness.For(sessionproto.HarnessClaude).DeleteUnrecorded(e, claudeID); ok || err != nil {
 		t.Errorf("Claude Code 不该有只在自己存储里的会话数据：%v %v", ok, err)
 	}
 }
@@ -207,7 +209,7 @@ func TestDeleteSessionWithoutRecord(t *testing.T) {
 // system.harnesses 经核心的处理器答每种工具的描述，默认工具在最前；描述里的能力和核心给对话的部件对得上。
 func TestSystemHarnesses(t *testing.T) {
 	e := testEnv(t)
-	got, err := oneShotHandler{e}.Request(nil, core.Request{Method: "system.harnesses", Raw: []byte(`{}`)})
+	got, err := sessions.OneShotHandler{Env: e}.Request(nil, core.Request{Method: "system.harnesses", Raw: []byte(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,11 +225,11 @@ func TestSystemHarnesses(t *testing.T) {
 		t.Fatalf("下发的工具：%s", b)
 	}
 	for _, info := range r.Harnesses {
-		h := harnessFor(info.Name)
+		h := harness.For(info.Name)
 		if !reflect.DeepEqual(info, h.Info()) {
 			t.Errorf("%s 下发的和描述不一样", info.Name)
 		}
-		parts := h.conversation(e, func() {})
+		parts := h.Conversation(e, func() {})
 		if (parts.QueryQuota != nil) != info.Caps.InProcessQuota {
 			t.Errorf("%s 的进程内查额度：描述 %v，部件 %v", info.Name, info.Caps.InProcessQuota, parts.QueryQuota != nil)
 		}

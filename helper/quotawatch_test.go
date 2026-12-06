@@ -5,6 +5,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
 // snapshots 是 call 途中推来的额度（quota.snapshot 的 snapshot，几条就几个）。
@@ -55,7 +58,7 @@ func TestQuotaSinkTellsTheWatch(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	told := 0
-	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), func() { told++ })
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(newEnvAt(home, "zeta")), func() { told++ })
 	q.RateLimit([]byte(`{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":10,"resetsAt":1795057510,"status":"allowed"}}}`))
 	if told != 1 {
 		t.Fatalf("存了额度事件该通知一次：%d", told)
@@ -107,7 +110,7 @@ func TestQuotaHiddenOnRelay(t *testing.T) {
 	if got := mustAccounts(t, e, "quota.usage", `{"response":`+serveUsage+`}`); got["snapshot"] != nil || got["relay"] != "gw" {
 		t.Fatalf("在用中转时 quota.usage：%v", got)
 	}
-	q := newQuotaSink(harnessFor("claude").quota(e), nil)
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(e), nil)
 	if q.Subscribed() || q.ClaimQuery() {
 		t.Fatal("在用中转时对话不该顺便问额度")
 	}
@@ -159,12 +162,12 @@ func TestQuotaLoginEnded(t *testing.T) {
 	if cur, _ := list["current"].(map[string]any); cur == nil || cur["loginEnded"] != true {
 		t.Fatalf("accounts.list 在用的该带 loginEnded：%v", list)
 	}
-	q := newQuotaSink(harnessFor("claude").quota(e), nil)
+	q := acctrpc.NewQuotaSink(harness.For("claude").Quota(e), nil)
 	if q.Subscribed() || q.ClaimQuery() {
 		t.Fatal("失效时对话不该顺便问额度")
 	}
-	w := newQuotaWatch(e)
-	if push, _ := w.bucket("claude").current(); push.Snapshot != nil || !push.LoginEnded || push.Relay != "" {
+	w := acctrpc.NewQuotaWatch(harness.QuotaBackends(e), func(name string) string { return harness.For(name).Name() })
+	if push := w.Snapshot("claude"); push.Snapshot != nil || !push.LoginEnded || push.Relay != "" {
 		t.Fatalf("失效时推的：%+v", push)
 	}
 

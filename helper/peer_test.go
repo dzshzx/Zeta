@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // peerLine 是会话记录里另一个会话发来的消息（会话互通）：Claude Code 记成 queued_command 附件，origin 里有发信会话和正文
@@ -23,7 +24,7 @@ func peerLine(name, body string, withBody bool) string {
 // 另一个会话发来的消息：历史里是一条带 peer（发信会话）的用户消息，正文不带外壳；origin 没有 body 时从外壳里剥
 func TestHistoryPeerMessages(t *testing.T) {
 	e := testEnv(t)
-	file := e.root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
+	file := e.Root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
 	writeLines(t, file, peerLine("home-repo-e8", "README 已改正", true), peerLine("old-1", "旧版本的正文", false), userLine("u1", "a"))
 	res := mustHistory(t, e, conv.HistoryRequest{File: file})
 	type msg struct{ peer, text string }
@@ -46,7 +47,7 @@ func TestHistoryPeerMessages(t *testing.T) {
 func TestPeerMessageSearchAndExport(t *testing.T) {
 	e := testEnv(t)
 	id := "77777777-7777-4777-8777-777777777777"
-	file := e.root + "/-p/" + id + ".jsonl"
+	file := e.Root + "/-p/" + id + ".jsonl"
 	writeLines(t, file, userLine("u1", "开头"), peerLine("home-repo-e8", "场馆图 needle 已补进仓", true))
 	matches, _, err := searched(t, e, "needle")
 	if err != nil {
@@ -61,7 +62,7 @@ func TestPeerMessageSearchAndExport(t *testing.T) {
 	if !strings.Contains(snippet, "对话 home-repo-e8：") || !strings.Contains(snippet, "needle") || strings.Contains(snippet, "cross-session") {
 		t.Errorf("片段 %q", snippet)
 	}
-	markdown, _, err := exportSession(file, "")
+	markdown, _, err := sessions.ExportSession(file, "")
 	if err != nil {
 		t.Fatal(err)
 	}

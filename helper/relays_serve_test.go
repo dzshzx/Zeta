@@ -15,6 +15,8 @@ import (
 
 	"github.com/dzshzx/Zeta/cmd/claude-switch/account"
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/internal/desk"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
 )
 
 // serve 的中转方法（accounts.relay_save、relay_remove、relay_models，换过去用 accounts.switch）：参数和结果的 JSON、密钥不回传，
@@ -47,7 +49,7 @@ func TestServeRelays(t *testing.T) {
 	if len(relays) != 1 || !mapsEqual(relays[0].(map[string]any), want) {
 		t.Fatalf("relays：%v", relays)
 	}
-	if got := launchArgs(e.home, []string{"-p"}); !slices.Equal(got, []string{"-p"}) {
+	if got := harness.LaunchClaudeArgs(e.Home, []string{"-p"}); !slices.Equal(got, []string{"-p"}) {
 		t.Fatalf("用账号时的参数 %q", got)
 	}
 
@@ -56,15 +58,15 @@ func TestServeRelays(t *testing.T) {
 	if list["current"] != nil || list["relays"].([]any)[0].(map[string]any)["current"] != true {
 		t.Fatalf("换到中转后：%v", list)
 	}
-	settings := filepath.Join(e.home, ".config/claude-switch/targets/gw.json")
-	if got := launchArgs(e.home, []string{"-p"}); !slices.Equal(got, []string{"--settings", settings, "-p"}) {
+	settings := filepath.Join(e.Home, ".config/claude-switch/targets/gw.json")
+	if got := harness.LaunchClaudeArgs(e.Home, []string{"-p"}); !slices.Equal(got, []string{"--settings", settings, "-p"}) {
 		t.Fatalf("用中转时的参数 %q", got)
 	}
 	if _, err := callAccounts(t, e, "accounts.relay_remove", `{"name":"gw"}`); err == nil {
 		t.Fatal("正在用的中转不该能删")
 	}
 	mustAccounts(t, e, "accounts.switch", `{"name":"claude"}`)
-	if got := launchArgs(e.home, []string{"-p"}); !slices.Equal(got, []string{"-p"}) {
+	if got := harness.LaunchClaudeArgs(e.Home, []string{"-p"}); !slices.Equal(got, []string{"-p"}) {
 		t.Fatalf("换回账号后的参数 %q", got)
 	}
 	mustAccounts(t, e, "accounts.relay_remove", `{"name":"gw"}`)
@@ -301,7 +303,7 @@ func TestResumeCommandRelaySettings(t *testing.T) {
 		{"/h/relay.json", "", "--resume s1 --settings /h/relay.json"},
 		{"/h/relay.json", "https://own.example.com", "--resume s1"},
 	} {
-		args := resumeArgs("s1", c.settings)
+		args := desk.ResumeArgs("s1", c.settings)
 		if args[0] != "-ic" {
 			t.Fatalf("交给 shell 的参数 %q", args)
 		}

@@ -14,7 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/claudestore"
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 )
 
 const (
@@ -48,64 +52,40 @@ func TestSafeChildOnlyAcceptsTheExpectedLayer(t *testing.T) {
 		{root, "missing", false, false},
 	}
 	for _, c := range cases {
-		if _, ok := safeChild(c.root, c.name, c.dir); ok != c.ok {
-			t.Errorf("safeChild(%s, %q, %v) = %v", filepath.Base(c.root), c.name, c.dir, ok)
+		if _, ok := fsutil.SafeChild(c.root, c.name, c.dir); ok != c.ok {
+			t.Errorf("SafeChild(%s, %q, %v) = %v", filepath.Base(c.root), c.name, c.dir, ok)
 		}
 	}
 }
 
-func TestRemoveCandidateRechecksBeforeDeleting(t *testing.T) {
-	root := t.TempDir()
-	outside := t.TempDir()
-	writeFile(t, outside+"/precious", "keep")
-	writeFile(t, root+"/victim/a", "x")
-	c := candidate{root: root, name: "victim", dir: true, size: 100}
-	// 列出候选之后被人换成了指向外面的链接：不删，也不跟进去
-	if err := os.RemoveAll(root + "/victim"); err != nil {
-		t.Fatal(err)
-	}
-	mustSymlink(t, outside, root+"/victim")
-	if _, ok := removeCandidate(c); ok {
-		t.Error("removed a symlink candidate")
-	}
-	assertPathExists(t, outside+"/precious")
-
-	writeFile(t, root+"/real/sub/f", "x")
-	mustSymlink(t, outside, root+"/real/sub/escape")
-	if freed, ok := removeCandidate(candidate{root: root, name: "real", dir: true, size: 42}); !ok || freed != 42 || lexists(root+"/real") {
-		t.Errorf("real dir: %d %v", freed, ok)
-	}
-	assertPathExists(t, outside+"/precious")
-}
-
 func cleanedKeys(t *testing.T, e *env, kind string, keep ...string) map[string]bool {
 	t.Helper()
-	p := findPlan(kind)(newStorageCtx(e, keep))
+	p := storage.FindPlan(harness.StorageProviders(), kind)(newStorageCtx(e, keep))
 	names := map[string]bool{}
-	for _, c := range p.items {
-		names[c.name] = true
+	for _, c := range p.Items {
+		names[c.Name] = true
 	}
 	return names
 }
 
 func TestStoragePlansKeepLiveFreshAndForeignThings(t *testing.T) {
 	e := testEnv(t)
-	tmp := e.tmpDir
+	tmp := e.TmpDir
 	fresh := time.Minute
 	keep := "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 	gone := "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 	newer := "cccccccc-cccc-cccc-cccc-cccccccccccc"
 	withLog := "dddddddd-dddd-dddd-dddd-dddddddddddd"
-	writeLines(t, e.root+"/-p/"+withLog+".jsonl", `{"type":"user"}`)
+	writeLines(t, e.Root+"/-p/"+withLog+".jsonl", `{"type":"user"}`)
 	for _, id := range []string{keep, gone, newer, withLog} {
-		writeFile(t, e.claude+"/debug/"+id+".txt", "d")
-		age(t, e.claude+"/debug/"+id+".txt", storageOldAge)
-		writeFile(t, e.claude+"/file-history/"+id+"/f", "f")
-		age(t, e.claude+"/file-history/"+id+"/f", storageOldAge)
-		age(t, e.claude+"/file-history/"+id, storageOldAge)
+		writeFile(t, e.Claude+"/debug/"+id+".txt", "d")
+		age(t, e.Claude+"/debug/"+id+".txt", storageOldAge)
+		writeFile(t, e.Claude+"/file-history/"+id+"/f", "f")
+		age(t, e.Claude+"/file-history/"+id+"/f", storageOldAge)
+		age(t, e.Claude+"/file-history/"+id, storageOldAge)
 	}
-	age(t, e.claude+"/debug/"+newer+".txt", fresh)
-	age(t, e.claude+"/file-history/"+newer, fresh)
+	age(t, e.Claude+"/debug/"+newer+".txt", fresh)
+	age(t, e.Claude+"/file-history/"+newer, fresh)
 	debug := cleanedKeys(t, e, "claude-debug", keep)
 	if !debug[gone+".txt"] || !debug[withLog+".txt"] || debug[keep+".txt"] || debug[newer+".txt"] {
 		t.Errorf("claude-debug candidates %v", debug)
@@ -143,26 +123,26 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 
 	// 还有记录的会话的东西都留着
 	writeFile(t, project+"/"+storageAliveID+"/tool-results/a.txt", body)
-	writeFile(t, e.claude+"/file-history/"+storageAliveID+"/backup@v1", body)
-	writeFile(t, e.claude+"/todos/"+storageAliveID+"-agent-"+storageAliveID+".json", body)
+	writeFile(t, e.Claude+"/file-history/"+storageAliveID+"/backup@v1", body)
+	writeFile(t, e.Claude+"/todos/"+storageAliveID+"-agent-"+storageAliveID+".json", body)
 	// 已删会话的
 	writeFile(t, project+"/"+storageGoneID+"/tool-results/b.txt", body)
-	writeFile(t, e.claude+"/file-history/"+storageGoneID+"/backup@v1", body)
-	writeFile(t, e.claude+"/session-env/"+storageGoneID+"/hook-1.sh", body)
-	writeFile(t, e.claude+"/tasks/"+storageGoneID+"/1.json", body)
-	writeFile(t, e.claude+"/uploads/"+storageGoneID+"/pic.png", body)
-	writeFile(t, e.claude+"/todos/"+storageGoneID+"-agent-"+storageGoneID+".json", body)
+	writeFile(t, e.Claude+"/file-history/"+storageGoneID+"/backup@v1", body)
+	writeFile(t, e.Claude+"/session-env/"+storageGoneID+"/hook-1.sh", body)
+	writeFile(t, e.Claude+"/tasks/"+storageGoneID+"/1.json", body)
+	writeFile(t, e.Claude+"/uploads/"+storageGoneID+"/pic.png", body)
+	writeFile(t, e.Claude+"/todos/"+storageGoneID+"-agent-"+storageGoneID+".json", body)
 	// 已删会话的目录里有指到外面的链接：目录删掉，外面不动
-	writeFile(t, e.claude+"/file-history/"+storageGone2ID+"/backup@v1", body)
-	mustSymlink(t, outside, e.claude+"/file-history/"+storageGone2ID+"/escape")
+	writeFile(t, e.Claude+"/file-history/"+storageGone2ID+"/backup@v1", body)
+	mustSymlink(t, outside, e.Claude+"/file-history/"+storageGone2ID+"/escape")
 	// 名字像会话 id 的“目录”本身是指到外面的链接：不删
-	mustSymlink(t, outside+"/"+storageGoneID, e.claude+"/session-env/"+storageGone2ID)
+	mustSymlink(t, outside+"/"+storageGoneID, e.Claude+"/session-env/"+storageGone2ID)
 	// 名字不是会话 id 的（团队任务清单）不动；keep 保护的不动
-	writeFile(t, e.claude+"/tasks/my-team/1.json", body)
-	writeFile(t, e.claude+"/session-env/"+storageKeptID+"/hook.sh", body)
-	ageTree(t, e.home, storageOldAge)
+	writeFile(t, e.Claude+"/tasks/my-team/1.json", body)
+	writeFile(t, e.Claude+"/session-env/"+storageKeptID+"/hook.sh", body)
+	ageTree(t, e.Home, storageOldAge)
 	// 刚写的不删
-	writeFile(t, e.claude+"/file-history/"+storageRunningID+"/backup@v1", body)
+	writeFile(t, e.Claude+"/file-history/"+storageRunningID+"/backup@v1", body)
 
 	residue := findKind(t, scanStorage(e, []string{storageKeptID}), "claude-residue")
 	if residue.Items != 7 || residue.Freeable <= 0 {
@@ -182,7 +162,7 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 	if outcome.Removed != 7 || outcome.Failed != 0 {
 		t.Fatalf("clean claude-residue: %+v", outcome)
 	}
-	assertAllMissing(t, e.claude,
+	assertAllMissing(t, e.Claude,
 		"projects/-workspace-test/"+storageGoneID,
 		"file-history/"+storageGoneID,
 		"session-env/"+storageGoneID,
@@ -191,7 +171,7 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 		"todos/"+storageGoneID+"-agent-"+storageGoneID+".json",
 		"file-history/"+storageGone2ID,
 	)
-	assertAllExist(t, e.claude,
+	assertAllExist(t, e.Claude,
 		"projects/-workspace-test/"+storageAliveID+".jsonl",
 		"projects/-workspace-test/"+storageAliveID+"/tool-results/a.txt",
 		"file-history/"+storageAliveID+"/backup@v1",
@@ -200,15 +180,15 @@ func TestStorageResidueRemovesOnlyLeftoversOfDeletedSessions(t *testing.T) {
 		"session-env/"+storageKeptID+"/hook.sh",
 		"file-history/"+storageRunningID+"/backup@v1",
 	)
-	assertIsSymlink(t, e.claude+"/session-env/"+storageGone2ID)
+	assertIsSymlink(t, e.Claude+"/session-env/"+storageGone2ID)
 	assertPathExists(t, outside+"/keep.txt")
 	assertPathExists(t, outside+"/"+storageGoneID+"/inside.txt")
 }
 
 func TestStorageSymlinkedCategoryRootIsLeftAlone(t *testing.T) {
 	e, outside, _ := setupStorageFixture(t)
-	mustSymlink(t, outside, e.claude+"/session-env")
-	ageTree(t, e.home, storageOldAge)
+	mustSymlink(t, outside, e.Claude+"/session-env")
+	ageTree(t, e.Home, storageOldAge)
 	ageTree(t, outside, storageOldAge)
 
 	if outcome := cleanStorage(e, "claude-residue", nil); outcome.Removed != 0 {
@@ -219,79 +199,79 @@ func TestStorageSymlinkedCategoryRootIsLeftAlone(t *testing.T) {
 
 func TestStorageLiveSessionsProtectedEverywhere(t *testing.T) {
 	e, _, project := setupStorageFixture(t)
-	pid, _ := startWaitProc(t, e.home+"/bin", "claude", "", e.home)
+	pid, _ := startWaitProc(t, e.Home+"/bin", "claude", "", e.Home)
 	register(t, e, pid, storageRunningID, "")
 
-	writeFile(t, e.claude+"/session-env/"+storageRunningID+"/hook.sh", "x")
-	writeFile(t, e.claude+"/debug/"+storageRunningID+".txt", "x")
-	writeFile(t, e.claude+"/debug/"+storageGoneID+".txt", "x")
-	mustSymlink(t, e.claude+"/debug/"+storageRunningID+".txt", e.claude+"/debug/latest")
-	writeFile(t, e.claude+"/image-cache/"+storageRunningID+"/1.png", "x")
-	writeFile(t, e.claude+"/image-cache/"+storageGoneID+"/1.png", "x")
-	writeFile(t, e.claude+"/telemetry/1p_failed_events."+storageRunningID+"."+storageAliveID+".json", "x")
-	writeFile(t, e.claude+"/telemetry/1p_failed_events."+storageGoneID+"."+storageAliveID+".json", "x")
+	writeFile(t, e.Claude+"/session-env/"+storageRunningID+"/hook.sh", "x")
+	writeFile(t, e.Claude+"/debug/"+storageRunningID+".txt", "x")
+	writeFile(t, e.Claude+"/debug/"+storageGoneID+".txt", "x")
+	mustSymlink(t, e.Claude+"/debug/"+storageRunningID+".txt", e.Claude+"/debug/latest")
+	writeFile(t, e.Claude+"/image-cache/"+storageRunningID+"/1.png", "x")
+	writeFile(t, e.Claude+"/image-cache/"+storageGoneID+"/1.png", "x")
+	writeFile(t, e.Claude+"/telemetry/1p_failed_events."+storageRunningID+"."+storageAliveID+".json", "x")
+	writeFile(t, e.Claude+"/telemetry/1p_failed_events."+storageGoneID+"."+storageAliveID+".json", "x")
 
 	beforeMs := time.Now().Add(-storageOldAge).UnixMilli()
 	afterMs := time.Now().UnixMilli()
 	beforeSnap := fmt.Sprintf("shell-snapshots/snapshot-bash-%d-abc123.sh", beforeMs)
 	afterSnap := fmt.Sprintf("shell-snapshots/snapshot-bash-%d-def456.sh", afterMs)
-	writeFile(t, e.claude+"/"+beforeSnap, "x")
-	writeFile(t, e.claude+"/"+afterSnap, "x")
+	writeFile(t, e.Claude+"/"+beforeSnap, "x")
+	writeFile(t, e.Claude+"/"+afterSnap, "x")
 
 	finishedPid := finishedProcessPid(t)
-	startMockHost(t, e.home+"/.cache/zeta/hosts/live-host", host.Meta{PID: pid, Harness: "claude", Cwd: e.home}, nil, nil)
-	writeFile(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl", "x")
+	startMockHost(t, e.Home+"/.cache/zeta/hosts/live-host", host.Meta{PID: pid, Harness: "claude", Cwd: e.Home}, nil, nil)
+	writeFile(t, e.Home+"/.cache/zeta/hosts/live-host/out.jsonl", "x")
 	t.Setenv("ZETA_HOST", "zeta/legacy-live")
-	legacyPid, _ := startWaitProc(t, e.home+"/bin", "claude", "", e.home)
-	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/pid", strconv.Itoa(legacyPid)+"\n")
-	writeFile(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl", "x")
-	writeFile(t, e.home+"/.cache/zeta/hosts/dead-host/out.jsonl", "x")
-	writeFile(t, e.home+"/.cache/zeta-dev/hosts/other/meta.json", fmt.Sprintf(`{"pid":%d,"harness":"claude"}`+"\n", finishedPid))
+	legacyPid, _ := startWaitProc(t, e.Home+"/bin", "claude", "", e.Home)
+	writeFile(t, e.Home+"/.cache/zeta/hosts/legacy-live/pid", strconv.Itoa(legacyPid)+"\n")
+	writeFile(t, e.Home+"/.cache/zeta/hosts/legacy-live/out.jsonl", "x")
+	writeFile(t, e.Home+"/.cache/zeta/hosts/dead-host/out.jsonl", "x")
+	writeFile(t, e.Home+"/.cache/zeta-dev/hosts/other/meta.json", fmt.Sprintf(`{"pid":%d,"harness":"claude"}`+"\n", finishedPid))
 
 	writeFile(t, project+"/"+storageKeptID+".jsonl",
-		fmt.Sprintf(`{"type":"user","message":{"content":"[Attached file: %s/.cache/zeta/files/abcd1234/pic.png]"}}`+"\n", e.home))
-	writeFile(t, e.home+"/.cache/zeta/files/abcd1234/pic.png", "x")
-	writeFile(t, e.home+"/.cache/zeta/files/0f0f0f0f/old.png", "x")
-	writeFile(t, e.home+"/.cache/zeta/files/not-an-upload/x", "x")
-	ageTree(t, e.home, storageOldAge)
-	writeFile(t, e.home+"/.cache/zeta/files/12345678/just-attached.png", "x")
+		fmt.Sprintf(`{"type":"user","message":{"content":"[Attached file: %s/.cache/zeta/files/abcd1234/pic.png]"}}`+"\n", e.Home))
+	writeFile(t, e.Home+"/.cache/zeta/files/abcd1234/pic.png", "x")
+	writeFile(t, e.Home+"/.cache/zeta/files/0f0f0f0f/old.png", "x")
+	writeFile(t, e.Home+"/.cache/zeta/files/not-an-upload/x", "x")
+	ageTree(t, e.Home, storageOldAge)
+	writeFile(t, e.Home+"/.cache/zeta/files/12345678/just-attached.png", "x")
 
 	assertCleanRemoved(t, e, "claude-residue", nil, 0)
-	assertPathExists(t, e.claude+"/session-env/"+storageRunningID+"/hook.sh")
+	assertPathExists(t, e.Claude+"/session-env/"+storageRunningID+"/hook.sh")
 
 	assertCleanRemoved(t, e, "claude-debug", nil, 1)
-	assertPathExists(t, e.claude+"/debug/"+storageRunningID+".txt")
-	assertPathMissing(t, e.claude+"/debug/"+storageGoneID+".txt")
-	assertIsSymlink(t, e.claude+"/debug/latest")
+	assertPathExists(t, e.Claude+"/debug/"+storageRunningID+".txt")
+	assertPathMissing(t, e.Claude+"/debug/"+storageGoneID+".txt")
+	assertIsSymlink(t, e.Claude+"/debug/latest")
 
 	assertCleanRemoved(t, e, "claude-image-cache", nil, 1)
-	assertPathExists(t, e.claude+"/image-cache/"+storageRunningID+"/1.png")
+	assertPathExists(t, e.Claude+"/image-cache/"+storageRunningID+"/1.png")
 
 	assertCleanRemoved(t, e, "claude-telemetry", nil, 1)
-	assertPathExists(t, e.claude+"/telemetry/1p_failed_events."+storageRunningID+"."+storageAliveID+".json")
+	assertPathExists(t, e.Claude+"/telemetry/1p_failed_events."+storageRunningID+"."+storageAliveID+".json")
 
 	assertCleanRemoved(t, e, "claude-snapshots", nil, 1)
-	assertPathMissing(t, e.claude+"/"+beforeSnap)
-	assertPathExists(t, e.claude+"/"+afterSnap)
+	assertPathMissing(t, e.Claude+"/"+beforeSnap)
+	assertPathExists(t, e.Claude+"/"+afterSnap)
 
 	assertCleanRemoved(t, e, "zeta-hosts", nil, 1)
-	assertPathExists(t, e.home+"/.cache/zeta/hosts/live-host/out.jsonl")
-	assertPathExists(t, e.home+"/.cache/zeta/hosts/legacy-live/out.jsonl")
-	assertPathMissing(t, e.home+"/.cache/zeta/hosts/dead-host")
-	assertPathExists(t, e.home+"/.cache/zeta-dev/hosts/other/meta.json")
+	assertPathExists(t, e.Home+"/.cache/zeta/hosts/live-host/out.jsonl")
+	assertPathExists(t, e.Home+"/.cache/zeta/hosts/legacy-live/out.jsonl")
+	assertPathMissing(t, e.Home+"/.cache/zeta/hosts/dead-host")
+	assertPathExists(t, e.Home+"/.cache/zeta-dev/hosts/other/meta.json")
 
 	assertCleanRemoved(t, e, "zeta-files", []string{storageKeptID}, 1)
-	assertPathExists(t, e.home+"/.cache/zeta/files/abcd1234/pic.png")
-	assertPathMissing(t, e.home+"/.cache/zeta/files/0f0f0f0f")
-	assertPathExists(t, e.home+"/.cache/zeta/files/not-an-upload/x")
-	assertPathExists(t, e.home+"/.cache/zeta/files/12345678/just-attached.png")
+	assertPathExists(t, e.Home+"/.cache/zeta/files/abcd1234/pic.png")
+	assertPathMissing(t, e.Home+"/.cache/zeta/files/0f0f0f0f")
+	assertPathExists(t, e.Home+"/.cache/zeta/files/not-an-upload/x")
+	assertPathExists(t, e.Home+"/.cache/zeta/files/12345678/just-attached.png")
 }
 
 func TestStorageTmpKeepsInUseRecentOrSpecial(t *testing.T) {
 	e, outside, _ := setupStorageFixture(t)
-	tmp := e.tmpDir
+	tmp := e.TmpDir
 	uid := os.Getuid()
-	pid, _ := startWaitProc(t, e.home+"/bin", "claude", "", e.home)
+	pid, _ := startWaitProc(t, e.Home+"/bin", "claude", "", e.Home)
 	register(t, e, pid, storageRunningID, "")
 
 	writeFile(t, tmp+"/old.txt", "x")
@@ -314,7 +294,7 @@ func TestStorageTmpKeepsInUseRecentOrSpecial(t *testing.T) {
 	ageTree(t, tmp, storageOldAge)
 
 	// 有进程把工作目录指在 busy 里：不删
-	startWaitProc(t, e.home+"/bin", "sleeper", tmp+"/busy", e.home)
+	startWaitProc(t, e.Home+"/bin", "sleeper", tmp+"/busy", e.Home)
 	writeFile(t, tmp+"/new.txt", "x")
 
 	assertCleanRemoved(t, e, "tmp", nil, 5)
@@ -338,38 +318,38 @@ func TestStorageTmpKeepsInUseRecentOrSpecial(t *testing.T) {
 
 func TestStoragePackageCachesSkipRunningTool(t *testing.T) {
 	e := testEnv(t)
-	writeFile(t, e.home+"/.npm/_cacache/content-v2/sha512/aa", "x")
-	writeFile(t, e.home+"/.npm/_logs/debug.log", "x")
-	writeFile(t, e.home+"/.npm/_npx/123/node_modules/server/index.js", "x")
-	writeFile(t, e.home+"/.cache/pip/http-v2/a/b", "x")
-	writeFile(t, e.home+"/.cache/pip/wheels/c.whl", "x")
-	ageTree(t, e.home, storageOldAge)
+	writeFile(t, e.Home+"/.npm/_cacache/content-v2/sha512/aa", "x")
+	writeFile(t, e.Home+"/.npm/_logs/debug.log", "x")
+	writeFile(t, e.Home+"/.npm/_npx/123/node_modules/server/index.js", "x")
+	writeFile(t, e.Home+"/.cache/pip/http-v2/a/b", "x")
+	writeFile(t, e.Home+"/.cache/pip/wheels/c.whl", "x")
+	ageTree(t, e.Home, storageOldAge)
 
 	assertCleanRemoved(t, e, "pip", nil, 2)
-	assertPathMissing(t, e.home+"/.cache/pip/http-v2")
-	assertPathExists(t, e.home+"/.cache/pip")
+	assertPathMissing(t, e.Home+"/.cache/pip/http-v2")
+	assertPathExists(t, e.Home+"/.cache/pip")
 
 	// 同 HOME 刚启动的 npm 整类不清
-	_, stopNpm := startWaitProc(t, e.home+"/bin", "npm", "", e.home)
+	_, stopNpm := startWaitProc(t, e.Home+"/bin", "npm", "", e.Home)
 	busy := cleanStorage(e, "npm", nil)
 	if busy.Busy == nil || *busy.Busy != "npm" {
 		t.Fatalf("expected busy=npm, got %+v", busy)
 	}
-	assertPathExists(t, e.home+"/.npm/_cacache/content-v2/sha512/aa")
+	assertPathExists(t, e.Home+"/.npm/_cacache/content-v2/sha512/aa")
 	stopNpm()
 
 	// 别的 HOME 下刚启动的 npm 用的不是这份缓存，不拦着
 	otherHome := t.TempDir()
-	startWaitProc(t, e.home+"/bin", "npm", "", otherHome)
+	startWaitProc(t, e.Home+"/bin", "npm", "", otherHome)
 	assertCleanRemoved(t, e, "npm", nil, 2)
-	assertPathMissing(t, e.home+"/.npm/_cacache")
-	assertPathMissing(t, e.home+"/.npm/_logs")
-	assertPathExists(t, e.home+"/.npm/_npx/123/node_modules/server/index.js")
+	assertPathMissing(t, e.Home+"/.npm/_cacache")
+	assertPathMissing(t, e.Home+"/.npm/_logs")
+	assertPathExists(t, e.Home+"/.npm/_npx/123/node_modules/server/index.js")
 }
 
 func TestStorageReportsProjectsAndOnlyCleanupSetting(t *testing.T) {
 	e, _, project := setupStorageFixture(t)
-	writeFile(t, e.claude+"/settings.json", `{"cleanupPeriodDays": 7, "env": {"API_KEY": "fake-token-1"}}`)
+	writeFile(t, e.Claude+"/settings.json", `{"cleanupPeriodDays": 7, "env": {"API_KEY": "fake-token-1"}}`)
 	writeFile(t, project+"/"+storageGoneID+"/tool-results/b.txt", "x")
 
 	report := scanStorage(e, nil)
@@ -387,8 +367,8 @@ func TestStorageReportsProjectsAndOnlyCleanupSetting(t *testing.T) {
 		report.Projects[0].Cwd != "/workspace/test" || report.Projects[0].Sessions != 1 {
 		t.Fatalf("projects = %+v", report.Projects)
 	}
-	for _, p := range allStoragePlans() {
-		findKind(t, report, p.key)
+	for _, p := range storage.AllPlans(harness.StorageProviders()) {
+		findKind(t, report, p.Key)
 	}
 }
 
@@ -402,7 +382,7 @@ func TestStorageSessionsAndClean(t *testing.T) {
 	if err != nil || len(u.Sessions) != 2 || u.Rest <= 0 {
 		t.Fatalf("storage sessions %+v %v", u, err)
 	}
-	byID := map[string]sessionUsage{}
+	byID := map[string]storage.SessionUsage{}
 	for _, s := range u.Sessions {
 		byID[s.ID] = s
 	}
@@ -413,14 +393,14 @@ func TestStorageSessionsAndClean(t *testing.T) {
 		t.Error("accepted ..")
 	}
 	quoteID := "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
-	writeLines(t, e.root+"/-p/"+quoteID+".jsonl", `{"type":"user","cwd":"/work/\"q\""}`)
-	if got := projectCwd(e.root+"/-p", []string{quoteID + ".jsonl"}); got != `/work/"q"` {
-		t.Errorf("projectCwd %q", got)
+	writeLines(t, e.Root+"/-p/"+quoteID+".jsonl", `{"type":"user","cwd":"/work/\"q\""}`)
+	if got := claudestore.ProjectCwd(e.Root+"/-p", []string{quoteID + ".jsonl"}); got != `/work/"q"` {
+		t.Errorf("ProjectCwd %q", got)
 	}
 	if cleaned := cleanStorage(e, "claude-debug", nil); cleaned.Key != "claude-debug" || cleaned.Busy != nil {
 		t.Errorf("clean %+v", cleaned)
 	}
-	if cleanable("apt") {
+	if storage.Cleanable(harness.StorageProviders(), "apt") {
 		t.Error("apt is cleanable")
 	}
 }
@@ -431,7 +411,7 @@ func setupStorageFixture(t *testing.T) (*env, string, string) {
 	outside := t.TempDir()
 	writeFile(t, outside+"/keep.txt", "keep")
 	writeFile(t, outside+"/"+storageGoneID+"/inside.txt", "keep")
-	project := e.root + "/-workspace-test"
+	project := e.Root + "/-workspace-test"
 	writeLines(t, project+"/"+storageAliveID+".jsonl",
 		fmt.Sprintf(`{"type":"user","cwd":"/workspace/test","sessionId":"%s"}`, storageAliveID))
 	return e, outside, project
@@ -529,7 +509,7 @@ func finishedProcessPid(t *testing.T) int {
 	return pid
 }
 
-func findKind(t *testing.T, report storageReport, key string) storageKind {
+func findKind(t *testing.T, report storage.Report, key string) storage.Kind {
 	t.Helper()
 	for _, k := range report.Kinds {
 		if k.Key == key {
@@ -537,7 +517,7 @@ func findKind(t *testing.T, report storageReport, key string) storageKind {
 		}
 	}
 	t.Fatalf("missing kind %s", key)
-	return storageKind{}
+	return storage.Kind{}
 }
 
 func assertCleanRemoved(t *testing.T, e *env, kind string, keep []string, want int64) {
@@ -578,7 +558,7 @@ func assertAllMissing(t *testing.T, base string, rels ...string) {
 
 func assertIsSymlink(t *testing.T, path string) {
 	t.Helper()
-	if !isLink(path) {
+	if !fsutil.IsLink(path) {
 		t.Errorf("应仍是符号链接：%s", path)
 	}
 }

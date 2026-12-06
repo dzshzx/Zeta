@@ -1,0 +1,400 @@
+package sessions
+
+import (
+	"errors"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+)
+
+// WatchOptions 是会话列表订阅的节奏。
+type WatchOptions struct {
+	Debounce time.Duration
+	Poll     time.Duration
+}
+
+var DefaultWatchOptions = WatchOptions{Debounce: 2 * time.Second, Poll: 10 * time.Second}
+
+// SessionsHandler 管会话列表的订阅（sessions.watch、sessions.unwatch）。
+type SessionsHandler struct {
+	e    *harness.Env
+	opts WatchOptions
+
+	mu      sync.Mutex
+	watches map[*core.Client]*SessionWatch
+}
+
+func NewSessionsHandler(e *harness.Env, opts WatchOptions) *SessionsHandler {
+	return &SessionsHandler{e: e, opts: opts, watches: map[*core.Client]*SessionWatch{}}
+}
+
+func (h *SessionsHandler) Request(c *core.Client, r core.Request) (any, error) {
+	switch r.Method {
+	case "sessions.unwatch":
+		h.Gone(c)
+		return nil, nil
+	case "sessions.watch":
+	default:
+		return nil, errors.New("unknown method: " + r.Method)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if w := h.watches[c]; w != nil {
+		w.Resend()
+		return nil, nil
+	}
+	h.watches[c] = StartSessionWatch(h.e, h.opts, c.Send)
+	return nil, nil
+}
+
+func (h *SessionsHandler) Gone(c *core.Client) {
+	h.mu.Lock()
+	w := h.watches[c]
+	delete(h.watches, c)
+	h.mu.Unlock()
+	if w != nil {
+		w.Close()
+	}
+}
+
+func (h *SessionsHandler) Idle() bool { return true }
+
+func (h *SessionsHandler) Push(ids ...string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, w := range h.watches {
+		w.Force(ids)
+	}
+}
+
+type SessionWatch struct {
+	e     *harness.Env
+	opts  WatchOptions
+	send  func(any) error
+	again chan struct{}
+	now   chan struct{}
+	stop  chan struct{}
+	done  chan struct{}
+
+	mu     sync.Mutex
+	forced map[string]bool
+
+	notify  *os.File
+	watched map[string]watch
+	cache   map[string]cached
+	shown   map[string]string
+	blind   bool
+	live    string
+}
+
+type watch struct {
+	wd   int32
+	mask uint32
+}
+
+type cached struct {
+	size      int64
+	mtime     int64
+	metaStamp string
+	s         harness.Summary
+	ok        bool
+}
+
+const (
+	fullMask = syscall.IN_CREATE | syscall.IN_DELETE | syscall.IN_MODIFY | syscall.IN_ATTRIB |
+		syscall.IN_MOVED_FROM | syscall.IN_MOVED_TO | syscall.IN_DELETE_SELF | syscall.IN_MOVE_SELF
+	parentMask = syscall.IN_CREATE | syscall.IN_MOVED_TO | syscall.IN_DELETE_SELF | syscall.IN_MOVE_SELF
+)
+
+func StartSessionWatch(e *harness.Env, opts WatchOptions, send func(any) error) *SessionWatch {
+	w := &SessionWatch{
+		e: e, opts: opts, send: send,
+		again: make(chan struct{}, 1), now: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
+		watched: map[string]watch{}, cache: map[string]cached{},
+	}
+	go w.run()
+	return w
+}
+
+func (w *SessionWatch) Resend() { wake(w.again) }
+
+func (w *SessionWatch) Force(ids []string) {
+	w.mu.Lock()
+	if w.forced == nil {
+		w.forced = map[string]bool{}
+	}
+	for _, id := range ids {
+		w.forced[id] = true
+	}
+	w.mu.Unlock()
+	wake(w.now)
+}
+
+func (w *SessionWatch) takeForced() map[string]bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	forced := w.forced
+	w.forced = nil
+	return forced
+}
+
+func wake(ch chan<- struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
+	}
+}
+
+func (w *SessionWatch) Close() {
+	close(w.stop)
+	<-w.done
+}
+
+func (w *SessionWatch) run() {
+	defer close(w.done)
+	events := w.open()
+	defer func() {
+		if w.notify != nil {
+			_ = w.notify.Close()
+		}
+	}()
+	w.ensureWatches()
+	if w.publish(true) != nil {
+		return
+	}
+	poll := time.NewTicker(w.opts.Poll)
+	defer poll.Stop()
+	var settle <-chan time.Time
+	for {
+		select {
+		case <-w.stop:
+			return
+		case ok := <-events:
+			if !ok {
+				events = nil
+				w.blind = true
+			}
+			if settle == nil {
+				settle = time.After(w.opts.Debounce)
+			}
+			continue
+		case <-settle:
+			settle = nil
+		case <-w.now:
+		case <-poll.C:
+			if !w.blind && LiveKey(w.e.OccupancyManager().LiveSessions()) == w.live {
+				continue
+			}
+		case <-w.again:
+			w.ensureWatches()
+			if w.publish(true) != nil {
+				return
+			}
+			continue
+		}
+		w.ensureWatches()
+		if w.publish(false) != nil {
+			return
+		}
+	}
+}
+
+func (w *SessionWatch) open() <-chan bool {
+	fd, err := syscall.InotifyInit1(syscall.IN_CLOEXEC | syscall.IN_NONBLOCK)
+	if err != nil {
+		w.blind = true
+		return nil
+	}
+	w.notify = os.NewFile(uintptr(fd), "inotify")
+	events := make(chan bool, 1)
+	go w.readEvents(events)
+	return events
+}
+
+func (w *SessionWatch) readEvents(events chan<- bool) {
+	defer close(events)
+	buf := make([]byte, 64*1024)
+	for {
+		n, err := w.notify.Read(buf)
+		if err != nil {
+			return
+		}
+		if n < syscall.SizeofInotifyEvent {
+			continue
+		}
+		select {
+		case events <- true:
+		default:
+		}
+	}
+}
+
+func (w *SessionWatch) wantedDirs() map[string]uint32 {
+	e := w.e
+	dirs := []string{fsutil.DirName(e.Archive)}
+	for _, d := range harnessdef.All {
+		dirs = append(dirs, harness.Of(d).WatchDirs(e)...)
+	}
+	want := map[string]uint32{}
+	for _, d := range dirs {
+		if fsutil.IsDirFollow(d) {
+			want[d] = fullMask
+			continue
+		}
+		parent := existingParent(d, e.Home)
+		if parent == "" {
+			w.blind = true
+			continue
+		}
+		if _, ok := want[parent]; !ok {
+			want[parent] = parentMask
+		}
+	}
+	return want
+}
+
+func existingParent(p, home string) string {
+	for {
+		up := fsutil.DirName(p)
+		if up == "" || up == p || (home != "" && !strings.HasPrefix(up+"/", home+"/")) {
+			return ""
+		}
+		if fsutil.IsDirFollow(up) {
+			return up
+		}
+		p = up
+	}
+}
+
+func (w *SessionWatch) ensureWatches() {
+	if w.notify == nil {
+		w.blind = true
+		return
+	}
+	w.blind = false
+	want := w.wantedDirs()
+	fd := int(w.notify.Fd())
+	for dir, have := range w.watched {
+		if mask, ok := want[dir]; !ok || mask != have.mask || !fsutil.IsDirFollow(dir) {
+			_, _ = syscall.InotifyRmWatch(fd, uint32(have.wd))
+			delete(w.watched, dir)
+		}
+	}
+	for dir, mask := range want {
+		if _, ok := w.watched[dir]; ok {
+			continue
+		}
+		wd, err := syscall.InotifyAddWatch(fd, dir, mask)
+		if err != nil {
+			w.blind = true
+			continue
+		}
+		w.watched[dir] = watch{wd: int32(wd), mask: mask}
+	}
+}
+
+// Snapshot 拍一次当前会话列表快照（测试或一次性拉取使用）。
+func Snapshot(e *harness.Env) []fsutil.Obj {
+	return (&SessionWatch{e: e}).snapshot()
+}
+
+func (w *SessionWatch) snapshot() []fsutil.Obj {
+	marks := ReadSessionMarks(w.e)
+	w.live = LiveKey(marks.Live)
+	files := ListedFiles(w.e, marks.Pinned)
+	seen := map[string]bool{}
+	kept := make(map[string]cached, len(files))
+	dbRows := map[string]map[string]string{}
+	var items []fsutil.Obj
+	for _, path := range files {
+		c, ok := w.summaryOf(path, dbRows)
+		if !ok {
+			continue
+		}
+		kept[path] = c
+		if !c.ok || seen[c.s.ID] {
+			continue
+		}
+		seen[c.s.ID] = true
+		items = append(items, SummaryItem(c.s, marks))
+	}
+	w.cache = kept
+	return items
+}
+
+func (w *SessionWatch) summaryOf(path string, dbRows map[string]map[string]string) (cached, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return cached{}, false
+	}
+	size, mtime := fi.Size(), fi.ModTime().UnixNano()
+	stamp := harness.RecordMetaStamp(path, dbRows)
+	if c, ok := w.cache[path]; ok && c.size == size && c.mtime == mtime && c.metaStamp == stamp {
+		return c, true
+	}
+	var known claudestore.ReplyMark
+	if c, ok := w.cache[path]; ok && c.ok && c.size < size {
+		known = claudestore.ReplyMark{Size: c.size, At: c.s.Replied}
+	}
+	s, ok, err := harness.SummarizeAfter(path, known)
+	if err != nil {
+		return cached{}, false
+	}
+	return cached{size: size, mtime: mtime, metaStamp: stamp, s: s, ok: ok}, true
+}
+
+func (w *SessionWatch) publish(full bool) error {
+	forced := w.takeForced()
+	for p, c := range w.cache {
+		if forced[c.s.ID] {
+			delete(w.cache, p)
+		}
+	}
+	items := w.snapshot()
+	next := make(map[string]string, len(items))
+	upsert := []fsutil.Obj{}
+	for _, it := range items {
+		id := it["id"].(string)
+		j := fsutil.CompactJSON(it)
+		next[id] = j
+		if full || forced[id] || w.shown[id] != j {
+			upsert = append(upsert, it)
+		}
+	}
+	remove := []string{}
+	if !full {
+		remove = unlisted(next, w.shown, forced)
+	}
+	w.shown = next
+	if !full && len(upsert) == 0 && len(remove) == 0 {
+		return nil
+	}
+	return w.send(fsutil.Obj{"type": "zeta_sessions", "full": full, "upsert": upsert, "remove": remove})
+}
+
+func unlisted(next, shown map[string]string, forced map[string]bool) []string {
+	gone := map[string]bool{}
+	for id := range shown {
+		gone[id] = true
+	}
+	for id := range forced {
+		gone[id] = true
+	}
+	remove := []string{}
+	for id := range gone {
+		if _, ok := next[id]; !ok {
+			remove = append(remove, id)
+		}
+	}
+	sort.Strings(remove)
+	return remove
+}

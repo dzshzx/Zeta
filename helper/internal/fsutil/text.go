@@ -1,0 +1,219 @@
+package fsutil
+
+import (
+	"bufio"
+	"bytes"
+	"io"
+	"regexp"
+	"strings"
+	"unicode/utf8"
+)
+
+// FixUTF8 把不是合法 UTF-8 的字节换成替代字符 U+FFFD，按 Unicode 推荐的做法：每段“最长的非法子序列”换一个。
+func FixUTF8(b []byte) []byte {
+	out := make([]byte, 0, len(b)+16)
+	for i := 0; i < len(b); {
+		if b[i] < utf8.RuneSelf {
+			out = append(out, b[i])
+			i++
+			continue
+		}
+		n, ok := utf8Sequence(b[i:])
+		if ok {
+			out = append(out, b[i:i+n]...)
+		} else {
+			out = utf8.AppendRune(out, utf8.RuneError)
+		}
+		i += n
+	}
+	return out
+}
+
+// utf8Sequence 看 b 开头的一个多字节字符：合法时返回它的长度和 true；不合法时返回最长的非法子序列的长度（至少 1）。
+func utf8Sequence(b []byte) (int, bool) {
+	c := b[0]
+	lo, hi := byte(0x80), byte(0xBF)
+	var need int
+	switch {
+	case c >= 0xC2 && c <= 0xDF:
+		need = 1
+	case c == 0xE0:
+		need, lo = 2, 0xA0
+	case c == 0xED:
+		need, hi = 2, 0x9F
+	case c >= 0xE1 && c <= 0xEF:
+		need = 2
+	case c == 0xF0:
+		need, lo = 3, 0x90
+	case c == 0xF4:
+		need, hi = 3, 0x8F
+	case c >= 0xF1 && c <= 0xF3:
+		need = 3
+	default:
+		return 1, false
+	}
+	for k := 1; k <= need; k++ {
+		if k >= len(b) || b[k] < lo || b[k] > hi {
+			return k, false
+		}
+		lo, hi = 0x80, 0xBF
+	}
+	return need + 1, true
+}
+
+// FirstInvalidUTF8 是第一个非法序列开始的位置；全部合法时为 -1。
+func FirstInvalidUTF8(b []byte) int {
+	for i := 0; i < len(b); {
+		if b[i] < utf8.RuneSelf {
+			i++
+			continue
+		}
+		n, ok := utf8Sequence(b[i:])
+		if !ok {
+			return i
+		}
+		i += n
+	}
+	return -1
+}
+
+func ValidUTF8(b []byte) bool { return FirstInvalidUTF8(b) < 0 }
+
+func DecodeString(b []byte) string {
+	if utf8.Valid(b) {
+		return string(b)
+	}
+	return string(FixUTF8(b))
+}
+
+func RuneLen(s string) int { return utf8.RuneCountInString(s) }
+
+// RunePrefix 是前 n 个字符。
+func RunePrefix(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	count := 0
+	for i := range s {
+		if count == n {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
+
+// DropRunes 去掉最后 n 个字符；不够 n 个时是空串。
+func DropRunes(s string, n int) string {
+	end := len(s)
+	for k := 0; k < n; k++ {
+		if end == 0 {
+			return ""
+		}
+		_, size := utf8.DecodeLastRuneInString(s[:end])
+		end -= size
+	}
+	return s[:end]
+}
+
+// Squash 把连续的空白（含换行）折成一个空格，去掉首尾空白。
+func Squash(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// OneLine 折成一行，超过 limit 个字符时截断加“…”。
+func OneLine(s string, limit int) string {
+	text := Squash(s)
+	if RuneLen(text) <= limit {
+		return text
+	}
+	return RunePrefix(text, limit) + "…"
+}
+
+// Snippet 是命中处的摘要：前面留一点、后面多留些，折成一行，侧栏里两行放得下。at、length 按字符数。
+func Snippet(text string, at, length int) string {
+	r := []rune(text)
+	start := max(0, at-20)
+	end := min(len(r), at+length+70)
+	body := Squash(string(r[start:end]))
+	if start > 0 {
+		body = "…" + body
+	}
+	if end < len(r) {
+		body += "…"
+	}
+	return body
+}
+
+var (
+	AnsiEscape = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+	// 消息开头的附件行（见 Kotlin 的 AttachedPaths）：复制进来的文件 [Attached file: 路径]，
+	// 引用的路径 [Attached file: @"路径"] 和 [Attached folder: @"路径"]
+	attachedLine = regexp.MustCompile(`^\[Attached (?:file|folder): (?:@"(.+)"|(.+))\]$`)
+)
+
+// AttachedPath 是附件行里的路径；不是附件行时 ok 为假。
+func AttachedPath(line string) (string, bool) {
+	m := attachedLine.FindStringSubmatch(line)
+	if m == nil {
+		return "", false
+	}
+	if m[1] != "" {
+		return m[1], true
+	}
+	return m[2], true
+}
+
+// AttachedName 是附件行里路径的最后一段（根目录是 "/"）；不是附件行时 ok 为假。
+func AttachedName(line string) (string, bool) {
+	p, ok := AttachedPath(line)
+	if !ok {
+		return "", false
+	}
+	if name := BaseName(strings.TrimRight(p, "/")); name != "" {
+		return name, true
+	}
+	return "/", true
+}
+
+// LineReader 一行一行地读，每行带着末尾的换行（最后一行可能没有）。行多长都行。
+type LineReader struct {
+	r   *bufio.Reader
+	buf []byte
+	Err error
+}
+
+func NewLineReader(r io.Reader) *LineReader { return NewLineReaderSize(r, 256*1024) }
+
+// NewLineReaderSize：缓冲 size 字节（一次从 r 读这么多；比它长的行照样读得出）。
+func NewLineReaderSize(r io.Reader, size int) *LineReader {
+	return &LineReader{r: bufio.NewReaderSize(r, size)}
+}
+
+// Next 返回下一行；读完或出错时为 false，出错的原因在 Err（读完不算出错）。返回的切片下次调用后失效。
+func (l *LineReader) Next() ([]byte, bool) {
+	chunk, err := l.r.ReadSlice('\n')
+	if err == nil {
+		return chunk, true
+	}
+	l.buf = append(l.buf[:0], chunk...)
+	for err == bufio.ErrBufferFull {
+		chunk, err = l.r.ReadSlice('\n')
+		l.buf = append(l.buf, chunk...)
+	}
+	if err != nil && err != io.EOF {
+		l.Err = err
+		return nil, false
+	}
+	return l.buf, len(l.buf) > 0
+}
+
+// Has 在一行的原始字节里找一段 ASCII 文字（非法 UTF-8 换成替代字符不会影响 ASCII 子串在不在）。
+func Has(line []byte, s string) bool { return bytes.Contains(line, []byte(s)) }
+
+func HasAny(line []byte, subs ...string) bool {
+	for _, s := range subs {
+		if Has(line, s) {
+			return true
+		}
+	}
+	return false
+}

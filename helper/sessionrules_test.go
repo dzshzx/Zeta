@@ -7,6 +7,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // 收进核心的会话规则（置顶、几个会话一起导出、删进行中的会话、搜索的名字、主机名），经真的 serve 和核心走。
@@ -14,7 +18,7 @@ import (
 // 置顶记在核心里：列表每一项带 pinned，置顶的会话不在最新的 listLimit 个里也列出来；几个客户端看到同一份。
 func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 	e := testEnv(t)
-	ids := make([]string, listLimit+1)
+	ids := make([]string, harness.ListLimit+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("%08d-0000-0000-0000-000000000000", i)
 		// ids[0] 最旧，挤在最新的 listLimit 个外面
@@ -24,7 +28,7 @@ func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 	c := startSessions(t, e)
 	c.ok("sessions.watch", "")
 	full := c.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })
-	if items := asList(full["upsert"]); len(items) != listLimit || asObj(items[0])["pinned"] != false {
+	if items := asList(full["upsert"]); len(items) != harness.ListLimit || asObj(items[0])["pinned"] != false {
 		t.Fatalf("整份 %d 项：%v", len(items), asObj(items[0]))
 	}
 
@@ -40,14 +44,14 @@ func TestSessionsPinKeepsFarSessionsListed(t *testing.T) {
 	other := startServe(t, e, testIdle)
 	other.ok("sessions.watch", "")
 	items := asList(other.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })["upsert"])
-	if last := asObj(items[len(items)-1]); len(items) != listLimit+1 || last["id"] != far || last["pinned"] != true {
+	if last := asObj(items[len(items)-1]); len(items) != harness.ListLimit+1 || last["id"] != far || last["pinned"] != true {
 		t.Fatalf("另一个客户端的整份 %d 项，最后一项 %v", len(items), last)
 	}
 
 	// 取消置顶：又挤出去了
 	c.ok("sessions.pin", `"session":"`+far+`","pinned":false`)
 	c.nextWhere("zeta_sessions", func(m obj) bool { return slices.Contains(strs(m["remove"]), far) })
-	if e.pinnedSessions()[far] {
+	if sessions.PinnedSessions(e)[far] {
 		t.Fatal("取消置顶后标记还在")
 	}
 }
@@ -60,11 +64,11 @@ func TestSessionsPinDropsGoneSessions(t *testing.T) {
 	c := startSessions(t, e)
 	c.ok("sessions.pin", `"session":"`+sessionA+`","pinned":true`)
 	c.ok("sessions.pin", `"session":"`+sessionB+`","pinned":true`)
-	if err := os.Remove(e.root + "/-w/" + sessionA + ".jsonl"); err != nil {
+	if err := os.Remove(e.Root + "/-w/" + sessionA + ".jsonl"); err != nil {
 		t.Fatal(err)
 	}
 	c.ok("sessions.pin", `"session":"`+sessionB+`","pinned":true`)
-	if got := readText(e.pinned); got != sessionB {
+	if got := fsutil.ReadText(e.Pinned); got != sessionB {
 		t.Fatalf("置顶文件：%q", got)
 	}
 	if r := c.call("sessions.pin", `"session":"../x","pinned":true`); r["ok"] != false {
@@ -81,8 +85,8 @@ func TestSessionsExportSeveral(t *testing.T) {
 	c := startSessions(t, e)
 
 	got := asObj(c.ok("sessions.export", `"sessions":["`+sessionB+`","`+gone+`","`+sessionA+`","`+sessionB+`"],"utc_offset":-720`))
-	one, _, _ := exportSession(e.root+"/-w/"+sessionB+".jsonl", "")
-	two, twoTitle, _ := exportSession(e.root+"/-w/"+sessionA+".jsonl", "")
+	one, _, _ := sessions.ExportSession(e.Root+"/-w/"+sessionB+".jsonl", "")
+	two, twoTitle, _ := sessions.ExportSession(e.Root+"/-w/"+sessionA+".jsonl", "")
 	want := strings.TrimRight(one, "\n") + "\n\n---\n\n" + strings.TrimRight(two, "\n") + "\n"
 	if got["markdown"] != want || got["title"] != "2个对话" {
 		t.Fatalf("合成的：%q，要 %q（%v）", got["markdown"], want, got["title"])
@@ -133,7 +137,7 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 		t.Fatal("终端的进程没退")
 	}
 
-	_, hostPid, _ := hosted(t, e, e.name, handoffID, turnOn...)
+	_, hostPid, _ := hosted(t, e, e.Name, handoffID, turnOn...)
 	registerStatus(t, e, hostPid, handoffID, "busy", "")
 	if r := c.call("sessions.delete", `"session":"`+handoffID+`"`); r["code"] != "active" || !lexists(record) {
 		t.Fatalf("本包托管的正忙：%v", r)
@@ -147,15 +151,15 @@ func TestSessionsDeleteRefusesActiveSessions(t *testing.T) {
 // 核心里开着的对话正在回答时不删，答完以后照删。
 func TestSessionsDeleteWaitsForTheTurn(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半"}]}`)
 	c := startServe(t, e, testIdle)
-	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.home))
+	c.ok("conv.open", `"conv":"a","cwd":`+quote(e.Home))
 	c.ok("conv.send", `"conv":"a","text":"你好"`)
 	session := asString(c.nextWhere("conv.state", func(m obj) bool { return asString(m["session"]) != "" })["session"])
 	record := writeSession(t, e, session, "你好")
-	c.nextWhere("conv.items", func(m obj) bool { return strings.Contains(compactJSON(m), "前半") })
+	c.nextWhere("conv.items", func(m obj) bool { return strings.Contains(fsutil.CompactJSON(m), "前半") })
 
 	if r := c.call("sessions.delete", `"session":`+quote(session)); r["ok"] != false || r["code"] != "active" || !lexists(record) {
 		t.Fatalf("回答中：%v", r)

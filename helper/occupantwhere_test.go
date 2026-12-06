@@ -22,12 +22,12 @@ func TestServeAddsTheSSHSource(t *testing.T) {
 func TestKeepHostClientRoundTrip(t *testing.T) {
 	e := testEnv(t)
 	dev, _, _ := hosted(t, e, "zeta-dev", handoffID, turnDone...)
-	other := newEnvAt(e.home, "zeta-dev")
+	other := newEnvAt(e.Home, "zeta-dev")
 	client := host.Device{Name: "work-pc"}
-	if _, err := other.hostManager().UpdateMeta(filepath.Base(dev), host.MetaPatch{Client: &client}); err != nil {
+	if _, err := other.HostManager().UpdateMeta(filepath.Base(dev), host.MetaPatch{Client: &client}); err != nil {
 		t.Fatal(err)
 	}
-	if got := e.occupancy(handoffID); got.App != "zeta-dev" || got.Device != "work-pc" || got.Local {
+	if got := e.Occupancy(handoffID); got.App != "zeta-dev" || got.Device != "work-pc" || got.Local {
 		t.Fatalf("seen from zeta: %+v", got)
 	}
 }

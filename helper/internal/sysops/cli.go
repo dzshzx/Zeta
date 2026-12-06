@@ -1,0 +1,218 @@
+package sysops
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/locales"
+)
+
+const (
+	cliVersionTimeout = 20 * time.Second
+	cliOutputLines    = 8
+
+	cliInstallScript = `set -o pipefail
+PATH="$PATH:$HOME/.local/bin"
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL --connect-timeout 20 --retry 2 "$1" -o "$2" || exit $?
+elif command -v wget >/dev/null 2>&1; then
+  wget --no-verbose --tries=3 --timeout=20 -O "$2" "$1" || exit $?
+else
+  echo "curl or wget is required" >&2
+  exit 1
+fi
+bash "$2"`
+)
+
+var (
+	// CLIUpdateTimeout 是 CLI 更新或安装的超时时间（测试可改短）。
+	CLIUpdateTimeout = 5 * time.Minute
+	agySemverRe      = regexp.MustCompile(`\d+\.\d+\.\d+(?:[-+][A-Za-z0-9._-]+)?`)
+)
+
+// CLITool 封装一种 CLI 的版本查询、更新与安装行为。
+type CLITool struct {
+	mu              sync.Mutex
+	Script          string
+	Argv0           string
+	InstallURL      string
+	InstallEnv      []string
+	BusyErr         func() error
+	InstallNoBinMsg locales.Msg
+	ParseVersion    func(string) string
+	OnSuccess       func(home string)
+	EnrichStatus    func(home string, reply fsutil.Obj)
+}
+
+func (t *CLITool) runScript(home string, timeout time.Duration, script string, extraEnv []string, timeoutErr func() error, args ...string) (string, int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, t.Argv0}, args...)...)
+	cmd.Dir = home
+	cmd.Env = append(append(os.Environ(), "HOME="+home), extraEnv...)
+	// 单独进程组，超时时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		return nil
+	}
+	cmd.WaitDelay = 2 * time.Second
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	text := strings.TrimSpace(out.String())
+	if ctx.Err() != nil {
+		return text, -1, timeoutErr()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return text, exit.ExitCode(), nil
+	}
+	return text, 0, err
+}
+
+func (t *CLITool) Version(home string) string {
+	out, code, err := t.runScript(home, cliVersionTimeout, t.Script, nil, func() error { return context.DeadlineExceeded }, "--version")
+	if err != nil || code != 0 || out == "" {
+		return ""
+	}
+	return t.ParseVersion(out)
+}
+
+func (t *CLITool) Status(home string) fsutil.Obj {
+	reply := VersionReply(t.Version(home))
+	if t.EnrichStatus != nil {
+		t.EnrichStatus(home, reply)
+	}
+	return reply
+}
+
+func tailLines(out string, limit int) string {
+	lines := strings.Split(out, "\n")
+	return strings.Join(lines[max(0, len(lines)-limit):], "\n")
+}
+
+func (t *CLITool) runAction(home, lang string, extraEnv []string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
+	if !t.mu.TryLock() {
+		return nil, t.BusyErr()
+	}
+	defer t.mu.Unlock()
+	before := t.Version(home)
+	out, code, err := t.runScript(home, CLIUpdateTimeout, script, extraEnv, timeoutErr, args...)
+	if err != nil {
+		return nil, err
+	}
+	after := t.Version(home)
+	ok := code == 0
+	if verifyBin && code == 0 && after == "" {
+		ok = false
+		msg := t.InstallNoBinMsg.In(lang)
+		if out != "" {
+			out += "\n" + msg
+		} else {
+			out = msg
+		}
+	}
+	if ok && t.OnSuccess != nil {
+		t.OnSuccess(home)
+	}
+	reply := VersionReply(after)
+	reply["before"] = VersionReply(before)["version"]
+	reply["ok"] = ok
+	reply["output"] = tailLines(out, cliOutputLines)
+	return reply, nil
+}
+
+func (t *CLITool) Update(home, lang string) (any, error) {
+	return t.runAction(home, lang, nil, func() error { return locales.Err("errClaudeUpdateTimeout") }, t.Script, true, "update")
+}
+
+func (t *CLITool) Install(home, lang string) (any, error) {
+	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+	return t.runAction(home, lang, t.InstallEnv, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.InstallURL, tmpPath)
+}
+
+func VersionReply(version string) fsutil.Obj {
+	if version == "" {
+		return fsutil.Obj{"version": nil}
+	}
+	return fsutil.Obj{"version": version}
+}
+
+func ParseAgyVersion(out string) string {
+	if m := agySemverRe.FindString(out); m != "" {
+		return m
+	}
+	for _, field := range strings.Fields(out) {
+		if strings.ToLower(field) != "agy" {
+			return strings.Trim(field, "(),")
+		}
+	}
+	return ""
+}
+
+type claudeLastUpdateResult struct {
+	Timestamp   string `json:"timestamp,omitempty"`
+	Path        string `json:"path,omitempty"`
+	Outcome     string `json:"outcome,omitempty"`
+	Status      string `json:"status,omitempty"`
+	VersionFrom string `json:"version_from,omitempty"`
+	VersionTo   string `json:"version_to,omitempty"`
+	ErrorCode   string `json:"error_code,omitempty"`
+}
+
+func (r claudeLastUpdateResult) empty() bool {
+	return r.Timestamp == "" && r.Path == "" && r.Outcome == "" && r.Status == "" &&
+		r.VersionFrom == "" && r.VersionTo == "" && r.ErrorCode == ""
+}
+
+// EnrichClaudeStatus 从 ~/.claude.json、~/.claude/settings.json 与 ~/.claude/.last-update-result.json 补充状态字段。
+func EnrichClaudeStatus(home string, reply fsutil.Obj) {
+	if home == "" {
+		return
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude.json")); err == nil {
+		var cfg struct {
+			InstallMethod string `json:"installMethod"`
+		}
+		if json.Unmarshal(data, &cfg) == nil && cfg.InstallMethod != "" {
+			reply["installMethod"] = cfg.InstallMethod
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json")); err == nil {
+		var settings struct {
+			AutoUpdatesChannel string `json:"autoUpdatesChannel"`
+		}
+		if json.Unmarshal(data, &settings) == nil && settings.AutoUpdatesChannel != "" {
+			reply["autoUpdatesChannel"] = settings.AutoUpdatesChannel
+		}
+	}
+	if data, err := os.ReadFile(filepath.Join(home, ".claude", ".last-update-result.json")); err == nil {
+		var last claudeLastUpdateResult
+		if json.Unmarshal(data, &last) == nil && !last.empty() {
+			reply["lastUpdateResult"] = last
+		}
+	}
+}

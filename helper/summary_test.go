@@ -5,6 +5,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // 概要只读记录的头尾（summarize）。
@@ -16,23 +20,23 @@ func filler(n int) string {
 
 func summaryOf(t *testing.T, path string) obj {
 	t.Helper()
-	s, ok, err := summarizeAfter(path, replyMark{})
+	s, ok, err := harness.SummarizeAfter(path, claudestore.ReplyMark{})
 	if err != nil || !ok {
 		t.Fatalf("summarize %s: %v %v", path, ok, err)
 	}
-	return s.item(sessionMarks{})
+	return sessions.SummaryItem(s, sessions.SessionMarks{})
 }
 
 func TestSummaryReadsOnlyHeadAndTail(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-p/11111111-1111-1111-1111-111111111111.jsonl"
+	path := e.Root + "/-p/11111111-1111-1111-1111-111111111111.jsonl"
 	writeLines(t, path,
 		`{"type":"user","cwd":"/work","message":{"content":"/model opus"}}`,
 		`{"type":"user","message":{"content":"真正的第一句"}}`,
-		filler(3*liteBytes),
+		filler(3*claudestore.LiteBytes),
 		// 中间的不读：Claude Code 会把最新的标题补写到末尾
 		`{"type":"custom-title","customTitle":"中间的名字"}`,
-		filler(liteBytes),
+		filler(claudestore.LiteBytes),
 		`{"type":"ai-title","aiTitle":"末尾的标题"}`,
 		filler(100),
 	)
@@ -44,14 +48,14 @@ func TestSummaryReadsOnlyHeadAndTail(t *testing.T) {
 
 func TestSummaryTailStartingAtALineKeepsThatLine(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
+	path := e.Root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
 	title := `{"type":"ai-title","aiTitle":"正好在边界上"}` + "\n"
-	// 标题行加上后面这一行（连两个换行）正好是最后 liteBytes 个字节
-	rest := filler(liteBytes - len(title) - 1 - len(filler(0)))
-	writeFile(t, path, `{"type":"user","message":{"content":"hi"}}`+"\n"+filler(2*liteBytes)+"\n"+title+rest+"\n")
+	// 标题行加上后面这一行（连两个换行）正好是最后 claudestore.LiteBytes 个字节
+	rest := filler(claudestore.LiteBytes - len(title) - 1 - len(filler(0)))
+	writeFile(t, path, `{"type":"user","message":{"content":"hi"}}`+"\n"+filler(2*claudestore.LiteBytes)+"\n"+title+rest+"\n")
 	data, _ := os.ReadFile(path)
-	if start := len(data) - liteBytes; string(data[start:start+len(title)]) != title {
-		t.Fatalf("title line does not start the last %d bytes", liteBytes)
+	if start := len(data) - claudestore.LiteBytes; string(data[start:start+len(title)]) != title {
+		t.Fatalf("title line does not start the last %d bytes", claudestore.LiteBytes)
 	}
 	if got := summaryOf(t, path); got["title"] != "正好在边界上" {
 		t.Errorf("title line at the tail start dropped: %v", got)
@@ -60,11 +64,11 @@ func TestSummaryTailStartingAtALineKeepsThatLine(t *testing.T) {
 
 func TestSummaryHeadReadsOnUntilAUserMessage(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
+	path := e.Root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	writeLines(t, path,
-		filler(2*liteBytes), // 用户的话之前就已超过 liteBytes
-		`{"type":"user","message":{"content":"`+strings.Repeat("长", liteBytes)+`"}}`,
-		filler(3*liteBytes),
+		filler(2*claudestore.LiteBytes), // 用户的话之前就已超过 claudestore.LiteBytes
+		`{"type":"user","message":{"content":"`+strings.Repeat("长", claudestore.LiteBytes)+`"}}`,
+		filler(3*claudestore.LiteBytes),
 	)
 	if got := summaryOf(t, path); got["preview"] != strings.Repeat("长", 200) {
 		t.Errorf("preview %v", got["preview"])
@@ -73,12 +77,12 @@ func TestSummaryHeadReadsOnUntilAUserMessage(t *testing.T) {
 
 func TestSummarySlashCommandFirstStopsLooking(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
+	path := e.Root + "/-p/44444444-4444-4444-4444-444444444444.jsonl"
 	writeLines(t, path,
 		`{"type":"user","message":{"content":"/goal 重写它"}}`,
-		filler(2*liteBytes),
+		filler(2*claudestore.LiteBytes),
 		`{"type":"user","message":{"content":"中间的话"}}`,
-		filler(2*liteBytes),
+		filler(2*claudestore.LiteBytes),
 		// 结尾那段里的话也不是第一句
 		`{"type":"user","message":{"content":"继续"}}`,
 		filler(100),
@@ -92,10 +96,10 @@ func TestSummarySlashCommandFirstStopsLooking(t *testing.T) {
 func TestSummaryRewindInTheTail(t *testing.T) {
 	e := testEnv(t)
 	for _, first := range []string{"原来的第一句", "/goal 原来的"} {
-		path := e.root + "/-p/66666666-6666-6666-6666-666666666666.jsonl"
+		path := e.Root + "/-p/66666666-6666-6666-6666-666666666666.jsonl"
 		writeLines(t, path,
 			`{"type":"user","message":{"content":"`+first+`"}}`,
-			filler(3*liteBytes),
+			filler(3*claudestore.LiteBytes),
 			`{"type":"last-prompt","cutUuid":"u1","leafUuid":null,"explicit":true,"rewound":true}`,
 			`{"type":"user","message":{"content":"/model opus"}}`,
 			`{"type":"user","message":{"content":"重来的第一句"}}`,
@@ -109,8 +113,8 @@ func TestSummaryRewindInTheTail(t *testing.T) {
 
 func TestSummaryCountsAnUnfinishedLastLine(t *testing.T) {
 	e := testEnv(t)
-	path := e.root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
-	writeFile(t, path, `{"type":"user","message":{"content":"hi"}}`+"\n"+filler(3*liteBytes)+"\n"+
+	path := e.Root + "/-p/55555555-5555-5555-5555-555555555555.jsonl"
+	writeFile(t, path, `{"type":"user","message":{"content":"hi"}}`+"\n"+filler(3*claudestore.LiteBytes)+"\n"+
 		`{"type":"custom-title","customTitle":"没换行"}`)
 	if got := summaryOf(t, path); got["title"] != "没换行" {
 		t.Errorf("title %v", got["title"])
@@ -124,13 +128,13 @@ func TestSessionTitlesOfOneCwd(t *testing.T) {
 		if title != "" {
 			lines = append(lines, `{"type":"custom-title","customTitle":"`+title+`"}`)
 		}
-		writeLines(t, e.root+"/-p/"+id+".jsonl", lines...)
+		writeLines(t, e.Root+"/-p/"+id+".jsonl", lines...)
 	}
 	record("11111111-1111-1111-1111-111111111111", "/work", "分支 · 问题")
 	record("22222222-2222-2222-2222-222222222222", "/work", "问题")
 	record("33333333-3333-3333-3333-333333333333", "/work", "")
 	record("44444444-4444-4444-4444-444444444444", "/other", "分支 2 · 问题")
-	got := sessionTitles(e, "/work")
+	got := sessions.SessionTitles(e, "/work")
 	slices.Sort(got)
 	if !slices.Equal(got, []string{"分支 · 问题", "问题"}) {
 		t.Fatalf("标题：%v", got)
@@ -139,7 +143,7 @@ func TestSessionTitlesOfOneCwd(t *testing.T) {
 
 func TestSummarizeFallsBackToAgentName(t *testing.T) {
 	e := testEnv(t)
-	onlyAgent := e.root + "/-p/77777777-7777-7777-7777-777777777771.jsonl"
+	onlyAgent := e.Root + "/-p/77777777-7777-7777-7777-777777777771.jsonl"
 	writeLines(t, onlyAgent,
 		`{"type":"user","message":{"content":"hi"}}`,
 		`{"type":"agent-name","agentName":"review-bot"}`,
@@ -147,7 +151,7 @@ func TestSummarizeFallsBackToAgentName(t *testing.T) {
 	if got := summaryOf(t, onlyAgent); got["title"] != "review-bot" {
 		t.Errorf("agent-name fallback title = %v, want review-bot", got["title"])
 	}
-	withAI := e.root + "/-p/77777777-7777-7777-7777-777777777772.jsonl"
+	withAI := e.Root + "/-p/77777777-7777-7777-7777-777777777772.jsonl"
 	writeLines(t, withAI,
 		`{"type":"user","message":{"content":"hi"}}`,
 		`{"type":"ai-title","aiTitle":"Auto Title"}`,

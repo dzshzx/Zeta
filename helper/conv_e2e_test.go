@@ -22,8 +22,8 @@ func TestConversationThroughCore(t *testing.T) {
 		}
 	}
 	e0, p := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	if pid := corePid(p); pid != 0 {
 		t.Fatalf("开始前就有核心：%d", pid)
 	}
@@ -34,7 +34,7 @@ func TestConversationThroughCore(t *testing.T) {
 	c := startServe(t, e, testIdle)
 	view := &convView{}
 	c.send(`{"id":0,"method":"core.client","device":"Xiaomi 17"}`)
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `,"options":{"auto_title":true}}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `,"options":{"auto_title":true}}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	c.send(`{"id":2,"method":"conv.send","conv":"a","text":"你好，介绍一下自己"}`)
 	finished := view.until(t, c, func(m obj) bool { return m["type"] == "conv.turn" && m["phase"] == "finished" })
@@ -52,13 +52,13 @@ func TestConversationThroughCore(t *testing.T) {
 	}
 	// 发消息的客户端报的设备名记在托管目录的 meta.json 里，另一个包查别处占用时说得出在哪台设备上
 	key, _ := view.state["host_key"].(string)
-	if meta, err := host.ReadMeta(filepath.Join(e.hosts, key)); key == "" || err != nil || meta.Client.Name != "Xiaomi 17" {
+	if meta, err := host.ReadMeta(filepath.Join(e.Hosts, key)); key == "" || err != nil || meta.Client.Name != "Xiaomi 17" {
 		t.Fatalf("托管目录 %q 里记的设备：meta=%+v err=%v", key, meta, err)
 	}
 
 	// 改名：核心往会话记录里追加 custom-title，推新标题（假 Claude 不写会话记录，这里先摆一份）
 	session, _ := view.state["session"].(string)
-	transcript := filepath.Join(e.root, "-w", session+".jsonl")
+	transcript := filepath.Join(e.Root, "-w", session+".jsonl")
 	writeLines(t, transcript, `{"type":"user","sessionId":`+quote(session)+`}`)
 	c.send(`{"id":4,"method":"sessions.rename","session":` + quote(session) + `,"title":"  改过的\n名字 "}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("4") })
@@ -74,7 +74,7 @@ func TestConversationThroughCore(t *testing.T) {
 	view.until(t, c, func(obj) bool { return view.state["process"] == false })
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		entries, _ := os.ReadDir(e.hosts)
+		entries, _ := os.ReadDir(e.Hosts)
 		live := 0
 		for _, d := range entries {
 			if !strings.HasPrefix(d.Name(), ".") {
@@ -94,7 +94,7 @@ func TestConversationThroughCore(t *testing.T) {
 // fakeClaudeIn 把假 Claude 和剧本放到测试版的目录里（tools/fake-claude），返回它的目录；测试版的 host-run 看到剧本就起它。
 func fakeClaudeIn(t *testing.T, e *env, scenario string) string {
 	t.Helper()
-	fake := e.home + "/.config/zeta-dev/fake-claude"
+	fake := e.Home + "/.config/zeta-dev/fake-claude"
 	script, err := os.ReadFile("../tools/fake-claude/fake-claude.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -179,14 +179,14 @@ func (v *convView) texts() []string {
 // 交班时正在回答的对话不断：旧核心放开托管进程，新核心起来时接回它，这一轮在新核心里答完。
 func TestHandoverKeepsATurnRunning(t *testing.T) {
 	e0, p := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"前半","chunk":8,"delay":1},{"wait":"go","ms":20000},{"text":"后半","chunk":8,"delay":1}]}`)
 
 	useBuild(t, "5")
 	a := startServe(t, e, testIdle)
 	view := &convView{}
-	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	a.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, a, func(m obj) bool { return m["type"] == "zeta_reply" })
 	// 用户选了计划模式，这一条是后台运行的（进程在 acceptEdits 上）：接回后用户的模式照记下的恢复
 	a.send(`{"id":5,"method":"conv.mode","conv":"a","value":"plan"}`)
@@ -218,7 +218,7 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	activity.until(t, b, answering("idle"))
-	b.send(`{"id":2,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.home) + `}`)
+	b.send(`{"id":2,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.Home) + `}`)
 	reopened := &convView{}
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
 	if !slices.ContainsFunc(reopened.texts(), func(s string) bool { return strings.Contains(s, "后半") }) || reopened.state["process"] != true {
@@ -232,15 +232,15 @@ func TestHandoverKeepsATurnRunning(t *testing.T) {
 // conv.prepare 经核心只起进程、不发消息；之后那一轮里 Claude Code 报的 rate_limit_event 由核心存进额度，quota.get 直接读到。
 func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
-	fakeLogin(t, e.home, "uuid-a", "a@example.com")
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
+	fakeLogin(t, e.Home, "uuid-a", "a@example.com")
 	fakeClaudeIn(t, e, `{"steps":[{"emit":{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning",`+
 		`"unifiedWindows":{"five_hour":{"utilization":0.42,"resetsAt":4102444800,"status":"allowed"}}}}},{"text":"好"}]}`)
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" })
 	c.send(`{"id":2,"method":"conv.prepare","conv":"a"}`)
 	view.until(t, c, func(obj) bool { return view.state["process"] == true })
@@ -266,19 +266,19 @@ func TestPrepareAndRateLimitThroughCore(t *testing.T) {
 // 剪掉那一轮再发；假 Claude 这一轮调 TodoWrite，任务清单经 conv.state 的 todos 推来。
 func TestConvRulesThroughCore(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fakeClaudeIn(t, e, `{"steps":[{"tool":"TodoWrite","input":{"todos":[{"content":"看图","status":"in_progress","activeForm":"正在看图"},{"content":"回答","status":"pending"}]},"result":"Todos have been modified successfully"},{"text":"看完了"}]}`)
 	const session = "0c0ffee0-1234-4abc-8def-000000000001"
 	const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
-	writeLines(t, filepath.Join(e.root, "-w", session+".jsonl"),
-		`{"type":"user","uuid":"aaaaaaaa-0000-4000-8000-000000000001","sessionId":"`+session+`","cwd":`+quote(e.home)+
+	writeLines(t, filepath.Join(e.Root, "-w", session+".jsonl"),
+		`{"type":"user","uuid":"aaaaaaaa-0000-4000-8000-000000000001","sessionId":"`+session+`","cwd":`+quote(e.Home)+
 			`,"message":{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"`+png+`"}},{"type":"text","text":"这张图里是什么"}]}}`,
 		`{"type":"assistant","uuid":"aaaaaaaa-0000-4000-8000-000000000002","sessionId":"`+session+`","message":{"id":"msg_old","role":"assistant","content":[{"type":"text","text":"旧的回答"}]}}`)
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(obj) bool {
 		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:旧的回答")
 	})
@@ -317,9 +317,9 @@ func TestConvRulesThroughCore(t *testing.T) {
 // （testdata/forked-command）：这种子代理的 meta.json 里没有 toolUseId，也不写 finished，答完的凭据只有主记录里那段 local_command。
 func TestForkedCommandSubagentFromHistoryIsCompleted(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
-	if err := os.CopyFS(filepath.Join(e.root, "-w"), os.DirFS("testdata/forked-command")); err != nil {
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
+	if err := os.CopyFS(filepath.Join(e.Root, "-w"), os.DirFS("testdata/forked-command")); err != nil {
 		t.Fatal(err)
 	}
 	const session, agent = "19fddab5-8268-49ac-ab41-a764e6cc1a15", "aaac81864f13eb7ff"
@@ -327,7 +327,7 @@ func TestForkedCommandSubagentFromHistoryIsCompleted(t *testing.T) {
 
 	c := startServe(t, e, testIdle)
 	view := &convView{}
-	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.home) + `}`)
+	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.Home) + `}`)
 	view.until(t, c, func(obj) bool {
 		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:terminal-turn-ok")
 	})

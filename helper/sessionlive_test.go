@@ -4,6 +4,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
 )
 
 // 会话列表每一项的 live：有活着的 Claude Code 进程登记着它时为真。进程被杀、登记文件留着（目录不变，inotify 看不出）时，
@@ -15,7 +17,7 @@ func TestSessionsWatchLiveFollowsProcesses(t *testing.T) {
 	pid, done := fakeClaude(t, false)
 	register(t, e, pid, sessionA, "")
 
-	inProcessCore(t, e, watchOptions{debounce: 20 * time.Millisecond, poll: 50 * time.Millisecond})
+	inProcessCore(t, e, sessions.WatchOptions{Debounce: 20 * time.Millisecond, Poll: 50 * time.Millisecond})
 	c := startServe(t, e, testIdle)
 	c.ok("sessions.watch", "")
 	full := c.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })

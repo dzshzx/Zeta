@@ -1,0 +1,329 @@
+package harness
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/accounts/codex"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/claudestore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/acctrpc"
+	"github.com/dzshzx/Zeta/helper/internal/desk"
+	"github.com/dzshzx/Zeta/helper/internal/files"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
+	"github.com/dzshzx/Zeta/helper/internal/sysops"
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+const CodexStorageProjectDir = "__codex__"
+
+var errCodexNotImplemented = errors.New("codex backend not yet implemented")
+
+type codexHarness struct{ harnessdef.Harness }
+
+func (codexHarness) Accounts(e *Env, lang string) acctrpc.Host {
+	return codex.NewHost(e.Tilde(), lang, e.Name, e.AccountGate, e.CodexLogin, func() { e.EndIdleHosted() })
+}
+
+func (h codexHarness) Quota(e *Env) acctrpc.QuotaBackend {
+	home := e.Tilde()
+	return acctrpc.NewQuotaBackend(
+		h.Name(),
+		codex.NewQuotaStore(home),
+		func() string { return codex.CurrentRelay(home) },
+		nil,
+		func(ctx context.Context) (json.RawMessage, error) { return codex.QueryUsageJSON(ctx, home) },
+	)
+}
+
+func (codexHarness) Launch(e *Env, args []string, env map[string]string) ([]string, map[string]string) {
+	return launchWithRelayEnv(args, env, codex.ActiveRelayEnv(e.Tilde()))
+}
+
+func (codexHarness) RelayOps(home string) claudecfg.RelayOps {
+	return relayOpsFor(codex.RelayProvider(), home)
+}
+
+func (h codexHarness) Conversation(e *Env, quotaChanged func()) *conv.Harness {
+	quota := h.Quota(e)
+	cfgPath := codexstore.Dir(e.Home) + "/config.toml"
+	return &conv.Harness{
+		DefaultMode: (&DefaultModeCache{Path: cfgPath, Parse: claudecfg.CodexDefaultModeFromConfig}).Get,
+		Quota:       acctrpc.NewQuotaSink(quota, quotaChanged),
+		QueryQuota:  func() (json.RawMessage, error) { return quota.FetchUsage(context.Background()) },
+	}
+}
+
+func (codexHarness) DebugLogs(e *Env) (string, string) {
+	return codexstore.Dir(e.Home) + "/log", ".log"
+}
+
+var codexCLI = sysops.CLITool{
+	Script:          `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_CODEX_BIN:-codex}" "$@"`,
+	Argv0:           "zeta-codex",
+	InstallURL:      "https://chatgpt.com/codex/install.sh",
+	InstallEnv:      []string{"CODEX_NON_INTERACTIVE=1"},
+	BusyErr:         func() error { return locales.Err("errCodexUpdating") },
+	InstallNoBinMsg: locales.M("errCodexInstallVerify"),
+	ParseVersion:    sysops.ParseAgyVersion,
+}
+
+func (codexHarness) CLI() *sysops.CLITool { return &codexCLI }
+
+func (codexHarness) SessionStart(input fsutil.Obj) (SessionStartInfo, bool) {
+	tid := cmp.Or(fsutil.AsString(input["thread_id"]), fsutil.AsString(input["threadId"]))
+	src := fsutil.AsString(input["source"])
+	if !fsutil.IsSessionID(tid) || (src != "" && src != "resume") {
+		return SessionStartInfo{}, false
+	}
+	return SessionStartInfo{
+		Harness:   sessionproto.HarnessCodex,
+		ID:        tid,
+		ResumeCmd: "codex resume",
+		BusyReply: func(msg string) fsutil.Obj { return fsutil.Obj{"systemMessage": msg} },
+	}, true
+}
+
+func (codexHarness) FindSubagent(e *Env, toolUse, hint string, sessions []string) (SubagentFound, bool, error) {
+	if f, ok := codexstore.FindSubagent(codexstore.Dir(e.Home), toolUse, hint, sessions); ok {
+		return SubagentFound{Path: f.Path, Meta: f.Meta}, true, nil
+	}
+	return SubagentFound{}, false, nil
+}
+
+func planCodexLogs(ctx *storage.Ctx) *storage.Plan {
+	return storage.PlanLogDir(ctx, fsutil.JoinPath(ctx.Paths.Home, ".codex/log"))
+}
+
+func (codexHarness) StoragePlans() []storage.PlanDef {
+	return []storage.PlanDef{{Key: "codex-logs", Plan: planCodexLogs}}
+}
+
+func (codexHarness) StorageProjects(ctx *storage.Ctx) []storage.Project {
+	filesList := codexstore.ListedTranscriptFiles(codexstore.Dir(ctx.Paths.Home))
+	if len(filesList) == 0 {
+		return nil
+	}
+	var totalBytes, totalFiles int64
+	for _, f := range filesList {
+		u := storage.Measure(f, ctx.Seen)
+		totalBytes += u.Bytes
+		totalFiles += u.Files
+	}
+	return []storage.Project{{Dir: CodexStorageProjectDir, Bytes: totalBytes, Files: totalFiles, Sessions: len(filesList), Cwd: "Codex"}}
+}
+
+func (codexHarness) StorageSessions(ctx *storage.Ctx, project string) (storage.ProjectUsage, bool, error) {
+	if project != CodexStorageProjectDir {
+		return storage.ProjectUsage{}, false, nil
+	}
+	filesList := codexstore.ListedTranscriptFiles(codexstore.Dir(ctx.Paths.Home))
+	u := storage.ProjectUsage{Sessions: []storage.SessionUsage{}}
+	for _, f := range filesList {
+		_, id, ok := codexstore.ParseTranscriptPath(f)
+		if !ok {
+			continue
+		}
+		m := storage.Measure(f, ctx.Seen)
+		u.Sessions = append(u.Sessions, storage.SessionUsage{
+			ID:      id,
+			File:    f,
+			Bytes:   m.Bytes,
+			Updated: fsutil.Millis(fsutil.MtimeFollow(f)),
+			Live:    ctx.Keep[id],
+		})
+	}
+	return u, true, nil
+}
+
+func (h codexHarness) OpenRecord(path string) (Record, bool) {
+	codexDir, id, ok := codexstore.ParseTranscriptPath(path)
+	if !ok {
+		return nil, false
+	}
+	return codexRecord{h: h, path: path, codexDir: codexDir, id: id}, true
+}
+
+func (codexHarness) DeleteUnrecorded(e *Env, id string) (DeletedRecord, bool, error) {
+	if !codexstore.IsSessionID(id) {
+		return DeletedRecord{}, false, nil
+	}
+	filesList := codexstore.RecordsNamed(codexstore.Dir(e.Home), id)
+	if len(filesList) == 0 {
+		return DeletedRecord{}, false, nil
+	}
+	had, err := codexstore.Delete(codexstore.Dir(e.Home), id)
+	return DeletedRecord{File: filesList[0], Dir: had}, true, err
+}
+
+func (codexHarness) HoldsRecord(e *Env, real string) bool {
+	_, ok := codexstore.SessionIDFromTranscript(fsutil.RealPath(codexstore.Dir(e.Home)), real)
+	return ok
+}
+
+func (codexHarness) Records(e *Env) []string {
+	return codexstore.ListedTranscriptFiles(codexstore.Dir(e.Home))
+}
+
+func (codexHarness) RecordsNamed(e *Env, id string) []string {
+	return codexstore.RecordsNamed(codexstore.Dir(e.Home), id)
+}
+
+func (codexHarness) WatchDirs(e *Env) []string {
+	return codexstore.WatchDirs(codexstore.Dir(e.Home), 32)
+}
+
+func (codexHarness) OwnsSession(e *Env, id string) bool {
+	if codexstore.HasRecordNamed(codexstore.Dir(e.Home), id) {
+		return true
+	}
+	for _, snap := range e.HostManager().List() {
+		if snap.Meta.Harness == sessionproto.HarnessCodex && snap.Meta.Session == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (codexHarness) Mark(*Env, string, string, bool) (bool, error) { return false, nil }
+
+func (codexHarness) Resume(w io.Writer, _ *Env, id, cwd string) {
+	desk.ResumeCodex(w, id, cwd)
+}
+
+func (codexHarness) ResumeCommand(id string) string { return "codex resume " + id }
+
+type codexRecord struct {
+	h        codexHarness
+	path     string
+	codexDir string
+	id       string
+}
+
+func (r codexRecord) Harness() Harness { return r.h }
+
+func (r codexRecord) Summarize(*claudestore.ReplyMark) (Summary, bool, error) {
+	cs, ok, err := codexstore.Summarize(r.codexDir, r.path)
+	if err != nil || !ok {
+		return Summary{}, false, err
+	}
+	return Summary{
+		ID:        cs.ID,
+		File:      cs.File,
+		Cwd:       cs.Cwd,
+		Title:     cs.Title,
+		Preview:   cs.Preview,
+		Updated:   cs.Updated,
+		Created:   cs.Created,
+		Replied:   cs.Replied,
+		Harness:   sessionproto.HarnessCodex,
+		FullReply: true,
+	}, true, nil
+}
+
+func (r codexRecord) Rename(title string) error {
+	return codexstore.Rename(r.codexDir, r.id, title)
+}
+
+func (r codexRecord) Delete(e *Env) (DeletedRecord, error) {
+	dir := r.codexDir
+	if dir == "" {
+		dir = codexstore.Dir(e.Home)
+	}
+	if r.id == "" {
+		return DeletedRecord{File: r.path}, nil
+	}
+	had, err := codexstore.Delete(dir, r.id)
+	return DeletedRecord{File: r.path, Dir: had}, err
+}
+
+func (r codexRecord) SessionID() string { return r.id }
+
+func (r codexRecord) ReadTimeline() (*Timeline, error) {
+	tl, err := codexstore.ReadTimeline(r.path)
+	if err != nil {
+		return nil, err
+	}
+	return &Timeline{
+		Events:     tl.Events,
+		Owners:     tl.Owners,
+		MetaModel:  tl.Model,
+		MetaEffort: tl.Effort,
+		Usages: func(*Env) SubagentUsages {
+			return SubagentUsages{NewCodexSubagents(tl.HistoryUsage(r.codexDir, r.path))}
+		},
+	}, nil
+}
+
+func (r codexRecord) ExportBlocks() ([]claudestore.ExportBlock, map[string]fsutil.Obj, error) {
+	tl, err := codexstore.ReadTimeline(r.path)
+	if err != nil {
+		return nil, nil, err
+	}
+	blocks, results := ExportTimelineBlocks(tl.Events)
+	return blocks, results, nil
+}
+
+func (r codexRecord) Search(q SearchQuery) (string, string, bool) {
+	role, text, ok := codexstore.SearchTranscript(q.Ctx, r.path, q.Needle)
+	if !ok || text == "" {
+		return "", "", false
+	}
+	lower := strings.ToLower(text)
+	at := max(0, strings.Index(lower, q.Needle))
+	return role, fsutil.Snippet(text, utf8.RuneCountInString(lower[:at]), fsutil.RuneLen(q.Needle)), true
+}
+
+func (r codexRecord) Title(*TitleFollower) string {
+	return codexstore.ReadTitle(r.codexDir, r.id)
+}
+
+func (r codexRecord) MetaStamp(dbRows map[string]map[string]string) string {
+	rows, ok := dbRows[r.codexDir]
+	if !ok {
+		rows = codexstore.ReadIndex(r.codexDir)
+		dbRows[r.codexDir] = rows
+	}
+	return rows[r.id]
+}
+
+func (r codexRecord) Image(string) (files.RecordImage, error) {
+	return files.RecordImage{}, errCodexNotImplemented
+}
+
+func (r codexRecord) SubagentUsages(*Env) SubagentUsages {
+	return SubagentUsages{NewCodexSubagents(codexstore.HistoryUsage(r.codexDir, r.path))}
+}
+
+func (r codexRecord) ReadSubagentChunk(offset, line int64, chunk int) (claudestore.SubagentRead, error) {
+	if !strings.HasSuffix(r.path, ".zst") {
+		return claudestore.ReadJSONLSubagentChunk(r.path, offset, line, chunk)
+	}
+	fi, err := os.Stat(r.path)
+	if err != nil {
+		return claudestore.SubagentRead{}, err
+	}
+	if offset >= fi.Size() {
+		return claudestore.SubagentRead{Offset: offset, NextOffset: offset, Line: line}, nil
+	}
+	data, err := codexstore.ReadSubagentZst(r.path)
+	if err != nil {
+		return claudestore.SubagentRead{}, err
+	}
+	return claudestore.SubagentRead{Data: data, Offset: 0, NextOffset: fi.Size(), Line: 0, Reset: offset > 0}, nil
+}
+
+func (r codexRecord) SubagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+	return codexstore.SubagentChunkEvents(r.path, data, line)
+}

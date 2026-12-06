@@ -7,6 +7,10 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/host"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+	"github.com/dzshzx/Zeta/helper/internal/sessions"
+	"github.com/dzshzx/Zeta/helper/internal/storage"
 	"github.com/dzshzx/Zeta/helper/occupancy"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -14,17 +18,17 @@ import (
 // agyHosted 在包 name 的托管目录里摆一个 Zeta 托管、正跑着会话 session 的 agy 进程：通过 mockHost 提供 host.sock 与 meta.json。
 func agyHosted(t *testing.T, e *env, name, session string) (*mockHost, int) {
 	t.Helper()
-	dir := filepath.Join(newEnvAt(e.home, name).hosts, "agy-"+name)
-	if err := os.MkdirAll(filepath.Join(e.agy, "presence"), 0o755); err != nil {
+	dir := filepath.Join(newEnvAt(e.Home, name).Hosts, "agy-"+name)
+	if err := os.MkdirAll(filepath.Join(e.Agy, "presence"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, hostMark+"="+name+"/"+filepath.Base(dir))
-	waitFor(t, func() bool { a, _ := procArgv(pid); return len(a) > 0 && string(a[0]) == "agy" })
+	pid, _ := stub(t, "exec -a agy sleep 300\n", dir, harness.HostMark+"="+name+"/"+filepath.Base(dir))
+	waitFor(t, func() bool { a, _ := fsutil.ProcArgv(pid); return len(a) > 0 && string(a[0]) == "agy" })
 	mh := startMockHost(t, dir, host.Meta{
 		PID:     pid,
 		Harness: sessionproto.HarnessAgy,
 		Session: session,
-		Cwd:     e.home,
+		Cwd:     e.Home,
 	}, nil, nil)
 	return mh, pid
 }
@@ -32,12 +36,12 @@ func agyHosted(t *testing.T, e *env, name, session string) (*mockHost, int) {
 // presenceHolder 起一个开着 presence/<session>.lock 的 agy 进程（终端里的 agy 就这样占着会话），带记号 mark（空串时不带）。
 func presenceHolder(t *testing.T, e *env, session, mark string) int {
 	t.Helper()
-	lock := filepath.Join(e.agy, "presence", session+".lock")
+	lock := filepath.Join(e.Agy, "presence", session+".lock")
 	writeFile(t, lock, "")
 	ready := filepath.Join(t.TempDir(), "ready")
 	var env []string
 	if mark != "" {
-		env = append(env, hostMark+"="+mark)
+		env = append(env, harness.HostMark+"="+mark)
 	}
 	pid, _ := stub(t, `exec 4<"$1"; : > "`+ready+`"; exec -a agy sleep 300`+"\n", lock, env...)
 	waitFile(t, ready)
@@ -47,7 +51,7 @@ func presenceHolder(t *testing.T, e *env, session, mark string) int {
 
 func agyHeldBy(e *env, pid int) []string {
 	var out []string
-	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{}) {
+	for _, h := range e.OccupancyManager().Holders(occupancy.ScanOptions{}) {
 		if h.PID == pid {
 			out = append(out, h.Session)
 		}
@@ -60,25 +64,25 @@ func agyHeldBy(e *env, pid int) []string {
 func TestAHostedAgyProcessWithoutAPresenceLockIsLive(t *testing.T) {
 	e := testEnv(t)
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
-	marks := e.sessionMarks()
-	if !marks.live[handoffID] || marks.external[handoffID] {
-		t.Fatalf("own hosted agy: live %v external %v", marks.live[handoffID], marks.external[handoffID])
+	marks := sessions.ReadSessionMarks(e)
+	if !marks.Live[handoffID] || marks.External[handoffID] {
+		t.Fatalf("own hosted agy: live %v external %v", marks.Live[handoffID], marks.External[handoffID])
 	}
-	if !e.liveSessions()[handoffID] {
-		t.Fatal("liveSessions misses the hosted agy session")
+	if !e.OccupancyManager().LiveSessions()[handoffID] {
+		t.Fatal("LiveSessions misses the hosted agy session")
 	}
-	if got := e.occupancy(handoffID); got.Status != nil {
+	if got := e.Occupancy(handoffID); got.Status != nil {
 		t.Fatalf("own hosted agy counts as elsewhere: %+v", got)
 	}
-	other := newEnvAt(e.home, "zeta-dev")
-	if m := other.sessionMarks(); !m.live[handoffID] || !m.external[handoffID] {
-		t.Fatalf("other package: live %v external %v", m.live[handoffID], m.external[handoffID])
+	other := newEnvAt(e.Home, "zeta-dev")
+	if m := sessions.ReadSessionMarks(other); !m.Live[handoffID] || !m.External[handoffID] {
+		t.Fatalf("other package: live %v external %v", m.Live[handoffID], m.External[handoffID])
 	}
-	if got := other.occupancy(handoffID); got.Status == nil || got.App != "zeta" {
+	if got := other.Occupancy(handoffID); got.Status == nil || got.App != "zeta" {
 		t.Fatalf("other package occupancy: %+v", got)
 	}
 	mh.close()
-	if e.sessionMarks().live[handoffID] || e.liveSessions()[handoffID] {
+	if sessions.ReadSessionMarks(e).Live[handoffID] || e.OccupancyManager().LiveSessions()[handoffID] {
 		t.Fatal("a hosted agy whose host.sock closed is still live")
 	}
 }
@@ -89,11 +93,11 @@ func TestHostedAgyFollowsTheHostsCurrentSession(t *testing.T) {
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	const next = "ffffffff-1111-4222-8333-444444444444"
 	mh.setMeta(func(m *host.Meta) { m.Session = next })
-	if live := e.liveSessions(); live[handoffID] || !live[next] {
+	if live := e.OccupancyManager().LiveSessions(); live[handoffID] || !live[next] {
 		t.Fatalf("live %v", live)
 	}
 	mh.setMeta(func(m *host.Meta) { m.Harness = sessionproto.HarnessClaude })
-	if e.liveSessions()[next] {
+	if e.OccupancyManager().LiveSessions()[next] {
 		t.Fatal("a Claude Code host dir was taken as a hosted agy")
 	}
 }
@@ -104,7 +108,7 @@ func TestAHostedAgyHoldingThePresenceLockIsCountedOnce(t *testing.T) {
 	mh, _ := agyHosted(t, e, "zeta", handoffID)
 	presenceHolder(t, e, handoffID, "zeta/"+filepath.Base(mh.dir))
 	var got []occupancy.Holder
-	for _, h := range e.occupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
+	for _, h := range e.OccupancyManager().Holders(occupancy.ScanOptions{WithHost: true}) {
 		if h.Session == handoffID {
 			got = append(got, h)
 		}
@@ -118,10 +122,10 @@ func TestAHostedAgyHoldingThePresenceLockIsCountedOnce(t *testing.T) {
 func TestATerminalAgyIsStillKnownByItsPresenceLock(t *testing.T) {
 	e := testEnv(t)
 	presenceHolder(t, e, handoffID, "")
-	if m := e.sessionMarks(); !m.live[handoffID] || !m.external[handoffID] {
-		t.Fatalf("terminal agy: live %v external %v", m.live[handoffID], m.external[handoffID])
+	if m := sessions.ReadSessionMarks(e); !m.Live[handoffID] || !m.External[handoffID] {
+		t.Fatalf("terminal agy: live %v external %v", m.Live[handoffID], m.External[handoffID])
 	}
-	if got := e.occupancy(handoffID); got.Status == nil || got.App != sessionproto.AppTerminal || got.Harness != sessionproto.HarnessAgy {
+	if got := e.Occupancy(handoffID); got.Status == nil || got.App != sessionproto.AppTerminal || got.Harness != sessionproto.HarnessAgy {
 		t.Fatalf("terminal agy occupancy: %+v", got)
 	}
 }
@@ -130,18 +134,18 @@ func TestATerminalAgyIsStillKnownByItsPresenceLock(t *testing.T) {
 func TestCleaningLeavesAHostedAgySessionAlone(t *testing.T) {
 	e := testEnv(t)
 	agyHosted(t, e, "zeta-dev", handoffID)
-	writeFile(t, filepath.Join(e.agy, "brain", handoffID, "task.md"), "x")
-	u, err := storageSessions(e, agyStorageProjectDir, nil)
+	writeFile(t, filepath.Join(e.Agy, "brain", handoffID, "task.md"), "x")
+	u, err := storageSessions(e, harness.AgyStorageProjectDir, nil)
 	if err != nil || len(u.Sessions) != 1 || !u.Sessions[0].Live {
 		t.Fatalf("agy sessions %+v err=%v", u.Sessions, err)
 	}
-	if err := os.RemoveAll(filepath.Join(e.agy, "brain")); err != nil {
+	if err := os.RemoveAll(filepath.Join(e.Agy, "brain")); err != nil {
 		t.Fatal(err)
 	}
-	db := filepath.Join(e.agy, "conversations", handoffID+".db")
+	db := filepath.Join(e.Agy, "conversations", handoffID+".db")
 	writeFile(t, db, "x")
 	age(t, db, time.Hour)
-	if p := planAgyOrphan(newStorageCtx(e, nil)); len(p.items) != 0 {
-		t.Fatalf("orphan plan takes the running session's files: %+v", p.items)
+	if p := storage.FindPlan(harness.StorageProviders(), "agy-orphan")(newStorageCtx(e, nil)); len(p.Items) != 0 {
+		t.Fatalf("orphan plan takes the running session's files: %+v", p.Items)
 	}
 }

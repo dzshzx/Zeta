@@ -11,13 +11,13 @@ import (
 // 经真的 serve、核心和 host-run 起两个假 Claude：剧本第一轮直接答完，第二轮等一个不会放下的标记，一直在回答。
 func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 	e0, _ := coreEnv(t)
-	e := newEnvAt(e0.home, "zeta-dev")
-	t.Setenv("ZETA_NAME", e.name)
+	e := newEnvAt(e0.Home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.Name)
 	fake := fakeClaudeIn(t, e, `{"steps":[{"text":"答完了"}]}`+"\n"+`{"steps":[{"wait":"release","ms":60000},{"text":"放开了"}]}`)
 	c := startServe(t, e, testIdle)
 	view := &convView{}
 	for i, conv := range []string{"a", "b"} {
-		c.send(`{"id":` + strconv.Itoa(i+1) + `,"method":"conv.open","conv":"` + conv + `","cwd":` + quote(e.home) + `}`)
+		c.send(`{"id":` + strconv.Itoa(i+1) + `,"method":"conv.open","conv":"` + conv + `","cwd":` + quote(e.Home) + `}`)
 		view.until(t, c, func(m obj) bool { return m["type"] == "zeta_reply" && m["ok"] == true })
 	}
 	c.send(`{"id":3,"method":"conv.send","conv":"a","text":"第一轮"}`)
@@ -28,7 +28,7 @@ func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 
 	busy, idle := "", ""
 	for deadline := time.Now().Add(15 * time.Second); busy == "" || idle == ""; time.Sleep(50 * time.Millisecond) {
-		hosted := hostedProcesses(e)
+		hosted := e.HostedProcesses()
 		if time.Now().After(deadline) {
 			t.Fatalf("15 秒内没等到一个闲着、一个在回答的托管进程：%+v", hosted)
 		}
@@ -41,9 +41,9 @@ func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 		}
 	}
 
-	endIdleHosted(e)
+	e.EndIdleHosted()
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		hosted := hostedProcesses(e)
+		hosted := e.HostedProcesses()
 		if len(hosted) == 1 && hosted[0].Key == busy {
 			break
 		}

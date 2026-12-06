@@ -1,0 +1,83 @@
+package sessions
+
+import (
+	"os"
+	"strings"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
+	"github.com/dzshzx/Zeta/helper/internal/harness"
+)
+
+const SubagentChunk = 4 * 1024 * 1024
+
+// FindSubagent 遍历各工具的 harness 接缝定位发起子代理的工具调用 toolUse（或已知子代理 ID hint）对应的记录。
+func FindSubagent(e *harness.Env, toolUse, hint string, sessions []string) (harness.SubagentFound, bool, error) {
+	for _, d := range harnessdef.All {
+		found, ok, err := harness.Of(d).FindSubagent(e, toolUse, hint, sessions)
+		if err != nil || ok {
+			return found, ok, err
+		}
+	}
+	return harness.SubagentFound{}, false, nil
+}
+
+// ReadSubagent 是子代理查看页的一次增量读：找不到记录时 Missing 为 true；否则返回元数据、读到的位置与强类型事件。
+func ReadSubagent(e *harness.Env, req conv.SubagentRequest, chunk int) (conv.SubagentResult, error) {
+	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" || len(req.Sessions) == 0 || !fsutil.AllOf(req.Sessions, fsutil.IsSessionID) {
+		return conv.SubagentResult{}, ErrReadArgs
+	}
+	found, ok, err := FindSubagent(e, req.ToolUse, req.AgentID, req.Sessions)
+	if err != nil {
+		return conv.SubagentResult{}, err
+	}
+	if !ok {
+		return conv.SubagentResult{Missing: true}, nil
+	}
+	fi, err := os.Stat(found.Path)
+	if err != nil {
+		return conv.SubagentResult{}, err
+	}
+	offset, line := req.Offset, req.Line
+	reset := offset > fi.Size()
+	if reset {
+		offset, line = 0, 0
+	}
+	rec := harness.OpenRecord(found.Path)
+	read, err := rec.ReadSubagentChunk(offset, line, chunk)
+	if err != nil {
+		return conv.SubagentResult{}, err
+	}
+	reset = reset || read.Reset
+	rawEvents, next := rec.SubagentEvents(read.Data, read.Line)
+	skipped := max(0, len(rawEvents)-MaxEvents)
+	events := rawEvents[skipped:]
+	if events == nil {
+		events = []conv.SubagentEvent{}
+	}
+	return conv.SubagentResult{
+		File:    found.Path,
+		Meta:    found.Meta,
+		Offset:  read.NextOffset,
+		Line:    next,
+		More:    read.Full,
+		Skipped: skipped,
+		Reset:   reset,
+		IdleMs:  IdleMillis(found.Path),
+		Events:  events,
+	}, nil
+}
+
+// IdleMillis 是记录和 meta 多久都没动了（毫秒）。
+func IdleMillis(path string) int64 {
+	newest := 0.0
+	for _, p := range []string{path, strings.TrimSuffix(path, ".jsonl") + ".meta.json"} {
+		if fi, err := os.Stat(p); err == nil {
+			newest = max(newest, fsutil.MtimeOf(fi))
+		}
+	}
+	now := float64(time.Now().UnixNano()) / 1e9
+	return max(0, fsutil.Millis(now-newest))
+}
