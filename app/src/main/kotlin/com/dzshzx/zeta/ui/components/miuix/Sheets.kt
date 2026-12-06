@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -201,10 +200,7 @@ fun PageBottomSheet(
         remember(headerBottomContent) {
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
                 {
-                    CompositionLocalProvider(
-                        LocalInGlassTopBar provides false,
-                        LocalEdgeBarBackdrop provides null,
-                    ) {
+                    OutsideEdgeBar {
                         OnGlassPanel(header)
                     }
                 }
@@ -373,11 +369,7 @@ private fun SheetHeaderRow(
 
 @Composable
 private fun InGlassTopBar(content: @Composable () -> Unit) {
-    CompositionLocalProvider(
-        LocalInGlassTopBar provides true,
-        LocalEdgeBarBackdrop provides null,
-        content = content,
-    )
+    EdgeBarBackdropHost(edgeBackdrop = null, content = content)
 }
 
 @Composable
@@ -387,10 +379,7 @@ private fun SheetBody(
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(
-        LocalInGlassTopBar provides false,
-        LocalEdgeBarBackdrop provides null,
-    ) {
+    OutsideEdgeBar {
         OnGlassPanel {
             val layoutDirection = LocalLayoutDirection.current
             val startPad = padding.calculateStartPadding(layoutDirection)

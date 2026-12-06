@@ -5,7 +5,6 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -43,7 +42,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
@@ -787,9 +785,7 @@ private fun dropdownPillSurface(
         else Modifier.squircleSurface(fill, cornerRadius)
     val interactionModifier =
         when {
-            !enabled ->
-                Modifier.pointerInput(Unit) { detectTapGestures {} }
-                    .disabledButtonSemantics(active = false)
+            !enabled -> Modifier.disabledButton(active = false)
             showIndication -> Modifier.clickable(role = Role.Button, onClick = onClick)
             else ->
                 Modifier.clickable(
