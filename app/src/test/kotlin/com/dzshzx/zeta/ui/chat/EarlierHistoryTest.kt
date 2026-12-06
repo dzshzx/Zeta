@@ -19,7 +19,6 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.shots.chatTurns
@@ -82,7 +81,7 @@ class EarlierHistoryTest : ShotTest() {
         runtime.showChat("长对话", chatTurns("h", 1000 until 1020))
         conversation.core { it.copy(earlier = 4000) }
         // 标成正在载入：往上翻时不自己去读（没连核心），页由下面直接交给它
-        conversation.force("earlierState", EarlierState.Loading)
+        conversation.setEarlierState(EarlierState.Loading)
         compose.mainClock.autoAdvance = false
         compose.setContent { Chat(runtime) }
         settle()
@@ -106,7 +105,7 @@ class EarlierHistoryTest : ShotTest() {
         compose.onNodeWithText("第 999 轮的回答", substring = true).assertFound()
 
         // 往下翻一点，再接最后一页：700 轮，1400 项，“更早的记录”那行没了
-        conversation.force("earlierState", EarlierState.Loading)
+        conversation.setEarlierState(EarlierState.Loading)
         compose.mainClock.autoAdvance = true
         list.performTouchInput { swipeUp(startY = centerY, endY = centerY - 200.dp.toPx()) }
         compose.mainClock.autoAdvance = false
@@ -163,7 +162,7 @@ class EarlierHistoryTest : ShotTest() {
             conversation.mirror(
                 view.copy(items = items + view.items, state = view.state.copy(earlier = left)),
             )
-            conversation.force("earlierState", EarlierState.Idle)
+            conversation.setEarlierState(EarlierState.Idle)
         }
     }
 }

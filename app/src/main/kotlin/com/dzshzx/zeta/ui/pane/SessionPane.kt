@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.pane
 import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -15,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -33,9 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationStore
@@ -49,6 +45,7 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
+import com.dzshzx.zeta.ui.components.DynamicInsetPadding
 import com.dzshzx.zeta.ui.components.LocalConversations
 import com.dzshzx.zeta.ui.components.LocalDeviceSettings
 import com.dzshzx.zeta.ui.components.LocalDrafts
@@ -142,19 +139,24 @@ fun SessionPane(
                 deviceSettings.allHosts,
             )
         }
+    val latestOnOpen by rememberUpdatedState(onOpen)
+    val latestOnArchive by rememberUpdatedState(onArchive)
+    val latestQuery by rememberUpdatedState(query)
     val actions =
-        paneRowActions(
-            context = context,
-            focusManager = focusManager,
-            conversations = conversations,
-            sessionList = sessionList,
-            exporter = exporter,
-            onOpen = onOpen,
-            onArchive = onArchive,
-            onClearQuery = { query = "" },
-            onDropFar = dropFar,
-            onUpdateFlow = { transform -> flow = transform(flow) },
-        )
+        remember(context, focusManager, conversations, sessionList, exporter, dropFar) {
+            paneRowActions(
+                context = context,
+                focusManager = focusManager,
+                conversations = conversations,
+                sessionList = sessionList,
+                exporter = exporter,
+                onOpen = { latestOnOpen(it) },
+                onArchive = { s, archived -> latestOnArchive(s, archived) },
+                onClearQuery = { query = "" },
+                onDropFar = dropFar,
+                onUpdateFlow = { transform -> flow = transform(flow) },
+            )
+        }
     val groups =
         remember(all, pins, flow.showArchived, sort) {
             SessionGroups(all, pins, flow.showArchived, sort)
@@ -220,7 +222,7 @@ fun SessionPane(
     var footerHeightPx by remember { mutableIntStateOf(0) }
     val listPadding =
         remember(density) {
-            PaneDynamicPadding(
+            DynamicInsetPadding(
                 density = density,
                 topExtra = 2.dp,
                 bottomExtra = 16.dp,
@@ -230,6 +232,27 @@ fun SessionPane(
         }
     val fadeColor = paneBaseColor()
     val effectiveSearchExpanded = flow.canExpandSearch(revealed)
+    val onSort =
+        remember(sessionList, reorderState) {
+            { nextSort: SessionSort ->
+                flow = applyPaneSort(flow, nextSort, sessionList, reorderState)
+            }
+        }
+    val onToggleReorder =
+        remember(focusManager, reorderState) {
+            {
+                flow =
+                    togglePaneReorder(
+                        flow = flow,
+                        queryBlank = latestQuery.isBlank(),
+                        focusManager = focusManager,
+                        reorderState = reorderState,
+                        onClearQuery = { query = "" },
+                    )
+            }
+        }
+    val topScrolled = remember(listState) { derivedStateOf { listState.canScrollBackward } }
+    val isTopScrolled = remember(topScrolled) { { topScrolled.value } }
 
     Box(modifier = modifier.width(width).fillMaxSize()) {
         PaneListLayer(
@@ -249,26 +272,14 @@ fun SessionPane(
             rows = rows,
             onExitReorder = exitReorder,
             onOpenBackgroundTasks = onOpenBackgroundTasks,
-            onSort = { nextSort ->
-                flow = applyPaneSort(flow, nextSort, sessionList, reorderState)
-            },
-            onToggleReorder = {
-                flow =
-                    togglePaneReorder(
-                        flow = flow,
-                        queryBlank = query.isBlank(),
-                        focusManager = focusManager,
-                        reorderState = reorderState,
-                        onClearQuery = { query = "" },
-                    )
-            },
+            onSort = onSort,
+            onToggleReorder = onToggleReorder,
         )
-        val topScrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
         PageBlurHost(paneBackdrop) {
             PaneTopOverlay(
                 backdrop = paneBackdrop,
                 blurEnabled = revealed,
-                scrolled = topScrolled,
+                isScrolled = isTopScrolled,
                 surface = fadeColor,
                 onHeightChanged = { headerHeightPx = it },
             ) {
@@ -738,24 +749,6 @@ private fun PaneFooter(
             onOpenSettings = onOpenSettings,
         )
     }
-}
-
-/** 延迟到列表测量阶段读取顶底栏像素高度，避免 onSizeChanged 引发整块 SessionPane 重组。 */
-@Stable
-private class PaneDynamicPadding(
-    private val density: Density,
-    private val topExtra: Dp,
-    private val bottomExtra: Dp,
-    private val topPx: () -> Int,
-    private val bottomPx: () -> Int,
-) : PaddingValues {
-    override fun calculateLeftPadding(layoutDirection: LayoutDirection) = 0.dp
-
-    override fun calculateTopPadding() = with(density) { topPx().toDp() } + topExtra
-
-    override fun calculateRightPadding(layoutDirection: LayoutDirection) = 0.dp
-
-    override fun calculateBottomPadding() = with(density) { bottomPx().toDp() } + bottomExtra
 }
 
 /** 侧栏露着时（[revealed]）接存储页发来的定位请求（见 SessionReveal），一个个交给 [onReveal]。 */

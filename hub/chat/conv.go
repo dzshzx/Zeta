@@ -303,6 +303,13 @@ func (c *Conversation) Items() []items.Item {
 	return slices.Clone(c.items)
 }
 
+// HasItems 报告对话当前是否已有条目（无切片拷贝）。
+func (c *Conversation) HasItems() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.items) > 0
+}
+
 const closeBeforeReopenTimeout = 5 * time.Second
 
 // reopen 在重连后重新打开本对话；同一连接上先前重试失败过时先尽力 conv.close 清掉核心可能残留的同名占位。

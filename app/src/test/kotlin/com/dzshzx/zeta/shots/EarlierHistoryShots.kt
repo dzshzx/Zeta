@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.components.ProvideAppModules
@@ -44,7 +43,7 @@ class EarlierHistoryShots : ShotTest() {
         val runtime = Fixtures.readyRuntime(app)
         runtime.showChat("长对话", chatTurns("h", 0 until 2))
         runtime.conversations.current.core { it.copy(earlier = 120) }
-        runtime.conversations.current.force("earlierState", EarlierState.Loading)
+        runtime.conversations.current.setEarlierState(EarlierState.Loading)
         shoot("chat-earlier-loading") {
             ProvideAppModules(runtime) {
                 ChatScreen(
@@ -64,7 +63,7 @@ class EarlierHistoryShots : ShotTest() {
         runtime.showChat("长对话", chatTurns("h", 0 until 2))
         runtime.conversations.current.core { it.copy(earlier = 120) }
         // 标成正在载入：不真去读（单元测试里没有 Linux 环境）
-        runtime.conversations.current.force("earlierState", EarlierState.Loading)
+        runtime.conversations.current.setEarlierState(EarlierState.Loading)
         shoot("chat-find-earlier", prepare = { openChatFind() }) {
             ProvideAppModules(runtime) {
                 ChatScreen(

@@ -1,12 +1,13 @@
 package agystore
 
 import (
-	"bytes"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/internal/fsutil"
 )
 
 // Holder 是一个正打开着 ~/.gemini/antigravity-cli/presence/<id>.lock 的 agy 进程。
@@ -105,56 +106,18 @@ func parseLockFDTarget(fdPath, presencePrefix string) (string, bool) {
 
 // ReadProcStat 读 /proc/<pid>/stat，返回启动时刻（第 22 项）和状态字符（第 3 项）。
 func ReadProcStat(pid int) (start string, state byte, ok bool) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return "", 0, false
-	}
-	i := bytes.LastIndexByte(data, ')')
-	if i < 0 {
-		return "", 0, false
-	}
-	fields := strings.Fields(string(data[i+1:]))
-	if len(fields) < 20 {
-		return "", 0, false
-	}
-	return fields[19], fields[0][0], true
+	return fsutil.ProcStat(pid)
 }
 
 // ReadProcEnv 读取 /proc/<pid>/environ 里指定环境变量的值，不存在或不可读时为空。
 func ReadProcEnv(pid int, key string) string {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
-	if err != nil {
-		return ""
-	}
-	return lookupProcEnv(data, key)
-}
-
-func lookupProcEnv(data []byte, key string) string {
-	if len(data) == 0 {
-		return ""
-	}
-	prefix := []byte(key + "=")
-	for _, item := range bytes.Split(data, []byte{0}) {
-		if v, ok := bytes.CutPrefix(item, prefix); ok {
-			return string(v)
-		}
-	}
-	return ""
+	val, _ := fsutil.ProcEnv(pid, key)
+	return val
 }
 
 // ReadCmdline 读取 /proc/<pid>/cmdline，去掉空段后返回参数切片。
 func ReadCmdline(pid int) []string {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, part := range bytes.Split(data, []byte{0}) {
-		if len(part) > 0 {
-			out = append(out, string(part))
-		}
-	}
-	return out
+	return fsutil.ProcCmdline(pid)
 }
 
 // IsAgySessionCmdline 识别活着的 agy 会话进程（交互式 agy、agy acp 或 zeta-helper host-run --harness agy），排除短命令与 -p 单次调用。

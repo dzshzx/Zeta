@@ -134,7 +134,7 @@ private fun ConversationList(
             }
         }
     val statusText = conversation.status ?: idleSeconds?.let { Strings.chatWaitedSeconds(it) }
-    val waiting = showsWaiting(conversation, items.last(), statusText)
+    val waiting = showsWaiting(conversation, items.lastOrNull(), statusText)
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize().nestedScroll(earlierPaging).nestedScroll(swipeKeyboard),
@@ -158,7 +158,11 @@ private fun ConversationList(
 }
 
 /** 要不要在列表末尾显示等待行：这一轮在跑，又看不出在出东西（有状态说明，或最后一条不是正在写的回答、正在跑的步骤）。 等的是用户自己（确认或提问弹层开着）时不算"已等待"。 */
-private fun showsWaiting(conversation: Conversation, last: ChatItem, statusText: String?): Boolean {
+private fun showsWaiting(
+    conversation: Conversation,
+    last: ChatItem?,
+    statusText: String?,
+): Boolean {
     if (!conversation.busy || conversation.pending != null) return false
     if (statusText != null) return true
     val producing =

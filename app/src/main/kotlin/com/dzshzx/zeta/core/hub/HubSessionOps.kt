@@ -511,8 +511,6 @@ internal constructor(
 
     fun ensureSynced(): Boolean = start()
 
-    fun close() = runtime.close()
-
     private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client =
             runtime.ensureReadyClient("sessions") ?: throw HubException(Strings.sshNoResponse())

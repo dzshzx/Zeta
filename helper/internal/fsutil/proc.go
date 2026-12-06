@@ -46,6 +46,21 @@ func ProcArgv(pid int) ([][]byte, bool) {
 	return bytes.Split(data, []byte{0}), true
 }
 
+// ProcCmdline 读取 /proc/<pid>/cmdline，去掉空段后返回参数切片。
+func ProcCmdline(pid int) []string {
+	parts, ok := ProcArgv(pid)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, part := range parts {
+		if len(part) > 0 {
+			out = append(out, string(part))
+		}
+	}
+	return out
+}
+
 // ProcStarted 是进程启动的时刻（秒，Unix 时间）；进程不在了时 ok 为假。
 // 启动时刻读到了、但换算不出来时给 0：当它很早以前就在了，按时间判断的东西一律不删。
 func ProcStarted(pid int) (float64, bool) {

@@ -137,12 +137,6 @@ internal constructor(
             .getOrNull()
     }
 
-    fun flushDrafts(timeoutMs: Long = 10_000L) {
-        runtime.flush(timeoutMs)
-        val client = runtime.binding.running ?: return
-        runCatching { client.call("composer.flush", timeoutMs = timeoutMs) }
-    }
-
     fun loadPrompts(): List<SavedPrompt> {
         val client = runtime.obtainClient() ?: return promptsState
         val loaded = runCatching {
@@ -333,8 +327,6 @@ internal constructor(
                 List(paths.size) { PathKind.Unknown }
             }
     }
-
-    fun close() = runtime.close()
 
     private fun decodeDeltaWire(delta: HubDelta): StateDeltaWire? = runCatching {
         delta.wire ?: HubWireJson.decode(StateDeltaWire.serializer(), delta.raw, "state.delta")

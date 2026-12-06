@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.IntSize
@@ -279,8 +280,9 @@ private fun ConversationBody(
     val drafts = LocalDrafts.current
     val platform = LocalPlatform.current
     val bridge = LocalHubBridge.current
-    // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
-    val items = whileStarted { conversation.items }
+    // 回答流式输出时条目每秒变好几次；把 conversation.items 的订阅隔离在 ConversationMessagesLayer 内，
+    // 保证流式出字只重组消息列表，不打脏底栏输入区与外层作用域；hasItems 同样走 whileStarted，避免与内层生命周期口径分裂
+    val hasItems = whileStarted { conversation.hasItems }
     // 下面记住的这个对话的状态（草稿、消息操作、Markdown 缓存、引用路径等）不另以 conversation 做键：
     // ConversationBody 只在 ChatScreen 的 key(conversation) 里调用，换了对话整块重建，这些状态跟着换一套
     // 每一组步骤拿到的是同一个函数，列表里的步骤组不因上层重组而跟着重组
@@ -323,14 +325,8 @@ private fun ConversationBody(
     LaunchedEffect(conversation.recalled) {
         conversation.takeRecalled()?.let(sink::putBack)
     }
-    DiscardFinishedMarkdownStates(markdownCache, items)
     SaveDraft(drafts, draft, actions)
     val prompts = rememberPromptsUi(input)
-    // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组
-    val turnList = remember(items) { userTurns(items) }
-    val turns = remember(turnList) { TurnIndex(turnList) }
-    val shown = actions.visible(items)
-    val leading = if (conversation.earlier != null) 1 else 0
     // 贴底跟随：内容增长时自动滚到底；用户向上拖动后停止，回到底部或点按钮后恢复；编辑消息期间不因列表裁短自动恢复
     val follow = rememberFollowBottom(listState, canAutoResume = { actions.editing == null })
     // 打开查找时退出编辑，避免两套底栏状态交错
@@ -340,61 +336,32 @@ private fun ConversationBody(
     // 列表到底后接着上拖调起输入法，输入法开着时下拖收起
     val composerFocus = remember { FocusRequester() }
     val swipeKeyboard = rememberSwipeKeyboard(composerFocus)
-    KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
-        listIndexOf(shown, key, leading)
-    }
     val bottomBarHeightPx = remember(backToBottom) { { backToBottom.bottomBarHeightPx } }
-    ChatFindDriver(
-        find = find,
-        items = shown,
-        listState = listState,
-        leading = leading,
-        topInset = padding.calculateTopPadding(),
-        bottomInsetPx = bottomBarHeightPx,
-        onJump = follow::pause,
-    )
     LoadEarlierWhileFinding(find, conversation)
 
-    // 记住同一份：列表里各条消息的内容不因上层重组而换成新的、跟着重组
-    val rows =
-        remember(
-            conversation,
-            turns,
-            actions,
-            find,
-            prompts,
-            markdownCache,
-            openSubagent,
-        ) {
-            ChatRows(
-                conversation,
-                turns,
-                actions,
-                find,
-                prompts,
-                markdownCache,
-                openSubagent,
-            )
-        }
-    val hasItems = rememberUpdatedState(items.isNotEmpty())
-    LaunchedEffect(follow, listState, backToBottom) {
+    LaunchedEffect(follow, listState, backToBottom, conversation) {
         backToBottom.onClick = follow::resume
-        snapshotFlow { !follow.following && listState.canScrollForward && hasItems.value }
+        snapshotFlow { !follow.following && listState.canScrollForward && conversation.hasItems }
             .collect { backToBottom.visible = it }
     }
     DisposableEffect(backToBottom) { onDispose { backToBottom.visible = false } }
     Box(modifier = Modifier.fillMaxSize().findViewport(find)) {
-        val showEmpty = !conversation.loadingHistory && items.isEmpty()
+        val showEmpty = !conversation.loadingHistory && !hasItems
         var containerSize by remember { mutableStateOf(IntSize.Zero) }
         val blurFrozen =
             rememberChatBlurFrozen(
                 backdrop = pageBackdrop,
                 conversation = conversation,
                 listState = listState,
-                items = items,
-                shown = shown,
                 showEmpty = showEmpty,
-                overlayOpen = flow.hasOverlayOpen(paneOpen, conversation.pending, mcpAvailable),
+                overlayOpen =
+                    flow.hasOverlayOpen(
+                        paneOpen = paneOpen,
+                        pending = conversation.pending,
+                        usable = true,
+                        hasItems = hasItems,
+                        mcpAvailable = mcpAvailable,
+                    ),
                 find = find,
                 actions = actions,
                 prompts = prompts,
@@ -411,19 +378,21 @@ private fun ConversationBody(
                 .pageBlurSource(pageBackdrop, frozen = blurFrozen)
                 .background(baseSurfaceColor()),
         ) {
-            if (!showEmpty) {
-                ChatContent(
-                    conversation = conversation,
-                    shown = shown,
-                    listState = listState,
-                    padding = padding,
-                    bottomBarHeightPx = bottomBarHeightPx,
-                    earlierPaging = earlierPaging,
-                    swipeKeyboard = swipeKeyboard,
-                    follow = follow,
-                    rows = rows,
-                )
-            }
+            ConversationMessagesLayer(
+                conversation = conversation,
+                showEmpty = showEmpty,
+                actions = actions,
+                find = find,
+                prompts = prompts,
+                markdownCache = markdownCache,
+                openSubagent = openSubagent,
+                listState = listState,
+                padding = padding,
+                bottomBarHeightPx = bottomBarHeightPx,
+                earlierPaging = earlierPaging,
+                swipeKeyboard = swipeKeyboard,
+                follow = follow,
+            )
         }
         if (showEmpty) {
             val emptyPadding =
@@ -446,7 +415,6 @@ private fun ConversationBody(
         }
         ConversationBottomOverlay(
             conversation = conversation,
-            items = items,
             draft = draft,
             actions = actions,
             follow = follow,
@@ -469,4 +437,75 @@ private fun ConversationBody(
     IntakeProblemsDialog(sink)
     SavedPromptsDialogs(prompts)
     AttachPathDialogs(pathAttach, conversation, onAttach = uploads::addPath)
+}
+
+/** 仅包裹消息列表与查找驱动的内层作用域：流式出字只让这里重组，输入栏与外层对话壳完全跳过。 */
+@Composable
+private fun ConversationMessagesLayer(
+    conversation: Conversation,
+    showEmpty: Boolean,
+    actions: MessageActions,
+    find: ChatFindState,
+    prompts: PromptsUi,
+    markdownCache: StreamingMarkdownStateCache,
+    openSubagent: (String) -> Unit,
+    listState: LazyListState,
+    padding: PaddingValues,
+    bottomBarHeightPx: () -> Int,
+    earlierPaging: NestedScrollConnection,
+    swipeKeyboard: NestedScrollConnection,
+    follow: FollowBottom,
+) {
+    val items = whileStarted { conversation.items }
+    DiscardFinishedMarkdownStates(markdownCache, items)
+    // 按值比较：回答逐字增长时各轮能做的操作不变，TurnIndex 还是原来那个，屏幕上别的消息不跟着重组
+    val turnList = remember(items) { userTurns(items) }
+    val turns = remember(turnList) { TurnIndex(turnList) }
+    val shown = actions.visible(items)
+    val leading = if (conversation.earlier != null) 1 else 0
+    KeepReadingPosition(listState, shown.firstOrNull()?.id) { key ->
+        listIndexOf(shown, key, leading)
+    }
+    ChatFindDriver(
+        find = find,
+        items = shown,
+        listState = listState,
+        leading = leading,
+        topInset = padding.calculateTopPadding(),
+        bottomInsetPx = bottomBarHeightPx,
+        onJump = follow::pause,
+    )
+    val rows =
+        remember(
+            conversation,
+            turns,
+            actions,
+            find,
+            prompts,
+            markdownCache,
+            openSubagent,
+        ) {
+            ChatRows(
+                conversation,
+                turns,
+                actions,
+                find,
+                prompts,
+                markdownCache,
+                openSubagent,
+            )
+        }
+    if (!showEmpty) {
+        ChatContent(
+            conversation = conversation,
+            shown = shown,
+            listState = listState,
+            padding = padding,
+            bottomBarHeightPx = bottomBarHeightPx,
+            earlierPaging = earlierPaging,
+            swipeKeyboard = swipeKeyboard,
+            follow = follow,
+            rows = rows,
+        )
+    }
 }
