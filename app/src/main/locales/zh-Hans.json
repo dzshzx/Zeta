@@ -2242,7 +2242,7 @@
       }
     }
   },
-  "tasksEntryRunning": "{count} 个任务运行中",
+  "tasksEntryRunning": "{count} 个任务",
   "@tasksEntryRunning": {
     "description": "侧栏「后台运行」入口的说明：有几个后台任务在跑。",
     "placeholders": {

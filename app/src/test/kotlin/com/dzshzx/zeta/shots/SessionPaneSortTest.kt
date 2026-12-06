@@ -16,12 +16,14 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.hub.FakeSessionBridge
 import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.pane.ReorderHoldMillis
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -291,5 +293,73 @@ class SessionPaneSortTest : ShotTest() {
             "Claude Code conversation 昨天发起的\ncwd: /w",
             cm.primaryClip?.getItemAt(0)?.text?.toString(),
         )
+    }
+
+    @Test
+    fun sortButtonAttachesToFirstUnpinnedGroupAndFallsBackToPinned() {
+        val hub = Fixtures.readyHub(app)
+        val pinnedOnly = listOf(session("置顶一", today = true))
+        val withUnpinned = pinnedOnly + listOf(session("普通今天", today = true))
+        hub.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
+        hub.sessionList.setSort(SessionSort.Replied)
+
+        // 有非置顶组时，排序按钮挂在非置顶首组（「今天」）而非「置顶」，且置顶组内不显示行尾图钉
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(withUnpinned) }
+        }
+        settle()
+        val pinnedHeaderBounds =
+            compose.onNodeWithText(Strings.sidebarPinned()).getUnclippedBoundsInRoot()
+        val todayHeaderBounds =
+            compose.onNodeWithText(Strings.sidebarToday()).getUnclippedBoundsInRoot()
+        val sortBounds =
+            compose.onNodeWithContentDescription(Strings.sidebarSort()).getUnclippedBoundsInRoot()
+        val sortCenterY = (sortBounds.top.value + sortBounds.bottom.value) / 2f
+        val pinnedCenterY = (pinnedHeaderBounds.top.value + pinnedHeaderBounds.bottom.value) / 2f
+        val todayCenterY = (todayHeaderBounds.top.value + todayHeaderBounds.bottom.value) / 2f
+        assertTrue(
+            "排序按钮应与「今天」标题垂直对齐，实际 centerY=$sortCenterY (pinned=$pinnedCenterY, today=$todayCenterY)",
+            abs(sortCenterY - todayCenterY) < abs(sortCenterY - pinnedCenterY),
+        )
+        compose.onNodeWithContentDescription(Strings.sidebarPinnedMark()).assertDoesNotExist()
+    }
+
+    @Test
+    fun sortButtonFallsBackToPinnedWhenNoUnpinnedSessionsExist() {
+        val hub = Fixtures.readyHub(app)
+        val pinnedOnly = listOf(session("仅置顶", today = true))
+        hub.sessionList.replacePinnedKeys(setOf(pinnedOnly.first().pinKey))
+        hub.sessionList.setSort(SessionSort.Replied)
+
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(pinnedOnly) }
+        }
+        settle()
+        compose.onNodeWithContentDescription(Strings.sidebarSort()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.sidebarPinnedMark()).assertDoesNotExist()
+    }
+
+    @Test
+    fun statusMarkIsIconOnlyAndKeepsWaitingForCurrentSession() {
+        val hub = Fixtures.readyHub(app)
+        val item = session("待审批会话", today = true)
+        hub.sessionList.setSort(SessionSort.Replied)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                PaneShot(
+                    sessions = listOf(item),
+                    currentSessionId = item.id,
+                    statusOf = { SessionStatus(SessionStatus.Activity.Waiting) },
+                )
+            }
+        }
+        settle()
+        // 不渲染可见状态文字，通过读屏描述保留「等待确认」，且当前会话不降级为「回答中」
+        compose.onNodeWithText(Strings.sidebarStatusWaiting()).assertDoesNotExist()
+        compose.onNodeWithText(Strings.sidebarStatusAnswering()).assertDoesNotExist()
+        compose.onNodeWithContentDescription(Strings.sidebarStatusWaiting()).assertIsDisplayed()
     }
 }

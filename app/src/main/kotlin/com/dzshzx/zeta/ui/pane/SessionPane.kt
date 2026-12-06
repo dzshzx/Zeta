@@ -720,14 +720,16 @@ private fun SessionItem(
     rows: RowContext,
     modifier: Modifier = Modifier,
     snippet: String? = null,
+    showPinMark: Boolean = true,
 ) {
     val current = session.id == rows.currentSessionId
     SessionRow(
         session = session,
         selected = current || session.id == rows.flash,
-        status = rowStatus(rows.statusOf(session.id), current),
+        status = rows.statusOf(session.id),
         draft = rowDraft(rows, session),
         pinned = session.pinKey in rows.pins,
+        showPinMark = showPinMark,
         snippet = snippet,
         highlight = rows.highlight,
         selecting = rows.selecting,
@@ -737,7 +739,7 @@ private fun SessionItem(
     )
 }
 
-/** 一组会话：标题一行，下面各个会话；空的不列。列表的第一组（[first]）标题右边放 [sortButton]。 */
+/** 一组会话：标题一行，下面各个会话；空的不列。由 [trailing] 决定标题右边是否挂排序控件，[showPinMark] 决定行尾是否显示置顶图钉。 */
 private fun LazyListScope.sessionGroup(
     key: String,
     label: String,
@@ -745,12 +747,11 @@ private fun LazyListScope.sessionGroup(
     list: List<SessionSummary>,
     rows: RowContext,
     reordering: Boolean,
-    sortButton: @Composable () -> Unit,
+    trailing: (@Composable () -> Unit)? = null,
+    showPinMark: Boolean = true,
 ) {
     if (list.isEmpty()) return
-    item(key = "h-$key") {
-        SectionHeader(label, first = first, trailing = sortButton.takeIf { first })
-    }
+    item(key = "h-$key") { SectionHeader(label, first = first, trailing = trailing) }
     val displayed = if (reordering) rows.reorderState.displayList(key, list) else list
     val canDrag = list.size >= 2
     items(displayed, key = { it.pinKey }) { session ->
@@ -776,16 +777,16 @@ private fun LazyListScope.sessionGroup(
                 SessionRowContent(
                     session = session,
                     selected = selected || isDragging,
-                    status = rowStatus(rows.statusOf(session.id), current),
+                    status = rows.statusOf(session.id),
                     draft = rowDraft(rows, session),
-                    showPin = session.pinKey in rows.pins,
+                    showPin = showPinMark && session.pinKey in rows.pins,
                     snippet = null,
                     highlight = "",
                     ringColor = ringColor,
                 )
             }
         } else {
-            SessionItem(session, rows, modifier = itemModifier)
+            SessionItem(session, rows, modifier = itemModifier, showPinMark = showPinMark)
         }
     }
 }
@@ -834,7 +835,7 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
         else -> null
     }
 
-/** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；第一组的标题右边是排序控件。 */
+/** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；非置顶首组的标题右边是排序控件，仅置顶非空时兜底挂在置顶组。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
     problem: String?,
@@ -870,6 +871,7 @@ private fun LazyListScope.groupItems(
     val pinned = groups.pinned
     val today = groups.today
     val canReorderRows = rows.reordering && groups.manual
+    val hasUnpinned = today.isNotEmpty() || groups.earlier.isNotEmpty()
     sessionGroup(
         "pinned",
         Strings.sidebarPinned(),
@@ -877,7 +879,8 @@ private fun LazyListScope.groupItems(
         list = pinned,
         rows = rows,
         reordering = canReorderRows,
-        sortButton = sortButton,
+        trailing = sortButton.takeIf { !hasUnpinned },
+        showPinMark = false,
     )
     sessionGroup(
         "today",
@@ -886,7 +889,7 @@ private fun LazyListScope.groupItems(
         list = today,
         rows = rows,
         reordering = canReorderRows,
-        sortButton = sortButton,
+        trailing = sortButton.takeIf { today.isNotEmpty() },
     )
     val restKey = if (groups.manual) "chats" else "earlier"
     val restLabel =
@@ -902,7 +905,7 @@ private fun LazyListScope.groupItems(
         list = groups.earlier,
         rows = rows,
         reordering = canReorderRows,
-        sortButton = sortButton,
+        trailing = sortButton.takeIf { today.isEmpty() && groups.earlier.isNotEmpty() },
     )
 }
 
@@ -1307,34 +1310,36 @@ private fun BatchDeleteDialog(
     )
 }
 
-/** 分组标题；[trailing]（排序按钮）靠右、和标题文字大致同一条中线，图标右边对齐会话行的文字，不撑高这一行。 */
+/** 分组标题；[trailing]（排序按钮）靠右与标题文字垂直居中对齐，图标右缘对齐会话行文字缩进。 */
 @Composable
 private fun SectionHeader(
     label: String,
     first: Boolean,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    Box(Modifier.fillMaxWidth()) {
-        SmallTitle(
-            text = label,
-            modifier = Modifier.fillMaxWidth(),
-            insideMargin =
-                PaddingValues(
+    // 按钮比图标每边多出一圈，往外让出这一圈，图标的边才落在会话行文字的缩进上
+    val endPadding =
+        if (trailing != null) PaneHorizontalPadding + RowHorizontalPadding - SortButtonSize.inset
+        else PaneHorizontalPadding + RowHorizontalPadding
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(
                     start = PaneHorizontalPadding + RowHorizontalPadding,
-                    end = PaneHorizontalPadding + RowHorizontalPadding,
+                    end = endPadding,
                     top = if (first) 8.dp else 20.dp,
                     bottom = 6.dp,
                 ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SmallTitle(
+            text = label,
+            modifier = Modifier.weight(1f),
+            insideMargin = PaddingValues(0.dp),
         )
         if (trailing != null) {
-            // 按钮比图标每边多出一圈，往外让出这一圈，图标的边才落在会话行文字的缩进上
-            val inset = SortButtonSize.inset
-            Box(
-                Modifier.align(Alignment.BottomEnd)
-                    .padding(end = PaneHorizontalPadding + RowHorizontalPadding - inset),
-            ) {
-                trailing()
-            }
+            Spacer(Modifier.width(8.dp))
+            trailing()
         }
     }
 }
@@ -1366,6 +1371,7 @@ private fun SessionRow(
     /** 没发出的草稿开头的一行；没有草稿时为 null。 */
     draft: String?,
     pinned: Boolean,
+    showPinMark: Boolean,
     snippet: String?,
     highlight: String,
     selecting: Boolean,
@@ -1409,7 +1415,7 @@ private fun SessionRow(
                     selected = selected,
                     status = status,
                     draft = draft,
-                    showPin = pinned && !selecting,
+                    showPin = showPinMark && pinned && !selecting,
                     snippet = snippet,
                     highlight = highlight,
                 )
@@ -1702,14 +1708,6 @@ private fun sessionPlace(session: SessionSummary, highlight: String, host: Strin
         (if (session.external) " · " + Strings.sidebarRunningElsewhere() else "") +
         (if (highlight.isNotEmpty() && session.archived) " · " + Strings.sidebarArchivedMark()
         else "")
-
-/** 正看着的对话，确认面板就在眼前，不标“等你确认”，照在回答的标。 */
-private fun rowStatus(status: SessionStatus?, current: Boolean): SessionStatus? =
-    if (current && status?.activity == SessionStatus.Activity.Waiting) {
-        status.copy(activity = SessionStatus.Activity.Answering)
-    } else {
-        status
-    }
 
 /** 行尾的记号：会话的状态（[SessionStatusLabel]），没有状态时（不在多选的话）是置顶的图钉。 */
 @Composable

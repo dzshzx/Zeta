@@ -411,7 +411,7 @@
   "tasksOpen": "View background tasks",
   "tasksStripRunning": "Background tasks · {count} running",
   "tasksEntryConversations": "{count, plural, one {# conversation} other {# conversations}}",
-  "tasksEntryRunning": "{count, plural, one {# task running} other {# tasks running}}",
+  "tasksEntryRunning": "{count, plural, one {# task} other {# tasks}}",
   "tasksEntryFinished": "{count, plural, one {# task finished} other {# tasks finished}}",
   "tasksEntryOpen": "View background conversations and tasks",
   "tasksEntry": "Background",
