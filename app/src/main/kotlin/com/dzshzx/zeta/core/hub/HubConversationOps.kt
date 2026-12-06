@@ -737,8 +737,9 @@ internal constructor(
 
     fun detachBackend(backend: String) = detachWhere { it.backend == backend }
 
-    fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) = detachWhere {
-        needsDebian(it.backend)
+    fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) {
+        detachWhere { needsDebian(it.backend) }
+        callIfRunning("local.drop_conversations")
     }
 
     private fun detachWhere(predicate: (Conversation) -> Boolean) {

@@ -1158,6 +1158,19 @@ class HubConversationBridgeTest {
     }
 
     @Test
+    fun droppingDebianConversationsAlsoReleasesThemInHub() {
+        val env = buildInMemoryEnv()
+        env.transport.ensureInitialSnapshot()
+        env.bridge.flush()
+
+        env.bridge.conversations.dropDebianConversations { true }
+        env.bridge.flush()
+
+        // 中枢那边也要放开，否则下一份增量会把忙着的对话重新建回来
+        assertEquals(1, env.transport.calls("local.drop_conversations").size)
+    }
+
+    @Test
     fun watchLiveDrivesAwayWatchingRpcWithRefCount() {
         val env = buildInMemoryEnv()
         val conv1 = parkedConversation(env)

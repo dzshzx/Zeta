@@ -379,19 +379,18 @@ internal constructor(
         val client =
             runtime.ensureReadyClient("sessions")
                 ?: return DeviceCheckResult.Failed(Strings.sshNoResponse())
-        val reply = runCatching {
-            client
-                .call(
-                    "device.check",
-                    buildJsonObject { put("id", id) },
-                    timeoutMs = ZetaHubClient.PROBE_TIMEOUT_MS,
-                )
-                .jsonObject
-        }
-            .getOrElse {
-                return DeviceCheckResult.Failed(it.message ?: Strings.coreNotConnected())
+        return runCatching {
+                val reply =
+                    client
+                        .call(
+                            "device.check",
+                            buildJsonObject { put("id", id) },
+                            timeoutMs = ZetaHubClient.PROBE_TIMEOUT_MS,
+                        )
+                        .jsonObject
+                HubDevicesDecoder.decodeDeviceCheck(reply)
             }
-        return HubDevicesDecoder.decodeDeviceCheck(reply)
+            .getOrElse { DeviceCheckResult.Failed(it.message ?: Strings.coreNotConnected()) }
     }
 
     fun openDirPicker(
