@@ -55,6 +55,9 @@ func TestDescribedPathsMatchSpec(t *testing.T) {
 		if (spec.permissions != nil) != h.Caps().PermissionRules {
 			t.Errorf("%s 的权限适配器与 Caps.PermissionRules 对不上：adapter=%v cap=%v", h.Name(), spec.permissions != nil, h.Caps().PermissionRules)
 		}
+		if (spec.defaults.compactWindowKey != "") != h.Caps().ContextWindow {
+			t.Errorf("%s 的上下文窗口键名与 Caps.ContextWindow 对不上：key=%q cap=%v", h.Name(), spec.defaults.compactWindowKey, h.Caps().ContextWindow)
+		}
 		for what, pair := range map[string][2]string{
 			"设置文件":        {spec.paths.settings(home), at(files.Settings)},
 			"Subagent 目录": {spec.paths.agentsDir(home), at(files.Agents)},

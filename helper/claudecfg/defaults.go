@@ -21,7 +21,7 @@ type Defaults struct {
 	PermissionMode     string        `json:"permissionMode"`               // permissions.defaultMode；空是没设（逐项确认）。agy 是 agentMode 对应的四种之一
 	Efforts            []ModelEffort `json:"efforts"`                      // modelSettings.<模型>.effortLevel，按文件里的顺序
 	Effort             string        `json:"effort"`                       // 顶层的 effortLevel：模型没有单独设时用它
-	CompactWindow      int64         `json:"compactWindow"`                // autoCompactWindow（token 数）；0 是没设，按模型本身的窗口
+	CompactWindow      int64         `json:"compactWindow"`                // 上下文窗口（token 数；Claude Code 为 autoCompactWindow，Codex 为 model_context_window）；0 是没设，按模型本身的窗口
 	AutoCompactEnabled *bool         `json:"autoCompactEnabled,omitempty"` // settings.json 的 autoCompactEnabled；nil 表示未显式设置（默认开启）
 
 	// ToolPermission 只有 agy 有：settings.json 的 toolPermission，没写时是 request-review；是 always-proceed 时各对话的
@@ -42,6 +42,19 @@ type ModelEffort struct {
 // MinCompactWindow 是 Claude Code 肯认的最小上下文窗口（2.1.330 的设置校验），更小的值它当没设。
 const MinCompactWindow = 100_000
 
+// readCompactWindow 从设置对象里读取上下文窗口（token 数），小于 MinCompactWindow 时视为未设（0）。
+func readCompactWindow(s *object, key string) int64 {
+	if key == "" {
+		return 0
+	}
+	if n, ok := s.vals[key].(json.Number); ok {
+		if v, err := strconv.ParseInt(n.String(), 10, 64); err == nil && v >= MinCompactWindow {
+			return v
+		}
+	}
+	return 0
+}
+
 func defaultsOf(s *object) Defaults {
 	d := Defaults{Model: nonBlank(s, "model"), Effort: nonBlank(s, "effortLevel"), Efforts: []ModelEffort{}}
 	d.PermissionMode = nonBlank(s.obj("permissions"), "defaultMode")
@@ -52,11 +65,7 @@ func defaultsOf(s *object) Defaults {
 			}
 		}
 	}
-	if n, ok := s.vals["autoCompactWindow"].(json.Number); ok {
-		if v, err := strconv.ParseInt(n.String(), 10, 64); err == nil && v >= MinCompactWindow {
-			d.CompactWindow = v
-		}
-	}
+	d.CompactWindow = readCompactWindow(s, "autoCompactWindow")
 	if b, ok := s.vals["autoCompactEnabled"].(bool); ok {
 		v := b
 		d.AutoCompactEnabled = &v
@@ -145,7 +154,8 @@ func (st *Store) claudeSetDefaultModel(ctx context.Context, model string) (Defau
 
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
 func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, error) {
-	if !st.spec.Caps().ContextWindow {
+	key := st.spec.defaults.compactWindowKey
+	if !st.spec.Caps().ContextWindow || key == "" {
 		return Defaults{}, st.unsupportedConfigErr()
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
@@ -157,7 +167,7 @@ func (st *Store) SetCompactWindow(ctx context.Context, tokens int64) (Defaults, 
 			if tokens != 0 {
 				v = json.Number(strconv.FormatInt(tokens, 10))
 			}
-			setOrDelete(s, "autoCompactWindow", v)
+			setOrDelete(s, key, v)
 			return nil
 		})
 	})

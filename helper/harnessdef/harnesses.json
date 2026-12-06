@@ -525,6 +525,7 @@
       "rule_example": "",
       "caps": {
         "sandbox": true,
+        "context_window": true,
         "rule_files": true,
         "in_process_quota": true,
         "catalog_models": true,

@@ -26,6 +26,7 @@ type harnessDefaults struct {
 	setModel          func(ctx context.Context, st *Store, model string) (Defaults, error)
 	applyMode         func(settings *object, mode string) error
 	setEffort         func(ctx context.Context, st *Store, model, level string) (Defaults, error)
+	compactWindowKey  string // 设置文件里上下文窗口的顶层键名（空表示不支持）
 	localModelCatalog func(ctx context.Context, st *Store) ModelCatalog
 }
 
@@ -80,6 +81,7 @@ var (
 			setEffort: func(ctx context.Context, st *Store, model, level string) (Defaults, error) {
 				return st.claudeSetDefaultEffort(ctx, model, level)
 			},
+			compactWindowKey: "autoCompactWindow",
 		},
 		mcp: harnessMCP{
 			scan:     (*Store).claudeScanMcp,
@@ -164,6 +166,7 @@ var (
 			setEffort: func(ctx context.Context, st *Store, _, level string) (Defaults, error) {
 				return st.setCodexDefaultEffort(ctx, level)
 			},
+			compactWindowKey:  "model_context_window",
 			localModelCatalog: func(ctx context.Context, st *Store) ModelCatalog { return st.codexModelCatalog(ctx) },
 		},
 		mcp: harnessMCP{

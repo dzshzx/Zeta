@@ -230,7 +230,7 @@ func (codex) DisplayName() string { return "Codex" }
 
 func (codex) Caps() Caps {
 	return Caps{HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
+		Sandbox: true, ContextWindow: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort: sessionproto.EffortPerModel,
 	}}
 }
