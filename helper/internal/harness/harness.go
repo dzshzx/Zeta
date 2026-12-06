@@ -388,7 +388,31 @@ type SubagentTally interface {
 }
 
 func EmptySubagentUsages() SubagentUsages {
-	return SubagentUsages{claudeSubagentTally{nil}}
+	return SubagentUsages{}
+}
+
+func (s SubagentUsages) Has(id string) bool {
+	return s.SubagentTally != nil && s.SubagentTally.Has(id)
+}
+
+func (s SubagentUsages) Add(id string, into map[claudestore.UsageBucket]ctxusage.APITokens) {
+	if s.SubagentTally != nil {
+		s.SubagentTally.Add(id, into)
+	}
+}
+
+func (s SubagentUsages) UnmatchedEvent() *conv.HistoryEvent {
+	if s.SubagentTally == nil {
+		return nil
+	}
+	return s.SubagentTally.UnmatchedEvent()
+}
+
+func (s SubagentUsages) Baseline() *conv.HistoryUsageBaseline {
+	if s.SubagentTally == nil {
+		return nil
+	}
+	return s.SubagentTally.Baseline()
 }
 
 func (s SubagentUsages) Event(toolUse string) *conv.HistoryEvent {
