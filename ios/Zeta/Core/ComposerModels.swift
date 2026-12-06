@@ -116,6 +116,10 @@ struct UsageInfo: Decodable, Sendable {
     let compactions: Int
     let model: String
     let appliedEffort: String
+    let showTotals: Bool
+    let showCacheRead: Bool
+    let showCacheWrite: Bool
+    let cacheHitRate: String
     let input: String
     let cacheRead: String
     let cacheWrite: String
@@ -135,6 +139,10 @@ struct UsageInfo: Decodable, Sendable {
         case compactAt = "compact_at"
         case compactPercent = "compact_percent"
         case appliedEffort = "applied_effort"
+        case showTotals = "show_totals"
+        case showCacheRead = "show_cache_read"
+        case showCacheWrite = "show_cache_write"
+        case cacheHitRate = "cache_hit_rate"
         case cacheRead = "cache_read"
         case cacheWrite = "cache_write"
         case costEstimated = "cost_estimated"
@@ -151,11 +159,12 @@ struct UsageTurn: Decodable, Sendable, Identifiable {
     let cacheRead: String
     let cacheWrite: String
     let output: String
+    let detail: String
 
     var id: Int { number }
 
     enum CodingKeys: String, CodingKey {
-        case duration, cost, input, output
+        case duration, cost, input, output, detail
         case number = "n"
         case cacheRead = "cache_read"
         case cacheWrite = "cache_write"

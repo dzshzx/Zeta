@@ -4444,6 +4444,16 @@
         }
       }
     },
+    "本对话累计": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This conversation"
+          }
+        }
+      }
+    },
     "本对话累计（%lld 轮）": {
       "localizations": {
         "en": {
@@ -4634,6 +4644,16 @@
         }
       }
     },
+    "缓存率": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cache rate"
+          }
+        }
+      }
+    },
     "缓存读取": {
       "localizations": {
         "en": {
@@ -4780,16 +4800,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Input"
-          }
-        }
-      }
-    },
-    "输入 %@ · 缓存读 %@ · 缓存写 %@ · 输出 %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "In %@ · Cache read %@ · Cache write %@ · Out %@"
           }
         }
       }

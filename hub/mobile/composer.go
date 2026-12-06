@@ -413,6 +413,10 @@ type UsageView struct {
 	Compactions      int    `json:"compactions"`
 	Model            string `json:"model"`
 	AppliedEffort    string `json:"applied_effort"`
+	ShowTotals       bool   `json:"show_totals"`
+	ShowCacheRead    bool   `json:"show_cache_read"`
+	ShowCacheWrite   bool   `json:"show_cache_write"`
+	CacheHitRate     string `json:"cache_hit_rate"`
 	Input            string `json:"input"`
 	CacheRead        string `json:"cache_read"`
 	CacheWrite       string `json:"cache_write"`
@@ -435,14 +439,19 @@ type TurnView struct {
 	CacheRead  string `json:"cache_read"`
 	CacheWrite string `json:"cache_write"`
 	Output     string `json:"output"`
+	Detail     string `json:"detail"`
 }
 
 func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
+	showCacheRead := u.Total.CacheRead > 0
+	showCacheWrite := u.Total.CacheWrite > 0
 	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
 		ContextEstimated: u.ContextEstimated, AutoCompactOff: u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
-		AppliedEffort: u.AppliedEffort, Input: f(u.Total.Input), CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite),
-		Output: f(u.Total.Output), Cost: comp.FormatCost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated,
+		AppliedEffort: u.AppliedEffort, ShowTotals: comp.ShowUsageTotals(u, earlier), ShowCacheRead: showCacheRead,
+		ShowCacheWrite: showCacheWrite, CacheHitRate: usage.FormatCacheHitRate(u.Total), Input: f(u.Total.Input),
+		CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
+		Cost: comp.FormatCost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated,
 		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
@@ -457,7 +466,7 @@ func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.M
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
 		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated), Input: f(t.Tokens.Input), CacheRead: f(t.Tokens.CacheRead),
-			CacheWrite: f(t.Tokens.CacheWrite), Output: f(t.Tokens.Output)}
+			CacheWrite: f(t.Tokens.CacheWrite), Output: f(t.Tokens.Output), Detail: comp.FormatTurnDetail(locale, t.Tokens, showCacheRead, showCacheWrite)}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
 		}

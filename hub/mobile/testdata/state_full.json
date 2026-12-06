@@ -151,16 +151,31 @@
         "compactions": 0,
         "model": "",
         "applied_effort": "high",
-        "input": "0",
-        "cache_read": "0",
-        "cache_write": "0",
-        "output": "0",
-        "cost": "—",
+        "show_totals": true,
+        "show_cache_read": true,
+        "show_cache_write": true,
+        "cache_hit_rate": "80.0%",
+        "input": "10",
+        "cache_read": "80",
+        "cache_write": "10",
+        "output": "20",
+        "cost": "$0.0100",
         "cost_estimated": false,
         "cost_partial": false,
         "earlier": false,
-        "turn_count": 0,
-        "turns": []
+        "turn_count": 1,
+        "turns": [
+          {
+            "n": 1,
+            "duration": "3 秒",
+            "cost": "$0.0100",
+            "input": "10",
+            "cache_read": "80",
+            "cache_write": "10",
+            "output": "20",
+            "detail": "输入 10 · 缓存读 80 (80.0%) · 缓存写 10 · 输出 20"
+          }
+        ]
       },
       "quota": null
     },

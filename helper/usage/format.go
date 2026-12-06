@@ -57,6 +57,15 @@ func FormatCost(usd float64) string {
 	return "$" + fixed(usd, 2)
 }
 
+// FormatCacheHitRate 返回格式化后的缓存命中率（保留一位小数，半进位，如 "97.3%"）；无缓存读时返回空串。
+func FormatCacheHitRate(t Tokens) string {
+	rate, ok := t.CacheHitRate()
+	if !ok {
+		return ""
+	}
+	return fixed(rate, 1) + "%"
+}
+
 // fixed 把不小于 0 的 x 写成 places 位小数，进位和 Kotlin（Java）的 String.format 一样：取能还原 x 的最短十进制写法，
 // 再在那一位四舍五入（1.25 → 1.3）。strconv 按二进制的精确值、逢五取偶，个别数会差一位。
 func fixed(x float64, places int) string {

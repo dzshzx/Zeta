@@ -172,5 +172,10 @@
   "swarmRemoteUnsupported": "This swarm's members run on several machines; Zeta can only show swarms on this machine for now",
   "swarmRemoteUnsupportedBackend": "This swarm's members run on the remote backend {backend}; Zeta can only show swarms on this machine for now",
   "swarmReadError": "Couldn't read the swarm board: {detail}",
-  "swarmReadErrorStale": "Couldn't read the latest board data; showing the previous snapshot: {detail}"
+  "swarmReadErrorStale": "Couldn't read the latest board data; showing the previous snapshot: {detail}",
+  "usageTurnInput": "In {tokens}",
+  "usageTurnCacheRead": "Cache read {tokens}",
+  "usageTurnCacheReadRate": "Cache read {tokens} ({rate})",
+  "usageTurnCacheWrite": "Cache write {tokens}",
+  "usageTurnOutput": "Out {tokens}"
 }

@@ -1989,6 +1989,13 @@ object Strings {
     fun composerTurnCount(count: Int): String = catalog.say("composerTurnCount", mapOf("count" to count))
 
     /**
+     * 「输入」
+     *
+     * 用量对话框的一行：整场对话没有缓存读写时的输入 token。
+     */
+    fun composerInput(): String = catalog.say("composerInput")
+
+    /**
      * 「输入（未走缓存）」
      *
      * 用量对话框的一行：没走提示缓存的输入 token。
@@ -2001,6 +2008,13 @@ object Strings {
      * 用量对话框的一行：从提示缓存读的 token。
      */
     fun composerCacheRead(): String = catalog.say("composerCacheRead")
+
+    /**
+     * 「缓存率」
+     *
+     * 用量对话框的一行：提示缓存读取占全部输入的比例。
+     */
+    fun composerCacheRate(): String = catalog.say("composerCacheRate")
 
     /**
      * 「缓存写入」
@@ -2150,11 +2164,39 @@ object Strings {
     fun composerTurnNumber(number: String): String = catalog.say("composerTurnNumber", mapOf("number" to number))
 
     /**
-     * 「输入 {input} · 缓存读 {cacheRead} · 缓存写 {cacheWrite} · 输出 {output}」
+     * 「输入 {tokens}」
      *
-     * 用量对话框各轮明细：这一轮的各类 token。
+     * 用量对话框各轮明细：这一轮的输入 token。
      */
-    fun composerTurnTokens(input: String, cacheRead: String, cacheWrite: String, output: String): String = catalog.say("composerTurnTokens", mapOf("input" to input, "cacheRead" to cacheRead, "cacheWrite" to cacheWrite, "output" to output))
+    fun composerTurnInput(tokens: String): String = catalog.say("composerTurnInput", mapOf("tokens" to tokens))
+
+    /**
+     * 「缓存读 {tokens}」
+     *
+     * 用量对话框各轮明细：这一轮从缓存读取的 token（无命中率时）。
+     */
+    fun composerTurnCacheRead(tokens: String): String = catalog.say("composerTurnCacheRead", mapOf("tokens" to tokens))
+
+    /**
+     * 「缓存读 {tokens} ({rate})」
+     *
+     * 用量对话框各轮明细：这一轮从缓存读取的 token 与命中率。
+     */
+    fun composerTurnCacheReadRate(tokens: String, rate: String): String = catalog.say("composerTurnCacheReadRate", mapOf("tokens" to tokens, "rate" to rate))
+
+    /**
+     * 「缓存写 {tokens}」
+     *
+     * 用量对话框各轮明细：这一轮写入缓存的 token。
+     */
+    fun composerTurnCacheWrite(tokens: String): String = catalog.say("composerTurnCacheWrite", mapOf("tokens" to tokens))
+
+    /**
+     * 「输出 {tokens}」
+     *
+     * 用量对话框各轮明细：这一轮的输出 token。
+     */
+    fun composerTurnOutput(tokens: String): String = catalog.say("composerTurnOutput", mapOf("tokens" to tokens))
 
     /**
      * 「已达额度上限，暂时无法发送请求。」

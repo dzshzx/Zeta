@@ -1506,6 +1506,10 @@
       }
     }
   },
+  "composerInput": "输入",
+  "@composerInput": {
+    "description": "用量对话框的一行：整场对话没有缓存读写时的输入 token。"
+  },
   "composerInputUncached": "输入（未走缓存）",
   "@composerInputUncached": {
     "description": "用量对话框的一行：没走提示缓存的输入 token。"
@@ -1513,6 +1517,10 @@
   "composerCacheRead": "缓存读取",
   "@composerCacheRead": {
     "description": "用量对话框的一行：从提示缓存读的 token。"
+  },
+  "composerCacheRate": "缓存率",
+  "@composerCacheRate": {
+    "description": "用量对话框的一行：提示缓存读取占全部输入的比例。"
   },
   "composerCacheWrite": "缓存写入",
   "@composerCacheWrite": {
@@ -1638,23 +1646,55 @@
       }
     }
   },
-  "composerTurnTokens": "输入 {input} · 缓存读 {cacheRead} · 缓存写 {cacheWrite} · 输出 {output}",
-  "@composerTurnTokens": {
-    "description": "用量对话框各轮明细：这一轮的各类 token。",
+  "composerTurnInput": "输入 {tokens}",
+  "@composerTurnInput": {
+    "description": "用量对话框各轮明细：这一轮的输入 token。",
     "placeholders": {
-      "input": {
+      "tokens": {
         "type": "String",
         "example": "1.2K"
-      },
-      "cacheRead": {
+      }
+    }
+  },
+  "composerTurnCacheRead": "缓存读 {tokens}",
+  "@composerTurnCacheRead": {
+    "description": "用量对话框各轮明细：这一轮从缓存读取的 token（无命中率时）。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "0"
+      }
+    }
+  },
+  "composerTurnCacheReadRate": "缓存读 {tokens} ({rate})",
+  "@composerTurnCacheReadRate": {
+    "description": "用量对话框各轮明细：这一轮从缓存读取的 token 与命中率。",
+    "placeholders": {
+      "tokens": {
         "type": "String",
         "example": "26.6K"
       },
-      "cacheWrite": {
+      "rate": {
+        "type": "String",
+        "example": "97.3%"
+      }
+    }
+  },
+  "composerTurnCacheWrite": "缓存写 {tokens}",
+  "@composerTurnCacheWrite": {
+    "description": "用量对话框各轮明细：这一轮写入缓存的 token。",
+    "placeholders": {
+      "tokens": {
         "type": "String",
         "example": "3K"
-      },
-      "output": {
+      }
+    }
+  },
+  "composerTurnOutput": "输出 {tokens}",
+  "@composerTurnOutput": {
+    "description": "用量对话框各轮明细：这一轮的输出 token。",
+    "placeholders": {
+      "tokens": {
         "type": "String",
         "example": "812"
       }

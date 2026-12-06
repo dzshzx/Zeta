@@ -150,3 +150,130 @@ func TestProjectModeLabelByHarness(t *testing.T) {
 		t.Fatalf("agy unknown ModeLabel = %q, want raw value", agyUnknown.ModeLabel)
 	}
 }
+
+func TestShowUsageTotals(t *testing.T) {
+	if ShowUsageTotals(usage.Usage{}, 0) {
+		t.Fatal("empty usage with earlier=0 should not show totals")
+	}
+	if !ShowUsageTotals(usage.Usage{Total: usage.Tokens{Input: 1}}, 0) {
+		t.Fatal("non-zero total should show totals")
+	}
+	if !ShowUsageTotals(usage.Usage{Turns: []usage.Turn{{}}}, 0) {
+		t.Fatal("non-empty turns should show totals")
+	}
+	zeroCost := 0.0
+	if !ShowUsageTotals(usage.Usage{TotalCost: &zeroCost}, 0) {
+		t.Fatal("non-nil total cost should show totals")
+	}
+	if !ShowUsageTotals(usage.Usage{}, 1) {
+		t.Fatal("earlier > 0 should show totals")
+	}
+}
+
+func TestFormatTurnDetail(t *testing.T) {
+	if got := FormatTurnDetail("zh-Hans", usage.Tokens{}, true, true); got != "" {
+		t.Fatalf("zero tokens zh-Hans = %q, want empty", got)
+	}
+	if got := FormatTurnDetail("en", usage.Tokens{}, true, true); got != "" {
+		t.Fatalf("zero tokens en = %q, want empty", got)
+	}
+
+	full := usage.Tokens{Input: 27, Output: 1200, CacheRead: 973, CacheWrite: 0}
+	withWrite := usage.Tokens{Input: 200, Output: 500, CacheRead: 1600, CacheWrite: 200}
+	noCacheThisTurn := usage.Tokens{Input: 100, Output: 50, CacheRead: 0, CacheWrite: 0}
+
+	cases := []struct {
+		name           string
+		locale         string
+		tokens         usage.Tokens
+		showCacheRead  bool
+		showCacheWrite bool
+		want           string
+	}{
+		{
+			name:           "zh all hidden",
+			locale:         "zh-Hans",
+			tokens:         full,
+			showCacheRead:  false,
+			showCacheWrite: false,
+			want:           "输入 27 · 输出 1.2K",
+		},
+		{
+			name:           "zh cache read only",
+			locale:         "zh-Hans",
+			tokens:         full,
+			showCacheRead:  true,
+			showCacheWrite: false,
+			want:           "输入 27 · 缓存读 973 (97.3%) · 输出 1.2K",
+		},
+		{
+			name:           "zh cache write only",
+			locale:         "zh-Hans",
+			tokens:         withWrite,
+			showCacheRead:  false,
+			showCacheWrite: true,
+			want:           "输入 200 · 缓存写 200 · 输出 500",
+		},
+		{
+			name:           "zh cache read and write",
+			locale:         "zh-Hans",
+			tokens:         withWrite,
+			showCacheRead:  true,
+			showCacheWrite: true,
+			want:           "输入 200 · 缓存读 1.6K (80.0%) · 缓存写 200 · 输出 500",
+		},
+		{
+			name:           "zh cache read zero this turn omits parens",
+			locale:         "zh-Hans",
+			tokens:         noCacheThisTurn,
+			showCacheRead:  true,
+			showCacheWrite: false,
+			want:           "输入 100 · 缓存读 0 · 输出 50",
+		},
+		{
+			name:           "en all hidden",
+			locale:         "en",
+			tokens:         full,
+			showCacheRead:  false,
+			showCacheWrite: false,
+			want:           "In 27 · Out 1.2K",
+		},
+		{
+			name:           "en cache read only",
+			locale:         "en",
+			tokens:         full,
+			showCacheRead:  true,
+			showCacheWrite: false,
+			want:           "In 27 · Cache read 973 (97.3%) · Out 1.2K",
+		},
+		{
+			name:           "en cache write only",
+			locale:         "en",
+			tokens:         withWrite,
+			showCacheRead:  false,
+			showCacheWrite: true,
+			want:           "In 200 · Cache write 200 · Out 500",
+		},
+		{
+			name:           "en cache read and write",
+			locale:         "en",
+			tokens:         withWrite,
+			showCacheRead:  true,
+			showCacheWrite: true,
+			want:           "In 200 · Cache read 1.6K (80.0%) · Cache write 200 · Out 500",
+		},
+		{
+			name:           "en cache read zero this turn omits parens",
+			locale:         "en",
+			tokens:         noCacheThisTurn,
+			showCacheRead:  true,
+			showCacheWrite: false,
+			want:           "In 100 · Cache read 0 · Out 50",
+		},
+	}
+	for _, tc := range cases {
+		if got := FormatTurnDetail(tc.locale, tc.tokens, tc.showCacheRead, tc.showCacheWrite); got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

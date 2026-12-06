@@ -981,7 +981,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	model := cmp.Or(b.currentModel, "codex")
 	if b.lastUsage != nil {
 		res["usage"] = map[string]any{
-			"input_tokens":                b.lastUsage.InputTokens,
+			"input_tokens":                max(b.lastUsage.InputTokens-b.lastUsage.CachedInputTokens, 0),
 			"output_tokens":               b.lastUsage.OutputTokens,
 			"cache_read_input_tokens":     b.lastUsage.CachedInputTokens,
 			"cache_creation_input_tokens": b.lastUsage.CacheWriteInputTokens,
@@ -989,7 +989,7 @@ func (b *bridge) finishActiveTurnLocked(status, errMsg string, durationMs int64)
 	}
 	if b.totalUsage != nil {
 		mu := map[string]any{
-			"inputTokens":              b.totalUsage.InputTokens,
+			"inputTokens":              max(b.totalUsage.InputTokens-b.totalUsage.CachedInputTokens, 0),
 			"outputTokens":             b.totalUsage.OutputTokens,
 			"cacheReadInputTokens":     b.totalUsage.CachedInputTokens,
 			"cacheCreationInputTokens": b.totalUsage.CacheWriteInputTokens,

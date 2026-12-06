@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatCost
@@ -197,8 +198,10 @@ fun UsageDialog(
             quota?.invoke()
             ContextSection(usage, modelLabel())
         }
-        GlassSectionCard(insideMargin = UsageCardPadding) {
-            TotalsSection(usage, skippedHistory)
+        if (shouldShowTotals(usage, skippedHistory)) {
+            GlassSectionCard(insideMargin = UsageCardPadding) {
+                TotalsSection(usage, skippedHistory)
+            }
         }
         if (usage.turns.isNotEmpty()) {
             GlassSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
@@ -206,40 +209,66 @@ fun UsageDialog(
     }
 }
 
+/** 本对话累计是否显示：有任意 token、轮次、费用，或存在未读取的更早历史时才展示。 */
+internal fun shouldShowTotals(usage: ChatUsage, skippedHistory: Int): Boolean =
+    usage.total.total > 0 ||
+        usage.turns.isNotEmpty() ||
+        usage.totalCost != null ||
+        skippedHistory > 0
+
 /** 本对话累计：各类 token 和按 API 标价算的费用，有缺的注明。 */
 @Composable
 private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
-    val total = usage.total
     UsageSectionHeader(
         Strings.composerTotals(),
         if (usage.turns.isEmpty()) null else Strings.composerTurnCount(usage.turns.size),
     )
+    TotalsLines(usage)
+    val notes = totalsNotes(usage, skippedHistory)
+    if (notes.isNotEmpty()) SmallNote(notes, Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun TotalsLines(usage: ChatUsage) {
+    val total = usage.total
+    val showCacheRead = total.cacheRead > 0
+    val showCacheWrite = total.cacheWrite > 0
+    val inputLabel =
+        if (showCacheRead || showCacheWrite) Strings.composerInputUncached()
+        else Strings.composerInput()
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatLine(Strings.composerInputUncached(), "${formatExactTokens(total.input)} tok")
-        StatLine(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
-        StatLine(Strings.composerCacheWrite(), "${formatExactTokens(total.cacheWrite)} tok")
+        StatLine(inputLabel, "${formatExactTokens(total.input)} tok")
+        if (showCacheRead) {
+            StatLine(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
+            total.formatCacheHitRate()?.let { StatLine(Strings.composerCacheRate(), it) }
+        }
+        if (showCacheWrite) {
+            StatLine(Strings.composerCacheWrite(), "${formatExactTokens(total.cacheWrite)} tok")
+        }
         StatLine(Strings.composerOutput(), "${formatExactTokens(total.output)} tok")
         StatLine(
             Strings.composerCost(),
             usage.totalCost?.let { costLabel(it, usage.costEstimated) } ?: "—",
         )
     }
-    val notes = buildList {
-        if (usage.costEstimated) add(Strings.composerCostEstimatedNote())
-        if (usage.costPartial) add(Strings.composerCostPartialNote())
-        if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
-    }
-    if (notes.isNotEmpty())
-        SmallNote(notes.joinToString(Strings.composerSentenceGap()), Modifier.padding(top = 8.dp))
 }
+
+private fun totalsNotes(usage: ChatUsage, skippedHistory: Int): String = buildList {
+    if (usage.costEstimated) add(Strings.composerCostEstimatedNote())
+    if (usage.costPartial) add(Strings.composerCostPartialNote())
+    if (skippedHistory > 0) add(Strings.composerSkippedHistoryNote())
+}
+    .joinToString(Strings.composerSentenceGap())
 
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
 @Composable
 private fun TurnsSection(usage: ChatUsage) {
+    val showCacheRead = usage.total.cacheRead > 0
+    val showCacheWrite = usage.total.cacheWrite > 0
     UsageSectionHeader(Strings.composerPerTurn(), null)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         usage.turns.withIndex().reversed().take(50).forEach { (index, turn) ->
-            TurnRow(index + 1, turn)
+            TurnRow(index + 1, turn, showCacheRead, showCacheWrite)
         }
     }
 }
@@ -340,32 +369,58 @@ internal fun UsageSectionHeader(
 private fun costLabel(usd: Double, estimated: Boolean): String =
     (if (estimated) "≈" else "") + formatCost(usd)
 
+/** 拼出单轮 token 明细；整轮为 0 时返回空串，按整场对话是否出现过缓存读写决定展示哪些分项。 */
+internal fun formatTurnTokens(
+    tokens: TokenCounts,
+    showCacheRead: Boolean,
+    showCacheWrite: Boolean,
+): String {
+    if (tokens.total <= 0) return ""
+    val parts = buildList {
+        add(Strings.composerTurnInput(formatTokens(tokens.input)))
+        if (showCacheRead) {
+            val readText = formatTokens(tokens.cacheRead)
+            val rate = tokens.formatCacheHitRate()
+            add(
+                if (rate != null) Strings.composerTurnCacheReadRate(readText, rate)
+                else Strings.composerTurnCacheRead(readText),
+            )
+        }
+        if (showCacheWrite) {
+            add(Strings.composerTurnCacheWrite(formatTokens(tokens.cacheWrite)))
+        }
+        add(Strings.composerTurnOutput(formatTokens(tokens.output)))
+    }
+    return parts.joinToString(" · ")
+}
+
 @Composable
-private fun TurnRow(number: Int, turn: TurnUsage) {
+private fun TurnRow(
+    number: Int,
+    turn: TurnUsage,
+    showCacheRead: Boolean,
+    showCacheWrite: Boolean,
+) {
     val colors = MiuixTheme.colorScheme
-    val t = turn.tokens
+    val detail = formatTurnTokens(turn.tokens, showCacheRead, showCacheWrite)
     Column(modifier = Modifier.fillMaxWidth()) {
         StatLine(
             Strings.composerTurnNumber(number.toString()) +
                 (turn.durationMs?.let { " · ${formatElapsed(it)}" } ?: ""),
             turn.costUsd?.let { costLabel(it, turn.costEstimated) } ?: "—",
         )
-        Text(
-            text =
-                Strings.composerTurnTokens(
-                    formatTokens(t.input),
-                    formatTokens(t.cacheRead),
-                    formatTokens(t.cacheWrite),
-                    formatTokens(t.output),
-                ),
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            color = colors.onSurfaceVariantSummary,
-        )
+        if (detail.isNotEmpty()) {
+            Text(
+                text = detail,
+                style =
+                    MiuixTheme.textStyles.footnote1.copy(
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
+                        fontFeatureSettings = "tnum",
+                    ),
+                color = colors.onSurfaceVariantSummary,
+            )
+        }
     }
 }
 

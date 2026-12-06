@@ -282,6 +282,52 @@ func TestFixedRoundsHalfUpLikeJava(t *testing.T) {
 	eq(t, "FormatTokens 1250", FormatTokens(1250), "1.3K")
 }
 
+func TestCacheHitRateAndFormatting(t *testing.T) {
+	// 无缓存读或全为 0 时 ok 为 false、格式化为空串
+	for _, tc := range []struct {
+		name   string
+		tokens Tokens
+	}{
+		{"all zero", Tokens{}},
+		{"no cache read", Tokens{Input: 1000, Output: 500, CacheWrite: 200}},
+		{"negative cache read clamped", Tokens{Input: 100, CacheRead: -50, CacheWrite: 20}},
+		{"all negative clamped", Tokens{Input: -10, Output: -5, CacheRead: -20, CacheWrite: -30}},
+	} {
+		rate, ok := tc.tokens.CacheHitRate()
+		if ok || rate != 0 {
+			t.Errorf("%s: CacheHitRate() = (%v, %v), want (0, false)", tc.name, rate, ok)
+		}
+		eq(t, tc.name+" format", FormatCacheHitRate(tc.tokens), "")
+	}
+
+	// 正常比例、负数钳位、输出不参与分母、边界舍入（半进位与极值）
+	for _, tc := range []struct {
+		name     string
+		tokens   Tokens
+		wantRate float64
+		wantText string
+	}{
+		{"97.3%", Tokens{Input: 27, Output: 999, CacheRead: 973, CacheWrite: 0}, 97.3, "97.3%"},
+		{"includes cache write excludes output", Tokens{Input: 10, Output: 500, CacheRead: 80, CacheWrite: 10}, 80.0, "80.0%"},
+		{"negative input and cache write clamped", Tokens{Input: -100, Output: 50, CacheRead: 50, CacheWrite: -20}, 100.0, "100.0%"},
+		{"half-up .25 -> .3", Tokens{Input: 9875, CacheRead: 125}, 1.25, "1.3%"},
+		{"half-up .45 -> .5", Tokens{Input: 8755, CacheRead: 1245}, 12.45, "12.5%"},
+		{"half-up .55 -> .6", Tokens{Input: 8745, CacheRead: 1255}, 12.55, "12.6%"},
+		{"99.96% -> 100.0%", Tokens{Input: 4, CacheRead: 9996}, 99.96, "100.0%"},
+		{"0.04% -> 0.0%", Tokens{Input: 9996, CacheRead: 4}, 0.04, "0.0%"},
+	} {
+		rate, ok := tc.tokens.CacheHitRate()
+		if !ok {
+			t.Fatalf("%s: CacheHitRate() ok = false, want true", tc.name)
+		}
+		if math.Abs(rate-tc.wantRate) > 1e-9 {
+			t.Errorf("%s: rate = %v, want %v", tc.name, rate, tc.wantRate)
+		}
+		eq(t, tc.name+" format", FormatCacheHitRate(tc.tokens), tc.wantText)
+	}
+	eq(t, "FormatTokens 0", FormatTokens(0), "0")
+}
+
 // 压缩点：Claude Code 报的不含百分比，按百分比压到更早；关着时没有压缩点。
 func TestCompactPointAndFractions(t *testing.T) {
 	meter := New()

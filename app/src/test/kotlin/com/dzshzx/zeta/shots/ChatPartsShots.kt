@@ -364,6 +364,40 @@ class ChatPartsShots : ShotTest() {
         }
     }
 
+    /** 用量弹窗（隐式缓存无 cacheWrite）：隐藏缓存写入、展示缓存率、单轮无缓存读不带率、0-token 轮次隐藏明细行。 */
+    @Test
+    fun usageDialogNoCacheWrite() {
+        Fixtures.readyHub(app)
+        val implicitCacheUsage =
+            ChatUsage(
+                contextTokens = 49_320,
+                contextWindow = 200_000,
+                model = "gemini-3-pro",
+                turns =
+                    listOf(
+                        TurnUsage(TokenCounts(1_200, 640, 0, 0, 1_840), null, 4_200),
+                        TurnUsage(TokenCounts(400, 920, 48_000, 0, 49_320), null, 6_800),
+                        TurnUsage(TokenCounts(), null, 1_200),
+                    ),
+                total = TokenCounts(1_600, 1_560, 48_000, 0, 51_160),
+                fraction = 49_320f / 200_000,
+                level = ContextLevel.Normal,
+            )
+        shoot("chat-parts-usage-no-cache-write") {
+            Host {
+                UsageDialog(
+                    visible = true,
+                    usage = implicitCacheUsage,
+                    skippedHistory = 0,
+                    canCompact = true,
+                    onCompact = {},
+                    onDismissRequest = {},
+                    modelLabel = { "Gemini 3 Pro" },
+                )
+            }
+        }
+    }
+
     /** 引用文件夹：JVM 上没有 root，列不出子目录：只报打不开（不再说怎么共享），按钮是不能点的「引用」。 */
     @Test
     fun attachFolder() {

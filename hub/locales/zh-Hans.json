@@ -1167,5 +1167,59 @@
         "example": "board.jsonl: unexpected EOF"
       }
     }
+  },
+  "usageTurnInput": "输入 {tokens}",
+  "@usageTurnInput": {
+    "description": "用量弹窗各轮明细里的一项：本轮输入 token 数。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "1.2K"
+      }
+    }
+  },
+  "usageTurnCacheRead": "缓存读 {tokens}",
+  "@usageTurnCacheRead": {
+    "description": "用量弹窗各轮明细里的一项：本轮缓存读取 token 数（本轮无缓存命中时不带命中率）。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "0"
+      }
+    }
+  },
+  "usageTurnCacheReadRate": "缓存读 {tokens} ({rate})",
+  "@usageTurnCacheReadRate": {
+    "description": "用量弹窗各轮明细里的一项：本轮缓存读取 token 数与缓存命中率。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "13K"
+      },
+      "rate": {
+        "type": "String",
+        "example": "97.3%"
+      }
+    }
+  },
+  "usageTurnCacheWrite": "缓存写 {tokens}",
+  "@usageTurnCacheWrite": {
+    "description": "用量弹窗各轮明细里的一项：本轮缓存写入 token 数。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "11.3K"
+      }
+    }
+  },
+  "usageTurnOutput": "输出 {tokens}",
+  "@usageTurnOutput": {
+    "description": "用量弹窗各轮明细里的一项：本轮输出 token 数。",
+    "placeholders": {
+      "tokens": {
+        "type": "String",
+        "example": "600"
+      }
+    }
   }
 }

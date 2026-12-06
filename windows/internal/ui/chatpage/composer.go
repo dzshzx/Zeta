@@ -587,19 +587,32 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec)
 		widget.ProgressBar(c, float32(*u.Fraction), contextColor(k, u.Level), locales.ComposerContextUsage())
 	}
 	ui.Text(c, strings.Join(contextNotes(u, a.harness(p).Caps.AutoCompact, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-	ui.Divider(c)
-	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(widget.SizeBodyS).Bold()
-	widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
-	widget.StatLine(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
-	widget.StatLine(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
-	widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
-	widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
-	if note := totalsNote(u, p.state.Earlier); note != "" {
-		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+	showCacheRead := u.Total.CacheRead > 0
+	showCacheWrite := u.Total.CacheWrite > 0
+	if comp.ShowUsageTotals(u, p.state.Earlier) {
+		ui.Divider(c)
+		totalsTitle := locales.ComposerTotalsNoTurns()
+		if len(u.Turns) > 0 {
+			totalsTitle = locales.ComposerTotals(len(u.Turns))
+		}
+		ui.Text(c, totalsTitle).FontSize(widget.SizeBodyS).Bold()
+		widget.StatLine(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
+		if showCacheRead {
+			widget.StatLine(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
+			widget.StatLine(c, locales.ComposerCacheRate(), usage.FormatCacheHitRate(u.Total))
+		}
+		if showCacheWrite {
+			widget.StatLine(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
+		}
+		widget.StatLine(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
+		widget.StatLine(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
+		if note := totalsNote(u, p.state.Earlier); note != "" {
+			ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
+		}
 	}
 	if len(u.Turns) > 0 {
 		ui.Divider(c)
-		usageTurns(c, u.Turns)
+		usageTurns(c, u.Turns, showCacheRead, showCacheWrite)
 	}
 }
 
