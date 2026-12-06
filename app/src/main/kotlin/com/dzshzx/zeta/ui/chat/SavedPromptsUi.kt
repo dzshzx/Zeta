@@ -1,10 +1,7 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
@@ -31,6 +28,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogSummaryText
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -193,11 +191,21 @@ private fun SavedPromptsListDialog(ui: PromptsUi) {
         show = ui.listOpen,
         onDismissRequest = ui::close,
         title = Strings.composerMenuPrompts(),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.composerPromptNew(),
+                    enabled = prompts.size < SavedPrompts.MAX,
+                    role = ButtonRole.Primary,
+                    onClick = ui::startNew,
+                ),
+            )
+        },
     ) {
         if (prompts.isEmpty()) {
             DialogSummaryText(Strings.composerPromptsEmpty())
         } else {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            GlassSectionCard(insideMargin = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
                 prompts.forEachIndexed { index, prompt ->
                     PromptRow(
                         prompt,
@@ -208,15 +216,6 @@ private fun SavedPromptsListDialog(ui: PromptsUi) {
                 }
             }
         }
-        ButtonBar(
-            ButtonBarAction(Strings.composerClose(), onClick = ui::close),
-            ButtonBarAction(
-                Strings.composerPromptNew(),
-                enabled = prompts.size < SavedPrompts.MAX,
-                role = ButtonRole.Primary,
-                onClick = ui::startNew,
-            ),
-        )
     }
 }
 
@@ -298,39 +297,41 @@ private fun PromptEditorDialog(ui: PromptsUi) {
     var name by remember(current) { mutableStateOf(current?.name.orEmpty()) }
     var text by remember(current) { mutableStateOf(current?.text.orEmpty()) }
     val problem = ui.problem(name, text)
-    ConfirmDialog(
+    PageBottomSheet(
         show = draft != null,
+        onDismissRequest = ui::cancelEdit,
         title =
             if (current?.id == null) Strings.composerPromptNewTitle()
             else Strings.composerPromptEditTitle(),
-        summary = null,
-        confirmText = Strings.composerSave(),
-        confirmEnabled = problem == null,
-        onConfirm = { ui.save(name, text) },
-        onDismissRequest = ui::cancelEdit,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = ui::cancelEdit),
+                ButtonBarAction(
+                    Strings.composerSave(),
+                    enabled = problem == null,
+                    role = ButtonRole.Primary,
+                    onClick = { ui.save(name, text) },
+                ),
+            )
+        },
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            DialogTextField(
-                value = name,
-                onValueChange = { name = it.clipChars(SavedPrompts.MAX_NAME) },
-                title = Strings.composerPromptNameLabel(),
-                showClearButton = true,
-            )
-            DialogTextField(
-                value = text,
-                onValueChange = { text = it },
-                title = Strings.composerPromptTextLabel(),
-                singleLine = false,
-                minLines = 3,
-                maxLines = 8,
-            )
-            // 空着时不报错，“保存”变灰就够了
-            if (problem != null && text.isNotEmpty()) {
-                SmallNote(problem, Modifier.padding(top = 8.dp), error = true)
-            }
+        DialogTextField(
+            value = name,
+            onValueChange = { name = it.clipChars(SavedPrompts.MAX_NAME) },
+            title = Strings.composerPromptNameLabel(),
+            showClearButton = true,
+        )
+        DialogTextField(
+            value = text,
+            onValueChange = { text = it },
+            title = Strings.composerPromptTextLabel(),
+            singleLine = false,
+            minLines = 3,
+            maxLines = 8,
+        )
+        // 空着时不报错，“保存”变灰就够了
+        if (problem != null && text.isNotEmpty()) {
+            SmallNote(problem, error = true)
         }
     }
 }

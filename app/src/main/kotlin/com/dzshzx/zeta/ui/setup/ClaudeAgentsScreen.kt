@@ -4,8 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -37,6 +37,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -120,28 +121,30 @@ internal fun ClaudeAgentsScreen(
                 show = inspected != null,
                 onDismissRequest = { inspected = null },
                 title = shownAgent?.name,
-                endAction = {
-                    IconActionButton(
-                        MiuixSymbolIcons.Close1,
-                        Strings.setupClaudeClose(),
-                        onClick = { inspected = null },
-                    )
+                bottomBar = {
+                    shownAgent?.let { agent ->
+                        ButtonBar(
+                            ButtonBarAction(
+                                Strings.setupClaudeDelete(),
+                                role = ButtonRole.Destructive,
+                                onClick = {
+                                    inspected = null
+                                    deleting = agent
+                                },
+                            ),
+                            ButtonBarAction(
+                                Strings.setupClaudeEdit(),
+                                role = ButtonRole.Primary,
+                                onClick = {
+                                    inspected = null
+                                    editor = AgentEditorTarget(++nextOpenId, agent)
+                                },
+                            ),
+                        )
+                    }
                 },
             ) {
-                shownAgent?.let { agent ->
-                    AgentDetail(
-                        agent = agent,
-                        desc = desc,
-                        onEdit = {
-                            inspected = null
-                            editor = AgentEditorTarget(++nextOpenId, agent)
-                        },
-                        onDelete = {
-                            inspected = null
-                            deleting = agent
-                        },
-                    )
-                }
+                shownAgent?.let { agent -> AgentDetail(agent = agent, desc = desc) }
             }
             ConfirmDialog(
                 show = deleting != null,
@@ -230,63 +233,51 @@ private fun shownTools(agent: Subagent): List<String> {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AgentDetail(
-    agent: Subagent,
-    desc: HarnessDesc,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit,
-) {
+private fun AgentDetail(agent: Subagent, desc: HarnessDesc) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text(
-            text = agent.description.clipLine(400).ifBlank { Strings.setupAgentsNoWhen() },
-            style = styles.body1,
-            fontWeight = FontWeight.Medium,
-            color = colors.onBackground,
-        )
-        if (agent.prompt.isNotBlank()) {
+    GlassSectionCard(insideMargin = PaddingValues(16.dp)) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
             Text(
-                text = agent.prompt.clipLine(240),
-                style = styles.body2,
-                color = colors.onSurfaceVariantSummary,
+                text = agent.description.clipLine(400).ifBlank { Strings.setupAgentsNoWhen() },
+                style = styles.body1,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
             )
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                text = Strings.setupAgentsModelTools(desc.subagentModelLabel(agent.model)),
-                style = styles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                shownTools(agent).forEach { tool -> TextTag(tool, mono = true) }
+            if (agent.prompt.isNotBlank()) {
+                Text(
+                    text = agent.prompt.clipLine(240),
+                    style = styles.body2,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = Strings.setupAgentsModelTools(desc.subagentModelLabel(agent.model)),
+                    style = styles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    shownTools(agent).forEach { tool -> TextTag(tool, mono = true) }
+                }
+            }
+            if (agent.extraKeys.isNotEmpty()) {
+                Text(
+                    text =
+                        Strings.setupAgentsExtraKeys(
+                            agent.extraKeys.joinToString(Strings.setupListSeparator()),
+                        ),
+                    style = styles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
             }
         }
-        if (agent.extraKeys.isNotEmpty()) {
-            Text(
-                text =
-                    Strings.setupAgentsExtraKeys(
-                        agent.extraKeys.joinToString(Strings.setupListSeparator()),
-                    ),
-                style = styles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-            )
-        }
-        ButtonBar(
-            ButtonBarAction(
-                Strings.setupClaudeDelete(),
-                role = ButtonRole.Destructive,
-                onClick = onDelete,
-            ),
-            ButtonBarAction(Strings.setupClaudeEdit(), role = ButtonRole.Primary, onClick = onEdit),
-            modifier = Modifier.padding(top = 6.dp),
-        )
     }
 }
 

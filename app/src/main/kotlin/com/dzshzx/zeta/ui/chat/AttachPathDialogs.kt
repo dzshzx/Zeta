@@ -32,8 +32,12 @@ import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.fromTreeUri
 import com.dzshzx.zeta.core.treeUri
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FolderBrowserContent
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import kotlinx.coroutines.CoroutineScope
@@ -177,26 +181,41 @@ private fun FolderAttachDialog(
     }
     val resolution = browser.resolution
     val idle = conversation.canRestart()
-    ConfirmDialog(
+    PageBottomSheet(
         show = visible,
-        title = Strings.composerAttachFolderTitle(),
-        summary = null,
-        confirmText =
-            if (browser.browseError != null) Strings.composerAttachRef()
-            else folderConfirmText(resolution),
-        confirmEnabled =
-            !browser.working &&
-                browser.browseError == null &&
-                folderConfirmAllowed(resolution, idle, conversation.isProcessAlive),
-        onConfirm = {
-            val typed = SharedFolders.normalize(browser.input)
-            if (typed != null && typed != browser.path) {
-                browser.navigate(typed)
-                return@ConfirmDialog
-            }
-            confirmFolder(resolution, browser, hub, conversation, scope, onAttach, onDismiss)
-        },
         onDismissRequest = onDismiss,
+        title = Strings.composerAttachFolderTitle(),
+        scrollable = false,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(
+                    if (browser.browseError != null) Strings.composerAttachRef()
+                    else folderConfirmText(resolution),
+                    enabled =
+                        !browser.working &&
+                            browser.browseError == null &&
+                            folderConfirmAllowed(resolution, idle, conversation.isProcessAlive),
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        val typed = SharedFolders.normalize(browser.input)
+                        if (typed != null && typed != browser.path) {
+                            browser.navigate(typed)
+                        } else {
+                            confirmFolder(
+                                resolution,
+                                browser,
+                                hub,
+                                conversation,
+                                scope,
+                                onAttach,
+                                onDismiss,
+                            )
+                        }
+                    },
+                ),
+            )
+        },
     ) {
         FolderDialogContent(browser, resolution, idle, hub, conversation) {
             pickTree(browser.path)

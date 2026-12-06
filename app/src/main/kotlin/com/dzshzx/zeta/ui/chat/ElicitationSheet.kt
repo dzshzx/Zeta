@@ -61,6 +61,23 @@ fun ElicitationSheet(
             if (url != null) Strings.chatElicitUrl(request.server)
             else Strings.chatElicitForm(request.server),
         allowDismiss = false,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    Strings.chatDecline(),
+                    onClick = { onElicit(request, "decline", null) {} },
+                ),
+                ButtonBarAction(
+                    if (url != null) Strings.chatOpenWebPage() else Strings.chatSubmit(),
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        if (url != null)
+                            openUrl(uris, url).also { onElicit(request, "accept", null) {} }
+                        else onElicit(request, "accept", values.toMap()) { errors = it }
+                    },
+                ),
+            )
+        },
     ) {
         request.message.ifBlank { null }?.let { DialogSummaryText(it) }
         url?.let { UrlLine(it) }
@@ -70,21 +87,6 @@ fun ElicitationSheet(
                 errors = errors - field.key
             }
         }
-        ButtonBar(
-            ButtonBarAction(
-                Strings.chatDecline(),
-                onClick = { onElicit(request, "decline", null) {} },
-            ),
-            ButtonBarAction(
-                if (url != null) Strings.chatOpenWebPage() else Strings.chatSubmit(),
-                role = ButtonRole.Primary,
-                onClick = {
-                    if (url != null)
-                        openUrl(uris, url).also { onElicit(request, "accept", null) {} }
-                    else onElicit(request, "accept", values.toMap()) { errors = it }
-                },
-            ),
-        )
     }
 }
 

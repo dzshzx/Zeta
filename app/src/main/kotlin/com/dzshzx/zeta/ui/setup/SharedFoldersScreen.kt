@@ -243,6 +243,18 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                 onDismissRequest = { picker = null },
                 title = Strings.setupSharedAdd(),
                 scrollable = false,
+                bottomBar = {
+                    ButtonBar(
+                        ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),
+                        ButtonBarAction(
+                            Strings.setupAdd(),
+                            // 打不开的目录挂不上：先换一个目录
+                            enabled = shownPicker?.browseError == null,
+                            role = ButtonRole.Primary,
+                            onClick = { picker?.let(::add) },
+                        ),
+                    )
+                },
             ) {
                 shownPicker?.let { current ->
                     FolderPickerContent(
@@ -252,16 +264,6 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                         },
                     )
                 }
-                ButtonBar(
-                    ButtonBarAction(Strings.commonCancel(), onClick = { picker = null }),
-                    ButtonBarAction(
-                        Strings.setupAdd(),
-                        // 打不开的目录挂不上：先换一个目录
-                        enabled = shownPicker?.browseError == null,
-                        role = ButtonRole.Primary,
-                        onClick = { picker?.let(::add) },
-                    ),
-                )
             }
             ConfirmDialog(
                 show = removing != null,

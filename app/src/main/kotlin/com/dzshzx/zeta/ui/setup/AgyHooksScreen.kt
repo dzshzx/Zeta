@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -12,7 +10,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
@@ -22,6 +19,9 @@ import com.dzshzx.zeta.core.claude.AgyHookEntry
 import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownField
@@ -31,6 +31,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
@@ -252,76 +253,79 @@ internal fun HookEditorDialog(
             timeout = if (draft.timeout > 0) draft.timeout.toString() else ""
         }
     }
-    ConfirmDialog(
+    PageBottomSheet(
         show = draft != null,
+        onDismissRequest = onDismiss,
         title = Strings.setupAgyHooksTitle(),
-        summary = null,
-        confirmText = Strings.setupClaudeSave(),
-        confirmEnabled = name.isNotBlank() && command.isNotBlank() && !saving,
-        onConfirm = {
-            val cur = shown ?: return@ConfirmDialog
-            onSave(
-                cur.copy(
-                    name = name.trim(),
-                    scope = scope,
-                    event = event,
-                    matcher = matcher.trim(),
-                    command = command.trim(),
-                    timeout = timeout.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(
+                    Strings.setupClaudeSave(),
+                    enabled = name.isNotBlank() && command.isNotBlank() && !saving,
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        shown?.let { cur ->
+                            onSave(
+                                cur.copy(
+                                    name = name.trim(),
+                                    scope = scope,
+                                    event = event,
+                                    matcher = matcher.trim(),
+                                    command = command.trim(),
+                                    timeout = timeout.trim().toIntOrNull()?.coerceAtLeast(0) ?: 0,
+                                ),
+                            )
+                        }
+                    },
                 ),
             )
         },
-        onDismissRequest = onDismiss,
     ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        SegmentedTabs(
+            tabs = listOf(Strings.setupAgyHookScopeUser(), Strings.setupAgyHookScopeProject()),
+            selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
+            onSelect = { i -> HookScopeValues.getOrNull(i)?.let { scope = it } },
             modifier = Modifier.fillMaxWidth(),
-        ) {
-            SegmentedTabs(
-                tabs = listOf(Strings.setupAgyHookScopeUser(), Strings.setupAgyHookScopeProject()),
-                selectedIndex = HookScopeValues.indexOf(scope).coerceAtLeast(0),
-                onSelect = { i -> HookScopeValues.getOrNull(i)?.let { scope = it } },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            DialogTextField(
-                value = name,
-                onValueChange = { name = it },
-                title = Strings.setupAgyHookFieldName(),
-                hint = Strings.setupAgyHookFieldNameHint(),
-                enabled = !saving,
-                showClearButton = true,
-            )
-            DropdownField(
-                title = Strings.setupAgyHookFieldEvent(),
-                value = event,
-                options = HookEvents,
-                enabled = !saving,
-                onSelect = { event = it },
-            )
-            DialogTextField(
-                value = matcher,
-                onValueChange = { matcher = it },
-                title = Strings.setupAgyHookFieldMatcher(),
-                hint = Strings.setupAgyHookOptionalHint(),
-                enabled = !saving,
-                showClearButton = true,
-            )
-            DialogTextField(
-                value = command,
-                onValueChange = { command = it },
-                title = Strings.setupAgyHookFieldCommand(),
-                hint = Strings.setupAgyHookFieldCommandHint(),
-                enabled = !saving,
-                showClearButton = true,
-            )
-            DialogTextField(
-                value = timeout,
-                onValueChange = { timeout = it },
-                title = Strings.setupAgyHookFieldTimeout(),
-                hint = Strings.setupAgyHookOptionalHint(),
-                enabled = !saving,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-            )
-        }
+        )
+        DialogTextField(
+            value = name,
+            onValueChange = { name = it },
+            title = Strings.setupAgyHookFieldName(),
+            hint = Strings.setupAgyHookFieldNameHint(),
+            enabled = !saving,
+            showClearButton = true,
+        )
+        DropdownField(
+            title = Strings.setupAgyHookFieldEvent(),
+            value = event,
+            options = HookEvents,
+            enabled = !saving,
+            onSelect = { event = it },
+        )
+        DialogTextField(
+            value = matcher,
+            onValueChange = { matcher = it },
+            title = Strings.setupAgyHookFieldMatcher(),
+            hint = Strings.setupAgyHookOptionalHint(),
+            enabled = !saving,
+            showClearButton = true,
+        )
+        DialogTextField(
+            value = command,
+            onValueChange = { command = it },
+            title = Strings.setupAgyHookFieldCommand(),
+            hint = Strings.setupAgyHookFieldCommandHint(),
+            enabled = !saving,
+            showClearButton = true,
+        )
+        DialogTextField(
+            value = timeout,
+            onValueChange = { timeout = it },
+            title = Strings.setupAgyHookFieldTimeout(),
+            hint = Strings.setupAgyHookOptionalHint(),
+            enabled = !saving,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
     }
 }

@@ -25,8 +25,6 @@ import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.EditorPage
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -356,13 +354,6 @@ private fun ModelPicker(
         show = models != null,
         onDismissRequest = onDismiss,
         title = Strings.relayPickModel(),
-        endAction = {
-            IconActionButton(
-                MiuixSymbolIcons.Close1,
-                Strings.commonCancel(),
-                onClick = onDismiss,
-            )
-        },
     ) {
         GlassSectionCard {
             DialogOptionRow(

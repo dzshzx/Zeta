@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
@@ -442,15 +444,24 @@ fun OwnKeyDialog(
     onCopy: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    ConfirmDialog(
+    PageBottomSheet(
         show = show,
-        title = Strings.setupRemotePublicKey(),
-        summary = null,
-        confirmText = Strings.setupRemoteCopy(),
-        onConfirm = onCopy,
         onDismissRequest = onDismiss,
+        title = Strings.setupRemotePublicKey(),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
+                ButtonBarAction(
+                    text = Strings.setupRemoteCopy(),
+                    role = ButtonRole.Primary,
+                    onClick = onCopy,
+                ),
+            )
+        },
     ) {
-        MonoBlock(authorized.orEmpty())
+        GlassSectionCard(insideMargin = PaddingValues(12.dp)) {
+            MonoBlock(authorized.orEmpty())
+        }
     }
 }
 
@@ -467,21 +478,25 @@ private fun ImportedKeyDialog(
         show = show,
         onDismissRequest = onDismiss,
         title = item?.name,
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(
+                    text = Strings.sshKeyDelete(),
+                    role = ButtonRole.Destructive,
+                    onClick = onDelete,
+                ),
+                ButtonBarAction(
+                    text = Strings.sshKeyCopyPublic(),
+                    role = ButtonRole.Primary,
+                    onClick = onCopy,
+                ),
+            )
+        },
     ) {
         if (!readable) SmallNote(Strings.sshImportedKeyInvalid(), error = true)
-        MonoBlock(item?.publicKey.orEmpty())
-        ButtonBar(
-            ButtonBarAction(
-                text = Strings.sshKeyDelete(),
-                role = ButtonRole.Destructive,
-                onClick = onDelete,
-            ),
-            ButtonBarAction(
-                text = Strings.sshKeyCopyPublic(),
-                role = ButtonRole.Primary,
-                onClick = onCopy,
-            ),
-        )
+        GlassSectionCard(insideMargin = PaddingValues(12.dp)) {
+            MonoBlock(item?.publicKey.orEmpty())
+        }
     }
 }
 

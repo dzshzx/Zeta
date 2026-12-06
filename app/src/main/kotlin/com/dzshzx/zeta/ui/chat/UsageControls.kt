@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +38,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.GlassSectionCard
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.PageBottomSheet
@@ -182,28 +184,33 @@ fun UsageDialog(
         show = visible,
         onDismissRequest = onDismissRequest,
         title = Strings.composerUsageTitle(),
+        bottomBar = {
+            ButtonBar(
+                ButtonBarAction(Strings.composerClose(), onClick = onDismissRequest),
+                ButtonBarAction(
+                    Strings.composerCompact(),
+                    // 还没有上下文的数（一轮都没答完）时没有可压缩的
+                    enabled = canCompact && usage.contextTokens != null,
+                    role = ButtonRole.Primary,
+                    onClick = {
+                        onDismissRequest()
+                        onCompact()
+                    },
+                ),
+            )
+        },
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        GlassSectionCard(insideMargin = UsageCardPadding) {
             // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
             quota?.invoke()
             ContextSection(usage, modelLabel())
-            Spacer(Modifier.height(UsageSectionGap))
-            TotalsSection(usage, skippedHistory)
-            if (usage.turns.isNotEmpty()) TurnsSection(usage)
         }
-        ButtonBar(
-            ButtonBarAction(Strings.composerClose(), onClick = onDismissRequest),
-            ButtonBarAction(
-                Strings.composerCompact(),
-                // 还没有上下文的数（一轮都没答完）时没有可压缩的
-                enabled = canCompact && usage.contextTokens != null,
-                role = ButtonRole.Primary,
-                onClick = {
-                    onDismissRequest()
-                    onCompact()
-                },
-            ),
-        )
+        GlassSectionCard(insideMargin = UsageCardPadding) {
+            TotalsSection(usage, skippedHistory)
+        }
+        if (usage.turns.isNotEmpty()) {
+            GlassSectionCard(insideMargin = UsageCardPadding) { TurnsSection(usage) }
+        }
     }
 }
 
@@ -237,7 +244,6 @@ private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
 /** 各轮明细，新的在上；太长的对话只列最近 50 轮。 */
 @Composable
 private fun TurnsSection(usage: ChatUsage) {
-    Spacer(Modifier.height(UsageSectionGap))
     UsageSectionHeader(Strings.composerPerTurn(), null)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         usage.turns.withIndex().reversed().take(50).forEach { (index, turn) ->
@@ -299,6 +305,9 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
 
 /** 用量弹窗里各段之间的距离（额度、上下文、累计、各轮）。 */
 internal val UsageSectionGap = 18.dp
+
+/** 用量弹窗里分组卡片的内边距。 */
+private val UsageCardPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 
 /** 用量弹窗里一段的标题行：左边标题，右边一个值（默认和标题同色，数字等宽）。 */
 @Composable
