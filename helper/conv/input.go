@@ -61,7 +61,7 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		return nil
 	}
 	if strings.TrimSpace(c.title) == "" {
-		c.title = placeholderTitle(text, m, c.deps.langOf(client))
+		c.title = placeholderTitle(text, m, c.deps.Coord.langOf(client))
 		c.autoName.arm(c.title)
 	}
 	p := c.authorize(m.Mode, m.AllowAll, m.Rules)
@@ -405,7 +405,7 @@ func (c *Conversation) chooseHarness(value string) error {
 		return nil
 	}
 	c.harness = next
-	c.commands = c.deps.Commands.RecallFor(c.harness, c.cwd)
+	c.commands = c.deps.Store.Commands.RecallFor(c.harness, c.cwd)
 	c.models = nil
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()

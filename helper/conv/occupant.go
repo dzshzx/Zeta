@@ -58,7 +58,7 @@ func (c *Conversation) block(known *sessionproto.Occupancy) {
 	c.blocked = true
 	c.occupant = known
 	c.changed()
-	if c.watchingOccupant || c.deps.Occupant == nil {
+	if c.watchingOccupant || c.deps.Coord.Occupant == nil {
 		return
 	}
 	c.watchingOccupant = true
@@ -94,15 +94,13 @@ func stampOf(file string) recordStamp {
 
 // recordFile 是这个对话现在的会话记录：按会话号找（新对话打开时还没有），找不到时用打开时给的。
 func (c *Conversation) recordFile() string {
-	if c.session != "" && c.deps.SessionFile != nil {
-		if file := c.deps.SessionFile(c.session); file != "" {
-			return file
-		}
+	if file := c.deps.Store.sessionFile(c.session); file != "" {
+		return file
 	}
 	return c.file
 }
 
-// freshRecord 是解开前读出的一段历史（Deps.History 的结果）。
+// freshRecord 是解开前读出的一段历史（Deps.Store.History 的结果）。
 type freshRecord struct {
 	file string
 	res  HistoryResult
@@ -113,7 +111,7 @@ type freshRecord struct {
 // 没变或不用重读（有自己的进程、历史还在载入）时为 nil。读的时候还锁着，发不了消息，列表里不会多出记录以外的东西。
 func (c *Conversation) recordAfterBlock() *freshRecord {
 	v, err := c.Call(func() (any, error) {
-		if !c.blocked || c.proc != nil || c.loadingHistory || c.deps.History == nil {
+		if !c.blocked || c.proc != nil || c.loadingHistory || c.deps.Store.History == nil {
 			return "", nil
 		}
 		file := c.recordFile()
@@ -126,7 +124,7 @@ func (c *Conversation) recordAfterBlock() *freshRecord {
 	if err != nil || file == "" {
 		return nil
 	}
-	res, err := c.deps.History(HistoryRequest{File: file})
+	res, err := c.deps.Store.History(HistoryRequest{File: file})
 	return &freshRecord{file, res, err}
 }
 
@@ -142,7 +140,7 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 			}
 		}
 		wait = true
-		seen := c.deps.Occupant(session)
+		seen := c.deps.Coord.Occupant(session)
 		var fresh *freshRecord
 		if seen.Status == nil {
 			fresh = c.recordAfterBlock()

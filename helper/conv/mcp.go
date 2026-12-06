@@ -133,7 +133,7 @@ func mcpFailed(r controlResponse) error { return locales.Err("errMcpFailed", "de
 // mcpRequest 发 body：取不到进程、Claude Code 答了出错时把错误放进返回的通道；成了交给 then（在对话的 goroutine 上），
 // 由它把结果放进 out。lang 是发请求那个客户端的语言，结果里的小字用它。
 func (c *Conversation) mcpRequest(client int, body map[string]any, then func(p *process, r controlResponse, out chan<- answer, lang string)) <-chan answer {
-	lang := c.deps.langOf(client)
+	lang := c.deps.Coord.langOf(client)
 	out := make(chan answer, 1)
 	p, err := c.mcpProcess(client)
 	if err != nil {

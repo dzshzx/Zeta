@@ -15,7 +15,7 @@ type Activity struct {
 }
 
 func (c *Conversation) activity() Activity {
-	tasks := c.backgroundTasks + c.swarmWorkingCount()
+	tasks := c.backgroundTasks + c.swarm.workingCount()
 	a := Activity{Tasks: tasks, TurnEnd: c.turnEnd}
 	switch {
 	case len(c.prompts) > 0:
@@ -37,8 +37,8 @@ func (c *Conversation) reportActivity() {
 		return
 	}
 	c.reported, c.reportedSession = a, c.session
-	if c.deps.ActivityChanged != nil {
-		c.deps.ActivityChanged(c, c.session, a)
+	if c.deps.Coord.ActivityChanged != nil {
+		c.deps.Coord.ActivityChanged(c, c.session, a)
 	}
 }
 

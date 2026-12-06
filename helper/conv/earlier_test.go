@@ -173,7 +173,7 @@ func TestEmptyConversationEncoding(t *testing.T) {
 // 打开时读会话记录失败：列表里说明原因、不再显示载入中，对话照样能用；接回的托管进程也照样接上。
 func TestHistoryReadFails(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.History = func(HistoryRequest) (HistoryResult, error) { return HistoryResult{}, errors.New("权限不够") }
+	h.m.deps.Store.History = func(HistoryRequest) (HistoryResult, error) { return HistoryResult{}, errors.New("权限不够") }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
@@ -211,8 +211,8 @@ func TestEarlierReadFails(t *testing.T) {
 		Events:  []HistoryEvent{histUser("u1", "近的问题")},
 	}
 	var fail atomic.Bool
-	read := h.m.deps.History
-	h.m.deps.History = func(req HistoryRequest) (HistoryResult, error) {
+	read := h.m.deps.Store.History
+	h.m.deps.Store.History = func(req HistoryRequest) (HistoryResult, error) {
 		if fail.Load() {
 			return HistoryResult{}, errors.New("读到一半断了")
 		}

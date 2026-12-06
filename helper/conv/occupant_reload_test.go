@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -18,7 +19,7 @@ func reloadRecord(t *testing.T, h *harness) string {
 	if err := os.WriteFile(file, []byte("{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	h.m.deps.SessionFile = func(session string) string {
+	h.m.deps.Store.SessionFile = func(session string) string {
 		if session == "s1" {
 			return file
 		}
@@ -59,14 +60,14 @@ func growRecord(t *testing.T, h *harness, file string) {
 func TestHandoffShowsTurnsFromTerminal(t *testing.T) {
 	h := newHarness(t)
 	file := reloadRecord(t, h)
-	h.m.deps.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	h.feed(c, l, answerLines("m1", "答一")...)
 	h.feed(c, l, resultOK)
-	l.events.Exit(Exit{Reason: reasonReleased})
+	l.emit(host.Exit{Reason: host.ReasonReleased})
 	waitFor(t, "终端接走后锁上", func() bool { return h.state(1, "blocked") == true })
 
 	growRecord(t, h, file)
@@ -89,14 +90,14 @@ func TestHandoffShowsTurnsFromTerminal(t *testing.T) {
 func TestHandoffKeepsItemsWhenRecordUnchanged(t *testing.T) {
 	h := newHarness(t)
 	reloadRecord(t, h)
-	h.m.deps.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	h.feed(c, l, answerLines("m1", "答一")...)
 	h.feed(c, l, resultOK)
-	l.events.Exit(Exit{Reason: reasonReleased})
+	l.emit(host.Exit{Reason: host.ReasonReleased})
 	waitFor(t, "终端接走后锁上", func() bool { return h.state(1, "blocked") == true })
 	h.settle(c) // 锁上和「已转到终端」的提示分两次推送，先把攒着的推完再记下原样
 	before := h.texts(1)
@@ -127,7 +128,7 @@ func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 	var held atomic.Bool
 	held.Store(true)
 	busy := "busy"
-	h.m.deps.Occupant = func(string) sessionproto.Occupancy {
+	h.m.deps.Coord.Occupant = func(string) sessionproto.Occupancy {
 		if held.Load() {
 			return sessionproto.Occupancy{Status: &busy}
 		}
@@ -154,18 +155,18 @@ func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 func TestHeldElsewhereOnSendFinishesTurn(t *testing.T) {
 	h := newHarness(t)
 	file := reloadRecord(t, h)
-	h.m.deps.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
 	h.feed(c, l, answerLines("m1", "答一")...)
 	h.feed(c, l, resultOK)
-	l.events.Exit(Exit{})
+	l.emit(host.Exit{})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
-	h.link(1).events.Exit(Exit{Reason: reasonHeldElsewhere})
+	h.link(1).emit(host.Exit{Reason: host.ReasonHeldElsewhere})
 	waitFor(t, "发现被占着后锁上", func() bool { return h.state(1, "blocked") == true })
 	h.settle(c)
 	if h.state(1, "busy") != false || h.lastTurnPhase(1) != "finished" {

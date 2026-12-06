@@ -59,7 +59,7 @@ func (m *Manager) EndSession(session string) bool {
 }
 
 // end 结束这个会话的进程（等于终端里 /exit），对话内容留着，下次发消息时 --resume 接上。返回原先有没有进程。
-// 对话没接着进程时，本包托管的进程也可能还在跑这个会话（见 Deps.EndHosted；接回的还在等历史载完时也是这样），照样结束它：
+// 对话没接着进程时，本包托管的进程也可能还在跑这个会话（见 Deps.Host.EndHosted；接回的还在等历史载完时也是这样），照样结束它：
 // 用户结束的是会话，不是这条连接。
 func (c *Conversation) end() bool {
 	if c.proc != nil {
@@ -70,7 +70,7 @@ func (c *Conversation) end() bool {
 		c.attachAfterHistory = nil
 		c.endTurnState()
 	}
-	return c.session != "" && c.deps.EndHosted != nil && c.deps.EndHosted(c.session)
+	return c.session != "" && c.deps.Host.EndHosted != nil && c.deps.Host.EndHosted(c.session)
 }
 
 // SessionActivity 是核心里开着的会话 session 眼下的忙闲（同 conv.activity 推的那一项）；没开着时是零值。

@@ -8,7 +8,7 @@ package conv
 // 每条消息发出前把进程切到发的人的模式（switchTo）：后台运行（定时任务、通知触发）的按它自己的，用户的按 forUser，
 // 所以后台运行之后用户自己发下一条时自动切回，不用记上一条是谁发的。
 //
-// user 也记在托管进程上（meta.json 的 user_mode，经 Deps.UpdateMeta）：核心重启后接回进程时照它恢复（Hosted.UserMode），
+// user 也记在托管进程上（meta.json 的 user_mode，经 Deps.Host.UpdateMeta）：核心重启后接回进程时照它恢复（Hosted.UserMode），
 // 否则只知道进程现在的模式，分不出那是用户的还是后台运行的。
 type modes struct {
 	user    string

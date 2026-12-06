@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// 协同工作板看板订阅（conv.swarm）与更早帖子分页（conv.swarm_earlier）：
+// 协同工作板看板订阅（conv.swarm）、慢变状态刷新（conv.state.swarm）与更早帖子分页（conv.swarm_earlier）：
 // 客户端发 conv.swarm {watch: true} 后先推整份快照（默认最新 200 条帖子与省略条数），
 // 之后在有人看着时按轮询节奏检查落盘，只推增量或变化；取消订阅、放开对话或断开连接时自动停看。
 
@@ -26,45 +28,25 @@ const (
 	defaultSwarmIdlePoll = 10 * time.Second
 )
 
-// swarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。
-type swarmBoardMember struct {
-	Name           string                 `json:"name"`
-	Role           string                 `json:"role,omitempty"`
-	Model          string                 `json:"model,omitempty"`
-	Status         string                 `json:"status"`
-	WakeMode       string                 `json:"wakeMode,omitempty"`
-	ConversationID string                 `json:"conversationId,omitempty"`
-	Steps          int                    `json:"steps,omitempty"`
-	Activity       string                 `json:"activity,omitempty"`
-	ActivityKind   string                 `json:"activityKind,omitempty"`
-	Posts          int                    `json:"posts,omitempty"`
-	LastPostSeq    int                    `json:"lastPostSeq,omitempty"`
-	LastPostTime   string                 `json:"lastPostTime,omitempty"`
-	Unread         int                    `json:"unread,omitempty"`
-	Channels       []string               `json:"channels,omitempty"`
-	Failure        *agystore.SwarmFailure `json:"failure,omitempty"`
-	IsRoleWorker   bool                   `json:"isRoleWorker,omitempty"`
-}
-
 // swarmBoardMeta 是 conv.swarm 推送中除增量帖子与 omitted 外的整份状态，
 // 同时用于比较两次快照之间元数据、成员、计划或告警是否发生变化。
 type swarmBoardMeta struct {
-	ID                string                  `json:"id,omitempty"`
-	Title             string                  `json:"title,omitempty"`
-	Backend           string                  `json:"backend,omitempty"`
-	RemoteUnsupported bool                    `json:"remoteUnsupported,omitempty"`
-	Head              int                     `json:"head"`
-	BoardEpoch        int                     `json:"boardEpoch,omitempty"`
-	WorkingCount      int                     `json:"workingCount,omitempty"`
-	AlertCount        int                     `json:"alertCount,omitempty"`
-	Total             int                     `json:"total"`
-	ReadError         string                  `json:"readError,omitempty"`
-	Stale             bool                    `json:"stale,omitempty"`
-	LastPostTime      string                  `json:"lastPostTime,omitempty"`
-	Plan              *agystore.SwarmPlan     `json:"plan,omitempty"`
-	Channels          []agystore.SwarmChannel `json:"channels,omitempty"`
-	Alerts            []agystore.SwarmAlert   `json:"alerts,omitempty"`
-	Members           []swarmBoardMember      `json:"members"`
+	ID                string                          `json:"id,omitempty"`
+	Title             string                          `json:"title,omitempty"`
+	Backend           string                          `json:"backend,omitempty"`
+	RemoteUnsupported bool                            `json:"remoteUnsupported,omitempty"`
+	Head              int                             `json:"head"`
+	BoardEpoch        int                             `json:"boardEpoch,omitempty"`
+	WorkingCount      int                             `json:"workingCount,omitempty"`
+	AlertCount        int                             `json:"alertCount,omitempty"`
+	Total             int                             `json:"total"`
+	ReadError         string                          `json:"readError,omitempty"`
+	Stale             bool                            `json:"stale,omitempty"`
+	LastPostTime      string                          `json:"lastPostTime,omitempty"`
+	Plan              *sessionproto.SwarmPlan         `json:"plan,omitempty"`
+	Channels          []sessionproto.SwarmChannel     `json:"channels,omitempty"`
+	Alerts            []sessionproto.SwarmAlert       `json:"alerts,omitempty"`
+	Members           []sessionproto.SwarmBoardMember `json:"members"`
 }
 
 // swarmMsg 是 conv.swarm 推送：Full 为真时 Messages 是最新 200 条完整窗口且 Omitted 为其之前省略的条数；
@@ -74,17 +56,8 @@ type swarmMsg struct {
 	Conv string `json:"conv"`
 	Full bool   `json:"full,omitempty"`
 	swarmBoardMeta
-	Omitted  int                     `json:"omitted"`
-	Messages []agystore.SwarmMessage `json:"messages,omitempty"`
-}
-
-// swarmEarlierResult 是 conv.swarm_earlier 的应答结果。
-type swarmEarlierResult struct {
-	Messages   []agystore.SwarmMessage `json:"messages"`
-	Omitted    int                     `json:"omitted"`
-	Total      int                     `json:"total"`
-	BoardEpoch int                     `json:"boardEpoch,omitempty"`
-	Stale      bool                    `json:"stale,omitempty"`
+	Omitted  int                         `json:"omitted"`
+	Messages []sessionproto.SwarmMessage `json:"messages,omitempty"`
 }
 
 // swarmWatcher 记着推给一个客户端的最后一份基线，用于判断推增量还是全量。
@@ -98,8 +71,27 @@ type swarmWatcher struct {
 	metaJSON   []byte
 }
 
-// swarmWatchState 管一个对话的看板订阅者与统一的 swarm 落盘轮询定时器，只在对话的 goroutine 里读写。
-type swarmWatchState struct {
+// swarmHost 是 swarmObserver 与主对话之间的窄回调接缝。
+type swarmHost struct {
+	do          func(func())
+	bgAdd       func(int)
+	bgDone      func()
+	poll        PollConfig
+	session     func() string
+	reader      func() func(string) *sessionproto.SwarmSnapshot
+	context     func() (hasProc, busy bool, holderCount int)
+	holderName  func(client int) (string, bool)
+	send        Send
+	onChanged   func()
+	onLiveUsage func(stateChanged bool)
+	onSnapshot  func(*sessionproto.SwarmSnapshot)
+}
+
+// swarmObserver 管一个对话的协同工作板慢变状态、看板订阅者与统一的落盘轮询定时器，只在对话的 goroutine 里读写。
+type swarmObserver struct {
+	host     swarmHost
+	state    *sessionproto.SwarmState
+	toolIDs  map[string]bool
 	watchers map[int]*swarmWatcher
 	reading  bool
 	readGen  uint64
@@ -107,53 +99,150 @@ type swarmWatchState struct {
 	interval time.Duration
 }
 
-// watchSwarm：客户端 client 开始（watch 为真）或停止订阅当前对话的协同工作板。
-// 开始时先同步读一次落盘并推整份快照，随后由单条轮询线按节奏刷新；再发一次 watch:true 从整份重推。
-func (c *Conversation) watchSwarm(client int, watch bool) error {
-	if !watch {
-		c.unwatchSwarm(client)
-		c.syncSwarmPoll()
+func newSwarmObserver(h swarmHost) swarmObserver {
+	return swarmObserver{host: h, toolIDs: map[string]bool{}}
+}
+
+// view 是推出去的工作板慢变状态；只有工具读得到工作板（Harness.Swarm）时才会有。
+func (s *swarmObserver) view() *sessionproto.SwarmState {
+	return sessionproto.CloneSwarm(s.state)
+}
+
+// workingCount 返回当前存活进程下正在工作的 swarm 成员数。
+// 托管进程退出后所有成员进程随之终止，因此进程不在时记为 0，避免已结束的历史会话阻止空闲回收或误报后台任务。
+func (s *swarmObserver) workingCount() int {
+	if s.state == nil || s.host.context == nil {
+		return 0
+	}
+	hasProc, _, _ := s.host.context()
+	if !hasProc {
+		return 0
+	}
+	return s.state.WorkingCount
+}
+
+func (s *swarmObserver) readSnapshot() *sessionproto.SwarmSnapshot {
+	if s.host.session == nil || s.host.reader == nil {
 		return nil
 	}
-	if c.swarmWatch.watchers == nil {
-		c.swarmWatch.watchers = map[int]*swarmWatcher{}
+	session := s.host.session()
+	read := s.host.reader()
+	if session == "" || read == nil {
+		return nil
 	}
-	c.swarmWatch.watchers[client] = &swarmWatcher{}
-	c.refreshSwarm()
+	return read(session)
+}
+
+// refreshOnly 从落盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 onChanged 和轮询启停）。
+func (s *swarmObserver) refreshOnly() bool {
+	s.readGen++
+	return s.applySnapshot(s.readSnapshot())
+}
+
+// refresh 从落盘刷新 swarm 状态，变化时通知主对话并同步轮询状态。
+func (s *swarmObserver) refresh() {
+	if s.refreshOnly() && s.host.onChanged != nil {
+		s.host.onChanged()
+	}
+	s.syncPoll()
+}
+
+// processEnded 在进程结束时清理在途 swarm 工具追踪并刷新终态。
+func (s *swarmObserver) processEnded() {
+	clear(s.toolIDs)
+	s.refresh()
+}
+
+// observeAssistant 记录新发起的 swarm 相关工具调用并在有落盘时顺手刷新。
+func (s *swarmObserver) observeAssistant(m *transcript.Message) {
+	if s.host.reader == nil || s.host.reader() == nil || m == nil {
+		return
+	}
+	hit := false
+	for _, b := range m.Content.Blocks {
+		if b.Type == "tool_use" && harnessdef.IsSwarmTool(b.Name) {
+			if b.ID != "" {
+				if s.toolIDs == nil {
+					s.toolIDs = map[string]bool{}
+				}
+				s.toolIDs[b.ID] = true
+			}
+			hit = true
+		}
+	}
+	if hit {
+		s.refresh()
+	}
+}
+
+// observeUser 在 swarm 相关工具调用返回结果后立即刷新落盘状态（第一次 swarm 调用完成后落盘目录已存在）。
+func (s *swarmObserver) observeUser(m *transcript.Message) {
+	if s.host.reader == nil || s.host.reader() == nil || m == nil || len(s.toolIDs) == 0 {
+		return
+	}
+	hit := false
+	for _, b := range m.Content.Blocks {
+		if b.Type == "tool_result" && s.toolIDs[b.ToolUseID] {
+			delete(s.toolIDs, b.ToolUseID)
+			hit = true
+		}
+	}
+	if hit {
+		s.refresh()
+	}
+}
+
+// watch：客户端 client 开始（watch 为真）或停止订阅当前对话的协同工作板。
+// 开始时先同步读一次落盘并推整份快照，随后由单条轮询线按节奏刷新；再发一次 watch:true 从整份重推。
+func (s *swarmObserver) watch(client int, watch bool) error {
+	if !watch {
+		s.unwatch(client)
+		s.syncPoll()
+		return nil
+	}
+	if s.watchers == nil {
+		s.watchers = map[int]*swarmWatcher{}
+	}
+	s.watchers[client] = &swarmWatcher{}
+	s.refresh()
 	return nil
 }
 
-// unwatchSwarm：客户端 client 退订或放开对话。
-func (c *Conversation) unwatchSwarm(client int) {
-	delete(c.swarmWatch.watchers, client)
+// unwatch：客户端 client 退订或放开对话。
+func (s *swarmObserver) unwatch(client int) {
+	delete(s.watchers, client)
 }
 
-func (c *Conversation) stopSwarmPoll() {
-	if c.swarmWatch.timer != nil {
-		c.swarmWatch.timer.Stop()
-		c.swarmWatch.timer = nil
+func (s *swarmObserver) stopPoll() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
 	}
-	c.swarmWatch.interval = 0
+	s.interval = 0
 }
 
-// swarmPollInterval 返回当前应采用的 swarm 落盘轮询间隔：
+// pollInterval 返回当前应采用的 swarm 落盘轮询间隔：
 // 有看板订阅者时用看板高频间隔；否则在已有落盘 swarm 且进程存活或有客户端看着时用低频间隔，
 // 其中有客户端拿着、没有成员在干活、协调者也没在回答时再放慢到空闲间隔；其余情况停轮询。
 // 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
-func (c *Conversation) swarmPollInterval() (time.Duration, bool) {
-	if c.session == "" || c.tool().Swarm == nil {
+func (s *swarmObserver) pollInterval() (time.Duration, bool) {
+	if s.host.session == nil || s.host.reader == nil || s.host.context == nil {
 		return 0, false
 	}
-	if len(c.swarmWatch.watchers) > 0 {
-		return firstPositive(c.deps.SwarmWatchPoll, c.deps.SwarmPoll, defaultSwarmWatchPoll), true
-	}
-	if c.swarm == nil || (c.proc == nil && len(c.holders) == 0) {
+	if s.host.session() == "" || s.host.reader() == nil {
 		return 0, false
 	}
-	if len(c.holders) > 0 && !c.busy && c.swarmWorkingCount() == 0 {
-		return firstPositive(c.deps.SwarmIdlePoll, defaultSwarmIdlePoll), true
+	if len(s.watchers) > 0 {
+		return firstPositive(s.host.poll.SwarmWatch, s.host.poll.Swarm, defaultSwarmWatchPoll), true
 	}
-	return firstPositive(c.deps.SwarmPoll, defaultSwarmPoll), true
+	hasProc, busy, holders := s.host.context()
+	if s.state == nil || (!hasProc && holders == 0) {
+		return 0, false
+	}
+	if holders > 0 && !busy && s.workingCount() == 0 {
+		return firstPositive(s.host.poll.SwarmIdle, defaultSwarmIdlePoll), true
+	}
+	return firstPositive(s.host.poll.Swarm, defaultSwarmPoll), true
 }
 
 // firstPositive 是 ds 里第一个大于 0 的间隔；都不是时为 0。
@@ -166,96 +255,109 @@ func firstPositive(ds ...time.Duration) time.Duration {
 	return 0
 }
 
-func (c *Conversation) syncSwarmPoll() {
-	interval, ok := c.swarmPollInterval()
+func (s *swarmObserver) syncPoll() {
+	interval, ok := s.pollInterval()
 	if !ok {
-		c.stopSwarmPoll()
+		s.stopPoll()
 		return
 	}
-	if c.swarmWatch.reading {
+	if s.reading {
 		return
 	}
-	if c.swarmWatch.timer != nil {
-		if c.swarmWatch.interval == interval {
+	if s.timer != nil {
+		if s.interval == interval {
 			return
 		}
-		c.stopSwarmPoll()
+		s.stopPoll()
 	}
 	var t *time.Timer
 	t = time.AfterFunc(interval, func() {
-		c.do(func() {
-			if c.swarmWatch.timer != t {
+		s.host.do(func() {
+			if s.timer != t {
 				return
 			}
-			c.swarmWatch.timer = nil
-			c.swarmWatch.interval = 0
-			c.readSwarmAsync()
+			s.timer = nil
+			s.interval = 0
+			s.readAsync()
 		})
 	})
-	c.swarmWatch.timer = t
-	c.swarmWatch.interval = interval
+	s.timer = t
+	s.interval = interval
 }
 
-func (c *Conversation) readSwarmAsync() {
-	if _, ok := c.swarmPollInterval(); !ok || c.swarmWatch.reading {
+func (s *swarmObserver) readAsync() {
+	if _, ok := s.pollInterval(); !ok || s.reading {
 		return
 	}
-	session, read := c.session, c.tool().Swarm
-	gen := c.swarmWatch.readGen
-	c.swarmWatch.reading = true
-	c.bg.Add(1)
+	session, read := s.host.session(), s.host.reader()
+	gen := s.readGen
+	s.reading = true
+	s.host.bgAdd(1)
 	go func() {
-		defer c.bg.Done()
+		defer s.host.bgDone()
 		snap := read(session)
-		c.do(func() {
-			c.swarmWatch.reading = false
-			if gen == c.swarmWatch.readGen && session == c.session {
-				if c.applySwarmSnapshot(snap) {
-					c.changed()
+		s.host.do(func() {
+			s.reading = false
+			if gen == s.readGen && session == s.host.session() {
+				if s.applySnapshot(snap) && s.host.onChanged != nil {
+					s.host.onChanged()
 				}
 			}
-			c.syncSwarmPoll()
+			s.syncPoll()
 		})
 	}()
 }
 
-// applySwarmSnapshot 用最新落盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
+// applySnapshot 用最新落盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
 // 慢变状态有变化时返回 true。
-func (c *Conversation) applySwarmSnapshot(snap *agystore.SwarmSnapshot) bool {
+func (s *swarmObserver) applySnapshot(snap *sessionproto.SwarmSnapshot) bool {
 	next := snap.State()
-	stateChanged := !swarmStateEqual(c.swarm, next)
+	stateChanged := !swarmStateEqual(s.state, next)
 	if stateChanged {
-		c.swarm = next
+		s.state = next
 	}
-	c.publishSwarmWatch(snap)
-	c.syncSwarmSubagents(snap)
-	if stateChanged {
-		c.refreshLiveUsage()
-	} else {
-		c.syncLiveUsagePoll()
+	s.publishWatch(snap)
+	if s.host.onSnapshot != nil {
+		s.host.onSnapshot(snap)
+	}
+	if s.host.onLiveUsage != nil {
+		s.host.onLiveUsage(stateChanged)
 	}
 	return stateChanged
 }
 
-func (c *Conversation) publishSwarmWatch(snap *agystore.SwarmSnapshot) {
-	if len(c.swarmWatch.watchers) == 0 {
+func swarmStateEqual(a, b *sessionproto.SwarmState) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Title == b.Title &&
+		a.WorkingCount == b.WorkingCount &&
+		a.AlertCount == b.AlertCount &&
+		a.RemoteUnsupported == b.RemoteUnsupported &&
+		a.Backend == b.Backend &&
+		a.ReadError == b.ReadError &&
+		slices.Equal(a.Members, b.Members)
+}
+
+func (s *swarmObserver) publishWatch(snap *sessionproto.SwarmSnapshot) {
+	if len(s.watchers) == 0 {
 		return
 	}
 	meta := buildSwarmBoardMeta(snap)
 	metaJSON := raw(meta)
-	for client, w := range c.swarmWatch.watchers {
-		name, ok := c.holders[client]
+	for client, w := range s.watchers {
+		name, ok := s.host.holderName(client)
 		if !ok {
 			continue
 		}
 		if msg := w.next(snap, meta, metaJSON); msg != nil {
 			msg.Type, msg.Conv = "conv.swarm", name
-			c.send(client, msg)
+			s.host.send(client, msg)
 		}
 	}
 }
 
-func (w *swarmWatcher) next(snap *agystore.SwarmSnapshot, meta swarmBoardMeta, metaJSON []byte) *swarmMsg {
+func (w *swarmWatcher) next(snap *sessionproto.SwarmSnapshot, meta swarmBoardMeta, metaJSON []byte) *swarmMsg {
 	if snap == nil {
 		return w.nextEmpty(meta, metaJSON)
 	}
@@ -273,7 +375,7 @@ func (w *swarmWatcher) next(snap *agystore.SwarmSnapshot, meta swarmBoardMeta, m
 		w.lastSeq = lastSeq
 		w.omitted = start
 		w.metaJSON = metaJSON
-		var msgs []agystore.SwarmMessage
+		var msgs []sessionproto.SwarmMessage
 		if start < total {
 			msgs = slices.Clone(snap.Messages[start:])
 		}
@@ -284,7 +386,7 @@ func (w *swarmWatcher) next(snap *agystore.SwarmSnapshot, meta swarmBoardMeta, m
 			Messages:       msgs,
 		}
 	}
-	var added []agystore.SwarmMessage
+	var added []sessionproto.SwarmMessage
 	if total > w.msgCount {
 		added = slices.Clone(snap.Messages[w.msgCount:])
 	}
@@ -319,7 +421,7 @@ func (w *swarmWatcher) nextEmpty(meta swarmBoardMeta, metaJSON []byte) *swarmMsg
 	}
 }
 
-func (w *swarmWatcher) needsFull(snap *agystore.SwarmSnapshot, id string, total int) bool {
+func (w *swarmWatcher) needsFull(snap *sessionproto.SwarmSnapshot, id string, total int) bool {
 	if !w.started || id != w.id || snap.BoardEpoch != w.boardEpoch || total < w.msgCount {
 		return true
 	}
@@ -337,13 +439,13 @@ func (w *swarmWatcher) needsFull(snap *agystore.SwarmSnapshot, id string, total 
 	return false
 }
 
-func buildSwarmBoardMeta(snap *agystore.SwarmSnapshot) swarmBoardMeta {
+func buildSwarmBoardMeta(snap *sessionproto.SwarmSnapshot) swarmBoardMeta {
 	if snap == nil {
-		return swarmBoardMeta{Members: []swarmBoardMember{}}
+		return swarmBoardMeta{Members: []sessionproto.SwarmBoardMember{}}
 	}
-	members := make([]swarmBoardMember, len(snap.Members))
+	members := make([]sessionproto.SwarmBoardMember, len(snap.Members))
 	for i, m := range snap.Members {
-		members[i] = swarmBoardMember{
+		members[i] = sessionproto.SwarmBoardMember{
 			Name:           m.Name,
 			Role:           m.Role,
 			Model:          m.Model,
@@ -382,7 +484,7 @@ func buildSwarmBoardMeta(snap *agystore.SwarmSnapshot) swarmBoardMeta {
 	}
 }
 
-func lastBoardPostTime(msgs []agystore.SwarmMessage) string {
+func lastBoardPostTime(msgs []sessionproto.SwarmMessage) string {
 	fallback := ""
 	for _, m := range slices.Backward(msgs) {
 		if m.Time == "" {
@@ -403,7 +505,7 @@ func startSwarmEarlier(c *Conversation, r request) (any, error) {
 	if r.BeforeSeq <= 0 {
 		return nil, errors.New("缺 beforeSeq")
 	}
-	var read func(string) *agystore.SwarmSnapshot
+	var read func(string) *sessionproto.SwarmSnapshot
 	v, err := c.Call(func() (any, error) {
 		read = c.tool().Swarm
 		if c.session == "" || read == nil {
@@ -416,7 +518,7 @@ func startSwarmEarlier(c *Conversation, r request) (any, error) {
 	}
 	session := v.(string)
 	return Pending(func() (any, error) {
-		var snap *agystore.SwarmSnapshot
+		var snap *sessionproto.SwarmSnapshot
 		if session != "" && read != nil {
 			snap = read(session)
 		}
@@ -427,20 +529,20 @@ func startSwarmEarlier(c *Conversation, r request) (any, error) {
 // sliceSwarmEarlier 从快照中切出严格早于 beforeSeq 的帖子：
 // 指定 fromSeq > 0 时返回覆盖 [fromSeq, beforeSeq) 的连续区间，便于中枢一次定位 #序号；
 // 否则按 limit（默认 200，上限 500）返回紧邻 beforeSeq 之前的最多 limit 条。
-func sliceSwarmEarlier(snap *agystore.SwarmSnapshot, beforeSeq, limit, fromSeq, clientEpoch int) swarmEarlierResult {
+func sliceSwarmEarlier(snap *sessionproto.SwarmSnapshot, beforeSeq, limit, fromSeq, clientEpoch int) sessionproto.SwarmEarlier {
 	if snap == nil {
-		return swarmEarlierResult{
-			Messages: []agystore.SwarmMessage{},
+		return sessionproto.SwarmEarlier{
+			Messages: []sessionproto.SwarmMessage{},
 			Stale:    clientEpoch > 0,
 		}
 	}
 	msgs := snap.Messages
 	endIdx := countBeforeSeq(msgs, beforeSeq)
 	startIdx := earlierStartIndex(msgs, endIdx, beforeSeq, limit, fromSeq)
-	out := make([]agystore.SwarmMessage, endIdx-startIdx)
+	out := make([]sessionproto.SwarmMessage, endIdx-startIdx)
 	copy(out, msgs[startIdx:endIdx])
 	stale := snap.Stale || (clientEpoch > 0 && snap.BoardEpoch != clientEpoch)
-	return swarmEarlierResult{
+	return sessionproto.SwarmEarlier{
 		Messages:   out,
 		Omitted:    startIdx,
 		Total:      len(msgs),
@@ -449,7 +551,7 @@ func sliceSwarmEarlier(snap *agystore.SwarmSnapshot, beforeSeq, limit, fromSeq, 
 	}
 }
 
-func countBeforeSeq(msgs []agystore.SwarmMessage, beforeSeq int) int {
+func countBeforeSeq(msgs []sessionproto.SwarmMessage, beforeSeq int) int {
 	n := 0
 	for n < len(msgs) && msgs[n].Seq < beforeSeq {
 		n++
@@ -457,7 +559,7 @@ func countBeforeSeq(msgs []agystore.SwarmMessage, beforeSeq int) int {
 	return n
 }
 
-func earlierStartIndex(msgs []agystore.SwarmMessage, endIdx, beforeSeq, limit, fromSeq int) int {
+func earlierStartIndex(msgs []sessionproto.SwarmMessage, endIdx, beforeSeq, limit, fromSeq int) int {
 	if fromSeq > 0 {
 		if fromSeq >= beforeSeq {
 			return endIdx
@@ -472,21 +574,24 @@ func earlierStartIndex(msgs []agystore.SwarmMessage, endIdx, beforeSeq, limit, f
 	return max(0, endIdx-limit)
 }
 
-// lookupSwarmMember 严格核对会话号 convID 是否属于当前对话的本地 swarm 名册。
-func (c *Conversation) lookupSwarmMember(convID string) (*agystore.SwarmSnapshot, agystore.SwarmMemberDetail, bool) {
-	read := c.tool().Swarm
-	if c.session == "" || read == nil || !agystore.IsSessionID(convID) {
-		return nil, agystore.SwarmMemberDetail{}, false
+// lookupMember 严格核对会话号 convID 是否属于当前对话的本地 swarm 名册。
+func (s *swarmObserver) lookupMember(convID string) (*sessionproto.SwarmSnapshot, sessionproto.SwarmMemberDetail, bool) {
+	if s.host.session == nil || s.host.reader == nil || !harnessdef.IsSessionID(convID) {
+		return nil, sessionproto.SwarmMemberDetail{}, false
 	}
-	snap := read(c.session)
+	session, read := s.host.session(), s.host.reader()
+	if session == "" || read == nil {
+		return nil, sessionproto.SwarmMemberDetail{}, false
+	}
+	snap := read(session)
 	if snap == nil || snap.RemoteUnsupported {
-		return nil, agystore.SwarmMemberDetail{}, false
+		return nil, sessionproto.SwarmMemberDetail{}, false
 	}
 	m, ok := snap.MemberByConversationID(convID)
 	return snap, m, ok
 }
 
-func swarmMemberMeta(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail) *SubagentMeta {
+func swarmMemberMeta(snap *sessionproto.SwarmSnapshot, m sessionproto.SwarmMemberDetail) *SubagentMeta {
 	desc := m.Name
 	if snap != nil && snap.Plan != nil {
 		if task := strings.TrimSpace(snap.Plan.Tasks[m.Name]); task != "" {
@@ -511,35 +616,12 @@ type swarmMemberView struct {
 	prompt string
 }
 
-func swarmMemberViewOf(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail) swarmMemberView {
+func swarmMemberViewOf(snap *sessionproto.SwarmSnapshot, m sessionproto.SwarmMemberDetail) swarmMemberView {
 	return swarmMemberView{meta: swarmMemberMeta(snap, m), status: m.Status, prompt: snap.MemberBrief(m.Name)}
 }
 
 func (v swarmMemberView) equal(o swarmMemberView) bool {
 	return v.status == o.status && v.prompt == o.prompt && subagentMetaEqual(v.meta, o.meta)
-}
-
-// syncSwarmSubagents 在落盘快照更新时同步正在查看的 swarm 成员元信息、看板状态与交办。
-func (c *Conversation) syncSwarmSubagents(snap *agystore.SwarmSnapshot) {
-	if snap == nil || len(c.subagents.logs) == 0 {
-		return
-	}
-	for _, l := range c.subagents.logs {
-		if !l.swarmMember {
-			continue
-		}
-		m, ok := snap.MemberByConversationID(l.toolUseID)
-		if !ok {
-			continue
-		}
-		next := swarmMemberViewOf(snap, m)
-		changed := !next.equal(l.swarm)
-		l.swarm = next
-		if changed && len(l.watchers) > 0 {
-			c.publishSubagent(l)
-			c.followSubagent(l)
-		}
-	}
 }
 
 func subagentMetaEqual(a, b *SubagentMeta) bool {

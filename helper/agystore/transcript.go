@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 const (
@@ -80,18 +82,7 @@ func SessionIDFromTranscript(agyDir, p string) (string, bool) {
 }
 
 // IsSessionID 判断 id 是否是合法的会话标识。
-func IsSessionID(id string) bool {
-	if len(id) < 8 || len(id) > 64 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-') {
-			return false
-		}
-	}
-	return true
-}
+func IsSessionID(id string) bool { return harnessdef.IsSessionID(id) }
 
 func toolCallID(stepIndex, idx int, tc rawTool) string {
 	return toolCallIDFor("", stepIndex, idx, tc)

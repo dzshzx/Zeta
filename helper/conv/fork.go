@@ -205,14 +205,14 @@ func (m *Manager) fork(client int, r request, src *Conversation) error {
 	}
 	plan := v.(*forkPlan)
 	var taken []string
-	if m.deps.SessionTitles != nil {
-		taken = m.deps.SessionTitles(plan.cwd)
+	if m.deps.Store.SessionTitles != nil {
+		taken = m.deps.Store.SessionTitles(plan.cwd)
 	}
 	m.mu.Lock()
 	m.seq++
 	id := "c" + strconv.Itoa(m.seq)
 	m.mu.Unlock()
-	c := New(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.langOf(client)), Harness: plan.harness}, m.deps, m.send)
+	c := New(id, Spec{Cwd: plan.cwd, Title: branchTitle(plan.title, taken, m.deps.Coord.langOf(client)), Harness: plan.harness}, m.deps, m.send)
 	if _, err := c.Call(func() (any, error) { c.startFork(plan); return nil, nil }); err != nil {
 		return err
 	}

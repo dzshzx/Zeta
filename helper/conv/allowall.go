@@ -7,7 +7,7 @@ var errAllowAllAgyOnly = locales.Err("errAllowAllAgyOnly")
 // allowAll 是 Antigravity 对话的「本对话全部放行」：开着时桥对工具确认自动批准（提问类照常交给用户），和模式无关、能任意搭配。
 // Claude Code 的对话没有它（完全放行是 Claude Code 的一种模式）。和 modes 一样分两样记：
 //   - user：用户在这个对话里开没开，用户自己的消息按它跑。只管这个对话，不写设置文件；
-//     也记在托管进程上（meta.json 的 allow_all，经 Deps.UpdateMeta），核心重启后接回进程时照它恢复。
+//     也记在托管进程上（meta.json 的 allow_all，经 Deps.Host.UpdateMeta），核心重启后接回进程时照它恢复。
 //   - process：进程现在的：起进程时带的（--allow-all）、之后切到的（set_allow_all）。后台运行按它自己的开关定（conv.send 的 allow_all）。
 //     接回的托管进程不知道它现在的开关（托管目录只记用户的，后台运行可能把它切成了别的），processUnknown 为真，
 //     下一次 switchAllowAll 一定发 set_allow_all。之后进程的开关只经核心发的请求改变，核心记的就是进程实际的。

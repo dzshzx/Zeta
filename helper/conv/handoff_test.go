@@ -15,13 +15,13 @@ func TestHandoffUnblocks(t *testing.T) {
 	busy, idle := "busy", "idle"
 	occupant := &busy
 	handed := make(chan sessionproto.Handoff, 2)
-	h.m.deps.Occupant = func(session string) sessionproto.Occupancy {
+	h.m.deps.Coord.Occupant = func(session string) sessionproto.Occupancy {
 		if session != "s1" || occupant == nil {
 			return sessionproto.Occupancy{HandsOver: true}
 		}
 		return sessionproto.Occupancy{Status: occupant, HandsOver: *occupant == idle}
 	}
-	h.m.deps.Handoff = func(string) sessionproto.Handoff { return <-handed }
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return <-handed }
 
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s2", "cwd": "/w"})
@@ -58,7 +58,7 @@ func TestHandoffUnblocks(t *testing.T) {
 func TestPendingDoesNotHoldTheClient(t *testing.T) {
 	h := newHarness(t)
 	release := make(chan sessionproto.Handoff)
-	h.m.deps.Handoff = func(string) sessionproto.Handoff { return <-release }
+	h.m.deps.Coord.Handoff = func(string) sessionproto.Handoff { return <-release }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 
 	started := make(chan any, 1)
@@ -108,7 +108,7 @@ func TestReopenChecksOccupant(t *testing.T) {
 	h := newHarness(t)
 	idle := "idle"
 	var occupant *string
-	h.m.deps.Occupant = func(session string) sessionproto.Occupancy {
+	h.m.deps.Coord.Occupant = func(session string) sessionproto.Occupancy {
 		if session != "s1" || occupant == nil {
 			return sessionproto.Occupancy{HandsOver: true}
 		}

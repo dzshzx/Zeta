@@ -1,0 +1,50 @@
+package sessionproto
+
+// 产物的种类（ArtifactInfo.Kind、ArtifactContent.Kind），界面按它决定怎么预览；不认识的种类按 ArtifactBinary 处理。
+const (
+	ArtifactImage    = "image"    // 图片：按 ArtifactInfo.Image 经 sessions.image 取
+	ArtifactMarkdown = "markdown" // Markdown 文字
+	ArtifactText     = "text"     // 别的文字
+	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
+)
+
+// 产物的分组（ArtifactInfo.Group），界面按它把产物分成几块画，组内保持清单的顺序；不认识的分组按 ArtifactGroupOther 处理。
+const (
+	ArtifactGroupImage    = "image"    // 带着取图位置（Image）的图片
+	ArtifactGroupDocument = "document" // 能读成文字的：Markdown 和别的文字
+	ArtifactGroupOther    = "other"    // 其余：认不出的文件
+)
+
+// ArtifactInfo 是会话的一份产物摘要（conv.artifacts、conv.state.artifacts）。
+type ArtifactInfo struct {
+	Name       string `json:"name"`
+	Path       string `json:"path,omitempty"`
+	Kind       string `json:"kind"`
+	Group      string `json:"group"` // ArtifactGroup* 之一，核心按种类定
+	Summary    string `json:"summary,omitempty"`
+	UserFacing bool   `json:"userFacing,omitempty"`
+	UpdatedAt  string `json:"updatedAt,omitempty"`
+	Size       int64  `json:"size"`
+	// Image 是图片产物的位置（Kind 为 image 时才有），写法同聊天条目里会话记录的图。
+	Image *ArtifactImageRef `json:"image,omitempty"`
+	// Preview 是文字产物开头的一小段（Kind 为 markdown、text 时才有），界面在清单里直接露出来，不用先把整份读一遍。
+	Preview string `json:"preview,omitempty"`
+}
+
+// ArtifactImageRef 指向一张图片产物，写法同聊天条目里会话记录的图：File、Ref 原样交给 sessions.image。
+type ArtifactImageRef struct {
+	Kind string `json:"kind"` // 固定为 session
+	File string `json:"file"`
+	Ref  string `json:"ref"`
+}
+
+// ArtifactContent 是单份产物的正文内容（conv.artifact_read）。Content 只在 Kind 是 markdown、text 时有。
+type ArtifactContent struct {
+	Name      string `json:"name"`
+	Path      string `json:"path,omitempty"`
+	Kind      string `json:"kind"`
+	Summary   string `json:"summary,omitempty"`
+	Content   string `json:"content"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Size      int64  `json:"size"`
+}

@@ -2,13 +2,12 @@ package conv
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -42,16 +41,20 @@ func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 	t.Helper()
 	h := &harness{t: t, clients: map[int]*fakeClient{}, desks: make(chan string, 16)}
 	deps := Deps{
-		Start: func(o StartOptions, ev Events) (Link, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			l := &fakeLink{key: o.Key, events: ev}
-			h.links = append(h.links, l)
-			h.starts = append(h.starts, o)
-			return l, nil
+		Host: HostRuntime{
+			Start: func(o host.StartOptions) (Link, error) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				l := newFakeLink(o.Key)
+				h.links = append(h.links, l)
+				h.starts = append(h.starts, o)
+				return l, nil
+			},
 		},
-		History: func(HistoryRequest) (HistoryResult, error) {
-			return HistoryResult{}, nil
+		Store: SessionStore{
+			History: func(HistoryRequest) (HistoryResult, error) {
+				return HistoryResult{}, nil
+			},
 		},
 	}
 	if extra != nil {
@@ -94,7 +97,7 @@ func TestAgyHarnessSwitchBeforeStart(t *testing.T) {
 	cmds.RememberFor(sessionproto.HarnessClaude, "/w", json.RawMessage(`[{"name":"compact"}]`))
 	cmds.RememberFor(sessionproto.HarnessAgy, "/w", json.RawMessage(`[{"name":"plan"}]`))
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Commands = cmds
+		d.Store.Commands = cmds
 		toolOf(d, sessionproto.HarnessAgy).DefaultMode = func() string { return "auto" }
 		toolOf(d, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
 	})
@@ -252,7 +255,7 @@ func TestAgyUpdateStepsAndRewindDisabled(t *testing.T) {
 		t.Fatalf("分支拿到新会话号不对：session=%v forkSource=%q", h.clientState(1, "b")["session"], b.forkSource)
 	}
 	// 退出重连后直接 --resume 新会话号，不再带 --fork-session
-	bl.events.Exit(Exit{Code: 0})
+	bl.emit(host.Exit{Code: 0})
 	h.settle(b)
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再问"})
 	if args := strings.Join(h.starts[2].Args, " "); !strings.Contains(args, "--resume "+sid2) || strings.Contains(args, "--fork-session") {
@@ -325,7 +328,7 @@ func TestAgyAutoDetectSessionAndDirectQuota(t *testing.T) {
 	q := &fakeAgyQuota{subscribed: true}
 	queried := 0
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SessionHarness = func(s, _ string) string {
+		d.Store.SessionHarness = func(s, _ string) string {
 			if s == sid {
 				return sessionproto.HarnessAgy
 			}
@@ -463,58 +466,23 @@ func TestAgyStepStatus(t *testing.T) {
 }
 
 func TestAgyHistoryFoldsThinkingIntoWorkGroup(t *testing.T) {
-	agyDir := t.TempDir()
-	sid := "11111111-2222-3333-4444-555555555555"
-	tp := agystore.TranscriptPath(agyDir, sid)
-	if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
-		t.Fatal(err)
+	events := []HistoryEvent{
+		histUser("u-0", "检查构建"),
+		{
+			Type: "assistant",
+			Message: &transcript.Message{
+				ID:    "a-1",
+				Model: "gemini-4-neon-medium",
+				Content: transcript.Content{Blocks: []transcript.Block{
+					{Type: "thinking", Thinking: "Target tests passed successfully. Shifting focus to the next module.", Fold: true},
+					{Type: "text", Text: "测试全部通过，开始检查下一模块。"},
+					{Type: "tool_use", ID: "call-1", Name: "read_file", Input: json.RawMessage(`{"Path":"README.md"}`)},
+				}},
+			},
+		},
+		histToolResult("call-1", "ok", false, ""),
 	}
-	raw := strings.Join([]string{
-		`{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n检查构建\n</USER_REQUEST>"}`,
-		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","thinking":"Target tests passed successfully. Shifting focus to the next module.","content":"测试全部通过，开始检查下一模块。","tool_calls":[{"id":"call-1","name":"read_file","args":{"Path":"\"README.md\""}}]}`,
-		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","output":"ok"}`,
-	}, "\n") + "\n"
-	if err := os.WriteFile(tp, []byte(raw), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	tl, err := agystore.ReadTimeline(tp)
-	if err != nil {
-		t.Fatal(err)
-	}
-	events := make([]HistoryEvent, 0, len(tl.Events))
-	for _, ev := range tl.Events {
-		line, err := json.Marshal(ev)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var item struct {
-			Type          string                    `json:"type"`
-			Subtype       string                    `json:"subtype"`
-			HookEvent     string                    `json:"hook_event"`
-			Text          string                    `json:"text"`
-			UUID          string                    `json:"uuid"`
-			Peer          string                    `json:"peer"`
-			Timestamp     int64                     `json:"timestamp"`
-			Message       *transcript.Message       `json:"message"`
-			ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
-		}
-		if err := json.Unmarshal(line, &item); err != nil {
-			t.Fatal(err)
-		}
-		events = append(events, HistoryEvent{
-			Type:          item.Type,
-			Subtype:       item.Subtype,
-			HookEvent:     item.HookEvent,
-			Text:          item.Text,
-			UUID:          item.UUID,
-			Peer:          item.Peer,
-			Timestamp:     item.Timestamp,
-			Message:       item.Message,
-			ToolUseResult: item.ToolUseResult,
-			Raw:           line,
-		})
-	}
-	read := readHistory(HistoryResult{Events: events}, tp, "h-", false)
+	read := readHistory(HistoryResult{Events: events}, "/tmp/transcript.jsonl", "h-", false)
 	var sawWorkThinking, sawAnswer bool
 	for _, it := range read.reducer.Items {
 		if it.Kind == transcript.KindThought {

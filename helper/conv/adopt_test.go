@@ -86,7 +86,7 @@ func linkOf(t *testing.T, h *harness, key string) *fakeLink {
 // 接不上托管进程：列表里说明原因，这一轮按结束算（不再显示在回答、确认请求不排上），之后发消息照常起新进程接着会话。
 func TestReattachFails(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.Attach = func(string, int, Events) (Link, error) { return nil, errors.New("输出日志没了") }
+	h.m.deps.Host.Attach = func(string, int) (Link, error) { return nil, errors.New("输出日志没了") }
 	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
 	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}}})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})

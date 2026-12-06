@@ -26,9 +26,9 @@ type Hosted struct {
 	Pending []json.RawMessage `json:"pending"`
 	// Mode 是进程现在的权限模式
 	Mode string `json:"mode"`
-	// UserMode 是用户在这个对话里的权限模式（核心记在托管目录的 user_mode，见 Deps.KeepMode）；没记过时为空
+	// UserMode 是用户在这个对话里的权限模式（核心记在托管目录的 user_mode，经 Deps.Host.UpdateMeta）；没记过时为空
 	UserMode string `json:"user_mode"`
-	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，见 Deps.KeepAllowAll）；没记过时为假
+	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，经 Deps.Host.UpdateMeta）；没记过时为假
 	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
 	Tasks      int               `json:"tasks"`
@@ -88,7 +88,7 @@ func (c *Conversation) adopt(h *Hosted) {
 		// 后台子代理的 task_started：记下它是哪个 Agent 调用发起的（确认框上的叫法要用）
 		var e event
 		if json.Unmarshal(line, &e) == nil {
-			c.observeSubagents(e, line)
+			c.subagents.observe(e, line)
 		}
 	}
 	// 进程现在的模式可能是后台运行的，用户的另记在托管目录的 meta.json 里
@@ -110,7 +110,7 @@ func (c *Conversation) adopt(h *Hosted) {
 // attach 接上托管进程 h，从输出日志里上次读到的下一行读起，再把还没答复的确认请求重新排上。
 func (c *Conversation) attach(h *Hosted) {
 	p := newProcess()
-	link, err := c.deps.Attach(h.Key, h.Lines+1, c.events(p))
+	link, err := c.deps.Host.Attach(h.Key, h.Lines+1)
 	if err != nil {
 		c.endTurnState()
 		c.r.AddNoticeMsg(locales.M("noticeReattachFailed", "reason", locales.ErrArg(err)), true)
@@ -118,6 +118,7 @@ func (c *Conversation) attach(h *Hosted) {
 		return
 	}
 	p.link = link
+	p.events = link.Events()
 	c.proc = p
 	// 接上的进程是以前起的，不知道当时给的自动压缩百分比，按拿着它的客户端现在的设置算
 	c.processStarted(p, nil, c.launchOptions().CompactPercent)

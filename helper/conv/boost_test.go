@@ -47,7 +47,7 @@ func TestBoostNestedSubagentPromptLabelAndAgentCallFallback(t *testing.T) {
 	}
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Subagent = func(req SubagentRequest) (SubagentResult, error) {
+		d.Store.Subagent = func(req SubagentRequest) (SubagentResult, error) {
 			if out, ok := subagentCalls[req.ToolUse]; ok {
 				return out, nil
 			}

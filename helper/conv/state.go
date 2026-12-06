@@ -50,7 +50,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"extra_dirs":      raw(nonNilSlice(c.extraDirs)),
 		"sandbox":         raw(c.sandbox),
 		"artifacts":       raw(c.listArtifacts()),
-		"swarm":           raw(c.swarmView()),
+		"swarm":           raw(c.swarm.view()),
 		"mode":            raw(c.modes.view()),
 		"allow_all":       raw(c.allowAllView()),
 		"commands":        nonNull(c.commands, "null"),
@@ -249,12 +249,12 @@ func (p *publishedItems) update(now []*transcript.Item, head, tail int) {
 
 // usageView 是用量快照：Claude Code 报了上下文窗口就记进这台主机学到的那份（别的对话、下次进程还没报时用）。
 func (c *Conversation) usageView() usage.Usage {
-	if c.deps.Windows != nil {
+	if c.deps.Store.Windows != nil {
 		if model, window, ok := c.usage.LearnedWindow(); ok {
-			_ = c.deps.Windows.LearnFor(c.harness, model, window)
+			_ = c.deps.Store.Windows.LearnFor(c.harness, model, window)
 		}
 	}
-	return c.usage.SnapshotFor(c.deps.Windows, c.harness)
+	return c.usage.SnapshotFor(c.deps.Store.Windows, c.harness)
 }
 
 // hostKey 是接着的托管进程的标识（host-run 的 --key，托管目录 ~/.cache/<ZETA_NAME>/hosts/<key>）；没接着进程时为空。

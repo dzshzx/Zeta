@@ -4,12 +4,12 @@ import "github.com/dzshzx/Zeta/helper/sessionproto"
 
 // 别处占用与接管的结果（sessionproto.Occupancy、sessionproto.Handoff）是协议的一部分，客户端也用，所以放在 helper/sessionproto。
 
-// occupancy 问一次别处占用；没接上这个能力（Deps.Occupant 为 nil）或还没有会话号时当没人占着。
+// occupancy 问一次别处占用；没接上这个能力（Deps.Coord.Occupant 为 nil）或还没有会话号时当没人占着。
 func (m *Manager) occupancy(session string) sessionproto.Occupancy {
-	if session == "" || m.deps.Occupant == nil {
+	if session == "" || m.deps.Coord.Occupant == nil {
 		return sessionproto.Occupancy{HandsOver: true}
 	}
-	return m.deps.Occupant(session)
+	return m.deps.Coord.Occupant(session)
 }
 
 // handOff 把对话 c 的会话从别处接过来（conv.handoff）。要等那边退出，最多十几秒，所以返回 Pending。
@@ -26,8 +26,8 @@ func (m *Manager) handOff(c *Conversation) (any, error) {
 // 解开 c 的输入栏（blocked），推给拿着它的客户端。conv.handoff 和 sessions.handoff（HandOffSession）都走这里。
 func (m *Manager) handOffWith(session string, c *Conversation) (sessionproto.Handoff, error) {
 	result := sessionproto.Handoff{Handed: true}
-	if session != "" && m.deps.Handoff != nil {
-		result = m.deps.Handoff(session)
+	if session != "" && m.deps.Coord.Handoff != nil {
+		result = m.deps.Coord.Handoff(session)
 	}
 	if result.Handed && c != nil {
 		fresh := c.recordAfterBlock()

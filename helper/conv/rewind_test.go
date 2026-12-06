@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -175,7 +176,7 @@ func TestRewindAbortedWhenProcessGoes(t *testing.T) {
 			h.call(1, "conv.rewrite", map[string]any{"conv": "a", "target": h.item(1, "user", "二")["id"], "text": "改过的二"})
 			_, id := lastRequest(t, l, "rewind_conversation")
 			if tc.name == "进程退出" {
-				l.events.Exit(Exit{Code: 0})
+				l.emit(host.Exit{Code: 0})
 			} else {
 				h.call(1, "conv.end", map[string]any{"conv": "a"})
 			}
@@ -433,7 +434,7 @@ func TestForkFromMiddle(t *testing.T) {
 	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
 	h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "acceptEdits"})
 	var asked string
-	h.m.deps.SessionTitles = func(cwd string) []string { asked = cwd; return []string{"分支 · 问题", "别的"} }
+	h.m.deps.Store.SessionTitles = func(cwd string) []string { asked = cwd; return []string{"分支 · 问题", "别的"} }
 	second := h.item(1, "user", "二")
 	b := h.forkFrom(h.item(1, "answer", "回答一")["id"])
 
@@ -481,7 +482,7 @@ func TestForkFromMiddle(t *testing.T) {
 		t.Fatalf("分支的会话 %v，原会话 %q", h.clientState(1, "b")["session"], b.forkSource)
 	}
 	// 有了自己的会话以后接着它，不再剪
-	bl.events.Exit(Exit{})
+	bl.emit(host.Exit{})
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再来"})
 	if args := strings.Join(h.starts[2].Args, " "); !strings.Contains(args, "--resume s2") || strings.Contains(args, "--fork-session") {
 		t.Fatalf("接着分支的参数：%s", args)
@@ -511,7 +512,7 @@ func TestForkCutFails(t *testing.T) {
 	}
 
 	// 换了进程要重新剪
-	bl.events.Exit(Exit{})
+	bl.emit(host.Exit{})
 	h.call(1, "conv.send", map[string]any{"conv": "b", "text": "再试"})
 	if n := len(h.link(2).lines("control_request/rewind_conversation")); n != 1 {
 		t.Fatalf("新进程剪了 %d 次", n)

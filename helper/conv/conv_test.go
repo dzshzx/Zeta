@@ -11,17 +11,37 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// fakeLink 是假的托管连接：记下写进去的行，测试经 events 扮 Claude Code 往回送。
+// fakeLink 是假的托管连接：记下写进去的行，测试经 emit 扮 Claude Code 往回送 host.Event。
 type fakeLink struct {
 	mu      sync.Mutex
 	sent    [][]byte
 	stopped bool
 	left    bool
 	key     string
-	events  Events
+	events  chan host.Event
+	done    chan struct{}
+	once    sync.Once
+}
+
+func newFakeLink(key string) *fakeLink {
+	return &fakeLink{
+		key:    key,
+		events: make(chan host.Event),
+		done:   make(chan struct{}),
+	}
+}
+
+func (l *fakeLink) Events() <-chan host.Event { return l.events }
+
+func (l *fakeLink) emit(ev host.Event) {
+	select {
+	case l.events <- ev:
+	case <-l.done:
+	}
 }
 
 func (l *fakeLink) Send(line []byte) {
@@ -30,8 +50,23 @@ func (l *fakeLink) Send(line []byte) {
 	l.sent = append(l.sent, line)
 }
 
-func (l *fakeLink) Stop()       { l.mu.Lock(); l.stopped = true; l.mu.Unlock() }
-func (l *fakeLink) Leave()      { l.mu.Lock(); l.left = true; l.mu.Unlock() }
+func (l *fakeLink) Stop() <-chan struct{} {
+	l.mu.Lock()
+	l.stopped = true
+	l.mu.Unlock()
+	l.once.Do(func() { close(l.done) })
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}
+
+func (l *fakeLink) Leave() {
+	l.mu.Lock()
+	l.left = true
+	l.mu.Unlock()
+	l.once.Do(func() { close(l.done) })
+}
+
 func (l *fakeLink) Key() string { return l.key }
 
 // lines 是写进去的、type 为 kind 的各行（control_request 按 subtype 认：kind 写成 control_request/<subtype>）。
@@ -68,7 +103,7 @@ type harness struct {
 	mu          sync.Mutex
 	clients     map[int]*fakeClient
 	links       []*fakeLink
-	starts      []StartOptions
+	starts      []host.StartOptions
 	history     HistoryResult
 	historyReqs []HistoryRequest
 	historyHold chan struct{} // 不为空时读历史要等它关上才返回
@@ -79,34 +114,40 @@ type harness struct {
 func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, clients: map[int]*fakeClient{}, desks: make(chan string, 16)}
 	deps := Deps{
-		Desk: func(session, cwd string) { h.desks <- session + " " + cwd },
-		Attach: func(key string, from int, ev Events) (Link, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			l := &fakeLink{key: key, events: ev}
-			h.links = append(h.links, l)
-			h.attaches = append(h.attaches, key+"@"+strconv.Itoa(from))
-			return l, nil
+		Host: HostRuntime{
+			Attach: func(key string, from int) (Link, error) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				l := newFakeLink(key)
+				h.links = append(h.links, l)
+				h.attaches = append(h.attaches, key+"@"+strconv.Itoa(from))
+				return l, nil
+			},
+			Start: func(o host.StartOptions) (Link, error) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				l := newFakeLink(o.Key)
+				h.links = append(h.links, l)
+				h.starts = append(h.starts, o)
+				return l, nil
+			},
 		},
-		Start: func(o StartOptions, ev Events) (Link, error) {
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			l := &fakeLink{key: o.Key, events: ev}
-			h.links = append(h.links, l)
-			h.starts = append(h.starts, o)
-			return l, nil
+		Store: SessionStore{
+			History: func(req HistoryRequest) (HistoryResult, error) {
+				h.mu.Lock()
+				hold := h.historyHold
+				h.mu.Unlock()
+				if hold != nil {
+					<-hold
+				}
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				h.historyReqs = append(h.historyReqs, req)
+				return h.history, nil
+			},
 		},
-		History: func(req HistoryRequest) (HistoryResult, error) {
-			h.mu.Lock()
-			hold := h.historyHold
-			h.mu.Unlock()
-			if hold != nil {
-				<-hold
-			}
-			h.mu.Lock()
-			defer h.mu.Unlock()
-			h.historyReqs = append(h.historyReqs, req)
-			return h.history, nil
+		Coord: SessionCoord{
+			Desk: func(session, cwd string) { h.desks <- session + " " + cwd },
 		},
 	}
 	h.m = NewManager(deps, func(client int, msg any) {
@@ -202,7 +243,7 @@ func (h *harness) link(i int) *fakeLink {
 func (h *harness) feed(c *Conversation, l *fakeLink, lines ...string) {
 	h.t.Helper()
 	for _, line := range lines {
-		l.events.Line([]byte(line))
+		l.emit(host.Line{Data: []byte(line)})
 	}
 	h.settle(c)
 }
@@ -417,7 +458,7 @@ func TestProcessExitWhileBusy(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine("s1"))
-	l.events.Exit(Exit{Code: 137})
+	l.emit(host.Exit{Code: 137})
 	h.settle(c)
 	turns := h.client(1).turns
 	if last := turns[len(turns)-1]; last["outcome"] != "interrupted" || h.state(1, "process") != false {

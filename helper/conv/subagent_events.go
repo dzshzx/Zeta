@@ -27,22 +27,22 @@ type agentResult struct {
 	} `json:"tool_use_result"`
 }
 
-// observeSubagents 跟着输出流里和子代理有关的事件：记下 Agent 调用和子代理 id 的对应、子代理的结局，
+// observe 跟着输出流里和子代理有关的事件：记下 Agent 调用和子代理 id 的对应、子代理的结局，
 // 子代理内部的消息交给有人看着的那个子代理。e 是 line 解出来的。
-func (c *Conversation) observeSubagents(e event, line []byte) {
+func (s *subagentObserver) observe(e event, line []byte) {
 	switch {
 	case e.Type == "system" && (e.Subtype == "task_started" || e.Subtype == "task_notification"):
-		var s subagentSystem
-		if json.Unmarshal(line, &s) == nil && s.TaskID != "" {
-			c.observeTask(e.Subtype, s)
+		var sys subagentSystem
+		if json.Unmarshal(line, &sys) == nil && sys.TaskID != "" {
+			s.observeTask(e.Subtype, sys)
 		}
 	case (e.Type == "assistant" || e.Type == "user") && e.Message != nil && e.ParentToolUseID != "":
 		// 直接输入的命令的子代理挂在 forked-command-<命令名> 下，查看页认的是补出来的调用
-		l := c.subagents.logs[cmp.Or(c.subagents.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
+		l := s.logs[cmp.Or(s.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
 		if l != nil && len(l.watchers) > 0 &&
-			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: c.deps.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
-			c.publishSubagent(l)
-			c.followSubagent(l)
+			l.t.observeLive(SubagentEvent{Type: e.Type, Timestamp: s.now(), Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
+			s.publish(l)
+			s.follow(l)
 		}
 	case e.Type == "user" && e.Message != nil && bytes.Contains(line, []byte(`"agentId"`)):
 		var r agentResult
@@ -51,75 +51,83 @@ func (c *Conversation) observeSubagents(e event, line []byte) {
 		}
 		for _, b := range e.Message.Content.Blocks {
 			if b.ToolUseID != "" {
-				c.subagents.ids.put(b.ToolUseID, r.ToolUseResult.AgentID)
+				s.ids.put(b.ToolUseID, r.ToolUseResult.AgentID)
 				return
 			}
 		}
 	}
+}
+
+func (s *subagentObserver) now() int64 {
+	if s.host.now != nil {
+		return s.host.now()
+	}
+	return 0
 }
 
 // observeTask：子代理开始时记下 Agent 调用对应的子代理 id；报了结局时记下，有人看着的那个跟着更新。
-func (c *Conversation) observeTask(subtype string, s subagentSystem) {
+func (s *subagentObserver) observeTask(subtype string, sys subagentSystem) {
 	if subtype == "task_started" {
-		if s.TaskType != "local_agent" {
+		if sys.TaskType != "local_agent" {
 			return
 		}
-		toolUse := s.ToolUseID
+		toolUse := sys.ToolUseID
 		if toolUse == "" {
 			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandEvents）
-			name, ok := transcript.ForkedCommandName(s.Description)
+			name, ok := transcript.ForkedCommandName(sys.Description)
 			if !ok {
 				return
 			}
-			toolUse = transcript.ForkedCommandID(s.TaskID)
-			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(s.TaskID, name), false, c.deps.now())
+			toolUse = transcript.ForkedCommandID(sys.TaskID)
+			if s.host.onForkedCommand != nil {
+				s.host.onForkedCommand(sys.TaskID, name, s.now())
+			}
 			// 键只有命令名：这种命令在前台跑、占着这一轮，同名的下一次要等它结束，不会同时有两个
-			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
+			s.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
-		c.subagents.ids.put(toolUse, s.TaskID)
+		s.ids.put(toolUse, sys.TaskID)
 		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：
 		// 清掉上次结局并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
-		c.subagents.ended.drop(s.TaskID)
-		c.subagents.active.put(s.TaskID, "1")
-		c.refreshSubagent(s.TaskID)
+		s.ended.drop(sys.TaskID)
+		s.active.put(sys.TaskID, "1")
+		s.refreshByAgentID(sys.TaskID)
 		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
-		if c.r.MarkSubagent(toolUse, s.TaskID) {
-			c.changed()
+		if s.host.onMarkSubagent != nil {
+			s.host.onMarkSubagent(toolUse, sys.TaskID)
 		}
 		return
 	}
-	if s.Status != "completed" && s.Status != "failed" && s.Status != "stopped" {
+	if sys.Status != "completed" && sys.Status != "failed" && sys.Status != "stopped" {
 		return
 	}
-	c.subagents.active.drop(s.TaskID)
-	c.subagents.ended.put(s.TaskID, s.Status)
-	if s.Status != "stopped" && transcript.IsForkedCommand(c.subagents.ids.keyOf(s.TaskID)) {
+	s.active.drop(sys.TaskID)
+	s.ended.put(sys.TaskID, sys.Status)
+	if sys.Status != "stopped" && transcript.IsForkedCommand(s.ids.keyOf(sys.TaskID)) {
 		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
 		// 用户停下的不补，这一轮结束时和别的调用一样标成已中断
-		m, opts := transcript.ForkedCommandResult(s.TaskID, s.Status == "failed")
-		opts.At = c.deps.now()
-		c.r.ApplyUser(m, false, opts)
-		c.changed()
+		if s.host.onForkedFinished != nil {
+			s.host.onForkedFinished(sys.TaskID, sys.Status == "failed", s.now())
+		}
 	}
-	c.refreshSubagent(s.TaskID)
+	s.refreshByAgentID(sys.TaskID)
 }
 
-// refreshSubagent：子代理 id 的结局变了，有人看着的那个重新算在不在跑、接着读记录。
-func (c *Conversation) refreshSubagent(id string) {
-	for _, l := range c.subagents.logs {
-		if len(l.watchers) > 0 && c.subagents.agentID(l) == id {
-			c.publishSubagent(l)
-			c.followSubagent(l)
+// refreshByAgentID：子代理 id 的结局变了，有人看着的那个重新算在不在跑、接着读记录。
+func (s *subagentObserver) refreshByAgentID(id string) {
+	for _, l := range s.logs {
+		if len(l.watchers) > 0 && s.agentID(l) == id {
+			s.publish(l)
+			s.follow(l)
 		}
 	}
 }
 
-// subagentsProcessEnded：进程没了，有人看着的子代理都不再算在跑。
-func (c *Conversation) subagentsProcessEnded() {
-	c.subagents.active = recent{}
-	for _, l := range c.subagents.logs {
+// processEnded：进程没了，有人看着的子代理都不再算在跑。
+func (s *subagentObserver) processEnded() {
+	s.active = recent{}
+	for _, l := range s.logs {
 		if len(l.watchers) > 0 {
-			c.publishSubagent(l)
+			s.publish(l)
 		}
 	}
 }
@@ -147,15 +155,15 @@ func (a *agentCall) normalize() {
 	}
 }
 
-// fillSubagentStatus 填上 status 的 meta：记录旁的 meta 读到了就用它，其中空着的说明、类型、模型、思考强度用发起它的
+// fillStatus 填上 status 的 meta：记录旁的 meta 读到了就用它，其中空着的说明、类型、模型、思考强度用发起它的
 // Agent 调用的参数（或 swarm 名册）补上；还没读到时先整份用调用参数或名册填，查看页一打开就有概要。
 // 记录里有了回答时，模型和思考强度换成回答实际用的。
-func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus) {
+func (s *subagentObserver) fillStatus(l *subagentLog, status *subagentStatus) {
 	if l.swarmMember {
-		c.fillSwarmSubagentStatus(l, status)
+		fillSwarmSubagentStatus(l, status)
 		return
 	}
-	call := c.agentCallOf(l)
+	call := s.agentCallOf(l)
 	if l.t.meta != nil {
 		meta := *l.t.meta
 		if call != nil {
@@ -180,9 +188,9 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 	}
 }
 
-// fillSwarmSubagentStatus 同 fillSubagentStatus，给 swarm 成员页：说明、类型以名册为准，指令用消息板上交给它的那一帖
+// fillSwarmSubagentStatus 同 fillStatus，给 swarm 成员页：说明、类型以名册为准，指令用消息板上交给它的那一帖
 // （没有交办帖的成员，比如协调者，仍用记录里的第一条输入）。
-func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
+func fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
 	status.Prompt = cmp.Or(l.swarm.prompt, status.Prompt)
 	sm := l.swarm.meta
 	if l.t.meta == nil && sm == nil {
@@ -211,15 +219,17 @@ func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentS
 
 // agentCallOf 是列表里发起子代理 l 的那次调用的参数（参数收齐以后就不变，找到一次就记下）；
 // 主对话找不到时继续在已打开的子代理记录里查（覆盖 /boost 这类多层嵌套子代理）；都不在时为 nil。
-func (c *Conversation) agentCallOf(l *subagentLog) *agentCall {
+func (s *subagentObserver) agentCallOf(l *subagentLog) *agentCall {
 	if l.call != nil {
 		return l.call
 	}
-	if call := findAgentCallInItems(c.r.Items, l.toolUseID); call != nil {
-		l.call = call
-		return call
+	if s.host.mainItems != nil {
+		if call := findAgentCallInItems(s.host.mainItems(), l.toolUseID); call != nil {
+			l.call = call
+			return call
+		}
 	}
-	for _, other := range c.subagents.logs {
+	for _, other := range s.logs {
 		if other == l {
 			continue
 		}

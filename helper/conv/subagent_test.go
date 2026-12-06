@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// fakeSubagent 扮 Deps.Subagent：记下每次的请求，按 reply 给结果。
+// fakeSubagent 扮 Deps.Store.Subagent：记下每次的请求，按 reply 给结果。
 type fakeSubagent struct {
 	mu    sync.Mutex
 	calls []SubagentRequest
@@ -113,7 +113,7 @@ func fastPace(c *Conversation) {
 // subagentHarness 是开着一个对话（会话 s1、进程在回答）、子代理记录由 fake 给的 harness。
 func subagentHarness(t *testing.T, fake *fakeSubagent) (*harness, *Conversation, *fakeLink) {
 	h := newHarness(t)
-	h.m.deps.Subagent = fake.run
+	h.m.deps.Store.Subagent = fake.run
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "session": "s1"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "派个子代理"})
 	c, l := h.conv(1, "a"), h.link(0)
@@ -573,7 +573,7 @@ func TestRawDelta(t *testing.T) {
 }
 
 func TestSubagentTrackerKeepsRecentLogs(t *testing.T) {
-	var s subagentTracker
+	var s subagentObserver
 	for i := range subagentMaxLogs + 1 {
 		s.log("u" + strconv.Itoa(i))
 	}
@@ -614,11 +614,11 @@ func TestSubagentState(t *testing.T) {
 // 查看页的模型和思考强度：记录里有回答时用回答实际用的；还没有时用 meta 里、再是 Agent 调用参数里指定的；
 // 连 meta 都没读到时整份用调用的参数。
 func TestSubagentShowsTheModelAndEffortItActuallyUsed(t *testing.T) {
-	c := &Conversation{r: transcript.New("t")}
+	obs := subagentObserver{}
 	l := &subagentLog{toolUseID: "toolu_1", call: &agentCall{Model: "opus", Effort: "high"}}
 	meta := func() *SubagentMeta {
 		var s subagentStatus
-		c.fillSubagentStatus(l, &s)
+		obs.fillStatus(l, &s)
 		return s.Meta
 	}
 	if m := meta(); m == nil || m.Model != "opus" || m.Effort != "high" {
@@ -793,7 +793,7 @@ func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t)
-			h.m.deps.Subagent = (&fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
+			h.m.deps.Store.Subagent = (&fakeSubagent{reply: func(int, SubagentRequest) (SubagentResult, error) {
 				res := foundSubagent(50, 2, false, subagentSettleMs, promptEvent, reportEvent)
 				res.Meta = SubagentMeta{AgentID: "a1", AgentType: "general-purpose"}
 				return res, nil
