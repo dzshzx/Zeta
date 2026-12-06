@@ -201,7 +201,10 @@ fun PageBottomSheet(
         remember(headerBottomContent) {
             headerBottomContent?.let<@Composable () -> Unit, @Composable () -> Unit> { header ->
                 {
-                    CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
+                    CompositionLocalProvider(
+                        LocalInGlassTopBar provides false,
+                        LocalEdgeBarBackdrop provides null,
+                    ) {
                         OnGlassPanel(header)
                     }
                 }
@@ -384,7 +387,10 @@ private fun SheetBody(
     bottomBar: (@Composable () -> Unit)?,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    CompositionLocalProvider(LocalEdgeBarBackdrop provides null) {
+    CompositionLocalProvider(
+        LocalInGlassTopBar provides false,
+        LocalEdgeBarBackdrop provides null,
+    ) {
         OnGlassPanel {
             val layoutDirection = LocalLayoutDirection.current
             val startPad = padding.calculateStartPadding(layoutDirection)
