@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
+import com.dzshzx.zeta.core.conv.ItemAppend
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
 import com.dzshzx.zeta.core.conv.SwarmPage
@@ -52,6 +53,19 @@ internal data class HubChatPatch(
     val background: List<HubChatState> = emptyList(),
 )
 
+/** 非全量 `state.delta` 中未变化而省略的对话大字段；缺席时客户端沿用上一份 [ConvState] 的值，显式带 `[]`/`null` 时清空。 */
+internal enum class ChatOmittedField {
+    Commands,
+    Composer,
+    RawUsage,
+    Tasks,
+    Todos,
+    Artifacts,
+    Swarm,
+    Prompts,
+    RawQueued,
+}
+
 /** 解码自 `hub/mobile.Chat` 的单次对话状态投射。 */
 internal data class HubChatState(
     val convId: String,
@@ -64,7 +78,51 @@ internal data class HubChatState(
     val failed: String?,
     val state: ConvState,
     val itemChanges: List<ItemsChange>,
+    val omittedFields: Set<ChatOmittedField> = emptySet(),
 ) {
+    /** 把本次增量里因未变化而省略的大字段从上一份 [previous] 保留下来；全量快照或未省略时直接返回 [state]。 */
+    fun mergeState(previous: ConvState): ConvState {
+        if (omittedFields.isEmpty()) return state
+        val withBlocks = mergeBlockFields(state, previous)
+        return if (ChatOmittedField.Composer in omittedFields) {
+            mergeComposerFields(withBlocks, previous)
+        } else {
+            withBlocks
+        }
+    }
+
+    private fun <T> keepOrUse(field: ChatOmittedField, prev: T, cur: T): T =
+        if (field in omittedFields) prev else cur
+
+    private fun mergeBlockFields(cur: ConvState, prev: ConvState): ConvState =
+        cur.copy(
+            commands = keepOrUse(ChatOmittedField.Commands, prev.commands, cur.commands),
+            usage = keepOrUse(ChatOmittedField.RawUsage, prev.usage, cur.usage),
+            tasks = keepOrUse(ChatOmittedField.Tasks, prev.tasks, cur.tasks),
+            todos = keepOrUse(ChatOmittedField.Todos, prev.todos, cur.todos),
+            artifacts = keepOrUse(ChatOmittedField.Artifacts, prev.artifacts, cur.artifacts),
+            swarm = keepOrUse(ChatOmittedField.Swarm, prev.swarm, cur.swarm),
+            prompts = keepOrUse(ChatOmittedField.Prompts, prev.prompts, cur.prompts),
+            queued = keepOrUse(ChatOmittedField.RawQueued, prev.queued, cur.queued),
+        )
+
+    private fun mergeComposerFields(cur: ConvState, prev: ConvState): ConvState =
+        cur.copy(
+            model = cur.model ?: prev.model,
+            effort = prev.effort,
+            effortLevels = prev.effortLevels,
+            mode = cur.mode.copy(shown = prev.mode.shown),
+            modeLabel = prev.modeLabel,
+            modes = prev.modes,
+            allowAll = prev.allowAll,
+            composerModel = prev.composerModel,
+            usageModelLabel = prev.usageModelLabel,
+            agent = prev.agent,
+            extraDirs = prev.extraDirs,
+            sandbox = prev.sandbox,
+            steering = prev.steering,
+        )
+
     /**
      * 将 [itemChanges] 依次套到上一次的 [previousItems] 上。[stale] 是之前已经对不上、在等整份：整份之前的增量不套。
      * 增量越界（和中枢那份对不上，不该发生）时不再往下套，结果的 [MergedItems.fits] 为假，由调用方请中枢整份重发。
@@ -85,8 +143,8 @@ internal data class HubChatState(
     }
 
     /** 构造用于 [com.dzshzx.zeta.core.Conversation.mirror] 的 [ConvView]，条目是 [items]。 */
-    fun toConvView(items: List<ChatItem>): ConvView =
-        ConvView(state = state, items = items, connected = connected, problem = problem)
+    fun toConvView(items: List<ChatItem>, mergedState: ConvState = state): ConvView =
+        ConvView(state = mergedState, items = items, connected = connected, problem = problem)
 }
 
 /** [HubChatState.mergeItems] 的结果：套到现在的条目 [items]；[fits] 为假是增量和中枢那份对不上了，在等整份。 */
@@ -112,8 +170,8 @@ internal object HubChatDecoder {
         return HubChatPatch(
             full = true,
             hasChat = true,
-            chat = chatObj?.let(::decodeChat),
-            background = decodeBackground(snapshot),
+            chat = chatObj?.let { decodeChat(it, isDelta = false) },
+            background = decodeBackground(snapshot, isDelta = false),
         )
     }
 
@@ -123,15 +181,17 @@ internal object HubChatDecoder {
         return HubChatPatch(
             full = false,
             hasChat = "chat" in raw,
-            chat = raw.optObject("chat")?.let(::decodeChat),
-            background = decodeBackground(raw),
+            chat = raw.optObject("chat")?.let { decodeChat(it, isDelta = true) },
+            background = decodeBackground(raw, isDelta = true),
         )
     }
 
-    private fun decodeBackground(obj: JsonObject): List<HubChatState> =
-        obj.optArray("background").orEmpty().filterIsInstance<JsonObject>().map(::decodeChat)
+    private fun decodeBackground(obj: JsonObject, isDelta: Boolean): List<HubChatState> =
+        obj.optArray("background").orEmpty().filterIsInstance<JsonObject>().map {
+            decodeChat(it, isDelta = isDelta)
+        }
 
-    fun decodeChat(obj: JsonObject): HubChatState {
+    fun decodeChat(obj: JsonObject, isDelta: Boolean = false): HubChatState {
         val coreKey = obj.str("key").orEmpty()
         val composer = obj["composer"] as? JsonObject
         val convState = decodeConvState(obj, composer, coreKey)
@@ -149,7 +209,32 @@ internal object HubChatDecoder {
             failed = obj.str("failed")?.takeIf { it.isNotEmpty() },
             state = convState,
             itemChanges = decodeItemChanges(obj, coreKey),
+            omittedFields = if (isDelta) detectOmittedFields(obj, composer) else emptySet(),
         )
+    }
+
+    private val omittableFields =
+        listOf(
+            "commands" to ChatOmittedField.Commands,
+            "composer" to ChatOmittedField.Composer,
+            "raw_usage" to ChatOmittedField.RawUsage,
+            "tasks" to ChatOmittedField.Tasks,
+            "todos" to ChatOmittedField.Todos,
+            "artifacts" to ChatOmittedField.Artifacts,
+            "swarm" to ChatOmittedField.Swarm,
+            "prompts" to ChatOmittedField.Prompts,
+        )
+
+    private fun detectOmittedFields(
+        obj: JsonObject,
+        composer: JsonObject?,
+    ): Set<ChatOmittedField> = buildSet {
+        for ((key, field) in omittableFields) {
+            if (key !in obj) add(field)
+        }
+        if ("raw_queued" !in obj && composer?.containsKey("queued") != true) {
+            add(ChatOmittedField.RawQueued)
+        }
     }
 
     fun decodePrompts(array: JsonArray?): List<UserPrompt> =
@@ -281,13 +366,26 @@ internal object HubChatDecoder {
      */
     private fun decodeItemChanges(chat: JsonObject, coreKey: String): List<ItemsChange> =
         chat.objectList("items").map { change ->
+            val appendObj = change.optObject("append")
+            val append = appendObj?.let(::decodeItemAppend)
             ItemsChange(
                 full = change.flag("full"),
                 at = change.int("at") ?: 0,
                 remove = change.int("remove") ?: 0,
-                items = change.objectList("items").map { chatItemOf(it, coreKey) },
+                items =
+                    if (append != null) emptyList()
+                    else change.objectList("items").map { chatItemOf(it, coreKey) },
+                append = append,
             )
         }
+
+    private fun decodeItemAppend(obj: JsonObject): ItemAppend {
+        val id =
+            obj.str("id")?.takeIf { it.isNotEmpty() }
+                ?: throw HubFormatException("items[].append.id", "a non-empty string")
+        val text = obj.str("text") ?: throw HubFormatException("items[].append.text", "a string")
+        return ItemAppend(id = id, stepId = obj.str("step_id").orEmpty(), text = text)
+    }
 
     private fun decodeTodos(array: JsonArray?): TodoList? =
         array

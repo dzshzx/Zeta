@@ -22,7 +22,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
 	}
 	c.prompts = append(c.prompts, p)
-	c.changed()
+	c.changedUrgent()
 }
 
 // subagentLabel 是后台子代理 agentID 在确认框上的叫法：发起它的 Agent 调用写的说明（code 为空），找不到时是「后台子代理」
@@ -65,7 +65,7 @@ func (c *Conversation) dropPrompt(requestID string) bool {
 	if len(c.prompts) == n {
 		return false
 	}
-	c.changed()
+	c.changedUrgent()
 	return true
 }
 
@@ -86,7 +86,7 @@ func (c *Conversation) dropAnsweredPrompts(m *transcript.Message) {
 		return p.Kind == prompt.KindPermission && done[p.ToolUseID]
 	})
 	if len(c.prompts) != n {
-		c.changed()
+		c.changedUrgent()
 	}
 }
 

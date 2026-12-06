@@ -5,6 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.SessionImage
+import com.dzshzx.zeta.core.SlashCommand
+import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactKind
@@ -393,5 +397,121 @@ class HubChatDecoderTest {
                 emptyList(),
             )
         assertEquals("", plain.swarmStatusText)
+    }
+
+    /** 非全量 state.delta 省略未变化的大字段时，客户端保留上一份状态；显式发 [] 或 null 时清空。 */
+    @Test
+    fun omittedDeltaFieldsPreservePreviousAndExplicitEmptyClears() {
+        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val snapObj =
+            ZetaHubProtocol.parseObject(
+                """{"seq":1,"chat":{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,""" +
+                    """"chosen_model":"opus",""" +
+                    """"commands":[{"name":"review","description":"审查改动","argumentHint":"[文件]"}],""" +
+                    """"composer":{"mode":"plan","mode_label":"计划","modes":[{"value":"plan","name":"计划"}],""" +
+                    """"effort":"high","effort_levels":["low","high"],"agent":"reviewer","extra_dirs":["/lib"],"sandbox":true,""" +
+                    """"steering":true,"allow_all":{"on":true,"locked":false},""" +
+                    """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus","in_use":"Opus"},""" +
+                    """"usage":{"model":"Opus"}},""" +
+                    """"raw_usage":{"context_tokens":50000,"context_window":200000,"model":"opus","level":"normal","total":{"input":10,"output":20,"total":30}},""" +
+                    """"tasks":[{"id":"t1","kind":"bash","description":"build","state":"running"}],""" +
+                    """"todos":[{"key":"k1","content":"修增量","status":"in_progress"}],""" +
+                    """"artifacts":[{"name":"plan.md","kind":"markdown","group":"document","size":10}],""" +
+                    """"swarm":{"title":"Swarm","workingCount":1,"members":[{"name":"a","status":"working"}]},""" +
+                    """"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}],""" +
+                    """"raw_queued":[{"uuid":"q1","text":"排队"}],""" +
+                    """"items":[{"full":true,"items":[{"kind":"answer","id":"a1","text":"头","streaming":true}]}]}}""",
+            )
+        assertTrue(conv.applyHubProjection(HubChatDecoder.decodeSnapshot(snapObj).chat!!))
+
+        // 仅带标量字段与 items.append 的增量：省略全部 9 个大字段，原有字段必须完整保留
+        val slimDelta =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":true,"chosen_model":"opus",""" +
+                            """"items":[{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"a1","text":"尾"}}]}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(conv.applyHubProjection(slimDelta))
+        val kept = conv.view.state
+        assertEquals(listOf(SlashCommand("review", "审查改动", "[文件]")), kept.commands)
+        assertEquals("opus", kept.model)
+        assertEquals("high", kept.effort)
+        assertEquals(listOf("low", "high"), kept.effortLevels)
+        assertEquals("计划", kept.modeLabel)
+        assertEquals(listOf("plan" to "计划"), kept.modes)
+        assertEquals("plan", kept.mode.shown)
+        assertEquals(AllowAll(on = true, locked = false), kept.allowAll)
+        assertEquals("Opus", kept.composerModel.inUse)
+        assertEquals("Opus", kept.usageModelLabel)
+        assertEquals("reviewer", kept.agent)
+        assertEquals(listOf("/lib"), kept.extraDirs)
+        assertTrue(kept.sandbox)
+        assertTrue(kept.steering)
+        assertEquals(50_000L, kept.usage.contextTokens)
+        assertEquals(1, kept.tasks.size)
+        assertEquals(1, kept.todos?.entries?.size)
+        assertEquals(1, kept.artifacts.size)
+        assertEquals("Swarm", kept.swarm?.title)
+        assertEquals(1, kept.prompts.size)
+        assertEquals(1, kept.queued.size)
+        assertEquals("头尾", (conv.items.single() as AnswerItem).text)
+
+        // 显式清空：[] / null 覆盖为空
+        val clearDelta =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","backend":"r1","key":"c1","connected":true,"busy":false,""" +
+                            """"commands":[],"tasks":[],"todos":[],"artifacts":[],"prompts":[],"raw_queued":[],""" +
+                            """"swarm":null,"raw_usage":null,"composer":null,"items":[]}""",
+                    ),
+                )
+                .chat!!
+        assertTrue(conv.applyHubProjection(clearDelta))
+        val cleared = conv.view.state
+        assertTrue(cleared.commands.isEmpty())
+        assertTrue(cleared.tasks.isEmpty())
+        assertNull(cleared.todos)
+        assertTrue(cleared.artifacts.isEmpty())
+        assertNull(cleared.swarm)
+        assertTrue(cleared.prompts.isEmpty())
+        assertTrue(cleared.queued.isEmpty())
+        assertNull(cleared.usage.contextTokens)
+        assertNull(cleared.allowAll)
+        assertEquals("", cleared.modeLabel)
+    }
+
+    /** conv.items 的 append 增量支持回答、中间说明与工作组折叠思考步骤，不匹配时返回 fits=false 触发整份重发。 */
+    @Test
+    fun itemAppendAppliesAndDetectsMismatch() {
+        val conv = Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "")
+        val init =
+            chat(
+                """{"full":true,"items":[""" +
+                    """{"kind":"answer","id":"a1","text":"答","streaming":true},""" +
+                    """{"kind":"thought","id":"t1","text":"想","streaming":true},""" +
+                    """{"kind":"work","id":"w1","steps":[{"kind":"thinking","id":"th1","text":"思","running":true}]}]}""",
+            )
+        assertTrue(conv.applyHubProjection(init))
+
+        val append =
+            chat(
+                """{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"a1","text":"案"}}""",
+                """{"full":false,"at":1,"remove":0,"items":[],"append":{"id":"t1","text":"法"}}""",
+                """{"full":false,"at":2,"remove":0,"items":[],"append":{"id":"w1","step_id":"th1","text":"考"}}""",
+            )
+        assertTrue(conv.applyHubProjection(append))
+        assertEquals("答案", (conv.items[0] as AnswerItem).text)
+        assertEquals("想法", (conv.items[1] as ThoughtItem).text)
+        assertEquals("思考", ((conv.items[2] as WorkItem).steps.single() as ThinkingStep).text)
+
+        // ID 不匹配 -> fits = false
+        val bad =
+            chat(
+                """{"full":false,"at":0,"remove":0,"items":[],"append":{"id":"wrong","text":"x"}}""",
+            )
+        assertFalse(conv.applyHubProjection(bad))
+        assertEquals("答案", (conv.items[0] as AnswerItem).text)
     }
 }

@@ -206,6 +206,18 @@ func (ch *Chat) Splice(at, remove int, add []items.Item) error {
 	return nil
 }
 
+// Append 把单条流式文本/思考追加增量套到下标 at 的条目上。越界或不匹配时返回错误，调用方整份重取。
+func (ch *Chat) Append(at int, ap items.Append) error {
+	next, err := items.ApplyAppend(ch.items, at, ap)
+	if err != nil {
+		return err
+	}
+	ch.forget(ch.items[at])
+	ch.find.dirty = true
+	ch.items = next
+	return nil
+}
+
 // forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，回答拆出的图，用户消息的着色），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.parts, it.ID)

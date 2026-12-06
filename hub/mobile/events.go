@@ -38,6 +38,10 @@ func (c *Core) emitEvent(ev hub.ConvEvent) {
 	if ev.Prompts != nil {
 		ev.Prompts = promptsSaid(ev.Prompts, i18n.Locale())
 	}
+	switch ev.Type {
+	case hub.EventTurnEnding, hub.EventTurnFinished, hub.EventPendingChanged, hub.EventConvClosed, hub.EventConvRekey:
+		c.awayUrgent.Store(true)
+	}
 	seq := c.seq.Add(1)
 	sshlink.RunSafe("mobile.event", func() { fn(Event{Seq: seq, ConvEvent: ev}) })
 }

@@ -143,6 +143,11 @@ type Chat struct {
 	RawQueued        []coreapi.Message `json:"raw_queued,omitempty"`
 	// Recalled 是撤回放回输入框、还没取走的那条：Android 经 chat.take_recalled 取进自己的输入框，iOS 经 composer.take_recalled 取进中枢输入栏。
 	Recalled *coreapi.Message `json:"recalled,omitempty"`
+
+	// delta 为真表示本 Chat 作为非全量 state.delta 发出（MarshalJSON 按 omit 显式写出未省略的大字段，即便为空也输出 [] / null）；
+	// omit 记录因未变化而省略编码的大字段位掩码；全量快照与对外结构体中两者始终为零值。
+	delta bool
+	omit  chatOmit
 }
 
 func (c *Core) device(x sshlink.Host) Device {
@@ -289,7 +294,9 @@ func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, local
 		out.Prompts = promptsSaid(s.Prompts, locale)
 	}
 	for _, change := range u.Items {
-		change.Items = said(change.Items, locale)
+		if len(change.Items) > 0 {
+			change.Items = said(change.Items, locale)
+		}
 		out.Items = append(out.Items, change)
 	}
 }

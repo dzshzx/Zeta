@@ -958,10 +958,11 @@ class Conversation(
     internal fun applyHubProjection(chat: HubChatState): Boolean {
         val wasBusy = busy
         val wasConnected = connectedState
+        val mergedState = chat.mergeState(view.state)
         opening = chat.opening
         released = false
         if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
-        if (chat.state.busy || chat.failed != null || (chat.connected && !chat.opening)) {
+        if (mergedState.busy || chat.failed != null || (chat.connected && !chat.opening)) {
             sending = false
         }
         busySettledEpoch.incrementAndGet()
@@ -971,7 +972,7 @@ class Conversation(
         val merged = chat.mergeItems(view.items, stale = hubItemsStale)
         hubItemsStale = !merged.fits
         val beforeView = view
-        val nextView = chat.toConvView(merged.items)
+        val nextView = chat.toConvView(merged.items, mergedState)
         mirror(nextView)
         if (nextView === beforeView && (wasBusy != busy || wasConnected != connectedState)) {
             hub.onConversationStateChanged(this)

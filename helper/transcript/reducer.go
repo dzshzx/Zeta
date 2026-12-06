@@ -55,6 +55,11 @@ func (r *Reducer) nextID(kind string) string {
 
 func touch(it *Item) { it.rev++ }
 
+func touchAppend(it *Item) {
+	it.rev++
+	it.appendRev++
+}
+
 // AddUser 加一条用户消息。
 func (r *Reducer) AddUser(text string, images []Image, files []string, uuid string) *Item {
 	it := &Item{Kind: KindUser, ID: r.nextID("u"), Text: text, Images: images, Files: files, UUID: uuid}
@@ -173,7 +178,7 @@ func (r *Reducer) deltaBlock(e StreamEvent) {
 	default:
 		return
 	}
-	touch(lb.item)
+	touchAppend(lb.item)
 }
 
 func (r *Reducer) stopBlock(e StreamEvent, now int64) {

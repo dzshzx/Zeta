@@ -5,6 +5,7 @@ package items
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -280,6 +281,14 @@ func Decode(data []byte) ([]Item, error) {
 	return list, nil
 }
 
+// Append 是单条流式文本/思考的追加增量（conv.items 的 append 字段）：
+// 把下标 at 处 ID 一致的条目的 Text 追加 Text；StepID 非空时追加到该工作组对应思考步骤的 Text。
+type Append struct {
+	ID     string `json:"id"`
+	StepID string `json:"step_id,omitempty"`
+	Text   string `json:"text"`
+}
+
 // Splice 把 list 从下标 at 起的 remove 项换成 add，返回新的列表；不改 list 本身。
 // at、remove 超出列表时返回错误（推送和本地的列表对不上了，调用方该整份重取）。
 func Splice(list []Item, at, remove int, add []Item) ([]Item, error) {
@@ -290,4 +299,42 @@ func Splice(list []Item, at, remove int, add []Item) ([]Item, error) {
 	out = append(out, list[:at]...)
 	out = append(out, add...)
 	return append(out, list[at+remove:]...), nil
+}
+
+// ApplyAppend 把单条流式文本/思考追加增量 ap 套到 list[at] 上，返回新的列表；不改 list 本身。
+// 下标越界、条目 ID 或步骤不匹配时返回错误（调用方整份重取）。
+func ApplyAppend(list []Item, at int, ap Append) ([]Item, error) {
+	if at < 0 || at >= len(list) {
+		return nil, fmt.Errorf("item append out of range: at=%d len=%d", at, len(list))
+	}
+	target := list[at]
+	if target.ID != ap.ID {
+		return nil, fmt.Errorf("item append id mismatch at %d: got %q want %q", at, target.ID, ap.ID)
+	}
+	if ap.StepID == "" {
+		if target.Kind != Answer && target.Kind != Thought {
+			return nil, fmt.Errorf("item append invalid kind: %q", target.Kind)
+		}
+		target.Text += ap.Text
+	} else {
+		if target.Kind != Work {
+			return nil, fmt.Errorf("step append target not work: %q", target.Kind)
+		}
+		idx := -1
+		for i := len(target.Steps) - 1; i >= 0; i-- {
+			if target.Steps[i].ID == ap.StepID {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 || target.Steps[idx].Kind != Thinking {
+			return nil, fmt.Errorf("step append missing thinking step %q", ap.StepID)
+		}
+		steps := slices.Clone(target.Steps)
+		steps[idx].Text += ap.Text
+		target.Steps = steps
+	}
+	out := slices.Clone(list)
+	out[at] = target
+	return out, nil
 }

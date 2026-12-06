@@ -153,6 +153,14 @@ final class AppModel {
             let added = change.items ?? []
             if change.full {
                 items = added
+            } else if let append = change.append {
+                if change.start >= 0, change.start < items.count,
+                   let updated = items[change.start].appending(append) {
+                    items[change.start] = updated
+                } else {
+                    perform("resync")
+                    return
+                }
             } else if change.start >= 0, change.remove >= 0, change.start + change.remove <= items.count {
                 items.replaceSubrange(change.start..<(change.start + change.remove), with: added)
             } else {

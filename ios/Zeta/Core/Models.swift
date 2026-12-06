@@ -121,15 +121,28 @@ struct RecalledMessage: Decodable, Sendable {
     let uuid: String
 }
 
-/// 条目的一次变化：full 时 items 是整份，否则从 start（JSON 的 at）起去掉 remove 项、换成 items。
+/// 单条流式文本/思考的追加增量（conv.items 的 append）：stepID 为空时追加到条目正文，否则追加到工作组对应思考步骤。
+struct ItemAppend: Decodable, Sendable {
+    let id: String
+    let stepID: String?
+    let text: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, text
+        case stepID = "step_id"
+    }
+}
+
+/// 条目的一次变化：full 时 items 是整份，append 非空时为单条文本追加，否则从 start（JSON 的 at）起去掉 remove 项、换成 items。
 struct ItemsChange: Decodable, Sendable {
     let full: Bool
     let start: Int
     let remove: Int
     let items: [Item]?
+    let append: ItemAppend?
 
     enum CodingKeys: String, CodingKey {
-        case full, remove, items
+        case full, remove, items, append
         case start = "at"
     }
 }
