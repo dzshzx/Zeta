@@ -9,7 +9,7 @@ import (
 
 // 子代理查看页的内容：一个子代理在做什么，归约成和聊天里一样的条目。
 //
-// 两个来源：Claude Code 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（核心按偏移增量读出，Deps.Subagent），
+// 两个来源：Claude Code 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（核心按偏移增量读出，Deps.Store.Subagent），
 // 这是全的；输出流里 parent_tool_use_id 是它的事件，比读文件及时，但不全（前台子代理的文字不进输出流），
 // 只在文件还没读到时补上，文件里有了就丢掉。
 
@@ -21,7 +21,7 @@ const (
 	subagentSettleMs = 2000
 )
 
-// SubagentRequest 是增量读一段子代理记录的请求（Deps.Subagent）。
+// SubagentRequest 是增量读一段子代理记录的请求（Deps.Store.Subagent）。
 type SubagentRequest struct {
 	Offset   int64    // 从记录的这个字节起读
 	Line     int64    // 对应第几行（图片的位置要用行号）
@@ -53,7 +53,7 @@ type SubagentEvent struct {
 	ToolUseResult *transcript.ToolUseResult `json:"tool_use_result"`
 }
 
-// SubagentResult 是 Deps.Subagent 一次增量读的结果。
+// SubagentResult 是 Deps.Store.Subagent 一次增量读的结果。
 type SubagentResult struct {
 	Missing bool
 	File    string
@@ -94,7 +94,7 @@ type subagentTranscript struct {
 // settled：记录收齐了，没找到，或者已经有一会儿没写了。
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
-// applyRead 收下 Deps.Subagent 一次读出的结果。
+// applyRead 收下 Deps.Store.Subagent 一次读出的结果。
 func (t *subagentTranscript) applyRead(res SubagentResult) {
 	t.loaded = true
 	if res.Missing {

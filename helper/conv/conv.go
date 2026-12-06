@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -62,16 +62,14 @@ type Conversation struct {
 	watchingOccupant   bool                    // 在盯着占着会话的进程
 	blockedRecord      recordStamp             // 锁上时会话记录的样子，解开时对照它看锁着期间别处写没写过（occupant.go）
 	loadingHistory     bool
-	earlier            int                  // 会话记录里还没载入的更早事件数
-	earlierAnchor      string               // 已载入那段之前的一行（uuid），要更早一页时交回去
-	earlierFile        string               // 还没载入的那段在哪份会话记录里（分支是原会话的）
-	earlierLoading     bool                 // 正在载入更早的一页（conv.earlier）
-	deferredEarlier    func()               // 剪的期间读出来的更早一页，剪完再接上
-	todoSeed           []*transcript.Step   // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
-	swarm              *agystore.SwarmState // 从落盘读取的 Antigravity swarm 慢变状态（见 agy_options.go）
-	swarmToolIDs       map[string]bool      // 本对话正在执行的 swarm 工具调用 id（收到结果时立刻刷新落盘）
-	swarmWatch         swarmWatchState      // 看板实时订阅与统一落盘轮询（conv.swarm，见 swarm.go）
-	liveUsage          liveUsageState       // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
+	earlier            int                // 会话记录里还没载入的更早事件数
+	earlierAnchor      string             // 已载入那段之前的一行（uuid），要更早一页时交回去
+	earlierFile        string             // 还没载入的那段在哪份会话记录里（分支是原会话的）
+	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
+	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
+	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
+	swarm              swarmObserver      // 协同工作板慢变状态、看板订阅与统一落盘轮询（见 swarm.go）
+	liveUsage          liveUsageState     // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
 	steeringUUID       string
 	recalled           *outgoing
@@ -110,7 +108,7 @@ type Conversation struct {
 	sendNow       bool // 这个进程的 Claude Code 认 interrupt 的 send_now
 	autoName      autoTitle
 	userRenamed   bool                        // 用户已手动改名，不再被自动标题覆盖
-	subagents     subagentTracker             // 子代理查看页（subagent.go）
+	subagents     subagentObserver            // 子代理观察器与查看页（subagent.go）
 	taskOutputs   map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
 
 	// forkSource 是分支的原会话号（子代理的记录可能还在原会话下面）；不是分支时为空
@@ -120,7 +118,7 @@ type Conversation struct {
 
 	options map[int]Options // 各客户端给的设置
 	starter int             // 起进程用谁的设置：最近一个发消息（或要起进程）的客户端
-	device  Device          // starter 是哪台设备（Deps.ClientDevice）；原子同步到托管元信息见 device.go
+	device  Device          // starter 是哪台设备（Deps.Coord.ClientDevice）；原子同步到托管元信息见 device.go
 	// syncedMeta 记录上次已同步到托管进程的元信息，仅在有变化时做一次原子更新
 	syncedMeta struct {
 		key      string
@@ -180,13 +178,14 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}), done: make(chan struct{}),
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
-		swarmToolIDs: map[string]bool{}, options: map[int]Options{}, holders: map[int]string{},
+		options: map[int]Options{}, holders: map[int]string{},
 		pendingMCP: map[string]json.RawMessage{},
 		usage:      usage.New(), tasks: tasks.New(),
 	}
+	c.initObservers()
 	c.modes.claudeDefault = c.defaultModeFunc()
 	// 还没起进程时先给这台主机上记着的斜杠命令与模型清单，起了进程换成它报的
-	c.commands = deps.Commands.RecallFor(harness, spec.Cwd)
+	c.commands = deps.Store.Commands.RecallFor(harness, spec.Cwd)
 	if fn := c.tool().CachedModels; fn != nil {
 		c.models = fn()
 	}
@@ -204,14 +203,102 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	return c
 }
 
+func (c *Conversation) initObservers() {
+	c.swarm = newSwarmObserver(swarmHost{
+		do:      c.do,
+		bgAdd:   c.bg.Add,
+		bgDone:  c.bg.Done,
+		poll:    c.deps.Poll,
+		session: func() string { return c.session },
+		reader:  func() func(string) *sessionproto.SwarmSnapshot { return c.tool().Swarm },
+		context: func() (bool, bool, int) { return c.proc != nil, c.busy, len(c.holders) },
+		holderName: func(client int) (string, bool) {
+			name, ok := c.holders[client]
+			return name, ok
+		},
+		send:      c.send,
+		onChanged: c.changed,
+		onLiveUsage: func(stateChanged bool) {
+			if stateChanged {
+				c.refreshLiveUsage()
+			} else {
+				c.syncLiveUsagePoll()
+			}
+		},
+		onSnapshot: func(snap *sessionproto.SwarmSnapshot) {
+			c.subagents.syncSwarm(snap)
+		},
+	})
+	c.subagents = newSubagentObserver(subagentHost{
+		do:     c.do,
+		now:    c.deps.now,
+		send:   c.send,
+		reader: func() func(SubagentRequest) (SubagentResult, error) { return c.deps.Store.Subagent },
+		sessions: func() []string {
+			var out []string
+			for _, s := range []string{c.session, c.forkSource} {
+				if s != "" {
+					out = append(out, s)
+				}
+			}
+			return out
+		},
+		holderName: func(client int) (string, bool) {
+			name, ok := c.holders[client]
+			return name, ok
+		},
+		mainItems:  func() []*transcript.Item { return c.r.Items },
+		subagentID: func(toolUseID string) string { return c.r.SubagentID(toolUseID) },
+		hasTask: func(id string) bool {
+			for _, t := range c.tasks.Tasks() {
+				if t.ID == id {
+					return true
+				}
+			}
+			return false
+		},
+		runState:    func() (bool, bool, int) { return c.proc != nil, c.busy, c.backgroundTasks },
+		lookupSwarm: c.swarm.lookupMember,
+		onForkedCommand: func(taskID, name string, at int64) {
+			c.r.ApplyAssistantAt(transcript.ForkedCommandCall(taskID, name), false, at)
+		},
+		onForkedFinished: func(taskID string, failed bool, at int64) {
+			m, opts := transcript.ForkedCommandResult(taskID, failed)
+			opts.At = at
+			c.r.ApplyUser(m, false, opts)
+			c.changed()
+		},
+		onMarkSubagent: func(toolUse, taskID string) {
+			if c.r.MarkSubagent(toolUse, taskID) {
+				c.changed()
+			}
+		},
+	})
+}
+
 func (c *Conversation) loop() {
 	defer close(c.done)
 	for {
+		var hostEvents <-chan host.Event
+		var proc *process
+		if c.proc != nil {
+			proc = c.proc
+			hostEvents = proc.events
+		}
 		select {
 		case f := <-c.in:
 			f()
+		case ev, ok := <-hostEvents:
+			if !ok {
+				if c.proc == proc {
+					proc.events = nil
+				}
+				continue
+			}
+			c.onHostEvent(proc, ev)
 		case <-c.quit:
-			c.stopSwarmPoll()
+			c.swarm.stopPoll()
+			c.subagents.stopTimers()
 			c.stopLiveUsagePoll()
 			return
 		}
@@ -313,7 +400,7 @@ func (c *Conversation) flush() {
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后它和别人收到一样的增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
 	_, err := c.Call(func() (any, error) {
-		c.refreshSwarmOnly()
+		c.swarm.refreshOnly()
 		c.flush()
 		state := maps.Clone(c.lastState)
 		state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
@@ -322,7 +409,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.holders[client] = name
 		c.options[client] = opts
 		c.idleFrom = time.Time{}
-		c.syncSwarmPoll()
+		c.swarm.syncPoll()
 		c.syncLiveUsagePoll()
 		return nil, nil
 	})

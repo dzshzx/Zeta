@@ -223,7 +223,7 @@ func TestRestoreCodeThenRewrite(t *testing.T) {
 	}
 }
 
-// renamer 记下 Deps.Rename 的调用；fail 不为空时改名失败。
+// renamer 记下 Deps.Store.Rename 的调用；fail 不为空时改名失败。
 type renamer struct {
 	mu    sync.Mutex
 	calls []string
@@ -244,8 +244,8 @@ func (r *renamer) rename(file, title string) (string, error) {
 func TestRenameKeepsUserTitle(t *testing.T) {
 	h := newHarness(t)
 	names := &renamer{}
-	h.m.deps.Rename = names.rename
-	h.m.deps.SessionFile = func(session string) string { return "/p/" + session + ".jsonl" }
+	h.m.deps.Store.Rename = names.rename
+	h.m.deps.Store.SessionFile = func(session string) string { return "/p/" + session + ".jsonl" }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "options": map[string]any{"auto_title": true}})
 	if _, err := h.conv(1, "a").rename("早了"); !errors.Is(err, errRenameNoSession) {
 		t.Fatalf("没有会话号时改名：%v", err)
@@ -294,7 +294,7 @@ func TestKeepUserMode(t *testing.T) {
 	var mu sync.Mutex
 	var kept []string
 	missing := true // 刚起进程时托管目录还没有
-	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
+	h.m.deps.Host.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if missing {
@@ -331,7 +331,7 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	h := newHarness(t)
 	var mu sync.Mutex
 	var kept []string
-	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
+	h.m.deps.Host.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		if patch.UserMode != nil {
 			mu.Lock()
 			kept = append(kept, key+"="+*patch.UserMode)
@@ -390,10 +390,10 @@ func TestKeepDeviceOfTheLastSender(t *testing.T) {
 	var mu sync.Mutex
 	var kept []string
 	missing := true
-	h.m.deps.ClientDevice = func(client int) Device {
+	h.m.deps.Coord.ClientDevice = func(client int) Device {
 		return map[int]Device{1: {Name: "phone"}, 2: {Local: true}}[client]
 	}
-	h.m.deps.UpdateMeta = func(key string, patch host.MetaPatch) error {
+	h.m.deps.Host.UpdateMeta = func(key string, patch host.MetaPatch) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if missing {

@@ -33,10 +33,10 @@ func (c *Conversation) liveUsagePollInterval() (time.Duration, bool) {
 	if c.allHoldersAway() {
 		return 0, false
 	}
-	if !c.busy && c.backgroundTasks == 0 && c.swarmWorkingCount() == 0 {
+	if !c.busy && c.backgroundTasks == 0 && c.swarm.workingCount() == 0 {
 		return 0, false
 	}
-	return firstPositive(c.deps.LiveUsagePoll, defaultLiveUsagePoll), true
+	return firstPositive(c.deps.Poll.LiveUsage, defaultLiveUsagePoll), true
 }
 
 func (c *Conversation) syncLiveUsagePoll() {

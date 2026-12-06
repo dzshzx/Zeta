@@ -69,7 +69,7 @@ func (k *keptAllowAll) get() []string {
 func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	kept := &keptAllowAll{}
 	h := newAgyHarness(t, func(d *Deps) {
-		d.UpdateMeta = func(key string, patch host.MetaPatch) error {
+		d.Host.UpdateMeta = func(key string, patch host.MetaPatch) error {
 			if patch.AllowAll != nil {
 				return kept.keep(key, *patch.AllowAll)
 			}
@@ -92,7 +92,7 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	}
 
 	// 桥闲置被收掉，下一条消息再起：接着原会话，照样开着
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
 	l2 := h.link(1)
@@ -113,7 +113,7 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 		t.Fatalf("记到托管目录的：%v，应为 %v", got, want)
 	}
 	// 关着时起的新进程不带参数
-	l2.events.Exit(Exit{Code: 0})
+	l2.emit(host.Exit{Code: 0})
 	h.settle(c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
 	if slices.Contains(h.starts[2].Args, "--allow-all") {
@@ -246,10 +246,10 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 	t.Run("接回托管进程恢复 allow_all", func(t *testing.T) {
 		var h *harness
 		h = newAgyHarness(t, func(d *Deps) {
-			d.Attach = func(key string, from int, ev Events) (Link, error) {
+			d.Host.Attach = func(key string, from int) (Link, error) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				l := &fakeLink{key: key, events: ev}
+				l := newFakeLink(key)
 				h.links = append(h.links, l)
 				return l, nil
 			}
@@ -281,10 +281,10 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 	t.Run("接回后台运行中的托管进程后用户的下一条切回关", func(t *testing.T) {
 		var h *harness
 		h = newAgyHarness(t, func(d *Deps) {
-			d.Attach = func(key string, from int, ev Events) (Link, error) {
+			d.Host.Attach = func(key string, from int) (Link, error) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
-				l := &fakeLink{key: key, events: ev}
+				l := newFakeLink(key)
 				h.links = append(h.links, l)
 				return l, nil
 			}

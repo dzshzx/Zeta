@@ -10,7 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// HistoryRequest 是读一段会话历史的请求（Deps.History）。
+// HistoryRequest 是读一段会话历史的请求（Deps.Store.History）。
 // Paging 为 false 时读最新的一段；为 true 时读第 End 条之前的一页（Rest 为 true 时一次读完剩下的全部），
 // Anchor 非空时核对第 End-1 条的来源行标识，对不上则结果带 Stale: true。
 type HistoryRequest struct {
@@ -52,7 +52,7 @@ type HistoryEvent struct {
 	Raw json.RawMessage
 }
 
-// HistoryResult 是 Deps.History 读出的一段历史及其表头信息。
+// HistoryResult 是 Deps.Store.History 读出的一段历史及其表头信息。
 type HistoryResult struct {
 	Stale         bool
 	Skipped       int
@@ -130,7 +130,7 @@ func hasUserVisibleContent(m *transcript.Message) bool {
 
 // loadHistory 在后台读会话记录（最近的一段），读完排回对话的 goroutine 接到列表前面。
 func (c *Conversation) loadHistory(file string) {
-	res, err := c.deps.History(HistoryRequest{File: file})
+	res, err := c.deps.Store.History(HistoryRequest{File: file})
 	c.do(func() {
 		attach := c.attachAfterHistory
 		c.attachAfterHistory = nil
@@ -160,7 +160,7 @@ func (c *Conversation) loadHistory(file string) {
 		if attach != nil {
 			c.attach(attach)
 		}
-		c.refreshSwarm()
+		c.swarm.refresh()
 		c.syncLiveUsagePoll()
 		c.changed()
 	})
@@ -192,7 +192,7 @@ func (c *Conversation) reloadHistory(fresh *freshRecord) {
 	c.takeHistory(read, fresh.file, true)
 	c.restoreModel(read.res.Model, read.res.SwitchedModel)
 	c.restoreEffort(read.res.Effort)
-	c.refreshSwarm()
+	c.swarm.refresh()
 	c.syncLiveUsagePoll()
 }
 

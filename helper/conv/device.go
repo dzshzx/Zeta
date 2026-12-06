@@ -2,8 +2,8 @@ package conv
 
 import "github.com/dzshzx/Zeta/helper/host"
 
-// 哪台设备在用这个对话：最近一个发消息（或要起进程）的客户端是哪台（Deps.ClientDevice），
-// 连同 user_mode 与 allow_all 一起经 Deps.UpdateMeta 原子写入托管目录的 meta.json。
+// 哪台设备在用这个对话：最近一个发消息（或要起进程）的客户端是哪台（Deps.Coord.ClientDevice），
+// 连同 user_mode 与 allow_all 一起经 Deps.Host.UpdateMeta 原子写入托管目录的 meta.json。
 
 // Device 是一台设备：Local 为真是这台主机本机（客户端不经 SSH 连来，或从回环地址连来）；不是本机时 Name 是它的名字，
 // 不知道时为空。都是零值是不知道（旧客户端不报）。
@@ -16,14 +16,12 @@ type Device struct {
 // 不留上一台的：说不准是哪台时宁可不说。
 func (c *Conversation) startedBy(client int) {
 	c.starter = client
-	if c.deps.ClientDevice != nil {
-		c.device = c.deps.ClientDevice(client)
-	}
+	c.device = c.deps.Coord.deviceOf(client)
 }
 
 // syncHostMeta 将本对话有变化的 user_mode、allow_all、client 合并为单次原子元信息更新发给托管进程。
 func (c *Conversation) syncHostMeta() {
-	if c.proc == nil || c.deps.UpdateMeta == nil {
+	if c.proc == nil || c.deps.Host.UpdateMeta == nil {
 		return
 	}
 	key := c.proc.link.Key()
@@ -52,19 +50,11 @@ func (c *Conversation) syncHostMeta() {
 	if !changed {
 		return
 	}
-	if c.deps.UpdateMeta(key, patch) == nil {
+	if c.deps.Host.UpdateMeta(key, patch) == nil {
 		c.syncedMeta.key = key
 		c.syncedMeta.userMode = c.modes.user
 		c.syncedMeta.allowAll = c.allow.user
 		c.syncedMeta.device = c.device
 		c.syncedMeta.valid = true
 	}
-}
-
-// langOf 是客户端 client 界面的语言（Deps.ClientLang），不知道时为空（源语言）。
-func (d Deps) langOf(client int) string {
-	if d.ClientLang == nil {
-		return ""
-	}
-	return d.ClientLang(client)
 }

@@ -265,6 +265,16 @@ func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]str
 	return launchArgs(e.tilde(), args), env
 }
 
+// launchArgs 是交给 claude 的参数：切换记录指着中转（claude-switch 的非账号目标）时前面加上 --settings <那份设置>，
+// Claude Code 才照它的 env.ANTHROPIC_BASE_URL 和 apiKeyHelper 连中转；不带时它当成没登录（2.1.330 实测：
+// 「Not logged in · Please run /login」）。每次起进程时读，换过中转、换回账号后新起的进程跟着变。
+func launchArgs(home string, args []string) []string {
+	if s := accounts.Settings(home); s != "" {
+		return append([]string{"--settings", s}, args...)
+	}
+	return args
+}
+
 func (claudeHarness) relayOps(home string) claudecfg.RelayOps {
 	return relayOpsFor(accounts.ClaudeRelayProvider(), home)
 }
@@ -407,11 +417,11 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 		Quota:          newQuotaSink(quota, quotaChanged),
 		QueryQuota:     func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
 		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },
-		Artifacts:      func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
-		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
+		Artifacts:      func(session string) []sessionproto.ArtifactInfo { return artifacts.List(e.agy, session) },
+		ReadArtifact: func(session, name string) (sessionproto.ArtifactContent, error) {
 			return agystore.ReadArtifact(e.agy, session, name)
 		},
-		Swarm: func(session string) *agystore.SwarmSnapshot { return swarm.Read(e.agy, session) },
+		Swarm: func(session string) *sessionproto.SwarmSnapshot { return swarm.Read(e.agy, session) },
 		LiveUsage: func(session string) *ctxusage.ExternalUsage {
 			u := liveUsage.ReadSession(e.agy, session)
 			if u == nil {

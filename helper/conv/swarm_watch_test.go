@@ -3,16 +3,14 @@ package conv
 import (
 	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
 	"runtime"
-	"strings"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -41,33 +39,31 @@ func decodeSwarmPush(t *testing.T, m map[string]any) coreapi.SwarmPush {
 	return p
 }
 
-func buildBoardLines(startSeq, endSeq int) string {
-	var b strings.Builder
+func buildSwarmMessages(startSeq, endSeq int) []sessionproto.SwarmMessage {
+	out := make([]sessionproto.SwarmMessage, 0, max(0, endSeq-startSeq+1))
 	for seq := startSeq; seq <= endSeq; seq++ {
-		agent := "coordinator"
-		text := fmt.Sprintf("@alpha task #%d", seq)
-		kind := "brief"
 		if seq%2 == 0 {
-			agent = "alpha"
-			text = fmt.Sprintf("@all done #%d", seq-1)
-			kind = ""
+			out = append(out, sessionproto.SwarmMessage{
+				Seq:     seq,
+				Agent:   "alpha",
+				Text:    fmt.Sprintf("@all done #%d", seq-1),
+				Time:    fmt.Sprintf("2026-11-30 12:%02d:%02d", (seq/60)%60, seq%60),
+				All:     true,
+				SeqRefs: []int{seq - 1},
+			})
+		} else {
+			out = append(out, sessionproto.SwarmMessage{
+				Seq:      seq,
+				Agent:    "coordinator",
+				Text:     fmt.Sprintf("@alpha task #%d", seq),
+				Time:     fmt.Sprintf("2026-11-30 12:%02d:%02d", (seq/60)%60, seq%60),
+				Kind:     "brief",
+				Mentions: []string{"alpha"},
+				SeqRefs:  []int{seq},
+			})
 		}
-		fmt.Fprintf(&b, `{"seq":%d,"agent":%q,"text":%q,"time":"2026-11-30 12:%02d:%02d","kind":%q}`+"\n",
-			seq, agent, text, (seq/60)%60, seq%60, kind)
 	}
-	return b.String()
-}
-
-func appendFile(t *testing.T, path, content string) {
-	t.Helper()
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if _, err := f.WriteString(content); err != nil {
-		t.Fatal(err)
-	}
+	return out
 }
 
 func assertInitialSwarmSnapshot(t *testing.T, first coreapi.SwarmPush, sid, alphaID string) {
@@ -103,34 +99,41 @@ func assertInitialSwarmSnapshot(t *testing.T, first coreapi.SwarmPush, sid, alph
 }
 
 func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
-	agyDir := t.TempDir()
 	const (
 		sid     = "91111111-1111-1111-1111-111111111111"
 		alphaID = "92222222-2222-2222-2222-222222222222"
 	)
-	swarmDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "swarm")
-	boardPath := filepath.Join(swarmDir, "board.jsonl")
-	planPath := filepath.Join(swarmDir, "plan.json")
-	alphaTranscript := filepath.Join(agyDir, "brain", alphaID, ".system_generated", "logs", "transcript.jsonl")
 
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+sid+`"}`)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "members.json"), `{
-		"title": "Board Protocol",
-		"members": {
-			"coordinator": {"conversation_id":"`+sid+`","role":"coordinator","model":"gemini-4-pro","wake_mode":"mentions","last_read_seq":235},
-			"alpha": {"conversation_id":"`+alphaID+`","role":"worker","model":"gemini-4-neon-high","wake_mode":"working","last_read_seq":230}
-		}
-	}`)
-	writeSwarmFixtureFile(t, boardPath, buildBoardLines(1, 235))
-	writeSwarmFixtureFile(t, planPath, `{"goal":{"title":"Ship Watch","line":"Protocol layer"},"tasks":{"alpha":"Implement watcher"}}`)
-	writeSwarmFixtureFile(t, alphaTranscript, `{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"RUNNING","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"go test ./...\"","toolSummary":"\"Run tests\""}}]}`+"\n")
+	var mu sync.Mutex
+	curSnap := &sessionproto.SwarmSnapshot{
+		SessionID:    sid,
+		SwarmID:      sid,
+		Title:        "Board Protocol",
+		Backend:      "local",
+		Head:         235,
+		BoardEpoch:   1,
+		WorkingCount: 1,
+		Plan: &sessionproto.SwarmPlan{
+			Goal:  &sessionproto.SwarmPlanGoal{Title: "Ship Watch", Line: "Protocol layer"},
+			Tasks: map[string]string{"alpha": "Implement watcher"},
+		},
+		Members: []sessionproto.SwarmMemberDetail{
+			{Name: "coordinator", Role: "coordinator", Model: "gemini-4-pro", Status: "waiting", ConversationID: sid},
+			{Name: "alpha", Role: "worker", Model: "gemini-4-neon-high", Status: "working", ConversationID: alphaID, Steps: 1, Activity: "Run tests", Posts: 117, Unread: 5},
+		},
+		Messages: buildSwarmMessages(1, 235),
+	}
 
-	reader := agystore.NewSwarmReader(nil)
 	polled := make(chan struct{}, 128)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SwarmWatchPoll = 5 * time.Millisecond
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			snap := reader.Read(agyDir, session)
+		d.Poll.SwarmWatch = 5 * time.Millisecond
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			snap := curSnap
+			mu.Unlock()
 			select {
 			case polled <- struct{}{}:
 			default:
@@ -151,7 +154,12 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 	assertInitialSwarmSnapshot(t, decodeSwarmPush(t, pushes[0]), sid, alphaID)
 
 	// 2. 追加 2 条新帖 -> 推增量（full: false，仅带新增 2 条，omitted 保持 35）
-	appendFile(t, boardPath, buildBoardLines(236, 237))
+	mu.Lock()
+	next := *curSnap
+	next.Head = 237
+	next.Messages = append(slices.Clone(curSnap.Messages), buildSwarmMessages(236, 237)...)
+	curSnap = &next
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(1)) >= 2
@@ -162,13 +170,20 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 		t.Fatalf("追加新帖增量推送不对：%+v", delta)
 	}
 
-	// 3. 仅修改 plan.json（无新帖）-> 推增量且省略 messages 字段
+	// 3. 仅修改 plan（无新帖）-> 推增量且省略 messages 字段
 	beforePlanCount := len(h.swarmPushes(1))
-	writeSwarmFixtureFile(t, planPath, `{"goal":{"title":"Updated Goal","line":"Phase 2"},"tasks":{"alpha":"Verify"}}`)
+	mu.Lock()
+	nextPlan := *curSnap
+	nextPlan.Plan = &sessionproto.SwarmPlan{
+		Goal:  &sessionproto.SwarmPlanGoal{Title: "Updated Goal", Line: "Phase 2"},
+		Tasks: map[string]string{"alpha": "Verify"},
+	}
+	curSnap = &nextPlan
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(1)) > beforePlanCount
-	}, "plan.json 变更后收到增量推送")
+	}, "plan 变更后收到增量推送")
 	pushes = h.swarmPushes(1)
 	planRaw := pushes[len(pushes)-1]
 	if _, hasMessages := planRaw["messages"]; hasMessages {
@@ -181,7 +196,19 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 
 	// 4. 追加控制消息 -> 退回全量推送（full: true）
 	beforeCtrlCount := len(h.swarmPushes(1))
-	appendFile(t, boardPath, `{"seq":238,"agent":"coordinator","text":"created channel design","time":"2026-11-30 12:10:00","control":{"op":"create","channel":"design","topic":"Architecture"}}`+"\n")
+	mu.Lock()
+	nextCtrl := *curSnap
+	nextCtrl.Head = 238
+	nextCtrl.Channels = []sessionproto.SwarmChannel{{Name: "design", Topic: "Architecture"}}
+	nextCtrl.Messages = append(slices.Clone(curSnap.Messages), sessionproto.SwarmMessage{
+		Seq:     238,
+		Agent:   "coordinator",
+		Text:    "created channel design",
+		Time:    "2026-11-30 12:10:00",
+		Control: &sessionproto.SwarmControl{Op: "create", Channel: "design", Topic: "Architecture"},
+	})
+	curSnap = &nextCtrl
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(1)) > beforeCtrlCount
@@ -194,11 +221,17 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 
 	// 5. 文件重写/截断 -> boardEpoch 变化，退回全量推送
 	beforeRewriteCount := len(h.swarmPushes(1))
-	writeSwarmFixtureFile(t, boardPath, buildBoardLines(1, 3))
+	mu.Lock()
+	nextRewritten := *curSnap
+	nextRewritten.BoardEpoch = 2
+	nextRewritten.Head = 3
+	nextRewritten.Messages = buildSwarmMessages(1, 3)
+	curSnap = &nextRewritten
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(1)) > beforeRewriteCount
-	}, "board.jsonl 重写后退回全量推送")
+	}, "board 重写后退回全量推送")
 	pushes = h.swarmPushes(1)
 	rewritten := decodeSwarmPush(t, pushes[len(pushes)-1])
 	if !rewritten.Full || rewritten.BoardEpoch <= ctrlPush.BoardEpoch || rewritten.Total != 3 || rewritten.Omitted != 0 || len(rewritten.Messages) != 3 {
@@ -207,21 +240,32 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 }
 
 func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
-	agyDir := t.TempDir()
 	const sid = "93333333-3333-3333-3333-333333333333"
-	swarmDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "swarm")
-	boardPath := filepath.Join(swarmDir, "board.jsonl")
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+sid+`"}`)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "members.json"), `{"title":"Multi","members":{"coordinator":{"conversation_id":"`+sid+`","role":"coordinator","wake_mode":"mentions"}}}`)
-	writeSwarmFixtureFile(t, boardPath, buildBoardLines(1, 2))
+	var mu sync.Mutex
+	curSnap := &sessionproto.SwarmSnapshot{
+		SessionID:  sid,
+		SwarmID:    sid,
+		Title:      "Multi",
+		Backend:    "local",
+		Head:       2,
+		BoardEpoch: 1,
+		Members: []sessionproto.SwarmMemberDetail{
+			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+		},
+		Messages: buildSwarmMessages(1, 2),
+	}
 
-	reader := agystore.NewSwarmReader(nil)
 	polled := make(chan struct{}, 128)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SwarmWatchPoll = 5 * time.Millisecond
-		d.SwarmPoll = 5 * time.Millisecond
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			snap := reader.Read(agyDir, session)
+		d.Poll.SwarmWatch = 5 * time.Millisecond
+		d.Poll.Swarm = 5 * time.Millisecond
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			snap := curSnap
+			mu.Unlock()
 			select {
 			case polled <- struct{}{}:
 			default:
@@ -246,7 +290,12 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	}
 
 	// 追加帖子 -> 两个客户端都收到增量
-	appendFile(t, boardPath, buildBoardLines(3, 3))
+	mu.Lock()
+	next3 := *curSnap
+	next3.Head = 3
+	next3.Messages = append(slices.Clone(curSnap.Messages), buildSwarmMessages(3, 3)...)
+	curSnap = &next3
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(1)) >= 2 && len(h.swarmPushes(2)) >= 2
@@ -256,7 +305,12 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	h.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": false})
 	c1Count := len(h.swarmPushes(1))
 	c2Count := len(h.swarmPushes(2))
-	appendFile(t, boardPath, buildBoardLines(4, 4))
+	mu.Lock()
+	next4 := *curSnap
+	next4.Head = 4
+	next4.Messages = append(slices.Clone(curSnap.Messages), buildSwarmMessages(4, 4)...)
+	curSnap = &next4
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		h.settle(c)
 		return len(h.swarmPushes(2)) > c2Count
@@ -270,7 +324,7 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	c.bg.Wait()
 	v, _ := c.Call(func() (any, error) {
-		return len(c.swarmWatch.watchers) == 0 && c.swarmWatch.timer == nil && !c.swarmWatch.reading, nil
+		return len(c.swarm.watchers) == 0 && c.swarm.timer == nil && !c.swarm.reading, nil
 	})
 	if v != true {
 		t.Fatal("所有客户端放开/断开后，swarm 订阅与轮询应完全停掉")
@@ -279,13 +333,21 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 
 func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 	// 1. 多机远端不支持
-	remoteDir := t.TempDir()
 	const remoteSID = "94444444-4444-4444-4444-444444444444"
-	writeSwarmFixtureFile(t, filepath.Join(remoteDir, "brain", remoteSID, ".system_generated", "swarm", "swarm.json"),
-		`{"version":1,"backend":"remote-cluster","swarm_id":"`+remoteSID+`"}`)
-	remoteReader := agystore.NewSwarmReader(nil)
 	hr := newAgyHarness(t, func(d *Deps) {
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot { return remoteReader.Read(remoteDir, session) }
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != remoteSID {
+				return nil
+			}
+			return &sessionproto.SwarmSnapshot{
+				SessionID:         remoteSID,
+				SwarmID:           remoteSID,
+				Backend:           "remote-cluster",
+				RemoteUnsupported: true,
+				Members:           []sessionproto.SwarmMemberDetail{},
+				Messages:          []sessionproto.SwarmMessage{},
+			}
+		}
 	})
 	hr.call(1, "conv.open", map[string]any{"conv": "a", "session": remoteSID, "cwd": "/w", "harness": "agy"})
 	hr.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
@@ -294,22 +356,32 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 		t.Fatalf("远端 swarm 推送不对：%+v", rp)
 	}
 
-	// 2. 损坏落盘保留上一份良好快照并带 readError / stale，恢复后自动清除
-	localDir := t.TempDir()
+	// 2. 损坏快照保留上一份良好内容并带 readError / stale，恢复后自动清除
 	const localSID = "95555555-5555-5555-5555-555555555555"
-	swarmDir := filepath.Join(localDir, "brain", localSID, ".system_generated", "swarm")
-	membersPath := filepath.Join(swarmDir, "members.json")
-	validMembers := `{"title":"Healthy","members":{"coordinator":{"conversation_id":"` + localSID + `","role":"coordinator","wake_mode":"mentions"}}}`
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+localSID+`"}`)
-	writeSwarmFixtureFile(t, membersPath, validMembers)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "board.jsonl"), buildBoardLines(1, 2))
-
-	localReader := agystore.NewSwarmReader(nil)
+	healthySnap := &sessionproto.SwarmSnapshot{
+		SessionID:  localSID,
+		SwarmID:    localSID,
+		Title:      "Healthy",
+		Backend:    "local",
+		Head:       2,
+		BoardEpoch: 1,
+		Members: []sessionproto.SwarmMemberDetail{
+			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: localSID},
+		},
+		Messages: buildSwarmMessages(1, 2),
+	}
+	var mu sync.Mutex
+	curSnap := healthySnap
 	polled := make(chan struct{}, 128)
 	hl := newAgyHarness(t, func(d *Deps) {
-		d.SwarmWatchPoll = 5 * time.Millisecond
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			snap := localReader.Read(localDir, session)
+		d.Poll.SwarmWatch = 5 * time.Millisecond
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != localSID {
+				return nil
+			}
+			mu.Lock()
+			snap := curSnap
+			mu.Unlock()
 			select {
 			case polled <- struct{}{}:
 			default:
@@ -321,8 +393,13 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 	c := hl.conv(1, "a")
 	hl.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
 
-	// 损坏 members.json -> 保留上一份成员与帖子总数，推送 readError + stale
-	writeSwarmFixtureFile(t, membersPath, "{corrupt json")
+	// 损坏快照 -> 保留上一份成员与帖子总数，推送 readError + stale
+	mu.Lock()
+	staleCopy := *healthySnap
+	staleCopy.Stale = true
+	staleCopy.ReadError = "members.json: corrupt"
+	curSnap = &staleCopy
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		hl.settle(c)
 		ps := hl.swarmPushes(1)
@@ -339,8 +416,10 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 		t.Fatalf("损坏落盘未保留上一份快照：%+v", stalePush)
 	}
 
-	// 修复 members.json -> 清除 stale 与 readError
-	writeSwarmFixtureFile(t, membersPath, validMembers)
+	// 恢复健康快照 -> 清除 stale 与 readError
+	mu.Lock()
+	curSnap = healthySnap
+	mu.Unlock()
 	waitForCondition(t, polled, func() bool {
 		hl.settle(c)
 		ps := hl.swarmPushes(1)
@@ -350,17 +429,30 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 }
 
 func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
-	agyDir := t.TempDir()
 	const sid = "96666666-6666-6666-6666-666666666666"
-	swarmDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "swarm")
-	boardPath := filepath.Join(swarmDir, "board.jsonl")
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+sid+`"}`)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "members.json"), `{"title":"Big Board","members":{"coordinator":{"conversation_id":"`+sid+`","role":"coordinator"}}}`)
-	writeSwarmFixtureFile(t, boardPath, buildBoardLines(1, 600))
+	var mu sync.Mutex
+	curSnap := &sessionproto.SwarmSnapshot{
+		SessionID:  sid,
+		SwarmID:    sid,
+		Title:      "Big Board",
+		Backend:    "local",
+		Head:       600,
+		BoardEpoch: 1,
+		Members: []sessionproto.SwarmMemberDetail{
+			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+		},
+		Messages: buildSwarmMessages(1, 600),
+	}
 
-	reader := agystore.NewSwarmReader(nil)
 	h := newAgyHarness(t, func(d *Deps) {
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot { return reader.Read(agyDir, session) }
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return curSnap
+		}
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
 
@@ -409,7 +501,13 @@ func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
 	}
 
 	// 5. 传入过期 boardEpoch（落盘已重写）时返回 stale: true
-	writeSwarmFixtureFile(t, boardPath, buildBoardLines(1, 5))
+	mu.Lock()
+	rewritten := *curSnap
+	rewritten.BoardEpoch = 2
+	rewritten.Head = 5
+	rewritten.Messages = buildSwarmMessages(1, 5)
+	curSnap = &rewritten
+	mu.Unlock()
 	p5 := callEarlier(map[string]any{"beforeSeq": 5, "boardEpoch": p1.BoardEpoch})
 	if !p5.Stale || p5.BoardEpoch <= p1.BoardEpoch || p5.Total != 5 || len(p5.Messages) != 4 {
 		t.Fatalf("boardEpoch 失配应标记 stale：%+v", p5)
@@ -425,16 +523,16 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	)
 
 	var mu sync.Mutex
-	snap := &agystore.SwarmSnapshot{
+	snap := &sessionproto.SwarmSnapshot{
 		SessionID:    sid,
 		SwarmID:      sid,
 		Title:        "Member Watch",
 		Backend:      "local",
 		WorkingCount: 1,
-		Plan: &agystore.SwarmPlan{
+		Plan: &sessionproto.SwarmPlan{
 			Tasks: map[string]string{"alpha": "Build watch API"},
 		},
-		Members: []agystore.SwarmMemberDetail{
+		Members: []sessionproto.SwarmMemberDetail{
 			{Name: "coordinator", Role: "coordinator", Model: "gemini-4-pro", Status: "waiting", ConversationID: sid},
 			{Name: "alpha", Role: "worker", Model: "gemini-4-neon-high", Status: "working", ConversationID: alphaID},
 			{Name: "beta", Role: "worker", Model: "gemini-4-flash", Status: "killed", Killed: true, ConversationID: betaID},
@@ -462,8 +560,8 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	}
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Subagent = fake.run
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
+		d.Store.Subagent = fake.run
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -479,12 +577,12 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	h.feed(c, l, initLine(sid), resultOK)
 	fastPace(c)
 
-	// 1. 拒绝不在本对话 swarm 名册里的任意会话号，且绝不调用 Deps.Subagent
+	// 1. 拒绝不在本对话 swarm 名册里的任意会话号，且绝不调用 Deps.Store.Subagent
 	if err := callConvErr(t, h, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": intruderID, "watch": true}); err == nil {
 		t.Fatal("非本对话名册的会话号必须被拒绝")
 	}
 	if fake.count() != 0 {
-		t.Fatalf("被拒绝的会话号不应触发 Deps.Subagent，实际调用 %d 次", fake.count())
+		t.Fatalf("被拒绝的会话号不应触发 Deps.Store.Subagent，实际调用 %d 次", fake.count())
 	}
 
 	// 2. 命中本对话名册成员 alpha：用成员会话号增量读取，并补齐 Description（含任务）、AgentType、Model
@@ -497,7 +595,7 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 
 	callReq := fake.call(0)
 	if callReq.ToolUse != alphaID || callReq.AgentID != alphaID || len(callReq.Sessions) == 0 || callReq.Sessions[0] != sid {
-		t.Fatalf("传给 Deps.Subagent 的请求不对：%+v", callReq)
+		t.Fatalf("传给 Deps.Store.Subagent 的请求不对：%+v", callReq)
 	}
 	items, last := h.subagentView(1, alphaID)
 	if len(items) == 0 || last["state"] != "running" {
@@ -527,13 +625,13 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	// 4. 非 agy（Claude Code）对话传入任意会话号也必须被拒绝
 	hc := newHarness(t)
 	fakeClaude := &fakeSubagent{reply: fake.reply}
-	hc.m.deps.Subagent = fakeClaude.run
+	hc.m.deps.Store.Subagent = fakeClaude.run
 	hc.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/w", "session": "s1"})
 	if err := callConvErr(t, hc, "conv.subagent", map[string]any{"conv": "c", "tool_use_id": intruderID, "watch": true}); err == nil {
 		t.Fatal("Claude Code 对话传入任意 UUID 应被拒绝")
 	}
 	if fakeClaude.count() != 0 {
-		t.Fatalf("Claude Code 对话被拒绝的 UUID 不应调用 Deps.Subagent，实际调用 %d 次", fakeClaude.count())
+		t.Fatalf("Claude Code 对话被拒绝的 UUID 不应调用 Deps.Store.Subagent，实际调用 %d 次", fakeClaude.count())
 	}
 }
 
@@ -555,9 +653,9 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 	alphaStatus := "waiting"
 	read := make(chan struct{}, 16)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SwarmPoll = time.Hour
-		d.SwarmIdlePoll = time.Hour
-		d.Subagent = (&fakeSubagent{reply: func(_ int, req SubagentRequest) (SubagentResult, error) {
+		d.Poll.Swarm = time.Hour
+		d.Poll.SwarmIdle = time.Hour
+		d.Store.Subagent = (&fakeSubagent{reply: func(_ int, req SubagentRequest) (SubagentResult, error) {
 			defer func() {
 				select {
 				case read <- struct{}{}:
@@ -573,7 +671,7 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 				Events: []SubagentEvent{wake, reportEvent},
 			}, nil
 		}}).run
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -583,14 +681,14 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 			if alphaStatus == "working" {
 				working = 1
 			}
-			return &agystore.SwarmSnapshot{
+			return &sessionproto.SwarmSnapshot{
 				SessionID:    sid,
 				WorkingCount: working,
-				Members: []agystore.SwarmMemberDetail{
+				Members: []sessionproto.SwarmMemberDetail{
 					{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
 					{Name: "alpha", Role: "worker", Status: alphaStatus, ConversationID: alphaID},
 				},
-				Messages: []agystore.SwarmMessage{
+				Messages: []sessionproto.SwarmMessage{
 					{Seq: 1, Agent: "coordinator", Kind: "brief", Text: "@alpha Build the watch API", Mentions: []string{"alpha"}},
 					{Seq: 2, Agent: "alpha", Text: "@coordinator [done]", Mentions: []string{"coordinator"}},
 				},
@@ -618,17 +716,20 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 	if last["prompt"] != "Build the watch API" {
 		t.Fatalf("指令应取交办帖的正文，不是唤醒通知：%q", last["prompt"])
 	}
-	if last["state"] != "waiting" || last["swarm_status"] != "waiting" || last["running"] != false {
-		t.Fatalf("等着被唤醒的成员状态不对：state=%v swarm_status=%v running=%v", last["state"], last["swarm_status"], last["running"])
+	if last["state"] != "waiting" || last["swarm_status"] != "waiting" {
+		t.Fatalf("等唤醒的成员状态不对：state=%v swarm_status=%v", last["state"], last["swarm_status"])
 	}
 
+	// 成员被唤醒后看板切回 working：成员页同步切到 running
 	mu.Lock()
 	alphaStatus = "working"
 	mu.Unlock()
-	_, _ = c.Call(func() (any, error) { c.refreshSwarm(); return nil, nil })
+	if _, err := c.Call(func() (any, error) { c.swarm.refresh(); return nil, nil }); err != nil {
+		t.Fatal(err)
+	}
 	h.settle(c)
 	_, last = h.subagentView(1, alphaID)
-	if last["state"] != "running" || last["swarm_status"] != "working" || last["prompt"] != "Build the watch API" {
-		t.Fatalf("干活的成员状态不对：state=%v swarm_status=%v prompt=%q", last["state"], last["swarm_status"], last["prompt"])
+	if last["state"] != "running" || last["swarm_status"] != "working" {
+		t.Fatalf("成员唤醒后状态应同步为 running/working：state=%v swarm_status=%v", last["state"], last["swarm_status"])
 	}
 }

@@ -2,25 +2,13 @@ package conv
 
 import (
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
-
-func writeSwarmFixtureFile(t *testing.T, path, content string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func waitForCondition(t *testing.T, ch <-chan struct{}, cond func() bool, desc string) {
 	t.Helper()
@@ -42,15 +30,22 @@ func waitForCondition(t *testing.T, ch <-chan struct{}, cond func() bool, desc s
 }
 
 func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
-	agyDir := t.TempDir()
 	const (
 		sid     = "51111111-1111-1111-1111-111111111111"
 		alphaID = "52222222-2222-2222-2222-222222222222"
 	)
-	reader := agystore.NewSwarmReader(nil)
+	var (
+		mu   sync.Mutex
+		snap *sessionproto.SwarmSnapshot
+	)
 	h := newAgyHarness(t, func(d *Deps) {
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			return reader.Read(agyDir, session)
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			return snap
 		}
 	})
 
@@ -62,19 +57,28 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid))
 
-	// 发出 swarm 工具调用并在 tool_result 到达前落盘（标题故意与工具入参不同，证明来源是落盘而非旧回放）
+	// 发出 swarm 工具调用并在 tool_result 到达前写入快照（标题故意与工具入参不同，证明来源是快照而非旧回放）
 	h.feed(c, l, `{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"sw-1","name":"swarm","input":{"action":"title","title":"ReplayIgnored"}}]}}`)
-	swarmDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "swarm")
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"local","swarm_id":"`+sid+`"}`)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "members.json"), `{
-		"title": "From Disk",
-		"members": {
-			"coordinator": {"conversation_id":"`+sid+`","role":"coordinator","wake_mode":"mentions"},
-			"alpha": {"conversation_id":"`+alphaID+`","role":"worker","model":"gemini-4-neon-high","wake_mode":"working"}
-		}
-	}`)
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "board.jsonl"), `{"seq":1,"agent":"coordinator","text":"@alpha start","time":"2026-11-30 10:00:00"}`+"\n")
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "plan.json"), `{"goal":{"title":"Fast Field","line":"Not in conv.state"}}`)
+	mu.Lock()
+	snap = &sessionproto.SwarmSnapshot{
+		SessionID:    sid,
+		SwarmID:      sid,
+		Title:        "From Disk",
+		Backend:      "local",
+		Head:         1,
+		WorkingCount: 1,
+		Members: []sessionproto.SwarmMemberDetail{
+			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+			{Name: "alpha", Role: "worker", Model: "gemini-4-neon-high", Status: "working", ConversationID: alphaID},
+		},
+		Messages: []sessionproto.SwarmMessage{
+			{Seq: 1, Agent: "coordinator", Text: "@alpha start", Time: "2026-11-30 10:00:00"},
+		},
+		Plan: &sessionproto.SwarmPlan{
+			Goal: &sessionproto.SwarmPlanGoal{Title: "Fast Field", Line: "Not in conv.state"},
+		},
+	}
+	mu.Unlock()
 
 	h.feed(c, l, `{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"sw-1","content":"{\"status\":\"titled\"}"}]}}`)
 
@@ -104,11 +108,11 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 	)
 
 	var mu sync.Mutex
-	curSnap := &agystore.SwarmSnapshot{
+	curSnap := &sessionproto.SwarmSnapshot{
 		SessionID:    sid,
 		Title:        "Live Swarm",
 		WorkingCount: 2,
-		Members: []agystore.SwarmMemberDetail{
+		Members: []sessionproto.SwarmMemberDetail{
 			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
 			{Name: "alpha", Role: "worker", Status: "working", ConversationID: alphaID},
 			{Name: "beta", Role: "worker", Status: "working", ConversationID: betaID},
@@ -118,8 +122,8 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 	var pollCount atomic.Int32
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SwarmPoll = 10 * time.Millisecond
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
+		d.Poll.Swarm = 10 * time.Millisecond
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -171,11 +175,11 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 
 	// 低频轮询仍在运行：模拟成员全部结束（WorkingCount -> 0）
 	mu.Lock()
-	curSnap = &agystore.SwarmSnapshot{
+	curSnap = &sessionproto.SwarmSnapshot{
 		SessionID:    sid,
 		Title:        "Live Swarm",
 		WorkingCount: 0,
-		Members: []agystore.SwarmMemberDetail{
+		Members: []sessionproto.SwarmMemberDetail{
 			{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
 			{Name: "alpha", Role: "worker", Status: "waiting", ConversationID: alphaID},
 			{Name: "beta", Role: "worker", Status: "killed", ConversationID: betaID},
@@ -213,9 +217,9 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	var mu sync.Mutex
 	working := 0
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SwarmPoll = slowPoll
-		d.SwarmIdlePoll = idlePoll
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
+		d.Poll.Swarm = slowPoll
+		d.Poll.SwarmIdle = idlePoll
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -225,10 +229,10 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 			if working > 0 {
 				status = "working"
 			}
-			return &agystore.SwarmSnapshot{
+			return &sessionproto.SwarmSnapshot{
 				SessionID:    sid,
 				WorkingCount: working,
-				Members: []agystore.SwarmMemberDetail{
+				Members: []sessionproto.SwarmMemberDetail{
 					{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
 					{Name: "alpha", Role: "worker", Status: status, ConversationID: alphaID},
 				},
@@ -251,9 +255,9 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 		t.Helper()
 		v, err := c.Call(func() (any, error) {
 			if reread {
-				c.refreshSwarm()
+				c.swarm.refresh()
 			}
-			return c.swarmWatch.interval, nil
+			return c.swarm.interval, nil
 		})
 		if err != nil {
 			t.Fatalf("%s：%v", step, err)
@@ -296,16 +300,16 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 	const sid = "71111111-1111-1111-1111-111111111111"
 	h := newAgyHarness(t, func(d *Deps) {
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
 			// 历史会话落盘上残留 working 成员，但当前并无存活进程
-			return &agystore.SwarmSnapshot{
+			return &sessionproto.SwarmSnapshot{
 				SessionID:    sid,
 				Title:        "Crashed Historical Swarm",
 				WorkingCount: 1,
-				Members: []agystore.SwarmMemberDetail{
+				Members: []sessionproto.SwarmMemberDetail{
 					{Name: "alpha", Role: "worker", Status: "working"},
 				},
 			}
@@ -336,21 +340,26 @@ func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 }
 
 func TestAgySwarmRemoteUnsupportedAndReadErrorState(t *testing.T) {
-	agyDir := t.TempDir()
 	const sid = "81111111-1111-1111-1111-111111111111"
-	swarmDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "swarm")
-	writeSwarmFixtureFile(t, filepath.Join(swarmDir, "swarm.json"), `{"version":1,"backend":"remote-cluster","swarm_id":"`+sid+`"}`)
-
-	reader := agystore.NewSwarmReader(nil)
 	h := newAgyHarness(t, func(d *Deps) {
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			return reader.Read(agyDir, session)
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			return &sessionproto.SwarmSnapshot{
+				SessionID:         sid,
+				SwarmID:           sid,
+				Backend:           "remote-cluster",
+				RemoteUnsupported: true,
+				Members:           []sessionproto.SwarmMemberDetail{},
+				Messages:          []sessionproto.SwarmMessage{},
+			}
 		}
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
 
 	rawBytes, _ := json.Marshal(h.state(1, "swarm"))
-	var st agystore.SwarmState
+	var st sessionproto.SwarmState
 	if err := json.Unmarshal(rawBytes, &st); err != nil {
 		t.Fatalf("unmarshal swarm state: %v", err)
 	}

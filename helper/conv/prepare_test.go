@@ -67,7 +67,7 @@ func TestPreparedProcessReleasedWhenIdle(t *testing.T) {
 // 起不来时和发消息时一样在列表里说明原因；会话被别处占着时不起。
 func TestPrepareFailsOrBlocked(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.Start = func(StartOptions, Events) (Link, error) { return nil, errors.New("没有 claude") }
+	h.m.deps.Host.Start = func(host.StartOptions) (Link, error) { return nil, errors.New("没有 claude") }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	h.settle(h.conv(1, "a"))
@@ -77,7 +77,7 @@ func TestPrepareFailsOrBlocked(t *testing.T) {
 
 	// 工作目录进不去（host.Manager.Start 起 host-run 前查出来的）：说清是哪个目录、去哪改，不笼统说启动失败
 	hw := newHarness(t)
-	hw.m.deps.Start = func(StartOptions, Events) (Link, error) {
+	hw.m.deps.Host.Start = func(host.StartOptions) (Link, error) {
 		return nil, fmt.Errorf("%w /w: no such file or directory", host.ErrNoWorkDir)
 	}
 	hw.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})

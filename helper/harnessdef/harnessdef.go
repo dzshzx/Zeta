@@ -87,6 +87,20 @@ func For(name string) Harness {
 	return Default
 }
 
+// IsSessionID 判断 id 是否是合法的会话标识（8 到 64 位十六进制字符或连字符）。
+func IsSessionID(id string) bool {
+	if len(id) < 8 || len(id) > 64 {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 // common 是两种工具都认的参数：模型、权限模式、思考强度、追加的系统提示（hint 是发图的规矩，排在最前）。
 func common(args []string, l Launch, hint string) []string {
 	if l.Model != "" {

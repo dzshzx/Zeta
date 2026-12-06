@@ -130,7 +130,7 @@ func (c *Conversation) elicit(client int, requestID string, action prompt.Elicit
 	if p == nil {
 		return nil, errNoPrompt
 	}
-	response, problems, err := p.Elicit(action, values, c.deps.langOf(client))
+	response, problems, err := p.Elicit(action, values, c.deps.Coord.langOf(client))
 	if err != nil || len(problems) > 0 {
 		return problems, err
 	}

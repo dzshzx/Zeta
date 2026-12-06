@@ -471,59 +471,14 @@ const (
 	ArtifactGroupOther    = sessionproto.ArtifactGroupOther    // 其余：认不出的文件
 )
 
-// ArtifactInfo 是 Antigravity 会话的一份产物摘要。
-type ArtifactInfo struct {
-	Name       string `json:"name"`
-	Path       string `json:"path,omitempty"`
-	Kind       string `json:"kind"`
-	Group      string `json:"group"` // ArtifactGroup* 之一，核心按种类定
-	Summary    string `json:"summary,omitempty"`
-	UserFacing bool   `json:"userFacing,omitempty"`
-	UpdatedAt  string `json:"updatedAt,omitempty"`
-	Size       int64  `json:"size"`
-	// Image 是图片产物的位置，Kind 为 image 时才有。
-	Image *ArtifactImageRef `json:"image,omitempty"`
-	// Preview 是文字产物开头的一小段（Kind 为 markdown、text 时才有）。
-	Preview string `json:"preview,omitempty"`
-}
-
-// ArtifactImageRef 指向一张图片产物，写法同聊天条目里会话记录的图：File、Ref 原样交给 sessions.image。
-type ArtifactImageRef struct {
-	Kind string `json:"kind"` // 固定为 session
-	File string `json:"file"`
-	Ref  string `json:"ref"`
-}
-
-// ArtifactContent 是单份产物的正文内容。Content 只在 Kind 是 markdown、text 时有。
-type ArtifactContent struct {
-	Name      string `json:"name"`
-	Path      string `json:"path,omitempty"`
-	Kind      string `json:"kind"`
-	Summary   string `json:"summary,omitempty"`
-	Content   string `json:"content"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Size      int64  `json:"size"`
-}
-
-// SwarmMember 是 Antigravity 协同工作板中的一位成员。
-type SwarmMember struct {
-	Name           string `json:"name"`
-	Model          string `json:"model,omitempty"`
-	Role           string `json:"role,omitempty"`
-	Status         string `json:"status"`
-	ConversationID string `json:"conversationId,omitempty"`
-}
-
-// SwarmState 是 Antigravity 协同工作板状态（慢变字段，随 conv.state.swarm 推送）。
-type SwarmState struct {
-	Title             string        `json:"title,omitempty"`
-	Members           []SwarmMember `json:"members"`
-	WorkingCount      int           `json:"workingCount,omitempty"`
-	AlertCount        int           `json:"alertCount,omitempty"`
-	RemoteUnsupported bool          `json:"remoteUnsupported,omitempty"`
-	Backend           string        `json:"backend,omitempty"`
-	ReadError         string        `json:"readError,omitempty"`
-}
+// 产物与协同工作板慢变视图类型与 helper/sessionproto 共用。
+type (
+	ArtifactInfo     = sessionproto.ArtifactInfo
+	ArtifactImageRef = sessionproto.ArtifactImageRef
+	ArtifactContent  = sessionproto.ArtifactContent
+	SwarmMember      = sessionproto.SwarmMember
+	SwarmState       = sessionproto.SwarmState
+)
 
 // SetAgent 设新对话（两种工具都行）的 `--agent` 启动项（conv.set_agent）。
 func (v Conv) SetAgent(ctx context.Context, agent string) error {

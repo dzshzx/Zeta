@@ -8,7 +8,7 @@ import (
 )
 
 // 长对话往上翻时载入更早的记录（conv.earlier）。打开对话时只载入最近的一段，客户端翻到顶附近时再要那之前的一页，接到列表前面。
-// 读历史（Deps.History）每次从头读整份记录（照剪切记号去掉被剪的部分）再按条数切页；剪切只去掉已载入那段里某条用户消息之后的内容，
+// 读历史（Deps.Store.History）每次从头读整份记录（照剪切记号去掉被剪的部分）再按条数切页；剪切只去掉已载入那段里某条用户消息之后的内容，
 // 新内容只接在后面，所以还没载入的那段不会变。要页时报上 earlierAnchor 给它核对，对不上（比如在终端里剪到了更早的地方）它就不给（stale），
 // 客户端只能重新打开对话。
 
@@ -43,7 +43,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	req := HistoryRequest{File: file, Paging: true, End: skipped, Anchor: anchor, Rest: rest}
 	done := make(chan error, 1)
 	go func() {
-		res, err := c.deps.History(req)
+		res, err := c.deps.Store.History(req)
 		c.do(func() {
 			apply := func() { done <- c.applyEarlier(res, err, file, skipped, anchor) }
 			if c.rewind != nil {

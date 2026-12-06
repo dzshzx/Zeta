@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
@@ -240,7 +241,7 @@ func TestResendFetchesImagesFromTheRecord(t *testing.T) {
 	h := newHarness(t)
 	var fetched atomic.Int32
 	fail := atomic.Bool{}
-	h.m.deps.SessionImage = func(file, ref string) (Image, error) {
+	h.m.deps.Store.SessionImage = func(file, ref string) (Image, error) {
 		fetched.Add(1)
 		if file != "/f.jsonl" || ref != "0.1" || fail.Load() {
 			return Image{}, errors.New("no such image")
@@ -333,7 +334,7 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 	status, waiting := "waiting", "Bash"
 	held := true
 	calls := 0
-	h.m.deps.Occupant = func(session string) sessionproto.Occupancy {
+	h.m.deps.Coord.Occupant = func(session string) sessionproto.Occupancy {
 		mu.Lock()
 		defer mu.Unlock()
 		calls++
@@ -394,7 +395,7 @@ func TestOccupantAfterHeldElsewhere(t *testing.T) {
 	h := newHarness(t)
 	var held atomic.Bool
 	idle := "idle"
-	h.m.deps.Occupant = func(session string) sessionproto.Occupancy {
+	h.m.deps.Coord.Occupant = func(session string) sessionproto.Occupancy {
 		if held.Load() && session == "s1" {
 			return sessionproto.Occupancy{Status: &idle, HandsOver: true}
 		}
@@ -404,7 +405,7 @@ func TestOccupantAfterHeldElsewhere(t *testing.T) {
 	held.Store(true)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
-	l.events.Exit(Exit{Reason: reasonHeldElsewhere})
+	l.emit(host.Exit{Reason: host.ReasonHeldElsewhere})
 	waitFor(t, "锁上并带着占用", func() bool {
 		o, _ := h.state(1, "occupant").(map[string]any)
 		return h.state(1, "blocked") == true && o["status"] == "idle"
@@ -417,7 +418,7 @@ func TestOccupantAfterHeldElsewhere(t *testing.T) {
 func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "core", "commands.json")
 	h := newHarness(t)
-	h.m.deps.Commands = NewCommandStore(path)
+	h.m.deps.Store.Commands = NewCommandStore(path)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	if h.state(1, "commands") != nil {
 		t.Fatalf("还没拿到过就有命令：%v", h.state(1, "commands"))
@@ -432,7 +433,7 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 
 	// 换一个核心（新的一份存储读同一个文件）：还没起进程，打开同一目录、别的目录都直接给
 	h2 := newHarness(t)
-	h2.m.deps.Commands = NewCommandStore(path)
+	h2.m.deps.Store.Commands = NewCommandStore(path)
 	h2.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h2.call(2, "conv.open", map[string]any{"conv": "b", "cwd": "/elsewhere"})
 	waitFor(t, "记着的命令", func() bool {

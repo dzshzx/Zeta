@@ -49,7 +49,7 @@ func TestReopenGoneKey(t *testing.T) {
 // 只给会话号：核心自己找会话记录载入历史。
 func TestOpenBySessionFindsTheRecord(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.SessionFile = func(session string) string { return "/found/" + session + ".jsonl" }
+	h.m.deps.Store.SessionFile = func(session string) string { return "/found/" + session + ".jsonl" }
 	h.history = HistoryResult{}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	waitLoaded(t, h, h.conv(1, "a"))

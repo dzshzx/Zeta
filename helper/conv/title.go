@@ -136,14 +136,11 @@ func (c *Conversation) rename(title string) (string, error) {
 	if c.session == "" {
 		return "", errRenameNoSession
 	}
-	var file string
-	if c.deps.SessionFile != nil {
-		file = c.deps.SessionFile(c.session)
-	}
-	if file == "" || c.deps.Rename == nil {
+	file := c.deps.Store.sessionFile(c.session)
+	if file == "" || c.deps.Store.Rename == nil {
 		return "", errRenameNoFile
 	}
-	written, err := c.deps.Rename(file, title)
+	written, err := c.deps.Store.Rename(file, title)
 	if err != nil {
 		return "", err
 	}

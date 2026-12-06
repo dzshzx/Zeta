@@ -36,40 +36,51 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		tools[name] = t.conversation(e, func() { quota.changedFor(name) })
 	}
 	h.m = conv.NewManager(conv.Deps{
-		Start:          startHost(e),
-		Attach:         attachHost(e),
-		SessionFile:    func(session string) string { return sessionFile(e, session) },
-		SessionHarness: func(session, file string) string { return openHarness(e, session, file).Name() },
-		HostOutput:     func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
-		Subagent: func(req conv.SubagentRequest) (conv.SubagentResult, error) {
-			return readSubagent(e, req, subagentChunk)
+		Host: conv.HostRuntime{
+			Start: func(o host.StartOptions) (conv.Link, error) {
+				o.Args, o.Env = harnessFor(o.Harness).launch(e, o.Args, o.Env)
+				return e.hostManager().Start(o)
+			},
+			Attach: func(key string, from int) (conv.Link, error) {
+				return e.hostManager().Attach(key, from)
+			},
+			EndHosted: func(session string) bool { return stopOwnHosts(e, session) > 0 },
+			UpdateMeta: func(key string, patch host.MetaPatch) error {
+				_, err := e.hostManager().UpdateMeta(key, patch)
+				if err != nil {
+					log.Print("更新托管元信息：", err)
+				}
+				return err
+			},
+			OutputPath: func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
 		},
-		History: func(req conv.HistoryRequest) (conv.HistoryResult, error) {
-			return readHistory(e, req)
+		Store: conv.SessionStore{
+			History: func(req conv.HistoryRequest) (conv.HistoryResult, error) {
+				return readHistory(e, req)
+			},
+			Subagent: func(req conv.SubagentRequest) (conv.SubagentResult, error) {
+				return readSubagent(e, req, subagentChunk)
+			},
+			SessionFile:    func(session string) string { return sessionFile(e, session) },
+			SessionHarness: func(session, file string) string { return openHarness(e, session, file).Name() },
+			Rename:         renameSession,
+			SessionImage:   func(file, ref string) (conv.Image, error) { return convImage(e, file, ref) },
+			SessionTitles:  func(cwd string) []string { return sessionTitles(e, cwd) },
+			Windows:        windows,
+			Commands:       conv.NewCommandStore(commandsFile(e)),
 		},
-		Windows:       windows,
-		SessionTitles: func(cwd string) []string { return sessionTitles(e, cwd) },
-		Occupant:      e.occupancy,
-		Handoff:       e.handOff,
-		EndHosted:     func(session string) bool { return stopOwnHosts(e, session) > 0 },
-		Desk: func(session, cwd string) {
-			if _, err := deskOpen(e, session, cwd); err != nil {
-				log.Print("开 tmux 窗口：", err)
-			}
+		Coord: conv.SessionCoord{
+			Occupant:     e.occupancy,
+			Handoff:      e.handOff,
+			ClientDevice: h.device,
+			ClientLang:   h.lang,
+			Desk: func(session, cwd string) {
+				if _, err := deskOpen(e, session, cwd); err != nil {
+					log.Print("开 tmux 窗口：", err)
+				}
+			},
 		},
-		UpdateMeta: func(key string, patch host.MetaPatch) error {
-			_, err := e.hostManager().UpdateMeta(key, patch)
-			if err != nil {
-				log.Print("更新托管元信息：", err)
-			}
-			return err
-		},
-		ClientDevice: h.device,
-		ClientLang:   h.lang,
-		Rename:       renameSession,
-		SessionImage: func(file, ref string) (conv.Image, error) { return convImage(e, file, ref) },
-		Commands:     conv.NewCommandStore(commandsFile(e)),
-		Harnesses:    tools,
+		Harnesses: tools,
 	}, h.send)
 	go adoptHosts(e, h.m)
 	return h
@@ -78,6 +89,40 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 // adoptHosts：核心起来时扫一遍托管进程，在干活的接上，闲着的留给看门狗（见 conv.Manager.Adopt）。
 func adoptHosts(e *env, m *conv.Manager) {
 	m.Adopt(hostedProcesses(e))
+}
+
+func (e *env) hostManager() *host.Manager {
+	return &host.Manager{
+		Home: e.home,
+		Name: e.name,
+		HeldElsewhere: func(_, session string) bool {
+			return e.occupancy(session).Status != nil
+		},
+	}
+}
+
+// stopOwnHosts 结束本包托管、正跑着会话 session 的进程，不等它们退出；给出有几个。
+func stopOwnHosts(e *env, session string) int {
+	keys := e.ownHostKeys(session)
+	mgr := e.hostManager()
+	for _, key := range keys {
+		go func(k string) { _ = mgr.Stop(k, false) }(key)
+	}
+	return len(keys)
+}
+
+// ownHostKeys 是本包正跑着会话 session 的托管目录标识。
+func (e *env) ownHostKeys(session string) []string {
+	if session == "" {
+		return nil
+	}
+	var keys []string
+	for _, snap := range e.hostManager().List() {
+		if snap.Meta.Session == session {
+			keys = append(keys, snap.Key)
+		}
+	}
+	return keys
 }
 
 // endIdleHosted 结束本包闲着的托管进程（不在回答、不在等确认、没有后台任务，同 conv.Hosted.Active），在忙的不动；

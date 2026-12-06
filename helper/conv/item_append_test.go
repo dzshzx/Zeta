@@ -192,7 +192,7 @@ func TestAwayPausesLiveUsagePollAndKeepsPromptsImmediate(t *testing.T) {
 		}
 	}
 	deps := Deps{
-		LiveUsagePoll: 30 * time.Millisecond,
+		Poll: PollConfig{LiveUsage: 30 * time.Millisecond},
 		Harnesses: map[string]*Harness{
 			"agy": {
 				LiveUsage: func(string) *usage.ExternalUsage {

@@ -22,39 +22,12 @@ const maxArtifactBytes = 512 * 1024
 // 界面按位置缓存取到的图，产物被重写后版本变了、位置跟着变，界面才会重新取；取图时只看文件名，版本可以不带。
 const ArtifactImagePrefix = "agy-artifact:"
 
-// ArtifactInfo 是会话 brain/<sessionID> 目录下的一份产物摘要。
-type ArtifactInfo struct {
-	Name       string `json:"name"`
-	Path       string `json:"path,omitempty"`
-	Kind       string `json:"kind"`
-	Group      string `json:"group"` // sessionproto.ArtifactGroup* 之一，由种类定（artifactGroup）
-	Summary    string `json:"summary,omitempty"`
-	UserFacing bool   `json:"userFacing,omitempty"`
-	UpdatedAt  string `json:"updatedAt,omitempty"`
-	Size       int64  `json:"size"`
-	// Image 是图片产物的位置（Kind 为 image 时才有），写法同聊天条目里会话记录的图。
-	Image *ArtifactImageRef `json:"image,omitempty"`
-	// Preview 是文字产物开头的一小段（Kind 为 markdown、text 时才有），界面在清单里直接露出来，不用先把整份读一遍。
-	Preview string `json:"preview,omitempty"`
-}
-
-// ArtifactImageRef 指向一张图片产物：File 是会话记录，Ref 是 ArtifactImagePrefix 加文件名和版本，两项原样交给 sessions.image。
-type ArtifactImageRef struct {
-	Kind string `json:"kind"` // 固定为 session
-	File string `json:"file"`
-	Ref  string `json:"ref"`
-}
-
-// ArtifactContent 是读取单份产物后的正文与元信息。Content 只在 Kind 是 markdown、text 时有。
-type ArtifactContent struct {
-	Name      string `json:"name"`
-	Path      string `json:"path,omitempty"`
-	Kind      string `json:"kind"`
-	Summary   string `json:"summary,omitempty"`
-	Content   string `json:"content"`
-	Truncated bool   `json:"truncated,omitempty"`
-	Size      int64  `json:"size"`
-}
+// 产物协议视图类型与 helper/sessionproto 共用。
+type (
+	ArtifactInfo     = sessionproto.ArtifactInfo
+	ArtifactImageRef = sessionproto.ArtifactImageRef
+	ArtifactContent  = sessionproto.ArtifactContent
+)
 
 type artifactMeta struct {
 	Summary    string `json:"summary"`

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -58,14 +57,14 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 	}
 
 	h := newAgyHarness(t, func(d *Deps) {
-		d.History = func(HistoryRequest) (HistoryResult, error) { return historyRes, nil }
-		d.SwarmPoll = 20 * time.Millisecond
-		d.LiveUsagePoll = 15 * time.Millisecond
-		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
-			return &agystore.SwarmSnapshot{
+		d.Store.History = func(HistoryRequest) (HistoryResult, error) { return historyRes, nil }
+		d.Poll.Swarm = 20 * time.Millisecond
+		d.Poll.LiveUsage = 15 * time.Millisecond
+		agyTool(d).Swarm = func(session string) *sessionproto.SwarmSnapshot {
+			return &sessionproto.SwarmSnapshot{
 				SwarmID:      session,
 				WorkingCount: 1,
-				Members:      []agystore.SwarmMemberDetail{{Name: "alpha", Status: "working"}},
+				Members:      []sessionproto.SwarmMemberDetail{{Name: "alpha", Status: "working"}},
 			}
 		}
 		agyTool(d).LiveUsage = func(_ string) *usage.ExternalUsage {
@@ -174,7 +173,7 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 				},
 			},
 		},
-		LiveUsagePoll: time.Hour,
+		Poll: PollConfig{LiveUsage: time.Hour},
 	}, send)
 	defer func() {
 		c.close()

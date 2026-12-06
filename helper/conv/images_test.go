@@ -92,7 +92,7 @@ func TestAgyLiveToolImageRef(t *testing.T) {
 	const sid = "0a1b2c3d-0000-4000-8000-0000000000aa"
 	const file = "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs/transcript.jsonl"
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SessionFile = func(s string) string {
+		d.Store.SessionFile = func(s string) string {
 			if s == sid {
 				return file
 			}
@@ -122,7 +122,7 @@ func TestAgyToolImageArrivesInALaterResult(t *testing.T) {
 	const file = "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs/transcript.jsonl"
 	const binary = "Showing binary file of type image/png"
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SessionFile = func(string) string { return file }
+		d.Store.SessionFile = func(string) string { return file }
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看图"})

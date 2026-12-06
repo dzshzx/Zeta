@@ -4,74 +4,91 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// Deps 是对话用到的外部部件：核心进程里接上真的（托管进程经 helper/host、历史经 helper/history.go），测试里换成假的。
+// Deps 是对话用到的外部部件：收拢为托管进程运行时（Host）、会话存储（Store）、会话协调（Coord）、
+// 轮询配置（Poll）、各工具在这台主机上的部件（Harnesses）与时钟（Now）。
+// 核心进程里接上真的，测试里按需只填关心的端口字段；未填的回调按无操作兜底。
 type Deps struct {
-	// Start 起一个 CLI 进程并接上（host-run）。
-	// 事件在 Events 的回调里按到达顺序交回，回调在别的 goroutine 上。
-	Start func(StartOptions, Events) (Link, error)
-	// Attach 接上一个已在跑的托管进程（host-run），从输出日志的第 from 行（从 1 起）读起
-	Attach func(key string, from int, ev Events) (Link, error)
-	// SessionFile 是会话号 session 的会话记录（几份时取最新的），没有时为空；可以是 nil
-	SessionFile func(session string) string
-	// SessionHarness 认已有会话属于哪个工具（返回工具名）：有会话记录 file 时按记录认，没有时按会话号 session；
-	// 可以是 nil，那时按默认的工具
-	SessionHarness func(session, file string) string
-	// HostOutput 是托管标识 key 的进程的输出日志（托管目录里 host-run 写的 out.jsonl）；可以是 nil
-	HostOutput func(key string) string
+	Host      HostRuntime
+	Store     SessionStore
+	Coord     SessionCoord
+	Poll      PollConfig
+	Harnesses map[string]*Harness
+	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
+	Now func() time.Time
+}
+
+// HostRuntime 是对话背后托管进程的运行时端口：起停/附着托管进程、原子更新元信息与定位输出日志。
+type HostRuntime struct {
+	// Start 起一个 CLI 进程并接上（host-run）；事件经返回的 Link.Events() 按到达顺序交回。
+	Start func(host.StartOptions) (Link, error)
+	// Attach 接上一个已在跑的托管进程（host-run），从输出日志的第 from 行（从 1 起）读起。
+	Attach func(key string, from int) (Link, error)
+	// EndHosted 结束本包托管、正跑着会话 session 的进程，不等它退出，返回有没有这样的进程。
+	// 对话没接着进程时结束会话用（conv.end）；可以是 nil，那时只结束对话接着的进程。
+	EndHosted func(session string) bool
+	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次落盘。可以是 nil。
+	UpdateMeta func(key string, patch host.MetaPatch) error
+	// OutputPath 是托管标识 key 的进程的输出日志（托管目录里 host-run 写的 out.jsonl）；可以是 nil。
+	OutputPath func(key string) string
+}
+
+// SessionStore 是对话用到的会话存储端口：历史、子代理、会话文件定位、改名、取图、已有标题与主机缓存。
+type SessionStore struct {
 	// History 读一段会话历史（最新一页，或往上翻时更早的一页）。
 	History func(HistoryRequest) (HistoryResult, error)
 	// Subagent 增量读一段子代理记录（子代理查看页）。
 	Subagent func(SubagentRequest) (SubagentResult, error)
-	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil
-	Windows *usage.Windows
-	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
-	Now func() time.Time
-	// SessionTitles 是这台主机上工作目录 cwd 里已有会话的标题，分支起标题时避开重名；可以是 nil
+	// SessionFile 是会话号 session 的会话记录（几份时取最新的），没有时为空；可以是 nil。
+	SessionFile func(session string) string
+	// SessionHarness 认已有会话属于哪个工具（返回工具名）：有会话记录 file 时按记录认，没有时按会话号 session；
+	// 可以是 nil，那时按默认的工具。
+	SessionHarness func(session, file string) string
+	// Rename 给会话记录 file 改名（追加一行 custom-title），返回实际写下的标题；可以是 nil。
+	Rename func(file, title string) (string, error)
+	// SessionImage 取回会话记录 file 里位置 ref 的一张图（同 sessions.image），重新生成时原样重发用；可以是 nil，那时会话记录里的图发不了。
+	SessionImage func(file, ref string) (Image, error)
+	// SessionTitles 是这台主机上工作目录 cwd 里已有会话的标题，分支起标题时避开重名；可以是 nil。
 	SessionTitles func(cwd string) []string
-	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填
-	SessionChanged func(c *Conversation, before, after string)
-	// Desk 在这台主机的「Zeta」tmux 会话里给会话开窗口（已经有就不动）；可以是 nil
-	Desk func(session, cwd string)
-	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填
-	ActivityChanged func(c *Conversation, session string, a Activity)
-	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着
+	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil。
+	Windows *usage.Windows
+	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil。
+	Commands *CommandStore
+}
+
+// SessionCoord 是对话与主机外部协调的端口：外部占用查询、交接、客户端设备与语言、tmux 窗口与生命周期回调。
+type SessionCoord struct {
+	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着。
 	Occupant func(session string) sessionproto.Occupancy
-	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来
+	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来。
 	Handoff func(session string) sessionproto.Handoff
-	// EndHosted 结束本包托管、正跑着会话 session 的进程，不等它退出，返回有没有这样的进程。
-	// 对话没接着进程时结束会话用（conv.end）：没人拿着闲够了核心会放开进程、交班时新核心不接闲着的，进程却要等闲置超时才收。
-	// 可以是 nil，那时只结束对话接着的进程
-	EndHosted func(session string) bool
-	// UpdateMeta 原子更新托管进程 key 的元信息（user_mode、allow_all、client），经 host.sock 一次落盘。可以是 nil
-	UpdateMeta func(key string, patch host.MetaPatch) error
-	// ClientDevice 是客户端 client 是哪台设备（按它的 core.client 定），没报过时是零值；可以是 nil
+	// ClientDevice 是客户端 client 是哪台设备（按它的 core.client 定），没报过时是零值；可以是 nil。
 	ClientDevice func(client int) Device
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）
-	// 按发起操作的那个客户端的语言写；可以是 nil，那时用源语言
+	// 按发起操作的那个客户端的语言写；可以是 nil，那时用源语言。
 	ClientLang func(client int) string
-	// Rename 给会话记录 file 改名（追加一行 custom-title），返回实际写下的标题；可以是 nil
-	Rename func(file, title string) (string, error)
-	// SessionImage 取回会话记录 file 里位置 ref 的一张图（同 sessions.image），重新生成时原样重发用；可以是 nil，那时会话记录里的图发不了
-	SessionImage func(file, ref string) (Image, error)
-	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil
-	Commands *CommandStore
-	// Harnesses 是各工具在这台主机上给对话的部件，按工具名（sessionproto.HarnessClaude、HarnessAgy）取；
-	// 没有的工具按全空的算（见 Harness）。可以是 nil
-	Harnesses map[string]*Harness
-	// SwarmPoll 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔；<=0 时使用默认值，测试里可调短
-	SwarmPoll time.Duration
-	// SwarmWatchPoll 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 SwarmPoll 或默认值
-	SwarmWatchPoll time.Duration
-	// SwarmIdlePoll 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔；<=0 时使用默认值，测试里可调
-	SwarmIdlePoll time.Duration
-	// LiveUsagePoll 是活跃会话轮询落盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔；<=0 时使用默认值，测试里可调
-	LiveUsagePoll time.Duration
+	// Desk 在这台主机的「Zeta」tmux 会话里给会话开窗口（已经有就不动）；可以是 nil。
+	Desk func(session, cwd string)
+	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填。
+	SessionChanged func(c *Conversation, before, after string)
+	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填。
+	ActivityChanged func(c *Conversation, session string, a Activity)
+}
+
+// PollConfig 是落盘状态轮询间隔配置；各项 <=0 时使用默认值，测试里可调短。
+type PollConfig struct {
+	// Swarm 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔。
+	Swarm time.Duration
+	// SwarmWatch 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 Swarm 或默认值。
+	SwarmWatch time.Duration
+	// SwarmIdle 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔。
+	SwarmIdle time.Duration
+	// LiveUsage 是活跃会话轮询落盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔。
+	LiveUsage time.Duration
 }
 
 // Harness 是一种工具在这台主机上给对话的部件（核心里由 helper/harness.go 的实现给）。对话按自己的工具取（Conversation.tool），
@@ -87,11 +104,11 @@ type Harness struct {
 	QueryQuota func() (json.RawMessage, error)
 	// AllowAllLocked：设置里已经全部放行，各对话的「本对话全部放行」开着且关不掉；进程还没报时用它
 	AllowAllLocked func() bool
-	// Artifacts 列出会话 session 的可见工件（brain/<session> 下的）；ReadArtifact 读其中一份的正文
-	Artifacts    func(session string) []agystore.ArtifactInfo
-	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)
+	// Artifacts 列出会话 session 的可见工件；ReadArtifact 读其中一份的正文
+	Artifacts    func(session string) []sessionproto.ArtifactInfo
+	ReadArtifact func(session, name string) (sessionproto.ArtifactContent, error)
 	// Swarm 读会话 session 落盘的协同工作板，没有工作板时返回 nil
-	Swarm func(session string) *agystore.SwarmSnapshot
+	Swarm func(session string) *sessionproto.SwarmSnapshot
 	// LiveUsage 读会话 session 落盘的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
 	LiveUsage func(session string) *usage.ExternalUsage
 	// CachedModels 是这种工具在磁盘缓存里记着的模型清单（同 initialize.models 的 JSON 数组）；还没起进程时打开对话先带上，起了进程换成它报的。可以是 nil
@@ -113,56 +130,19 @@ type Quota interface {
 	Subscribed() bool
 }
 
-// StartOptions 是起进程用的：托管标识、工作目录、标题、claude 的参数，和只给这个进程的环境变量。
-type StartOptions struct {
-	Key     string
-	Cwd     string
-	Title   string
-	Harness string
-	Args    []string
-	Env     map[string]string
-	// OnJoin 是接上了本包已在跑这个会话的进程时先写的几行（排在别的消息前面），把那个进程调成这边要的样子
-	OnJoin [][]byte
-}
-
-// Link 是和一个托管进程的连接。
+// Link 是和一个托管进程的连接（*host.Link 直接满足此接口）。
 type Link interface {
-	// Send 写一行进 Claude Code 的标准输入；接上之前写的存着，接上后按序写
+	// Send 写一行进 CLI 的标准输入；接上之前写的存着，接上后按序写。
 	Send(line []byte)
 	// Stop 结束进程（等于终端里 /exit）；Leave 只关掉这条连接、不动进程：没有别的一方接着、又闲着时，
-	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.idle）。都立即返回，之后不再回调
-	Stop()
+	// 看门狗过这台主机设的闲置时长后收掉它（docs/core.md「主机」的 system.idle）。都立即返回，之后不再投递事件。
+	Stop() <-chan struct{}
 	Leave()
-	// Key 是托管标识：接上本包现成的进程时换成那个进程的
+	// Key 是托管标识：接上本包现成的进程时换成那个进程的。
 	Key() string
+	// Events 返回按到达顺序投递的托管事件通道（host.Attached、host.Line、host.Exit）。
+	Events() <-chan host.Event
 }
-
-// Events 是托管连接交回的事件。
-type Events struct {
-	Attached func(Attached)    // 接上托管进程了：第一个事件，之后才有输出行
-	Line     func(line []byte) // Claude Code 输出的一行
-	Exit     func(Exit)        // 连接到此为止（只来一次）
-}
-
-// Attached 是接上托管进程时报的（host-run 在 host.sock 上回的 attached 帧，见 host.Attached）：接上的托管标识、接下来第一行在输出日志里的行号（从 1 起），
-// 和是不是没起新进程、接上了本包已在跑这个会话的进程。
-type Attached struct {
-	Key    string
-	From   int
-	Joined bool
-}
-
-// Exit 是托管进程的结局：退出码、标准错误输出的最后一段，和会话去了别处的原因（released、held_elsewhere）。
-type Exit struct {
-	Code   int
-	Stderr string
-	Reason string
-}
-
-const (
-	reasonReleased      = "released"       // 终端里接回去了，zeta-helper 让出会话时结束了这边的进程
-	reasonHeldElsewhere = "held_elsewhere" // 要接着的会话正被本包之外的进程占着，host.Manager.Start 没起进程
-)
 
 // now 是现在的时刻（毫秒）。
 func (d Deps) now() int64 {
@@ -170,4 +150,25 @@ func (d Deps) now() int64 {
 		return d.Now().UnixMilli()
 	}
 	return time.Now().UnixMilli()
+}
+
+func (s SessionStore) sessionFile(session string) string {
+	if session == "" || s.SessionFile == nil {
+		return ""
+	}
+	return s.SessionFile(session)
+}
+
+func (sc SessionCoord) deviceOf(client int) Device {
+	if sc.ClientDevice == nil {
+		return Device{}
+	}
+	return sc.ClientDevice(client)
+}
+
+func (sc SessionCoord) langOf(client int) string {
+	if sc.ClientLang == nil {
+		return ""
+	}
+	return sc.ClientLang(client)
 }

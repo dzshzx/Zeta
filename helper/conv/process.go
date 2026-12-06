@@ -20,6 +20,7 @@ var errClosed = locales.Err("errConvClosed")
 // process 是对话背后接着的那个 Claude Code 进程：托管连接，和这条连接上发出、还在等应答的控制请求。
 type process struct {
 	link    Link
+	events  <-chan host.Event
 	prefix  string // 请求号的开头：每条连接随机起头再递增，重新接上的进程的输出里可能还有上一条连接的请求的应答
 	seq     int
 	waiting map[string]func(controlResponse)
@@ -123,10 +124,10 @@ func (c *Conversation) launchOptions() Options {
 // openDesk：远程主机上给这个会话在「Zeta」tmux 会话里开窗口。新会话拿到会话号时开，之后每次起进程、接上进程时再开一次（已经有就不动），
 // 这样 tmux 服务器没了（主机重启、被停掉）丢掉的窗口，下次用到那个会话就回来。在后台跑，不等结果。
 func (c *Conversation) openDesk() {
-	if c.session == "" || c.deps.Desk == nil || !c.launchOptions().Desk {
+	if c.session == "" || c.deps.Coord.Desk == nil || !c.launchOptions().Desk {
 		return
 	}
-	go c.deps.Desk(c.session, c.cwd)
+	go c.deps.Coord.Desk(c.session, c.cwd)
 }
 
 // phoneHolder：有声明处理手机工具的客户端拿着这个对话。
@@ -200,14 +201,15 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for _, body := range c.joinRequests(mode) {
 		join = append(join, p.requestLine(body, nil))
 	}
-	link, err := c.deps.Start(StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
-		Args: c.launchArgs(mode, o), Env: env, OnJoin: join}, c.events(p))
+	link, err := c.deps.Host.Start(host.StartOptions{Key: newUUID(), Cwd: c.cwd, Title: c.title, Harness: c.harness,
+		Args: c.launchArgs(mode, o), Env: env, OnJoin: join})
 	if err != nil {
 		c.r.AddNoticeMsg(startFailedNotice(err, c.cwd, c.def().DisplayName()), true)
 		c.changed()
 		return nil
 	}
 	p.link = link
+	p.events = link.Events()
 	c.proc = p
 	c.processStarted(p, c.carriedUsage(), o.CompactPercent)
 	return p
@@ -220,10 +222,10 @@ func (c *Conversation) carriedUsage() *usage.Carried {
 	if resumed == "" {
 		return &usage.Carried{}
 	}
-	if !c.def().Caps().CarriedUsage || c.deps.SessionFile == nil {
+	if !c.def().Caps().CarriedUsage {
 		return nil
 	}
-	file := c.deps.SessionFile(resumed)
+	file := c.deps.Store.sessionFile(resumed)
 	if file == "" {
 		return nil
 	}
@@ -234,12 +236,15 @@ func (c *Conversation) carriedUsage() *usage.Carried {
 	return &carried
 }
 
-// events 是交给托管连接的回调：都排进对话的 goroutine，只认还是这个对话的进程的。
-func (c *Conversation) events(p *process) Events {
-	return Events{
-		Attached: func(a Attached) { c.do(func() { c.attached(p, a) }) },
-		Line:     func(line []byte) { c.do(func() { c.receive(p, line) }) },
-		Exit:     func(e Exit) { c.do(func() { c.onExit(p, e) }) },
+// onHostEvent 按到达顺序处理托管连接交回的事件（host.Attached、host.Line、host.Exit）。
+func (c *Conversation) onHostEvent(p *process, ev host.Event) {
+	switch x := ev.(type) {
+	case host.Attached:
+		c.attached(p, x)
+	case host.Line:
+		c.receive(p, x.Data)
+	case host.Exit:
+		c.onExit(p, x)
 	}
 }
 
@@ -255,7 +260,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
-	c.refreshSwarm()
+	c.swarm.refresh()
 	c.refreshLiveUsage()
 	c.changed()
 }
@@ -294,7 +299,7 @@ func (c *Conversation) initialized(r controlResponse) {
 		}
 		if len(body.Commands) > 0 {
 			c.commands = visibleCommands(body.Commands)
-			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
+			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, c.commands)
 		}
 		if body.CurrentPermissionMode != "" {
 			c.modes.reportedAtStart(body.CurrentPermissionMode)
@@ -396,10 +401,9 @@ func (c *Conversation) endTurnState() {
 	c.shellInput = ""
 	c.interruptRequested = false
 	c.r.FinishTurnAt(false, c.deps.now())
-	c.subagentsProcessEnded()
+	c.subagents.processEnded()
 	c.taskOutputsProcessEnded()
-	clear(c.swarmToolIDs)
-	c.refreshSwarm()
+	c.swarm.processEnded()
 	c.refreshLiveUsage()
 	c.changed()
 	if wasBusy {
@@ -408,7 +412,7 @@ func (c *Conversation) endTurnState() {
 }
 
 // onExit：托管进程的连接到此为止。
-func (c *Conversation) onExit(p *process, e Exit) {
+func (c *Conversation) onExit(p *process, e host.Exit) {
 	if p != c.proc {
 		return
 	}
@@ -417,8 +421,8 @@ func (c *Conversation) onExit(p *process, e Exit) {
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()
-	if e.Reason == reasonReleased || e.Reason == reasonHeldElsewhere {
-		c.handedAway(e.Reason == reasonReleased)
+	if e.Reason == host.ReasonReleased || e.Reason == host.ReasonHeldElsewhere {
+		c.handedAway(e.Reason == host.ReasonReleased)
 		return
 	}
 	wasBusy := c.busy
@@ -431,7 +435,7 @@ func (c *Conversation) onExit(p *process, e Exit) {
 }
 
 // exitNotice 是进程意外退出时列表里的那句，tool 是工具的名字（harnessdef.Harness.DisplayName）。
-func exitNotice(e Exit, fresh bool, tool string) locales.Msg {
+func exitNotice(e host.Exit, fresh bool, tool string) locales.Msg {
 	detail := strings.TrimSpace(e.Stderr)
 	if n := len([]rune(detail)); n > 600 {
 		detail = string([]rune(detail)[n-600:])

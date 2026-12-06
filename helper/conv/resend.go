@@ -11,7 +11,7 @@ import (
 )
 
 // 重新生成：conv.rewrite、conv.restore_code 带 resend 时照 target 那条用户消息原样重发。文字、附件路径和图片都由核心从那一项取，
-// 会话记录里的图片经 Deps.SessionImage 取回，客户端不用把图取回本机再传回来。
+// 会话记录里的图片经 Deps.Store.SessionImage 取回，客户端不用把图取回本机再传回来。
 
 // resend 分三步：在对话的 goroutine 里核对能不能改、抄下那一项；在外面取回图片（要读会话记录，不挡着对话）；
 // 再回到对话的 goroutine 照不带 resend 的同一个方法做。所以返回 Pending。
@@ -30,7 +30,7 @@ func (m *Manager) resend(c *Conversation, client int, method string, r request) 
 	}
 	original := v.(transcript.Item)
 	return Pending(func() (any, error) {
-		msg, err := c.deps.originalMessage(original)
+		msg, err := c.deps.Store.originalMessage(original)
 		if err != nil {
 			return nil, err
 		}
@@ -40,10 +40,10 @@ func (m *Manager) resend(c *Conversation, client int, method string, r request) 
 }
 
 // originalMessage 是用户消息 it 原样的内容：文字、附件路径和图片的数据。
-func (d Deps) originalMessage(it transcript.Item) (Message, error) {
+func (s SessionStore) originalMessage(it transcript.Item) (Message, error) {
 	m := Message{Text: it.Text, Files: it.Files}
 	for _, im := range it.Images {
-		img, err := d.imageOf(im)
+		img, err := s.imageOf(im)
 		if err != nil {
 			return Message{}, locales.Err("errResendImage", "reason", locales.ErrArg(err))
 		}
@@ -57,10 +57,10 @@ func (d Deps) originalMessage(it transcript.Item) (Message, error) {
 }
 
 // imageOf 是聊天条目里的一张图的数据：会话记录里的去记录里取，实时发出的带着数据（格式从数据认）。
-func (d Deps) imageOf(im transcript.Image) (Image, error) {
+func (s SessionStore) imageOf(im transcript.Image) (Image, error) {
 	switch {
-	case im.Kind == "session" && d.SessionImage != nil:
-		return d.SessionImage(im.File, im.Ref)
+	case im.Kind == "session" && s.SessionImage != nil:
+		return s.SessionImage(im.File, im.Ref)
 	case im.Kind == "session":
 		return Image{}, locales.Err("errSessionImageUnsupported")
 	case im.Data == "":

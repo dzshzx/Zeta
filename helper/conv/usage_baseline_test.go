@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -52,19 +53,19 @@ func lastTurn(t *testing.T, c *Conversation) usage.Turn {
 
 // resumeOneTurn 打开会话 s1（记录见 costStateRecord），发一条消息起进程，接上托管进程（attached）后跑完一轮，返回这一轮的用量。
 // 托管输出日志都是 log。
-func resumeOneTurn(t *testing.T, log string, attached Attached, final string) usage.Turn {
+func resumeOneTurn(t *testing.T, log string, attached host.Attached, final string) usage.Turn {
 	t.Helper()
 	h := newHarness(t)
 	record := costStateRecord(t)
-	h.m.deps.SessionFile = func(string) string { return record }
-	h.m.deps.HostOutput = func(string) string { return log }
+	h.m.deps.Store.SessionFile = func(string) string { return record }
+	h.m.deps.Host.OutputPath = func(string) string { return log }
 	h.history = HistoryResult{}
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	waitLoaded(t, h, c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 	l := h.link(0)
-	l.events.Attached(attached)
+	l.emit(attached)
 	h.feed(c, l, initLine("s1"), final)
 	return lastTurn(t, c)
 }
@@ -73,15 +74,15 @@ func resumeOneTurn(t *testing.T, log string, attached Attached, final string) us
 // 接上了本包已在跑的进程：从它输出日志里接上之前最后一个 result 接着算；它还一轮没跑完时不知道，退回只算主对话这一轮。
 func TestFirstTurnBaselineFollowsTheAttachedProcess(t *testing.T) {
 	empty := writeFile(t, "empty.jsonl", initLine("s1"))
-	if turn := resumeOneTurn(t, empty, Attached{Key: "k", From: 1}, result("40", "0.45")); turn.Tokens.Input != 10 ||
+	if turn := resumeOneTurn(t, empty, host.Attached{Key: "k", From: 1}, result("40", "0.45")); turn.Tokens.Input != 10 ||
 		turn.CostUSD == nil || *turn.CostUSD < 0.1499 || *turn.CostUSD > 0.1501 || turn.CostEstimated {
 		t.Fatalf("起了新进程：%+v", turn)
 	}
-	if turn := resumeOneTurn(t, hostLog(t), Attached{Key: "running", From: 3, Joined: true}, result("55", "0.5")); turn.Tokens.Input != 15 ||
+	if turn := resumeOneTurn(t, hostLog(t), host.Attached{Key: "running", From: 3, Joined: true}, result("55", "0.5")); turn.Tokens.Input != 15 ||
 		turn.CostUSD == nil || *turn.CostUSD < 0.0499 || *turn.CostUSD > 0.0501 {
 		t.Fatalf("接上跑完过一轮的进程：%+v", turn)
 	}
-	if turn := resumeOneTurn(t, empty, Attached{Key: "running", From: 2, Joined: true}, result("40", "0.45")); turn.Tokens.Input != 2 {
+	if turn := resumeOneTurn(t, empty, host.Attached{Key: "running", From: 2, Joined: true}, result("40", "0.45")); turn.Tokens.Input != 2 {
 		t.Fatalf("接上还一轮没跑完的进程：%+v", turn)
 	}
 }
@@ -90,7 +91,7 @@ func TestFirstTurnBaselineFollowsTheAttachedProcess(t *testing.T) {
 func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 	h := newHarness(t)
 	log := hostLog(t)
-	h.m.deps.HostOutput = func(key string) string {
+	h.m.deps.Host.OutputPath = func(key string) string {
 		if key != "run" {
 			t.Errorf("托管标识：%s", key)
 		}
@@ -114,7 +115,7 @@ func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	c := h.conv(1, "a")
 	l := linkOf(t, h, "run")
-	l.events.Attached(Attached{Key: "run", From: 3})
+	l.emit(host.Attached{Key: "run", From: 3})
 	h.feed(c, l, result("55", "0.5"))
 	if turn := lastTurn(t, c); turn.Tokens.Input != 15 || turn.CostUSD == nil || *turn.CostUSD < 0.0499 || *turn.CostUSD > 0.0501 {
 		t.Fatalf("接回后台进程的那一轮：%+v", turn)
@@ -125,13 +126,13 @@ func TestReopenedConversationContinuesTheRunningProcess(t *testing.T) {
 func TestCarriedUsagePicksTheResumedRecord(t *testing.T) {
 	record := costStateRecord(t)
 	var asked []string
-	c := &Conversation{deps: Deps{SessionFile: func(s string) string {
+	c := &Conversation{deps: Deps{Store: SessionStore{SessionFile: func(s string) string {
 		asked = append(asked, s)
 		if s == "missing" {
 			return ""
 		}
 		return record
-	}}}
+	}}}}
 	if got := c.carriedUsage(); got == nil || *got != (usage.Carried{}) {
 		t.Fatalf("新对话：%+v", got)
 	}

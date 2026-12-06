@@ -117,6 +117,21 @@ func (t Tool) TracksTask() bool {
 	return false
 }
 
+// IsSwarm 报告这种工具调用是否为协同工作板（/swarm）工具。
+func (t Tool) IsSwarm() bool {
+	switch t.Kind {
+	case ToolSwarm, ToolPostMessage, ToolReadBoard, ToolSwarmWait:
+		return true
+	}
+	return false
+}
+
+// IsSwarmTool 判断工具名是否为协同工作板（/swarm）工具。
+func IsSwarmTool(name string) bool {
+	t, ok := ToolNamed(name)
+	return ok && t.IsSwarm()
+}
+
 // ToolNamed 是工具调用名 name 在哪种工具的表里、怎么认（各工具的 Tools 合起来查）；都不认识时 ok 为假（MCP 工具、
 // 新出的工具）。两种工具的调用名不重名。
 func ToolNamed(name string) (Tool, bool) {

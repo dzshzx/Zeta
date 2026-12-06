@@ -126,7 +126,7 @@ func (c *Conversation) receive(p *process, line []byte) {
 	if json.Unmarshal(line, &e) != nil {
 		return
 	}
-	c.observeSubagents(e, line)
+	c.subagents.observe(e, line)
 	if c.handle(p, e, lf, line) {
 		c.status = locales.Msg{}
 		c.lastActivity = now
@@ -162,7 +162,7 @@ func (c *Conversation) handle(p *process, e event, lf host.LifecycleFrame, line 
 			return false
 		}
 		c.r.ApplyAssistantAt(*e.Message, false, c.deps.now())
-		c.observeSwarmAssistant(e.Message)
+		c.swarm.observeAssistant(e.Message)
 		return true
 	case "user":
 		return c.handleUser(e, lf, fromSubagent)
@@ -265,7 +265,7 @@ func (c *Conversation) handleSystem(p *process, e event, lf host.LifecycleFrame,
 	case "commands_changed", "commands_updated":
 		if len(e.Commands) > 0 {
 			c.commands = visibleCommands(e.Commands)
-			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
+			c.deps.Store.Commands.RememberFor(c.harness, c.cwd, c.commands)
 			c.changed()
 		}
 	case "api_retry":
@@ -519,12 +519,12 @@ func (c *Conversation) handleUser(e event, lf host.LifecycleFrame, fromSubagent 
 		return true
 	}
 	opts := transcript.UserOptions{Result: e.ToolUseResult, At: c.deps.now()}
-	if c.deps.SessionFile != nil && hasImageRef(e.Message) {
+	if hasImageRef(e.Message) {
 		// 工具结果里落盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
-		opts.SessionFile = c.deps.SessionFile(c.session)
+		opts.SessionFile = c.deps.Store.sessionFile(c.session)
 	}
 	c.r.ApplyUser(*e.Message, false, opts)
-	c.observeSwarmUser(e.Message)
+	c.swarm.observeUser(e.Message)
 	return true
 }
 
@@ -667,7 +667,7 @@ func (c *Conversation) handleResult(e event, lf host.LifecycleFrame) bool {
 			c.endTurn(outcomeDone)
 		}
 	}
-	c.refreshSwarm()
+	c.swarm.refresh()
 	c.refreshLiveUsage()
 	return true
 }
@@ -762,7 +762,7 @@ func (c *Conversation) setBusy() {
 	c.busy = true
 	c.lastActivity = c.deps.now()
 	// 协同工作板闲着时落盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
-	c.syncSwarmPoll()
+	c.swarm.syncPoll()
 	c.syncLiveUsagePoll()
 	c.flush()
 	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} }, false)
@@ -808,11 +808,11 @@ func (c *Conversation) setSession(id string) {
 	if before == "" {
 		c.openDesk()
 	}
-	if c.deps.SessionChanged != nil {
-		c.deps.SessionChanged(c, before, id)
+	if c.deps.Coord.SessionChanged != nil {
+		c.deps.Coord.SessionChanged(c, before, id)
 	}
 	c.stopLiveUsagePoll()
-	c.refreshSwarm()
+	c.swarm.refresh()
 	c.refreshLiveUsage()
 	c.changed()
 }
@@ -883,12 +883,12 @@ func controlSuccess(requestID string, response any) []byte {
 // attached：接上托管进程了（连接上的第一个事件，输出行都在它后面）。接上的进程之前已有输出时（接上本包已在跑的进程、
 // 重新打开对话接回后台进程），用量基线是它输出日志里接上那一行之前最后一个 result 的累计；接上的是已在跑的进程、
 // 它却还一轮没跑完时，起进程前读的基线不是它的，算不知道。
-func (c *Conversation) attached(p *process, a Attached) {
+func (c *Conversation) attached(p *process, a host.Attached) {
 	if p != c.proc {
 		return
 	}
-	if a.From > 1 && c.deps.HostOutput != nil {
-		carried, ok, err := usage.LastResultBefore(c.deps.HostOutput(a.Key), a.From)
+	if a.From > 1 && c.deps.Host.OutputPath != nil {
+		carried, ok, err := usage.LastResultBefore(c.deps.Host.OutputPath(a.Key), a.From)
 		if err == nil && ok {
 			c.usage.Rebase(&carried)
 			return

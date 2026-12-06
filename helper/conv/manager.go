@@ -48,8 +48,8 @@ func NewManager(deps Deps, send Send) *Manager {
 	m := &Manager{deps: deps, send: send, all: map[*Conversation]bool{}, bySession: map[string]*Conversation{},
 		byName: map[int]map[string]*Conversation{}, activity: map[*Conversation]sessionActivity{},
 		activityWatchers: map[int]bool{}, stopSweep: make(chan struct{}), sweepDone: make(chan struct{})}
-	m.deps.SessionChanged = m.sessionChanged
-	m.deps.ActivityChanged = m.activityChanged
+	m.deps.Coord.SessionChanged = m.sessionChanged
+	m.deps.Coord.ActivityChanged = m.activityChanged
 	go func() {
 		defer close(m.sweepDone)
 		t := time.NewTicker(5 * time.Second)
@@ -355,10 +355,10 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 		return nil, nil
 	},
 	"conv.subagent": func(c *Conversation, client int, r request) (any, error) {
-		return nil, c.watchSubagent(client, r.ToolUseID, r.Watch)
+		return nil, c.subagents.watch(client, r.ToolUseID, r.Watch)
 	},
 	"conv.swarm": func(c *Conversation, client int, r request) (any, error) {
-		return nil, c.watchSwarm(client, r.Watch)
+		return nil, c.swarm.watch(client, r.Watch)
 	},
 	"conv.set_agent": func(c *Conversation, _ int, r request) (any, error) {
 		return nil, c.chooseAgent(value(r))
@@ -390,8 +390,8 @@ func value(r request) string {
 // open 打开一个对话：有会话号且核心里已有这个会话时拿到的就是它，否则新建（有会话记录时载入历史）。
 func (m *Manager) open(client int, r request) error {
 	// 只给会话号时核心自己找它的会话记录，客户端不用拼路径
-	if r.File == "" && r.Session != "" && m.deps.SessionFile != nil {
-		r.File = m.deps.SessionFile(r.Session)
+	if r.File == "" && r.Session != "" {
+		r.File = m.deps.Store.sessionFile(r.Session)
 	}
 	// 核心里还没有这个会话、或已有的对话背后没有自己的进程时要看别处占用。接着自己进程的不用看：终端里 --resume 接回时
 	// SessionStart hook 让这边的进程退出，核心随之锁上（handedAway）；没进程的（结束了、还没发过消息）不知道别处后来又开了它
@@ -465,8 +465,8 @@ func (m *Manager) resolveOpenHarness(r request) string {
 	if r.Harness != "" {
 		return sessionproto.NormalizeHarness(r.Harness)
 	}
-	if (r.Session != "" || r.File != "") && m.deps.SessionHarness != nil {
-		return sessionproto.NormalizeHarness(m.deps.SessionHarness(r.Session, r.File))
+	if (r.Session != "" || r.File != "") && m.deps.Store.SessionHarness != nil {
+		return sessionproto.NormalizeHarness(m.deps.Store.SessionHarness(r.Session, r.File))
 	}
 	return sessionproto.NormalizeHarness("")
 }
@@ -486,10 +486,10 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		delete(c.holders, client)
 		delete(c.options, client)
 		c.failPendingMCP()
-		c.unwatchSubagents(client)
+		c.subagents.unwatchClient(client)
 		c.unwatchTaskOutputs(client)
-		c.unwatchSwarm(client)
-		c.syncSwarmPoll()
+		c.swarm.unwatch(client)
+		c.swarm.syncPoll()
 		c.syncLiveUsagePoll()
 		return nil, nil
 	})
@@ -564,7 +564,7 @@ func (c *Conversation) releasable(now time.Time) bool {
 
 // active：在回答、在等用户回应，或者还有后台任务或 Swarm 成员在跑。
 func (c *Conversation) active() bool {
-	return c.busy || len(c.prompts) > 0 || c.backgroundTasks > 0 || c.swarmWorkingCount() > 0
+	return c.busy || len(c.prompts) > 0 || c.backgroundTasks > 0 || c.swarm.workingCount() > 0
 }
 
 // sessionChanged：对话拿到了（或换了）会话号，按会话号找对话的地方跟着换。

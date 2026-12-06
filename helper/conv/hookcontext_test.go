@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/host"
 )
 
 // hookResponse 是 Claude Code 2.1.333 输出里的一行 hook_response（字段照真实输出，stdout 是 hook 输出的原文）。
@@ -96,14 +98,14 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("甲")),
 		hookResponse("SessionStart:startup", hookContextOutput("固定")), initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:甲\n固定")
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	// 起了进程、hook 给了新的一段，但没等到下一轮就结束：这一段没写进会话记录
 	h.call(1, "conv.prepare", map[string]any{"conv": "a"})
 	l = h.link(1)
 	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("乙")))
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
@@ -111,7 +113,7 @@ func TestHookContextNotRepeatedOnResume(t *testing.T) {
 	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("乙")),
 		hookResponse("SessionStart:resume", hookContextOutput("固定")), initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:甲\n固定", "user:二", "hook:乙")
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "三"})
@@ -177,7 +179,7 @@ func TestHookContextSameTextInOneRun(t *testing.T) {
 	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("重复")),
 		hookResponse("SessionStart:startup", hookContextOutput("重复")), initLine("s1"), resultOK)
 	h.expectShown("user:一", "hook:重复\n重复")
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
@@ -192,7 +194,7 @@ func TestHookContextAfterClear(t *testing.T) {
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")), initLine("s1"), resultOK)
-	l.events.Exit(Exit{Code: 0})
+	l.emit(host.Exit{Code: 0})
 	h.settle(c)
 
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/clear"})
