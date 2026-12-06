@@ -1,6 +1,6 @@
-// Package mobile 是 iOS 版的核心：把桌面版的中枢（hub）原样跑在手机上，只换掉认证（Zeta 自己的一把 Ed25519 密钥或用户导入的私钥，
-// 不读 ~/.ssh），对 Swift 界面只露两样：一个按方法名调用、参数和结果都是 JSON 的 Call，和一个「有变化了」的回调。
-// cgo 的导出在 cmd/zeta-ios，协议写在 docs/ios.md「核心桥」。
+// Package mobile 是 Android（经 hub/androidbridge 与 cmd/zeta-hub）与 iOS（经 cmd/zeta-ios）共用的移动端核心桥：
+// 把桌面版的中枢（hub）跑在移动端，使用自身 Ed25519 密钥或导入私钥认证（不读 ~/.ssh），向上层只露按方法名调用的 JSON
+// Call 和「有变化了」回调；协议写在 docs/ios.md「核心桥」与 docs/core.md。
 //
 // 中枢的方法要在同一个线程上调（见 hub 的包说明）。这里自己起一个 goroutine 当那个线程：中枢的 post 和界面的每次 Call
 // 都排进它，逐个跑完后通知界面一次。会阻塞的（探测）不进这个 goroutine，在调用方的线程上跑。

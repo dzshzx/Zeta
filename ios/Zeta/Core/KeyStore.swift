@@ -15,7 +15,6 @@ enum KeyStore {
     private static let seedAccount = "ed25519-seed"
     private static let indexAccount = "imported-keys-index"
     private static let importedPrefix = "imported-key-"
-    private static let legacyImportedAccount = "imported-private-key"
 
     private static func query(_ account: String) -> [String: Any] {
         [
@@ -127,21 +126,5 @@ enum KeyStore {
         if index.count != before {
             try writeIndexLocked(index)
         }
-    }
-
-    /// 旧版单钥匙存储项（"imported-private-key"），仅用于启动时迁移。
-    static func legacyImported() throws -> String? {
-        lock.lock()
-        defer { lock.unlock() }
-        return try read(legacyImportedAccount).flatMap { data in
-            let text = String(bytes: data, encoding: .utf8)
-            return text?.isEmpty == false ? text : nil
-        }
-    }
-
-    static func clearLegacyImported() {
-        lock.lock()
-        defer { lock.unlock() }
-        remove(legacyImportedAccount)
     }
 }
