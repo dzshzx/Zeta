@@ -814,14 +814,7 @@ private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
                 SendFace.Stop -> Strings.composerStop()
                 SendFace.Send -> Strings.composerSend()
             },
-        modifier =
-            Modifier.size(
-                when (shown) {
-                    SendFace.Mic -> BarIconSize
-                    SendFace.Stop -> 14.dp
-                    SendFace.Send -> BarIconSize
-                },
-            ),
+        modifier = Modifier.size(BarIconSize),
         tint =
             when {
                 shown == SendFace.Send && !canSend -> colors.disabledOnSurface
