@@ -13,8 +13,61 @@ import com.dzshzx.zeta.core.TestTimer
 import com.dzshzx.zeta.core.ms
 import kotlin.concurrent.thread
 
+/** 主线程投递接缝：生产经主线程 [Handler] 投递，单测可同步或手动推进执行。 */
+internal interface MainThread {
+    fun post(action: Runnable)
+
+    fun post(action: () -> Unit) = post(Runnable(action))
+
+    fun postDelayed(action: Runnable, delayMs: Long)
+
+    fun removeCallbacks(action: Runnable)
+
+    /** 已在主线程上时当场执行，否则投递过去。 */
+    fun runOrPost(block: () -> Unit) = post(block)
+
+    companion object {
+        fun android(): MainThread = AndroidMainThread
+    }
+}
+
+private object AndroidMainThread : MainThread {
+    private val handler by lazy { Handler(Looper.getMainLooper()) }
+
+    override fun post(action: Runnable) {
+        handler.post(action)
+    }
+
+    override fun postDelayed(action: Runnable, delayMs: Long) {
+        handler.postDelayed(action, delayMs)
+    }
+
+    override fun removeCallbacks(action: Runnable) {
+        handler.removeCallbacks(action)
+    }
+
+    override fun runOrPost(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) block() else handler.post(block)
+    }
+}
+
+/** 生产环境的后台屏幕工厂：按物理主屏尺寸创建 [VirtualScreen]。 */
+internal fun defaultAgentDisplay(context: Context): AgentDisplay {
+    val metrics = DisplayMetrics()
+    val physical =
+        context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+            ?: throw IllegalStateException("读不到主屏的尺寸")
+    @Suppress("DEPRECATION") physical.getRealMetrics(metrics)
+    return VirtualScreen.create(
+        context,
+        metrics.widthPixels,
+        metrics.heightPixels,
+        metrics.densityDpi,
+    )
+}
+
 /**
- * 一个对话的后台屏幕（agent display：Claude 操作手机用的那块虚拟显示屏，[VirtualScreen]）的一生，[PhoneTools]
+ * 一个对话的后台屏幕（agent display：Claude 操作手机用的那块虚拟显示屏，[AgentDisplay]）的一生，[PhoneTools]
  * 持有：要用时建（[ensure]），一轮结束后闲置 [IDLE_SLEEP_MS] 睡下，
  * 对话的进程结束时也睡下（[detach]），要用时唤醒（[wakeIfAsleep]）；用户在界面上关掉、全应用屏幕太多被腾掉（[releaseAsync]）、
  * 对话没了（[destroy]）或辅助进程意外退出时释放。屏上的应用不抢音频焦点（[audio]）。
@@ -34,12 +87,26 @@ internal class AgentDisplaySlot(
     val busy: () -> Boolean,
     /** 后台屏幕有了、没了或换了应用（在主线程上调用）。 */
     private val onChanged: () -> Unit,
+    private val main: MainThread = MainThread.android(),
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val sleep: (Long) -> Unit = Thread::sleep,
+    private val createDisplay: () -> AgentDisplay = { defaultAgentDisplay(context) },
+    private val audioProvider: () -> AudioFocusGuard = { AudioFocusGuard.of(context) },
+    private val idleSleepMsProvider: () -> Long = { TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS) },
 ) {
-    private val main = Handler(Looper.getMainLooper())
+    /** 主线程记录的当前后台屏幕句柄（含单测假屏）。 */
+    private var uiDisplay by mutableStateOf<AgentDisplay?>(null)
 
-    /** 这个对话的后台屏幕（界面用，只在主线程上改；internal set 是给截图测试摆状态的）。 */
-    var agentDisplay by mutableStateOf<VirtualScreen?>(null)
-        internal set
+    /** 这个对话的后台屏幕（界面渲染用，只在主线程上改；internal set 是给截图测试摆状态的）。 */
+    var agentDisplay: VirtualScreen?
+        get() = uiDisplay as? VirtualScreen
+        internal set(value) {
+            uiDisplay = value
+        }
+
+    /** 主线程看到的后台屏幕句柄（真屏或单测假屏）。 */
+    internal val displayOnUi: AgentDisplay?
+        get() = uiDisplay
 
     /** 后台屏幕上最近打开的应用名（界面用，同上）。 */
     var agentDisplayApp by mutableStateOf<String?>(null)
@@ -47,7 +114,7 @@ internal class AgentDisplaySlot(
 
     /** 工具线程看到的后台屏幕（醒着或睡着；释放后是 null）。 */
     @Volatile
-    var current: VirtualScreen? = null
+    var current: AgentDisplay? = null
         private set
 
     /** 最近一次被 Claude Code 调用的时间：闲置休眠看它，腾地方时先收最久没用的。 */
@@ -59,28 +126,20 @@ internal class AgentDisplaySlot(
     /** 这次调用前刚把休眠的后台屏幕唤醒：观察结果里提一句（持锁读写，[takeWokeNote] 取走时清掉）。 */
     var justWoke = false
 
-    /** 后台屏幕上的应用不抢音频焦点（全进程一份）。 */
-    val audio by lazy { AudioFocusGuard.of(context) }
+    /** 后台屏幕上的应用不抢音频焦点（生产全进程一份，单测可注入）。 */
+    val audio by lazy(audioProvider)
 
     /** 有后台屏幕（醒着或睡着）。 */
-    val alive: VirtualScreen?
+    val alive: AgentDisplay?
         get() = current?.takeIf { it.alive }
 
     /** 后台屏幕在休眠就唤醒它（持锁调用）。返回问题，没有问题返回 null；[gone] 是屏已经没了时的说明。 */
-    fun wakeIfAsleep(screen: VirtualScreen, gone: () -> String?): String? =
-        wakeIfAsleep(screen.asleep.value, screen::wake, { screen.alive }, gone)
-
-    /** [wakeIfAsleep] 的判断：屏在休眠（[asleep]）时用 [wake] 唤醒，唤醒不了时按屏还在不在（[alive]）说原因。 */
-    internal fun wakeIfAsleep(
-        asleep: Boolean,
-        wake: () -> Boolean,
-        alive: () -> Boolean,
-        gone: () -> String?,
-    ): String? {
-        if (!asleep) return null
-        if (!wake()) return if (alive()) "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用" else gone()
+    fun wakeIfAsleep(screen: AgentDisplay, gone: () -> String?): String? {
+        if (!screen.asleep.value) return null
+        if (!screen.wake())
+            return if (screen.alive) "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用" else gone()
         // 第一帧出来了，再稍等让无障碍那边的窗口列表也跟上
-        Thread.sleep(200)
+        sleep(WAKE_SETTLE_MS)
         justWoke = true
         return null
     }
@@ -93,7 +152,7 @@ internal class AgentDisplaySlot(
     }
 
     /** 这个对话的后台屏幕，没有就建一块（和主屏一样大）；在休眠就唤醒（持锁调用）。失败时抛出异常，[gone] 同 [wakeIfAsleep]。 */
-    fun ensure(gone: () -> String?): VirtualScreen {
+    fun ensure(gone: () -> String?): AgentDisplay {
         alive?.let { existing ->
             wakeIfAsleep(existing, gone)?.let { throw IllegalStateException(it) }
             return existing
@@ -101,23 +160,15 @@ internal class AgentDisplaySlot(
         check(!destroyed) { "这个会话已经结束" }
         beforeCreate()
         audio.restoreLeftovers()
-        val metrics = DisplayMetrics()
-        val physical =
-            context
-                .getSystemService(DisplayManager::class.java)
-                ?.getDisplay(Display.DEFAULT_DISPLAY) ?: throw IllegalStateException("读不到主屏的尺寸")
-        @Suppress("DEPRECATION") physical.getRealMetrics(metrics)
-        val created =
-            VirtualScreen.create(
-                context,
-                metrics.widthPixels,
-                metrics.heightPixels,
-                metrics.densityDpi,
-            )
+        val created = createDisplay()
+        if (destroyed) {
+            created.close()
+            throw IllegalStateException("这个会话已经结束")
+        }
         created.onGone = { onGone(created) }
         current = created
         main.post {
-            agentDisplay = created
+            uiDisplay = created
             agentDisplayApp = null
             onChanged()
         }
@@ -125,8 +176,8 @@ internal class AgentDisplaySlot(
     }
 
     /** 在 [screen] 上打开了应用 [label]（界面上显示）。 */
-    fun opened(screen: VirtualScreen, label: String) = main.post {
-        if (agentDisplay === screen) agentDisplayApp = label
+    fun opened(screen: AgentDisplay, label: String) = main.post {
+        if (uiDisplay === screen) agentDisplayApp = label
         onChanged()
     }
 
@@ -134,7 +185,7 @@ internal class AgentDisplaySlot(
     fun changed() = main.post { onChanged() }
 
     /** 辅助进程意外退出：后台屏幕已经没了。 */
-    private fun onGone(screen: VirtualScreen) {
+    private fun onGone(screen: AgentDisplay) {
         if (current !== screen) return
         current = null
         audio.screenGone(screen.displayId)
@@ -145,14 +196,14 @@ internal class AgentDisplaySlot(
     fun release() {
         val screen = current ?: return
         current = null
-        screen.release()
+        screen.close()
         audio.screenGone(screen.displayId)
         cleared(screen)
     }
 
-    private fun cleared(screen: VirtualScreen) = main.post {
-        if (agentDisplay === screen) {
-            agentDisplay = null
+    private fun cleared(screen: AgentDisplay) = main.post {
+        if (uiDisplay === screen) {
+            uiDisplay = null
             agentDisplayApp = null
             // 屏没了接管不下去：改为暂停，等用户在胶囊上点继续
             if (gate.userControlling) gate.set(pause = true, control = false)
@@ -192,7 +243,7 @@ internal class AgentDisplaySlot(
         }
     }
 
-    private fun idle() = System.currentTimeMillis() - lastUse >= idleSleepMs - 1000
+    private fun idle() = clock() - lastUse >= idleSleepMs - 1000
 
     /** 对话的进程结束了：屏和上面的应用留着，只让它睡下（马上就睡，不再等闲置检查）。[also] 在同一把锁里接着做。 */
     fun detach(also: () -> Unit) {
@@ -220,10 +271,11 @@ internal class AgentDisplaySlot(
 
     // 设备测试可以在测试版里调短（TestTimer.AgentDisplayIdle）
     private val idleSleepMs
-        get() = TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS)
+        get() = idleSleepMsProvider()
 
     companion object {
         private const val IDLE_SLEEP_MS = 10 * 60_000L
+        private const val WAKE_SETTLE_MS = 200L
 
         const val WOKE_NOTE = "后台屏幕刚从休眠中唤醒（应用和页面都还在）"
     }

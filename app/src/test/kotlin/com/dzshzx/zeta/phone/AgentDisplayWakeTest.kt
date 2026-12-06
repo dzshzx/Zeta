@@ -1,69 +1,308 @@
 package com.dzshzx.zeta.phone
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.joinThreadsNamed
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
 /**
- * Claude Code 进程退出后，对话的后台屏幕留着、睡下；新进程再用手机工具时先唤醒它，这次读屏的结果开头说一句 「刚从休眠中唤醒」，只说这一次。
- * 唤醒不了时按屏还在不在说原因。虚拟屏真的睡下、醒来要 root，在模拟器上验（devicetest 的 PhoneGateTest）；这里只测 [AgentDisplaySlot]
- * 的判断，屏的睡醒换成假的。
+ * [AgentDisplaySlot] 生命周期纯 JVM 单测：通过 [AgentDisplay] 与工厂、时钟/睡眠、主线程投递接缝， 覆盖休眠唤醒、闲置/息屏休眠、超上限淘汰、意外失屏与
+ * detach/destroy 竞态，无需 Robolectric 与测试专用重载。
  */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
 class AgentDisplayWakeTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
+    private var now = 10_000L
+    private val slept = ArrayList<Long>()
+    private val main = ImmediateMainThread()
+    private val gate = ControlGate()
+    private val lock = Any()
+    private var busy = false
+    private var screenGoneCount = 0
+    private var changedCount = 0
+    private var beforeCreateAction: () -> Unit = {}
+    private var createDisplayAction: () -> AgentDisplay = { FakeAgentDisplay() }
 
-    private val slot =
-        AgentDisplaySlot(
-            app,
-            Any(),
-            ControlGate(),
-            beforeCreate = {},
-            onScreenGone = {},
-            busy = { false },
-            onChanged = {},
+    private fun newSlot(
+        idleSleepMs: Long = 10_000L,
+        slotLock: Any = lock,
+        slotGate: ControlGate = gate,
+        slotBusy: () -> Boolean = { busy },
+        beforeCreate: () -> Unit = { beforeCreateAction() },
+        onScreenGone: () -> Unit = { screenGoneCount++ },
+        onChanged: () -> Unit = { changedCount++ },
+        createDisplay: () -> AgentDisplay = { createDisplayAction() },
+    ): AgentDisplaySlot {
+        val store =
+            object : AudioFocusGuard.Store {
+                private var entries: Set<String> = emptySet()
+
+                override fun load(): Set<String> = entries
+
+                override fun save(entries: Set<String>) {
+                    this.entries = entries
+                }
+            }
+        val guard = AudioFocusGuard(RecordingShell { CommandResult(0, "", "") }, store, user = 0)
+        return AgentDisplaySlot(
+            context = testContext(),
+            lock = slotLock,
+            gate = slotGate,
+            beforeCreate = beforeCreate,
+            onScreenGone = onScreenGone,
+            busy = slotBusy,
+            onChanged = onChanged,
+            main = main,
+            clock = { now },
+            sleep = { slept += it },
+            createDisplay = createDisplay,
+            audioProvider = { guard },
+            idleSleepMsProvider = { idleSleepMs },
         )
-
-    private var wakes = 0
-
-    private fun wake(ok: Boolean): () -> Boolean = {
-        wakes++
-        ok
     }
 
     @Test
     fun awakeScreenIsLeftAloneAndSaysNothing() {
-        assertNull(slot.wakeIfAsleep(false, wake(true), { true }) { "没了" })
-        assertEquals(0, wakes)
+        val slot = newSlot()
+        val display = FakeAgentDisplay(asleep = false)
+        assertNull(slot.wakeIfAsleep(display) { "没了" })
+        assertEquals(0, display.wakeCalls)
+        assertTrue(slept.isEmpty())
         assertTrue(slot.takeWokeNote().isEmpty())
     }
 
     @Test
     fun sleepingScreenIsWokenAndTheNextObservationSaysSoOnce() {
-        assertNull(slot.wakeIfAsleep(true, wake(true), { true }) { "没了" })
-        assertEquals(1, wakes)
-        assertEquals(listOf("后台屏幕刚从休眠中唤醒（应用和页面都还在）"), slot.takeWokeNote())
+        val slot = newSlot()
+        val display = FakeAgentDisplay(asleep = true, wakeResult = true)
+        assertNull(slot.wakeIfAsleep(display) { "没了" })
+        assertEquals(1, display.wakeCalls)
+        assertFalse(display.asleep.value)
+        assertEquals(listOf(200L), slept)
+        assertEquals(listOf(AgentDisplaySlot.WOKE_NOTE), slot.takeWokeNote())
         assertTrue("说过一次就不再说", slot.takeWokeNote().isEmpty())
     }
 
     @Test
     fun failedWakeExplainsWhy() {
+        val slot = newSlot()
+        val stillAlive =
+            FakeAgentDisplay(asleep = true, wakeResult = false, dieOnFailedWake = false)
         assertEquals(
             "后台屏幕在休眠，没能唤醒。可以再试一次，或者用 open_app 重新打开应用",
-            slot.wakeIfAsleep(true, wake(false), { true }) { "没了" },
+            slot.wakeIfAsleep(stillAlive) { "没了" },
         )
+        val died = FakeAgentDisplay(asleep = true, wakeResult = false, dieOnFailedWake = true)
         assertEquals(
             "屏已经没了时用调用方的说明",
             "没了",
-            slot.wakeIfAsleep(true, wake(false), { false }) { "没了" },
+            slot.wakeIfAsleep(died) { "没了" },
         )
         assertTrue("没唤醒就不说唤醒了", slot.takeWokeNote().isEmpty())
+    }
+
+    @Test
+    fun idleTimerSleepsScreenOnlyWhenStillIdleAndNotBusy() {
+        val display = FakeAgentDisplay(displayId = 11)
+        createDisplayAction = { display }
+        val slot = newSlot(idleSleepMs = 10_000L)
+        synchronized(lock) { slot.ensure { "没了" } }
+        slot.lastUse = now
+
+        // 一轮结束后登记闲置检查
+        slot.onTurnEnded()
+        assertEquals(1, main.delayed.size)
+        assertEquals(10_000L, main.delayed.single().delayMs)
+
+        // 时间未到或期间有新调用：不休眠
+        now += 5_000L
+        main.runAllDelayed()
+        assertEquals(0, display.sleepCalls)
+        assertFalse(display.asleep.value)
+
+        // 忙的时候不休眠
+        slot.onTurnEnded()
+        busy = true
+        now += 10_000L
+        main.runAllDelayed()
+        joinThreadsNamed("zeta-phone-idle")
+        assertEquals(0, display.sleepCalls)
+
+        // 不忙且超过闲置阈值：休眠
+        busy = false
+        slot.onTurnEnded()
+        main.runAllDelayed()
+        joinThreadsNamed("zeta-phone-idle")
+        assertEquals(1, display.sleepCalls)
+        assertTrue(display.asleep.value)
+
+        // 再次 ensure 自动唤醒并记录唤醒提示
+        synchronized(lock) {
+            assertSame(display, slot.ensure { "没了" })
+        }
+        assertEquals(1, display.wakeCalls)
+        assertFalse(display.asleep.value)
+        assertEquals(listOf(AgentDisplaySlot.WOKE_NOTE), slot.takeWokeNote())
+    }
+
+    @Test
+    fun sleepIfIdleSkipsBusyAndSleepsIdleDisplay() {
+        val display = FakeAgentDisplay(displayId = 12)
+        createDisplayAction = { display }
+        val slot = newSlot()
+        synchronized(lock) { slot.ensure { "没了" } }
+
+        busy = true
+        slot.sleepIfIdle()
+        joinThreadsNamed("zeta-phone-screenoff")
+        assertEquals(0, display.sleepCalls)
+
+        busy = false
+        slot.sleepIfIdle()
+        joinThreadsNamed("zeta-phone-screenoff")
+        assertEquals(1, display.sleepCalls)
+        assertTrue(display.asleep.value)
+    }
+
+    @Test
+    fun overLimitEvictionReleasesOldIdleSlotWithoutBreakingNewSlot() {
+        val victimDisplay = FakeAgentDisplay(displayId = 21)
+        val freshDisplay = FakeAgentDisplay(displayId = 22)
+        val victimSlot = newSlot(slotLock = Any(), createDisplay = { victimDisplay })
+        synchronized(victimSlot) { victimSlot.ensure { "没了" } }
+        victimSlot.lastUse = 1_000L
+
+        val victimGone = CountDownLatch(1)
+        val newSlot =
+            newSlot(
+                slotLock = Any(),
+                beforeCreate = {
+                    val toEvict =
+                        ScreenRoom.toFree(
+                            others = listOf(victimSlot),
+                            max = 1,
+                            busy = { it.busy() },
+                            watching = null,
+                            lastUse = { it.lastUse },
+                        )
+                    toEvict.forEach {
+                        it.releaseAsync()
+                        joinThreadsNamed("zeta-phone-release")
+                        victimGone.countDown()
+                    }
+                },
+                createDisplay = { freshDisplay },
+            )
+        val created = synchronized(newSlot) { newSlot.ensure { "没了" } }
+        assertTrue(victimGone.await(5, TimeUnit.SECONDS))
+        assertSame(freshDisplay, created)
+        assertNull("旧闲置槽位已被腾出", victimSlot.current)
+        assertEquals(1, victimDisplay.closeCalls)
+        assertFalse(victimDisplay.alive)
+        assertSame(freshDisplay, newSlot.current)
+        assertTrue(freshDisplay.alive)
+    }
+
+    @Test
+    fun unexpectedCrashClearsUiAndSwitchesControllingToPaused() {
+        val display = FakeAgentDisplay(displayId = 31)
+        createDisplayAction = { display }
+        val slot = newSlot()
+        synchronized(lock) { slot.ensure { "没了" } }
+        slot.opened(display, "设置")
+        gate.set(pause = false, control = true)
+        assertEquals("设置", slot.agentDisplayApp)
+        assertTrue(gate.userControlling)
+
+        display.crash()
+
+        assertNull(slot.current)
+        assertNull(slot.displayOnUi)
+        assertNull(slot.agentDisplayApp)
+        assertFalse("失屏后退出接管", gate.userControlling)
+        assertTrue("失屏后改为暂停等用户确认", gate.paused)
+        assertEquals(1, screenGoneCount)
+    }
+
+    @Test
+    fun detachSleepsAndRunsAlsoUnlessAlreadyDestroyed() {
+        val display = FakeAgentDisplay(displayId = 41)
+        createDisplayAction = { display }
+        val slot = newSlot()
+        synchronized(lock) { slot.ensure { "没了" } }
+
+        val detached = CountDownLatch(1)
+        slot.detach { detached.countDown() }
+        assertTrue(detached.await(5, TimeUnit.SECONDS))
+        assertEquals(1, display.sleepCalls)
+        assertTrue(display.asleep.value)
+
+        val destroyed = CountDownLatch(1)
+        slot.destroy { destroyed.countDown() }
+        assertTrue(destroyed.await(5, TimeUnit.SECONDS))
+        assertEquals(1, display.closeCalls)
+        assertNull(slot.current)
+
+        val alsoAfterDestroy = AtomicBoolean(false)
+        slot.detach { alsoAfterDestroy.set(true) }
+        joinThreadsNamed("zeta-phone-detach")
+        assertFalse("destroy 后 detach 不再执行 also", alsoAfterDestroy.get())
+
+        val err =
+            assertThrows(IllegalStateException::class.java) {
+                synchronized(lock) { slot.ensure { "没了" } }
+            }
+        assertEquals("这个会话已经结束", err.message)
+    }
+
+    @Test
+    fun destroyRacingWithCreateClosesNewlyCreatedDisplay() {
+        val enteredFactory = CountDownLatch(1)
+        val allowFinish = CountDownLatch(1)
+        val createdDisplays = AtomicInteger(0)
+        var createdDisplay: FakeAgentDisplay? = null
+
+        val slot =
+            newSlot(
+                createDisplay = {
+                    createdDisplays.incrementAndGet()
+                    enteredFactory.countDown()
+                    assertTrue(allowFinish.await(5, TimeUnit.SECONDS))
+                    FakeAgentDisplay(displayId = 51).also { createdDisplay = it }
+                },
+            )
+
+        var ensureError: Throwable? = null
+        val creator =
+            thread(name = "test-slot-create") {
+                synchronized(lock) {
+                    ensureError = runCatching { slot.ensure { "没了" } }.exceptionOrNull()
+                }
+            }
+        assertTrue(enteredFactory.await(5, TimeUnit.SECONDS))
+
+        val destroyDone = CountDownLatch(1)
+        slot.destroy { destroyDone.countDown() }
+        allowFinish.countDown()
+
+        creator.join(5_000)
+        assertTrue(destroyDone.await(5, TimeUnit.SECONDS))
+        assertEquals(1, createdDisplays.get())
+        assertNotNull("destroy 竞态下 ensure 应报错", ensureError)
+        assertEquals("这个会话已经结束", ensureError?.message)
+        val created = requireNotNull(createdDisplay)
+        assertEquals("竞态建出的屏必须立刻关闭不泄漏", 1, created.closeCalls)
+        assertFalse(created.alive)
+        assertNull(slot.current)
+        assertNull(slot.displayOnUi)
     }
 }
