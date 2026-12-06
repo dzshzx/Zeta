@@ -21,7 +21,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Antigravity 高级设置完整结构化草稿的序列化与 `"core"` 透传单元测试。 */
+/** Antigravity 高级设置整页结构化草稿的序列化，以及连同打开时读到的设置经 `"core"` 透传的单元测试。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class AgySettingsPatchTest {
@@ -144,7 +144,9 @@ class AgySettingsPatchTest {
             InMemoryHubTransport()
                 .onCore("config.agy.settings.read") {
                     Json.parseToJsonElement(
-                        """{"enableTerminalSandbox":false,"trustedWorkspaces":["/w"]}""",
+                        """{"enableTerminalSandbox":false,"trustedWorkspaces":["/w"],""" +
+                            """"orchestrator":{"executor":"gemini-4-neon-low","executorModel":"gemini-4-neon",""" +
+                            """"executorEffort":"low"},"sandboxProxy":{"hasPassword":true}}""",
                     )
                 }
                 .onCore("config.agy.settings.update") {
@@ -161,6 +163,7 @@ class AgySettingsPatchTest {
             val updated =
                 bridge.saveAgySettings(
                     Backends.LOCAL,
+                    initial,
                     AgySettingsSaveDraft(
                         enableTerminalSandbox = true,
                         trustedWorkspaces = listOf("/w"),
@@ -184,6 +187,19 @@ class AgySettingsPatchTest {
                 sentDraft["trustedWorkspaces"]?.jsonArray?.map { it.jsonPrimitive.content },
             )
             assertFalse("toolPermission" in sentDraft)
+            // 打开时读到的设置原样作为 base 发出，字段名与 Go `AgySettings` 的 json tag 一致，核心据此只写改过的字段
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"enableTerminalSandbox":false,"allowNonWorkspaceAccess":false,""" +
+                        """"artifactReviewPolicy":"","useG1Credits":false,"queuedMessages":"",""" +
+                        """"orchestrator":{"planner":"","executor":"gemini-4-neon-low",""" +
+                        """"plannerModel":"","plannerEffort":"","executorModel":"gemini-4-neon",""" +
+                        """"executorEffort":"low"},"sandboxProxy":{"http":"","https":"",""" +
+                        """"noProxy":"","username":"","hasPassword":true},"trustedWorkspaces":["/w"],""" +
+                        """"customModelsConfig":"","gcp":{"project":"","location":""}}""",
+                ),
+                updateParams["base"],
+            )
         } finally {
             bridge.close()
             transport.shutdown()

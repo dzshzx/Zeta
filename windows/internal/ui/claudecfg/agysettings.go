@@ -156,83 +156,33 @@ func (p *Page) agySettingsDirty() bool {
 	return !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces)
 }
 
-// agySettingsPatch 是与打开（或上次保存）时读到的设置相比改过的字段，没改的留 nil 不发：
-// 核心按字段改 settings.json，别处（如终端里）对没改字段的修改不被盖掉。ok 为 false 表示没有改动。
-func (p *Page) agySettingsPatch() (patch coreapi.AgySettingsPatch, ok bool) {
+// agySettingsDraft 是整页草稿；保存时和打开（或上次保存）时读到的设置一起发给核心，由核心只写改过的字段。
+func (p *Page) agySettingsDraft() coreapi.AgySettingsDraft {
 	s := &p.agySet
-	if s.data == nil {
-		return patch, false
+	return coreapi.AgySettingsDraft{
+		EnableTerminalSandbox:   s.enableTerminalSandbox,
+		AllowNonWorkspaceAccess: s.allowNonWorkspaceAccess,
+		ArtifactReviewPolicy:    s.artifactReviewPolicy,
+		UseG1Credits:            s.useG1Credits,
+		QueuedMessages:          s.queuedMessages,
+		Orchestrator: coreapi.AgyOrchestratorDraft{
+			PlannerModel:   s.plannerModel,
+			PlannerEffort:  s.plannerEffort,
+			ExecutorModel:  s.executorModel,
+			ExecutorEffort: s.executorEffort,
+		},
+		SandboxProxy: coreapi.AgySandboxProxyDraft{
+			HTTP:          s.proxyHTTP,
+			HTTPS:         s.proxyHTTPS,
+			NoProxy:       s.proxyNo,
+			Username:      s.proxyUser,
+			Password:      s.proxyPass,
+			ClearPassword: s.clearProxyPass,
+		},
+		TrustedWorkspaces:  envLines(s.workspacesRaw),
+		CustomModelsConfig: s.customModels,
+		GCP:                coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation},
 	}
-	base := *s.data
-	patch = coreapi.AgySettingsPatch{
-		EnableTerminalSandbox:   changed(s.enableTerminalSandbox, base.EnableTerminalSandbox),
-		AllowNonWorkspaceAccess: changed(s.allowNonWorkspaceAccess, base.AllowNonWorkspaceAccess),
-		ArtifactReviewPolicy:    changed(s.artifactReviewPolicy, base.ArtifactReviewPolicy),
-		UseG1Credits:            changed(s.useG1Credits, base.UseG1Credits),
-		QueuedMessages:          changed(s.queuedMessages, base.QueuedMessages),
-		Orchestrator:            orchestratorPatch(base.Orchestrator, s),
-		SandboxProxy:            sandboxProxyPatch(base.SandboxProxy, s),
-		CustomModelsConfig:      changed(s.customModels, base.CustomModelsConfig),
-	}
-	if !sameEnvLines(s.workspacesRaw, base.TrustedWorkspaces) {
-		ws := envLines(s.workspacesRaw)
-		patch.TrustedWorkspaces = &ws
-	}
-	if s.gcpProject != base.GCP.Project || s.gcpLocation != base.GCP.Location {
-		patch.GCP = &coreapi.AgyGCP{Project: s.gcpProject, Location: s.gcpLocation}
-	}
-	return patch, patch != (coreapi.AgySettingsPatch{})
-}
-
-// changed 在 cur 与 base 不同时返回 cur 的指针，相同时返回 nil（不改）。
-func changed[T comparable](cur, base T) *T {
-	if cur == base {
-		return nil
-	}
-	return &cur
-}
-
-func orchestratorPatch(base coreapi.AgyOrchestrator, s *agySettingsState) *coreapi.AgyOrchestratorPatch {
-	pm, pe := orchestratorRolePatch(cmp.Or(base.PlannerModel, base.Planner), base.PlannerEffort, s.plannerModel, s.plannerEffort)
-	em, ee := orchestratorRolePatch(cmp.Or(base.ExecutorModel, base.Executor), base.ExecutorEffort, s.executorModel, s.executorEffort)
-	if pm == nil && pe == nil && em == nil && ee == nil {
-		return nil
-	}
-	return &coreapi.AgyOrchestratorPatch{PlannerModel: pm, PlannerEffort: pe, ExecutorModel: em, ExecutorEffort: ee}
-}
-
-// orchestratorRolePatch 是一个编排角色改过的部分：模型没换只发思考强度（核心沿用原来的模型，不改写原来的写法）；
-// 换成「跟随默认」发空串（核心删掉这一项）；换了模型发选中的模型，思考强度为空时由核心按模型取默认档位。
-func orchestratorRolePatch(baseModel, baseEffort, model, effort string) (*string, *string) {
-	switch {
-	case model == baseModel && effort == baseEffort:
-		return nil, nil
-	case model == baseModel:
-		return nil, &effort
-	case model == "" || effort == "":
-		return &model, nil
-	}
-	return &model, &effort
-}
-
-func sandboxProxyPatch(base coreapi.AgySandboxProxy, s *agySettingsState) *coreapi.AgySandboxProxyPatch {
-	clearPass := s.clearProxyPass && base.HasPassword
-	var pass *string
-	if !clearPass {
-		pass = changed(s.proxyPass, "")
-	}
-	out := coreapi.AgySandboxProxyPatch{
-		HTTP:          changed(s.proxyHTTP, base.HTTP),
-		HTTPS:         changed(s.proxyHTTPS, base.HTTPS),
-		NoProxy:       changed(s.proxyNo, base.NoProxy),
-		Username:      changed(s.proxyUser, base.Username),
-		Password:      pass,
-		ClearPassword: clearPass,
-	}
-	if out == (coreapi.AgySandboxProxyPatch{}) {
-		return nil
-	}
-	return &out
 }
 
 func (p *Page) leaveAgySettings() {
@@ -245,17 +195,14 @@ func (p *Page) leaveAgySettings() {
 
 func (p *Page) saveAgySettings() {
 	s := &p.agySet
-	if s.working {
+	if s.data == nil || s.working || !p.agySettingsDirty() {
 		return
 	}
-	patch, ok := p.agySettingsPatch()
-	if !ok {
-		return
-	}
+	base, draft := *s.data, p.agySettingsDraft()
 	s.working = true
 	inView, reportErr := s.load.replace(p)
 	p.async(func(ctx context.Context) func() {
-		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
+		d, err := p.opts.Core.SaveAgySettings(ctx, base, draft)
 		return func() {
 			if !inView() {
 				if err != nil && reportErr() {

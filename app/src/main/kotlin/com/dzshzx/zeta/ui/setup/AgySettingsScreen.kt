@@ -192,6 +192,7 @@ internal fun AgySettingsScreen(backend: String, onBack: () -> Unit) {
         ) {
             (bridge ?: throw ServeError(Strings.coreNotConnected())).saveAgySettings(
                 backend,
+                base,
                 saveDraft,
             )
         }

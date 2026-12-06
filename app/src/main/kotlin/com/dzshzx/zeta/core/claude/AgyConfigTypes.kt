@@ -74,9 +74,10 @@ data class AgySettings(
 )
 
 /**
- * 提交给核心 `config.agy.settings.update` 的结构化完整草稿（对应 Go `coreapi.AgySettingsDraft`）： [toolPermission] 为
- * null 时核心保留既有值；代理密码留空不变、[AgySandboxProxyDraft.clearPassword] 为真时显式清空； [trustedWorkspaces] 始终序列化为非
- * null JSON 数组。
+ * 提交给核心 `config.agy.settings.update` 的整页结构化草稿（对应 Go `coreapi.AgySettingsDraft`）。
+ *
+ * 和打开时读到的 [AgySettings] 一起发，核心只写改过的字段。[toolPermission] 为 null 时不改；代理密码留空不变，
+ * [AgySandboxProxyDraft.clearPassword] 为真时清空；[trustedWorkspaces] 总是序列化成 JSON 数组。
  */
 @Serializable
 data class AgySettingsSaveDraft(
@@ -98,11 +99,15 @@ fun HubBridge.readAgySettings(backend: String): AgySettings =
     AgyConfigCore.of(this, backend).settings()
 
 /**
- * 经 `"core"` 透传 `config.agy.settings.update` 以完整结构化草稿保存主机 [backend] 的 Antigravity 高级设置。阻塞，
- * 别在主线程上调用。
+ * 经 `"core"` 透传 `config.agy.settings.update` 保存主机 [backend] 的 Antigravity 高级设置。阻塞，别在主线程上调用。
+ *
+ * 带上打开（或上次保存）时读到的 [base] 和整页草稿 [draft]，核心只写改过的字段。
  */
-fun HubBridge.saveAgySettings(backend: String, draft: AgySettingsSaveDraft): AgySettings =
-    AgyConfigCore.of(this, backend).saveSettings(draft)
+fun HubBridge.saveAgySettings(
+    backend: String,
+    base: AgySettings,
+    draft: AgySettingsSaveDraft,
+): AgySettings = AgyConfigCore.of(this, backend).saveSettings(base, draft)
 
 data class AgyPlugin(
     val name: String,
@@ -175,9 +180,10 @@ class AgyConfigCore(
 
     fun settings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))
 
-    fun saveSettings(draft: AgySettingsSaveDraft): AgySettings =
+    fun saveSettings(base: AgySettings, draft: AgySettingsSaveDraft): AgySettings =
         parseAgySettings(
             core.result("config.agy.settings.update") {
+                put("base", base.toJsonObject())
                 put("draft", draft.toJsonObject())
             },
         )
@@ -258,6 +264,10 @@ private val AgyDraftJson = Json {
 
 internal fun AgySettingsSaveDraft.toJsonObject(): JsonObject =
     AgyDraftJson.encodeToJsonElement(AgySettingsSaveDraft.serializer(), this).jsonObject
+
+/** 字段名与 Go `AgySettings` 的 json tag 一致；这里没有的 `toolPermission` 核心当空串，草稿里它为 null 时不参与比较。 */
+internal fun AgySettings.toJsonObject(): JsonObject =
+    AgyDraftJson.encodeToJsonElement(AgySettings.serializer(), this).jsonObject
 
 internal fun parseAgySettings(o: JsonObject): AgySettings {
     val orch = o.obj("orchestrator")

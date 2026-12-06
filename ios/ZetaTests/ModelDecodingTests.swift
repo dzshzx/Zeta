@@ -134,6 +134,31 @@ struct ModelDecodingTests {
         #expect(parsed.trustedWorkspaces.isEmpty)
     }
 
+    /// 保存文本框带上读到的设置作为 base；草稿里没动的编排模型照原值（按 ID 写的不换成别的写法），留空的密码不算改动。
+    @Test func agySettingsSaveSendsBaseAndDraft() throws {
+        let json = #"""
+            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
+            "useG1Credits":false,"queuedMessages":"","orchestrator":{"planner":"","executor":"gemini-4-neon-low",\#
+            "executorModel":"gemini-4-neon","executorEffort":"low"},\#
+            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":true},\#
+            "trustedWorkspaces":["/w/a"],"customModelsConfig":"","gcp":{"project":"","location":""}}
+            """#
+        let base = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
+        var draft = AgySettingsDraft(base)
+        draft.trustedWorkspaces = ["/w/a", "/w/b"]
+        let data = try JSONEncoder().encode(AgySettingsSaveParams(harness: "agy", base: base, draft: draft))
+        let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let sentBase = try #require(body["base"] as? [String: Any])
+        #expect(sentBase["trustedWorkspaces"] as? [String] == ["/w/a"])
+        #expect((sentBase["sandboxProxy"] as? [String: Any])?["hasPassword"] as? Bool == true)
+        let sentDraft = try #require(body["draft"] as? [String: Any])
+        #expect(sentDraft["trustedWorkspaces"] as? [String] == ["/w/a", "/w/b"])
+        let orch = try #require(sentDraft["orchestrator"] as? [String: Any])
+        #expect(orch["executorModel"] as? String == "gemini-4-neon")
+        #expect(orch["plannerModel"] as? String == "")
+        #expect((sentDraft["sandboxProxy"] as? [String: Any])?["password"] as? String == "")
+    }
+
     /// CLI 安装/更新回包中的 before、version 为 null 时解成空串，note 存在时解码、缺省为空串。
     @Test func claudeUpdateDecodesNullVersions() throws {
         let installedJSON = #"{"ok":true,"before":null,"version":"1.5.20","output":"installed","note":"已安装 1.5.20"}"#

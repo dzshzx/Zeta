@@ -17,6 +17,13 @@ struct OrEmpty<Element: Decodable & Sendable>: Decodable, Sendable {
 }
 
 extension OrEmpty: Equatable where Element: Equatable {}
+
+extension OrEmpty: Encodable where Element: Encodable {
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(wrappedValue)
+    }
+}
 extension OrEmpty: Hashable where Element: Hashable {}
 
 extension KeyedDecodingContainer {

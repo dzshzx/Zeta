@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgySandboxProxy
 import com.dzshzx.zeta.core.claude.AgySettings
+import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.hub.HubOrchestratorModel
 import com.dzshzx.zeta.core.hub.InMemoryHubTransport
@@ -46,6 +47,9 @@ import org.junit.Test
 class AgySettingsScreenTest : ShotTest() {
     private var harness: TestDeviceHarness? = null
 
+    /** 核心收到的每个 update 带的 base（打开或上次保存时读到的设置），按顺序记。 */
+    private val updateBases = CopyOnWriteArrayList<JsonObject>()
+
     @After
     fun closeHarness() {
         harness?.close()
@@ -64,6 +68,7 @@ class AgySettingsScreenTest : ShotTest() {
                 .onCore("config.agy.settings.read") { Json.parseToJsonElement(initial) }
                 .onCore("config.agy.settings.update") { params ->
                     updateDrafts += params["draft"]!!.jsonObject
+                    updateBases += params["base"]!!.jsonObject
                     Json.parseToJsonElement(updated)
                 }
         val current = testDeviceHarness(app, transport = transport).also { harness = it }
@@ -109,6 +114,11 @@ class AgySettingsScreenTest : ShotTest() {
         awaitUi { updateDrafts.size == 1 }
         val draft = updateDrafts.single()
         assertFalse("toolPermission" in draft)
+        // 带上打开时读到的设置，核心只写改过的字段
+        assertEquals(
+            parseAgySettings(Json.parseToJsonElement(INITIAL_SETTINGS).jsonObject),
+            parseAgySettings(updateBases.single()),
+        )
         assertEquals(JsonPrimitive(true), draft["enableTerminalSandbox"])
         assertEquals(JsonArray(emptyList()), draft["trustedWorkspaces"])
         val proxy = draft["sandboxProxy"]!!.jsonObject

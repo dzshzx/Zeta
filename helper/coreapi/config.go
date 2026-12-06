@@ -652,7 +652,7 @@ type AgySandboxProxyDraft struct {
 	ClearPassword bool   `json:"clearPassword,omitempty"`
 }
 
-// AgySettingsDraft 用于直接提交整页结构化草稿，由核心校验落盘并归一化 TrustedWorkspaces。
+// AgySettingsDraft 是设置页的整页结构化草稿，和打开时读到的 AgySettings 一起提交（见 SaveAgySettings）。
 type AgySettingsDraft struct {
 	ToolPermission          *string              `json:"toolPermission,omitempty"`
 	EnableTerminalSandbox   bool                 `json:"enableTerminalSandbox"`
@@ -677,9 +677,10 @@ func (cl *Client) UpdateAgySettings(ctx context.Context, patch AgySettingsPatch)
 	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"patch": patch})
 }
 
-// SaveAgySettings 直接提交整页结构化草稿保存 Antigravity 专有设置（config.agy.settings.update）。
-func (cl *Client) SaveAgySettings(ctx context.Context, draft AgySettingsDraft) (AgySettings, error) {
-	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"draft": draft})
+// SaveAgySettings 保存设置页的整页草稿（config.agy.settings.update）：核心只写 draft 相对 base（打开设置页
+// 或上次保存后读到的设置）改过的字段，页面打开期间别处对 settings.json 的修改不被盖掉。
+func (cl *Client) SaveAgySettings(ctx context.Context, base AgySettings, draft AgySettingsDraft) (AgySettings, error) {
+	return get[AgySettings](ctx, cl.c, "config.agy.settings.update", params{"base": base, "draft": draft})
 }
 
 // AgyPlugin 是一条已安装的 Antigravity 插件。
