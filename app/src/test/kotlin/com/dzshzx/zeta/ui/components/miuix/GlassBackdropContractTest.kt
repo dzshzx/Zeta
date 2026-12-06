@@ -1,17 +1,31 @@
 package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
+import com.dzshzx.zeta.core.ChatUsage
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.conv.HostCpu
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.BarButton
+import com.dzshzx.zeta.ui.chat.Composer
+import com.dzshzx.zeta.ui.chat.EffortChip
+import com.dzshzx.zeta.ui.chat.HostCpuButton
+import com.dzshzx.zeta.ui.chat.PermissionModeChip
+import com.dzshzx.zeta.ui.chat.UsageButton
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -19,6 +33,7 @@ import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.blur.Backdrop
 
 /**
@@ -254,5 +269,87 @@ class GlassBackdropContractTest : ShotTest() {
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.ToggleableState],
         )
+    }
+
+    @Test
+    fun composerBarButtonsShareUnifiedSizeAndDisabledSemantics() {
+        val enabled = mutableStateOf(true)
+        var clicks = 0
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                Column {
+                    Composer(
+                        state = TextFieldState(),
+                        busy = true,
+                        enabled = true,
+                        attachments = emptyList(),
+                        files = emptyList(),
+                        commands = emptyList(),
+                        onPickImages = {},
+                        onTakePhoto = {},
+                        onPickFiles = {},
+                        onPickFolder = null,
+                        onEnterPath = {},
+                        onOpenPrompts = {},
+                        onRemoveAttachment = {},
+                        onRemoveFile = {},
+                        onSlashTyped = {},
+                        onSend = {},
+                        onStop = {},
+                        tools = {
+                            PermissionModeChip(
+                                harness = Harnesses.CLAUDE,
+                                mode = "bypassPermissions",
+                                onChange = {},
+                            )
+                            EffortChip(effort = "high", applied = "high", onChange = {})
+                            UsageButton(
+                                ChatUsage(
+                                    contextTokens = 100_000,
+                                    contextWindow = 200_000,
+                                    fraction = 0.5f,
+                                ),
+                                onClick = {},
+                            )
+                        },
+                        status = { HostCpuButton({ HostCpu(50, 8) }, onClick = {}) },
+                    )
+                    BarButton(
+                        description = "测试底栏钮",
+                        enabled = enabled.value,
+                        onClick = { clicks++ },
+                    ) {
+                        Icon(ZetaIcons.Plus, contentDescription = null)
+                    }
+                }
+            }
+        }
+        compose.waitForIdle()
+
+        val descriptions =
+            listOf(
+                Strings.composerAttach(),
+                Strings.composerPermissionMode(Strings.composerModeBypass()),
+                Strings.composerContextUsagePercent(50),
+                Strings.chatDeviceLoadCpu(50),
+                Strings.composerStop(),
+            )
+        val stopBounds =
+            compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
+        for (desc in descriptions) {
+            val bounds = compose.onNodeWithContentDescription(desc).getBoundsInRoot()
+            assertEquals("$desc 宽度应与停止键一致", stopBounds.width.value, bounds.width.value, 0.5f)
+            assertEquals("$desc 高度应与停止键一致", stopBounds.height.value, bounds.height.value, 0.5f)
+        }
+
+        compose.onNodeWithContentDescription("测试底栏钮").performClick()
+        compose.waitForIdle()
+        assertEquals(1, clicks)
+
+        enabled.value = false
+        compose.waitForIdle()
+        val disabledNode = compose.onNodeWithContentDescription("测试底栏钮").fetchSemanticsNode()
+        assertTrue("禁用态应标记 Disabled 语义", SemanticsProperties.Disabled in disabledNode.config)
+        assertFalse("玻璃底栏钮禁用态不应残留 OnClick 语义", SemanticsActions.OnClick in disabledNode.config)
     }
 }

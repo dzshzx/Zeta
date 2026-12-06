@@ -80,7 +80,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 
 ### 颜色、圆角与图标
 
-- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底有 `tonalFill`（照 Miuix 玻璃按钮 tonal 比例，浅色 15/255、深色 36/255，用于按钮开启态、底栏圆钮、小胶囊、下拉胶囊、缩略图占位与玻璃输入框）、`fill8`（侧栏卡片提亮、细描边和行内代码的底）和 `fill16`（代码块的描边、分隔），另有内嵌块专用的一档 `nestedBlockColor()`（`Surfaces.kt` 里私有，正文色浅色 4%、深色 6%，只经 `Modifier.nestedBlock()` 用）；按钮禁用与忙态共用色 `disabledOnPrimaryControl`、`busyOnPrimaryControl`、`disabledDestructiveText`；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
+- 配色补充（`ui/components/ZetaColors.kt`）：Miuix 配色里没有的槽，写成配色对象的扩展：`isDark`、`success`；半透明中性底有 `tonalFill`（照 Miuix 玻璃按钮 tonal 比例，浅色 15/255、深色 36/255，用于按钮开启态、小胶囊、下拉胶囊、缩略图占位与玻璃输入框）、`fill8`（侧栏卡片提亮、细描边和行内代码的底）和 `fill16`（代码块的描边、分隔），另有内嵌块专用的一档 `nestedBlockColor()`（`Surfaces.kt` 里私有，正文色浅色 4%、深色 6%，只经 `Modifier.nestedBlock()` 用）；按钮禁用与忙态共用色 `disabledOnPrimaryControl`、`busyOnPrimaryControl`、`disabledDestructiveText`；`textHighlight`（文字选中、查找命中）；`tintFill(color, alpha)` 把状态色、强调色铺成淡底（见上面「状态语义」）；几种强调色 `accentBlue`、`accentCyan`、`accentPurple`；只有一处用、但要和别的颜色分开的 `userBubble`（用户消息气泡）、`diffAdded`（文件改动里新增行的字）、`GestureIndicatorColor`（模拟点按、滑动的指示，原生 View 画，不经配色）。业务文件里不写死颜色。
 - 颜色怎么选：成句的说明、元信息、能点的图标用 `onSurfaceVariantSummary`（和 Miuix 标准行的副标题同色）；偏淡的 `onBackgroundVariant` 只给分组小标题、字段名、占位的字和图标、路径分隔符、输入中的跳点。状态色只放在图标、圆点、一两个字的状态词上，不把整句染色；要强调一整句时用提示块 `ListNotice`、`NoticeRow`。
 - `SquircleShape(半径)`、`ZetaCorner`（`SquircleShape.kt`）：要拿 Shape 的地方用的超椭圆圆角（Miuix 只给修饰符和路径），圆角的几档（`XS` 4dp、`S` 8dp、`M` 12dp、`L` 16dp、`XL` 20dp、`XXL` 24dp、`XXXXL` 32dp）。圆角正好是某一档时写那一档，不写数字；分组卡的圆角跟 Miuix 的 `Card`（`CardDefaults.CornerRadius`）。
 - `ZetaIcons`：Miuix 没有的图标，照它的画法自己画（见下面「图标」）；`ZetaIcons.gauge(档位, 格数)` 是刻度表。
@@ -90,7 +90,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `ChatStrip`、`ChatStripList`、`ChatStripItem`、`ChatStripAction`、`ChatStripDivider`（`ChatStrip.kt`）：聊天页输入卡片上方的一条（后台任务、任务清单、编辑提示、排队、后台屏幕），条里点开的清单（折叠展开、限高滚动、边缘渐隐），清单的一行，条上的小图标键，条里的分隔线。输入栏一带的面板（输入卡片、这些条、查找卡片、「别处运行」的说明卡）都是浮层这一档 `chatPanelSurface`（轻阴影加 `floatSurface`，主底栏卡片形状是 `ChatPanelShape`）。
 - `ChatStripStatusLines`（`ChatStrip.kt`）：条里「圆点加两行」的那块（后台任务与协同工作板、后台屏幕）：第一行是 `StatusDotLabel`，第二行是正文大小的内容，缩进 `StatusDotLabelIndent` 和第一行的字对齐，圆点挂在字的左边。
 
-聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：只放图标的定宽按钮，一句说明同时当读屏说明和长按提示，配色取 `barChipColors`。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。
+聊天页输入栏的底栏另有 `BarButton`、`BarMenuButton`（`ui/chat/BarButtons.kt`）：与发送/停止键同尺寸（36dp）、同透明液态玻璃材质的单色圆形图标按钮，一句说明同时当读屏说明和长按提示。底栏不写字，档位、百分比都在这句说明、菜单和用量弹窗里；新按钮放进 `Composer` 的 `tools` 或 `status`，间距由 `Composer` 统一给。
 
 输入框里的 Markdown 只改显示（`ui/chat/ComposerMarkdown.kt`，接在 `outputTransformation` 上）：标记符号留在文字里、调淡，内容显示成加粗、斜体、删除线、等宽代码（行内的连两头的反引号画回答里那样的圆角底块，输入框跟着自己的滚动画；代码块只换字体）、标题、引用、列表，发出去的还是原文。认哪些写法和桌面版共用 `client/mdmarks` 的规则与用例（`testdata/cases.json`），改规则时两边一起改。用户自己的消息气泡照同一套样式显示原文（`markdownSourceText`，输入框和气泡共用），查找高亮叠在上面；另一个会话发来的消息不是在输入框里写的，不着色。
 

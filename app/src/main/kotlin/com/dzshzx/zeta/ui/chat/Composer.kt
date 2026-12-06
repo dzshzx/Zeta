@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,7 +47,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
@@ -80,9 +81,6 @@ import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.ui.components.accentBlue
-import com.dzshzx.zeta.ui.components.accentCyan
-import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.horizontalScrollOnOverflow
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ChatPanelShape
@@ -96,8 +94,9 @@ import com.dzshzx.zeta.ui.components.miuix.PickerRow
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanelSurface
+import com.dzshzx.zeta.ui.components.miuix.clearGlassCapsule
+import com.dzshzx.zeta.ui.components.miuix.currentGlassBackdrop
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
-import com.dzshzx.zeta.ui.components.tonalFill
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -110,6 +109,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.glass.glassPress
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 权限模式的值和按界面语言的名字；每次取时出字，界面语言变了也对。 */
@@ -293,7 +293,6 @@ private fun ComposerActionRow(
         SendButton(
             state = state,
             talk = talk,
-            cancelling = cancelling,
             busy = busy,
             canSend = canSend,
             enabled = enabled,
@@ -674,12 +673,11 @@ private fun TalkHint(talk: SpeechState, cancelling: Boolean, modifier: Modifier)
     )
 }
 
-/** 底栏右端的圆形键：有东西可发时是发送，在跑又没东西可发时是停止；没东西可发、也没在跑时（或正说着话）换成按住说话的麦克风。 说话时随音量放大一圈光晕。 */
+/** 底栏右端的圆形玻璃键：与左侧按钮同尺寸同材质；有东西可发时是发送，在跑又没东西可发时是停止；没东西可发、也没在跑时（或正说着话）换成按住说话的麦克风。说话时随音量放大一圈光晕。 */
 @Composable
 private fun SendButton(
     state: TextFieldState,
     talk: SpeechState,
-    cancelling: Boolean,
     busy: Boolean,
     canSend: Boolean,
     enabled: Boolean,
@@ -687,61 +685,33 @@ private fun SendButton(
     onSend: (String) -> Unit,
     onStop: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val backdrop = currentGlassBackdrop()
     val talking = talk.active
     val showStop = busy && !canSend
     // 没东西可发、也没在跑时（或正说着话），发送键换成按住说话的麦克风
     val mic = voice != null && enabled && (talking || (!showStop && !canSend))
-    val buttonColor by
-        animateColorAsState(
-            targetValue = sendButtonTarget(cancelling, talking, showStop, canSend),
-            animationSpec = tween(160),
-            label = "send-color",
-        )
-    val haptics = LocalHapticFeedback.current
-    val level by
-        animateFloatAsState(
-            if (talk.phase == SpeechPhase.Listening) talk.level else 0f,
-            tween(90),
-            label = "talk-level",
-        )
     val grow by animateFloatAsState(if (talking) 1.12f else 1f, tween(160), label = "talk-grow")
+    val actionModifier =
+        sendButtonActionModifier(
+            mic = mic,
+            voice = voice,
+            actionable = showStop || canSend,
+            onVoiceSend = onSend,
+            onClick = { sendOrStop(state, showStop, onSend, onStop) },
+        )
     Box(
-        modifier =
-            Modifier.size(36.dp)
-                .then(
-                    if (mic && voice != null) {
-                        Modifier.semantics { contentDescription = Strings.composerHoldToTalk() }
-                            .holdToTalk(voice, haptics) { text -> onSend(text) }
-                    } else {
-                        Modifier.clip(CircleShape).clickable(enabled = showStop || canSend) {
-                            sendOrStop(state, showStop, onSend, onStop)
-                        }
-                    },
-                ),
+        modifier = Modifier.size(BarButtonSize).then(actionModifier),
         contentAlignment = Alignment.Center,
     ) {
-        // 说话时按钮后面一圈随音量放大的光晕
-        if (talking) {
-            Box(
-                Modifier.size(36.dp)
-                    .graphicsLayer {
-                        val scale = 1f + 0.45f * level
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .background(buttonColor.copy(alpha = 0.22f), CircleShape),
-            )
-        }
+        if (talking) TalkHalo(talk)
         Box(
             modifier =
-                Modifier.size(32.dp)
+                Modifier.size(BarButtonSize)
                     .graphicsLayer {
                         scaleX = grow
                         scaleY = grow
                     }
-                    .clip(CircleShape)
-                    .background(buttonColor),
+                    .clearGlassCapsule(backdrop),
             contentAlignment = Alignment.Center,
         ) {
             AnimatedContent(
@@ -753,28 +723,55 @@ private fun SendButton(
                 },
                 label = "send-stop",
             ) { shown ->
-                SendFaceIcon(shown, talking, canSend)
+                SendFaceIcon(shown, canSend)
             }
         }
     }
 }
 
-/** 发送键底色的目标颜色：说话时是主题色（滑进取消区是红色），停止键深色，能发时主题色，否则灰色。 */
+/** 发送键交互修饰符：麦克风态挂按住说话手势，其余态挂玻璃按压反馈与点击。 */
 @Composable
-private fun sendButtonTarget(
-    cancelling: Boolean,
-    talking: Boolean,
-    showStop: Boolean,
-    canSend: Boolean,
-): Color {
-    val colors = MiuixTheme.colorScheme
-    return when {
-        cancelling -> colors.error
-        talking -> colors.primary
-        showStop -> colors.onBackground
-        canSend -> colors.primary
-        else -> colors.tonalFill
+private fun sendButtonActionModifier(
+    mic: Boolean,
+    voice: HoldToTalk?,
+    actionable: Boolean,
+    onVoiceSend: (String) -> Unit,
+    onClick: () -> Unit,
+): Modifier {
+    val haptics = LocalHapticFeedback.current
+    if (mic && voice != null) {
+        return Modifier.semantics { contentDescription = Strings.composerHoldToTalk() }
+            .holdToTalk(voice, haptics, onVoiceSend)
     }
+    val interaction = remember { MutableInteractionSource() }
+    return Modifier.then(if (actionable) Modifier.glassPress(interaction) else Modifier)
+        .clickable(
+            interactionSource = interaction,
+            indication = null,
+            enabled = actionable,
+            role = Role.Button,
+            onClick = onClick,
+        )
+}
+
+/** 说话时麦克风玻璃钮背后随音量放大的中性光晕。 */
+@Composable
+private fun TalkHalo(talk: SpeechState) {
+    val level by
+        animateFloatAsState(
+            if (talk.phase == SpeechPhase.Listening) talk.level else 0f,
+            tween(90),
+            label = "talk-level",
+        )
+    Box(
+        Modifier.size(BarButtonSize)
+            .graphicsLayer {
+                val scale = 1f + 0.45f * level
+                scaleX = scale
+                scaleY = scale
+            }
+            .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.12f), CircleShape),
+    )
 }
 
 private fun sendFace(mic: Boolean, showStop: Boolean): SendFace =
@@ -800,9 +797,9 @@ private fun sendOrStop(
     }
 }
 
-/** 发送键上的图标：麦克风、停止或向上的箭头。 */
+/** 发送键上的单色图标：麦克风、停止或向上的箭头。 */
 @Composable
-private fun SendFaceIcon(shown: SendFace, talking: Boolean, canSend: Boolean) {
+private fun SendFaceIcon(shown: SendFace, canSend: Boolean) {
     val colors = MiuixTheme.colorScheme
     Icon(
         imageVector =
@@ -820,18 +817,15 @@ private fun SendFaceIcon(shown: SendFace, talking: Boolean, canSend: Boolean) {
         modifier =
             Modifier.size(
                 when (shown) {
-                    SendFace.Mic -> 17.dp
-                    SendFace.Stop -> 12.dp
-                    SendFace.Send -> 17.dp
+                    SendFace.Mic -> BarIconSize
+                    SendFace.Stop -> 13.dp
+                    SendFace.Send -> BarIconSize
                 },
             ),
         tint =
             when {
-                shown == SendFace.Mic && talking -> colors.onPrimary
-                shown == SendFace.Mic -> colors.onSurfaceVariantSummary
-                shown == SendFace.Stop -> colors.background
-                canSend -> colors.onPrimary
-                else -> colors.onSurfaceVariantActions
+                shown == SendFace.Send && !canSend -> colors.disabledOnSurface
+                else -> colors.onBackground
             },
     )
 }
@@ -846,25 +840,19 @@ private enum class SendFace {
 /** 没有按住说话时的识别状态（一直空闲）。 */
 private val IdleTalk: StateFlow<SpeechState> = MutableStateFlow(SpeechState())
 
-/**
- * 权限模式按钮上的盾牌：里面的字母和颜色看模式，颜色固定。 逐项确认和没指定时是灰色的 M，计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。
- * 模式名在读屏说明、长按提示和点开的单选菜单里。
- */
-@Composable
-private fun permissionIcon(mode: String?): Pair<ImageVector, Color?> {
-    val colors = MiuixTheme.colorScheme
-    return when (mode) {
-        "auto" -> ZetaIcons.ShieldA to colors.accentBlue
-        "plan" -> ZetaIcons.ShieldP to colors.accentCyan
-        "acceptEdits" -> ZetaIcons.ShieldE to colors.accentPurple
-        "bypassPermissions" -> ZetaIcons.ShieldAlert to colors.error
-        else -> ZetaIcons.ShieldM to null
+/** 权限模式按钮上的盾牌：里面的记号看模式（M 逐项确认、P 计划模式、E 自动接受编辑、A 自动判断、! 完全放行），统一单色绘制。 模式名在读屏说明、长按提示和点开的单选菜单里。 */
+private fun permissionIcon(mode: String?): ImageVector =
+    when (mode) {
+        "auto" -> ZetaIcons.ShieldA
+        "plan" -> ZetaIcons.ShieldP
+        "acceptEdits" -> ZetaIcons.ShieldE
+        "bypassPermissions" -> ZetaIcons.ShieldAlert
+        else -> ZetaIcons.ShieldM
     }
-}
 
 /**
  * 对话的权限按钮：上面一组是 [modes]（中枢给的模式清单，没推来时按工具描述），工具有「本对话全部放行」时分隔线下多一项（只管这个对话，不改设置）。 全部放行开没开、锁没锁都照核心给的
- * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的红色感叹号，否则按模式。
+ * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的感叹号盾牌，否则按模式。
  */
 @Composable
 fun PermissionModeChip(
@@ -879,7 +867,7 @@ fun PermissionModeChip(
     val hasAllowAll = Harnesses.desc(harness).caps.allowAll
     val on = hasAllowAll && allowAll?.on == true
     val locked = allowAll?.locked == true
-    val (icon, tone) = permissionIcon(if (on) "bypassPermissions" else mode)
+    val icon = permissionIcon(if (on) "bypassPermissions" else mode)
     val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
     val modeItems =
         modes
@@ -907,7 +895,6 @@ fun PermissionModeChip(
             if (label.isNotEmpty()) Strings.composerPermissionMode(label)
             else permissionModeTitle(harness),
         entries = entries,
-        colors = barChipColors(tone),
     ) {
         Icon(imageVector = icon, contentDescription = null)
     }
