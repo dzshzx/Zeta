@@ -5,6 +5,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
@@ -275,5 +277,54 @@ fun ClearGlassButton(
         contentAlignment = Alignment.Center,
     ) {
         content()
+    }
+}
+
+/** 透明液态玻璃文字胶囊按钮：自适应文字宽度，与 [ClearGlassButton] 等高、同材质，适合空白页等独立主动作。 */
+@Composable
+fun ClearGlassActionPill(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    accent: Boolean = false,
+    enabled: Boolean = true,
+    backdrop: Backdrop? = LocalPageBackdrop.current,
+) {
+    val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val clickModifier =
+        if (enabled) {
+            Modifier.glassPress(interaction)
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
+        } else {
+            Modifier.pointerInput(Unit) { detectTapGestures {} }
+        }
+    val textColor =
+        when {
+            !enabled -> colors.disabledOnSurface
+            accent -> colors.primary
+            else -> colors.onBackground
+        }
+    Box(
+        modifier =
+            modifier
+                .heightIn(min = GlassTopAppBarDefaults.ButtonSize)
+                .then(clickModifier)
+                .clearGlassCapsule(backdrop)
+                .padding(horizontal = 24.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        top.yukonga.miuix.kmp.basic.Text(
+            text = text,
+            style = MiuixTheme.textStyles.button,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+            color = textColor,
+            maxLines = 1,
+        )
     }
 }

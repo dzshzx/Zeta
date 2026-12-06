@@ -224,6 +224,10 @@
   "@chatSignIn": {
     "description": "新对话空白页：去登录的按钮。{tool} 为命令行工具简称。"
   },
+  "chatSignInShort": "登录账号",
+  "@chatSignInShort": {
+    "description": "新对话空白页未登录提示下方的紧凑登录按钮。"
+  },
   "chatCwdTitle": "工作目录",
   "@chatCwdTitle": {
     "description": "新对话空白页改工作目录的对话框标题。"
