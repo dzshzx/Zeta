@@ -23,12 +23,10 @@ import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
-import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneTools
 import java.util.Base64
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -42,8 +40,8 @@ class QueuedMessage(
 )
 
 /**
- * 一个对话：Go 共用中枢 `zeta-hub` 推来的对话状态镜像。中枢推来的状态和条目（[ConvView]）切到主线程后写进可观察状态， 界面照着显示；用户的操作经
- * [ConversationHubBridge] 转发给 `zeta-hub`。状态只在主线程上改。
+ * 一个对话：Go 共用中枢 `zeta-hub` 推来的对话状态镜像。所有状态变迁统一经 [ConversationReducer] 在不可变快照上顺序归约， 再按字段比对发布到独立的细粒度
+ * `mutableStateOf` 状态槽，确保后台计算不乱序、流式出字只重组消息列表。状态只在主线程上改。
  */
 class Conversation(
     private val hub: ConversationHub,
@@ -63,96 +61,71 @@ class Conversation(
     /** 界面用的稳定标识；会话还没建立（没有 sessionId）时也要能区分。 */
     val key: String = sessionId ?: "new-" + UUID.randomUUID()
 
-    private val initialCwd = cwd
-    private val initialSession = sessionId
-    private var initialHarness by mutableStateOf(Harnesses.normalize(harness))
+    private val initialPhase =
+        if ((sessionId != null || fork != null) && hub.conversationBridge != null) {
+            ConversationOpenPhase.OpeningSession
+        } else {
+            ConversationOpenPhase.Idle
+        }
 
-    /** 核心推来的、合并到现在的样子（[mirror] 换掉它）。 */
     @Volatile
-    var view: ConvView = ConvView()
-        private set
+    private var snapshot: ConversationSnapshot =
+        ConversationSnapshot(
+            key = key,
+            initialCwd = cwd,
+            initialSession = sessionId,
+            initialTitle = title,
+            initialHarness = Harnesses.normalize(harness),
+            knownSession = sessionId,
+            openPhase = initialPhase,
+        )
 
-    /** 高频流式条目与低频元数据分开存为独立快照状态：流式拼接字符时只失效读 [items] 的地方，不打脏顶栏、输入栏和侧栏。 */
-    private var viewItems by
-        mutableStateOf<List<ChatItem>>(emptyList(), referentialEqualityPolicy())
-    private var state by mutableStateOf(ConvState(), referentialEqualityPolicy())
-    private var connectedState by mutableStateOf(false)
-    private var problemState by mutableStateOf<String?>(null)
+    private val slots = PublishedSlots(snapshot)
 
-    /** 打开过一次（之后断线才算离线）。 */
-    private var everOpened by mutableStateOf(false)
+    /** 核心推来的、合并到现在的样子（只读快照，供后台线程与测试读取）。 */
+    val view: ConvView
+        get() = snapshot.view
 
-    /** 放开了核心里的对话（[leave]、[shutdown]），再要用时重新打开。 */
-    private var released by mutableStateOf(false)
+    /** 归约器单调状态修订号，供后台发送关联发包时刻。 */
+    internal val stateRevision: Long
+        get() = snapshot.revision
+
+    /** 本对话最近一次已应用的中枢状态投影序号（用于全量对齐清理与乱序事件过滤）。 */
+    internal val lastProjectionSeq: Long
+        get() = snapshot.lastProjectionSeq
 
     /** 后台运行收尾判定读取的释放状态与连接状态。 */
     internal val isReleased: Boolean
-        get() = released
+        get() = slots.released
 
     internal val isConnected: Boolean
-        get() = connectedState
-
-    /** 用于识别晚到的 [applyHubBackgroundInfo]，避免已被后续事件越过的旧快照把忙闲/连接/确认覆写回去。 */
-    private val releaseEpoch = AtomicLong(0L)
-    private val closedEpoch = AtomicLong(0L)
-    private val busySettledEpoch = AtomicLong(0L)
-    private val promptsEpoch = AtomicLong(0L)
-    private var activeBackgroundEpoch: HubBackgroundEpoch? = null
-
-    /** 后台打开并发送前采下的状态代次。 */
-    internal data class HubBackgroundEpoch(
-        val releaseEpoch: Long,
-        val closedEpoch: Long,
-        val busySettledEpoch: Long,
-        val promptsEpoch: Long,
-    )
-
-    internal fun captureBackgroundEpoch(): HubBackgroundEpoch =
-        HubBackgroundEpoch(
-            releaseEpoch = releaseEpoch.get(),
-            closedEpoch = closedEpoch.get(),
-            busySettledEpoch = busySettledEpoch.get(),
-            promptsEpoch = promptsEpoch.get(),
-        )
-
-    /** 正在打开：接着已有会话的建好就打开，打开前算作在载入历史。 */
-    private var opening by
-        mutableStateOf((sessionId != null || fork != null) && hub.conversationBridge != null)
-
-    /** 空白新对话已向中枢发出 `new`，避免重复打开；没开成时复位，下一次 [ensureOpened] 重试。 */
-    private var blankOpening = false
-
-    /** 上次通知 hub 时的会话号，换了要告诉它（[ConversationHub.sessionChanged]）。 */
-    private var knownSession: String? = sessionId
+        get() = slots.connected
 
     val cwd: String
-        get() = state.cwd.ifEmpty { initialCwd }
+        get() = slots.cwd.ifEmpty { snapshot.initialCwd }
 
     /** 会话号：核心报的；还没打开时是打开用的那个。新对话第一条消息之前没有。 */
     val sessionId: String?
-        get() = state.session ?: initialSession
-
-    /** 打开时列表里的标题：核心报标题之前显示它。 */
-    private val initialTitle = title
+        get() = slots.session ?: snapshot.initialSession
 
     /** 标题：核心报的（改名后核心推来新的），还没报时是打开时列表里的。 */
     val title: String
-        get() = state.title.ifEmpty { initialTitle }
+        get() = slots.title.ifEmpty { snapshot.initialTitle }
 
     /**
      * 会话正被别处（比如终端里的 Claude Code）占着：不让发送，等用户把它接过来（[handoff]）或那边自己退出。以核心 conv.state 的 blocked 为准：
      * 打开时正被占着、起进程时才发现被占着都由核心置上，接过来以后由核心解开。
      */
     val blockedByExternal: Boolean
-        get() = state.blocked
+        get() = slots.blocked
 
     /** [blockedByExternal] 时占着会话的那边的样子（核心盯着、推来的）；还没查到时为 null。 */
     val occupant: Occupant?
-        get() = state.occupant
+        get() = slots.occupant
 
     /** [blockedByExternal] 时中枢算好的「别处运行」卡片与结束确认文案；不 blocked 时为 null。 */
     val handoffCard: HandoffCard?
-        get() = state.handoff
+        get() = slots.handoff
 
     /** 把会话接过来（「别处运行」卡片的「接管」），经 Go 共用中枢 `handover`。 */
     val handoff = SessionHandoff(onHubHandOver = { hubBridge?.handOver(this) })
@@ -164,57 +137,54 @@ class Conversation(
     private val hubBridge: ConversationHubBridge?
         get() = hub.conversationBridge
 
-    /** 请求没成的提示（核心没收到，所以不在核心的条目里），接在条目后面。 */
-    private var localNotices by mutableStateOf<List<NoticeItem>>(emptyList())
-
     val items: List<ChatItem>
-        get() = if (localNotices.isEmpty()) viewItems else viewItems + localNotices
+        get() {
+            val notices = slots.localNotices
+            val base = slots.viewItems
+            return if (notices.isEmpty()) base else base + notices
+        }
 
     /** 有没有条目。只在空和非空之间翻转时变：界面上只看有没有的地方读它，不随流式回答的每次更新重组。 */
     val hasItems by derivedStateOf { items.isNotEmpty() }
 
-    /** 发出了消息、核心还没答：这期间也算在回答。 */
-    private var sending by mutableStateOf(false)
-
-    /** 核心推过 conv.turn started、还没推 finished：这一轮的结束先交给提醒（[ConversationHub.onTurnEnding]）再算闲下来。 */
-    private var turnRunning by mutableStateOf(false)
-
     /** 在回答：核心说的，加上刚发出还没答的、这一轮的结束还没处理完的。 */
     val busy: Boolean
-        get() = !released && (state.busy || sending || turnRunning)
+        get() = !slots.released && (slots.busyCore || slots.sending || slots.turnRunning)
 
     /** 协同工作板里正在工作的成员数。 */
     val swarmWorkingCount: Int
-        get() = if (released) 0 else state.swarm?.workingCount ?: 0
+        get() = if (slots.released) 0 else slots.swarm?.workingCount ?: 0
 
     /** 还在跑的后台任务数（后台命令、后台子代理、监视器、协同工作板工作中成员）。 */
     val backgroundTasks: Int
-        get() = if (released) 0 else state.tasks.count { it.running } + swarmWorkingCount
+        get() = if (slots.released) 0 else slots.tasks.count { it.running } + swarmWorkingCount
 
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
-    val tasks = BackgroundTasks { if (released) emptyList() else state.tasks }
+    val tasks = BackgroundTasks { if (slots.released) emptyList() else slots.tasks }
 
     val loadingHistory: Boolean
-        get() = state.loadingHistory || (opening && !everOpened && initialSession != null)
+        get() =
+            slots.loadingHistoryCore ||
+                (slots.openingSession && !slots.everOpened && snapshot.initialSession != null)
 
     /** 会话记录里还没载入的更早事件数；全载入了（或是新对话）为 null。往上翻时用 [loadEarlier] 一页页接到前面。 */
     val earlier: Int?
-        get() = state.earlier.takeIf { it > 0 }
+        get() = slots.earlier.takeIf { it > 0 }
 
     /** 还没载入的更早记录条数。 */
     val skippedHistory: Int
-        get() = state.earlier
+        get() = slots.earlier
 
-    var earlierState by mutableStateOf<EarlierState>(EarlierState.Idle)
+    var earlierState: EarlierState by mutableStateOf(EarlierState.Idle)
         private set
 
     /** Claude 当前的任务清单（核心归并好的，连同没载入的更早历史）；没有清单时为 null。 */
     val todos: TodoList?
-        get() = state.todos
+        get() = slots.todos
 
     /** 在等用户回应的请求（工具确认、计划审批、问题、MCP 表单），按到达顺序，界面一次弹第一个（[pending]）。 */
     val prompts: List<UserPrompt>
-        get() = if (released) emptyList() else state.prompts
+        get() = if (slots.released) emptyList() else slots.prompts
 
     /** 界面上现在要弹的那个请求。 */
     val pending: UserPrompt?
@@ -230,7 +200,7 @@ class Conversation(
 
     /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String
-        get() = if (everOpened) state.harness else initialHarness
+        get() = if (slots.everOpened) slots.harness else slots.initialHarness
 
     /** 尚未开始的新对话（无会话号、无消息条目、无运行中进程）可以切换工具。 */
     val canSwitchHarness: Boolean
@@ -242,44 +212,42 @@ class Conversation(
 
     /** 这个对话指定的模型（"default" 是 Claude Code 的默认模型）；null 是不指定。界面显示的是 [shownModelName]。 */
     val model: String?
-        get() = state.model
+        get() = slots.model
 
     /** 模型由 Claude Code 照会话记录定：接着已有的会话，用户也没在这个对话里指定过（核心说的）。 */
     val modelFromSession: Boolean
-        get() = state.modelFromSession
+        get() = slots.modelFromSession
 
     /** Claude Code 报的、这个对话实际在用的模型；还不知道时是 null。 */
     val reportedModel: String?
-        get() = state.reportedModel
+        get() = slots.reportedModel
 
     /** 中枢算好的模型菜单、可用性与当前模型展示（`composer.model`）。 */
     val composerModel: ComposerModelMenu
-        get() = state.composerModel
+        get() = slots.composerModel
 
     /** 顶栏和胶囊写的具体模型名（优先已选模型，其次在用模型，都没有时写「默认」）。 */
     val shownModelName: String
         get() =
-            state.composerModel.chosenName
-                .ifEmpty { state.composerModel.inUse }
-                .ifEmpty {
-                    Strings.coreModelDefault()
-                }
+            slots.composerModel.chosenName
+                .ifEmpty { slots.composerModel.inUse }
+                .ifEmpty { Strings.coreModelDefault() }
 
     /** 当前模型支持的思考强度档位（中枢 `composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
     val effortLevels: List<String>?
-        get() = state.effortLevels
+        get() = slots.effortLevels
 
     /** 用量弹窗显示的模型名（中枢 `composer.usage.model` 格式化好的名字，没有时是原始模型 ID）。 */
     val usageModelLabel: String?
-        get() = state.usageModelLabel ?: state.usage.model
+        get() = slots.usageModelLabel ?: slots.usage.model
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
-        get() = state.mode.user.ifEmpty { null }
+        get() = slots.mode.user.ifEmpty { null }
 
     /** 输入栏显示的权限模式：核心算好的（这个对话的，没有时是 Claude Code 设置里的默认）。核心还没推来（新对话还没打开）、 或它读不到默认值时，用这边读到的那台主机的默认。 */
     val shownPermissionMode: String?
-        get() = state.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
+        get() = slots.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
 
     /**
      * 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢未推来模式但本端已有主机默认模式时，从
@@ -287,57 +255,54 @@ class Conversation(
      */
     val permissionModeLabel: String
         get() {
-            if (state.mode.shown.isNotEmpty()) return state.modeLabel
-            val fallback = hub.defaultPermissionMode(backend, harness) ?: return state.modeLabel
-            return state.modes.firstOrNull { it.first == fallback }?.second.orEmpty()
+            if (slots.mode.shown.isNotEmpty()) return slots.modeLabel
+            val fallback = hub.defaultPermissionMode(backend, harness) ?: return slots.modeLabel
+            return slots.modes.firstOrNull { it.first == fallback }?.second.orEmpty()
         }
 
     /** 这个对话的工具能选的模式（中枢给的，名字已按界面语言出好）；中枢还没推来时是空的。 */
     val permissionModes: List<Pair<String, String>>
-        get() = state.modes
+        get() = slots.modes
 
     /** Antigravity 对话的本对话全部放行（开着、是否锁定，核心定好）；Claude Code 对话和还没推来时为 null。 */
     val allowAll: AllowAll?
-        get() = state.allowAll
+        get() = slots.allowAll
 
     /** 思考强度；null 表示不指定，沿用 Claude Code 自己的设置。 */
     val effort: String?
-        get() = state.effort
+        get() = slots.effort
 
     /** 上下文占用与用量统计（核心算好的）。 */
     val usage: ChatUsage
-        get() = state.usage
+        get() = slots.usage
 
     /** 排队中的消息。 */
     val queued: List<ConvMessage>
-        get() = state.queued
+        get() = slots.queued
 
     /** 用户点了“立即插话”，还没有结果。 */
     val steering: Boolean
-        get() = state.steering
+        get() = slots.steering
 
     /** 输入栏提示的斜杠命令和技能：核心给的，还没起过进程时是核心按工作目录记着的上一份。 */
     val commands: List<SlashCommand>
-        get() = state.commands
-
-    /** 请求没成、要放回输入框的消息（核心没收到它）。 */
-    private var localRecalled by mutableStateOf<QueuedMessage?>(null)
+        get() = slots.commands
 
     /** 有撤回的消息等输入框取走（[takeRecalled]）；界面拿它当重取的键，没有时为 null。 */
     val recalled: Any?
-        get() = localRecalled ?: state.recalled
+        get() = slots.localRecalled ?: slots.recalledCore
 
     /** 和主机的连接断了、正在重连。这时那边的进程照样在跑，这边只是等着：不为它持有唤醒锁（[ConversationHub.onActivityChanged]）。 */
     val offline: Boolean
-        get() = everOpened && !released && !connectedState
+        get() = slots.everOpened && !slots.released && !slots.connected
 
     /** 进行中的临时状态（比如网络出错正在重试、连接断了），显示在等待指示旁边。 */
     val status: String?
-        get() = state.statusSaid().ifEmpty { null } ?: offlineText()
+        get() = slots.statusText.ifEmpty { null } ?: offlineText()
 
     private fun offlineText(): String? {
         if (!offline) return null
-        val reason = problemState
+        val reason = slots.problem
         val host = hub.backendName(backend)
         return reason?.takeIf { it.isNotEmpty() }?.let { Strings.coreConvOfflineWhy(host, it) }
             ?: Strings.coreConvOffline(host)
@@ -345,19 +310,19 @@ class Conversation(
 
     /** 最近一次有动静的时刻（核心记的，Unix 毫秒），界面据此显示“已等待多久”。还没有过、或刚发出消息核心还没答（这时核心那份还是上一次的）时为 null。 */
     val lastActivityAt: Long?
-        get() = view.state.lastActivity.takeIf { it > 0 && !sending }
+        get() = view.state.lastActivity.takeIf { it > 0 && !slots.sending }
 
     /** 正在等 Claude Code 剪会话或还原代码（核心说的，谁发起的都算）：这期间输入栏不收字。 */
     val rewinding: Boolean
-        get() = !released && state.rewinding
+        get() = !slots.released && slots.rewinding
 
     /** 接着的托管进程的标识（核心报的），没接着进程时为 null。 */
     val hostKey: String?
-        get() = if (released) null else state.hostKey
+        get() = if (slots.released) null else slots.hostKey
 
     /** 现在能不能编辑、重新生成、删除一轮或分支（核心说的）。 */
     val canRewind: Boolean
-        get() = !released && state.canRewind
+        get() = !slots.released && slots.canRewind
 
     /** 这个会话的手机工具（各有各的后台屏幕）；真机上始终是 [PhoneTools]，测试可经 [PhoneRegistry] 注入假 [PhoneSession]。 */
     val phoneSession: PhoneSession? = hub.phoneRegistry.phoneFor(openKey, backend)
@@ -374,7 +339,7 @@ class Conversation(
 
     /** 接着 Claude Code 进程。 */
     val isProcessAlive: Boolean
-        get() = !released && state.process
+        get() = !slots.released && slots.process
 
     /**
      * 正跑着这个对话的后台运行（定时任务、通知触发）：ScheduleRunner 发起后台发送前挂上，跑完摘掉；平常为 null。 挂着时完成和确认提醒由 ScheduleRunner
@@ -403,10 +368,25 @@ class Conversation(
      */
     internal fun ensureOpened() {
         if (this !== hub.current) return
-        if (everOpened || blankOpening || released || sessionId != null || fork != null) return
+        val cur = snapshot
+        if (
+            cur.everOpened ||
+                cur.openPhase != ConversationOpenPhase.Idle ||
+                sessionId != null ||
+                fork != null
+        ) {
+            return
+        }
         val bridge = hubBridge ?: return
-        blankOpening = true
-        bridge.startNew(this, backend, cwd, harness) { blankOpening = false }
+        reduceAndPublish(ConversationEvent.BeginBlankOpen)
+        bridge.startNew(this, backend, cwd, harness) {
+            reduceAndPublish(ConversationEvent.BlankOpenFailed)
+        }
+    }
+
+    /** 中枢 `new` 返回有效 `conv_id` 后推进生命周期状态，避免停留在打开中。 */
+    internal fun onBlankOpened() {
+        reduceAndPublish(ConversationEvent.BlankOpenSucceeded)
     }
 
     /** 提前起好进程、不发消息（`chat.prepare`）。 */
@@ -423,7 +403,7 @@ class Conversation(
         val bridge = hubBridge
         release(end = true)
         thread(name = "zeta-conv-after", isDaemon = true) {
-            (bridge as? HubConversationBridge)?.flush()
+            bridge?.flush()
             runCatching(after)
         }
     }
@@ -433,39 +413,12 @@ class Conversation(
 
     /** 本地断开追踪并清掉电话与子代理引用，不向中枢发 `close` 或 `bg.leave`（由中枢整端收掉时调用）。 */
     internal fun detachLocally() {
-        if (!markReleased() && !released) {
-            released = true
-            sending = false
-            turnRunning = false
-            activeBackgroundEpoch = null
-            releaseEpoch.incrementAndGet()
-            busySettledEpoch.incrementAndGet()
-            hub.onConversationStateChanged(this)
-            hub.onActivityChanged()
-        }
-    }
-
-    private fun markReleased(): Boolean {
-        if (
-            released || (!everOpened && !opening && !blankOpening && !sending && unattended == null)
-        )
-            return false
-        released = true
-        sending = false
-        turnRunning = false
-        activeBackgroundEpoch = null
-        releaseEpoch.incrementAndGet()
-        busySettledEpoch.incrementAndGet()
-        subagents = emptyMap()
-        swarmBoard = null
-        phoneSession?.detach()
-        hub.onConversationStateChanged(this)
-        hub.onActivityChanged()
-        return true
+        reduceAndPublish(ConversationEvent.DetachLocally(unattended != null))
     }
 
     private fun release(end: Boolean) {
-        if (!markReleased()) return
+        val effects = reduceAndPublish(ConversationEvent.ReleaseRequested(unattended != null))
+        if (!effects.releaseAccepted) return
         hubBridge?.let { bridge ->
             when {
                 this !== hub.current -> bridge.leaveBackground(this, force = end)
@@ -477,7 +430,11 @@ class Conversation(
 
     /** 在列表末尾说一句（请求没成、核心收不到的事）。 */
     internal fun notice(text: String) {
-        localNotices = localNotices + NoticeItem("local-" + UUID.randomUUID(), text, error = true)
+        reduceAndPublish(
+            ConversationEvent.LocalNoticeAdded(
+                NoticeItem("local-" + UUID.randomUUID(), text, error = true),
+            ),
+        )
     }
 
     // ---- 发消息
@@ -489,16 +446,11 @@ class Conversation(
         files: List<String> = emptyList(),
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
-        localNotices = emptyList()
-        sending = true
-        hub.onActivityChanged()
+        reduceAndPublish(ConversationEvent.SendStarted)
         val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
         val bridge = hubBridge
         if (bridge == null) {
-            sending = false
-            putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
-            notice(Strings.coreConvNotSent(Strings.coreConvHostLost()))
-            hub.onActivityChanged()
+            failLocalSend(Strings.coreConvHostLost(), text, attachments, files)
             return
         }
         bridge.send(
@@ -506,40 +458,30 @@ class Conversation(
             text = text,
             images = images,
             files = files,
-            onFailed = { reason ->
-                sending = false
-                putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
-                notice(Strings.coreConvNotSent(reason))
-                hub.onActivityChanged()
-            },
-            onDone = {
-                sending = false
-                hub.onActivityChanged()
-            },
+            onFailed = { reason -> failLocalSend(reason, text, attachments, files) },
+            onDone = { reduceAndPublish(ConversationEvent.SendSucceeded) },
         )
     }
 
-    /** 放回输入框（连续几条时按顺序拼起来）。 */
-    private fun putBack(message: QueuedMessage) {
-        val before = localRecalled
-        localRecalled =
-            if (before == null) message
-            else
-                QueuedMessage(
-                    before.uuid,
-                    listOf(before.text, message.text).filter { it.isNotBlank() }.joinToString("\n"),
-                    before.attachments + message.attachments,
-                    before.files + message.files,
-                )
+    private fun failLocalSend(
+        reason: String,
+        text: String,
+        attachments: List<Attachment>,
+        files: List<String>,
+    ) {
+        val putBack = QueuedMessage(UUID.randomUUID().toString(), text, attachments, files)
+        val notice =
+            NoticeItem("local-" + UUID.randomUUID(), Strings.coreConvNotSent(reason), error = true)
+        reduceAndPublish(ConversationEvent.SendFailed(notice, putBack))
     }
 
     /** 取走撤回放回输入框的那条（核心的经 conv.take_recalled 取，图片解出预览）；没有时是 null。 */
     suspend fun takeRecalled(): QueuedMessage? {
-        localRecalled?.let {
-            localRecalled = null
+        snapshot.localRecalled?.let {
+            reduceAndPublish(ConversationEvent.LocalRecalledTaken)
             return it
         }
-        if (state.recalled == null) return null
+        if (slots.recalledCore == null) return null
         val bridge = hubBridge ?: return null
         return withContext(Dispatchers.IO) {
             runCatching { bridge.takeRecalled(this@Conversation) }.getOrNull()?.let(::queuedOf)
@@ -629,7 +571,7 @@ class Conversation(
 
     /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationHub.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
-        initialHarness = other.harness
+        reduceAndPublish(ConversationEvent.InitialHarnessUpdated(other.harness))
     }
 
     /** 切换尚未开始的新对话所用的工具（[Harnesses.ALL] 之一），经中枢 `composer.harness` 推送新状态。 */
@@ -641,25 +583,25 @@ class Conversation(
 
     /** 新对话的启动项 `--agent`（两种工具都有）；没设时为空。 */
     val launchAgent: String
-        get() = state.agent.orEmpty()
+        get() = slots.agent.orEmpty()
 
     /** 新对话的启动项 `--add-dir`（两种工具都有）。 */
     val launchExtraDirs: List<String>
-        get() = state.extraDirs
+        get() = slots.extraDirs
 
     /** Antigravity 新对话的启动项 `--sandbox`。 */
     val agySandbox: Boolean
-        get() = state.sandbox
+        get() = slots.sandbox
 
     val artifacts: List<ArtifactInfo>
-        get() = state.artifacts
+        get() = slots.artifacts
 
     /** 「复制会话链接」放进剪贴板的文字（中枢按对话状态给的）；还没有会话号时为空，菜单里不显示这一项。 */
     val sessionLink: String
-        get() = state.sessionLink
+        get() = slots.sessionLink
 
     val swarm: SwarmState?
-        get() = state.swarm
+        get() = slots.swarm
 
     /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，Claude Code 对话传 null。 */
     fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
@@ -706,11 +648,10 @@ class Conversation(
         hubBridge?.setAllowAll(this, on)
     }
 
-    /** 后台发送发起前由 [ConversationHub.runInBackground] 标记发送中并记录状态代次。 */
-    internal fun beginBackgroundSend() {
-        localNotices = emptyList()
-        activeBackgroundEpoch = captureBackgroundEpoch()
-        sending = true
+    /** 后台发送发起前由 [ConversationStore.runInBackground] 标记发送中并记录当前归约修订号。 */
+    internal fun beginBackgroundSend(): Long {
+        reduceAndPublish(ConversationEvent.BackgroundSendStarted)
+        return snapshot.revision
     }
 
     /** 后台发送请求完成后清除发送中标记，必要时补记错误提示；返回忙闲状态是否变化（[notify] 为 true 时立即广播）。 */
@@ -719,21 +660,29 @@ class Conversation(
         recordErrorNotice: Boolean,
         notify: Boolean = true,
     ): Boolean {
-        val wasBusy = busy
-        sending = false
-        activeBackgroundEpoch = null
-        if (error != null && recordErrorNotice) notice(Strings.coreConvNotSent(error))
-        val changed = wasBusy != busy
-        if (notify && changed) hub.onConversationStateChanged(this)
-        return changed
+        val notice =
+            if (error != null && recordErrorNotice) {
+                NoticeItem(
+                    "local-" + UUID.randomUUID(),
+                    Strings.coreConvNotSent(error),
+                    error = true,
+                )
+            } else {
+                null
+            }
+        val effects =
+            reduceAndPublish(
+                ConversationEvent.BackgroundSendFinished(notice),
+                suppressStateBroadcast = !notify,
+            )
+        return effects.busyChanged
     }
 
     /** 后台发送未能发起（如中枢未挂载）时记录错误提示。 */
     internal fun recordBackgroundSendError(reason: String) {
-        localNotices = emptyList()
-        sending = false
-        activeBackgroundEpoch = null
-        notice(Strings.coreConvNotSent(reason))
+        val notice =
+            NoticeItem("local-" + UUID.randomUUID(), Strings.coreConvNotSent(reason), error = true)
+        reduceAndPublish(ConversationEvent.BackgroundSendRejected(notice))
     }
 
     /**
@@ -796,9 +745,9 @@ class Conversation(
     fun loadEarlier(rest: Boolean = false) {
         if (earlier == null || earlierState == EarlierState.Loading || loadingHistory) return
         val bridge = hubBridge ?: return
-        earlierState = EarlierState.Loading
+        reduceAndPublish(ConversationEvent.EarlierStateUpdated(EarlierState.Loading))
         bridge.loadEarlier(this, rest) { failure ->
-            earlierState =
+            val next =
                 when (failure) {
                     null -> EarlierState.Idle
                     else ->
@@ -807,6 +756,7 @@ class Conversation(
                             retry = (failure as? ServeError)?.code != HISTORY_CHANGED,
                         )
                 }
+            reduceAndPublish(ConversationEvent.EarlierStateUpdated(next))
         }
     }
 
@@ -897,162 +847,26 @@ class Conversation(
 
     /** 把核心那份 [next] 照到界面上（主线程）。测试和截图也经它摆出对话的样子。 */
     fun mirror(next: ConvView) {
-        val before = view
-        if (next === before) return
-        val wasBusy = busy
-        val wasRewinding = rewinding
-        val wasConnected = connectedState
-        updateView(next)
-        if (next.connected && !before.connected && !next.state.busy) turnRunning = false
-        followSession()
-        followTitle(before.state, next.state)
-        if (next.connected) everOpened = true
-        noticeChanges(before.state, next.state, before.connected != next.connected)
-        if (wasBusy != busy || wasRewinding != rewinding || wasConnected != connectedState) {
-            hub.onConversationStateChanged(this)
-        }
-    }
-
-    private fun updateView(next: ConvView) {
-        val before = view
-        view = next
-        if (next.items !== before.items) viewItems = next.items
-        if (next.state !== before.state) {
-            // lastActivity 每秒随流式输出变化且只在轮询协程里读，剥离后避免低频元数据每秒触发整页重组
-            val nextUiState =
-                if (next.state.lastActivity != 0L) next.state.copy(lastActivity = 0L)
-                else next.state
-            if (nextUiState != state) state = nextUiState
-        }
-        if (next.connected != connectedState) connectedState = next.connected
-        if (next.problem != problemState) problemState = next.problem
-    }
-
-    private fun followSession() {
-        val now = sessionId
-        val was = knownSession
-        if (now == was) return
-        knownSession = now
-        hub.sessionChanged(this, was ?: key, now ?: key)
-    }
-
-    private fun followTitle(before: ConvState, next: ConvState) {
-        if (next.title == before.title || next.title.isEmpty()) return
-        sessionId?.let { hub.sessionList.titled(it, next.title) }
-    }
-
-    private fun noticeChanges(before: ConvState, next: ConvState, linkChanged: Boolean) {
-        if (before.prompts.firstOrNull()?.requestId != next.prompts.firstOrNull()?.requestId)
-            hub.onPendingChanged(this)
-        if (before.process && !next.process) phoneSession?.detach()
-        if (before.occupant != next.occupant) handoff.occupantChanged()
-        val runningBefore = before.tasks.count { it.running } + (before.swarm?.workingCount ?: 0)
-        val runningNow = next.tasks.count { it.running } + (next.swarm?.workingCount ?: 0)
-        if (runningBefore > 0 && runningNow == 0 && !busy) hub.onBackgroundTasksDone(this)
-        if (
-            linkChanged ||
-                before.busy != next.busy ||
-                before.rewinding != next.rewinding ||
-                before.process != next.process ||
-                runningBefore != runningNow
-        )
-            hub.onActivityChanged()
+        reduceAndPublish(ConversationEvent.MirrorView(next))
     }
 
     /**
      * 将 `zeta-hub` 推送的当前对话状态投影到本对话（主线程）。条目的增量和这边的对不上时（不该发生）留着现有条目、之后的增量不套， 返回
      * false，由桥请中枢整份重发；套上整份后恢复。
      */
-    internal fun applyHubProjection(chat: HubChatState): Boolean {
-        val wasBusy = busy
-        val wasConnected = connectedState
-        val mergedState = chat.mergeState(view.state)
-        opening = chat.opening
-        released = false
-        if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
-        if (mergedState.busy || (chat.connected && !chat.opening)) {
-            sending = false
-        }
-        busySettledEpoch.incrementAndGet()
-        promptsEpoch.incrementAndGet()
-        handoff.applyHubState(chat.handing, chat.handoffProblem)
-        val merged = chat.mergeItems(view.items, stale = hubItemsStale)
-        hubItemsStale = !merged.fits
-        val beforeView = view
-        val nextView = chat.toConvView(merged.items, mergedState)
-        mirror(nextView)
-        if (nextView === beforeView && (wasBusy != busy || wasConnected != connectedState)) {
-            hub.onConversationStateChanged(this)
-            hub.onActivityChanged()
-        } else if (wasBusy != busy && beforeView.state.busy == nextView.state.busy) {
-            hub.onConversationStateChanged(this)
-            hub.onActivityChanged()
-        }
-        return merged.fits
-    }
-
-    /** 条目和中枢那份对不上了，在等整份（[applyHubProjection]）。只在主线程上碰。 */
-    private var hubItemsStale = false
+    internal fun applyHubProjection(
+        chat: HubChatState,
+        seq: Long = 0L,
+        full: Boolean = false,
+    ): Boolean =
+        reduceAndPublish(ConversationEvent.HubProjection(chat, seq = seq, full = full)).itemsFit
 
     /**
      * 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send`）投射到本对话（主线程）。
      * 若在发出请求之后本对话已收到更新的状态事件（轮次结束、关闭、释放、投影或确认变化），晚到的旧快照不会把忙闲、连接或确认状态覆写回去。
      */
-    internal fun applyHubBackgroundInfo(
-        info: HubBackgroundInfo,
-        snapshot: HubBackgroundEpoch? = null,
-    ) {
-        val base = snapshot ?: activeBackgroundEpoch
-        val releasedSince = base != null && releaseEpoch.get() != base.releaseEpoch
-        if (releasedSince || released) {
-            val wasBusy = busy
-            sending = false
-            if (wasBusy != busy) {
-                hub.onConversationStateChanged(this)
-                hub.onActivityChanged()
-            }
-            return
-        }
-        val closedSince = base != null && closedEpoch.get() != base.closedEpoch
-        val busySettledSince = base != null && busySettledEpoch.get() != base.busySettledEpoch
-        val promptsChangedSince = base != null && promptsEpoch.get() != base.promptsEpoch
-        val wasBusy = busy
-        opening = false
-        everOpened = true
-        sending = false
-        val keepBusy = busySettledSince || closedSince
-        val keepPrompts = promptsChangedSince || closedSince
-        val nextState = backgroundStateFor(info, keepBusy, keepPrompts)
-        val nextConnected = if (closedSince) connectedState else true
-        val beforeView = view
-        val nextView = view.copy(state = nextState, connected = nextConnected)
-        mirror(nextView)
-        if (
-            wasBusy != busy && (nextView === beforeView || beforeView.state.busy == nextState.busy)
-        ) {
-            hub.onConversationStateChanged(this)
-            hub.onActivityChanged()
-        }
-    }
-
-    private fun backgroundStateFor(
-        info: HubBackgroundInfo,
-        keepBusy: Boolean,
-        keepPrompts: Boolean,
-    ): ConvState {
-        val cur = view.state
-        return cur.copy(
-            key = if (keepBusy) cur.key.ifEmpty { info.key } else info.key.ifEmpty { cur.key },
-            session =
-                if (keepBusy) cur.session ?: info.sessionId else info.sessionId ?: cur.session,
-            title =
-                if (keepBusy) cur.title.ifEmpty { info.title }
-                else info.title.ifEmpty { cur.title },
-            cwd = if (keepBusy) cur.cwd.ifEmpty { info.cwd } else info.cwd.ifEmpty { cur.cwd },
-            harness = if (keepBusy) cur.harness else info.harness,
-            busy = if (keepBusy) cur.busy else info.busy,
-            prompts = if (keepPrompts) cur.prompts else info.prompts,
-        )
+    internal fun applyHubBackgroundInfo(info: HubBackgroundInfo, baseRevision: Long? = null) {
+        reduceAndPublish(ConversationEvent.HubBackgroundSnapshot(info, baseRevision))
     }
 
     /**
@@ -1060,82 +874,229 @@ class Conversation(
      * [ConversationHub.sessionChanged]。
      */
     internal fun applyHubSession(sessionId: String?, key: String = "", title: String = "") {
-        val cur = view.state
-        val nextSession = sessionId?.takeIf { it.isNotEmpty() } ?: cur.session
-        val nextKey = key.ifEmpty { cur.key }
-        val nextTitle = title.ifEmpty { cur.title }
-        if (nextSession == cur.session && nextKey == cur.key && nextTitle == cur.title) return
-        val nextState = cur.copy(session = nextSession, key = nextKey, title = nextTitle)
-        updateView(view.copy(state = nextState))
-        followSession()
-        followTitle(cur, nextState)
+        reduceAndPublish(ConversationEvent.HubSessionMetadata(sessionId, key, title))
     }
 
     /** 收到 `zeta-hub` 实时 `turnEnding` 事件（清 `busy` 前，主线程）。 */
     internal fun applyHubTurnEnding(text: String) {
-        turnRunning = true
-        hub.onTurnEnding(this, text)
+        reduceAndPublish(ConversationEvent.HubTurnEnding(text))
     }
 
     /**
-     * 收到 `zeta-hub` 实时 `turnFinished` 事件（主线程）；[preserveNewerState] 为真时只触发完成提醒而不回退已被更高序号增量更新的忙碌状态。
+     * 收到 `zeta-hub` 实时 `turnFinished` 事件（主线程）；[preserveNewerState] 或事件序号落后于已应用投影时，
+     * 只触发完成提醒而不回退已被更高序号增量更新的忙碌状态。
      */
     internal fun applyHubTurnFinished(
         stopped: Boolean,
         text: String,
         answer: String,
+        seq: Long = 0L,
         preserveNewerState: Boolean = false,
     ) {
-        busySettledEpoch.incrementAndGet()
-        turnRunning = false
-        if (!preserveNewerState) {
-            sending = false
-            if (view.state.busy) {
-                updateView(view.copy(state = view.state.copy(busy = false)))
-            }
-        }
-        phoneSession?.onTurnEnded()
-        hub.onActivityChanged()
-        hub.onTurnFinished(this, stopped = stopped, text = text, answer = answer)
+        reduceAndPublish(
+            ConversationEvent.HubTurnFinished(
+                stopped = stopped,
+                text = text,
+                answer = answer,
+                seq = seq,
+                preserveNewerState = preserveNewerState,
+            ),
+        )
     }
 
     /** 收到 `zeta-hub` `conv_closed` 事件（主线程）：清零随连接失效的运行态，保留对象本身供离线提示或继续发送。 */
     internal fun applyHubClosed() {
-        val wasActive = active || opening || connectedState
-        val hadPrompts = view.state.prompts.isNotEmpty()
-        opening = false
-        sending = false
-        turnRunning = false
-        activeBackgroundEpoch = null
-        closedEpoch.incrementAndGet()
-        busySettledEpoch.incrementAndGet()
-        promptsEpoch.incrementAndGet()
-        val st = view.state
-        val cleared =
-            st.copy(
-                process = false,
-                busy = false,
-                prompts = emptyList(),
-                tasks = st.tasks.filterNot { it.running },
-                swarm = null,
-                hostKey = null,
-                rewinding = false,
-                canRewind = false,
-            )
-        if (cleared != st || connectedState) {
-            updateView(view.copy(state = cleared, connected = false))
-        }
-        if (hadPrompts) hub.onPendingChanged(this)
-        hub.onConversationStateChanged(this)
-        if (wasActive) hub.onActivityChanged()
+        reduceAndPublish(ConversationEvent.HubClosed)
     }
 
     /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
-    internal fun applyHubPendingChanged(prompts: List<UserPrompt>) {
-        promptsEpoch.incrementAndGet()
-        if (view.state.prompts == prompts) return
-        val nextState = view.state.copy(prompts = prompts)
-        mirror(view.copy(state = nextState, connected = true))
+    internal fun applyHubPendingChanged(prompts: List<UserPrompt>, seq: Long = 0L) {
+        reduceAndPublish(ConversationEvent.HubPendingChanged(prompts, seq = seq))
+    }
+
+    private fun reduceAndPublish(
+        event: ConversationEvent,
+        suppressStateBroadcast: Boolean = false,
+    ): ConversationEffects {
+        val before = snapshot
+        val result = ConversationReducer.reduce(before, event)
+        snapshot = result.snapshot
+        if (earlierState != result.snapshot.earlierState) {
+            earlierState = result.snapshot.earlierState
+        }
+        slots.publish(before, result.snapshot)
+        applyEffects(result.effects, suppressStateBroadcast)
+        return result.effects
+    }
+
+    private fun applyEffects(effects: ConversationEffects, suppressStateBroadcast: Boolean) {
+        if (effects.clearSubagentsAndSwarm) {
+            subagents = emptyMap()
+            swarmBoard = null
+        }
+        effects.handoffState?.let { (handing, problem) -> handoff.applyHubState(handing, problem) }
+        effects.sessionChanged?.let { (from, to) -> hub.sessionChanged(this, from, to) }
+        effects.titleChanged?.let { (sid, title) -> hub.sessionList.titled(sid, title) }
+        if (effects.pendingChanged) hub.onPendingChanged(this)
+        if (effects.detachPhone) phoneSession?.detach()
+        if (effects.occupantChanged) handoff.occupantChanged()
+        if (effects.backgroundTasksDone) hub.onBackgroundTasksDone(this)
+        effects.turnEndingText?.let { hub.onTurnEnding(this, it) }
+        effects.turnFinished?.let { finished ->
+            phoneSession?.onTurnEnded()
+            if (effects.activityChanged) hub.onActivityChanged()
+            hub.onTurnFinished(
+                this,
+                stopped = finished.stopped,
+                text = finished.text,
+                answer = finished.answer,
+            )
+            return
+        }
+        if (effects.activityChanged) hub.onActivityChanged()
+        if (effects.stateChanged && !suppressStateBroadcast) hub.onConversationStateChanged(this)
+    }
+
+    /**
+     * 细粒度 Compose 状态槽容器：归约器在后台合算完不可变 [ConversationSnapshot] 后，在此按字段比对写入独立 `mutableStateOf`，
+     * 保证流式出字仅失效读 [viewItems] 的消息列表，不打脏顶栏、输入栏、任务面板与侧栏。
+     */
+    private class PublishedSlots(initial: ConversationSnapshot) {
+        var viewItems by
+            mutableStateOf<List<ChatItem>>(initial.view.items, referentialEqualityPolicy())
+        var localNotices by mutableStateOf(initial.localNotices)
+        var localRecalled by mutableStateOf(initial.localRecalled)
+
+        var connected by mutableStateOf(initial.view.connected)
+        var problem by mutableStateOf(initial.view.problem)
+        var everOpened by mutableStateOf(initial.everOpened)
+        var released by mutableStateOf(initial.released)
+        var openingSession by
+            mutableStateOf(initial.openPhase == ConversationOpenPhase.OpeningSession)
+        var sending by mutableStateOf(initial.sending)
+        var turnRunning by mutableStateOf(initial.turnRunning)
+        var initialHarness by mutableStateOf(initial.initialHarness)
+
+        var cwd by mutableStateOf(initial.view.state.cwd)
+        var session by mutableStateOf(initial.view.state.session)
+        var title by mutableStateOf(initial.view.state.title)
+        var harness by mutableStateOf(initial.view.state.harness)
+        var sessionLink by mutableStateOf(initial.view.state.sessionLink)
+
+        var busyCore by mutableStateOf(initial.view.state.busy)
+        var process by mutableStateOf(initial.view.state.process)
+        var statusText by mutableStateOf(initial.view.state.statusSaid())
+        var blocked by mutableStateOf(initial.view.state.blocked)
+        var occupant by mutableStateOf(initial.view.state.occupant)
+        var handoff by mutableStateOf(initial.view.state.handoff)
+        var loadingHistoryCore by mutableStateOf(initial.view.state.loadingHistory)
+        var earlier by mutableStateOf(initial.view.state.earlier)
+        var rewinding by mutableStateOf(initial.view.state.rewinding)
+        var canRewind by mutableStateOf(initial.view.state.canRewind)
+        var hostKey by mutableStateOf(initial.view.state.hostKey)
+
+        var todos by mutableStateOf(initial.view.state.todos)
+        var tasks by mutableStateOf(initial.view.state.tasks)
+        var prompts by mutableStateOf(initial.view.state.prompts)
+        var queued by mutableStateOf(initial.view.state.queued)
+        var steering by mutableStateOf(initial.view.state.steering)
+        var recalledCore by mutableStateOf(initial.view.state.recalled)
+        var artifacts by mutableStateOf(initial.view.state.artifacts)
+        var swarm by mutableStateOf(initial.view.state.swarm)
+
+        var model by mutableStateOf(initial.view.state.model)
+        var modelFromSession by mutableStateOf(initial.view.state.modelFromSession)
+        var reportedModel by mutableStateOf(initial.view.state.reportedModel)
+        var composerModel by mutableStateOf(initial.view.state.composerModel)
+        var effort by mutableStateOf(initial.view.state.effort)
+        var effortLevels by mutableStateOf(initial.view.state.effortLevels)
+        var mode by mutableStateOf(initial.view.state.mode)
+        var modeLabel by mutableStateOf(initial.view.state.modeLabel)
+        var modes by mutableStateOf(initial.view.state.modes)
+        var allowAll by mutableStateOf(initial.view.state.allowAll)
+        var commands by mutableStateOf(initial.view.state.commands)
+        var usage by mutableStateOf(initial.view.state.usage)
+        var usageModelLabel by mutableStateOf(initial.view.state.usageModelLabel)
+        var agent by mutableStateOf(initial.view.state.agent)
+        var extraDirs by mutableStateOf(initial.view.state.extraDirs)
+        var sandbox by mutableStateOf(initial.view.state.sandbox)
+
+        fun publish(before: ConversationSnapshot, next: ConversationSnapshot) {
+            if (next.view.items !== before.view.items) viewItems = next.view.items
+            publishLifecycle(next)
+            if (next.view.state !== before.view.state) {
+                publishIdentityAndRuntime(next.view.state)
+                publishInteractionAndPanels(next.view.state)
+                publishComposer(next.view.state)
+            }
+        }
+
+        private fun publishLifecycle(next: ConversationSnapshot) {
+            setIfChanged(localNotices, next.localNotices) { localNotices = it }
+            setIfChanged(localRecalled, next.localRecalled) { localRecalled = it }
+            setIfChanged(connected, next.view.connected) { connected = it }
+            setIfChanged(problem, next.view.problem) { problem = it }
+            setIfChanged(everOpened, next.everOpened) { everOpened = it }
+            setIfChanged(released, next.released) { released = it }
+            val nextOpening = next.openPhase == ConversationOpenPhase.OpeningSession
+            setIfChanged(openingSession, nextOpening) { openingSession = it }
+            setIfChanged(sending, next.sending) { sending = it }
+            setIfChanged(turnRunning, next.turnRunning) { turnRunning = it }
+            setIfChanged(initialHarness, next.initialHarness) { initialHarness = it }
+        }
+
+        private fun publishIdentityAndRuntime(st: ConvState) {
+            setIfChanged(cwd, st.cwd) { cwd = it }
+            setIfChanged(session, st.session) { session = it }
+            setIfChanged(title, st.title) { title = it }
+            setIfChanged(harness, st.harness) { harness = it }
+            setIfChanged(sessionLink, st.sessionLink) { sessionLink = it }
+            setIfChanged(busyCore, st.busy) { busyCore = it }
+            setIfChanged(process, st.process) { process = it }
+            setIfChanged(statusText, st.statusSaid()) { statusText = it }
+            setIfChanged(blocked, st.blocked) { blocked = it }
+            setIfChanged(occupant, st.occupant) { occupant = it }
+            setIfChanged(handoff, st.handoff) { handoff = it }
+            setIfChanged(loadingHistoryCore, st.loadingHistory) { loadingHistoryCore = it }
+            setIfChanged(earlier, st.earlier) { earlier = it }
+            setIfChanged(rewinding, st.rewinding) { rewinding = it }
+            setIfChanged(canRewind, st.canRewind) { canRewind = it }
+            setIfChanged(hostKey, st.hostKey) { hostKey = it }
+        }
+
+        private fun publishInteractionAndPanels(st: ConvState) {
+            setIfChanged(todos, st.todos) { todos = it }
+            setIfChanged(tasks, st.tasks) { tasks = it }
+            setIfChanged(prompts, st.prompts) { prompts = it }
+            setIfChanged(queued, st.queued) { queued = it }
+            setIfChanged(steering, st.steering) { steering = it }
+            setIfChanged(recalledCore, st.recalled) { recalledCore = it }
+            setIfChanged(artifacts, st.artifacts) { artifacts = it }
+            setIfChanged(swarm, st.swarm) { swarm = it }
+        }
+
+        private fun publishComposer(st: ConvState) {
+            setIfChanged(model, st.model) { model = it }
+            setIfChanged(modelFromSession, st.modelFromSession) { modelFromSession = it }
+            setIfChanged(reportedModel, st.reportedModel) { reportedModel = it }
+            setIfChanged(composerModel, st.composerModel) { composerModel = it }
+            setIfChanged(effort, st.effort) { effort = it }
+            setIfChanged(effortLevels, st.effortLevels) { effortLevels = it }
+            setIfChanged(mode, st.mode) { mode = it }
+            setIfChanged(modeLabel, st.modeLabel) { modeLabel = it }
+            setIfChanged(modes, st.modes) { modes = it }
+            setIfChanged(allowAll, st.allowAll) { allowAll = it }
+            setIfChanged(commands, st.commands) { commands = it }
+            setIfChanged(usage, st.usage) { usage = it }
+            setIfChanged(usageModelLabel, st.usageModelLabel) { usageModelLabel = it }
+            setIfChanged(agent, st.agent) { agent = it }
+            setIfChanged(extraDirs, st.extraDirs) { extraDirs = it }
+            setIfChanged(sandbox, st.sandbox) { sandbox = it }
+        }
+
+        private inline fun <T> setIfChanged(current: T, next: T, assign: (T) -> Unit) {
+            if (current != next) assign(next)
+        }
     }
 
     companion object {

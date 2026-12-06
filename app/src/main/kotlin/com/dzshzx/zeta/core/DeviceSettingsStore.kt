@@ -1,0 +1,886 @@
+package com.dzshzx.zeta.core
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.AddedHost
+import com.dzshzx.zeta.core.hub.ConfigHubBridge
+import com.dzshzx.zeta.core.hub.DeviceCheckResult
+import com.dzshzx.zeta.core.hub.DeviceHubBridge
+import com.dzshzx.zeta.core.hub.HubClaudeLocal
+import com.dzshzx.zeta.core.hub.HubDevicesPatch
+import com.dzshzx.zeta.core.hub.HubModelChoices
+import com.dzshzx.zeta.core.hub.HubPrefs
+import com.dzshzx.zeta.core.hub.HubPrefsPatch
+import com.dzshzx.zeta.core.hub.RemoteCwdCheck
+import com.dzshzx.zeta.core.hub.RemoteDirPickerMode
+import com.dzshzx.zeta.core.hub.RemoteDirPickerSnapshot
+import com.dzshzx.zeta.i18n.Strings
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
+import kotlin.reflect.KMutableProperty1
+
+/** 强类型备份导入同步载荷：用于在备份写盘完成后一次性同步内存缓存并推进对应域写代次。 */
+data class HubImportedSettings(
+    val darkSet: Boolean = false,
+    val dark: Boolean? = null,
+    val autoLoadRemoteImages: Boolean? = null,
+    val autoUpdateCheck: Boolean? = null,
+    val sessionSort: SessionSort? = null,
+    val pinnedSessions: Set<String>? = null,
+    val autoCompact: Boolean? = null,
+    val autoCompactPercentSet: Boolean = false,
+    val autoCompactPercent: Int? = null,
+    val autoTitle: Boolean? = null,
+    val localCwd: String? = null,
+    val defaultHarness: String? = null,
+) {
+    val hasPrefsChanges: Boolean
+        get() = darkSet || autoLoadRemoteImages != null || autoUpdateCheck != null
+
+    val hasLocalClaudeChanges: Boolean
+        get() = autoCompact != null || autoCompactPercentSet || autoTitle != null
+
+    companion object {
+        /** 从设置备份核心产出的键表构造强类型导入对象（过渡兼容既有 `SettingsBackupScreen` 调用）。 */
+        fun fromWrites(writes: Map<String, Any?>): HubImportedSettings =
+            HubImportedSettings(
+                darkSet = "dark" in writes,
+                dark = writes["dark"] as? Boolean,
+                autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+                autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
+                sessionSort = (writes["sessionSort"] as? String)?.let(SessionSort::of),
+                pinnedSessions =
+                    if ("pinnedSessions" in writes) {
+                        (writes["pinnedSessions"] as? Set<*>)
+                            .orEmpty()
+                            .filterIsInstance<String>()
+                            .toSet()
+                    } else {
+                        null
+                    },
+                autoCompact = writes["autoCompact"] as? Boolean,
+                autoCompactPercentSet = "autoCompactPercent" in writes,
+                autoCompactPercent = writes["autoCompactPercent"] as? Int,
+                autoTitle = writes["autoTitle"] as? Boolean,
+                localCwd = writes["cwd"] as? String,
+                defaultHarness = (writes["defaultHarness"] as? String)?.let(Harnesses::normalize),
+            )
+    }
+}
+
+/** 设备与工具组合键。 */
+internal data class DeviceHarnessKey(val backend: String, val harness: String)
+
+/** 统一单一写代次防旧器：按域键（偏好、单设备本地 Claude 选项、设备工具模型状态）维护单调递增写代次，避免晚到的异步读回写覆盖最新修改。 */
+internal class SettingsWriteGenerations {
+    private val gens = ConcurrentHashMap<String, AtomicLong>()
+
+    fun current(domain: String): Long = gens[domain]?.get() ?: 0L
+
+    fun advance(domain: String): Long =
+        gens.computeIfAbsent(domain) { AtomicLong(0L) }.incrementAndGet()
+
+    fun isCurrent(domain: String, expected: Long): Boolean = current(domain) == expected
+
+    fun removePrefix(prefix: String) {
+        gens.keys.removeIf { it.startsWith(prefix) }
+    }
+
+    companion object {
+        const val PREFS = "prefs"
+
+        fun localClaude(backend: String): String = "claude_local:$backend"
+
+        fun model(backend: String, harness: String): String =
+            "model:$backend:${Harnesses.normalize(harness)}"
+    }
+}
+
+/**
+ * 设备与设置缓存深度模块：统一管理远程主机清单、本机名与默认目录、侧栏选中设备、中枢偏好、本地 Claude 选项、 模型清单与新对话默认值，并以
+ * [SettingsWriteGenerations] 单一写代次保护所有异步回写不覆盖最新修改。
+ */
+class DeviceSettingsStore
+internal constructor(
+    private val settings: Settings,
+    private val deviceNameProvider: () -> String,
+    private val isLocalDebianReady: () -> Boolean,
+    private val localHomeProvider: () -> String?,
+    private val localEnvDefaultCwdProvider: () -> String?,
+    private val deviceBridgeProvider: () -> DeviceHubBridge?,
+    private val configBridgeProvider: () -> ConfigHubBridge?,
+    private val configCoreProvider: (backend: String, harness: String) -> ClaudeConfigCore,
+    private val onHostWorkingQuery: (String) -> Boolean,
+    private val onReleaseHost: (String) -> Unit,
+    private val onDisconnectHost: (RemoteHost) -> Unit,
+    private val onReconnectHost: (String) -> Unit,
+    private val onCleanupRemovedHosts: (Set<String>) -> Unit,
+    private val onRenewBlank: () -> Unit,
+    private val onStartNew: () -> Unit,
+    private val onSelectCurrentBackendIfUnusable: (String) -> Unit,
+    private val onCurrentBackend: () -> String,
+    private val onRelistBackend: (String) -> Unit,
+    private val onListAllSessions: () -> Unit,
+    private val onApplyImportedSessionState: (sort: SessionSort?, pins: Set<String>?) -> Unit,
+    private val onDirectStartedQuery: () -> Boolean,
+    private val onDeleteImportedKeyFromStore: (String) -> Unit,
+) {
+    private val main = MainHandler()
+
+    /** 统一单一写代次表：偏好、本地 Claude 设置、模型与默认配置共用同一套防旧机制。 */
+    internal val writeGens = SettingsWriteGenerations()
+
+    /** 中枢设备清单是否已同步过至少一次全量/设备快照。 */
+    @Volatile
+    var devicesSynced: Boolean = false
+        internal set
+
+    /** 中枢用户偏好（`prefs`）是否已同步过至少一次。 */
+    @Volatile
+    var prefsSynced: Boolean = false
+        internal set
+
+    private var hubRemoteHosts by mutableStateOf<List<RemoteHost>>(emptyList())
+    private var hubLocalCustomName by mutableStateOf<String?>(null)
+    private var hubLocalDefaultCwd by mutableStateOf<String?>(null)
+    private var rawBackend by mutableStateOf(Backends.LOCAL)
+    private var rawPaneAll by mutableStateOf(false)
+    private var hubDarkTheme by mutableStateOf(settings.darkThemeCache)
+    private var hubAutoLoadRemoteImages by mutableStateOf(false)
+    private var hubAutoUpdateCheck by mutableStateOf(true)
+    private var hubUpdateCheckedAt by mutableStateOf(0L)
+    private var hubUpdateNotified by mutableStateOf(0)
+    private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
+    private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
+    private val hubNeedsDebian = mutableStateMapOf<String, Boolean>()
+    private val modelStates = mutableStateMapOf<DeviceHarnessKey, DeviceModelState>()
+
+    /** 当前所有远程主机（由中枢 `state.devices` 投影）。 */
+    val remoteHosts: List<RemoteHost>
+        get() = hubRemoteHosts
+
+    /** 外观深浅色（null 跟随系统，true 深色，false 浅色）。 */
+    val darkTheme: Boolean?
+        get() = hubDarkTheme
+
+    /** 回答里的网络图片是否自动加载。 */
+    val autoLoadRemoteImages: Boolean
+        get() = hubAutoLoadRemoteImages
+
+    /** 是否每天最多自动检查一次更新。 */
+    val autoUpdateCheck: Boolean
+        get() = hubAutoUpdateCheck
+
+    /** 上次检查更新的毫秒时间戳。 */
+    val updateCheckedAt: Long
+        get() = hubUpdateCheckedAt
+
+    /** 最近已发通知的新版本 versionCode。 */
+    val updateNotified: Int
+        get() = hubUpdateNotified
+
+    /** 侧栏正看着的主机；已删除时回退第一台可用主机。 */
+    val backend: String
+        get() = rawBackend.takeIf { it in backends } ?: backends.firstOrNull() ?: Backends.LOCAL
+
+    /** 侧栏会话列表是否列出全部主机。 */
+    val allHosts: Boolean
+        get() = rawPaneAll && remoteHosts.isNotEmpty()
+
+    /** 侧栏会话列表当前列出的主机集合。 */
+    val listedBackends: List<String>
+        get() = if (allHosts) backends else listOf(backend)
+
+    /** 全部主机：手机本机在前，随后是远程主机。 */
+    val backends: List<String>
+        get() = listOf(Backends.LOCAL) + remoteHosts.map { it.id }
+
+    /** 添加远程主机默认连法。 */
+    val defaultVia: RemoteHost.Via
+        get() = RemoteHost.Via.Direct
+
+    fun remoteHost(id: String): RemoteHost? = remoteHosts.firstOrNull { it.id == id }
+
+    /** 主机 [backend] 是否依赖手机本机 Debian 环境：优先中枢下发字段，缺省回退 `backend == Backends.LOCAL`。 */
+    internal fun needsDebian(backend: String): Boolean =
+        hubNeedsDebian[backend] ?: (backend == Backends.LOCAL)
+
+    /** 主机 [backend] 当前是否可用。 */
+    fun usable(backend: String): Boolean {
+        if (backend !in backends) return false
+        if (remoteHost(backend)?.connected == false) return false
+        return !needsDebian(backend) || isLocalDebianReady()
+    }
+
+    /** 同 [unavailable]，可用时也给一句通用兜底原因。 */
+    fun unavailableReason(backend: String): String =
+        unavailable(backend) ?: Strings.coreNoLinuxEnv()
+
+    /** 主机 [backend] 不可用原因；可用返回 null。 */
+    fun unavailable(backend: String): String? {
+        if (usable(backend)) return null
+        val host = remoteHost(backend)
+        return when {
+            backend == Backends.LOCAL -> Strings.coreHubNoLinuxEnv()
+            host == null -> Strings.coreHubHostRemoved()
+            !host.connected -> Strings.coreHubHostOff(host.name)
+            else -> Strings.coreHubHostNoDebian(host.name)
+        }
+    }
+
+    // ---- 偏好设置 ----
+
+    fun setDarkTheme(dark: Boolean?) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubDarkTheme = dark
+        settings.updateDarkThemeCache(dark)
+        configBridgeProvider()?.setPrefs(HubPrefsPatch(darkSet = true, dark = dark))
+    }
+
+    fun setAutoLoadRemoteImages(enabled: Boolean) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubAutoLoadRemoteImages = enabled
+        configBridgeProvider()?.setPrefs(HubPrefsPatch(autoLoadRemoteImages = enabled))
+    }
+
+    fun setAutoUpdateCheck(enabled: Boolean) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubAutoUpdateCheck = enabled
+        configBridgeProvider()?.setPrefs(HubPrefsPatch(autoUpdateCheck = enabled))
+    }
+
+    fun setUpdateCheckedAt(at: Long) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubUpdateCheckedAt = at
+        configBridgeProvider()?.setPrefs(HubPrefsPatch(updateCheckedAt = at))
+    }
+
+    fun setUpdateNotified(versionCode: Int) {
+        writeGens.advance(SettingsWriteGenerations.PREFS)
+        hubUpdateNotified = versionCode
+        configBridgeProvider()?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
+    }
+
+    /** 接收中枢 `prefs` 快照并单向刷新冷启动主题缓存；若 [expectedGen] 已过期则忽略。在主线程调用。 */
+    internal fun applyHubPrefs(prefs: HubPrefs, expectedGen: Long? = null) {
+        if (
+            expectedGen != null && !writeGens.isCurrent(SettingsWriteGenerations.PREFS, expectedGen)
+        ) {
+            return
+        }
+        hubDarkTheme = prefs.dark
+        settings.updateDarkThemeCache(prefs.dark)
+        hubAutoLoadRemoteImages = prefs.autoLoadRemoteImages
+        hubAutoUpdateCheck = prefs.autoUpdateCheck
+        hubUpdateCheckedAt = prefs.updateCheckedAt
+        hubUpdateNotified = prefs.updateNotified
+        prefsSynced = true
+    }
+
+    // ---- 本地 Claude 选项与默认工具 ----
+
+    fun claudeLocal(backend: String): HubClaudeLocal =
+        hubClaudeLocals[backend]
+            ?: HubClaudeLocal(
+                autoCompact = true,
+                compactPercent = null,
+                autoTitle = true,
+                cwd = defaultCwd(backend),
+            )
+
+    fun setLocalClaude(
+        backend: String,
+        autoCompact: Boolean? = null,
+        compactPercent: Int? = null,
+        clearCompactPercent: Boolean = false,
+        autoTitle: Boolean? = null,
+    ) {
+        writeGens.advance(SettingsWriteGenerations.localClaude(backend))
+        val current = claudeLocal(backend)
+        hubClaudeLocals[backend] =
+            current.copy(
+                autoCompact = autoCompact ?: current.autoCompact,
+                compactPercent =
+                    when {
+                        clearCompactPercent -> null
+                        compactPercent != null -> compactPercent
+                        else -> current.compactPercent
+                    },
+                autoTitle = autoTitle ?: current.autoTitle,
+            )
+        configBridgeProvider()
+            ?.setLocalClaude(
+                backend = backend,
+                autoCompact = autoCompact,
+                compactPercent = compactPercent,
+                clearCompactPercent = clearCompactPercent,
+                autoTitle = autoTitle,
+            )
+    }
+
+    /** 接收中枢 `claudecfg.local` / `claudecfg.setlocal` 返回；若 [expectedGen] 已过期则忽略。在主线程调用。 */
+    internal fun applyHubClaudeLocal(
+        backend: String,
+        local: HubClaudeLocal,
+        expectedGen: Long? = null,
+    ) {
+        val domain = SettingsWriteGenerations.localClaude(backend)
+        if (expectedGen != null && !writeGens.isCurrent(domain, expectedGen)) return
+        hubClaudeLocals[backend] = local
+    }
+
+    fun defaultHarness(backend: String): String = hubDefaultHarnesses[backend] ?: Harnesses.DEFAULT
+
+    fun setDefaultHarness(backend: String, harness: String) {
+        val normalized = Harnesses.normalize(harness)
+        hubDefaultHarnesses[backend] = normalized
+        configBridgeProvider()?.setDefaultHarness(backend, normalized, ifUnset = false)
+    }
+
+    fun setDefaultHarnessIfUnset(backend: String, harness: String) {
+        val normalized = Harnesses.normalize(harness)
+        if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
+        configBridgeProvider()?.setDefaultHarness(backend, normalized, ifUnset = true)
+    }
+
+    /** 强类型备份导入写盘完成后同步内存状态并推进对应写代次（不重复发 RPC）。在主线程调用。 */
+    fun applyImported(imported: HubImportedSettings) {
+        if (imported.hasPrefsChanges) {
+            writeGens.advance(SettingsWriteGenerations.PREFS)
+        }
+        if (imported.darkSet) {
+            hubDarkTheme = imported.dark
+            settings.updateDarkThemeCache(imported.dark)
+        }
+        imported.autoLoadRemoteImages?.let { hubAutoLoadRemoteImages = it }
+        imported.autoUpdateCheck?.let { hubAutoUpdateCheck = it }
+        onApplyImportedSessionState(imported.sessionSort, imported.pinnedSessions)
+        if (imported.hasLocalClaudeChanges) {
+            writeGens.advance(SettingsWriteGenerations.localClaude(Backends.LOCAL))
+            val cur = claudeLocal(Backends.LOCAL)
+            hubClaudeLocals[Backends.LOCAL] =
+                cur.copy(
+                    autoCompact = imported.autoCompact ?: cur.autoCompact,
+                    compactPercent =
+                        if (imported.autoCompactPercentSet) imported.autoCompactPercent
+                        else cur.compactPercent,
+                    autoTitle = imported.autoTitle ?: cur.autoTitle,
+                )
+        }
+        imported.localCwd?.let { hubLocalDefaultCwd = it }
+        imported.defaultHarness?.let {
+            hubDefaultHarnesses[Backends.LOCAL] = Harnesses.normalize(it)
+        }
+    }
+
+    // ---- 设备操作与名称/目录 ----
+
+    fun addRemoteHost(
+        target: String,
+        via: RemoteHost.Via,
+        probe: RemoteHosts.Probe.Ok,
+    ): Result<AddedHost> {
+        val bridge =
+            deviceBridgeProvider()
+                ?: return Result.failure(IllegalStateException("device bridge not attached"))
+        val token = probe.token
+        return if (!token.isNullOrEmpty()) {
+            bridge.addProbed(token)
+        } else {
+            bridge.addDirect(
+                target = target,
+                via = via,
+                home = probe.home,
+                hostname = probe.hostname,
+                hostKey = probe.hostKey,
+                key = probe.matchedKey,
+                claude = probe.claude,
+                agy = probe.agy,
+                codex = probe.codex,
+                system = probe.system,
+            )
+        }
+    }
+
+    fun onRemoteHostAdded(added: AddedHost) {
+        val host = added.host
+        if (hubRemoteHosts.none { it.id == host.id }) hubRemoteHosts = hubRemoteHosts + host
+        Harnesses.ALL.forEach { h -> initFreshModelState(host.id, h) }
+        val before = defaultHarness(host.id)
+        hubDefaultHarnesses[host.id] = added.defaultHarness
+        hubNeedsDebian[host.id] = added.needsDebian
+        if (before != added.defaultHarness && onCurrentBackend() == host.id) onRenewBlank()
+        onSelectCurrentBackendIfUnusable(host.id)
+    }
+
+    fun removeRemoteHost(id: String) {
+        if (remoteHost(id) == null) return
+        hubRemoteHosts = hubRemoteHosts.filterNot { it.id == id }
+        cleanupRemovedDeviceCaches()
+        deviceBridgeProvider()?.removeDevice(id)
+    }
+
+    fun changeViaRemote(
+        id: String,
+        via: RemoteHost.Via,
+        target: String,
+        hostKey: String?,
+        key: String? = null,
+    ): Result<Unit> {
+        val bridge =
+            deviceBridgeProvider()
+                ?: return Result.failure(IllegalStateException("device bridge not attached"))
+        return bridge.setDeviceVia(id, via, target, hostKey, key)
+    }
+
+    fun applyViaChanged(
+        id: String,
+        via: RemoteHost.Via,
+        target: String,
+        hostKey: String?,
+        key: String? = null,
+    ): Boolean {
+        val host = remoteHost(id) ?: return false
+        if (onHostWorkingQuery(id)) return false
+        onReleaseHost(id)
+        val updated =
+            host.copy(
+                via = via,
+                target = target,
+                hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
+                key = key?.takeIf { via == RemoteHost.Via.Direct && it.isNotEmpty() },
+            )
+        hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
+        hubNeedsDebian[id] = via == RemoteHost.Via.Debian
+        Harnesses.ALL.forEach { h -> resetModels(id, h) }
+        return true
+    }
+
+    fun trustHostKey(id: String, hostKey: String) {
+        val host = remoteHost(id) ?: return
+        if (host.via != RemoteHost.Via.Direct || host.hostKey == hostKey) return
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == id) it.copy(hostKey = hostKey) else it
+        }
+        deviceBridgeProvider()?.trustHostKey(id, hostKey)
+    }
+
+    fun setHostKey(id: String, key: String?) {
+        val clean = key?.trim()?.ifEmpty { null }
+        val host = remoteHost(id) ?: return
+        if (host.via != RemoteHost.Via.Direct || host.key == clean) return
+        hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
+        deviceBridgeProvider()?.setDeviceKey(id, clean)
+    }
+
+    fun hostsUsingKey(keyId: String): List<RemoteHost> = remoteHosts.filter {
+        it.via == RemoteHost.Via.Direct && it.key == keyId
+    }
+
+    fun deleteImportedKey(keyId: String) {
+        onDeleteImportedKeyFromStore(keyId)
+        if (hubRemoteHosts.any { it.key == keyId }) {
+            hubRemoteHosts = hubRemoteHosts.map {
+                if (it.key == keyId) it.copy(key = null) else it
+            }
+        }
+        deviceBridgeProvider()?.clearDeviceKey(keyId)
+    }
+
+    fun checkRemoteHost(id: String): DeviceCheckResult =
+        deviceBridgeProvider()?.checkDevice(id) ?: DeviceCheckResult.Failed(unavailableReason(id))
+
+    fun openDirPicker(
+        id: String,
+        mode: RemoteDirPickerMode,
+        current: String = "",
+    ): Result<RemoteDirPickerSnapshot> =
+        deviceBridgeProvider()?.openDirPicker(id, mode, current)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
+    fun goDirPicker(
+        pickerId: String,
+        action: String = "",
+        path: String = "",
+        name: String = "",
+        input: String? = null,
+    ): Result<RemoteDirPickerSnapshot> =
+        deviceBridgeProvider()?.goDirPicker(pickerId, action, path, name, input)
+            ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
+
+    fun confirmDirPicker(pickerId: String, input: String? = null): Result<RemoteDirPickerSnapshot> =
+        deviceBridgeProvider()?.confirmDirPicker(pickerId, input)
+            ?: Result.failure(IllegalStateException(Strings.coreNotConnected()))
+
+    fun closeDirPicker(pickerId: String) {
+        deviceBridgeProvider()?.closeDirPicker(pickerId)
+    }
+
+    fun checkRemoteCwd(id: String, path: String): Result<RemoteCwdCheck> =
+        deviceBridgeProvider()?.checkDeviceCwd(id, path)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
+    fun home(backend: String): String? =
+        if (backend == Backends.LOCAL) localHomeProvider() else remoteHost(backend)?.home
+
+    fun backendName(backend: String): String =
+        if (backend == Backends.LOCAL) customName(Backends.LOCAL) ?: deviceNameProvider()
+        else remoteHost(backend)?.name ?: Strings.coreHubDeletedDevice()
+
+    fun originalName(backend: String): String {
+        val host = remoteHost(backend) ?: return deviceNameProvider()
+        return host.hostname ?: RemoteHosts.displayTarget(host.target)
+    }
+
+    fun customName(backend: String): String? =
+        if (backend == Backends.LOCAL) hubLocalCustomName else remoteHost(backend)?.customName
+
+    fun rename(backend: String, name: String?) {
+        val clean = name?.trim()?.ifEmpty { null }
+        if (backend == Backends.LOCAL) {
+            hubLocalCustomName = clean
+        } else {
+            hubRemoteHosts = hubRemoteHosts.map {
+                if (it.id == backend) it.copy(customName = clean) else it
+            }
+        }
+        deviceBridgeProvider()?.renameDevice(backend, clean.orEmpty())
+    }
+
+    fun defaultCwd(backend: String): String =
+        if (backend == Backends.LOCAL) {
+            hubLocalDefaultCwd ?: localEnvDefaultCwdProvider() ?: "/workspace"
+        } else {
+            remoteHost(backend)?.defaultCwd ?: "/"
+        }
+
+    fun setDefaultCwd(backend: String, path: String) {
+        applyDefaultCwdLocally(backend, path)
+        deviceBridgeProvider()?.setDeviceCwd(backend, path)
+    }
+
+    fun applyDefaultCwdLocally(backend: String, path: String) {
+        if (backend == Backends.LOCAL) {
+            hubLocalDefaultCwd = path
+        } else {
+            hubRemoteHosts = hubRemoteHosts.map {
+                if (it.id == backend) it.copy(defaultCwd = path) else it
+            }
+        }
+        onRenewBlank()
+    }
+
+    fun setConnected(id: String, connected: Boolean) {
+        val host = remoteHost(id)?.takeIf { it.connected != connected } ?: return
+        if (!connected) onDisconnectHost(host)
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == id) it.copy(connected = connected) else it
+        }
+        Harnesses.ALL.forEach { h -> resetModels(id, h) }
+        val bridge = deviceBridgeProvider()
+        if (bridge != null) {
+            bridge.setConnected(
+                id,
+                connected,
+                onDone = if (connected) ({ onReconnectHost(id) }) else null,
+            )
+        } else if (connected) {
+            onReconnectHost(id)
+        }
+    }
+
+    // ---- 侧栏设备选择 ----
+
+    fun selectBackend(backend: String) {
+        if (backend !in backends) return
+        if (backend == rawBackend && onCurrentBackend() == backend) return
+        followBackend(backend)
+        if (onCurrentBackend() != backend) onStartNew()
+    }
+
+    fun listOnly(backend: String) {
+        if (backend !in backends) return
+        val wasAll = allHosts
+        rawPaneAll = false
+        if (wasAll && backend == rawBackend) onRelistBackend(backend)
+        selectBackend(backend)
+    }
+
+    fun selectAllHosts() {
+        if (allHosts || remoteHosts.isEmpty()) return
+        rawPaneAll = true
+        onListAllSessions()
+    }
+
+    internal fun followBackend(backend: String) {
+        if (backend == rawBackend) return
+        rawBackend = backend
+        if (allHosts) deviceBridgeProvider()?.selectBackend(backend) else onRelistBackend(backend)
+        refreshClaudeDefaults(backend)
+    }
+
+    // ---- 中枢设备快照投影 ----
+
+    internal fun applyHubDevices(patch: HubDevicesPatch) {
+        val firstSync = !devicesSynced
+        val before = hubRemoteHosts.associateBy { it.id }
+        val prevLocalCwd = hubLocalDefaultCwd
+        val remoteHosts = patch.remoteHosts
+        if (remoteHosts != null) {
+            hubRemoteHosts = remoteHosts
+            patch.localDefaultCwd?.let { hubLocalDefaultCwd = it }
+            if (patch.localCustomName != null || patch.hasLocalDevice) {
+                hubLocalCustomName = patch.localCustomName
+            }
+            if (patch.defaultHarnesses.isNotEmpty()) {
+                patch.defaultHarnesses.forEach { (id, harness) ->
+                    hubDefaultHarnesses[id] = harness
+                }
+            }
+            hubNeedsDebian.clear()
+            hubNeedsDebian.putAll(patch.needsDebianByBackend)
+        }
+        if (patch.localNameUpdated) hubLocalCustomName = patch.localName
+        applyHubSelection(patch)
+        if (remoteHosts != null || patch.full) devicesSynced = true
+        if (remoteHosts != null) {
+            reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
+        } else if (patch.backendUpdated && onCurrentBackend() != backend) {
+            onRenewBlank()
+        }
+    }
+
+    private fun applyHubSelection(patch: HubDevicesPatch) {
+        if (patch.backendUpdated && !patch.backend.isNullOrEmpty()) {
+            rawBackend = patch.backend
+        }
+        val listed = patch.listed ?: return
+        val hasDevices =
+            if (patch.remoteHosts != null) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
+            else true
+        if (hasDevices) rawPaneAll = listed.isEmpty()
+    }
+
+    private fun reconcileHubHostChanges(
+        before: Map<String, RemoteHost>,
+        after: List<RemoteHost>,
+        firstSync: Boolean,
+        prevLocalCwd: String?,
+    ) {
+        val afterIds = after.mapTo(HashSet()) { it.id }
+        val removed = before.keys - afterIds
+        if (!firstSync) resetChangedHostModels(before, after)
+        if (firstSync || removed.isNotEmpty()) cleanupRemovedDeviceCaches()
+        val cwdChanged =
+            prevLocalCwd != hubLocalDefaultCwd ||
+                after.any { host -> before[host.id]?.defaultCwd != host.defaultCwd }
+        if (firstSync || cwdChanged || onCurrentBackend() != backend) {
+            onRenewBlank()
+        }
+        if (firstSync && onDirectStartedQuery() && !needsDebian(backend)) {
+            refreshClaudeDefaults(backend)
+        }
+    }
+
+    private fun resetChangedHostModels(before: Map<String, RemoteHost>, after: List<RemoteHost>) {
+        after
+            .filter { it.id !in before }
+            .forEach { host -> Harnesses.ALL.forEach { h -> initFreshModelState(host.id, h) } }
+        after
+            .filter { host ->
+                before[host.id]?.let {
+                    it.connected != host.connected || it.target != host.target || it.via != host.via
+                } == true
+            }
+            .forEach { host -> Harnesses.ALL.forEach { h -> resetModels(host.id, h) } }
+    }
+
+    internal fun updateRemoteHosts(hosts: List<RemoteHost>) {
+        val before = hubRemoteHosts.associateBy { it.id }
+        hubRemoteHosts = hosts
+        hubNeedsDebian.clear()
+        hubNeedsDebian[Backends.LOCAL] = true
+        hosts.forEach { hubNeedsDebian[it.id] = it.via == RemoteHost.Via.Debian }
+        resetChangedHostModels(before, hosts)
+        cleanupRemovedDeviceCaches()
+    }
+
+    internal fun cleanupRemovedDeviceCaches() {
+        val ids = backends.toSet()
+        modelStates.keys.retainAll { it.backend in ids }
+        hubClaudeLocals.keys.retainAll { it == Backends.LOCAL || it in ids }
+        hubDefaultHarnesses.keys.retainAll { it == Backends.LOCAL || it in ids }
+        onCleanupRemovedHosts(ids)
+        if (rawBackend !in ids) {
+            selectBackend(backends.firstOrNull() ?: Backends.LOCAL)
+        } else {
+            onRenewBlank()
+        }
+    }
+
+    // ---- 模型清单与默认配置缓存（复用统一单一写代次） ----
+
+    private fun harnessKey(backend: String, harness: String = Harnesses.DEFAULT): DeviceHarnessKey =
+        DeviceHarnessKey(backend, Harnesses.normalize(harness))
+
+    private fun modelState(backend: String, harness: String = Harnesses.DEFAULT): DeviceModelState =
+        modelStates.getOrPut(harnessKey(backend, harness)) { DeviceModelState() }
+
+    private fun initFreshModelState(backend: String, harness: String) {
+        writeGens.advance(SettingsWriteGenerations.model(backend, harness))
+        modelStates[harnessKey(backend, harness)] = DeviceModelState()
+    }
+
+    fun claudeDefaults(backend: String, harness: String = Harnesses.DEFAULT): ClaudeDefaults? =
+        modelStates[harnessKey(backend, harness)]?.defaults
+
+    fun defaultPermissionMode(backend: String, harness: String = Harnesses.DEFAULT): String? =
+        claudeDefaults(backend, harness)?.let {
+            it.permissionMode ?: Harnesses.desc(harness).defaultMode.ifEmpty { "default" }
+        }
+
+    fun updateClaudeDefaults(
+        backend: String,
+        defaults: ClaudeDefaults,
+        harness: String = Harnesses.DEFAULT,
+    ) {
+        val state = modelState(backend, harness)
+        state.readingDefaults = null
+        state.defaults = defaults
+    }
+
+    fun refreshClaudeDefaults(
+        backend: String,
+        harness: String = defaultHarness(backend),
+    ) {
+        refreshModelChoices(backend, harness)
+        readClaudeDefaults(backend, harness)
+    }
+
+    private fun readClaudeDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
+        val key = harnessKey(backend, harness)
+        if (modelStates[key]?.readingDefaults != null) return
+        if (configBridgeProvider() == null || !usable(backend)) return
+        readOnce(
+            backend,
+            harness,
+            "zeta-defaults",
+            ClaudeConfigCore::defaults,
+            DeviceModelState::readingDefaults,
+        ) {
+            defaults = it
+        }
+    }
+
+    fun modelEpoch(backend: String, harness: String = Harnesses.DEFAULT): Any =
+        writeGens.current(SettingsWriteGenerations.model(backend, harness))
+
+    fun isCurrentModelEpoch(
+        backend: String,
+        epoch: Any?,
+        harness: String = Harnesses.DEFAULT,
+    ): Boolean {
+        val cur = writeGens.current(SettingsWriteGenerations.model(backend, harness))
+        return when (epoch) {
+            null -> cur == 0L
+            is Long -> cur == epoch
+            else -> false
+        }
+    }
+
+    fun modelChoices(
+        backend: String,
+        harness: String = Harnesses.DEFAULT,
+    ): HubModelChoices =
+        modelStates[harnessKey(backend, harness)]?.choices ?: HubModelChoices.UNKNOWN
+
+    fun updateModelChoices(
+        backend: String,
+        choices: HubModelChoices,
+        harness: String = Harnesses.DEFAULT,
+    ) {
+        val state = modelState(backend, harness)
+        state.readingChoices = null
+        state.choices = choices
+    }
+
+    fun modelChoiceSelectable(
+        backend: String,
+        value: String?,
+        harness: String = Harnesses.DEFAULT,
+    ): Boolean {
+        val choices = modelChoices(backend, harness)
+        return !choices.isUnknown && (value == null || choices.models.any { it.value == value })
+    }
+
+    fun ensureModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
+        if (modelChoices(backend, harness).isUnknown) refreshModelChoices(backend, harness)
+    }
+
+    fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
+        val key = harnessKey(backend, harness)
+        if (modelStates[key]?.readingChoices != null || !usable(backend)) return
+        val activeBridge = configBridgeProvider() ?: return
+        readOnce(
+            backend,
+            harness,
+            "zeta-models",
+            { activeBridge.fetchModels(backend, harness) },
+            DeviceModelState::readingChoices,
+        ) { next ->
+            val prev = choices
+            choices = next
+            if (prev != null && !prev.isUnknown && !next.isUnknown && prev.source != next.source) {
+                defaults = null
+                readClaudeDefaults(backend, harness)
+            }
+        }
+    }
+
+    internal fun resetModels(
+        backend: String,
+        harness: String = Harnesses.DEFAULT,
+        reread: Boolean = true,
+    ) {
+        if (backend !in backends) return
+        initFreshModelState(backend, harness)
+        if (reread) refreshClaudeDefaults(backend, harness)
+    }
+
+    private fun <T : Any> readOnce(
+        backend: String,
+        harness: String,
+        name: String,
+        read: (ClaudeConfigCore) -> T,
+        pending: KMutableProperty1<DeviceModelState, Any?>,
+        accept: DeviceModelState.(T) -> Unit,
+    ) {
+        val domain = SettingsWriteGenerations.model(backend, harness)
+        val gen = writeGens.current(domain)
+        val state = modelState(backend, harness)
+        val request = Any()
+        pending.set(state, request)
+        val config = configCoreProvider(backend, harness)
+        thread(name = name, isDaemon = true) {
+            val result = runCatching { read(config) }.getOrNull()
+            main.post {
+                if (writeGens.isCurrent(domain, gen) && pending.get(state) === request) {
+                    pending.set(state, null)
+                    if (result != null) state.accept(result)
+                }
+            }
+        }
+    }
+
+    private class DeviceModelState {
+        var defaults by mutableStateOf<ClaudeDefaults?>(null)
+        var choices by mutableStateOf<HubModelChoices?>(null)
+        var readingDefaults by mutableStateOf<Any?>(null)
+        var readingChoices by mutableStateOf<Any?>(null)
+    }
+}

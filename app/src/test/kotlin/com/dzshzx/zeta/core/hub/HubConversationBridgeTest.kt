@@ -77,8 +77,7 @@ class HubConversationBridgeTest {
     private lateinit var key: SshKey
 
     private val clients = mutableListOf<ZetaHubClient>()
-    private val bridges = mutableListOf<HubConversationBridge>()
-    private val sessionBridges = mutableListOf<HubSessionBridge>()
+    private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val hubs = mutableListOf<ConversationHub>()
 
@@ -91,8 +90,6 @@ class HubConversationBridgeTest {
 
     @After
     fun tearDown() {
-        sessionBridges.forEach { runCatching { it.close() } }
-        sessionBridges.clear()
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
         hubs.forEach { runCatching { it.shutdownHub() } }
@@ -204,13 +201,13 @@ class HubConversationBridgeTest {
     private class TestEnv(
         val hub: ConversationHub,
         val client: ZetaHubClient,
-        val bridge: HubConversationBridge,
+        val bridge: HubBridge,
         val host: RemoteHost,
         val alerts: RecordingAlerts,
         val phoneCalls: CopyOnWriteArrayList<String>,
         val home: File,
         val phone: FakePhoneSession,
-        val sessionBridge: HubSessionBridge? = null,
+        val sessionBridge: HubBridge? = null,
     )
 
     private fun installFakeClaude(home: File, scenarioLines: List<String>) {
@@ -306,22 +303,17 @@ class HubConversationBridgeTest {
                 )
                 .also(clients::add)
 
+        val bridge = HubBridge(hub, hub.sessionList) { client }.also(bridges::add)
         val sessionBridge =
             if (wireDeviceBridge) {
-                HubSessionBridge(hub, hub.sessionList) { client }
-                    .also(sessionBridges::add)
-                    .also { sb ->
-                        hub.sessionList.attachHubBridge(sb)
-                        hub.attachDeviceBridge(sb)
-                        sb.start()
-                        awaitMain(20_000L) { hub.devicesSynced && hub.remoteHost(host.id) != null }
-                    }
+                hub.sessionList.attachHubBridge(bridge)
+                hub.attachDeviceBridge(bridge)
+                bridge.start()
+                awaitMain(20_000L) { hub.devicesSynced && hub.remoteHost(host.id) != null }
+                bridge
             } else {
                 null
             }
-        val bridge =
-            HubConversationBridge(hub, { client }) { sessionBridge?.flushPendingWrites(10_000L) }
-                .also(bridges::add)
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)
         return TestEnv(
@@ -838,7 +830,7 @@ class HubConversationBridgeTest {
                     program = { script },
                 )
                 .also(clients::add)
-        val bridge = HubConversationBridge(hub, { client }).also(bridges::add)
+        val bridge = HubBridge(hub = hub) { client }.also(bridges::add)
         hub.selectBackend(host.id)
         hub.attachConversationBridge(bridge)
         return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone)

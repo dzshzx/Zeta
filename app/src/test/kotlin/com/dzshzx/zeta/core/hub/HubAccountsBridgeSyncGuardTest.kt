@@ -43,7 +43,7 @@ class HubAccountsBridgeSyncGuardTest {
     private lateinit var nextDeltaFile: File
     private lateinit var hub: ConversationHub
     private lateinit var client: ZetaHubClient
-    private lateinit var bridge: HubAccountsBridge
+    private lateinit var bridge: HubBridge
     private var nextSeq = 1L
 
     @Before
@@ -86,7 +86,7 @@ class HubAccountsBridgeSyncGuardTest {
                 },
                 program = { script },
             )
-        bridge = HubAccountsBridge(hub) { client }
+        bridge = HubBridge(hub = hub) { client }
         hub.attachAccountsBridge(bridge)
     }
 

@@ -28,7 +28,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /**
- * 确定性回归测试 [HubConversationBridge] 后台对话复用已有 `conv_id` 时的两处并发边界：
+ * 确定性回归测试 [HubBridge] 后台对话复用已有 `conv_id` 时的两处并发边界：
  * 1. `bg.open_and_send` 的 `onResult` 已完成绑定后，若 `leaveBackground` 抢在 `call` 返回前解绑， 返回路径不得把已解绑的
  *    `conv_id` 重新写回映射表；
  * 2. 新对话对象接管中枢已有 `conv_id`、全量快照尚未到达前，若先收到省略了大字段（如 `prompts`）的非全量增量， 不得用半残增量污染新对象状态，应保持等待并请求全量对齐。
@@ -39,7 +39,7 @@ class HubConversationBridgeBackgroundRaceTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private lateinit var hub: ConversationHub
     private lateinit var baseTransport: InMemoryHubTransport
-    private lateinit var bridge: HubConversationBridge
+    private lateinit var bridge: HubBridge
 
     @Before
     fun setUp() {
@@ -108,7 +108,7 @@ class HubConversationBridgeBackgroundRaceTest {
                 }
             }
 
-        bridge = HubConversationBridge(hub, { transport })
+        bridge = HubBridge(hub, clientProvider = { transport })
         hub.attachConversationBridge(bridge)
 
         val bgAnswer =
@@ -181,7 +181,7 @@ class HubConversationBridgeBackgroundRaceTest {
 
         baseTransport.onCall("open") { buildJsonObject { put("conv_id", convId) } }
 
-        bridge = HubConversationBridge(hub, { transport })
+        bridge = HubBridge(hub, clientProvider = { transport })
         hub.attachConversationBridge(bridge)
 
         // 先完成初始同步，使 knownServerConvIds 包含 convId

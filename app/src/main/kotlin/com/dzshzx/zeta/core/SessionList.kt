@@ -67,15 +67,17 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     /** 挂载 Go 共用中枢桥接。在主线程上调用。 */
     fun attachHubBridge(bridge: SessionHubBridge) {
-        if (hubBridge === bridge) return
-        hubBridge?.close()
+        val previous = hubBridge
+        if (previous === bridge) return
         hubBridge = bridge
+        if (previous != null) hub.closeIfUnused(previous, previous::close)
     }
 
     /** 卸下当前 Go 共用中枢桥接（供测试或关闭时清理）。 */
     fun detachHubBridge() {
-        hubBridge?.close()
+        val previous = hubBridge ?: return
         hubBridge = null
+        hub.closeIfUnused(previous, previous::close)
     }
 
     /** 各台主机的核心报的会话忙闲（[SessionActivity]）：主机 → 会话号 → 样子。 */

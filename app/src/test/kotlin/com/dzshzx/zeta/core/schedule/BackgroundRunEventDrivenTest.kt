@@ -175,8 +175,7 @@ class BackgroundRunEventDrivenTest {
         assertTrue(conv in hub.parkedConversations)
         assertTrue(runner.isRunning(records, "t1"))
 
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(sessionId = null, busy = true), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(sessionId = null, busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
         assertNull(records.record.sessionId)
 
@@ -206,8 +205,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(busy = true), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
         assertTrue(conv.busy)
         assertTrue(runner.isRunning(records, "t1"))
@@ -243,8 +241,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(backend = host.id), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(busy = true).copy(backend = host.id), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(busy = true).copy(backend = host.id))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
         assertTrue(runner.isRunning(records, "t1"))
 
@@ -267,8 +264,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(busy = true), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
         assertTrue(runner.isRunning(records, "t1"))
 
@@ -292,8 +288,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(busy = true), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
 
         // 先模拟临时断线（connected=false, busy=true）：等待重连，不提前判失败
@@ -359,7 +354,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val sentEpoch = conv.captureBackgroundEpoch()
+        val sentRev = conv.stateRevision
 
         // 极快完成的轮次：turnFinished 先到达主线程
         conv.applyHubTurnFinished(stopped = false, text = "已完成", answer = "秒回完成")
@@ -369,7 +364,7 @@ class BackgroundRunEventDrivenTest {
         assertEquals("秒回完成", records.record.lastRun?.summary)
 
         // 随后 bg.open_and_send 的旧快照（busy=true）与完成回调晚到：不得覆写 busy 回 true 或重开运行
-        conv.applyHubBackgroundInfo(bgInfo(sessionId = "s-late", busy = true), sentEpoch)
+        conv.applyHubBackgroundInfo(bgInfo(sessionId = "s-late", busy = true), sentRev)
         bridge.lastOnDone!!.invoke("c-bg-1", null)
 
         assertFalse("晚到快照不得将已结束的 busy 覆写回 true", conv.busy)
@@ -390,13 +385,13 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val sentEpoch = conv.captureBackgroundEpoch()
+        val sentRev = conv.stateRevision
 
         hub.dropConversations()
         assertTrue(conv.isReleased)
         assertFalse(runner.isRunning(records, "t1"))
 
-        conv.applyHubBackgroundInfo(bgInfo(busy = true), sentEpoch)
+        conv.applyHubBackgroundInfo(bgInfo(busy = true), sentRev)
         bridge.lastOnDone!!.invoke("c-bg-1", null)
 
         assertTrue("晚到快照不得清除 released 状态", conv.isReleased)
@@ -415,10 +410,10 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val sentEpoch = conv.captureBackgroundEpoch()
+        val sentRev = conv.stateRevision
         assertTrue("发送在途时应视为忙碌并保活", conv.busy)
 
-        conv.applyHubBackgroundInfo(bgInfo(sessionId = "s-fast", busy = false), sentEpoch)
+        conv.applyHubBackgroundInfo(bgInfo(sessionId = "s-fast", busy = false), sentRev)
         bridge.lastOnDone!!.invoke("c-bg-1", null)
 
         assertFalse(conv.busy)
@@ -439,11 +434,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(id = "t2"), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(
-            bgInfo(convId = "c-bg-2", sessionId = "s-p2", busy = true),
-            epoch,
-        )
+        conv.applyHubBackgroundInfo(bgInfo(convId = "c-bg-2", sessionId = "s-p2", busy = true))
         bridge.lastOnDone!!.invoke("c-bg-2", null)
         assertEquals("s-p2", records.record.sessionId)
 
@@ -482,8 +473,7 @@ class BackgroundRunEventDrivenTest {
         // 第一次：远端静默离线挂起
         assertNull(runner.start(records, spec(), manual = false))
         val conv1 = bridge.lastConversation!!
-        val epoch1 = conv1.captureBackgroundEpoch()
-        conv1.applyHubBackgroundInfo(bgInfo(busy = true), epoch1)
+        conv1.applyHubBackgroundInfo(bgInfo(busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
         conv1.applyHubProjection(
             HubChatState(
@@ -511,11 +501,7 @@ class BackgroundRunEventDrivenTest {
         clock = 80_000L
         assertNull(runner.start(records, spec(newSession = true), manual = false))
         val conv2 = bridge.lastConversation!!
-        val epoch2 = conv2.captureBackgroundEpoch()
-        conv2.applyHubBackgroundInfo(
-            bgInfo(convId = "c-bg-2", sessionId = "s-2", busy = true),
-            epoch2,
-        )
+        conv2.applyHubBackgroundInfo(bgInfo(convId = "c-bg-2", sessionId = "s-2", busy = true))
         bridge.lastOnDone!!.invoke("c-bg-2", null)
         advanceMs(30_000L)
         conv2.applyHubTurnFinished(stopped = false, text = "已完成", answer = "正常完成")
@@ -525,11 +511,7 @@ class BackgroundRunEventDrivenTest {
         clock = 110_000L
         assertNull(runner.start(records, spec(newSession = true), manual = false))
         val conv3 = bridge.lastConversation!!
-        val epoch3 = conv3.captureBackgroundEpoch()
-        conv3.applyHubBackgroundInfo(
-            bgInfo(convId = "c-bg-3", sessionId = "s-3", busy = true),
-            epoch3,
-        )
+        conv3.applyHubBackgroundInfo(bgInfo(convId = "c-bg-3", sessionId = "s-3", busy = true))
         bridge.lastOnDone!!.invoke("c-bg-3", null)
         // 跨过第二次原本 30 秒后到期的旧超时点：第三次仍在运行（还有 25 秒才到期）
         advanceMs(35_000L)
@@ -572,11 +554,7 @@ class BackgroundRunEventDrivenTest {
         )
         val notifyConv = bridge.lastConversation!!
         assertTrue(notifyConv in hub.parkedConversations)
-        val epoch = notifyConv.captureBackgroundEpoch()
-        notifyConv.applyHubBackgroundInfo(
-            bgInfo(convId = "c-n1", sessionId = "s-n1", busy = true),
-            epoch,
-        )
+        notifyConv.applyHubBackgroundInfo(bgInfo(convId = "c-n1", sessionId = "s-n1", busy = true))
         bridge.lastOnDone!!.invoke("c-n1", null)
         notifyConv.applyHubTurnFinished(stopped = false, text = "已完成", answer = "已记录快递")
         assertEquals(RunOutcome.Done, NotifyRuleStore.find(app, "n1")?.lastRun?.outcome)
@@ -608,8 +586,7 @@ class BackgroundRunEventDrivenTest {
 
         assertNull(runner.start(records, spec(), manual = false))
         val conv = bridge.lastConversation!!
-        val epoch = conv.captureBackgroundEpoch()
-        conv.applyHubBackgroundInfo(bgInfo(sessionId = null, busy = true), epoch)
+        conv.applyHubBackgroundInfo(bgInfo(sessionId = null, busy = true))
         bridge.lastOnDone!!.invoke("c-bg-1", null)
 
         var closedId: String? = null

@@ -60,8 +60,7 @@ class HubComposerBridgeTest {
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
-    private val bridges = mutableListOf<HubComposerBridge>()
-    private val sessionBridges = mutableListOf<HubSessionBridge>()
+    private val bridges = mutableListOf<HubBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val hubs = mutableListOf<ConversationHub>()
 
@@ -76,8 +75,6 @@ class HubComposerBridgeTest {
     fun tearDown() {
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
-        sessionBridges.forEach { runCatching { it.close() } }
-        sessionBridges.clear()
         hubs.forEach { runCatching { it.shutdownHub() } }
         hubs.clear()
         clients.forEach { runCatching { it.shutdown() } }
@@ -172,7 +169,8 @@ class HubComposerBridgeTest {
         assertTrue(client.start() > 0L)
 
         val bridge =
-            HubComposerBridge(
+            HubBridge(
+                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage"),
                     clientProvider = { client },
@@ -249,15 +247,14 @@ class HubComposerBridgeTest {
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
-        val sBridge = HubSessionBridge(hub, hub.sessionList) { client }.also(sessionBridges::add)
-        val cBridge =
-            HubComposerBridge(hub.drafts, File(tempDir, "stage-del")) { client }.also(bridges::add)
-        sBridge.bindClient(client)
-        cBridge.bindClient(client)
-        hub.sessionList.attachHubBridge(sBridge)
-        hub.attachDeviceBridge(sBridge)
-        hub.attachComposerBridge(cBridge)
-        cBridge.flush()
+        val bridge =
+            HubBridge(hub, hub.sessionList, hub.drafts, File(tempDir, "stage-del")) { client }
+                .also(bridges::add)
+        bridge.bindClient(client)
+        hub.sessionList.attachHubBridge(bridge)
+        hub.attachDeviceBridge(bridge)
+        hub.attachComposerBridge(bridge)
+        bridge.flush()
 
         hub.sessionList.refresh()
         awaitMain(15_000L) { hub.sessionList.sessions.map { it.id }.toSet() == setOf(sGone, sKept) }
@@ -273,7 +270,7 @@ class HubComposerBridgeTest {
         val draftKept = hub.drafts.of(convKept)
         draftKept.input.setTextAndPlaceCursorAtEnd("保留会话里的草稿")
         hub.drafts.save(draftKept)
-        cBridge.flush()
+        bridge.flush()
         awaitMain(5_000L) {
             hub.drafts.preview(sGone) == "待删会话里的草稿" && hub.drafts.preview(sKept) == "保留会话里的草稿"
         }
@@ -282,7 +279,7 @@ class HubComposerBridgeTest {
         // 通过 SessionList.delete 删除会话（不再在 Kotlin 调 hub.drafts.forget，完全交由中枢 gone 回调清理并回推）
         val goneSummary = hub.sessionList.sessions.first { it.id == sGone }
         hub.sessionList.delete(listOf(goneSummary))
-        sBridge.flush()
+        bridge.flush()
 
         awaitMain(15_000L) {
             hub.drafts.preview(sGone) == null && !File(File(hubDir, "drafts"), imgGone.id).exists()
@@ -293,7 +290,7 @@ class HubComposerBridgeTest {
             hub.drafts.of(testConv(hub, sessionId = sGone, backend = host.id)).input.text.isEmpty(),
         )
         hub.drafts.save(draftGone)
-        cBridge.flush()
+        bridge.flush()
         val afterReply = HubComposerDecoder.decodeDraftsReply(client.call("drafts.list").jsonObject)
         assertEquals(listOf(sKept), afterReply.records.map { it.key })
     }
@@ -368,7 +365,8 @@ class HubComposerBridgeTest {
                 )
                 .also(clients::add)
         val bridge =
-            HubComposerBridge(drafts, File(tempDir, "uploads-img")) { client }.also(bridges::add)
+            HubBridge(hub, hub.sessionList, drafts, File(tempDir, "uploads-img")) { client }
+                .also(bridges::add)
         drafts.attachHubBridge(bridge)
         bridge.flush()
 
@@ -448,12 +446,21 @@ class HubComposerBridgeTest {
 
     @Test
     fun savedPromptsCrudThroughZetaHub() {
+        val hub =
+            ConversationHub(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridges = false,
+                )
+                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
-            HubComposerBridge(
+            HubBridge(
+                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage-prompts"),
                     clientProvider = { client },
@@ -492,12 +499,21 @@ class HubComposerBridgeTest {
         val existingDir = File(sshHome, "workspace").apply { mkdirs() }
         val missingPath = File(sshHome, "no-such-file.txt").path
 
+        val hub =
+            ConversationHub(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridges = false,
+                )
+                .also(hubs::add)
         val drafts = ComposerDrafts()
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
-            HubComposerBridge(
+            HubBridge(
+                    hub = hub,
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage-upload"),
                     clientProvider = { client },
@@ -574,6 +590,14 @@ class HubComposerBridgeTest {
     /** 开头读草稿簿没成（挂上桥、子进程起来时读的都没成）：之后中枢一有变化就再读，直到读成，不是这次运行里再也不同步。 */
     @Test
     fun draftsSyncRetriesAfterFirstListFails() {
+        val hub =
+            ConversationHub(
+                    context = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridges = false,
+                )
+                .also(hubs::add)
         val drafts = ComposerDrafts()
         val script = flakyDraftsHub()
         val client =
@@ -585,7 +609,8 @@ class HubComposerBridgeTest {
                 )
                 .also(clients::add)
         val bridge =
-            HubComposerBridge(drafts, File(tempDir, "uploads-retry")) { client }.also(bridges::add)
+            HubBridge(hub, hub.sessionList, drafts, File(tempDir, "uploads-retry")) { client }
+                .also(bridges::add)
         val failures = { DiagLog.entries().count { it.message.contains("zeta-hub 草稿操作失败") } }
         val before = failures()
         drafts.attachHubBridge(bridge)
