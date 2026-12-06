@@ -73,13 +73,16 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 
 func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, error) {
 	switch c.Method {
-	case "system.claude":
+	case "system.cli":
+		if c.Str("harness") == "agy" {
+			return json.RawMessage(`{"version":"0.2.1"}`), nil
+		}
 		return json.RawMessage(`{"version":"2.1.330"}`), nil
-	case "system.agy":
-		return json.RawMessage(`{"version":"0.2.1"}`), nil
-	case "system.agy_update":
-		*agyUpdated = true
-		return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated"}`), nil
+	case "system.cli_update":
+		if c.Str("harness") == "agy" {
+			*agyUpdated = true
+			return json.RawMessage(`{"ok":true,"before":"0.2.1","version":"0.2.2","output":"updated"}`), nil
+		}
 	case "system.idle":
 		return json.RawMessage(`{"minutes":0}`), nil
 	case "config.defaults.read":
@@ -177,14 +180,23 @@ func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
 	var agyInstalled, agyUpdated bool
 	f, posts, _ := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
 		switch c.Method {
-		case "system.agy":
-			return json.RawMessage(`{"version":null}`), nil
-		case "system.agy_install":
-			agyInstalled = true
-			return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed"}`), nil
-		case "system.agy_update":
-			agyUpdated = true
-			return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found"}`), nil
+		case "system.cli":
+			if c.Str("harness") == "agy" {
+				return json.RawMessage(`{"version":null}`), nil
+			}
+			return mockAgyDeviceAnswer(c, &agyUpdated)
+		case "system.cli_install":
+			if c.Str("harness") == "agy" {
+				agyInstalled = true
+				return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed"}`), nil
+			}
+			return mockAgyDeviceAnswer(c, &agyUpdated)
+		case "system.cli_update":
+			if c.Str("harness") == "agy" {
+				agyUpdated = true
+				return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found"}`), nil
+			}
+			return mockAgyDeviceAnswer(c, &agyUpdated)
 		case "config.models.read":
 			if c.Str("harness") == "agy" && !agyInstalled {
 				return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil

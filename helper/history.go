@@ -33,54 +33,56 @@ var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_toke
 
 // rewindCut 认 Claude Code 剪会话（改写、删除之前的消息，stream-json 的 rewind_conversation 或终端里的 /rewind）时
 // 追加的记号：一行 last-prompt，explicit 且 rewound。被剪掉的内容还留在文件里，只是不在当前这条线上了。
-// 返回被剪掉的第一条消息的 uuid、剪完后最后一条消息的 uuid（剪光了是 nil）；不是这种行时 ok 为假。
-func rewindCut(line []byte) (cut, leaf any, ok bool) {
+// 返回被剪掉的第一条消息的 uuid、剪完后最后一条消息的 uuid（剪光了时 hasLeaf 为假）；不是这种行时 ok 为假。
+func rewindCut(line []byte) (cut, leaf string, hasLeaf, ok bool) {
 	if !has(line, `"rewound":true`) || !has(line, `"last-prompt"`) {
-		return nil, nil, false
+		return "", "", false, false
 	}
 	o, parsed := parseObject(line)
 	if !parsed || o["type"] != "last-prompt" || o["explicit"] != true || o["rewound"] != true {
-		return nil, nil, false
+		return "", "", false, false
 	}
-	return o["cutUuid"], o["leafUuid"], true
+	return asString(o["cutUuid"]), asString(o["leafUuid"]), o["leafUuid"] != nil, true
 }
 
 func isRewind(line []byte) bool {
-	_, _, ok := rewindCut(line)
+	_, _, _, ok := rewindCut(line)
 	return ok
 }
 
 // cutAt 照剪切记号算出前面保留几项（owners 是每一项出自哪一行的 uuid）：从被剪的那条消息起都去掉；
 // 找不到它时保留到剪完后的最后一条消息；剪光了一项不留。
-func cutAt(owners []any, cut, leaf any) int {
-	for i, o := range owners {
-		if sameValue(o, cut) {
-			return i
+func cutAt(owners []string, cut, leaf string, hasLeaf bool) int {
+	if cut != "" {
+		for i, o := range owners {
+			if o == cut {
+				return i
+			}
 		}
 	}
-	if leaf == nil {
+	if !hasLeaf {
 		return 0
 	}
 	for i := len(owners) - 1; i >= 0; i-- {
-		if sameValue(owners[i], leaf) {
+		if owners[i] == leaf {
 			return i + 1
 		}
 	}
 	return len(owners)
 }
 
-// timeline 是当前这条线上要显示的消息，和每一项出自哪一行（uuid），遇到剪切记号时据此去掉被剪的部分。
+// timeline 是当前这条线上要显示的强类型消息，和每一项出自哪一行（uuid），遇到剪切记号时据此去掉被剪的部分。
 type timeline struct {
-	events []obj
-	owners []any
+	events []conv.HistoryEvent
+	owners []string
 	// 终端里 /model 换模型的各次，按先后；at 是换的时候前面已有几项，被剪掉的部分里的不留
 	switches []modelSwitch
-	// agy 会话从 .zeta_meta.json 恢复的模型与思考强度兜底值
+	// agy / codex 会话从元数据恢复的模型与思考强度兜底值
 	metaModel  string
 	metaEffort string
 	// 最后一次压缩之后记录里有过的各段 hook 附加上下文的指纹（conv.HookContextKey），见 historyReader.hookContext
 	hookSeen []string
-	// 可选的子代理用量读取器（如 agy 复用 ReadTimeline 已读解的父记录步骤）
+	// 可选的子代理用量读取器（如 agy / codex 复用 ReadTimeline 已读解的父记录步骤）
 	usages func(*env) subagentUsages
 }
 
@@ -90,13 +92,13 @@ type modelSwitch struct {
 	name string
 }
 
-func (t *timeline) add(e obj, owner any) {
+func (t *timeline) add(e conv.HistoryEvent, owner string) {
 	t.events = append(t.events, e)
 	t.owners = append(t.owners, owner)
 }
 
-func (t *timeline) cut(cut, leaf any) {
-	keep := cutAt(t.owners, cut, leaf)
+func (t *timeline) cut(cut, leaf string, hasLeaf bool) {
+	keep := cutAt(t.owners, cut, leaf, hasLeaf)
 	t.events, t.owners = t.events[:keep], t.owners[:keep]
 	for len(t.switches) > 0 && t.switches[len(t.switches)-1].at > keep {
 		t.switches = t.switches[:len(t.switches)-1]
@@ -116,7 +118,7 @@ func (t *timeline) switchedModel() string {
 	return last.name
 }
 
-// historyReader 把会话记录读成要显示的消息（格式同 stream-json）。
+// historyReader 把 Claude Code 会话记录直接读成强类型的 conv.HistoryEvent。
 type historyReader struct {
 	timeline
 	compacted bool          // 刚读到压缩提示，后面紧跟的 /compact 命令不再显示
@@ -146,8 +148,8 @@ func readClaudeEvents(path string) (*timeline, error) {
 		if !hasAny(line, `"type":"user"`, `"type":"assistant"`, `"local_command"`, `"queued_command"`, `"rewound":true`, `"compact_boundary"`, `"hook_additional_context"`, `"turn_duration"`) {
 			continue
 		}
-		if cut, leaf, ok := rewindCut(line); ok {
-			r.cut(cut, leaf)
+		if cut, leaf, hasLeaf, ok := rewindCut(line); ok {
+			r.cut(cut, leaf, hasLeaf)
 			continue
 		}
 		if o, ok := parseObject(line); ok {
@@ -164,12 +166,11 @@ func readClaudeEvents(path string) (*timeline, error) {
 
 func (r *historyReader) record(o obj, number int) {
 	kind := o["type"]
-	row := o["uuid"]
+	row := asString(o["uuid"])
 	if kind == "system" {
 		r.system(o, row)
 		return
 	}
-	var content any
 	if kind == "attachment" {
 		// 回答进行中插进来的消息：记成 queued_command 附件，不是普通的 user 条目
 		attachment := asObj(o["attachment"])
@@ -182,7 +183,13 @@ func (r *historyReader) record(o obj, number int) {
 		}
 		if name, body, ok := peerMessage(attachment); ok {
 			// 另一个会话发来的：正文不带外壳，peer 写明发信会话，Zeta 画成单独的样子
-			r.add(obj{"type": "user", "peer": name, "message": obj{"content": []any{obj{"type": "text", "text": body}}}}, row)
+			r.add(conv.HistoryEvent{
+				Type: "user",
+				Peer: name,
+				Message: &transcript.Message{
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: body}}},
+				},
+			}, row)
 			return
 		}
 		r.user(o, attachment["prompt"], number, row)
@@ -192,7 +199,7 @@ func (r *historyReader) record(o obj, number int) {
 		return
 	}
 	message := asObj(o["message"])
-	content = message["content"]
+	content := message["content"]
 	if kind == "user" {
 		r.user(o, content, number, row)
 		return
@@ -202,20 +209,37 @@ func (r *historyReader) record(o obj, number int) {
 	if len(blocks) == 0 && usage == nil {
 		return
 	}
-	e := obj{"type": "assistant", "message": obj{"id": message["id"], "model": message["model"], "usage": usage, "content": blocks}}
-	if hasToolUse(blocks) {
-		copyTimestamp(e, o)
+	msgID := asString(message["id"])
+	model := asString(message["model"])
+	ev := conv.HistoryEvent{
+		Type:   "assistant",
+		Effort: asString(o["effort"]),
+		Message: &transcript.Message{
+			ID:      msgID,
+			Model:   model,
+			Content: transcript.Content{Blocks: blocks},
+		},
 	}
-	if truthy(o["effort"]) {
-		e["effort"] = o["effort"]
+	if hasToolUseBlock(blocks) {
+		ev.Timestamp = timestampMillis(o)
 	}
-	r.add(e, row)
+	if model != "" || usage != nil {
+		ev.Raw = marshalRaw(obj{
+			"type": "assistant",
+			"message": obj{
+				"id":    message["id"],
+				"model": message["model"],
+				"usage": usage,
+			},
+		})
+	}
+	r.add(ev, row)
 }
 
 // pendingHook 是一条等着接上的 hook 信息和它出自哪一行（uuid）。
 type pendingHook struct {
-	row   any
-	event obj
+	row   string
+	event conv.HistoryEvent
 }
 
 // hookContext 记下 SessionStart hook 带来的附加上下文。记录里它写在触发它的那条用户消息前面，
@@ -225,7 +249,7 @@ type pendingHook struct {
 // 各段的指纹另记进 hookSeen：对话接着这个会话起进程时，hook 再给其中的一段 Claude Code 不会再写，对话据此也不再显示。
 // 压缩之前的 Claude Code 已经看不到，会重新写，所以读到压缩标记就清空；被剪掉的那几轮里有过的照样算
 // （Claude Code 比的是文件里的，不只是当前这条线上的），所以不跟着剪切去掉。
-func (r *historyReader) hookContext(attachment obj, row any) {
+func (r *historyReader) hookContext(attachment obj, row string) {
 	if attachment["hookEvent"] != "SessionStart" {
 		return
 	}
@@ -240,8 +264,15 @@ func (r *historyReader) hookContext(attachment obj, row any) {
 	if text == "" {
 		return
 	}
-	r.hooks = append(r.hooks, pendingHook{row, obj{"type": "system", "subtype": "hook_context",
-		"hook_event": "SessionStart", "text": clipText(text)}})
+	r.hooks = append(r.hooks, pendingHook{
+		row: row,
+		event: conv.HistoryEvent{
+			Type:      "system",
+			Subtype:   "hook_context",
+			HookEvent: "SessionStart",
+			Text:      clipText(text),
+		},
+	})
 }
 
 // flushHooks 把攒着的 hook 信息接到刚加的用户消息后面。
@@ -252,24 +283,49 @@ func (r *historyReader) flushHooks() {
 	r.hooks = nil
 }
 
-func (r *historyReader) system(o obj, row any) {
+func (r *historyReader) system(o obj, row string) {
 	switch o["subtype"] {
 	case "compact_boundary":
 		// 压缩：界面显示一条提示，用量统计据此把上下文占用换成压缩后的大小
 		meta := asObj(o["compactMetadata"])
-		r.add(obj{"type": "system", "subtype": "compact_boundary", "compact_metadata": obj{
-			"trigger": meta["trigger"], "pre_tokens": meta["preTokens"], "post_tokens": meta["postTokens"]}}, row)
+		r.add(conv.HistoryEvent{
+			Type:    "system",
+			Subtype: "compact_boundary",
+			Raw: marshalRaw(obj{
+				"type":    "system",
+				"subtype": "compact_boundary",
+				"compact_metadata": obj{
+					"trigger":     meta["trigger"],
+					"pre_tokens":  meta["preTokens"],
+					"post_tokens": meta["postTokens"],
+				},
+			}),
+		}, row)
 		r.compacted = true
 		r.hookSeen = nil
 	case "local_command":
 		r.forkedCommand(row)
 		// 斜杠命令的输出（/context、/usage 等），当作一段回答显示
 		if text := commandOutput(asString(o["content"])); text != "" {
-			r.add(obj{"type": "assistant", "message": obj{"id": o["uuid"], "content": []any{obj{"type": "text", "text": clipText(text)}}}}, row)
+			r.add(conv.HistoryEvent{
+				Type: "assistant",
+				Message: &transcript.Message{
+					ID:      asString(o["uuid"]),
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: clipText(text)}}},
+				},
+			}, row)
 		}
 	case "turn_duration":
 		if ms := toInt64(o["durationMs"]); ms > 0 {
-			r.add(obj{"type": "system", "subtype": "turn_duration", "duration_ms": ms}, row)
+			r.add(conv.HistoryEvent{
+				Type:    "system",
+				Subtype: "turn_duration",
+				Raw: marshalRaw(obj{
+					"type":        "system",
+					"subtype":     "turn_duration",
+					"duration_ms": ms,
+				}),
+			}, row)
 		}
 	}
 }
@@ -277,7 +333,7 @@ func (r *historyReader) system(o obj, row any) {
 // forkedCommand：刚读到的命令输出是用户直接输入、在子代理里跑的命令（/code-review 这类）的结果时，在它前面补出技能那一步
 // 和带子代理 id 的结果（见 transcript.ForkedCommandCall），载入历史后那一步同样点得进子代理查看页。
 // 记录里这种命令没有调用，命令和子代理只靠同一个 promptId 连着：子代理记录第一条的 promptId 就是输入命令的那条用户消息的。
-func (r *historyReader) forkedCommand(row any) {
+func (r *historyReader) forkedCommand(row string) {
 	if r.command == "" || r.prompt == "" {
 		return
 	}
@@ -287,9 +343,10 @@ func (r *historyReader) forkedCommand(row any) {
 	}
 	delete(r.forked, r.prompt)
 	r.markSeenAgent(agent)
-	call, result := transcript.ForkedCommandEvents(agent, r.command, false)
-	r.add(call, row)
-	r.add(result, row)
+	callMsg := transcript.ForkedCommandCall(agent, r.command)
+	resMsg, resOpts := transcript.ForkedCommandResult(agent, false)
+	r.add(conv.HistoryEvent{Type: "assistant", Message: &callMsg}, row)
+	r.add(conv.HistoryEvent{Type: "user", Message: &resMsg, ToolUseResult: resOpts.Result}, row)
 }
 
 func (r *historyReader) markSeenAgent(agent string) {
@@ -329,26 +386,32 @@ func (r *historyReader) appendOrphanSubagents() {
 		if agentType != "" {
 			input["subagent_type"] = agentType
 		}
-		call := obj{
-			"type": "assistant",
-			"message": obj{
-				"id": id,
-				"content": []any{
-					obj{"type": "tool_use", "id": id, "name": "Agent", "input": input},
+		r.add(conv.HistoryEvent{
+			Type: "assistant",
+			Message: &transcript.Message{
+				ID: id,
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{
+						Type:  "tool_use",
+						ID:    id,
+						Name:  "Agent",
+						Input: marshalRaw(input),
+					}},
 				},
 			},
-		}
-		result := obj{
-			"type": "user",
-			"message": obj{
-				"content": []any{
-					obj{"type": "tool_result", "tool_use_id": id, "content": "", "is_error": false},
+		}, "")
+		r.add(conv.HistoryEvent{
+			Type: "user",
+			Message: &transcript.Message{
+				Content: transcript.Content{
+					Blocks: []transcript.Block{{
+						Type:      "tool_result",
+						ToolUseID: id,
+					}},
 				},
 			},
-			"tool_use_result": obj{"agentId": agent},
-		}
-		r.add(call, nil)
-		r.add(result, nil)
+			ToolUseResult: &transcript.ToolUseResult{AgentID: agent},
+		}, "")
 		return true
 	})
 }
@@ -407,11 +470,11 @@ func commandOutput(content string) string {
 	return strings.TrimSpace(ansiEscape.ReplaceAllString(strings.Join(parts, "\n"), ""))
 }
 
-func (r *historyReader) user(o obj, content any, number int, row any) {
+func (r *historyReader) user(o obj, content any, number int, row string) {
 	if hasToolResult(content) {
 		ev := toolResultEvent(o, asList(content), number)
-		if res := asObj(ev["tool_use_result"]); truthy(res["agentId"]) {
-			r.markSeenAgent(asString(res["agentId"]))
+		if ev.ToolUseResult != nil && ev.ToolUseResult.AgentID != "" {
+			r.markSeenAgent(ev.ToolUseResult.AgentID)
 		}
 		r.add(ev, row)
 		return
@@ -424,9 +487,13 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 		return
 	}
 	if shell := shellText(content); shell != "" {
-		e := obj{"type": "user", "message": obj{"content": []any{obj{"type": "text", "text": clipText(shell)}}}}
-		copyTimestamp(e, o)
-		r.add(e, row)
+		r.add(conv.HistoryEvent{
+			Type:      "user",
+			Timestamp: timestampMillis(o),
+			Message: &transcript.Message{
+				Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: clipText(shell)}}},
+			},
+		}, row)
 		return
 	}
 	text := userText(content)
@@ -445,46 +512,69 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 	blocks := imageRefs(content, number)
 	blocks = append(blocks, documentRefs(content)...)
 	if text != "" {
-		blocks = append(blocks, obj{"type": "text", "text": text})
+		blocks = append(blocks, transcript.Block{Type: "text", Text: text})
 	}
 	if len(blocks) == 0 {
 		return
 	}
-	e := obj{"type": "user", "message": obj{"content": blocks}}
-	// 改写、分支时要用它告诉 Claude Code 剪哪条（插话并进来的附件行不算一轮的开头，不给）
-	if o["type"] == "user" && truthy(row) {
-		e["uuid"] = row
+	ev := conv.HistoryEvent{
+		Type: "user",
+		Message: &transcript.Message{
+			Content: transcript.Content{Blocks: blocks},
+		},
 	}
-	r.add(e, row)
+	// 改写、分支时要用它告诉 Claude Code 剪哪条（插话并进来的附件行不算一轮的开头，不给）
+	if o["type"] == "user" && row != "" {
+		ev.UUID = row
+	}
+	r.add(ev, row)
 	r.flushHooks()
 }
 
 // assistantBlocks 是回答里要显示的块（文字、思考、工具调用及服务端工具调用/结果），长字符串截断，去掉签名。
-func assistantBlocks(content any) []any {
-	blocks := []any{}
-	for _, b := range asList(content) {
-		m, ok := b.(obj)
+func assistantBlocks(content any) []transcript.Block {
+	var blocks []transcript.Block
+	for _, raw := range asList(content) {
+		m, ok := raw.(obj)
 		if !ok {
 			continue
 		}
-		kind := asString(m["type"])
-		switch {
-		case kind == "redacted_thinking":
-			blocks = append(blocks, obj{"type": "redacted_thinking"})
-			continue
-		case kind == "text" || kind == "thinking" || kind == "tool_use" || kind == "server_tool_use":
-		case truthy(m["tool_use_id"]) && strings.HasSuffix(kind, "_tool_result"):
-		default:
-			continue
+		if b, ok := parseAssistantBlock(m); ok {
+			blocks = append(blocks, b)
 		}
-		c := clip(m).(obj)
-		delete(c, "signature")
-		if (kind == "tool_use" || kind == "server_tool_use") && !reflect.DeepEqual(c["input"], m["input"]) {
-			c["clipped"] = true // 参数不全：客户端据此知道改文件的对比画不全，不去认截断的尾巴
-		}
-		blocks = append(blocks, c)
 	}
 	return blocks
+}
+
+func parseAssistantBlock(m obj) (transcript.Block, bool) {
+	kind := asString(m["type"])
+	switch {
+	case kind == "redacted_thinking":
+		return transcript.Block{Type: "redacted_thinking"}, true
+	case kind == "text":
+		return transcript.Block{Type: "text", Text: clipText(asString(m["text"]))}, true
+	case kind == "thinking":
+		return transcript.Block{Type: "thinking", Thinking: clipText(asString(m["thinking"])), Fold: truthy(m["fold"])}, true
+	case kind == "tool_use" || kind == "server_tool_use":
+		clippedIn := clip(m["input"])
+		return transcript.Block{
+			Type:    kind,
+			ID:      asString(m["id"]),
+			Name:    asString(m["name"]),
+			Input:   marshalRaw(clippedIn),
+			Clipped: !reflect.DeepEqual(clippedIn, m["input"]),
+		}, true
+	case truthy(m["tool_use_id"]) && strings.HasSuffix(kind, "_tool_result"):
+		c := clip(m).(obj)
+		delete(c, "signature")
+		var b transcript.Block
+		if raw := marshalRaw(c); len(raw) > 0 && json.Unmarshal(raw, &b) == nil && b.Type != "" {
+			return b, true
+		}
+		return transcript.Block{}, false
+	default:
+		return transcript.Block{}, false
+	}
 }
 
 func pickUsage(v any) obj {
@@ -505,44 +595,45 @@ func pickUsage(v any) obj {
 }
 
 // imageRefs 是用户消息里的图片：本体不回传（一张就是几百 KB），只给出它在记录里的位置，界面要看时再用 image 命令取。
-func imageRefs(content any, number int) []any {
-	blocks := []any{}
+func imageRefs(content any, number int) []transcript.Block {
+	var blocks []transcript.Block
 	for index, b := range asList(content) {
 		if m, ok := b.(obj); ok && m["type"] == "image" {
-			blocks = append(blocks, obj{"type": "image", "ref": fmt.Sprintf("%d.%d", number, index)})
+			blocks = append(blocks, transcript.Block{Type: "image", Ref: fmt.Sprintf("%d.%d", number, index)})
 		}
 	}
 	return blocks
 }
 
 // toolResultEvent 是一行工具结果：每个结果块的内容（图片换成位置），改文件工具还带上对比。
-func toolResultEvent(o obj, content []any, number int) obj {
-	blocks := []any{}
+func toolResultEvent(o obj, content []any, number int) conv.HistoryEvent {
+	var blocks []transcript.Block
 	for index, b := range content {
 		m, ok := b.(obj)
 		if !ok || m["type"] != "tool_result" {
 			continue
 		}
-		blocks = append(blocks, obj{"type": "tool_result", "tool_use_id": m["tool_use_id"], "is_error": truthy(m["is_error"]),
-			"content": resultContent(m["content"], fmt.Sprintf("%d.%d", number, index))})
+		blocks = append(blocks, transcript.Block{
+			Type:      "tool_result",
+			ToolUseID: asString(m["tool_use_id"]),
+			IsError:   truthy(m["is_error"]),
+			Content:   resultContent(m["content"], fmt.Sprintf("%d.%d", number, index)),
+		})
 	}
-	e := obj{"type": "user", "message": obj{"content": blocks}}
-	copyTimestamp(e, o)
-	if patch := editPatch(o["toolUseResult"]); patch != nil {
-		e["tool_use_result"] = patch
-	} else if result, ok := o["toolUseResult"].(obj); ok && truthy(result["agentId"]) {
-		// 这次调用起了子代理（Agent 一类的工具、在子代理里跑的技能）：带上它的 id，那一步才点得进子代理查看页
-		e["tool_use_result"] = obj{"agentId": result["agentId"]}
+	return conv.HistoryEvent{
+		Type:          "user",
+		Timestamp:     timestampMillis(o),
+		Message:       &transcript.Message{Content: transcript.Content{Blocks: blocks}},
+		ToolUseResult: editToolUseResult(o["toolUseResult"]),
 	}
-	return e
 }
 
 // documentRefs 是用户消息里的文档块（如 PDF），转为简短提示文本以免整块静默丢失。
-func documentRefs(content any) []any {
-	var blocks []any
+func documentRefs(content any) []transcript.Block {
+	var blocks []transcript.Block
 	for _, b := range asList(content) {
 		if m, ok := b.(obj); ok && m["type"] == "document" {
-			blocks = append(blocks, obj{"type": "text", "text": documentLabel(m)})
+			blocks = append(blocks, transcript.Block{Type: "text", Text: documentLabel(m)})
 		}
 	}
 	return blocks
@@ -560,27 +651,31 @@ func documentLabel(m obj) string {
 	return "[Document]"
 }
 
-func hasToolUse(blocks []any) bool {
+func hasToolUseBlock(blocks []transcript.Block) bool {
 	for _, b := range blocks {
-		if m, ok := b.(obj); ok && (m["type"] == "tool_use" || m["type"] == "server_tool_use") {
+		if b.Type == "tool_use" || b.Type == "server_tool_use" {
 			return true
 		}
 	}
 	return false
 }
 
-func copyTimestamp(dst, src obj) {
+func timestampMillis(src obj) int64 {
 	if ts, ok := epochMillis(src["timestamp"]); ok && ts > 0 {
-		dst["timestamp"] = ts
+		return ts
 	}
+	return 0
 }
 
-func resultContent(content any, position string) any {
+func resultContent(content any, position string) transcript.Content {
 	list, ok := content.([]any)
 	if !ok {
-		return clip(content)
+		if s, ok := content.(string); ok {
+			return transcript.Content{Text: clipText(s)}
+		}
+		return transcript.Content{}
 	}
-	blocks := []any{}
+	var blocks []transcript.Block
 	for index, b := range list {
 		m, ok := b.(obj)
 		if !ok {
@@ -588,40 +683,48 @@ func resultContent(content any, position string) any {
 		}
 		switch m["type"] {
 		case "image":
-			blocks = append(blocks, obj{"type": "image", "ref": fmt.Sprintf("%s.%d", position, index)})
+			blocks = append(blocks, transcript.Block{Type: "image", Ref: fmt.Sprintf("%s.%d", position, index)})
 		case "text":
-			blocks = append(blocks, obj{"type": "text", "text": clip(orValue(m["text"], ""))})
+			blocks = append(blocks, transcript.Block{Type: "text", Text: clipText(asString(m["text"]))})
 		case "tool_reference":
 			if name := asString(m["tool_name"]); name != "" {
-				blocks = append(blocks, obj{"type": "tool_reference", "tool_name": name})
+				blocks = append(blocks, transcript.Block{Type: "tool_reference", ToolName: name})
 			}
 		case "document":
-			blocks = append(blocks, obj{"type": "text", "text": documentLabel(m)})
+			blocks = append(blocks, transcript.Block{Type: "text", Text: documentLabel(m)})
 		}
 	}
-	return blocks
+	return transcript.Content{Blocks: blocks}
 }
 
-// editPatch 是改文件工具（Edit、Write）的结构化结果里界面要用的部分：带真实行号的对比，以及是不是新建。
-func editPatch(result any) obj {
+// editToolUseResult 提取工具结果里界面要用的结构化改文件对比或子代理 ID。
+func editToolUseResult(result any) *transcript.ToolUseResult {
 	m, ok := result.(obj)
 	if !ok {
 		return nil
 	}
-	patch, ok := m["structuredPatch"].([]any)
-	if !ok {
-		return nil
-	}
-	lines := 0
-	for _, h := range patch {
-		if hunk, ok := h.(obj); ok {
-			lines += sizeOf(hunk["lines"])
+	if patch, ok := m["structuredPatch"].([]any); ok {
+		lines := 0
+		for _, h := range patch {
+			if hunk, ok := h.(obj); ok {
+				lines += sizeOf(hunk["lines"])
+			}
+		}
+		if lines <= maxPatchLines {
+			out := &transcript.ToolUseResult{Type: asString(m["type"])}
+			for _, h := range asList(clip(patch)) {
+				if raw := marshalRaw(h); len(raw) > 0 {
+					out.StructuredPatch = append(out.StructuredPatch, raw)
+				}
+			}
+			return out
 		}
 	}
-	if lines > maxPatchLines {
-		return nil
+	if agent := asString(m["agentId"]); agent != "" {
+		// 这次调用起了子代理（Agent 一类的工具、在子代理里跑的技能）：带上它的 id，那一步才点得进子代理查看页
+		return &transcript.ToolUseResult{AgentID: agent}
 	}
-	return obj{"type": m["type"], "structuredPatch": clip(patch)}
+	return nil
 }
 
 func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
@@ -639,7 +742,7 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	case !req.Paging:
 		end = n
 		start = pageStart(pageStarts(t.events), end, maxEvents)
-	case req.End <= 0 || req.End > n || (req.Anchor != "" && !sameValue(t.owners[req.End-1], req.Anchor)):
+	case req.End <= 0 || req.End > n || (req.Anchor != "" && t.owners[req.End-1] != req.Anchor):
 		// 记录在界面载入的那段之前被改过：这一页给不出来，界面要重新打开对话
 		return conv.HistoryResult{Stale: true}, nil
 	case req.Rest:
@@ -655,12 +758,12 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 		HookSeen:      t.hookSeen,
 	}
 	if start > 0 {
-		res.Anchor = asString(t.owners[start-1])
+		res.Anchor = t.owners[start-1]
 	}
 	// 模型和思考强度按整个对话（剪切之后的全部消息）算，不只是这一页
 	if model, effort, ok := lastAnswer(t.events); ok {
 		res.Model = model
-		res.Effort = asString(effort)
+		res.Effort = effort
 		if res.Effort == "" {
 			res.Effort = t.metaEffort
 		}
@@ -674,7 +777,7 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	}
 	events := make([]conv.HistoryEvent, 0, end-start)
 	for _, ev := range t.events[start:end] {
-		events = append(events, toHistoryEvent(ev))
+		events = append(events, ev)
 		for _, call := range subagents.subagentCalls(ev) {
 			if u := subagents.event(call); u != nil {
 				events = append(events, *u)
@@ -690,7 +793,7 @@ func readHistory(e *env, req conv.HistoryRequest) (conv.HistoryResult, error) {
 	return res, nil
 }
 
-func historySubagents(e *env, t *timeline, rec record, page []obj, atEnd bool) subagentUsages {
+func historySubagents(e *env, t *timeline, rec record, page []conv.HistoryEvent, atEnd bool) subagentUsages {
 	if !atEnd && !pageHasToolUse(page) {
 		return subagentUsages{(*claudeSubagents)(nil)}
 	}
@@ -700,13 +803,13 @@ func historySubagents(e *env, t *timeline, rec record, page []obj, atEnd bool) s
 	return rec.subagentUsages(e)
 }
 
-func pageHasToolUse(page []obj) bool {
+func pageHasToolUse(page []conv.HistoryEvent) bool {
 	for _, ev := range page {
-		if ev["type"] != "assistant" {
+		if ev.Type != "assistant" || ev.Message == nil {
 			continue
 		}
-		for _, b := range asList(asObj(ev["message"])["content"]) {
-			if asString(asObj(b)["type"]) == "tool_use" {
+		for _, b := range ev.Message.Content.Blocks {
+			if b.Type == "tool_use" {
 				return true
 			}
 		}
@@ -720,30 +823,13 @@ type pageBounds struct {
 	turn, safe []bool
 }
 
-func pageStarts(events []obj) pageBounds {
+func pageStarts(events []conv.HistoryEvent) pageBounds {
 	calls := map[string]int{}           // 还没等到结果的工具调用在第几条
 	spans := make([]int, len(events)+1) // 差分：从这里切开会拆开几对
 	turn := make([]bool, len(events))
 	for i, e := range events {
-		results := 0
-		for _, b := range asList(asObj(e["message"])["content"]) {
-			m, _ := b.(obj)
-			btype := asString(m["type"])
-			switch {
-			case e["type"] == "assistant" && (btype == "tool_use" || btype == "server_tool_use") && truthy(m["id"]):
-				calls[valueKey(m["id"])] = i
-			case btype == "tool_result" || (truthy(m["tool_use_id"]) && strings.HasSuffix(btype, "_tool_result")):
-				if btype == "tool_result" {
-					results++
-				}
-				if start, ok := calls[valueKey(m["tool_use_id"])]; ok {
-					delete(calls, valueKey(m["tool_use_id"]))
-					spans[start+1]++
-					spans[i+1]--
-				}
-			}
-		}
-		turn[i] = (e["type"] == "system" && e["subtype"] != "turn_duration") || (e["type"] == "user" && results == 0)
+		results := recordEventToolSpans(e, i, calls, spans)
+		turn[i] = (e.Type == "system" && e.Subtype != "turn_duration") || (e.Type == "user" && results == 0)
 	}
 	b := pageBounds{turn: make([]bool, len(events)), safe: make([]bool, len(events))}
 	depth := 0
@@ -753,6 +839,29 @@ func pageStarts(events []obj) pageBounds {
 		b.turn[i] = i == 0 || (turn[i] && b.safe[i])
 	}
 	return b
+}
+
+func recordEventToolSpans(e conv.HistoryEvent, idx int, calls map[string]int, spans []int) int {
+	if e.Message == nil {
+		return 0
+	}
+	results := 0
+	for _, b := range e.Message.Content.Blocks {
+		switch {
+		case e.Type == "assistant" && (b.Type == "tool_use" || b.Type == "server_tool_use") && b.ID != "":
+			calls[b.ID] = idx
+		case b.Type == "tool_result" || (b.ToolUseID != "" && strings.HasSuffix(b.Type, "_tool_result")):
+			if b.Type == "tool_result" {
+				results++
+			}
+			if start, ok := calls[b.ToolUseID]; ok {
+				delete(calls, b.ToolUseID)
+				spans[start+1]++
+				spans[idx+1]--
+			}
+		}
+	}
+	return results
 }
 
 // pageStart 是 [end] 之前的一页从哪开始：载入 size 条左右，开头取离那里最近的一轮的开头，没有就取不拆开工具调用的地方
@@ -786,219 +895,45 @@ func abs(n int) int {
 
 // lastAnswer 是主线上（剪切之后、不含子代理）最后一次真实回答用的模型和思考强度：重新打开对话时思考强度照它恢复，
 // 模型在 Claude Code 报来之前先显示它。斜杠命令的输出没有模型；Claude Code 合成的回答（出错提示等）模型是 <synthetic>，都跳过。
-func lastAnswer(events []obj) (model string, effort any, ok bool) {
+func lastAnswer(events []conv.HistoryEvent) (model, effort string, ok bool) {
 	for i := len(events) - 1; i >= 0; i-- {
 		e := events[i]
-		if e["type"] != "assistant" {
+		if e.Type != "assistant" || e.Message == nil {
 			continue
 		}
-		if m := asString(asObj(e["message"])["model"]); realModel(m) {
-			return m, e["effort"], true
+		if realModel(e.Message.Model) {
+			return e.Message.Model, e.Effort, true
 		}
 	}
-	return "", nil, false
+	return "", "", false
 }
 
 // todoSeed 从没载入的那部分历史里挑出清单工具调用及对应结果，直接归约成任务清单可接续的工具步骤。
-func todoSeed(skipped []obj) []*transcript.Step {
+func todoSeed(skipped []conv.HistoryEvent) []*transcript.Step {
 	var seed conv.TodoSeedReducer
 	for _, e := range skipped {
-		kind := asString(e["type"])
-		if kind != "assistant" && kind != "user" {
+		if (e.Type != "assistant" && e.Type != "user") || e.Message == nil {
 			continue
 		}
-		message := asObj(e["message"])
-		msgID := asString(message["id"])
-		for _, b := range asList(message["content"]) {
-			m, ok := b.(obj)
-			if !ok {
-				continue
-			}
+		msgID := e.Message.ID
+		for _, b := range e.Message.Content.Blocks {
 			switch {
-			case kind == "assistant" && m["type"] == "tool_use":
-				in := m["input"]
-				seed.AddToolUse(msgID, asString(m["id"]), asString(m["name"]), func() json.RawMessage {
-					return toRawJSON(in)
-				})
-			case kind == "user" && m["type"] == "tool_result":
-				ct := m["content"]
-				seed.AddToolResult(asString(m["tool_use_id"]), truthy(m["is_error"]), func() transcript.Content {
-					return toContent(ct)
-				})
+			case e.Type == "assistant" && b.Type == "tool_use":
+				in := b.Input
+				seed.AddToolUse(msgID, b.ID, b.Name, func() json.RawMessage { return in })
+			case e.Type == "user" && b.Type == "tool_result":
+				ct := b.Content
+				seed.AddToolResult(b.ToolUseID, b.IsError, func() transcript.Content { return ct })
 			}
 		}
 	}
 	return seed.Steps()
 }
 
-var rawHistoryUserTurn = json.RawMessage(`{"type":"user","message":{"content":[{"type":"text"}]}}`)
-
-// toHistoryEvent 把 timeline 里的通用事件对象转成强类型的 conv.HistoryEvent，同时保留用量与压缩提示所需的原始 JSON 片段。
-func toHistoryEvent(ev obj) conv.HistoryEvent {
-	out := conv.HistoryEvent{
-		Type:      asString(ev["type"]),
-		Subtype:   asString(ev["subtype"]),
-		HookEvent: asString(ev["hook_event"]),
-		Text:      asString(ev["text"]),
-		UUID:      asString(ev["uuid"]),
-		Peer:      asString(ev["peer"]),
-		Timestamp: toInt64(ev["timestamp"]),
-	}
-	if m, ok := ev["message"].(obj); ok {
-		out.Message = toMessage(m)
-	}
-	out.ToolUseResult = toToolUseResult(ev["tool_use_result"])
-	switch out.Type {
-	case "system":
-		switch out.Subtype {
-		case "compact_boundary":
-			out.Raw = marshalRaw(obj{
-				"type":             "system",
-				"subtype":          "compact_boundary",
-				"compact_metadata": ev["compact_metadata"],
-			})
-		case "turn_duration":
-			if ms := toInt64(ev["duration_ms"]); ms > 0 {
-				out.Raw = marshalRaw(obj{
-					"type":        "system",
-					"subtype":     "turn_duration",
-					"duration_ms": ms,
-				})
-			}
-		}
-	case "assistant":
-		if m, ok := ev["message"].(obj); ok && (asString(m["model"]) != "" || m["usage"] != nil) {
-			out.Raw = marshalRaw(obj{
-				"type": "assistant",
-				"message": obj{
-					"id":    m["id"],
-					"model": m["model"],
-					"usage": m["usage"],
-				},
-			})
-		}
-	case "user":
-		if out.Message != nil && hasVisibleUserBlock(out.Message) {
-			out.Raw = rawHistoryUserTurn
-		}
-	}
-	return out
-}
-
-func hasVisibleUserBlock(m *transcript.Message) bool {
-	if m.Content.Blocks == nil {
-		return m.Content.Text != ""
-	}
-	for _, b := range m.Content.Blocks {
-		if b.Type == "text" || b.Type == "image" {
-			return true
-		}
-	}
-	return false
-}
-
-func toMessage(m obj) *transcript.Message {
-	return &transcript.Message{
-		ID:      asString(m["id"]),
-		Model:   asString(m["model"]),
-		Content: toContent(m["content"]),
-	}
-}
-
-func toContent(v any) transcript.Content {
-	switch c := v.(type) {
-	case string:
-		return transcript.Content{Text: c}
-	case []any:
-		var blocks []transcript.Block
-		for _, item := range c {
-			m, ok := item.(obj)
-			if !ok {
-				continue
-			}
-			b := toBlock(m)
-			if b.Type != "" {
-				blocks = append(blocks, b)
-			}
-		}
-		return transcript.Content{Blocks: blocks}
-	case []obj:
-		var blocks []transcript.Block
-		for _, m := range c {
-			b := toBlock(m)
-			if b.Type != "" {
-				blocks = append(blocks, b)
-			}
-		}
-		return transcript.Content{Blocks: blocks}
-	case obj:
-		if b := toBlock(c); b.Type != "" {
-			return transcript.Content{Blocks: []transcript.Block{b}}
-		}
-	}
-	return transcript.Content{}
-}
-
-func toBlock(m obj) transcript.Block {
-	b := transcript.Block{
-		Type:      asString(m["type"]),
-		Text:      asString(m["text"]),
-		Thinking:  asString(m["thinking"]),
-		Fold:      truthy(m["fold"]),
-		ID:        asString(m["id"]),
-		Name:      asString(m["name"]),
-		Clipped:   truthy(m["clipped"]),
-		ToolUseID: asString(m["tool_use_id"]),
-		ToolName:  asString(m["tool_name"]),
-		Title:     asString(m["title"]),
-		URL:       asString(m["url"]),
-		ErrorCode: asString(m["error_code"]),
-		IsError:   truthy(m["is_error"]),
-		Ref:       asString(m["ref"]),
-	}
-	if in, ok := m["input"]; ok && in != nil {
-		b.Input = toRawJSON(in)
-	}
-	if c, ok := m["content"]; ok && c != nil {
-		b.Content = toContent(c)
-	}
-	if src, ok := m["source"].(obj); ok {
-		b.Source.Data = asString(src["data"])
-	}
-	return b
-}
-
-func toToolUseResult(v any) *transcript.ToolUseResult {
-	m, ok := v.(obj)
-	if !ok || len(m) == 0 {
-		return nil
-	}
-	res := &transcript.ToolUseResult{
-		Type:    asString(m["type"]),
-		AgentID: asString(m["agentId"]),
-	}
-	for _, h := range asList(m["structuredPatch"]) {
-		if raw := toRawJSON(h); len(raw) > 0 {
-			res.StructuredPatch = append(res.StructuredPatch, raw)
-		}
-	}
-	return res
-}
-
-func toRawJSON(v any) json.RawMessage {
-	switch x := v.(type) {
-	case nil:
-		return nil
-	case json.RawMessage:
-		return x
-	case []byte:
-		return json.RawMessage(x)
-	default:
-		return marshalRaw(x)
-	}
-}
-
 func marshalRaw(v any) json.RawMessage {
+	if v == nil {
+		return nil
+	}
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)

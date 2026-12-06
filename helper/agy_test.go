@@ -157,17 +157,17 @@ func TestAgySystemVersionAndUpdate(t *testing.T) {
 	t.Setenv("ZETA_AGY_BIN", fakeBin)
 
 	e := testEnv(t)
-	v, err := systemAgyMethod(e, oneShotParams{})
+	v, err := systemCLIMethod(e, oneShotParams{Harness: "agy"})
 	if err != nil || v.(obj)["version"] != "1.5.18" {
-		t.Fatalf("system.agy = %v, err=%v", v, err)
+		t.Fatalf("system.cli(agy) = %v, err=%v", v, err)
 	}
-	u, err := systemAgyUpdateMethod(e, oneShotParams{})
+	u, err := systemCLIUpdateMethod(e, oneShotParams{Harness: "agy"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	rep := u.(obj)
 	if rep["ok"] != true || rep["before"] != "1.5.18" || rep["version"] != "1.5.19" {
-		t.Fatalf("system.agy_update = %v", rep)
+		t.Fatalf("system.cli_update(agy) = %v", rep)
 	}
 }
 
@@ -202,13 +202,18 @@ func TestAgyDiagAndStorageLogs(t *testing.T) {
 }
 
 func TestAgySessionStartHookTarget(t *testing.T) {
-	got := sessionStartTarget(obj{"conversationId": agyParentID})
-	if got.id != agyParentID || got.resumeCmd != "agy --conversation" || !got.isAgy {
-		t.Fatalf("conversationId 解析不对：%+v", got)
+	got, ok := sessionStartTarget(obj{"conversationId": agyParentID})
+	if !ok || got.id != agyParentID || got.resumeCmd != "agy --conversation" || got.harness != "agy" {
+		t.Fatalf("conversationId 解析不对：%v %+v", ok, got)
 	}
-	got2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
-	if got2.id != claudeID || got2.resumeCmd != "claude --resume" || got2.isAgy {
-		t.Fatalf("session_id 解析不对：%+v", got2)
+	got2, ok2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
+	if !ok2 || got2.id != claudeID || got2.resumeCmd != "claude --resume" || got2.harness != "claude" {
+		t.Fatalf("session_id 解析不对：%v %+v", ok2, got2)
+	}
+	codexID := "019b1234-5678-7abc-def0-999999999999"
+	got3, ok3 := sessionStartTarget(obj{"thread_id": codexID, "source": "resume"})
+	if !ok3 || got3.id != codexID || got3.resumeCmd != "codex resume" || got3.harness != "codex" {
+		t.Fatalf("thread_id 解析不对：%v %+v", ok3, got3)
 	}
 }
 

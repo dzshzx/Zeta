@@ -8,16 +8,24 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 子代理
 //
+// 各工具的子代理记录定位由各自 harness.findSubagent 负责，增量块读取和强类型事件解析走 record 接缝。
 // Claude Code 把每个子代理的记录写在 <项目>/<会话 id>/subagents/agent-<id>.jsonl，旁边的 agent-<id>.meta.json 记着
 // 发起它的 Agent 调用（toolUseId）、类型、说明、模型，做完时加 finished，被停时加 stoppedByUser（2.1.328，ClaudeSubagentContractTest 固定）。
 
 const subagentChunk = 4 * 1024 * 1024 // 一次最多读这么多字节，余下的下次接着读
+
+// subagentFound 是 harness.findSubagent 找到的子代理记录文件与元信息。
+type subagentFound struct {
+	path string
+	meta conv.SubagentMeta
+}
 
 // subagentDirs 是这些会话的 subagents 目录（真实路径在 ~/.claude/projects 里的）。
 func (e *env) subagentDirs(sessions []string) []string {
@@ -37,34 +45,45 @@ func (e *env) subagentDirs(sessions []string) []string {
 	return dirs
 }
 
-// findSubagent 找发起子代理的 Agent 调用 toolUse 对应的记录，返回 agent id、记录文件、meta。
-// hint 是已经知道的 agent id，有它就不用逐个翻 meta。
-func (e *env) findSubagent(toolUse, hint string, sessions []string) (agent, path string, meta obj, found bool, err error) {
+// findSubagent 遍历各工具的 harness 接缝定位发起子代理的工具调用 toolUse（或已知子代理 ID hint）对应的记录。
+func (e *env) findSubagent(toolUse, hint string, sessions []string) (subagentFound, bool, error) {
+	for _, d := range harnessdef.All {
+		found, ok, err := harnessOf(d).findSubagent(e, toolUse, hint, sessions)
+		if err != nil || ok {
+			return found, ok, err
+		}
+	}
+	return subagentFound{}, false, nil
+}
+
+// findClaudeSubagent 在 Claude Code 的会话目录下找子代理记录。
+func (e *env) findClaudeSubagent(toolUse, hint string, sessions []string) (subagentFound, bool, error) {
 	for _, dir := range e.subagentDirs(sessions) {
 		if hint != "" && !strings.ContainsAny(hint, "/\\") && hint != "." && hint != ".." {
 			p := joinPath(dir, "agent-"+hint+".jsonl")
 			if strings.HasPrefix(realPath(p), dir+"/") && isRegularFollow(p) {
 				meta := readJSONObject(strings.TrimSuffix(p, ".jsonl") + ".meta.json")
 				if id := meta["toolUseId"]; id == nil || id == toolUse {
-					return hint, p, orObj(meta), true, nil
+					return subagentFound{path: p, meta: buildClaudeSubagentMeta(hint, meta)}, true, nil
 				}
 			}
 		}
+		var (
+			found subagentFound
+			ok    bool
+		)
 		err := eachSubagent(dir, func(a, p string, m obj) bool {
 			if m["toolUseId"] != toolUse {
 				return true
 			}
-			agent, path, meta, found = a, p, m, true
+			found, ok = subagentFound{path: p, meta: buildClaudeSubagentMeta(a, m)}, true
 			return false
 		})
-		if err != nil || found {
-			return agent, path, meta, found, err
+		if err != nil || ok {
+			return found, ok, err
 		}
 	}
-	if f, ok := agystore.FindSubagent(e.agy, toolUse, hint, sessions); ok {
-		return f.AgentID, f.Path, f.Meta, true, nil
-	}
-	return "", "", nil, false, nil
+	return subagentFound{}, false, nil
 }
 
 // eachSubagent 按 agent id 的次序把 subagents 目录 dir 里有 meta、也有记录文件的子代理交给 fn（agent id、记录文件、meta），
@@ -91,100 +110,122 @@ func eachSubagent(dir string, fn func(agent, path string, meta obj) bool) error 
 	return nil
 }
 
-func orObj(m obj) obj {
-	if m == nil {
-		return obj{}
-	}
-	return m
-}
-
-// subagentEvent 把子代理记录里的一行转成和 history 一样格式的事件；不显示的行是 nil。number 是行号（图片的位置要用）。
-func subagentEvent(o obj, number int64, markPrompt bool) obj {
+// subagentEvent 把 Claude Code 子代理记录里的一行直接转成强类型 conv.SubagentEvent；不显示的行 ok 为假。
+func subagentEvent(o obj, number int64, markPrompt bool) (conv.SubagentEvent, bool) {
 	kind := o["type"]
 	if kind == "system" {
 		if o["subtype"] == "compact_boundary" {
-			meta := asObj(o["compactMetadata"])
-			return obj{
-				"type":    "system",
-				"subtype": "compact_boundary",
-				"compact_metadata": obj{
-					"trigger":     meta["trigger"],
-					"pre_tokens":  meta["preTokens"],
-					"post_tokens": meta["postTokens"],
-				},
-			}
+			return conv.SubagentEvent{Type: "system"}, true
 		}
-		return nil
+		return conv.SubagentEvent{}, false
 	}
 	if kind == "attachment" {
 		attachment := asObj(o["attachment"])
 		if attachment["type"] != "queued_command" {
-			return nil
+			return conv.SubagentEvent{}, false
 		}
-		if name, body, ok := peerMessage(attachment); ok {
+		if _, body, ok := peerMessage(attachment); ok {
 			if body == "" {
-				return nil
+				return conv.SubagentEvent{}, false
 			}
-			return obj{"type": "user", "peer": name, "message": obj{"content": []any{obj{"type": "text", "text": clipText(body)}}}}
+			return conv.SubagentEvent{
+				Type: "user",
+				Message: transcript.Message{
+					Content: transcript.Content{Blocks: []transcript.Block{{Type: "text", Text: clipText(body)}}},
+				},
+			}, true
 		}
 		return subagentUserEvent(attachment["prompt"], number, false)
 	}
 	if (kind != "user" && kind != "assistant") || truthy(o["isMeta"]) {
-		return nil
+		return conv.SubagentEvent{}, false
 	}
 	message := asObj(o["message"])
 	content := message["content"]
 	if kind == "assistant" {
 		blocks := assistantBlocks(content)
 		if len(blocks) == 0 {
-			return nil
+			return conv.SubagentEvent{}, false
 		}
-		m := obj{"id": message["id"], "content": blocks}
-		e := obj{"type": "assistant", "message": m}
-		if hasToolUse(blocks) {
-			copyTimestamp(e, o)
+		ev := conv.SubagentEvent{
+			Type: "assistant",
+			Message: transcript.Message{
+				ID:      asString(message["id"]),
+				Content: transcript.Content{Blocks: blocks},
+			},
+		}
+		if hasToolUseBlock(blocks) {
+			ev.Timestamp = timestampMillis(o)
 		}
 		// 这次回答实际用的模型和思考强度，写法同主记录（meta 里的是派它时指定的，可能是 sonnet 这样的别名，或者没有）
 		if model := asString(message["model"]); realModel(model) {
-			m["model"] = model
+			ev.Message.Model = model
 			if effort := asString(o["effort"]); effort != "" {
-				e["effort"] = effort
+				ev.Effort = effort
 			}
 		}
-		return e
+		return ev, true
 	}
 	if hasToolResult(content) {
-		return toolResultEvent(o, asList(content), int(number))
+		he := toolResultEvent(o, asList(content), int(number))
+		ev := conv.SubagentEvent{
+			Type:          he.Type,
+			Timestamp:     he.Timestamp,
+			ToolUseResult: he.ToolUseResult,
+		}
+		if he.Message != nil {
+			ev.Message = *he.Message
+		}
+		return ev, true
 	}
 	if truthy(o["isCompactSummary"]) {
-		return nil
+		return conv.SubagentEvent{}, false
 	}
 	// 交给它的指令（首条用户消息），以及之后续派给它的消息
 	return subagentUserEvent(content, number, markPrompt)
 }
 
-func subagentUserEvent(content any, number int64, markPrompt bool) obj {
+func subagentUserEvent(content any, number int64, markPrompt bool) (conv.SubagentEvent, bool) {
 	text := userText(content)
 	blocks := imageRefs(content, int(number))
 	blocks = append(blocks, documentRefs(content)...)
 	if text != "" {
-		blocks = append(blocks, obj{"type": "text", "text": clipText(text)})
+		blocks = append(blocks, transcript.Block{Type: "text", Text: clipText(text)})
 	}
 	if len(blocks) == 0 {
-		return nil
+		return conv.SubagentEvent{}, false
 	}
-	e := obj{"type": "user", "message": obj{"content": blocks}}
-	if markPrompt {
-		e["prompt"] = true
-	}
-	return e
+	return conv.SubagentEvent{
+		Type:   "user",
+		Prompt: markPrompt,
+		Message: transcript.Message{
+			Content: transcript.Content{Blocks: blocks},
+		},
+	}, true
 }
 
 // subagentRead 是一次增量读的结果：读到的整行、读完后的位置，读满了没有。
 type subagentRead struct {
-	data         []byte // 只含写完了的整行
-	offset, line int64
-	full         bool
+	data       []byte // 只含写完了的整行
+	offset     int64
+	nextOffset int64
+	line       int64
+	full       bool
+}
+
+// readJSONLSubagentChunk 从普通 .jsonl 文件按字节偏移增量读取整行块。
+func readJSONLSubagentChunk(path string, offset, line int64, chunk int) (subagentRead, error) {
+	f, err := openFile(path)
+	if err != nil {
+		return subagentRead{}, err
+	}
+	defer f.Close()
+	r, err := readSubagentChunk(f, offset, line, chunk)
+	if err != nil {
+		return subagentRead{}, err
+	}
+	r.nextOffset = r.offset + int64(len(r.data))
+	return r, nil
 }
 
 // readSubagentChunk 从 offset（第 line 行）起读最多 chunk 字节，只交出写完了的整行，半行留给下次。
@@ -235,14 +276,14 @@ func readSubagent(e *env, req conv.SubagentRequest, chunk int) (conv.SubagentRes
 	if req.Offset < 0 || req.Line < 0 || req.ToolUse == "" || len(req.Sessions) == 0 || !allOf(req.Sessions, isSessionID) {
 		return conv.SubagentResult{}, errReadArgs
 	}
-	agent, path, meta, found, err := e.findSubagent(req.ToolUse, req.AgentID, req.Sessions)
+	found, ok, err := e.findSubagent(req.ToolUse, req.AgentID, req.Sessions)
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
-	if !found {
+	if !ok {
 		return conv.SubagentResult{Missing: true}, nil
 	}
-	fi, err := os.Stat(path)
+	fi, err := os.Stat(found.path)
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
@@ -251,35 +292,31 @@ func readSubagent(e *env, req conv.SubagentRequest, chunk int) (conv.SubagentRes
 	if reset {
 		offset, line = 0, 0
 	}
-	f, err := openFile(path)
+	rec := openRecord(found.path)
+	read, err := rec.readSubagentChunk(offset, line, chunk)
 	if err != nil {
 		return conv.SubagentResult{}, err
 	}
-	read, err := readSubagentChunk(f, offset, line, chunk)
-	f.Close()
-	if err != nil {
-		return conv.SubagentResult{}, err
-	}
-	rawEvents, next := openRecord(path).subagentEvents(read.data, read.line)
+	rawEvents, next := rec.subagentEvents(read.data, read.line)
 	skipped := max(0, len(rawEvents)-maxEvents)
-	events := make([]conv.SubagentEvent, 0, len(rawEvents)-skipped)
-	for _, ev := range rawEvents[skipped:] {
-		events = append(events, toSubagentEvent(ev))
+	events := rawEvents[skipped:]
+	if events == nil {
+		events = []conv.SubagentEvent{}
 	}
 	return conv.SubagentResult{
-		File:    path,
-		Meta:    buildSubagentMeta(agent, meta),
-		Offset:  read.offset + int64(len(read.data)),
+		File:    found.path,
+		Meta:    found.meta,
+		Offset:  read.nextOffset,
 		Line:    next,
 		More:    read.full,
 		Skipped: skipped,
 		Reset:   reset,
-		IdleMs:  idleMillis(path),
+		IdleMs:  idleMillis(found.path),
 		Events:  events,
 	}, nil
 }
 
-func buildSubagentMeta(agent string, meta obj) conv.SubagentMeta {
+func buildClaudeSubagentMeta(agent string, meta obj) conv.SubagentMeta {
 	m := conv.SubagentMeta{
 		AgentID:     agent,
 		AgentType:   asString(meta["agentType"]),
@@ -296,23 +333,9 @@ func buildSubagentMeta(agent string, meta obj) conv.SubagentMeta {
 	return m
 }
 
-func toSubagentEvent(ev obj) conv.SubagentEvent {
-	out := conv.SubagentEvent{
-		Type:          asString(ev["type"]),
-		Prompt:        truthy(ev["prompt"]),
-		Effort:        asString(ev["effort"]),
-		Timestamp:     toInt64(ev["timestamp"]),
-		ToolUseResult: toToolUseResult(ev["tool_use_result"]),
-	}
-	if m, ok := ev["message"].(obj); ok {
-		out.Message = *toMessage(m)
-	}
-	return out
-}
-
-// claudeSubagentEvents 把 Claude Code 子代理记录里读到的整行转成事件，返回事件和读完后的行号。
-func claudeSubagentEvents(data []byte, line int64) ([]obj, int64) {
-	var events []obj
+// claudeSubagentEvents 把 Claude Code 子代理记录里读到的整行直接转成强类型事件，返回事件和读完后的行号。
+func claudeSubagentEvents(data []byte, line int64) ([]conv.SubagentEvent, int64) {
+	var events []conv.SubagentEvent
 	needPrompt := line == 0
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
@@ -324,8 +347,8 @@ func claudeSubagentEvents(data []byte, line int64) ([]obj, int64) {
 			continue
 		}
 		if o, ok := parseObject(raw); ok {
-			if ev := subagentEvent(o, number, needPrompt); ev != nil {
-				if truthy(ev["prompt"]) {
+			if ev, ok := subagentEvent(o, number, needPrompt); ok {
+				if ev.Prompt {
 					needPrompt = false
 				}
 				events = append(events, ev)

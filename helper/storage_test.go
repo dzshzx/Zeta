@@ -387,7 +387,7 @@ func TestStorageReportsProjectsAndOnlyCleanupSetting(t *testing.T) {
 		report.Projects[0].Cwd != "/workspace/test" || report.Projects[0].Sessions != 1 {
 		t.Fatalf("projects = %+v", report.Projects)
 	}
-	for _, p := range storagePlans {
+	for _, p := range allStoragePlans() {
 		findKind(t, report, p.key)
 	}
 }

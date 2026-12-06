@@ -2,11 +2,13 @@ package codexstore
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/klauspost/compress/zstd"
 )
 
@@ -170,11 +172,22 @@ func TestSummarizeTimelineSearchRenameDelete(t *testing.T) {
 	}
 }
 
-func assertAssistantUsage(t *testing.T, ev map[string]any, wantIn, wantCacheRead, wantOut int64) {
+func assertAssistantUsage(t *testing.T, ev conv.HistoryEvent, wantIn, wantCacheRead, wantOut int64) {
 	t.Helper()
-	msg, _ := ev["message"].(map[string]any)
-	u, _ := msg["usage"].(map[string]any)
-	if u["input_tokens"] != wantIn || u["cache_read_input_tokens"] != wantCacheRead || u["output_tokens"] != wantOut {
+	var parsed struct {
+		Message struct {
+			Usage struct {
+				InputTokens          int64 `json:"input_tokens"`
+				CacheReadInputTokens int64 `json:"cache_read_input_tokens"`
+				OutputTokens         int64 `json:"output_tokens"`
+			} `json:"usage"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(ev.Raw, &parsed); err != nil {
+		t.Fatalf("unmarshal assistant raw %s: %v", ev.Raw, err)
+	}
+	u := parsed.Message.Usage
+	if u.InputTokens != wantIn || u.CacheReadInputTokens != wantCacheRead || u.OutputTokens != wantOut {
 		t.Fatalf("unexpected assistant message.usage: %+v, want (%d, %d, %d)", u, wantIn, wantCacheRead, wantOut)
 	}
 }
@@ -230,9 +243,12 @@ func TestReadTimelineSpecialItemsAndRawTools(t *testing.T) {
 		t.Fatalf("got %d events, want 6: %+v", len(tl.Events), tl.Events)
 	}
 	toolInput := func(idx int) (string, map[string]any) {
-		msg := tl.Events[idx]["message"].(map[string]any)
-		blk := msg["content"].([]any)[0].(map[string]any)
-		return blk["name"].(string), blk["input"].(map[string]any)
+		blk := tl.Events[idx].Message.Content.Blocks[0]
+		var in map[string]any
+		if err := json.Unmarshal(blk.Input, &in); err != nil {
+			t.Fatalf("event %d input %s: %v", idx, blk.Input, err)
+		}
+		return blk.Name, in
 	}
 	if name, in := toolInput(0); name != "exec" || in["command"] != "ls -la" {
 		t.Errorf("event 0 = (%q, %+v)", name, in)
@@ -248,5 +264,91 @@ func TestReadTimelineSpecialItemsAndRawTools(t *testing.T) {
 	}
 	if name, in := toolInput(4); name != "image_generation" || in["revisedPrompt"] != "blue sky" {
 		t.Errorf("event 4 = (%q, %+v)", name, in)
+	}
+}
+
+func TestSubagentIncrementalSeedZstAndUsage(t *testing.T) {
+	home := t.TempDir()
+	codexDir := Dir(home)
+	parentID := testSID1
+	childID := testSID2
+	grandChildID := "019b1234-5678-7abc-def0-333333333333"
+
+	childLines := []string{
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:01Z","type":"session_meta","payload":{"id":"` + childID + `","cwd":"/repo","source":{"subagent":{"thread_spawn":{"parent_thread_id":"` + parentID + `","agent_nickname":"Child","agent_role":"worker"}}}}}`,
+		`{"ordinal":2,"timestamp":"2026-12-05T10:00:01Z","type":"turn_context","payload":{"model":"gpt-5.3-codex","effort":"medium"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-05T10:00:02Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"First child prompt"}]}}`,
+		`{"ordinal":4,"timestamp":"2026-12-05T10:00:03Z","type":"response_item","payload":{"type":"function_call","call_id":"sub-nested","name":"spawn_agent","arguments":"{\"prompt\":\"nested\"}"}}`,
+		`{"ordinal":5,"timestamp":"2026-12-05T10:00:04Z","type":"response_item","payload":{"type":"function_call_output","call_id":"sub-nested","output":"{\"agent_id\":\"` + grandChildID + `\"}"}}`,
+		`{"ordinal":6,"timestamp":"2026-12-05T10:00:05Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":500,"cached_input_tokens":100,"output_tokens":40}}}}`,
+		`{"ordinal":7,"timestamp":"2026-12-05T10:00:06Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Child finished"}]}}`,
+	}
+	childPath := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-01-"+childID+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(childPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(childPath, []byte(strings.Join(childLines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Grandchild stored as compressed .jsonl.zst
+	grandLines := strings.Join([]string{
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:03Z","type":"turn_context","payload":{"model":"gpt-5.2-codex","effort":"low"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-05T10:00:03Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Nested prompt"}]}}`,
+		`{"ordinal":3,"timestamp":"2026-12-05T10:00:04Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":250,"cached_input_tokens":50,"output_tokens":20}}}}`,
+		`{"ordinal":4,"timestamp":"2026-12-05T10:00:04Z","type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Nested done"}]}}`,
+	}, "\n") + "\n"
+	grandPath := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-03-"+grandChildID+".jsonl.zst")
+	writeZst(t, grandPath, grandLines)
+
+	parentPath := filepath.Join(codexDir, "sessions", "2026", "12", "05", "rollout-2026-12-05T10-00-00-"+parentID+".jsonl")
+	parentLines := strings.Join([]string{
+		`{"ordinal":1,"timestamp":"2026-12-05T10:00:00Z","type":"turn_context","payload":{"model":"gpt-5.4","effort":"high"}}`,
+		`{"ordinal":2,"timestamp":"2026-12-05T10:00:00Z","type":"response_item","payload":{"type":"function_call","call_id":"call-1","name":"spawn_agent","arguments":"{\"agent_type\":\"worker\",\"prompt\":\"First child prompt\"}"}}`,
+		`{"ordinal":3,"timestamp":"2026-12-05T10:00:06Z","type":"response_item","payload":{"type":"function_call_output","call_id":"call-1","output":"{\"agent_id\":\"` + childID + `\"}"}}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(parentPath, []byte(parentLines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Incremental chunked parse: split after line 3 so chunk 2 must seed model/effort/hasPrompt from lines 0..2.
+	chunk1 := []byte(strings.Join(childLines[:3], "\n") + "\n")
+	chunk2 := []byte(strings.Join(childLines[3:], "\n") + "\n")
+	ev1, line1 := SubagentChunkEvents(childPath, chunk1, 0)
+	if line1 != 3 || len(ev1) != 1 || !ev1[0].Prompt {
+		t.Fatalf("chunk1 = (%+v, %d)", ev1, line1)
+	}
+	ev2, line2 := SubagentChunkEvents(childPath, chunk2, line1)
+	if line2 != 7 || len(ev2) != 3 {
+		t.Fatalf("chunk2 = (%+v, %d)", ev2, line2)
+	}
+	if ev2[1].ToolUseResult == nil || ev2[1].ToolUseResult.AgentID != grandChildID {
+		t.Fatalf("expected nested agentId on tool_result: %+v", ev2[1])
+	}
+	if ev2[2].Message.Model != "gpt-5.3-codex" || ev2[2].Effort != "medium" {
+		t.Fatalf("chunk2 lost seeded model/effort: %+v", ev2[2])
+	}
+
+	// Zstd subagent rollout can be located and decompressed.
+	gf, ok := FindSubagent(codexDir, "sub-nested", grandChildID, []string{parentID, childID})
+	if !ok || gf.Path != grandPath || gf.Meta.AgentID != grandChildID {
+		t.Fatalf("FindSubagent(grandchild) = (%+v, %v)", gf, ok)
+	}
+	zdata, err := ReadSubagentZst(grandPath)
+	if err != nil {
+		t.Fatalf("ReadSubagentZst: %v", err)
+	}
+	zev, _ := SubagentChunkEvents(grandPath, zdata, 0)
+	if len(zev) != 2 || !zev[0].Prompt || zev[1].Message.Content.Flatten() != "Nested done" {
+		t.Fatalf("zst subagent events = %+v", zev)
+	}
+
+	// Recursive usage aggregates child + grandchild models.
+	usage := HistoryUsage(codexDir, parentPath)
+	if got := usage.ByCall["call-1"]["gpt-5.3-codex"]; got != [3]int64{400, 40, 100} {
+		t.Fatalf("child usage = %v, want [400 40 100]", got)
+	}
+	if got := usage.ByCall["call-1"]["gpt-5.2-codex"]; got != [3]int64{200, 20, 50} {
+		t.Fatalf("grandchild usage = %v, want [200 20 50]", got)
 	}
 }

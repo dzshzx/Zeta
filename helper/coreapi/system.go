@@ -43,51 +43,25 @@ type ClaudeUpdate struct {
 	Output  string `json:"output"`  // 输出的最后 8 行
 }
 
-// CLIVersion 按当前 Client 绑定的 harness 查询对应 CLI 版本（system.claude、system.agy 或 system.codex），没装或跑不起来时为空串。
+// CLIVersion 按当前 Client 绑定的 harness 查询对应 CLI 版本（system.cli），没装或跑不起来时为空串。
 func (cl *Client) CLIVersion(ctx context.Context) (string, error) {
 	type versionReply struct {
 		Version string `json:"version"` // null 解成空串
 	}
-	if hc, ok := cl.c.(harnessCaller); ok {
-		switch hc.harness {
-		case sessionproto.HarnessAgy:
-			r, err := get[versionReply](ctx, cl.c, "system.agy", nil)
-			return r.Version, err
-		case sessionproto.HarnessCodex:
-			r, err := get[versionReply](ctx, cl.c, "system.codex", nil)
-			return r.Version, err
-		}
-	}
-	r, err := get[versionReply](ctx, cl.c, "system.claude", nil)
+	r, err := get[versionReply](ctx, cl.c, "system.cli", nil)
 	return r.Version, err
 }
 
-// UpdateCLI 按当前 Client 绑定的 harness 更新对应 CLI（system.claude_update、system.agy_update 或 system.codex_update，最多 5 分钟）；
+// UpdateCLI 按当前 Client 绑定的 harness 更新对应 CLI（system.cli_update，最多 5 分钟）；
 // 同一工具已有安装或更新在跑时出错。
 func (cl *Client) UpdateCLI(ctx context.Context) (ClaudeUpdate, error) {
-	if hc, ok := cl.c.(harnessCaller); ok {
-		switch hc.harness {
-		case sessionproto.HarnessAgy:
-			return get[ClaudeUpdate](ctx, cl.c, "system.agy_update", nil)
-		case sessionproto.HarnessCodex:
-			return get[ClaudeUpdate](ctx, cl.c, "system.codex_update", nil)
-		}
-	}
-	return get[ClaudeUpdate](ctx, cl.c, "system.claude_update", nil)
+	return get[ClaudeUpdate](ctx, cl.c, "system.cli_update", nil)
 }
 
-// InstallCLI 按当前 Client 绑定的 harness 安装对应 CLI（system.claude_install、system.agy_install 或 system.codex_install，最多 5 分钟）；
+// InstallCLI 按当前 Client 绑定的 harness 安装对应 CLI（system.cli_install，最多 5 分钟）；
 // 同一工具已有安装或更新在跑时出错。
 func (cl *Client) InstallCLI(ctx context.Context) (ClaudeUpdate, error) {
-	if hc, ok := cl.c.(harnessCaller); ok {
-		switch hc.harness {
-		case sessionproto.HarnessAgy:
-			return get[ClaudeUpdate](ctx, cl.c, "system.agy_install", nil)
-		case sessionproto.HarnessCodex:
-			return get[ClaudeUpdate](ctx, cl.c, "system.codex_install", nil)
-		}
-	}
-	return get[ClaudeUpdate](ctx, cl.c, "system.claude_install", nil)
+	return get[ClaudeUpdate](ctx, cl.c, "system.cli_install", nil)
 }
 
 // Harnesses 是这台主机的核心认得的每种工具的描述，默认工具在最前（system.harnesses）。叫法是源语言，

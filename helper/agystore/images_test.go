@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 const imagesSID = "e5555555-5555-5555-5555-555555555555"
@@ -55,18 +57,18 @@ func TestUserImagesSavedPerTurnAndShownInHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var users [][]any
+	var users [][]transcript.Block
 	for _, ev := range tl.Events {
-		if ev["type"] == "user" {
-			users = append(users, ev["message"].(map[string]any)["content"].([]any))
+		if ev.Type == "user" && ev.Message != nil {
+			users = append(users, ev.Message.Content.Blocks)
 		}
 	}
-	wantUsers := [][]any{
-		{map[string]any{"type": "image", "ref": "agy:t0-0.png"}, map[string]any{"type": "image", "ref": "agy:t0-2.jpg"}, map[string]any{"type": "text", "text": "看图"}},
-		{map[string]any{"type": "image", "ref": "agy:t1-0.webp"}, map[string]any{"type": "image", "ref": "agy:t1-1.png"}, map[string]any{"type": "text", "text": "再看"}},
+	wantUsers := [][]transcript.Block{
+		{{Type: "image", Ref: "agy:t0-0.png"}, {Type: "image", Ref: "agy:t0-2.jpg"}, {Type: "text", Text: "看图"}},
+		{{Type: "image", Ref: "agy:t1-0.webp"}, {Type: "image", Ref: "agy:t1-1.png"}, {Type: "text", Text: "再看"}},
 	}
 	if !reflect.DeepEqual(users, wantUsers) {
-		t.Fatalf("历史里的用户消息：%v\nwant %v", users, wantUsers)
+		t.Fatalf("历史里的用户消息：%+v\nwant %+v", users, wantUsers)
 	}
 }
 

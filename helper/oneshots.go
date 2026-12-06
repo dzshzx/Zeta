@@ -15,7 +15,8 @@ import (
 
 // oneShotParams 是这一组方法的参数，和 id、method 平级；各方法用其中几项。
 type oneShotParams struct {
-	Keep     []string `json:"keep"` // 客户端认为正在进行、要保护的会话号
+	Harness  string   `json:"harness"` // system.cli*：目标工具，空串为默认工具
+	Keep     []string `json:"keep"`    // 客户端认为正在进行、要保护的会话号
 	Project  string   `json:"project"`
 	Kind     string   `json:"kind"`
 	Path     string   `json:"path"`
@@ -28,27 +29,32 @@ type oneShotParams struct {
 
 // oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做。
 var oneShots = map[string]func(e *env, p oneShotParams) (any, error){
-	"storage.scan":          storageScanMethod,
-	"storage.sessions":      storageSessionsMethod,
-	"storage.clean":         storageCleanMethod,
-	"files.ls":              lsMethod,
-	"files.read":            readMethod,
-	"images.file":           fileImageMethod,
-	"system.cpu":            systemCPUMethod,
-	"system.idle":           systemIdleMethod,
-	"system.set_idle":       systemSetIdleMethod,
-	"system.claude":         systemClaudeMethod,
-	"system.claude_update":  systemClaudeUpdateMethod,
-	"system.claude_install": systemClaudeInstallMethod,
-	"system.agy":            systemAgyMethod,
-	"system.agy_update":     systemAgyUpdateMethod,
-	"system.agy_install":    systemAgyInstallMethod,
-	"system.codex":          systemCodexMethod,
-	"system.codex_update":   systemCodexUpdateMethod,
-	"system.codex_install":  systemCodexInstallMethod,
-	"system.harnesses":      systemHarnessesMethod,
-	"diag.files":            diagFilesMethod,
-	"diag.tail":             diagTailMethod,
+	"storage.scan":       storageScanMethod,
+	"storage.sessions":   storageSessionsMethod,
+	"storage.clean":      storageCleanMethod,
+	"files.ls":           lsMethod,
+	"files.read":         readMethod,
+	"images.file":        fileImageMethod,
+	"system.cpu":         systemCPUMethod,
+	"system.idle":        systemIdleMethod,
+	"system.set_idle":    systemSetIdleMethod,
+	"system.cli":         systemCLIMethod,
+	"system.cli_update":  systemCLIUpdateMethod,
+	"system.cli_install": systemCLIInstallMethod,
+	"system.harnesses":   systemHarnessesMethod,
+	"diag.files":         diagFilesMethod,
+	"diag.tail":          diagTailMethod,
+}
+
+func init() {
+	// 兼容旧客户端按工具名调用的 system.<harness> / _update / _install，统一走 harness.cli() 接缝。
+	for _, h := range harnesses {
+		name := h.Name()
+		tool := h.cli()
+		oneShots["system."+name] = func(e *env, _ oneShotParams) (any, error) { return tool.status(e), nil }
+		oneShots["system."+name+"_update"] = func(e *env, _ oneShotParams) (any, error) { return tool.update(e) }
+		oneShots["system."+name+"_install"] = func(e *env, p oneShotParams) (any, error) { return tool.install(e, p.lang) }
+	}
 }
 
 // oneShotHandler 做 oneShots 里的方法，挂在 "storage."、"files."、"images."、"system."、"diag." 上（newCoreHandler）。

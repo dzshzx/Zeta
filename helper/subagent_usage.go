@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/codexstore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
@@ -78,11 +79,37 @@ func claudeSubagentUsages(e *env, path string) subagentUsages {
 	return subagentUsages{s}
 }
 
-// agySubagents 是 agy 会话的子会话用量（invoke_subagent、/swarm 成员及后代）与全量落盘基线。
-type agySubagents struct{ agystore.SessionHistoryUsage }
+// modelSubagents 按模型映射统计子会话用量（Antigravity 与 Codex 共用）。
+type modelSubagents struct {
+	unmatchedID string
+	byCall      map[string]map[string][3]int64
+	unmatched   map[string][3]int64
+	mainTotal   [3]int64
+	childModels map[string][3]int64
+}
 
-func (s agySubagents) has(id string) bool {
-	_, ok := s.ByCall[id]
+func newAgySubagents(u agystore.SessionHistoryUsage) modelSubagents {
+	return modelSubagents{
+		unmatchedID: "agy-children",
+		byCall:      u.ByCall,
+		unmatched:   u.Unmatched,
+		mainTotal:   u.MainTotal,
+		childModels: u.ChildModels,
+	}
+}
+
+func newCodexSubagents(u codexstore.SessionHistoryUsage) modelSubagents {
+	return modelSubagents{
+		unmatchedID: "codex-children",
+		byCall:      u.ByCall,
+		unmatched:   u.Unmatched,
+		mainTotal:   u.MainTotal,
+		childModels: u.ChildModels,
+	}
+}
+
+func (s modelSubagents) has(id string) bool {
+	_, ok := s.byCall[id]
 	return ok
 }
 
@@ -116,28 +143,28 @@ func agyModelBuckets(src map[string][3]int64) map[usageBucket]ctxusage.APITokens
 	return out
 }
 
-func (s agySubagents) add(id string, into map[usageBucket]ctxusage.APITokens) {
-	for m, v := range s.ByCall[id] {
+func (s modelSubagents) add(id string, into map[usageBucket]ctxusage.APITokens) {
+	for m, v := range s.byCall[id] {
 		k := usageBucket{model: m}
 		into[k] = into[k].Add(agyAPITokens(v))
 	}
 }
 
-func (s agySubagents) unmatchedEvent() *conv.HistoryEvent {
-	if len(s.Unmatched) == 0 {
+func (s modelSubagents) unmatchedEvent() *conv.HistoryEvent {
+	if len(s.unmatched) == 0 {
 		return nil
 	}
-	return subagentUsageEvent("agy-children", agyModelBuckets(s.Unmatched))
+	return subagentUsageEvent(s.unmatchedID, agyModelBuckets(s.unmatched))
 }
 
-func (s agySubagents) baseline() *conv.HistoryUsageBaseline {
-	mainTok := agyTokens(s.MainTotal)
-	if mainTok.Total() <= 0 && len(s.ChildModels) == 0 {
+func (s modelSubagents) baseline() *conv.HistoryUsageBaseline {
+	mainTok := agyTokens(s.mainTotal)
+	if mainTok.Total() <= 0 && len(s.childModels) == 0 {
 		return nil
 	}
 	return &conv.HistoryUsageBaseline{
 		Main:     mainTok,
-		Children: agyModelTokens(s.ChildModels),
+		Children: agyModelTokens(s.childModels),
 	}
 }
 
@@ -309,15 +336,14 @@ func (s *claudeSubagents) calls(content jsontext.Value) []string {
 }
 
 // subagentCalls 是一条 history 事件（assistant）里发起了子代理的工具调用。
-func (s subagentUsages) subagentCalls(e obj) []string {
-	if e["type"] != "assistant" {
+func (s subagentUsages) subagentCalls(e conv.HistoryEvent) []string {
+	if e.Type != "assistant" || e.Message == nil {
 		return nil
 	}
 	var out []string
-	for _, b := range asList(asObj(e["message"])["content"]) {
-		m := asObj(b)
-		if id := asString(m["id"]); asString(m["type"]) == "tool_use" && s.has(id) {
-			out = append(out, id)
+	for _, b := range e.Message.Content.Blocks {
+		if b.Type == "tool_use" && b.ID != "" && s.has(b.ID) {
+			out = append(out, b.ID)
 		}
 	}
 	return out

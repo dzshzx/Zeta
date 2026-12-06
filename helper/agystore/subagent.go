@@ -9,6 +9,9 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 var anyUUIDRe = regexp.MustCompile(`[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}`)
@@ -18,9 +21,8 @@ func FindUUID(text string) string { return anyUUIDRe.FindString(text) }
 
 // SubagentFound 是找到的一个 agy 子代理会话。
 type SubagentFound struct {
-	AgentID string
-	Path    string
-	Meta    map[string]any
+	Path string
+	Meta conv.SubagentMeta
 }
 
 // SubagentProgress 是异步子代理及其后代树（例如 /boost 流水线）的实时进度快照。
@@ -879,18 +881,18 @@ func subagentFromID(agyDir, id string, callArgs map[string]any, rows map[string]
 	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
 		return SubagentFound{}, false
 	}
-	meta := map[string]any{}
+	meta := conv.SubagentMeta{AgentID: id}
 	if t, ok := callArgs["TypeName"].(string); ok && t != "" {
-		meta["agentType"] = t
+		meta.AgentType = t
 	}
 	if r, ok := callArgs["Role"].(string); ok && r != "" {
-		meta["description"] = r
+		meta.Description = r
 	}
 	if m, ok := callArgs["Model"].(string); ok && m != "" && m != "inherit" {
-		meta["model"] = m
+		meta.Model = m
 	}
-	if row, ok := rows[id]; ok && row.Title != "" && meta["description"] == nil {
-		meta["description"] = row.Title
+	if row, ok := rows[id]; ok && row.Title != "" && meta.Description == "" {
+		meta.Description = row.Title
 	}
 	var running bool
 	if _, inTree := tree.snaps[id]; inTree {
@@ -900,9 +902,9 @@ func subagentFromID(agyDir, id string, callArgs map[string]any, rows map[string]
 		running = !prog.Known || prog.Running
 	}
 	if !running && len(ActiveHolders(agyDir, id)) == 0 {
-		meta["finished"] = true
+		meta.Finished = true
 	}
-	return SubagentFound{AgentID: id, Path: p, Meta: meta}, true
+	return SubagentFound{Path: p, Meta: meta}, true
 }
 
 // invokedChildID 在 call 是 invoke_subagent 时从其结果步骤 st 解析子代理会话 ID，否则返回空。
@@ -956,8 +958,8 @@ func ExtractSystemMessageBody(content string) (string, bool) {
 	return body, body != ""
 }
 
-// SubagentChunkEventsWithSeed 将读取到的 transcript.jsonl 整行块转为子代理查看页的事件流；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
-func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]map[string]any, int64) {
+// SubagentChunkEventsWithSeed 将读取到的 transcript.jsonl 整行块转为子代理查看页的强类型事件流；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
+func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]conv.SubagentEvent, int64) {
 	_, sid, _ := ParseTranscriptPath(path)
 	var seed callQueue
 	hasPrompt := false
@@ -1023,29 +1025,33 @@ func parseChunkSteps(data []byte, startLine int64) ([]rawStep, int64) {
 	return steps, line
 }
 
-func subagentChunkEvents(path, sessionID string, data []byte, startLine int64, pendingCalls callQueue, hasPrompt bool) ([]map[string]any, int64) {
+func subagentChunkEvents(path, sessionID string, data []byte, startLine int64, pendingCalls callQueue, hasPrompt bool) ([]conv.SubagentEvent, int64) {
 	steps, line := parseChunkSteps(data, startLine)
 	hydrateFullSteps(path, steps)
-	var events []map[string]any
+	var events []conv.SubagentEvent
 	for _, st := range steps {
 		events, pendingCalls, hasPrompt = appendSubagentStep(sessionID, events, pendingCalls, st, hasPrompt)
 	}
 	return events, line
 }
 
-func appendSubagentUserText(events []map[string]any, txt string, hasPrompt bool) ([]map[string]any, bool) {
-	ev := map[string]any{
-		"type":    "user",
-		"message": map[string]any{"content": []any{map[string]any{"type": "text", "text": clipString(txt)}}},
+func appendSubagentUserText(events []conv.SubagentEvent, txt string, hasPrompt bool) ([]conv.SubagentEvent, bool) {
+	ev := conv.SubagentEvent{
+		Type:   "user",
+		Prompt: !hasPrompt,
+		Message: transcript.Message{
+			Content: transcript.Content{
+				Blocks: []transcript.Block{{Type: "text", Text: clipString(txt)}},
+			},
+		},
 	}
 	if !hasPrompt {
-		ev["prompt"] = true
 		hasPrompt = true
 	}
 	return append(events, ev), hasPrompt
 }
 
-func appendSubagentStep(sessionID string, events []map[string]any, pending callQueue, st rawStep, hasPrompt bool) ([]map[string]any, callQueue, bool) {
+func appendSubagentStep(sessionID string, events []conv.SubagentEvent, pending callQueue, st rawStep, hasPrompt bool) ([]conv.SubagentEvent, callQueue, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		pending = nil
@@ -1062,19 +1068,22 @@ func appendSubagentStep(sessionID string, events []map[string]any, pending callQ
 		return events, pending, hasPrompt
 	case "PLANNER_RESPONSE":
 		pending.push(sessionID, st)
-		if ev := plannerEventFor(st, sessionID); ev != nil {
-			msg, _ := ev["message"].(map[string]any)
-			delete(msg, "usage")
-			events = append(events, ev)
+		msg, ts := plannerMessageFor(st, sessionID)
+		if len(msg.Content.Blocks) > 0 {
+			events = append(events, conv.SubagentEvent{
+				Type:      "assistant",
+				Timestamp: ts,
+				Message:   msg,
+			})
 		}
 		return events, pending, hasPrompt
 	case "GENERIC":
 		if call, ok := pending.pop(st); ok {
-			ev := genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media))
-			if ts := parseISOMillis(st.CreatedAt); ts > 0 {
-				ev["timestamp"] = ts
-			}
-			events = append(events, ev)
+			events = append(events, conv.SubagentEvent{
+				Type:      "user",
+				Timestamp: parseISOMillis(st.CreatedAt),
+				Message:   genericToolResultMessage(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media)),
+			})
 		}
 		return events, pending, hasPrompt
 	}

@@ -15,7 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 const (
@@ -131,10 +133,10 @@ type rawTool struct {
 	Args map[string]any `json:"args"`
 }
 
-// Timeline 是从 agy transcript.jsonl 转出的 Zeta 历史事件序列。
+// Timeline 是从 agy transcript.jsonl 转出的 Zeta 强类型历史事件序列。
 type Timeline struct {
-	Events []map[string]any
-	Owners []any
+	Events []conv.HistoryEvent
+	Owners []string
 	Model  string
 	Effort string
 	steps  []rawStep
@@ -275,7 +277,7 @@ func (tb *timelineBuilder) apply(st rawStep) {
 	owner := "step-" + strconv.Itoa(st.StepIndex)
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
-		if h := parseHookStep(st); h != nil {
+		if h, ok := parseHookStep(st); ok {
 			tb.tl.add(h, owner)
 		}
 	case "USER_INPUT":
@@ -305,8 +307,8 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 		st.Model = tb.tl.Model
 	}
 	tb.pendingCalls.push(tb.sessionID, st)
-	ev := plannerEventFor(st, tb.sessionID)
-	if ev == nil {
+	ev, ok := plannerEventFor(st, tb.sessionID)
+	if !ok {
 		return
 	}
 	if !worker && realModelName(st.Model) {
@@ -317,11 +319,7 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if call, ok := tb.pendingCalls.pop(st); ok {
-		ev := genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media))
-		if ts := parseISOMillis(st.CreatedAt); ts > 0 {
-			ev["timestamp"] = ts
-		}
-		tb.tl.add(ev, owner)
+		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media), parseISOMillis(st.CreatedAt)), owner)
 	}
 }
 
@@ -364,7 +362,7 @@ func (q *callQueue) pop(st rawStep) (queuedCall, bool) {
 	return call, true
 }
 
-func (t *Timeline) add(ev map[string]any, owner any) {
+func (t *Timeline) add(ev conv.HistoryEvent, owner string) {
 	t.Events = append(t.Events, ev)
 	t.Owners = append(t.Owners, owner)
 }
@@ -372,82 +370,110 @@ func (t *Timeline) add(ev map[string]any, owner any) {
 // parseHookStep 认 SessionStart hook 注入的那一步（injectSteps 的 systemMessage），读成 hook_context，照它在记录里的位置显示。
 // agy 1.5.21 实测：source 是 SYSTEM_SDK，内容是固定的开场白加「The following system message was injected by a SessionStart hook:\n<原文>」。
 // 别的 hook 注入的、source 为 SYSTEM 的系统消息（后台任务的结果等）里引到这句话的都不收。
-func parseHookStep(st rawStep) map[string]any {
+func parseHookStep(st rawStep) (conv.HistoryEvent, bool) {
 	const hookPrefix = "injected by a SessionStart hook:\n"
 	if st.Source != "SYSTEM_SDK" {
-		return nil
+		return conv.HistoryEvent{}, false
 	}
 	idx := strings.Index(st.Content, hookPrefix)
 	if idx < 0 {
-		return nil
+		return conv.HistoryEvent{}, false
 	}
 	body := st.Content[idx+len(hookPrefix):]
 	body = strings.TrimSuffix(strings.TrimSpace(body), "</SYSTEM_MESSAGE>")
 	body = strings.TrimSpace(body)
 	if body == "" {
-		return nil
+		return conv.HistoryEvent{}, false
 	}
-	return map[string]any{
-		"type":       "system",
-		"subtype":    "hook_context",
-		"hook_event": "SessionStart",
-		"text":       clipString(body),
-	}
+	return conv.HistoryEvent{
+		Type:      "system",
+		Subtype:   "hook_context",
+		HookEvent: "SessionStart",
+		Text:      clipString(body),
+	}, true
 }
 
-func userEvent(text string, imgs []SavedImage, owner string) map[string]any {
-	blocks := make([]any, 0, len(imgs)+1)
+func userEvent(text string, imgs []SavedImage, owner string) conv.HistoryEvent {
+	blocks := make([]transcript.Block, 0, len(imgs)+1)
 	for _, img := range imgs {
-		blocks = append(blocks, map[string]any{"type": "image", "ref": "agy:" + img.File})
+		blocks = append(blocks, transcript.Block{Type: "image", Ref: "agy:" + img.File})
 	}
 	if text != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": clipString(text)})
+		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(text)})
 	}
-	return map[string]any{
-		"type":    "user",
-		"uuid":    owner,
-		"message": map[string]any{"content": blocks},
+	return conv.HistoryEvent{
+		Type: "user",
+		UUID: owner,
+		Message: &transcript.Message{
+			Content: transcript.Content{Blocks: blocks},
+		},
 	}
 }
 
-func plannerEventFor(st rawStep, sessionID string) map[string]any {
-	var blocks []any
+func marshalRawNoEscape(v any) json.RawMessage {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if enc.Encode(v) != nil {
+		return nil
+	}
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+}
+
+func plannerMessageFor(st rawStep, sessionID string) (transcript.Message, int64) {
+	var blocks []transcript.Block
 	if strings.TrimSpace(st.Thinking) != "" {
-		blocks = append(blocks, map[string]any{"type": "thinking", "thinking": clipString(st.Thinking), "fold": true})
+		blocks = append(blocks, transcript.Block{Type: "thinking", Thinking: clipString(st.Thinking), Fold: true})
 	}
 	if strings.TrimSpace(st.Content) != "" {
-		blocks = append(blocks, map[string]any{"type": "text", "text": clipString(st.Content)})
+		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(st.Content)})
 	}
 	for i, tc := range st.ToolCalls {
 		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)
 		decoded := DecodeToolArgs(tc.Args)
 		name := NormalizeToolName(tc.Name, decoded)
 		clipped, wasClipped := clipMap(decoded)
-		block := map[string]any{"type": "tool_use", "id": callID, "name": name, "input": clipped}
-		if wasClipped {
-			block["clipped"] = true
-		}
-		blocks = append(blocks, block)
+		blocks = append(blocks, transcript.Block{
+			Type:    "tool_use",
+			ID:      callID,
+			Name:    name,
+			Input:   marshalRawNoEscape(clipped),
+			Clipped: wasClipped,
+		})
 	}
-	usage := stepUsage(st)
-	if len(blocks) == 0 && usage == nil {
-		return nil
-	}
-	msg := map[string]any{
-		"id":      fmt.Sprintf("agy-msg-%d", st.StepIndex),
-		"model":   st.Model,
-		"content": blocks,
-	}
-	if usage != nil {
-		msg["usage"] = usage
-	}
-	ev := map[string]any{"type": "assistant", "message": msg}
+	var ts int64
 	if len(st.ToolCalls) > 0 {
-		if ts := parseISOMillis(st.CreatedAt); ts > 0 {
-			ev["timestamp"] = ts
-		}
+		ts = parseISOMillis(st.CreatedAt)
 	}
-	return ev
+	return transcript.Message{
+		ID:      fmt.Sprintf("agy-msg-%d", st.StepIndex),
+		Model:   st.Model,
+		Content: transcript.Content{Blocks: blocks},
+	}, ts
+}
+
+func plannerEventFor(st rawStep, sessionID string) (conv.HistoryEvent, bool) {
+	msg, ts := plannerMessageFor(st, sessionID)
+	usage := stepUsage(st)
+	if len(msg.Content.Blocks) == 0 && usage == nil {
+		return conv.HistoryEvent{}, false
+	}
+	ev := conv.HistoryEvent{
+		Type:      "assistant",
+		Timestamp: ts,
+		Message:   &msg,
+	}
+	if msg.Model != "" || usage != nil {
+		ev.Raw = marshalRawNoEscape(map[string]any{
+			"type": "assistant",
+			"message": map[string]any{
+				"id":    msg.ID,
+				"model": msg.Model,
+				"usage": usage,
+			},
+		})
+	}
+	return ev, true
 }
 
 // NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
@@ -505,29 +531,36 @@ func stepUsage(st rawStep) map[string]any {
 	}
 }
 
-// genericToolResultEvent 是一步工具结果：文字 output，加上 images 各位置上的图（写法同 history 给 Claude Code 记录里图片的位置）。
-func genericToolResultEvent(callID, status, output string, images []string) map[string]any {
+func genericToolResultMessage(callID, status, output string, images []string) transcript.Message {
 	isErr := status == "ERROR" || status == "FAILED" || status == "CANCELED"
-	var content any = clipString(output)
+	content := transcript.Content{Text: clipString(output)}
 	if len(images) > 0 {
-		blocks := []any{map[string]any{"type": "text", "text": clipString(output)}}
+		blocks := make([]transcript.Block, 0, len(images)+1)
+		blocks = append(blocks, transcript.Block{Type: "text", Text: clipString(output)})
 		for _, ref := range images {
-			blocks = append(blocks, map[string]any{"type": "image", "ref": ref})
+			blocks = append(blocks, transcript.Block{Type: "image", Ref: ref})
 		}
-		content = blocks
+		content = transcript.Content{Blocks: blocks}
 	}
-	return map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": callID,
-					"is_error":    isErr,
-					"content":     content,
-				},
-			},
+	return transcript.Message{
+		Content: transcript.Content{
+			Blocks: []transcript.Block{{
+				Type:      "tool_result",
+				ToolUseID: callID,
+				IsError:   isErr,
+				Content:   content,
+			}},
 		},
+	}
+}
+
+// genericToolResultEvent 是一步工具结果：文字 output，加上 images 各位置上的图（写法同 history 给 Claude Code 记录里图片的位置）。
+func genericToolResultEvent(callID, status, output string, images []string, ts int64) conv.HistoryEvent {
+	msg := genericToolResultMessage(callID, status, output, images)
+	return conv.HistoryEvent{
+		Type:      "user",
+		Timestamp: ts,
+		Message:   &msg,
 	}
 }
 
