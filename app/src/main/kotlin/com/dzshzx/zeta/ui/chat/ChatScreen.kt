@@ -1327,8 +1327,6 @@ private fun ConversationInput(
                     onChange = conversation::chooseEffort,
                 )
                 UsageButton(conversation.usage, onClick = { viewingUsage = true })
-            },
-            status = {
                 if (hasMessages) HostCpuButton({ hostCpu.value }, onClick = { viewingCpu = true })
             },
             voice = voice,
